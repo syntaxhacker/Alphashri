@@ -572,10 +572,9 @@ class ORBStrategy(BaseStrategy):
         return errors
 
     def run(self, symbols: List[str], days: int, params: Dict, progress_callback=None) -> Dict:
-        from db.models import get_shared_broker_token
+        from api.upstox_token import get_upstox_token
 
-        token_data = get_shared_broker_token('upstox')
-        access_token = token_data.get('access_token') if token_data else None
+        access_token = get_upstox_token()
 
         worker_args = [(symbol, params, days, access_token) for symbol in symbols]
 

@@ -1,7 +1,7 @@
-import { Match, Show, Suspense, Switch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount } from "solid-js";
+import { For, Match, Show, Suspense, Switch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, type Component } from "solid-js";
 import { useParams, useNavigate, useSearchParams } from "@solidjs/router";
-import { Box, Stack, Paper, Tabs, Text, Select, Skeleton } from "@/ui";
-import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconWorld } from "./icons";
+import { Box, Stack, Paper, Tabs, Text, Select, Skeleton, useMediaQuery } from "@/ui";
+import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconWorld, type TablerIconProps } from "./icons";
 import * as state from "../../state";
 import { ScreenerHeader } from "./ScreenerHeader";
 // ScreenerContent pulls the table + its whole module tree — heavy module
@@ -18,7 +18,15 @@ const GroupPerformancePanel = lazy(() =>
   import("./GroupPerformancePanel").then((m) => ({ default: m.GroupPerformancePanel })),
 );
 import { SelectionBar } from "./SelectionBar";
+import { IconChevronLeft, IconChevronRight } from "@/components/common/Icons";
+import {
+  SEGMENTED_SCROLL_STEP_PX,
+  shouldShowSegmentedLeftCue,
+  shouldShowSegmentedScrollCue,
+} from "@/ui/inputs/SegmentedControl";
+import { alpha, SURFACE } from "@/ui/palette";
 import { ScreenerInlineFilters } from "./ScreenerInlineFilters";
+import { hasScreenerResults } from "../../hooks/useScreenerState";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import {
   DEFAULT_VIS_MODE,
@@ -83,25 +91,14 @@ interface ScreenerPageProps {
   touchedStocks: Stock[];
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
+  onReplayOptions?: (symbol: string) => void;
   error?: string | null;
   warning?: string | null;
-  /** Market universe for the Dashboard view. Uncontrolled default is "nifty500". */
-  universe?: string;
-  onUniverseChange?: (universe: string) => void;
 }
-
-/** Market universes offered by the Dashboard view's universe selector. */
-export const DASHBOARD_UNIVERSES = [
-  { value: "nifty50", label: "Nifty 50" },
-  { value: "nifty500", label: "Nifty 500" },
-  { value: "NSE_EQ", label: "All NSE" },
-] as const;
-
-export const DEFAULT_DASHBOARD_UNIVERSE = "nifty500";
 
 /** Shared fallback for every lazy tab: same skeleton, one per boundary. */
 function PanelFallback() {
-  return <Box className="p-2"><Skeleton h={120} /><Skeleton h={200} className="mt-sm" /></Box>;
+  return <Box className="p-2" data-testid="screener-panel-fallback"><Skeleton h={120} /><Skeleton h={200} className="mt-sm" /></Box>;
 }
 
 function firstParam(value: string | string[] | undefined): string | null {
@@ -110,24 +107,41 @@ function firstParam(value: string | string[] | undefined): string | null {
 }
 
 /**
+ * The one tab registry: strip rendering, route recognition and owned query
+ * params all derive from it, so a tab is added/renamed in exactly one place
+ * (its `Match` body below stays explicit — bodies genuinely differ).
+ * `label` is the full text; `shortLabel` is the below-640px form, with the
+ * remainder in the hidden-below-640 span (F&O's suffix keeps its leading
+ * space as a sibling text node, Correlation joins directly).
+ */
+const SCREENER_TABS: ReadonlyArray<{
+  id: string;
+  label: string;
+  shortLabel: string;
+  icon: Component<TablerIconProps>;
+  testId: string;
+  ownedParams: readonly string[];
+  /** Market only: hover/focus warms the lazy chunk (see prefetchMarketTab). */
+  prefetch?: boolean;
+}> = [
+  { id: "screener", label: "Screener", shortLabel: "Screener", icon: IconTable, testId: "tab-screener", ownedParams: [] },
+  { id: "fno", label: "F&O (India)", shortLabel: "F&O", icon: IconChartCandle, testId: "tab-fno", ownedParams: [] },
+  { id: "market", label: "Market", shortLabel: "Market", icon: IconWorld, testId: "tab-market", ownedParams: ["view", "vis"], prefetch: true },
+  { id: "correlation", label: "Correlation", shortLabel: "Corr", icon: IconChartDots, testId: "tab-correlation", ownedParams: ["symbols", "timeframe", "period"] },
+  { id: "config", label: "Config", shortLabel: "Config", icon: IconSettings, testId: "tab-config", ownedParams: [] },
+];
+
+/**
  * Query params a single tab owns. `navigate` rebuilds the query from scratch, so
  * leaving a tab has to drop its params explicitly — otherwise the next URL keeps
  * params that only mean something on the tab you just left.
  */
-const TAB_OWNED_PARAMS: Readonly<Record<string, readonly string[]>> = {
-  correlation: ["symbols", "timeframe", "period"],
-  market: ["view", "vis"],
-};
+const TAB_OWNED_PARAMS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  SCREENER_TABS.filter((t) => t.ownedParams.length > 0).map((t) => [t.id, t.ownedParams]),
+);
 
 /** Tabs addressable as `/screener/<tab>`. `dashboard` is the folded legacy tab. */
-const KNOWN_TABS = new Set([
-  "screener",
-  "fno",
-  "market",
-  "correlation",
-  "config",
-  "dashboard",
-]);
+const KNOWN_TABS = new Set([...SCREENER_TABS.map((t) => t.id), "dashboard"]);
 
 /** Market is the default tab, so it stays addressable as bare `/screener`. */
 function tabPath(tab: string): string {
@@ -179,6 +193,28 @@ export function ScreenerPage(props: ScreenerPageProps) {
   const marketVis = () => normalizeVis(firstParam(searchParams.vis));
   const isMarketTab = () => activeTab() === "market";
   const isFnoTab = () => activeTab() === "fno";
+  // ≥1024px on the Market tab the sub-tabs render inside the panel's command
+  // bar instead of this header row (one 40px bar, not two stacked rows).
+  const isNarrow1024 = useMediaQuery("(max-width: 1023px)");
+  // Focus restore across the strip's two homes: arrows/Home/End activate
+  // the next tab (ui Tabs automatic activation focuses it first), and
+  // crossing Market↔other tabs at ≥1024px remounts the strip in the other
+  // home, destroying the focused node. The Tabs onChange below arms the
+  // restore when activation came from a focused strip tab (before it
+  // navigates); once the remount settles, if focus fell to <body>, the
+  // activated tab is re-focused in its new home.
+  let tabFocusRestoreArmed = false;
+  createEffect(() => {
+    const tab = activeTab();
+    if (!tabFocusRestoreArmed) return;
+    tabFocusRestoreArmed = false;
+    queueMicrotask(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      document
+        .querySelector<HTMLElement>(`[data-testid="screener-tab-list"] button[data-value="${tab}"]`)
+        ?.focus();
+    });
+  });
 
   const ownedByAnotherTab = (tab: string, key: string) =>
     Object.entries(TAB_OWNED_PARAMS).some(([owner, keys]) => owner !== tab && keys.includes(key));
@@ -199,6 +235,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
         key === "view" ? normalizeMarketView(value)
         : key === "vis" ? normalizeVis(value)
         : value;
+      // Table is the default view and is never written to the URL (the panel
+      // writes `null` for it), so a canonical `table` — including a retired
+      // `?view=movers` — drops out instead of surviving as `view=table`.
+      if (key === "view" && canonical === "table") continue;
       query.append(key, canonical);
     }
     return query.toString();
@@ -228,11 +268,13 @@ export function ScreenerPage(props: ScreenerPageProps) {
     navigateToTab(legacyTabPath(legacy), searchForTab(legacy), undefined, { replace: true });
   });
 
-  // The Dashboard tab folded into Market as its `movers` view. It is reachable
-  // both as `?tab=dashboard` and as the path segment `/screener/dashboard`.
+  // The retired Dashboard tab (and the retired Market movers view) lands on
+  // the default Market table view; neither legacy spelling survives in the URL.
   createEffect(() => {
-    if (activeTab() !== "dashboard") return;
-    navigateToTab(legacyTabPath("market"), searchForTab("market"), { view: "movers" }, { replace: true });
+    if (activeTab() !== "dashboard" && firstParam(searchParams.view) !== "movers") return;
+    const query = new URLSearchParams(searchForTab("market"));
+    query.delete("view");
+    navigateToTab(legacyTabPath("market"), query.toString(), undefined, { replace: true });
   });
 
   // Deep Value folded into Market as its `value` view. Its id is retired from
@@ -240,6 +282,15 @@ export function ScreenerPage(props: ScreenerPageProps) {
   createEffect(() => {
     if (firstParam(searchParams.tab) !== "deepvalue" && firstParam(params.tab) !== "deepvalue") return;
     navigateToTab(legacyTabPath("market"), searchForTab("market"), { view: "value" }, { replace: true });
+  });
+
+  // The retired Events tab lands on the default Market tab; neither legacy
+  // spelling (`?tab=events` or `/screener/events`) survives in the URL. Its id
+  // is retired from KNOWN_TABS, so the raw param/segment is read instead of
+  // `activeTab()` (same pattern as Deep Value above).
+  createEffect(() => {
+    if (firstParam(searchParams.tab) !== "events" && firstParam(params.tab) !== "events") return;
+    navigateToTab(legacyTabPath("market"), searchForTab("market"), undefined, { replace: true });
   });
 
   // Warm the Market chunk once the browser is idle after mount; hover/focus
@@ -262,19 +313,9 @@ export function ScreenerPage(props: ScreenerPageProps) {
     props.screenerOptions.map((o) => ({ value: o.id, label: o.label })),
   );
 
-  // Symbols captured from a Dashboard "Open scan": the Market table narrows
-  // to exactly these names. Cleared when the user leaves the Market tab.
-  const [marketSymbols, setMarketSymbols] = createSignal<string[]>([]);
-
   const setActiveTab = (tab: string) => {
     if (tab === activeTab()) return;
-    if (tab !== "market") setMarketSymbols([]);
     navigateToTab(tabPath(tab), searchForTab(tab));
-  };
-
-  const handleOpenScan = (panelId: string, symbols: string[]) => {
-    setMarketSymbols(symbols);
-    navigateToTab(tabPath("market"), searchForTab("market"), { view: "table" }, { replace: true });
   };
 
   const handleCompare = () => {
@@ -295,11 +336,159 @@ export function ScreenerPage(props: ScreenerPageProps) {
   };
 
   const alertNotes = useAlertNotes(props);
-  const hasResults = () => props.approachingStocks.length + props.touchedStocks.length > 0;
+  const hasResults = () => hasScreenerResults(props.approachingStocks, props.touchedStocks);
 
   // Market is both the default tab and the transient state while a legacy
   // `?tab=dashboard` URL converges on the path form, so one component serves
   // the explicit Match and the Switch fallback.
+  // One tab strip, two homes: this header row below 1024px / on other tabs,
+  // the Market panel's command bar at ≥1024px on the Market tab. The gates
+  // are complementary, so exactly one instance is ever mounted. Below 640px
+  // the decorative icons yield and tab padding tightens (five labels ≈280px
+  // at phone metrics with F&O without "(India)" and Correlation shortened
+  // to Corr, fitting beside the structural 32px left reserve); the strip is
+  // a scrollport with
+  // a fade cue like SegmentedControl's, so any residual overflow (narrower
+  // widths, the command-bar home) stays reachable instead of clipping tabs.
+  const ScreenerTabs = () => {
+    let wrapEl: HTMLDivElement | undefined;
+    const [showRightCue, setShowRightCue] = createSignal(false);
+    const [showLeftCue, setShowLeftCue] = createSignal(false);
+    const scrollerEl = () =>
+      wrapEl?.querySelector<HTMLElement>("[data-testid='screener-tabs']") ?? null;
+    const measure = () => {
+      const el = scrollerEl();
+      if (!el) return;
+      setShowRightCue(
+        shouldShowSegmentedScrollCue(el.scrollWidth, el.clientWidth, el.scrollLeft),
+      );
+      // First tab active rests at scroll start: no left cue/gutter over it.
+      setShowLeftCue(
+        shouldShowSegmentedLeftCue(el.scrollWidth, el.clientWidth, el.scrollLeft) &&
+          activeTab() !== "screener",
+      );
+    };
+    const scrollTabs = (direction: 1 | -1) => {
+      const el = scrollerEl();
+      if (!el) return;
+      el.scrollLeft = Math.max(
+        0,
+        Math.min(el.scrollLeft + direction * SEGMENTED_SCROLL_STEP_PX, el.scrollWidth),
+      );
+      measure();
+    };
+    onMount(() => {
+      measure();
+      const el = scrollerEl();
+      el?.addEventListener("scroll", measure);
+      window.addEventListener("resize", measure);
+      const observer =
+        typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(measure) : undefined;
+      if (observer && el) observer.observe(el);
+      onCleanup(() => {
+        el?.removeEventListener("scroll", measure);
+        window.removeEventListener("resize", measure);
+        observer?.disconnect();
+      });
+    });
+    return (
+    <div
+      ref={(el) => (wrapEl = el)}
+      className="relative flex-1 min-w-0"
+      style={{ "margin-left": showLeftCue() ? "32px" : "0px" }}
+    >
+    <Tabs
+      data-testid="screener-tabs"
+      value={activeTab()}
+      onChange={(v) => {
+        if (v && v !== "screener") state.setSelectedSymbols([]);
+        // Arm focus restore when activation came from a focused strip tab
+        // (arrow/Home/End focus the target before calling onChange), so a
+        // cross-home remount can re-focus it instead of dropping to <body>.
+        const active = document.activeElement as HTMLElement | null;
+        if (
+          v &&
+          active?.dataset?.value &&
+          document.querySelector('[data-testid="screener-tab-list"]')?.contains(active)
+        ) {
+          tabFocusRestoreArmed = true;
+        }
+        if (v) setActiveTab(v);
+      }}
+      className="flex-1 min-w-0 overflow-x-auto"
+      style={{ "padding-right": showRightCue() ? "32px" : undefined }}
+    >
+      <Tabs.List
+        data-testid="screener-tab-list"
+        className="flex-1 min-w-0"
+        style={{ "border-bottom-width": "0px", "min-height": "26px" }}
+      >
+        {/* `onFocus` is not on `UITabProps` (shared type) but `Tab`
+            forwards unknown props to the DOM, so the focus path still
+            warms the chunk instead of silently disappearing. */}
+        <For each={SCREENER_TABS}>
+          {(tab) => {
+            const Icon = tab.icon;
+            const suffix = tab.label.slice(tab.shortLabel.length);
+            return (
+              <Tabs.Tab
+                value={tab.id}
+                leftSection={<span class="hidden min-[640px]:inline-flex"><Icon size={14} /></span>}
+                data-testid={tab.testId}
+                style={TAB_STRIP_STYLE}
+                className="max-[639px]:px-2"
+                onMouseEnter={tab.prefetch ? () => void prefetchMarketTab() : undefined}
+                {...(tab.prefetch ? ({ onFocus: () => void prefetchMarketTab() } as Record<string, unknown>) : {})}
+              >
+                <span class="whitespace-nowrap">
+                  {tab.shortLabel}
+                  {suffix.startsWith(" ") ? " " : ""}
+                  {suffix.trim() ? <span class="hidden min-[640px]:inline">{suffix.trim()}</span> : null}
+                </span>
+              </Tabs.Tab>
+            );
+          }}
+        </For>
+      </Tabs.List>
+    </Tabs>
+    <Show when={showLeftCue()}>
+      <div
+        className="pointer-events-none absolute inset-y-0 flex w-8 items-center justify-center"
+        style={{ left: "-32px" }}
+      >
+        <button
+          type="button"
+          aria-label="Scroll screener tabs left"
+          data-testid="screener-tabs-scroll-left"
+          tabIndex={-1}
+          className="pointer-events-auto flex h-5 w-5 items-center justify-center text-fin-text hover:text-fin-primary"
+          onClick={() => scrollTabs(-1)}
+        >
+          <IconChevronLeft size={14} />
+        </button>
+      </div>
+    </Show>
+    <Show when={showRightCue()}>
+      <div
+        className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end"
+        style={{ background: `linear-gradient(to right, ${alpha(SURFACE, 0)}, ${SURFACE})` }}
+      >
+        <button
+          type="button"
+          aria-label="Scroll screener tabs"
+          data-testid="screener-tabs-scroll"
+          tabIndex={-1}
+          className="pointer-events-auto flex h-5 w-5 items-center justify-center text-fin-text hover:text-fin-primary"
+          onClick={() => scrollTabs(1)}
+        >
+          <IconChevronRight size={14} />
+        </button>
+      </div>
+    </Show>
+    </div>
+    );
+  };
+
   const MarketPanel = () => (
     <div
       data-testid="market-tab-panel"
@@ -309,6 +498,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
       <Suspense fallback={<PanelFallback />}>
         <ErrorBoundary label="Market screener">
           <MarketTab
+            headerTabs={<ScreenerTabs />}
             initialView={marketView()}
             onViewChange={(v) => {
               const view = normalizeMarketView(v);
@@ -319,31 +509,41 @@ export function ScreenerPage(props: ScreenerPageProps) {
               const vis = normalizeVis(v);
               setSearchParams({ vis: vis === DEFAULT_VIS_MODE ? null : vis }, { replace: true });
             }}
-            onOpenScan={handleOpenScan}
-            symbolAllowlist={marketSymbols()}
-            onClearSymbolAllowlist={() => setMarketSymbols([])}
           />
         </ErrorBoundary>
       </Suspense>
     </div>
   );
 
+  // Only the Screener tab mounts the header controls; the other tabs keep the
+  // compact single row and must not pay an empty second row below sm.
+  const showsHeaderControls = () => !isMarketTab() && !isFnoTab();
+
   return (
     <Box className="h-full min-h-0 w-full flex flex-col overflow-hidden p-4">
       <Stack id="screener-main" data-testid="screener-page" gap={12} className="min-h-0 w-full flex-1 overflow-hidden">
+        {/* Hidden at ≥1024px on the Market tab: the panel command bar owns
+            the tab segment there (single 40px top bar). */}
+        <Show when={!isMarketTab() || isNarrow1024()}>
         <Paper
           radius={0}
           data-testid="screener-controls"
-          className="flex items-center gap-2 h-[28px] min-h-[28px] max-h-[28px] flex-shrink-0 overflow-hidden flex-nowrap border-b border-fin-border"
+          // Below sm the header actions get their own row instead of squeezing
+          // the profile select into a sliver at the left edge; sm+ is one 30px band.
+          className={`flex items-center gap-2 flex-shrink-0 overflow-hidden border-b border-fin-border ${
+            showsHeaderControls()
+              ? "flex-wrap min-h-[30px] sm:h-[30px] sm:max-h-[30px] sm:flex-nowrap"
+              : "h-[30px] max-h-[30px] flex-nowrap"
+          }`}
         >
-          <Box className="flex items-center gap-2 min-w-0 flex-1">
+          <Box className={`flex items-center gap-2 min-w-0 flex-1 overflow-hidden ${showsHeaderControls() ? "max-[639px]:w-full" : ""}`}>
             <Show when={isMarketTab()} fallback={
               <Show when={isFnoTab()} fallback={
                 <Select
                   value={props.activeScreener}
                   onChange={(v) => v && props.onScreenerChange(v)}
                   data={screenerSelectData()}
-                  size="xs"
+                  size="sm"
                   w={148}
                   data-testid="screener-select"
                   aria-label="Screener"
@@ -359,52 +559,18 @@ export function ScreenerPage(props: ScreenerPageProps) {
                 </Text>
               </Show>
             }>
-              <Text size="xs" fw={600} data-testid="market-tab-label" className="w-[148px] flex-shrink-0">
+              <Text size="xs" fw={600} data-testid="market-tab-label" className="w-auto flex-shrink-0 min-[640px]:w-[148px]">
                 Market
               </Text>
             </Show>
-            <Tabs
-              value={activeTab()}
-              onChange={(v) => {
-                if (v && v !== "screener") state.setSelectedSymbols([]);
-                if (v) setActiveTab(v);
-              }}
-              className="flex-1 min-w-0 overflow-x-auto"
-            >
-              <Tabs.List
-                data-testid="screener-tab-list"
-                className="flex-1 min-w-0"
-                style={{ "border-bottom-width": "0px", "min-height": "26px" }}
-              >
-                <Tabs.Tab value="screener" leftSection={<IconTable size={14} />} data-testid="tab-screener" style={TAB_STRIP_STYLE}>
-                  Screener
-                </Tabs.Tab>
-                <Tabs.Tab value="fno" leftSection={<IconChartCandle size={14} />} data-testid="tab-fno" style={TAB_STRIP_STYLE}>
-                  F&O (India)
-                </Tabs.Tab>
-                {/* `onFocus` is not on `UITabProps` (shared type) but `Tab`
-                    forwards unknown props to the DOM, so the focus path still
-                    warms the chunk instead of silently disappearing. */}
-                <Tabs.Tab
-                  value="market"
-                  leftSection={<IconWorld size={14} />}
-                  data-testid="tab-market"
-                  style={TAB_STRIP_STYLE}
-                  onMouseEnter={() => void prefetchMarketTab()}
-                  {...({ onFocus: () => void prefetchMarketTab() } as Record<string, unknown>)}
-                >
-                  Market
-                </Tabs.Tab>
-                <Tabs.Tab value="correlation" leftSection={<IconChartDots size={14} />} data-testid="tab-correlation" style={TAB_STRIP_STYLE}>
-                  Correlation
-                </Tabs.Tab>
-                <Tabs.Tab value="config" leftSection={<IconSettings size={14} />} data-testid="tab-config" style={TAB_STRIP_STYLE}>
-                  Config
-                </Tabs.Tab>
-              </Tabs.List>
-            </Tabs>
+            <ScreenerTabs />
           </Box>
-          <Box className="flex-shrink-0 flex items-center flex-nowrap ml-auto">
+          <Box
+            className={`flex-shrink-0 flex items-center flex-nowrap ml-auto ${
+              showsHeaderControls() ? "max-[639px]:ml-0 max-[639px]:w-full" : ""
+            }`}
+            data-testid="screener-header-actions"
+          >
             <Show when={!isMarketTab() && !isFnoTab()}>
               <ScreenerHeader
                 status={props.status}
@@ -422,6 +588,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
             </Show>
           </Box>
         </Paper>
+        </Show>
         <Box
           id="screener-content"
           data-testid="screener-content"
@@ -433,27 +600,40 @@ export function ScreenerPage(props: ScreenerPageProps) {
             <Match when={activeTab() === "screener"}>
               <div
                 data-testid="screener-panel"
-                class="min-w-0 min-h-0 flex-1 flex-row gap-1 overflow-hidden"
+                class="min-w-0 min-h-0 flex-1 flex-row items-start gap-1 overflow-hidden"
                 style={{ display: "flex", flex: 1 }}
               >
                 {/* Below 900px the results own the whole row; the rail stays
                     mounted (and keeps its testids) but is visually removed. */}
-                <Box className="flex max-[899px]:hidden">
+                <Box className="flex max-[899px]:hidden" data-testid="screener-group-performance-host">
                   <Suspense fallback={<Box className="p-1"><Skeleton h={24} /></Box>}>
                     <GroupPerformancePanel />
                   </Suspense>
                 </Box>
+                {/* F11 height contract (Market list-mode analogue): the results
+                    panel follows its content instead of stretching to the
+                    frame height, capped at max-h-full so long lists shrink
+                    the inner regions and hand scrolling to each section
+                    table's own scrollport. Residual space below is the
+                    parent row's, never an empty tail inside this panel. */}
                 <Paper
                   radius={2}
                   flex={1}
                   p={0}
-                  className="min-w-0 min-h-0 flex flex-col overflow-hidden bg-fin-surface"
+                  data-testid="screener-results-panel"
+                  className="min-w-0 min-h-0 max-h-full self-start flex flex-col overflow-hidden bg-fin-surface"
                 >
                   {/* Always-mounted 24px band: status, warning notes and the first
                       filter all live here, so none of them can shift the table. */}
                   <ScreenerInlineFilters
                     activeScreener={props.activeScreener}
+                    provider={props.provider}
+                    mode={props.mode}
                     status={props.status}
+                    // Initial loading: the centred ScreenerLoading is the sole
+                    // labelled message (role=status); the band chip would
+                    // repeat "Loading..." at the panel's top-right.
+                    hideStatus={props.isLoading && !hasResults()}
                     notes={alertNotes()}
                     embedded
                   />
@@ -467,6 +647,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
                         onRefresh={props.onRefresh}
                         onSymbolClick={props.onSymbolClick}
                         onSymbolHover={props.onSymbolHover}
+                        onReplayOptions={props.onReplayOptions}
                         activeScreener={props.activeScreener}
                       />
                     </Suspense>

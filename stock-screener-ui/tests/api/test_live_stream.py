@@ -3,16 +3,19 @@ Live Stream API Tests for Alphashri.
 
 Tests for GET /api/paper/live/stream SSE endpoint.
 
-Total: 10 test cases (4 regular + 2 helper + 4 fallback logic)
+Total: 10 test cases (4 regular + 2 helper + 4 token-resolution paths)
 """
 
 import sys
 import json
 import asyncio
+import builtins
+import io
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -63,12 +66,15 @@ class TestLiveStreamUnauthenticated:
 class TestLiveStreamTokenResolution:
     """Tests for token resolution in live stream endpoint."""
 
-    def test_returns_401_when_no_token(
+    def test_missing_token_yields_sse_error_event(
         self, auth_client: TestClient, monkeypatch
     ):
+        def no_token():
+            raise HTTPException(status_code=503, detail="Upstox credential not configured")
+
         monkeypatch.setattr(
             "api.paper.live_stream._get_upstox_token",
-            lambda: None,
+            no_token,
         )
         monkeypatch.setattr(
             "api.paper.live_stream._get_instrument_keys",
@@ -76,37 +82,29 @@ class TestLiveStreamTokenResolution:
         )
 
         response = auth_client.get("/api/paper/live/stream")
-        assert response.status_code == 401
-        data = response.json()
-        assert "access token" in data.get("detail", "").lower()
+        assert response.status_code == 200
+        content = b"".join(response.iter_bytes()).decode()
+        assert "event: error" in content
+        assert "Upstox credential not configured" in content
 
-    def test_token_fallback_order(
+    def test_token_resolution_is_analytics_only(
         self, auth_client: TestClient, monkeypatch
     ):
-        call_order = []
-
-        def fake_db_token(*args, **kwargs):
-            call_order.append("db")
-            return None
-
-        # Patch the DB token lookup and file existence check
-        mock_db = MagicMock(side_effect=fake_db_token)
-
-        def fake_exists(self):
-            call_order.append("file")
-            return False
-
-        monkeypatch.setattr("db.models.get_shared_broker_token", mock_db)
-        monkeypatch.setattr("pathlib.Path.exists", fake_exists)
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+        monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "legacy_should_be_ignored")
+        monkeypatch.setattr(
+            "db.models.get_shared_broker_token",
+            lambda broker: {"access_token": "db_should_be_ignored"},
+        )
 
         from api.paper.live_stream import _get_upstox_token
 
-        result = _get_upstox_token()
-        assert result is None
-        assert call_order == ["db", "file"]
-        assert mock_db.call_count == 1
-        # Path.exists should have been called once for the token file
-        # Verify fallback order is DB -> file
+        with pytest.raises(HTTPException) as exc:
+            _get_upstox_token()
+        assert exc.value.status_code == 503
+
+        monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics_only_token")
+        assert _get_upstox_token() == "analytics_only_token"
 
 
 class TestLiveStreamWithPositions:
@@ -137,20 +135,14 @@ class TestLiveStreamWithPositions:
         assert b"nosymbols" in content
         assert b"No open positions" in content
 
-    def test_helper_get_upstox_token_returns_none_when_not_configured(
-        self, auth_client: TestClient, monkeypatch
-    ):
-        monkeypatch.setattr(
-            "api.paper.live_stream._get_upstox_token",
-            lambda: None,
-        )
-        result = None
-        try:
-            from api.paper.live_stream import _get_upstox_token
-            result = _get_upstox_token()
-        except Exception:
-            pass
-        assert result is None
+    def test_helper_get_upstox_token_raises_when_not_configured(self, monkeypatch):
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+
+        from api.paper.live_stream import _get_upstox_token
+
+        with pytest.raises(HTTPException) as exc:
+            _get_upstox_token()
+        assert exc.value.status_code == 503
 
     def test_helper_get_instrument_keys_returns_empty_when_no_positions(
         self, auth_client: TestClient, monkeypatch
@@ -230,6 +222,9 @@ class TestGetInstrumentKeysFallbacks:
         ]
         monkeypatch.setattr("json.load", lambda f: mock_instruments)
         monkeypatch.setattr("pathlib.Path.exists", lambda self: True)
+        # The generated instruments dump is absent in CI; keep the fallback's
+        # file open virtual so the JSON branch is the code under test.
+        monkeypatch.setattr(builtins, "open", lambda *a, **k: io.StringIO("[]"))
 
         from api.paper.live_stream import _get_instrument_keys
 
@@ -288,6 +283,9 @@ class TestGetInstrumentKeysFallbacks:
         ]
         monkeypatch.setattr("json.load", lambda f: mock_instruments)
         monkeypatch.setattr("pathlib.Path.exists", lambda self: True)
+        # The generated instruments dump is absent in CI; keep the fallback's
+        # file open virtual so the JSON branch is the code under test.
+        monkeypatch.setattr(builtins, "open", lambda *a, **k: io.StringIO("[]"))
 
         from api.paper.live_stream import _get_instrument_keys
 

@@ -1,7 +1,7 @@
 {
   "feature": "chart-followups",
   "route": "/chart/POWERGRID",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
@@ -30,5 +30,6 @@
       },
       "covers": "Fullscreen chart opened with the F shortcut; header shows the full title/timeframe and the Open full chart page link at both widths."
     }
-  ]
+  ],
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

@@ -164,6 +164,43 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
     expect(screen.queryAllByTestId(/^sector-52w-row-/)).toHaveLength(0);
   });
 
+  test("a sector whose names all lack a day change reports no median, never a fabricated 0.00%", () => {
+    const noChange = [
+      row({ symbol: "A1", sector: "Alpha", change: null, to52wHighPct: -2, from52wLowPct: 5 }),
+      row({ symbol: "A2", sector: "Alpha", change: Number.NaN, to52wHighPct: -3, from52wLowPct: 5 }),
+    ];
+    const breadth = computeSectorBreadth(noChange);
+    expect(breadth).toHaveLength(1);
+    expect(breadth[0]!.medianChange).toBeNull();
+    expect(breadth[0]!.nearHighPct).toBe(100);
+
+    renderView(noChange);
+    const title = screen.getByTestId("sector-52w-row-alpha").getAttribute("title") ?? "";
+    expect(title).toContain("median —");
+    expect(title).not.toContain("median 0.00%");
+    expect(screen.getByTestId("sector-52w-pct-alpha")).toHaveTextContent("100.0%");
+    expect(document.body.textContent).not.toContain("NaN");
+  });
+
+  test("single-stock sector in near-low mode renders an honest 0.0% with a zero-width bar", () => {
+    renderView([
+      row({ symbol: "ONLY", sector: "Solo", change: 1, to52wHighPct: -2, from52wLowPct: 50 }),
+      null as unknown as MarketRow,
+      row({ symbol: "NOSEC", sector: null, change: 1, to52wHighPct: -1, from52wLowPct: 1 }),
+      row({ symbol: "NANROW", sector: "Solo", change: 1, to52wHighPct: Number.NaN, from52wLowPct: 1 }),
+    ]);
+    expect(screen.getByTestId("sector-52w-breadth-count")).toHaveTextContent("1 sectors");
+    expect(screen.getByTestId("sector-52w-pct-solo")).toHaveTextContent("100.0%");
+    expect(screen.getByTestId("sector-52w-row-solo")).toHaveTextContent("n=1");
+
+    fireEvent.click(
+      screen.getByTestId("sector-52w-breadth-toggle").querySelector('[data-value="low"]') as HTMLButtonElement,
+    );
+    expect(screen.getByTestId("sector-52w-pct-solo")).toHaveTextContent("0.0%");
+    expect(screen.getByTestId("sector-52w-bar-solo").style.width).toBe("0.000%");
+    expect(document.body.innerHTML).not.toContain("NaN");
+  });
+
   test("all-null readings yield no bars and no NaN anywhere in the DOM", () => {
     const nullRows = ROWS.map((source) => ({
       ...source,
@@ -180,15 +217,17 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
 });
 
 describe("Sector52BreadthView — narrow-viewport bar preservation", () => {
-  test("sector label is responsive and truncates with a native title", () => {
+  test("sector label wraps inside its column instead of truncating at 390px", () => {
     renderView(ROWS);
     const alpha = screen.getByTestId("sector-52w-row-alpha");
     const label = alpha.querySelector('[title="Alpha"]');
     expect(label).not.toBeNull();
     expect(label).toHaveClass("w-[96px]");
     expect(label).toHaveClass("sm:w-[140px]");
-    expect(label).toHaveClass("truncate");
+    expect(label).not.toHaveClass("truncate");
+    expect(label).toHaveClass("whitespace-normal", "break-words");
     expect(label).toHaveAttribute("title", "Alpha");
+    expect(label).toHaveTextContent("Alpha");
   });
 
   test("F3: n= and near-low share stay on screen at 390 on a second wrapped line", () => {

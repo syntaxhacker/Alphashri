@@ -1,5 +1,6 @@
-import { createMemo, createSignal, onMount, Show } from "solid-js";
-import { Badge, Box, Button, Text, ToolbarRow, typeSize } from "@/ui";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { useNavigate } from "@solidjs/router";
+import { Badge, Box, Button, Text, ToolbarRow, useMediaQuery, typeSize } from "@/ui";
 import {
   TanStackTable,
   type TableColumnDef,
@@ -16,12 +17,19 @@ import {
   setSelectedPosition,
   subscribe,
 } from "@/state/optionsPaper";
-import { formatCurrencyCompact, formatSignedPnl } from "@/utils/ui-helpers";
+import { formatCurrencyCompact } from "@/utils/ui-helpers";
 import { reducedMotionClass, transitionClass } from "@/pages/options-replay/replayMotion";
 import type { OptionPaperPosition } from "@/types/optionsPaper";
+import { staleMarkCaption } from "@/components/options/workspace/positions/PositionsPanel.columns";
 import { AddLegDialog } from "./AddLegDialog";
 
 const MAX_LEGS = 4;
+
+/** Exact signed rupee amount, matching the replay desk (never `+1.2K`). */
+function exactSigned(value: number): string {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
 
 function legSummary(position: OptionPaperPosition): string {
   if (position.legs.length === 0) return "—";
@@ -32,8 +40,18 @@ function legSummary(position: OptionPaperPosition): string {
 }
 
 export function OptionPositionsPanel() {
+  const navigate = useNavigate();
   const state = useStoreSnapshot(subscribe, getOptionsPaperState);
   const positions = createMemo(() => state().positions);
+  const isCompact = useMediaQuery("(max-width: 639px)");
+  // Conservative until measured: happy-dom and pre-layout frames keep the cue.
+  const [tableOverflows, setTableOverflows] = createSignal(true);
+  let tableWrapEl: HTMLDivElement | undefined;
+  // True from first paint until this mount's fetch settles: the shared store's
+  // `loading` starts false, so without this the panel flashes its empty state
+  // before onMount flips loading on.
+  const [bookPending, setBookPending] = createSignal(true);
+  const markCaption = createMemo(() => staleMarkCaption(positions()));
   const [addLegOpen, setAddLegOpen] = createSignal(false);
   const selectedPosition = createMemo(
     () => positions().find((row) => row.id === state().selectedPositionId) ?? null,
@@ -50,7 +68,22 @@ export function OptionPositionsPanel() {
       .catch((failure: unknown) => {
         setError(failure instanceof Error ? failure.message : String(failure));
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setLoading(false);
+        setBookPending(false);
+      });
+  });
+
+  onMount(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const scroller = tableWrapEl?.querySelector<HTMLElement>(".paper-tanstack-scroll");
+      setTableOverflows(scroller ? scroller.scrollWidth > scroller.clientWidth + 2 : true);
+    };
+    const observer = new ResizeObserver(measure);
+    if (tableWrapEl) observer.observe(tableWrapEl);
+    measure();
+    onCleanup(() => observer.disconnect());
   });
 
   const positionColumns: TableColumnDef<OptionPaperPosition>[] = [
@@ -119,13 +152,14 @@ export function OptionPositionsPanel() {
     },
     {
       id: "netDebit",
-      header: "NET DEBIT",
+      header: "NET PREM",
       accessorKey: "netDebit",
       meta: { align: "right" },
-      size: 100,
+      size: 110,
       cell: ({ row }) => (
-        <Text size="xs" className="font-mono tabular-nums">
-          {formatCurrencyCompact(row.original.netDebit)}
+        <Text size="xs" className="font-mono tabular-nums whitespace-nowrap">
+          {row.original.netDebit < 0 ? "CREDIT " : "DEBIT "}
+          {formatCurrencyCompact(Math.abs(row.original.netDebit))}
         </Text>
       ),
     },
@@ -143,13 +177,32 @@ export function OptionPositionsPanel() {
     },
     {
       id: "pnl",
-      header: "P&L",
+      // Block children, one per line: at 390px the fixed-height nowrap header
+      // cell must never let the caption share (or overlap) the P&L line, and
+      // the caption wraps inside its cell instead of overflowing nowrap.
+      header: () => (
+        <span className="block text-right">
+          <span className="block" data-testid="option-positions-pnl-header-label">
+            P&L
+          </span>
+          <Show when={markCaption()}>
+            {(note) => (
+              <span
+                data-testid="option-positions-pnl-as-of"
+                className="block whitespace-normal break-words font-mono text-ui-micro font-normal normal-case"
+              >
+                {note()}
+              </span>
+            )}
+          </Show>
+        </span>
+      ),
       accessorKey: "totalPnl",
       meta: { align: "right" },
       size: 100,
       cell: ({ row }) => (
         <PnlText value={row.original.totalPnl} size="xs">
-          {formatSignedPnl(row.original.totalPnl)}
+          {exactSigned(row.original.totalPnl)}
         </PnlText>
       ),
     },
@@ -164,6 +217,14 @@ export function OptionPositionsPanel() {
       ),
     },
   ];
+
+  // At 390 the wide book keeps only the identity, status and P&L columns so
+  // the number the trader came for is never behind a sideways scroll.
+  const visibleColumns = () =>
+    isCompact()
+      ? positionColumns.filter((column) =>
+          ["structure", "status", "pnl"].includes(String(column.id)))
+      : positionColumns;
 
   return (
     <Box data-testid="option-positions-panel" className="flex min-h-0 min-w-0 flex-col">
@@ -201,7 +262,7 @@ export function OptionPositionsPanel() {
         )}
       </Show>
 
-      <Show when={!state().error && state().loading && positions().length === 0}>
+      <Show when={!state().error && (state().loading || bookPending()) && positions().length === 0}>
         <InlineLoader
           data-testid="option-positions-loading"
           message="Loading option positions…"
@@ -209,7 +270,7 @@ export function OptionPositionsPanel() {
         />
       </Show>
 
-      <Show when={!state().error && !state().loading && positions().length === 0}>
+      <Show when={!state().error && !state().loading && !bookPending() && positions().length === 0}>
         <EmptyState
           data-testid="option-positions-empty"
           title="No option positions"
@@ -218,6 +279,7 @@ export function OptionPositionsPanel() {
       </Show>
 
       <Show when={positions().length > 0}>
+        <Show when={isCompact() && tableOverflows()}>
         <Box
           data-testid="option-positions-scroll-hint"
           className="flex shrink-0 items-center gap-2 self-start rounded-[4px] border border-fin-border-subtle bg-fin-surface-alt/60 px-2 py-1 sm:hidden"
@@ -227,20 +289,25 @@ export function OptionPositionsPanel() {
           </Text>
           <Text c="dimmed" className="text-ui-micro">Scroll horizontally for more columns</Text>
         </Box>
-        {/* The shared table writes dense cell metrics inline; override at the
-            wrapper so this modal keeps 8/12px padding and a 12px number floor. */}
+        </Show>
         <Box
+          ref={(el: HTMLDivElement) => { tableWrapEl = el; }}
           data-testid="option-positions-table-wrap"
-          className="min-h-0 min-w-0 flex-1 [&_td]:px-3! [&_td]:py-2! [&_td]:text-xs! [&_th]:text-ui-micro!"
+          className="min-h-0 min-w-0 flex-1"
         >
           <TanStackTable
             data={positions()}
-            columns={positionColumns}
+            columns={visibleColumns()}
+            enableSorting={false}
             dataTestId="option-positions-table"
             ariaLabel="Option paper positions"
             bare
+            minTableWidth={isCompact() ? 300 : undefined}
             getRowTestId={(row) => `option-positions-row-${row.id}`}
-            onRowClick={(row) => setSelectedPosition(row.id)}
+            onRowClick={(row) => {
+              setSelectedPosition(row.id);
+              navigate(`/options/replay/${row.id}`);
+            }}
             getRowClassName={(row) =>
               `${transitionClass("tile")} ${reducedMotionClass()} ${
                 state().selectedPositionId === row.id ? "row-selected" : ""

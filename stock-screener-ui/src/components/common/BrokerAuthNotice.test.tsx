@@ -25,6 +25,18 @@ describe("isBrokerAuthKind", () => {
 });
 
 describe("BrokerAuthNotice", () => {
+  test("names the missing analytics token instead of a broker connection", () => {
+    expect(BROKER_AUTH_TITLE).toBe("Upstox analytics token not configured");
+    expect(BROKER_AUTH_MESSAGE).toBe(
+      "Set the analytics token in the environment to load live options data.",
+    );
+
+    renderWithProviders(() => <BrokerAuthNotice connectTestId="chain-connect" />);
+
+    expect(screen.getByText(BROKER_AUTH_TITLE)).toBeInTheDocument();
+    expect(screen.queryByText(/connection required/i)).not.toBeInTheDocument();
+  });
+
   test("renders title, description and action inside one warning alert", () => {
     renderWithProviders(() => <BrokerAuthNotice connectTestId="chain-connect" />);
 

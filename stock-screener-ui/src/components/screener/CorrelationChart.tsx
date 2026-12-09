@@ -3,6 +3,7 @@ import type * as ECharts from "echarts";
 import { Box, Loader, Flex, Stack, Text, useMediaQuery, typeSize } from "@/ui";
 import { loadEcharts } from "../../utils/loadEcharts";
 import type { CorrelationDataPoint } from "../../api/correlation";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import {
   CREAM,
   BLACK,
@@ -102,10 +103,9 @@ export function buildCorrelationOption(
   });
 
   return {
-    tooltip: {
-      trigger: "axis" as const,
-      axisPointer: { type: "cross", snap: true },
-      formatter: (params: any[]) => {
+    tooltip: chartTooltip(
+      "axis",
+      (params: any[]) => {
         if (!params || params.length === 0) return "";
         const ts = params[0].axisValue;
         let html = `<div style="font-weight:bold;margin-bottom:4px">${ts}</div>`;
@@ -117,7 +117,8 @@ export function buildCorrelationOption(
         });
         return html;
       },
-    },
+      { axisPointer: { type: "cross", snap: true } },
+    ),
     legend: {
       data: symbols,
       top: 0,

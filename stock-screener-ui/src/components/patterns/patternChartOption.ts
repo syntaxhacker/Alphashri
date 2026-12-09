@@ -17,6 +17,7 @@ import { createAxisIndex } from "./axisIndex";
 import { formatChartTick, formatChartTimestamp } from "./datetime";
 import { formatChartPrice } from "./chartFormat";
 import type { ChartMarket } from "@/utils/chart/time";
+import { chartTooltip } from "@/utils/chart/tooltip";
 
 export const BOUNDARY_COLORS = PATTERN_BOUNDARY;
 
@@ -309,14 +310,16 @@ export function buildPatternChartOption({
       : { left: large ? 64 : 54, right: large ? 96 : 64, top: large ? 48 : 32, bottom: showZoom ? (large ? 64 : 52) : 42 },
     tooltip: compact
       ? { show: false }
-      : {
-          trigger: "axis",
-          axisPointer: {
-            type: "cross",
-            label: { formatter: (p: { value?: unknown }) => formatChartTimestamp(String(p.value ?? "")) },
+      : chartTooltip(
+          "axis",
+          (params: unknown) => formatPatternTooltip(params, market),
+          {
+            axisPointer: {
+              type: "cross",
+              label: { formatter: (p: { value?: unknown }) => formatChartTimestamp(String(p.value ?? "")) },
+            },
           },
-          formatter: (params: unknown) => formatPatternTooltip(params, market),
-        },
+        ),
     legend: compact
       ? undefined
       : {

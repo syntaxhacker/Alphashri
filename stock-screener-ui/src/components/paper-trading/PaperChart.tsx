@@ -316,6 +316,7 @@ function ChartHeader(props: { state: ReturnType<typeof getPaperTradingState> }) 
             size="sm"
             variant={hasActiveOverlays() ? "filled" : "subtle"}
             color={hasActiveOverlays() ? "primary" : "secondary"}
+            aria-label="More chart options"
             data-testid="chart-more-button"
           >
             <IconDots size={16} />

@@ -247,6 +247,51 @@ describe("CorrelationMatrixView", () => {
     expect(formatCorrelation(0.426)).toBe("0.43");
   });
 
+  test("non-finite correlations format as a dash and colour as neutral, never NaN", () => {
+    expect(formatCorrelation(Number.NaN)).toBe("—");
+    expect(formatCorrelation(undefined as unknown as number)).toBe("—");
+    expect(formatCorrelation(Number.POSITIVE_INFINITY)).toBe("—");
+    expect(correlationColor(Number.NaN)).toBe(VIZ_SCALE[4]);
+    expect(correlationColor(undefined as unknown as number)).toBe(VIZ_SCALE[4]);
+  });
+
+  test("an all-equal correlation matrix renders every cell at the same value", async () => {
+    mockedFetch.mockResolvedValue(okResponse({
+      sector_names: ["IT", "Banks"],
+      correlation_matrix: [
+        [0, 0],
+        [0, 0],
+      ],
+      last_updated: "2026-11-28T10:00:00+05:30",
+    }));
+    renderView();
+    await waitFor(() => expect(screen.getAllByTestId("correlation-cell")).toHaveLength(4));
+    expect(screen.getAllByTestId("correlation-cell").map((cell) => cell.textContent)).toEqual([
+      "0.00",
+      "0.00",
+      "0.00",
+      "0.00",
+    ]);
+    expect(screen.getByTestId("correlation-count")).toHaveTextContent("2 × 2 sectors");
+  });
+
+  test("a payload with a blank sector name is a malformed payload, not a blank grid row", async () => {
+    mockedFetch.mockResolvedValue(okResponse({
+      sector_names: ["IT", "   "],
+      correlation_matrix: [
+        [1, 0.2],
+        [0.2, 1],
+      ],
+      last_updated: "2026-11-28T10:00:00+05:30",
+    }));
+    renderView();
+    await waitFor(() => expect(screen.getByTestId("correlation-error")).toBeInTheDocument());
+    expect(screen.getByTestId("correlation-error")).toHaveTextContent(
+      "Unexpected sector correlation payload.",
+    );
+    expect(screen.queryAllByTestId("correlation-cell")).toHaveLength(0);
+  });
+
   test("a currency switch refetches the new market, rejects the stale response and aborts on unmount", async () => {
     const requests = [deferred<Response>(), deferred<Response>(), deferred<Response>()];
     let count = 0;
@@ -300,6 +345,14 @@ describe("CorrelationMatrixView", () => {
     const refresh = screen.getByTestId("correlation-refresh");
     expect(toolbar).toContainElement(refresh);
     expect(refresh).toHaveClass("shrink-0");
+    // Hover and keyboard focus must visibly change the control (state matrix).
+    expect(refresh).toHaveClass(
+      "hover:bg-fin-surface-alt",
+      "focus-visible:outline-none",
+      "focus-visible:ring-1",
+      "focus-visible:ring-fin-primary",
+    );
+    expect(refresh.className).not.toContain("hover:text-fin-text");
     expect(refresh.parentElement).toBe(toolbar.lastElementChild);
     expect(screen.getByTestId("correlation-updated")).toHaveTextContent("as of 28 Nov");
     expect(formatAsOfShort("2026-11-28T10:00:00+05:30")).toBe("28 Nov");
@@ -343,6 +396,18 @@ describe("CorrelationMatrixView", () => {
   });
 });
 
+describe("degenerate correlation helpers", () => {
+  test("short codes and as-of formatting survive null-ish input instead of reading trim on undefined", () => {
+    expect(() => shortSectorLabel(null as unknown as string)).not.toThrow();
+    expect(shortSectorLabel(null as unknown as string)).toBe(shortSectorLabel(""));
+    expect(shortSectorLabel(undefined as unknown as string)).toBe(shortSectorLabel(""));
+    expect(formatAsOfShort(null as unknown as string)).toBe("");
+    expect(formatAsOfShort(undefined as unknown as string)).toBe("");
+    expect(formatAsOfShort("2026-13-40")).toBe("2026-13-40");
+    expect(formatAsOfShort("not-a-date")).toBe("not-a-date");
+  });
+});
+
 describe("shortSectorLabel", () => {
   test("gives the real sector set ten unique, ellipsis-free tokens", () => {
     const tokens = REAL_SECTOR_NAMES.map(shortSectorLabel);
@@ -372,6 +437,18 @@ describe("normalizeCorrelationPayload", () => {
     expect(normalizeCorrelationPayload({
       sector_names: ["A", "B"],
       correlation_matrix: [[1, Number.NaN], [0, 1]],
+    })).toBeNull();
+    expect(normalizeCorrelationPayload({
+      sector_names: ["A", null],
+      correlation_matrix: [[1, 0], [0, 1]],
+    })).toBeNull();
+    expect(normalizeCorrelationPayload({
+      sector_names: ["A", ""],
+      correlation_matrix: [[1, 0], [0, 1]],
+    })).toBeNull();
+    expect(normalizeCorrelationPayload({
+      sector_names: ["A", "B"],
+      correlation_matrix: [[1, null], [0, 1]],
     })).toBeNull();
   });
 

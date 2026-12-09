@@ -305,7 +305,7 @@ export function AnalyticsTabStrip(props: {
       {/* Row 3 — verdicts and expiry chips, each in its own scroll lane. */}
       <Box className="flex h-[18px] min-w-0 items-center gap-1 px-1" data-testid="analytics-meta-row">
         <div
-          className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto whitespace-nowrap"
+          className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto whitespace-nowrap [mask-image:linear-gradient(to_right,black_88%,transparent)] [-webkit-mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none] sm:[-webkit-mask-image:none]"
           style={{ "scrollbar-width": "none" }}
           data-testid="analytics-verdict-chips"
         >

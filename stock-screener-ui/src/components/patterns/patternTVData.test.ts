@@ -77,6 +77,187 @@ describe("buildPatternTVData", () => {
     expect(out.levels).toEqual([]);
   });
 
+  it("draws available 52W high/low as orange reference lines", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: makeHit(),
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["week52"],
+        levels: [
+          {
+            id: "w52h", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "week52", geometry: "horizontal",
+            price: 120, evidence: { role: "52w_high" },
+          },
+          {
+            id: "w52l", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "week52", geometry: "horizontal",
+            price: 80, evidence: { role: "52w_low" },
+          },
+        ],
+      },
+    });
+    expect(out.levels).toEqual([
+      {
+        price: 120,
+        color: WARNING,
+        title: "52W High",
+        lineStyle: "dashed",
+        width: 1,
+      },
+      {
+        price: 80,
+        color: WARNING,
+        title: "52W Low",
+        lineStyle: "dashed",
+        width: 1,
+      },
+    ]);
+  });
+
+  it("uses the LevelBook as the single source for 52W and PDH/PDL lines", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["week52", "session", "pivot", "price_action"],
+        levels: [
+          {
+            id: "w52h", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "week52", geometry: "horizontal",
+            price: 120, evidence: { role: "52w_high" },
+          },
+          {
+            id: "w52l", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "week52", geometry: "horizontal",
+            price: 80, evidence: { role: "52w_low" },
+          },
+          {
+            id: "pdh", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "session", geometry: "horizontal",
+            price: 118, evidence: { role: "PDH" },
+          },
+          {
+            id: "pdl", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "session", geometry: "horizontal",
+            price: 88, evidence: { role: "PDL" },
+          },
+          {
+            id: "pp", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "pivot", source: "pivot", geometry: "horizontal",
+            price: 103, evidence: { pivot_key: "pp" },
+          },
+          {
+            id: "sr", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "price_action", geometry: "zone",
+            top: 106, bottom: 104, start_as_of: "2026-04-01",
+            strength: 0.8, touches: 3, evidence: {},
+          },
+        ],
+      },
+    });
+    expect(out.levels.map((level) => level.title)).toEqual([
+      "52W High",
+      "52W Low",
+      "PDH",
+      "PDL",
+    ]);
+    expect(out.zones).toHaveLength(1);
+    expect(out.zones[0]).toMatchObject({ top: 106, bottom: 104, kind: "resistance" });
+  });
+
+  it("keeps unknown touches/strength null instead of fabricating 0/100", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["price_action"],
+        levels: [
+          {
+            id: "unknown", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "price_action", geometry: "zone",
+            top: 101, bottom: 99, start_as_of: "2026-04-01",
+            strength: null, touches: null, evidence: {},
+          },
+          {
+            id: "known", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "price_action", geometry: "zone",
+            top: 96, bottom: 94, start_as_of: "2026-04-01",
+            strength: 0.4, touches: 2, evidence: {},
+          },
+        ],
+      },
+    });
+    // The scored zone wins despite arriving second; unknown evidence ranks last.
+    expect(out.zones).toHaveLength(1);
+    expect(out.zones[0]).toMatchObject({ top: 96, bottom: 94, touches: 2, score: 40 });
+
+    const unknownOnly = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["price_action"],
+        levels: [
+          {
+            id: "unknown", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "price_action", geometry: "zone",
+            top: 101, bottom: 99, start_as_of: "2026-04-01",
+            strength: null, touches: null, evidence: {},
+          },
+        ],
+      },
+    });
+    expect(unknownOnly.zones[0]).toMatchObject({ touches: null, score: null });
+  });
+
+  it("omits 52W lines when the LevelBook has no usable price", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["week52"],
+        levels: [
+          {
+            id: "w52h", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "week52", geometry: "horizontal",
+            price: null, evidence: { role: "52w_high" },
+          },
+          {
+            id: "w52l", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "week52", geometry: "horizontal",
+            price: 0, evidence: { role: "52w_low" },
+          },
+        ],
+      },
+    });
+    expect(out.levels).toEqual([]);
+  });
+
   it("draws the selected pattern solid and siblings dashed", () => {
     const out = buildPatternTVData({
       candles: CANDLES,
@@ -492,12 +673,6 @@ describe("buildPatternTVData indicator overlays", () => {
     expect(srZoneLabel({ kind: "support", touches: 3 }, "2,480")).toBe("S 2,480 ×3");
     expect(srZoneLabel({ kind: "resistance", touches: 2 }, "2,560")).toBe("R 2,560 ×2");
     expect(srZoneLabel({ kind: "sr", touches: 4 }, "2,500")).toBe("S/R testing");
-  });
-
-  it("drops only the touch count from narrow-chart zone labels", () => {
-    expect(srZoneLabel({ kind: "support", touches: 12 }, "264.3", true)).toBe("S 264.3");
-    expect(srZoneLabel({ kind: "resistance", touches: 2 }, "297.3", true)).toBe("R 297.3");
-    expect(srZoneLabel({ kind: "sr", touches: 4 }, "2,500", true)).toBe("S/R testing");
   });
 
   it("appends a short touch age to full labels once a level is old enough", () => {

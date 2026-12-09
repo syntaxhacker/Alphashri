@@ -30,13 +30,13 @@ describe("highMomentum columns", () => {
 
   describe("recent_return_5d", () => {
     it.each([
-      [6.0, "🚀", "success"],
-      [3.0, "🟢", "success"],
-      [-4.5, "🔴", "error"],
-      [0, "🔴", "error"],
-    ])("return %s -> %s %s", (v, icon, expTone) => {
+      [6.0, "+6.0%", "success"],
+      [3.0, "+3.0%", "success"],
+      [-4.5, "-4.5%", "error"],
+      [0, "0.0%", ""],
+    ])("return %s -> %s %s", (v, text, expTone) => {
       const cell = cellOf(() => fmt("recent_return_5d")(v));
-      expect(cell.text).toContain(icon);
+      expect(cell.text).toBe(text);
       expect(cell.tone).toBe(expTone);
     });
   });
@@ -45,7 +45,7 @@ describe("highMomentum columns", () => {
     it.each([
       [2.1, "success"],
       [-1.0, "error"],
-      [0, "error"],
+      [0, ""],
     ])("perf %s -> %s", (v, expTone) => expect(cellOf(() => fmt("perf_w")(v)).tone).toBe(expTone));
   });
 

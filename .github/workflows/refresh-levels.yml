@@ -1,0 +1,493 @@
+name: Refresh daily LevelBooks
+
+# Daily EOD LevelBook refresh. Compute runs on a GitHub-hosted runner and
+# publishes a compact gzipped JSONL asset to a monthly data-YYYY-MM release.
+# 52W ranges are an internal intermediate: they are computed and validated
+# here, then baked into each LevelBook instead of being published as a separate
+# asset pair. Local application is automatic via the release-sync watcher, or
+# manual via scripts/import_levels_asset.py.
+
+on:
+  schedule:
+    # Minutes staggered off the peak :00/:30 slots (GitHub frequently drops or
+    # delays schedules fired exactly on the hour/half-hour). Weekday guard is
+    # the `1-5` field; workflow_dispatch stays manual on any day.
+    - cron: '7 11 * * 1-5' # 16:37 IST, primary (after the 16:15 trade-modification cutoff)
+    - cron: '37 13 * * 1-5' # 19:07 IST, catch-up
+    - cron: '47 15 * * 1-5' # 21:17 IST, final catch-up
+  workflow_dispatch:
+    inputs:
+      to_date:
+        description: 'As-of date (YYYY-MM-DD). Empty uses the last completed session in Asia/Kolkata.'
+        required: false
+        type: string
+      limit:
+        description: 'Maximum symbols to process (0 = all). Use a small value for a smoke test.'
+        required: false
+        default: '0'
+        type: string
+      dry_run:
+        description: 'Compute and validate without creating or uploading a release.'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-levels
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: production
+    env:
+      PYTHONUNBUFFERED: '1'
+      PYTHONPATH: ${{ github.workspace }}/stock-screener-ui:${{ github.workspace }}
+      # The 1-year, read-only Analytics Token is the sole Upstox credential.
+      # OAuth access tokens expire daily (03:30 IST) with no refresh token.
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      # Optional API credentials; the analytics token alone is enough for reads.
+      UPSTOX_API_KEY: ${{ secrets.UPSTOX_API_KEY }}
+      UPSTOX_API_SECRET: ${{ secrets.UPSTOX_API_SECRET }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/requirements.txt"
+
+      - name: Install LevelBook dependencies
+        run: |
+          uv pip install --system --python 3.12 \
+            sqlalchemy pandas numpy python-dotenv requests redis rich fastapi bcrypt pyjwt email-validator httpx \
+            'pandas-ta==0.4.71b0'
+
+      - name: Fetch NSE instrument universe
+        run: python stock-screener-ui/scripts/fetch_instruments.py
+
+      - name: Compute daily LevelBooks (compute-only)
+        id: compute
+        env:
+          TO_DATE: ${{ inputs.to_date }}
+          LIMIT: ${{ inputs.limit || '0' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          # The 16:37, 19:07 and 21:17 IST crons are primary + catch-ups. If an
+          # earlier attempt already published today's LevelBook asset, do not
+          # fetch the whole NSE universe a second time. A manual dispatch
+          # always runs.
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            DATE=$(TZ=Asia/Kolkata date +%F)
+            TAG="data-${DATE:0:7}"
+            ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+            if printf '%s\n' "$ASSETS" | grep -Fxq "levels-${DATE}.jsonl.gz"; then
+              echo "Today's LevelBook asset already published for $DATE; skipping catch-up."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          mkdir -p build
+          # build/52w.json is the internal 52W intermediate consumed by the
+          # LevelBook builder. It is never uploaded as a release asset.
+          RAW=build/52w.json
+          ARGS=(
+            --source json
+            --output-json "$RAW"
+            --levels-output build/levels.jsonl
+            --summary-json build/52w.summary.json
+            --no-db
+            --no-redis
+            # 24 workers × 0.03s is the measured-safe rate for this endpoint
+            # (2,000 symbols in ~80s, 0 failures; docs/LEVELBOOK_PERF_LOG.md).
+            # If Upstox returns 429, lower --workers first and raise --delay to
+            # ~0.2-0.5s; do not raise the rate to force the run through.
+            --workers 24
+            --delay 0.03
+            --max-symbols "$LIMIT"
+            --allow-empty
+          )
+          if [ -n "${TO_DATE:-}" ]; then
+            ARGS+=(--to-date "$TO_DATE")
+          fi
+          python stock-screener-ui/scripts/compute_52w_ranges_upstox.py "${ARGS[@]}"
+
+          if [ ! -s "$RAW" ]; then
+            echo "No output written (empty catch-up or no symbols). Nothing to upload."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The 16:37 IST primary must not publish the previous session's book
+          # when Upstox has not finalised today's daily candle yet. Compare the
+          # computed as_of with the expected data session (to-date capped at
+          # the last completed session), not the wall-clock date: after IST
+          # midnight or on a holiday the payload legitimately carries the prior
+          # session, and comparing it to "today" would skip that catch-up.
+          EXPECTED_DATE=$(python - "$TO_DATE" <<'PY'
+          import sys
+          from scripts.expected_data_session import expected_data_session
+
+          print(expected_data_session(sys.argv[1] or None).isoformat())
+          PY
+          )
+          ACTUAL_DATE=$(python - "$RAW" <<'PY'
+          import gzip
+          import json
+          import sys
+
+          raw = open(sys.argv[1], "rb").read()
+          if raw[:2] == b"\x1f\x8b":
+              raw = gzip.decompress(raw)
+          print(json.loads(raw.decode("utf-8")).get("as_of") or "")
+          PY
+          )
+          if [ "$ACTUAL_DATE" != "$EXPECTED_DATE" ]; then
+            echo "::warning::Daily candles not ready: expected $EXPECTED_DATE, got ${ACTUAL_DATE:-none}. Skipping; a later catch-up will retry."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Validate 52W input payload
+        id: validate
+        if: ${{ steps.compute.outputs.skip != 'true' }}
+        env:
+          RAW: build/52w.json
+          SUMMARY: build/52w.summary.json
+        run: |
+          set -euo pipefail
+          python - "$RAW" "$SUMMARY" "$GITHUB_OUTPUT" <<'PY'
+          import gzip
+          import json
+          import math
+          import sys
+          from datetime import date
+          from pathlib import Path
+
+          path, summary_path, output = sys.argv[1:4]
+          raw = open(path, "rb").read()
+          if raw[:2] == b"\x1f\x8b":
+              raw = gzip.decompress(raw)
+          data = json.loads(raw.decode("utf-8"))
+
+          if not isinstance(data, dict):
+              raise SystemExit("52W output is not a JSON object")
+          as_of = date.fromisoformat(str(data.get("as_of") or "")).isoformat()
+          symbols = data.get("symbols")
+          if not isinstance(symbols, dict):
+              raise SystemExit("52W output is missing symbols{...}")
+          count = data.get("count")
+          if count != len(symbols):
+              raise SystemExit(f"count {count!r} != {len(symbols)} symbols")
+          if count == 0:
+              # A true no-op exits before writing a file. A zero-row file means
+              # every fetch failed, so building from it would silently freeze data.
+              raise SystemExit("52W output has 0 symbols; refusing to build LevelBooks")
+
+          summary = json.loads(Path(summary_path).read_text(encoding="utf-8"))
+          ok, failed, total = (
+              int(summary["ok"]),
+              int(summary["failed"]),
+              int(summary["total"]),
+          )
+          if failed > ok:
+              raise SystemExit(
+                  f"52W fetch failures ({failed}) exceed successes ({ok} of {total}); "
+                  "refusing to build LevelBooks from a partial universe"
+              )
+
+          for symbol, entry in symbols.items():
+              if not isinstance(entry, dict):
+                  raise SystemExit(f"{symbol}: entry is not an object")
+              for field in ("high", "low", "close"):
+                  value = entry.get(field)
+                  if not isinstance(value, (int, float)) or isinstance(value, bool):
+                      raise SystemExit(f"{symbol}: invalid {field}")
+                  if not math.isfinite(float(value)) or float(value) <= 0:
+                      raise SystemExit(f"{symbol}: non-positive/non-finite {field}")
+              if float(entry["high"]) < float(entry["low"]):
+                  raise SystemExit(f"{symbol}: high < low")
+              days = entry.get("days_ago")
+              if days is not None and (not isinstance(days, int) or days < 0):
+                  raise SystemExit(f"{symbol}: invalid days_ago")
+
+          with open(output, "a", encoding="utf-8") as out:
+              out.write(f"date={as_of}\n")
+              out.write(f"count={count}\n")
+          print(f"Validated {count} 52W ranges as of {as_of}")
+          PY
+
+      - name: Validate LevelBook payload
+        id: levels
+        if: ${{ steps.compute.outputs.skip != 'true' }}
+        env:
+          LEVELS: build/levels.jsonl
+          RANGES_COUNT: ${{ steps.validate.outputs.count }}
+        run: |
+          set -euo pipefail
+          python - "$LEVELS" "$RANGES_COUNT" "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          path, ranges_count, output = sys.argv[1:4]
+          ranges_count = int(ranges_count or 0)
+          rows = []
+          with open(path, encoding="utf-8") as handle:
+              for line_number, line in enumerate(handle, start=1):
+                  if not line.strip():
+                      continue
+                  try:
+                      row = json.loads(line)
+                  except json.JSONDecodeError as exc:
+                      raise SystemExit(f"{path}:{line_number} is not JSON: {exc}")
+                  payload = row.get("payload")
+                  if not isinstance(payload, dict):
+                      raise SystemExit(f"{path}:{line_number} is missing payload")
+                  levels = payload.get("levels")
+                  if not isinstance(levels, list) or not levels:
+                      raise SystemExit(f"{path}:{line_number} has no levels")
+                  if payload.get("symbol") != row.get("symbol"):
+                      raise SystemExit(f"{path}:{line_number} symbol mismatch")
+                  rows.append(row)
+          if not rows:
+              raise SystemExit("LevelBook payload is empty")
+          if ranges_count and len(rows) < ranges_count:
+              raise SystemExit(
+                  f"LevelBooks {len(rows)} < 52W ranges {ranges_count}; refusing a partial book"
+              )
+          with open(output, "a", encoding="utf-8") as out:
+              out.write(f"count={len(rows)}\n")
+          print(f"Validated {len(rows)} LevelBooks")
+          PY
+
+      - name: Package LevelBook asset and manifest
+        id: package
+        if: ${{ steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
+        env:
+          DATE: ${{ steps.validate.outputs.date }}
+          LEVELS_COUNT: ${{ steps.levels.outputs.count }}
+          LEVELS_RAW: build/levels.jsonl
+        run: |
+          set -euo pipefail
+          LEVELS_ASSET="build/levels/levels-${DATE}.jsonl.gz"
+          LEVELS_MANIFEST="build/manifests/levels-${DATE}.json"
+          mkdir -p "$(dirname "$LEVELS_ASSET")" "$(dirname "$LEVELS_MANIFEST")"
+          gzip -9 -n -c "$LEVELS_RAW" > "$LEVELS_ASSET"
+          LEVELS_SHA=$(sha256sum "$LEVELS_ASSET" | cut -d' ' -f1)
+
+          python - "$LEVELS_ASSET" "$LEVELS_MANIFEST" "$DATE" "$LEVELS_COUNT" "$LEVELS_SHA" <<'PY'
+          import json
+          import sys
+          from datetime import datetime
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+
+          levels_asset, levels_manifest_path, as_of, levels_count, levels_sha = sys.argv[1:6]
+          created_at = datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(timespec="seconds")
+          levels_manifest = {
+              "kind": "levels",
+              "as_of": as_of,
+              "date": as_of,
+              "symbols": int(levels_count),
+              "sha256": levels_sha,
+              "created_at": created_at,
+              "status": "complete",
+              "schema_version": 1,
+          }
+          Path(levels_manifest_path).write_text(
+              json.dumps(levels_manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          print(
+              f"Wrote {levels_asset} ({levels_count} books) and "
+              f"{levels_manifest_path}"
+          )
+          PY
+
+          echo "levels_asset=$LEVELS_ASSET" >> "$GITHUB_OUTPUT"
+          echo "levels_manifest=$LEVELS_MANIFEST" >> "$GITHUB_OUTPUT"
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
+          echo "tag=data-${DATE:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Guard against rolling back newer LevelBook data
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
+        env:
+          DATE: ${{ steps.package.outputs.date }}
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_LIMIT: ${{ inputs.limit }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] \
+            && [ -n "${REQUESTED_LIMIT:-}" ] && [ "$REQUESTED_LIMIT" != "0" ]; then
+            echo "Smoke-test run (limit=$REQUESTED_LIMIT); skipping LevelBook rollback guard."
+            exit 0
+          fi
+
+          TAG="data-${DATE:0:7}"
+          # A missing tag/release means there is no published data to roll back over.
+          EXISTING=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          MAX_DATE=""
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            if printf '%s' "$name" | grep -Eq '^levels-[0-9]{4}-[0-9]{2}-[0-9]{2}\.jsonl\.gz$'; then
+              candidate="${name#levels-}"
+              candidate="${candidate%.jsonl.gz}"
+              if [[ "$candidate" > "$MAX_DATE" ]]; then
+                MAX_DATE="$candidate"
+              fi
+            fi
+          done <<< "$EXISTING"
+
+          if [ -n "$MAX_DATE" ] && [[ "$DATE" < "$MAX_DATE" ]]; then
+            echo "::error::$TAG already has LevelBook payload levels-$MAX_DATE.jsonl.gz; refusing to upload older $DATE data."
+            exit 1
+          fi
+          echo "Rollback guard passed for $TAG (newest existing LevelBook date: ${MAX_DATE:-none})."
+
+      - name: Upload to monthly data release
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
+        env:
+          LEVELS_ASSET: ${{ steps.package.outputs.levels_asset }}
+          LEVELS_MANIFEST: ${{ steps.package.outputs.levels_manifest }}
+          DATE: ${{ steps.package.outputs.date }}
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_LIMIT: ${{ inputs.limit }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] \
+            && [ -n "${REQUESTED_LIMIT:-}" ] && [ "$REQUESTED_LIMIT" != "0" ]; then
+            echo "::warning::Smoke-test run (limit=$REQUESTED_LIMIT); not publishing a partial asset."
+            exit 0
+          fi
+
+          TAG="data-${DATE:0:7}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Market data ${DATE:0:7}" \
+              --notes "Automated daily refresh assets for ${DATE:0:7}." \
+              --latest=false || echo "::warning::Could not create $TAG; a concurrent run may have won the race."
+          fi
+          gh release view "$TAG" >/dev/null  # fail loudly if the tag still does not exist
+
+          gh release upload "$TAG" "$LEVELS_ASSET" "$LEVELS_MANIFEST" --clobber
+
+          PUBLISHED=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for name in "$(basename "$LEVELS_ASSET")" "$(basename "$LEVELS_MANIFEST")"; do
+            if ! printf '%s\n' "$PUBLISHED" | grep -Fqx "$name"; then
+              echo "::error::$TAG is missing $name after upload"
+              exit 1
+            fi
+          done
+          echo "Uploaded LevelBook asset to $TAG (verified)"
+
+      - name: Prune earlier LevelBook assets
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.limit == '0' || inputs.limit == '') }}
+        env:
+          TAG: ${{ steps.package.outputs.tag }}
+          LEVELS_ASSET: ${{ steps.package.outputs.levels_asset }}
+          LEVELS_MANIFEST: ${{ steps.package.outputs.levels_manifest }}
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_LIMIT: ${{ inputs.limit }}
+        run: |
+          set -euo pipefail
+          # A smoke run publishes nothing, so pruning would remove the live pair.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] \
+            && [ -n "${REQUESTED_LIMIT:-}" ] && [ "$REQUESTED_LIMIT" != "0" ]; then
+            echo "Smoke-test run (limit=$REQUESTED_LIMIT); skipping LevelBook asset prune."
+            exit 0
+          fi
+
+          KEEP_LEVELS_PAYLOAD=$(basename "$LEVELS_ASSET")
+          KEEP_LEVELS_MANIFEST=$(basename "$LEVELS_MANIFEST")
+          KEEP_DATE="${KEEP_LEVELS_PAYLOAD#levels-}"
+          KEEP_DATE="${KEEP_DATE%.jsonl.gz}"
+
+          PUBLISHED=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+
+          STALE=()
+          NEWER=()
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            case "$name" in
+              "$KEEP_LEVELS_PAYLOAD"|"$KEEP_LEVELS_MANIFEST") continue ;;
+            esac
+            # Legacy 52W assets are no longer published, so any remaining pair
+            # is stale regardless of its date. Keep the anchored patterns so
+            # agri payloads (*.jsonl.gz) and manifests (agri-*.json) survive.
+            if printf '%s' "$name" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}\.json\.gz$' \
+              || printf '%s' "$name" | grep -Eq '^52w-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$'; then
+              STALE+=("$name")
+              continue
+            fi
+            candidate_date=""
+            if printf '%s' "$name" | grep -Eq '^levels-[0-9]{4}-[0-9]{2}-[0-9]{2}\.jsonl\.gz$'; then
+              candidate_date="${name#levels-}"
+              candidate_date="${candidate_date%.jsonl.gz}"
+            elif printf '%s' "$name" | grep -Eq '^levels-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$'; then
+              candidate_date="${name#levels-}"
+              candidate_date="${candidate_date%.json}"
+            else
+              continue
+            fi
+            # A concurrent run may have published a newer pair between the
+            # rollback guard and this prune. Never delete such a pair.
+            if [[ "$candidate_date" > "$KEEP_DATE" ]]; then
+              NEWER+=("$name")
+            else
+              STALE+=("$name")
+            fi
+          done <<< "$PUBLISHED"
+
+          if [ "${#NEWER[@]}" -gt 0 ]; then
+            echo "::error::$TAG holds LevelBook assets newer than $KEEP_DATE (${NEWER[*]}); refusing to prune to avoid deleting concurrent data."
+            exit 1
+          fi
+
+          if [ "${#STALE[@]}" -gt 0 ]; then
+            for name in "${STALE[@]}"; do
+              gh release delete-asset "$TAG" "$name" -y
+            done
+          fi
+
+          REMAINING=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for name in "$KEEP_LEVELS_PAYLOAD" "$KEEP_LEVELS_MANIFEST"; do
+            if ! printf '%s\n' "$REMAINING" | grep -Fqx -- "$name"; then
+              echo "::error::$TAG is missing $name after prune"
+              exit 1
+            fi
+          done
+
+          LEFTOVER=()
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            case "$name" in
+              "$KEEP_LEVELS_PAYLOAD"|"$KEEP_LEVELS_MANIFEST") continue ;;
+            esac
+            if printf '%s' "$name" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}\.json\.gz$' \
+              || printf '%s' "$name" | grep -Eq '^52w-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$' \
+              || printf '%s' "$name" | grep -Eq '^levels-[0-9]{4}-[0-9]{2}-[0-9]{2}\.jsonl\.gz$' \
+              || printf '%s' "$name" | grep -Eq '^levels-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$'; then
+              LEFTOVER+=("$name")
+            fi
+          done <<< "$REMAINING"
+          if [ "${#LEFTOVER[@]}" -gt 0 ]; then
+            echo "::error::$TAG still has stale LevelBook/52W assets: ${LEFTOVER[*]}"
+            exit 1
+          fi
+
+          echo "Pruned ${#STALE[@]} earlier asset(s) from $TAG; kept $KEEP_LEVELS_PAYLOAD and $KEEP_LEVELS_MANIFEST."

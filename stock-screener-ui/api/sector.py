@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from typing import List, Dict, Optional, Any, Tuple
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,6 +21,8 @@ import requests
 import config
 from config import IST
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
+from api.sector_universe import NIFTY_SECTOR_INDICES, US_SECTOR_ETFS
+from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 from db.models.taxonomy import Theme, ThemeConstituent
 from api.utils import (
@@ -31,6 +34,8 @@ from api.utils import (
 import time  # for test patching symmetry
 
 router = APIRouter(prefix="/api/sector", tags=["sector"])
+
+logger = logging.getLogger(__name__)
 
 class SectorItem(BaseModel):
     sector: str
@@ -237,45 +242,31 @@ async def get_sector_performance(
                     stale is not None
                     and time.monotonic() - stale[0] <= SECTOR_CACHE_STALE_MAX_SECONDS
                 ):
+                    logger.warning(
+                        "sector refresh failed for market=%s; serving stale snapshot",
+                        market, exc_info=True,
+                    )
                     return stale[1]
                 raise
 
             _sector_cache[key] = (time.monotonic(), response)
             return response
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("sector performance fetch failed for market=%s", market)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "sector_unavailable",
+                "detail": "Sector performance data is temporarily unavailable. Retry shortly.",
+            },
+        )
 
 
 # ===== Sector Correlation & Rotation =====
 
-# Sector index definitions
-NIFTY_SECTOR_INDICES = [
-    ("NIFTY 50", "NSE_INDEX|Nifty 50"),  # benchmark
-    ("NIFTY BANK", "NSE_INDEX|Nifty Bank"),
-    ("NIFTY IT", "NSE_INDEX|Nifty IT"),
-    ("NIFTY FMCG", "NSE_INDEX|Nifty FMCG"),
-    ("NIFTY PHARMA", "NSE_INDEX|Nifty Pharma"),
-    ("NIFTY AUTO", "NSE_INDEX|Nifty Auto"),
-    ("NIFTY ENERGY", "NSE_INDEX|Nifty Energy"),
-    ("NIFTY REALTY", "NSE_INDEX|Nifty Realty"),
-    ("NIFTY METAL", "NSE_INDEX|Nifty Metal"),
-    ("NIFTY CONSUMPTION", "NSE_INDEX|Nifty Consumption"),
-    ("NIFTY FIN_SERVICE", "NSE_INDEX|Nifty Financial Services"),
-]
-
-US_SECTOR_ETFS = [
-    ("SPY", "SPY"),
-    ("XLK", "XLK"),
-    ("XLF", "XLF"),
-    ("XLE", "XLE"),
-    ("XLV", "XLV"),
-    ("XLY", "XLY"),
-    ("XLC", "XLC"),
-    ("XLI", "XLI"),
-    ("XLB", "XLB"),
-    ("XLU", "XLU"),
-    ("XLP", "XLP"),
-]
+# Sector index/ETF definitions are the canonical descriptors in
+# api.sector_universe; keeping a second copy here is how the FIN_SERVICE key
+# drifted from the exchange's "Nifty Fin Service" name.
 
 # Cache setup
 CACHE_DIR = Path(__file__).parent.parent / "experiments" / "data" / "sector_corr_cache"
@@ -310,6 +301,7 @@ def _get_instrument_key_map() -> Dict[str, str]:
                     mapping[name] = key
         return mapping
     except Exception:
+        logger.warning("sector instrument key map unavailable", exc_info=True)
         return {}
 
 
@@ -338,17 +330,22 @@ async def _fetch_upstox_index_data(
         if not candles:
             return None
 
-        df = pd.DataFrame(
-            candles,
-            columns=["timestamp", "open", "high", "low", "close", "volume"]
-        )
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
-        df.set_index("timestamp", inplace=True)
-        df = df.sort_index()
-        df = df.tail(lookback_days)
-        return df
+        from market_feed.adapters.upstox_daily import parse_daily_candles
+
+        frame = parse_daily_candles(candles)
+        if frame is None:
+            return None
+        # Correlation aligns frames by index; normalize to IST date-only so a
+        # mixed Upstox/yfinance fallback cannot compare tz-aware to tz-naive.
+        index = pd.DatetimeIndex(frame.index)
+        if index.tz is not None:
+            index = index.tz_convert(IST).tz_localize(None)
+        frame.index = index.normalize()
+        frame = frame[~frame.index.duplicated(keep="last")].sort_index()
+        return frame.tail(lookback_days)
 
     except Exception:
+        logger.warning("Upstox index history failed for %s", instrument_key, exc_info=True)
         return None
 
 
@@ -366,8 +363,10 @@ async def _fetch_yfinance_data(
         df = df.rename(columns={"Close": "close"})
         return df[["close"]].dropna()
     except ImportError:
+        logger.warning("yfinance unavailable for %s", symbol, exc_info=True)
         return None
     except Exception:
+        logger.warning("yfinance history failed for %s", symbol, exc_info=True)
         return None
 
 
@@ -383,59 +382,61 @@ async def _fetch_sector_data_for_market(
     if market == "india":
         # Build instrument key map
         key_map = _get_instrument_key_map()
+        api = None
         try:
             from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
             from config import UPSTOX_API_KEY, UPSTOX_API_SECRET
 
-            if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
-                raise ImportError("Upstox credentials not configured")
-
+            # The analytics token is the only credential; API key/secret may
+            # legitimately be empty in token-only deployments.
             api = UpstoxAPI(
-                api_key=UPSTOX_API_KEY,
-                api_secret=UPSTOX_API_SECRET,
+                api_key=UPSTOX_API_KEY or "",
+                api_secret=UPSTOX_API_SECRET or "",
                 quiet=True
             )
+            api.auth_handler.access_token = get_upstox_token()
             if not api.instruments:
                 api._download_and_cache_instruments()
-
-
-            fallback_map = {
-                "NIFTY 50": "^NSEI",
-                "NIFTY BANK": "^NSEBANK",
-                "NIFTY IT": "^CNXIT",
-                "NIFTY FMCG": "^CNXFMCG",
-                "NIFTY PHARMA": "^CNXPHARMA",
-                "NIFTY AUTO": "^CNXAUTO",
-                "NIFTY ENERGY": "^CNXENERGY",
-                "NIFTY METAL": "^CNXMETAL",
-                "NIFTY REALTY": "^CNXREALTY",
-                "NIFTY CONSUMPTION": "^CNXCONSUM",
-                "NIFTY FIN_SERVICE": "^CNXFIN",
-            }
-            for display_name, _ in NIFTY_SECTOR_INDICES:
-                # Find matching instrument key
-                instrument_key = None
-                for k, v in key_map.items():
-                    if k.upper() == display_name:
-                        instrument_key = v
-                        break
-
-                df = None
-                if instrument_key:
-                    df = await _fetch_upstox_index_data(api, instrument_key, lookback_days)
-
-                if df is not None and not df.empty and "close" in df.columns and len(df) >= 5:
-                    results[display_name] = df
-                else:
-                    # Upstox failed or no instrument key — fallback to yfinance
-                    yf_symbol = fallback_map.get(display_name)
-                    if yf_symbol:
-                        df = await _fetch_yfinance_data(yf_symbol, lookback_days)
-                        if df is not None and not df.empty and len(df) >= 5:
-                            results[display_name] = df
-
         except Exception:
-            pass
+            # Includes the missing-credential 503 from the resolver: logged
+            # here, then every descriptor falls back to yfinance below.
+            logger.warning("Upstox sector client unavailable; using yfinance fallback", exc_info=True)
+            api = None
+
+        fallback_map = {
+            "NIFTY 50": "^NSEI",
+            "NIFTY BANK": "^NSEBANK",
+            "NIFTY IT": "^CNXIT",
+            "NIFTY FMCG": "^CNXFMCG",
+            "NIFTY PHARMA": "^CNXPHARMA",
+            "NIFTY AUTO": "^CNXAUTO",
+            "NIFTY ENERGY": "^CNXENERGY",
+            "NIFTY METAL": "^CNXMETAL",
+            "NIFTY REALTY": "^CNXREALTY",
+            "NIFTY CONSUMPTION": "^CNXCONSUM",
+            "NIFTY FIN_SERVICE": "^CNXFIN",
+        }
+        for display_name, fallback_key in NIFTY_SECTOR_INDICES:
+            # Prefer the instrument map, but the descriptor's canonical key
+            # is the fallback when display names differ (e.g. FIN_SERVICE).
+            instrument_key = next(
+                (v for k, v in key_map.items() if k.upper() == display_name),
+                None,
+            ) or fallback_key
+
+            df = None
+            if api is not None and instrument_key:
+                df = await _fetch_upstox_index_data(api, instrument_key, lookback_days)
+
+            if df is not None and not df.empty and "close" in df.columns and len(df) >= 5:
+                results[display_name] = df
+            else:
+                # Upstox failed or no client/key — fallback to yfinance
+                yf_symbol = fallback_map.get(display_name)
+                if yf_symbol:
+                    df = await _fetch_yfinance_data(yf_symbol, lookback_days)
+                    if df is not None and not df.empty and len(df) >= 5:
+                        results[display_name] = df
 
     elif market == "america":
         for display_name, yf_symbol in US_SECTOR_ETFS:
@@ -482,6 +483,7 @@ def _compute_betas(
             beta = round(float(cov / var), 3) if var > 0 else 0.0
             betas[name] = beta
         except Exception:
+            logger.debug("beta compute failed for %s", name, exc_info=True)
             betas[name] = 0.0
 
     return betas
@@ -530,6 +532,7 @@ def _compute_relative_strength(
                 "rs_3m": round(float(s_rs_3m - b_rs_3m), 2),
             }
         except Exception:
+            logger.debug("relative strength compute failed for %s", name, exc_info=True)
             rs_data[name] = {"rs_5d": 0.0, "rs_1m": 0.0, "rs_3m": 0.0}
 
     return rs_data
@@ -816,6 +819,7 @@ def _load_theme_membership(db_session=None) -> Tuple[Dict[str, Dict[str, Any]], 
             db_session = SessionLocal()
             close = True
         except Exception:
+            logger.warning("theme membership DB session unavailable", exc_info=True)
             return {}, {}
     try:
         themes = db_session.query(Theme).filter(Theme.is_active.is_(True)).all()
@@ -836,6 +840,7 @@ def _load_theme_membership(db_session=None) -> Tuple[Dict[str, Dict[str, Any]], 
         }
         return info, slug_to_members
     except Exception:
+        logger.warning("theme membership load failed", exc_info=True)
         return {}, {}
     finally:
         if close:
@@ -956,6 +961,10 @@ def _aggregate_theme_groups(
         items.sort(key=lambda g: g.change, reverse=True)
         return items
     except Exception:
+        # Fail-soft contract (see /sector/groups): empty groups, but logged —
+        # a silent [] here made aggregation bugs indistinguishable from an
+        # empty market.
+        logger.exception("theme group aggregation failed; returning empty groups")
         return []
 
 
@@ -1088,6 +1097,13 @@ async def get_group_performance(
         )
         return response_obj
     except Exception:
+        # Documented fail-soft: frontend falls back to its local list on an
+        # empty `groups`. The exception is logged so an upstream outage is
+        # observable server-side instead of looking like a quiet empty market.
+        logger.exception(
+            "sector groups fetch failed classify=%s period=%s market=%s; returning empty groups",
+            classify, period, market,
+        )
         return GroupPerformanceResponse(
             classify=classify,
             period=period,

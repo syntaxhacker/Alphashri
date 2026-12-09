@@ -12,7 +12,8 @@ import {
   type JSX,
   type Setter,
 } from "solid-js";
-import { Box, Group, Text, Button, Stack, Loader, ScrollArea, ToolbarRow } from "@/ui";
+import { ActionIcon, Box, CopyButton, Group, Text, Button, Stack, Loader, ScrollArea, ToolbarRow } from "@/ui";
+import { IconCheck, IconCopy } from "../common/Icons";
 import {
   IconRefresh,
   IconBellRinging,
@@ -30,14 +31,19 @@ import type { HeatmapStock } from "../../api/heatmap";
 import { subscribeToHolidays, isMarketOpenNow } from "../../state/holidays";
 import type { SectorResponse, SectorItem, StockMover } from "../../types/sector";
 import { CompactPanel } from "../common/compact";
-import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
+import { formatSectorPercentage as formatPercentage, clickOnSpace } from "./sectorUtils";
+import { displaySymbol } from "@/config/tvSymbols";
+import { chartHrefForSymbol } from "../common/symbolDockContext";
 import { detectSectorAlerts, detectIntervalMovers } from "./SectorHelpers";
 import type { SectorAlert, InternalStockMover } from "./SectorHelpers";
-import { SectorHeatmapView } from "./SectorHeatmapView";
+import { useMediaQuery } from "@/ui/hooks";
+import { SectorHeatmapView, sectorHeatmapDefaultSector } from "./SectorHeatmapView";
 import { SectorHeatmapControls } from "./SectorHeatmapContext";
 import { CompactToggle } from "./CompactToggle";
 import { SectorAlertsList } from "./SectorAlertsList";
 import { SymbolLink } from "../common/SymbolLink";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { useSymbolDock } from "../common/symbolDockContext";
 import type { ViewMode } from "./SectorHeatmapView";
 import {
@@ -117,6 +123,10 @@ function SectorAlertsCard(props: {
     const withChange = top.match(/([A-Za-z0-9&._-]+)\(/);
     return withChange?.[1] ?? (top.split(",")[0]?.trim() || null);
   };
+  const openSector = (sector: string) => {
+    const symbol = sectorSymbol(sector);
+    if (symbol) props.onSymbolClick(symbol);
+  };
 
   return (
     <CompactPanel
@@ -130,15 +140,16 @@ function SectorAlertsCard(props: {
         </Box>
       }
     >
-      <ScrollArea className="max-h-[200px] min-h-0 overflow-auto">
-        <SectorAlertsList
-          alerts={props.alerts}
-          onSectorClick={(sector) => {
-            const symbol = sectorSymbol(sector);
-            if (symbol) props.onSymbolClick(symbol);
-          }}
-        />
-      </ScrollArea>
+      {/* An empty list renders its message directly: a scrollport around two
+          lines still reserved a panel body and never collapsed. */}
+      <Show
+        when={props.alerts.length > 0}
+        fallback={<SectorAlertsList alerts={props.alerts} onSectorClick={openSector} />}
+      >
+        <ScrollArea className="max-h-[200px] min-h-0 overflow-auto">
+          <SectorAlertsList alerts={props.alerts} onSectorClick={openSector} />
+        </ScrollArea>
+      </Show>
     </CompactPanel>
   );
 }
@@ -160,19 +171,31 @@ function IntervalMoversCard(props: {
         </Box>
       }
     >
-      <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
-        <IntervalMoversTable
-          movers={props.intervalMovers}
-          market={props.market === "america" ? "usa" : "india"}
-          onSymbolClick={props.onSymbolClick}
-        />
-      </ScrollArea>
+      <Show
+        when={props.intervalMovers.length > 0}
+        fallback={
+          <IntervalMoversTable
+            movers={props.intervalMovers}
+            market={props.market === "america" ? "usa" : "india"}
+            onSymbolClick={props.onSymbolClick}
+          />
+        }
+      >
+        <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
+          <IntervalMoversTable
+            movers={props.intervalMovers}
+            market={props.market === "america" ? "usa" : "india"}
+            onSymbolClick={props.onSymbolClick}
+          />
+        </ScrollArea>
+      </Show>
     </CompactPanel>
   );
 }
 
 function TopStocksCard(props: {
   topStocks: StockMover[];
+  market: "india" | "america";
   onSymbolClick: (symbol: string) => void;
 }) {
   return (
@@ -203,18 +226,57 @@ function TopStocksCard(props: {
                 <Box
                   className="flex min-w-0 items-center gap-1.5 px-1 py-[2px]"
                 >
-                  <SymbolLink
-                    symbol={stock.symbol}
-                    inAppText
-                    tvLink={false}
-                    showChart={false}
-                    showOptions={false}
-                    size="xs"
-                    weight={600}
-                    testId={`sector-top-stock-${stock.symbol}`}
-                    onTextClick={(sym) => props.onSymbolClick(sym)}
-                    className="min-w-0"
-                  />
+                  <SymbolAvatar symbol={stock.symbol} logo={symbolLogoUrl(stock.symbol)} size={18} />
+                  {needsCanonicalLink(stock.symbol) ? (
+                    <Box className="flex min-w-0 items-center gap-[2px]">
+                      <Box
+                        component="a"
+                        href={chartHrefForSymbol(
+                          stock.symbol,
+                          props.market === "america" ? "usa" : undefined,
+                        )}
+                        data-testid={`sector-top-stock-${stock.symbol}`}
+                        onKeyDown={clickOnSpace}
+                        className="min-w-0 text-fin-text no-underline hover:text-fin-primary"
+                      >
+                        <Text truncate className="text-ui-micro font-semibold">
+                          {displaySymbol(stock.symbol)}
+                        </Text>
+                      </Box>
+                      <CopyButton value={displaySymbol(stock.symbol)}>
+                        {({ copied, copy }) => (
+                          <ActionIcon
+                            variant="subtle"
+                            color={copied ? "info" : "secondary"}
+                            size="xs"
+                            style={{ width: "16px", height: "16px", "min-height": "16px", padding: "0px" }}
+                            onClick={(event: MouseEvent) => {
+                              event.stopPropagation();
+                              copy();
+                            }}
+                            aria-label={`Copy ${displaySymbol(stock.symbol)}`}
+                            data-testid={`copy-symbol-${displaySymbol(stock.symbol)}`}
+                          >
+                            {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                          </ActionIcon>
+                        )}
+                      </CopyButton>
+                    </Box>
+                  ) : (
+                    <SymbolLink
+                      symbol={stock.symbol}
+                      inAppText
+                      tvLink={false}
+                      showChart={false}
+                      showOptions={false}
+                      showCopy
+                      size="xs"
+                      weight={600}
+                      testId={`sector-top-stock-${stock.symbol}`}
+                      onTextClick={(sym) => props.onSymbolClick(sym)}
+                      className="min-w-0"
+                    />
+                  )}
                   <Box className="flex-1" />
                   <Text c={stock.change >= 0 ? "success" : "error"} className="text-ui-micro tabular-nums font-mono">
                     {formatPercentage(stock.change)}
@@ -229,6 +291,13 @@ function TopStocksCard(props: {
   );
 }
 
+// Decorated feed symbols (NSE:RELIANCE, BRK.B) need a canonical chart href;
+// plain tickers render through the shared dock button.
+function needsCanonicalLink(symbol: string): boolean {
+  const raw = String(symbol ?? "").trim();
+  return displaySymbol(raw) !== raw || raw.includes(".");
+}
+
 /** Table mode keeps the three cards in one rail; visual mode splits them below the heatmap. */
 function AlertsAndMovers(props: {
   alerts: SectorAlert[];
@@ -241,7 +310,7 @@ function AlertsAndMovers(props: {
   return (
     <Stack
       spacing={0.5}
-      className="flex w-full min-w-0 items-stretch"
+      className="flex w-full min-w-0 items-stretch self-start"
     >
       <SectorAlertsCard
         alerts={props.alerts}
@@ -255,6 +324,7 @@ function AlertsAndMovers(props: {
       />
       <TopStocksCard
         topStocks={props.topStocks}
+        market={props.market}
         onSymbolClick={props.onSymbolClick}
       />
     </Stack>
@@ -284,12 +354,14 @@ function LoadingPanel() {
   );
 }
 
-function ErrorPanel(props: { error: string; onRetry: () => void }) {
+const SECTOR_DATA_ERROR_COPY = "Sector data is unavailable right now. Try again.";
+
+function ErrorPanel(props: { onRetry: () => void }) {
   return (
     <Box data-testid="sector-overview-error" role="alert">
       <CompactPanel
         title="Sector data unavailable"
-        description={props.error}
+        description={SECTOR_DATA_ERROR_COPY}
         className="flex min-h-0 flex-col"
         action={
           <Button variant="filled" color="error" size="sm" onClick={props.onRetry}>
@@ -370,7 +442,7 @@ function SectionShell(props: {
         </Text>
       </Box>
       <Show when={props.mounted} fallback={<SectionSkeleton id={props.id} />}>
-        <Box className={props.contentClass ?? ""}>{props.children}</Box>
+        <Box className={props.contentClass ?? ""} data-testid={`sector-section-${props.id}-content`}>{props.children}</Box>
       </Show>
     </section>
   );
@@ -393,6 +465,7 @@ function SectorPerformancePanel(props: {
 }) {
   return (
     <Box
+      data-testid="sector-performance-panel"
       className="flex flex-col overflow-hidden border border-fin-border rounded-[2px] min-w-0 min-h-[200px]"
     >
       <Box className="flex min-h-6 shrink-0 items-center justify-between gap-2 border-b border-fin-border px-2 py-0.5">
@@ -450,6 +523,7 @@ interface SectorHeatmapPanelProps {
   stocks: HeatmapStock[];
   metric: string;
   stockSectorFilter: string | null;
+  sectorPickerOpen: boolean;
   sectorOptions: { value: string; label: string }[];
   loading: boolean;
   error: string | null;
@@ -528,6 +602,9 @@ function HeatmapPanelBody(props: SectorHeatmapPanelProps & { height: string }) {
         loading={props.loading}
         error={props.error}
         onSymbolClick={props.onSymbolClick}
+        sectorFilter={props.stockSectorFilter}
+        onSectorFilterChange={props.onSectorFilterChange}
+        sectorPickerOpen={props.sectorPickerOpen}
       />
     </CompactPanel>
   );
@@ -543,6 +620,7 @@ function DashboardContent(props: {
   dashboardView: DashboardView;
   market: "india" | "america";
   stockSectorFilter: string | null;
+  sectorPickerOpen: boolean;
   sectorOptions: { value: string; label: string }[];
   heatmapLoading: boolean;
   heatmapError: string | null;
@@ -556,10 +634,12 @@ function DashboardContent(props: {
 
   return (
     <Box
+      data-testid="sector-dashboard-content"
       className="flex w-full min-w-0 flex-col gap-[2px] p-[2px]"
     >
       <Show when={props.dashboardView === "visual"} fallback={
         <Box
+          data-testid="sector-table-layout"
           className="grid w-full min-w-0 gap-[2px] grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,2.4fr)_minmax(320px,1fr)]"
         >
           <SectorPerformancePanel
@@ -589,6 +669,7 @@ function DashboardContent(props: {
             stocks={props.heatmapStocks}
             metric={props.heatmapMetric}
             stockSectorFilter={props.stockSectorFilter}
+            sectorPickerOpen={props.sectorPickerOpen}
             sectorOptions={props.sectorOptions}
             loading={props.heatmapLoading}
             error={props.heatmapError}
@@ -602,7 +683,7 @@ function DashboardContent(props: {
             data-testid="sector-visual-grid"
             className="grid w-full min-w-0 gap-[2px] grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
           >
-            <Stack spacing={0.5} className="flex w-full min-w-0 items-stretch">
+            <Stack spacing={0.5} className="flex w-full min-w-0 items-stretch self-start">
               <SectorAlertsCard
                 alerts={props.alerts}
                 sectors={data().sectors}
@@ -617,6 +698,7 @@ function DashboardContent(props: {
             <Box className="min-w-0 flex flex-col">
               <TopStocksCard
                 topStocks={topStocks()}
+                market={props.market}
                 onSymbolClick={props.onSymbolClick}
               />
             </Box>
@@ -735,9 +817,9 @@ function useSectorLoadData(state: SectorState) {
       );
       setData(res);
       return true;
-    } catch (err) {
+    } catch {
       if (controller.signal.aborted) return false;
-      setError(err instanceof Error ? err.message : "Failed to load sector data");
+      setError(SECTOR_DATA_ERROR_COPY);
       return true;
     } finally {
       if (requestAbort.current === controller) {
@@ -809,6 +891,7 @@ function SectorPageHeader(props: {
   return (
     <ToolbarRow
       gap={8}
+      wrap={false}
       data-testid="sector-header"
       style={{
         padding: "4px 12px",
@@ -817,7 +900,7 @@ function SectorPageHeader(props: {
         "flex-shrink": "0",
       }}
     >
-      <Text fw={700} className="text-ui-micro whitespace-nowrap">
+      <Text fw={700} className="text-ui-micro min-w-0 truncate">
         Sector Dashboard
       </Text>
       <Text c="dimmed" className="hidden whitespace-nowrap text-ui-micro xl:inline">
@@ -828,12 +911,12 @@ function SectorPageHeader(props: {
           c="warning"
           fw={700}
           title="Showing the last available session snapshot"
-          className="text-ui-micro whitespace-nowrap tracking-[0.4px]"
+          className="text-ui-micro whitespace-nowrap tracking-[0.4px] max-[639px]:hidden"
         >
           MARKET CLOSED
         </Text>
       </Show>
-      <Box className="mx-1 h-4 w-px shrink-0 bg-fin-border" />
+      <Box className="mx-1 hidden h-4 w-px shrink-0 bg-fin-border sm:block" />
       <CompactToggle
         testId="sector-market-selector"
         label="Market"
@@ -897,27 +980,33 @@ function SectorContextBar(props: {
   const declines = () => sectors().reduce((acc, s) => acc + s.declines, 0);
 
   return (
-    <ToolbarRow
-      gap={8}
+    <Box
       data-testid="sector-context-bar"
-      style={{ padding: "4px 12px", "min-height": "28px", "border-bottom": "1px solid var(--color-fin-border)", "flex-shrink": "0" }}
+      // Phone: a three-row block (one summary group per row) with the view
+      // toggle anchored to the first row. Seven wrapped lines put the toggle
+      // floating at mid-height. Desktop keeps the single inline strip.
+      className="flex flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-fin-border px-3 py-1 sm:items-center"
+      style={{ "min-height": "28px", "flex-shrink": "0" }}
     >
       <Show when={top() && bottom()}>
-        <Box data-testid="sector-summary-strip" className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <Box
+          data-testid="sector-summary-strip"
+          className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start items-baseline gap-y-0.5 sm:flex sm:flex-wrap sm:gap-x-3"
+        >
           <Box
             data-testid="sector-top-summary"
-            className="flex min-w-0 flex-wrap items-baseline gap-x-1"
+            className="flex min-w-0 flex-nowrap items-baseline gap-x-1"
           >
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Top Sector
             </Text>
             {/* Both ends of the strip carry the same fields. Hiding only the
-                top change made 390 read as an asymmetric pair; the name now
-                wraps instead of stealing the number's slot. */}
+                top change made 390 read as an asymmetric pair; one row per
+                group plus a truncating name keeps all three fields on it. */}
             <Text
               fw={700}
               c="success"
-              className="text-ui-micro min-w-0 break-words"
+              className="text-ui-micro min-w-0 max-[639px]:truncate break-words"
               title={top()!.sector}
               data-testid="sector-top-summary-name"
             >
@@ -928,28 +1017,37 @@ function SectorContextBar(props: {
               data-testid="sector-top-summary-change"
               className="text-ui-micro font-mono tabular-nums whitespace-nowrap"
             >
-              Avg Change: {formatPercentage(top()!.avg_change)}
+              <span class="max-[639px]:hidden">Avg Change: </span>
+              {formatPercentage(top()!.avg_change)}
             </Text>
           </Box>
-          <Box className="flex flex-wrap items-baseline gap-x-[6px]">
+          <Box
+            data-testid="sector-breadth-summary"
+            className="flex flex-nowrap items-baseline gap-x-[6px]"
+          >
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Market Breadth
             </Text>
-            <Text fw={700} c="success" className="text-ui-micro font-mono tabular-nums">
+            <Text fw={700} c="success" className="text-ui-micro font-mono tabular-nums" data-testid="sector-breadth-advances">
               {advances()} UP
             </Text>
-            <Text fw={700} c="error" className="text-ui-micro font-mono tabular-nums">
+            <Text fw={700} c="error" className="text-ui-micro font-mono tabular-nums" data-testid="sector-breadth-declines">
               {declines()} DOWN
             </Text>
           </Box>
           <Box
             data-testid="sector-bottom-summary"
-            className="flex min-w-0 flex-wrap items-baseline gap-x-1"
+            className="flex min-w-0 flex-nowrap items-baseline gap-x-1"
           >
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Weakest Sector
             </Text>
-            <Text fw={700} c="error" className="text-ui-micro min-w-0 break-words" title={bottom()!.sector}>
+            <Text
+              fw={700}
+              c="error"
+              className="text-ui-micro min-w-0 max-[639px]:truncate break-words"
+              title={bottom()!.sector}
+            >
               {bottom()!.sector}
             </Text>
             <Text
@@ -957,12 +1055,12 @@ function SectorContextBar(props: {
               data-testid="sector-bottom-summary-change"
               className="text-ui-micro font-mono tabular-nums whitespace-nowrap"
             >
-              Avg Change: {formatPercentage(bottom()!.avg_change)}
+              <span class="max-[639px]:hidden">Avg Change: </span>
+              {formatPercentage(bottom()!.avg_change)}
             </Text>
           </Box>
         </Box>
       </Show>
-      <Box className="flex-1" />
       <CompactToggle
         testId="sector-dashboard-view-toggle"
         label="Dashboard view"
@@ -973,7 +1071,7 @@ function SectorContextBar(props: {
         ]}
         onChange={(v) => props.onDashboardViewChange(v as DashboardView)}
       />
-    </ToolbarRow>
+    </Box>
   );
 }
 
@@ -990,6 +1088,7 @@ function DashboardSectionContent(props: {
   heatmapMetric: string;
   dashboardView: DashboardView;
   stockSectorFilter: string | null;
+  sectorPickerOpen: boolean;
   sectorOptions: { value: string; label: string }[];
   heatmapLoading: boolean;
   heatmapError: string | null;
@@ -1000,7 +1099,7 @@ function DashboardSectionContent(props: {
 }) {
   return (
     <Show when={!props.loading} fallback={<LoadingPanel />}>
-      <Show when={!props.error} fallback={<ErrorPanel error={props.error ?? ""} onRetry={() => props.loadData(props.market)} />}>
+      <Show when={!props.error} fallback={<ErrorPanel onRetry={() => props.loadData(props.market)} />}>
         <Show when={props.data && props.data.sectors.length > 0} fallback={<EmptyPanel />}>
           <DashboardContent
             data={props.data!}
@@ -1012,6 +1111,7 @@ function DashboardSectionContent(props: {
             dashboardView={props.dashboardView}
             market={props.market}
             stockSectorFilter={props.stockSectorFilter}
+            sectorPickerOpen={props.sectorPickerOpen}
             sectorOptions={props.sectorOptions}
             heatmapLoading={props.heatmapLoading}
             heatmapError={props.heatmapError}
@@ -1267,8 +1367,58 @@ export function SectorPage() {
       });
   });
 
+  // Decodable narrow default, owned here rather than in the heatmap view:
+  // the sparse-stock panel swap below remounts the view on every filter
+  // change, which would wipe view-local entry state and re-apply the
+  // default over an explicit "All sectors" choice. Entering narrow stock
+  // mode lands on the largest sector through the real filter signal (so
+  // the header select stays honest); explicitly selecting All while
+  // already narrow-stock opens the picker instead of the mosaic.
+  const compactHeatmap = useMediaQuery("(max-width: 900px)", undefined, { noSsr: true });
+  const [sectorPickerOpen, setSectorPickerOpen] = createSignal(false);
+  let pickerExplicit = false;
+  const setPickerExplicit = (value: boolean) => {
+    pickerExplicit = value;
+    setSectorPickerOpen(value);
+  };
+  let prevNarrowStock: boolean | undefined;
+  let prevFilter: string | null | undefined;
+  let entryPending = false;
+  createEffect(() => {
+    const narrowStock = compactHeatmap() && viewMode() === "stock";
+    const filter = stockSectorFilter();
+    const fallback = sectorHeatmapDefaultSector(state.data()?.sectors ?? []);
+    const entered = narrowStock && prevNarrowStock !== true;
+    if (entered) {
+      setPickerExplicit(false);
+      entryPending = filter == null;
+    }
+    if (prevNarrowStock === true && narrowStock && prevFilter != null && filter == null) {
+      setPickerExplicit(true);
+    }
+    if (filter != null) {
+      entryPending = false;
+      if (pickerExplicit) setPickerExplicit(false);
+    }
+    if (!narrowStock) {
+      entryPending = false;
+      if (pickerExplicit) setPickerExplicit(false);
+    }
+    prevNarrowStock = narrowStock;
+    prevFilter = filter;
+    if (entryPending && narrowStock && filter == null && fallback) {
+      entryPending = false;
+      setStockSectorFilter(fallback);
+    }
+  });
+
   const sectorOptions = createMemo(() => {
-    const unique = [...new Set(heatmapStocks().map((s) => s.sector).filter(Boolean))];
+    // Stock-derived names keep their current order; performance sectors are
+    // unioned in so the effective narrow default (and every picker sector)
+    // stays selectable after a filtered fetch replaces the stock list.
+    const fromStocks = heatmapStocks().map((s) => s.sector).filter(Boolean);
+    const fromData = (state.data()?.sectors ?? []).map((s) => s.sector).filter(Boolean);
+    const unique = [...new Set([...fromStocks, ...fromData])];
     return unique.map((s) => ({ value: s, label: s }));
   });
 
@@ -1315,6 +1465,7 @@ export function SectorPage() {
             heatmapMetric={heatmapMetric()}
             dashboardView={dashboardView()}
             stockSectorFilter={stockSectorFilter()}
+            sectorPickerOpen={sectorPickerOpen()}
             sectorOptions={sectorOptions()}
             heatmapLoading={heatmapLoading()}
             heatmapError={heatmapError()}

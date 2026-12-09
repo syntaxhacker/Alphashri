@@ -65,7 +65,48 @@ describe("Badge — status label", () => {
     expect(screen.getByTestId("os").style.backgroundColor).toBe("transparent");
     expect(screen.getByTestId("os").style.borderColor).toBe("var(--ui-badge-positive-main)");
     expect(screen.getByTestId("ls").style.backgroundColor).toBe("var(--ui-badge-positive-wash)");
-    expect(screen.getByTestId("ls").style.color).toBe(palette.TEXT);
+    expect(screen.getByTestId("ls").style.color).toBe("var(--ui-badge-positive-text)");
+  });
+
+  test("light named tones paint distinct per-tone inks, never palette.TEXT", () => {
+    const cases = [
+      ["primary", "primary"],
+      ["success", "positive"],
+      ["error", "negative"],
+      ["warning", "warning"],
+      ["info", "info"],
+      ["default", "muted"],
+    ] as const;
+    render(() => (
+      <>
+        {cases.map(([color]) => (
+          <Badge variant="light" color={color} data-testid={`lt-${color}`}>
+            t
+          </Badge>
+        ))}
+      </>
+    ));
+
+    const colors = cases.map(([color, tone]) => {
+      const el = screen.getByTestId(`lt-${color}`);
+      expect(el.style.color).toBe(`var(--ui-badge-${tone}-text)`);
+      expect(el.style.color).not.toBe(palette.TEXT);
+      return el.style.color;
+    });
+    // Tones must not collapse onto one ink (the regression: all were TEXT).
+    expect(new Set(colors).size).toBe(cases.length);
+  });
+
+  test("a raw light fill keeps the contrast-picked ink", () => {
+    render(() => (
+      <Badge variant="light" color={palette.PRIMARY} data-testid="b-raw-light">
+        raw
+      </Badge>
+    ));
+    const el = screen.getByTestId("b-raw-light");
+    const wash = palette.alpha(palette.PRIMARY, 0.12);
+    expect(el.style.backgroundColor).toBe(wash);
+    expect(el.style.color).toBe(pickTextColor(wash, palette.PRIMARY, palette.TEXT));
   });
 
   test("non-filled badge foreground stays the tone colour", () => {
@@ -253,6 +294,50 @@ describe("Badge — component token tier", () => {
       const el = container.firstElementChild as HTMLElement;
       expect(el.style.backgroundColor).toBe(color);
       expect(el.style.color).toBe(pickTextColor(color, palette.TEXT, palette.BG));
+    }
+  });
+});
+
+describe("Badge — tone and icon alignment", () => {
+  test("exposes the resolved semantic tone and variant", () => {
+    render(() => (
+      <>
+        <Badge color="success" data-testid="bt-ok">ok</Badge>
+        <Badge color="neutral" data-testid="bt-neutral">n</Badge>
+        <Badge variant="dot" data-testid="bt-dot">d</Badge>
+        <Badge data-testid="bt-default">x</Badge>
+      </>
+    ));
+    expect(screen.getByTestId("bt-ok")).toHaveAttribute("data-tone", "positive");
+    expect(screen.getByTestId("bt-neutral")).toHaveAttribute("data-tone", "muted");
+    expect(screen.getByTestId("bt-dot")).toHaveAttribute("data-variant", "dot");
+    expect(screen.getByTestId("bt-default")).toHaveAttribute("data-tone", "primary");
+    expect(screen.getByTestId("bt-default")).toHaveAttribute("data-variant", "light");
+  });
+
+  test("scales the icon gap with the badge height instead of one fixed gap", () => {
+    render(() => (
+      <>
+        <Badge size="xs" data-testid="gap-xs">x</Badge>
+        <Badge data-testid="gap-sm">s</Badge>
+        <Badge size="xl" data-testid="gap-xl">l</Badge>
+      </>
+    ));
+    expect(screen.getByTestId("gap-xs").style.gap).toBe("2px");
+    expect(screen.getByTestId("gap-sm").style.gap).toBe("4px");
+    expect(screen.getByTestId("gap-xl").style.gap).toBe("6px");
+  });
+
+  test("keeps icon slots on the text centre line", () => {
+    render(() => (
+      <Badge leftSection={<span>↑</span>} rightSection={<span>!</span>} data-testid="slots">
+        +2.4%
+      </Badge>
+    ));
+    const slots = Array.from(screen.getByTestId("slots").children) as HTMLElement[];
+    for (const slot of [slots[0], slots[slots.length - 1]]) {
+      expect(slot.className).toContain("items-center");
+      expect(slot.className).toContain("leading-none");
     }
   });
 });

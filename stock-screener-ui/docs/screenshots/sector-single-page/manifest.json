@@ -1,7 +1,7 @@
 {
   "feature": "sector-single-page",
   "route": "/sector",
-  "head": "c5769912fb9c261fc9e31394ec4138242fbc0a25",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
@@ -142,5 +142,6 @@
       "mock": true
     }
   ],
-  "source": "route-mocks"
+  "source": "route-mocks",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

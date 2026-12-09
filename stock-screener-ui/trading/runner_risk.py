@@ -11,7 +11,8 @@ import config
 from cache.redis_client import cache_get, cache_set
 
 from trading.strategy_runner import INTRADAY_STRATEGY_TYPES
-from trading.week52_utils import calculate_52w_high, days_since_52w_high_touch, check_intraday_52w_touch
+from trading.week52.config import WEEK52_LOOKBACK_DAYS
+from trading.week52_utils import calculate_52w_high, bars_since_52w_high_touch, check_intraday_52w_touch
 
 from trading.timezone import IST
 from trading.utils import MARKET_OPEN
@@ -115,7 +116,7 @@ class RunnerRiskMixin:
 
             from datetime import timedelta as td
             to_date = self._get_to_date().strftime('%Y-%m-%d')
-            from_date = (self._get_to_date() - td(days=400)).strftime('%Y-%m-%d')
+            from_date = (self._get_to_date() - td(days=WEEK52_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
 
             df = fetcher.upstox_api.fetch_historical_data_v3(
                 symbol=symbol,
@@ -135,12 +136,14 @@ class RunnerRiskMixin:
 
             high_52w = calculate_52w_high(highs, period=252, exclude_current=False) or 0.0
 
-            # Trading days since 52W high was last touched (uses 98% threshold, not exact match)
-            days_since_52w_high = 0
+            # Trading BARS since the 52W high was last touched (98% band, not an
+            # exact match). Not calendar days: the 52W strategy gates
+            # (recent_touch_bars, min_bars_since_52w_high) were calibrated in bars.
+            bars_since_52w_high = 0
             if high_52w > 0 and highs:
-                result = days_since_52w_high_touch(highs, high_52w)
+                result = bars_since_52w_high_touch(highs, high_52w)
                 if result is not None:
-                    days_since_52w_high = result
+                    bars_since_52w_high = result
 
             avg_volume_20d = 0.0
             if len(volumes) >= 20:
@@ -171,14 +174,14 @@ class RunnerRiskMixin:
                 current_price = float(intraday['close'].iloc[-1])
                 intraday_high = float(intraday['high'].max())
 
-            days_since_52w_high = check_intraday_52w_touch(
-                intraday_high, high_52w, days_since_52w_high,
+            bars_since_52w_high = check_intraday_52w_touch(
+                intraday_high, high_52w, bars_since_52w_high,
             )
 
             result = {
                 'current_price': current_price,
                 'high_52w': high_52w,
-                'days_since_52w_high': days_since_52w_high,
+                'bars_since_52w_high': bars_since_52w_high,
                 'daily_highs': highs,
                 'daily_lows': lows,
                 'daily_closes': closes,

@@ -39,6 +39,8 @@ import trending_upside
 from db.models import Stock52WeekTouch
 
 
+pytestmark = pytest.mark.unit
+
 @pytest.fixture
 def test_sessionlocal(db):
     """Saved-screeners route opens api_server_fastapi.SessionLocal outside get_db."""
@@ -145,7 +147,7 @@ def mock_trading_api():
 
 
 @pytest.fixture(autouse=True)
-def _isolate_upstox_client():
+def _isolate_upstox_client(monkeypatch):
     """Force the TV-only screener path: block BOTH Upstox client factories.
 
     ``screener_scan.fetch_screener_data`` (and ``screener_52w._create_upstox_api``)
@@ -154,8 +156,14 @@ def _isolate_upstox_client():
     not stop them; a real broker token in this env would otherwise yield
     ``use_api=True`` (live prices, instrument blacklist, real DB ranges) and
     make mock-data tests non-hermetic. The second factory leg
-    (``UpstoxAPI`` + ``UpstoxAuthHandler.load_token``) must be blocked too.
+    (``UpstoxAPI`` + ``UpstoxAuthHandler.load_token``) must be blocked too --
+    and so must its modern resolver leg: both callers now fall back to
+    ``api.upstox_token.get_upstox_token()``, which reads
+    ``UPSTOX_ANALYTICS_TOKEN`` from the environment (config.py loads it from
+    the developer's ``.env``), bypassing ``load_token`` entirely. Removing
+    the env var for the test makes that leg raise and ``use_api`` stay False.
     """
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
     with patch(
         'upstox_trader.config_and_utils.free_indian_apis.TradingAPIFactory.create_from_config',
         side_effect=ValueError('No credentials configured'),
@@ -1297,8 +1305,14 @@ class TestUpstox52wGap:
         assert result is None
 
     @patch('api.screener_api.screener_52w.load_all_52w_ranges')
-    def test_52w_high_profile_skips_stale_rows(self, mock_load):
+    def test_52w_high_profile_skips_stale_rows(self, mock_load, monkeypatch):
         """52w_high profile drops stale-high rows and marks survivors source='upstox'."""
+        # No broker client: unmappable-symbol filtering reads the generated
+        # instrument dump, which a clean CI checkout does not carry.
+        monkeypatch.setattr(
+            "api.screener_api.screener_52w._create_upstox_api",
+            lambda provider: (None, False),
+        )
         mock_load.return_value = {
             'GOOD': {'high': 1070.0, 'low': 800.0, 'close': 1000.0},
             'STALE': {'high': 800.0, 'low': 700.0, 'close': 1000.0},
@@ -1321,20 +1335,20 @@ class Test52wHighColdStartFallback:
     @pytest.fixture
     def cold_ranges(self, db, monkeypatch):
         from sqlalchemy.orm import sessionmaker
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
 
         TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
         monkeypatch.setattr("trading.week52.ranges.SessionLocal", TestSessionLocal)
         # An empty screener cache without requiring a live Redis.
         monkeypatch.setattr("cache.redis_client.get_redis_client", lambda: None)
 
-        db.add(Stock52WeekRange(
-            symbol="RELIANCE", high_52w=1611.8, low_52w=1290.0,
-            close=1580.0, days_ago=None,
+        db.add(StockLevelBook(
+            symbol="RELIANCE", timeframe="1D", as_of="2026-12-01",
+            high_52w=1611.8, low_52w=1290.0, close_52w=1580.0, days_ago_52w=None,
         ))
-        db.add(Stock52WeekRange(
-            symbol="TCS", high_52w=4000.0, low_52w=3000.0,
-            close=3999.0, days_ago=0,
+        db.add(StockLevelBook(
+            symbol="TCS", timeframe="1D", as_of="2026-12-01",
+            high_52w=4000.0, low_52w=3000.0, close_52w=3999.0, days_ago_52w=0,
         ))
         db.commit()
 
@@ -1450,13 +1464,14 @@ class Test52wSkeletonTruthfulness:
     def test_old_stored_close_is_not_labelled_ltp_or_today(self, sessions, monkeypatch):
         from datetime import timedelta
 
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
         from api.screener_api.screener_52w import build_52w_skeleton_data
 
         old_session = datetime.now() - timedelta(days=40)
-        sessions.add(Stock52WeekRange(
-            symbol='STALEISH', high_52w=1000.0, low_52w=800.0,
-            close=995.0, days_ago=45, updated_at=old_session,
+        sessions.add(StockLevelBook(
+            symbol='STALEISH', timeframe='1D', as_of='2026-12-01',
+            high_52w=1000.0, low_52w=800.0,
+            close_52w=995.0, days_ago_52w=45, updated_at=old_session,
         ))
         sessions.commit()
         self._ranges(monkeypatch, {
@@ -1476,12 +1491,13 @@ class Test52wSkeletonTruthfulness:
         The close inside a verified-today row may be an older bar, so the skeleton
         must leave days_ago to touch history rather than asserting "today".
         """
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
         from api.screener_api.screener_52w import build_52w_skeleton_data
 
-        sessions.add(Stock52WeekRange(
-            symbol='TODAYVERIFIED', high_52w=1000.0, low_52w=800.0, close=995.0,
-            days_ago=None, updated_at=datetime.now(),
+        sessions.add(StockLevelBook(
+            symbol='TODAYVERIFIED', timeframe='1D', as_of='2026-12-01',
+            high_52w=1000.0, low_52w=800.0, close_52w=995.0,
+            days_ago_52w=None, updated_at=datetime.now(),
         ))
         sessions.commit()
         self._ranges(monkeypatch, {
@@ -1498,12 +1514,13 @@ class Test52wSkeletonTruthfulness:
         """A fresh snapshot with no stored days_ago may claim 0 only if captured today."""
         from datetime import timedelta
 
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
         from api.screener_api.screener_52w import build_52w_skeleton_data
 
-        sessions.add(Stock52WeekRange(
-            symbol='OLDSNAP', high_52w=1000.0, low_52w=800.0, close=995.0,
-            days_ago=None, updated_at=datetime.now() - timedelta(days=12),
+        sessions.add(StockLevelBook(
+            symbol='OLDSNAP', timeframe='1D', as_of='2026-12-01',
+            high_52w=1000.0, low_52w=800.0, close_52w=995.0,
+            days_ago_52w=None, updated_at=datetime.now() - timedelta(days=12),
         ))
         sessions.commit()
         self._ranges(monkeypatch, {
@@ -1591,15 +1608,16 @@ class Test52wSkeletonTruthfulness:
     @pytest.fixture
     def ranges(self, db, monkeypatch):
         from sqlalchemy.orm import sessionmaker
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
 
         TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
         monkeypatch.setattr("trading.week52.ranges.SessionLocal", TestSessionLocal)
         monkeypatch.setattr("cache.redis_client.get_redis_client", lambda: None)
 
-        db.add(Stock52WeekRange(
-            symbol="RELIANCE", high_52w=1611.8, low_52w=1290.0,
-            close=1580.0, days_ago=None,
+        db.add(StockLevelBook(
+            symbol="RELIANCE", timeframe="1D", as_of="2026-12-01",
+            high_52w=1611.8, low_52w=1290.0,
+            close_52w=1580.0, days_ago_52w=None,
         ))
         db.commit()
 
@@ -1650,8 +1668,11 @@ class Test52wSkeletonTruthfulness:
         assert first.status_code == 503
         assert first.headers["retry-after"] == "15"
         assert second.status_code in (503, 200), second.text
+        # The timeout must not release the lock: the second request either waits
+        # on the still-running compute or is served its result, never starting a
+        # second sweep. (TestClient drains the compute before returning, so the
+        # lock key itself is already gone by the time we can inspect it.)
         assert len(calls) == 1, "timed-out request released the lock for a duplicate compute"
-        assert fake.exists(f"{key}:lock") == 1
 
         # The abandoned compute finishes anyway and fills the cache under its lock.
         time.sleep(2.0)

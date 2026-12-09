@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
@@ -17,6 +17,8 @@ from api.chart_patterns import router
 from chart_patterns import store
 from chart_patterns import watch as watch_mod
 from chart_patterns.tags import tags_for
+
+pytestmark = pytest.mark.unit
 
 
 
@@ -421,96 +423,76 @@ def test_tape_fallback_total_failure_stays_armed(monkeypatch):
         watch_mod._TAPE_CACHE.clear()
 
 
-def test_ltp_skips_doomed_call_when_token_expired(monkeypatch):
-    """A DB token older than its TTL skips the LTP HTTP call entirely."""
-    from datetime import datetime, timedelta, timezone
-
-    import db.models as models
-
-    stale = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+def test_token_reads_only_the_analytics_env(monkeypatch):
+    """The watch resolver has no OAuth DB/file/env fallback."""
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "legacy_should_be_ignored")
     monkeypatch.setattr(
-        models, "get_shared_broker_token",
-        lambda name: {"access_token": "OLD", "token_timestamp": stale},
+        "db.models.get_shared_broker_token",
+        lambda name: {"access_token": "db_should_be_ignored"},
     )
-    assert watch_mod._upstox_token_expired() is True
+    with pytest.raises(HTTPException) as exc:
+        watch_mod._token()
+    assert exc.value.status_code == 503
 
-    import requests
-
-    def boom(*args, **kwargs):
-        raise AssertionError("LTP must not be called with an expired token")
-
-    monkeypatch.setattr(requests, "get", boom)
-    assert watch_mod._ltp_prices(["AAA"]) == {}
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", " analytics_token ")
+    assert watch_mod._token() == "analytics_token"
 
 
-def test_ltp_401_refreshes_token_and_retries(monkeypatch):
-    """HTTP 401 triggers one refresh attempt; the failed batch is retried
-    with the new token instead of falling back to per-symbol tape fetches."""
-    import sys
-    import types
-    from datetime import datetime, timezone
+def test_legacy_oauth_refresh_helpers_are_gone():
+    for name in ("_broker_token_data", "_upstox_token_expired", "_try_refresh_upstox_token"):
+        assert not hasattr(watch_mod, name)
 
-    import db.models as models
 
-    fresh_ts = datetime.now(timezone.utc).isoformat()
-    monkeypatch.setattr(
-        models, "get_shared_broker_token",
-        lambda name: {
-            "access_token": "OLD",
-            "token_timestamp": fresh_ts,
-            "refresh_token": "RT",
-        },
-    )
-    assert watch_mod._upstox_token_expired() is False
+def test_ltp_uses_the_analytics_token_once(monkeypatch):
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics_token")
     monkeypatch.setattr(
         watch_mod, "_instrument_keys", lambda symbols: {s: f"KEY:{s}" for s in symbols}
     )
-
-    fake_mod = types.ModuleType("upstox_auth_refresh")
-    seen: dict = {}
-
-    def fake_refresh(refresh_token=None):
-        seen["refresh_token"] = refresh_token
-        return "NEW"
-
-    fake_mod.refresh_access_token = fake_refresh
-    monkeypatch.setitem(sys.modules, "upstox_auth_refresh", fake_mod)
 
     import requests
 
     used: list = []
 
     class _Resp:
-        def __init__(self, status, payload=None):
-            self.status_code = status
-            self._payload = payload or {}
+        status_code = 200
 
         def json(self):
-            return {"data": self._payload}
+            return {"data": {"KEY:AAA": {"last_price": 111.0}}}
 
     def fake_get(url, params=None, headers=None, timeout=None):
         used.append(headers["Authorization"])
-        if headers["Authorization"] == "Bearer OLD":
-            return _Resp(401)
-        return _Resp(200, {"KEY:AAA": {"last_price": 111.0}})
+        return _Resp()
 
     monkeypatch.setattr(requests, "get", fake_get)
     assert watch_mod._ltp_prices(["AAA"]) == {"AAA": 111.0}
-    assert used == ["Bearer OLD", "Bearer NEW"]
-    assert seen["refresh_token"] == "RT"
+    assert used == ["Bearer analytics_token"]
 
 
-def test_try_refresh_returns_none_without_helper(monkeypatch):
-    """No refresh module importable and no stored refresh token → ``None``,
-    never raises (callers fall back to the tape)."""
-    import sys
+def test_ltp_401_returns_empty_without_refresh(monkeypatch):
+    """A rejected token ends the batch; there is no OAuth refresh to retry."""
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics_token")
+    monkeypatch.setattr(
+        watch_mod, "_instrument_keys", lambda symbols: {s: f"KEY:{s}" for s in symbols}
+    )
 
-    import db.models as models
+    import requests
 
-    monkeypatch.setattr(models, "get_shared_broker_token", lambda name: None)
-    monkeypatch.delitem(sys.modules, "upstox_auth_refresh", raising=False)
-    monkeypatch.delitem(sys.modules, "upstox_auth", raising=False)
-    assert watch_mod._try_refresh_upstox_token() is None
+    used: list = []
+
+    class _Resp:
+        status_code = 401
+
+        def json(self):
+            return {"data": {}}
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        used.append(headers["Authorization"])
+        return _Resp()
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    assert watch_mod._ltp_prices(["AAA"]) == {}
+    assert used == ["Bearer analytics_token"]
 
 
 def test_live_honours_min_rel_volume(mock_quotes):
@@ -659,7 +641,7 @@ def _near52w_frame(n=30, start=90.0, step=0.3, vol_start=1000.0, vol_step=100.0)
 def _recording_near52w_fetch(calls):
     """Fetch seam that records requested symbols and serves a rising frame."""
 
-    def fake_fetch(sym, tf):
+    def fake_fetch(sym, tf, **kwargs):
         calls.append(sym)
         return _near52w_frame()
 
@@ -699,8 +681,8 @@ def test_near52w_row_fields():
     assert row["updown"] == pytest.approx(34500.0)  # all 10 up, no down volume
     assert row["vol_ratio"] == pytest.approx(3700.0 / 2950.0)
     assert row["rising_lows"] is True
-    assert row["base_days"] == 0
-    assert row["range_pct"] == 0
+    assert row["base_days"] is None
+    assert row["range_pct"] is None
     assert row["status"] == ""
     assert row["confidence"] == 0
 
@@ -711,6 +693,22 @@ def test_near52w_row_short_frame_skipped():
     assert watch_mod._near52w_row("AAA", None) is None
     assert watch_mod._near52w_row("AAA", pd.DataFrame()) is None
     assert watch_mod._near52w_row("AAA", _near52w_frame(n=10)) is None
+
+
+def test_near52w_daily_fetch_has_zero_session_lag(monkeypatch):
+    """Armed rows screen the latest close; a lagged cache misclassifies them."""
+    import chart_patterns.candles as candles
+
+    seen: dict = {}
+
+    def fake_fetch(sym, tf, **kwargs):
+        seen.update(kwargs)
+        return _near52w_frame()
+
+    monkeypatch.setattr(candles, "fetch_for_timeframe", fake_fetch)
+    row = watch_mod._near52w_fetch_detect("AAA")
+    assert row is not None
+    assert seen.get("max_lag_sessions") == 0
 
 
 def test_near52w_row_latest_bar_equals_prior_high():
@@ -908,7 +906,7 @@ def test_near52w_arm_filter_gap_or_touched(monkeypatch, near52w_env):
     from chart_patterns import universes
 
     monkeypatch.setattr(universes, "get_universe", lambda uid: list(frames))
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: frames[sym])
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: frames[sym])
 
     rows = watch_mod.arm("near_52w", universe="nifty500")
     assert sorted(r["symbol"] for r in rows) == ["DIP", "NEAR"]
@@ -947,11 +945,11 @@ def test_near52w_arm_cache_reused_and_session_invalidates(monkeypatch, near52w_e
     assert calls == ["AAA", "AAA"]  # new session: recomputed
     assert len(list((near52w_env / "watch").glob("*.pkl"))) == 1  # old session pruned
 
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: None)
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: None)
     monkeypatch.setattr(watch_mod, "_near52w_session", lambda: "2026-10-02")
     assert watch_mod.arm("near_52w", universe="nifty500") == []
 
-    def _boom(sym, tf):
+    def _boom(sym, tf, **kwargs):
         raise RuntimeError("tape down")
 
     monkeypatch.setattr(candles, "fetch_for_timeframe", _boom)
@@ -962,7 +960,7 @@ def test_near52w_arm_cache_reused_and_session_invalidates(monkeypatch, near52w_e
 def test_near52w_arm_symbol_scope_and_unknown_universe(monkeypatch, near52w_env):
     from chart_patterns import candles
 
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: _near52w_frame())
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: _near52w_frame())
     rows = watch_mod.arm("near_52w", symbol="aaa")
     assert [r["symbol"] for r in rows] == ["AAA"]
     assert watch_mod.arm("near_52w") == []
@@ -1013,7 +1011,7 @@ def test_watch_near52w_contract(cp_client, mock_quotes, monkeypatch, tmp_path):
     monkeypatch.setattr(watch_mod, "_NEAR52W_CACHE_DIR", tmp_path / "watch")
     monkeypatch.setattr(watch_mod, "_near52w_session", lambda: "2026-09-30")
     monkeypatch.setattr(universes, "get_universe", lambda uid: ["AAA"])
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: _near52w_frame())
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: _near52w_frame())
     mock_quotes["AAA"] = (105.0, 2.0)
 
     resp = cp_client.get("/api/chart-patterns/watch?setup=near_52w&universe=nifty500")
@@ -1086,7 +1084,7 @@ def test_near52w_arm_passes_use_processes_through(monkeypatch, near52w_env):
     from chart_patterns import candles, universes
 
     monkeypatch.setattr(universes, "get_universe", lambda uid: ["AAA"])
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: _near52w_frame())
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: _near52w_frame())
 
     seen: dict = {}
     real = watch_mod.run_symbols
@@ -1253,3 +1251,131 @@ def test_live_vol_adj_none_stays_armed(mock_quotes, monkeypatch):
     (row,) = watch_mod.live([_row("AAA")])
     assert row["vol_adj"] is None
     assert row["state"] == "armed"
+
+
+# ---------------------------------------------------------------------------
+# Cycle-2 audit: P1-4 snapshot param gate + rank parity, P2-4 finite trigger,
+# P2-13 watch Query bounds.
+# ---------------------------------------------------------------------------
+
+def _snap_payload(items, min_rel_volume=0.7):
+    return {
+        "setup": "breakout", "min_rel_volume": min_rel_volume,
+        "updated_at": "2026-12-07T10:00:00+05:30", "items": items,
+    }
+
+
+def test_watch_snapshot_bypassed_on_relvol_mismatch(cp_client, monkeypatch):
+    snap_row = {**_row("SNAP"), "ltp": 999.0, "state": "triggered",
+                "pct_to_trigger": 1.0, "rel_volume": 0.7, "vol_adj": 0.7, "tags": []}
+    monkeypatch.setattr(
+        watch_mod, "get_snapshot",
+        lambda *a, **k: _snap_payload([snap_row], min_rel_volume=0.7),
+    )
+    arm_calls: list = []
+
+    def fake_arm(setup_id, **kw):
+        arm_calls.append((setup_id, kw))
+        return [_row("LIVE")]
+
+    monkeypatch.setattr(watch_mod, "arm", fake_arm)
+    monkeypatch.setattr(
+        watch_mod, "live",
+        lambda rows, min_rel_volume=0.7: [
+            {**r, "ltp": 100.0, "state": "armed", "pct_to_trigger": 3.0,
+             "rel_volume": None, "vol_adj": None, "tags": []} for r in rows
+        ],
+    )
+
+    resp = cp_client.get("/api/chart-patterns/watch", params={
+        "setup": "breakout", "min_rel_volume": 2.0,
+    })
+
+    assert resp.status_code == 200
+    assert arm_calls, "relvol mismatch must fall through to the live arm path"
+    assert [i["symbol"] for i in resp.json()["items"]] == ["LIVE"]
+
+
+def test_watch_snapshot_bypassed_on_base_or_range_override(cp_client, monkeypatch):
+    monkeypatch.setattr(
+        watch_mod, "get_snapshot",
+        lambda *a, **k: _snap_payload([{**_row("SNAP"), "state": "armed", "pct_to_trigger": 1.0}]),
+    )
+    arm_calls: list = []
+    monkeypatch.setattr(watch_mod, "arm", lambda sid, **kw: arm_calls.append(kw) or [_row("LIVE")])
+    monkeypatch.setattr(
+        watch_mod, "live",
+        lambda rows, min_rel_volume=0.7: [
+            {**r, "state": "armed", "pct_to_trigger": 1.0} for r in rows
+        ],
+    )
+
+    resp = cp_client.get("/api/chart-patterns/watch", params={
+        "setup": "breakout", "min_base_days": 90,
+    })
+    assert resp.status_code == 200
+    assert arm_calls and arm_calls[-1].get("min_base_days") == 90
+    assert [i["symbol"] for i in resp.json()["items"]] == ["LIVE"]
+
+    arm_calls.clear()
+    resp = cp_client.get("/api/chart-patterns/watch", params={
+        "setup": "near_52w", "max_range_pct": 3.0,
+    })
+    assert resp.status_code == 200
+    assert arm_calls, "near_52w max_range_pct override must bypass the snapshot"
+
+
+def test_watch_snapshot_items_sorted_by_live_rank(cp_client, monkeypatch):
+    rows = [
+        {**_row("FAR"), "state": "armed", "pct_to_trigger": 9.0},
+        {**_row("HIT"), "state": "triggered", "pct_to_trigger": 8.0},
+        {**_row("NEAR"), "state": "armed", "pct_to_trigger": 1.0},
+        {**_row("DEAD"), "state": "invalidated", "pct_to_trigger": 0.1},
+    ]
+    monkeypatch.setattr(watch_mod, "get_snapshot", lambda *a, **k: _snap_payload(rows))
+
+    def boom(*a, **k):
+        raise AssertionError("snapshot hit must not arm/live")
+
+    monkeypatch.setattr(watch_mod, "arm", boom)
+    monkeypatch.setattr(watch_mod, "live", boom)
+
+    resp = cp_client.get("/api/chart-patterns/watch", params={"setup": "breakout"})
+
+    assert resp.status_code == 200
+    assert [i["symbol"] for i in resp.json()["items"]] == ["HIT", "NEAR", "FAR", "DEAD"]
+
+
+def test_live_requires_finite_positive_trigger(mock_quotes):
+    mock_quotes["AAA"] = (110.0, 2.0)
+    mock_quotes["BBB"] = (110.0, 2.0)
+    mock_quotes["CCC"] = (110.0, 2.0)
+    mock_quotes["DDD"] = (110.0, 2.0)
+    rows = watch_mod.live([
+        _row("AAA", trigger=0.0),
+        _row("BBB", trigger=-5.0),
+        _row("CCC", trigger=float("inf")),
+        _row("DDD", trigger=float("nan")),
+    ])
+    assert [r["state"] for r in rows] == ["armed"] * 4
+
+
+def test_arm_excludes_non_positive_trigger(cp_store):
+    _seed(hits=[
+        _hit("ZERO", breakout_level=0.0),
+        _hit("NEG", breakout_level=-10.0),
+        _hit("GOOD"),
+    ])
+
+    rows = watch_mod.arm("breakout")
+
+    assert [r["symbol"] for r in rows] == ["GOOD"]
+
+
+@pytest.mark.parametrize("param", ["min_rel_volume=-1", "max_range_pct=-5", "min_base_days=-1"])
+def test_watch_negative_params_rejected(cp_client, param):
+    key, value = param.split("=")
+    resp = cp_client.get("/api/chart-patterns/watch", params={"setup": "breakout", key: value})
+    assert resp.status_code == 422
+    resp = cp_client.get("/api/chart-patterns/watch/stream", params={"setup": "breakout", key: value})
+    assert resp.status_code == 422

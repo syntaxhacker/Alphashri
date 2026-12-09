@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { setupApiMocks, loginAsTestUser } from "../mocks/apiResponses";
+import { setupApiMocks, loginAsTestUser, testUser } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
 /**
@@ -36,7 +36,7 @@ const mockPatterns = {
   families: [
     { id: "reversal", label: "Reversal" },
     { id: "continuation", label: "Continuation" },
-    { id: "curve_cup", label: "Curve / Cup" },
+    { id: "curve_cup", label: "Curve & Cup" },
   ],
   patterns: [
     { pattern_id: "falling_wedge", name: "Falling Wedge", family: "reversal", direction: "bullish", description: "Converging down trendlines, bullish resolution." },
@@ -1117,5 +1117,256 @@ test.describe("Chart Patterns page", () => {
 
     await expect(page.locator('[data-testid="patterns-stat-scanned"]')).toHaveText(/12 \/ 49/);
     await expect(page.locator('[data-testid="patterns-stat-last_scan"]')).toHaveText(/running…/);
+  });
+});
+
+/**
+ * The desktop results surface must own vertical scrolling for every view. The
+ * table used to render past the viewport with `document.scrollHeight ===
+ * clientHeight`, so rows below the fold were unreachable.
+ */
+const SCROLL_RESULT_COUNT = 48;
+const SCROLL_TF_IDS = ["1m", "5m", "10m", "15m", "30m", "1h", "3h", "4h", "1D", "1W", "1M"];
+const SCROLL_TF_QS = SCROLL_TF_IDS.map((tf) => `tf=${tf}`).join("&");
+
+function scrollHits(): Hit[] {
+  const base = allHits[0];
+  return Array.from({ length: SCROLL_RESULT_COUNT }, (_, i) => {
+    const price = 100 + i * 7.5;
+    return {
+      ...base,
+      id: 9000 + i,
+      symbol: i === SCROLL_RESULT_COUNT - 1 ? "JIOFIN" : `SCROLL${String(i + 1).padStart(2, "0")}`,
+      name: `Scroll Fixture ${i + 1}`,
+      confidence: 95 - (i % 40),
+      last_close: price + 4,
+      day_change_pct: i % 2 === 0 ? 1.25 : -0.75,
+      start_price: price,
+      end_price: price + 4,
+      breakout_level: price + 5,
+      target: price + 12,
+      stop: price - 3,
+    };
+  });
+}
+
+const scrollSummary = {
+  ...summary,
+  patterns: SCROLL_RESULT_COUNT,
+  in_view: SCROLL_RESULT_COUNT,
+  confirmed: SCROLL_RESULT_COUNT,
+  bullish: SCROLL_RESULT_COUNT,
+  bearish: 0,
+};
+
+function scrollJson(body: unknown) {
+  return {
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  };
+}
+
+/**
+ * Host-agnostic chart-pattern mocks (the dev server may proxy `/api` from
+ * localhost:5173 or point at localhost:8765). Registered after the shared
+ * helpers so they win for this describe.
+ */
+async function setupScrollPatternMocks(page: Page): Promise<void> {
+  const items = scrollHits();
+  await page.route(/\/api\/auth\/me(\?|$)/, (route) => route.fulfill(scrollJson(testUser)));
+  await page.route(/\/api\/chart-patterns\/timeframes/, (route) =>
+    route.fulfill(
+      scrollJson({
+        timeframes: SCROLL_TF_IDS.map((id, index) => ({
+          id,
+          label: id,
+          minutes: (index + 1) * 5,
+          native: `minutes/${(index + 1) * 5}`,
+          source_tf: null,
+          max_lookback_days: 730,
+          min_bars: 60,
+        })),
+      }),
+    ),
+  );
+  await page.route(/\/api\/chart-patterns\/universes/, (route) =>
+    route.fulfill(scrollJson(mockUniverses)),
+  );
+  await page.route(/\/api\/chart-patterns\/patterns/, (route) =>
+    route.fulfill(scrollJson(mockPatterns)),
+  );
+  await page.route(/\/api\/chart-patterns\/summary/, (route) =>
+    route.fulfill(scrollJson(scrollSummary)),
+  );
+  await page.route(/\/api\/chart-patterns\/jobs/, (route) =>
+    route.fulfill(scrollJson({ jobs: [] })),
+  );
+  await page.route(/\/api\/chart-patterns\/results/, (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/stream")) {
+      return route.abort();
+    }
+    return route.fulfill(
+      scrollJson({
+        items,
+        total: items.length,
+        summary: scrollSummary,
+        data_through: scrollSummary.data_through,
+      }),
+    );
+  });
+  await page.route(/\/api\/chart-patterns\/matrix/, (route) =>
+    route.fulfill(
+      scrollJson({
+        universe: "nifty500",
+        timeframes: SCROLL_TF_IDS,
+        data_through: scrollSummary.data_through,
+        rows: items.map((hit) => ({
+          symbol: hit.symbol,
+          name: hit.name,
+          ltp: hit.last_close,
+          day_change_pct: hit.day_change_pct,
+          timeframes: Object.fromEntries(
+            SCROLL_TF_IDS.map((tf) => [
+              tf,
+              {
+                direction: hit.direction,
+                status: hit.status,
+                count: 1,
+                confidence: hit.confidence,
+                patterns: [hit.pattern_name],
+                best_id: hit.id,
+              },
+            ]),
+          ),
+          hits: [hit],
+          best: hit,
+          hit_count: 1,
+        })),
+      }),
+    ),
+  );
+  await page.route(/\/api\/chart-patterns\/market-status/, (route) =>
+    route.fulfill(scrollJson({ open: false, holiday: false })),
+  );
+  await page.route(/\/api\/chart-patterns\/watch\/setups/, (route) =>
+    route.fulfill(scrollJson({ setups: [] })),
+  );
+  await page.route(/\/api\/chart-patterns\/watch/, (route) =>
+    route.fulfill(scrollJson({ items: [], total: 0 })),
+  );
+}
+
+async function expectVerticalOverflow(region: Locator): Promise<void> {
+  await expect(region).toBeVisible();
+  expect(
+    await region.evaluate((el) => getComputedStyle(el).overflowY),
+  ).toBe("auto");
+  await expect
+    .poll(
+      async () =>
+        region.evaluate((el) => el.scrollHeight > el.clientHeight + 1),
+      { message: "region must expose vertical overflow", timeout: 10_000 },
+    )
+    .toBe(true);
+}
+
+async function scrollToLastRow(region: Locator, rows: Locator): Promise<void> {
+  await region.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect
+    .poll(async () => region.evaluate((el) => el.scrollTop), { timeout: 10_000 })
+    .toBeGreaterThan(0);
+  await expect(rows.last()).toBeInViewport();
+}
+
+async function expectNoPageScroll(page: Page): Promise<void> {
+  const metrics = await page.evaluate(() => ({
+    viewport: window.innerHeight,
+    document: document.scrollingElement?.scrollHeight ?? 0,
+  }));
+  expect(metrics.document).toBeLessThanOrEqual(metrics.viewport + 1);
+}
+
+async function expectHeaderPinned(region: Locator): Promise<void> {
+  expect(
+    await region.evaluate((el) => {
+      const header = el.querySelector("thead th");
+      if (!header) return false;
+      return Math.abs(header.getBoundingClientRect().top - el.getBoundingClientRect().top) <= 2;
+    }),
+  ).toBe(true);
+}
+
+test.describe("Patterns results scrolling", () => {
+  test.beforeEach(async ({ page }) => {
+    await setupApiMocks(page);
+    await loginAsTestUser(page);
+    await setupScrollPatternMocks(page);
+  });
+
+  test("desktop matrix and list scroll vertically to the last row", async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.goto("/patterns");
+
+    const matrix = page.getByTestId("patterns-matrix-scroll-region");
+    await expect(matrix).toHaveAttribute("role", "region");
+    await expect(matrix).toHaveAttribute("tabindex", "0");
+    await expect(matrix).toHaveAttribute("data-scroll", "vertical");
+    await expect(matrix).toHaveAttribute("aria-label", /scroll vertically/i);
+    await expect(page.locator('[data-testid^="patterns-matrix-row-"]')).toHaveCount(
+      SCROLL_RESULT_COUNT,
+    );
+    await expectVerticalOverflow(matrix);
+    await scrollToLastRow(matrix, page.locator('[data-testid^="patterns-matrix-row-"]'));
+    await expectHeaderPinned(matrix);
+    await expectNoPageScroll(page);
+
+    await page.getByRole("button", { name: "List" }).click();
+    const list = page.getByTestId("patterns-list-scroll-region");
+    await expect(list).toHaveAttribute("role", "region");
+    await expect(list).toHaveAttribute("data-scroll", "vertical");
+    await expect(list).toHaveAttribute("aria-label", /scroll vertically/i);
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(
+      SCROLL_RESULT_COUNT,
+    );
+    await expectVerticalOverflow(list);
+    await scrollToLastRow(list, page.locator('[data-testid^="patterns-list-row-"]'));
+    await expectHeaderPinned(list);
+    await expectNoPageScroll(page);
+  });
+
+    test("a wide matrix still scrolls sideways without widening the page", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.goto(`/patterns?${SCROLL_TF_QS}`);
+
+    const matrix = page.getByTestId("patterns-matrix-scroll-region");
+    await expect(page.locator('[data-testid^="patterns-matrix-row-"]')).toHaveCount(
+      SCROLL_RESULT_COUNT,
+    );
+    const widths = await matrix.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(widths.scrollWidth).toBeGreaterThan(widths.clientWidth + 1);
+
+    await matrix.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await expect
+      .poll(async () => matrix.evaluate((el) => el.scrollLeft), { timeout: 10_000 })
+      .toBeGreaterThan(0);
+    expect(
+      await matrix.evaluate((el) => {
+        const first = el.querySelector("thead th");
+        return first
+          ? Math.abs(first.getBoundingClientRect().left - el.getBoundingClientRect().left) <= 2
+          : false;
+      }),
+    ).toBe(true);
+    expect(
+      await page.evaluate(() => document.scrollingElement?.scrollWidth ?? 0),
+    ).toBeLessThanOrEqual(1000 + 1);
   });
 });

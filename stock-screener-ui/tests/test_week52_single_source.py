@@ -331,8 +331,8 @@ class TestSingleUpsert:
         assert batch.persist_ranges(payload, redis=False) == (1, 2)
         assert sync.apply_52w_data(factory, {"symbols": payload}) == (1, 2)
         assert len(calls) == 2
-        assert calls[0] == (batch.SessionLocal, payload, {})
-        assert calls[1] == (factory, payload, {})
+        assert calls[0] == (batch.SessionLocal, payload, {"as_of": None})
+        assert calls[1] == (factory, payload, {"as_of": None})
 
 
 class TestOrchestration:

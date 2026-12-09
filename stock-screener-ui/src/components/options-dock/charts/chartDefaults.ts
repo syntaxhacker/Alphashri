@@ -1,5 +1,5 @@
 import { onCleanup } from "solid-js";
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 
 /**
@@ -15,6 +15,29 @@ export { chartMutedInk, useChartInk } from "../analytics/chartInk";
 
 /** Chart text floor: 12px ticks stay legible in the 206px analytics band. */
 export const CHART_LABEL_FONT_SIZE = typeSize("micro");
+
+/** A canvas may only be created for a host with a real, positive content box. */
+export type ChartSize = { width: number; height: number };
+export const hasChartArea = (size: ChartSize | undefined): size is ChartSize =>
+  !!size && size.width > 0 && size.height > 0;
+
+/**
+ * `echarts.init` on a 0×0 node logs "Can't get DOM width or height" and caches
+ * a dead canvas, so a real browser must defer init until a positive size is
+ * observed. DOM shims used by unit tests (happy-dom) have no layout engine:
+ * every box measures 0×0 and ResizeObserver never delivers an entry, so there
+ * is no observation to wait for — init must proceed immediately there. A
+ * fixed-size probe distinguishes the two without user-agent sniffing.
+ */
+export function boxSizingAvailable(): boolean {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;left:-9999px;width:8px;height:8px";
+  const parent = document.body ?? document.documentElement;
+  parent.appendChild(probe);
+  const measurable = probe.clientWidth > 0 || probe.clientHeight > 0;
+  probe.remove();
+  return measurable;
+}
 
 export const CANVAS_RENDERER = { renderer: "canvas" } as const;
 export const SET_OPTION_OPTS = { notMerge: false, lazyUpdate: true } as const;

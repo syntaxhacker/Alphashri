@@ -1,4 +1,4 @@
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 /**
  * Pure helpers for the strike × expiry IV surface. Kept DOM- and Solid-free so
  * the lattice (quoted vs. missing) can be asserted directly in tests and reused
@@ -30,8 +30,13 @@ export function expiryShort(date: string): string {
   return `${parts[2]} ${MONTHS[Number(parts[1]) - 1] ?? parts[1]}`;
 }
 
+/**
+ * Full grouped strike, never `24k`: five strikes in the 23,950–24,350 band all
+ * rounded to the same "24k" tick, so the axis showed five identical labels and
+ * the ATM markLine could not address a unique category.
+ */
 export function strikeLabel(strike: number): string {
-  return strike >= 10_000 ? `${Math.round(strike / 1000)}k` : String(Math.round(strike));
+  return groupThousands(strike);
 }
 
 /**
@@ -162,9 +167,10 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
   return {
     animation: false,
     backgroundColor: "transparent",
-    // 18px of top room for the colour bar; it lives outside the grid so it can
-    // never cover the strike ticks at the bottom.
-    grid: { left: 2, right: 8, top: 18, bottom: 2, containLabel: true },
+    // 32px of top room for the horizontal colour bar and its High/Low IV text;
+    // the old 18px let them print over the first heatmap row. The right gutter
+    // reserves the half-width of the final full strike label ("24,350").
+    grid: { left: 4, right: 16, top: 32, bottom: 4, containLabel: true },
     tooltip: {
       position: "top",
       backgroundColor: palette.TOOLTIP_BG,
@@ -210,6 +216,10 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
       orient: "horizontal",
       top: 0,
       right: 2,
+      // The ECharts bar printed "Low IV / High IV" over the rightmost priced
+      // cells at 1600 and clipped at 390. Colour mapping still applies; the
+      // key lives in the DOM caption where it wraps instead of overlapping.
+      show: false,
       itemWidth: SURFACE_LEGEND_ITEM_WIDTH,
       itemHeight: SURFACE_LEGEND_ITEM_HEIGHT,
       // Only the quote series is colour-mapped; the hatched series keeps its
@@ -234,6 +244,20 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
         type: "heatmap",
         data: cells.quotes.map((cell) => [cell.x, cell.y, Number(cell.iv.toFixed(1))]),
         itemStyle: { borderColor: palette.BG, borderWidth: 0.5 },
+        // Every cell prints its own IV: the colour ramp supports the value, it
+        // never carries it. A dark backing keeps the label readable on the
+        // light orange end of the scale as well as the blue end.
+        label: {
+          show: true,
+          position: "inside",
+          formatter: (params: { value?: [number, number, number] }) =>
+            typeof params.value?.[2] === "number" ? params.value[2].toFixed(1) : "",
+          color: palette.TEXT,
+          fontSize: CHART_LABEL_FONT_SIZE,
+          backgroundColor: palette.alpha(palette.BG, 0.72),
+          padding: [1, 2],
+          borderRadius: 2,
+        },
         emphasis: { itemStyle: { borderColor: palette.TEXT, borderWidth: 1 } },
       },
       {
@@ -277,6 +301,9 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
                     lineStyle: { color: palette.PRIMARY, width: 1, type: "dashed" as const },
                     label: {
                       show: true,
+                      // ECharts rotates xAxis markLine captions 90° by default;
+                      // a vertical "ATM" printed across the priced cells.
+                      rotate: 0,
                       position: "insideEndTop" as const,
                       formatter: "ATM",
                       color,
@@ -297,7 +324,10 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
                 label: {
                   show: true,
                   formatter: "SEL",
-                  position: "insideLeft",
+                  // markArea captions default to a 90° rotation; keep it
+                  // horizontal and clear of the strike column it marks.
+                  rotate: 0,
+                  position: "insideTop" as const,
                   color: palette.INFO,
                   fontSize: CHART_LABEL_FONT_SIZE,
                   backgroundColor: palette.SURFACE,

@@ -13,7 +13,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from api.utils import _sanitize_for_json
-from .service import build_levels_payload
+from .service import build_levels_payload, load_week52_bulk, load_week52_range
 
 ROUTER_PREFIX = "/api/levels"
 
@@ -21,15 +21,50 @@ router = APIRouter(prefix=ROUTER_PREFIX, tags=["levels"])
 
 
 @router.get(
-    "/{symbol}",
-    summary="Fused LevelBook S/R + trendline for a symbol",
+    "/bulk/week52",
+    summary="Synced 52-week high/low for every symbol",
     description=(
-        "Additive read of the LevelBook for a symbol: returns the fused "
-        "support/resistance zones and confirmed trendline segments plus the "
-        "current spot. The endpoint only wraps the existing "
-        "``market_levels.build_level_book`` service and never mutates or "
-        "replaces the 52W screener columns, the original chart S/R, or any "
-        "other consumer output."
+        "Bulk read of the populated 52W fields on the daily LevelBook rows. "
+        "``as_of`` and ``source_hash`` come from those same rows rather than a "
+        "cache payload, so the response keeps the snapshot metadata."
+    ),
+)
+def week52_bulk():
+    """Return every populated 52W LevelBook row with its snapshot metadata."""
+    return _sanitize_for_json(load_week52_bulk())
+
+
+@router.get(
+    "/{symbol}/week52",
+    summary="Synced 52-week high/low for a symbol",
+    description=(
+        "Small read of the synced LevelBook 52W fields for chart reference "
+        "lines. Returns 404 when the symbol has no populated 52W row; it never "
+        "fetches candles and never runs the LevelBook detectors."
+    ),
+)
+def week52_for_symbol(symbol: str):
+    symbol = (symbol or "").strip().upper()
+    if not symbol:
+        raise HTTPException(status_code=400, detail="symbol required")
+    payload = load_week52_range(symbol)
+    if payload is None:
+        raise HTTPException(status_code=404, detail=f"no synced 52W range for '{symbol}'")
+    return _sanitize_for_json({"symbol": symbol, **payload})
+
+
+@router.get(
+    "/{symbol}",
+    summary="Fused LevelBook levels for a symbol",
+    description=(
+        "Additive read of the LevelBook for a symbol: fused S/R zones, "
+        "pivots, 52W high/low, previous-session levels, VWAP and trendlines "
+        "plus the current spot and the latest stored pattern hits for 15m, "
+        "1h, 4h, 1D, 1W and 1M. By default the daily precomputed book is "
+        "served; ``source=live`` forces a candle fetch and detector run, and "
+        "``source=snapshot`` returns 404 when no stored book exists. The "
+        "endpoint never mutates or replaces the 52W screener columns, the "
+        "original chart S/R, or any other consumer output."
     ),
 )
 def levels_for_symbol(
@@ -43,8 +78,17 @@ def levels_for_symbol(
         ge=1,
         description="Limit the candle window passed to the detectors.",
     ),
+    source: str = Query(
+        default="auto",
+        pattern="^(auto|snapshot|live)$",
+        description="auto uses the daily precomputed book and falls back live; live forces a fetch.",
+    ),
+    include_patterns: bool = Query(
+        default=True,
+        description="Include the six-timeframe pattern matrix; chart overlays can disable it.",
+    ),
 ):
-    """Return the additive LevelBook S/R + trendline snapshot for ``symbol``."""
+    """Return the additive LevelBook snapshot for ``symbol``."""
     symbol = (symbol or "").strip().upper()
     if not symbol:
         raise HTTPException(status_code=400, detail="symbol required")
@@ -55,12 +99,16 @@ def levels_for_symbol(
         symbol=symbol,
         timeframe=timeframe,
         lookback_bars=lookback_bars,
+        source=source,
+        include_patterns=include_patterns,
     )
     if payload is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"no candle data for '{symbol}' at timeframe '{timeframe}'",
+        detail = (
+            f"no stored LevelBook for '{symbol}' at timeframe '{timeframe}'"
+            if source == "snapshot"
+            else f"no candle data for '{symbol}' at timeframe '{timeframe}'"
         )
+        raise HTTPException(status_code=404, detail=detail)
     return _sanitize_for_json(payload)
 
 

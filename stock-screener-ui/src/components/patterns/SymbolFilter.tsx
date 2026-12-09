@@ -108,6 +108,7 @@ export function SymbolFilter(props: SymbolFilterProps) {
             hideTags
             size="xs"
             placeholder={placeholder()}
+            aria-label="Search symbols"
             nothingFoundMessage="No symbols found"
             style={{ width: "100%" }}
           />

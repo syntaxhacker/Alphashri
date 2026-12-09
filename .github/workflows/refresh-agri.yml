@@ -83,7 +83,8 @@ jobs:
           grep -vE '^(tradingview-screener|preciz)' requirements.txt \
             | uv pip install --system --python 3.12 -r /dev/stdin
           uv pip install --system --python 3.12 'pandas-ta==0.4.71b0'
-          uv pip install --system --python 3.12 --no-deps tradingview-screener
+          # tradingview-screener 3.2.2 is vendored at stock-screener-ui/tradingview_screener
+          # (MIT; removed from PyPI/GitHub). PYTHONPATH resolves imports there; no install needed.
 
       - name: Resolve dates (Asia/Kolkata)
         id: dates
@@ -144,6 +145,15 @@ jobs:
           print("Dates: " + ", ".join(item.isoformat() for item in dates))
           PY
 
+      - name: Preflight data.gov.in connectivity (limit=1 probe)
+        run: |
+          set -euo pipefail
+          # One cheap limit=1 request (retries/backoff inside agri_collect._get)
+          # BEFORE any date collection, so a runner that cannot route to
+          # api.data.gov.in fails fast labelled as a network outage instead of
+          # as an empty/failed date after the whole paging loop.
+          python stock-screener-ui/scripts/market/agri_collect.py --probe-only
+
       - name: Collect and package agri deltas
         env:
           ALLOW_EMPTY: ${{ inputs.allow_empty || 'false' }}
@@ -174,8 +184,21 @@ jobs:
             COLLECT_LOG="build/raw/${DATE}.collect.log"
             python stock-screener-ui/scripts/market/agri_collect.py "${ARGS[@]}" | tee "$COLLECT_LOG"
             STATUS=$(grep -oE '^(COMPLETE|PARTIAL|EMPTY|FAILED):' "$COLLECT_LOG" | head -1 | tr -d ':' || true)
+            # Data honesty (docs/AGRI_DATA_USAGE.md §1/§7/§8/§13): only COMPLETE
+            # may publish. PARTIAL is never packaged/uploaded (the manifest
+            # below is only reachable after COMPLETE and always says
+            # "complete"), because a partial day must not advance keys it does
+            # not carry -- missing keys keep their own latest date. The
+            # collector still attempts every other page first and logs the
+            # failed offsets, so a PARTIAL here is a complete diagnostic,
+            # not a first-failure abort.
             case "$STATUS" in
               COMPLETE)
+                ;;
+              PARTIAL)
+                echo "::error::$DATE collection PARTIAL; refusing to publish incomplete mandi data (failed pages/keys in the collect log above)"
+                sed -n '1,60p' "$COLLECT_LOG"
+                exit 1
                 ;;
               EMPTY)
                 if [ "${ALLOW_EMPTY}" = "true" ]; then

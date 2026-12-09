@@ -7,7 +7,6 @@ import {
   CHART_DARK_TEXT,
   CHART_LIGHT_BORDER,
   CHART_LIGHT_MUTED,
-  CHART_LIGHT_OVERLAY,
   CHART_LIGHT_SPLIT,
   CHART_LIGHT_TEXT,
 } from "@/ui/palette";
@@ -220,7 +219,8 @@ export function themeTokens(isDark: boolean | undefined): ThemeTokens {
         muted: CHART_LIGHT_MUTED,
         border: CHART_LIGHT_BORDER,
         split: CHART_LIGHT_SPLIT,
-        tooltipBg: CHART_LIGHT_OVERLAY,
+        // The legacy toggle may repaint the canvas, but the popover stays dark.
+        tooltipBg: CHART_DARK_OVERLAY,
         crosshair: CHART_CROSSHAIR,
       }
     : {
@@ -264,11 +264,12 @@ export function baseOption(
     },
     tooltip: {
       trigger,
+      confine: true,
       axisPointer: { type: "cross", lineStyle: { color: t.crosshair } },
       backgroundColor: t.tooltipBg,
-      borderColor: t.border,
+      borderColor: BORDER,
       borderWidth: 1,
-      textStyle: { color: t.text, fontSize: typeSize("micro") },
+      textStyle: { color: CHART_DARK_TEXT, fontSize: typeSize("micro") },
       formatter,
     },
   };

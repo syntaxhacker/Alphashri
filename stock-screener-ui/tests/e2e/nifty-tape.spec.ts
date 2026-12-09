@@ -7,14 +7,23 @@ import {
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
+/**
+ * Research mode is retired (`DeskMode` is "desk" only). The live tape now lives
+ * in the DESK BAY "DATA" drawer, so open that instead of the removed toggle.
+ */
+async function openTapePanel(page: import("@playwright/test").Page) {
+  await expect(page.getByTestId("nifty-desk-toggle")).toContainText("DESK");
+  await page.getByTestId("desk-dock-analytics").click();
+  await page.waitForSelector('[data-testid="nifty-tape-panel"]', { timeout: 10000 });
+}
+
 test.describe("Index Report - OI tape panel", () => {
   test.beforeEach(async ({ page }) => {
     await setupApiMocks(page);
     await loginAsTestUser(page);
     await setupNiftyTapeMocks(page);
     await page.goto("/report/index");
-    await page.locator('[data-testid="nifty-desk-toggle"]').getByText("RESEARCH").click();
-    await page.waitForSelector('[data-testid="nifty-tape-panel"]', { timeout: 10000 });
+    await openTapePanel(page);
   });
 
   test("@smoke tape panel renders header stats", async ({ page }) => {
@@ -50,8 +59,8 @@ test.describe("Index Report - OI tape panel", () => {
     // Fixture is served chronological (09:16 first); the panel sorts latest-first.
     // Row testids carry no time suffix (NiftyTapeTable getRowTestId is constant),
     // so ordering is asserted via each row's IST time cell instead.
-    await expect(rows.first().getByTestId("nifty-tape-time")).toContainText("09:19");
-    await expect(rows.last().getByTestId("nifty-tape-time")).toContainText("09:16");
+    await expect(rows.first().getByTestId(/^nifty-tape-time-/)).toContainText("09:19");
+    await expect(rows.last().getByTestId(/^nifty-tape-time-/)).toContainText("09:16");
   });
 });
 
@@ -70,8 +79,7 @@ test.describe("Index Report - OI tape empty state", () => {
       });
     });
     await page.goto("/report/index");
-    await page.locator('[data-testid="nifty-desk-toggle"]').getByText("RESEARCH").click();
-    await page.waitForSelector('[data-testid="nifty-tape-panel"]', { timeout: 10000 });
+    await openTapePanel(page);
   });
 
   test("empty tape shows empty state with no table", async ({ page }) => {
@@ -101,8 +109,7 @@ test.describe("Index Report - OI tape auto-refresh", () => {
     });
 
     await page.goto("/report/index");
-    await page.locator('[data-testid="nifty-desk-toggle"]').getByText("RESEARCH").click();
-    await page.waitForSelector('[data-testid="nifty-tape-panel"]', { timeout: 10000 });
+    await openTapePanel(page);
 
     const rows = page.locator('[data-testid="nifty-tape-row"]');
     // The REST paint lands first (the fixture's four rows).
@@ -141,6 +148,6 @@ test.describe("Index Report - OI tape auto-refresh", () => {
     );
 
     await expect(rows).toHaveCount(mockNiftyTape.rows.length + 1, { timeout: 10000 });
-    await expect(rows.first().getByTestId("nifty-tape-time")).toContainText("09:20");
+    await expect(rows.first().getByTestId(/^nifty-tape-time-/)).toContainText("09:20");
   });
 });

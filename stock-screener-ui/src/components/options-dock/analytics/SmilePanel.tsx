@@ -19,7 +19,6 @@ import {
   atmStrikeOf,
   buildSmileOption,
   findWing,
-  formatStrike,
   wingAnnotation,
   wingVerdict,
 } from "./smileChart";
@@ -104,10 +103,16 @@ export function SmilePanel(props: {
       `|atm${atmStrikeOf(all(), props.spot) ?? "x"}|c${callWing()?.strike ?? "x"}|p${putWing()?.strike ?? "x"}`,
   );
 
+  /** Group a rupee strike for the footer; the axis keeps its compact form. */
+  const groupStrike = (strike: number): string =>
+    Number.isInteger(strike)
+      ? strike.toLocaleString("en-IN")
+      : strike.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
   const metrics = (): AnalyticsMetricVM[] => [
     {
       label: "ATM IV",
-      value: props.atmIv != null ? props.atmIv.toFixed(1) : "—",
+      value: props.atmIv != null ? `${props.atmIv.toFixed(1)}%` : "—",
       testId: "smile-metric-atm",
     },
     {
@@ -122,26 +127,28 @@ export function SmilePanel(props: {
       testId: "smile-metric-wings",
     },
     {
-      label: "MAX PAIN ₹",
-      value: pain() != null ? formatStrike(pain() as number) : "—",
+      label: "MAX PAIN",
+      value: pain() != null ? `₹${groupStrike(pain() as number)}` : "—",
       testId: "smile-metric-max-pain",
     },
   ];
 
   return (
-    <Box className="flex min-h-0 flex-1 flex-col" data-testid="analytics-smile">
-      <Box className="flex h-[18px] shrink-0 items-center gap-2 overflow-hidden px-2">
+    <Box className="flex h-full min-h-0 flex-1 flex-col" data-testid="analytics-smile">
+      <Box
+        className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-2 py-0.5"
+        data-testid="smile-caption-row"
+      >
         <Text
           size="xs"
-          className="shrink-0 truncate font-mono uppercase"
+          className="shrink-0 font-mono uppercase"
           style={{ ...INK_STYLE, "letter-spacing": "0.06em" }}
           data-testid="smile-caption"
         >
           IV by strike{props.expiryLabel ? ` · ${props.expiryLabel}` : ""}
         </Text>
         <Box
-          className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto whitespace-nowrap"
-          style={{ "scrollbar-width": "none" }}
+          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"
           data-testid="smile-legend"
         >
           <Text size="xs" className="shrink-0 font-mono" style={INK_STYLE}>
@@ -156,22 +163,32 @@ export function SmilePanel(props: {
           <Text size="xs" className="shrink-0 font-mono" style={INK_STYLE}>
             <span style={{ color: palette.WARNING }}>╎</span> Max pain
           </Text>
+          <Text
+            size="xs"
+            className="shrink-0 font-mono tabular-nums"
+            style={INK_STYLE}
+            data-testid="smile-sample"
+          >
+            n={ce().length + pe().length} OTM IV quotes · chain snapshot
+          </Text>
         </Box>
       </Box>
-      <AnalyticsChartCore
-        option={option()}
-        optionKey={optionKey()}
-        empty={empty()}
-        emptyText="No IV quotes — No valid IV quotes for this expiry — try another expiry"
-        testId="smile-chart"
-      />
+      <Box className="flex min-h-[160px] min-w-0 flex-1 flex-col" data-testid="smile-chart-slot">
+        <AnalyticsChartCore
+          option={option()}
+          optionKey={optionKey()}
+          empty={empty()}
+          emptyText="No IV quotes — No valid IV quotes for this expiry — try another expiry"
+          ariaLabel="IV smile: call and put implied volatility in percent by strike, with 25-delta wing markers, spot, ATM and max-pain levels"
+          testId="smile-chart"
+        />
+      </Box>
       <Show when={!empty()}>
         <Box
-          className="flex h-[16px] shrink-0 items-center overflow-x-auto whitespace-nowrap px-2"
-          style={{ "scrollbar-width": "none" }}
+          className="flex min-h-[16px] shrink-0 flex-wrap items-center px-2 py-0.5"
           data-testid="smile-wings"
         >
-          <Text size="xs" className="truncate font-mono" style={INK_STYLE}>
+          <Text size="xs" className="break-words font-mono tabular-nums" style={INK_STYLE}>
             {annotation()}
           </Text>
         </Box>

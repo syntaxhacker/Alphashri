@@ -66,9 +66,9 @@ export const SeverityTones: Story = {
                 The option chain is temporarily unavailable. Retry on the next poll.
               </Alert>
             </Specimen>
-            <Specimen fill label="danger (error alias)">
+            <Specimen fill label="risk limit">
               <Alert color="danger" title="Risk limit breached">
-                Danger and error share the negative token.
+                New orders stay blocked until the limit is reviewed.
               </Alert>
             </Specimen>
           </SpecimenGrid>
@@ -82,7 +82,7 @@ export const SeverityTones: Story = {
               <Alert color="info" title="Reconnected">Market data stream is back online.</Alert>
             </Specimen>
             <Specimen fill label="primary">
-              <Alert color="primary">The primary severity resolves to the info colour.</Alert>
+              <Alert color="primary">A routine update: the feed is in sync.</Alert>
             </Specimen>
             <Specimen fill label="secondary">
               <Alert color="secondary">A muted, low-priority notice.</Alert>
@@ -161,35 +161,66 @@ export const Dismissible: Story = {
 
 export const WithAction: Story = {
   render: () =>
-    solidStory(() => (
-      <Catalog title="Alert — action" note="An optional action control sits beside the copy as a flex sibling — never inside the text block — and the close button stays independent.">
-        <Section title="Action slot" note="The body grows to fill the alert, so the action stays on the same row at normal widths and may wrap below on a narrow container.">
-          <SpecimenGrid min={340}>
-            <Specimen fill label="action + close">
-              <Alert
-                color="warning"
-                variant="light"
-                title="Upstox connection required"
-                icon={<span aria-hidden="true">!</span>}
-                action={<Button size="xs" variant="outline">Open Settings</Button>}
-                withCloseButton
-                onClose={() => {}}
-              >
-                Reconnect in Settings to load live options data.
-              </Alert>
-            </Specimen>
-            <Specimen fill label="action, no close">
-              <Alert
-                color="info"
-                variant="light"
-                title="Feed paused"
-                action={<Button size="xs" variant="subtle">Retry</Button>}
-              >
-                The last snapshot is still shown.
-              </Alert>
-            </Specimen>
-          </SpecimenGrid>
-        </Section>
-      </Catalog>
-    )),
+    solidStory(() => {
+      const [result, setResult] = createSignal("No control selected yet.");
+      const [visible, setVisible] = createSignal(true);
+      return (
+        <Catalog title="Alert — action" note="An optional action control sits beside the copy as a flex sibling — never inside the text block — and the close button stays independent.">
+          <Section title="Action slot" note="The action stays on the same row at normal widths and may wrap below on a narrow container. Selecting any control updates the readout below.">
+            <Stack gap="sm">
+              <Text size="xs" c="dimmed">Result: {result()}</Text>
+              <SpecimenGrid min={340}>
+                <Specimen fill label="action + close">
+                  <Show
+                    when={visible()}
+                    fallback={<Text size="xs" c="dimmed">Alert closed. The readout above records the close.</Text>}
+                  >
+                    <Alert
+                      color="warning"
+                      variant="light"
+                      title="Upstox analytics token not configured"
+                      icon={<span aria-hidden="true">!</span>}
+                      action={
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setResult("Open Settings selected — this specimen has no settings page to open.")}
+                        >
+                          Open Settings
+                        </Button>
+                      }
+                      withCloseButton
+                      onClose={() => {
+                        setVisible(false);
+                        setResult("Close selected — the warning was removed.");
+                      }}
+                    >
+                      Set the analytics token in the environment to load live options data.
+                    </Alert>
+                  </Show>
+                </Specimen>
+                <Specimen fill label="action, no close">
+                  <Alert
+                    color="info"
+                    variant="light"
+                    title="Feed paused"
+                    action={
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        onClick={() => setResult("Retry selected — the frozen feed was not re-fetched.")}
+                      >
+                        Retry
+                      </Button>
+                    }
+                  >
+                    The last snapshot is still shown.
+                  </Alert>
+                </Specimen>
+              </SpecimenGrid>
+            </Stack>
+          </Section>
+        </Catalog>
+      );
+    }),
 };

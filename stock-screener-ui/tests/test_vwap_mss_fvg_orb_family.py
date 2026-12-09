@@ -22,6 +22,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import orb_family as W  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _day(
     n: int = 60,

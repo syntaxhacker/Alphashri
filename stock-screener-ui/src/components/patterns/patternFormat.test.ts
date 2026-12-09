@@ -8,6 +8,10 @@ import {
   formatSignedPct1,
   hitChangePct,
   hitLastPrice,
+  hitMissingCandles,
+  isBaseHit,
+  patternAgeLabel,
+  patternAgeTooltip,
 } from "./patternFormat";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 
@@ -42,6 +46,31 @@ describe("formatRangePos", () => {
     expect(formatRangePos(Number.NaN)).toBe("—");
     expect(formatRangePos(Number.POSITIVE_INFINITY)).toBe("—");
     expect(formatRangePos(Number.NEGATIVE_INFINITY)).toBe("—");
+  });
+});
+
+describe("isBaseHit", () => {
+  test("consolidation hits are bases by id, whatever their base_days", () => {
+    expect(isBaseHit({ pattern_id: "consolidation", base_days: 80 })).toBe(true);
+    expect(isBaseHit({ pattern_id: "consolidation", base_days: 0 })).toBe(true);
+    expect(isBaseHit({ pattern_id: "consolidation", base_days: undefined })).toBe(true);
+    expect(isBaseHit({ pattern_id: "consolidation", base_days: null })).toBe(true);
+  });
+
+  test("any hit with reported base days is a base, whatever its pattern id", () => {
+    expect(isBaseHit({ pattern_id: "falling_wedge", base_days: 1 })).toBe(true);
+    expect(isBaseHit({ pattern_id: "rectangle", base_days: 45 })).toBe(true);
+  });
+
+  test("non-consolidation hits without base days are not bases", () => {
+    expect(isBaseHit({ pattern_id: "falling_wedge", base_days: 0 })).toBe(false);
+    expect(isBaseHit({ pattern_id: "falling_wedge", base_days: undefined })).toBe(false);
+    expect(isBaseHit({ pattern_id: "falling_wedge", base_days: null })).toBe(false);
+  });
+
+  test("missing hits are not bases", () => {
+    expect(isBaseHit(null)).toBe(false);
+    expect(isBaseHit(undefined)).toBe(false);
   });
 });
 
@@ -100,6 +129,30 @@ describe("hitLastPrice", () => {
     expect(hitLastPrice({ last_close: null, end_price: 110 })).toBe(110);
     expect(hitLastPrice({ last_close: undefined, end_price: 110 })).toBe(110);
   });
+
+  test("returns null when both prices are missing", () => {
+    expect(hitLastPrice({ last_close: null, end_price: null })).toBeNull();
+    expect(hitLastPrice({ last_close: undefined, end_price: null })).toBeNull();
+  });
+});
+
+describe("hitMissingCandles", () => {
+  const candle = { t: "2026-01-01", o: 1, h: 1, l: 1, c: 1, v: 1 };
+
+  test("missing or empty candles mean no chart data", () => {
+    expect(hitMissingCandles({ candles: undefined })).toBe(true);
+    expect(hitMissingCandles({ candles: [] })).toBe(true);
+    expect(hitMissingCandles({ candles: null } as unknown as { candles?: typeof candle[] })).toBe(true);
+  });
+
+  test("a hit with candles has chart data", () => {
+    expect(hitMissingCandles({ candles: [candle] })).toBe(false);
+  });
+
+  test("a missing hit is not missing-candles", () => {
+    expect(hitMissingCandles(null)).toBe(false);
+    expect(hitMissingCandles(undefined)).toBe(false);
+  });
 });
 
 describe("hitChangePct", () => {
@@ -117,13 +170,14 @@ describe("hitChangePct", () => {
     expect(hitChangePct(hit({ day_change_pct: -1.5 }))).toBe(-1.5);
   });
 
-  test("falls back to the pattern-window move", () => {
-    expect(hitChangePct(hit({ day_change_pct: null }))).toBeCloseTo(10);
-    expect(hitChangePct(hit({ day_change_pct: undefined, end_price: 95 }))).toBeCloseTo(-5);
+  test("is null when the day change is missing on both backend and enrichment paths", () => {
+    // A pattern-window move (start→end) is not a day change: never fabricate it.
+    expect(hitChangePct(hit({ day_change_pct: null }))).toBeNull();
+    expect(hitChangePct(hit({ day_change_pct: undefined, end_price: 95 }))).toBeNull();
   });
 
-  test("returns 0 when the start price is zero to avoid dividing by zero", () => {
-    expect(hitChangePct(hit({ start_price: 0, end_price: 110, day_change_pct: null }))).toBe(0);
+  test("is null when the start price is zero instead of fabricating 0%", () => {
+    expect(hitChangePct(hit({ start_price: 0, end_price: 110, day_change_pct: null }))).toBeNull();
   });
 });
 
@@ -150,6 +204,7 @@ describe("formatMatrixPct", () => {
     expect(formatMatrixPct(2.5)).toBe("+2.50%");
     expect(formatMatrixPct(-1.234)).toBe("-1.23%");
     expect(formatMatrixPct(0)).toBe("+0.00%");
+    expect(formatMatrixPct(-0.001)).toBe("0.00%");
     expect(formatMatrixPct(12)).toBe("+12.00%");
   });
 
@@ -159,5 +214,105 @@ describe("formatMatrixPct", () => {
     expect(formatMatrixPct(Number.NaN)).toBe("—");
     expect(formatMatrixPct(Number.NEGATIVE_INFINITY)).toBe("—");
     expect(formatMatrixPct(Number.POSITIVE_INFINITY)).toBe("—");
+  });
+});
+
+type AgeHit = Parameters<typeof patternAgeLabel>[0];
+
+const ageHit = (overrides: Partial<AgeHit> = {}): AgeHit => ({
+  bars_ago: 6,
+  timeframe: "1D",
+  end_date: "2026-09-26",
+  ...overrides,
+});
+
+describe("patternAgeLabel", () => {
+  test("daily patterns anchor the date and count days", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 6 }))).toBe("26 Sep · 6d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 1 }))).toBe("26 Sep · 1d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 0 }))).toBe("26 Sep · latest");
+    // A daily bar stamped 18:30Z belongs to the next IST session date; the
+    // anchor must stay a date even though the input carries a time.
+    expect(
+      patternAgeLabel(ageHit({ end_date: "2026-09-26T18:30:00+00:00" })),
+    ).toBe("27 Sep · 6d ago");
+  });
+
+  test("weekly patterns count weeks", () => {
+    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 2 }))).toBe("26 Sep · 2w ago");
+    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 0 }))).toBe("26 Sep · latest");
+  });
+
+  test("intraday patterns with a timestamp anchor the bar time and count bars", () => {
+    expect(
+      patternAgeLabel(
+        ageHit({ timeframe: "5m", bars_ago: 6, end_date: "2026-09-26T09:20:00+05:30" }),
+      ),
+    ).toBe("09:20 · 6 bars ago");
+    expect(
+      patternAgeLabel(
+        ageHit({ timeframe: "5m", bars_ago: 1, end_date: "2026-09-26T09:20:00+05:30" }),
+      ),
+    ).toBe("09:20 · 1 bar ago");
+    expect(
+      patternAgeLabel(
+        ageHit({ timeframe: "5m", bars_ago: 0, end_date: "2026-09-26T09:20:00+05:30" }),
+      ),
+    ).toBe("09:20 · latest");
+  });
+
+  test("intraday patterns without a timestamp anchor the compact date", () => {
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 6 }))).toBe("26 Sep · 6 bars ago");
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 1 }))).toBe("26 Sep · 1 bar ago");
+  });
+
+  test("an unusable end_date falls back to the relative age only", () => {
+    expect(patternAgeLabel(ageHit({ end_date: "not-a-date" }))).toBe("6d ago");
+    expect(patternAgeLabel(ageHit({ end_date: "" }))).toBe("6d ago");
+    expect(
+      patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 3, end_date: "not-a-date" })),
+    ).toBe("3 bars ago");
+  });
+
+  test("a non-finite bars_ago renders an em dash", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: Number.NaN }))).toBe("—");
+    expect(patternAgeLabel(ageHit({ bars_ago: null as unknown as number }))).toBe("—");
+    expect(patternAgeLabel(ageHit({ bars_ago: Number.POSITIVE_INFINITY }))).toBe("—");
+  });
+
+  test("negative or fractional bar counts are not real ages", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: -1 }))).toBe("—");
+    expect(patternAgeLabel(ageHit({ bars_ago: 1.5 }))).toBe("—");
+  });
+
+  test("large ages stay in days without inventing years or weeks", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 365 }))).toBe("26 Sep · 365d ago");
+    expect(patternAgeTooltip(ageHit({ bars_ago: 365 }))).toBe(
+      "Pattern completed 26 Sep 2026 — 365 1D bars before the latest scanned bar",
+    );
+  });
+});
+
+describe("patternAgeTooltip", () => {
+  test("explains the gap back to the latest scanned bar", () => {
+    expect(patternAgeTooltip(ageHit({ bars_ago: 6 }))).toBe(
+      "Pattern completed 26 Sep 2026 — 6 1D bars before the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 1 }))).toBe(
+      "Pattern completed 26 Sep 2026 — 1 1D bar before the latest scanned bar",
+    );
+  });
+
+  test("a hit on the latest scanned bar says so", () => {
+    expect(patternAgeTooltip(ageHit({ bars_ago: 0 }))).toBe(
+      "Pattern completed 26 Sep 2026 — on the latest scanned bar",
+    );
+  });
+
+  test("unusable input reports the age as unavailable", () => {
+    expect(patternAgeTooltip(ageHit({ end_date: "not-a-date" }))).toBe(
+      "Pattern age unavailable",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: Number.NaN }))).toBe("Pattern age unavailable");
   });
 });

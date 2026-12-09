@@ -81,11 +81,13 @@ export async function fetchAgriFilters(
 ): Promise<AgriFiltersResponse> {
   const signal = isAbortSignal(first) ? first : isAbortSignal(second) ? second : undefined;
   const source = typeof first === "string" ? first : typeof second === "string" ? second : undefined;
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
   const response = await fetch(buildAgriFiltersUrl({ source }), { signal });
   return jsonOrThrow<AgriFiltersResponse>(response, "Failed to fetch agri filters");
 }
 
 export async function fetchAgriSources(signal?: AbortSignal): Promise<AgriSourcesResponse> {
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
   const response = await fetch(`${AGRI_API_BASE}/sources`, { signal });
   return jsonOrThrow<AgriSourcesResponse>(response, "Failed to fetch agri sources");
 }
@@ -94,12 +96,14 @@ export async function fetchAgriPrices(
   params: AgriPricesParams | string = {},
   signal?: AbortSignal,
 ): Promise<AgriPricesResponse> {
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
   const response = await fetch(buildAgriPricesUrl(params), { signal });
   return jsonOrThrow<AgriPricesResponse>(response, "Failed to fetch agri prices");
 }
 
 /** Legacy commodities endpoint, kept for callers not yet on `/filters`. */
 export async function fetchAgriCommodities(signal?: AbortSignal): Promise<AgriCommoditiesResponse> {
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
   const response = await fetch(`${AGRI_API_BASE}/commodities`, { signal });
   return jsonOrThrow<AgriCommoditiesResponse>(response, "Failed to fetch agri commodities");
 }

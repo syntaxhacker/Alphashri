@@ -13,7 +13,10 @@ describe("PatternsPage single error surface and canonical scope copy", () => {
     r(() => (
       <PatternsPage {...makeProps({ results: [], total: 0, error: "Scan failed: boom" })} />
     ));
-    expect(screen.getByTestId("patterns-error")).toHaveTextContent("Scan failed: boom");
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
+    expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
     expect(screen.queryByTestId("patterns-status-line")).not.toBeInTheDocument();
   });
 
@@ -27,7 +30,7 @@ describe("PatternsPage single error surface and canonical scope copy", () => {
     expect(empty).not.toHaveTextContent("nifty50");
   });
 
-  test("error helper copy uses the canonical scope label too", () => {
+  test("a failed scan with no rows shows the error state, not an empty-scope helper", () => {
     const universes = [{ id: "nifty50", label: "NIFTY 50", count: 50 }];
     r(() => (
       <PatternsPage
@@ -40,8 +43,10 @@ describe("PatternsPage single error surface and canonical scope copy", () => {
         })}
       />
     ));
-    const empty = screen.getByTestId("patterns-empty");
-    expect(empty).toHaveTextContent("NIFTY 50 · 1D");
-    expect(empty).not.toHaveTextContent("nifty50");
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
+    expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
+    expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
   });
 });

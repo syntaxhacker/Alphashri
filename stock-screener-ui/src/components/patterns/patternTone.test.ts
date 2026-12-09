@@ -2,13 +2,16 @@ import { describe, expect, test } from "vitest";
 import {
   changeChartColor,
   changeTextTone,
+  directionGlyph,
   displayToneColor,
   qualityBadgeTone,
+  qualityInfo,
   qualityLabel,
   statusBadgeTone,
   statusChartColor,
   statusLabel,
   textToneChartColor,
+  titleCase,
 } from "./patternTone";
 import {
   INFO,
@@ -20,6 +23,44 @@ import {
   TEXT_MUTED,
   WARNING,
 } from "@/ui/palette";
+
+describe("qualityInfo", () => {
+  test("returns the catalogue entry for a known tier (case-insensitive)", () => {
+    expect(qualityInfo("strong")).toEqual({ label: "Strong", description: "Clean geometry with several touches" });
+    expect(qualityInfo("TEXTBOOK")).toEqual(qualityInfo("textbook"));
+    expect(qualityInfo("fair")?.label).toBe("Fair");
+    expect(qualityInfo("marginal")?.label).toBe("Marginal");
+  });
+
+  test("returns undefined for missing or unknown quality", () => {
+    expect(qualityInfo(undefined)).toBeUndefined();
+    expect(qualityInfo(null)).toBeUndefined();
+    expect(qualityInfo("")).toBeUndefined();
+    expect(qualityInfo("sideways")).toBeUndefined();
+  });
+});
+
+describe("titleCase", () => {
+  test("sentence-cases an uppercase display label (first char kept, rest lowered)", () => {
+    expect(titleCase("ARMED")).toBe("Armed");
+    expect(titleCase("BREAKOUT")).toBe("Breakout");
+    expect(titleCase("EXTENDED")).toBe("Extended");
+    expect(titleCase("INVALID")).toBe("Invalid");
+    expect(titleCase("CONFIRMED")).toBe("Confirmed");
+  });
+
+  test("leaves already-lowercase and multi-word labels otherwise unchanged", () => {
+    expect(titleCase("two words")).toBe("two words");
+    expect(titleCase("never-triggered")).toBe("never-triggered");
+    expect(titleCase("Armed")).toBe("Armed");
+  });
+
+  test("handles empty and single-character labels", () => {
+    expect(titleCase("")).toBe("");
+    expect(titleCase("A")).toBe("A");
+    expect(titleCase("a")).toBe("a");
+  });
+});
 
 describe("status helpers", () => {
   test("maps every known status to a badge tone and chart colour", () => {
@@ -50,10 +91,12 @@ describe("quality helpers", () => {
     expect(qualityBadgeTone("marginal")).toBe("warning");
   });
 
-  test("honours per-surface fallbacks", () => {
-    expect(qualityLabel(null)).toBe("Unknown");
-    expect(qualityLabel("", "—")).toBe("—");
-    expect(qualityLabel("custom", "—")).toBe("Custom");
+  test("missing or unknown tiers render — everywhere, not a fabricated label", () => {
+    expect(qualityLabel(null)).toBe("—");
+    expect(qualityLabel(undefined)).toBe("—");
+    expect(qualityLabel("")).toBe("—");
+    expect(qualityLabel("custom")).toBe("—");
+    expect(qualityLabel("weird", "—")).toBe("—");
     expect(qualityBadgeTone(undefined)).toBe("default");
   });
 });
@@ -70,6 +113,27 @@ describe("change helpers", () => {
     expect(changeChartColor(null)).toBe(TEXT_MUTED);
     expect(changeChartColor(Number.NaN)).toBe(TEXT_MUTED);
     expect(changeTextTone(undefined)).toBe("dimmed");
+  });
+});
+
+describe("directionGlyph", () => {
+  test("maps each direction to its glyph, tone and label", () => {
+    expect(directionGlyph("bullish")).toEqual({ glyph: "▲", tone: "success", label: "Bullish" });
+    expect(directionGlyph("bearish")).toEqual({ glyph: "▼", tone: "error", label: "Bearish" });
+    expect(directionGlyph("neutral")).toEqual({ glyph: "◆", tone: "dimmed", label: "Neutral" });
+  });
+
+  test("is case-insensitive for known directions", () => {
+    expect(directionGlyph("BULLISH")).toEqual({ glyph: "▲", tone: "success", label: "Bullish" });
+    expect(directionGlyph("Bearish").tone).toBe("error");
+    expect(directionGlyph("NEUTRAL")).toEqual({ glyph: "◆", tone: "dimmed", label: "Neutral" });
+  });
+
+  test("labels empty/unrecognised directions Unknown, not Neutral", () => {
+    expect(directionGlyph(null)).toEqual({ glyph: "◆", tone: "dimmed", label: "Unknown" });
+    expect(directionGlyph(undefined).label).toBe("Unknown");
+    expect(directionGlyph("")).toEqual({ glyph: "◆", tone: "dimmed", label: "Unknown" });
+    expect(directionGlyph("sideways")).toEqual({ glyph: "◆", tone: "dimmed", label: "Unknown" });
   });
 });
 

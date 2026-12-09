@@ -7,12 +7,21 @@ import type {
   Trendline,
 } from "@/types/chartPatterns";
 import { PATTERN_SERIES_COLORS } from "@/config/patterns";
-import { NEGATIVE, POSITIVE } from "@/ui/palette";
+import {
+  NEGATIVE,
+  PIVOT_OR_HIGH,
+  PIVOT_OR_LOW,
+  POSITIVE,
+  WARNING,
+} from "@/ui/palette";
+import type { LevelBookPayload } from "@/types/levels";
 import { withAlpha } from "@/utils/color";
 import { toEpochSeconds } from "@/utils/chart/time";
 import { createAxisIndex } from "./axisIndex";
 import {
   CROSSES_LEGEND_NAME,
+  SR_ZONE_COLORS,
+  SR_ZONE_LEGEND_NAMES,
   alignIndicatorCrosses,
   alignIndicatorSeries,
   alignSRZones,
@@ -95,8 +104,10 @@ export interface TVRect {
   bottom: number;
   start: number;
   end: number;
-  touches: number;
-  score: number;
+  /** Null when the backend did not report a touch count. */
+  touches: number | null;
+  /** Null when the backend did not report a strength. */
+  score: number | null;
   bars_since_touch?: number;
   color: string;
   legendName: string;
@@ -117,6 +128,8 @@ export interface BuildPatternTVDataInput {
   indicators?: ChartIndicators | null;
   /** Server-computed support/resistance bands (view-only overlay). */
   srZones?: SRZone[];
+  /** Precomputed LevelBook; the authoritative source for all reference levels. */
+  levelBook?: LevelBookPayload | null;
   /** Chart timeframe used to reject an indicator bundle built for another TF. */
   timeframe?: string;
   /**
@@ -154,13 +167,20 @@ function dedupeByTime(points: TVLinePoint[]): TVLinePoint[] {
   return [...byTime.values()].sort(byTimeAsc);
 }
 
+function zoneRank(zone: TVRect): number {
+  return typeof zone.score === "number" && Number.isFinite(zone.score)
+    ? zone.score
+    : Number.NEGATIVE_INFINITY;
+}
+
 /**
- * One band per side keeps the price area legible. Zones arrive in score order,
- * so the first aligned zone of each kind is the strongest one. An `sr` zone
- * marks price inside a band rather than a side, so it stands in only when no
- * sided zone survived alignment. Stretching the right edge to the last drawn
- * bar lets an old touch still reach the current price area; the first touch
- * stays the band's start.
+ * One band per side keeps the price area legible. The strongest (highest
+ * score) aligned zone of each kind wins; a zone with no reported strength
+ * ranks last instead of masquerading as the strongest. An `sr` zone marks
+ * price inside a band rather than a side, so it stands in only when no sided
+ * zone survived alignment. Stretching the right edge to the last drawn bar
+ * lets an old touch still reach the current price area; the first touch stays
+ * the band's start.
  */
 export function selectDisplaySRZones(
   zones: readonly TVRect[],
@@ -170,9 +190,16 @@ export function selectDisplaySRZones(
   let resistance: TVRect | undefined;
   let sr: TVRect | undefined;
   for (const zone of zones) {
-    if (zone.kind === "support" && !support) support = zone;
-    else if (zone.kind === "resistance" && !resistance) resistance = zone;
-    else if (zone.kind === "sr" && !sr) sr = zone;
+    if (zone.kind === "support" && (!support || zoneRank(zone) > zoneRank(support))) {
+      support = zone;
+    } else if (
+      zone.kind === "resistance" &&
+      (!resistance || zoneRank(zone) > zoneRank(resistance))
+    ) {
+      resistance = zone;
+    } else if (zone.kind === "sr" && (!sr || zoneRank(zone) > zoneRank(sr))) {
+      sr = zone;
+    }
   }
 
   const shown = [support, resistance].filter((zone): zone is TVRect => zone != null);
@@ -187,6 +214,7 @@ export function buildPatternTVData({
   historyHits = [],
   indicators,
   srZones,
+  levelBook,
   timeframe,
   timeZone,
 }: BuildPatternTVDataInput): BuildPatternTVDataResult {
@@ -236,6 +264,46 @@ export function buildPatternTVData({
   }));
 
   const levels: TVLevel[] = [];
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const addLevel = (
+    price: unknown,
+    color: string,
+    title: string,
+    lineStyle: "solid" | "dashed" = "dashed",
+  ) => {
+    const value = Number(price);
+    if (!Number.isFinite(value) || value <= 0) return;
+    levels.push({
+      price: round2(value),
+      color,
+      title,
+      lineStyle,
+      width: 1,
+    });
+  };
+
+  // The precomputed LevelBook is the single source for reference levels.
+  // Chart-pattern indicators/trendlines stay separate; every S/R, 52W,
+  // session, pivot and VWAP line comes from this one payload.
+  const levelBookLevels = levelBook?.levels ?? [];
+  for (const level of levelBookLevels) {
+    if (level.geometry !== "horizontal") continue;
+    const role = String(level.evidence?.role ?? "");
+    if (level.source === "week52") {
+      addLevel(
+        level.price,
+        WARNING,
+        role === "52w_low" ? "52W Low" : "52W High",
+      );
+    } else if (level.source === "session") {
+      if (role !== "PDH" && role !== "PDL") continue;
+      addLevel(
+        level.price,
+        role === "PDH" ? PIVOT_OR_HIGH : PIVOT_OR_LOW,
+        role,
+      );
+    }
+  }
 
   const selectedId = hit?.pattern_id;
   const selectedStart = hit?.start_date ?? null;
@@ -364,22 +432,65 @@ export function buildPatternTVData({
     };
   });
 
-  const zones: TVRect[] = selectDisplaySRZones(
-    alignSRZones(srZones, sortedEpochs, timeZone).map((zone) => ({
-      kind: zone.kind,
-      top: zone.top,
-      bottom: zone.bottom,
-      start: zone.start,
-      end: zone.end,
-      touches: zone.touches,
-      score: zone.score,
-      ...(zone.bars_since_touch !== undefined
-        ? { bars_since_touch: zone.bars_since_touch }
+  const lastEpoch = sortedEpochs[sortedEpochs.length - 1] ?? 0;
+  const levelBookZones: TVRect[] = [];
+  for (const level of levelBookLevels) {
+    if (level.source !== "price_action" || level.geometry !== "zone") continue;
+    const top = Number(level.top);
+    const bottom = Number(level.bottom);
+    if (!Number.isFinite(top) || !Number.isFinite(bottom) || top <= bottom) continue;
+    const kind = (
+      level.kind === "support" || level.kind === "resistance" ? level.kind : "sr"
+    ) as SRZone["kind"];
+    const start = level.start_as_of ? toTVTime(level.start_as_of) : 0;
+    if (!Number.isFinite(start) || !lastEpoch) continue;
+    // A missing touch count or strength must stay missing: fabricating 0
+    // touches or a 100 score would present unknown evidence as the strongest.
+    const touches =
+      typeof level.touches === "number" && Number.isFinite(level.touches)
+        ? Math.max(0, Math.round(level.touches))
+        : null;
+    const strength =
+      typeof level.strength === "number" && Number.isFinite(level.strength)
+        ? Math.round(level.strength * 100)
+        : null;
+    levelBookZones.push({
+      kind,
+      top: round2(top),
+      bottom: round2(bottom),
+      start,
+      end: lastEpoch,
+      touches,
+      score: strength,
+      ...(typeof level.evidence?.bars_since_touch === "number"
+        ? { bars_since_touch: level.evidence.bars_since_touch }
         : {}),
-      color: zone.color,
-      legendName: zone.legendName,
-    })),
-    sortedEpochs[sortedEpochs.length - 1]!,
+      color: SR_ZONE_COLORS[kind],
+      legendName: SR_ZONE_LEGEND_NAMES[kind],
+    });
+  }
+  // A loaded LevelBook is authoritative even when it contains no zones: never
+  // merge a second S/R source back in. The chart payload is only a fallback
+  // for hosts that do not read the LevelBook (US and historical replay).
+  const fallbackZones = levelBook
+    ? []
+    : alignSRZones(srZones, sortedEpochs, timeZone).map((zone) => ({
+          kind: zone.kind,
+          top: zone.top,
+          bottom: zone.bottom,
+          start: zone.start,
+          end: zone.end,
+          touches: zone.touches,
+          score: zone.score,
+          ...(zone.bars_since_touch !== undefined
+            ? { bars_since_touch: zone.bars_since_touch }
+            : {}),
+          color: zone.color,
+          legendName: zone.legendName,
+        }));
+  const zones: TVRect[] = selectDisplaySRZones(
+    levelBook ? levelBookZones : fallbackZones,
+    lastEpoch,
   );
 
   return { candles: tvCandles, volume, levels, lines, indicatorLines, markers, zones };
@@ -402,9 +513,12 @@ export function srZoneLabel(
 ): string {
   if (zone.kind === "sr") return "S/R testing";
   const prefix = zone.kind === "support" ? "S" : "R";
-  const base = compact
-    ? `${prefix} ${formattedTop}`
-    : `${prefix} ${formattedTop} ×${zone.touches}`;
+  const touches = zone.touches;
+  const hasTouches = typeof touches === "number" && Number.isFinite(touches);
+  const base =
+    compact || !hasTouches
+      ? `${prefix} ${formattedTop}`
+      : `${prefix} ${formattedTop} ×${touches}`;
   const age = zone.bars_since_touch;
   if (
     compact ||

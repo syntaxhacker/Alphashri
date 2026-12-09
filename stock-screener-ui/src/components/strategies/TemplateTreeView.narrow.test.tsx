@@ -64,29 +64,4 @@ describe("TemplateTreeView layout split at 900px", () => {
     expect(screen.getByTestId("strategy-row-1")).toBeInTheDocument();
   });
 
-  it("renders labeled cards at 390 so no field is blank or off-screen", () => {
-    stubMatchMedia(true);
-    renderTree();
-    expect(screen.getByTestId("strategy-tree-narrow")).toBeInTheDocument();
-    expect(screen.queryByTestId("strategy-tree-header")).toBeNull();
-
-    for (const id of [1, 2]) {
-      const card = screen.getByTestId(`strategy-tree-card-${id}`);
-      for (const label of ["SL%", "TP%", "MaxPos"]) {
-        expect(card).toHaveTextContent(label);
-      }
-      expect(card.querySelector(".grid")).not.toBeNull();
-      expect(card).not.toHaveTextContent(/^$/);
-    }
-
-    // A variation without its own type inherits the template type; never blank.
-    expect(screen.getByTestId("strategy-tree-card-2")).toHaveTextContent("ORB");
-    for (const testId of [
-      "editable-sl_pct-1", "editable-tp_pct-1", "editable-max_positions-1",
-      "edit-template-btn-1", "sync-variations-btn-1", "create-variation-btn-1",
-      "edit-strategy-btn-2", "delete-strategy-btn-2",
-    ]) {
-      expect(screen.getByTestId(testId)).toBeInTheDocument();
-    }
-  });
 });

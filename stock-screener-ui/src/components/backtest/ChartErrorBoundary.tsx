@@ -16,7 +16,7 @@ export function ChartErrorBoundary(props: Props) {
   });
 
   const errorBox = (
-    <Box className="flex items-center justify-center p-2 h-full">
+    <Box data-testid="chart-error-boundary" className="flex items-center justify-center p-2 h-full">
       <Text size="xs" c="error">
         Chart failed to render: {String(error()?.message ?? error())}
       </Text>

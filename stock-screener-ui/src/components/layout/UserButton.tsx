@@ -55,27 +55,42 @@ export function UserButton(props: { collapsed?: boolean }) {
           className="block w-full p-2 text-fin-text rounded-fin hover:bg-fin-surface-alt"
           style={{ padding: collapsed() ? "8px" : undefined }}
         >
-          <Group justify={collapsed() ? "center" : "flex-start"} wrap="nowrap" gap="sm">
-            <Avatar radius="xl" alt={user().displayName} data-testid="user-avatar" />
-
-            <Show when={!collapsed()}>
-              <Box flex={1} data-testid="user-info" style={{ "min-width": "0px" }}>
+          <Show
+            when={!collapsed()}
+            fallback={
+              <Group justify="center" wrap="nowrap">
+                <Avatar radius="xl" alt={user().displayName} data-testid="user-avatar" />
+              </Group>
+            }
+          >
+            <Box data-testid="user-info" className="flex min-w-0 flex-col gap-0.5">
+              <Box className="flex min-w-0 items-center gap-1.5">
+                <Avatar
+                  size={24}
+                  radius="xl"
+                  alt={user().displayName}
+                  data-testid="user-avatar"
+                />
                 <Text size="xs" fw={500} truncate data-testid="user-display-name">
                   {user().displayName}
                 </Text>
-
-                <Text
-                  c="dimmed"
-                  size="xs"
-                  title={user().email}
-                  className="break-words"
-                  data-testid="user-email"
-                >
-                  {breakableEmail(user().email)}
-                </Text>
               </Box>
-            </Show>
-          </Group>
+
+              {/* The address gets its own full-width line: beside the avatar it
+                  had ~34px and broke mid-token. Normal wrapping plus the <wbr>
+                  seams after @ and . keeps breaks at token boundaries. */}
+              <Text
+                c="dimmed"
+                size="xs"
+                title={user().email}
+                className="w-full"
+                style={{ "overflow-wrap": "normal", "word-break": "normal" }}
+                data-testid="user-email"
+              >
+                {breakableEmail(user().email)}
+              </Text>
+            </Box>
+          </Show>
         </button>
       </MenuTarget>
 

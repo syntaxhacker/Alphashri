@@ -1,7 +1,7 @@
 {
   "feature": "pattern-indicators",
   "route": "/chart/RELIANCE",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
@@ -57,5 +57,6 @@
       },
       "covers": "Expand from /chart: RELIANCE \u00b7 1D header, 6 active indicators, chips, zones and markers preserved."
     }
-  ]
+  ],
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

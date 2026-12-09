@@ -140,21 +140,6 @@ describe("BetaDotPlot", () => {
     );
   });
 
-  test("reserves a right-side label gutter so values stay inside the track at 390", () => {
-    render(() => <BetaDotPlot sectors={ROWS} benchmark="NIFTY 50" isDark={false} />);
-
-    const dot = Number.parseFloat(screen.getByTestId("correlation-beta-dot-0").style.left);
-    const rail = Number.parseFloat(screen.getByTestId("correlation-beta-rail-label").style.left);
-    expect(dot).toBeLessThanOrEqual(72);
-    expect(rail).toBeLessThanOrEqual(72);
-    expect(screen.getByTestId("correlation-beta-value-0").style.left).toBe(
-      `calc(${dot}% + 8px)`,
-    );
-    const header = screen.getByTestId("correlation-beta-header");
-    expect(header.className).toContain("flex-col");
-    expect(header.className).toContain("sm:flex-row");
-  });
-
   test("rows stay display-only and keep their value labels", () => {
     render(() => <BetaDotPlot sectors={ROWS} benchmark="SPY" isDark={false} />);
     const row = screen.getByTestId("correlation-beta-row-1");

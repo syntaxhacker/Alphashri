@@ -123,9 +123,22 @@ describe("FullscreenPatternList", () => {
   test("shows each row's formation date, bars-ago, status and confidence", () => {
     render(() => <FullscreenPatternList hits={[NEW]} activeKey={null} onSelect={vi.fn()} />);
     const row = screen.getByTestId("patterns-fullscreen-list-item-0");
-    expect(row).toHaveTextContent("2 bars ago");
-    expect(row).toHaveTextContent("70%");
+    expect(row).toHaveTextContent("26 Sep · 2d ago");
+    expect(row).toHaveTextContent("70.0%");
     expect(screen.getByTestId("patterns-status-confirmed")).toBeInTheDocument();
+  });
+
+  test("renders — (never 0%) when confidence is missing", () => {
+    render(() => (
+      <FullscreenPatternList
+        hits={[makeHit({ confidence: null })]}
+        activeKey={null}
+        onSelect={vi.fn()}
+      />
+    ));
+    const row = screen.getByTestId("patterns-fullscreen-list-item-0");
+    expect(row).not.toHaveTextContent("%");
+    expect(row).toHaveTextContent("—");
   });
 
   test("empty state", () => {

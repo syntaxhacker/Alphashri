@@ -333,6 +333,37 @@ export function HomePage(props: HomePageProps) {
     announce(`${name} layout selected`);
   };
 
+  // Same keyboard mechanism as the shared Tabs list (ui/data-display/Tabs.tsx):
+  // roving tabindex (only the selected tab is a Tab stop), ArrowLeft/Right move
+  // with wrap-around, Home/End jump to the ends, and moving focus also selects
+  // (automatic activation). These are pill buttons, not Tabs.Tab, so the
+  // handler lives here instead of in TabsList.
+  const layoutTabIndex = (layout: HomeWindowConfig["layouts"][number]) => {
+    const layouts = config().layouts;
+    const activeIdx = layouts.findIndex((l) => l.name === config().active);
+    return layouts.indexOf(layout) === (activeIdx >= 0 ? activeIdx : 0) ? 0 : -1;
+  };
+
+  const handleLayoutTabKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const list = e.currentTarget as HTMLElement;
+    const tabs = Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])'));
+    const idx = tabs.indexOf(e.target as HTMLElement);
+    if (idx === -1 || tabs.length === 0) return;
+    let nextIdx: number;
+    if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else nextIdx = tabs.length - 1;
+    const value = tabs[nextIdx].getAttribute("data-value");
+    if (value !== null) switchTab(value);
+    // setConfig clones every layout, remounting the tab buttons and dropping
+    // focus to <body>; re-query the fresh nodes and focus the target again.
+    const fresh = list.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])');
+    fresh[nextIdx]?.focus();
+  };
+
   const newScreen = () => {
     const name = nextScreenName(config().layouts);
     setConfig({
@@ -366,7 +397,7 @@ export function HomePage(props: HomePageProps) {
             type="button"
             data-testid="home-view-monitor"
             aria-pressed={!isDesk()}
-            class={`rounded-sm border px-2 text-ui-micro ${
+            class={`min-h-6 rounded-sm border px-2 text-ui-micro ${
               !isDesk()
                 ? "border-fin-primary bg-fin-surface-alt text-fin-text"
                 : "border-fin-border text-fin-text-muted hover:bg-fin-surface-alt"
@@ -379,7 +410,7 @@ export function HomePage(props: HomePageProps) {
             type="button"
             data-testid="home-view-desk"
             aria-pressed={isDesk()}
-            class={`rounded-sm border px-2 text-ui-micro ${
+            class={`min-h-6 rounded-sm border px-2 text-ui-micro ${
               isDesk()
                 ? "border-fin-primary bg-fin-surface-alt text-fin-text"
                 : "border-fin-border text-fin-text-muted hover:bg-fin-surface-alt"
@@ -415,6 +446,7 @@ export function HomePage(props: HomePageProps) {
             role="tablist"
             aria-label="Desk layouts"
             class="inline-flex flex-wrap items-center gap-2"
+            onKeyDown={handleLayoutTabKeyDown}
           >
             <For each={config().layouts}>
               {(layout) => (
@@ -422,8 +454,10 @@ export function HomePage(props: HomePageProps) {
                   type="button"
                   role="tab"
                   data-testid={`home-layout-tab-${slug(layout.name ?? "")}`}
+                  data-value={layout.name ?? "Main"}
+                  tabIndex={layoutTabIndex(layout)}
                   aria-selected={config().active === layout.name}
-                  class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt aria-selected:border-fin-primary"
+                  class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt aria-selected:border-fin-primary"
                   onClick={() => switchTab(layout.name ?? "Main")}
                 >
                   {layout.name}
@@ -447,7 +481,7 @@ export function HomePage(props: HomePageProps) {
                 data-testid="home-preset-menu-trigger"
                 aria-label="Layout presets"
                 aria-expanded={presetOpen()}
-                class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+                class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
               >
                 Presets
               </button>
@@ -468,7 +502,7 @@ export function HomePage(props: HomePageProps) {
           <button
             type="button"
             data-testid="home-new-screen"
-            class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+            class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
             onClick={newScreen}
           >
             + New screen
@@ -481,7 +515,7 @@ export function HomePage(props: HomePageProps) {
       </Show>
 
       <Show when={deskKey()} keyed>
-        <Box className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Box data-testid="home-desk-canvas" className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <WindowManager
             layout={activeLayout()}
             context={context}

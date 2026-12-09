@@ -29,6 +29,8 @@ export interface PayoffWorkbenchProps {
   expiry: string;
   /** Half-width of the sampled spot window, in percent (default 10). */
   rangePct?: number;
+  /** Header for the POP value (default "CHANCE OF PROFIT"). */
+  chanceLabel?: string;
   dataTestId?: string;
   onSnapshot?: (snapshot: PayoffSnapshot | null) => void;
 }
@@ -59,7 +61,27 @@ export function buildLegGuides(legs: readonly WorkbenchLeg[]): PayoffGuide[] {
 
 function signedInr(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  return `${value > 0 ? "+" : ""}₹${formatNumberIN(value)}`;
+  // Fin-app form: sign first, then ₹ (`-₹1,842.75`, `+₹6,945.25`, `₹0`).
+  const sign = value > 0 ? "+" : value < 0 ? "-" : "";
+  return `${sign}₹${formatNumberIN(Math.abs(value))}`;
+}
+
+/**
+ * A probability-weighted P&L can never leave the payoff's own [min, max] band.
+ * When it does the model inputs disagree with the curve (bad IV/DTE or a leg
+ * unit mismatch), so the tile is withheld instead of printing a false edge.
+ * A bounded side is `null` for unbounded payoffs and imposes no limit.
+ */
+export function expectedPnlInBounds(
+  snapshot: Pick<PayoffSnapshot, "expectedPnl" | "maxProfit" | "maxLoss"> | null,
+): boolean {
+  if (!snapshot) return true;
+  const { expectedPnl, maxProfit, maxLoss } = snapshot;
+  if (!Number.isFinite(expectedPnl)) return true;
+  // Half a rupee of slack absorbs the curve's 1e-6 money snap.
+  if (maxProfit != null && Number.isFinite(maxProfit) && expectedPnl > maxProfit + 0.5) return false;
+  if (maxLoss != null && Number.isFinite(maxLoss) && expectedPnl < maxLoss - 0.5) return false;
+  return true;
 }
 
 function beLabel(values: number[]): string {
@@ -72,12 +94,15 @@ function tone(value: number | null | undefined): string {
 }
 
 function KpiCell(props: { label: string; children: JSX.Element }) {
+  // Label over value, both left-aligned: the strip reads as one group under
+  // the chart instead of scattering each value to its cell's far edge. The
+  // strip's single top rule is the only divider treatment.
   return (
-    <Box className="flex min-w-0 flex-col gap-1 rounded-fin border border-fin-border-subtle bg-fin-surface px-2 py-2">
+    <Box className="flex min-w-0 flex-col gap-1 px-2 py-2 first:pl-0">
       <Text span className="uppercase tracking-[0.06em] text-fin-text-muted" style={{ "font-size": `${typeSize("micro")}px` }}>
         {props.label}
       </Text>
-      <Text span className="block w-full text-right font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }}>
+      <Text span className="block w-full font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }}>
         {props.children}
       </Text>
     </Box>
@@ -106,19 +131,46 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
     props.onSnapshot?.(next);
   };
 
+  // `netPremium` is credit-positive (sold legs collect), so the label must
+  // follow its sign: a sold straddle is a CREDIT, never a "NET DEBIT -₹…".
+  const isCredit = () => (snapshot()?.netPremium ?? 0) > 0;
+  const debitLabel = () => (isCredit() ? "NET CREDIT" : "NET DEBIT");
   const debit = () => signedInr(snapshot()?.netPremium ?? null);
-  const maxLoss = () => signedInr(snapshot()?.maxLoss ?? null);
-  const maxProfit = () => signedInr(snapshot()?.maxProfit ?? null);
-  const expected = () => signedInr(snapshot()?.expectedPnl ?? null);
+  // Mirror RiskStrip's signed-infinity logic: with a snapshot present, an
+  // unbounded side is `+∞`/`−∞`, never the missing-value `—` (that stays for
+  // the no-snapshot/empty-legs case, where nothing was computed at all).
+  const maxLoss = () => {
+    const snap = snapshot();
+    if (!snap) return "—";
+    const value = snap.maxLoss;
+    return value == null || !Number.isFinite(value) ? "−∞" : signedInr(value);
+  };
+  const maxProfit = () => {
+    const snap = snapshot();
+    if (!snap) return "—";
+    const value = snap.maxProfit;
+    return value == null || !Number.isFinite(value) ? "+∞" : signedInr(value);
+  };
+  const expectedInBounds = () => expectedPnlInBounds(snapshot());
+  const expected = () => (expectedInBounds() ? signedInr(snapshot()?.expectedPnl ?? null) : "—");
   const sigma = () => {
     const s = snapshot()?.sigma;
     return s != null && Number.isFinite(s) ? formatNumberIN(Math.round(s)) : "—";
   };
   const be = () => beLabel(snapshot()?.breakevens ?? []);
   const pop = () => formatPop(snapshot()?.pop ?? Number.NaN);
-  const profitTone = () => tone(snapshot()?.maxProfit ?? null);
-  const lossTone = () => tone(snapshot()?.maxLoss ?? null);
-  const expectedTone = () => tone(snapshot()?.expectedPnl ?? null);
+  const profitTone = () => {
+    const snap = snapshot();
+    if (snap && (snap.maxProfit == null || !Number.isFinite(snap.maxProfit))) return palette.POSITIVE;
+    return tone(snap?.maxProfit ?? null);
+  };
+  const lossTone = () => {
+    const snap = snapshot();
+    if (snap && (snap.maxLoss == null || !Number.isFinite(snap.maxLoss))) return palette.NEGATIVE;
+    return tone(snap?.maxLoss ?? null);
+  };
+  const expectedTone = () =>
+    expectedInBounds() ? tone(snapshot()?.expectedPnl ?? null) : palette.TEXT_MUTED;
 
   return (
     <Box
@@ -127,8 +179,14 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
     >
       <Box className="flex shrink-0 items-baseline justify-between gap-2">
         <Box className="flex items-baseline gap-1.5">
-          <Text size="xs" c="dimmed" className="uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
-            NET DEBIT
+          <Text
+            size="xs"
+            c="dimmed"
+            className="uppercase"
+            style={{ "font-size": `${typeSize("micro")}px` }}
+            data-testid="replay-matrix-kpi-debit-label"
+          >
+            {debitLabel()}
           </Text>
           <Text size="xs" fw={700} className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="replay-matrix-kpi-debit">
             {debit()}
@@ -141,7 +199,7 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
         >
           <Box className="flex items-baseline gap-1.5">
             <Text size="xs" c="dimmed" className="uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
-              CHANCE OF PROFIT
+              {props.chanceLabel ?? "CHANCE OF PROFIT"}
             </Text>
             <Text size="xs" fw={700} className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="replay-matrix-kpi-pop">
               {pop()}
@@ -150,7 +208,7 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
         </Tooltip>
       </Box>
 
-      <Box className="flex min-h-0 flex-1 flex-col" style={{ "min-height": "180px" }}>
+      <Box className="flex min-h-0 flex-1 flex-col max-[1279px]:min-h-[240px]">
         <PayoffChartCore
           legs={dockLegs()}
           spot={props.spot}
@@ -164,17 +222,28 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
         />
       </Box>
 
-      <Box data-testid="replay-matrix-kpis" className="grid shrink-0 grid-cols-2 gap-2 lg:grid-cols-4">
+      <Box
+        data-testid="replay-matrix-kpis"
+        className="grid shrink-0 grid-cols-2 gap-x-2 border-t border-fin-border-subtle pt-2 min-[640px]:grid-cols-4 min-[640px]:gap-x-0"
+      >
         <KpiCell label="BE">
           <span data-testid="replay-matrix-kpi-breakevens">{be()}</span>
         </KpiCell>
         <KpiCell label="MAX P/L">
-          <span data-testid="replay-matrix-kpi-max-profit" style={{ color: profitTone() }}>{maxProfit()}</span>
+          {/* nowrap keeps each signed amount intact; wraps only at the slash,
+              so the "+" never strands alone above the amount at 390. */}
+          <span className="whitespace-nowrap" data-testid="replay-matrix-kpi-max-profit" style={{ color: profitTone() }}>{maxProfit()}</span>
           <span style={{ color: palette.TEXT_MUTED }}> / </span>
-          <span data-testid="replay-matrix-kpi-max-loss" style={{ color: lossTone() }}>{maxLoss()}</span>
+          <span className="whitespace-nowrap" data-testid="replay-matrix-kpi-max-loss" style={{ color: lossTone() }}>{maxLoss()}</span>
         </KpiCell>
-        <KpiCell label="MODEL E[P&L]">
-          <span style={{ color: expectedTone() }}>{expected()}</span>
+        <KpiCell label="PAYOFF AT SPOT">
+          <span
+            data-testid="replay-matrix-kpi-expected"
+            title={expectedInBounds() ? undefined : "Model estimate is outside the payoff bounds — withheld."}
+            style={{ color: expectedTone() }}
+          >
+            {expected()}
+          </span>
         </KpiCell>
         <KpiCell label="±1σ">
           <span>{sigma()}</span>

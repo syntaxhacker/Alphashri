@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { PreviewCandle, PivotLevel } from "../../api/chartPreview";
 import type { ORBZone } from "../../types/backtest";
 import { buildChartOption, buildORBLine, formatTooltip } from "./chartRenderer";
-import { CHART_BG, CHART_LIGHT_BG } from "../../config/colors";
+import { CHART_BG, CHART_LIGHT_BG, CHART_OVERLAY } from "../../config/colors";
 import { buildPivotSeries } from "../../utils/chartLineBuilders";
 import { formatTimeLabel } from "@/utils/chart/time";
 
@@ -66,6 +66,13 @@ describe("buildChartOption", () => {
   it("builds light theme colors when isDark is false", () => {
     const opt = buildChartOption({ symbol: "TEST", candles, size: "expanded", isDark: false });
     expect(opt.backgroundColor).toBe(CHART_LIGHT_BG);
+  });
+
+  it("keeps the tooltip dark regardless of isDark", () => {
+    for (const isDark of [true, false]) {
+      const opt = buildChartOption({ symbol: "TEST", candles, size: "expanded", isDark });
+      expect(opt.tooltip.backgroundColor).toBe(CHART_OVERLAY);
+    }
   });
 
   it("includes title for non-preview sizes", () => {

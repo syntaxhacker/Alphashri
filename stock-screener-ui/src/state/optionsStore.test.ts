@@ -12,9 +12,12 @@ import {
   getAvailableExpiries,
   getAvailableUnderlyingSymbols,
   getUnderlyingInfo,
+  fetchPositions,
+  initOptionsState,
+  __resetOptionsStore,
 } from "./optionsStore";
-import { getExpiries, getSpotPrice } from "../api/upstoxOptions";
-import type { OptionContract, Expiry, Underlying } from "../api/upstoxOptions";
+import { getExpiries, getPositions, getSpotPrice, getUnderlyings } from "../api/upstoxOptions";
+import type { OptionContract, Expiry, Position, Underlying } from "../api/upstoxOptions";
 
 vi.mock("../api/upstoxOptions", () => ({
   getOptionChain: vi.fn(),
@@ -496,5 +499,96 @@ describe("subscribeToFields", () => {
     expect(onLoading).toHaveBeenCalledTimes(1);
 
     unsubs.forEach((unsub) => unsub());
+  });
+});
+
+function createMockPosition(overrides: Partial<Position> = {}): Position {
+  return {
+    instrument_key: "key-1",
+    trading_symbol: "NIFTY25000CE",
+    quantity: 75,
+    average_price: 120,
+    option_type: "CE",
+    strike_price: 25000,
+    expiry: "2025-02-27",
+    ...overrides,
+  };
+}
+
+describe("fetchPositions", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    const state = getOptionsState() as any;
+    state.positions = [];
+    state.error = null;
+    state.loading = false;
+  });
+
+  it("keeps prior positions as stale data and sets error when the refresh fails", async () => {
+    const kept = createMockPosition();
+    const state = getOptionsState() as any;
+    state.positions = [kept];
+    state.error = null;
+    vi.mocked(getPositions).mockRejectedValueOnce(
+      new Error("Market data token not configured — set UPSTOX_ANALYTICS_TOKEN and restart"),
+    );
+
+    await fetchPositions();
+
+    expect(getOptionsState().positions).toEqual([kept]);
+    expect(getOptionsState().error).toContain("UPSTOX_ANALYTICS_TOKEN");
+    expect(getOptionsState().loading).toBe(false);
+  });
+
+  it("replaces positions and clears error on success", async () => {
+    const fresh = createMockPosition({ trading_symbol: "NIFTY25100CE", strike_price: 25100 });
+    vi.mocked(getPositions).mockResolvedValueOnce({ status: "ok", positions: [fresh] });
+
+    await fetchPositions();
+
+    expect(getOptionsState().positions).toEqual([fresh]);
+    expect(getOptionsState().error).toBeNull();
+  });
+});
+
+describe("initOptionsState failure", () => {
+  beforeEach(() => {
+    __resetOptionsStore();
+    vi.mocked(getExpiries).mockResolvedValue([createMockExpiry("2025-02-27")]);
+    vi.mocked(getSpotPrice).mockResolvedValue({ spot: 24850 } as any);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    __resetOptionsStore();
+  });
+
+  it("surfaces the failure message in state.error instead of console-only", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getUnderlyings).mockRejectedValueOnce(
+      new Error("Market data token not configured — set UPSTOX_ANALYTICS_TOKEN and restart"),
+    );
+
+    await initOptionsState();
+    consoleSpy.mockRestore();
+
+    expect(getOptionsState().error).toContain("UPSTOX_ANALYTICS_TOKEN");
+    expect(getOptionsState().loading).toBe(false);
+  });
+
+  it("__resetOptionsStore re-arms the init-once singleton for a later successful init", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getUnderlyings).mockRejectedValueOnce(new Error("broker offline"));
+    await initOptionsState();
+    expect(getOptionsState().error).toBe("broker offline");
+
+    __resetOptionsStore();
+    vi.mocked(getUnderlyings).mockResolvedValueOnce([createMockUnderlying("NIFTY")]);
+    await initOptionsState();
+    consoleSpy.mockRestore();
+
+    expect(getOptionsState().underlyings.map((u) => u.symbol)).toEqual(["NIFTY"]);
+    expect(getOptionsState().selectedUnderlying).toBe("NIFTY");
+    expect(getOptionsState().error).toBeNull();
   });
 });

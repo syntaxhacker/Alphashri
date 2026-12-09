@@ -1,8 +1,9 @@
 import type { JSX } from "solid-js";
-import { Alert, Box } from "@/ui";
+import { Box, Button } from "@/ui";
 import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
 import type { PatternsPageModel } from "./usePatternsPage";
+import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
 import { ResultsPlaceholder, type ResultsPlaceholderModel } from "./ResultsPlaceholder";
 
 export type ResultsSurfaceModel = ResultsPlaceholderModel &
@@ -30,7 +31,7 @@ export interface ResultsSurfaceProps {
 export function ResultsSurface(props: ResultsSurfaceProps) {
   const m = props.model;
   return (
-    <Box className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden">
+    <Box data-testid="patterns-results-surface" className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden bg-fin-bg">
       <AppliedFilters
         filters={m.filters()}
         patterns={m.patterns()}
@@ -48,19 +49,32 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
         />
       ) : null}
 
-      {m.error() ? (
-        <Alert color="error" data-testid="patterns-error">
-          {m.error()}
-        </Alert>
-      ) : null}
+      {m.error() && m.hasRows() ? <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" /> : null}
 
       {m.view() === "matrix" && m.matrixError() ? (
-        <Alert color="error" data-testid="patterns-matrix-error">
-          {m.matrixError()}
-        </Alert>
+        <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
       ) : null}
 
-      {(m.view() === "matrix" ? m.matrixLoading() : m.loading()) && !m.hasRows() ? (
+      {m.error() && !m.hasRows() ? (
+        // A failed scan has no rows to describe, so the generic zero-result
+        // copy would claim the filters matched nothing. The failure owns the
+        // surface and offers the same scan action as its retry.
+        <Box
+          data-testid="patterns-error-state"
+          className="flex flex-col items-center justify-center gap-2"
+        >
+          <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
+          <Button
+            size="xs"
+            variant="filled"
+            onClick={m.scan}
+            disabled={m.scanning()}
+            data-testid="patterns-error-retry"
+          >
+            Retry
+          </Button>
+        </Box>
+      ) : (m.view() === "matrix" ? m.matrixLoading() : m.loading()) && !m.hasRows() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading />
       ) : !m.hasRows() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading={false} />

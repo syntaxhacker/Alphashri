@@ -1,11 +1,14 @@
 import { createSignal, createEffect, Show } from "solid-js";
 import { Box, Text } from "@/ui";
-import { SCALE_BLUE, SCALE_CYAN, SCALE_GREEN, SCALE_ORANGE, SCALE_PINK, SCALE_VIOLET, TEXT } from "@/ui/palette";
+import { SCALE_BLUE, SCALE_CYAN, SCALE_GREEN, SCALE_ORANGE, SCALE_PINK, SCALE_VIOLET, TEXT_ON_ACCENT } from "@/ui/palette";
+import { pickTextColor } from "@/utils/contrast";
+import { hasLogo, logoUrl } from "@/config/logos";
 
 interface SymbolAvatarProps {
   symbol: string;
   name?: string;
   logo?: string | null;
+  logoid?: string | null;
   size?: number;
 }
 
@@ -37,14 +40,21 @@ function tintFor(symbol: string): string {
 export function SymbolAvatar(props: SymbolAvatarProps) {
   const [failed, setFailed] = createSignal(false);
 
-  // Reset the failure latch whenever the logo or symbol changes.
+  // Reset the failure latch whenever the logo, logoid or symbol changes.
   createEffect(() => {
     void props.logo;
+    void props.logoid;
     void props.symbol;
     setFailed(false);
   });
 
-  const showImg = () => props.logo != null && props.logo !== "" && !failed();
+  const resolvedLogo = () => {
+    if (props.logo != null && props.logo !== "") return props.logo;
+    if (hasLogo(props.logoid)) return logoUrl(props.logoid as string);
+    return null;
+  };
+
+  const showImg = () => resolvedLogo() != null && resolvedLogo() !== "" && !failed();
   const size = () => props.size ?? 20;
 
   return (
@@ -65,16 +75,30 @@ export function SymbolAvatar(props: SymbolAvatarProps) {
       <Show
         when={showImg()}
         fallback={
-          <Text size="xs" span fw={700} style={{ "font-size": `${size() * 0.45}px`, color: TEXT, "line-height": 1 }}>
+          <Text
+            size="xs"
+            span
+            fw={700}
+            style={{
+              "font-size": `${size() * 0.45}px`,
+              // Ink picked per tint: off-white fails 4.5:1 on the orange/
+              // violet tints (axe color-contrast on range52 list rows).
+              color: pickTextColor(tintFor(props.symbol), TEXT_ON_ACCENT),
+              "line-height": 1,
+            }}
+          >
             {initialsFor(props.symbol)}
           </Text>
         }
       >
         <img
-          src={props.logo as string}
+          src={resolvedLogo() as string}
           alt={props.symbol}
           width={size()}
           height={size()}
+          loading="lazy"
+          decoding="async"
+          fetchpriority="low"
           onError={() => setFailed(true)}
           style={{ width: `${size()}px`, height: `${size()}px`, "object-fit": "contain", display: "block" }}
         />

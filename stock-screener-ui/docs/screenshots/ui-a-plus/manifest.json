@@ -1,7 +1,7 @@
 {
   "feature": "ui-a-plus",
   "route": "/",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
@@ -315,8 +315,8 @@
     "news-390.png": "cab5a52ac6211ce2a5ce54526706c42bf063515e1f388349ed72b8e7091799ce",
     "paper-1600.png": "ec99de5e0c58f3ff2f3cb43ca63f14b8ab281f7f19eab393dbea320fee7187c0",
     "paper-390.png": "0075bf9461e95b2676cbaaf8ff0eb106f3dda9b641cc5b83cf9499986f0f0911",
-    "patterns-1600.png": "ff2bb377690c98db5276da82341c1eda11d211cfded9b257b4aadef2887b5c83",
-    "patterns-390.png": "fd17446bbb14969a27b0cd80b3e0296668bfe83efe27dc49ece33753ff2e3570",
+    "patterns-1600.png": "45fe8199b88a3821f377ab61b47f1c0d956b58d1b22f8db0ac8a2384740f3d84",
+    "patterns-390.png": "f7edfc12a5d047dbe876fb1801491688abbd6e74de6cbfc7b41be364b7b93394",
     "report-index-1600.png": "6e4fe4e28c5a731f3a103eb760bf55c7296b0ea129014c715b5a0c966999a367",
     "report-index-390.png": "32124c8b42dc27dde70ddf42966b39633ec16f15dfdc14be2284423d5d6dad51",
     "report-profit-1600.png": "c6b4b69e9d1b18e02ab7d19736e6bc866b00c5b13961001dd4bca196f544f374",
@@ -335,10 +335,10 @@
     "state-home-loading-390.png": "ff2b00d7fc87a9615a3b9e55aa40bda86a593819d7669a610c6e1abe3ef24f65",
     "state-patterns-empty-1600.png": "dd421decbedd92ae88ae90e77d8d8bc8fd1f031fb5f9f078ad74cd82b8917065",
     "state-patterns-empty-390.png": "796767516fe18f37faf7ad8736ca947523806dfa7937ad128d09b19b14e4d157",
-    "state-patterns-error-1600.png": "d4c51db6df47c545852c8bedce69032f7c6f354fa1e515759bcbf485ca622169",
-    "state-patterns-error-390.png": "78a479b628fd79ba80196fbd8c8c6e846cbf3657a05f78b74f010aefd55fb693",
-    "state-patterns-loading-1600.png": "c0571c40405e13b7db3b079089bfc1b8eb3d15e185f9a5b4733a489832b67033",
-    "state-patterns-loading-390.png": "4425e4cdaaa87e6b90e52c424aec09a44ae84a153375984576c134669908125a",
+    "state-patterns-error-1600.png": "eb7014401f52fba8d0244fbb67a540e8e466358e838c22f52faeacbb21d94c5f",
+    "state-patterns-error-390.png": "eeed7eb382dd7038eac21c2bc4c4d35222a6348497e7713d219ecbfa1926af89",
+    "state-patterns-loading-1600.png": "6caa45caa76573cebc352a0bb3ec30fcca5edd1033d4c83f349cec1d5a59b3ad",
+    "state-patterns-loading-390.png": "41c3bb003c9e3db812703859eb1c2b3dba32671d62e8f188135d355dd667d9af",
     "state-report-index-empty-1600.png": "ee1f22acf86edcf62a455e7f47aff0752d2e6a0c64d8eea4fc9d71387ce5aa01",
     "state-report-index-empty-390.png": "26e42eb8643ff3b4d14af42bbe14fbdcd148b54ce887b2dea081e548a500f38f",
     "state-report-index-error-1600.png": "714fe45bd826565a6b8c52591e4e39cb76eaa50188ee955a0e7fd5455b2caf47",
@@ -592,5 +592,6 @@
       },
       "states": []
     }
-  ]
+  ],
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

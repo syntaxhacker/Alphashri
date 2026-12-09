@@ -23,8 +23,8 @@ export const SECTOR_52W_BREADTH_OPTIONS = [
 const NEAR_HIGH_CUTOFF = -5;
 const NEAR_LOW_CUTOFF = 10;
 
-export function median(values: number[]): number {
-  if (values.length === 0) return 0;
+export function median(values: number[]): number | null {
+  if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
@@ -38,7 +38,7 @@ export interface SectorBreadthRow {
   nearHighPct: number;
   /** Share of the cohort within 10% of its 52-week low, in percent. */
   nearLowPct: number;
-  medianChange: number;
+  medianChange: number | null;
 }
 
 export function computeSectorBreadth(rows: MarketRow[]): SectorBreadthRow[] {
@@ -146,7 +146,7 @@ export function Sector52BreadthView(props: VisRenderProps) {
                     fw={600}
                     c={VIZ_TEXT}
                     title={row.sector}
-                    className="w-[96px] sm:w-[140px] flex-shrink-0 truncate leading-tight"
+                    className="w-[96px] sm:w-[140px] flex-shrink-0 whitespace-normal break-words leading-tight"
                   >
                     {row.sector}
                   </Text>

@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import { Box, Divider, Text } from "@/ui";
 import { cn } from "@/ui/cn";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
-import { formatAgeLong, formatNumberIN } from "@/utils/ui-helpers";
+import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { usePatternsNarrow } from "./narrowLayout";
 
 export interface ScanStatsProps {
@@ -24,7 +24,8 @@ function num(value: number | null | undefined): string {
 
 function relativeAge(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const ts = Date.parse(iso);
+  // Naive scan stamps are UTC (DB `Column(DateTime)`), not local/IST wall time.
+  const ts = parseUtcTimestampMs(iso);
   if (Number.isNaN(ts)) return "—";
   return formatAgeLong(Date.now() - ts);
 }
@@ -98,13 +99,13 @@ export function ScanStats(props: ScanStatsProps) {
               <Divider orientation="vertical" style={{ height: "12px" }} className="mx-2 self-center" />
             </Show>
             <Box
+              component={cell.key === "confirmed" && props.onSelect ? "button" : "div"}
+              type={cell.key === "confirmed" && props.onSelect ? "button" : undefined}
               data-testid={`patterns-stat-${cell.key}`}
               title={
                 cell.key === "confirmed"
                   ? "Click to filter: confirmed only"
-                  : cell.key === "bull_bear"
-                    ? "Click a number to filter by direction"
-                    : undefined
+                  : undefined
               }
               onClick={
                 cell.key === "confirmed" && props.onSelect
@@ -113,7 +114,7 @@ export function ScanStats(props: ScanStatsProps) {
               }
               className={`flex items-baseline gap-1 whitespace-nowrap leading-none ${
                 clickable(cell.key)
-                  ? "cursor-pointer rounded-[4px] px-[2px] transition-colors hover:bg-fin-surface-alt"
+                  ? "cursor-pointer appearance-none rounded-[4px] border-0 bg-transparent px-[2px] font-[inherit] text-inherit transition-colors hover:bg-fin-surface-alt"
                   : ""
               }`}
             >
@@ -130,7 +131,7 @@ export function ScanStats(props: ScanStatsProps) {
                     <button
                       type="button"
                       data-testid="patterns-stat-bullish"
-                      aria-label={`Filter to bullish patterns (${num(props.summary?.bullish)})`}
+                      aria-label={`${num(props.summary?.bullish)} bullish — filter to bullish patterns`}
                       className="hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary"
                       onClick={(event) => {
                         event.stopPropagation();
@@ -143,7 +144,7 @@ export function ScanStats(props: ScanStatsProps) {
                     <button
                       type="button"
                       data-testid="patterns-stat-bearish"
-                      aria-label={`Filter to bearish patterns (${num(props.summary?.bearish)})`}
+                      aria-label={`${num(props.summary?.bearish)} bearish — filter to bearish patterns`}
                       className="hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary"
                       onClick={(event) => {
                         event.stopPropagation();

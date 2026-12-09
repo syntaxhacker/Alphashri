@@ -98,6 +98,7 @@ export function RangeInput(props: RangeInputProps) {
             max={hi()}
             step={props.step}
             disabled={props.disabled}
+            hideControls
             style={{ width: "100%" }}
             data-testid={props.testId ? `${props.testId}-min` : undefined}
           />
@@ -114,6 +115,7 @@ export function RangeInput(props: RangeInputProps) {
             max={hi()}
             step={props.step}
             disabled={props.disabled}
+            hideControls
             style={{ width: "100%" }}
             data-testid={props.testId ? `${props.testId}-max` : undefined}
           />

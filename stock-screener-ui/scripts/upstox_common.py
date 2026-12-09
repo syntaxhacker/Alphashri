@@ -1,101 +1,46 @@
 #!/usr/bin/env python3
 """Shared Upstox access for the desk/tooling layer.
 
-One home for token resolution and the REST shapes the desk calls.
-
-Token precedence is canonical — DB (``broker_connections``) ->
-``.upstox_token.json`` -> ``UPSTOX_ACCESS_TOKEN`` — matching
-``api/brokers.py`` and ``db.models.broker.get_shared_broker_token``. Eleven
-near-copies of this lookup with eleven different precedence rules is how a
-live desk ends up 401-ing mid-session: a loader that skipped the DB row used
-the stale file token instead of the freshly-refreshed one.
-
-Every reader is tolerant: a missing DB, a corrupt legacy file or an absent
-env var yields "" rather than an exception, so each caller decides whether
-"no token" is fatal for it.
+Token resolution lives in ``api.upstox_token.get_upstox_token()`` — the one
+analytics-token source shared with the app. Scripts are CLI apps, so the
+resolver's HTTP failure is translated to ``RuntimeError`` here; no other
+credential source is consulted. The read-only helpers below pass the resolved
+value to the Upstox REST endpoints.
 """
 
 from __future__ import annotations
 
-import json
-import os
 import pathlib
+import sys
+
+# Direct script launches put scripts/ on sys.path, not the project root.
+_PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from fastapi import HTTPException
+
+from api import upstox_token as _upstox_token
 
 BASE_V2 = "https://api.upstox.com/v2"
 BASE_V3 = "https://api.upstox.com/v3"
 NIFTY_KEY = "NSE_INDEX|Nifty 50"
 
 
-def _token_from_db() -> str:
+def token() -> str:
     try:
-        from db.models.broker import get_shared_broker_token
-
-        row = get_shared_broker_token("upstox") or {}
-        return str(row.get("access_token") or "").strip()
-    except Exception:
-        return ""
-
-
-def _token_file_paths() -> list[pathlib.Path]:
-    """Candidate ``.upstox_token.json`` locations, canonical first."""
-    try:
-        import config
-
-        base = pathlib.Path(config.BASE_DIR)
-    except Exception:
-        base = pathlib.Path(__file__).resolve().parents[1]
-    return [base / ".upstox_token.json", base.parent / ".upstox_token.json"]
-
-
-def _token_from_file() -> tuple[str, str]:
-    """``(token, path)`` from the legacy file, or ``("", "")``."""
-    for path in _token_file_paths():
-        try:
-            if not path.exists():
-                continue
-            with open(path, encoding="utf-8") as fh:
-                data = json.load(fh)
-            tok = str(data.get("access_token") or "").strip()
-            if tok:
-                return tok, str(path)
-        except (OSError, ValueError, AttributeError):
-            continue
-    return "", ""
-
-
-def _token_from_env() -> str:
-    # config owns UPSTOX_ACCESS_TOKEN; a raw getenv first would shadow a value
-    # resolved there and invert the canonical DB -> file -> env precedence.
-    try:
-        import config
-
-        tok = str(getattr(config, "UPSTOX_ACCESS_TOKEN", "") or "").strip()
-        if tok:
-            return tok
-    except Exception:
-        pass
-    return os.getenv("UPSTOX_ACCESS_TOKEN", "").strip()
+        return _upstox_token.get_upstox_token()
+    except HTTPException as exc:
+        raise RuntimeError(str(exc.detail)) from exc
 
 
 def token_with_source() -> tuple[str, str]:
-    tok = _token_from_db()
-    if tok:
-        return tok, "DB (broker_connections)"
-    tok, path = _token_from_file()
-    if tok:
-        return tok, path
-    tok = _token_from_env()
-    if tok:
-        return tok, "UPSTOX_ACCESS_TOKEN env var"
-    return "", ""
+    return token(), "UPSTOX_ANALYTICS_TOKEN"
 
 
-def token() -> str:
-    return token_with_source()[0]
-
-
-def _resolve(tok: str) -> str:
-    return tok or token_with_source()[0]
+def _resolve(tok: str = "") -> str:
+    """Keep an explicitly supplied token; otherwise use the one resolver."""
+    return tok or token()
 
 
 def as_float(value):

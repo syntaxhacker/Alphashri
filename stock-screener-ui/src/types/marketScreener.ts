@@ -49,6 +49,8 @@ export interface MarketExtraFields {
 
 export interface MarketRow extends Partial<MarketExtraFields> {
   symbol: string;
+  /** TradingView logoid (slug) for the stored logo, when available. */
+  logoid?: string | null;
   name: string;
   sector: string | null;
   exchange: string | null;
@@ -102,7 +104,7 @@ export interface MarketRow extends Partial<MarketExtraFields> {
   epsYoy: number | null;
   fno: boolean;
   etf: boolean;
-  /* Liquidity + mover inputs — the same scan, so the Movers cards' maths is
+  /* Liquidity + mover inputs — the same scan, so the mover presets' maths is
      computable on this row without a second fetch. */
   volume: number | null;
   avgVolume: number | null;
@@ -114,7 +116,7 @@ export interface MarketRow extends Partial<MarketExtraFields> {
   /** Traded value in the quote currency (TradingView `Value.Traded`). */
   valueTraded: number | null;
   /* Derived server-side so the client never divides two nullable operands.
-     Signed to match the Movers dashboard: at/below the 52W high is ≤ 0,
+     Signed to match the mover presets: at/below the 52W high is ≤ 0,
      at/above the 52W low is ≥ 0, and range÷ATR is only defined for atr > 0. */
   to52wHighPct: number | null;
   from52wLowPct: number | null;

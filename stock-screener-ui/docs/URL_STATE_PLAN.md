@@ -25,10 +25,6 @@ const activeTab = createMemo(() => firstParam(searchParams.tab) || "dashboard");
 - Tab values (the `Tabs.Tab value=` props, `ScreenerPage.tsx:361-389`):
   `dashboard · screener · deepvalue · fno · market · correlation · config`
 - `dashboard` is written as *no param at all* (`?tab=null`), so `/` means Dashboard.
-- **`events` is documented as a tab** (`AGENTS.md:309`, `docs/event-radar.md:3`) but there is
-  no `value="events"` tab and no `?tab=events` handler. `?tab=events` today silently renders
-  Dashboard. That doc/route drift predates this audit; not fixed here (out of scope — the
-  Event Radar panel is not mounted by `ScreenerPage` at all).
 
 ### 1.2 Every param written or read on `/`
 
@@ -141,11 +137,6 @@ pathnames), but any code that reads `?tab=` without checking the pathname inheri
 semantic mismatch. `api/index.ts:270` already does exactly that: it is the *Screener's*
 auto-refresh gate but reads whatever `tab` is on the URL.
 
-### D6 — Prose/route drift for `events` (severity: low, documentation)
-
-`docs/event-radar.md:3` and `AGENTS.md:309` advertise `/?tab=events`; no tab exists. Recorded
-here rather than fixed, because the Event Radar panel is not mounted by `ScreenerPage`.
-
 ---
 
 ## 3. Option A — keep query params, fix history and param hygiene
@@ -224,7 +215,7 @@ and `document.title` becomes derivable from the route.
 | B6 | E2E `toHaveURL` assertions | `screener-url-params.spec.ts:33,42,55` | Asserts `screener=` survives "across tab switches" — still true under B, but the surrounding `goto` URLs must change | bundled with B5 |
 | B7 | E2E back/forward | `tests/e2e/navigation-v2.spec.ts:228-252` | `waitForURL("**/")` after `goBack` from `/strategies` — under B the Screener URL is `/screener/…`, so the wildcard `**/` assertion needs to become `/screener` | 2 assertions |
 | B8 | Unit test router mocks | `ScreenerPage.test.tsx` (mocks `useSearchParams` only); `ScreenerContainer.test.tsx` (mocks `useSearchParams`); `src/api/index.test.ts:269-285` (sets `window.location.search` per test) | Every one needs a `useParams`/pathname adapter; `api/index.test.ts` asserts the *old* gating mechanism | ~3 test files |
-| B9 | Documented deep links | `docs/event-radar.md:140`, `docs/market-screener.md:5,54,77`, `AGENTS.md:294,309`, `docs/DELETION_LOG.md:6`, `UI_RULES.md:52` | Prose points at `/?tab=…`, some to tabs that do not exist (D6) | docs pass |
+| B9 | Documented deep links | `docs/market-screener.md:5,54,77`, `AGENTS.md:294,309`, `docs/DELETION_LOG.md:6`, `UI_RULES.md:52` | Prose points at `/?tab=…` | docs pass |
 | B10 | Other `?tab=` deep links in the wild | bookmarks, issue links, any external tooling | `/` would still work via redirect, but `/?tab=market` would land on Dashboard rather than Market | permanent `?tab=` compatibility redirect, if wanted |
 
 **Not** broken by B: `screener`, and the Correlation filter params (they stay query params).

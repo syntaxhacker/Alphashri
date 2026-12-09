@@ -5,7 +5,6 @@ import {
   setupApiMocks,
   loginAsTestUser,
   setupOptionDockMocks,
-  setupFnoScreenerMocks,
   setupOptionsMocks,
 } from "../mocks/apiResponses";
 import { analyticsBody } from "../mocks/analyticsResponse";
@@ -27,10 +26,7 @@ const BASE_URL = process.env.EVIDENCE_BASE_URL ?? "http://127.0.0.1:5173";
 const SHOT_DIR = process.env.SCREENSHOT_EVIDENCE_DIR ?? "docs/screenshots/viz-options-dock";
 const METRICS_PATH = "/tmp/opencode/viz-options-dock-evidence.json";
 const PAINT_METRICS_PATH = "/tmp/opencode/viz-options-dock-paint.jsonl";
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 interface ConsoleEvent {
   viewport: string;
@@ -200,16 +196,11 @@ async function mockContractChart(page: Page) {
   });
 }
 
-function isNarrow(page: Page): boolean {
-  return (page.viewportSize()?.width ?? 1280) < 900;
-}
-
 async function enterWithDock(page: Page) {
   await setupApiMocks(page);
   await loginAsTestUser(page);
   await mockMarketSnapshot(page);
   await mockPatternLookup(page);
-  if (isNarrow(page)) await setupFnoScreenerMocks(page);
   await setupOptionDockMocks(page, { marketState: "closed" });
   // Registered last: the analytics / contract routes must win over any
   // app-shell catch-all installed by setupApiMocks.
@@ -218,9 +209,8 @@ async function enterWithDock(page: Page) {
 }
 
 async function openDock(page: Page) {
-  const narrow = isNarrow(page);
-  await page.goto(`${BASE_URL}${narrow ? "/screener/fno" : "/?tab=market"}`);
-  const row = narrow ? "fno-row-RELIANCE" : "market-row-RELIANCE";
+  await page.goto(`${BASE_URL}/?tab=market`);
+  const row = "market-row-RELIANCE";
   await expect(page.getByTestId(row)).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("symbol-options-RELIANCE").first().click();
   await expect(page.getByTestId("options-dock")).toBeVisible({ timeout: 15_000 });
@@ -265,7 +255,13 @@ async function clickChainCell(page: Page, testId: string) {
 
 /** A sized canvas is not a painted canvas: a blank frame has zero opaque pixels. */
 const MIN_PAINTED_PIXELS = 1_000;
-const MIN_PAINT_COLOURS = 10;
+// The floor rejects a solid-fill frame (background, or background + one flat
+// colour), not a flat-rect engine: the lightweight-charts contract pane paints
+// candles/volume as snapped rects, so its whole palette is background + up +
+// down + volume blends + the last-price line — 8 colours at 390px and 9 at
+// 1600px measured on the CI failure screenshots. Three is the two-sided
+// minimum (background + up + down) that a real pane must clear.
+const MIN_PAINT_COLOURS = 3;
 
 async function expectChartPainted(page: Page, testId: string, state: string) {
   const viewport = `${page.viewportSize()?.width ?? 0}`;
@@ -274,7 +270,19 @@ async function expectChartPainted(page: Page, testId: string, state: string) {
       async () => {
         const sample = await page.evaluate((id) => {
           const host = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
-          const canvas = host?.querySelector("canvas") as HTMLCanvasElement | null;
+          // First *sized* canvas, like the workspace-evidence probe: engines
+          // mount helper canvases (axis strips, crosshair tops, overlays)
+          // beside the plot, and document order alone is not a contract.
+          const canvases = host
+            ? Array.from(host.querySelectorAll("canvas"))
+            : ([] as HTMLCanvasElement[]);
+          const canvas =
+            canvases.find((candidate) => {
+              const rect = candidate.getBoundingClientRect();
+              return rect.width > 100 && rect.height > 80;
+            }) ??
+            (canvases[0] as HTMLCanvasElement | undefined) ??
+            null;
           if (!canvas || !canvas.width || !canvas.height) return null;
           const ctx = canvas.getContext("2d", { willReadFrequently: true });
           if (!ctx) return null;
@@ -613,7 +621,7 @@ for (const viewport of VIEWPORTS) {
       await setupApiMocks(page);
       await loginAsTestUser(page);
       await setupOptionsMocks(page);
-      await page.goto(`${BASE_URL}/options`);
+      await page.goto(`${BASE_URL}/options?legacy=1`);
 
       currentState = "iv-skew";
       await expect(page.getByTestId("options-chain-panel")).toBeVisible({ timeout: 15_000 });

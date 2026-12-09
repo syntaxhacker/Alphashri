@@ -1,7 +1,7 @@
 """Direct tests for ``chart_patterns/constituents.py``.
 
 The module is a static data table (no I/O, no lookups), so these tests pin
-the contract consumers rely on: the four index keys exist, every symbol is
+the contract consumers rely on: the six index keys exist, every symbol is
 an uppercase NSE-style ticker with no duplicates, larger universes contain
 the smaller ones, and each list length matches the count in its index name.
 """
@@ -12,9 +12,14 @@ import pytest
 
 from chart_patterns import constituents as C
 
-EXPECTED_KEYS = ("nifty50", "nifty100", "nifty200", "nifty500")
+EXPECTED_KEYS = (
+    "nifty50", "nifty100", "nifty200", "nifty500", "banknifty", "sensex",
+)
 # Membership is data, not a contract: NIFTY500 currently carries 501 names.
-EXPECTED_MINIMUMS = {"nifty50": 50, "nifty100": 100, "nifty200": 200, "nifty500": 500}
+EXPECTED_MINIMUMS = {
+    "nifty50": 50, "nifty100": 100, "nifty200": 200, "nifty500": 500,
+    "banknifty": 12, "sensex": 30,
+}
 
 
 def _lists():
@@ -23,7 +28,7 @@ def _lists():
 
 
 
-def test_constituents_has_exactly_the_four_index_keys():
+def test_constituents_has_exactly_the_six_index_keys():
     assert sorted(C.CONSTITUENTS.keys()) == sorted(EXPECTED_KEYS)
 
 

@@ -47,16 +47,18 @@ describe("52wHigh columns", () => {
     });
 
     it.each([
-      [-5.76, "-5.76%", "success"],
-      [0, "0.00%", ""],
-      [0.3, "+0.30%", ""],
-      [2, "+2.00%", ""],
-      [2.01, "+2.01%", "error"],
-      [3.5, "+3.50%", "error"],
-    ])("gap %s -> %s tone %s", (val, expVal, expTone) => {
+      [-5.76, "-5.76%"],
+      [0, "0.00%"],
+      [0.3, "+0.30%"],
+      [2, "+2.00%"],
+      [2.01, "+2.01%"],
+      [3.5, "+3.50%"],
+    ])("gap %s -> %s with one neutral signed format", (val, expVal) => {
       const cell = cellOf(() => findFmt("to_52w_high")(val));
       expect(cell.text).toBe(expVal);
-      expect(cell.tone).toBe(expTone);
+      // No colour ramp: the old tone made +2.73% red and +0.40% neutral with
+      // nothing on screen to explain the threshold.
+      expect(cell.tone).toBe("");
     });
 
     it("renders mono, tabular and right aligned", () => {

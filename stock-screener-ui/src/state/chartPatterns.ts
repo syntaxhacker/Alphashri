@@ -8,6 +8,7 @@
 import { createSubscriber } from "./createSubscriber";
 import { ApiError, asApiError, isAbortError } from "../api/apiError";
 import { triggerDistancePct } from "../components/patterns/triggerDistance";
+import { displayStatusForHit } from "../components/patterns/patternDisplayStatus";
 import type {
   TFSpec,
   Universe,
@@ -38,6 +39,7 @@ import {
   streamResults,
 } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
+import { parseUtcTimestampMs } from "../utils/ui-helpers";
 
 /** Poll cadence while a scan job is queued/running. */
 export const POLL_INTERVAL_MS = 2000;
@@ -47,6 +49,12 @@ export const DEFAULT_TIMEFRAME = "1D";
 /** Reserved universe id for a hand-picked symbol scan (no preset universe). */
 export const CUSTOM_UNIVERSE = "custom";
 const DEFAULT_RESULTS_LIMIT = 200;
+/**
+ * Page size when a page-local setup-state filter is active (any timeframe).
+ * That filter runs after the page is fetched, so a 200-row page can hide
+ * matches; 1000 is the backend's `PATTERN_RESULTS_MAX_LIMIT` default.
+ */
+const SETUP_FILTER_RESULTS_LIMIT = 1000;
 /**
  * A combo whose last completed scan is older than this (or that has never been
  * scanned) is considered stale and gets an automatic background refresh, even
@@ -59,6 +67,7 @@ export const DEFAULT_PATTERN_FILTERS: PatternFilters = {
   pattern_id: [],
   direction: [],
   status: [],
+  display_statuses: [],
   quality: null,
   formed_within_bars: null,
   volume_confirmed: null,
@@ -172,13 +181,6 @@ let resultsStreamController: AbortController | null = null;
  * of opening a second stream and re-blanking the visible results.
  */
 let inFlightQuerySig: string | null = null;
-/**
- * Signature of the query whose results are currently on screen. A reload for
- * the same query keeps the visible results until the new stream lands; a
- * different query clears them at the start as today.
- */
-let displayedQuerySig: string | null = null;
-
 type HitComparator = (a: PatternHitDTO, b: PatternHitDTO) => number;
 
 // Only base patterns have a horizontal trigger box; anything else has no
@@ -447,6 +449,7 @@ function baseQuery(): PatternsQuery {
     max_range_pct: state.filters.max_range_pct,
     max_52w_gap: state.filters.max_52w_gap,
     min_range_pos: state.filters.min_range_pos,
+    min_breakout_score: state.filters.min_breakout_score,
     from_date: state.filters.from_date,
     to_date: state.filters.to_date,
     // `distance` is a client-only sort (honoured in `sortStreamedHits`); the
@@ -529,8 +532,22 @@ export function ensureCatalogLoaded(force = false): Promise<void> {
  * (`min_confidence` on `confidence`, `min_breakout_score` on
  * `breakout_score`). Missing scores never pass an active bound (null =
  * unknown conviction, not zero conviction).
+ *
+ * Setup-state filtering is client-side page-local by design on every
+ * timeframe: the server can only classify 1D from the previous completed
+ * session's LevelBook close, which disagrees with the card pill (enriched live
+ * last_close) intraday. Deriving the label here uses the same last_close as the
+ * pill, so filter and pill always agree. The server would need candle-frame
+ * closes pre-pagination to achieve that parity itself.
+ *
+ * `timeframe` is kept for external callers' backward compatibility and is
+ * intentionally unused.
  */
-export function passesResultFilters(hit: PatternHitDTO, filters: PatternFilters): boolean {
+export function passesResultFilters(
+  hit: PatternHitDTO,
+  filters: PatternFilters,
+  _timeframe?: string | null,
+): boolean {
   if (filters.min_confidence != null && (hit.confidence ?? -Infinity) < filters.min_confidence)
     return false;
   if (
@@ -538,18 +555,40 @@ export function passesResultFilters(hit: PatternHitDTO, filters: PatternFilters)
     (hit.breakout_score ?? -Infinity) < filters.min_breakout_score
   )
     return false;
+  const displayStatuses = filters.display_statuses ?? [];
+  if (displayStatuses.length > 0) {
+    const label = displayStatusForHit(hit).label.toLowerCase();
+    if (!displayStatuses.includes(label)) return false;
+  }
   return true;
 }
 
 /** Narrow a result page to the client-only result-level filters (no-op when unset). */
-export function applyResultFilters(hits: PatternHitDTO[], filters: PatternFilters): PatternHitDTO[] {
-  if (filters.min_confidence == null && filters.min_breakout_score == null) return hits;
-  return hits.filter((hit) => passesResultFilters(hit, filters));
+export function applyResultFilters(
+  hits: PatternHitDTO[],
+  filters: PatternFilters,
+  timeframe?: string | null,
+): PatternHitDTO[] {
+  const clientDisplayActive = (filters.display_statuses ?? []).length > 0;
+  if (
+    filters.min_confidence == null &&
+    filters.min_breakout_score == null &&
+    !clientDisplayActive
+  )
+    return hits;
+  return hits.filter((hit) => passesResultFilters(hit, filters, timeframe));
 }
 
 /** True when any client-only result-level filter is active (server `total` is stale). */
-function hasClientResultFilter(filters: PatternFilters): boolean {
-  return filters.min_confidence != null || filters.min_breakout_score != null;
+function hasClientResultFilter(
+  filters: PatternFilters,
+  _timeframe?: string | null,
+): boolean {
+  return (
+    filters.min_confidence != null ||
+    filters.min_breakout_score != null ||
+    (filters.display_statuses ?? []).length > 0
+  );
 }
 
 /** Load the current result page for the active universe/timeframe/filters. */
@@ -568,9 +607,14 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   // query (`query.sort`, from `baseQuery`) has `distance` coerced away, so it
   // is never sent to `/results` or `/results/stream`.
   const uiSort = state.filters.sort;
+  const timeframe = state.timeframe;
+  const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
+  // Setup filtering runs client-side after the page is fetched on every
+  // timeframe, so it needs the larger page before narrowing it.
+  const limit = setupFilterActive ? SETUP_FILTER_RESULTS_LIMIT : DEFAULT_RESULTS_LIMIT;
   const query = {
     ...baseQuery(),
-    limit: DEFAULT_RESULTS_LIMIT,
+    limit,
     offset: 0,
     ...overrides,
   };
@@ -590,13 +634,13 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   // immediately and append each `item` in result order. Any stream failure
   // falls back to the plain `GET /results` fetch below.
   //
-  // When the query is unchanged and we already have results on screen, keep
-  // them visible while the new stream runs (no card/mini-chart unmount
-  // flicker): the first incoming item replaces the list, later items append as
-  // usual. For a genuinely different query the list is cleared at the start so
-  // stale symbols never mix.
+  // Stale-while-revalidate: any painted result set stays mounted while the
+  // next query streams, so a scope/filter edit never blanks the grid to a
+  // skeleton. The first incoming item replaces the old list (later items append
+  // as usual). An empty new result set is still recognised from `meta.total`,
+  // and the refresh badge owns the pending signal in the meantime.
   let replaceOnFirstItem = false;
-  if (sig === displayedQuerySig && state.results.length > 0) {
+  if (state.results.length > 0) {
     replaceOnFirstItem = true;
     patch({ streaming: true, error: null });
   } else {
@@ -659,7 +703,7 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
         },
         onItem: (item) => {
           if (generation !== resultsGeneration) return;
-          if (!passesResultFilters(item, state.filters)) return;
+          if (!passesResultFilters(item, state.filters, timeframe)) return;
           pendingItems.push(item);
           scheduleFlush();
         },
@@ -686,9 +730,8 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
       // narrows the rows, so the visible total is the filtered length.
       patch({
         streaming: false,
-        ...(hasClientResultFilter(state.filters) ? { total: state.results.length } : {}),
+        ...(hasClientResultFilter(state.filters, timeframe) ? { total: state.results.length } : {}),
       });
-      displayedQuerySig = sig;
       return;
     }
     // Aborted by a newer load: stay silent, the newer generation owns state
@@ -699,15 +742,14 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
     try {
       const data = await fetchResults(query);
       if (generation !== resultsGeneration) return;
-      const items = applyResultFilters(data.items, state.filters);
+      const items = applyResultFilters(data.items, state.filters, timeframe);
       patch({
         results: sortStreamedHits(items, uiSort),
-        total: hasClientResultFilter(state.filters) ? items.length : data.total,
+        total: hasClientResultFilter(state.filters, timeframe) ? items.length : data.total,
         dataThrough: data.data_through ?? null,
         streaming: false,
       });
       inFlightQuerySig = null;
-      displayedQuerySig = sig;
     } catch (error) {
       if (generation !== resultsGeneration) return;
       if (isAbortError(error) || controller.signal.aborted) return;
@@ -776,7 +818,9 @@ export async function loadActiveJobs(): Promise<void> {
 function isScanStale(): boolean {
   const last = state.summary?.last_scan_at;
   if (!last) return true;
-  const ts = Date.parse(last);
+  // Scan stamps are naive UTC from the DB; a bare `Date.parse` would read them
+  // as browser-local (or IST) and skew the staleness window.
+  const ts = parseUtcTimestampMs(last);
   if (Number.isNaN(ts)) return true;
   return Date.now() - ts > STALE_SCAN_MINUTES * 60_000;
 }
@@ -792,6 +836,7 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
     filters.pattern_id.length > 0 ||
     filters.direction.length > 0 ||
     filters.status.length > 0 ||
+    (filters.display_statuses ?? []).length > 0 ||
     filters.quality != null ||
     filters.formed_within_bars != null ||
     filters.volume_confirmed != null ||
@@ -1188,7 +1233,6 @@ export function resetChartPatternsState(): void {
   resultsGeneration = 0;
   summaryGeneration = 0;
   inFlightQuerySig = null;
-  displayedQuerySig = null;
   autoScanRequested.clear();
   catalogBootstrap = null;
   state = createInitialState();

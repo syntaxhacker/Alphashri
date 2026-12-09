@@ -13,13 +13,17 @@ import {
   CHART_LABEL_FONT_SIZE,
   TOOLTIP_BASE,
   axisLabelInk,
+  boxSizingAvailable,
   disposeCanvasChart,
+  hasChartArea,
   initCanvasChart,
   onWindowResize,
   setChartOption,
   useChartInk,
+  type ChartSize,
 } from "./charts/chartDefaults";
 import { ivDecimalOrNaN, toOptionLegs } from "./charts/payoffMath";
+import { splitPayoffSeries } from "./charts/payoffSeries";
 
 /**
  * The shared payoff canvas: ECharts surface, guides and the four-cell footer.
@@ -54,8 +58,7 @@ export const PAYOFF_GRID_TOP = 26;
  * The strike caption and the ±1σ caption can share an x when the guide sits at
  * the band edge. Give them separate rows instead of fighting over the same one.
  */
-export const GUIDE_LABEL_OFFSET_Y = -10;
-export const SIGMA_LABEL_OFFSET_Y = 12;
+export const SIGMA_LABEL_OFFSET_Y = 26;
 /** Tick-label band under the plot. */
 export const PAYOFF_GRID_BOTTOM = 20;
 /**
@@ -154,6 +157,28 @@ export function formatPop(value: number): string {
   return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
 }
 
+/** Breathing room above and below the plotted range, as a share of it. */
+export const PAYOFF_Y_PAD_FRACTION = 0.12;
+
+/**
+ * Padded rupee domain for the payoff axis. An unbounded basket (long call)
+ * ends exactly at the sampled window's maximum, so ECharts' auto domain put
+ * the line endpoint on the plot's top edge — the curve read as clipped.
+ * Padding always extends past both extremes (and past the scaled density
+ * peak when given), keeping a flat zero curve on a ±₹1 domain.
+ */
+export function payoffYDomain(
+  values: readonly number[],
+  extraHigh?: number,
+): { min: number; max: number } {
+  const finite = values.filter((value) => Number.isFinite(value));
+  const rawMin = Math.min(0, ...finite);
+  const rawMax = Math.max(0, ...finite, ...(extraHigh != null && Number.isFinite(extraHigh) ? [extraHigh] : []));
+  const range = rawMax - rawMin;
+  const pad = range > 0 ? range * PAYOFF_Y_PAD_FRACTION : 1;
+  return { min: Math.floor(rawMin - pad), max: Math.ceil(rawMax + pad) };
+}
+
 function signedCompact(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "∞";
   const sign = value > 0 ? "+" : value < 0 ? "−" : "";
@@ -193,64 +218,166 @@ function buildOption(
   visuals: PayoffVisuals = {},
   narrow = false,
 ) {
-  const spots = snapshot.points.map((point) => point.spot);
+  const split = splitPayoffSeries(snapshot.points, visuals.breakevens ?? snapshot.breakevens);
   const maxProb = density.reduce((max, cell) => Math.max(max, cell.prob), 0);
-  const densitySeries = density.map((cell) => ({
-    spot: cell.spot,
-    prob: maxProb > 0 ? (cell.prob / maxProb) * Math.max(0.15, Math.abs(snapshot.maxProfit ?? 1)) : 0,
-  }));
+  // An unbounded basket has no maxProfit: falling back to ₹1 collapsed the
+  // density to a flat zero line while its label still rendered. Scale from
+  // the plotted payoff high instead so the bell keeps a visible height.
+  const plottedHigh = snapshot.points.reduce((max, point) => Math.max(max, point.pnl), 0);
+  const scaleBase = snapshot.maxProfit ?? (plottedHigh > 0 ? plottedHigh : (snapshot.maxLoss ?? -1));
+  const scale = Math.max(0.15, Math.abs(scaleBase));
+  const densityAt = (x: number): number => {
+    if (density.length === 0) return 0;
+    let best = density[0];
+    for (let i = 1; i < density.length; i += 1) {
+      if (Math.abs(density[i].spot - x) < Math.abs(best.spot - x)) best = density[i];
+    }
+    return maxProb > 0 ? (best.prob / maxProb) * scale : 0;
+  };
+  // One value per category: the split axis has an extra breakeven column, so a
+  // raw density array would shift every point after the crossing by one column.
+  const densityValues = split.xs.map(densityAt);
+  const densityPeak = densityValues.reduce((max, value) => Math.max(max, value), 0);
+  // The density caption must not float over a series that renders flat: no
+  // density rows, no probability mass, or a peak that rounds away to zero.
+  const showDensity = maxProb > 0 && density.length > 0 && densityPeak >= 1;
   const spotLabel = Math.round(spot).toString();
-  // Two series over one grid: the line stops at zero and the other colour picks
-  // it up, so profit and loss are separable without a second y axis. A null is
-  // a gap, not a zero — `connectNulls: false` keeps the crossing readable.
-  const profit = snapshot.points.map((point) => (point.pnl >= 0 ? Math.round(point.pnl) : null));
-  const loss = snapshot.points.map((point) => (point.pnl < 0 ? Math.round(point.pnl) : null));
+  // Two series over one grid: both meet at the exact breakeven inserted by
+  // `splitPayoffSeries`, so the crossing is continuous instead of a one-sample
+  // hole that read as "profit starts at zero on the strike".
+  const profit = split.profit;
+  const loss = split.loss;
 
-  // Rotated strike captions are unreadable when two guides land in the same
-  // column on a short chart. The narrow option keeps the lines and hands the
-  // numbers to the footer cells; wide charts keep the captions.
+  // The ±1σ markArea caption yields at narrow widths (its footer cell carries
+  // the value); the horizontal BE/spot/strike captions below stay, staggered.
   const showCaptions = !narrow;
-  const labelledBe = visuals.breakevens != null && showCaptions;
+  // The breakeven is a single horizontal caption, so it stays legible at 390.
+    const labelledBe = visuals.breakevens != null;
   const beSource = visuals.breakevens ?? snapshot.breakevens;
-  const beLines = beSource.map((be) => ({
-    xAxis: Math.round(be).toString(),
-    lineStyle: { color: palette.WARNING, width: 1, type: "dotted" },
-    ...(labelledBe
-      ? {
-          label: {
-            show: true,
-            formatter: `BE ₹${Math.round(be).toLocaleString("en-IN")}`,
-            color: mutedInk,
-            fontSize: CHART_LABEL_FONT_SIZE,
-            fontFamily: palette.MONO,
-            // Inside the plot: `end` painted the caption above the canvas when
-            // the guide sat near the top of a short payoff band.
-            position: "insideEndTop" as const,
-          },
-        }
-      : {}),
-  }));
+  // Approximate the pixel gap from the sampled x domain: two BE captions
+  // closer than 24px overprint each other, so the later one yields.
+  const xFirst = Number(split.xs[0] ?? 0);
+  const xLast = Number(split.xs[split.xs.length - 1] ?? 0);
+  const xSpan = xLast - xFirst || 1;
+  const assumedPlotWidth = narrow ? 300 : 520;
+  let lastLabelPx = Number.NEGATIVE_INFINITY;
+  const beLines = beSource.map((be) => {
+    const px = ((be - xFirst) / xSpan) * assumedPlotWidth;
+    const showLabel = labelledBe && px - lastLabelPx >= 24;
+    if (showLabel) lastLabelPx = px;
+    // A BE caption near the right edge would spill past the plot reading
+    // left-to-right; flip it to read left from the guide so it stays inside.
+    const nearRight = px > assumedPlotWidth - 96;
+    return {
+      xAxis: Math.round(be).toString(),
+      lineStyle: { color: palette.WARNING, width: 1, type: "dotted" },
+      ...(showLabel
+        ? {
+            label: {
+              show: true,
+              formatter: `BE ₹${Math.round(be).toLocaleString("en-IN")}`,
+              color: mutedInk,
+              fontSize: CHART_LABEL_FONT_SIZE,
+              fontFamily: palette.MONO,
+              // Inside the plot: `end` painted the caption above the canvas when
+              // the guide sat near the top of a short payoff band. Horizontal:
+              // ECharts rotates an x-markLine caption 90°, which printed it over
+              // the guide line and made the digits hard to read.
+              position: "insideEndTop" as const,
+              rotate: 0,
+              // Start at the guide and read right: centring printed the line
+              // through the middle of the value. Second row clears the P(S) label.
+              align: (nearRight ? "right" : "left") as "left" | "right",
+              offset: [nearRight ? -6 : 6, 16],
+            },
+          }
+        : labelledBe
+          ? { label: { show: false } }
+          : {}),
+    };
+  });
+
+  // Spot/strike captions are pinned flat (rotate: 0, like the BE labels above)
+  // instead of ECharts' default rotated markLine text, which clipped at the
+  // plot top. They are staggered over fixed rows and flipped to read left
+  // from the guide near the right edge (mirroring the BE flip), so a spot and
+  // strike ~15px apart never share a row and a caption cannot spill off the
+  // plot at narrow widths. A caption with no free row is suppressed; its
+  // line and the chips/footer identities remain.
+  const GUIDE_LABEL_ROWS = [1, 16, 31, 46];
+  const placedLabels: { row: number; start: number; end: number }[] = [];
+  const labelWidth = (text: string) => text.length * 7 + 8;
+  if (labelledBe) {
+    for (const be of beSource) {
+      const px = ((be - xFirst) / xSpan) * assumedPlotWidth;
+      const width = labelWidth(`BE ₹${Math.round(be).toLocaleString("en-IN")}`);
+      const start = px > assumedPlotWidth - 96 ? px - 6 - width : px + 6;
+      placedLabels.push({ row: 1, start, end: start + width });
+    }
+  }
+  const placedGuideLabels = new Map<string, { offsetY: number; align: "left" | "right" }>();
+  const guideCandidates = [
+    { key: "spot", text: "Spot", value: spot },
+    ...guides.map((guide, index) => ({
+      key: `guide:${index}`,
+      text: guide.label || "Strike",
+      value: guide.x,
+    })),
+  ].sort((a, b) => a.value - b.value);
+  for (const candidate of guideCandidates) {
+    if (!Number.isFinite(candidate.value) || !candidate.text) continue;
+    const px = ((candidate.value - xFirst) / xSpan) * assumedPlotWidth;
+    if (!Number.isFinite(px) || px < 0 || px > assumedPlotWidth) continue;
+    const width = labelWidth(candidate.text);
+    const alignRight = px + 6 + width > assumedPlotWidth;
+    const start = alignRight ? px - 6 - width : px + 6;
+    const end = start + width;
+    if (start < 0) continue;
+    let row = -1;
+    for (let rowIndex = 0; rowIndex < GUIDE_LABEL_ROWS.length; rowIndex += 1) {
+      const taken = placedLabels.some(
+        (placed) => placed.row === rowIndex && start < placed.end + 4 && end + 4 > placed.start,
+      );
+      if (!taken) {
+        row = rowIndex;
+        break;
+      }
+    }
+    if (row < 0) continue;
+    placedLabels.push({ row, start, end });
+    placedGuideLabels.set(candidate.key, {
+      offsetY: GUIDE_LABEL_ROWS[row],
+      align: alignRight ? "right" : "left",
+    });
+  }
+  const verticalGuideLabel = (key: string, text: string, color: string) => {
+    const placed = placedGuideLabels.get(key);
+    if (!placed) return { show: false };
+    return {
+      show: true,
+      formatter: text,
+      color,
+      fontSize: CHART_LABEL_FONT_SIZE,
+      fontFamily: palette.MONO,
+      position: "insideEndTop" as const,
+      rotate: 0,
+      align: placed.align,
+      offset: [placed.align === "right" ? -6 : 6, placed.offsetY],
+    };
+  };
 
   const markLineData: any[] = [
     { yAxis: 0, lineStyle: { color: palette.TEXT_MUTED, width: 1, type: "dashed" } },
     ...beLines,
-    { xAxis: spotLabel, lineStyle: { color: palette.INFO, width: 1, type: "solid" } },
-    ...guides.map((guide) => ({
+    {
+      xAxis: spotLabel,
+      lineStyle: { color: palette.INFO, width: 1, type: "solid" },
+      label: verticalGuideLabel("spot", "Spot", palette.INFO),
+    },
+    ...guides.map((guide, index) => ({
       xAxis: Math.round(guide.x).toString(),
       lineStyle: { color: guide.color, width: 1, type: guide.dash },
-      ...(showCaptions
-        ? {
-            label: {
-              show: true,
-              formatter: guide.label,
-              color: mutedInk,
-              fontSize: CHART_LABEL_FONT_SIZE,
-              fontFamily: palette.MONO,
-              position: "insideEndTop" as const,
-              offset: [0, GUIDE_LABEL_OFFSET_Y],
-            },
-          }
-        : {}),
+      label: verticalGuideLabel(`guide:${index}`, guide.label || "Strike", guide.color),
     })),
   ];
   const markLine = {
@@ -289,16 +416,21 @@ function buildOption(
           color: mutedInk,
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
-          // The strike captions are rotated along their vertical guides, so a
-          // vertical offset alone cannot clear them. Anchor σ at the band's
-          // top-left corner: the CE/BE guides sit near its centre.
+          // A markArea with only x bounds spans the canvas including the grid
+          // margin, so anchor below the top margin instead of at y=0 where the
+          // caption was half-clipped at 1600.
           position: "insideTopLeft",
-          offset: [0, SIGMA_LABEL_OFFSET_Y],
+          offset: [4, SIGMA_LABEL_OFFSET_Y],
         },
       },
       { xAxis: Math.round(band[1]).toString() },
     ]);
   }
+
+  const yDomain = payoffYDomain(
+    snapshot.points.map((point) => point.pnl),
+    densityPeak,
+  );
 
   return {
     ...CHART_BASE,
@@ -316,24 +448,31 @@ function buildOption(
     tooltip: { ...TOOLTIP_BASE, trigger: "axis" },
     xAxis: {
       type: "category",
-      data: spots.map((value) => Math.round(value).toString()),
+      data: split.xs.map((value) => String(value)),
       axisLine: AXIS_LINE,
       axisTick: AXIS_TICK_OFF,
       axisLabel: {
         ...axisLabelInk(mutedInk),
         margin: 4,
-        interval: Math.max(0, Math.floor(spots.length / 6)),
+        // The first strike tick shares the corner with the lowest ₹ tick.
+        showMinLabel: false,
+        interval: Math.max(0, Math.floor(split.xs.length / 6)),
       },
       splitLine: { show: false },
     },
     yAxis: {
       type: "value",
+      min: yDomain.min,
+      max: yDomain.max,
       axisLine: { show: false },
       axisTick: AXIS_TICK_OFF,
       // A payoff axis without a unit reads as an abstract number; the tick
       // formatter carries ₹ while staying compact enough for the left gutter.
       axisLabel: {
         ...axisLabelInk(mutedInk),
+        // The lowest ₹ tick lands in the same bottom-left corner as the first
+        // strike tick; the zero line carries the meaning there.
+        showMinLabel: false,
         formatter: (value: number) => `₹${formatNumber(value)}`,
         ...(narrow ? { hideOverlap: true } : {}),
       },
@@ -392,9 +531,11 @@ function buildOption(
       {
         name: "P(S)",
         type: "line",
-        data: densitySeries.map((cell) => Math.round(cell.prob)),
+        data: densityValues.map((value) => Math.round(value)),
         showSymbol: false,
-        lineStyle: { width: 0, opacity: 0 },
+        // A 1px outline traces the bell over the translucent payoff fills;
+        // the area-only wash (width 0) was indistinguishable from them.
+        lineStyle: { width: 1, color: palette.INFO },
         areaStyle: { color: palette.alpha(palette.INFO, 0.1) },
         silent: true,
         z: 1,
@@ -407,7 +548,7 @@ function buildOption(
       {
         type: "text",
         right: 8,
-        top: 0,
+        top: 2,
         style: {
           text: `flat vol ${Number.isFinite(iv) && iv > 0 ? (iv * 100).toFixed(1) : "—"}%`,
           fill: mutedInk,
@@ -415,6 +556,23 @@ function buildOption(
           fontFamily: palette.MONO,
         },
       },
+      ...(showDensity
+        ? [
+            {
+              type: "text",
+              left: 48,
+              top: 2,
+              style: {
+                // A probability density shares the rupee axis, so it must be
+                // named as scaled rather than read as a second P&L series.
+                text: "P(S) density · scaled",
+                fill: palette.INFO,
+                fontSize: CHART_LABEL_FONT_SIZE,
+                fontFamily: palette.MONO,
+              },
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -446,7 +604,17 @@ export function PayoffChartCore(props: {
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
+  let lib: any = null;
   let disposed = false;
+  let resizeObserver: ResizeObserver | undefined;
+  /** Last positive content-box size delivered by the observer. */
+  let lastSize: ChartSize | undefined;
+  /**
+   * Real browsers deliver ResizeObserver entries, so init waits for a positive
+   * measurement. Measurement-less DOM shims (happy-dom) never deliver one, so
+   * they must not block on a size that cannot be observed.
+   */
+  let requiresMeasuredSize = false;
 
   /** Reading the scheme here repaints the canvas labels when the theme flips. */
   const chartMuted = useChartInk();
@@ -523,18 +691,14 @@ export function PayoffChartCore(props: {
   };
 
   onMount(() => {
-    // A viewport change flips the narrow caption layout too, so repaint the
-    // option after the canvas has been resized into its new box.
-    onWindowResize(() => {
-      chart?.resize();
-      paint();
-    });
     const el = chartEl;
     if (!el) return;
-    void loadEcharts().then((lib) => {
-      chart = initCanvasChart(lib, el, () => disposed || !chartEl);
+
+    requiresMeasuredSize = typeof ResizeObserver !== "undefined" && boxSizingAvailable();
+
+    /** First paint after init: merge mode keeps the axis annotations. */
+    const initialPaint = () => {
       if (!chart) return;
-      // Merge mode: `notMerge: true` wipes the axis annotations on every tick.
       setChartOption(
         chart,
         buildOption(
@@ -552,6 +716,60 @@ export function PayoffChartCore(props: {
           isNarrowChart(el),
         ),
       );
+    };
+
+    const tryInit = () => {
+      if (disposed || chart || !lib || !chartEl) return;
+      // A hidden/zero-size tab mount has no measurable box yet. Wait for the
+      // ResizeObserver's positive entry (delivered after layout) instead of
+      // initing on 0×0, which ECharts warns about and caches as a dead canvas.
+      if (requiresMeasuredSize && !hasChartArea(lastSize)) return;
+      chart = initCanvasChart(lib, chartEl, () => disposed || !chartEl);
+      if (chart) initialPaint();
+    };
+
+    /** Fallback for browsers without ResizeObserver: measure the live box. */
+    const measureFromElement = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      lastSize = width > 0 && height > 0 ? { width, height } : undefined;
+    };
+
+    // A viewport change flips the narrow caption layout too, so repaint the
+    // option after the canvas has been resized into its new box.
+    const onResize = () => {
+      if (typeof ResizeObserver === "undefined") measureFromElement();
+      tryInit();
+      chart?.resize();
+      paint();
+    };
+    onWindowResize(onResize);
+
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver((entries) => {
+        const rect = entries[entries.length - 1]?.contentRect;
+        if (!rect || rect.width <= 0 || rect.height <= 0) {
+          // A collapsed/hidden box clears the measured size so init is deferred
+          // again; never resize a chart into a zero-size box.
+          lastSize = undefined;
+          return;
+        }
+        lastSize = { width: rect.width, height: rect.height };
+        // Retry an init deferred at mount, then follow the measured box.
+        tryInit();
+        if (chart) {
+          chart.resize();
+          paint();
+        }
+      });
+      resizeObserver.observe(el);
+    } else {
+      measureFromElement();
+    }
+
+    void loadEcharts().then((loaded) => {
+      lib = loaded;
+      tryInit();
     });
   });
 
@@ -559,6 +777,8 @@ export function PayoffChartCore(props: {
 
   onCleanup(() => {
     disposed = true;
+    resizeObserver?.disconnect();
+    resizeObserver = undefined;
     chart = disposeCanvasChart(chart);
   });
 
@@ -591,11 +811,16 @@ export function PayoffChartCore(props: {
         className={props.height != null ? "relative shrink-0" : "relative min-h-0 flex-1"}
         style={props.height != null ? { height: `${props.height}px` } : { "min-height": "96px" }}
       >
+        {/*
+         * Absolute inset fills the `relative` flex parent outright. Percentage
+         * height resolves to 0 against a flex item whose height comes from
+         * flex-1, which handed ECharts a 0-height box and the init warning.
+         */}
         <div
           ref={(node) => (chartEl = node)}
           data-testid={props["data-testid"] ?? "options-payoff-chart"}
           data-points={snapshot()?.points.length ?? 0}
-          style={{ width: "100%", height: "100%" }}
+          style={{ position: "absolute", inset: 0 }}
         />
         <Show when={!snapshot()}>
           <Box
@@ -610,7 +835,7 @@ export function PayoffChartCore(props: {
       </Box>
       <Show when={props.footer ?? true}>
         <Box
-          className="flex h-[24px] items-stretch border-t border-fin-border"
+          className="flex min-h-[28px] items-stretch border-t border-fin-border"
           data-testid="options-payoff-footer"
         >
           <PayoffMetric label="BE" testId="options-breakevens" value={beText()} />
@@ -686,6 +911,7 @@ function PayoffMetric(props: {
         size="xs"
         fw={700}
         className="truncate font-mono tabular-nums"
+        title={props.value}
         style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1.2", color: props.tone }}
         data-testid={`${props.testId}-value`}
       >

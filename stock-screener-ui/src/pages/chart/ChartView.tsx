@@ -3,6 +3,7 @@ import { useParams, useSearchParams, useNavigate } from "@solidjs/router";
 import { Badge, Button, Center, Loader, Text, ToolbarRow, ActionIcon, Tooltip } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
+import { useLevelBook } from "@/hooks/useLevelBook";
 import type {
   ChartCandle,
   ChartDataSource,
@@ -22,8 +23,34 @@ import { PatternChartToolbar } from "@/components/patterns/PatternChartToolbar";
 import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { FALLBACK_TIMEFRAMES } from "@/components/patterns/TimeframeSelect";
 import { SymbolTvLink } from "@/components/patterns/SymbolTvLink";
-import { MARKET_TIME_ZONE, toEpochMs, type ChartMarket } from "@/utils/chart/time";
+import {
+  MARKET_TIME_ZONE,
+  sessionDateKey,
+  toEpochMs,
+  type ChartMarket,
+} from "@/utils/chart/time";
 import { formatAgeLong } from "@/utils/ui-helpers";
+import { shortMonthName } from "@/utils/istChartTime";
+
+/**
+ * Session key from a LevelBook snapshot and whether it predates the current
+ * IST session. Calendar keys compare lexically as `YYYY-MM-DD`; no clock or
+ * timezone conversion happens in the chip itself.
+ */
+export function levelBookFreshness(
+  asOf: string | null | undefined,
+  today: string | null,
+): { key: string; label: string; today: string | null; stale: boolean } | null {
+  const key = typeof asOf === "string" ? asOf.slice(0, 10) : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null;
+  const [, month, day] = key.split("-");
+  return {
+    key,
+    label: `${day} ${shortMonthName(Number(month)) || month}`,
+    today,
+    stale: today != null && key < today,
+  };
+}
 
 /** Patterns read best on the daily frame; the URL can override it (`?tf=1W`). */
 const DEFAULT_TIMEFRAME = "1D";
@@ -271,6 +298,8 @@ interface ChartLoaderState {
   sessionDate: string | null;
   /** Candle provenance reported by the live-edge chart endpoint. */
   dataSource: ChartDataSource | null;
+  /** As-of frame the painted candles actually belong to; null for live. */
+  appliedAsOf: string | null;
   stale: boolean;
   appended: number;
   updated: number;
@@ -304,6 +333,7 @@ const EMPTY_LISTS = {
   latestBar: null as string | null,
   cacheAgeSec: null as number | null,
   refreshing: false,
+  appliedAsOf: null as string | null,
 };
 
 const CHART_DATA_SOURCES: ReadonlySet<string> = new Set([
@@ -412,6 +442,7 @@ function useSymbolPatternChartSolid(args: {
               indicators: null,
               srZones: [],
               source: null,
+              appliedAsOf: null,
             }),
         loading: true,
         error: null,
@@ -485,6 +516,7 @@ function useSymbolPatternChartSolid(args: {
         latestBar: readMetaString(chart.latest_bar),
         cacheAgeSec: readCacheAge(chart.cache_age_sec),
         refreshing: chart.refreshing === true,
+        appliedAsOf: asOf,
       });
     };
 
@@ -525,6 +557,7 @@ function useSymbolPatternChartSolid(args: {
           indicators: null,
           srZones: [],
           source: null,
+          appliedAsOf: null,
         };
       });
     };
@@ -652,6 +685,22 @@ const ChartView = () => {
   );
   const isUS = () => market() === "usa";
 
+  // 52W reference lines are current-session data, so they are omitted on a
+  // historical replay chart. The chart fetch and this read are independent;
+  // a missing row only means no lines, never a chart failure.
+  const levelBook = useLevelBook(
+    () => symbol(),
+    () => !!symbol().trim() && !isUS() && !asOf(),
+  );
+
+  // Live NSE reads only: a US chart or a historical replay has no current
+  // LevelBook session, so the chip would be misleading.
+  const levelsChip = createMemo(() => {
+    if (isUS() || asOf()) return null;
+    const today = sessionDateKey(new Date().toISOString(), MARKET_TIME_ZONE.india);
+    return levelBookFreshness(levelBook()?.as_of, today);
+  });
+
   /** Patch one search param while keeping the rest (notably `market=usa`). */
   const patchSearchParams = (patch: Record<string, string | string[] | null | undefined>) => {
     setSearchParams({ ...searchParams, ...patch }, { replace: true });
@@ -665,6 +714,43 @@ const ChartView = () => {
     asOf: () => (isUS() ? null : asOf()),
     fromDate: () => (isUS() ? null : fromDate()),
     market,
+  });
+
+  // The fullscreen refresh must bypass the candle cache *and* recompute the
+  // daily LevelBook from candles; otherwise reference levels stay on the
+  // previous session's snapshot while candles are fresh.
+  const refreshChartAndLevels = () => {
+    chart.reload();
+    levelBook.refreshLive();
+  };
+
+  const livePrice = createMemo(() => {
+    if (asOf()) return null;
+    const candles = chart.state().candles;
+    return candles.length ? candles[candles.length - 1]?.c ?? null : null;
+  });
+  const liveChange = createMemo(() => {
+    if (asOf()) return null;
+    const price = livePrice();
+    if (price == null) return null;
+    // Day change must use the previous session close, not the previous
+    // intraday candle. The LevelBook session level carries PDC for every
+    // timeframe; the daily candle fallback covers the pre-load window.
+    const pdcLevel = levelBook()?.levels.find(
+      (level) =>
+        level.source === "session" &&
+        String(level.evidence?.role ?? "") === "PDC" &&
+        typeof level.price === "number" &&
+        level.price > 0,
+    );
+    const pdc = pdcLevel?.price;
+    if (pdc != null) return ((price - pdc) / pdc) * 100;
+    if (timeframe() !== "1D") return null;
+    const candles = chart.state().candles;
+    if (candles.length < 2) return null;
+    const prev = candles[candles.length - 2]?.c;
+    if (!prev) return null;
+    return ((price - prev) / prev) * 100;
   });
 
   createEffect(() => {
@@ -804,7 +890,7 @@ const ChartView = () => {
           data-appended={chart.state().appended}
           data-updated={chart.state().updated}
           data-refreshing={chart.state().refreshing ? "1" : "0"}
-          class="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-fin-bg"
+          class="flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto bg-fin-bg lg:overflow-hidden"
         >
         <div
           data-testid="chart-header"
@@ -836,6 +922,22 @@ const ChartView = () => {
               {(source) => (
                 <Badge size="xs" color="dimmed" data-testid="chart-pattern-source">
                   {source() === "scan" ? "SCAN" : "LIVE"}
+                </Badge>
+              )}
+            </Show>
+            <Show when={levelsChip()}>
+              {(chip) => (
+                <Badge
+                  size="xs"
+                  color={chip().stale ? "warning" : "dimmed"}
+                  data-testid="chart-levels-freshness"
+                  title={
+                    chip().stale
+                      ? `LevelBook snapshot is from ${chip().key}, older than the current${chip().today ? ` ${chip().today}` : ""} IST session`
+                      : `LevelBook snapshot for ${chip().key}`
+                  }
+                >
+                  Levels · {chip().label}
                 </Badge>
               )}
             </Show>
@@ -972,6 +1074,12 @@ const ChartView = () => {
               timeframe={timeframe()}
               indicators={chart.state().indicators}
               srZones={chart.state().srZones}
+              levelBook={levelBook() ?? null}
+              livePrice={livePrice()}
+              liveChange={liveChange()}
+              marketOpen={chart.state().marketOpen}
+              loading={chart.state().loading}
+              appliedAsOf={chart.state().appliedAsOf}
               asOf={isUS() ? null : asOf()}
               emptyState={
                 isUS() ? undefined : (
@@ -983,6 +1091,7 @@ const ChartView = () => {
                   />
                 )
               }
+              symbol={symbol().toUpperCase()}
             />
           </Match>
         </Switch>
@@ -991,6 +1100,7 @@ const ChartView = () => {
           <PatternFullscreenView
             opened
             onClose={() => setExpanded(false)}
+            onRefresh={refreshChartAndLevels}
             symbol={symbol().toUpperCase()}
             hit={chart.state().hit}
             candles={chart.state().candles}
@@ -999,10 +1109,14 @@ const ChartView = () => {
             overlays={chart.state().overlays}
             indicators={chart.state().indicators}
             srZones={chart.state().srZones}
+            levelBook={levelBook() ?? null}
+            livePrice={livePrice()}
+            liveChange={liveChange()}
             timeframe={timeframe()}
             timeframes={visibleTimeframes()}
             onTimeframeChange={setTimeframe}
             loading={chart.state().loading}
+            appliedAsOf={chart.state().appliedAsOf}
             asOf={isUS() ? null : asOf()}
             fromDate={isUS() ? null : fromDate()}
             onAsOfChange={isUS() ? undefined : setAsOf}

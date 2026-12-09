@@ -216,6 +216,7 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
                   variant="subtle"
                   color="secondary"
                   onClick={() => props.setConfig({ symbols: [] })}
+                  aria-label="Clear all symbols"
                   data-testid="clear-symbols-btn"
                 >
                   <IconX size={14} />
@@ -275,6 +276,7 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
                         setSaveError(null);
                         setSaveModalOpen(true);
                       }}
+                      aria-label="Save current config"
                       data-testid="replay-save-config-btn"
                     >
                       <IconDeviceFloppy size={16} />
@@ -290,6 +292,7 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
                         setLoadError(null);
                         setLoadModalOpen(true);
                       }}
+                      aria-label="Load saved config"
                       data-testid="replay-load-config-btn"
                     >
                       <IconFolderOpen size={16} />
@@ -450,6 +453,7 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
                     variant="subtle"
                     color="error"
                     onClick={() => handleDeleteConfig(saved)}
+                    aria-label={`Delete ${saved.name} replay config`}
                     data-testid={`delete-config-${saved.id}`}
                   >
                     <IconTrash size={14} />

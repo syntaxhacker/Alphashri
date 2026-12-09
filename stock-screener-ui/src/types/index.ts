@@ -12,8 +12,10 @@ export interface Stock {
   perf_w: number;
   sector: string;
   touched_52w: boolean;
+  /** Calendar days since the last 52W touch (never trading bars). */
   days_ago?: number | null;
   approach_type?: "fresh" | "retest" | "touched";
+  /** Calendar days since the last touch within the touch band. */
   days_since_touch?: number | null;
   has_live_data?: boolean;
   last_touched?: string | null; // ISO date string of last 52w touch

@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from api.screener import _sanitize_for_json
 from api.auth import get_current_user
+from api.upstox_token import get_upstox_token
 
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
@@ -92,16 +93,10 @@ async def run_backtest(
     current_user=Depends(get_current_user),
 ):
     import config as app_config
+    from api.upstox_token import get_upstox_token
 
-    api_key = getattr(app_config, 'UPSTOX_API_KEY', None)
-    api_secret = getattr(app_config, 'UPSTOX_API_SECRET', None)
-
-    if not api_key or not api_secret:
-        raise HTTPException(
-            status_code=503,
-            detail="Upstox API credentials not configured. "
-                   "Please set UPSTOX_API_KEY and UPSTOX_API_SECRET in your environment."
-        )
+    # Read-only analytics token is the only credential; no order scope.
+    get_upstox_token()
 
     from cache.redis_client import cache_get, cache_set, is_cache_available
     from backtest.api import build_backtest_cache_key
@@ -240,6 +235,10 @@ async def get_chart_data(
                     api_secret=app_config.UPSTOX_API_SECRET or "",
                     quiet=True,
                 )
+                try:
+                    upstox_api.auth_handler.access_token = get_upstox_token()
+                except Exception:
+                    upstox_api.auth_handler.access_token = None
 
                 sym = symbol.upper()
                 tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 1440: ('days', 1), 10080: ('weeks', 1), 43200: ('months', 1)}

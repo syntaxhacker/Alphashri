@@ -48,5 +48,10 @@ function smartEscape(path: string): string {
 export function apiRoute(path: string): RegExp {
   const escaped = smartEscape(path);
   const withWildcards = convertWildcards(escaped);
-  return new RegExp(`localhost:8765/api/${withWildcards}`);
+  return new RegExp(`(?:localhost|127\\.0\\.0\\.1):(?:5173|8765)/api/${withWildcards}`);
+}
+
+/** Shared Playwright fulfil payload for a 200 JSON response. */
+export function json(body: unknown) {
+  return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
 }

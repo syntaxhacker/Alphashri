@@ -15,6 +15,13 @@ import type { DisplayTone } from "./patternDisplayStatus";
 
 export type BadgeTone = "success" | "info" | "error" | "warning" | "primary" | "default";
 export type TextTone = "success" | "error" | "dimmed";
+export type DirectionTone = TextTone;
+
+export interface DirectionInfo {
+  glyph: string;
+  tone: DirectionTone;
+  label: string;
+}
 
 const STATUS_LABELS: Record<string, string> = {
   confirmed: "Confirmed",
@@ -49,6 +56,11 @@ export function statusLabel(status: string | null | undefined): string {
   return STATUS_LABELS[key] ?? (key ? key.charAt(0).toUpperCase() + key.slice(1) : "Unknown");
 }
 
+/** Display-status labels arrive UPPERCASE ("ARMED"); sentence-case them for pills. */
+export function titleCase(label: string): string {
+  return label.charAt(0) + label.slice(1).toLowerCase();
+}
+
 export function statusBadgeTone(status: string | null | undefined): BadgeTone {
   return STATUS_BADGE_TONE[String(status ?? "").toLowerCase()] ?? "default";
 }
@@ -61,14 +73,23 @@ export function qualityBadgeTone(quality: string | null | undefined): BadgeTone 
   return QUALITY_BADGE_TONE[String(quality ?? "").toLowerCase()] ?? "default";
 }
 
+/**
+ * One quality display policy for every surface: a known tier prints its
+ * catalogue label; missing/unknown quality prints "—" — never "Unknown" and
+ * never a capitalised raw value that looks like a tier.
+ */
+export function qualityInfo(
+  quality: string | null | undefined,
+): (typeof QUALITY_INFO)[keyof typeof QUALITY_INFO] | undefined {
+  const key = String(quality ?? "").toLowerCase();
+  return QUALITY_INFO[key as keyof typeof QUALITY_INFO];
+}
+
 export function qualityLabel(
   quality: string | null | undefined,
-  fallback = "Unknown",
+  fallback = "—",
 ): string {
-  const key = String(quality ?? "").toLowerCase();
-  const info = QUALITY_INFO[key as keyof typeof QUALITY_INFO];
-  if (info) return info.label;
-  return key ? key.charAt(0).toUpperCase() + key.slice(1) : fallback;
+  return qualityInfo(quality)?.label ?? fallback;
 }
 
 export function changeChartColor(value: number | null | undefined): string {
@@ -90,6 +111,19 @@ export function textToneChartColor(tone: string | null | undefined): string {
     default:
       return TEXT_MUTED;
   }
+}
+
+/**
+ * Compact direction marker for dense surfaces. Mirrors the matrix/list mapping
+ * (▲ bullish / ▼ bearish / ◆ neutral) so every view uses one vocabulary.
+ * Empty/unrecognised directions are "Unknown", not a fabricated "Neutral".
+ */
+export function directionGlyph(direction: string | null | undefined): DirectionInfo {
+  const key = String(direction ?? "").toLowerCase();
+  if (key === "bullish") return { glyph: "▲", tone: "success", label: "Bullish" };
+  if (key === "bearish") return { glyph: "▼", tone: "error", label: "Bearish" };
+  if (key === "neutral") return { glyph: "◆", tone: "dimmed", label: "Neutral" };
+  return { glyph: "◆", tone: "dimmed", label: "Unknown" };
 }
 
 const DISPLAY_TONE_COLOR: Record<DisplayTone, string> = {

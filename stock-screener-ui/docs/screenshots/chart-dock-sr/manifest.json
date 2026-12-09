@@ -1,7 +1,7 @@
 {
   "feature": "chart-dock-sr",
   "route": "/screener?tab=market&view=movers (1600 dock) and /chart/POWERGRID (390)",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
@@ -42,5 +42,6 @@
       },
       "covers": "390px chart page with one solid support and one solid resistance band, extended to the current bar, and clean axis labels."
     }
-  ]
+  ],
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

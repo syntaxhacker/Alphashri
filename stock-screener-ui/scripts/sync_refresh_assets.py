@@ -14,7 +14,7 @@ This command downloads the selected assets, verifies each manifest's SHA256 and
 row count, then applies the payload locally:
 
     agri rows  -> local SQLite (api.agri.store.upsert_rows)
-    52W rows   -> local stock_52w_range table (change-only writes)
+    52W rows   -> 52W columns on existing stock_level_book 1D rows
     52W rows   -> optional local Redis 52w_range:all
     any apply  -> local screener cache invalidation
 
@@ -894,37 +894,57 @@ def apply_52w_data(
     session_factory: Callable[[], Any],
     data: dict[str, Any],
 ) -> tuple[int, int]:
-    """Change-only upsert of a validated 52W payload into stock_52w_range."""
+    """Change-only update of a validated 52W payload on stock_level_book 1D rows."""
     symbols = data.get("symbols") or {}
     if not isinstance(symbols, dict) or not symbols:
         return 0, 0
-    return upsert_52w_ranges(session_factory, symbols)
+    return upsert_52w_ranges(session_factory, symbols, as_of=data.get("as_of"))
 
 
 def count_52w(session_factory: Callable[[], Any]) -> int:
-    from db.models.stock_52w_touch import Stock52WeekRange
+    from db.models.level_book import StockLevelBook
 
     session = session_factory()
     try:
-        return int(session.query(Stock52WeekRange).count())
+        return int(
+            session.query(StockLevelBook)
+            .filter(
+                StockLevelBook.timeframe == "1D",
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+            )
+            .count()
+        )
     finally:
         session.close()
 
 
 def load_52w_snapshot(session_factory: Callable[[], Any]) -> dict[str, dict[str, Any]]:
     """Full DB snapshot for the bulk Redis key (DB is the source of truth)."""
-    from db.models.stock_52w_touch import Stock52WeekRange
+    from db.models.level_book import StockLevelBook
 
     session = session_factory()
     try:
-        rows = session.query(Stock52WeekRange).all()
+        rows = (
+            session.query(StockLevelBook)
+            .filter(
+                StockLevelBook.timeframe == "1D",
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+            )
+            .all()
+        )
         return {
             row.symbol: {
                 "high": row.high_52w,
                 "low": row.low_52w,
-                "close": row.close,
-                "days_ago": row.days_ago,
-                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+                "close": row.close_52w,
+                "days_ago": row.days_ago_52w,
+                "updated_at": stamp.isoformat()
+                if (stamp := (row.computed_at or row.updated_at))
+                else None,
             }
             for row in rows
         }
@@ -1365,7 +1385,10 @@ def _run_sync_unlocked(
         combined_52w.update(item.payload.get("symbols") or {})
     if combined_52w:
         factory = session_factory or _default_session_factory()
-        added, updated = apply_52w_data(factory, {"symbols": combined_52w})
+        added, updated = apply_52w_data(
+            factory,
+            {"symbols": combined_52w, "as_of": week52_assets[-1].as_of},
+        )
         summary.week52_added = added
         summary.week52_updated = updated
         summary.week52_total = count_52w(factory)
@@ -1576,3 +1599,151 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _iso_from_timestamp(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(float(value), tz=IST).isoformat(timespec="seconds")
+        except (ValueError, OSError, OverflowError):
+            return None
+    text = str(value).strip()
+    return text or None
+
+
+def read_release_sync_status(
+    state_file: Path | str = DEFAULT_STATE_FILE,
+    next_poll_sec: int | None = None,
+) -> dict[str, Any]:
+    """Read the last release-sync ledger entry into a UI-friendly status.
+
+    Missing or corrupt ledgers yield a "never" status instead of raising; the
+    file mtime is reported alongside the recorded timestamp so callers can
+    detect stale ledgers.
+    """
+    path = Path(state_file)
+    if next_poll_sec is None:
+        raw_poll = os.getenv("RELEASE_SYNC_POLL_SEC")
+        try:
+            next_poll_sec = int(float(raw_poll)) if raw_poll is not None else 900
+        except (TypeError, ValueError):
+            next_poll_sec = 900
+    if next_poll_sec < 0:
+        next_poll_sec = 900
+
+    file_mtime: Optional[str] = None
+    mtime_epoch: Optional[float] = None
+    try:
+        mtime_epoch = path.stat().st_mtime
+        file_mtime = datetime.fromtimestamp(mtime_epoch, tz=IST).isoformat(timespec="seconds")
+    except OSError:
+        mtime_epoch = None
+        file_mtime = None
+
+    last_record: Optional[dict[str, Any]] = None
+    records: list[Any] = []
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(loaded, list):
+            records = loaded
+        elif isinstance(loaded, dict):
+            records = [loaded]
+    except (OSError, ValueError, json.JSONDecodeError):
+        records = []
+
+    for record in reversed(records):
+        if isinstance(record, dict):
+            last_record = record
+            break
+
+    if last_record is None:
+        return {
+            "last_synced_at": None,
+            "status": "never",
+            "file_mtime": file_mtime,
+            "mtime": file_mtime,
+            "ledger_mtime": file_mtime,
+            "levels_as_of": None,
+            "levels_symbols": None,
+            "symbols": None,
+            "levels": None,
+            "levels_status": None,
+            "week52_dates": [],
+            "agri_dates": [],
+            "errors": [],
+            "next_poll_sec": next_poll_sec,
+            "record": None,
+        }
+
+    levels = last_record.get("levels")
+    if not isinstance(levels, dict):
+        levels = {}
+    levels_as_of = (
+        last_record.get("levels_as_of")
+        or last_record.get("levelbook_as_of")
+        or levels.get("as_of")
+    )
+    levels_symbols = (
+        last_record.get("levels_symbols")
+        if last_record.get("levels_symbols") is not None
+        else last_record.get("symbols")
+        if last_record.get("symbols") is not None
+        else levels.get("symbols")
+    )
+    week52_dates = [
+        value for value in (last_record.get("week52_dates") or []) if isinstance(value, str)
+    ]
+    agri_dates = [
+        value for value in (last_record.get("agri_dates") or []) if isinstance(value, str)
+    ]
+    errors: list[str] = []
+    raw_errors = last_record.get("errors")
+    if isinstance(raw_errors, list):
+        errors.extend(str(item) for item in raw_errors if item is not None)
+    agri_error = last_record.get("agri_error")
+    if isinstance(agri_error, str) and agri_error:
+        errors.append(agri_error)
+    # levels errors may be embedded in the levels dict
+    if isinstance(levels.get("error"), str) and levels.get("error"):
+        errors.append(levels["error"])
+
+    last_synced_at = _iso_from_timestamp(last_record.get("timestamp"))
+    if last_synced_at is None:
+        last_synced_at = file_mtime
+
+    return {
+        "last_synced_at": last_synced_at,
+        "status": last_record.get("status"),
+        "file_mtime": file_mtime,
+        "mtime": file_mtime,
+        "ledger_mtime": file_mtime,
+        "levels_as_of": levels_as_of,
+        "levels_symbols": levels_symbols,
+        "symbols": levels_symbols,
+        "levels": levels if levels else last_record.get("levels"),
+        "levels_status": last_record.get("levels_status") or levels.get("status"),
+        "week52_dates": week52_dates,
+        "agri_dates": agri_dates,
+        "errors": errors,
+        "next_poll_sec": next_poll_sec,
+        "record": last_record,
+    }
+
+
+# Backwards/alias-friendly names for tests and callers.
+def get_release_sync_status(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+def parse_release_sync_ledger(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+def last_release_sync(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+def release_sync_status(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)

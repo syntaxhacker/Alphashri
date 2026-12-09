@@ -374,3 +374,66 @@ assert pkg.upsert_52w_ranges is sys.modules["trading.week52.upsert"].upsert_52w_
 
         assert job.STALE_DEFAULT_SEC == config.JOB_STALE_DEFAULT_SEC == 1800
         assert week52.STALE_DEFAULT_SEC is job.STALE_DEFAULT_SEC
+
+
+class TestDbFallbackDaysAgo:
+    class _Row:
+        def __init__(self, symbol, days_ago):
+            self.symbol = symbol
+            self.high_52w = 10.0
+            self.low_52w = 4.0
+            self.close_52w = 7.0
+            self.days_ago_52w = days_ago
+            self.computed_at = None
+            self.updated_at = None
+
+    @staticmethod
+    def _db(rows):
+        class _Query:
+            def filter(self, *args, **kwargs):
+                return self
+
+            def first(self):
+                return rows[0]
+
+            def all(self):
+                return rows
+
+        class _DB:
+            def query(self, *args, **kwargs):
+                return _Query()
+
+            def close(self):
+                pass
+
+        return _DB()
+
+    def test_get_52w_range_db_fallback_preserves_days_ago(self, monkeypatch):
+        from trading.week52 import ranges
+
+        monkeypatch.setattr("cache.redis_client.cache_get", lambda key: None)
+        monkeypatch.setattr(
+            ranges, "SessionLocal", lambda: self._db([self._Row("LALPATHLAB", 3)])
+        )
+
+        assert ranges.get_52w_range("LALPATHLAB") == {
+            "high": 10.0,
+            "low": 4.0,
+            "close": 7.0,
+            "days_ago": 3,
+        }
+
+    def test_load_all_52w_ranges_preserves_or_omits_null_days_ago(self, monkeypatch):
+        from trading.week52 import ranges
+
+        monkeypatch.setattr("cache.redis_client.cache_get", lambda key: {})
+        monkeypatch.setattr(
+            ranges,
+            "SessionLocal",
+            lambda: self._db([self._Row("AAA", 3), self._Row("BBB", None)]),
+        )
+
+        assert ranges.load_all_52w_ranges() == {
+            "AAA": {"high": 10.0, "low": 4.0, "close": 7.0, "days_ago": 3},
+            "BBB": {"high": 10.0, "low": 4.0, "close": 7.0},
+        }

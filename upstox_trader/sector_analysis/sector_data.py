@@ -22,8 +22,8 @@ try:
     import sys
     import os
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from config import UPSTOX_CONFIG
-    from config_and_utils.upstox_auth import UpstoxAuthHandler, TOKEN_FILE
+    from config_and_utils.upstox_auth import get_upstox_token
+    from fastapi import HTTPException
     UPSTOX_AVAILABLE = True
 except ImportError:
     UPSTOX_AVAILABLE = False
@@ -121,20 +121,12 @@ class SectorDataFetcher:
         return sector_groups
     
     def _get_upstox_token(self) -> str:
-        token = ""
+        """Resolve the single Analytics Token; no config fallback or file lookup."""
         try:
-            auth = UpstoxAuthHandler(
-                UPSTOX_CONFIG.get("api_key", ""),
-                UPSTOX_CONFIG.get("api_secret", ""),
-                quiet=True,
-            )
-            if auth.load_token():
-                token = auth.access_token or ""
-        except Exception:
-            pass
-        if not token:
-            token = UPSTOX_CONFIG.get("access_token", "")
-        return token
+            return get_upstox_token()
+        except (HTTPException, RuntimeError) as exc:
+            console.print(f"[red]❌ No Upstox credential available: {exc}[/red]")
+            return ""
 
     def fetch_historical_data_upstox(self, symbol: str, days: int = 365) -> pd.DataFrame:
         """Fetch historical data from Upstox V3 API"""

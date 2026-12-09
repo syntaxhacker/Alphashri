@@ -310,7 +310,7 @@ def run_strategy(strategy, prepared):
                 vols = [b["v"] for b in allb[max(0, i - 20): i]]
                 avg20 = sum(vols) / len(vols) if vols else 0
                 md = {"current_price": allb[i]["c"], "high_52w": h52,
-                      "daily_highs": highs, "days_since_52w_high": ds,
+                      "daily_highs": highs, "bars_since_52w_high": ds,
                       "volume": allb[i]["v"], "avg_volume_20d": avg20,
                       "today_intraday_high": allb[i]["h"]}
                 sig = gen.check_entry(sym, md)

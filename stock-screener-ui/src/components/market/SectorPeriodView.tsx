@@ -3,22 +3,30 @@
  *
  * Chart form: the D3 gallery "Heatmap" — one row per sector, one column per
  * return window, cell hue = the signed median of that cohort. Reference:
- * https://observablehq.com/@d3/gallery (Heatmap). The square-root fill curve
- * follows ThemeBoard's zero-centred P&L ramp so a small move stays visible
- * beside a large one; the number itself stays linear.
+ * https://observablehq.com/@d3/gallery (Heatmap). One global extent spans
+ * every period so columns stay comparable; the square-root fill curve keeps
+ * small moves visible beside a large one while dimmed composites keep only
+ * the extremes saturated. The number itself stays linear.
  */
 import { For, Show, createMemo } from "solid-js";
 import { Box, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import { alpha, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
-import { compositeOver, contrastRatio, pickTextColor } from "@/utils/contrast";
+import { compositeOver } from "@/utils/contrast";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { formatSignedPct } from "./vis/visScale";
+import { formatSignedPct, medianFinite, vizPnlIndex } from "./vis/visScale";
 
 const NEUTRAL_STOP = 4;
 const EXTENT_FLOOR = 0.5;
-const MIN_CONTRAST = 4.5;
+/**
+ * Dimming envelope: fills composite the raw stop over VIZ_PANEL at an alpha
+ * that grows with |median|/extent. 0.65 is the strongest alpha emitted —
+ * VIZ_TEXT still clears 4.5:1 on every stop there (worst case ≈4.95:1, the
+ * saturated green stop), so one ink serves every cell with no scrim.
+ */
+export const SECTOR_PERIOD_ALPHA_MIN = 0.3;
+export const SECTOR_PERIOD_ALPHA_MAX = 0.65;
 /** "Communications" is the longest single sector word at the 390px label budget. */
 export const SECTOR_LABEL_MAX_CHARS = 14;
 
@@ -46,14 +54,6 @@ export interface SectorPeriodRow {
 
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
-
-/** Median of the finite readings only; a missing quote is not a zero. */
-export function medianFinite(values: readonly (number | null | undefined)[]): number | null {
-  const sorted = values.filter(finite).sort((a, b) => a - b);
-  if (sorted.length === 0) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
-}
 
 export function computeSectorPeriods(rows: readonly MarketRow[] | null | undefined): SectorPeriodRow[] {
   const groups = new Map<string, MarketRow[]>();
@@ -92,43 +92,56 @@ export function computeSectorPeriods(rows: readonly MarketRow[] | null | undefin
   });
 }
 
-/** Each column has its own zero-centred domain; a small sector is still legible. */
-export function periodExtents(rows: readonly SectorPeriodRow[]): Record<SectorPeriodId, number> {
-  const extents: Record<SectorPeriodId, number> = { "1D": EXTENT_FLOOR, "1W": EXTENT_FLOOR, "1M": EXTENT_FLOOR };
-  for (const row of rows) {
-    for (const cell of row.cells) {
-      if (cell.median !== null) {
-        extents[cell.period] = Math.max(extents[cell.period], Math.abs(cell.median));
-      }
+/** The single zero-centred domain for every period column: max |median| anywhere. */
+export function sectorPeriodExtent(rows: readonly SectorPeriodRow[] | null | undefined): number {
+  let extent = EXTENT_FLOOR;
+  for (const row of rows ?? []) {
+    for (const cell of row.cells ?? []) {
+      if (finite(cell.median)) extent = Math.max(extent, Math.abs(cell.median));
     }
   }
-  return extents;
+  return extent;
 }
 
-/** VIZ_SCALE_PNL stop for a √-scaled, zero-centred median. */
+/**
+ * Dimmed VIZ_SCALE_PNL fill for a √-scaled median on the global extent.
+ * Alpha grows with the curved magnitude (0.30 at centre → 0.65 at the
+ * extremes), so near-zero cells sit close to the panel and only extremes
+ * approach saturation. A missing median gets the page fill — the component
+ * pairs it with a dashed border and "n/a" so it cannot read as a true zero.
+ */
 export function sectorPeriodColor(median: number | null, extent: number): string {
-  if (!finite(median)) return VIZ_SCALE_PNL[NEUTRAL_STOP]!;
+  if (!finite(median)) return VIZ_BG;
   const span = finite(extent) && extent > 0 ? extent : EXTENT_FLOOR;
-  const curved = Math.sign(median) * span * Math.sqrt(Math.min(Math.abs(median) / span, 1));
-  const t = Math.max(-1, Math.min(1, curved / span));
-  const raw = Math.round(((t + 1) / 2) * (VIZ_SCALE_PNL.length - 1));
-  const index = Math.max(0, Math.min(VIZ_SCALE_PNL.length - 1, raw));
-  return VIZ_SCALE_PNL[index]!;
+  const magnitude = Math.sqrt(Math.min(Math.abs(median) / span, 1));
+  const t = Math.sign(median) * magnitude;
+  const index = vizPnlIndex(t);
+  const alpha = SECTOR_PERIOD_ALPHA_MIN + (SECTOR_PERIOD_ALPHA_MAX - SECTOR_PERIOD_ALPHA_MIN) * magnitude;
+  return compositeOver(VIZ_SCALE_PNL[index]!, VIZ_PANEL, alpha);
 }
 
-/** Pick the readable ink; scrim only when neither anchor clears 4.5:1 on the fill. */
-export function cellLabelInk(fill: string): { ink: string; scrim: string | null } {
-  const direct = pickTextColor(fill, VIZ_TEXT, VIZ_BG);
-  if (contrastRatio(direct, fill) >= MIN_CONTRAST) return { ink: direct, scrim: null };
-  const scrim = compositeOver(VIZ_BG, fill, 0.62);
-  return { ink: pickTextColor(scrim, VIZ_TEXT, VIZ_BG), scrim };
+/** Legend gradient stops: the same dimmed family, alpha by distance from neutral. */
+export function sectorPeriodLegendStops(): string[] {
+  return VIZ_SCALE_PNL.map((stop, index) =>
+    compositeOver(
+      stop,
+      VIZ_PANEL,
+      SECTOR_PERIOD_ALPHA_MIN +
+        (SECTOR_PERIOD_ALPHA_MAX - SECTOR_PERIOD_ALPHA_MIN) *
+          (Math.abs(index - NEUTRAL_STOP) / NEUTRAL_STOP),
+    ),
+  );
 }
+
+/** Visible/title median text: "n/a" for a missing cohort, never a fabricated zero. */
+const medianText = (median: number | null): string =>
+  median === null ? "n/a" : formatSignedPct(median);
 
 const rowKey = (sector: string): string => sector.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 const rowTitle = (row: SectorPeriodRow): string =>
   `${row.sector} · n ${row.n} · ` +
-  row.cells.map((cell) => `${cell.period} median ${formatSignedPct(cell.median)} (n ${cell.n})`).join(" · ");
+  row.cells.map((cell) => `${cell.period} median ${medianText(cell.median)} (n ${cell.n})`).join(" · ");
 
 /**
  * Wrap at spaces only. A word wider than the budget stays whole on its own line:
@@ -136,7 +149,7 @@ const rowTitle = (row: SectorPeriodRow): string =>
  * needed — and the row title always carries the full name regardless.
  */
 export function sectorLabelLines(name: string, maxCharsPerLine: number): string[] {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  const words = (typeof name === "string" ? name.trim() : "").split(/\s+/).filter(Boolean);
   if (words.length === 0) return [""];
   const lines: string[] = [];
   let current = words[0]!;
@@ -154,8 +167,11 @@ export function sectorLabelLines(name: string, maxCharsPerLine: number): string[
 
 export function SectorPeriodView(props: VisRenderProps) {
   const sectors = createMemo(() => computeSectorPeriods(props.rows));
-  const extents = createMemo(() => periodExtents(sectors()));
+  const extent = createMemo(() => sectorPeriodExtent(sectors()));
   const wide = useMediaQuery("(min-width: 640px)", true);
+  const legendRampCss = `linear-gradient(to right, ${sectorPeriodLegendStops().join(", ")})`;
+  const legendText = () =>
+    `${formatSignedPct(-extent())} ← loss · 0 · gain → ${formatSignedPct(extent())}`;
 
   return (
     <Box
@@ -252,38 +268,34 @@ export function SectorPeriodView(props: VisRenderProps) {
                   </Box>
                   <For each={row.cells}>
                     {(cell) => {
-                      const fill = () => sectorPeriodColor(cell.median, extents()[cell.period]);
-                      const label = () => cellLabelInk(fill());
+                      const fill = () => sectorPeriodColor(cell.median, extent());
+                      const missing = () => cell.median === null;
                       return (
                         <Box
                           className="flex h-9 min-w-0 items-center justify-center rounded-fin border"
-                          title={`${row.sector} · ${cell.period} median ${formatSignedPct(cell.median)} (n ${cell.n})`}
+                          title={`${row.sector} · ${cell.period} median ${medianText(cell.median)} (n ${cell.n})`}
                           role="img"
-                          aria-label={`${row.sector} ${cell.period} median ${formatSignedPct(cell.median)} of ${cell.n}`}
+                          aria-label={`${row.sector} ${cell.period} median ${medianText(cell.median)} of ${cell.n}`}
                           data-testid={`sector-period-cell-${key()}-${cell.period}`}
                           data-median={cell.median === null ? "n/a" : cell.median.toFixed(4)}
                           data-n={cell.n}
                           data-fill={fill()}
-                          style={{ "background-color": fill(), "border-color": alpha(VIZ_BG, 0.8) }}
+                          style={{
+                            "background-color": fill(),
+                            "border-color": missing() ? VIZ_GRID : alpha(VIZ_BG, 0.8),
+                            ...(missing() ? { "border-style": "dashed" } : {}),
+                          }}
                         >
-                          <Box
-                            className="max-w-full rounded-fin"
-                            style={{
-                              "background-color": label().scrim ?? "transparent",
-                              padding: "1px 3px",
-                            }}
+                          <Text
+                            span
+                            size="xs"
+                            fw={600}
+                            className="font-mono tabular-nums whitespace-nowrap"
+                            style={{ color: VIZ_TEXT }}
+                            data-testid={`sector-period-value-${key()}-${cell.period}`}
                           >
-                            <Text
-                              span
-                              size="xs"
-                              fw={600}
-                              className="font-mono tabular-nums whitespace-nowrap"
-                              style={{ color: label().ink }}
-                              data-testid={`sector-period-value-${key()}-${cell.period}`}
-                            >
-                              {formatSignedPct(cell.median)}
-                            </Text>
-                          </Box>
+                            {medianText(cell.median)}
+                          </Text>
                         </Box>
                       );
                     }}
@@ -306,11 +318,11 @@ export function SectorPeriodView(props: VisRenderProps) {
             <Box className="flex items-center gap-2">
               <Box
                 className="h-2 w-24 flex-shrink-0 rounded-fin"
-                style={{ background: `linear-gradient(to right, ${VIZ_SCALE_PNL.join(", ")})` }}
+                style={{ background: legendRampCss }}
                 data-testid="sector-period-legend-ramp"
               />
               <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap" data-testid="sector-period-legend-text">
-                loss ← 0 → gain
+                {legendText()}
               </Text>
             </Box>
             <Text span size="xs" c={VIZ_MUTED} data-testid="sector-period-legend-note">
@@ -328,11 +340,11 @@ export function SectorPeriodView(props: VisRenderProps) {
         >
           <Box
             className="h-2 w-24 flex-shrink-0 rounded-fin"
-            style={{ background: `linear-gradient(to right, ${VIZ_SCALE_PNL.join(", ")})` }}
+            style={{ background: legendRampCss }}
             data-testid="sector-period-legend-ramp"
           />
           <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap" data-testid="sector-period-legend-text">
-            loss ← 0 → gain
+            {legendText()}
           </Text>
           <Box className="flex-1 min-w-0" />
           <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap" data-testid="sector-period-legend-note">

@@ -180,6 +180,30 @@ describe("PatternSymbolMatrix", () => {
     expect(onSymbolOpen).not.toHaveBeenCalled();
   });
 
+  test("symbol column is wide enough for symbol + copy/chart/options + row badges", () => {
+    // Dense padding 12px. Worst stack (options icon + members + No-chart
+    // badge) is ~152px before the symbol text; at 160px the text got ~0px.
+    // 228px leaves ≥70px for a common symbol such as IRCON on a No-chart row.
+    const { container } = render(() => (
+      <PatternSymbolMatrix rows={[fixtureRows().rowA]} timeframes={["1D"]} onSelect={vi.fn()} />
+    ));
+    const cell = container.querySelector('[id^="paper-tanstack-cell-symbol-"]');
+    expect(cell).not.toBeNull();
+    expect((cell as HTMLElement).style.width).toBe("228px");
+  });
+
+  test("symbol text is non-shrinking so common symbols render fully beside the icon cluster", () => {
+    render(() => <PatternSymbolMatrix rows={[fixtureRows().rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    const wrap = screen.getByTestId("patterns-matrix-tv-AAA-wrap");
+    expect(wrap.className).toContain("shrink-0");
+    expect(wrap.className).not.toContain("flex-1");
+    const link = screen.getByTestId("patterns-matrix-tv-AAA");
+    expect(link.textContent).toBe("AAA");
+    const text = link.querySelector("span");
+    expect(text?.textContent).toBe("AAA");
+    expect(text?.className).toContain("min-w-[36px]");
+  });
+
   test("marks the row whose symbol is docked in the chart", () => {
     const { rowA, rowB } = fixtureRows();
     render(() => <PatternSymbolMatrix
@@ -246,7 +270,8 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsA[4]).toHaveTextContent("▼");
     expect(cellsA[5]).toHaveTextContent("—");
     expect(cellsA[6]).toHaveTextContent("82.5");
-    expect(cellsA[7]).toHaveTextContent("88%");
+    // best hit is a reversal, so range_pos is not a real base metric.
+    expect(cellsA[7]).toHaveTextContent("—");
 
     const rowBEl = screen.getByTestId("patterns-matrix-row-BBB");
     const cellsB = within(rowBEl).getAllByRole("cell");
@@ -256,7 +281,62 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsB[4]).toHaveTextContent("—");
     expect(cellsB[5]).toHaveTextContent("▲");
     expect(cellsB[6]).toHaveTextContent("66.4");
-    expect(cellsB[7]).toHaveTextContent("62%");
+    expect(cellsB[7]).toHaveTextContent("—");
+  });
+
+  test("Pos % shows the real value only when the best hit is a base", () => {
+    const baseHit = makeHit({
+      id: 31,
+      symbol: "BASE",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      base_days: 90,
+      range_pos: 62,
+    });
+    const reversalHit = makeHit({ id: 32, symbol: "REV", range_pos: 0 });
+    const rows = [
+      makeRow({ symbol: "BASE", hits: [baseHit], best: baseHit, hit_count: 1 }),
+      makeRow({ symbol: "REV", hits: [reversalHit], best: reversalHit, hit_count: 1 }),
+    ];
+    render(() => <PatternSymbolMatrix rows={rows} timeframes={["1D"]} onSelect={vi.fn()} />);
+    expect(screen.getByTestId("patterns-matrix-pos-BASE")).toHaveTextContent("62%");
+    expect(screen.getByTestId("patterns-matrix-pos-REV")).toHaveTextContent("—");
+  });
+
+  test("renders a neutral no-candles marker by symbol when the best hit lacks candles", () => {
+    const { rowA } = fixtureRows();
+    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    const marker = screen.getByTestId("patterns-matrix-no-chart-AAA");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
+  });
+
+  test("omits the No chart marker when the best hit has candles", () => {
+    const hit = makeHit({
+      id: 41,
+      symbol: "CHARTED",
+      candles: [{ t: "2026-02-01", o: 100, h: 110, l: 99, c: 108, v: 1000 }],
+    });
+    const row = makeRow({ symbol: "CHARTED", hits: [hit], best: hit, hit_count: 1 });
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    expect(screen.queryByTestId("patterns-matrix-no-chart-CHARTED")).not.toBeInTheDocument();
+  });
+
+  test("shows the options icon only for F&O-tagged rows", () => {
+    const tagged = makeHit({
+      id: 51,
+      symbol: "AAA",
+      tags: ["F&O"],
+    } as unknown as Partial<PatternHitDTO>);
+    const plain = makeHit({ id: 52, symbol: "BBB" });
+    const rows = [
+      makeRow({ symbol: "AAA", hits: [tagged], best: tagged, hit_count: 1 }),
+      makeRow({ symbol: "BBB", hits: [plain], best: plain, hit_count: 1 }),
+    ];
+    render(() => <PatternSymbolMatrix rows={rows} timeframes={["1D"]} onSelect={vi.fn()} />);
+
+    expect(screen.getByTestId("symbol-options-AAA")).toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-BBB")).not.toBeInTheDocument();
   });
 
   test("orders chips actionable-first and selects the clicked chip, not the row best", async () => {
@@ -272,13 +352,6 @@ describe("PatternSymbolMatrix", () => {
     fireEvent.click(within(patternsCell).getByText("Head and Shoulders 1D"));
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith(hit1d);
-  });
-
-  test("keeps every chip label in the cell title when the column is too narrow to show them", () => {
-    const { rowA } = fixtureRows();
-    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "1D"]} onSelect={vi.fn()} />);
-    const cell = within(screen.getByTestId("patterns-matrix-row-AAA")).getAllByRole("cell")[7];
-    expect(within(cell).getByTitle("Double Bottom 5m, Head and Shoulders 1D")).toBeInTheDocument();
   });
 
   test("matrix chips are keyboard-activatable", async () => {
@@ -344,7 +417,7 @@ describe("PatternSymbolMatrix", () => {
     expect(onSelect).toHaveBeenCalledWith(strong5m);
     const cells = within(screen.getByTestId("patterns-matrix-row-STR")).getAllByRole("cell");
     expect(cells[5]).toHaveTextContent("90.0");
-    expect(cells[6]).toHaveTextContent("90%");
+    expect(cells[6]).toHaveTextContent("—");
   });
 
   test("equal conviction keeps the first hit as best while chips still sort by status", () => {
@@ -467,13 +540,19 @@ describe("PatternSymbolMatrix", () => {
     expect(panel.style.flex).toContain("1 1 0%");
   });
 
-  test("exposes a narrow horizontal scroll region with a cue and sticky symbol column", () => {
+  test("exposes a vertical and horizontal scroll region with a cue and sticky symbol column", () => {
     const { rowA } = fixtureRows();
     render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "1D", "1W"]} onSelect={vi.fn()} />);
     const region = screen.getByTestId("patterns-matrix-scroll-region");
     expect(region).toHaveAttribute("role", "region");
-    expect(region).toHaveAttribute("aria-label", "Pattern matrix, scroll sideways for more columns");
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveAttribute(
+      "aria-label",
+      "Pattern matrix, scroll vertically for more rows and sideways for more columns",
+    );
+    expect(region).toHaveAttribute("data-scroll", "vertical");
     expect(region.className).toContain("overflow-x-auto");
+    expect(region.className).toContain("overflow-y-auto");
     expect(region.className).toContain("[&_td:first-of-type]:sticky");
     expect(region).toContainElement(screen.getByTestId("patterns-symbol-matrix"));
     const cue = screen.getByTestId("patterns-matrix-scroll-cue");
@@ -490,7 +569,6 @@ describe("PatternSymbolMatrix", () => {
       [1, "₹1,234.50"],
       [2, "+2.50%"],
       [6, "82.5"],
-      [7, "88%"],
     ];
     for (const [index, text] of numeric) {
       const value = within(cells[index]).getByText(text);

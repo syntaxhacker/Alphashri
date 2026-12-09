@@ -10,7 +10,7 @@ test("premium v2 fixed chart", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 120)));
   await loginAsTestUser(page);
   await page.route(apiRoute("options/premium-tracker"), (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snap) }));
-  await page.goto("/options");
+  await page.goto("/options?legacy=1");
   await page.getByTestId("nav-tab-premium").click();
   await expect(page.getByTestId("strategy-row-BUY")).toBeVisible();
   await page.getByTestId("strategy-row-template-BUY").locator("select").selectOption("long-straddle");

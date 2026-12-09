@@ -1,6 +1,6 @@
 import { createMemo, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { Checkbox, ActionIcon, CopyButton, Tooltip, Badge, Group, Text, Box, Stack } from "@/ui";
-import { IconCopy, IconCheck } from "../common/Icons";
+import { Checkbox, ActionIcon, CopyButton, Tooltip, Badge, Group, Text, Box, Stack, typeSize } from "@/ui";
+import { IconCopy, IconCheck, IconPlayerPlay } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { TanStackTable, type TableColumnDef } from "../common/TanStackTable";
 import { useTablePrefs } from "../common/useTablePrefs";
@@ -21,6 +21,8 @@ interface ScreenerTableProps {
   scoreFormula?: string;
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
+  /** Opens the options flow for the symbol on the replay path. */
+  onReplayOptions?: (symbol: string) => void;
   testId?: string;
   /** Saved-config key. Falls back to `screener.${testId ?? "table"}`. */
   tableId?: string;
@@ -64,7 +66,13 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
   let scrollWrapperEl: HTMLDivElement | undefined;
   const [availableWidth, setAvailableWidth] = createSignal(0);
   onMount(() => {
-    const measure = () => setAvailableWidth(scrollWrapperEl?.clientWidth ?? 0);
+    const measure = () => {
+      // Size columns to the real scrollport, not the outer shell: the
+      // scrollbar gutter lives between them, and budgeting it produced a
+      // permanent 15px phantom overflow (and a "Scroll →" that never went away).
+      const scrollport = scrollWrapperEl?.querySelector<HTMLElement>(".paper-tanstack-scroll");
+      setAvailableWidth(scrollport?.clientWidth ?? scrollWrapperEl?.clientWidth ?? 0);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -150,7 +158,6 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                         color={copied ? "info" : "secondary"}
                         size="xs"
                         aria-label={copied ? "Copied all symbols" : "Copy all symbols"}
-                        style={{ width: "16px", height: "16px", "min-height": "16px", padding: 0 }}
                         onClick={(e: MouseEvent) => { e.stopPropagation(); copy(); }}
                         data-testid="copy-all-symbols-btn"
                       >
@@ -212,6 +219,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                   inAppText
                   tvIcon
                   showChart={false}
+                  showOptions={false}
                   onTextClick={(sym) => props.onSymbolClick(sym)}
                   onPreview={(value: string) => {
                     props.onSymbolHover?.(value);
@@ -230,7 +238,6 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                       color={copied ? "info" : "secondary"}
                       size="xs"
                       aria-label={copied ? `Copied ${displaySymbol(stock.symbol)}` : `Copy ${displaySymbol(stock.symbol)}`}
-                      style={{ width: "16px", height: "16px", "min-height": "16px", padding: 0 }}
                       onClick={(e: MouseEvent) => { e.stopPropagation(); copy(); }}
                       data-testid={`copy-symbol-btn-${stock.symbol}`}
                     >
@@ -238,6 +245,24 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                     </ActionIcon>
                   )}
                 </CopyButton>
+                <Show when={props.onReplayOptions}>
+                  <Tooltip label="Replay options">
+                    <ActionIcon
+                      variant="subtle"
+                      color="info"
+                      size="xs"
+                      aria-label={`Replay options for ${displaySymbol(stock.symbol)}`}
+                      title="Replay options"
+                      onClick={(e: MouseEvent) => {
+                        e.stopPropagation();
+                        props.onReplayOptions?.(stock.symbol);
+                      }}
+                      data-testid={`replay-options-${stock.symbol}`}
+                    >
+                      <IconPlayerPlay size={12} />
+                    </ActionIcon>
+                  </Tooltip>
+                </Show>
                 <Show when={props.touchedSymbols.has(stock.symbol) && props.badgeLabel}>
                   <Badge size="xs" variant="light" color="primary" data-testid={`touched-badge-${stock.symbol}`}>
                     {props.badgeLabel}
@@ -300,8 +325,8 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
         <style>{`
           [data-screener-narrow="true"] .paper-tanstack-cell,
           [data-screener-narrow="true"] .paper-tanstack-header-cell {
-            padding: 2px 4px !important;
-            font-size: 11px !important;
+            padding: 4px 8px !important;
+            font-size: ${typeSize("micro")}px !important;
             letter-spacing: 0.02em !important;
           }
           [data-screener-narrow="true"] th:nth-child(2),

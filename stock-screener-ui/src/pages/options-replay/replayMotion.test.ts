@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe("replayMotion presets", () => {
-  const kinds: ReplayMotionKind[] = ["playhead", "tile", "panel", "button", "state"];
+  const kinds: ReplayMotionKind[] = ["playhead", "tile", "button", "state", "flow"];
 
   test.each(kinds)("%s animates transform/opacity only and is reduced-motion safe", (kind) => {
     const cls = transitionClass(kind);
@@ -38,6 +38,14 @@ describe("replayMotion presets", () => {
     expect(cls).toMatch(/duration-\d+/);
     expect(cls).not.toMatch(/\b(w-|h-|m-|p-|top-|left-|gap-)/);
     expect(cls).not.toMatch(/#[0-9a-fA-F]{3,8}/);
+  });
+
+  test("flow preset is a one-shot pulse, gated for reduced motion", () => {
+    const cls = transitionClass("flow");
+    expect(cls).toContain("[animation:flash-chg_600ms_ease-out]");
+    expect(cls).toContain("motion-reduce:animate-none");
+    expect(cls).not.toContain("animate-pulse");
+    expect(cls).not.toContain("infinite");
   });
 
   test("button preset adds hover/active feedback without layout shift", () => {
@@ -49,6 +57,14 @@ describe("replayMotion presets", () => {
 
   test("unknown kinds fall back to an empty string", () => {
     expect(transitionClass("unknown" as ReplayMotionKind)).toBe("");
+    // The panel parity preset is gone: payoff/path panels must not shimmer.
+    expect(transitionClass("panel" as ReplayMotionKind)).toBe("");
+  });
+
+  test.each(kinds)("%s returns an empty string under reduced motion", (kind) => {
+    stubReducedMotion(true);
+    expect(transitionClass(kind)).toBe("");
+    expect(reducedMotionClass()).toBe("");
   });
 
   test("the playhead accent is a palette token, not a hardcoded colour", () => {

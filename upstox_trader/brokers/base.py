@@ -5,23 +5,22 @@ import pandas as pd
 
 
 class BrokerAuth(ABC):
-    """Authentication & token management interface."""
+    """Credential interface for read-only market data.
+
+    Providers resolve their credential on load. Validation, token files and
+    persistence are not part of this contract: the Upstox Analytics Token is
+    read-only and cannot be validated against the User-category endpoint.
+    The deprecated shims below have no network or storage side effects, so
+    providers that still implement them (e.g. Fyers) are unaffected.
+    """
 
     @abstractmethod
     def authenticate(self) -> bool:
-        """Run full OAuth2 flow (browser redirect + code exchange)."""
+        """Resolve the credential (no browser flow for read-only providers)."""
 
     @abstractmethod
     def get_access_token(self) -> Optional[str]:
-        """Return current access token or None."""
-
-    @abstractmethod
-    def validate_token(self) -> bool:
-        """Check if the current token is still valid (makes API call)."""
-
-    @abstractmethod
-    def refresh_token(self) -> bool:
-        """Force re-authentication to get a fresh token."""
+        """Return current credential or None."""
 
     @abstractmethod
     def get_headers(self) -> Dict[str, str]:
@@ -33,11 +32,20 @@ class BrokerAuth(ABC):
 
     @abstractmethod
     def load_token(self) -> bool:
-        """Load persisted token: DB -> file -> env (provider-specific order)."""
+        """Resolve the credential (Upstox: the single Analytics Token resolver)."""
 
-    @abstractmethod
+    # Deprecated compatibility surface: no validation, refresh or persistence.
+    def validate_token(self) -> Optional[str]:
+        """Deprecated no-op: returns the current token without an API call."""
+        return self.get_access_token()
+
+    def refresh_token(self) -> bool:
+        """Deprecated shim: re-resolve the credential."""
+        return self.load_token()
+
     def save_token(self) -> bool:
-        """Persist the current access token (file + DB)."""
+        """Deprecated no-op: nothing is persisted."""
+        return False
 
 
 class BrokerMarketData(ABC):

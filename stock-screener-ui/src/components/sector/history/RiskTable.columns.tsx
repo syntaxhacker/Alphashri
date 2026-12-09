@@ -1,4 +1,5 @@
 import type { SectorHistoryRisk, SectorHistorySeries } from "../../../types/sectorHistory";
+import { finite } from "./historyMath";
 
 /**
  * Pure model for the risk drawdown panel. The old table column descriptors
@@ -19,9 +20,6 @@ export interface RiskModel {
   /** Largest observed |max_drawdown|; 1 when no sector has a measurable drawdown. */
   scale: number;
 }
-
-const finite = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 /** Compound the monthly returns, clamped at -100% so a bad print cannot flip the sign. */
 export function cumulativeReturn(values: (number | null)[]): number | null {

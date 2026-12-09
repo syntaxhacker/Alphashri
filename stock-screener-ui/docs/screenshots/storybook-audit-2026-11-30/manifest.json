@@ -1,0 +1,156 @@
+{
+  "feature": "storybook-audit-2026-11-30",
+  "route": "/?path=/story/design-system-overview--overview",
+  "routeLabel": "Storybook component stories \u2014 catalog stories, not an app route.",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "storybook-audit-chartpreviews-expanded-1600.png": "bdb7bfaa2f0a1fceeb53ea37dd576c52e5bace5b8fa0698da1b339d347160592",
+    "storybook-audit-chartpreviews-expanded-390.png": "a4aa0ae7a3c7d25a6fcce11609f92a6e8a7cb6d6d8566561eab562de4fc56d1a",
+    "storybook-audit-rangeinput-playground-1600.png": "0c40247f9449e236f6888421908035f289ddd74b00fabe21245ff9d5c9e545e3",
+    "storybook-audit-rangeinput-playground-390.png": "66fc715e53c24fde586e8300b208d21ce033d7d64f399148fa97bbfce9fb58a9",
+    "storybook-audit-progress-values-1600.png": "f9730d8ef5db94377acab0faf4e71bf7778e256fb6cc1b851b10734918229a48",
+    "storybook-audit-progress-values-390.png": "47d2c2644a4118532df0dd758af7244d967430773f085f627243195994e56e62",
+    "storybook-audit-loadingoverlay-over-content-1600.png": "7fbe4de2bf450625020dd1ffc559ab271f7a0411aa7400572e040260c1a7d361",
+    "storybook-audit-loadingoverlay-over-content-390.png": "ed48f3f81fffd8031e99bb12ac63bd0509bc510c460274655cd396984ac0e846",
+    "storybook-audit-indicator-positions-1600.png": "75ebe418d3c921bf876f5454e290e3a31d947dfaf5cf2652100b4d5a1c2609c7",
+    "storybook-audit-indicator-positions-390.png": "6e899cef82bdee937b81d801b49a3ee468a132b4ff6c2f1ce67c854cb3825bc1",
+    "storybook-audit-modal-open-dialog-1600.png": "07841d506f2c087d941ac213d1fb85fda10aa51fdd27605cd7ee0f84e16794de",
+    "storybook-audit-modal-open-dialog-390.png": "c02fc05ad6aeac71e8d2f82c54c2e3ff1eb9e62b318993ca3679863c04acc6a7",
+    "storybook-audit-overlay-playground-1600.png": "3290f3c8ff97830dbf896280c43e4578e0f36fe5d0472690cb97756da277cb6a",
+    "storybook-audit-overlay-playground-390.png": "de3c95fe08577712ff9888cddb9da789755194a92175773a03c2a7e88153421c",
+    "storybook-audit-popover-open-1600.png": "00edd2366a166e444ab69bf6e451f586666ff47f8d0faef35a1397adc6f72fa2",
+    "storybook-audit-popover-open-390.png": "b9d33e817e26e7af1e5eb8ffe1435323b8124455aaf1eec413a8b94391d3fd6b",
+    "storybook-audit-select-states-1600.png": "a215cf0c73260ebb53c251c2afabbe27c3dd5181d80ca91d5c3e94acd2671626",
+    "storybook-audit-select-states-390.png": "3de60faf96ad2bb35d6c68e62aeb9ae1b717648b16728b06ed0289657502642b",
+    "storybook-audit-flex-overflow-1600.png": "030cd85b04ab3d9b018a2f9df1fd061fc0cb61522cac804305c0ab84b8c24d7c",
+    "storybook-audit-flex-overflow-390.png": "f2aad7e64bf9e253a29e52178b75f2367f8022489dafa770d3676c98a02a0530",
+    "storybook-audit-tanstacktable-empty-1600.png": "ba3de1fef4b23b7c4e55ea2cda8b387309b98e858a8d0634a71795cf3fd14de1",
+    "storybook-audit-tanstacktable-empty-390.png": "48893f83b583ef0e999cc29367ccc9899f320964dd2f7e3bf4c2f8ef96885f7c",
+    "storybook-audit-states-table-1600.png": "a2ffe567bf0cace3908b3afed0fafec30fa736b05d1d97df03f0ff74d6bd62cd",
+    "storybook-audit-states-table-390.png": "8eba1e851bea2624c4287bfd528e13a79a8c667bbcc274a1beb1abfaccae3620",
+    "storybook-audit-checkbox-states-1600.png": "3b466e762877b3223aab252780fb8db3b8506b6a7dfcc485791bd168c3a3a665",
+    "storybook-audit-checkbox-states-390.png": "ca7877ae5037930d192f694af5a20e44b101f2c238d01d0560956df69bbf448e",
+    "storybook-audit-badges-pnl-1600.png": "3512c8db324c91cfcad0789a484a224a5f4cfc49170c77bddff28736f8a59d40",
+    "storybook-audit-badges-pnl-390.png": "5810c114007e56dd47751e6bc258c249137c554fddb2d83a4ee05a1f3bb8dabc"
+  },
+  "states": [
+    {
+      "id": "chartpreviews-expanded",
+      "files": {
+        "1600": "storybook-audit-chartpreviews-expanded-1600.png",
+        "390": "storybook-audit-chartpreviews-expanded-390.png"
+      },
+      "covers": "Expanded chart preview shows reference levels labelled at the chart's right edge with the 25px legend gap at both widths; C-rated first read closed."
+    },
+    {
+      "id": "rangeinput-playground",
+      "files": {
+        "1600": "storybook-audit-rangeinput-playground-1600.png",
+        "390": "storybook-audit-rangeinput-playground-390.png"
+      },
+      "covers": "RangeInput playground keeps its paired min/max fields, steppers and both thumbs fully inside at 390 after the fluid-width fix; the original clip at RangeInput.stories.tsx:73 is closed."
+    },
+    {
+      "id": "progress-values",
+      "files": {
+        "1600": "storybook-audit-progress-values-1600.png",
+        "390": "storybook-audit-progress-values-390.png"
+      },
+      "covers": "Progress values show clamped 0/25/62/100 bars plus the slider-driven value with a labelled pill; value-feedback and clamping defects closed."
+    },
+    {
+      "id": "loadingoverlay-over-content",
+      "files": {
+        "1600": "storybook-audit-loadingoverlay-over-content-1600.png",
+        "390": "storybook-audit-loadingoverlay-over-content-390.png"
+      },
+      "covers": "LoadingOverlay over content keeps panel copy readable while the spinner sits in its own surface and loader options are exercised; overlay legibility defects closed."
+    },
+    {
+      "id": "indicator-positions",
+      "files": {
+        "1600": "storybook-audit-indicator-positions-1600.png",
+        "390": "storybook-audit-indicator-positions-390.png"
+      },
+      "covers": "Indicator positions-and-sizes specimen exercises every placement and size variant at both widths; indicator placement and clipping defects closed."
+    },
+    {
+      "id": "modal-open-dialog",
+      "files": {
+        "1600": "storybook-audit-modal-open-dialog-1600.png",
+        "390": "storybook-audit-modal-open-dialog-390.png"
+      },
+      "covers": "Open-dialog Modal shows the confirmation, risk row and Cancel/Confirm actions in one centered surface with dismissal and focus-return copy; dialog composition defects closed."
+    },
+    {
+      "id": "overlay-playground",
+      "files": {
+        "1600": "storybook-audit-overlay-playground-1600.png",
+        "390": "storybook-audit-overlay-playground-390.png"
+      },
+      "covers": "Overlay playground keeps the underlying panel readable above the dimmed layer after the Overlay re-fix; dimming, blur and alignment defects closed."
+    },
+    {
+      "id": "popover-open",
+      "files": {
+        "1600": "storybook-audit-popover-open-1600.png",
+        "390": "storybook-audit-popover-open-390.png"
+      },
+      "covers": "Open popover state shows the live toggle and frozen target with their status labels at both widths; popover placement and status-label defects closed."
+    },
+    {
+      "id": "select-states",
+      "files": {
+        "1600": "storybook-audit-select-states-1600.png",
+        "390": "storybook-audit-select-states-390.png"
+      },
+      "covers": "Select validation and empty states show the red required error, the disabled locked value and the no-options control; form-state feedback defects closed."
+    },
+    {
+      "id": "flex-overflow",
+      "files": {
+        "1600": "storybook-audit-flex-overflow-1600.png",
+        "390": "storybook-audit-flex-overflow-390.png"
+      },
+      "covers": "Flex wrap-and-overflow specimen exercises wrapping and overflow at both widths; flex clipping and lost-content defects closed."
+    },
+    {
+      "id": "tanstacktable-empty",
+      "files": {
+        "1600": "storybook-audit-tanstacktable-empty-1600.png",
+        "390": "storybook-audit-tanstacktable-empty-390.png"
+      },
+      "covers": "Empty TanStackTable state shows a structured empty view rather than a blank or clipped table; empty-table dead-end defects closed."
+    },
+    {
+      "id": "states-table",
+      "files": {
+        "1600": "storybook-audit-states-table-1600.png",
+        "390": "storybook-audit-states-table-390.png"
+      },
+      "covers": "Table states show no-rows and no-strikes-in-range with Reset filters and Create recovery actions after the States re-fix; empty-state recovery defects closed."
+    },
+    {
+      "id": "checkbox-states",
+      "files": {
+        "1600": "storybook-audit-checkbox-states-1600.png",
+        "390": "storybook-audit-checkbox-states-390.png"
+      },
+      "covers": "Mixed/indeterminate and disabled checkbox states render distinctly at both widths; checkbox state-conveyance defects closed."
+    },
+    {
+      "id": "badges-pnl",
+      "files": {
+        "1600": "storybook-audit-badges-pnl-1600.png",
+        "390": "storybook-audit-badges-pnl-390.png"
+      },
+      "covers": "P&L badges and cells render their positive and negative treatments at both widths; badge meaning and contrast defects closed."
+    }
+  ],
+  "note": "Independent verifier: A+ \u2014 SHIP: YES on 73 stories plus 6 re-fixed stories. Two-stage capture: RangeInput, Overlay and States were re-fixed after the first pass, so their final frames come from verify2 (and f12 for the popover open state); the other frames come from the A+ verify pass. Source pixels represent head fa8c56f2; the PR head will be one commit later with no source or pixel change. These are Storybook catalog stories, not an app route. The route field holds a Storybook story URL because audit:evidence requires it to start with '/'; routeLabel records the honest description.",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
+}

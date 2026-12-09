@@ -2,7 +2,7 @@
 
 import argparse
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -14,80 +14,13 @@ from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 
-from trading.week52_utils import calculate_52w_high
+from trading.week52.snapshot import build_52w_daily_snapshot
 
 console = Console()
 
 
 def fetch_daily_data(api, symbol: str, date_str: str | None = None):
-    if date_str:
-        to_date = date_str
-        from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=400)).strftime("%Y-%m-%d")
-    else:
-        to_date = datetime.now().strftime("%Y-%m-%d")
-        from_date = (datetime.now() - timedelta(days=400)).strftime("%Y-%m-%d")
-
-    df = api.fetch_historical_data_v3(
-        symbol=symbol, unit="days", interval=1,
-        to_date=to_date, from_date=from_date,
-    )
-    if df is None or df.empty:
-        return None
-
-    closes = df["close"].tolist()
-    highs = df["high"].tolist()
-    lows = df["low"].tolist()
-    volumes = df["volume"].tolist() if "volume" in df.columns else []
-
-    high_52w = calculate_52w_high(highs, period=252, exclude_current=True) or 0.0
-
-    days_since_52w_high = 0
-    if high_52w > 0 and len(highs) >= 2:
-        past_highs = highs[:-1]
-        window = past_highs[-252:] if len(past_highs) >= 252 else past_highs
-        if len(window) >= 2:
-            reversed_window = list(reversed(window))
-            try:
-                days_since_52w_high = reversed_window.index(high_52w)
-            except ValueError:
-                pass
-
-    avg_volume_20d = 0.0
-    if len(volumes) >= 20:
-        avg_volume_20d = sum(volumes[-20:]) / 20
-
-    ma50 = 0.0
-    ma200 = 0.0
-    if len(closes) >= 50:
-        ma50 = sum(closes[-50:]) / 50
-    if len(closes) >= 200:
-        ma200 = sum(closes[-200:]) / 200
-
-    current_price = closes[-1]
-    try:
-        intraday = api.fetch_intraday_data_v3(symbol=symbol, interval="1")
-    except Exception:
-        intraday = None
-
-    if intraday is not None and not intraday.empty:
-        current_price = float(intraday["close"].iloc[-1])
-
-    return {
-        "current_price": current_price,
-        "high_52w": high_52w,
-        "days_since_52w_high": days_since_52w_high,
-        "daily_highs": highs,
-        "daily_closes": closes,
-        "daily_lows": lows,
-        "volume": volumes[-1] if volumes else 0,
-        "avg_volume_20d": avg_volume_20d,
-        "ma50": ma50,
-        "ma200": ma200,
-        "prev_high": highs[-2] if len(highs) >= 2 else highs[-1],
-        "prev_low": lows[-2] if len(lows) >= 2 else lows[-1],
-        "prev_close": closes[-2] if len(closes) >= 2 else closes[-1],
-        "df_length": len(df),
-    }
+    return build_52w_daily_snapshot(api, symbol, date_str, include_extras=True)
 
 
 def check_52w_chaser(md: dict) -> dict:
@@ -112,18 +45,19 @@ def check_52w_target(md: dict) -> dict:
     gen = Week52TargetSignalGenerator({})
     cp = md["current_price"]
     h52 = md["high_52w"]
-    days_since = md["days_since_52w_high"]
+    # Gates are calibrated in trading bars; the display age is calendar days.
+    bars_since = md["bars_since_52w_high"]
     below_high = cp < h52 if h52 else False
     entry_threshold = h52 * (1 - gen.entry_threshold_pct / 100) if h52 else 0
     within = cp >= entry_threshold if h52 else False
-    cooldown_ok = days_since >= gen.recent_touch_days
+    cooldown_ok = bars_since >= gen.recent_touch_bars
     return {
         "would_enter": bool(below_high and within and cooldown_ok),
         "below_high": below_high,
         "within_threshold": within,
         "entry_threshold_price": round(entry_threshold, 2) if h52 else 0,
-        "days_since": days_since,
-        "min_days": gen.recent_touch_days,
+        "bars_since": bars_since,
+        "min_bars": gen.recent_touch_bars,
         "sl_pct": gen.sl_pct,
     }
 
@@ -133,18 +67,18 @@ def check_blind_52w(md: dict) -> dict:
     gen = Blind52WSignalGenerator({})
     cp = md["current_price"]
     h52 = md["high_52w"]
-    days_since = md["days_since_52w_high"]
+    bars_since = md["bars_since_52w_high"]
     below_high = cp < h52 if h52 else False
     pct_from = (h52 - cp) / h52 * 100 if h52 > 0 else 0
     near_enough = pct_from <= gen.near_high_threshold_pct
-    cooldown_ok = days_since >= gen.min_days_since_52w_high
+    cooldown_ok = bars_since >= gen.min_bars_since_52w_high
     return {
         "would_enter": bool(below_high and near_enough and cooldown_ok),
         "below_high": below_high,
         "pct_from_high": round(pct_from, 2),
         "near_high_threshold_pct": gen.near_high_threshold_pct,
-        "days_since": days_since,
-        "min_days_since": gen.min_days_since_52w_high,
+        "bars_since": bars_since,
+        "min_bars_since": gen.min_bars_since_52w_high,
         "sl_pct": gen.sl_pct,
     }
 
@@ -178,6 +112,7 @@ def main():
     cp = md["current_price"]
     h52 = md["high_52w"]
     days_since = md["days_since_52w_high"]
+    bars_since = md["bars_since_52w_high"]
     pct_from = ((h52 - cp) / cp) * 100 if cp > 0 else 0
 
     overview = Table.grid(padding=(0, 2))
@@ -186,7 +121,8 @@ def main():
     overview.add_row(f"[bold]Current Price[/bold]", f"₹{cp:,.2f}")
     overview.add_row(f"[bold]52W High[/bold]", f"₹{h52:,.2f}" if h52 > 0 else "N/A")
     overview.add_row(f"[bold]% from 52W High[/bold]", f"[red]{pct_from:+.2f}%[/red]" if pct_from < 0 else f"[green]{pct_from:+.2f}%[/green]")
-    overview.add_row(f"[bold]Days since 52W High[/bold]", f"{days_since}")
+    overview.add_row(f"[bold]Days since 52W High[/bold]", f"{days_since} calendar days")
+    overview.add_row(f"[bold]Bars since 52W High[/bold]", f"{bars_since} trading bars")
     overview.add_row(f"[bold]Total daily bars[/bold]", f'{md["df_length"]}')
     overview.add_row(f"[bold]MA50 / MA200[/bold]", f"₹{md['ma50']:,.0f} / ₹{md['ma200']:,.0f}")
     overview.add_row(f"[bold]Volume / Avg20[/bold]", f"{md['volume']:,.0f} / {md['avg_volume_20d']:,.0f}")
@@ -228,7 +164,7 @@ def main():
     target_detail = (
         f"{'below' if target['below_high'] else 'above'} high, "
         f"{'within' if target['within_threshold'] else 'outside'} {target['entry_threshold_price']} threshold, "
-        f"days since: {target['days_since']}/{target['min_days']}"
+        f"bars since: {target['bars_since']}/{target['min_bars']}"
     )
     strat_table.add_row("52W TARGET", target_label, target_detail)
 
@@ -236,7 +172,7 @@ def main():
     blind_detail = (
         f"{'below' if blind['below_high'] else 'at/above'} 52W high, "
         f"{blind['pct_from_high']:.2f}% from high (thresh {blind['near_high_threshold_pct']}%), "
-        f"days since: {blind['days_since']}/{blind['min_days_since']}"
+        f"bars since: {blind['bars_since']}/{blind['min_bars_since']}"
     )
     strat_table.add_row("BLIND 52W", blind_label, blind_detail)
 

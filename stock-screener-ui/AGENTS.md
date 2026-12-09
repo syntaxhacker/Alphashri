@@ -77,12 +77,13 @@ Everything below in this file describes the work; it does not grant the main age
 1. Branch from the latest `develop`; never commit on `develop`/`main`.
 2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
 3. `git push -u origin <branch>`, then `gh pr create --base develop`. The body lists areas changed, behaviour changes (auth, migrations), verification commands/counts, and a test plan.
-4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **662-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **8,987-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
-5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** and **390×844** screenshots for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI; the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
+4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **1,153-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **11,233-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
+5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** screenshots (390 legacy/optional per the desktop-only standing rule below) for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
 6. Merge with `gh pr merge <n> --merge` (preserves commit messages/measurements; do not squash a multi-commit bundle unless the user asks). Never `--admin`/bypass.
 7. `git switch develop && git pull --ff-only`; verify the merge commit and that the key files/fields actually landed.
 8. Delete the merged branch with `git branch -d <branch>` and `git push origin --delete <branch>` — only after step 7 verifies. An ancestor `feat/…` branch is also redundant; confirm before deleting it.
 9. One PR per branch. If a branch contains multiple independent features, ask whether to split; a single bundle PR is allowed only when the user explicitly says so, and its body must say that it is a bundle.
+10. **Never close a PR without merging.** Review it, fix conflicts/issues (in the owning lanes), gate it, and merge. Closing a PR is only for explicit user instruction or a duplicate superseded by a merged equivalent (state the superseding PR in the close comment).
 
 **Release (develop → main; convention `v0.1.0`, `v0.2.0`):**
 1. Open a PR `develop` → `main`. PR-to-`main` runs the **full E2E suite (16 shards)** — wait for it, not just smoke.
@@ -106,7 +107,7 @@ Everything below in this file describes the work; it does not grant the main age
 SolidJS 1.9 + Vite 8 + Tailwind CSS 4 + TypeScript. Backend: FastAPI (Python).
 
 ## Commands
-- `./start.sh` — starts both API (uvicorn) and UI (vite) together, auto-activates `.venv`. Background mode (reload on, uses `watchfiles`). Modes: `dev` (foreground, reload), `prod` (foreground, no reload), `restart [prod]`, `stop`, `status`, `logs`, `bots start|stop|status`. During market hours the 52W range batch now runs a prompt initial job quickly after startup (see the 52W section). Logs to `logs/alphashri.log`.
+- `./start.sh` — starts both API (uvicorn) and UI (vite) together, auto-activates `.venv`. Background mode (reload on, uses `watchfiles`). Modes: `dev` (foreground, reload), `prod` (foreground, no reload), `restart [prod]`, `stop`, `status`, `logs`, `bots start|stop|status`. The scheduled 52W range batch is no longer started; data arrives via the release-sync watcher or an admin-triggered hard refresh (see the 52W section). Logs to `logs/alphashri.log`.
 - `bun run dev` — dev server only (proxy /api → localhost:8765)
 - `bun run build` — production build
 - `bun run lint` — oxlint (0 warnings/errors required before commit)
@@ -115,8 +116,8 @@ SolidJS 1.9 + Vite 8 + Tailwind CSS 4 + TypeScript. Backend: FastAPI (Python).
 - `bun run build-storybook` — static Storybook build; regenerates `storybook-static/index.json` consumed by `src/test/storybook-catalog.test.ts`
 - `bun run audit:components` — regenerate `docs/COMPONENT_AUDIT.md` (component/style + story-import audit)
 - `bun run audit:typography:check` — type-floor / no-private-font-size guard (also runs in CI)
-- `bun run visual:test` / `bun run visual:update` — Storybook pixel baselines at 1600 & 390 (12 PNGs; needs `bun run build-storybook` first)
-- `bun run audit:evidence` — gate on committed `docs/screenshots/**` existence + 1600/390 dimensions
+- `bun run visual:test` / `bun run visual:update` — Storybook pixel baselines at 1600×1000 only (6 PNGs, desktop-1600 project; mobile-390 project + baselines removed under desktop-only policy; needs `bun run build-storybook` first)
+- `bun run audit:evidence` — gate on committed `docs/screenshots/**` existence + dimension checks (1600 required; frozen 390 entries still validate via manifests)
 - `bun run evidence:all` — capture real-app route screenshots (requires running server)
 - `APP_A11Y=1 npx playwright test tests/e2e/app-a11y.spec.ts` — App-route axe/a11y step
 - `source .venv/bin/activate && python -m pytest tests/` — backend tests
@@ -125,23 +126,25 @@ SolidJS 1.9 + Vite 8 + Tailwind CSS 4 + TypeScript. Backend: FastAPI (Python).
 
 Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybook/preview.ts`) and stories in `src/stories/design-system/*.stories.tsx` (plus any co-located `*.stories.tsx`). Run `bun run storybook` for interactive review and `bun run build-storybook` before relying on the static catalog guard (`npx vitest run src/test/storybook-catalog.test.ts` skips itself when `storybook-static/` is absent).
 
-- Six Storybook stories are pixel-baselined at 1600/390 against 12 committed PNGs (`visual:test` / `visual:update`, after `bun run build-storybook`) — a primitive-level guard, not the real-app PR evidence below.
+- Six Storybook stories are pixel-baselined at 1600×1000 only against 6 committed PNGs (desktop-1600 project; mobile-390 project + baselines removed under desktop-only policy) (`visual:test` / `visual:update`, after `bun run build-storybook`) — a primitive-level guard, not the real-app PR evidence below. The storybook-static catalog guard is unchanged.
 - Read [`docs/COMPONENT_AUDIT.md`](./docs/COMPONENT_AUDIT.md) for the generated, honest story/coverage counts (`bun run audit:components` regenerates it). The catalog is **primitive-level** — tokens, layout/input/feedback primitives and a few shared widgets — not a claim that every audited module is covered or visually reviewed.
 - Full setup, groups and link policy: [`STORYBOOK.md`](./STORYBOOK.md).
-- Storybook is a review aid, not a substitute for the real app: the PR screenshot rule above still requires **1600 and 390** captures (plus every changed mode/selector/empty/loading/error state) committed under `docs/screenshots/<feature>/`, each PNG read back before claiming done. The catalog guard only checks catalog integrity (entry counts, unique ids/titles, no duplicate `(title,name)`, Overview `?path=/story/...` links resolve).
+- Storybook is a review aid, not a substitute for the real app: the PR screenshot rule above still requires **1600×1000** captures (390 legacy/optional per the desktop-only standing rule below; plus every changed mode/selector/empty/loading/error state) committed under `docs/screenshots/<feature>/`, each PNG read back before claiming done. The catalog guard only checks catalog integrity (entry counts, unique ids/titles, no duplicate `(title,name)`, Overview `?path=/story/...` links resolve).
 
 ## Python Environment
 - **Version**: pinned via `.python-version` (3.12.13) — pyenv reads this automatically
 - **Virtual env**: `.venv/` (created with `uv venv --python 3.12.13`)
+- **Vendored `tradingview-screener`**: upstream PyPI (simple/JSON) and its GitHub repo were removed on 2026-12-02. The MIT 3.2.2 source is vendored at `stock-screener-ui/tradingview_screener/`; do **not** add it back to `requirements.txt` or any workflow. `PYTHONPATH` / the `stock-screener-ui` cwd resolves it. Provenance, per-file hashes and the archived `dist-info` are in `tradingview_screener/VENDORED.md` and `vendor/tradingview_screener-3.2.2.dist-info/`.
+- **Codespaces venv check order** (the repo-local venv is often absent in a fresh Codespace):
+  1. `stock-screener-ui/.venv/bin/python` — repo-local, gitignored, created by `uv venv --python 3.12.13`.
+  2. If absent: the task-scoped venv `/workspaces/test-rag/.agent-artifacts/<task>/venv/bin/python` (current task: `/workspaces/test-rag/.agent-artifacts/pr319/venv/bin/python`, Python 3.12.13).
+  3. If neither exists: create the task venv under `/workspaces/test-rag/.agent-artifacts/<task>/` with `uv venv --python 3.12.13`, then install `../requirements.txt` + `api/requirements.txt` via `uv pip install -r`. Never put venvs in `/tmp`, never commit them.
+  - Use the **absolute interpreter path** in commands; run backend tests with `CI_MODE=1 <python> -m pytest ...`. `start.sh` auto-activates `stock-screener-ui/.venv`, so when using the task venv invoke its python directly.
 - **Package manager**: `uv` (faster than pip) — install deps with `uv pip install -r <requirements.txt>`
 - **Dependencies**: `../requirements.txt` (root) + `api/requirements.txt` (API-specific)
+- **`preciz` is skippable if unavailable** (verified 2026-12-05): `api/requirements.txt` pins `preciz @ git+https://github.com/syntaxhacker/preciz-agent.git@cli-sdk`, but the upstream `cli-sdk` ref no longer exists, so a full install fails at the fetch step (`couldn't find remote ref refs/tags/cli-sdk`). Nothing imports it — `grep -rn 'import preciz\|from preciz' api/ *.py` returns 0 hits. Skip it for local envs by installing from a filtered copy (`grep -v '^preciz' api/requirements.txt`); leave the line in `api/requirements.txt` untouched. Revisit only if something starts importing `preciz`.
 - **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests run on the pure-Python engine in `backtest/sim/`; `BACKTEST_ENGINE=nautilus` is opt-in A/B and requires reinstalling the package.
 - **`start.sh`**: auto-activates `.venv` before starting uvicorn; always use `./start.sh` to run both services. Logs saved to `logs/alphashri.log`.
-- **Start with DeepSeek**: pass env vars inline to use DeepSeek for TradingAgents analysis:
-  ```bash
-  DEEPSEEK_API_KEY=sk-xxx OPENAI_API_KEY=sk-xxx OPENAI_BASE_URL=https://api.deepseek.com ./start.sh
-  ```
-  Or add keys to `.env` or `.env.dev` — `config.py` auto-loads them via `load_dotenv()`.
 - **Test login**: email `qa@test.com` / password `qa123`
 - **Get token for curl**:
   ```bash
@@ -149,18 +152,8 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
     -H 'Content-Type: application/json' \
     -d '{"email":"qa@test.com","password":"qa123"}' | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))"
   )
-  curl -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/trading-agents/health
+  curl -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/health
   ```
-
-## TradingAgents Chat Bot
-- **Chat endpoint** (`/api/trading-agents/chat`): Conversational AI using DeepSeek via LiteLLM. Uses function calling to detect stock analysis requests. Returns `should_analyze` field when a stock ticker is detected.
-- **Analyze endpoint** (`/api/trading-agents/analyze`): Runs full multi-agent analysis (market, news, fundamentals analysts) via TradingAgents framework. Takes 60-120s. First call slow, subsequent calls served from file cache.
-- **Stream endpoint** (`/api/trading-agents/stream/{ticker}`): SSE streaming with progress, tool_call, report, and complete events. Uses `json.dumps()` for data serialization (critical: sse_starlette 3.4.1 does NOT auto-serialize dicts to JSON — must call `json.dumps()` manually).
-- **File cache**: Results stored at `experiments/data/analysis_cache/{TICKER}_{DATE}.json` with 24h TTL. Checked by both analyze and stream endpoints before running analysis.
-- **Providers**: Chat uses OpenRouter free model (`openai/gpt-oss-20b:free`) if DeepSeek key not available. Analysis uses DeepSeek via LiteLLM (`deepseek/deepseek-chat`).
-- **No auth required** on chat, analyze, and stream endpoints (get_current_user had compatibility issues with this router). Conversation history endpoints use hardcoded user_id=3.
-- **Chat history**: Conversations and messages stored in `chat_conversations`/`chat_messages` tables. CRUD endpoints at `/api/trading-agents/conversations`.
-- **No UI consumer**: the Chat Popup (`ChatPopup.tsx`, its `Markdown.tsx` renderer and tests) was removed on 2026-11-21 — these endpoints are currently called only by curl/tests, so a missing caller is expected.
 
 ## Tailwind 4 Financial Theme Rules
 Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by `theme-single-source.test.ts`).
@@ -188,12 +181,22 @@ Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by 
 - Follow **`docs/COLOR_SEMANTICS.md`** for side-vs-level token mapping and row
   highlight patterns. Do not invent colours or reuse a token for a different
   meaning.
-- Screenshot the full/empty/loading states at **1600 and 390** before calling a
+- Screenshot the full/empty/loading states at **1600×1000** (390 legacy/optional) before calling a
   colour change done.
+
+## Visualisation work
+
+- Before building any chart/visualisation, consult the [D3 gallery](https://observablehq.com/@d3/gallery) and the [ECharts examples](https://echarts.apache.org/examples/en/) for the chart form, scale type and interaction; state which reference was used in the PR/report.
+- Visualisations are **not** limited to the app's semantic theme colours: use the `VIZ_*` palette in `src/ui/palette.ts` — `VIZ_CATEGORICAL` (10 series), `VIZ_SCALE` (9-stop diverging), `VIZ_UP`/`VIZ_DOWN` and `VIZ_BG`/`VIZ_PANEL`/`VIZ_TEXT`/`VIZ_MUTED`/`VIZ_GRID` — so data colours are legible and distinct.
+- The single-source rule still applies: never inline a `#RRGGBB` in a component; add new data hues to `palette.ts` and import them (this is why the palette lives there).
+- Contrast rules still apply (text ≥4.5:1, meaningful graphics ≥3:1) — use `src/utils/contrast.ts` and never put text directly on a saturated fill.
+- The 1600×1000 screenshot + read-back + A+ visual gate still applies to every visualisation state (default, each selector option, empty/loading/error; 390 legacy/optional).
+- Register Market-tab visualisations through `VIS_OPTIONS` + `VIS_RENDERERS` (`src/components/market/MarketMapView.tsx`); never add an ad-hoc tab or renderer branch.
 
 ## UI Revamp Rules (MANDATORY — read before touching any tab/page)
 Full rules: [UI_RULES.md](./UI_RULES.md). Checklist to tick for every revamp: [UI_CHECKLIST.md](./UI_CHECKLIST.md).
 Judgement rules for any screen: [docs/UX_PRINCIPLES.md](./docs/UX_PRINCIPLES.md) — in-flow over overlay, one surface per concept, no dead ends, keyboard parity, measure before claiming.
+**Design target — desktop only (user standing instruction, 2026-12-09): laptop and monitor widths are the design/verification target. Mobile layouts and 390px captures are NOT required for the visual A+ gate or PR evidence going forward; existing mobile code and frames stay as-is (do not break them gratuitously, but spend no verification or polish effort on 390). Where this file or the gate docs (`UI_RULES.md` §7, `docs/SCREENSHOT_EVIDENCE.md`) mandate 1600+390 pairs, read that as desktop-evidence-required with 390 legacy/optional until those docs are rewritten.**
 1. **`@/ui` is local semantic HTML + Tailwind.** Mantine-only props (`styles`) are dropped. Never pass `styles={{...}}` (guard test fails). Inputs honor `w`/`h`; when `w` is set the input stops being full-width.
 2. **Inputs default to `fullWidth`.** In a row, give each an explicit `w={n}` or wrap it in a flex cell (`<Box className="flex-1 min-w-0">` + `style={{ width: "100%" }}`). Accidental full-width selects are a bug.
 3. **Control rows use `<ToolbarRow>`** (from `@/ui`) — it forces `align-items:center` + explicit gap. `Group` defaults to `align-items: stretch`; if used for controls, pass `align="center"`.
@@ -207,7 +210,7 @@ Judgement rules for any screen: [docs/UX_PRINCIPLES.md](./docs/UX_PRINCIPLES.md)
    - **Exercise the non-default branches explicitly**: every option in a metric/mode selector, empty result, and a value that is 0/negative/undefined in the data. Those are where the branch-only bugs live.
    - A crash found by eye that the suite missed means the suite has a **missing range case** — add the regression test (per `TEST_RULES.md §0`, prove it fails first), do not just fix the crash.
 6. **A page is not "done" until it is measured, not eyeballed.** The Index Report chrome was 800px above the chart (walls card 475px) with the chart permanently below the fold, and it survived review because nothing measured it. If a fix claims "now it fits", take the `getBoundingClientRect()` numbers before/after and put them in the commit message.
-7. **Visual Review Gate.** Build, lint, tests, typecheck and green CI are not visual approval. An independent verifier grades the actual PNGs + running UI; the main agent records A+ as approver and is the sole git actor. Only A+ ships; a user rejection voids it and any later UI change is re-reviewed. Roles, seven-dimension rubric, caps and verdict: [`UI_RULES.md` §7](./UI_RULES.md). Capture/naming/manifest/replacement: [`docs/SCREENSHOT_EVIDENCE.md`](./docs/SCREENSHOT_EVIDENCE.md).
+7. **Visual Review Gate.** Build, lint, tests, typecheck and green CI are not visual approval. An independent verifier grades the actual PNGs + running UI, fixes every defect it finds in the same session, recaptures and regrades; the main agent records A+ as approver and is the sole git actor. Only A+ ships; a user rejection voids it and any later UI change is re-reviewed. Roles, seven-dimension rubric, caps and verdict: [`UI_RULES.md` §7](./UI_RULES.md). Capture/naming/manifest/replacement: [`docs/SCREENSHOT_EVIDENCE.md`](./docs/SCREENSHOT_EVIDENCE.md).
 
 ## State Management
 - All stores in `src/state/` — custom `createSubscriber` pattern + `useStoreSubscription` hook
@@ -288,7 +291,7 @@ src/
 - **Chart endpoint** (`/api/paper/chart/{symbol}`): has a known timezone mismatch bug in hosted runs — `fetch_historical_data_v3` returns data with UTC index but filtering uses `config.IST` (UTC+5:30), causing 0 rows after date filter. Works in some local runs because the runtime config differs. Investigate: compare `df_1m_full.index.tz` vs `config.IST` in the affected environment.
 - **Local dev data**: prod DB can be dumped to local SQLite via `python scripts/dump_prod_to_local.py`. Note: trades have `user_id=1` in prod, local user may be different — update `user_id` after dump.
 - **Trading costs**: `backtest/costs.py:calculate_trading_costs()` is the single source of truth. Both `runner_signals.py` and `paper_portfolio.py` use it — never use flat `trade_value * 0.0006`.
-- **Background screener tasks** (prewarm + 52W range batch) are started in the lifespan and gated to market hours. The 52W batch now does a prompt initial run shortly after `start.sh` (during market hours) rather than waiting the full interval — see the dedicated 52W section for agent behavior around this.
+- **Background screener tasks**: the prewarm task is started in the lifespan and gated to market hours. The scheduled 52W range batch was removed — data arrives via the release-sync watcher or an admin-triggered hard refresh — see the dedicated 52W section.
 
 ## Backtest Engine (`backtest/sim`)
 
@@ -377,19 +380,16 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 ## Market Data Auth
 - **Market data endpoints** (`/api/chart/preview`, `/api/paper/chart`, `/api/backtest/run`) use `UpstoxAPI` with `UPSTOX_API_KEY`/`UPSTOX_API_SECRET` — **no OAuth broker token needed**
 - **`/api/market/snapshot` is app-auth protected** (route `Depends(get_current_user)`) so an anonymous `force=1` cannot trigger a full TV scan; the UI sends the normal bearer token. It is still **not** broker-OAuth gated.
-- **Options + broker endpoints** (`/api/options/*`, `/api/brokers/*`) require OAuth access token via `get_shared_broker_token('upstox')` — user must connect broker in Settings
-- **Live price streaming** (`/api/paper/live/stream`) also requires OAuth access token (uses `MarketDataStreamerV3` SDK)
+- **Options, broker and live-price read paths** (`/api/options/*`, `/api/brokers/*`, `/api/paper/live/stream`) resolve the single `UPSTOX_ANALYTICS_TOKEN` via `api/upstox_token.py:get_upstox_token()`; no OAuth connect is needed for GET-only reads (the app places no orders)
 - Never gate market data behind broker OAuth check
 
-## Upstox Token Storage (DB-first)
-- **Primary**: `broker_connections` table via `get_shared_broker_token('upstox')` (post-OAuth)  
-- **Fallback 1**: `.upstox_token.json` file in project root 
-- **Fallback 2**: `UPSTOX_ACCESS_TOKEN` env var
-- `upstox_auth.py`'s `UpstoxAuthHandler.load_token()` checks DB → file. `save_token()` still writes to file for backward compat.
-- `UPSTOX_CONFIG` dict in root `config.py` only has `api_key`/`api_secret` (removed `access_token`)
-- Stale file-only patterns fixed: `sector_data.py` uses `UpstoxAuthHandler`, `upstox_auth_refresh.py` checks DB first
-- **EOD GitHub Actions jobs** (`refresh-52w.yml`) use the 1-year, read-only **Analytics Token**: secret `UPSTOX_ANALYTICS_TOKEN` → env `UPSTOX_ACCESS_TOKEN`, which `UpstoxAuthHandler.load_token()` picks up. OAuth access tokens expire daily at 03:30 IST and Upstox issues **no refresh token**, so they cannot power unattended batch runs; the Analytics Token covers historical candles, quotes and option-chain reads (no static IP needed) but **cannot place or modify orders**. OAuth access tokens still power trading/paper/broker endpoints that need order placement.
-- For compute-only scripts (e.g. `scripts/compute_52w_ranges_upstox.py`), either the key+secret pair **or** `UPSTOX_ACCESS_TOKEN` is sufficient; a token-only run passes empty key/secret to `UpstoxAPI` and relies on the auth handler loading the env token.
+## Upstox Token (single source: Analytics Token)
+- **Sole credential**: `UPSTOX_ANALYTICS_TOKEN` — a 1-year, GET-only Analytics Token used by every Upstox read (app and EOD jobs). Set it in the environment / GitHub secret; a missing or blank value fails loudly with `HTTPException(503)` telling you to configure it. No OAuth row, token file, legacy env var, cache or validation call is consulted.
+- **One resolver**: `api/upstox_token.py:get_upstox_token()` is the only implementation. `resolve_analytics_token`, `resolve_upstox_token(use_env=..., cache_ttl=...)`, `require_upstox_token(...)` and `clear_upstox_token_cache()` are deprecated API-compatible shims with no logic of their own; Wave 5 deletes them.
+- **Config**: root `config.py` defines `UPSTOX_ANALYTICS_TOKEN` from that single env read. `UPSTOX_ACCESS_TOKEN` and `UPSTOX_CONFIG["access_token"]` are deprecated mirrors of the same value, never a second source; `stock-screener-ui/config.py` re-exports them.
+- **EOD job** (`refresh-levels.yml`) passes `UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}` directly. `scripts/compute_52w_ranges_upstox.py` reads it (env or config) and injects it into its token-only `UpstoxAPI` client; no env alias is involved.
+- **Why**: OAuth access tokens expire daily at 03:30 IST with no refresh token, so they cannot power unattended jobs; Upstox validation hits a User-category endpoint needing a whitelisted static IP. The Analytics Token covers candles, quotes and option-chain GETs but **cannot place or modify orders**.
+- **Migration waves**: Wave 1 defines the resolver, config, CI/script and test contract. Later waves migrate read-only consumers (`api/options.py`, `api/paper/live_stream.py`, `chart_patterns/watch.py`, reports and broker-hub callers), remove the OAuth/DB/file fallbacks, and finally delete the deprecated shims and aliases. `upstox_auth.py`'s DB→file loader is legacy plumbing until those waves — no app read path may use it. Never call `UpstoxAuthHandler.validate_token()` on the Analytics Token.
 
 ## Upstox Data Debugging
 - `scripts/test_upstox_data.py` — quick V3 API health check: tests LTP + intraday for 5 symbols, detects Cloudflare 1015 blocks and token expiry
@@ -432,6 +432,18 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
   - yfinance after-hours rows: filtering `h.index.hour >= 16` without also pinning the **session date** silently mixes in the *previous* day's post-close bars. Always group by session date first.
   - `yfinance.get_earnings_dates()` leaves `Reported EPS` as NaN for ~15 minutes after a print — treat a NaN surprise as "not yet ingested", not "missed".
   - `get_earnings_dates()` returns a `DatetimeIndex`; call `.reset_index()` before column access or the field name changes to `index`.
+  - **`america` includes OTC/foreign listings** (`IPOAF`, `SGIOF`, `CILJF`…). Every US screen must filter `exchange in {NASDAQ, NYSE, AMEX}`.
+  - **`global` is not a stocks market.** Use an explicit country list. De-duplicate by **`description`** (the company), not by ticker — Ageas SA/NV trades under 4 different tickers across Amsterdam/Paris/Milan/Brussels. There is also a **`country`** column: use it to drop US-domiciled names from GLOBAL (they belong to the USA tab).
+  - **`free_cash_flow_ttm` coverage is market-dependent and brutal: ~3.5% of Indian names (69/1974) vs ~85-90% in the US.** A hard FCF gate therefore empties India. The engine treats a metric as **UNAVAILABLE for the whole bucket when coverage < 25%** (`MIN_METRIC_COVERAGE`), redistributes its points, and skips its gates. This was the single biggest bug: India returned 2 names until coverage-awareness was added.
+  - **Absolute thresholds do not travel between markets.** `P/E ≤ 12 + P/S ≤ 1.5` passed **3 of 677** US names and **2 of 1974** Indian ones. Presets are now **percentile gates** (cheapest 35% of the name's own sector bucket), and percentiles are computed on the **pre-gate frame** — computing peer medians after the gates makes the ranking self-referential.
+  - **pandas gotcha:** `Series.name` is the index name, not a column called `"name"`. `row.name` returns an int/None — always use `row["name"]` (this crashed a screen once).
+  - **yfinance `prepost=True` trap:** pin the **session date** before splitting regular vs after-hours, or you silently mix in the *previous* day's post-close bars. And the **first hour of after-hours is a liquidity vacuum**: on 2026-10-21 IBM printed **+7.9%** then finished AH **−4.6%**, TSLA went **+2.2% → −3.3%**, META **+7.2% → +2.0%**. Never judge a print from a 16:15 snapshot.
+  - **TV's futures feed is delayed 10 minutes** (`update_mode = delayed_streaming_600`). Never quote it as live.
+  - **Futures-vs-cash basis is a *stress* gauge, not a forecast:** a normal Dec basis is **+0.3% to +0.5%**. On 2026-10-21 NQ sat at +0.36% (no crash priced) and the index still fell **3.2%** the next day on an Iran/oil headline. Basis prices **known** risk, never headlines.
+  - **Earnings-day tails are fat:** APP printed **−19.7%** on two separate earnings days in 2026. A −6% stop cannot protect through an earnings gap — **size for the tail (a −20% day), never for the stop.**
+  - **Screen artifacts to exclude by hand:** preferred-share lines (`ALL/PH`, `ALL/PI` show P/E 0.3), one-off EPS gains (`LYFT` P/E 2.4; `AU` EPS +9,057%), and buyback-inflated ROE (`HRB` 707%).
+  - **NSE APIs are blocked in this environment (403/404)** — take the Nifty 50 constituent list from Wikipedia instead of `get_nifty_stocks_from_nseindia()`. India also has **BSE duplicate rows with different tickers** (`M_M`, `J_KBANK`) → keep NSE only.
+  - **Do not inspect `app.routes` to check router registration in this FastAPI version.** Included routers are stored as `_IncludedRouter` wrappers (no `.path`), so a naive `[p.path for p in app.routes if "value" in p.path]` returns `[]` even when the route works. Verify with `TestClient(app).get(...)` — never by path introspection.
 - These scripts are for analysis only — never wire them into the API, bots, or the UI without a separate review.
 
 ## Deep Value tab (seriously undervalued stocks — India / USA / Global)
@@ -447,37 +459,6 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 - **Table rule**: the panel MUST use the shared `src/components/common/TanStackTable.tsx` with explicit `meta: { align }` per column (text left, numbers right, score/flags centre) — see `TABLE_CHECKLIST.md`. No bespoke table component.
 - **Charts/links**: `/chart/:symbol` is Upstox/NSE-backed, so chart links are only rendered for NSE/BSE rows; other markets show the TV symbol instead of a broken link.
 - **Tests**: `tests/api/test_value_scan/` (pure scoring/filters + mocked scanner + router), `src/components/value/*.test.tsx`, `src/api/valueScan.test.ts`, `src/hooks/useValueScan.test.ts`, `tests/e2e/deep-value.spec.ts` (mocked via `setupValueScanMocks`). Guards: `npx vitest run src/test/ui-guard.test.ts` + `npx vitest run src/ui/inputs/inputs.w-h.test.tsx`.
-
-## Event Radar (scheduled corporate catalysts + intraday tripwire)
-
-- **Where**: tab in the Screener page (`?tab=events`, `src/components/events/`); backend `api/event_radar/`; full write-up in [docs/event-radar.md](./docs/event-radar.md).
-- **Why**: Oracle announced its Investor Day on 2026-10-23 and the stock still ran ~+12% intraday on 2026-10-28. The gap was memory, not analysis — nothing carried "ORCL has a dated catalyst".
-- **4 layers**: (1) recurring-event memory (`recurring` flag + `seed` precedence) · (2) SEC EDGAR full-text, **scheduled events only** · (3) Yahoo per-symbol RSS wires/IR · (4) intraday 1-min tripwire. TradingView has no investor-day type; yfinance `Ticker.calendar` only has earnings/dividends.
-- **EDGAR policy**: queries restricted to investor/analyst/CMD/strategy/R&D day (`guidance`, `business_update`, annual-meeting queries were dropped as noise); 8-K `items` filtered to 7.01/8.01; filing text fetched for the real date+headline (document date → confidence 0.8, filed-date fallback → 0.4 + verify note, `MAX_ENRICH_PER_RUN=40`); titles pass `strip_filing_boilerplate` (peels `Item 7.01…`, `Section 7—…`, `EX-99.1`, `*.htm`) and never return a bare exhibit label. Result: 153 → **20** rows per 7-day window.
-- **Dedupe**: `SOURCE_PRECEDENCE` `seed 5 > edgar 4 > ir 3 > wire 2 > tv 1`, keyed on `(symbol, event_date, event_type)`.
-- **Tripwire thresholds** (`contract.py`, echoed to the UI tooltip): `4σ` robust MAD, `8×` same-minute volume, `1.0%` floor, `30 min` per-symbol cooldown, **5** baseline sessions (Yahoo caps 1-min history at 8 days). Regression test proves it fires on ORCL at 14:19–14:25 ET.
-- **Poller** (`poller.py`, started in the lifespan): calendar every 1800 s + immediate on start; tripwire every 60 s inside US cash hours only (`13:30–20:00 UTC`, deliberate DST approximation); daily Telegram digest on the first tick at/after **07:30 ET**, immediate Telegram only on tripwire fires.
-- **Env**: `EVENT_RADAR_TRIPWIRE_SYMBOLS` (**empty = tripwire disabled**, opt-in), `EVENT_RADAR_MARKET` (`us` default), `EVENT_RADAR_CONTACT` (SEC UA).
-- **Endpoints**: `GET /api/events/calendar|today|anomalies`, `POST /api/events/refresh`. Upstream failures return structured 502/503 (`event_source_unavailable`), never an unhandled 500.
-- **DB**: `corporate_events` + `event_anomalies`, migration `ev1a2b3c4d5e` (down `tf2a2b3c4d5e`); `db/database.py` runs `alembic upgrade head` at startup.
-- **Frontend invariants (both cost time)**: use `useSyncExternalStore` for `eventsStore` — the `subscribe` + `forceUpdate` pattern silently stopped re-rendering the lazy panel inside `Suspense`; and keep **calendar and anomaly errors in separate slots** — a shared field let a healthy anomaly response erase a calendar 500.
-- **Tests**: `tests/api/test_event_radar/` (319 pass), `src/api|state|hooks/events*.test.*`, `src/components/events/*.test.tsx`, `tests/e2e/events.spec.ts` (7 pass, mocked via `setupEventsMocks`) — the deliberate-500 test is the only one allowed to waive Chromium's "Failed to load resource" console noise. Guards: `npx vitest run src/test/ui-guard.test.ts` + `src/ui/inputs/inputs.w-h.test.tsx`.
-
-### Learnings (2026-10 market-research work — every one of these cost time)
-
-- **`america` includes OTC/foreign listings** (`IPOAF`, `SGIOF`, `CILJF`…). Every US screen must filter `exchange in {NASDAQ, NYSE, AMEX}`.
-- **`global` is not a stocks market.** Use an explicit country list. De-duplicate by **`description`** (the company), not by ticker — Ageas SA/NV trades under 4 different tickers across Amsterdam/Paris/Milan/Brussels. There is also a **`country`** column: use it to drop US-domiciled names from GLOBAL (they belong to the USA tab).
-- **`free_cash_flow_ttm` coverage is market-dependent and brutal: ~3.5% of Indian names (69/1974) vs ~85-90% in the US.** A hard FCF gate therefore empties India. The engine treats a metric as **UNAVAILABLE for the whole bucket when coverage < 25%** (`MIN_METRIC_COVERAGE`), redistributes its points, and skips its gates. This was the single biggest bug: India returned 2 names until coverage-awareness was added.
-- **Absolute thresholds do not travel between markets.** `P/E ≤ 12 + P/S ≤ 1.5` passed **3 of 677** US names and **2 of 1974** Indian ones. Presets are now **percentile gates** (cheapest 35% of the name's own sector bucket), and percentiles are computed on the **pre-gate frame** — computing peer medians after the gates makes the ranking self-referential.
-- **Cache the scored frame per market, never per filter combination** — otherwise the hit rate collapses. User filters are applied in Python after the fetch; exactly **1 HTTP request per market per cache window**.
-- **pandas gotcha:** `Series.name` is the index name, not a column called `"name"`. `row.name` returns an int/None — always use `row["name"]` (this crashed a screen once).
-- **yfinance `prepost=True` trap:** pin the **session date** before splitting regular vs after-hours, or you silently mix in the *previous* day's post-close bars. And the **first hour of after-hours is a liquidity vacuum**: on 2026-10-21 IBM printed **+7.9%** then finished AH **−4.6%**, TSLA went **+2.2% → −3.3%**, META **+7.2% → +2.0%**. Never judge a print from a 16:15 snapshot.
-- **TV's futures feed is delayed 10 minutes** (`update_mode = delayed_streaming_600`). Never quote it as live.
-- **Futures-vs-cash basis is a *stress* gauge, not a forecast:** a normal Dec basis is **+0.3% to +0.5%**. On 2026-10-21 NQ sat at +0.36% (no crash priced) and the index still fell **3.2%** the next day on an Iran/oil headline. Basis prices **known** risk, never headlines.
-- **Earnings-day tails are fat:** APP printed **−19.7%** on two separate earnings days in 2026. A −6% stop cannot protect through an earnings gap — **size for the tail (a −20% day), never for the stop.**
-- **Screen artifacts to exclude by hand:** preferred-share lines (`ALL/PH`, `ALL/PI` show P/E 0.3), one-off EPS gains (`LYFT` P/E 2.4; `AU` EPS +9,057%), and buyback-inflated ROE (`HRB` 707%).
-- **NSE APIs are blocked in this environment (403/404)** — take the Nifty 50 constituent list from Wikipedia instead of `get_nifty_stocks_from_nseindia()`. India also has **BSE duplicate rows with different tickers** (`M_M`, `J_KBANK`) → keep NSE only.
-- **Do not inspect `app.routes` to check router registration in this FastAPI version.** Included routers are stored as `_IncludedRouter` wrappers (no `.path`), so a naive `[p.path for p in app.routes if "value" in p.path]` returns `[]` even when the route works. Verify with `TestClient(app).get(...)` — never by path introspection.
 
 ## API Docs (Swagger / OpenAPI)
 - **Live docs**: FastAPI serves them by default on the API process — `http://localhost:8765/docs` (Swagger UI), `/redoc` (ReDoc), `/openapi.json` (raw schema). They are public in production (no auth to view; auth is still required to call protected routes). `api_server_fastapi.py` prints the `/docs` URL on startup.
@@ -550,14 +531,18 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 - **Force refresh**: `POST /api/chart-patterns/scan` with `refresh: true` clears the candle cache for the scope + timeframe and forces the scan. UI: "Force refresh" button in the patterns results toolbar → store `forceRefresh()` → `triggerScan(true, { refresh: true })` → `startScan` (`src/api/chartPatterns.ts` `ScanRequest.refresh`).
 
 ## 52W Range Screener Background Job
-- The 52W range batch job (`compute_52w_ranges_task`) and screener prewarm task are started from the FastAPI lifespan.
-- Both are gated to market hours via `_is_market_hours()` (delegates to the canonical `trading.utils.is_market_open()` for precise 9:15-15:30 IST trading days + holidays; always use `config.IST`; has a simple hour fallback).
-- **Key `start.sh` behavior**: The range batch now performs a *prompt initial run* shortly after startup (during market hours) instead of sleeping the full interval first. This ensures that running `start.sh` when ranges are stale triggers an observable batch quickly (previous behavior waited up to 1 hour). After the initial run, it follows the normal `SCREENER_52W_INTERVAL_SEC` (default 3600, overrideable).
-- Scheduled runs use daily staleness refresh (`--skip-updated-today`): symbols whose `updated_at` is already today are skipped. The first run each day refreshes the full NSE_EQ universe (~5-15 min at 3 workers × 0.35s delay). Subsequent hourly runs find everything fresh and no-op in ~1s. Mid-day restarts only refresh symbols not yet updated today.
-- The admin 52W panel shows the last job result from Redis (status usually stays "completed"). The live progress bar is only shown while the job status is actively "running" — because normal runs are so fast, it is rarely visible on the panel's 5s poll. Use "Clear cache + DB" followed by a manual "Run batch" (or full refresh) if you need to observe the progress UI.
-- "Latest DB update" (max row `updated_at`) only moves forward when the script actually inserts or changes range data for a symbol (not on every job execution).
+- The screener prewarm task is started from the FastAPI lifespan and gated to market hours via `_is_market_hours()` (delegates to the canonical `trading.utils.is_market_open()` for precise 9:15-15:30 IST trading days + holidays; always use `config.IST`; has a simple hour fallback).
+- **Scheduled local compute was removed**: `compute_52w_ranges_task` has been **removed** in the single-source refactor — there is no scheduler task and no duplicate orchestrator. Published release assets arrive through the automatic watcher below; a full local NSE recompute is admin-triggered (hard refresh below).
+- **Automatic release-sync watcher** (`release_sync_task`, mirroring `db_backup_task`): spawned in the lifespan, never blocks startup, skipped in `CI_MODE`. It lists GitHub releases with `GITHUB_TOKEN` / `GH_TOKEN` when set (anonymous public access otherwise) and dedupes by asset fingerprint against `reports/refresh_runs.json`, not by date alone: a same-date 21:00 re-upload is applied when its content changes, and both agri and 52W pointers are checked, so an agri-only update triggers `run_sync(mode="latest", allow_empty=True)`. `run_sync` takes a file lock (`SyncBusy`): a concurrent watcher or CLI sync returns `busy` and the watcher retries next poll; an agri failure after 52W applied is recorded `partial` in the ledger. Only published assets are imported; ranges are never computed locally.
+- Watcher env (alongside the SCREENER_52W / DB backup settings): `RELEASE_SYNC_ENABLED` (default `1`; `0` disables), `RELEASE_SYNC_POLL_SEC` (default `900`), `RELEASE_SYNC_STARTUP_DELAY_SEC` (default `30`, delay before the first poll); invalid `RELEASE_SYNC_*_SEC` values fall back to the defaults instead of busy-looping.
+- **On-demand hard refresh**: admin "Clear cache + DB" (`DELETE /api/admin/52w-range/cache?clear_db=true`) then "Run batch" with Full refresh (`POST /api/admin/52w-range/run`, `api/admin_routes.py:255-277`) launches the local subprocess script (~5-15 min at 3 workers × 0.35s delay). This is the only local-compute path now and is separate from the `run_sync` asset-apply lock; `scripts/sync_refresh_assets.py --latest` remains available for manual release-asset apply.
+- The 52W release workflow refuses to upload or prune an older date when the monthly release already holds newer 52W data; smoke runs publish/prune nothing.
+- The admin 52W panel shows the last job result from Redis. The live progress bar appears while an on-demand job is actively "running" (full refreshes take ~5-15 min, so it is visible on the panel's 5s poll). "Latest DB update" (max row `updated_at`) only moves forward when the script actually inserts or changes range data for a symbol (not on every job execution).
 - Prewarm keeps the 52w_high screener (and others) responsive during market hours.
 - Logs for the jobs appear in `logs/alphashri.log`.
+- **Single source (canonical package: `trading/week52/`)**: `config.py` is the only env reader + constants; `math.py` holds pure 52W math/classifiers; `ranges.py` owns the bulk `52w_range:all` Redis key with fallback to the four `*_52w` columns on the `stock_level_book` `1D` row and `updated_at`; `job.py` owns job status/staleness; `keys.py` owns keys/TTLs/paper cache dir; `upsert.py` is the one change-only update of the 52W columns (`high_52w` / `low_52w` / `close_52w` / `days_ago_52w`) on existing `stock_level_book` 1D rows — it never inserts — used by both `scripts/compute_52w_ranges_upstox.py` and `scripts/sync_refresh_assets.py`; `defaults.py` holds canonical Chaser/Target defaults.
+- The flat `trading/week52_range_lookup.py` and `trading/week52_job_status.py` are pure re-export shims, and `api/screener_api/screener_models.py` re-exports 52W math/config for existing callers. No new logic belongs in those surfaces. The admin route is the only batch orchestrator; no second 52W table/view/write path, cache key/TTL, env reader or defaults table.
+- Canonical map, rules and test map: [`docs/WEEK52_SINGLE_SOURCE.md`](./docs/WEEK52_SINGLE_SOURCE.md).
 
 ## Trade Entry Reason Pipeline
 - Signal generators set `signal.notes` with detailed calculations (ORB: range%, SL%, ATR, ADX, RSI; SR Breakout: pivot type, buffer%; EMA Cross: gap, SL%; 52W Chaser: ADX, RSI; 52W Target: SL%, trail%)
@@ -589,13 +574,13 @@ GitHub Actions may be used for scheduled batch compute, but it cannot write to a
 - Backend: pytest, files in `stock-screener-ui/tests/`
 - Run both before committing
 - **Read `TEST_RULES.md`** before writing or modifying any test — covers assertion conventions, mock patterns, accordion interaction, data-testid naming, and coverage requirements
-- **E2E tests**: Never run the full E2E suite (`npx playwright test` without file filter) — it takes >10min. Only run spec files that failed in CI. Use `--workers=4` (runner has 4 vCPU) and `--output=/tmp/...` to avoid clobbering. Verify locally before pushing.
+- **E2E tests**: Never run the full E2E suite (`npx playwright test` without file filter) — it takes >10min. Only run spec files that failed in CI. Use `--workers=4` (runner has 4 vCPU) and `--output=/workspaces/test-rag/.agent-artifacts/<task>/pw-output` (workspace path in Codespaces — never `/tmp`) to avoid clobbering. Verify locally before pushing.
 
 ### CI E2E architecture (learnings — 2026-09)
 - **20 shards max.** GitHub Free allows **20 concurrent jobs**; the repo is public so `ubuntu-latest` = 4 vCPU/16 GB. More shards than 20 just queue. `workers: 4`.
 - 16 shards use a measured file-duration planner (`scripts/ci/plan_e2e_shard.py` + `perf/e2e-file-durations.json`), so shard test time is balanced; the 20-job GitHub cap still applies.
 - **No `waitForTimeout`.** Use web-first assertions (`expect(...).toBeVisible()`), `expect.poll(...)`, `page.waitForResponse/Function`. Fixed sleeps are the #1 source of slowness and flakes.
-- **No pixel screenshot tests.** `toHaveScreenshot` was removed (env-sensitive, redundant with DOM assertions). Storybook **does** exist (see "Storybook / design-system catalog" above) — use it for primitive-level visual review; wire a visual-diff tool only if automated diffing is actually needed. PR screenshots still come from the real app at **1600 and 390** (rule 5 of the PR cycle), not from Storybook alone.
+- **No pixel screenshot tests.** `toHaveScreenshot` was removed (env-sensitive, redundant with DOM assertions). Storybook **does** exist (see "Storybook / design-system catalog" above) — use it for primitive-level visual review; wire a visual-diff tool only if automated diffing is actually needed. PR screenshots still come from the real app at **1600×1000** (390 legacy/optional; rule 5 of the PR cycle), not from Storybook alone.
 - **No `globalSetup`.** `playwright.setup.ts` was deleted — it launched a browser to write a `storageState` file nothing read. Auth is seeded per-page via `loginAsTestUser` (`addInitScript`).
 - **Backend in CI**: set `CI_MODE=1` so `api_server_fastapi` skips news/Redis/background tasks and creates the SQLite schema from models (`SKIP_ALEMBIC=1` leaves it empty otherwise).
 - **Readiness probe**: `/health` also supports `HEAD`; wait with `wait-on http-get://127.0.0.1:8765/api/health` (plain `http://` uses HEAD).
@@ -611,7 +596,7 @@ bun test -- --run src/state/correlation.test.ts         # state tests only
 bun test -- --run src/components/screener/CorrelationMatrix.test.tsx  # single file
 source .venv/bin/activate && python -m pytest tests/test_correlation.py -v  # backend
 ```
-**Do NOT run the full suite locally** (~8,987 backend in the full exclusion sweep / ~6,500 frontend
+**Do NOT run the full suite locally** (~11,233 backend in the full exclusion sweep / ~6,500 frontend
 cases, 8 cores, >15 min backend). It starves the API/tape writer during market hours and the
 feedback is too slow to be useful — which is how tests stop being run at all. Local = the touched
 files only (or `npx vitest run --changed`). The full pass belongs to CI (Python 6 shards × 4
@@ -652,15 +637,15 @@ npx vitest run src/components/common/SymbolAutocomplete.test.tsx  # use vitest f
 
 **Worktrees are Codespaces-only.** Create `git worktree` checkouts only when running in a Codespace (`CODESPACES=true`, or the workspace is under `/workspaces/`). In every other environment, work in the current clone and do **not** create `.agent-worktrees/`.
 
-Container/sandbox rebuilds erase `/tmp`. In Codespaces, **never** put worktrees, virtualenvs, fixtures, screenshots, benchmark output or reusable scripts in `/tmp`:
+Container/sandbox rebuilds erase `/tmp` — a server restart has already destroyed verifier screenshots that lived there. In Codespaces, **never put anything in `/tmp`**, not even throwaway capture scripts, Playwright output, logs or one-off copies. Every artifact goes under `/workspaces/`:
 
-- Codespaces worktrees: `/workspaces/react/.agent-worktrees/<task>/`.
-- Everything else (venvs, fixtures, captures, logs, benchmark JSON): `/workspaces/react/.agent-artifacts/<task>/`.
+- Codespaces worktrees: `/workspaces/test-rag/.agent-worktrees/<task>/`.
+- Everything else (venvs, fixtures, captures, screenshots, logs, benchmark JSON, temporary scripts, E2E output, failing-first source copies): `/workspaces/test-rag/.agent-artifacts/<task>/`.
 - Both sit outside the repo, so they never dirty `Alphashri/`.
-- `/tmp/opencode` is allowed only outside Codespaces, or for single-use files regenerated by a committed script in one command.
+- `/tmp` and `/tmp/opencode` are only usable outside Codespaces. "Single-use" is not an exemption: a restart can erase a file before the command that consumes it finishes.
 - Anything that must survive belongs in the repo (committed code/docs/evidence) or under `.agent-artifacts`; use `.agent-worktrees` only in Codespaces. Clean up only the task's own artifact dir after the PR is merged and evidence is committed.
 - **Remove worktrees when they are no longer needed.** A worktree is for an active task only. After merge, abandonment, or when you stop working the task, stop its servers, preserve any uncommitted diff/untracked artifact under `.agent-artifacts/worktree-preserved/<name>/`, and `git worktree remove <path>` + `git worktree prune`. Keep the branch ref if it is unmerged; delete it with `-d` only after containment is confirmed. Run `git worktree list` at the start of a task and clean stale entries first.
-- Perf scripts default to the workspace artifact dir when `CODESPACES=true` (`/workspaces/react/.agent-artifacts/chart-perf`), fall back to `/tmp/opencode/chart-perf`, and honour `CHART_PERF_ARTIFACT_DIR`.
+- Perf scripts use the workspace artifact dir when `CODESPACES=true` (`/workspaces/test-rag/.agent-artifacts/chart-perf`) and honour `CHART_PERF_ARTIFACT_DIR`; do not configure a `/tmp` fallback in Codespaces.
 
 ### Codespaces git authentication
 
@@ -675,28 +660,28 @@ If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; 
 
 ## Performance budgets and checks
 
-- **Last checked: 2026-11-25**
-- **Next check: 2026-12-02**
+- **Last checked: 2026-11-28**
+- **Next check: 2026-12-05**
 - Short index + measurement methodology: [docs/PERFORMANCE.md](./docs/PERFORMANCE.md). Machine-readable budgets: [`perf/budgets.json`](./perf/budgets.json) (test/wall budgets), [`perf/api_budgets.json`](./perf/api_budgets.json) (API latency budgets) and [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json) (interactive chart/UI, initial targets). Detail docs: [docs/TESTING_SPEED.md](./docs/TESTING_SPEED.md), [docs/API_LATENCY.md](./docs/API_LATENCY.md), [docs/CHART_PERFORMANCE.md](./docs/CHART_PERFORMANCE.md), [`scripts/test/run_changed.py`](./scripts/test/run_changed.py).
 
-  **Denominators (do not mix):** **~9,237** node ids collected with no marker filter → **8,987** after the full exclusion marker (`-m "not (slow or … or postgres)"`, push/nightly sweep) → **662** in the PR fast tier (`-m "unit and not slow"`). The 662-test tier is the PR gate; the 8,987 sweep is a push/nightly debt alarm.
+  **Denominators (do not mix):** **~11,546** node ids collected with no marker filter → **11,233** after the full exclusion marker (`-m "not (slow or … or postgres)"`, push/nightly sweep) → **1,153** in the PR fast tier (`-m "unit and not slow"`). The 1,153-test tier is the PR gate; the 11,233 sweep is a push/nightly debt alarm. (Counts measured locally on 2026-12-08; CI can differ by a few module-level skips.)
 
 | Surface | Budget |
 |---|---|
-| Backend PR fast tier (662 tests, `-m "unit and not slow"`, 6 shards × `-n 4`) | **< 5 min** wall per shard |
-| Backend full exclusion sweep (8,987 tests, push / nightly) | **< 20 min** wall per shard |
+| Backend PR fast tier (1,153 tests, `-m "unit and not slow"`, 6 shards × `-n 4`) | **< 5 min** wall per shard |
+| Backend full exclusion sweep (11,233 tests, push / nightly) | **< 20 min** wall per shard |
 | Backend per-test fixture setup | **p95 < 50 ms** |
 | Backend test collection (`pytest --collect-only -q`) | **< 30 s** |
 | Frontend changed-only (`vitest run --changed`) | **< 2 min** |
 | Frontend full suite | **≤ 10 min on a 16 GB runner; ≤ 25 min on an 8 GB host with `--maxWorkers=1`** |
 | API warm reads | per-endpoint **warm p95** budgets in [`perf/api_budgets.json`](./perf/api_budgets.json) (e.g. health 100 ms, login 500 ms, agri filters 500 ms), measured in [docs/API_LATENCY.md](./docs/API_LATENCY.md) |
-| API cold agri filter path | **API_COLD** exception = the `cold` budget for `agri_filters` in [`perf/api_budgets.json`](./perf/api_budgets.json): **10,000 ms**. Other routes have `cold: null` (INFO, not enforced). See the known current breach in [docs/API_LATENCY.md](./docs/API_LATENCY.md) |
+| API cold agri filter path | **API_COLD** exception = the `cold` budget for `agri_filters` in [`perf/api_budgets.json`](./perf/api_budgets.json): **10,000 ms**. Other routes have `cold: null` (INFO, not enforced). Re-measured **PASS** on 2026-11-28 — the former breach is resolved (only the agri cold path was re-measured in that pass); see [docs/API_LATENCY.md](./docs/API_LATENCY.md) and [`scripts/perf/bench_agri.py`](./scripts/perf/bench_agri.py) |
 
 ### Interactive UI & chart performance (mandatory for chart work)
 
-Any change to chart/canvas rendering, indicators, overlays, S/R zones, timeframe handling, pattern-chart data mapping, or data-dense UI must follow [`docs/CHART_PERFORMANCE.md`](./docs/CHART_PERFORMANCE.md) and the machine-readable initial targets in [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json). Before a chart PR is called done, run `bun run perf:chart:fixtures` (refresh real POWERGRID.NS fixtures), `bun run perf:chart:matrix` (11 TFs × 1600/390 functional matrix), and `bun run perf:chart`; put the measured **median/p95 numbers** and the verdict in the PR/evidence, never "looks fast". Budgets are initial targets pending baseline: a miss is an optimization task and re-measure, not a doc edit. Required exception format is in the chart doc.
+Any change to chart/canvas rendering, indicators, overlays, S/R zones, timeframe handling, pattern-chart data mapping, or data-dense UI must follow [`docs/CHART_PERFORMANCE.md`](./docs/CHART_PERFORMANCE.md) and the machine-readable initial targets in [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json). Before a chart PR is called done, run `bun run perf:chart:fixtures` (refresh real POWERGRID.NS fixtures), `bun run perf:chart:matrix` (11 TFs × 1600×1000 functional matrix; desktop-only — 390 matrix removed under the desktop-only policy), and `bun run perf:chart`; put the measured **median/p95 numbers** and the verdict in the PR/evidence, never "looks fast". Budgets are initial targets pending baseline: a miss is an optimization task and re-measure, not a doc edit. Required exception format is in the chart doc.
 
-The fast tier is the PR gate because the full suite carries a known **~230-failure debt** and is **not a gate until green**; the 8,987-test sweep is a debt alarm on push/nightly, not a branch blocker.
+The fast tier is the PR gate because the full suite carries a known **~230-failure debt** and is **not a gate until green**; the 11,233-test sweep is a debt alarm on push/nightly, not a branch blocker.
 
 **If a budget is not met, do not lower it silently.** Optimize the code/test, mark the slow test (correct marker/category), or record an explicit exception with **owner + date** in the relevant budget file — `perf/budgets.json` for wall/test budgets, `perf/api_budgets.json` for API latency (API budget changes must also update the contract test; see [docs/API_LATENCY.md](./docs/API_LATENCY.md)). Update **last-checked** and **next-check** on every review, even when no number changed.
 
@@ -716,7 +701,7 @@ bun run test:fast          # or: npx vitest run --dir src --changed
 .venv/bin/python scripts/bench_api.py --in-process --mode warm --enforce # gate (exits 1 on FAIL)
 # Interactive chart/UI — requires a preview server on 127.0.0.1:4174; see docs/CHART_PERFORMANCE.md
 bun run perf:chart:fixtures   # real POWERGRID.NS 11-TF fixtures + backend indicator timings (network)
-bun run perf:chart:matrix     # 11 TFs × 1600/390 functional matrix; writes PNGs + JSON
+bun run perf:chart:matrix     # 11 TFs × 1600×1000 functional matrix (desktop-only); writes PNGs + JSON
 bun run perf:chart            # budget gate (exit 1 on blockers; add -- --report for report-only)
 ```
 
@@ -742,7 +727,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 - Keep the measured baseline in this file or [`docs/PERFORMANCE.md`](./docs/PERFORMANCE.md) so the next agent can detect a regression.
 
 ### 3. Evidence audit
-- Curate, don't accumulate: one state per mode at 1600 and 390, plus the required loading/error/empty. Target ≤24–30 files; no duplicate hashes.
+- Curate, don't accumulate: one state per mode at 1600×1000 (390 legacy/optional), plus the required loading/error/empty. Target ≤24–30 files; no duplicate hashes.
 - Re-read every PNG before attaching. Reject clipped axes/labels, missing scroll hints, overlapping ticks, `-0.0%`, blank canvases, and tables clipped without an affordance.
 - Manifest + sha256 + `head`; `bun run audit:evidence`; `node scripts/check-evidence-urls.mjs <pr>` for 200/404/tracked-set match.
 - Replace superseded files in the same commit; PR body/comments name only the current set. Any UI change voids A+ and requires a full recapture + regrade.
@@ -750,7 +735,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
 - One owner per file set; list new files explicitly. Docs and rules are a separate lane.
-- Run **one subagent at a time** until the user changes the limit; queue the next lane and never let two owners touch one file.
+- Run **at least 3 subagents in parallel** (up to 6) until the user changes the limit; refill the pool as lanes report and never let two owners touch one file.
 - Reserve one integration lane for cross-file wiring (API type → UI prop → tests). Product defects go back to the owning lane; the main agent merges and verifies, and is the sole git actor.
 - Remove agent artifacts (`*.log`, `tsc-*.txt`, `run-*.txt`) from the repo root before the first commit.
 - Do not commit lane-by-lane before A+ on UI work; one coherent commit/PR after the integrated gates and regrade.
@@ -786,7 +771,7 @@ Use this when several lanes feed one PR. It compresses passes, never gates.
 | Visual gate | Freeze → capture → mechanical checks → independent verifier | Implementer + verifier · ~10% |
 | Ship | Blockers fixed, changed states recaptured, regrade, commit/push/PR, evidence URL check | Main · ~5% |
 
-8. **Do not cut:** final full suite or CI equivalent, independent verifier, 1600/390 captures for changed states, unconditional filesystem guards, A+ gate.
+8. **Do not cut:** final full suite or CI equivalent, independent verifier, 1600×1000 captures for changed states (390 legacy/optional), unconditional filesystem guards, A+ gate.
 9. **Quality-preserving time optimization.** When a gate is slow, optimize the process first —
    batch or automate the check, reuse the last valid result, run it selectively, or move it to
    CI. Measure where the wall time actually goes; prefer incremental deterministic checks over
@@ -798,9 +783,8 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-
-- **Poor mode (user-triggered).** When the user says **"we poor"**, do not read, open, inspect, create, generate, or capture any image or screenshot; do not call image tools or Playwright screenshots. Verify programmatically only: tests, typecheck, lint, build, DOM/ARIA/text assertions, token/contrast guards. State that the visual A+ gate is **not certified**; do not claim it. Stay in this mode until the user changes it.
-- **Default and only subagent model: `opencode-go/hy4` ("Hy4" under OpenCode Go).** Every subagent call MUST pass `model: "opencode-go/hy4"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `opencode/*` (including Nemotron/DeepSeek free), `opencode/hy4-flash-free`, `opencode-go/hy4-flash-free`, DeepSeek, or any other provider/model. **Run at most 1 subagent at a time** until the user changes the limit. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run at least 3 subagents per task** (current user limit; up to 6 allowed, and keep the pool full until the task is done). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
+- **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
 - Escalate a single agent to a stronger model **only** for correctness-critical work (adversarial verification, final holdout) and state why.
@@ -821,12 +805,12 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 2. **Keep a live lane list.** At the start of every turn, read the ledger and state the list:
    `DONE / RUNNING / BLOCKED` per lane, with the exact files or metric owned. Never re-dispatch a
    lane that is already running, and never let two lanes own the same file set.
-3. **Dispatch one lane at a time.** One agent, one file set, one measurable outcome. The current
-   user limit is **1 active subagent**; queue the next lane until the running one reports. Never let
-   two owners touch one file. Pass the model explicitly (`model: "opencode-go/hy4"`). Give each a
-   self-contained brief with the token/API contract, the target mapping, verification commands and a
-   required before/after count. The main agent keeps working on non-overlapping review, gates or
-   evidence only after the lane is quiet.
+3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. The current
+   user limit is **at least 3 active subagents (up to 6)**; keep the pool full and refill as each one
+   reports. Never let two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
+   each a self-contained brief with the token/API contract,
+   the target mapping, verification commands and a required before/after count. The main agent keeps
+   working on non-overlapping review, gates or evidence only after the lane is quiet.
 4. **Integrate small, verify by lane.** Review each report, run its targeted tests/typecheck/lint,
    then commit that lane on its own. Do not accumulate a 2,000-line unverified branch. A lane report
    without exact test counts is rejected.
@@ -835,7 +819,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
    opinion); the lane list; the concrete next gate; and any blocker. Use the honest form
    “8.0 certified / 9.0 required” rather than a self-awarded A+.
 6. **Run the integrated gates only with lanes quiet.** Then: typecheck, lint, affected tests, the
-   browser/a11y/visual evidence, and a fresh screenshot read-back at 1600 and 390 for UI work. A
+   browser/a11y/visual evidence, and a fresh screenshot read-back at 1600×1000 (390 legacy/optional) for UI work. A
    passing unit test is not visual evidence.
 7. **Use one independent verifier, not the implementers.** The verifier scores the gate from source,
    tests, catalog and screenshots; the main agent records the verdict as approver. Self-scoring does
@@ -925,7 +909,7 @@ Vitest spawns a worker per file and a worker pool can saturate the box; a strand
   .venv/bin/python scripts/market/reports_index.py --check
   ```
 - **Never hand-edit `reports/index.html`.** The scanner owns titles, groups, source windows and links; extend its registry in `scripts/market/reports_index.py` if a new report needs custom metadata.
-- A new report is not done until the index `--check` passes, every link resolves, and the index renders at 1600 and 390 with no overflow.
+- A new report is not done until the index `--check` passes, every link resolves, and the index renders at 1600×1000 with no overflow (390 legacy/optional).
 - If a report must stay out of the index, add an explicit exclusion in the scanner and say why; do not silently leave a dead/orphan HTML.
 - **Never delete report artifacts** — overwrite in place; the user removes their own reports.
 
@@ -975,7 +959,10 @@ Vitest spawns a worker per file and a worker pool can saturate the box; a strand
 - Reuse these; do not fork (several competing copies exist).
 - Backend: `config.IST` (only constant); `frame_last_date()` (IST session date of a frame's last bar), `fmt_date()` (IST display date).
 - Frontend: `TZ_IST`, `sessionDateKey()`, `istChartTime` (Intl, explicit `timeZone`), `istClock`.
-- Two open/closed implementations: `isMarketOpenIst()` (holiday-unaware) vs `isMarketOpenNow()` (holiday + session window). Use the holiday-aware one for user-facing gates; `isMarketClosedToday()` answers only "is today a holiday".
+- **One user-facing gate:** `isMarketOpenNow()` (`src/state/holidays.ts`) — IST 09:15–15:30 session *plus* the exchange holiday calendar. Every user-facing open/closed badge, poll and gate uses it; `isMarketClosedToday()` answers only "is today a holiday".
+- `isMarketOpenIst()` (`src/utils/marketClock.ts`) is a **session-clock primitive**, not a trading gate: weekday + IST window only, no holiday calendar. Keep it for pure session/derivatives window maths (`isDerivativesOpenIst`, `isUsMarketOpen`); never wire it into a user-facing gate.
+- Backend canonical gate: `trading.utils.is_market_open()` (weekends + exchange holidays + 09:15–15:30 IST). `api_server_fastapi._is_market_hours()` and app-adjacent scripts such as `scripts/daily/daily_runner.py` delegate to it instead of restating the window.
+- `india_board/**` is a **separate product** with its own market-open helpers — leave it out of this single-source rule.
 
 ## Backend ↔ frontend vocabulary parity (MANDATORY)
 
@@ -1006,13 +993,19 @@ Use this when fixing CI on an open PR or merging a release:
 - **Definition of green is the head SHA.** Confirm every required check passes on the current PR head after the last commit; then merge. After merging #266/#267/#269 etc., sync local `develop`, verify the merge commits, and confirm no open PRs remain.
 - **Report the final order and merge commits** (`#266` → `#267` → `#268`, then any CI-recovery PR), plus the exact checks. Do not call a release green from a local run.
 
+## Market levels (LevelBook)
+
+- Additive single-source contract for trading levels lives in `market_levels/`; see [docs/LEVELS_ARCHITECTURE.md](./docs/LEVELS_ARCHITECTURE.md) before touching it.
+- Detectors are one file per source with a `DetectorSpec` + pure `detect(ctx)` that only wraps upstream math (`compute_sr_zones`, `calculate_pivot_points`, `api.options_levels.build_levels`). No I/O, no clock, no network, no DB, no second formula.
+- There is one `market_levels/registry.py` and one `market_levels/service.py`: detectors only register and return levels; they never fetch data or fuse. Registration and orchestration/fusion have no second implementation.
+- Fusion (`fuse_levels`) is backend-only: no cross-source merge, provenance/evidence preserved, sides filled from spot, deterministic source → strength → distance → id rank. Do not re-fuse in the UI.
+- Phase 1 is read-only: existing chart/report/API outputs are unchanged. Parity + integration tests pin every raw field; `scripts/perf/bench_levels.py` is the deterministic perf check.
+
 ## Known Issues / Deferred
 - **Replay system name→ID migration** (Phase 3) — deferred, known limitation
 - **Portfolio summary compact redesign** — mentioned but not started
 - **52W daily data caching** — fetches 400 days per chart request with no caching
-- **52W range batch progress in admin UI**: The first daily run refreshes all stale symbols (~5-15 min at 3 workers × 0.35s delay), so the progress bar is visible during that window. Subsequent hourly runs are fast (everything already fresh → no-op in ~1s). Use the admin panel's "Clear cache + DB" or adjust `SCREENER_52W_INTERVAL_SEC` to control freshness.
+- **52W range batch progress in admin UI**: Scheduled compute was removed — the admin route is the only local orchestrator; an on-demand Full refresh refreshes the full NSE_EQ universe (~5-15 min at 3 workers × 0.35s delay), so the progress bar is visible during that window. Use the admin panel's "Clear cache + DB" then "Run batch" with Full refresh to trigger it; release freshness otherwise comes from the automatic watcher.
 - **`_filter_to_date_or_recent` timezone bug** — see [PRODUCTION.md](./PRODUCTION.md) (known production issue)
-- **TradingAgents auth**: `get_current_user` dependency has compatibility issues with this router (langgraph_sdk/chaining chainlit interference). All trading_agents endpoints use no auth or hardcoded user_id=3 for now.
-- **Analysis speed**: Multi-agent analysis takes 60-120s (15+ DeepSeek LLM calls). First analysis on any ticker is slow, subsequent requests are instant from file cache.
 - **TypeScript is clean.** `bun run typecheck` (TypeScript 7 native) reports **0 errors**; `bun run typecheck:ratchet` also reports 0. CI gates both. Do not reintroduce the old bare `npx tsc --noEmit | grep -c` check (it measured help output). Type-aware lint is report-only: `bun run lint:types` (138 warnings at the 2026-11-22 baseline, not a PR gate).
 - **Index Report chart focus (LEVEL 1/2)** — specified in [docs/INDEX_REPORT_REDESIGN.md](./docs/INDEX_REPORT_REDESIGN.md) but not built. The walls card is now 5-column and 216px (was 475px single-column), so the chart is visible; the drawer and focus mode are still pending.

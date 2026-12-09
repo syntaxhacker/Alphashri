@@ -51,11 +51,15 @@ export function CloseButton(props: UICloseButtonProps) {
   ]);
 
   const { w, h, text } = mapSize(known.size);
+  // Not part of the public prop type, but a caller localising the control can
+  // pass a native aria-label; the default stays the stable "close" name.
+  const rawLabel = (props as unknown as Record<string, unknown>)["aria-label"];
+  const label = typeof rawLabel === "string" && rawLabel.trim() ? rawLabel : "close";
 
   return (
     <button
       type="button"
-      aria-label="close"
+      aria-label={label}
       disabled={known.disabled}
       onClick={(e) => known.onClick?.(e)}
       className={cn(

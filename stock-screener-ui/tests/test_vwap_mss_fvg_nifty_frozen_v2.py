@@ -24,6 +24,8 @@ from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import nifty_baseline as WB  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import nifty_frozen_v2 as N  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _trade(R: float, *, side: int = -1, date: object = "d",
            risk: float = 0.7, spread: float = 0.5,
@@ -43,6 +45,7 @@ _DAY = S.Day(
 )
 
 
+@pytest.mark.slow
 def test_frozen_thresholds_are_read_verbatim_from_v2_json():
     assert N.VARIANTS == ("frozen_v2", "unfiltered")
     th = N.load_frozen_thresholds()
@@ -79,6 +82,7 @@ def test_ist_no_entry_gate():
     assert N.entry_window_ok(10, 915 - 555, clock) is False
 
 
+@pytest.mark.slow
 def test_frozen_filter_checks_all_four_conditions():
     th = N.load_frozen_thresholds()
     base = {"side": -1, "fvg_atr": 0.7, "cost_risk": 0.05, "dist_atr": -0.1}
@@ -126,6 +130,7 @@ def test_gate_is_frozen_and_fail_closed():
     assert N.GATE_TEXT.startswith('> a variant is "validated" only if (a) ≥30 filtered trades')
 
 
+@pytest.mark.slow
 def test_load_nifty_reuses_w12_frame_contract(tmp_path):
     idx = pd.to_datetime(
         ["2026-01-02 09:15:00", "2026-01-02 09:16:00", "2025-12-31 09:15:00"]
@@ -157,6 +162,7 @@ def test_split_dates_reuses_w12_70_30():
     assert (train, hold, cut) == (dates[:7], dates[7:], dates[7])
 
 
+@pytest.mark.slow
 def test_corrected_cut_and_valid_session_count_are_pinned():
     """The broken 2273-session split must never silently return."""
     assert N.EXPECTED_VALID_SESSIONS == 308
@@ -173,6 +179,7 @@ def test_corrected_cut_and_valid_session_count_are_pinned():
         N.assert_split_contract(dates, train, hold, "2023-12-27")
 
 
+@pytest.mark.slow
 def test_collect_cell_filters_at_decision_time_and_reuses_baseline():
     t = np.arange(555, 575)
     o = np.full(len(t), 100.0)
@@ -207,6 +214,7 @@ def test_fill_honesty_checks_are_reused():
     assert all(N.fill_honesty_checks().values())
 
 
+@pytest.mark.slow
 def test_result_schema_exact_and_delta_vs_unfiltered():
     train = [_trade(0.2), _trade(-0.1)]
     hold = [_trade(0.3, exit_kind="target", bars=0), _trade(0.1), _trade(-0.2)]
@@ -231,6 +239,7 @@ def test_result_schema_exact_and_delta_vs_unfiltered():
     assert out["gate_result"] in ("PASS", "FAIL", "INSUFFICIENT")
 
 
+@pytest.mark.slow
 def test_zero_volume_train_sessions_are_disclosed():
     out = N.result_for(
         "frozen_v2", [], [_trade(0.1)], [_DAY], "2023-12-27", ["d"], 0.0,
@@ -242,6 +251,7 @@ def test_zero_volume_train_sessions_are_disclosed():
     assert "would have been touched" in out["note"]
 
 
+@pytest.mark.slow
 def test_result_insufficient_beats_good_looking_numbers():
     out = N.result_for(
         "frozen_v2", [_trade(1.0)], [_trade(1.0)] * 20, [_DAY], "2026-07-10",

@@ -219,6 +219,48 @@ def _filter_to_last_n_trading_days(df, n: int):
     return df[df.index.date >= cutoff_date]
 
 
+def _to_exchange_time(df):
+    """Render a UTC gateway frame with the exchange's IST wall clock.
+
+    ORB buckets and candle labels are exchange-time values; the gateway
+    contract is UTC, so converting here keeps the retired IST index semantics.
+    """
+    if df is None or getattr(df, "empty", True):
+        return df
+    index = getattr(df, "index", None)
+    if getattr(index, "tz", None) is None:
+        return df
+    out = df.copy()
+    out.index = index.tz_convert(config.IST)
+    return out
+
+
+def build_chart_payload(symbol: str, df, tf: int, or_minutes: int) -> dict:
+    """Build the preview payload from an already-windowed exchange-time frame.
+
+    Pure (no cache/network), so the parity verifier can compare the payload
+    produced from the legacy fetch and the market_feed fetch. A raw gateway
+    frame is UTC; call :func:`_to_exchange_time` first.
+    """
+    orb_zones = _calculate_orb_zones(df, or_minutes)
+    pivot_levels = _calculate_pivot_points(df)
+    df_tf = _resample_candles(df, tf)
+    candles = _format_candles_for_chart(df_tf)
+
+    high_52w = _calculate_52w_high(df)
+
+    return _sanitize_for_json({
+        'symbol': symbol,
+        'candles': candles,
+        'orb_zones': orb_zones,
+        'pivot_levels': pivot_levels,
+        'high_52w': high_52w,
+        'timeframe': tf,
+        'or_minutes': or_minutes,
+        'total_candles': len(candles),
+    })
+
+
 @router.get("/api/chart/preview/{symbol}")
 def get_chart_preview(
     symbol: str,
@@ -227,32 +269,22 @@ def get_chart_preview(
     or_minutes: int = Query(45, ge=15, le=240, description="Opening range period in minutes")
 ):
     from cache.redis_client import cache_get, cache_set, make_cache_key
-    import config as app_config
-    from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-    import pandas as pd
+    from market_feed import cache_namespace, frame as feed_frame
 
-    cache_key = make_cache_key("chart", symbol.upper(), tf=tf, days=days, or_minutes=or_minutes)
+    namespace = cache_namespace("india")
+    key_extra = {"source": namespace} if namespace else {}
+    cache_key = make_cache_key(
+        "chart",
+        symbol.upper(),
+        tf=tf,
+        days=days,
+        or_minutes=or_minutes,
+        **key_extra,
+    )
     cached = cache_get(cache_key)
     if cached is not None:
         cached["from_cache"] = True
         return cached
-
-    api_key = app_config.UPSTOX_API_KEY
-    api_secret = app_config.UPSTOX_API_SECRET
-
-    if not api_key or not api_secret:
-        return _make_empty_chart_response(
-            symbol, tf, or_minutes,
-            error='Upstox API credentials not configured'
-        )
-
-    try:
-        api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-    except Exception as e:
-        return _make_empty_chart_response(
-            symbol, tf, or_minutes,
-            error=f'Failed to initialize API: {str(e)}'
-        )
 
     try:
         # Compute the last trading day using weekend + holiday checks
@@ -263,46 +295,19 @@ def get_chart_preview(
         from_date = (datetime.strptime(last_trading_day, '%Y-%m-%d') - timedelta(days=calendar_days_back)).strftime('%Y-%m-%d')
         to_date = last_trading_day
 
-        # Fetch historical data
-        df = api.fetch_historical_data_v3(
-            symbol=symbol, unit='minutes', interval=1,
-            from_date=from_date, to_date=to_date
-        )
-
-        # Supplement with intraday data if available
-        try:
-            df_intraday = api.fetch_intraday_data_v3(symbol=symbol, interval='1')
-            if df_intraday is not None and hasattr(df_intraday, 'empty') and not df_intraday.empty:
-                if df is None or (hasattr(df, 'empty') and df.empty):
-                    df = df_intraday
-                else:
-                    df = pd.concat([df, df_intraday]).drop_duplicates(keep='last').sort_index()
-        except Exception:
-            pass
+        # One provider-neutral read; the adapter owns history + intraday splicing.
+        df = feed_frame(symbol, "1m", from_date=from_date, to_date=to_date)
 
         if df is None or not hasattr(df, 'empty') or df.empty:
             return _make_empty_chart_response(symbol, tf, or_minutes, high_52w=False)
 
+        # The gateway returns UTC; ORB buckets and labels are exchange-time.
+        df = _to_exchange_time(df)
+
         # Filter to the last N trading days
         df = _filter_to_last_n_trading_days(df, days)
 
-        orb_zones = _calculate_orb_zones(df, or_minutes)
-        pivot_levels = _calculate_pivot_points(df)
-        df_tf = _resample_candles(df, tf)
-        candles = _format_candles_for_chart(df_tf)
-
-        high_52w = _calculate_52w_high(df)
-
-        result = _sanitize_for_json({
-            'symbol': symbol,
-            'candles': candles,
-            'orb_zones': orb_zones,
-            'pivot_levels': pivot_levels,
-            'high_52w': high_52w,
-            'timeframe': tf,
-            'or_minutes': or_minutes,
-            'total_candles': len(candles),
-        })
+        result = build_chart_payload(symbol, df, tf, or_minutes)
 
         cache_set(cache_key, result, ttl=60)
         return result

@@ -26,7 +26,7 @@ import requests
 
 from .auth import refresh_tv_cookies
 from .client import scan_frame
-from .status import tv_feed_status
+from .status import tv_feed_status  # noqa: F401 -- kept as a patch point; the heal no longer reads shared status
 
 #: Hard safety bound on cached frames. Real usage is well below this -- a
 #: descriptor is one concrete query, not one per UI filter -- so the cap only
@@ -210,10 +210,10 @@ def _auth_failure(exc: BaseException) -> bool:
 def _first_update_mode(frame: Any) -> str | None:
     try:
         if len(frame) and "update_mode" in frame.columns:
-            value = frame["update_mode"].iloc[0]
-            if value is None or (isinstance(value, float) and value != value):
-                return None
-            return str(value)
+            for value in frame["update_mode"].tolist():
+                if value is None or (isinstance(value, float) and value != value):
+                    continue
+                return str(value)
     except Exception:
         return None
     return None
@@ -232,9 +232,12 @@ def _scan_with_heal(scan_kwargs: dict[str, Any]):
             raise
         refresh_tv_cookies()
         frame = scan_frame(**scan_kwargs)
-    # Prefer this frame's own mode: the shared status can be left over from a
-    # different feed (e.g. a delayed futures scan).
-    mode = _first_update_mode(frame) or tv_feed_status().get("mode")
+    # Only this frame's own mode may trigger the delayed retry. The shared
+    # feed status is global last-write-wins state: it can be a stale delayed
+    # mode from a different feed/scan (or an earlier test), and frames whose
+    # descriptor never requested ``update_mode`` carry no mode at all --
+    # neither may spend a second upstream scan inside this call.
+    mode = _first_update_mode(frame)
     if isinstance(mode, str) and mode.startswith("delayed"):
         refresh_tv_cookies()
         frame = scan_frame(**scan_kwargs)

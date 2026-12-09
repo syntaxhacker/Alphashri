@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BG,
+  BORDER,
+  BORDER_CONTROL,
+  BORDER_STRONG,
+  BORDER_SUBTLE,
   INFO,
   LEVEL_CALL_WALL,
   LEVEL_MAX_PAIN,
@@ -12,15 +16,38 @@ import {
   OI_PUT,
   POSITIVE,
   PRIMARY,
+  STATE_ACTIVE,
+  STATE_DISABLED,
+  STATE_FOCUS,
+  STATE_HOVER,
+  STATE_SELECTED,
   SURFACE,
   SURFACE_ALT,
   TEXT,
+  TEXT_ACTIVE,
+  TEXT_DISABLED,
+  TEXT_FOCUS,
+  TEXT_HOVER,
   TEXT_MUTED,
+  TEXT_SELECTED,
   VIZ_BG,
   VIZ_DOWN,
+  VIZ_MUTED,
+  VIZ_PANEL,
+  VIZ_SCALE_PNL,
   VIZ_TEXT,
   VIZ_UP,
   WARNING,
+  ORDERFLOW_ASK,
+  ORDERFLOW_BID,
+  ORDERFLOW_BUY,
+  ORDERFLOW_CANDLE_DOWN,
+  ORDERFLOW_CANDLE_UP,
+  ORDERFLOW_POC,
+  ORDERFLOW_PRINT_BUY,
+  ORDERFLOW_PRINT_SELL,
+  ORDERFLOW_SELL,
+  ORDERFLOW_UNUSUAL,
 } from "@/ui/palette";
 import { compositeOver, contrastRatio, parseColor, pickTextColor } from "@/utils/contrast";
 import * as palette from "@/ui/palette";
@@ -69,6 +96,47 @@ for (const [name, token] of SEMANTIC_TOKENS) {
   });
 }
 
+const ORDERFLOW_TOKENS = [
+  ["ORDERFLOW_BID", ORDERFLOW_BID],
+  ["ORDERFLOW_ASK", ORDERFLOW_ASK],
+  ["ORDERFLOW_BUY", ORDERFLOW_BUY],
+  ["ORDERFLOW_SELL", ORDERFLOW_SELL],
+  ["ORDERFLOW_UNUSUAL", ORDERFLOW_UNUSUAL],
+  ["ORDERFLOW_POC", ORDERFLOW_POC],
+  ["ORDERFLOW_CANDLE_UP", ORDERFLOW_CANDLE_UP],
+  ["ORDERFLOW_CANDLE_DOWN", ORDERFLOW_CANDLE_DOWN],
+  ["ORDERFLOW_PRINT_BUY", ORDERFLOW_PRINT_BUY],
+  ["ORDERFLOW_PRINT_SELL", ORDERFLOW_PRINT_SELL],
+] as const;
+
+for (const [name, token] of ORDERFLOW_TOKENS) {
+  matrix.push({ label: `${name} as ink on SURFACE`, fg: token, bg: SURFACE, min: AA_TEXT });
+  matrix.push({ label: `${name} as 2px rail on SURFACE`, fg: token, bg: SURFACE, min: AA_GRAPHIC });
+  matrix.push({
+    label: `pickTextColor on ${name} fill`,
+    fg: pickTextColor(token),
+    bg: token,
+    min: AA_TEXT,
+  });
+}
+
+// Footprint numbers sit on the composite cell fill, not on the panel. The
+// renderer picks the better ink per half; every band must still clear 4.5:1.
+for (const [name, token] of [
+  ["ORDERFLOW_BUY", ORDERFLOW_BUY],
+  ["ORDERFLOW_SELL", ORDERFLOW_SELL],
+] as const) {
+  for (const alpha of [0.34, 0.4, 0.45, 0.47, 0.82, 0.85, 0.92]) {
+    const fill = compositeOver(token, VIZ_PANEL, alpha);
+    matrix.push({
+      label: `footprint ${name}@${alpha} ink on cell`,
+      fg: pickTextColor(fill),
+      bg: fill,
+      min: AA_TEXT,
+    });
+  }
+}
+
 describe("contrast — WCAG maths", () => {
   it("white on black is 21:1 and identical colours are 1:1", () => {
     expect(contrastRatio("#FFFFFF", "#000000")).toBeCloseTo(21, 1);
@@ -107,6 +175,23 @@ describe("contrast — WCAG maths", () => {
     const putTint = compositeOver(OI_PUT, SURFACE, 0.14);
     expect(contrastRatio(TEXT, callTint)).toBeGreaterThanOrEqual(AA_TEXT);
     expect(contrastRatio(TEXT, putTint)).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+describe("contrast — orderflow footprint new composites", () => {
+  it("POC dot clears AA as a graphic", () => {
+    // POC_INK solid on the plot panel.
+    expect(contrastRatio(ORDERFLOW_POC, VIZ_PANEL)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+  it("value-area bracket clears AA as a graphic", () => {
+    expect(contrastRatio(VIZ_MUTED, VIZ_PANEL)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+  it("single imbalance rail clears AA as a graphic", () => {
+    expect(contrastRatio(ORDERFLOW_UNUSUAL, VIZ_PANEL)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+  it("stacked imbalance rail clears AA as a graphic", () => {
+    const fill = compositeOver(ORDERFLOW_UNUSUAL, VIZ_PANEL, 0.95);
+    expect(contrastRatio(pickTextColor(fill), fill)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 });
 
@@ -197,6 +282,41 @@ describe("contrast — narrow-viewport scroll cues and focus rings", () => {
   });
 });
 
+describe("contrast — Badge light-variant ink on its 12% wash", () => {
+  type BadgeInk = readonly [tone: string, anchor: string, ink: string, wash: string];
+
+  // Washes are `color-mix(in srgb, <anchor> 12%, transparent)` composited over
+  // the theme surface; the ink is the `--ui-badge-<tone>-text` token value.
+  const DARK: readonly BadgeInk[] = [
+    ["primary", PRIMARY, "#F2C884", "#2b251e"],
+    ["positive", POSITIVE, "#5EAA82", "#162725"],
+    ["negative", NEGATIVE, "#E88A91", "#2c1f25"],
+    ["warning", WARNING, "#D4C48A", "#29251e"],
+    ["info", INFO, "#86A0C1", "#1a2533"],
+    ["muted", TEXT_MUTED, "#C4C4C4", "#23262b"],
+  ];
+  const LIGHT: readonly BadgeInk[] = [
+    ["primary", "#9A5D05", "#8A5204", "#f3ece1"],
+    ["positive", "#12724A", "#12724A", "#e3eee9"],
+    ["negative", "#B3261E", "#B3261E", "#f6e5e4"],
+    ["warning", "#7A560D", "#7A560D", "#efebe2"],
+    ["info", "#1F5FA8", "#1F5FA8", "#e4ecf5"],
+    ["muted", "#5B6472", "#5B6472", "#ebecee"],
+  ];
+  const cases = [
+    ...DARK.map(([tone, anchor, ink, wash]) => ({ theme: "dark", tone, anchor, ink, wash, surface: SURFACE })),
+    ...LIGHT.map(([tone, anchor, ink, wash]) => ({ theme: "light", tone, anchor, ink, wash, surface: "#FFFFFF" })),
+  ];
+
+  it.each(cases)("$theme $tone ink clears AA on the derived wash", ({ anchor, ink, wash, surface }) => {
+    expect(compositeOver(anchor, surface, 0.12)).toBe(wash);
+    const ratio = contrastRatio(ink, wash);
+    expect(ratio, `${ink} on ${wash} = ${ratio.toFixed(2)}:1, need >= ${AA_TEXT}:1`).toBeGreaterThanOrEqual(
+      AA_TEXT,
+    );
+  });
+});
+
 describe("contrast — hostile input never throws", () => {
   const bad = [undefined, null, 42, {}, Number.NaN] as unknown as string[];
 
@@ -257,5 +377,187 @@ describe("contrast — red-green market ramp is fully labelable", () => {
     expect(HEATMAP_STOPS[4]).toBe(SURFACE_ALT);
     expect(HEATMAP_STOPS[5]).toBe(compositeOver(POSITIVE, SURFACE_ALT, 0.25));
     expect(HEATMAP_STOPS[8]).toBe(compositeOver(POSITIVE, SURFACE_ALT, 1));
+  });
+});
+
+describe("contrast — Range52 histogram bins on VIZ_PANEL", () => {
+  // Every VIZ_SCALE_PNL stop is a Range52Histogram bin fill on the panel
+  // (10 bins → 9 stops, middle two share neutral). Bins are meaningful
+  // graphics, so 3:1 against the panel they sit on is the floor.
+  const HISTOGRAM_BIN_CASES: ContrastCase[] = VIZ_SCALE_PNL.map((stop, index) => ({
+    label: `Range52 histogram bin stop ${index} / VIZ_PANEL (graphic)`,
+    fg: stop,
+    bg: VIZ_PANEL,
+    min: AA_GRAPHIC,
+  }));
+
+  it.each(HISTOGRAM_BIN_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
+  });
+});
+
+describe("contrast — SectorPeriod dimmed fills on VIZ_PANEL", () => {
+  // SectorPeriod cells composite each VIZ_SCALE_PNL stop over VIZ_PANEL at an
+  // alpha between 0.30 (centre) and 0.65 (extremes); the single VIZ_TEXT ink
+  // must clear AA on every emitted fill. The corners below are the envelope:
+  // ink luminance falls as alpha rises, so alpha 0.65 per stop is the worst
+  // case and 0.30 the palest. (Dimmed fills deliberately sit close to the
+  // panel near centre, so the fill-vs-panel graphic pairs are carried by the
+  // raw-stop registrations in the histogram block above, not re-asserted here.)
+  const SECTOR_PERIOD_ALPHAS = [0.3, 0.65] as const;
+  const SECTOR_PERIOD_CASES: ContrastCase[] = VIZ_SCALE_PNL.flatMap((stop, index) =>
+    SECTOR_PERIOD_ALPHAS.map((alphaValue) => ({
+      label: `SectorPeriod stop ${index} dimmed @${alphaValue} / VIZ_TEXT ink`,
+      fg: VIZ_TEXT,
+      bg: compositeOver(stop, VIZ_PANEL, alphaValue),
+      min: AA_TEXT,
+    })),
+  );
+
+  it.each(SECTOR_PERIOD_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
+  });
+});
+
+describe("contrast — Progress labels on filled bars", () => {
+  const PROGRESS_FILLS = [PRIMARY, POSITIVE, NEGATIVE, WARNING, INFO, TEXT_MUTED] as const;
+  it("uses pickTextColor ink on every segmented fill", () => {
+    for (const fill of PROGRESS_FILLS) {
+      expect(contrastRatio(TEXT, fill)).toBeLessThan(AA_TEXT);
+      expect(pickTextColor(fill)).toBe(BG);
+      expect(contrastRatio(pickTextColor(fill), fill)).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+  it("keeps the centred bar label readable over fill and rail", () => {
+    for (const fill of PROGRESS_FILLS) {
+      expect(contrastRatio(TEXT, compositeOver(fill, BORDER, 0.24))).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+    expect(contrastRatio(TEXT, BORDER)).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+/** Composite an rgba() token over an opaque surface, honouring the token's own alpha. */
+function layerOver(layer: string, surface: string): string {
+  const a = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(layer)?.[1] ?? 1);
+  return compositeOver(layer, surface, a);
+}
+
+const RAMP_SURFACES = [
+  ["BG", BG],
+  ["SURFACE", SURFACE],
+  ["SURFACE_ALT", SURFACE_ALT],
+] as const;
+
+describe("contrast — surface ramp", () => {
+  it("keeps every adjacent step and the hairline perceptible", () => {
+    const steps = [
+      ["BG -> SURFACE", BG, SURFACE],
+      ["SURFACE -> SURFACE_ALT", SURFACE, SURFACE_ALT],
+      ["SURFACE_ALT -> BORDER", SURFACE_ALT, BORDER],
+    ] as const;
+    for (const [label, a, b] of steps) {
+      const ratio = contrastRatio(a, b);
+      expect(ratio, `${label} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(1.15);
+    }
+  });
+});
+
+describe("contrast — border ramp", () => {
+  it("strictly orders subtle < base < strong on every surface", () => {
+    for (const [name, surface] of RAMP_SURFACES) {
+      const subtle = contrastRatio(layerOver(BORDER_SUBTLE, surface), surface);
+      const base = contrastRatio(layerOver(BORDER, surface), surface);
+      const strong = contrastRatio(layerOver(BORDER_STRONG, surface), surface);
+      expect(subtle, `${name}: subtle=${subtle.toFixed(2)} base=${base.toFixed(2)}`).toBeLessThan(base);
+      expect(base, `${name}: base=${base.toFixed(2)} strong=${strong.toFixed(2)}`).toBeLessThan(strong);
+    }
+  });
+
+  it("keeps the strong edge at >= 3:1 on page and panel", () => {
+    // A 60%-muted hairline measures 2.92:1 on the raised surface; it is still
+    // the strongest divider there, and an emphasized edge is decorative
+    // structure rather than the sole indicator of a control. Page and panel are
+    // where it is used as a meaningful outline, so those are the enforced pairs.
+    for (const surface of [BG, SURFACE]) {
+      const ratio = contrastRatio(layerOver(BORDER_STRONG, surface), surface);
+      expect(ratio, `${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+
+  it("keeps the control boundary at >= 3:1 on every surface (R-25)", () => {
+    // A control's outline is a meaningful graphic, not a decorative hairline:
+    // BORDER measures 1.19–1.61:1 on these surfaces, so form controls paint
+    // BORDER_CONTROL instead. The tightest pair is the raised surface.
+    for (const [name, surface] of RAMP_SURFACES) {
+      const ratio = contrastRatio(layerOver(BORDER_CONTROL, surface), surface);
+      expect(ratio, `control boundary on ${name} = ${ratio.toFixed(2)}:1, need >= ${AA_GRAPHIC}:1`).toBeGreaterThanOrEqual(
+        AA_GRAPHIC,
+      );
+    }
+  });
+
+  it("orders the control boundary above the decorative ramp on every surface", () => {
+    for (const [name, surface] of RAMP_SURFACES) {
+      const control = contrastRatio(layerOver(BORDER_CONTROL, surface), surface);
+      const strong = contrastRatio(layerOver(BORDER_STRONG, surface), surface);
+      const base = contrastRatio(layerOver(BORDER, surface), surface);
+      expect(control, `${name}: base=${base.toFixed(2)} strong=${strong.toFixed(2)} control=${control.toFixed(2)}`).toBeGreaterThan(
+        strong,
+      );
+      expect(base, `${name}: decorative base stays the subtle hairline`).toBeLessThan(AA_GRAPHIC);
+    }
+  });
+});
+
+describe("contrast — interaction-state layers", () => {
+  const LAYERS = [
+    ["hover", STATE_HOVER],
+    ["active", STATE_ACTIVE],
+    ["selected", STATE_SELECTED],
+    ["disabled", STATE_DISABLED],
+  ] as const;
+  const INKS = [
+    ["TEXT", TEXT],
+    ["TEXT_MUTED", TEXT_MUTED],
+    ["TEXT_SELECTED", TEXT_SELECTED],
+    ["TEXT_DISABLED", TEXT_DISABLED],
+  ] as const;
+
+  const cases: ContrastCase[] = RAMP_SURFACES.flatMap(([surfaceName, surface]) =>
+    LAYERS.flatMap(([layerName, layer]) =>
+      INKS.map(([inkName, ink]) => ({
+        label: `${inkName} on ${layerName}@${surfaceName}`,
+        fg: ink,
+        bg: layerOver(layer, surface),
+        min: AA_TEXT,
+      })),
+    ),
+  );
+
+  it.each(cases)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+  });
+
+  it("paints the focus ring at >= 3:1 on every surface", () => {
+    for (const [name, surface] of RAMP_SURFACES) {
+      const ring = layerOver(STATE_FOCUS, surface);
+      const ratio = contrastRatio(ring, surface);
+      expect(ratio, `focus ring ${ring} on ${name} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+
+  it("keeps the text-state inks so the layers are never the only signal", () => {
+    expect(TEXT_HOVER).toBe(TEXT);
+    expect(TEXT_ACTIVE).toBe(TEXT);
+    expect(TEXT_FOCUS).toBe(TEXT);
+    expect(TEXT_SELECTED).toBe(PRIMARY);
+    expect(TEXT_DISABLED).toBe(TEXT_MUTED);
   });
 });

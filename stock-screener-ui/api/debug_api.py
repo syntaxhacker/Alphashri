@@ -1,13 +1,13 @@
 """Debug API — 52-week high analysis endpoint."""
-from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.auth import get_current_user
+from api.upstox_token import get_upstox_token
 from trading.week52.config import LEGACY_RECENT_TOUCH_BAND_MULTIPLIER
 from trading.week52.math import gap_pct_from_price_to_52w_high, signed_gap_pct_to_52w_high
-from trading.week52_utils import calculate_52w_high
+from trading.week52.snapshot import build_52w_daily_snapshot
 
 router = APIRouter(tags=["debug"])
 
@@ -21,78 +21,14 @@ def _fetch_daily_data_for_debug(symbol: str, date_str: Optional[str] = None) -> 
     if not api_key or not api_secret:
         raise HTTPException(status_code=503, detail="UPSTOX_API_KEY not configured")
 
+    token = get_upstox_token()
     api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
+    api.auth_handler.access_token = token
 
-    if date_str:
-        from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=400)).strftime("%Y-%m-%d")
-        to_date = date_str
-    else:
-        to_date = datetime.now().strftime("%Y-%m-%d")
-        from_date = (datetime.now() - timedelta(days=400)).strftime("%Y-%m-%d")
-
-    df = api.fetch_historical_data_v3(
-        symbol=symbol,
-        unit="days",
-        interval=1,
-        to_date=to_date,
-        from_date=from_date,
-    )
-
-    if df is None or df.empty:
+    snapshot = build_52w_daily_snapshot(api, symbol, date_str)
+    if snapshot is None:
         raise HTTPException(status_code=404, detail=f"No daily data for {symbol}")
-
-    closes = df["close"].tolist()
-    highs = df["high"].tolist()
-    lows = df["low"].tolist()
-    volumes = df["volume"].tolist() if "volume" in df.columns else []
-
-    high_52w = calculate_52w_high(highs, period=252, exclude_current=True) or 0.0
-
-    days_since_52w_high = 0
-    if high_52w > 0 and len(highs) >= 2:
-        past_highs = highs[:-1]
-        window = past_highs[-252:] if len(past_highs) >= 252 else past_highs
-        if len(window) >= 2:
-            reversed_window = list(reversed(window))
-            try:
-                days_since_52w_high = reversed_window.index(high_52w)
-            except ValueError:
-                pass
-
-    avg_volume_20d = 0.0
-    if len(volumes) >= 20:
-        avg_volume_20d = sum(volumes[-20:]) / 20
-
-    ma50 = 0.0
-    ma200 = 0.0
-    if len(closes) >= 50:
-        ma50 = sum(closes[-50:]) / 50
-    if len(closes) >= 200:
-        ma200 = sum(closes[-200:]) / 200
-
-    current_price = closes[-1]
-    try:
-        intraday = api.fetch_intraday_data_v3(symbol=symbol, interval="1")
-    except Exception:
-        intraday = None
-
-    if intraday is not None and not intraday.empty:
-        current_price = float(intraday["close"].iloc[-1])
-
-    return {
-        "current_price": current_price,
-        "high_52w": high_52w,
-        "days_since_52w_high": days_since_52w_high,
-        "daily_highs": highs,
-        "daily_closes": closes,
-        "volume": volumes[-1] if volumes else 0.0,
-        "avg_volume_20d": avg_volume_20d,
-        "ma50": ma50,
-        "ma200": ma200,
-        "prev_high": highs[-2] if len(highs) >= 2 else highs[-1],
-        "prev_low": lows[-2] if len(lows) >= 2 else lows[-1],
-        "prev_close": closes[-2] if len(closes) >= 2 else closes[-1],
-    }
+    return snapshot
 
 
 @router.get("/api/debug/52w/{symbol}")
@@ -104,7 +40,10 @@ async def debug_52w(
     md = _fetch_daily_data_for_debug(symbol, date)
     current_price = md["current_price"]
     high_52w = md["high_52w"]
+    # Calendar days is the display contract; the strategy pre-checks below
+    # mirror live gates and therefore read the trading-bar value.
     days_since = md["days_since_52w_high"]
+    bars_since = md.get("bars_since_52w_high", 0)
     daily_highs = md["daily_highs"]
 
     pct_from_52w_high = gap_pct_from_price_to_52w_high(high_52w, current_price) if current_price > 0 else 0.0
@@ -133,6 +72,7 @@ async def debug_52w(
         "current_price": round(current_price, 2),
         "high_52w": round(high_52w, 2),
         "days_since_52w_high": days_since,
+        "bars_since_52w_high": bars_since,
         "pct_from_52w_high": round(pct_from_52w_high, 2),
         "total_daily_bars": len(daily_highs),
         "recent_touches": recent_touches,
@@ -181,7 +121,7 @@ def _check_52w_target(md: dict) -> dict:
     conditions = []
     current_price = md.get("current_price")
     high_52w = md.get("high_52w")
-    days_since = md.get("days_since_52w_high", 99)
+    bars_since = md.get("bars_since_52w_high", 99)
 
     if not current_price or current_price <= 0:
         return {"would_enter": False, "conditions": [{"condition": "No price data", "passed": False, "value": None}]}
@@ -202,9 +142,9 @@ def _check_52w_target(md: dict) -> dict:
     })
 
     conditions.append({
-        "condition": f"Days since 52W high: {days_since} >= {gen.recent_touch_days}",
-        "passed": days_since >= gen.recent_touch_days,
-        "value": days_since,
+        "condition": f"Bars since 52W high: {bars_since} >= {gen.recent_touch_bars}",
+        "passed": bars_since >= gen.recent_touch_bars,
+        "value": bars_since,
     })
 
     would_enter = all(c["passed"] for c in conditions)
@@ -217,9 +157,9 @@ def _check_blind_52w(md: dict) -> dict:
     conditions = []
     current_price = md.get("current_price")
     high_52w = md.get("high_52w")
-    days_since = md.get("days_since_52w_high")
+    bars_since = md.get("bars_since_52w_high")
 
-    if not current_price or not high_52w or days_since is None:
+    if not current_price or not high_52w or bars_since is None:
         return {"would_enter": False, "conditions": [{"condition": "Insufficient data", "passed": False, "value": None}]}
 
     below_high = current_price < high_52w
@@ -237,9 +177,9 @@ def _check_blind_52w(md: dict) -> dict:
     })
 
     conditions.append({
-        "condition": f"Days since 52W high: {days_since} >= {gen.min_days_since_52w_high}",
-        "passed": days_since >= gen.min_days_since_52w_high,
-        "value": days_since,
+        "condition": f"Bars since 52W high: {bars_since} >= {gen.min_bars_since_52w_high}",
+        "passed": bars_since >= gen.min_bars_since_52w_high,
+        "value": bars_since,
     })
 
     would_enter = all(c["passed"] for c in conditions)

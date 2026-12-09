@@ -440,6 +440,7 @@ export function NewsFilterControls(props: {
               variant="light"
               size="sm"
               onClick={props.onRefresh}
+              aria-label="Refresh news"
               loading={props.loading}
               disabled={props.loading || props.isRefreshing}
               className="news-refresh-btn"

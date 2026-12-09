@@ -11,8 +11,8 @@ from typing import Optional
 import pandas as pd
 from fastapi import APIRouter, HTTPException
 
-from config import IST, UPSTOX_API_KEY, UPSTOX_API_SECRET
-from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
+from config import IST
+from api.upstox_token import get_upstox_token
 from api.utils import (
     make_cache_helpers,
     _compute_pearson_correlation_matrix,
@@ -38,10 +38,27 @@ _get_cache_path, _get_cache_meta_path, _read_cache, _write_cache = make_cache_he
 
 # ===== Data fetching =====
 
+def _to_ist_frame(df: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+    """Keep the response's timestamps in the exchange wall clock.
+
+    ``market_feed`` returns UTC. Correlation math is tz-safe, but the
+    normalized overlay and ``meta`` dates are user-visible; the retired fetch
+    returned IST, so convert back before returning.
+    """
+    if df is None or getattr(df, "empty", True):
+        return df
+    index = getattr(df, "index", None)
+    if getattr(index, "tz", None) is None:
+        return df
+    out = df.copy()
+    out.index = index.tz_convert(IST)
+    return out
+
+
 async def _fetch_symbol_data(
-    api, symbol: str, timeframe: str, period: int, period_unit: str
+    symbol: str, timeframe: str, period: int, period_unit: str
 ) -> Optional[pd.DataFrame]:
-    """Fetch OHLCV data for a single symbol."""
+    """Fetch OHLCV data for a single symbol through the gateway."""
     try:
         now = datetime.now(IST)
         to_date = now.strftime("%Y-%m-%d")
@@ -50,22 +67,17 @@ async def _fetch_symbol_data(
         else:
             from_date = (now - timedelta(minutes=period)).strftime("%Y-%m-%d")
 
-        chart_unit = "days" if timeframe == "daily" else "minutes"
+        from market_feed import frame as feed_frame
+
         df = await asyncio.to_thread(
-            api.fetch_historical_data_v3,
-            symbol=symbol,
-            unit=chart_unit,
-            interval=1,
+            feed_frame,
+            symbol,
+            "1D" if timeframe == "daily" else "1m",
             from_date=from_date,
             to_date=to_date,
+            daily_only=timeframe == "daily",
         )
-        if timeframe == "intraday" and (df is None or df.empty):
-            df = await asyncio.to_thread(
-                api.fetch_intraday_data_v3,
-                symbol=symbol,
-                interval="1",
-            )
-        return df
+        return _to_ist_frame(df)
     except Exception:
         return None
 
@@ -170,16 +182,12 @@ async def compute_correlation(body: dict):
         cached["cached"] = True
         return cached
 
-    if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
-        raise HTTPException(status_code=500, detail="Upstox API credentials not configured")
-
-    try:
-        api = UpstoxAPI(api_key=UPSTOX_API_KEY, api_secret=UPSTOX_API_SECRET, quiet=True)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to initialize API: {str(e)}")
+    # Fail fast with the one truthful credential error; the gateway resolves
+    # and caches the actual client when no client is cached yet.
+    get_upstox_token()
 
     fetch_tasks = [
-        _fetch_symbol_data(api, sym, timeframe, int(period), period_unit)
+        _fetch_symbol_data(sym, timeframe, int(period), period_unit)
         for sym in symbols
     ]
     results = await asyncio.gather(*fetch_tasks)

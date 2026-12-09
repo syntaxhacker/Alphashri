@@ -48,10 +48,10 @@ def test_52w_sessionlocal(db: Session):
 
 
 class TestAdmin52wRange:
-    """Tests for 52W range batch admin endpoints."""
+    """Tests for LevelBook refresh admin endpoints."""
 
     def test_get_52w_range_status_admin(self, client, admin_auth_headers, test_52w_sessionlocal):
-        response = client.get("/api/admin/52w-range-status", headers=admin_auth_headers)
+        response = client.get("/api/admin/levels/status", headers=admin_auth_headers)
         assert response.status_code == 200
         data = response.json()
         assert "job" in data
@@ -59,14 +59,14 @@ class TestAdmin52wRange:
         assert "db_row_count" in data["database"]
 
     def test_get_52w_range_status_not_admin(self, client, auth_headers):
-        response = client.get("/api/admin/52w-range-status", headers=auth_headers)
+        response = client.get("/api/admin/levels/status", headers=auth_headers)
         assert response.status_code == 403
 
     @patch("api.admin_routes._run_52w_batch_subprocess")
     @patch("trading.week52.job.get_job_status", return_value=None)
     def test_run_52w_range_batch(self, mock_status, mock_run, client, admin_auth_headers):
         response = client.post(
-            "/api/admin/52w-range/run",
+            "/api/admin/levels/run",
             headers=admin_auth_headers,
             json={"skip_existing": True, "redis": True, "limit": 0},
         )
@@ -102,17 +102,105 @@ class TestAdmin52wRange:
             "clear_db": False,
         }
         response = client.delete(
-            "/api/admin/52w-range/cache?clear_db=false",
+            "/api/admin/levels/cache?clear_db=false",
             headers=admin_auth_headers,
         )
         assert response.status_code == 200
+        assert "LevelBook" in response.json()["message"]
         mock_clear.assert_called_once_with(clear_db=False)
 
     def test_get_52w_status_includes_schedule(self, client, admin_auth_headers, test_52w_sessionlocal):
-        response = client.get("/api/admin/52w-range-status", headers=admin_auth_headers)
+        response = client.get("/api/admin/levels/status", headers=admin_auth_headers)
         assert response.status_code == 200
         assert "schedule" in response.json()
         assert response.json()["schedule"]["interval_sec"] == 3600
+
+    @patch("scripts.sync_refresh_assets.read_release_sync_status")
+    def test_get_52w_status_includes_release_sync(self, mock_release, client, admin_auth_headers, test_52w_sessionlocal):
+        mock_release.return_value = {
+            "last_synced_at": "2026-12-02T10:00:00+05:30",
+            "status": "ok",
+            "levels_as_of": "2026-12-02",
+            "levels_symbols": 2466,
+            "week52_dates": ["2026-12-02"],
+            "agri_dates": [],
+            "errors": [],
+            "next_poll_sec": 900,
+        }
+        response = client.get("/api/admin/levels/status", headers=admin_auth_headers)
+        assert response.status_code == 200
+        data = response.json()
+        assert "release_sync" in data
+        assert data["release_sync"]["last_synced_at"] == "2026-12-02T10:00:00+05:30"
+        assert data["release_sync"]["levels_as_of"] == "2026-12-02"
+
+
+class TestAdminReleaseSync:
+    @patch("api.admin_routes.run_release_sync")
+    def test_sync_release_assets(self, mock_sync, client, admin_auth_headers):
+        mock_sync.return_value = {
+            "status": "ok",
+            "release": {"week52_dates": ["2026-12-02"], "agri_dates": []},
+            "levels": {"status": "applied", "symbols": 2466},
+            "errors": [],
+        }
+        response = client.post(
+            "/api/admin/release-sync",
+            headers=admin_auth_headers,
+            json={},
+        )
+        assert response.status_code == 200
+        assert response.json()["levels"]["symbols"] == 2466
+        mock_sync.assert_called_once_with(levels_only=False)
+
+    @patch("api.admin_routes.run_release_sync")
+    def test_sync_release_assets_includes_synced_at(self, mock_sync, client, admin_auth_headers):
+        mock_sync.return_value = {
+            "status": "ok",
+            "release": {"week52_dates": ["2026-12-02"], "agri_dates": []},
+            "levels": {"status": "applied", "symbols": 2466},
+            "errors": [],
+        }
+        response = client.post(
+            "/api/admin/release-sync",
+            headers=admin_auth_headers,
+            json={},
+        )
+        assert response.status_code == 200
+        assert "synced_at" in response.json()
+
+    @patch("api.admin_routes.run_release_sync")
+    def test_sync_release_assets_levels_only(self, mock_sync, client, admin_auth_headers):
+        mock_sync.return_value = {
+            "status": "ok", "release": None,
+            "levels": {"status": "current", "as_of": "2026-12-02"}, "errors": [],
+        }
+        response = client.post(
+            "/api/admin/release-sync",
+            headers=admin_auth_headers,
+            json={"levels_only": True},
+        )
+        assert response.status_code == 200
+        mock_sync.assert_called_once_with(levels_only=True)
+
+    @patch("api.admin_routes.run_release_sync")
+    def test_sync_release_assets_busy(self, mock_sync, client, admin_auth_headers):
+        mock_sync.return_value = {
+            "status": "busy",
+            "release": None,
+            "levels": None,
+            "errors": ["release sync busy"],
+        }
+        response = client.post(
+            "/api/admin/release-sync",
+            headers=admin_auth_headers,
+            json={},
+        )
+        assert response.status_code == 409
+
+    def test_sync_release_assets_not_admin(self, client, auth_headers):
+        response = client.post("/api/admin/release-sync", headers=auth_headers, json={})
+        assert response.status_code == 403
 
 
 class TestAdminLLMStats:

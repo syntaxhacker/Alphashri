@@ -75,6 +75,37 @@ export function controlDetail(
   )} · skew ${fmtVerdictNum(control?.skew, 2)}`;
 }
 
+/**
+ * Why a `net_*_build` verdict withholds buyer/writer attribution. The backend
+ * owns the reason and the conflict inputs; this helper only phrases them, so
+ * the tooltip can never disagree with the payload that produced the verdict.
+ * Confirmed/absent reasons return an empty string (no tooltip suffix).
+ */
+export function controlHint(
+  control: NiftyControlBlock | null | undefined,
+): string {
+  if (!control?.flow_reason) return "";
+  if (control.flow_reason === "no_flow") {
+    return "No flow evidence in this frame — OI build is real, but buyer/writer is unknown.";
+  }
+  if (control.flow_reason === "price_conflict") {
+    const move =
+      typeof control.spot_change === "number" && Number.isFinite(control.spot_change)
+        ? ` (${signedVerdictNum(control.spot_change, 1)} pts)`
+        : "";
+    // An absent side must stay absent in the wording — defaulting to "call"
+    // would assert a side the backend never supplied.
+    if (control.build_side === "call") {
+      return `Calls build, but the 15m move${move} contradicts call writers.`;
+    }
+    if (control.build_side === "put") {
+      return `Puts build, but the 15m move${move} contradicts put writers.`;
+    }
+    return `OI build, but the 15m move${move} contradicts the writer claim.`;
+  }
+  return "";
+}
+
 const CONTROL_LABELS: Record<NiftyControlVerdict, string> = {
   // Premium flow, not price control: name the action and the window instead of
   // claiming the side is "in control". The session flow is cumulative, so the
@@ -83,10 +114,12 @@ const CONTROL_LABELS: Record<NiftyControlVerdict, string> = {
   put_writers: "SESSION · PUT WRITING",
   call_buyers: "SESSION · CALL BUYING",
   put_buyers: "SESSION · PUT BUYING",
-  // Flow unavailable (old snapshot): OI build is real but WHO built it is not
-  // knowable, so the label stays neutral instead of asserting writers.
-  net_call_build: "OI BUILD · FLOW UNKNOWN",
-  net_put_build: "OI BUILD · FLOW UNKNOWN",
+  // Attribution withheld: OI build is real but WHO built it is not confirmed —
+  // either no flow evidence or a writer claim contradicted by spot. The reason
+  // comes from the backend (`flow_reason`) and is shown as a tooltip, never
+  // re-derived here.
+  net_call_build: "OI BUILD · WRITER UNCONFIRMED",
+  net_put_build: "OI BUILD · WRITER UNCONFIRMED",
   balanced: "SESSION · BALANCED",
 };
 
@@ -285,6 +318,8 @@ interface VerdictCellProps {
    * secondary inline at 24px row height instead of the two-line stack.
    */
   compact?: boolean;
+  /** Backend-supplied explanation appended to the native title tooltip. */
+  hint?: string;
 }
 
 /** One compact cell: a small status dot + verdict line + muted detail line. */
@@ -293,7 +328,7 @@ function VerdictCell(props: VerdictCellProps) {
     return (
       <div
         data-testid={props.testId}
-        title={`${props.primary} — ${props.secondary}`}
+        title={`${props.primary} — ${props.secondary}${props.hint ? ` — ${props.hint}` : ""}`}
         class="flex items-start gap-[6px] min-w-0 px-2 py-[2px]"
       >
         <div
@@ -352,7 +387,7 @@ function VerdictCell(props: VerdictCellProps) {
   return (
     <div
       data-testid={props.testId}
-      title={`${props.primary} — ${props.secondary}`}
+      title={`${props.primary} — ${props.secondary}${props.hint ? ` — ${props.hint}` : ""}`}
       class="flex flex-col justify-center gap-[2px] min-w-0 overflow-hidden px-[12px] py-[6px]"
       style={{ "border-left": `1px solid ${palette.TERM_BORDER}` }}
     >
@@ -470,6 +505,7 @@ export function NiftyVerdictStrip(props: NiftyVerdictStripProps) {
         accent={controlAccent(control()?.verdict)}
         primary={controlPrimary()}
         secondary={controlSecondary()}
+        hint={controlHint(control())}
         compact
       />
       <Show when={mode() === "full"}>

@@ -18,12 +18,27 @@
   --color-fin-border-subtle: rgba(44, 49, 59, 0.6);
   --color-fin-border-default: #2c313b;
   --color-fin-border-strong: rgba(155, 155, 155, 0.6);
+  /* Control boundary (R-25): >= 3:1 on BG/SURFACE/SURFACE_ALT; the light
+     override below needs a higher alpha on the darker light anchor. */
+  --color-fin-border-control: rgba(155, 155, 155, 0.65);
   --color-fin-border-focus: rgba(217, 144, 42, 0.9);
   --color-fin-border-positive: rgba(47, 163, 107, 0.7);
   --color-fin-border-negative: rgba(229, 96, 106, 0.7);
   --color-fin-border-warning: rgba(201, 145, 47, 0.7);
   --color-fin-border-info: rgba(74, 143, 216, 0.7);
   --color-fin-border-disabled: rgba(155, 155, 155, 0.25);
+  /* Interaction-state layers and inks — mirror STATE_* / TEXT_* in palette.ts.
+     Tints go over the owning surface; the inks are the label colours per state. */
+  --color-fin-state-hover: rgba(232, 232, 232, 0.06);
+  --color-fin-state-active: rgba(232, 232, 232, 0.07);
+  --color-fin-state-selected: rgba(217, 144, 42, 0.12);
+  --color-fin-state-focus: rgba(217, 144, 42, 0.9);
+  --color-fin-state-disabled: rgba(155, 155, 155, 0.12);
+  --color-fin-text-hover: #e8e8e8;
+  --color-fin-text-active: #e8e8e8;
+  --color-fin-text-selected: #d9902a;
+  --color-fin-text-focus: #e8e8e8;
+  --color-fin-text-disabled: #9b9b9b;
   /* Radius scale: controls = md, inner elements (tags, checkboxes) = sm,
      modals/drawers = lg. Nothing else stays at 2px except hairline separators.
      --radius-fin is the control alias, kept because every primitive uses it. */
@@ -47,6 +62,28 @@
   --text-ui-heading--line-height: 28px;
   --text-ui-display: 24px;
   --text-ui-display--line-height: 32px;
+}
+
+/*
+ * Non-colour foundation tokens: elevation and motion. Mirrored from
+ * src/ui/palette.ts and asserted by design-scale.test.ts.
+ *
+ * Elevation is overlay-only by design: popover/menu/tooltip 1, toast 2,
+ * dialog and drawer 3. Cards and panels stay flat; their hierarchy is the
+ * surface ramp. Motion is CSS-only: fast state feedback, base disclosure,
+ * slow overlay enter/exit, with one standard and one emphasized easing.
+ */
+:root {
+  --elevation-0: none;
+  --elevation-1: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+  --elevation-2: 0 4px 16px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --elevation-3: 0 8px 32px rgba(0, 0, 0, 0.5);
+
+  --motion-duration-fast: 120ms;
+  --motion-duration-base: 180ms;
+  --motion-duration-slow: 280ms;
+  --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-easing-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
 }
 
 /*
@@ -98,19 +135,26 @@
   --ui-button-neutral-surface: var(--color-fin-surface);
   --ui-button-neutral-surface-alt: var(--color-fin-surface-alt);
 
-  /* Badge — one tone ink carries text, outline, dot and the inverted fill. */
+  /* Badge — `main` carries outline/dot/fill; `text` is the light-variant ink
+     chosen per tone so it clears 4.5:1 on that tone's 12% wash. */
   --ui-badge-primary-main: var(--color-fin-primary);
   --ui-badge-primary-wash: color-mix(in srgb, var(--color-fin-primary) 12%, transparent);
+  --ui-badge-primary-text: #f2c884;
   --ui-badge-positive-main: var(--color-fin-positive);
   --ui-badge-positive-wash: color-mix(in srgb, var(--color-fin-positive) 12%, transparent);
+  --ui-badge-positive-text: #5eaa82;
   --ui-badge-negative-main: var(--color-fin-negative);
   --ui-badge-negative-wash: color-mix(in srgb, var(--color-fin-negative) 12%, transparent);
+  --ui-badge-negative-text: #e88a91;
   --ui-badge-warning-main: var(--color-fin-warning);
   --ui-badge-warning-wash: color-mix(in srgb, var(--color-fin-warning) 12%, transparent);
+  --ui-badge-warning-text: #d4c48a;
   --ui-badge-info-main: var(--color-fin-info);
   --ui-badge-info-wash: color-mix(in srgb, var(--color-fin-info) 12%, transparent);
+  --ui-badge-info-text: #86a0c1;
   --ui-badge-muted-main: var(--color-fin-text-muted);
   --ui-badge-muted-wash: color-mix(in srgb, var(--color-fin-text-muted) 12%, transparent);
+  --ui-badge-muted-text: #c4c4c4;
   --ui-badge-filled-ink: var(--color-fin-bg);
 
   /* Alert — tone ink plus the light variant's fill and hairline. */
@@ -159,12 +203,25 @@
     --color-fin-border-subtle: rgba(211, 216, 223, 0.6);
     --color-fin-border-default: #d3d8df;
     --color-fin-border-strong: rgba(91, 100, 114, 0.6);
+    --color-fin-border-control: rgba(91, 100, 114, 0.75);
     --color-fin-border-focus: rgba(154, 93, 5, 0.9);
     --color-fin-border-positive: rgba(18, 114, 74, 0.7);
     --color-fin-border-negative: rgba(179, 38, 30, 0.7);
     --color-fin-border-warning: rgba(122, 86, 13, 0.7);
     --color-fin-border-info: rgba(31, 95, 168, 0.7);
     --color-fin-border-disabled: rgba(91, 100, 114, 0.25);
+    /* State layers retint to the light anchors: a white-tinted hover would be
+       invisible on a white page. */
+    --color-fin-state-hover: rgba(20, 23, 28, 0.06);
+    --color-fin-state-active: rgba(20, 23, 28, 0.07);
+    --color-fin-state-selected: rgba(154, 93, 5, 0.12);
+    --color-fin-state-focus: rgba(154, 93, 5, 0.9);
+    --color-fin-state-disabled: rgba(91, 100, 114, 0.12);
+    --color-fin-text-hover: #14171c;
+    --color-fin-text-active: #14171c;
+    --color-fin-text-selected: #9a5d05;
+    --color-fin-text-focus: #14171c;
+    --color-fin-text-disabled: #5b6472;
   }
 
   html,
@@ -190,15 +247,29 @@
   }
 
   /*
-   * One focus ring for every native control. `:focus-visible` only: the old
-   * `:focus` arm on inputs painted the amber primary chrome on a plain mouse
-   * click (most obvious on sliders and selects). The neutral text token is
-   * high-contrast in both themes and cannot be mistaken for a semantic state.
+   * One focus ring for every native control: the shared STATE_FOCUS token,
+   * `:focus-visible` only so a mouse click never flashes chrome. Selection has
+   * its own wash + ink language (`src/ui/selection.ts`); the ring never fills.
    */
   :is(button, a, [role="button"], summary, input, select, textarea):focus-visible {
-    outline: 2px solid var(--color-fin-text);
+    outline: 2px solid var(--color-fin-state-focus);
     outline-offset: 1px;
   }
+}
+
+/*
+ * Badge light-variant ink. The dark component-token tier (`:root` above) is
+ * unlayered, so a layered override loses no matter how specific it is — the
+ * light inks have to live outside `@layer base` too. Inside the layer they
+ * were dead and light pills inherited the dark ink (as low as 2.0:1).
+ */
+:root[data-color-scheme="light"] {
+  --ui-badge-primary-text: #8a5204;
+  --ui-badge-positive-text: #12724a;
+  --ui-badge-negative-text: #b3261e;
+  --ui-badge-warning-text: #7a560d;
+  --ui-badge-info-text: #1f5fa8;
+  --ui-badge-muted-text: #5b6472;
 }
 
 /* Brief background flash for numeric cells whose value just changed.

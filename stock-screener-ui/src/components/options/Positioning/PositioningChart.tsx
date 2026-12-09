@@ -3,6 +3,7 @@ import { formatNumberIN } from "@/utils/ui-helpers";
 import { NEGATIVE, POSITIVE } from "@/ui/palette";
 import type { PositioningStrikeRow } from "@/utils/positioning";
 import { EChartsHost } from "../../charts/EChartsHost";
+import { chartTooltip } from "@/utils/chart/tooltip";
 
 interface PositioningChartProps {
   rows: PositioningStrikeRow[];
@@ -18,10 +19,9 @@ export function PositioningChart(props: PositioningChartProps) {
     const values = rows.map((r) => r.net_cr ?? 0);
     return {
       animation: false,
-      tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
-        formatter: (params: unknown) => {
+      tooltip: chartTooltip(
+        "axis",
+        (params: unknown) => {
           const p = Array.isArray(params) ? params[0] : params;
           const v = (p as { value?: number; name?: string })?.value;
           if (v === undefined || v === null) return "";
@@ -30,7 +30,8 @@ export function PositioningChart(props: PositioningChartProps) {
           const name = (p as { name?: string })?.name ?? "";
           return `Strike ${name}<br/>Net ${sign}${abs} Cr`;
         },
-      },
+        { axisPointer: { type: "shadow" } },
+      ),
       grid: { left: 8, right: 16, top: 8, bottom: 24, containLabel: true },
       xAxis: { type: "value", scale: true, name: "Net Cr" },
       yAxis: { type: "category", data: strikes, name: "Strike", axisLabel: { hideOverlap: true } },

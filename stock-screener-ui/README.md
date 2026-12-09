@@ -92,6 +92,15 @@ Logs are written to `logs/alphashri.log`. Tail them with:
 tail -f logs/alphashri.log
 ```
 
+The API runs under a supervisor: if uvicorn dies, `start.sh` restarts it with
+exponential backoff (`API_RESTART_BACKOFF` in the shell environment, default 2s,
+doubling to a 60s cap and reset after 5 minutes of uptime) and appends the
+restart reason to the log. `./start.sh restart` uses a stop-file handshake so a
+deliberate restart is not mistaken for a crash, and shutdown waits up to 15s for
+uvicorn's graceful lifespan/background-task cleanup before escalating to
+SIGKILL. Each start rotates the previous log to `logs/alphashri.log.1` (kept for
+post-mortems) instead of truncating it.
+
 Available modes/commands:
 
 ```bash
@@ -171,6 +180,15 @@ bun run check:all        # Run all checks
 bun run storybook         # Start Storybook dev server (port 6006)
 bun run build-storybook   # Build Storybook static files
 ```
+
+### Evidence
+```bash
+bun run audit:evidence        # Gate committed screenshots (dimensions, hashes, stale head)
+bun run audit:evidence --fix  # Refresh only stale manifest heads to HEAD, then gate
+```
+`--fix` (alias `audit:evidence:fix`) rewrites just the manifest `head`; pixels and
+hashes are untouched, and it refuses while `src/api` has uncommitted changes.
+See `docs/SCREENSHOT_EVIDENCE.md`.
 
 ## Project Structure
 
@@ -273,6 +291,9 @@ After migration:
 | `LOG_FILE` | `/tmp/alphashri.log` | Log file path |
 | `JWT_SECRET_KEY` | (random) | JWT signing key (change in production!) |
 | `OPENROUTER_API_KEY` | - | API key for LLM features |
+| `CHART_FETCH_TIMEOUT_SEC` | `8` | Hard cap in seconds on one symbol-chart candle fetch; `0` disables the cap |
+| `RESOURCE_LOG_INTERVAL_SEC` | `300` | Seconds between `[resources]` RSS/threads/fds log samples; `0` disables (skipped in CI) |
+| `OPTIONS_PAPER_PASSWORD` | legacy default in `options_paper/book.py` | Password for the dedicated options-paper account created by `python -m options_paper.runner setup` |
 
 ## API Endpoints
 

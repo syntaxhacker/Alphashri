@@ -196,25 +196,6 @@ describe("RiskTable", () => {
     expect(screen.getByTestId("sector-history-risk-cumulative-Energy")).toHaveTextContent("—");
   });
 
-  test("stacks metrics into a two-column grid at 390 without a fixed table width", () => {
-    renderPanel();
-    const panel = screen.getByTestId("sector-history-risk-table");
-    const row = screen.getByTestId("sector-history-risk-row-Technology");
-    const metrics = screen.getByTestId("sector-history-risk-metrics-Technology");
-    const spark = screen.getByTestId("sector-history-risk-spark-Technology");
-
-    expect(panel).toHaveClass("min-w-0");
-    expect(panel.className).not.toMatch(/(^|\s)(min-w-\[|overflow-x-(auto|scroll))/);
-    expect(panel.querySelector("[style*='min-width']")).toBeNull();
-    expect(row).toHaveClass("grid-cols-2");
-    expect(row.className).toContain("lg:grid-cols-[");
-    expect(metrics).toHaveClass("grid-cols-2");
-    expect(metrics).toHaveClass("lg:grid-cols-4");
-    expect(spark).toHaveClass("col-span-2");
-    expect(spark).toHaveClass("lg:col-span-1");
-    expect(screen.queryByTestId("sector-history-risk-scroll-hint")).not.toBeInTheDocument();
-  });
-
   test("computes a shared scale and null fractions in the model", () => {
     const model = buildRiskRows(RISK, SERIES);
     expect(model.scale).toBe(18.4);

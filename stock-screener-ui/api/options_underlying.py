@@ -157,6 +157,10 @@ class UnderlyingInfo(BaseModel):
 _CACHE_MAX = 512
 _locks: dict[str, asyncio.Lock] = {}
 
+#: Module-level guard so the missing-credential condition is logged at most once
+#: per process instead of once per symbol/request.
+_UPSTOX_CREDENTIAL_MISSING_LOGGED: bool = False
+
 
 def _drop_lock(key: str) -> None:
     """Release the guard for a cache key that was evicted/cleared.
@@ -217,6 +221,30 @@ async def _contract_rows(instrument_key: str) -> list[dict]:
                 detail={"code": "rate_limited", "detail": "Upstox rate limit reached, retry shortly."},
                 headers={"Retry-After": str(UPSTREAM_429_RETRY_AFTER_SEC)},
             )
+        # Missing/invalid credential raised by ``get_upstox_token`` (a 503 whose
+        # detail is the stable "Upstox credential not configured..." message).
+        # Match that message/prefix, not a broad 503, so a real upstream 5xx
+        # still maps to ``upstream_unavailable``.
+        detail_text = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        _is_credential = (
+            isinstance(exc.detail, dict)
+            and exc.detail.get("code") == "upstox_credential_missing"
+        ) or "credential not configured" in detail_text.lower()
+        if exc.status_code == 503 and _is_credential:
+            global _UPSTOX_CREDENTIAL_MISSING_LOGGED
+            if not _UPSTOX_CREDENTIAL_MISSING_LOGGED:
+                _UPSTOX_CREDENTIAL_MISSING_LOGGED = True
+                log.warning(
+                    "Upstox credential not configured; option contract listings unavailable "
+                    "until UPSTOX_ANALYTICS_TOKEN is set"
+                )
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "upstox_credential_missing",
+                    "detail": "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN.",
+                },
+            )
         log.warning("option contract listing failed for %s: %s", instrument_key, exc.detail)
         raise HTTPException(
             status_code=503,
@@ -240,10 +268,16 @@ async def _contract_rows(instrument_key: str) -> list[dict]:
 
 
 async def _spot(instrument_key: str) -> float:
-    """Last price for the underlying; 0.0 when the quote is unavailable."""
+    """Last price for the underlying; 0.0 when the quote is unavailable.
+
+    Fail-soft by design (a dead quote must not hide a valid expiry listing),
+    but never silent: the failure is logged at debug so a wedged quote path
+    stays observable without flooding a 1 Hz poller at warning level.
+    """
     try:
         payload = await fetch_upstox("/market-quote/ltp", {"instrument_key": instrument_key})
-    except Exception:
+    except Exception as exc:
+        log.debug("spot quote unavailable for %s: %s", instrument_key, exc)
         return 0.0
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict):

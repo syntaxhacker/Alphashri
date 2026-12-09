@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { OptionReplayResult } from "../types/optionsPaper";
 import {
+  frameAnyActive,
   frameAtOrBefore,
   optionsReplayViewAt,
   payoffAtSpot,
@@ -135,6 +136,21 @@ describe("options replay view", () => {
     expect(view.unrealized).toBe(0);
     expect(view.maxDrawdown).toBe(0);
     expect(replayPath({ ...result, frames: [bad] })[0].pnl).toBe(0);
+  });
+
+  test("a pre-fill frame gates every P&L figure to zero", () => {
+    const preFill = {
+      ...frame(t48, -90),
+      grossPnl: 0,
+      active: { "82.5:CE": false },
+    };
+    expect(frameAnyActive(preFill)).toBe(false);
+    expect(frameAnyActive(frame(t48, -90))).toBeNull();
+    const view = optionsReplayViewAt({ ...result, frames: [preFill] }, t48);
+    expect(view.anyActive).toBe(false);
+    expect(view.total).toBe(0);
+    expect(view.gross).toBe(0);
+    expect(view.unrealized).toBe(0);
   });
 
   test("payoff interpolation ignores NaN points, mismatched arrays and a NaN spot", () => {

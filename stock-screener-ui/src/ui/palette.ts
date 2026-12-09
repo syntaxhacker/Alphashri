@@ -1,4 +1,5 @@
 import { compositeOver } from "@/utils/contrast";
+import { alpha as alphaImpl } from "./alpha";
 
 // ============================================================
 // SINGLE SOURCE OF TRUTH FOR ALL COLORS IN THE APP
@@ -51,14 +52,9 @@ export const ERROR = NEGATIVE_COLOR;
 export const WARNING = "#C9912F";
 export const INFO = "#4A8FD8";
 
-/** Derive an rgba() tint from any anchor above — keeps alphas out of components. */
+/** Derive an rgba() tint from any anchor above — keeps alphas out of components. Delegates to the one implementation in `./alpha`. */
 export function alpha(hex: string, a: number): string {
-  const raw = hex.replace("#", "");
-  const full = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
-  const r = parseInt(full.slice(0, 2), 16);
-  const g = parseInt(full.slice(2, 4), 16);
-  const b = parseInt(full.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${a})`;
+  return alphaImpl(hex, a);
 }
 
 // ----- Semantic border colors ------------------------------------------------
@@ -69,6 +65,13 @@ export function alpha(hex: string, a: number): string {
 export const BORDER_SUBTLE = alpha(BORDER_COLOR, 0.6);   // faint dividers
 export const BORDER_DEFAULT = BORDER_COLOR;              // canonical hairline
 export const BORDER_STRONG = alpha(TEXT_MUTED_COLOR, 0.6); // emphasized edge
+// Control boundary (R-25): a form control's outline is a meaningful graphic,
+// not a decorative hairline, so it must hold >= 3:1 on every surface —
+// BORDER measures only 1.19–1.61:1 and BORDER_STRONG 2.92:1 on SURFACE_ALT.
+// 0.65 is the darkest 0.05 alpha step that clears the tightest surface
+// (3.19:1 there; 0.61 passes by 0.001 with no margin). Deliberately outside
+// BORDER_RAMP below, which stays the decorative divider ramp.
+export const BORDER_CONTROL = alpha(TEXT_MUTED_COLOR, 0.65);
 export const BORDER_FOCUS = alpha(PRIMARY, 0.9);          // keyboard focus ring
 export const BORDER_POSITIVE = alpha(POSITIVE_COLOR, 0.7);
 export const BORDER_NEGATIVE = alpha(NEGATIVE_COLOR, 0.7);
@@ -76,11 +79,54 @@ export const BORDER_WARNING = alpha(WARNING, 0.7);
 export const BORDER_INFO = alpha(INFO, 0.7);
 export const BORDER_DISABLED = alpha(TEXT_MUTED_COLOR, 0.25);
 
+/**
+ * Border ramp, weakest → strongest: a faint divider, the canonical hairline,
+ * an emphasized edge. `base` is the same value as BORDER, so a consumer can
+ * read the whole ramp from one place instead of picking three exports.
+ */
+export const BORDER_RAMP = {
+  subtle: BORDER_SUBTLE,
+  base: BORDER_DEFAULT,
+  strong: BORDER_STRONG,
+} as const;
+export type BorderStep = keyof typeof BORDER_RAMP;
+
 /** Tabular/mono numeral stack for price, P&L, OI and IV columns. */
 export const MONO = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace';
 
 /** Dialog / modal drop shadow — flat design: one soft shadow, no elevation tint. */
 export const DIALOG_SHADOW = "0 8px 32px rgba(0, 0, 0, 0.5)";
+
+// ----- Elevation ramp -------------------------------------------------------
+/**
+ * Overlay elevation, 0 (flat) → 3 (top layer), keyed numerically so a consumer
+ * reads a step from a role map. Overlays only: popover/menu/tooltip 1, toast 2,
+ * dialog and drawer 3. Cards and panels are deliberately flat — the surface
+ * ramp, not a shadow, carries their hierarchy.
+ *
+ * Step 3 is the existing DIALOG_SHADOW, so wiring the ramp onto dialogs changes
+ * nothing visually; the lower steps are new but unused until a later lane.
+ */
+export const ELEVATION = {
+  0: "none",
+  1: "0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25)",
+  2: "0 4px 16px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3)",
+  3: DIALOG_SHADOW,
+} as const;
+export type ElevationLevel = keyof typeof ELEVATION;
+
+/** Which overlay owns which step. A card has no role here on purpose. */
+export const ELEVATION_ROLES = {
+  popover: 1,
+  toast: 2,
+  dialog: 3,
+  drawer: 3,
+} as const satisfies Record<string, ElevationLevel>;
+
+export const ELEVATION_POPOVER = ELEVATION[ELEVATION_ROLES.popover];
+export const ELEVATION_TOAST = ELEVATION[ELEVATION_ROLES.toast];
+export const ELEVATION_DIALOG = ELEVATION[ELEVATION_ROLES.dialog];
+export const ELEVATION_DRAWER = ELEVATION[ELEVATION_ROLES.drawer];
 
 // Text / surfaces
 export const TEXT = TEXT_COLOR;
@@ -93,6 +139,54 @@ export const SURFACE_TEXT = TEXT_COLOR;
 
 /** Surface ramp, page → panel → raised, with the hairline that separates them. */
 export const SURFACES = { page: BG, panel: SURFACE, raised: SURFACE_ALT, border: BORDER } as const;
+
+// ----- Interaction-state layers --------------------------------------------
+// A state is an alpha() tint painted over whatever surface owns the control,
+// never a standalone colour, so hover reads the same on page, panel and raised.
+// Alphas are capped by the muted ink: TEXT_MUTED is 5.60:1 on SURFACE_ALT, so a
+// 0.10 active wash drops it below AA there; 0.07 keeps every ink × layer ×
+// surface pair >= 4.5:1 (contrast.test.ts asserts the whole matrix).
+export const STATE_HOVER = alpha(TEXT_COLOR, 0.06);
+export const STATE_ACTIVE = alpha(TEXT_COLOR, 0.07);
+export const STATE_SELECTED = alpha(PRIMARY, 0.12);
+export const STATE_FOCUS = alpha(PRIMARY, 0.9);
+export const STATE_DISABLED = alpha(TEXT_MUTED_COLOR, 0.12);
+
+// Text-state inks. Hover / active / focus keep the full text ink (the layer
+// carries the change); selected reads amber; disabled stays on muted ink and is
+// made inert by the control's opacity + aria-disabled, never by sub-AA text.
+export const TEXT_HOVER = TEXT_COLOR;
+export const TEXT_ACTIVE = TEXT_COLOR;
+export const TEXT_SELECTED = PRIMARY;
+export const TEXT_FOCUS = TEXT_COLOR;
+export const TEXT_DISABLED = TEXT_MUTED_COLOR;
+
+/** State layers keyed for consumers that paint a whole family. */
+export const INTERACTION_STATES = {
+  hover: STATE_HOVER,
+  active: STATE_ACTIVE,
+  selected: STATE_SELECTED,
+  focus: STATE_FOCUS,
+  disabled: STATE_DISABLED,
+} as const;
+
+// ----- Motion --------------------------------------------------------------
+// Strings so they drop straight into CSS (and into the :root mirror in
+// tailwind.css). Fast = state feedback, base = disclosure, slow = overlay
+// enter/exit; standard easing for both directions, emphasized when an overlay
+// should feel deliberate. CSS-only: no runtime animation engine.
+export const MOTION_DURATION_FAST = "120ms";
+export const MOTION_DURATION_BASE = "180ms";
+export const MOTION_DURATION_SLOW = "280ms";
+export const MOTION_EASING_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
+export const MOTION_EASING_EMPHASIZED = "cubic-bezier(0.05, 0.7, 0.1, 1)";
+export const MOTION = {
+  fast: MOTION_DURATION_FAST,
+  base: MOTION_DURATION_BASE,
+  slow: MOTION_DURATION_SLOW,
+  standard: MOTION_EASING_STANDARD,
+  emphasized: MOTION_EASING_EMPHASIZED,
+} as const;
 
 // Muted pattern/chart accent palette (professional desk look, not neon).
 export const PATTERN_LINE_COLORS = [
@@ -493,6 +587,26 @@ export const UNUSUAL_PILL_ACTIVE_TEXT = "#8AE6D4";
 export const UNUSUAL_PILL_BORDER = "#30363D";
 export const UNUSUAL_PILL_TEXT = "#8B949E";
 
+// ----- Unified options workspace -------------------------------------------
+// /options is not a separate theme: it is the app design system. Chrome and
+// surfaces alias the global ramp, accent/selection alias PRIMARY (amber), and
+// the side/P&L inks alias the shared data semantics. Call/put are side codes,
+// not directions, so they reuse INFO/WARNING; profit/loss reuse POSITIVE/
+// NEGATIVE. Text always carries the meaning; colour only reinforces it.
+export const OPTIONS_BG = BG;
+export const OPTIONS_SURFACE = SURFACE;
+export const OPTIONS_RAISED = SURFACE_ALT;
+export const OPTIONS_BORDER = BORDER;
+export const OPTIONS_TEXT = TEXT;
+export const OPTIONS_MUTED = TEXT_MUTED;
+export const OPTIONS_ACCENT = PRIMARY;
+export const OPTIONS_SELECT = PRIMARY;
+export const OPTIONS_CALL = INFO;
+export const OPTIONS_PUT = WARNING;
+export const OPTIONS_PROFIT = POSITIVE;
+export const OPTIONS_LOSS = NEGATIVE;
+export const OPTIONS_WARN = WARNING;
+
 // ----- Patterns applied-filter chip ----------------------------------------
 export const PATTERN_CHIP_BG = "#484F58";
 
@@ -519,6 +633,21 @@ export const VIZ_CATEGORICAL = [
   "#4E79A7", "#F28E2C", "#E15759", "#76B7B2", "#59A14F",
   "#EDC949", "#AF7AA1", "#FF9DA7", "#9C755F", "#BAB0AB",
 ];
+
+// ----- Order-flow inks -----------------------------------------------------
+// A dedicated, higher-chroma set for the depth/footprint surface. The
+// Tableau10 ramp above is deliberately muted; order flow needs five roles that
+// separate at a glance without falling back to the app's bull/bear pair.
+export const ORDERFLOW_BID = "#38BDF8";    // resting bid wall / touch
+export const ORDERFLOW_ASK = "#C084FC";    // resting ask wall
+export const ORDERFLOW_BUY = "#34D399";    // buyer-initiated volume
+export const ORDERFLOW_SELL = "#FB7185";   // seller-initiated volume
+export const ORDERFLOW_UNUSUAL = "#FACC15"; // >= p99 / p95 highlight
+export const ORDERFLOW_POC = "#FBBF24";    // point of control
+export const ORDERFLOW_CANDLE_UP = "#F1F5F9";   // neutral reference candle
+export const ORDERFLOW_CANDLE_DOWN = "#94A3B8";
+export const ORDERFLOW_PRINT_BUY = "#A3E635";   // large executed print
+export const ORDERFLOW_PRINT_SELL = "#FB923C";
 
 // P&L visualisations use VIZ_SCALE_PNL; never invert gain/loss.
 // RdBu puts positive in blue, which contradicts the green P&L text everywhere

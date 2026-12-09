@@ -116,7 +116,15 @@ function renderEmptyAlerts() {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  window.localStorage.clear();
 });
+
+/** Storage key the hook persists its trail under for one session. */
+const oiStorageKey = (sessionKey: string) => `nifty.oiTrail.${sessionKey}`;
+
+/** Trade-plan metrics (ENTRY/SL/TGT/QTY) a directional burst must never carry. */
+const hasPlanMetric = (a: MarketAlert) =>
+  a.metrics?.some((m) => ["ENTRY", "SL", "TGT", "QTY"].includes(m.label)) ?? false;
 
 describe("useNiftyOiAlerts", () => {
   test("opening mid-session never toasts history — but the trail is seeded", () => {
@@ -157,7 +165,7 @@ describe("useNiftyOiAlerts", () => {
     expect(result.toasts()).toHaveLength(1);
   });
 
-  test("a new burst minute fires once and carries a BUY plan", () => {
+  test("a new burst minute fires once and is informational — no BUY plan", () => {
     const { result, setters } = useAlerts({  bursts: HISTORY  });
     expect(result.toasts()).toEqual([]);
 
@@ -166,25 +174,29 @@ describe("useNiftyOiAlerts", () => {
     expect(result.toasts()).toHaveLength(1);
     const a = result.trail()[0];
     expect(a.severity).toBe("critical");
-    expect(a.title).toContain("BUY PE 22,700");
-    expect(a.metrics?.some((m) => m.label === "ENTRY")).toBe(true);
-    expect(a.metrics?.some((m) => m.label === "SL")).toBe(true);
-    expect(a.metrics?.some((m) => m.label === "TGT")).toBe(true);
-    expect(a.metrics?.some((m) => m.label === "QTY")).toBe(true);
-    expect(a.detail).toContain("not advice");
+    expect(a.title).toBe("Call OI burst +61.0K in 1 min");
+    expect(a.title).not.toContain("BUY");
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.actionable).toBe(false);
+    expect(a.detail).toContain("no trade");
+    expect(a.detail).toContain("× a normal minute");
 
     setters.setBursts(HISTORY_PLUS);
     expect(result.toasts()).toHaveLength(1);
   });
 
-  test("put-side burst plans a CE buy", () => {
+  test("put-side burst is informational, not a CE plan", () => {
     const putHistory = detected(tape(12, [{ i: 5, inc: 50_000, put: true }]));
     const { result, setters } = useAlerts({  bursts: putHistory  });
     const putNext = detected(
       tape(13, [{ i: 5, inc: 50_000, put: true }, { i: 13, inc: 90_000, put: true }]),
     );
     setters.setBursts(putNext);
-    expect(result.trail()[0].title).toContain("BUY CE 22,700");
+    const a = result.trail()[0];
+    expect(a.title).toBe("Put OI burst +91.0K in 1 min");
+    expect(a.title).not.toContain("BUY");
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.actionable).toBe(false);
   });
 
   test("disabled (EOD) never toasts", () => {
@@ -240,8 +252,10 @@ describe("useNiftyOiAlerts", () => {
     expect(result.trail()[0].metrics?.some((m) => m.label === "ENTRY")).toBe(false);
   });
 
-  test("a critical burst chirps and flashes the tab title", () => {
+  test("a critical directional burst gets no critical chirp, flash or banner", () => {
     const { result, setters } = useAlerts({  bursts: HISTORY  });
+    vi.mocked(playAlertSound).mockClear();
+    vi.mocked(flashAlertTitle).mockClear();
     setters.setBursts([
       ...HISTORY,
       {
@@ -252,9 +266,10 @@ describe("useNiftyOiAlerts", () => {
         actionable: true,
       },
     ]);
-    expect(playAlertSound).toHaveBeenCalledWith("critical");
-    expect(flashAlertTitle).toHaveBeenCalled();
-    expect(result.banners().length).toBeGreaterThan(0);
+    expect(playAlertSound).not.toHaveBeenCalledWith("critical");
+    expect(flashAlertTitle).not.toHaveBeenCalled();
+    expect(result.banners()).toEqual([]);
+    expect(result.trail()[0].actionable).toBe(false);
   });
 
   test("a watch burst uses the soft cue, never the critical chirp", () => {
@@ -333,12 +348,11 @@ describe("useNiftyOiAlerts", () => {
     expect(result.toasts()).toHaveLength(1);
   });
 
-  test("a burst's pre-computed backend signal is used when it agrees with the flow", () => {
+  test("a burst's pre-computed backend signal is ignored — no plan is shown", () => {
     const { result, setters } = useAlerts({  bursts: HISTORY  });
 
-    // The locally derived plan for this call-side burst is also PE, so the
-    // supplied signal is consistent with the flow read and must win verbatim
-    // (it carries the backend's own strike/entry).
+    // Even a supplied signal consistent with the flow read must not surface:
+    // directional bursts are informational only in the UI now.
     const supplied: OiSignal = {
       leg: "PE",
       strike: 22_700,
@@ -352,16 +366,21 @@ describe("useNiftyOiAlerts", () => {
     setters.setBursts([...HISTORY, { ...FRESH, signal: supplied }]);
 
     const a = result.trail()[0];
-    const entry = a.metrics?.find((m) => m.label === "ENTRY");
-    expect(entry?.value).toBe("999.99");
-    expect(a.title).toContain("BUY PE 22,700");
-    expect(a.detail).toContain("buy PE 22,700");
+    expect(a.metrics?.find((m) => m.label === "ENTRY")).toBeUndefined();
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.title).toBe("Call OI burst +61.0K in 1 min");
+    expect(a.title).not.toContain("BUY");
+    expect(a.detail).not.toContain("buy PE");
+    expect(a.detail).not.toContain("999");
+    expect(a.actionable).toBe(false);
   });
 
-  test("a backend plan that contradicts the flow verdict is re-derived", () => {
+  test("a backend plan that contradicts the flow verdict is dropped, flow wording kept", () => {
     // 2026-10-23 11:19 live alert: call unwind −2.55M, premChg −4.45,
     // flow=liquidation, bearish=true (longs sold out → PE) while the legacy
     // backend plan said CE. The banner read "LONGS LIQUIDATING → BUY CE".
+    // Directional bursts carry no plan now, so neither the backend's CE nor
+    // a re-derived PE is shown — only the factual flow wording remains.
     const { result, setters } = useAlerts({  bursts: HISTORY  });
     const contradictory: OiBurst = {
       ...FRESH,
@@ -386,17 +405,76 @@ describe("useNiftyOiAlerts", () => {
     setters.setBursts([...HISTORY, contradictory]);
 
     const a = result.trail()[0];
-    expect(a.title).toContain("BUY PE");
+    expect(a.title).toBe("Call OI burst -2.55M in 1 min");
     expect(a.title).not.toContain("BUY CE");
+    expect(a.title).not.toContain("BUY PE");
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.actionable).toBe(false);
     expect(a.detail).toContain("longs exiting");
     expect(a.detail).not.toContain("backend legacy plan");
+  });
+
+  test("critical directional burst with flow and a backend signal is informational only", () => {
+    vi.mocked(playAlertSound).mockClear();
+    vi.mocked(flashAlertTitle).mockClear();
+    const { result, setters } = renderEmptyAlerts();
+    const supplied: OiSignal = {
+      leg: "CE",
+      strike: 22_700,
+      entry: 185,
+      sl: 138.75,
+      target: 277.5,
+      qty: 65,
+      lots: 1,
+      basis: "backend plan — must not be shown",
+    };
+    setters.setBursts([
+      {
+        ...FRESH,
+        id: "info-critical-1",
+        side: "call",
+        flow: "writers",
+        delta: 1_480_000,
+        score: 14.8,
+        severity: "critical",
+        strike: 22_700,
+        signal: supplied,
+      },
+    ]);
+
+    expect(result.trail()).toHaveLength(1);
+    const a = result.trail()[0];
+    expect(a.severity).toBe("critical");
+    expect(a.actionable).toBe(false);
+    expect(a.title).not.toContain("BUY");
+    expect(a.title).not.toContain("SELL");
+    expect(a.title).toContain("Call OI burst");
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.metrics?.find((m) => m.label === "ΔOI")?.value).toBe("+1.48M");
+    expect(a.detail).toContain("writers adding");
+    expect(a.detail).toContain("22,700");
+    expect(a.detail).toContain("14.8× a normal minute");
+    expect(a.detail).not.toContain("backend plan");
+    expect(result.banners()).toEqual([]);
+    expect(playAlertSound).not.toHaveBeenCalledWith("critical");
+    expect(flashAlertTitle).not.toHaveBeenCalled();
   });
 });
 
 describe("useNiftyOiAlerts critical prominence", () => {
+  // Directional bursts are informational now and never banner, so these
+  // banner-machinery tests drive the remaining through-hook critical path:
+  // a `data_stale` system burst (non-trade type, mapped directly).
   function crit(id: string, t: string): OiBurst {
     const n = Number(id.replace(/\D/g, "")) || 0;
-    return { ...FRESH, id, t, severity: "critical" as const, strike: 22_500 + n * 50 };
+    return {
+      ...FRESH,
+      id,
+      t,
+      type: "data_stale",
+      severity: "critical" as const,
+      strike: 22_500 + n * 50,
+    };
   }
 
   test("critical toasts survive the normal 45s timer and last 90s", () => {
@@ -418,19 +496,20 @@ describe("useNiftyOiAlerts critical prominence", () => {
     expect(result.trail().length).toBeGreaterThan(0);
   });
 
-  test("banners fire only for critical bursts", () => {
+  test("directional bursts never banner; a critical system burst still does", () => {
     const { result, setters } = useAlerts({  bursts: HISTORY  });
-    expect(result.banners()).toHaveLength(1);
+    // Seeded directional criticals are informational: no banner.
+    expect(result.banners()).toHaveLength(0);
 
     const watch = HISTORY_PLUS.map((b) =>
       b.id === FRESH.id ? { ...b, severity: "watch" as const } : b,
     );
     setters.setBursts(watch);
     expect(result.toasts()).toHaveLength(1);
-    expect(result.banners()).toHaveLength(1);
+    expect(result.banners()).toHaveLength(0);
 
     setters.setBursts([...watch, crit("crit-2", "09:31")]);
-    expect(result.banners()).toHaveLength(2);
+    expect(result.banners()).toHaveLength(1);
     expect(result.banners()[0].id).toBe("crit-2");
     expect(result.banners().every((b) => b.severity === "critical")).toBe(true);
   });
@@ -454,7 +533,7 @@ describe("useNiftyOiAlerts critical prominence", () => {
   test("banners auto-dismiss after five minutes with fake timers", () => {
     vi.useFakeTimers();
     const { result, setters } = useAlerts({  bursts: HISTORY  });
-    setters.setBursts(HISTORY_PLUS);
+    setters.setBursts([...HISTORY, crit("crit-1", "09:30"), crit("crit-2", "09:31")]);
     expect(result.banners()).toHaveLength(2);
 
     {
@@ -478,13 +557,18 @@ setters.setBursts([...HISTORY, crit("crit-1", "09:30"), crit("crit-2", "09:31")]
 
   test("clearTrail and session switch clear banners too", () => {
     const { result, setters } = useAlerts({ bursts: HISTORY_PLUS, sessionKey: "live:nearest" });
-    expect(result.banners()).toHaveLength(2);
+    // Seeded directional criticals never banner; raise one via a critical push.
+    expect(result.banners()).toHaveLength(0);
+    result.pushToast(burstToAlert(crit("crit-x", "09:40")));
+    expect(result.banners()).toHaveLength(1);
 
     result.clearTrail();
     expect(result.banners()).toEqual([]);
 
     setters.setSessionKey("live:other");
-    expect(result.banners()).toHaveLength(2);
+    // Re-seeding the (informational) directional bursts raises no banner.
+    expect(result.banners()).toEqual([]);
+    expect(result.trail()).toHaveLength(HISTORY_PLUS.length);
   });
 
   test("pushToast of a critical also raises a banner; non-critical does not", () => {
@@ -497,7 +581,7 @@ setters.setBursts([...HISTORY, crit("crit-1", "09:30"), crit("crit-2", "09:31")]
     const critAlert = burstToAlert(crit("crit-x", "09:40"));
     result.pushToast(critAlert);
     expect(result.banners()[0].id).toBe("crit-x");
-    expect(result.banners()).toHaveLength(2);
+    expect(result.banners()).toHaveLength(1);
   });
 });
 
@@ -518,21 +602,22 @@ describe("useNiftyOiAlerts flow-aware direction", () => {
     };
   }
 
-  test("put unwind + covering threads into a BUY CE banner action", () => {
+  test("put unwind + covering stays informational with the flow wording", () => {
     const { result, setters } = renderEmptyAlerts();
 setters.setBursts([
       flowBurst({ flow: "covering", bearish: false, trend: "up", trend5m: "up" }),
     ]);
     expect(result.toasts()).toHaveLength(1);
-    expect(result.trail()[0].title).toContain("BUY CE 22,700");
-    expect(result.trail()[0].metrics?.find((m) => m.label === "ENTRY")?.value).toBe(
-      "22.00",
-    );
-    expect(result.banners()).toHaveLength(1);
-    expect(result.banners()[0].title).toContain("BUY CE 22,700");
+    const a = result.trail()[0];
+    expect(a.title).toBe("Put OI burst -1.48M in 1 min");
+    expect(a.title).not.toContain("BUY");
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.actionable).toBe(false);
+    expect(a.detail).toContain("shorts covering");
+    expect(result.banners()).toHaveLength(0);
   });
 
-  test("trend5m rescues a covering plan when the session trend lags", () => {
+  test("trend5m covering burst carries no plan either when the session trend lags", () => {
     const { result, setters } = renderEmptyAlerts();
 setters.setBursts([
       flowBurst({
@@ -543,10 +628,14 @@ setters.setBursts([
         trend5m: "up",
       }),
     ]);
-    expect(result.trail()[0].title).toContain("BUY CE 22,700");
+    const a = result.trail()[0];
+    expect(a.title).toBe("Put OI burst -1.48M in 1 min");
+    expect(a.title).not.toContain("BUY");
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.detail).toContain("shorts covering");
   });
 
-  test("liquidation + downtrend threads into a BUY PE action", () => {
+  test("liquidation + downtrend stays informational with the flow wording", () => {
     const { result, setters } = renderEmptyAlerts();
 setters.setBursts([
       flowBurst({
@@ -557,10 +646,12 @@ setters.setBursts([
         trend5m: "down",
       }),
     ]);
-    expect(result.trail()[0].title).toContain("BUY PE 22,700");
-    expect(result.trail()[0].metrics?.find((m) => m.label === "ENTRY")?.value).toBe(
-      "28.00",
-    );
+    const a = result.trail()[0];
+    expect(a.title).toBe("Put OI burst -1.48M in 1 min");
+    expect(a.title).not.toContain("BUY");
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.actionable).toBe(false);
+    expect(a.detail).toContain("longs exiting");
   });
 });
 
@@ -639,14 +730,17 @@ describe("useNiftyOiAlerts withheld plans", () => {
     expect(result.banners()).toHaveLength(0);
   });
 
-  test("an unlabelled legacy burst still carries a derived plan", () => {
+  test("an unlabelled legacy burst carries no plan either now", () => {
     const { result, setters } = renderEmptyAlerts();
     setters.setBursts([withheld()]);
 
     const a = result.trail()[0];
-    expect(a.title).toContain("BUY");
-    expect(a.metrics?.find((m) => m.label === "ENTRY")).toBeDefined();
-    expect(a.actionable).not.toBe(false);
+    expect(a.title).toBe("Call OI burst -1.48M in 1 min");
+    expect(a.title).not.toContain("BUY");
+    expect(a.title).not.toContain("unconfirmed");
+    expect(a.metrics?.find((m) => m.label === "ENTRY")).toBeUndefined();
+    expect(hasPlanMetric(a)).toBe(false);
+    expect(a.actionable).toBe(false);
   });
 
   test("withheld criticals never chirp or flash the tab title", () => {
@@ -744,5 +838,94 @@ describe("useNiftyOiAlerts non-trade wall and coil rows", () => {
     expect(a.metrics?.find((m) => m.label === "ΔOI")?.value).toBe("-1.48M");
     expect(hasPlan(a)).toBe(false);
     expect(a.actionable).toBe(false);
+  });
+});
+
+describe("useNiftyOiAlerts trail persistence", () => {
+  test("trail persists across remount with the same sessionKey", () => {
+    const first = useAlerts({ bursts: HISTORY, sessionKey: "live:persist-remount" });
+    const ids = first.result.trail().map((a) => a.id);
+    expect(ids.length).toBeGreaterThan(0);
+    cleanup();
+
+    const second = useAlerts({ bursts: [], sessionKey: "live:persist-remount" });
+    expect(second.result.trail().map((a) => a.id)).toEqual(ids);
+    // Toasts/banners are ephemeral: only the trail is restored.
+    expect(second.result.toasts()).toEqual([]);
+    expect(second.result.banners()).toEqual([]);
+  });
+
+  test("corrupt stored trail JSON is ignored and seeding still works", () => {
+    window.localStorage.setItem(oiStorageKey("live:corrupt"), "{not-json");
+    const { result } = useAlerts({ bursts: HISTORY, sessionKey: "live:corrupt" });
+    expect(result.trail()).toHaveLength(HISTORY.length);
+    cleanup();
+
+    // Valid JSON that is not an array is ignored too.
+    window.localStorage.setItem(oiStorageKey("live:corrupt-arr"), JSON.stringify({ nope: true }));
+    const second = useAlerts({ bursts: [], sessionKey: "live:corrupt-arr" });
+    expect(second.result.trail()).toEqual([]);
+  });
+
+  test("clearTrail removes the persisted trail", () => {
+    const key = oiStorageKey("live:persist-clear");
+    const { result } = useAlerts({ bursts: HISTORY, sessionKey: "live:persist-clear" });
+    expect(result.trail().length).toBeGreaterThan(0);
+    expect(window.localStorage.getItem(key)).not.toBeNull();
+
+    result.clearTrail();
+    expect(result.trail()).toEqual([]);
+    expect(window.localStorage.getItem(key)).toBeNull();
+    cleanup();
+
+    const remounted = useAlerts({ bursts: [], sessionKey: "live:persist-clear" });
+    expect(remounted.result.trail()).toEqual([]);
+  });
+
+  test("different sessionKeys restore their own trails", () => {
+    const a = useAlerts({ bursts: HISTORY, sessionKey: "live:persist-a" });
+    const aIds = a.result.trail().map((x) => x.id);
+    expect(aIds.length).toBeGreaterThan(0);
+    cleanup();
+
+    const b = useAlerts({ bursts: [], sessionKey: "live:persist-b" });
+    expect(b.result.trail()).toEqual([]);
+    cleanup();
+
+    const a2 = useAlerts({ bursts: [], sessionKey: "live:persist-a" });
+    expect(a2.result.trail().map((x) => x.id)).toEqual(aIds);
+  });
+});
+
+describe("useNiftyOiAlerts dated session keys", () => {
+  test("a dated live sessionKey restores only that IST date's stored rows and seeds only that date's bursts", () => {
+    const datedKey = "NIFTY:live:2026-11-18:nearest";
+    window.localStorage.setItem(
+      oiStorageKey(datedKey),
+      JSON.stringify([
+        { id: "stored-prev", ts: Date.parse("2026-11-17T10:00:00+05:30"), title: "prev day", severity: "watch" },
+        { id: "stored-today", ts: Date.parse("2026-11-18T10:00:00+05:30"), title: "today", severity: "watch" },
+      ]),
+    );
+    const prevBurst: OiBurst = {
+      ...FRESH,
+      id: "seed-prev",
+      t: "2026-11-17T09:40:00+05:30",
+      strike: 22_600,
+    };
+    const todayBurst: OiBurst = {
+      ...FRESH,
+      id: "seed-today",
+      t: "2026-11-18T09:50:00+05:30",
+      strike: 22_700,
+    };
+
+    const { result } = useAlerts({ bursts: [prevBurst, todayBurst], sessionKey: datedKey });
+
+    const ids = result.trail().map((a) => a.id);
+    expect(ids).toContain("stored-today");
+    expect(ids).toContain("seed-today");
+    expect(ids).not.toContain("stored-prev");
+    expect(ids).not.toContain("seed-prev");
   });
 });

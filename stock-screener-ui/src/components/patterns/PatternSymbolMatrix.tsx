@@ -7,6 +7,8 @@ import { TanStackTable } from "@/components/common/TanStackTable";
 import { NumCell } from "@/components/common";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { SymbolLink } from "@/components/common/SymbolLink";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
@@ -19,8 +21,10 @@ import {
   type MatrixCell,
   type PatternMatrixRow,
 } from "./symbolMatrix";
-import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore } from "./patternFormat";
+import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore, hitMissingCandles, isBaseHit } from "./patternFormat";
 import { changeTextTone, textToneChartColor } from "./patternTone";
+import { hasTag } from "./rowBadges";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternSymbolMatrixProps {
   rows: PatternMatrixRow[];
@@ -35,6 +39,7 @@ export interface PatternSymbolMatrixProps {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }
 
 const MAX_CHIPS = 8;
@@ -124,9 +129,18 @@ function NumText(props: {
   value: number | null | undefined;
   format: (value: number) => string;
   tone?: "success" | "error" | "dimmed" | "default";
+  testId?: string;
 }) {
   matrixStats.numTextRenders += 1;
-  return <NumCell value={props.value} format={props.format} tone={props.tone} fw={600} />;
+  return (
+    <NumCell
+      value={props.value}
+      format={props.format}
+      tone={props.tone}
+      fw={600}
+      testId={props.testId}
+    />
+  );
 }
 
 /**
@@ -140,6 +154,7 @@ function SymbolCell(props: {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }) {
   matrixStats.symbolCellRenders += 1;
   const row = () => props.row;
@@ -147,17 +162,21 @@ function SymbolCell(props: {
   return (
     <Box className="min-w-0">
       <Box className="flex min-w-0 items-center gap-[2px]">
+        <SymbolAvatar symbol={row().symbol} logo={symbolLogoUrl(row().symbol)} size={14} />
         <SymbolLink
           symbol={row().symbol}
           testId={`patterns-matrix-tv-${row().symbol}`}
           chartTestId={`patterns-matrix-chart-${row().symbol}`}
+          showOptions={hasTag(row().best, "F&O")}
           onOpen={props.onSymbolOpen}
+          onChartPrefetch={props.onChartPrefetch}
           onPreview={props.onSymbolPreview}
           onPreviewEnd={props.onSymbolPreviewEnd}
           showCopy
           size="xs"
           weight={700}
-          className="flex-1"
+          className="shrink-0"
+          textClassName="min-w-[36px]"
         />
         <Show when={canShowMembers()}>
           <MembersButton
@@ -166,6 +185,12 @@ function SymbolCell(props: {
             onShowMembers={props.onShowMembers}
             size={14}
             iconSize={11}
+          />
+        </Show>
+        <Show when={hitMissingCandles(row().best)}>
+          <ChartDataBadge
+            symbol={row().symbol}
+            data-testid={`patterns-matrix-no-chart-${row().symbol}`}
           />
         </Show>
       </Box>
@@ -328,7 +353,12 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         id: "symbol",
         header: "Symbol",
         accessorKey: "symbol",
-        size: 140,
+        // 228 = dense padding (12) + avatar/copy/chart/options (~72) + the
+        // 36px "No candles" marker + symbol text. At 192 a missing-candles
+        // row left "IRCON" clipped to "IRC…" because the symbol link itself
+        // could only shrink; long symbols such as RELIANCE still truncate
+        // through min-w-0.
+        size: 228,
         meta: { align: "left" },
         cell: (ctx) => (
           <SymbolCell
@@ -337,6 +367,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
             onSymbolPreview={props.onSymbolPreview}
             onSymbolPreviewEnd={props.onSymbolPreviewEnd}
             onSymbolOpen={props.onSymbolOpen}
+            onChartPrefetch={props.onChartPrefetch}
           />
         ),
       },
@@ -390,7 +421,18 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         accessorFn: (row) => row.best?.range_pos ?? null,
         size: 64,
         meta: { align: "right" },
-        cell: (ctx) => <NumText value={ctx.row.original.best?.range_pos} format={formatRangePos} />,
+        cell: (ctx) => {
+          const best = ctx.row.original.best;
+          return (
+            <NumText
+              // accessorFn stays numeric for sorting; only the rendered cell
+              // is gated because non-base rows have no meaningful range_pos.
+              value={isBaseHit(best) ? best?.range_pos : null}
+              format={formatRangePos}
+              testId={`patterns-matrix-pos-${ctx.row.original.symbol}`}
+            />
+          );
+        },
       },
       {
         id: "patterns",
@@ -429,13 +471,15 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
     <PatternScrollRegion
       testId="patterns-matrix-scroll-region"
       cueTestId="patterns-matrix-scroll-cue"
-      ariaLabel="Pattern matrix, scroll sideways for more columns"
+      ariaLabel="Pattern matrix, scroll vertically for more rows and sideways for more columns"
       stickyFirstColumn
+      vertical
     >
       <TanStackTable<PatternMatrixRow>
         data={visibleRows()}
         columns={columns()}
         dataTestId="patterns-symbol-matrix"
+        dense
         loading={props.loading}
         emptyMessage={props.emptyMessage ?? "No symbols match the current filters."}
         enableSorting

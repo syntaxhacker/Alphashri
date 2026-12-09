@@ -54,11 +54,30 @@ def match_sequence(
     )
     if not ordered:
         return []
-    latest = ordered[-1]
-    if current_only and latest.get("pattern_id") != steps[-1]:
-        return []
-    if max_bars_ago is not None and (latest.get("bars_ago") or 10**9) > max_bars_ago:
-        return []
+    # End-date tie pool: several hits may share the max end_date. Sorting
+    # is stable, so ``ordered[-1]`` alone would make the "latest" hit an
+    # accident of input order — any tied hit may be the current last step.
+    max_end = str(ordered[-1].get("end_date") or "")
+    tie_pool = [h for h in ordered if str(h.get("end_date") or "") == max_end]
+    if current_only:
+        current_pool = [h for h in tie_pool if h.get("pattern_id") == steps[-1]]
+        if not current_pool:
+            return []
+        latest = current_pool[-1]
+    else:
+        latest = ordered[-1]
+    if max_bars_ago is not None:
+        bars_ago = latest.get("bars_ago")
+        # ``bars_ago=0`` is a real age (formed on the latest bar), not
+        # missing: only None means unknown and fails the recency gate.
+        if bars_ago is None:
+            bars_ago = 10**9
+        try:
+            age = float(bars_ago)
+        except (TypeError, ValueError):
+            age = 10**9
+        if age > max_bars_ago:
+            return []
     allowed = set(step_statuses or [])
 
     chain: list[dict] = []
@@ -67,7 +86,7 @@ def match_sequence(
         step = steps[index]
         candidates = [h for h in ordered if h.get("pattern_id") == step]
         if index == len(steps) - 1 and current_only:
-            candidates = [h for h in candidates if h is ordered[-1]]
+            candidates = [h for h in tie_pool if h.get("pattern_id") == step]
         else:
             if allowed:
                 candidates = [h for h in candidates if str(h.get("status") or "") in allowed]

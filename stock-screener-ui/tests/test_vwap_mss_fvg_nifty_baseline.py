@@ -23,6 +23,8 @@ from scripts.research.vwap_mss_fvg import oos_yf, strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import india_context as IC  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import nifty_baseline as NB  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 RECORD_KEYS = {"id", "topic", "variant", "gate_result", "numbers", "artifact", "note"}
 NUMBER_KEYS = {
@@ -98,6 +100,7 @@ def _metrics(n: int = 31, mean: float = 0.2, sessions: int = 100) -> dict:
     }
 
 
+@pytest.mark.slow
 def test_constants_and_gate_text_are_verbatim():
     assert NB.ID == "W12" and NB.TOPIC == "nifty_baseline"
     assert NB.VARIANT == "mss5_next_open"
@@ -118,6 +121,7 @@ def test_constants_and_gate_text_are_verbatim():
         assert NB.GATE_TEXT in fh.read()
 
 
+@pytest.mark.slow
 def test_load_nifty_maps_contract_and_filters_session_clock(tmp_path):
     d = "2026-09-25"
     raw = pd.DataFrame({

@@ -1,0 +1,381 @@
+// @vitest-environment happy-dom
+import { describe, expect, test, beforeEach, vi } from "vitest";
+import { renderSolidHook } from "../test-utils/solidRenderHook";
+import { useImpliedMove, __clearImpliedMoveCache } from "./useImpliedMove";
+import * as optionsDock from "@/api/optionsDock";
+import { isMarketOpenNow } from "@/state/holidays";
+
+vi.mock("@/api/optionsDock");
+vi.mock("@/state/holidays");
+
+const mockFetchUnderlying = vi.mocked(optionsDock.fetchUnderlying);
+const mockFetchChain = vi.mocked(optionsDock.fetchChain);
+const mockIsMarketOpenNow = vi.mocked(isMarketOpenNow);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockIsMarketOpenNow.mockReturnValue(true);
+  __clearImpliedMoveCache();
+});
+
+describe("useImpliedMove", () => {
+  test("returns null when disabled (US market)", async () => {
+    const { result } = renderSolidHook(() =>
+      useImpliedMove(() => "HINDZINC", {
+        enabled: () => false,
+        refreshKey: () => 0,
+      }),
+    );
+
+    // Wait for effects to run
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(result.current.data()).toBeNull();
+    expect(mockFetchUnderlying).not.toHaveBeenCalled();
+  });
+
+  test("returns null for non-F&O symbol", async () => {
+    mockFetchUnderlying.mockResolvedValue({
+      symbol: "TCS",
+      exchange: "NSE",
+      fno: false,
+      instrumentKey: "",
+      spot: 3000,
+      expiries: [],
+      defaultExpiry: null,
+      marketState: "open",
+    });
+
+    const { result } = renderSolidHook(() =>
+      useImpliedMove(() => "TCS", {
+        enabled: () => true,
+        refreshKey: () => 0,
+      }),
+    );
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(result.current.data()).toBeNull();
+  });
+
+  test("returns null when underlying fetch throws not_fno", async () => {
+    mockFetchUnderlying.mockRejectedValue(new optionsDock.OptionDockError("not_fno", "No listed options", 404));
+
+    const { result } = renderSolidHook(() =>
+      useImpliedMove(() => "INVALID", {
+        enabled: () => true,
+        refreshKey: () => 0,
+      }),
+    );
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(result.current.data()).toBeNull();
+  });
+
+  test("computes implied move for valid F&O symbol", async () => {
+    mockFetchUnderlying.mockResolvedValue({
+      symbol: "HINDZINC",
+      exchange: "NSE",
+      fno: true,
+      instrumentKey: "NSE_EQ|HINDZINC",
+      spot: 546.55,
+      expiries: [{ date: "2026-12-29", weekly: false, dteDays: 10, lotSize: 3200, tickSize: 0.05 }],
+      defaultExpiry: "2026-12-29",
+      marketState: "open",
+    });
+
+    mockFetchChain.mockResolvedValue({
+      expiry: "2026-12-29",
+      spot: 546.55,
+      pcr: 1.2,
+      atmIv: 25,
+      spotChangePct: 0.5,
+      rows: [
+        { strike: 540, ce: { ltp: 15.5, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: 0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 15, ask: 16, instrumentKey: "" }, pe: { ltp: 10.2, oi: 800, prevOi: 700, volume: 400, iv: 24, delta: -0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 10, ask: 11, instrumentKey: "" } },
+        { strike: 550, ce: { ltp: 12.3, oi: 1200, prevOi: 1100, volume: 600, iv: 24, delta: 0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 12, ask: 13, instrumentKey: "" }, pe: { ltp: 13.5, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: -0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 13, ask: 14, instrumentKey: "" } },
+        { strike: 560, ce: { ltp: 8.1, oi: 800, prevOi: 700, volume: 300, iv: 23, delta: 0.3, gamma: 0.01, theta: -0.3, vega: 0.1, pop: 0.3, bid: 8, ask: 9, instrumentKey: "" }, pe: { ltp: 18.2, oi: 1200, prevOi: 1100, volume: 700, iv: 26, delta: -0.6, gamma: 0.01, theta: -0.6, vega: 0.1, pop: 0.6, bid: 18, ask: 19, instrumentKey: "" } },
+      ],
+      asOf: "2026-12-20T10:00:00Z",
+      levels: { spot: 546.55, step: 10, thin: false, callWall: null, putWall: null, callWalls: [], putWalls: [], maxPain: null, gex: { support: null, resistance: null, fuelUp: null, fuelDown: null, flip: null, regime: null, degraded: false } },
+    });
+
+    const { result } = renderSolidHook(() =>
+      useImpliedMove(() => "HINDZINC", {
+        enabled: () => true,
+        refreshKey: () => 0,
+      }),
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    const data = result.current.data();
+    expect(data).not.toBeNull();
+    expect(data?.symbol).toBe("HINDZINC");
+    expect(data?.expiry).toBe("2026-12-29");
+    expect(data?.dte).toBe(10);
+    expect(data?.spot).toBe(546.55);
+    expect(data?.atmStrike).toBe(550); // Snapped to step 10
+    expect(data?.ceLtp).toBe(12.3);
+    expect(data?.peLtp).toBe(13.5);
+    expect(data?.straddle).toBe(25.8);
+    expect(data?.pct).toBeCloseTo(4.72, 1);
+    expect(data?.pts).toBe(25.8);
+    expect(data?.upper).toBeCloseTo(572.35, 1);
+    expect(data?.lower).toBeCloseTo(520.75, 1);
+    expect(data?.asOf).toBe("2026-12-20T10:00:00Z");
+    expect(data?.stale).toBe(false);
+  });
+
+  test("caches result and reuses on subsequent calls", async () => {
+    mockFetchUnderlying.mockResolvedValue({
+      symbol: "HINDZINC",
+      exchange: "NSE",
+      fno: true,
+      instrumentKey: "NSE_EQ|HINDZINC",
+      spot: 546.55,
+      expiries: [{ date: "2026-12-29", weekly: false, dteDays: 10, lotSize: 3200, tickSize: 0.05 }],
+      defaultExpiry: "2026-12-29",
+      marketState: "open",
+    });
+
+    mockFetchChain.mockResolvedValue({
+      expiry: "2026-12-29",
+      spot: 546.55,
+      pcr: 1.2,
+      atmIv: 25,
+      spotChangePct: 0.5,
+      rows: [
+        { strike: 550, ce: { ltp: 12.3, oi: 1200, prevOi: 1100, volume: 600, iv: 24, delta: 0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 12, ask: 13, instrumentKey: "" }, pe: { ltp: 13.5, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: -0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 13, ask: 14, instrumentKey: "" } },
+      ],
+      asOf: "2026-12-20T10:00:00Z",
+      levels: { spot: 546.55, step: 10, thin: false, callWall: null, putWall: null, callWalls: [], putWalls: [], maxPain: null, gex: { support: null, resistance: null, fuelUp: null, fuelDown: null, flip: null, regime: null, degraded: false } },
+    });
+
+    const { result: _result, rerender } = renderSolidHook(
+      ({ symbol }) => useImpliedMove(() => symbol, { enabled: () => true, refreshKey: () => 0 }),
+      { initialProps: { symbol: "HINDZINC" } },
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(mockFetchUnderlying).toHaveBeenCalledTimes(1);
+    expect(mockFetchChain).toHaveBeenCalledTimes(1);
+
+    // Rerender with same symbol - should use cache
+    rerender({ symbol: "HINDZINC" });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(mockFetchUnderlying).toHaveBeenCalledTimes(1);
+    expect(mockFetchChain).toHaveBeenCalledTimes(1);
+  });
+
+  test("forces refresh when refreshKey changes during market hours", async () => {
+    mockFetchUnderlying.mockResolvedValue({
+      symbol: "HINDZINC",
+      exchange: "NSE",
+      fno: true,
+      instrumentKey: "NSE_EQ|HINDZINC",
+      spot: 546.55,
+      expiries: [{ date: "2026-12-29", weekly: false, dteDays: 10, lotSize: 3200, tickSize: 0.05 }],
+      defaultExpiry: "2026-12-29",
+      marketState: "open",
+    });
+
+    let chainCallCount = 0;
+    mockFetchChain.mockImplementation(async () => {
+      chainCallCount++;
+      return {
+        expiry: "2026-12-29",
+        spot: 546.55,
+        pcr: 1.2,
+        atmIv: 25,
+        spotChangePct: 0.5,
+        rows: [
+          { strike: 550, ce: { ltp: 12.3, oi: 1200, prevOi: 1100, volume: 600, iv: 24, delta: 0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 12, ask: 13, instrumentKey: "" }, pe: { ltp: 13.5, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: -0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 13, ask: 14, instrumentKey: "" } },
+        ],
+        asOf: `2026-12-20T10:00:00Z`,
+        levels: { spot: 546.55, step: 10, thin: false, callWall: null, putWall: null, callWalls: [], putWalls: [], maxPain: null, gex: { support: null, resistance: null, fuelUp: null, fuelDown: null, flip: null, regime: null, degraded: false } },
+      };
+    });
+
+    let refreshKey = 0;
+    const { result: _result, rerender } = renderSolidHook(
+      () => useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => refreshKey }),
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(chainCallCount).toBe(1);
+
+    // Increment refreshKey - should force refresh
+    refreshKey = 1;
+    rerender();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(chainCallCount).toBe(2);
+  });
+
+  test("does not force refresh when market is closed", async () => {
+    mockIsMarketOpenNow.mockReturnValue(false);
+
+    mockFetchUnderlying.mockResolvedValue({
+      symbol: "HINDZINC",
+      exchange: "NSE",
+      fno: true,
+      instrumentKey: "NSE_EQ|HINDZINC",
+      spot: 546.55,
+      expiries: [{ date: "2026-12-29", weekly: false, dteDays: 10, lotSize: 3200, tickSize: 0.05 }],
+      defaultExpiry: "2026-12-29",
+      marketState: "closed",
+    });
+
+    let chainCallCount = 0;
+    mockFetchChain.mockImplementation(async () => {
+      chainCallCount++;
+      return {
+        expiry: "2026-12-29",
+        spot: 546.55,
+        pcr: 1.2,
+        atmIv: 25,
+        spotChangePct: 0.5,
+        rows: [
+          { strike: 550, ce: { ltp: 12.3, oi: 1200, prevOi: 1100, volume: 600, iv: 24, delta: 0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 12, ask: 13, instrumentKey: "" }, pe: { ltp: 13.5, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: -0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 13, ask: 14, instrumentKey: "" } },
+        ],
+        asOf: "2026-12-20T10:00:00Z",
+        levels: { spot: 546.55, step: 10, thin: false, callWall: null, putWall: null, callWalls: [], putWalls: [], maxPain: null, gex: { support: null, resistance: null, fuelUp: null, fuelDown: null, flip: null, regime: null, degraded: false } },
+      };
+    });
+
+    let refreshKey = 0;
+    const { result: _result, rerender } = renderSolidHook(
+      () => useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => refreshKey }),
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(chainCallCount).toBe(1);
+
+    // Increment refreshKey - should NOT force refresh when market closed
+    refreshKey = 1;
+    rerender();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(chainCallCount).toBe(1); // Still 1, cache reused
+  });
+
+  test("snaps to nearest step and finds both-sided row", async () => {
+    mockFetchUnderlying.mockResolvedValue({
+      symbol: "HINDZINC",
+      exchange: "NSE",
+      fno: true,
+      instrumentKey: "NSE_EQ|HINDZINC",
+      spot: 546.55,
+      expiries: [{ date: "2026-12-29", weekly: false, dteDays: 10, lotSize: 3200, tickSize: 0.05 }],
+      defaultExpiry: "2026-12-29",
+      marketState: "open",
+    });
+
+    // Spot 546.55, step 10 -> snapped to 550
+    // 550 has both CE and PE LTP > 0
+    mockFetchChain.mockResolvedValue({
+      expiry: "2026-12-29",
+      spot: 546.55,
+      pcr: 1.2,
+      atmIv: 25,
+      spotChangePct: 0.5,
+      rows: [
+        { strike: 540, ce: { ltp: 0, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: 0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 15, ask: 16, instrumentKey: "" }, pe: { ltp: 10.2, oi: 800, prevOi: 700, volume: 400, iv: 24, delta: -0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 10, ask: 11, instrumentKey: "" } },
+        { strike: 550, ce: { ltp: 12.3, oi: 1200, prevOi: 1100, volume: 600, iv: 24, delta: 0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 12, ask: 13, instrumentKey: "" }, pe: { ltp: 13.5, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: -0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 13, ask: 14, instrumentKey: "" } },
+        { strike: 560, ce: { ltp: 8.1, oi: 800, prevOi: 700, volume: 300, iv: 23, delta: 0.3, gamma: 0.01, theta: -0.3, vega: 0.1, pop: 0.3, bid: 8, ask: 9, instrumentKey: "" }, pe: { ltp: 0, oi: 1200, prevOi: 1100, volume: 700, iv: 26, delta: -0.6, gamma: 0.01, theta: -0.6, vega: 0.1, pop: 0.6, bid: 18, ask: 19, instrumentKey: "" } },
+      ],
+      asOf: "2026-12-20T10:00:00Z",
+      levels: { spot: 546.55, step: 10, thin: false, callWall: null, putWall: null, callWalls: [], putWalls: [], maxPain: null, gex: { support: null, resistance: null, fuelUp: null, fuelDown: null, flip: null, regime: null, degraded: false } },
+    });
+
+    const { result } = renderSolidHook(() =>
+      useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => 0 }),
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    const data = result.current.data();
+    expect(data?.atmStrike).toBe(550);
+    expect(data?.ceLtp).toBe(12.3);
+    expect(data?.peLtp).toBe(13.5);
+  });
+
+  test("falls back to nearest both-sided row when snapped strike has no both-sided quote", async () => {
+    mockFetchUnderlying.mockResolvedValue({
+      symbol: "HINDZINC",
+      exchange: "NSE",
+      fno: true,
+      instrumentKey: "NSE_EQ|HINDZINC",
+      spot: 546.55,
+      expiries: [{ date: "2026-12-29", weekly: false, dteDays: 10, lotSize: 3200, tickSize: 0.05 }],
+      defaultExpiry: "2026-12-29",
+      marketState: "open",
+    });
+
+    // Snapped to 550 but 550 has no PE LTP
+    // Should fall back to 540 which has both
+    mockFetchChain.mockResolvedValue({
+      expiry: "2026-12-29",
+      spot: 546.55,
+      pcr: 1.2,
+      atmIv: 25,
+      spotChangePct: 0.5,
+      rows: [
+        { strike: 540, ce: { ltp: 15.5, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: 0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 15, ask: 16, instrumentKey: "" }, pe: { ltp: 10.2, oi: 800, prevOi: 700, volume: 400, iv: 24, delta: -0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 10, ask: 11, instrumentKey: "" } },
+        { strike: 550, ce: { ltp: 12.3, oi: 1200, prevOi: 1100, volume: 600, iv: 24, delta: 0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 12, ask: 13, instrumentKey: "" }, pe: { ltp: 0, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: -0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 13, ask: 14, instrumentKey: "" } },
+      ],
+      asOf: "2026-12-20T10:00:00Z",
+      levels: { spot: 546.55, step: 10, thin: false, callWall: null, putWall: null, callWalls: [], putWalls: [], maxPain: null, gex: { support: null, resistance: null, fuelUp: null, fuelDown: null, flip: null, regime: null, degraded: false } },
+    });
+
+    const { result } = renderSolidHook(() =>
+      useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => 0 }),
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    const data = result.current.data();
+    expect(data?.atmStrike).toBe(540); // Falls back to nearest both-sided
+    expect(data?.ceLtp).toBe(15.5);
+    expect(data?.peLtp).toBe(10.2);
+  });
+
+  test("returns null when no both-sided row exists", async () => {
+    mockFetchUnderlying.mockResolvedValue({
+      symbol: "HINDZINC",
+      exchange: "NSE",
+      fno: true,
+      instrumentKey: "NSE_EQ|HINDZINC",
+      spot: 546.55,
+      expiries: [{ date: "2026-12-29", weekly: false, dteDays: 10, lotSize: 3200, tickSize: 0.05 }],
+      defaultExpiry: "2026-12-29",
+      marketState: "open",
+    });
+
+    mockFetchChain.mockResolvedValue({
+      expiry: "2026-12-29",
+      spot: 546.55,
+      pcr: 1.2,
+      atmIv: 25,
+      spotChangePct: 0.5,
+      rows: [
+        { strike: 550, ce: { ltp: 12.3, oi: 1200, prevOi: 1100, volume: 600, iv: 24, delta: 0.4, gamma: 0.01, theta: -0.4, vega: 0.1, pop: 0.4, bid: 12, ask: 13, instrumentKey: "" }, pe: { ltp: 0, oi: 1000, prevOi: 900, volume: 500, iv: 25, delta: -0.5, gamma: 0.01, theta: -0.5, vega: 0.1, pop: 0.5, bid: 13, ask: 14, instrumentKey: "" } },
+      ],
+      asOf: "2026-12-20T10:00:00Z",
+      levels: { spot: 546.55, step: 10, thin: false, callWall: null, putWall: null, callWalls: [], putWalls: [], maxPain: null, gex: { support: null, resistance: null, fuelUp: null, fuelDown: null, flip: null, regime: null, degraded: false } },
+    });
+
+    const { result } = renderSolidHook(() =>
+      useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => 0 }),
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(result.current.data()).toBeNull();
+  });
+});

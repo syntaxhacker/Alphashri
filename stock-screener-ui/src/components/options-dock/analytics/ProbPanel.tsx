@@ -53,19 +53,37 @@ function signedRupees(value: number): string {
   return `${sign}₹${Math.round(Math.abs(value)).toLocaleString("en-IN")}`;
 }
 
-/** The compact P&L ladder under the canvas: one scrollable line, five rungs. */
+/** The compact P&L ladder under the canvas: five rungs as five cells with
+ *  the shock label over its amount. One run-on sentence wrapped mid-rung at
+ *  390px (and read as a single line at 1600px), so each rung is now its own
+ *  bordered column; a too-narrow amount truncates with its full text as title. */
 function ScenarioRow(props: { scenarios: ProfitScenario[] }) {
   return (
     <Box
-      className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-t border-fin-border px-2 py-1"
+      className="grid grid-cols-5 shrink-0 border-t border-fin-border"
       data-testid="prob-scenarios"
     >
       <For each={props.scenarios}>
         {(scenario, index) => (
-          <>
+          <Box
+            className={`flex min-w-0 flex-col px-1 py-1${
+              index() > 0 ? " border-l border-fin-border" : ""
+            }`}
+            data-testid={`prob-scenario-${index()}`}
+            title={`${scenario.label} ${signedRupees(scenario.pnl)}`}
+          >
             <Text
               size="xs"
-              className="font-mono tabular-nums"
+              c="dimmed"
+              className="truncate"
+              style={{ "font-size": `${typeSize("micro")}px` }}
+            >
+              {scenario.label}
+            </Text>
+            <Text
+              size="xs"
+              fw={700}
+              className="truncate font-mono tabular-nums"
               style={{
                 "font-size": `${typeSize("micro")}px`,
                 color:
@@ -73,16 +91,10 @@ function ScenarioRow(props: { scenarios: ProfitScenario[] }) {
                     ? "var(--color-fin-positive)"
                     : "var(--color-fin-negative)",
               }}
-              data-testid={`prob-scenario-${index()}`}
             >
-              {scenario.label} {signedRupees(scenario.pnl)}
+              {signedRupees(scenario.pnl)}
             </Text>
-            {index() < props.scenarios.length - 1 ? (
-              <Text size="xs" c="dimmed" style={{ "font-size": `${typeSize("micro")}px` }}>
-                ·
-              </Text>
-            ) : null}
-          </>
+          </Box>
         )}
       </For>
     </Box>
@@ -119,6 +131,7 @@ function ProbMetric(props: {
         size="xs"
         fw={700}
         className="truncate font-mono tabular-nums"
+        title={props.value}
         style={{
           "font-size": `${typeSize("micro")}px`,
           "line-height": "1.2",
@@ -135,19 +148,25 @@ function ProbMetric(props: {
 function ProbFooter(props: { metrics: AnalyticsMetricVM[]; testId?: string }) {
   return (
     <Box
-      className="flex h-[24px] shrink-0 items-stretch border-t border-fin-border"
+      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border sm:min-h-[28px] sm:flex-nowrap"
       data-testid={props.testId ?? "prob-footer"}
     >
       <For each={props.metrics}>
         {(metric, index) => (
-          <ProbMetric
-            label={metric.label}
-            value={metric.value}
-            testId={metric.testId ?? `prob-metric-${index() + 1}`}
-            tone={metric.tone}
-            bordered={index() > 0}
-            hint={METRIC_HINTS[metric.testId ?? ""]}
-          />
+          <Box
+            className={`flex w-1/2 min-w-0 sm:w-auto sm:flex-1${
+              index() >= 2 ? " border-t border-fin-border sm:border-t-0" : ""
+            }`}
+          >
+            <ProbMetric
+              label={metric.label}
+              value={metric.value}
+              testId={metric.testId ?? `prob-metric-${index() + 1}`}
+              tone={metric.tone}
+              bordered={index() > 0}
+              hint={METRIC_HINTS[metric.testId ?? ""]}
+            />
+          </Box>
         )}
       </For>
     </Box>
@@ -218,7 +237,7 @@ export function ProbPanel(props: {
         testId: "prob-metric-density",
       },
       {
-        label: "POP",
+        label: skewAvailable ? "POP · FLAT / SKEW" : "POP",
         value: popValue,
         testId: "prob-metric-pop",
       },

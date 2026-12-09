@@ -1,15 +1,20 @@
 import type { JSX } from "solid-js";
 import { Show, For } from "solid-js";
 import { NEGATIVE, POSITIVE, TEXT_MUTED } from "@/ui/palette";
-import { Box, Button, Text, typeSize } from "@/ui";
+import { ActionIcon, Box, Button, CopyButton, Text, typeSize } from "@/ui";
+import { IconCheck, IconCopy } from "../common/Icons";
 import { IconUsers } from "../screener/icons";
 import { SymbolLink } from "../common/SymbolLink";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { useSymbolDock } from "../common/symbolDockContext";
 import type { RotationPeriod, RotationRow } from "../../types/rotation";
 import { getPnLTextColor } from "../../utils/ui-helpers";
-import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
+import { formatSectorPercentage as formatPercentage, clickOnSpace } from "./sectorUtils";
 import { formatReturn, returnTone } from "./rotation/returnVisuals";
 import { ROTATION_STATUS_LABELS, ROTATION_STATUS_COLORS_PANEL } from "./rotationStatus";
+import { displaySymbol } from "@/config/tvSymbols";
+import { chartHrefForSymbol } from "../common/symbolDockContext";
 
 const PERIODS: RotationPeriod[] = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"];
 
@@ -26,7 +31,12 @@ function returnColor(value: number): string {
   return value > 0 ? POSITIVE : NEGATIVE;
 }
 
-
+// Decorated feed symbols (NSE:RELIANCE, BRK.B) need a canonical chart href;
+// plain tickers render through the shared dock button.
+function needsCanonicalLink(symbol: string): boolean {
+  const raw = String(symbol ?? "").trim();
+  return displaySymbol(raw) !== raw || raw.includes(".");
+}
 
 function SectionLabel(props: { children: JSX.Element }) {
   return (
@@ -208,18 +218,57 @@ export function RotationDetail(props: RotationDetailProps) {
                 <Box
                   className="flex min-w-0 items-center gap-1.5"
                 >
-                  <SymbolLink
-                    symbol={mover.symbol}
-                    inAppText
-                    tvLink={false}
-                    showChart={false}
-                    showOptions={false}
-                    size="xs"
-                    weight={600}
-                    testId={`rotation-mover-${mover.symbol}`}
-                    onTextClick={(sym) => openSymbol(sym)}
-                    className="min-w-0 flex-1"
-                  />
+                  {needsCanonicalLink(mover.symbol) ? (
+                    <Box className="flex min-w-0 items-center gap-[2px]">
+                      <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />
+                      <Box
+                        component="a"
+                        href={chartHrefForSymbol(mover.symbol, props.market)}
+                        data-testid={`rotation-mover-${mover.symbol}`}
+                        onKeyDown={clickOnSpace}
+                        className="min-w-0 text-fin-text no-underline hover:text-fin-primary hover:underline"
+                      >
+                        <Text truncate className="text-ui-micro font-semibold">
+                          {displaySymbol(mover.symbol)}
+                        </Text>
+                      </Box>
+                      <CopyButton value={displaySymbol(mover.symbol)}>
+                        {({ copied, copy }) => (
+                          <ActionIcon
+                            variant="subtle"
+                            color={copied ? "info" : "secondary"}
+                            size="xs"
+                            style={{ width: "16px", height: "16px", "min-height": "16px", padding: "0px" }}
+                            onClick={(event: MouseEvent) => {
+                              event.stopPropagation();
+                              copy();
+                            }}
+                            aria-label={`Copy ${displaySymbol(mover.symbol)}`}
+                            data-testid={`copy-symbol-${displaySymbol(mover.symbol)}`}
+                          >
+                            {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                          </ActionIcon>
+                        )}
+                      </CopyButton>
+                    </Box>
+                  ) : (
+                    <Box className="flex min-w-0 items-center gap-[2px]">
+                      <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />
+                      <SymbolLink
+                        symbol={mover.symbol}
+                      inAppText
+                      tvLink={false}
+                      showChart={false}
+                      showOptions={false}
+                      showCopy
+                      size="xs"
+                      weight={600}
+                      testId={`rotation-mover-${mover.symbol}`}
+                      onTextClick={(sym) => openSymbol(sym)}
+                      className="min-w-0 flex-1"
+                    />
+                    </Box>
+                  )}
                   <Box className="flex-1" />
                   <Text
                     c={getPnLTextColor(mover.change)}

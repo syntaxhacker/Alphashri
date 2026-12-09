@@ -121,7 +121,7 @@ describe("ReportWorkspace grid", () => {
     // The shell owns the single phone order slot for the chart; a local order
     // here would tie with the shell rule and re-open the old preview ambiguity.
     expect(grid.className).not.toContain("max-[600px]:order-");
-    expect(grid.className).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,156px)]!");
+    expect(grid.className).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,199px)]!");
     // Grid children and their testids are unchanged by the reorder.
     expect(Array.from(grid.children)[1]).toBe(screen.getByTestId("nifty-side-col"));
     expect(screen.getByTestId("oi-chain-stub")).toBeInTheDocument();
@@ -149,7 +149,30 @@ describe("ReportWorkspace grid", () => {
     expect(chainSlot.className).toContain("shrink-0");
     expect(chainSlot.className).not.toContain("flex-auto");
     expect(heatSlot.className).toContain("flex-auto");
-    expect(heatSlot.className).toContain("min-h-0");
+    // Column budget at 1600×1000 (549px): tabs 32 + chain ≤248 + top-moving
+    // 111 + heatmap ≥142 = 533px, with the 16px slack going to the flex-auto
+    // heatmap slot. The child cap overrides the panel's inline 360px
+    // max-height so its own internal scroll + cue work inside 248px.
+    expect(chainSlot.className).toContain("max-h-[248px]");
+    expect(chainSlot.className).toContain("[&>*]:max-h-[248px]!");
+    // The heatmap floor fits the toggle row + legend/readout + the canvas
+    // SVG (40px minimum) inside the slot, so the canvas lands fully
+    // in-frame instead of overflowing the column bottom (verifier: the
+    // canvas is bottom-anchored to its SVG box, which sits below the
+    // legend/readout block inside the heatmap root).
+    expect(heatSlot.className).toContain("min-h-[142px]");
+
+    // Slot order and the top-moving cap: chain → top-moving (≤128px,
+    // clipped rather than pushing the heatmap out) → heatmap.
+    const topMovingSlot = side.querySelector('[data-side-slot="top-moving"]') as HTMLElement;
+    expect(topMovingSlot).not.toBeNull();
+    expect(topMovingSlot.className).toContain("max-h-[128px]");
+    expect(topMovingSlot.className).toContain("overflow-hidden");
+    expect(
+      Array.from(side.querySelectorAll("[data-side-slot]")).map((el) =>
+        el.getAttribute("data-side-slot"),
+      ),
+    ).toEqual(["chain", "top-moving", "heatmap"]);
 
     // One instance of every side testid: the secondary does not duplicate the
     // chain or the tab controls.

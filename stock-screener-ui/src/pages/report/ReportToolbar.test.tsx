@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import {
@@ -26,6 +27,8 @@ import {
   TOOLBAR_PRIMARY_HEIGHT,
   TOOLBAR_SECONDARY_CLASS,
   TOOLBAR_SECONDARY_HEIGHT,
+  TOOLBAR_PHONE_CHROME_HEIGHT,
+  TOOLBAR_STATE_GROUP_CLASS,
   TOOLBAR_STRIP_CLASS,
   toolbarStatusLabel,
 } from "./ReportToolbar";
@@ -35,6 +38,9 @@ const harness = vi.hoisted(() => ({ store: {} as Record<string, unknown> }));
 vi.mock("./ReportContext", () => ({ useNiftyReport: () => harness.store }));
 vi.mock("./NiftyPositionsDrawer", () => ({ NiftyPositionsDrawer: () => null }));
 vi.mock("./NiftyDeskGuide", () => ({ NiftyDeskGuide: () => null }));
+vi.mock("./ReportAlertPanel", () => ({
+  ReportAlertPanel: () => <div data-testid="report-alert-panel-stub" />,
+}));
 vi.mock("./NiftyReplayBar", () => ({
   NiftyReplayBar: () => <div data-testid="nifty-replay-bar" />,
 }));
@@ -99,6 +105,23 @@ describe("ReportToolbar freshness indicators", () => {
         effectiveBursts: () => [],
         refresh: () => {},
         snapshot: () => Promise.resolve(),
+      },
+      alerts: {
+        armingTrail: () => [],
+        trail: () => [],
+        displayedTrail: () => [],
+        soundMuted: () => false,
+        toggleSound: () => {},
+        criticalOnly: () => false,
+        toggleCriticalOnly: () => {},
+        clearTrail: () => {},
+    preMoveAlert: () => null,
+    clearPreMoveAlert: () => {},
+    blast: () => null,
+    dismissBlast: () => {},
+        clearArmingTrail: () => {},
+        alertsPanelOpen: () => false,
+        setAlertsPanelOpen: () => {},
       },
       replay: { replay: () => null, index: () => 0 },
     };
@@ -247,7 +270,7 @@ describe("ReportToolbar freshness indicators", () => {
       "nifty-index-toggle": ["NIFTY", "SENSEX", "RELIANCE"],
       "nifty-mode-toggle": ["Live", "EOD"],
       "nifty-view-toggle": ["Chart", "Depth"],
-      "nifty-desk-toggle": ["DESK", "RESEARCH"],
+      "nifty-desk-toggle": ["DESK"],
     };
     for (const [testid, options] of Object.entries(toggles)) {
       const buttons = [...screen.getByTestId(testid).querySelectorAll("button")] as HTMLButtonElement[];
@@ -280,10 +303,10 @@ describe("ReportToolbar freshness indicators", () => {
     expect(liveButton()).not.toHaveAttribute("title");
     expect(screen.getByTestId("toolbar-group-mode")).toHaveAttribute(
       "aria-label",
-      "Live or EOD, chart or depth, desk or research",
+      "Live or EOD, chart or depth, desk",
     );
     expect(modeSegmentLabel(false)).toBe("Live");
-    expect(modeGroupAriaLabel(false)).toBe("Live or EOD, chart or depth, desk or research");
+    expect(modeGroupAriaLabel(false)).toBe("Live or EOD, chart or depth, desk");
 
     cleanup();
     (harness.store.data as any).report = () => ({
@@ -300,7 +323,7 @@ describe("ReportToolbar freshness indicators", () => {
     expect(labels()).toEqual(["Close", "EOD"]);
     expect(screen.getByTestId("toolbar-group-mode")).toHaveAttribute(
       "aria-label",
-      "Close or EOD, chart or depth, desk or research",
+      "Close or EOD, chart or depth, desk",
     );
     await waitFor(() =>
       expect(liveButton()).toHaveAttribute("title", MODE_CLOSED_TOOLTIP),
@@ -309,7 +332,7 @@ describe("ReportToolbar freshness indicators", () => {
     fireEvent.click(liveButton());
     expect(handleModeChange).toHaveBeenCalledWith("live");
     expect(modeSegmentLabel(true)).toBe("Close");
-    expect(modeGroupAriaLabel(true)).toBe("Close or EOD, chart or depth, desk or research");
+    expect(modeGroupAriaLabel(true)).toBe("Close or EOD, chart or depth, desk");
   });
 
   test("the header is two deliberate bands at 390 and one dense row at 1600", () => {
@@ -329,8 +352,11 @@ describe("ReportToolbar freshness indicators", () => {
     expect(toolbar.className).toContain("flex-wrap");
     expect(toolbar.className).toContain("min-[1200px]:flex-nowrap");
 
-    // At 390 each band owns its full width; from 1200 both go inline (w-auto).
+    // At 390 the strip keeps the first line and actions wrap below it; from
+    // 1200 both go inline (w-auto).
     expect(TOOLBAR_PRIMARY_CLASS).toContain("w-full");
+    expect(TOOLBAR_PRIMARY_CLASS).toContain("max-[600px]:flex-wrap");
+    expect(TOOLBAR_PRIMARY_CLASS).toContain("max-[600px]:h-auto");
     expect(TOOLBAR_PRIMARY_CLASS).toContain("min-[1200px]:w-auto");
     expect(TOOLBAR_PRIMARY_CLASS).toContain("min-[1200px]:flex-1");
     expect(TOOLBAR_SECONDARY_CLASS).toContain("w-full");
@@ -374,6 +400,9 @@ describe("ReportToolbar freshness indicators", () => {
       expect(cluster.getAttribute("role"), clusterId).toBe("group");
       expect(cluster.getAttribute("aria-label"), clusterId).toBeTruthy();
       expect(screen.getByTestId(`${clusterId}-label`), `${clusterId} caption`).toHaveTextContent(label);
+      // The visible caption may be masked by the scroll edge; the full label
+      // always survives in its title.
+      expect(screen.getByTestId(`${clusterId}-label`), `${clusterId} title`).toHaveAttribute("title", label);
       expect(cluster.className, clusterId).toContain("flex-col");
       expect(cluster.contains(screen.getByTestId(controlId)), controlId).toBe(true);
     }
@@ -403,7 +432,12 @@ describe("ReportToolbar freshness indicators", () => {
       const toggle = screen.getByTestId(id);
       expect(toggle.className, id).toContain("[aria-pressed='true']");
       expect(toggle.querySelectorAll('button[aria-pressed="true"]'), id).toHaveLength(1);
-      expect(toggle.querySelectorAll('button[aria-pressed="false"]').length, id).toBeGreaterThan(0);
+      // Desk is now a single always-pressed option, so unpressed = total - 1; for
+      // the multi-option toggles that resolves to exactly one unpressed button.
+      expect(
+        toggle.querySelectorAll('button[aria-pressed="false"]').length,
+        id,
+      ).toBe(toggle.querySelectorAll("button").length - 1);
       const buttons = [...toggle.querySelectorAll("button")];
       for (const button of buttons) {
         expect(button.tagName).toBe("BUTTON");
@@ -459,7 +493,7 @@ describe("ReportToolbar freshness indicators", () => {
     expect(strip.className).toContain(TOOLBAR_STRIP_CLASS);
     expect(TOOLBAR_STRIP_CLASS).toMatch(/(^|\s)flex-nowrap(\s|$)/);
     expect(TOOLBAR_STRIP_CLASS).toContain("overflow-x-auto");
-    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-visible");
+    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-x-auto");
     expect(strip.parentElement?.contains(screen.getByTestId("toolbar-strip-fade"))).toBe(true);
 
     // The cue is reachable by keyboard, has an accessible name, and disappears
@@ -573,6 +607,45 @@ describe("ReportToolbar freshness indicators", () => {
     expect(screen.getAllByTestId("nifty-data-freshness")).toHaveLength(1);
   });
 
+  test("the alerts button toggles the side panel and badges the combined count", () => {
+    const open = createSignal(false);
+    const left = createSignal(2);
+    const setAlertsPanelOpen = vi.fn((next: boolean) => open[1](next));
+    const alerts = harness.store.alerts as Record<string, unknown>;
+    alerts.alertsPanelOpen = () => open[0]();
+    alerts.setAlertsPanelOpen = setAlertsPanelOpen;
+    alerts.armingTrail = () => (left[0]() > 0 ? [{ id: "a", t: 1, score: 3, max: 11, reasons: ["puts sold"] }] : []);
+    alerts.trail = () => (left[0]() > 1 ? [{ id: "b" }] : []);
+
+    render(() => (
+      <UIProvider>
+        <ReportToolbar />
+      </UIProvider>
+    ));
+
+    const button = screen.getByTestId("nifty-alerts-button");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button.textContent).toContain("ALERTS");
+    expect(screen.queryByTestId("report-alert-panel-stub")).toBeNull();
+
+    fireEvent.click(button);
+    expect(setAlertsPanelOpen).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId("report-alert-panel-stub")).toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("nifty-alerts-badge")).toHaveTextContent("2");
+    expect(button.getAttribute("aria-label")).toContain("2 alerts");
+
+    fireEvent.click(button);
+    expect(setAlertsPanelOpen).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByTestId("report-alert-panel-stub")).toBeNull();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    // The badge reflects the alert count, not the open state: with no alerts
+    // it disappears even while the button still toggles the panel.
+    left[1](0);
+    fireEvent.click(button);
+    expect(screen.queryByTestId("nifty-alerts-badge")).toBeNull();
+  });
+
   test("exactly one control chooses the underlying, and it drives the symbol", () => {
     (harness.store.selection as { hasRecordedHistory: () => boolean }).hasRecordedHistory = () => true;
     const handleSymbolChange = vi.fn();
@@ -646,7 +719,7 @@ describe("ReportToolbar freshness indicators", () => {
     expect(expiryOptionLabel({ value: "2026-11-26", label: "2026-11-26" })).toBe("2026-11-26");
   });
 
-  test("390 chrome is exactly two fixed bands: 48px controls + 20px status", () => {
+  test("390 chrome is two bands with the actions wrapped under the strip", () => {
     render(() => (
       <UIProvider>
         <ReportToolbar />
@@ -659,13 +732,14 @@ describe("ReportToolbar freshness indicators", () => {
 
     // No ad-hoc third/fourth band can appear between the two owned rows.
     expect([...toolbar.children]).toEqual([primary, secondary]);
-    expect(primary.className).toContain("h-[48px]");
+    expect(primary.className).toContain("min-h-[48px]");
+    expect(primary.className).toContain("max-[600px]:h-auto");
     expect(secondary.className).toContain("h-[20px]");
     expect(TOOLBAR_PRIMARY_HEIGHT).toBe(48);
     expect(TOOLBAR_SECONDARY_HEIGHT).toBe(20);
     expect(TOOLBAR_CHROME_HEIGHT).toBe(68);
-    expect(TOOLBAR_CHROME_HEIGHT).toBeGreaterThanOrEqual(64);
-    expect(TOOLBAR_CHROME_HEIGHT).toBeLessThanOrEqual(72);
+    expect(TOOLBAR_PHONE_CHROME_HEIGHT).toBe(94);
+    expect(TOOLBAR_PHONE_CHROME_HEIGHT).toBeGreaterThan(TOOLBAR_CHROME_HEIGHT);
 
     // The outer box adds no vertical padding or row gap on top of those bands.
     expect(toolbar.className).toBe(TOOLBAR_CLASS);
@@ -673,10 +747,12 @@ describe("ReportToolbar freshness indicators", () => {
     expect(TOOLBAR_CLASS).toContain("gap-y-0");
     expect(TOOLBAR_CLASS).toContain("px-2");
 
-    // Both action clusters stay nowrap, so Refresh/Snapshot and the freshness
-    // badges cannot start another row at 390.
+    // The actions own a full line of their own at 390; the strip is never
+    // squeezed into the first caption's width.
     expect(TOOLBAR_ACTIONS_CLASS).toContain("flex-nowrap");
     expect(TOOLBAR_ACTIONS_CLASS).not.toContain("flex-wrap");
+    expect(TOOLBAR_ACTIONS_CLASS).toContain("max-[600px]:w-full");
+    expect(TOOLBAR_ACTIONS_CLASS).toContain("max-[600px]:order-last");
     expect(screen.getByTestId("toolbar-group-actions").parentElement).toBe(primary);
     expect(screen.getByTestId("toolbar-group-status").parentElement).toBe(secondary);
   });
@@ -695,8 +771,30 @@ describe("ReportToolbar freshness indicators", () => {
     expect(TOOLBAR_PRIMARY_CLASS).toContain("min-[1200px]:flex-1");
     expect(TOOLBAR_SECONDARY_CLASS).toContain("min-[1200px]:w-auto");
     expect(TOOLBAR_SECONDARY_CLASS).toContain("min-[1200px]:ml-auto");
-    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-visible");
+    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-x-auto");
     expect(screen.getByTestId("toolbar-scroll-cue").className).toContain("min-[1200px]:hidden");
+  });
+
+  test("the STATE readout keeps its own gap and can never paint over Refresh", () => {
+    render(() => (
+      <UIProvider>
+        <ReportToolbar />
+      </UIProvider>
+    ));
+
+    // The strip stays a contained scroll owner on the desktop too: at
+    // w-auto/overflow-visible it sized to content and the trailing POS
+    // readout collided with the Refresh button at 1600.
+    expect(TOOLBAR_STRIP_CLASS).toContain("w-full");
+    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-x-auto");
+    expect(TOOLBAR_STRIP_CLASS).not.toContain("min-[1200px]:w-auto");
+    expect(TOOLBAR_STRIP_CLASS).not.toContain("min-[1200px]:overflow-visible");
+
+    const state = screen.getByTestId("toolbar-group-state");
+    expect(state.className).toBe(TOOLBAR_STATE_GROUP_CLASS);
+    expect(state.className).toContain("min-[1200px]:ml-2");
+    expect(TOOLBAR_ACTIONS_CLASS).toContain("min-[1200px]:ml-3");
+    expect(screen.getByTestId("toolbar-group-actions").className).toBe(TOOLBAR_ACTIONS_CLASS);
   });
 
   test("an optional leading control shares the 48px primary row", () => {

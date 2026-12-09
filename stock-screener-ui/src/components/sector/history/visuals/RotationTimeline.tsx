@@ -13,7 +13,7 @@ import type { SectorHistorySeries } from "../../../../types/sectorHistory";
 import { EChart } from "../../../common/EChart";
 import { CHART_CURRENT, CHART_LINE, CHART_TOP3 } from "./chartPalette";
 import { useScrollHint } from "./matrices/useScrollHint";
-import { finite, monthIndex, yearOf } from "./shared";
+import { escapeHtml, finite, monthIndex, yearOf } from "./shared";
 
 const LABEL_FONT = typeSize("micro");
 const CHART_MIN_WIDTH = 900;
@@ -56,14 +56,6 @@ export interface RotationTooltipParam {
   name?: string;
   seriesName?: string;
   value?: unknown;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 /** Year starts carry the year; July gives one mid-year anchor; the rest stay blank. */

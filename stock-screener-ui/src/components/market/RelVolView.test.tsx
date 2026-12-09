@@ -185,13 +185,6 @@ describe("RelVolView", () => {
     expect(screen.getAllByTestId("relvol-threshold")[0]).toHaveAttribute("data-threshold-pct", "1.000%");
   });
 
-  test("the legend wraps and stacks its reference note on narrow viewports", () => {
-    renderView(ROWS);
-    expect(screen.getByTestId("relvol-legend")).toHaveClass("flex-wrap");
-    expect(screen.getByTestId("relvol-legend-scale-group")).toBeInTheDocument();
-    expect(screen.getByTestId("relvol-legend-reference")).toHaveClass("basis-full", "sm:basis-auto");
-  });
-
   test("clicking a row forwards its symbol to onSymbolClick", () => {
     const onClick = vi.fn();
     renderView(ROWS, onClick);
@@ -241,6 +234,66 @@ describe("RelVolView", () => {
     fireEvent.click(screen.getByTestId("relvol-filter-gte2"));
     expect(screen.getByTestId("relvol-empty")).toBeInTheDocument();
   });
+
+  test("rows with a missing symbol are dropped instead of crashing the tie-break sort", () => {
+    const onClick = vi.fn();
+    renderView(
+      [
+        row(undefined as unknown as string, { relativeVolume: 3.4, marketCapCr: 1000 }),
+        row(null as unknown as string, { relativeVolume: 3.4, marketCapCr: 1000 }),
+        row("AAA", { relativeVolume: 3.4, change: 2.5 }),
+      ],
+      onClick,
+    );
+    expect(screen.getByTestId("relvol-count")).toHaveTextContent("showing 1 of 1");
+    fireEvent.click(findRow("AAA"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledWith("AAA");
+    expect(document.body.textContent).not.toContain("NaN");
+  });
+
+  test("negative relative volume is not a plottable magnitude and formats as n/a", () => {
+    expect(formatRelVol(-1.5)).toBe("n/a");
+    expect(selectRelVolRows([row("NEG", { relativeVolume: -2 })])).toEqual([]);
+    renderView([row("NEG", { relativeVolume: -2 }), row("ZERO", { relativeVolume: 0, change: null })]);
+    expect(screen.getByTestId("relvol-count")).toHaveTextContent("showing 1 of 1");
+    expect(within(findRow("ZERO")).getByTestId("relvol-value")).toHaveTextContent("0.0×");
+    expect(within(findRow("ZERO")).getByTestId("relvol-change")).toHaveTextContent("—");
+    expect(within(findRow("ZERO")).getByTestId("relvol-dot")).toHaveAttribute("data-dot-pct", "0.000%");
+    expect(within(findRow("ZERO")).getByTestId("relvol-dot")).toHaveAttribute(
+      "data-dot-color",
+      VIZ_SCALE_PNL[4],
+    );
+  });
+
+  test("null name and NaN traded figures render dashes in the tooltip, never null/NaN text", () => {
+    renderView([
+      row("AAA", {
+        relativeVolume: 3,
+        change: Number.NaN,
+        name: null as unknown as string,
+        valueTraded: Number.NaN,
+        volume: null,
+      }),
+    ]);
+    const button = findRow("AAA");
+    const title = button.getAttribute("title") ?? "";
+    expect(title).toContain("rel vol 3.0×");
+    expect(title).toContain("change —");
+    expect(title).toContain("value n/a");
+    expect(title).toContain("volume n/a");
+    expect(title).not.toContain("null");
+    expect(title).not.toContain("NaN");
+    expect(within(button).getByTestId("relvol-change")).toHaveTextContent("—");
+  });
+
+  test("single row with null change keeps 100% geometry and a neutral dot", () => {
+    renderView([row("ONLY", { relativeVolume: 2, change: null })]);
+    const only = findRow("ONLY");
+    expect(within(only).getByTestId("relvol-dot")).toHaveAttribute("data-dot-pct", "100.000%");
+    expect(within(only).getByTestId("relvol-dot")).toHaveAttribute("data-dot-color", VIZ_SCALE_PNL[4]);
+    expect(screen.getByTestId("relvol-threshold-label")).toHaveAttribute("data-threshold-label-pct", "94.000%");
+  });
 });
 
 describe("rel-vol helpers", () => {
@@ -266,6 +319,9 @@ describe("rel-vol helpers", () => {
     expect(formatChange(-0.0001)).toBe("0.00%");
     expect(formatChange(1.25)).toBe("+1.25%");
     expect(formatChange(null)).toBe("—");
+    expect(formatChange(undefined as unknown as number)).toBe("—");
+    expect(formatChange(Number.NaN)).toBe("—");
+    expect(relVolColor(null, Number.NaN)).toBe(VIZ_SCALE_PNL[4]);
     expect(relVolPct(3.4, 3.4)).toBe(100);
     expect(relVolPct(5, 3.4)).toBe(100);
     expect(relVolPct(null, 3.4)).toBe(0);

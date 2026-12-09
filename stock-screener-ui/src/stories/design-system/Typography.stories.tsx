@@ -90,7 +90,7 @@ const COMPONENTS: FamilyComponentRef[] = [
 ];
 
 // Every typography specimen renders inside this wrapper. Naming a system font
-// in a stack is not enough — the name may be absent on the other runner. The
+// in a stack is not enough: the name may be absent on the other runner. The
 // faces are bundled in ./typography-fonts.css, so local (DejaVu) and CI
 // (Liberation/Noto) rasterise identical glyph outlines and line boxes.
 //
@@ -119,7 +119,7 @@ export const Landing: Story = {
           name="Typography"
           count={5}
           caption="type hierarchy"
-          purpose="One type scale for terminal copy, headings and numeric data — expressed through five local primitives."
+          purpose="One type scale for terminal copy, headings and numeric data, expressed through five local primitives."
           specimen={<Specimen />}
         />
 
@@ -152,7 +152,7 @@ export const Landing: Story = {
               The five <code>xs…xl</code> size props are aliases onto these roles, not six distinct steps:{" "}
               <code>size="sm"</code> on Text, Anchor and List maps to <em>label</em> (14px) and their <code>xl</code>{" "}
               caps at <em>heading</em> (20px), while Title's <code>xl</code> maps to <em>display</em> (24px). Body copy at
-              13px has no size alias — use <code>text-ui-body</code> or <code>typeStyle("body")</code> for it.
+              13px has no size alias: use <code>text-ui-body</code> or <code>typeStyle("body")</code> for it.
             </Text>
           </Stack>
         </SpecimenPanel>
@@ -179,7 +179,7 @@ export const TypeScale: Story = {
       <FamilyPage width="820px" padding="0">
         <SpecimenPanel
           title="Typography scale"
-          note="Six roles cover every product surface. Choose the role for the job — one definition owns the utility, the pixel size and the line height."
+          note="Six roles cover every product surface. Choose the role for the job: one definition owns the utility, the pixel size and the line height."
         >
           <Stack gap="xs">
             {TYPE_ROLES.map(({ role, use, sample }) => (
@@ -200,7 +200,7 @@ export const TypeScale: Story = {
           </Stack>
           <Divider label="The floor" labelPosition="left" />
           <Text size="sm" c="default">
-            Nothing renders below 12px. The 12px floor is enforced by <code>design-scale</code> tests — reach for <code>text-ui-micro</code> on the densest labels rather than a private pixel size.
+            Nothing renders below 12px. The 12px floor is enforced by <code>design-scale</code> tests: reach for <code>text-ui-micro</code> on the densest labels rather than a private pixel size.
           </Text>
         </SpecimenPanel>
       </FamilyPage>

@@ -8,7 +8,7 @@ import { fetchActivityFeed } from "../../api/paperTrading";
 import { formatTimeOnly } from "../../utils/ui-helpers";
 import type { ActivityEvent } from "../../types/paperTrading";
 import { CompactPanel } from "../common/compact";
-import { TanStackTable, type TableColumnDef } from "./TanStackTable";
+import { TanStackTable, type TableColumnDef } from "../common/TanStackTable";
 import { displayOptionSymbol } from "./optionTradeUtils";
 import * as palette from "@/ui/palette";
 
@@ -194,19 +194,21 @@ export function ActivityFeed() {
     <Show
       when={!(state().activityLoading && state().activityEvents.length === 0)}
       fallback={
-        <div class="paper-activity-loading flex items-center justify-center" id="paper-activity-loading" style={{ height: "200px" }}>
+        <div data-testid="activity-feed-loading" class="paper-activity-loading flex items-center justify-center" id="paper-activity-loading" style={{ height: "200px" }}>
           <Loader size="sm" />
         </div>
       }
     >
-      <div class="paper-activity-feed flex flex-col gap-1 p-1 w-full" id="paper-activity-feed">
-        <CompactPanel title="Activity Feed" action={
-          <ActionIcon className="paper-activity-refresh" id="paper-activity-refresh" size="sm" variant="subtle" onClick={() => fetchActivityFeed()} aria-label="Refresh activity feed">
+      <div data-testid="activity-feed" class="paper-activity-feed flex flex-col gap-1 p-1 w-full" id="paper-activity-feed">
+        <CompactPanel testId="activity-feed-panel" title="Activity Feed" action={
+          <ActionIcon data-testid="activity-feed-refresh" className="paper-activity-refresh" id="paper-activity-refresh" size="sm" variant="subtle" onClick={() => fetchActivityFeed()} aria-label="Refresh activity feed">
             <IconRefresh size={14} />
           </ActionIcon>
         }>
           <div class="paper-activity-table-wrap flex flex-col min-h-0 overflow-hidden bg-fin-surface" id="paper-activity-table-wrap">
             <TanStackTable<ActivityEvent>
+              metricsPreset="paper"
+              remountChangedRows
               className="paper-activity-table"
               data={state().activityEvents}
               columns={columns()}

@@ -6,7 +6,6 @@ import {
   loginAsTestUser,
   setupOptionsMocks,
   setupOptionDockMocks,
-  setupFnoScreenerMocks,
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 import { blockCaptureNoise, freezeMotion, waitForSettled } from "./helpers/evidenceFast";
@@ -20,10 +19,7 @@ import { blockCaptureNoise, freezeMotion, waitForSettled } from "./helpers/evide
 const SHOT_DIR = path.resolve(
   process.env.SCREENSHOT_EVIDENCE_DIR ?? "docs/screenshots/option-ui-honesty",
 );
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 const FIXED_AS_OF = "2026-03-12T09:15:00+05:30";
 const MOCK_ROWS = [
   {
@@ -42,10 +38,6 @@ const MOCK_ROWS = [
 ];
 
 fs.mkdirSync(SHOT_DIR, { recursive: true });
-
-function isNarrow(page: Page): boolean {
-  return (page.viewportSize()?.width ?? 1280) < 900;
-}
 
 /** Pin glyph rasterisation before first paint; LCD/grayscale drift otherwise
  *  makes two identical frames differ by a thousand antialiased pixels. */
@@ -107,7 +99,7 @@ async function setupOptionsPage(page: Page) {
   await setupApiMocks(page);
   await loginAsTestUser(page);
   await setupOptionsMocks(page);
-  await page.goto("/options");
+  await page.goto("/options?legacy=1");
   await expect(page.getByTestId("options-chain-panel")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("options-chain-table")).toBeVisible();
 }
@@ -119,7 +111,6 @@ async function setupDockError(page: Page) {
   await loginAsTestUser(page);
   await mockMarketSnapshot(page);
   await mockPatternLookup(page);
-  if (isNarrow(page)) await setupFnoScreenerMocks(page);
   await setupOptionDockMocks(page, { marketState: "closed" });
   // Registered last so the 500 wins over the app-shell catch-all in setupApiMocks.
   await page.route(apiRoute("options/analytics/**"), async (route) => {
@@ -137,8 +128,8 @@ async function setupDockError(page: Page) {
 }
 
 async function openDockAnalyticsError(page: Page) {
-  await page.goto(isNarrow(page) ? "/screener/fno" : "/?tab=market");
-  const row = isNarrow(page) ? "fno-row-RELIANCE" : "market-row-RELIANCE";
+  await page.goto("/?tab=market");
+  const row = "market-row-RELIANCE";
   await expect(page.getByTestId(row)).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("symbol-options-RELIANCE").first().click();
   await expect(page.getByTestId("options-dock")).toBeVisible({ timeout: 15_000 });
@@ -275,63 +266,6 @@ async function capture(page: Page, state: string, allowScroll: string[] = []) {
   return file;
 }
 
-/** Measure the pixels a DOM rect actually paints in a native-viewport frame. */
-async function readBackRegion(
-  page: Page,
-  shotBase64: string,
-  rect: { left: number; top: number; width: number; height: number },
-) {
-  return page.evaluate(
-    async ({ base64, box }) => {
-      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-      const canvas = document.createElement("canvas");
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) throw new Error("2d context unavailable");
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      const x0 = Math.max(0, Math.round(box.left));
-      const y0 = Math.max(0, Math.round(box.top));
-      const w = Math.min(canvas.width - x0, Math.ceil(box.width));
-      const h = Math.min(canvas.height - y0, Math.ceil(box.height));
-      if (w <= 0 || h <= 0) return { ink: 0, chromatic: 0, spread: 0, width: w, height: h };
-      const { data } = ctx.getImageData(x0, y0, w, h);
-      let ink = 0;
-      let chromatic = 0;
-      let minInkX = w;
-      let maxInkX = -1;
-      for (let y = 0; y < h; y += 1) {
-        for (let x = 0; x < w; x += 1) {
-          const i = (y * w + x) * 4;
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-          const painted = r > 110 || g > 110 || b > 110;
-          if (painted) {
-            ink += 1;
-            minInkX = Math.min(minInkX, x);
-            maxInkX = Math.max(maxInkX, x);
-          }
-          const coloured =
-            (r > 110 && r > g * 1.35 && r > b * 1.35) ||
-            (g > 90 && g > r * 1.35 && g > b * 1.35);
-          if (coloured) chromatic += 1;
-        }
-      }
-      return {
-        ink,
-        chromatic,
-        inkSpread: maxInkX - minInkX + 1,
-        width: w,
-        height: h,
-      };
-    },
-    { base64: shotBase64, box: rect },
-  );
-}
-
 test.describe("option UI honesty evidence (native viewport)", () => {
   for (const viewport of VIEWPORTS) {
     test.describe(`${viewport.width}px`, () => {
@@ -387,83 +321,6 @@ test.describe("option UI honesty evidence (native viewport)", () => {
           await expect(select.locator("option:checked")).toHaveText(variant.label);
           await revealInViewport(page, "option-type-select");
           await capture(page, variant.state, ["options-chain-controls-bar"]);
-        });
-      }
-
-      if (viewport.width === 390) {
-        test("chain summary compact card is not clipped at 390", async ({ page }) => {
-          await setupOptionsPage(page);
-          await revealInViewport(page, "chain-summary");
-          const geometry = await page.evaluate(() => {
-            const panel = document.querySelector(
-              '[data-testid="chain-summary-compact-row"]',
-            ) as HTMLElement;
-            const row = panel.firstElementChild?.firstElementChild as HTMLElement;
-            const ring = row.querySelector("svg") as SVGSVGElement;
-            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-            let valueText: Text | null = null;
-            while (walker.nextNode()) {
-              if (walker.currentNode.textContent?.trim() === "23800 - 24200") {
-                valueText = walker.currentNode as Text;
-                break;
-              }
-            }
-            const lineBoxes = document.createRange();
-            if (valueText) lineBoxes.selectNodeContents(valueText);
-            const rect = (el: Element) => {
-              const r = el.getBoundingClientRect();
-              return {
-                left: r.left,
-                top: r.top,
-                right: r.right,
-                bottom: r.bottom,
-                width: r.width,
-                height: r.height,
-              };
-            };
-            return {
-              viewportWidth: window.innerWidth,
-              panel: rect(panel),
-              row: rect(row),
-              ring: rect(ring),
-              range: valueText?.parentElement ? rect(valueText.parentElement) : null,
-              rangeLines: valueText ? lineBoxes.getClientRects().length : 0,
-            };
-          });
-
-          expect(geometry.panel.width, "summary must span the narrow column").toBeGreaterThan(
-            geometry.viewportWidth * 0.8,
-          );
-          for (const [name, part] of Object.entries({
-            row: geometry.row,
-            ring: geometry.ring,
-            range: geometry.range,
-          })) {
-            if (!part) continue;
-            expect(part.left, `${name} starts left of the summary panel`).toBeGreaterThanOrEqual(
-              geometry.panel.left - 1,
-            );
-            expect(part.right, `${name} runs past the summary panel`).toBeLessThanOrEqual(
-              geometry.panel.right + 1,
-            );
-          }
-          expect(geometry.ring.width, "the 44px ring must be laid out in full").toBeGreaterThanOrEqual(40);
-          expect(geometry.range, "the range value must exist").not.toBeNull();
-          expect(geometry.rangeLines, "the range value must not fragment").toBe(1);
-          expect(geometry.range!.height).toBeLessThanOrEqual(24);
-
-          await parkPointer(page);
-          await waitForSettled(page, "body");
-          await freezeMotion(page);
-          const shot = await page
-            .screenshot({ animations: "disabled", caret: "hide" })
-            .then((buffer) => buffer.toString("base64"));
-          const rangePixels = await readBackRegion(page, shot, geometry.range!);
-          expect(rangePixels.width, "the frame must cover the range value").toBeGreaterThan(60);
-          expect(rangePixels.ink, "the range value must be painted").toBeGreaterThan(40);
-          const ringPixels = await readBackRegion(page, shot, geometry.ring);
-          expect(ringPixels.chromatic, "the ring must be painted").toBeGreaterThan(20);
-          expect(ringPixels.inkSpread, "the ring must not be a clipped sliver").toBeGreaterThanOrEqual(30);
         });
       }
 

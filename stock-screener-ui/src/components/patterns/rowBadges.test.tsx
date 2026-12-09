@@ -40,6 +40,7 @@ describe("shortIstDate", () => {
   test("formats date-only ISO strings as `D Mon`", () => {
     expect(shortIstDate("2026-11-05")).toBe("5 Nov");
     expect(shortIstDate("2026-01-01")).toBe("1 Jan");
+    expect(shortIstDate("2026-09-05")).toBe("5 Sep");
     expect(shortIstDate("2026-12-31")).toBe("31 Dec");
   });
 
@@ -59,6 +60,7 @@ describe("shortIstDate", () => {
 describe("fullDate", () => {
   test("formats a date-only ISO string for tooltips", () => {
     expect(fullDate("2026-11-05")).toBe("05 Nov 2026");
+    expect(fullDate("2026-09-26")).toBe("26 Sep 2026");
   });
 
   test("returns null for missing input and passes unparseable input through", () => {

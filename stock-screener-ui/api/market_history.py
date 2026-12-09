@@ -19,6 +19,7 @@ import requests
 from config import IST
 from api import sector as _sector_module
 from api.sector_universe import DESCRIPTORS_BY_MARKET, SectorDescriptor
+from api.upstox_token import get_upstox_token
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +57,20 @@ def build_upstox_client():
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
     from config import UPSTOX_API_KEY, UPSTOX_API_SECRET
 
-    if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
+    try:
+        token = get_upstox_token()
+    except Exception:
+        # Includes the missing-credential case: logged here, then every
+        # descriptor falls back to yfinance in _fetch_india_descriptor.
+        logger.warning("Upstox client unavailable; using yfinance fallback", exc_info=True)
         return None
+    # The analytics token is the only credential; key/secret may be empty.
     api = UpstoxAPI(
-        api_key=UPSTOX_API_KEY,
-        api_secret=UPSTOX_API_SECRET,
+        api_key=UPSTOX_API_KEY or "",
+        api_secret=UPSTOX_API_SECRET or "",
         quiet=True,
     )
+    api.auth_handler.access_token = token
     if not api.instruments:
         api._download_and_cache_instruments()
     return api
@@ -131,15 +139,11 @@ async def _fetch_upstox_index_data(
         if not candles:
             return None
 
-        frame = pd.DataFrame(candles)
-        if frame.empty or frame.shape[1] < 5:
+        from market_feed.adapters.upstox_daily import parse_daily_candles
+
+        frame = parse_daily_candles(candles)
+        if frame is None:
             return None
-        # V3 may include open interest as a seventh column; keep OHLCV only.
-        frame = frame.iloc[:, :6]
-        names = ["timestamp", "open", "high", "low", "close", "volume"]
-        frame.columns = names[: frame.shape[1]]
-        frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
-        frame = frame.dropna(subset=["timestamp"]).set_index("timestamp").sort_index()
         return normalize_daily_frame(frame)
     except Exception:
         logger.warning(
@@ -204,6 +208,20 @@ def _resolve_upstox_key(
     return None
 
 
+async def _fetch_yfinance_descriptor(
+    descriptor: SectorDescriptor,
+    start: date,
+    end: date,
+) -> Optional[Tuple[str, pd.DataFrame, str]]:
+    """Fetch a descriptor's yfinance history, gated on ``MIN_DAILY_ROWS``."""
+    if not descriptor.yf_symbol:
+        return None
+    frame = await _fetch_yfinance_history(descriptor.yf_symbol, start, end)
+    if frame is not None and len(frame) >= MIN_DAILY_ROWS:
+        return descriptor.display, frame, "yfinance"
+    return None
+
+
 async def _fetch_india_descriptor(
     descriptor: SectorDescriptor,
     api,
@@ -220,12 +238,7 @@ async def _fetch_india_descriptor(
                 if frame is not None and len(frame) >= MIN_DAILY_ROWS:
                     return descriptor.display, frame, "upstox"
 
-            if descriptor.yf_symbol:
-                frame = await _fetch_yfinance_history(
-                    descriptor.yf_symbol, start, end
-                )
-                if frame is not None and len(frame) >= MIN_DAILY_ROWS:
-                    return descriptor.display, frame, "yfinance"
+            return await _fetch_yfinance_descriptor(descriptor, start, end)
         except Exception:
             logger.warning(
                 "History fetch failed for %s", descriptor.display, exc_info=True
@@ -241,12 +254,7 @@ async def _fetch_us_descriptor(
 ) -> Optional[Tuple[str, pd.DataFrame, str]]:
     async with semaphore:
         try:
-            if descriptor.yf_symbol:
-                frame = await _fetch_yfinance_history(
-                    descriptor.yf_symbol, start, end
-                )
-                if frame is not None and len(frame) >= MIN_DAILY_ROWS:
-                    return descriptor.display, frame, "yfinance"
+            return await _fetch_yfinance_descriptor(descriptor, start, end)
         except Exception:
             logger.warning(
                 "History fetch failed for %s", descriptor.display, exc_info=True

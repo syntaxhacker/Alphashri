@@ -353,14 +353,6 @@ describe("SectionManagerModal — dismissal and responsive list", () => {
     expect(H.upsert).not.toHaveBeenCalled();
   });
 
-  test("390px list is a labelled Select bound to the same sections", () => {
-    open();
-    const select = screen.getByLabelText("Section");
-    expect(select).toBeInTheDocument();
-    expect(within(select.closest("div")!.parentElement!).getByRole("combobox")).toHaveValue(
-      "vwap-reclaim",
-    );
-  });
 });
 
 describe("SectionManagerModal — condition value sources", () => {

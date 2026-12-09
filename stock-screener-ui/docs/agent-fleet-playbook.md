@@ -37,8 +37,9 @@ append-only ledger row**; the gate stated **before** the run.
 ---
 
 ## 4. Resource limits (learned the hard way)
-- **Size the wave to the machine**: **5 concurrent agents** max on disjoint file sets — see
-  `SUBAGENT_RULES.md §9`, the single source of truth for concurrency. More just queues.
+- **Size the wave to the machine**: **at least 3 subagents** (up to 6 allowed; keep the
+  pool full until the task is done) on disjoint file sets — see
+  `SUBAGENT_RULES.md §9`, the single source of truth for concurrency.
 - **Don't run your own heavy jobs** while the fleet is full; **batch** artifact regenerations
   (each `matplotlib`/build spawns processes).
 - **Don't poll.** Launch, attach a watcher, and let completion notify you.
@@ -80,9 +81,10 @@ Give each wave a theme so the ledger reads as a story. **Archive the agent code*
 ---
 
 ## 8. Cost control
-Default fleet agents to `opencode-go/hy4`; run **one subagent at a time** until the user changes
-the limit. Escalate only with explicit approval. **The gate, not the model, is what protects you.**
+Default fleet agents to `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free), the default and only subagent model; run **at least 3 subagents** (up to 6 allowed, keep the pool full until the task is done), preferring to reuse an existing owner session over spawning a new one; escalate a **single** agent only
+for correctness-critical work (adversarial verification / the final audit) and say why. **The gate,
+not the model, is what protects you.**
 
 Model routing and concurrency are authoritative in `SUBAGENT_RULES.md §9` — this playbook does not
-restate the pool. When the Go usage limit is reached, stop and report; do not substitute another
-model or dispatch more lanes.
+restate the pool. When a free tier returns `Free usage limit reached`, report it and retry later
+(or escalate one agent, stating why).

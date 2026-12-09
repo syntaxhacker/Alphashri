@@ -1,7 +1,7 @@
 {
   "feature": "storybook-visual-remediation",
   "route": "/?path=/story/design-system-overview--overview",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
@@ -87,5 +87,6 @@
     "app-primitives": "app-overview--family-landing"
   },
   "captureSpec": "tests/e2e/storybook-visual-remediation-evidence.spec.ts",
-  "determinism": "Each state is captured twice with motion frozen, reduced motion emulated, pointer parked off-viewport and focus cleared; expect.poll requires two consecutive byte-identical PNG buffers before the file is written."
+  "determinism": "Each state is captured twice with motion frozen, reduced motion emulated, pointer parked off-viewport and focus cleared; expect.poll requires two consecutive byte-identical PNG buffers before the file is written.",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

@@ -339,8 +339,16 @@ async function assertDenseTable(page: Page) {
   await expect(page.locator('[data-testid="replay-range-slider"]')).toBeVisible();
   await expect(page.locator('[data-testid="replay-iv-readout"]')).toBeVisible();
   await expect(page.locator('[data-testid="replay-table-controls"]')).toBeVisible();
-  await expect(page.locator('[data-testid="replay-table-table-range"]')).toBeVisible();
-  await expect(page.locator('[data-testid="replay-table-table-iv"]')).toBeVisible();
+  // The table's own range slider is suppressed in replay (86ce9b39 single
+  // slider readout — range lives on replay-range-slider above); its IV
+  // slider renders only when the chain supplies a recorded IV.
+  await expect(page.locator('[data-testid="replay-table-table-range"]')).toHaveCount(0);
+  const ivReadout = (await page.locator('[data-testid="replay-iv-readout"]').innerText()).trim();
+  if (/No IV recorded/.test(ivReadout)) {
+    await expect(page.locator('[data-testid="replay-table-table-iv"]')).toHaveCount(0);
+  } else {
+    await expect(page.locator('[data-testid="replay-table-table-iv"]')).toBeVisible();
+  }
   for (const id of TABLE_VIEW_IDS) {
     await expect(page.locator(`[data-testid="replay-table-view-tab-${id}"]`)).toBeVisible();
   }
@@ -363,13 +371,20 @@ async function assertIvBadge(page: Page) {
 }
 
 /**
- * PAYOFF is the default workstation view: one dock-style workbench with a
+ * PATH is the default workstation view (f843edf7 — the P&L path moves during
+ * the day); selecting PAYOFF then shows one dock-style workbench with a
  * single payoff line, one KPI strip and finite values throughout.
  */
 async function assertWorkbenchDefault(page: Page) {
+  await expect(
+    page.locator('[data-testid="replay-view-tab-path"]'),
+    "PATH is the default view",
+  ).toHaveAttribute("aria-selected", "true");
+
   const tab = page.locator('[data-testid="replay-view-tab-payoff"]');
   await expect(tab).toBeVisible();
-  await expect(tab, "PAYOFF is the default view").toHaveAttribute("aria-selected", "true");
+  await tab.click();
+  await expect(tab, "PAYOFF selected after click").toHaveAttribute("aria-selected", "true");
 
   await expect(page.locator('[data-testid="replay-payoff-workbench"]')).toBeVisible();
   const payoff = page.locator('[data-testid="replay-payoff-chart"]');
@@ -392,7 +407,7 @@ async function assertWorkbenchDefault(page: Page) {
   );
 }
 
-/** PAYOFF is the default; TABLE/MATRIX/PATH stay reachable as advanced tabs. */
+/** PATH defaults; PAYOFF/TABLE/MATRIX stay reachable as advanced tabs. */
 async function assertWorkstation(page: Page) {
   await assertWorkbenchDefault(page);
   await assertIvBadge(page);
@@ -485,15 +500,16 @@ test.describe("Options paper — multi-leg structures", () => {
     await expect(page.locator('[data-testid="options-replay-panel"]')).toBeVisible();
     await expect(page.locator('[data-testid="options-replay-title"]')).toBeVisible();
     await expect(page.locator('[data-testid="replay-symbol-chip"]')).toContainText(UNDERLYING);
-    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText(EXPIRY);
+    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText("Thu, 26 Nov, 2026");
     await expect(page.locator('[data-testid="replay-loading"]')).toBeHidden();
     const legsPanel = page.locator('[data-testid="replay-legs"]');
     await expect(legsPanel).toBeVisible();
     const legText = await legsPanel.innerText();
-    for (const strike of new Set(preview.legs.map((leg) => String(leg.strike)))) {
+    // Leg labels use en-IN grouping (d7e702fb: "1,445 CE · SELL · 1 lot").
+    for (const strike of new Set(preview.legs.map((leg) => leg.strike.toLocaleString("en-IN")))) {
       expect(legText).toContain(strike);
     }
-    expect((legText.match(/×/g) ?? []).length).toBe(4);
+    expect((legText.match(/lot/g) ?? []).length).toBe(4);
 
     await assertWorkstation(page);
     await page.getByTestId("replay-view-tab-payoff").click();
@@ -518,9 +534,13 @@ test.describe("Options paper — multi-leg structures", () => {
 
     await expect(page).toHaveURL(/\/options\/replay\?/);
     await expect(page.locator('[data-testid="replay-symbol-chip"]')).toContainText(UNDERLYING);
-    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText(EXPIRY);
+    // Chip renders fmtDay ("Thu, 26 Nov, 2026", f843edf7), not the ISO wire date.
+    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText("Thu, 26 Nov, 2026");
     await expect(page.locator('[data-testid="replay-commit"]')).toBeVisible();
-    await expect(page.locator('[data-testid="replay-commit-badge"]')).toContainText("PREVIEW");
+    // Badge copy is the sentence-case "Preview — not saved" (f843edf7).
+    await expect(page.locator('[data-testid="replay-commit-badge"]')).toContainText(
+      "Preview — not saved",
+    );
 
     await page.locator('[data-testid="replay-commit"]').click();
 
@@ -532,8 +552,11 @@ test.describe("Options paper — multi-leg structures", () => {
     await expect.poll(() => paper.persisted()).toHaveLength(1);
     expect(paper.persisted()[0].source).toBe("replay");
 
-    await expect(page.locator('[data-testid="replay-commit-badge"]')).toContainText("HOLD TO EXPIRY");
-    await expect(page.locator('[data-testid="replay-committed-note"]')).toContainText("until expiry");
+    // Meta-row committed note deleted (f843edf7): badge + commit-bar line remain.
+    await expect(page.locator('[data-testid="replay-commit-badge"]')).toContainText("Saved to paper book");
+    await expect(page.locator('[data-testid="replay-committed-bar-note"]')).toContainText(
+      "this view only values an exit at",
+    );
     await expect(page.locator('[data-testid="replay-commit"]')).toHaveCount(0);
   });
 

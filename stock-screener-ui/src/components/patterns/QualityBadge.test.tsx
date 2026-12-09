@@ -26,9 +26,9 @@ describe("QualityBadge", () => {
     expect(await screen.findByText(QUALITY_INFO.strong.description)).toBeInTheDocument();
   });
 
-  test("falls back to a capitalized label for unknown tiers", () => {
+  test("prints — for an unknown tier instead of a fabricated label", () => {
     render(() => <QualityBadge quality="weird" />);
-    expect(screen.getByTestId("patterns-quality-weird")).toHaveTextContent("Weird");
+    expect(screen.getByTestId("patterns-quality-weird")).toHaveTextContent("—");
   });
 
   test.each([
@@ -54,15 +54,28 @@ describe("QualityBadge", () => {
     [undefined, "patterns-quality-unknown"],
     ["", "patterns-quality-unknown"],
   ] as Array<[null | undefined | string, string]>)(
-    "falls back to Unknown for missing quality %s",
+    "prints — for missing quality %s",
     (quality, testId) => {
       render(() => <QualityBadge quality={quality} />);
-      expect(screen.getByTestId(testId)).toHaveTextContent("Unknown");
+      expect(screen.getByTestId(testId)).toHaveTextContent("—");
     },
   );
 
   test("supports a custom data-testid override", () => {
     render(() => <QualityBadge quality="strong" data-testid="custom-quality" />);
     expect(screen.getByTestId("custom-quality")).toHaveTextContent("Strong");
+  });
+
+  test("plain variant reproduces the card's inline quality text", () => {
+    render(() => <QualityBadge quality="strong" variant="plain" />);
+    const el = screen.getByTestId("patterns-quality-strong");
+    expect(el).toHaveTextContent("Strong");
+    expect(el.getAttribute("class") ?? "").toContain("cursor-help");
+    expect(el.getAttribute("class") ?? "").toContain("shrink-0");
+  });
+
+  test("plain variant prints — for missing quality, still tooltip-wrapped", () => {
+    render(() => <QualityBadge quality={null} variant="plain" />);
+    expect(screen.getByTestId("patterns-quality-unknown")).toHaveTextContent("—");
   });
 });

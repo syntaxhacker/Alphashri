@@ -22,6 +22,7 @@ export function CompactToggle(props: CompactToggleProps) {
         {(option) => (
           <button
             type="button"
+            data-testid={`${props.testId}-${option.value.toLowerCase().replace(/\s+/g, "-")}`}
             aria-pressed={props.value === option.value ? "true" : "false"}
             onClick={() => props.onChange(option.value)}
             class={cn(

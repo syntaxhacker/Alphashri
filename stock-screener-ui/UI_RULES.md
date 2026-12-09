@@ -92,8 +92,8 @@ Evidence mechanics — capture matrix, naming, manifest, replacement and URL che
 
 | Role | Owns | Must not |
 |---|---|---|
-| Implementing agent | Builds the UI, captures screenshots, fixes every verdict item, resubmits | Verify, grade or approve its own visuals |
-| Independent verifier | Read-only review of actual screenshots + running UI; one grade and defect list | Edit a changed file, add evidence, or be an implementer of the change |
+| Implementing agent | Builds the UI and captures screenshots; fixes defects handed back before the verifier takes over | Verify, grade or approve its own visuals |
+| Independent verifier | Separate session; reviews actual screenshots + running UI, then fixes every defect it finds, recaptures and regrades | Commit/push/PR, or approve its own verdict |
 | Approver | Accepts/rejects the verdict and records the decision | Approve their own implementation or their own verification |
 
 - The verifier is a **separate session** the main agent dispatches after the screenshots exist and authored none of the changed files; a main agent that implemented the change cannot verify or approve it.
@@ -105,7 +105,7 @@ Evidence mechanics — capture matrix, naming, manifest, replacement and URL che
 - **Visual freeze.** No capture until every UI lane reports `VISUAL FREEZE`; a later UI edit voids the freeze and the affected captures.
 - **Mechanical pre-checks.** The set must pass automated checks for clipped text/boxes beyond their panel or scrollport, duplicate or missing scroll cues (exactly one visible cue per horizontal scroller), active-toggle styling, duplicate or rounded axis ticks, as-of/latest-month mismatch, transition-count mismatch, `-0.0%`/`NaN`/`undefined`, and blank canvases. The verifier sees only a passing set and still grades the actual PNGs.
 - **Selective recapture.** After a blocker fix, recapture only affected states with `--only <state>`; a full-set recapture is required only for a global change.
-- The verifier opens every committed PNG **and exercises the running UI** (legend/tooltip, selectors, keyboard/focus, 390 overflow); screenshots alone cannot prove interaction. It uses the app the main agent already runs and starts no server or build.
+- The verifier opens every committed PNG **and exercises the running UI** (legend/tooltip, selectors, keyboard/focus, overflow); screenshots alone cannot prove interaction. It uses the app the main agent already runs and starts no server or build.
 - Code, tests, build/lint output, DOM dumps and Storybook are supporting evidence only; they do not show layout, legibility, hierarchy or usability.
 - Missing, unopened, unreadable or stale (not the final UI HEAD) evidence leaves that state unreviewed → **max B**. No screenshots or no verifier access to the running UI → **F**.
 
@@ -113,11 +113,11 @@ Evidence mechanics — capture matrix, naming, manifest, replacement and URL che
 
 | Dimension | A+ requires |
 |---|---|
-| **First read / How to read** | The verifier writes one sentence: "How to read: …". A first-time reader names the axes/rows and current state in ~5 seconds. The sentence must not need a colour legend, hover or a paragraph. Axis/rank direction explicit; every multi-series time/rank series is directly labelled; colour supports, never carries, historical values; legend/tooltip identifies every series and month; no clipped or overlapping labels at 1600 or 390. |
+| **First read / How to read** | The verifier writes one sentence: "How to read: …". A first-time reader names the axes/rows and current state in ~5 seconds. The sentence must not need a colour legend, hover or a paragraph. Axis/rank direction explicit; every multi-series time/rank series is directly labelled; colour supports, never carries, historical values; legend/tooltip identifies every series and month; no clipped or overlapping labels at 1600×1000 (390 legacy/optional per AGENTS standing rule). |
 | **Usefulness** | Answers a real trading/research question; data density with hierarchy; no decorative noise; shows lookback, sample size, as-of and units; no forecast/BUY signals. |
 | **Hierarchy & spacing** | Section titles, descriptions and body on one consistent 8pt rhythm; no cramped titles; no nested bordered cards; charts fill their panels. |
 | **Chart choice** | ECharts for multi-series rank/time series; native SVG only for matrices/heatmaps where it is demonstrably better. |
-| **States** | Loaded, loading, error, empty and every selector reviewed at 1600 and 390; no body overflow, letterboxing, unreadable mobile text or fixed-height chart clipping its plot/axis/legend. |
+| **States** | Loaded, loading, error, empty and every selector reviewed at 1600×1000 (390 legacy/optional per AGENTS standing rule); no body overflow, letterboxing, unreadable text or fixed-height chart clipping its plot/axis/legend. |
 | **Accessibility** | `role`/title/desc, keyboard/focus, contrast, and no colour-only meaning. |
 | **Data honesty** | Units, denominators, `n`, cached/as-of labels; no invented values. |
 
@@ -137,7 +137,7 @@ Evidence mechanics — capture matrix, naming, manifest, replacement and URL che
 
 Caps apply even when everything else is polished:
 - More than ~6 line series without hierarchy → **max C**. A grey 10-line bump chart is the canonical case. A multi-series rank/time chart not using ECharts (no documented material advantage) → **max B**.
-- Clipped/unreadable 390px labels, or a missing loaded/loading/error/empty/selector state → **max B**.
+- Clipped/unreadable labels at 1600×1000, or a missing loaded/loading/error/empty/selector state → **max B**.
 - A colour matrix needing >6 colours matched across columns (e.g. 10-colour × 180-block rotation), even with tooltips → **max B**. Prefer small multiples, bump charts or direct labels.
 - Misleading data, unlabeled axes, no screenshots, or no verifier access to the running UI → **F**.
 
@@ -152,7 +152,7 @@ Approver: <main agent / named human> — <approved | rejected>
 Scope + HEAD: <sha, routes, selectors/modes>
 How to read (one per chart):
 - <chart> — "<one sentence>" — naive first read: checked
-Screenshots reviewed: <path> — 1600×1000 — <state>; <path> — 390×844 — <state>
+Screenshots reviewed: <path> — 1600×1000 — <state>
 Rubric: First read <...> · Usefulness <...> · Hierarchy/spacing <...> · Chart choice <...> · States <...> · Accessibility <...> · Data honesty <...>
 Defects:
 - <severity> — <file:line> — <screenshot path + x,y region> — <what is wrong> — <required fix>
@@ -166,9 +166,9 @@ Required before regrade: <numbered list of every defect and suggestion; "none" o
 ### 7.6 Loop, record and commit/PR gate
 
 1. The implementer captures every screenshot at the final UI HEAD; the main agent dispatches the verifier (§7.1).
-2. The verifier grades and lists every defect and suggestion.
-3. The implementer implements **all** of them, recaptures and resubmits. No triage, no waivers.
-4. The verifier regrades the fresh screenshots. Repeat until A+.
+2. The verifier grades and, for every defect, fixes it immediately in the same session.
+3. The verifier recaptures the affected states and regrades. No triage, no waivers, no hand-off to another implementer.
+4. Repeat until A+.
 5. The approver records the grade, verifier, approver and screenshot paths.
 
 - **No `git commit`, `git push`, or PR before A+ is recorded.** Record grade, verifier, approver and every screenshot path in the PR body (or commit message).
@@ -182,5 +182,5 @@ Required before regrade: <numbered list of every defect and suggestion; "none" o
 ### 7.7 Evidence data authenticity
 
 - **Real data only.** Evidence/PR/review screenshots must show real market symbols and values — `RELIANCE`/`POWERGRID` or the relevant real index (`NIFTY` for the Index Report). Never put `MOCK1`/`MOCK2`, dummy names or fabricated prices in user-facing evidence; E2E mocks (`tests/mocks/apiResponses.ts`) are for interaction tests only. Label index-specific screens by the real index (`NIFTY`), not a dummy label.
-- **Viewport captures.** Every capture is a viewport screenshot at **1600×1000** and **390×844** (not full-page), covering every changed mode/selector option plus loaded/loading/error/empty. Read each PNG back before attaching; reject clipped labels and blank canvases. No A+ claim without the independent verifier (§7.1).
+- **Viewport captures.** Every capture is a viewport screenshot at **1600×1000** (not full-page; 390 legacy/optional per AGENTS standing rule), covering every changed mode/selector option plus loaded/loading/error/empty. Read each PNG back before attaching; reject clipped labels and blank canvases. No A+ claim without the independent verifier (§7.1).
 

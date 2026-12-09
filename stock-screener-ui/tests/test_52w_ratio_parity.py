@@ -25,6 +25,8 @@ from trading.week52.math import (
     signed_gap_pct_to_52w_high,
 )
 
+pytestmark = pytest.mark.unit
+
 SAMPLES = [
     (100.0, 95.0),
     (100.0, 110.0),
@@ -205,7 +207,7 @@ class TestFrozenSiteNumbers:
             "high_52w": 100.0,
             "avg_volume_20d": 100000.0,
             "volume": 200000.0,
-            "days_since_52w_high": 30,
+            "bars_since_52w_high": 30,
         }
         signal = Week52ChaserSignalGenerator(config={}).check_entry("T", md)
         assert signal is not None
@@ -214,9 +216,9 @@ class TestFrozenSiteNumbers:
     @pytest.mark.parametrize(
         "price,expected",
         [
-            (98.0, "Blind 52W: 2.0% below 52W high ₹100.00, 30d drought | threshold=3.0% min_days=20"),
-            (99.0, "Blind 52W: 1.0% below 52W high ₹100.00, 30d drought | threshold=3.0% min_days=20"),
-            (97.0, "Blind 52W: 3.0% below 52W high ₹100.00, 30d drought | threshold=3.0% min_days=20"),
+            (98.0, "Blind 52W: 2.0% below 52W high ₹100.00, 30 bars drought | threshold=3.0% min_bars=20"),
+            (99.0, "Blind 52W: 1.0% below 52W high ₹100.00, 30 bars drought | threshold=3.0% min_bars=20"),
+            (97.0, "Blind 52W: 3.0% below 52W high ₹100.00, 30 bars drought | threshold=3.0% min_bars=20"),
         ],
     )
     def test_blind_pct_from_high(self, price, expected):
@@ -225,7 +227,7 @@ class TestFrozenSiteNumbers:
         md = {
             "current_price": price,
             "high_52w": 100.0,
-            "days_since_52w_high": 30,
+            "bars_since_52w_high": 30,
             "avg_volume_20d": 100000.0,
         }
         signal = Blind52WSignalGenerator(config={}).check_entry("T", md)

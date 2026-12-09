@@ -32,7 +32,7 @@ if str(ROOT) not in sys_path:
 from api_server_fastapi import app  # noqa: E402
 from api.auth import get_current_user  # noqa: E402
 from api.market_screen import snapshot as snapshot_mod  # noqa: E402
-from api.market_screen.router import _MARKET_SOURCE_UNAVAILABLE_DETAIL  # noqa: E402
+from api.market_screen.router import _MARKET_SOURCE_UNAVAILABLE_DETAIL, _reset_encoded_cache  # noqa: E402
 from api.market_screen.config import (  # noqa: E402
     ALL_CAP_TIERS,
     TYPE_STOCK_FILTER,
@@ -113,6 +113,7 @@ NIFTYBEES_ROW = _etf_row("NIFTYBEES", "Nippon India ETF Nifty 50 BeES", 287.89)
 
 EXPECTED_RELIANCE_ROW = {
     "symbol": "RELIANCE", "name": "Reliance Industries", "sector": "Energy", "exchange": "NSE",
+    "logoid": None,
     "close": 2946.0, "change": 0.82,
     "change_1m": 0.11, "change_5m": 0.42,
     "relative_volume": 1.4, "market_cap_cr": 199000.0, "cap_tier": "large",
@@ -224,7 +225,10 @@ def mock_tv():
         yield scan
 
 
-def test_snapshot_default_universe(client, mock_tv):
+def test_snapshot_default_universe(client, mock_tv, monkeypatch):
+    # The NSE tag sets are loaded at import from a generated file that CI lacks.
+    monkeypatch.setattr(snapshot_mod, "_FNO_SYMBOLS", frozenset({"RELIANCE"}))
+    monkeypatch.setattr(snapshot_mod, "_ETF_SYMBOLS", frozenset({"NIFTYBEES"}))
     mock_tv.return_value = _frame([RELIANCE_ROW])
     resp = client.get("/api/market/snapshot")
     assert resp.status_code == 200
@@ -316,7 +320,8 @@ def test_other_universes_route_to_tickers(client, mock_tv, universe):
 def test_invalid_universe_400(client, mock_tv):
     resp = client.get("/api/market/snapshot?universe=forex")
     assert resp.status_code == 400
-    assert "unknown universe" in resp.json()["detail"]
+    assert resp.json()["detail"]["code"] == "invalid_universe"
+    assert "unknown universe" in resp.json()["detail"]["detail"]
 
 
 def _frontend_descriptor_ids() -> set[str]:
@@ -890,7 +895,8 @@ def test_symbols_filter_more_than_20_is_400(client, mock_tv):
     symbols = ",".join(f"S{i}" for i in range(21))
     resp = client.get(f"/api/market/snapshot?symbols={symbols}")
     assert resp.status_code == 400
-    assert "at most 20" in resp.json()["detail"]
+    assert resp.json()["detail"]["code"] == "too_many_symbols"
+    assert "at most 20" in resp.json()["detail"]["detail"]
     assert mock_tv.call_count == 0
 
 
@@ -978,6 +984,7 @@ def test_upstream_failure_502_without_cache(client, mock_tv, caplog):
         resp = client.get("/api/market/snapshot?limit=123")
     assert resp.status_code == 502
     assert resp.json()["detail"] == _MARKET_SOURCE_UNAVAILABLE_DETAIL
+    assert resp.json()["detail"]["code"] == "market_source_unavailable"
     # Fixed client detail; upstream text only in the server-side log.
     assert "TV scanner blew up secret" not in resp.text
     assert "market snapshot upstream failure" in caplog.text
@@ -1998,3 +2005,91 @@ def test_shape_rows_converts_pandas_nan_text_to_null():
     assert rows[0]["name"] is None
     assert rows[0]["sector"] is None
     assert rows[0]["exchange"] == "NSE"
+
+
+# --------------------------------------------------------------------------- #
+# ETag / If-None-Match (304 short-circuit for unchanged polls)
+# --------------------------------------------------------------------------- #
+
+def _etag_of(resp) -> str:
+    etag = resp.headers.get("ETag")
+    assert etag, "snapshot response must carry an ETag header"
+    # Strong validator: quoted opaque tag, never the weak W/ form.
+    assert etag.startswith('"') and etag.endswith('"') and not etag.startswith("W/")
+    return etag
+
+
+def test_snapshot_etag_round_trip(client, mock_tv):
+    """(a)+(b): first GET is 200 + ETag + body; a matching If-None-Match is a
+    304 with an empty body and the same ETag; a non-matching tag is a 200."""
+    _reset_encoded_cache()
+    mock_tv.return_value = _frame([RELIANCE_ROW])
+
+    first = client.get("/api/market/snapshot")
+    assert first.status_code == 200
+    etag = _etag_of(first)
+    assert first.json()["total"] == 1
+
+    second = client.get("/api/market/snapshot", headers={"If-None-Match": etag})
+    assert second.status_code == 304
+    assert second.content == b""
+    assert second.headers.get("ETag") == etag
+
+    stale_tag = client.get(
+        "/api/market/snapshot", headers={"If-None-Match": '"not-the-current-tag"'}
+    )
+    assert stale_tag.status_code == 200
+    assert stale_tag.headers.get("ETag") == etag
+    assert stale_tag.json()["total"] == 1
+
+
+def test_snapshot_etag_changes_when_frame_changes(client, mock_tv):
+    """(c): a new frame version (changed rows) yields a new ETag and a 200
+    even when the client sends the previous tag."""
+    _reset_encoded_cache()
+    mock_tv.return_value = _frame([RELIANCE_ROW])
+    first = client.get("/api/market/snapshot")
+    etag1 = _etag_of(first)
+
+    changed = dict(RELIANCE_ROW, close=3000.0)
+    mock_tv.return_value = _frame([changed])
+    _cache.clear()  # expire the snapshot frame so the next GET rescans
+    _clear_disk_stale()
+    import api.tv.cache as tv_cache_mod
+
+    tv_cache_mod.clear()  # ...and the shared TV frame beneath it
+
+    second = client.get(
+        "/api/market/snapshot", headers={"If-None-Match": etag1}
+    )
+    assert second.status_code == 200
+    etag2 = _etag_of(second)
+    assert etag2 != etag1
+    assert second.json()["rows"][0]["close"] == 3000.0
+
+
+def test_snapshot_force_bypasses_if_none_match(client, mock_tv):
+    """(d): force=true always returns the full 200 body (still with ETag),
+    even when If-None-Match matches the current tag."""
+    _reset_encoded_cache()
+    mock_tv.return_value = _frame([RELIANCE_ROW])
+    first = client.get("/api/market/snapshot")
+    etag = _etag_of(first)
+
+    forced = client.get(
+        "/api/market/snapshot?force=true", headers={"If-None-Match": etag}
+    )
+    assert forced.status_code == 200
+    _etag_of(forced)  # a forced 200 still carries a current strong ETag
+    assert forced.json()["total"] == 1
+
+
+def test_snapshot_unknown_universe_error_carries_no_etag(client, mock_tv):
+    """(e): validation errors stay structured 400s — no ETag/304 games."""
+    resp = client.get(
+        "/api/market/snapshot?universe=forex",
+        headers={"If-None-Match": '"anything"'},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["detail"]["code"] == "invalid_universe"
+    assert "ETag" not in resp.headers

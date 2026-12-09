@@ -353,6 +353,89 @@ describe("NiftyIvSkew fair-value line", () => {
     expect(screen.getByTestId("nifty-iv-skew-call")).toHaveTextContent("16.5%");
   });
 
+  test("a non-expiry line is unchanged from the legacy dense string", () => {
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={edge()} />);
+    const fair = screen.getByTestId("nifty-iv-skew-fair");
+    expect(fair.textContent).toBe(
+      "FAIR@HV30 16.9 · straddle mkt 219 vs fair 183 (+20%) · ATM call +18% / put +18% · F−S +9.2",
+    );
+    // iv_hv is present in the fixture but is not appended on a normal session.
+    expect(fair.textContent).not.toContain("IV/HV");
+    expect(fair.getAttribute("title")).not.toContain("expiry day");
+  });
+
+  test("0-DTE names the expiry day and suppresses straddle/richness", () => {
+    const expiry = edge({
+      dte: 0,
+      warnings: ["expiry_day"],
+      vol: { ...edge().vol, hv30: 30.1, iv_hv: 1.12 },
+      // Backend nulls these on expiry; arbitrary values here also prove that
+      // a stale/partial payload cannot leak a comparison into the line.
+      atm: {
+        ...edge().atm,
+        ce_fair: 12,
+        pe_fair: 14,
+        ce_rich_pct: 8,
+        pe_rich_pct: -4,
+        straddle_mkt: 137,
+        straddle_fair: 177,
+        straddle_rich_pct: -23,
+      },
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={expiry} />);
+    const fair = screen.getByTestId("nifty-iv-skew-fair");
+    const line = fair.textContent ?? "";
+    expect(line).toContain("expiry day");
+    expect(line).toContain("fair comparison off");
+    expect(line).toContain("FAIR@HV30 30.1");
+    expect(line).toContain("IV/HV 1.12");
+    expect(line).toContain("F−S +9.2");
+    expect(line).not.toContain("straddle mkt");
+    expect(line).not.toContain("+8%");
+    expect(line).not.toContain("-4%");
+    expect(line).not.toContain("-23%");
+    expect(line).not.toContain("call ");
+    expect(line).not.toContain("put ");
+    const title = fair.getAttribute("title") ?? "";
+    expect(title).toContain("one session");
+    expect(title).toContain("not comparable");
+    expect(title).toContain("suppressed");
+  });
+
+  test("the expiry_day warning alone suppresses when dte is missing", () => {
+    const warned = edge({
+      dte: null,
+      warnings: ["expiry_day"],
+      vol: { ...edge().vol, hv30: 18.2 },
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={warned} />);
+    const line = screen.getByTestId("nifty-iv-skew-fair").textContent ?? "";
+    expect(line).toContain("expiry day — fair comparison off");
+    expect(line).not.toContain("straddle mkt");
+  });
+
+  test("a nulled fair block still shows the expiry note without IV/HV", () => {
+    const nulled = edge({
+      dte: 0,
+      warnings: [],
+      vol: { ...edge().vol, hv30: 16.9, iv_hv: null },
+      atm: {
+        ...edge().atm,
+        ce_fair: null,
+        pe_fair: null,
+        ce_rich_pct: null,
+        pe_rich_pct: null,
+        straddle_fair: null,
+        straddle_rich_pct: null,
+      },
+      forward: { ...edge().forward, basis_pts: null },
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={nulled} />);
+    expect(screen.getByTestId("nifty-iv-skew-fair").textContent).toBe(
+      "FAIR@HV30 16.9 · expiry day — fair comparison off",
+    );
+  });
+
   test("renders nothing when the prop is absent or null", () => {
     r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} />);
     expect(screen.queryByTestId("nifty-iv-skew-fair")).not.toBeInTheDocument();

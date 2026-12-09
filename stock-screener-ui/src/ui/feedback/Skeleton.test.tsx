@@ -63,4 +63,11 @@ describe("Skeleton", () => {
     expect(screen.queryByTestId("sk-hidden")).toBeNull();
     expect(screen.getByText("real content")).toBeInTheDocument();
   });
+
+  test("circle wins over an explicit radius in both class and inline style", () => {
+    render(() => <Skeleton circle radius="md" data-testid="sk-both" />);
+    const el = screen.getByTestId("sk-both");
+    expect(el.className).toContain("rounded-full");
+    expect(el.style.borderRadius).toBe("");
+  });
 });

@@ -14,6 +14,15 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+
+pytestmark = pytest.mark.unit
+
+@pytest.fixture(autouse=True)
+def _backtest_analytics_token(monkeypatch):
+    """Backtests use the read-only analytics token, never key/secret."""
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "test-analytics-token")
+
+
 # Modules stubbed while this test module resolves backtest strategy classes.
 # Scoped to this module (see _stub_nautilus_trader fixture) so the stub cannot
 # poison other test modules that expect real nautilus.
@@ -346,8 +355,12 @@ class TestBacktestProgressEndpoint:
 class TestBacktestRunEndpoint:
     """Test POST /api/backtest/run endpoint."""
 
-    def test_run_endpoint_unknown_strategy_returns_400(self, auth_client):
+    def test_run_endpoint_unknown_strategy_returns_400(self, auth_client, monkeypatch):
         """An unsupported strategy must fail loudly, not return a 200 null payload."""
+        import config
+        monkeypatch.setattr(config, "UPSTOX_API_KEY", "test-key")
+        monkeypatch.setattr(config, "UPSTOX_API_SECRET", "test-secret")
+
         resp = auth_client.post(
             "/api/backtest/run",
             json={"strategy": "adx_trend", "symbols": ["NETWEB"], "params": {}, "days": 30},
@@ -865,54 +878,31 @@ class TestBacktestDataFormatting:
 
 
 class TestBacktestRunCredentialCheck:
-    """Test credential validation in POST /api/backtest/run."""
+    """Backtests use the read-only analytics token only."""
 
-    def test_run_returns_503_when_no_api_key_and_no_token(self, client, auth_headers):
-        """Test 503 when UPSTOX_API_KEY missing and no broker token."""
-        import config
-        from unittest.mock import patch as upatch
-        with upatch.object(config, 'UPSTOX_API_KEY', None), \
-             upatch.object(config, 'UPSTOX_API_SECRET', None), \
-             upatch('db.models.get_shared_broker_token', return_value=None):
-            response = client.post(
-                "/api/backtest/run",
-                json={
-                    'strategy': 'orb',
-                    'symbols': ['RELIANCE'],
-                    'params': {},
-                    'days': 90,
-                },
-                headers=auth_headers,
-            )
+    def test_run_returns_503_when_no_token(self, client, auth_headers, monkeypatch):
+        monkeypatch.delenv('UPSTOX_ANALYTICS_TOKEN', raising=False)
+        response = client.post(
+            "/api/backtest/run",
+            json={
+                'strategy': 'orb',
+                'symbols': ['RELIANCE'],
+                'params': {},
+                'days': 90,
+            },
+            headers=auth_headers,
+        )
 
         assert response.status_code == 503
-        assert 'Upstox API credentials not configured' in response.json()['detail']
+        assert response.json()['detail']['code'] == 'upstox_credential_missing'
+        assert 'UPSTOX_ANALYTICS_TOKEN' in response.json()['detail']['detail']
 
-    def test_run_rejects_when_api_key_missing(self, client, auth_headers):
-        """Test request fails when no API key is set (broker token no longer bypasses this)."""
+    def test_run_allows_without_key_or_secret(self, client, auth_headers):
+        """API key/secret are constructor details, not a credential gate."""
         import config
         from unittest.mock import patch as upatch
         with upatch.object(config, 'UPSTOX_API_KEY', None), \
              upatch.object(config, 'UPSTOX_API_SECRET', None):
-            response = client.post(
-                "/api/backtest/run",
-                json={
-                    'strategy': 'orb',
-                    'symbols': ['RELIANCE'],
-                    'params': {},
-                    'days': 90,
-                },
-                headers=auth_headers,
-            )
-
-        assert response.status_code == 503
-
-    def test_run_allows_when_api_key_present(self, client, auth_headers):
-        """Test request proceeds when UPSTOX_API_KEY is set."""
-        import config
-        from unittest.mock import patch as upatch
-        with upatch.object(config, 'UPSTOX_API_KEY', 'test-key'), \
-             upatch.object(config, 'UPSTOX_API_SECRET', 'test-secret'):
             response = client.post(
                 "/api/backtest/run",
                 json={
@@ -930,7 +920,7 @@ class TestBacktestRunCredentialCheck:
 class TestBacktestRunCaching:
     """Test that empty backtest results are not cached."""
 
-    def test_zero_trade_results_not_cached(self, client, auth_headers):
+    def test_zero_trade_results_not_cached(self, client, auth_headers, monkeypatch):
         """Test that results with 0 trades are not cached to Redis."""
         import config
         import cache.redis_client as rc
@@ -942,8 +932,8 @@ class TestBacktestRunCaching:
             rc.cache_set = MagicMock()
             rc.cache_get = MagicMock(return_value=None)
             rc.is_cache_available = MagicMock(return_value=True)
-            config.UPSTOX_API_KEY = 'test-key'
-            config.UPSTOX_API_SECRET = 'test-secret'
+            monkeypatch.setattr(config, 'UPSTOX_API_KEY', 'test-key')
+            monkeypatch.setattr(config, 'UPSTOX_API_SECRET', 'test-secret')
             with upatch('api.backtest_routes.handle_run_backtest', return_value={
                 'strategy': 'orb',
                 'results': [],
@@ -970,7 +960,7 @@ class TestBacktestRunCaching:
             rc.cache_get = original_get
             rc.is_cache_available = original_avail
 
-    def test_results_with_trades_are_cached(self, client, auth_headers):
+    def test_results_with_trades_are_cached(self, client, auth_headers, monkeypatch):
         """Test that results with trades > 0 are cached to Redis."""
         import config
         import cache.redis_client as rc
@@ -982,8 +972,8 @@ class TestBacktestRunCaching:
             rc.cache_set = MagicMock()
             rc.cache_get = MagicMock(return_value=None)
             rc.is_cache_available = MagicMock(return_value=True)
-            config.UPSTOX_API_KEY = 'test-key'
-            config.UPSTOX_API_SECRET = 'test-secret'
+            monkeypatch.setattr(config, 'UPSTOX_API_KEY', 'test-key')
+            monkeypatch.setattr(config, 'UPSTOX_API_SECRET', 'test-secret')
             with upatch('api.backtest_routes.handle_run_backtest', return_value={
                 'strategy': 'orb',
                 'results': [{'symbol': 'RELIANCE', 'trades': 5, 'net_pnl': 2500}],
@@ -1009,3 +999,39 @@ class TestBacktestRunCaching:
             rc.cache_set = original_set
             rc.cache_get = original_get
             rc.is_cache_available = original_avail
+
+
+class TestBacktestTokenResolver:
+    """Backtest credential helpers resolve only the single analytics token."""
+
+    def test_get_broker_access_token_uses_resolver(self, monkeypatch):
+        from backtest.strategies import base_52w
+        import api.upstox_token as resolver
+
+        monkeypatch.setattr(resolver, "get_upstox_token", lambda: "analytics-token")
+        assert base_52w.get_broker_access_token() == "analytics-token"
+
+    def test_client_shim_attaches_resolver_token(self, monkeypatch):
+        import config
+        from types import ModuleType
+        from backtest import utils
+        import api.upstox_token as resolver
+
+        class _FakeAuth:
+            access_token = None
+
+        class _FakeAPI:
+            def __init__(self, **kwargs):
+                self.auth_handler = _FakeAuth()
+
+        stub = ModuleType("upstox_trader.config_and_utils.upstox_api")
+        stub.UpstoxAPI = _FakeAPI
+        monkeypatch.setitem(sys.modules, "upstox_trader.config_and_utils.upstox_api", stub)
+        monkeypatch.setattr(config, "UPSTOX_API_KEY", "")
+        monkeypatch.setattr(config, "UPSTOX_API_SECRET", "")
+        monkeypatch.setattr(resolver, "get_upstox_token", lambda: "analytics-token")
+
+        client, error = utils.get_upstox_client_from_db(quiet=True)
+
+        assert error is None
+        assert client.auth_handler.access_token == "analytics-token"

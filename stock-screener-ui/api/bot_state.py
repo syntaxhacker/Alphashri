@@ -5,6 +5,7 @@ from typing import Optional
 from db.models import Position, BotRuntimeState, StrategyRuntimeState, BotConfig, StrategyConfig, bot_strategies
 from cache.redis_client import get_redis_client
 from config import IST
+from api.watchlist_utils import parse_watchlist_json
 
 # Max age of a scan item before it's considered stale and dropped from the UI.
 # Intraday strategies scan every ~5s; swing strategies (52W, ADX, VOLUME_SURGE)
@@ -159,18 +160,9 @@ def get_bot_state(bot_id: int, user_id: int, db) -> Optional[dict]:
             scan_items = json.loads(bot_runtime.scan_items)
         except Exception:
             pass
-    watchlist = []
-    strategy_watchlists = {}
-    if bot_runtime and getattr(bot_runtime, 'watchlist', None):
-        try:
-            parsed = json.loads(bot_runtime.watchlist)
-            if isinstance(parsed, dict):
-                watchlist = parsed.get("shared", [])
-                strategy_watchlists = parsed.get("per_strategy", {})
-            elif isinstance(parsed, list):
-                watchlist = parsed
-        except Exception:
-            pass
+    watchlist, strategy_watchlists = parse_watchlist_json(
+        getattr(bot_runtime, 'watchlist', None) if bot_runtime else None
+    )
     if not scan_items:
         try:
             client = get_redis_client()

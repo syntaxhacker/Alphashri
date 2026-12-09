@@ -20,7 +20,6 @@ vi.mock("../../hooks/useScreenerState", () => ({
 
 let lastScreenerPageProps: any = null;
 vi.mock("../../components/screener/ScreenerPage", () => ({
-  DEFAULT_DASHBOARD_UNIVERSE: "nifty500",
   ScreenerPage: (props: any) => {
     lastScreenerPageProps = props;
     return (
@@ -34,7 +33,6 @@ vi.mock("../../components/screener/ScreenerPage", () => ({
         data-warning={props.warning ?? ""}
         data-approaching-count={props.approachingStocks?.length ?? 0}
         data-touched-count={props.touchedStocks?.length ?? 0}
-        data-universe={props.universe ?? ""}
       >
         ScreenerPage - {props.title} - {props.status}
       </div>
@@ -43,7 +41,7 @@ vi.mock("../../components/screener/ScreenerPage", () => ({
 }));
 
 function makeScreenerState(overrides: Record<string, any> = {}) {
-  return {
+  const state = {
     approachingStocks: [],
     touchedStocks: [],
     screenerOptions: [
@@ -67,6 +65,18 @@ function makeScreenerState(overrides: Record<string, any> = {}) {
     onSymbolHover: vi.fn(),
     ...overrides,
   };
+  // Mirror the real hook's statusLabel getter (container now derives status
+  // there); assertions on the resulting string are unchanged.
+  Object.defineProperty(state, "statusLabel", {
+    enumerable: true,
+    get() {
+      const total = state.approachingStocks.length + state.touchedStocks.length;
+      return state.isLoading && total === 0
+        ? "Loading..."
+        : `${total} stocks${state.isLoading ? " • Updating..." : ""}`;
+    },
+  });
+  return state;
 }
 
 describe("ScreenerContainer", () => {
@@ -243,14 +253,4 @@ describe("ScreenerContainer", () => {
     expect(lastScreenerPageProps.onConfigScreenerSelect).toBeDefined();
   });
 
-  it("passes the dashboard universe through to ScreenerPage", () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerContainer />
-      </UIProvider>
-    ));
-    expect(screen.getByTestId("screener-page")).toHaveAttribute("data-universe", "nifty500");
-    expect(lastScreenerPageProps.universe).toBe("nifty500");
-    expect(lastScreenerPageProps.onUniverseChange).toBeDefined();
-  });
 });

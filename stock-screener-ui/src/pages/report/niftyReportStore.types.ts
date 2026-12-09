@@ -28,11 +28,32 @@ import { buildPressure } from "./niftyPressure";
 export type ReportSymbol = "NIFTY" | "SENSEX" | "RELIANCE";
 export type ReportIndex = "nifty" | "sensex";
 export type ChartView = "chart" | "depth";
+
+/** One pre-move arming event: appended once when the spell/cooldown path
+ *  fires in effectsReplay, never on every armed poll. Kept for the session
+ *  alert log; capped at 50, newest first. */
+export interface ArmedAlert {
+  id: string;
+  /** Epoch ms when the alert fired. */
+  t: number;
+  score: number;
+  max: number;
+  reasons: string[];
+  /** Absent reads as "up" (legacy in-memory entries predate the field). */
+  side?: "up" | "down";
+  /** Display escalation only (spot ≥10pts/3m in the event direction);
+   *  never filters or suppresses an event. */
+  ignition?: boolean;
+  /** Spot at fire time, when a finite chain10s spot was available; absent
+   *  on legacy entries and when no finite spot had been seen. */
+  spot?: number;
+}
 /** The shell's top-level workspace. "monitor" is the chart-first landing view;
  *  "desk" swaps in the windowed report workspace. Independent of `DeskMode`,
- *  which still describes the old DESK / RESEARCH strip inside monitor. */
+ *  which is now fixed to "desk" (the research variant is retired — the desk
+ *  surface covers the same reads). */
 export type ReportView = "monitor" | "desk";
-export type DeskMode = "desk" | "research";
+export type DeskMode = "desk";
 export type SideTab = "chain" | "heatmap";
 export type HeatMetric = "oi" | "volume" | "premium";
 
@@ -80,11 +101,18 @@ export const WALL_HISTORY_WINDOW_MS = 180_000;
 export const WALL_HISTORY_MAX = 60;
 export const PREMOVE_ALERT_COOLDOWN_MS = 10 * 60_000;
 export const PREMOVE_ALERT_TTL_MS = 180_000;
+export const PREMOVE_FLIP_WINDOW_MS = 15 * 60_000;
+export const PREMOVE_WALL_HOLD_MS = 300_000;
+export const PREMOVE_WALL_CONTEXT_MIN_SCORE = 8;
 export const EOD_CHAIN10S_LIMIT = 2_000;
 export const LIVE_CHAIN10S_LIMIT = 90;
 export const REPLAY_PREMOVE_TAIL = 200;
 export const REPLAY_PREMOVE_KEEP = 180;
 export const ALERTS_TRAIL_WALK_MS = 1_000;
+/** Session dossier cap for blast rows (toast/banner caps stay separate). */
+export const BLAST_TRAIL_MAX = 100;
+/** Session dossier cap for arming rows (newest first). */
+export const ARMING_TRAIL_MAX = 50;
 
 export interface NiftyReportStoreOptions {
   onOpenSymbol?: (symbol: string) => void;
@@ -157,6 +185,7 @@ export interface NiftyReportData {
   pressure: () => ReturnType<typeof buildPressure>;
   setup: () => SetupRead;
   preMove: () => PreMoveScore;
+  preMoveDown: () => PreMoveScore;
   preMoveHistory: () => PreMovePoint[];
   scorePoints: () => OiPoint[];
   oiPoints: () => OiPoint[];
@@ -223,6 +252,12 @@ export interface NiftyReportAlerts {
   toggleSound: () => void;
   preMoveAlert: () => PreMoveScore | null;
   clearPreMoveAlert: () => void;
+  armingTrail: () => ArmedAlert[];
+  clearArmingTrail: () => void;
+  blastTrail: () => NiftyBlast[];
+  clearBlastTrail: () => void;
+  alertsPanelOpen: () => boolean;
+  setAlertsPanelOpen: (next: boolean) => void;
   blast: () => NiftyBlast | null;
   dismissBlast: () => void;
   sessionKey: () => string;

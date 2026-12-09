@@ -44,9 +44,11 @@ export function ChartOverlayLegend(props: {
   const shown = () => plottedOverlayLines(props.lines);
   return (
     <Show when={shown().length > 0}>
+      {/* At ≤600px the centred key overprints the right-axis wall pills
+          (CW/PW/GRES/MP); the EMA lines still draw, only their key drops. */}
       <div
         data-testid="nifty-chart-overlay-legend"
-        class="pointer-events-none absolute flex items-center"
+        class="pointer-events-none absolute flex items-center max-[600px]:hidden"
         title={`Chart overlays: ${shown().map((line) => line.label).join(", ")} — computed on the displayed candles.`}
         style={{
           // TradingViewChart's overlay canvas sits at z-index 3; without a

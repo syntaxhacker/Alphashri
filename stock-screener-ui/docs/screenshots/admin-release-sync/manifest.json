@@ -1,0 +1,36 @@
+{
+  "feature": "admin-release-sync",
+  "route": "/admin#52w",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "admin-release-sync-1600.png": "9d58681bdf5fc204639aae6e4f0746fac29e5485f51b5e7112b105375def1f3e",
+    "admin-release-sync-390.png": "d2b1a0636d6dab05fbc090a72c1807e74132969caccb2c9dfb5992df1bd50497",
+    "admin-release-sync-success-1600.png": "1d5f538c1c727519ba4d5881f83ebac138662a7a13c963f908964ae28737e6e6",
+    "admin-release-sync-success-390.png": "d6d142347ae659741c512547be5a8166c1d4babc8ea42bcdf2443013012fa907"
+  },
+  "states": [
+    {
+      "id": "admin-release-sync-control",
+      "files": {
+        "1600": "admin-release-sync-1600.png",
+        "390": "admin-release-sync-390.png"
+      },
+      "covers": "Admin \u2192 52W range batch: new Release sync panel with the 'Sync release assets' control, before running.",
+      "mock": true
+    },
+    {
+      "id": "admin-release-sync-success",
+      "files": {
+        "1600": "admin-release-sync-success-1600.png",
+        "390": "admin-release-sync-success-390.png"
+      },
+      "covers": "After sync: 52W and LevelBook counts rendered inline; 390 wraps the toolbar without overlap.",
+      "mock": true
+    }
+  ],
+  "source": "route-mocks"
+}

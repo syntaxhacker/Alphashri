@@ -287,7 +287,8 @@ def test_native_fetched_directly(mock_api: MagicMock, tf_id: str):
 
 
 def test_1d_include_partial_today_merges_tape():
-    now = pd.Timestamp.now(tz="UTC")
+    # Session dates are IST; UTC now() is a day behind between 00:00–05:30 IST.
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
     # Daily history deliberately ends several sessions ago so that "today"
     # can only appear via the partial-today merge.
     daily_idx = pd.bdate_range(
@@ -299,7 +300,12 @@ def test_1d_include_partial_today_merges_tape():
     api.fetch_historical_data_v3.return_value = daily
     api.fetch_intraday_data_v3.return_value = tape
 
-    with patch("market_data.market_data.get_api_client", return_value=api):
+    with patch("market_data.market_data.get_api_client", return_value=api), patch(
+        # The suite runs after IST midnight into the weekend; pin a tradable
+        # session so the partial-today path is exercised deterministically.
+        "chart_patterns.candles._is_trading_day",
+        return_value=True,
+    ):
         df = fetch_candles_for_timeframe(
             "TMPV",
             "1D",

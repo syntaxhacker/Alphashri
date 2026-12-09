@@ -67,6 +67,24 @@ describe("LoginForm", () => {
     expect(screen.getByTestId("auth-error")).toHaveTextContent("Invalid credentials");
   });
 
+  it.each([
+    "Unexpected end of JSON input",
+    "Failed to execute 'json' on 'Response': Unexpected end of JSON input",
+  ])("never renders the raw JSON parser message %s verbatim", (parserMessage) => {
+    mockUseAuth.mockReturnValue({
+      login: mockLogin,
+      register: mockRegister,
+      error: parserMessage,
+      loading: false,
+      clearError: mockClearError,
+    });
+    renderWithProvider(<LoginForm />);
+    const alert = screen.getByTestId("auth-error");
+    expect(alert.textContent).not.toContain("Unexpected end of JSON input");
+    expect(alert.textContent).not.toContain("Failed to execute 'json'");
+    expect(alert.textContent).toContain("Please try again");
+  });
+
   it("calls login(email, password) on form submit", async () => {
         mockLogin.mockResolvedValue({ success: true });
     renderWithProvider(<LoginForm />);

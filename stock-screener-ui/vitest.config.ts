@@ -20,6 +20,10 @@ export default defineConfig({
     ],
     environment: "happy-dom",
     globals: true,
+    env: {
+      VITE_API_BASE_URL: "http://localhost:8765",
+      VITE_WS_BASE_URL: "ws://localhost:8765",
+    },
     testTimeout: 20000,
     hookTimeout: 20000,
     setupFiles: ["./src/test-setup.ts"],

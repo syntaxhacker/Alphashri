@@ -7,7 +7,7 @@ vi.mock("@/ui", async () => {
   return { ...mockSolidUi(), typeSize };
 });
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
 import { createSignal } from "solid-js";
 import type { ChartCandle, ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
@@ -25,6 +25,11 @@ const mocks = vi.hoisted(() => {
     detachPrimitive: ReturnType<typeof vi.fn>;
   }> = [];
   const applyPriceScaleOptions = vi.fn();
+  const setVisibleRange = vi.fn();
+  const setAutoScale = vi.fn();
+  const priceRangeState: { current: { from: number; to: number } | null } = {
+    current: { from: 95, to: 115 },
+  };
   const makeSeries = () => {
     const s = {
       setData: vi.fn(),
@@ -33,12 +38,18 @@ const mocks = vi.hoisted(() => {
       applyOptions: vi.fn(),
       attachPrimitive: vi.fn(),
       detachPrimitive: vi.fn(),
-      priceScale: () => ({ applyOptions: applyPriceScaleOptions }),
+      priceScale: () => ({
+        applyOptions: applyPriceScaleOptions,
+        getVisibleRange: () => priceRangeState.current,
+        setVisibleRange,
+        setAutoScale,
+      }),
     };
     createdSeries.push(s);
     return s;
   };
   const rangeState: { current: { from: number; to: number } | null } = { current: null };
+  const visibleRangeHandlers = new Set<() => void>();
   const fitContent = vi.fn();
   const setVisibleLogicalRange = vi.fn();
   const timeScaleWidth = vi.fn(() => 300);
@@ -54,13 +65,23 @@ const mocks = vi.hoisted(() => {
       height: () => 24,
       options: () => ({ rightOffset: 12, barSpacing: 5 }),
       getVisibleLogicalRange: vi.fn(() => rangeState.current),
+      subscribeVisibleLogicalRangeChange: vi.fn((handler: () => void) => {
+        visibleRangeHandlers.add(handler);
+      }),
+      unsubscribeVisibleLogicalRangeChange: vi.fn((handler: () => void) => {
+        visibleRangeHandlers.delete(handler);
+      }),
     }),
     panes: () => [],
   };
   const setMarkers = vi.fn();
   return {
     createdSeries,
+    visibleRangeHandlers,
     rangeState,
+    priceRangeState,
+    setVisibleRange,
+    setAutoScale,
     applyPriceScaleOptions,
     fitContent,
     setVisibleLogicalRange,
@@ -93,12 +114,14 @@ import {
   PRICE_SCALE_BOTTOM_MARGIN,
   PRICE_SCALE_TOP_MARGIN,
   PRICE_SCALE_TOP_MARGIN_COMPACT,
+  ZONE_LABEL_RIGHT_GUTTER,
   PatternTradingViewChart,
   initialVisibleLogicalRange,
   isCompactChartWidth,
   isPriceTickInsideViewport,
   layoutIndicatorTags,
   layoutZoneLabel,
+  priceRangeIncludingLevels,
   priceScaleTopMargin,
   suppressCrossMarkerText,
   topmostVisiblePriceTickY,
@@ -199,8 +222,10 @@ const SR_ZONES: SRZone[] = [
 
 beforeEach(() => {
   setupBrowserMocks();
+  mocks.visibleRangeHandlers.clear();
   mocks.createdSeries.length = 0;
   mocks.rangeState.current = null;
+  mocks.priceRangeState.current = { from: 95, to: 115 };
   vi.clearAllMocks();
 });
 
@@ -248,12 +273,175 @@ describe("PatternTradingViewChart", () => {
     expect(mocks.chartApi.remove).toHaveBeenCalledTimes(1);
   });
 
+  it("does not throw on unmount when chart.remove() reports the chart already disposed", () => {
+    // Portal/outlet teardown can run this cleanup after lightweight-charts has
+    // already disposed the chart; a second remove() then throws.
+    mocks.chartApi.remove.mockImplementationOnce(() => {
+      throw new Error("Object is disposed");
+    });
+    const { unmount } = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    expect(() => unmount()).not.toThrow();
+    expect(mocks.chartApi.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("remounts cleanly after an already-disposed remove()", () => {
+    mocks.chartApi.remove.mockImplementationOnce(() => {
+      throw new Error("Object is disposed");
+    });
+    const first = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    expect(() => first.unmount()).not.toThrow();
+    const second = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    expect(mocks.createChart).toHaveBeenCalledTimes(2);
+    expect(() => second.unmount()).not.toThrow();
+    expect(mocks.chartApi.remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores ResizeObserver and visible-range callbacks fired after cleanup", () => {
+    const roCallbacks: Array<() => void> = [];
+    class CapturingResizeObserver {
+      constructor(cb: () => void) {
+        roCallbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = CapturingResizeObserver as never;
+    try {
+      const { unmount } = render(() => (
+        <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />
+      ));
+      const rangeHandlers = [...mocks.visibleRangeHandlers];
+      expect(roCallbacks.length).toBeGreaterThan(0);
+      expect(rangeHandlers.length).toBeGreaterThan(0);
+      unmount();
+      const applied = mocks.chartApi.applyOptions.mock.calls.length;
+      const removed = mocks.chartApi.removeSeries.mock.calls.length;
+      const marked = mocks.setMarkers.mock.calls.length;
+      // Queued observer/range deliveries must not reach the disposed chart.
+      for (const cb of roCallbacks) cb();
+      for (const handler of rangeHandlers) handler();
+      window.dispatchEvent(new Event("resize"));
+      expect(mocks.chartApi.applyOptions.mock.calls.length).toBe(applied);
+      expect(mocks.chartApi.removeSeries.mock.calls.length).toBe(removed);
+      expect(mocks.setMarkers.mock.calls.length).toBe(marked);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+
+  it("ignores late callbacks when remove() throws during cleanup", () => {
+    const roCallbacks: Array<() => void> = [];
+    class CapturingResizeObserver {
+      constructor(cb: () => void) {
+        roCallbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = CapturingResizeObserver as never;
+    try {
+      const { unmount } = render(() => (
+        <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />
+      ));
+      const rangeHandlers = [...mocks.visibleRangeHandlers];
+      mocks.chartApi.remove.mockImplementationOnce(() => {
+        throw new Error("Object is disposed");
+      });
+      expect(() => unmount()).not.toThrow();
+      const applied = mocks.chartApi.applyOptions.mock.calls.length;
+      const removed = mocks.chartApi.removeSeries.mock.calls.length;
+      const marked = mocks.setMarkers.mock.calls.length;
+      for (const cb of roCallbacks) cb();
+      for (const handler of rangeHandlers) handler();
+      window.dispatchEvent(new Event("resize"));
+      expect(mocks.chartApi.applyOptions.mock.calls.length).toBe(applied);
+      expect(mocks.chartApi.removeSeries.mock.calls.length).toBe(removed);
+      expect(mocks.setMarkers.mock.calls.length).toBe(marked);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+
   it("renders an empty chart without overlays when there is no hit", () => {
     render(() => <PatternTradingViewChart hit={null} candles={CANDLES} />);
     const [candleSeries] = mocks.createdSeries;
     expect(candleSeries?.setData).toHaveBeenCalled();
     expect(candleSeries?.createPriceLine).not.toHaveBeenCalled();
     expect(mocks.setMarkers).toHaveBeenCalledWith([]);
+  });
+
+  it("keeps the bottom off-screen badge above the time-axis band", async () => {
+    const data = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "TEST",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 108,
+        sources: ["week52"],
+        levels: [
+          {
+            id: "w52l",
+            symbol: "TEST",
+            timeframe: "1D",
+            as_of: "2026-04-05",
+            kind: "support",
+            source: "week52",
+            geometry: "horizontal",
+            price: 50,
+            evidence: { role: "52w_low" },
+          },
+        ],
+      },
+    });
+    render(() => <PatternTradingViewChart hit={null} candles={CANDLES} data={data} />);
+    const row = await screen.findByTestId("patterns-tv-offscreen-below");
+    expect(row).toHaveStyle({ bottom: "56px" });
+    expect(screen.getByTestId("patterns-tv-offscreen-below-52W Low")).toHaveTextContent(
+      "52W Low ₹50.00",
+    );
+  });
+
+  it("fits the price scale when the offscreen level badge is clicked", async () => {
+    const data = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "TEST",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 108,
+        sources: ["week52"],
+        levels: [
+          {
+            id: "w52h",
+            symbol: "TEST",
+            timeframe: "1D",
+            as_of: "2026-04-05",
+            kind: "resistance",
+            source: "week52",
+            geometry: "horizontal",
+            price: 200,
+            evidence: { role: "52w_high" },
+          },
+        ],
+      },
+    });
+    render(() => <PatternTradingViewChart hit={null} candles={CANDLES} data={data} />);
+    const badge = await screen.findByTestId("patterns-tv-offscreen-above-52W High");
+    expect(badge.tagName).toBe("BUTTON");
+    fireEvent.click(badge);
+    expect(mocks.setVisibleRange).toHaveBeenCalled();
+    const range = mocks.setVisibleRange.mock.calls.at(-1)?.[0] as { from: number; to: number };
+    expect(range.to).toBeGreaterThan(200);
+    expect(range.from).toBeLessThanOrEqual(95);
   });
 
   it("hides both boundary lines of a toggled-off pattern via hiddenNames", () => {
@@ -860,7 +1048,7 @@ describe("layoutZoneLabel", () => {
   it("clamps labels inside the plot and pane", () => {
     const right = layoutZoneLabel(candidate({ xStart: 990 }), geometry());
     expect(right).not.toBeNull();
-    expect(right!.x + right!.w).toBeLessThanOrEqual(1000);
+    expect(right!.x + right!.w).toBeLessThanOrEqual(1000 - ZONE_LABEL_RIGHT_GUTTER);
     expect(right!.x).toBeGreaterThanOrEqual(0);
 
     const left = layoutZoneLabel(candidate({ xStart: -80 }), geometry());
@@ -881,6 +1069,25 @@ describe("layoutZoneLabel", () => {
     expect(
       layoutZoneLabel(tiny, geometry({ chartWidth: 390, paneWidth: 300, minBandHeight: 0 })),
     ).not.toBeNull();
+  });
+});
+
+describe("priceRangeIncludingLevels", () => {
+  it("expands the visible range so every level fits", () => {
+    const range = priceRangeIncludingLevels({ from: 1900, to: 2000 }, [1272.6, 2079]);
+    expect(range).not.toBeNull();
+    expect(range!.from).toBeLessThan(1272.6);
+    expect(range!.to).toBeGreaterThan(2079);
+  });
+
+  it("keeps an already-wide range and ignores invalid prices", () => {
+    const range = priceRangeIncludingLevels({ from: 1000, to: 2200 }, [Number.NaN, -5, 1990]);
+    expect(range!.from).toBeLessThanOrEqual(1000);
+    expect(range!.to).toBeGreaterThanOrEqual(2200);
+  });
+
+  it("falls back to the level bounds when no visible range exists", () => {
+    expect(priceRangeIncludingLevels(null, [120, 80])).toEqual({ from: 78.4, to: 121.6 });
   });
 });
 
