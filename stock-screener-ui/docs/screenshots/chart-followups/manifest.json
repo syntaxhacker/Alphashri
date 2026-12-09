@@ -1,15 +1,15 @@
 {
   "feature": "chart-followups",
   "route": "/chart/POWERGRID",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
   "viewports": [
     1600,
     390
   ],
-  "data": "Real POWERGRID 1D candles and backend-computed sr_zones (500 bars, last close 266.75) from the chart perf fixture; API routes mocked in Playwright.",
+  "data": "Live POWERGRID 1D candles and backend-computed sr_zones (713 bars, last close ₹269.00) from the running app at capture HEAD; API unmocked.",
   "sha256": {
-    "chart-followups-sr-1600.png": "03702f808c8243438c673e3ee71e18396d737cc6b5ff92a9d39ce7f386f5dd45",
-    "chart-followups-fullscreen-1600.png": "d5ed7009d53b6255f95d6ddc396b9460ffea924f678d7140da32449bd24c0fd0",
+    "chart-followups-sr-1600.png": "6586d32467d03920dbc34bdbfe10d3f8194752bc23c0945e2edfa12eb57e34b4",
+    "chart-followups-fullscreen-1600.png": "4dabdb8ac5af1f8ce18214a6c70b0a7c82b7f7216ac4b14f8ad0ad94875f8112",
     "chart-followups-sr-390.png": "8eaa9ad8378e5a7d3562a45856f56730be8596b72a3e2f7868cb3132be39b4a3",
     "chart-followups-fullscreen-390.png": "870bdbb06b54022adc02138ab39f3b5765d95d43fcf1890456dfcfff17ef3aca"
   },
@@ -20,7 +20,7 @@
         "1600": "chart-followups-sr-1600.png",
         "390": "chart-followups-sr-390.png"
       },
-      "covers": "POWERGRID chart after reload: S/R preference persisted, one solid support and one resistance, age suffix at 1600 (`R 291.18 \u00d77 \u00b7 76b`, `S 243.92 \u00d73 \u00b7 21b`)."
+      "covers": "POWERGRID chart after reload: S/R preference persisted, two resistance and one support zones on the live POWERGRID 1D frame (close ₹269.00 +2.44%), age suffix at 1600 (`R 297.3 \u00d77 \u00b7 87b`, `R 276.6 \u00d75 \u00b7 26b`, `S 245.3 \u00d72 \u00b7 32b`)."
     },
     {
       "id": "fullscreen",
