@@ -4,14 +4,9 @@ import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { useNiftyReport } from "./ReportContext";
 import { parseIstTimestampMs } from "./niftyDataFreshness";
-import { fmtFlowOi } from "./niftyFlowRead";
 import type { OiPoint } from "./niftyFlowRead";
 import { formatReportFixed, formatReportNum } from "./reportFormat";
-import {
-  filterPointsToSession,
-  reconcileSpotSeries,
-  spotSeriesReasonText,
-} from "./reportSpotSeries";
+import { reconcileSpotSeries, spotSeriesReasonText } from "./reportSpotSeries";
 
 const WINDOW_MS = 15 * 60_000;
 const SPARK_W = 90;
@@ -34,29 +29,28 @@ function signedPts(value: number): string {
   return formatReportFixed(value, { digits: 1, sign: "always", minus: "−" });
 }
 
-// Three cells share the strip at 600+, but a phone stacks them as three
-// one-line rows: side by side the 90px sparkline (plus value and delta) had no
-// room at 390 and clipped its own readout.
+// The cell stacks as a one-line row under 600px: side by side the 90px
+// sparkline (plus value and delta) had no room at 390 and clipped its own readout.
 const STRIP_CLASS =
   "flex flex-col min-[600px]:flex-row items-stretch w-full min-w-0 shrink-0 overflow-hidden";
 const CELL_CLASS =
   "flex flex-col gap-1 flex-1 min-w-0 px-2 py-1 max-[600px]:flex-row max-[600px]:items-center max-[600px]:gap-2";
-// One hairline between cells: a left rule on a row, a top rule when stacked.
-const CELL_DIVIDE_CLASS =
-  "max-[600px]:border-t max-[600px]:border-t-[color:var(--strip-hairline)] min-[600px]:border-l min-[600px]:border-l-[color:var(--strip-hairline)]";
 const LABEL_CLASS = "tracking-[0.08em] whitespace-nowrap";
 const READOUT_CLASS = "flex items-center gap-2 min-w-0 flex-1";
 
 /**
- * Live movement strip below the decision band: spot and net-OI sparklines over
- * the last 15 minutes of chain10s points, plus the futures basis level
- * (front-month close − spot). Layout only — no verdict text; direction reads
- * from the signed numbers, colour only reinforces the sign of each change.
+ * Live movement strip below the decision band: the spot sparkline over the
+ * last 15 minutes of chain10s points. Layout only — no verdict text;
+ * direction reads from the signed numbers, colour only reinforces the sign
+ * of each change. The 15m CE−PE net-OI window lives in the decision strip's
+ * flow windows, so it is not restated here; the basis is shown once, as the
+ * IV panel's server parity F−S, so no second (client-derived) basis can
+ * disagree with it on screen.
  *
  * The spot cell obeys one spot definition per frame: its series must belong to
  * the frame's session and sit near the report's spot, otherwise it names that
  * mismatch instead of printing a foreign level. A cell with no series states
- * why; the strip itself is absent when all three are empty.
+ * why.
  */
 export function MovingNowStrip() {
   const store = useNiftyReport();
@@ -108,55 +102,10 @@ export function MovingNowStrip() {
     };
   });
 
-  const flowSpark = createMemo(() => {
-    const nets = filterPointsToSession(windowPoints(), frameSession())
-      .filter(
-        (p) =>
-          typeof p.ce === "number" &&
-          Number.isFinite(p.ce) &&
-          typeof p.pe === "number" &&
-          Number.isFinite(p.pe),
-      )
-      .map((p) => p.pe - p.ce);
-    if (nets.length < 2) return null;
-    return {
-      polyline: sparkPoints(nets),
-      last: nets[nets.length - 1],
-      delta: nets[nets.length - 1] - nets[0],
-    };
-  });
-
-  /** Futures basis level: last front-month close minus spot. The futures
-   *  block carries no basis field of its own, so this is the level difference
-   *  only — no change is implied. */
-  const basis = createMemo<number | null>(() => {
-    const current = report();
-    const series = current?.futures?.series ?? [];
-    let futClose: number | null = null;
-    for (let i = series.length - 1; i >= 0; i--) {
-      const close = series[i]?.close;
-      if (typeof close === "number" && Number.isFinite(close) && close > 0) {
-        futClose = close;
-        break;
-      }
-    }
-    if (futClose === null) return null;
-    const reportSpot = frameSpot();
-    if (reportSpot !== null) return futClose - reportSpot;
-    const points = store.data?.oiPoints?.() ?? [];
-    for (let i = points.length - 1; i >= 0; i--) {
-      const s = points[i]?.spot;
-      if (typeof s === "number" && Number.isFinite(s) && s > 0) return futClose - s;
-    }
-    return null;
-  });
-
-  const hasAny = () => spotSpark() !== null || flowSpark() !== null || basis() !== null;
-
   const hairline = `1px solid ${palette.alpha(palette.BORDER, 0.6)}`;
 
   return (
-    <Show when={mode() === "live" && hasAny()}>
+    <Show when={mode() === "live"}>
       <Box
         data-testid="moving-now-strip"
         className={STRIP_CLASS}
@@ -217,71 +166,6 @@ export function MovingNowStrip() {
                 </Text>
               </Box>
             )}
-          </Show>
-        </Box>
-
-        <Box data-testid="moving-now-flow" className={`${CELL_CLASS} ${CELL_DIVIDE_CLASS}`}>
-          <Text size="xs" fw={700} c="dimmed" span className={LABEL_CLASS}>
-            NET OI 15m
-          </Text>
-          <Show
-            when={flowSpark()}
-            fallback={<EmptyRead testId="moving-now-flow-empty" text="No 15m OI series" />}
-          >
-            {(spark) => (
-              <Box className={READOUT_CLASS}>
-                <svg
-                  data-testid="moving-now-flow-spark"
-                  class="flex-1 min-w-0"
-                  width={SPARK_W}
-                  height={SPARK_H}
-                  viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
-                  preserveAspectRatio="none"
-                  role="img"
-                  aria-label={`Net OI ${fmtFlowOi(spark().last)}`}
-                >
-                  <polyline
-                    points={spark().polyline}
-                    fill="none"
-                    stroke={spark().delta >= 0 ? palette.POSITIVE : palette.NEGATIVE}
-                    stroke-width="1.5"
-                    vector-effect="non-scaling-stroke"
-                  />
-                </svg>
-                <Text
-                  data-testid="moving-now-flow-value"
-                  size="sm"
-                  fw={700}
-                  span
-                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
-                >
-                  {fmtFlowOi(spark().last)}
-                </Text>
-              </Box>
-            )}
-          </Show>
-        </Box>
-
-        <Box data-testid="moving-now-basis" className={`${CELL_CLASS} ${CELL_DIVIDE_CLASS}`}>
-          <Text size="xs" fw={700} c="dimmed" span className={LABEL_CLASS}>
-            BASIS
-          </Text>
-          <Show
-            when={basis() !== null}
-            fallback={<EmptyRead testId="moving-now-basis-empty" text="No futures series" />}
-          >
-            <Text
-              data-testid="moving-now-basis-value"
-              size="sm"
-              fw={700}
-              span
-              className="whitespace-nowrap font-mono tabular-nums"
-              style={{
-                color: (basis() ?? 0) >= 0 ? palette.POSITIVE : palette.NEGATIVE,
-              }}
-            >
-              {signedPts(basis() ?? 0)}
-            </Text>
           </Show>
         </Box>
       </Box>

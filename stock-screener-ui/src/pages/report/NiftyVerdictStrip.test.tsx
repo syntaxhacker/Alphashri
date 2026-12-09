@@ -523,11 +523,15 @@ describe("regimeDetail premium-edge segments", () => {
     expect(regimeDetail(REGIME, null)).toBe(regimeDetail(REGIME));
   });
 
-  test("full edge appends HV30/IV-HV, fair and F−S in that order", () => {
-    expect(regimeDetail(REGIME, edge())).toBe(
+  test("full edge appends HV30/IV-HV and fair in that order, with no F−S segment", () => {
+    // F−S is shown once, in the IV panel's premium-edge line; regimeDetail
+    // must not restate it even when basis_pts is present.
+    const detail = regimeDetail(REGIME, edge());
+    expect(detail).toBe(
       "180 vs ~210 pts · RV 12.50 / IV 15.00 · straddle -20.00% (Δ -30.00 pts) · " +
-        "HV30 16.90 · IV/HV 0.97 · fair@HV30 183 vs 219 (+20.0%) · F−S +9.2 pts",
+        "HV30 16.90 · IV/HV 0.97 · fair@HV30 183 vs 219 (+20.0%)",
     );
+    expect(detail).not.toContain("F−S");
   });
 
   test("a partial edge omits missing segments but keeps the present ones", () => {
@@ -545,7 +549,7 @@ describe("regimeDetail premium-edge segments", () => {
     expect(detail).not.toContain("F−S");
   });
 
-  test("the fair segment does not depend on HV30; a negative basis keeps its sign", () => {
+  test("the fair segment does not depend on HV30; a basis_pts value adds no segment", () => {
     const detail = regimeDetail(
       REGIME,
       edge({
@@ -553,7 +557,8 @@ describe("regimeDetail premium-edge segments", () => {
         forward: { ...edge().forward, basis_pts: -9.2 },
       }),
     );
-    expect(detail).toContain("· fair@HV30 183 vs 219 (+20.0%) · F−S -9.2 pts");
+    expect(detail).toContain("· fair@HV30 183 vs 219 (+20.0%)");
+    expect(detail).not.toContain("F−S");
     expect(detail).not.toContain("HV30 16");
     expect(detail).not.toContain("IV/HV");
   });
@@ -561,14 +566,15 @@ describe("regimeDetail premium-edge segments", () => {
   test("a null regime still carries the premium-edge segments", () => {
     const detail = regimeDetail(null, edge());
     expect(detail).toBe(
-      "— vs ~— pts · straddle —% · HV30 16.90 · IV/HV 0.97 · fair@HV30 183 vs 219 (+20.0%) · F−S +9.2 pts",
+      "— vs ~— pts · straddle —% · HV30 16.90 · IV/HV 0.97 · fair@HV30 183 vs 219 (+20.0%)",
     );
   });
 
   test("warm-up stays the final status flag when the edge is present", () => {
     const detail = regimeDetail({ ...REGIME, warmup: true }, edge());
     expect(detail.endsWith("· warm-up")).toBe(true);
-    expect(detail).toContain("F−S +9.2 pts · warm-up");
+    expect(detail).toContain("fair@HV30 183 vs 219 (+20.0%) · warm-up");
+    expect(detail).not.toContain("F−S");
   });
 
   test("absent close/conflict fields keep the text byte-identical", () => {
@@ -584,13 +590,13 @@ describe("regimeDetail premium-edge segments", () => {
   test("stale appends 'stale close' after the numbers", () => {
     const detail = regimeDetail(REGIME, edge({ stale: true }));
     expect(detail.endsWith("· stale close")).toBe(true);
-    expect(detail).toContain("F−S +9.2 pts · stale close");
+    expect(detail).toContain("fair@HV30 183 vs 219 (+20.0%) · stale close");
   });
 
   test("trend_conflict appends 'trend conflict' after the numbers", () => {
     const detail = regimeDetail(REGIME, edge({ trend_conflict: true }));
     expect(detail.endsWith("· trend conflict")).toBe(true);
-    expect(detail).toContain("F−S +9.2 pts · trend conflict");
+    expect(detail).toContain("fair@HV30 183 vs 219 (+20.0%) · trend conflict");
   });
 
   test("both flags precede warm-up in a stable order", () => {
@@ -599,7 +605,7 @@ describe("regimeDetail premium-edge segments", () => {
       edge({ stale: true, trend_conflict: true }),
     );
     expect(detail.endsWith(
-      "F−S +9.2 pts · stale close · trend conflict · warm-up",
+      "fair@HV30 183 vs 219 (+20.0%) · stale close · trend conflict · warm-up",
     )).toBe(true);
   });
 });
