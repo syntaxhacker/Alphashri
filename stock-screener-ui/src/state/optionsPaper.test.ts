@@ -48,6 +48,7 @@ function position(id: number): OptionPaperPosition {
     closeReason: null,
     closedAt: null,
     notes: "",
+    comment: "",
     legs: [],
     unrealizedPnl: 0,
     totalPnl: 0,

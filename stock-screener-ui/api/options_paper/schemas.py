@@ -47,6 +47,7 @@ class OptionPaperOrderRequest(_Loose):
     )
     name: str = ""
     notes: str = ""
+    comment: str = ""
     dry_run: bool = Field(default=False, validation_alias=AliasChoices("dry_run", "dryRun"))
 
 
@@ -110,6 +111,7 @@ class OptionPaperPositionOut(_Loose):
     closeReason: str | None = None
     closedAt: str | None = None
     notes: str = ""
+    comment: str = ""
     legs: list[OptionPaperLegOut] = Field(default_factory=list)
     unrealizedPnl: float = 0.0
     totalPnl: float = 0.0
