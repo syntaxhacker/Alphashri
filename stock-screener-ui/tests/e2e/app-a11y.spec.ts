@@ -6,11 +6,9 @@
  * same real routes and shared mocks used by `design-evidence.spec.ts` (plus the
  * Screener evidence mock) — app pages, not Storybook substitutes.
  *
- * The 1600×1000 pass covers all eight routes; the 390×844 pass covers report,
- * sector, home, screener, patterns, theme-board and range52. Options has its
- * own feature spec and stays desktop-only here. Both passes reuse the same
- * mocks, navigation and honesty guards, and only serious/critical violations
- * block either one.
+ * The audit is desktop-only (1600×1000) across all eight routes. Options has
+ * its own feature spec. All routes reuse the same mocks, navigation and
+ * honesty guards, and only serious/critical violations block.
  *
  * `@axe-core/playwright` is not installed here, so this file injects the
  * already-installed `axe-core` browser bundle from node_modules, the same
@@ -53,10 +51,7 @@ const A11Y = process.env.APP_A11Y === "1";
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const DOCUMENTED_INCOMPLETE = new Set(["color-contrast"]);
 const TABLE_ROWS = '[data-testid="screener-table"] tbody tr';
-const VIEWPORTS = [
-  { width: 1600, height: 1000, mobile: false },
-  { width: 390, height: 844, mobile: true },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const AXE_PATH = path.resolve(HERE, "../../node_modules/axe-core/axe.min.js");
@@ -166,10 +161,9 @@ type AuditRoute = {
   name: string;
   path: string;
   ready?: string;
-  supportsMobile?: boolean;
   setup?: (page: Page) => Promise<void>;
   navigate?: (page: Page) => Promise<void>;
-  verify?: (page: Page, viewportWidth: number) => Promise<void>;
+  verify?: (page: Page) => Promise<void>;
   waitForNetworkIdle?: boolean;
 };
 
@@ -313,14 +307,12 @@ const ROUTES: readonly AuditRoute[] = [
     name: "report",
     path: "/report/index",
     ready: '[data-testid="nifty-report-panel"]',
-    supportsMobile: true,
     setup: (page) => setupNiftyReportMocks(page),
   },
   {
     name: "sector",
     path: "/sector",
     ready: '[data-testid="sector-analysis-view"]',
-    supportsMobile: true,
     setup: (page) => setupSectorMocks(page),
   },
   {
@@ -346,7 +338,6 @@ const ROUTES: readonly AuditRoute[] = [
     name: "home",
     path: "/home",
     ready: '[data-testid="window-manager-canvas"]',
-    supportsMobile: true,
     // The desk's seeded panels poll every 5s, so networkidle is not a stable
     // readiness signal; the desk root plus the panel assertions below are.
     waitForNetworkIdle: false,
@@ -385,23 +376,15 @@ const ROUTES: readonly AuditRoute[] = [
     name: "screener",
     path: SCREENER_EVIDENCE_PATH,
     ready: TABLE_ROWS,
-    supportsMobile: true,
     // `setupScreenerEvidenceMocks` is exported by screener-evidence.spec.ts's
     // fixture module, so the Screener route can be audited honestly too.
     setup: async (page) => {
       consoleErrors.set(page, collectConsoleErrors(page));
       await setupScreenerEvidenceMocks(page);
     },
-    verify: async (page, viewportWidth) => {
+    verify: async (page) => {
       await expect(page.locator(TABLE_ROWS).first()).toBeVisible();
-      const groups = page.getByTestId("group-performance-panel");
-      if (viewportWidth >= 900) {
-        await expect(groups).toBeVisible();
-      } else if ((await groups.count()) > 0 && (await groups.isVisible())) {
-        // Below 900 the results own the row: the rail is hidden, or reduced to
-        // its collapsed toggle. Either state is by design at narrow widths.
-        await expect(groups).toHaveAttribute("data-collapsed", "true");
-      }
+      await expect(page.getByTestId("group-performance-panel")).toBeVisible();
       await expect(page.getByTestId("group-performance-error")).toHaveCount(0);
       await expect(page.getByTestId("screener-error-container")).toHaveCount(0);
       expect(
@@ -413,7 +396,6 @@ const ROUTES: readonly AuditRoute[] = [
     name: "patterns",
     path: PATTERNS_EVIDENCE_PATH,
     ready: '[data-testid="patterns-page"]',
-    supportsMobile: true,
     // Same order as patterns-evidence.spec.ts: later handlers win.
     waitForNetworkIdle: false,
     setup: async (page) => {
@@ -421,11 +403,8 @@ const ROUTES: readonly AuditRoute[] = [
       await setupHomePatternMocks(page);
       await setupPatternEvidenceMocks(page);
     },
-    verify: async (page, viewportWidth) => {
-      const rows =
-        viewportWidth >= 900
-          ? page.locator('[data-testid="patterns-symbol-matrix"] [data-testid^="patterns-matrix-row-"]')
-          : page.locator('[data-testid^="patterns-narrow-result-"]');
+    verify: async (page) => {
+      const rows = page.locator('[data-testid="patterns-symbol-matrix"] [data-testid^="patterns-matrix-row-"]');
       await expect(rows.first()).toBeVisible();
       await expect(page.getByTestId("patterns-error")).toHaveCount(0);
       await expect(page.getByTestId("patterns-matrix-error")).toHaveCount(0);
@@ -438,7 +417,6 @@ const ROUTES: readonly AuditRoute[] = [
     name: "theme-board",
     path: "/screener?tab=market&view=vis&vis=themes",
     ready: '[data-testid="theme-board"]',
-    supportsMobile: true,
     // Snapshot-backed board polls; readiness is the board + row assertions.
     waitForNetworkIdle: false,
     setup: setupThemeBoardMocks,
@@ -451,7 +429,6 @@ const ROUTES: readonly AuditRoute[] = [
     name: "range52",
     path: "/screener?tab=market&view=vis&vis=range52",
     ready: '[data-testid="range52-view"]',
-    supportsMobile: true,
     // Snapshot-backed view polls; readiness is the merged row assertions.
     waitForNetworkIdle: false,
     setup: setupRange52Mocks,
@@ -464,8 +441,6 @@ const ROUTES: readonly AuditRoute[] = [
 
 for (const viewport of VIEWPORTS) {
   for (const route of ROUTES) {
-    if (viewport.mobile && !route.supportsMobile) continue;
-
     test(`axe audit: ${route.name} (${route.path}) @${viewport.width}x${viewport.height}`, async ({ page }) => {
       test.skip(!A11Y, "set APP_A11Y=1 to run real-browser axe audits");
 
@@ -480,7 +455,7 @@ for (const viewport of VIEWPORTS) {
       if (route.ready) await page.waitForSelector(route.ready, { timeout: 20000 });
       if (route.waitForNetworkIdle !== false) await page.waitForLoadState("networkidle");
       await page.waitForTimeout(400);
-      await route.verify?.(page, viewport.width);
+      await route.verify?.(page);
 
       const summary = await auditPage(page);
       await test.info().attach(`axe-summary-${viewport.width}`, {

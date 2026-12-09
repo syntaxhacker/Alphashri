@@ -12,8 +12,8 @@
  * own capture specs; this file adds their loading/error/empty state frames
  * (plus Report's) from the same evidence mocks those specs use.
  *
- * Every capture is viewport-true (`fullPage: false`): exactly 1600×1000 or
- * 390×844. Sector also captures its loading, empty, error and keyboard-focus
+ * Every capture is viewport-true (`fullPage: false`): exactly 1600×1000.
+ * Sector also captures its loading, empty, error and keyboard-focus
  * states from the same route mocks (a held `/api/sector` gate, a successful
  * zero-sector response and a 500), so the state surfaces are evidence, not
  * captions. Report, Screener and Patterns capture loading (gated feed),
@@ -914,10 +914,7 @@ const ROUTES: readonly EvidenceRoute[] = [
   },
 ];
 
-for (const [width, height] of [
-  [1600, 1000],
-  [390, 844],
-] as const) {
+for (const [width, height] of [[1600, 1000]] as const) {
   for (const route of ROUTES) {
     test(`captures ${route.name} at ${width}`, async ({ page }) => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
@@ -937,7 +934,7 @@ for (const [width, height] of [
       await route.beforeScreenshot?.(page);
       // Viewport-true only: `fullPage` expands to the overflowing content
       // (2000px wide, full scroll height), which hides exactly the overflow
-      // the 1600×1000 / 390×844 evidence contract exists to catch.
+      // the 1600×1000 evidence contract exists to catch.
       await page.screenshot({
         path: `docs/screenshots/app/${route.name}-${width}.png`,
         fullPage: false,

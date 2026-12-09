@@ -15,7 +15,6 @@ import { apiRoute } from "../mocks/routeHelper";
 
 const VIEWPORTS = [
   { name: "1600", viewport: { width: 1600, height: 900 } },
-  { name: "390", viewport: { width: 390, height: 844 } },
 ];
 
 const US_ROWS = [

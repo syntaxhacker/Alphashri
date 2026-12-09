@@ -87,7 +87,6 @@ async function capture(page: Page, width: number) {
 
 for (const [width, height] of [
   [1600, 1000],
-  [390, 844],
 ] as const) {
   test(`screener layout @ ${width}`, async ({ page }) => {
     await openScreener(page, width, height);
@@ -96,34 +95,14 @@ for (const [width, height] of [
     console.log(`[screener-layout ${width}] ${JSON.stringify(m)}`);
     await capture(page, width);
 
-    if (width === 390) {
-      expect(m.pageOverflow).toBeLessThanOrEqual(0);
-      // Narrow results own the full width: no 248px GROUPS rail beside them.
-      expect(m.panel?.w ?? 0).toBeGreaterThan(350);
-      // Symbol and the primary metrics must be readable at initial scroll.
-      const visibleHeaders = m.headerCells.filter((c) => c.x >= 0 && c.right <= width + 1);
-      expect(visibleHeaders.map((c) => c.id)).toEqual(
-        expect.arrayContaining(["symbol", "day_change", "upstox_price"]),
-      );
-      expect(visibleHeaders.map((c) => c.id)).not.toContain("sector");
-      expect(visibleHeaders.filter((c) => c.clipped).map((c) => c.text)).toEqual([]);
-      const priceCell = m.firstRowCells.find((cell) => /^₹[\d,.]+$/.test(cell.text));
-      expect(priceCell).toBeDefined();
-      expect(priceCell!.clipped).toBe(false);
-      expect(m.firstSymbol?.x ?? -1).toBeGreaterThanOrEqual(0);
-      expect((m.firstSymbol?.right ?? Infinity) <= width + 1).toBe(true);
-      // No hidden horizontal scroll to find the money columns.
-      expect(m.wrapper?.overflow ?? 0).toBeLessThanOrEqual(2);
-    } else {
-      expect(m.pageOverflow).toBeLessThanOrEqual(0);
-      const sector = m.headerCells.find((c) => c.id === "sector");
-      expect(sector).toBeDefined();
-      expect(sector!.clipped).toBe(false);
-      expect(sector!.right).toBeLessThanOrEqual(width);
-      expect(sector!.right).toBeLessThanOrEqual((m.panel?.x ?? 0) + (m.panel?.w ?? 0));
-      expect(m.wrapper?.overflow ?? 0).toBeLessThanOrEqual(2);
-      expect(m.firstRowCells.filter((cell) => cell.clipped).map((cell) => cell.text)).toEqual([]);
-    }
+    expect(m.pageOverflow).toBeLessThanOrEqual(0);
+    const sector = m.headerCells.find((c) => c.id === "sector");
+    expect(sector).toBeDefined();
+    expect(sector!.clipped).toBe(false);
+    expect(sector!.right).toBeLessThanOrEqual(width);
+    expect(sector!.right).toBeLessThanOrEqual((m.panel?.x ?? 0) + (m.panel?.w ?? 0));
+    expect(m.wrapper?.overflow ?? 0).toBeLessThanOrEqual(2);
+    expect(m.firstRowCells.filter((cell) => cell.clipped).map((cell) => cell.text)).toEqual([]);
   });
 }
 

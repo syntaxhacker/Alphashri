@@ -58,6 +58,11 @@ const VIEWPORT_DIMENSIONS = new Map(
   ]),
 );
 
+// Legacy required-image list is desktop-only going forward (mobile-removal
+// plan Step 3): frozen 390 files still validate through VIEWPORT_DIMENSIONS
+// above via the feature manifests, so only the required set shrinks.
+const REQUIRED_VIEWPORTS = VIEWPORTS.filter((v) => v.suffix === "1600");
+
 // Options is explicitly out of scope for the design-system evidence wave (it
 // has its own feature spec); it is deliberately not a manifest route.
 const APP_ROUTES = ["report", "sector", "home", "screener", "patterns"];
@@ -96,7 +101,7 @@ const SHOWCASE_NAMES = [
 
 const MANIFEST = [
   ...APP_ROUTES.flatMap((route) =>
-    VIEWPORTS.map((vp) => ({
+    REQUIRED_VIEWPORTS.map((vp) => ({
       path: `docs/screenshots/app/${route}-${vp.suffix}.png`,
       group: "app",
       fullPage: false,
@@ -105,7 +110,7 @@ const MANIFEST = [
     })),
   ),
   ...SHOWCASE_NAMES.flatMap((name) =>
-    VIEWPORTS.map((vp) => ({
+    REQUIRED_VIEWPORTS.map((vp) => ({
       path: `docs/screenshots/showcase/${name}-${vp.suffix}.png`,
       group: "showcase",
       fullPage: true,
@@ -578,8 +583,8 @@ function audit(allowMissing) {
   ];
 
   console.log(
-    `[evidence-audit] ${MANIFEST.length} required images (${APP_ROUTES.length * VIEWPORTS.length} app, ` +
-      `${SHOWCASE_NAMES.length * VIEWPORTS.length} showcase): ` +
+    `[evidence-audit] ${MANIFEST.length} required images (${APP_ROUTES.length * REQUIRED_VIEWPORTS.length} app, ` +
+      `${SHOWCASE_NAMES.length * REQUIRED_VIEWPORTS.length} showcase): ` +
       `${MANIFEST.length - legacyProblems.length} ok, ${legacyProblems.length} problem(s).`,
   );
   if (manifestFeatures.length > 0) {

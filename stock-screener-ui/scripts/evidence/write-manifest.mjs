@@ -10,7 +10,7 @@
  *     --dir docs/screenshots/sector-single-page \
  *     --states scripts/evidence/sector-states.json \
  *     --source mock [--head <sha>] [--route /sector] \
- *     [--viewports 1600,390] [--prune] [--dry-run]
+ *     [--viewports 1600] [--prune] [--dry-run]
  *
  * --states accepts a JSON file path or inline JSON. The JSON is an array of
  * { id, covers, mode?, mock? } (or { states: [...] }). Filenames are derived as
@@ -43,7 +43,7 @@ const HELP = `Usage: node scripts/evidence/write-manifest.mjs [options]
   --source <mock|real-api>  Evidence source (default: mock)
   --head <sha>       Commit SHA (default: GITHUB_SHA, then git rev-parse HEAD)
   --route <path>     Route recorded in the manifest (default: /sector)
-  --viewports <list> Comma-separated widths (default: 1600,390)
+  --viewports <list> Comma-separated widths (default: 1600)
   --prune            Delete PNGs in --dir that are not in the manifest
   --dry-run          Print the manifest; write nothing
   --help             Show this help
@@ -95,7 +95,7 @@ function main() {
         head: { type: "string" },
         source: { type: "string", default: "mock" },
         route: { type: "string", default: "/sector" },
-        viewports: { type: "string", default: "1600,390" },
+        viewports: { type: "string", default: "1600" },
         prune: { type: "boolean", default: false },
         "dry-run": { type: "boolean", default: false },
         help: { type: "boolean", default: false },
