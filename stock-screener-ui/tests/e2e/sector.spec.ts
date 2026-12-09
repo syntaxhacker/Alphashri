@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { setupSectorTest, gotoSector } from "./helpers/sectorHelpers";
 import { navigateToSectorViaSidebar } from "./helpers/flowsB";
 import { apiRoute, json } from "../mocks/routeHelper";
+import { QA_CREDENTIALS } from "./helpers/marketVisEvidence";
 
 const SECTION_IDS = ["overview", "rotation", "correlation", "history"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
@@ -1154,7 +1155,7 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
     test.skip(!REAL_EVIDENCE, "set SECTOR_EVIDENCE_REAL=1 to capture real-API evidence");
     mkdirSync(REAL_EVIDENCE_DIR, { recursive: true });
     const login = await request.post(`${REAL_API_BASE}/api/auth/login`, {
-      data: { email: "qa@test.com", password: "qa123" },
+      data: QA_CREDENTIALS,
     });
     if (!login.ok()) {
       throw new Error(
