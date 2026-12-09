@@ -37,10 +37,14 @@ def auth_headers():
     """Bearer headers from the published QA test login (AGENTS.md)."""
     if not check_server_running():
         return {}
+    # Env-only so no credential literal in tree (GitGuardian).
+    password = os.environ.get("QA_TEST_PASSWORD")
+    if not password:
+        return {}
     try:
         response = requests.post(
             f"{BASE_URL}/api/auth/login",
-            json={"email": "qa@test.com", "password": "qa123"},
+            json={"email": "qa@test.com", "password": password},
             timeout=5,
         )
     except requests.RequestException:
