@@ -352,9 +352,9 @@ describe("sector-percentile filter persistence", () => {
     value.filters = { ...value.filters, ...DEEP_VALUE_PRESET };
 
     const wire = JSON.parse(JSON.stringify(serializeMarketConfig(value)));
-    expect(wire.pePctMax).toBe(0.35);
-    expect(wire.roePctMin).toBe(0.45);
-    expect(wire.dePctMax).toBe(0.3);
+    expect(wire.pePctMax).toBe(DEEP_VALUE_PRESET.pePctMax);
+    expect(wire.roePctMin).toBe(DEEP_VALUE_PRESET.roePctMin);
+    expect(wire.dePctMax).toBe(DEEP_VALUE_PRESET.dePctMax);
 
     const parsed = parseMarketConfig(wire)!;
     expect(parsed.filters.pePctMax).toBe(DEEP_VALUE_PRESET.pePctMax);

@@ -98,6 +98,21 @@ def resolve_cooldown_bars(params: Dict, timeframe: int) -> int:
     return 3
 
 
+def resolve_take_profit_pct(params: Dict) -> float:
+    """Resolve ORB take-profit % from a raw params dict.
+
+    Canonical ``take_profit_pct`` (the key declared in ``get_params``,
+    default 1.2) wins; legacy ``tp_pct`` is the fallback for older saved
+    configs. Pure helper mirroring ``resolve_cooldown_bars`` so the run
+    and validation paths share one resolution.
+    """
+    if params.get('take_profit_pct') is not None:
+        return float(params['take_profit_pct'])
+    if params.get('tp_pct') is not None:
+        return float(params['tp_pct'])
+    return 1.2
+
+
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
@@ -110,7 +125,7 @@ def run_single_stock_backtest(args):
 
         or_minutes = int(params.get('or_minutes', 45))
         sl_pct = float(params.get('sl_pct', 1.0))
-        tp_pct = float(params.get('tp_pct', 1.5))
+        tp_pct = resolve_take_profit_pct(params)
         trade_size = int(params.get('trade_size', 100))
         timeframe = int(params.get('timeframe', '5'))
         include_costs = bool(params.get('include_costs', True))
@@ -464,7 +479,7 @@ if _NAUTILUS_AVAILABLE:
         bar_type: BarType
         or_minutes: int = 45
         sl_pct: float = 1.0
-        tp_pct: float = 1.5
+        tp_pct: float = 1.2
         trade_size: int = 100
         enable_shorts: bool = False
         cooldown_bars: int = 3
@@ -564,7 +579,7 @@ class ORBStrategy(BaseStrategy):
 
         if int(params.get('or_minutes', 45)) < 15:
             errors.append("OR Period must be at least 15 minutes")
-        if float(params.get('sl_pct', 1.0)) >= float(params.get('tp_pct', 1.5)):
+        if float(params.get('sl_pct', 1.0)) >= resolve_take_profit_pct(params):
             errors.append("Stop Loss must be less than Take Profit")
         if str(params.get('timeframe', '5')) not in {'1', '5', '15'}:
             errors.append("Timeframe must be one of 1, 5, 15")

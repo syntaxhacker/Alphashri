@@ -51,27 +51,39 @@ const finitePositive = (value: number | null): value is number =>
 
 const finite = (value: number | null): value is number => value != null && Number.isFinite(value);
 
-/** OTM legs only: CE at/above spot, PE at/below spot. No zero-fill. */
+/**
+ * Backend mirror, do not tune here: `IV_MAX = 100.0` / `IV_MIN = 0.0` in
+ * `api/options_conventions.py` (usable IV is strictly `0 < iv <= 100`).
+ */
+const IV_MAX = 100;
+
+/**
+ * OTM legs only — mirrors backend `otm_points` (`api/options_iv.py`): CE
+ * strictly above spot, PE strictly below (ATM excluded on both sides), and
+ * `valid_leg`: IV in (0, IV_MAX], finite delta. LTP is checked when the
+ * payload carries it (`ltp > 0`); the analytics DTO has no ltp field, so
+ * absence cannot be rejected there — chain producers pass it through.
+ */
 export function smilePoints(
-  rows: readonly AnalyticsIvPoint[],
+  rows: readonly (AnalyticsIvPoint & { ltp?: number | null })[],
   spot: number,
   side: OptionSide,
 ): SmilePoint[] {
   if (!finitePositive(spot)) return [];
   const out: SmilePoint[] = [];
   for (const row of rows) {
-    if (!finitePositive(row.strike) || !finitePositive(row.iv)) continue;
-    if (side === "CE" && row.strike < spot) continue;
-    if (side === "PE" && row.strike > spot) continue;
-    if (row.delta != null && Number.isFinite(row.delta)) {
-      if (side === "CE" && row.delta <= 0) continue;
-      if (side === "PE" && row.delta >= 0) continue;
-    }
+    if (!finitePositive(row.strike) || !finitePositive(row.iv) || row.iv > IV_MAX) continue;
+    if (side === "CE" && row.strike <= spot) continue;
+    if (side === "PE" && row.strike >= spot) continue;
+    if (!finite(row.delta)) continue;
+    if (side === "CE" && row.delta <= 0) continue;
+    if (side === "PE" && row.delta >= 0) continue;
+    if (row.ltp != null && !(Number.isFinite(row.ltp) && row.ltp > 0)) continue;
     out.push({
       strike: row.strike,
       moneyness: Math.log(row.strike / spot),
       iv: row.iv,
-      delta: finite(row.delta) ? row.delta : null,
+      delta: row.delta,
     });
   }
   out.sort((a, b) => a.strike - b.strike);
@@ -221,40 +233,9 @@ export function surfaceGrid(data: OptionsAnalytics, maxCols = SURFACE_MAX_STRIKE
   };
 }
 
-/**
- * 25Δ call iv minus 25Δ put iv (positive = calls rich). Both wings need a delta
- * near ±0.25 and a finite positive iv; without both there is no risk reversal.
- */
-export function riskReversal(points: readonly AnalyticsIvPoint[]): number | null {
-  const target = 0.25;
-  const tolerance = 0.1;
-  let call: number | null = null;
-  let put: number | null = null;
-  let callDistance = Number.POSITIVE_INFINITY;
-  let putDistance = Number.POSITIVE_INFINITY;
-
-  for (const point of points) {
-    if (!finitePositive(point.iv) || !finite(point.delta)) continue;
-    const delta = point.delta;
-    if (delta > 0 && delta >= target - tolerance && delta <= target + tolerance) {
-      const distance = Math.abs(delta - target);
-      if (distance < callDistance) {
-        callDistance = distance;
-        call = point.iv;
-      }
-    } else if (delta < 0 && delta >= -(target + tolerance) && delta <= -(target - tolerance)) {
-      const distance = Math.abs(delta + target);
-      if (distance < putDistance) {
-        putDistance = distance;
-        put = point.iv;
-      }
-    }
-  }
-
-  if (call == null || put == null) return null;
-  const rr = (call as number) - (put as number);
-  return Number.isFinite(rr) ? rr : null;
-}
+// 25Δ risk reversal is backend-owned (`metrics.rr25` from `api.options_iv.rr25`,
+// interpolated by delta). No frontend estimator: consumers read the payload
+// field, so the smile footer and the backend fit can never disagree.
 
 /**
  * Repaint gate: a stable string for the painted smile. Spot is quantized to

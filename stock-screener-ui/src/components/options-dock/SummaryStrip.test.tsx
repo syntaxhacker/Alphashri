@@ -60,7 +60,11 @@ function levelsFixture(overrides: Partial<OptionChainLevels> = {}): OptionChainL
   };
 }
 
-function renderStrip(levels: OptionChainLevels | null, atmIv: number | null = 14) {
+function renderStrip(
+  levels: OptionChainLevels | null,
+  atmIv: number | null = 14,
+  expectedMove: number | null = null,
+) {
   return render(() => (
     <UIProvider>
       <SummaryStrip
@@ -71,6 +75,7 @@ function renderStrip(levels: OptionChainLevels | null, atmIv: number | null = 14
         dteDays={2}
         dteYears={0.008}
         levels={levels}
+        expectedMove={expectedMove}
       />
     </UIProvider>
   ));
@@ -112,6 +117,20 @@ describe("SummaryStrip — PAIN source", () => {
 
     expect(screen.getByTestId("options-stat-max-pain").textContent).toContain("—");
     expect(maxPainMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("SummaryStrip — backend expected move", () => {
+  // Local σ for this fixture is 24000 × 14% × √0.008 ≈ 301; the backend range
+  // (999) must win verbatim when the chain payload carries it.
+  it("prefers the backend expectedMove range over the local recompute", () => {
+    renderStrip(levelsFixture(), 14, 999);
+    expect(screen.getByTestId("options-stat-sigma").textContent).toContain("999");
+  });
+
+  it("falls back to the local σ when no backend range is carried", () => {
+    renderStrip(levelsFixture(), 14, null);
+    expect(screen.getByTestId("options-stat-sigma").textContent).toContain("301");
   });
 });
 

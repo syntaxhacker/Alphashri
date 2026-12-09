@@ -61,15 +61,8 @@ const initialBacktestState: BacktestState = {
 
   selectedStrategy: "orb",
   selectedSymbols: ["NETWEB", "SBILIFE"],
-  params: {
-    or_minutes: 45,
-    timeframe: "5",
-    stop_loss_pct: 0.4,
-    take_profit_pct: 1.2,
-    trade_size: 100,
-    cooldown_bars: 3,
-    enable_shorts: false,
-  },
+  // Backend orb get_params defaults (generated, see config/backtestDefaults).
+  params: { ...getStrategyDefaults("orb") },
   days: 180,
   includeCosts: true,
 
@@ -157,15 +150,22 @@ export function setSelectedVariation(variationId: string | null) {
   const variation = state.variations.find((v) => v.id === variationId);
   if (variation) {
     const strategyType = variation.strategy_type.toLowerCase();
+    // Backend get_params keys for this strategy (generated table). DB
+    // variation rows carry the bot-config names sl_pct/tp_pct, which map
+    // onto whichever SL/TP key the backend strategy declares (sl_pct or
+    // stop_loss_pct; tp_pct or take_profit_pct).
     const keysToKeep = strategyParamKeys[strategyType] || [];
+    const aliasFor: Record<string, string> = {
+      sl_pct: "stop_loss_pct",
+      stop_loss_pct: "sl_pct",
+      tp_pct: "take_profit_pct",
+      take_profit_pct: "tp_pct",
+    };
 
     const cleanParams: Record<string, any> = {};
     for (const key of keysToKeep) {
-      if (variation[key] !== undefined) {
-        if (key === "sl_pct") cleanParams["stop_loss_pct"] = variation[key];
-        else if (key === "tp_pct") cleanParams["take_profit_pct"] = variation[key];
-        else cleanParams[key] = variation[key];
-      }
+      const value = variation[key] !== undefined ? variation[key] : variation[aliasFor[key] ?? ""];
+      if (value !== undefined) cleanParams[key] = value;
     }
 
     const strategyDefaults = getStrategyDefaults(strategyType);

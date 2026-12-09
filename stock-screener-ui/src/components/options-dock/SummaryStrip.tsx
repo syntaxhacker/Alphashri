@@ -89,6 +89,12 @@ export function SummaryStrip(props: {
   atmIv: number | null;
   dteDays: number;
   dteYears: number;
+  /**
+   * Backend ±1σ range in points (`summary.expected_move.range` via
+   * `OptionDockChain.expectedMove`). Wins over the local recompute when
+   * present — one definition, computed by `api/options.py`.
+   */
+  expectedMove?: number | null;
   /** Strike levels; falls back to the chain frame in the dock store. */
   levels?: OptionChainLevels | null;
 }) {
@@ -111,11 +117,16 @@ export function SummaryStrip(props: {
   const totalOi = createMemo(() =>
     props.rows.reduce((sum, row) => sum + row.ce.oi + row.pe.oi, 0),
   );
-  const sigma = createMemo(() =>
-    props.atmIv != null && props.atmIv > 0
+  const sigma = createMemo(() => {
+    // Backend range is authoritative for the loaded chain; the local
+    // logModel value only fills legacy frames that carried no summary.
+    if (props.expectedMove != null && Number.isFinite(props.expectedMove) && props.expectedMove > 0) {
+      return props.expectedMove;
+    }
+    return props.atmIv != null && props.atmIv > 0
       ? expectedMove(props.spot, props.atmIv / 100, props.dteYears)
-      : 0,
-  );
+      : 0;
+  });
   const atmIvText = () => (props.atmIv != null && props.atmIv > 0 ? `${props.atmIv.toFixed(1)}%` : "—");
   const thin = createMemo(() => {
     const total = totalOi();
@@ -166,7 +177,10 @@ export function SummaryStrip(props: {
       label: "±1σ",
       value: sigma() > 0 ? Math.round(sigma()!).toLocaleString("en-IN") : "—",
       testId: "options-stat-sigma",
-      title: `spot × ATM IV × √T = ${props.spot.toFixed(1)} × ${atmIvText()} × √(${props.dteYears.toFixed(4)})`,
+      title:
+        props.expectedMove != null && Number.isFinite(props.expectedMove) && props.expectedMove > 0
+          ? "Backend ±1σ range for this chain (summary.expected_move)."
+          : `spot × ATM IV × √T = ${props.spot.toFixed(1)} × ${atmIvText()} × √(${props.dteYears.toFixed(4)})`,
     },
     {
       label: "ATM IV",

@@ -1,4 +1,4 @@
-import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
+import type { MarketPctKey, MarketRow, MarketUniverse } from "../../types/marketScreener";
 import {
   CAP_TIER_KEYS,
   capTierLabel as descriptorCapTierLabel,
@@ -94,7 +94,8 @@ export interface MarketFilterState {
    * Sector-relative gates, 0..1, "fraction of the row's own sector it beats":
    * 0 = best, 1 = worst. Preferred over the absolute bounds above for the
    * presets because a flat threshold means different things per sector and
-   * rejects large caps on rounding (see `sectorPercentiles`).
+   * rejects large caps on rounding. Ranks ship per-row from the snapshot
+   * (`pct`/`pctAvail`); the filter only compares bounds.
    */
   pePctMax: number | null;
   roePctMin: number | null;
@@ -178,111 +179,34 @@ function inRange(
  *
  * Absolute thresholds do not travel: a flat "ROE ≥ 15" rejects SBIN (ROE 14.58)
  * while admitting a small cap at ROE 4200% off a one-off gain, and the same
- * number means different things in Utilities and Technology. The value engine
- * this replaces solved that with percentile gates inside each row's own sector
- * bucket (api/value_scan/filters.py `_pct`, AGENTS.md "absolute thresholds do
- * not travel between markets").
+ * number means different things in Utilities and Technology. Percentile
+ * gates inside each row's own sector bucket are the portable form
+ * (api/value_scan, AGENTS.md "absolute thresholds do not travel between
+ * markets").
  *
- * The market frame already carries `sector` on every row and has ~20 buckets
- * with ≥13 members each, so the same ranking is computable client-side against
- * the pre-gate frame — which is the requirement: peer medians must describe the
- * whole frame, never the surviving survivors, or the gate is self-referential.
+ * Ranks are computed ONCE on the backend over the pre-gate frame (canonical
+ * value_scan peer_medians/_percentiles, alias-merged sector buckets) and
+ * shipped per row as `pct`/`pctAvail`. This module only compares the user's
+ * bounds, so the Market rail and the Deep Value tab rank a row identically.
  */
-
-/** Which direction is "better" — a cheap multiple is low, a return is high. */
-type PctDirection = "max" | "min";
-
-interface PctMetricSpec {
-  label: string;
-  direction: PctDirection;
-  value: (row: MarketRow) => number | null;
-}
-
-/** Every ranked metric the percentile gates can use. */
-export const PCT_METRICS = {
-  pe: { label: "P/E", direction: "max", value: (r) => r.peRatio },
-  ps: { label: "P/S", direction: "max", value: (r) => r.psRatio },
-  pb: { label: "P/B", direction: "max", value: (r) => r.pbRatio },
-  roe: { label: "ROE", direction: "min", value: (r) => r.roe },
-  de: { label: "D/E", direction: "max", value: (r) => r.debtToEquity },
-  fcfYield: { label: "FCF yield", direction: "min", value: (r) => r.fcfYield },
-  revYoy: { label: "Rev growth", direction: "min", value: (r) => r.revYoy },
-  epsYoy: { label: "EPS growth", direction: "min", value: (r) => r.epsYoy },
-  divYield: { label: "Div yield", direction: "min", value: (r) => r.dividendYield },
-} as const satisfies Record<string, PctMetricSpec>;
-
-export type PctMetricKey = keyof typeof PCT_METRICS;
 
 /**
- * A bucket needs at least this many members before its ranking means anything.
- * Below it the metric is treated as UNAVAILABLE for the bucket and the gate is
- * skipped rather than guessed (mirrors MIN_METRIC_COVERAGE on the server).
+ * One shipped percentile gate, with the backend's two distinct absences:
+ * `pctAvail[key] === false` (metric unavailable for the bucket, coverage
+ * below MIN_METRIC_COVERAGE) SKIPS the gate; a missing/non-finite rank in
+ * every other case (row has no value, or a legacy payload with no ranks at
+ * all) fails closed — unknown != pass (value_scan filters semantics).
  */
-export const PCT_MIN_BUCKET = 5;
-
-/**
- * Percentile rank inside the bucket, matching the retired engine exactly:
- * `count(v <= value) / n` — a plain ascending rank, **not** isolated to
- * "goodness". The gate then decides direction, so `roe_pct_min: 0.55` reads
- * "beats at least 55% of its sector" and `pe_pct_max: 0.35` reads "cheapest
- * 35%". Inverting the rank per metric here would silently flip every gate.
- */
-function pctRank(sorted: number[], value: number): number {
-  let atOrBelow = 0;
-  for (const v of sorted) if (v <= value) atOrBelow++;
-  return atOrBelow / sorted.length;
-}
-
-const sectorKey = (row: MarketRow): string => (row.sector ?? "").trim() || "Other";
-
-/**
- * Percentile of each row within its sector bucket, per metric. Computed over the
- * FULL frame before any predicate runs, so filtering cannot change who counts as
- * a peer.
- */
-export function sectorPercentiles(
-  rows: readonly MarketRow[],
-  keys: readonly PctMetricKey[],
-): Map<MarketRow, Partial<Record<PctMetricKey, number>>> {
-  const out = new Map<MarketRow, Partial<Record<PctMetricKey, number>>>();
-  if (keys.length === 0) return out;
-
-  // bucket -> metric -> sorted values, built once.
-  const buckets = new Map<string, Map<PctMetricKey, number[]>>();
-  for (const row of rows) {
-    const key = sectorKey(row);
-    let per = buckets.get(key);
-    if (!per) {
-      per = new Map();
-      buckets.set(key, per);
-    }
-    for (const k of keys) {
-      const v = PCT_METRICS[k].value(row);
-      if (v === null || !Number.isFinite(v)) continue;
-      let list = per.get(k);
-      if (!list) {
-        list = [];
-        per.set(k, list);
-      }
-      list.push(v);
-    }
-  }
-  for (const per of buckets.values()) {
-    for (const list of per.values()) list.sort((a, b) => a - b);
-  }
-
-  for (const row of rows) {
-    const per = buckets.get(sectorKey(row));
-    const ranks: Partial<Record<PctMetricKey, number>> = {};
-    for (const k of keys) {
-      const v = PCT_METRICS[k].value(row);
-      const list = per?.get(k);
-      if (v === null || !Number.isFinite(v) || !list || list.length < PCT_MIN_BUCKET) continue;
-      ranks[k] = pctRank(list, v);
-    }
-    out.set(row, ranks);
-  }
-  return out;
+function pctGatePasses(
+  row: MarketRow,
+  key: MarketPctKey,
+  bound: number,
+  direction: "min" | "max",
+): boolean {
+  if (row.pctAvail?.[key] === false) return true;
+  const v = row.pct?.[key];
+  if (v === undefined || !Number.isFinite(v)) return false;
+  return direction === "max" ? v <= bound : v >= bound;
 }
 
 function isAboveSma(close: number | null, sma: number | null): boolean {
@@ -338,32 +262,13 @@ export function filterOnlyMarketRows(
   filters: MarketFilterState,
 ): MarketRow[] {
   const search = filters.search.trim().toLowerCase();
-  // Rank BEFORE any predicate: peer medians must describe the whole frame, or
-  // the gate becomes self-referential (AGENTS.md, Deep Value percentiles).
-  const pctKeys: PctMetricKey[] = [];
-  if (has(filters.pePctMax)) pctKeys.push("pe");
-  if (has(filters.roePctMin)) pctKeys.push("roe");
-  if (has(filters.dePctMax)) pctKeys.push("de");
-  const pct = pctKeys.length > 0 ? sectorPercentiles(rows, pctKeys) : null;
 
   return rows.filter((row) => {
-    if (pct) {
-      const ranks = pct.get(row);
-      // A percentile gate is active: an unranked row (thin sector, missing
-      // metric) cannot be asserted against, so it fails rather than passes.
-      if (has(filters.pePctMax)) {
-        const v = ranks?.pe;
-        if (v === undefined || v > filters.pePctMax!) return false;
-      }
-      if (has(filters.roePctMin)) {
-        const v = ranks?.roe;
-        if (v === undefined || v < filters.roePctMin!) return false;
-      }
-      if (has(filters.dePctMax)) {
-        const v = ranks?.de;
-        if (v === undefined || v > filters.dePctMax!) return false;
-      }
-    }
+    // Percentile gates compare against the backend-shipped ranks only; the
+    // rail exposes pe/roe/de bounds (presetFields), so only those apply.
+    if (has(filters.pePctMax) && !pctGatePasses(row, "pe", filters.pePctMax, "max")) return false;
+    if (has(filters.roePctMin) && !pctGatePasses(row, "roe", filters.roePctMin, "min")) return false;
+    if (has(filters.dePctMax) && !pctGatePasses(row, "de", filters.dePctMax, "max")) return false;
     if (search) {
       if (!searchableText(row).includes(search)) return false;
     }
@@ -569,20 +474,24 @@ function pctChip(
 }
 
 /**
- * One-click bundle of three sector-relative gates. Every bound is an ascending
- * percentile inside the row's own sector bucket (see `sectorPercentiles`):
- * cheaper/leaner ranks low, stronger ROE ranks high. This is not a set of
- * absolute cutoffs — the same number means different things in Utilities and
- * Technology, so the gates are expressed relative to each row's peers.
+ * One-click bundle mirroring the backend SERIOUS preset's percentile gates
+ * that this rail can express (api/value_scan/presets.json: pe_pct_max 0.35,
+ * roe_pct_min 0.55). Every bound is an ascending percentile inside the row's
+ * own sector bucket, shipped per-row by the snapshot: cheaper ranks low,
+ * stronger ROE ranks high. This is not a set of absolute cutoffs — the same
+ * number means different things in Utilities and Technology, so the gates
+ * are expressed relative to each row's peers.
  *
  * Measured on the live NSE frame, a flat `ROE ≥ 15` rejected SBIN (ROE 14.58)
  * and NTPC (14.66) — the two largest cheap banks/utilities in the index —
  * while admitting ROLLT at ROE 4200% off a one-off gain. It also halved the
  * large-cap matches (53 vs 106).
  *
- * `fcfYield` is deliberately absent: TradingView carries `free_cash_flow_ttm`
- * for only ~6% of Indian names (measured 3 of 50), so a gate on it narrows on
- * missing data, not on bad companies.
+ * SERIOUS also gates fcf_yield/eps_yoy/off_52w_high percentiles, but the
+ * Market rail exposes no bounds for them (and no controls are invented
+ * here); SERIOUS has no de_pct gate (only an absolute max_de), so the D/E
+ * percentile bound is explicitly null — applying this preset clears any
+ * manual D/E percentile the user had set.
  */
 export const DEEP_VALUE_PRESET: Pick<
   MarketFilterState,
@@ -590,10 +499,10 @@ export const DEEP_VALUE_PRESET: Pick<
 > = {
   /** Ascending rank, so ≤ 0.35 = the cheapest 35% of the row's own sector. */
   pePctMax: 0.35,
-  /** Ascending rank, so ≥ 0.45 = beats 45% of its sector on ROE. */
-  roePctMin: 0.45,
-  /** Ascending rank, so ≤ 0.30 = the least-leveraged 30% of its sector. */
-  dePctMax: 0.3,
+  /** Ascending rank, so ≥ 0.55 = beats 55% of its sector on ROE. */
+  roePctMin: 0.55,
+  /** SERIOUS has no de_pct gate — explicitly off (see above). */
+  dePctMax: null,
 };
 
 export function deepValuePresetActive(filters: MarketFilterState): boolean {
@@ -613,10 +522,6 @@ export const DEEP_VALUE_PRESET_CHIPS: readonly MarketFilterChip[] = [
   {
     key: "roePctMin",
     label: `ROE top ${Math.round((1 - DEEP_VALUE_PRESET.roePctMin!) * 100)}%`,
-  },
-  {
-    key: "dePctMax",
-    label: `D/E least leveraged ${Math.round(DEEP_VALUE_PRESET.dePctMax! * 100)}%`,
   },
   { key: "sector", label: "Inside each row's own sector" },
 ];

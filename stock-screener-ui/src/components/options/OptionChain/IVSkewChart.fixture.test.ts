@@ -35,6 +35,7 @@ function ivPoints(chain: any[], side: OptionSide) {
       iv: leg?.option_greeks?.iv ?? null,
       delta: leg?.option_greeks?.delta ?? null,
       oi: leg?.market_data?.oi ?? null,
+      ltp: leg?.market_data?.ltp ?? null,
     };
   });
 }

@@ -7,6 +7,8 @@ nullable-IV preservation, synthetic smile values, the 503 failure mode and the
 single-flight cache.
 """
 
+import json
+import math
 import sys
 from pathlib import Path
 
@@ -17,6 +19,8 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+pytestmark = pytest.mark.unit
 
 from api import options as opts  # noqa: E402
 from api import options_analytics as oa  # noqa: E402
@@ -164,7 +168,7 @@ class TestShape:
         entry = body["expiries"][0]
         assert set(entry) == {
             "date", "dteDays", "spot", "atmIv", "iv", "metrics", "levels",
-            "positioning", "dealer", "liquidity", "rnd",
+            "positioning", "dealer", "liquidity", "rnd", "probability",
         }
         assert set(entry["metrics"]) == {"rr25", "fly25", "slope", "r2", "n"}
         assert entry["levels"]["max_pain"]["strike"] == SPOT
@@ -581,3 +585,111 @@ class TestHttpCaching:
         )
         assert revalidated.status_code == 304
         assert client.get("/api/options/analytics/BANKNIFTY?expiries=6").status_code == 429
+
+
+def _leg_dto(side, otype, strike, premium, lots=1, lot_size=65):
+    return {
+        "side": side, "type": otype, "strike": strike,
+        "premium": premium, "lots": lots, "lotSize": lot_size,
+    }
+
+
+# §4.1 condor, mirroring src/utils/optionsMath.test.ts CONDOR (spot 24031.5,
+# IV 0.138, T = 2/365): TS asserts POP≈0.697, E[P&L]≈−13, σ≈245.5.
+CONDOR = [
+    _leg_dto("sell", "CE", 24200, 36.6),
+    _leg_dto("buy", "CE", 24500, 3.5),
+    _leg_dto("sell", "PE", 23800, 23.1),
+    _leg_dto("buy", "PE", 23500, 1.8),
+]
+
+
+class TestProbabilityPort:
+    """Python port of TS `probabilityOfProfit` (erf CDF vs A&S poly)."""
+
+    def test_condor_matches_ts_fixture_values(self):
+        result = oa.probability_of_profit(CONDOR, 24031.5, 0.138, 2 / 365)
+        assert result["pop"] == pytest.approx(0.697, abs=1e-3)
+        assert result["expected_pnl"] == pytest.approx(-13, abs=2)
+        assert result["sigma"] == pytest.approx(245.5, abs=0.1)
+
+    def test_long_call_matches_independent_closed_form(self):
+        legs = [_leg_dto("buy", "CE", 24000, 100, lot_size=50)]
+        result = oa.probability_of_profit(legs, 24000, 0.2, 30 / 365)
+        sigma = 0.2 * math.sqrt(30 / 365)
+        d = (math.log(24100 / 24000) + 0.5 * sigma * sigma) / sigma
+        reference = 1 - 0.5 * (1 + math.erf(d / math.sqrt(2)))
+        assert result["pop"] == pytest.approx(reference, abs=1e-5)
+
+    def test_short_butterfly_two_profit_regions(self):
+        legs = [
+            _leg_dto("sell", "CE", 95, 6, lot_size=50),
+            _leg_dto("buy", "CE", 100, 3, lots=2, lot_size=50),
+            _leg_dto("sell", "CE", 105, 1, lot_size=50),
+        ]
+        result = oa.probability_of_profit(legs, 100, 0.25, 30 / 365)
+        assert result["pop"] == pytest.approx(0.5767, abs=1e-3)
+
+    def test_t_floor_and_unavailable_model(self):
+        floored = oa.probability_of_profit(
+            CONDOR, 24031.5, 0.138, 15 / (365 * 24 * 60))
+        short = oa.probability_of_profit(
+            CONDOR, 24031.5, 0.138, 5 / (365 * 24 * 60))
+        assert short["pop"] == pytest.approx(floored["pop"], abs=1e-9)
+        assert short["sigma"] == pytest.approx(floored["sigma"], abs=1e-6)
+
+        dead = oa.probability_of_profit(CONDOR, 24031.5, 0.0, 2 / 365)
+        assert dead == {"pop": None, "expected_pnl": None, "sigma": None}
+
+    def test_no_legs_pop_zero_sigma_still_modelled(self):
+        result = oa.probability_of_profit([], 24031.5, 0.138, 2 / 365)
+        assert result["pop"] == 0.0
+        assert result["expected_pnl"] == 0.0
+        assert result["sigma"] == pytest.approx(245.5, abs=0.1)
+
+
+class TestProbabilityBlock:
+    def test_block_without_legs_carries_sigma_and_null_pops(self, client, chain_builder):
+        body = client.get("/api/options/analytics/NIFTY").json()
+        entry = body["expiries"][0]
+        block = entry["probability"]
+        assert block["model"] == "flat-lognormal"
+        assert block["flat_pop"] is None
+        assert block["skew_pop"] is None
+        assert block["expected_pnl"] is None
+        expected_sigma = entry["spot"] * (entry["atmIv"] / 100) * math.sqrt(
+            entry["dteDays"] / 365)
+        assert block["sigma"] == pytest.approx(expected_sigma, rel=1e-9)
+        # Top level mirrors the front expiry for the existing DTO reader.
+        assert body["probability"] == block
+
+    def test_block_with_legs_param_populates_pops_per_expiry(self, client, chain_builder):
+        legs = [
+            {**_leg_dto("sell", "CE", 25200, 36.6), "expiry": DATES[0]},
+            {**_leg_dto("buy", "CE", 25300, 3.5), "expiry": DATES[0]},
+            {**_leg_dto("sell", "PE", 24800, 23.1), "expiry": DATES[0]},
+            {**_leg_dto("buy", "PE", 24700, 1.8), "expiry": DATES[0]},
+        ]
+        body = client.get(
+            "/api/options/analytics/NIFTY",
+            params={"expiries": 2, "legs": json.dumps(legs)},
+        ).json()
+
+        front = body["expiries"][0]["probability"]
+        assert 0.0 < front["flat_pop"] < 1.0
+        assert front["expected_pnl"] is not None and math.isfinite(front["expected_pnl"])
+        assert front["sigma"] > 0
+        assert front["skew_pop"] is None or 0.0 <= front["skew_pop"] <= 1.0
+        # Legs are dated to the front expiry only — the next expiry has none.
+        assert body["expiries"][1]["probability"]["flat_pop"] is None
+
+    def test_legs_variant_does_not_pollute_leg_free_cache(self, client, chain_builder):
+        plain = client.get("/api/options/analytics/NIFTY?expiries=1").json()
+        assert plain["expiries"][0]["probability"]["flat_pop"] is None
+
+        legs = [dict(_leg_dto("buy", "CE", 25100, 100), expiry=DATES[0])]
+        with_legs = client.get(
+            "/api/options/analytics/NIFTY",
+            params={"expiries": 1, "legs": json.dumps(legs)},
+        ).json()
+        assert with_legs["expiries"][0]["probability"]["flat_pop"] is not None

@@ -8,7 +8,6 @@ import { maxPain } from "@/utils/optionsMath";
 import {
   formatVp,
   ivSignature,
-  riskReversal,
   smilePoints,
   type OptionSide,
 } from "@/utils/optionsAnalyticsMath";
@@ -33,6 +32,7 @@ function ivPoints(rows: readonly ChainRow[], side: OptionSide): AnalyticsIvPoint
       iv: leg.iv,
       delta: leg.delta,
       oi: leg.oi,
+      ltp: leg.ltp,
     };
   });
 }
@@ -43,14 +43,18 @@ const INK_STYLE = {
 } as const;
 
 /**
- * IV smile from the *current* chain frame. No analytics request: the OTM wings,
- * the 25Δ read and max pain all come from the rows already on screen.
+ * IV smile from the *current* chain frame. No analytics request for the
+ * points: OTM quotes come from the rows on screen, while the 25Δ RR,
+ * butterfly and max pain are backend values (RR is delta-interpolated
+ * server-side; a frontend nearest-leg estimate would disagree with it).
  */
 export function SmilePanel(props: {
   rows: ChainRow[];
   spot: number;
   atmIv: number | null;
   legs: DockLeg[];
+  /** Selected-expiry backend 25Δ risk reversal (`metrics.rr25`). */
+  rr25?: number | null;
   /** Front-expiry 25Δ butterfly, when the analytics frame has arrived. */
   bf25?: number | null;
   /** Backend analytics payload — `levels.maxPain` is authoritative when present. */
@@ -64,10 +68,17 @@ export function SmilePanel(props: {
   const ce = createMemo(() => smilePoints(ceRows(), props.spot, "CE"));
   const pe = createMemo(() => smilePoints(peRows(), props.spot, "PE"));
   const all = createMemo(() => [...ceRows(), ...peRows()]);
-  const rr = createMemo(() => riskReversal(all()));
+  // Backend single source: an explicit prop (selected expiry, like bf25) wins;
+  // hosts that pass only the payload fall back to the front expiry's rr25.
+  const rr = createMemo(() =>
+    props.rr25 !== undefined ? props.rr25 : (props.data?.expiries?.[0]?.rr25 ?? null),
+  );
+  // ATM guide derives from the raw chain rows (ATM strike included), not the
+  // OTM-only smile points — backend otm_points excludes ATM from the series.
+  const atmStrike = createMemo(() => atmStrikeOf(all(), props.spot));
   const callWing = createMemo(() => findWing(ce(), "CE"));
   const putWing = createMemo(() => findWing(pe(), "PE"));
-  const annotation = createMemo(() => wingAnnotation(callWing(), putWing()));
+  const annotation = createMemo(() => wingAnnotation(callWing(), putWing(), rr()));
   // A present backend frame is authoritative: a null maxPain means no strike
   // qualified (zero/empty OI) and must stay a dash, never a recomputed fake.
   // The pure calc is only the legacy fallback for frames without backend levels.
@@ -94,13 +105,14 @@ export function SmilePanel(props: {
       callWing: callWing(),
       putWing: putWing(),
       ink: ink(),
+      atmStrike: atmStrike(),
     }),
   );
 
   const optionKey = createMemo(
     () =>
       `${ivSignature(all(), props.spot)}|${rr()}|${props.bf25 ?? "x"}|${pain() ?? "x"}|${legStrikes().join(",")}` +
-      `|atm${atmStrikeOf(all(), props.spot) ?? "x"}|c${callWing()?.strike ?? "x"}|p${putWing()?.strike ?? "x"}`,
+      `|atm${atmStrike() ?? "x"}|c${callWing()?.strike ?? "x"}|p${putWing()?.strike ?? "x"}`,
   );
 
   /** Group a rupee strike for the footer; the axis keeps its compact form. */

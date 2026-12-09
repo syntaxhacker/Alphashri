@@ -16,6 +16,22 @@ export type MarketUniverse =
 /** Derived from the descriptor registries; never a second literal vocabulary. */
 export type MarketCapTier = CapTierKey;
 
+/**
+ * Sector-relative percentile metrics shipped per row by the snapshot
+ * (backend `pct_<metric>` fields, computed once over the pre-gate frame by
+ * the canonical value_scan helpers). Keys mirror the frontend metric names.
+ */
+export type MarketPctKey =
+  | "pe"
+  | "ps"
+  | "pb"
+  | "roe"
+  | "de"
+  | "fcfYield"
+  | "revYoy"
+  | "epsYoy"
+  | "off52wHigh";
+
 /** Optional technical/fundamental columns fetched in the same TV scan. */
 export interface MarketExtraFields {
   ema20: number | null;
@@ -121,6 +137,13 @@ export interface MarketRow extends Partial<MarketExtraFields> {
   to52wHighPct: number | null;
   from52wLowPct: number | null;
   rangeVsAtr: number | null;
+  /* Sector-relative percentile ranks (0..1 ascending) + per-metric bucket
+     availability, shipped by the snapshot pre-gate. Absent on legacy cached
+     payloads. `pctAvail[key] === false` means the metric was unavailable
+     for the row's bucket (backend gate skipped); a missing rank with avail
+     true/absent fails an active gate closed. */
+  pct?: Partial<Record<MarketPctKey, number>>;
+  pctAvail?: Partial<Record<MarketPctKey, boolean>>;
 }
 
 export interface MarketSnapshot {

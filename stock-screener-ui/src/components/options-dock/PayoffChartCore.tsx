@@ -3,7 +3,7 @@ import { Box, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { formatNumber, formatNumberIN } from "@/utils/ui-helpers";
-import { expectedMove, payoffCurve, probabilityOfProfit } from "@/utils/optionsMath";
+import { payoffCurve, probabilityOfProfit } from "@/utils/optionsMath";
 import type { DockLeg } from "@/state/optionsDock";
 import {
   AXIS_LINE,
@@ -601,6 +601,13 @@ export function PayoffChartCore(props: {
   shadeProfitLoss?: boolean;
   breakevens?: number[];
   sigmaBand?: [number, number] | null;
+  /**
+   * Backend ±1σ range in points for the loaded chain (from
+   * `OptionDockChain.expectedMove`). Fallback only: the gated snapshot σ
+   * tracks live spot/IV ticks, this load-time value fills frames where the
+   * local model has no IV. Never overrides a live snapshot.
+   */
+  expectedMove?: number | null;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -805,6 +812,14 @@ export function PayoffChartCore(props: {
 
   const showSigma = () => props.dteYears != null && Number.isFinite(props.dteYears);
 
+  /** Live gated snapshot σ first; backend load-time range only when the model has no IV. */
+  const footerSigma = (): number => {
+    const snap = snapshot();
+    if (snap && Number.isFinite(snap.sigma)) return snap.sigma;
+    const backend = props.expectedMove;
+    return backend != null && Number.isFinite(backend) && backend > 0 ? backend : Number.NaN;
+  };
+
   return (
     <>
       <Box
@@ -867,8 +882,8 @@ export function PayoffChartCore(props: {
               testId="options-expected-move"
               bordered
               value={
-                snapshot()
-                  ? Math.round(expectedMove(props.spot, ivDecimal(), dteYears())).toLocaleString("en-IN")
+                snapshot() && Number.isFinite(footerSigma())
+                  ? Math.round(footerSigma()).toLocaleString("en-IN")
                   : "—"
               }
             />
