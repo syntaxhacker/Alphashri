@@ -18,9 +18,12 @@ import {
 } from "@/components/heatmap/stockTreemap";
 import { loadEcharts } from "@/utils/loadEcharts";
 import type { HeatmapStock } from "@/api/heatmap";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
+import { displaySymbol } from "@/config/tvSymbols";
 import {
   buildSectorTreemapOption,
   DEFAULT_MARKET_SIZE_METRIC,
+  estimatedTileHeightPx,
   isMarketSizeMetric,
   marketColorDomain,
   marketColorRampCss,
@@ -51,6 +54,67 @@ const NESTED_TREEMAP_STYLE: StockTreemapStyle = {
 type ClickParams = { data?: SectorTreemapTile };
 
 /**
+ * Badge caps mirror the flat map (`tileLogoSizePx` in MarketMapView): at most
+ * 24 logo requests per canvas, sized 16–36px and hidden below a 0.35 side
+ * ratio so a small tile never carries a speck. The nested map keeps its own
+ * copy of the constants because MarketMapView imports this file — a value
+ * import back would be a runtime cycle.
+ */
+export const SECTOR_TREEMAP_LOGO_MAX_TILES = 24;
+export const SECTOR_TREEMAP_LOGO_TOP_PADDING_PX = 6;
+const SECTOR_TREEMAP_LOGO_MIN_PX = 16;
+const SECTOR_TREEMAP_LOGO_MAX_PX = 36;
+const SECTOR_TREEMAP_LOGO_MIN_SIDE_RATIO = 0.35;
+const SECTOR_TREEMAP_LOGO_TEXT_GAP_PX = 4;
+
+/**
+ * Logo size for one stock tile, or `null` to hide it. Same fit contract as
+ * the flat map: the centred label's top edge is at (side − textHeight)/2, so
+ * the badge must fit above it (minus padding + gap) without overlapping.
+ */
+export function sectorTileLogoSizePx(input: {
+  area: number;
+  largestLogoArea: number;
+  totalArea?: number;
+  widthPx?: number;
+  heightPx?: number;
+  mainLabelShown?: boolean;
+}): number | null {
+  const { area, largestLogoArea, totalArea, widthPx, heightPx, mainLabelShown } = input;
+  if (!Number.isFinite(area) || !Number.isFinite(largestLogoArea) || area <= 0 || largestLogoArea <= 0) {
+    return null;
+  }
+  const sideRatio = Math.sqrt(area / largestLogoArea);
+  if (sideRatio < SECTOR_TREEMAP_LOGO_MIN_SIDE_RATIO) return null;
+  let size = Math.min(
+    SECTOR_TREEMAP_LOGO_MAX_PX,
+    Math.max(SECTOR_TREEMAP_LOGO_MIN_PX, Math.round(SECTOR_TREEMAP_LOGO_MAX_PX * sideRatio)),
+  );
+  if (totalArea != null && Number.isFinite(totalArea) && totalArea > 0) {
+    const side = estimatedTileHeightPx(area, totalArea, widthPx, heightPx);
+    const textHeightPx = mainLabelShown === false ? 0 : NESTED_TREEMAP_STYLE.label.lineHeight * 2;
+    const availablePx = Math.floor(
+      (side - textHeightPx) / 2 - SECTOR_TREEMAP_LOGO_TOP_PADDING_PX - SECTOR_TREEMAP_LOGO_TEXT_GAP_PX,
+    );
+    if (availablePx < SECTOR_TREEMAP_LOGO_MIN_PX) return null;
+    size = Math.min(size, availablePx);
+  }
+  return size;
+}
+
+/**
+ * Stored logo by logoid when present, else the symbol endpoint (which
+ * resolves the stored symbol→logoid mapping). Exchange prefixes are stripped
+ * first so `NASDAQ:AAPL` resolves as `AAPL`; symbols outside the endpoint
+ * slug shape get no badge — the tile label still names the stock.
+ */
+function sectorTileLogoUrl(child: SectorTreemapTile): string | null {
+  if (hasLogo(child.logoid)) return logoUrl(String(child.logoid));
+  const symbol = displaySymbol(typeof child.name === "string" ? child.name : "");
+  return symbol && /^[A-Za-z0-9-]+$/.test(symbol) ? symbolLogoUrl(symbol) : null;
+}
+
+/**
  * Owns one ECharts instance. The shared builder owns tile area and order; this
  * canvas repaints stock children from the SELECTED metric, so label, size and
  * colour agree. Sector parents and the "Other (n)" rollup keep their neutral
@@ -63,6 +127,9 @@ function SectorTreemapCanvas(props: {
   metrics: MetricConfig[];
   /** Backend colour domains; absent means the disclosed visible min/max fallback. */
   colorDomains?: MarketColorDomains;
+  /** Canvas box reported by this canvas; the logo fit gate reads the same size as the label gate. */
+  chartWidth?: number;
+  chartHeight?: number;
   onSymbolClick?: (symbol: string) => void;
   onSizeChange?: (width: number, height: number) => void;
   testId: string;
@@ -73,6 +140,48 @@ function SectorTreemapCanvas(props: {
   let disposed = false;
   let resizeFrame = 0;
   let observer: ResizeObserver | null = null;
+
+  const [logosReady, setLogosReady] = createSignal(false);
+  let idleHandle: number | undefined;
+  let idleTimer: number | undefined;
+  const cancelIdle = () => {
+    const w = window as Window & { cancelIdleCallback?: (handle: number) => void };
+    if (idleHandle !== undefined && typeof w.cancelIdleCallback === "function") {
+      w.cancelIdleCallback(idleHandle);
+    }
+    idleHandle = undefined;
+    if (idleTimer !== undefined) {
+      window.clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
+  };
+  // Poll ticks deliver fresh row identities with identical content; guard by a
+  // symbol+logoid signature so unchanged data keeps logos ready (flat-map
+  // rationale in MarketMapView's scheduleLogos).
+  let logoSignature = "";
+  const scheduleLogos = () => {
+    cancelIdle();
+    const signature = props.stocks
+      .map((s) => `${s.symbol}:${(s as { logoid?: unknown }).logoid ?? ""}`)
+      .join("|");
+    if (signature === logoSignature && logosReady()) return;
+    logoSignature = signature;
+    setLogosReady(false);
+    const run = () => {
+      idleHandle = undefined;
+      idleTimer = undefined;
+      setLogosReady(true);
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      idleHandle = w.requestIdleCallback(run, { timeout: 400 });
+    } else {
+      idleTimer = window.setTimeout(run, 400);
+    }
+  };
+  createEffect(on(() => props.stocks, () => scheduleLogos(), { defer: false }));
 
   // No usable sector tiles means the canvas would be blank. Derive this from
   // the built option so rows filtered out by an unusable size metric count as
@@ -99,7 +208,135 @@ function SectorTreemapCanvas(props: {
         };
       }),
     }));
-    return { ...props.option, series: [{ ...props.option.series[0], data }] };
+    // Second series: transparent tiles carrying only logo badges, mirroring
+    // the flat map's overlay. Identical nesting/order/values to the main
+    // series so ECharts lays it out over the same rects; sector parents and
+    // the "Other (n)" rollup never get a badge, and only tiles whose main
+    // label already passed the builder's size gate are eligible — the badge
+    // then has to fit above that centred label (sectorTileLogoSizePx).
+    const ready = logosReady();
+    const totalArea = data.reduce((sum, sector) => sum + (Number(sector.value) || 0), 0);
+    const entries: {
+      parentIndex: number;
+      childIndex: number;
+      flatIndex: number;
+      value: number;
+      url: string;
+      mainLabelShown: boolean;
+    }[] = [];
+    let flatIndex = 0;
+    data.forEach((sector, parentIndex) => {
+      sector.children?.forEach((child, childIndex) => {
+        const index = flatIndex++;
+        if (child.sectorParent || child.isOther) return;
+        const label = child.label as Record<string, unknown> | undefined;
+        if (label?.show === false) return;
+        const url = sectorTileLogoUrl(child);
+        if (!url) return;
+        const value = Number(child.value) || 0;
+        if (!(value > 0)) return;
+        entries.push({
+          parentIndex,
+          childIndex,
+          flatIndex: index,
+          value,
+          url,
+          mainLabelShown: label?.show !== false,
+        });
+      });
+    });
+    const topEntries = entries
+      .sort((a, b) => b.value - a.value || a.flatIndex - b.flatIndex)
+      .slice(0, SECTOR_TREEMAP_LOGO_MAX_TILES);
+    const largestLogoArea = topEntries[0]?.value ?? 0;
+    const logoByChild = new Map(topEntries.map((entry) => [`${entry.parentIndex}:${entry.childIndex}`, entry]));
+    const logoData = data.map((sector, parentIndex) => {
+      const { itemStyle: _sectorItemStyle, label: _sectorLabel, children: _sectorChildren, ...sectorBase } =
+        sector as typeof sector & Record<string, unknown>;
+      return {
+        ...sectorBase,
+        label: { show: false },
+        children: sector.children?.map((child, childIndex) => {
+          const { itemStyle: _itemStyle, label: _label, ...base } = child;
+          const entry = logoByChild.get(`${parentIndex}:${childIndex}`);
+          if (!ready || !entry) return { ...base, label: { show: false } };
+          const size = sectorTileLogoSizePx({
+            area: entry.value,
+            largestLogoArea,
+            totalArea,
+            widthPx: props.chartWidth,
+            heightPx: props.chartHeight,
+            mainLabelShown: entry.mainLabelShown,
+          });
+          if (size == null) return { ...base, label: { show: false } };
+          return {
+            ...base,
+            label: {
+              show: true,
+              position: "insideTop",
+              padding: SECTOR_TREEMAP_LOGO_TOP_PADDING_PX,
+              formatter: "{logo|}",
+              rich: {
+                logo: {
+                  backgroundColor: { image: entry.url },
+                  width: size,
+                  height: size,
+                },
+              },
+            },
+          };
+        }),
+      };
+    });
+    // Overlay rects must line up with the main series: replicate its
+    // level-1 upperLabel reservation (invisibly) or badges shift up by the
+    // sector header height onto the parent strip.
+    const mainUpperLabel = (
+      props.option.series[0] as {
+        levels?: Array<{ upperLabel?: { show?: boolean; height?: number } }>;
+      }
+    )?.levels?.[1]?.upperLabel;
+    const logoSeries = {
+      type: "treemap",
+      sort: false,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      roam: false,
+      nodeClick: false,
+      squareRatio: 1,
+      silent: true,
+      tooltip: { show: false },
+      emphasis: { disabled: true },
+      animation: false,
+      breadcrumb: { show: false },
+      color: ["transparent"],
+      itemStyle: { color: "transparent", borderWidth: 0, gapWidth: 0 },
+      levels: [
+        {
+          itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 },
+          color: ["transparent"],
+          colorMappingBy: "index",
+        },
+        {
+          itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 },
+          upperLabel: {
+            show: mainUpperLabel?.show ?? false,
+            height: mainUpperLabel?.height ?? 18,
+            color: "transparent",
+            fontWeight: "bold",
+            formatter: "{b}",
+          },
+        },
+        { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 } },
+      ],
+      data: logoData,
+    };
+    return {
+      ...props.option,
+      series: [{ ...props.option.series[0], data }, logoSeries],
+    };
   });
 
   const colorMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
@@ -146,6 +383,7 @@ function SectorTreemapCanvas(props: {
   });
 
   onCleanup(() => {
+    cancelIdle();
     disposed = true;
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     observer?.disconnect();
@@ -362,6 +600,8 @@ export function MarketSectorTreemap(props: VisRenderProps) {
     metric: metric(),
     metrics: metrics(),
     colorDomains: props.aggregates?.color_domains,
+    chartWidth: chartWidth(),
+    chartHeight: chartHeight(),
     onSymbolClick: props.onSymbolClick,
     onSizeChange: (width: number, height: number) => {
       setChartWidth(width);

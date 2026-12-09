@@ -163,6 +163,19 @@ describe("TrendAlignmentView", () => {
     expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 5 of 5");
   });
 
+  test("breadth rail, filter counts and tier groups summarise the alignment distribution", () => {
+    renderView(ROWS);
+
+    expect(screen.getByTestId("trend-rail")).toHaveTextContent("3/3");
+    expect(screen.getByTestId("trend-rail")).toHaveTextContent("1 · 20%");
+    expect(screen.getByTestId("trend-rail")).toHaveTextContent("40%");
+    expect(screen.getByTestId("trend-filter-all")).toHaveTextContent("All · 5");
+    expect(screen.getByTestId("trend-filter-3/3")).toHaveTextContent("3/3 · 1");
+    expect(screen.getByTestId("trend-group-3")).toHaveTextContent("full alignment");
+    expect(screen.getByTestId("trend-group-2")).toHaveTextContent("majority above");
+    expect(screen.getByTestId("trend-group-0")).toHaveTextContent("none above");
+  });
+
   test("clicking a row calls onSymbolClick with its symbol", () => {
     const onClick = vi.fn();
     renderView(ROWS, onClick);

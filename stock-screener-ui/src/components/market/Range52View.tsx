@@ -32,6 +32,9 @@ import {
   type Range52Side,
   type Range52SortEntry,
 } from "./range52Metrics";
+import { displaySymbol } from "@/config/tvSymbols";
+import { hasLogo, symbolLogoUrl } from "@/config/logos";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
 import { Range52QuadrantCanvas } from "./Range52QuadrantCanvas";
 import { Range52Histogram } from "./Range52Histogram";
 import { Range52ListItem } from "./Range52ListItem";
@@ -188,6 +191,15 @@ export const Range52View = (props: VisRenderProps) => {
   const quadrantOption = createMemo(() => buildRange52QuadrantOption(sorted(), side(), narrow()));
   const quadrantStats = createMemo(() => selectRange52Points(sorted(), side()));
   const quadrantLegend = createMemo(() => quadrantLegendEntries(quadrantStats().points));
+  // Point-key entries carry only {number, sym, label}; the plotted points carry
+  // the logoid, so key avatars resolve stored logos from the same points.
+  const quadrantLogoidBySym = createMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const point of quadrantStats().points) {
+      if (!map.has(point.sym)) map.set(point.sym, point.logoid ?? null);
+    }
+    return map;
+  });
   const quadrantLabel = createMemo(() => {
     const stats = quadrantStats();
     const sideName = side();
@@ -601,17 +613,33 @@ export const Range52View = (props: VisRenderProps) => {
                     data-testid="range52-quadrant-point-key"
                   >
                     <For each={quadrantLegend().entries}>
-                      {(entry) => (
-                        <button
-                          type="button"
-                          class="text-xs whitespace-nowrap text-left cursor-pointer hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
-                          style={{ color: VIZ_TEXT }}
-                          data-testid={`range52-point-key-${entry.number}`}
-                          onClick={() => props.onSymbolClick?.(entry.sym)}
-                        >
-                          {entry.number} {entry.label}
-                        </button>
-                      )}
+                      {(entry) => {
+                        const logoid = () => quadrantLogoidBySym().get(entry.sym) ?? null;
+                        return (
+                          <button
+                            type="button"
+                            class="inline-flex items-center gap-1 text-xs whitespace-nowrap text-left cursor-pointer hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+                            style={{ color: VIZ_TEXT }}
+                            data-testid={`range52-point-key-${entry.number}`}
+                            onClick={() => props.onSymbolClick?.(entry.sym)}
+                          >
+                            <span aria-hidden="true" className="flex flex-shrink-0">
+                              <SymbolAvatar
+                                size={18}
+                                symbol={entry.sym}
+                                name={displaySymbol(entry.sym)}
+                                logo={
+                                  hasLogo(logoid())
+                                    ? undefined
+                                    : symbolLogoUrl(displaySymbol(entry.sym))
+                                }
+                                logoid={logoid() ?? undefined}
+                              />
+                            </span>
+                            {entry.number} {entry.label}
+                          </button>
+                        );
+                      }}
                     </For>
                   </Box>
                   <Show when={quadrantLegend().total > quadrantLegend().entries.length}>
