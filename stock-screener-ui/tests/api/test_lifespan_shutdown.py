@@ -12,6 +12,8 @@ import pytest
 
 import api_server_fastapi as mod
 
+pytestmark = pytest.mark.unit
+
 MISSED_TASKS = (
     "_nifty_futures_task",
     "_sensex_futures_task",
