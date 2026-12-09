@@ -1,6 +1,6 @@
 import { typeSize } from "@/ui";
 import type { HeatmapStock } from "../../api/heatmap";
-import { hasLogo, logoUrl } from "@/config/logos";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { TOOLTIP_BG, TOOLTIP_BORDER, TOOLTIP_TEXT } from "../../config/colors";
 import {
   METRICS,
@@ -189,14 +189,28 @@ export function buildStockTreemapOption(
   // The logo URL is stored on the datum (not the tooltip) so the chart can
   // render it through ECharts rich text without touching private APIs.
   const topLogoIndices = data
-    .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
-    .filter((entry) => hasLogo(entry.logoid))
+    .map((tile, index) => ({
+      index,
+      value: Number(tile.value) || 0,
+      logoid: tile.logoid,
+      name: tile.name,
+      sectorParent: (tile as Record<string, unknown>).sectorParent,
+    }))
+    .filter(
+      (entry) =>
+        hasLogo(entry.logoid) ||
+        (!entry.sectorParent &&
+          typeof entry.name === "string" &&
+          /^[A-Za-z0-9-]+$/.test(entry.name.trim())),
+    )
     .sort((a, b) => b.value - a.value || a.index - b.index)
     .slice(0, 24)
     .map((entry) => entry.index);
   for (const index of topLogoIndices) {
     const tile = data[index] as Record<string, unknown>;
-    const url = logoUrl(String(tile.logoid));
+    const url = hasLogo(tile.logoid)
+      ? logoUrl(String(tile.logoid))
+      : symbolLogoUrl(String(tile.name));
     tile.logoUrl = url;
     // Keep logo URL on datum only; do not inject rich text into the label so the
     // name/metric stay centered in the tile. Tooltip still renders the logo.
@@ -220,8 +234,14 @@ export function buildStockTreemapOption(
         // Hovering empty treemap space yields an empty datum — never render
         // "undefined" fields into the tooltip.
         if (!d || typeof d.name !== "string" || !d.name) return "";
+        const symbolForLogo =
+          !d.sectorParent && typeof d.name === "string" && /^[A-Za-z0-9-]+$/.test(d.name.trim())
+            ? d.name.trim()
+            : null;
         const logoHtml = hasLogo(d.logoid)
           ? `<img src="${logoUrl(String(d.logoid))}" width="24" height="24" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:6px;border-radius:4px" alt="" />`
+          : symbolForLogo
+            ? `<img src="${symbolLogoUrl(symbolForLogo)}" width="24" height="24" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:6px;border-radius:4px" alt="" />`
           : `<span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;margin-right:6px;border-radius:4px;background:rgba(127,127,127,0.18);font-weight:700">${String(
               (typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name) || "",
             )

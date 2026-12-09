@@ -39,7 +39,6 @@ import {
   SECTOR_STRONG_GREEN,
   SECTOR_STRONG_RED,
   TEXT_ON_ACCENT,
-  VIZ_TEXT,
 } from "@/ui/palette";
 import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import { SectorHeatmapControls } from "./SectorHeatmapContext";
@@ -712,20 +711,15 @@ describe("SectorHeatmapView stock logo badges", () => {
       width: 36,
       height: 36,
     });
-    // HeatmapStock has no logoid: initials as rich text in the same badge
-    // box — and no logo request URL anywhere in the datum.
-    expect(data[1].label?.formatter).toBe("{badge|TC}");
-    expect(data[1].label?.rich?.logo).toBeUndefined();
-    expect(data[1].label?.rich?.badge).toEqual({
-      fontSize: 20,
-      fontWeight: 600,
-      color: VIZ_TEXT,
+    // HeatmapStock has no logoid: the tile resolves via the symbol logo
+    // endpoint (stored symbol->logoid mapping) in the same badge box.
+    expect(data[1].label?.formatter).toBe("{logo|}");
+    expect(data[1].label?.rich?.logo).toEqual({
+      backgroundColor: { image: symbolLogoUrl("TCS") },
       width: 36,
       height: 36,
-      align: "center",
-      verticalAlign: "middle",
     });
-    expect(JSON.stringify(data[1])).not.toContain("/api/logos/");
+    expect(data[1].label?.rich?.badge).toBeUndefined();
     expect(data[1].logoSize).toBe(36);
     // Tiny-by-value and nameless tiles carry no badge.
     expect(data[2].label?.show).toBe(false);
@@ -740,7 +734,7 @@ describe("SectorHeatmapView stock logo badges", () => {
     expect(data[0].logoBaseShow).toBe(false);
   });
 
-  test("symbols the logo endpoint rejects (&, _) render initials text badges with no image request", () => {
+  test("symbols outside the endpoint slug shape (&, _) render initials; plain symbols resolve via the symbol endpoint", () => {
     const series = buildStockLogoOverlaySeries(
       [
         { name: "M&M", value: 100 },
@@ -755,11 +749,13 @@ describe("SectorHeatmapView stock logo badges", () => {
     expect(data[1].label?.show).toBe(true);
     expect(data[1].label?.formatter).toBe("{badge|NA}");
     expect(data[2].label?.show).toBe(true);
-    for (const datum of data) {
+    for (const datum of [data[0], data[1]]) {
       expect(datum.label?.rich?.badge).toBeTruthy();
       expect(datum.label?.rich?.logo).toBeUndefined();
       expect(JSON.stringify(datum)).not.toContain("/api/logos/");
     }
+    expect(data[2].label?.rich?.badge).toBeUndefined();
+    expect(data[2].label?.rich?.logo?.backgroundColor?.image).toBe(symbolLogoUrl("TCS"));
   });
 
   test("initials are the first two letters of the symbol", () => {
@@ -777,7 +773,7 @@ describe("SectorHeatmapView stock logo badges", () => {
     for (const step of [0, 50, 100]) {
       const fill = lerpRgb(step);
       const series = buildStockLogoOverlaySeries(
-        [{ name: "TCS", value: 100, itemStyle: { color: fill } }],
+        [{ name: "M&M", value: 100, itemStyle: { color: fill } }],
         true,
       );
       const datum = (series.data as unknown as LogoDatum[])[0]!;
@@ -874,27 +870,23 @@ describe("SectorHeatmapView stock logo badges", () => {
 
     expect(fitStockLogoVisibility(chart, option)).toBe(true);
     const data = overlay.data as unknown as LogoDatum[];
-    // Tier 1 unchanged for a tile that fits badge + labels (text initials
-    // at 36px here — these fixtures carry no logoid).
+    // Tier 1 unchanged for a tile that fits badge + labels (symbol-endpoint
+    // logo at 36px here — these fixtures carry no logoid).
     expect(data[0].label?.show).toBe(true);
     expect(data[0].label?.position).toBe("insideTop");
-    expect(data[0].label?.rich?.badge?.width).toBe(36);
-    expect(data[0].label?.rich?.badge?.fontSize).toBe(20);
+    expect(data[0].label?.rich?.logo?.width).toBe(36);
+    expect(data[0].label?.rich?.logo?.height).toBe(36);
     // Tier 2: the ~28px uniform tile that previously rendered blank now
-    // carries a centred 18px initials badge only, with no image request.
+    // carries a centred 18px logo only.
     expect(data[1].label?.show).toBe(true);
     expect(data[1].label?.position).toBe("inside");
-    expect(data[1].label?.formatter).toBe("{badge|SM}");
-    expect(data[1].label?.rich?.badge).toEqual({
-      fontSize: 10,
-      fontWeight: 600,
-      color: VIZ_TEXT,
+    expect(data[1].label?.formatter).toBe("{logo|}");
+    expect(data[1].label?.rich?.logo).toEqual({
+      backgroundColor: { image: symbolLogoUrl("SMALL") },
       width: 18,
       height: 18,
-      align: "center",
-      verticalAlign: "middle",
     });
-    expect(JSON.stringify(data[1])).not.toContain("/api/logos/");
+    expect(JSON.stringify(data[1])).toContain(symbolLogoUrl("SMALL"));
     // Tier 3: below the Tier 2 minimum side the badge is hidden.
     expect(data[2].label?.show).toBe(false);
     expect(chart.setOption).toHaveBeenCalledTimes(1);
@@ -925,19 +917,19 @@ describe("SectorHeatmapView stock logo badges", () => {
     };
     const datum = () => (overlay.data as unknown as LogoDatum[])[0]!;
 
-    // Small: Tier 2 centred 18px text badge (font scales with the tier).
+    // Small: Tier 2 centred 18px logo.
     expect(fitStockLogoVisibility(chart, option)).toBe(true);
     expect(datum().label?.position).toBe("inside");
-    expect(datum().label?.rich?.badge?.width).toBe(18);
-    expect(datum().label?.rich?.badge?.fontSize).toBe(10);
+    expect(datum().label?.rich?.logo?.width).toBe(18);
+    expect(datum().label?.rich?.logo?.height).toBe(18);
     // Grow: the immutable Tier-1 base size (36) returns at insideTop — proving
     // Tier 2 did not overwrite logoSize.
     width = 120;
     height = 120;
     expect(fitStockLogoVisibility(chart, option)).toBe(true);
     expect(datum().label?.position).toBe("insideTop");
-    expect(datum().label?.rich?.badge?.width).toBe(36);
-    expect(datum().label?.rich?.badge?.fontSize).toBe(20);
+    expect(datum().label?.rich?.logo?.width).toBe(36);
+    expect(datum().label?.rich?.logo?.height).toBe(36);
     expect(datum().logoSize).toBe(36);
     // Shrink below Tier 2: hidden, and a repeat fit at the same size is stable.
     width = 16;
@@ -966,12 +958,13 @@ describe("SectorHeatmapView stock logo badges", () => {
         expect(overlay.silent).toBe(true);
         expect(overlay.animation).toBe(false);
         expect(overlay.data?.[0]?.label?.position).toBe("insideTop");
-        // No logoid on HeatmapStock rows: text initials, no logo request URL.
-        expect(overlay.data?.[0]?.label?.formatter).toBe("{badge|TC}");
-        expect(overlay.data?.[0]?.label?.rich?.logo).toBeUndefined();
-        expect(overlay.data?.[0]?.label?.rich?.badge?.width).toBe(36);
-        expect(overlay.data?.[0]?.label?.rich?.badge?.fontSize).toBe(20);
-        expect(JSON.stringify(overlay.data?.[0])).not.toContain("/api/logos/");
+        // No logoid on HeatmapStock rows: resolves via the symbol endpoint.
+        expect(overlay.data?.[0]?.label?.formatter).toBe("{logo|}");
+        expect(overlay.data?.[0]?.label?.rich?.logo?.backgroundColor?.image).toBe(
+          symbolLogoUrl("TCS"),
+        );
+        expect(overlay.data?.[0]?.label?.rich?.logo?.width).toBe(36);
+        expect(overlay.data?.[0]?.label?.rich?.badge).toBeUndefined();
       },
       { timeout: 3000 },
     );

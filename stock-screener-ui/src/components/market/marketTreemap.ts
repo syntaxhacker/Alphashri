@@ -935,10 +935,9 @@ export function buildSectorTreemapOption(
               // A short single-line symbol fits a narrow tile; the "name" datum
               // still carries the full symbol to the tooltip. The canvas spread
               // preserves both this formatter and `show` when it recolours.
-              formatter: () =>
-                child.logoUrl
-                  ? `{logo| }${shortTreemapSymbol(child.name)}`
-                  : shortTreemapSymbol(child.name),
+              // No {logo|} token here: the nested option defines no rich.logo
+              // style, and tile badges come from the overlay series instead.
+              formatter: () => shortTreemapSymbol(child.name),
             }
           : {}),
       },
