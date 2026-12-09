@@ -13,15 +13,7 @@ import {
 import {
   ChartBody,
   MOBILE_AXIS_MIN_WIDTH,
-  MOBILE_CUTOFF_LABEL_GAP,
   MOBILE_CUTOFF_LANE,
-  MOBILE_CUTOFF_RIGHT,
-  MOBILE_EDGE_GUTTER,
-  NARROW_AXIS_MIN_WIDTH,
-  NARROW_CONTAINER_PX,
-  NARROW_CUTOFF_LANE,
-  NARROW_CUTOFF_RIGHT,
-  NARROW_EDGE_GUTTER,
 } from "./NiftyChartPanel.body";
 import { REPORT_FONT, REPORT_PAD } from "./reportTokens";
 
@@ -112,13 +104,6 @@ afterEach(() => {
   tv.onChartReady = null;
   window.localStorage.clear();
 });
-
-/** Drive the container observers the same way a real ResizeObserver would. */
-function setContainerWidth(width: number) {
-  for (const callback of env.resizeCallbacks) {
-    callback([{ target: document.body, contentRect: { width } }]);
-  }
-}
 
 const report = {
   mode: "live",
