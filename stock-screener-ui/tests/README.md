@@ -29,7 +29,6 @@ tests/
 ├── api/                        # 141 FastAPI endpoint modules + own conftest.py
 │   ├── conftest.py             # client/auth_client/db + autouse cache/snapshot resets
 │   ├── test_agri/              # deterministic agri fixtures (own conftest.py)
-│   ├── test_event_radar/       # scheduled corporate-catalyst endpoints
 │   ├── test_report_sim/        # report simulation
 │   └── test_value_scan/        # deep-value scoring/filters/router
 ├── integration/                # 4 modules + conftest.py; extends API fixtures
@@ -54,7 +53,7 @@ tests/
 | Category | Location | What it covers | Requirements |
 | --- | --- | --- | --- |
 | Unit | `tests/test_*.py` (246) | trading, strategies, backtest sim, DB models, indicators, security, mutation checks | none (in-memory SQLite / mocks) |
-| API | `tests/api/**` (141) | FastAPI routes via `TestClient`, JWT/auth, bots, chart patterns, value scan, event radar | none; no live broker/API calls |
+| API | `tests/api/**` (141) | FastAPI routes via `TestClient`, JWT/auth, bots, chart patterns, value scan | none; no live broker/API calls |
 | Integration | `tests/integration/*.py` (4) | multi-step flows (auth, trading, bots, trade persistence) | none beyond API fixtures |
 | Contract | `tests/contract/` (2) | OpenAPI spec drift vs `app.openapi()`, missing tags, path-count floor | app import; no server |
 | Testcontainers | `tests/integration/testcontainers/` (3) | real PostgreSQL behaviour | Docker; excluded from normal collection by `norecursedirs` |
