@@ -440,7 +440,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(aaaRow2!.textContent).toBe("+3.35%3.0×");
     const aaaAvatar = aaa.querySelector('[data-testid="symbol-avatar"]');
     expect(aaaAvatar).not.toBeNull();
-    expect(aaaAvatar!.getAttribute("title")).toBe("AAA Full Name");
+    expect(aaaAvatar!.getAttribute("title")).toBe("AAA");
     const aaaImg = aaa.querySelector("img");
     expect(aaaImg?.getAttribute("src")).toContain("/api/logos/symbol/AAA");
     const aaaSymbol = screen.getByTestId("theme-board-member-symbol-AAA");
@@ -631,9 +631,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const tile = await screen.findByTestId("theme-board-member-BBB");
     expect(tile.tagName).toBe("BUTTON");
     expect(tile.querySelector("img")?.getAttribute("src")).toContain("/api/logos/symbol/BBB");
-    expect(tile.querySelector('[data-testid="symbol-avatar"]')?.getAttribute("title")).toBe(
-      "BBB Full Name",
-    );
+    expect(tile.querySelector('[data-testid="symbol-avatar"]')?.getAttribute("title")).toBe("BBB");
     const symbolText = screen.getByTestId("theme-board-member-symbol-BBB");
     expect(symbolText.tagName).not.toBe("BUTTON");
     expect(symbolText).toHaveTextContent("BBB");
@@ -654,6 +652,28 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(onSymbolClick).toHaveBeenCalledWith("BBB");
   });
 
+  test("member logos prefer a stored logoid and fall back to the symbol endpoint; theme rows carry no avatar", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({ ...detailPayload("theme-1"), constituents: ["AAA", "BBB"] });
+    renderBoard(vi.fn(), [
+      { ...memberRow("AAA", 1, 100, 1), logoid: "aaa-co" },
+      { ...memberRow("BBB", 2, 100, 1), logoid: null },
+    ]);
+    await screen.findByTestId("theme-board");
+    // Board rows are theme aggregates with no single symbol: no fake logo.
+    expect(document.querySelector('[data-testid="symbol-avatar"]')).toBeNull();
+
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    const aaa = await screen.findByTestId("theme-board-member-AAA");
+    const aaaImg = aaa.querySelector("img");
+    expect(aaaImg?.getAttribute("src")).toContain("/api/logos/aaa-co.svg");
+    expect(aaaImg?.getAttribute("src")).not.toContain("/api/logos/symbol/");
+    expect(aaaImg?.getAttribute("width")).toBe("18");
+    expect(aaa.querySelector('[data-testid="symbol-avatar"]')?.getAttribute("title")).toBe("AAA");
+    const bbb = screen.getByTestId("theme-board-member-BBB");
+    expect(bbb.querySelector("img")?.getAttribute("src")).toContain("/api/logos/symbol/BBB.svg");
+  });
+
   test("a prefixed raw member symbol displays bare but reaches the click handler unchanged", async () => {
     state.detailHandler = () =>
       Promise.resolve({ ...detailPayload("theme-1"), constituents: ["NSE:RELIANCE"] });
@@ -669,6 +689,10 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.getByTestId("theme-board-member-symbol-NSE:RELIANCE")).toHaveTextContent(
       "RELIANCE",
     );
+    // The logo lookup strips the exchange prefix too, not just the label.
+    const img = tile.querySelector("img");
+    expect(img?.getAttribute("src")).toContain("/api/logos/symbol/RELIANCE.svg");
+    expect(img?.getAttribute("src")).not.toContain("NSE");
 
     fireEvent.click(screen.getByTestId("theme-board-member-symbol-NSE:RELIANCE"));
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
@@ -1096,6 +1120,12 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
 
     const noQuote = screen.getByTestId("theme-board-no-quote");
     expect(noQuote).toHaveTextContent("no quote: BBB, CCC");
+    // Each unquoted symbol still gets its own logo beside its name.
+    const noQuoteAvatars = noQuote.querySelectorAll('[data-testid="symbol-avatar"]');
+    expect(noQuoteAvatars).toHaveLength(2);
+    expect(noQuote.querySelectorAll("img")[0]?.getAttribute("src")).toContain(
+      "/api/logos/symbol/BBB.svg",
+    );
     expect(screen.queryByTestId("theme-board-member-BBB")).not.toBeInTheDocument();
     // The line is a flow sibling after the grid inside the one scroll surface,
     // so it can never paint over a tile row.

@@ -17,7 +17,7 @@ import {
   type MetricConfig,
   type StockTreemapStyle,
 } from "@/components/heatmap/stockTreemap";
-import { hasLogo, logoUrl } from "@/config/logos";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
 import * as palette from "@/ui/palette";
@@ -362,14 +362,28 @@ function MarketTreemapCanvas(props: {
   const logoInfo = createMemo(() => {
     const builtData = props.built.series[0].data;
     const topLogoEntries = builtData
-      .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
-      .filter((entry) => hasLogo(entry.logoid))
+      .map((tile, index) => ({
+        index,
+        value: Number(tile.value) || 0,
+        logoid: tile.logoid,
+        name: tile.name,
+        sectorParent: (tile as unknown as Record<string, unknown>).sectorParent,
+      }))
+      .filter(
+        (entry) =>
+          hasLogo(entry.logoid) ||
+          (!entry.sectorParent &&
+            typeof entry.name === "string" &&
+            /^[A-Za-z0-9-]+$/.test(entry.name.trim())),
+      )
       .sort((a, b) => b.value - a.value || a.index - b.index)
       .slice(0, 24);
     const logoUrlMap = new Map<number, string>();
     for (const entry of topLogoEntries) {
       const tile = builtData[entry.index] as Record<string, unknown>;
-      if (tile.logoid) logoUrlMap.set(entry.index, logoUrl(String(tile.logoid)));
+      if (hasLogo(tile.logoid)) logoUrlMap.set(entry.index, logoUrl(String(tile.logoid)));
+      else if (typeof tile.name === "string")
+        logoUrlMap.set(entry.index, symbolLogoUrl(String(tile.name)));
     }
     return {
       builtData,

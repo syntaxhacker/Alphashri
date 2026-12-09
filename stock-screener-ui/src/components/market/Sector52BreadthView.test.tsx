@@ -187,6 +187,14 @@ describe("Sector52BreadthView — 52-week breadth bars (backend aggregates)", ()
     expect(title).not.toContain("-0.00%");
   });
 
+  test("sector-aggregate rows render no company logo (no single symbol to brand)", () => {
+    renderView();
+    const breadth = screen.getByTestId("sector-52w-breadth");
+    expect(breadth.querySelectorAll('[data-testid="symbol-avatar"]')).toHaveLength(0);
+    expect(breadth.querySelectorAll("img")).toHaveLength(0);
+    expect(screen.queryAllByTestId("symbol-avatar")).toHaveLength(0);
+  });
+
   test("sector rows are non-clickable and never forward a sector name to onSymbolClick", () => {
     const onSymbolClick = renderView();
     const alpha = screen.getByTestId("sector-52w-row-alpha");

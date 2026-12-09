@@ -21,6 +21,8 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
+import { hasLogo, symbolLogoUrl } from "@/config/logos";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS, VisFrame, VisTitle } from "./vis/VisFrame";
@@ -170,7 +172,8 @@ export function RelVolView(props: VisRenderProps) {
           style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
           data-testid="relvol-head"
         >
-          <Text size="xs" c={VIZ_MUTED} className="w-24 flex-shrink-0">
+          {/* 18px avatar + 8px gap + w-24 symbol keeps the header aligned with the rows below. */}
+          <Text size="xs" c={VIZ_MUTED} className="w-[122px] flex-shrink-0">
             Symbol
           </Text>
           <Box className="relative flex-1 min-w-0 h-4">
@@ -205,6 +208,16 @@ export function RelVolView(props: VisRenderProps) {
                 className="flex w-full items-center gap-2 rounded-fin border px-2 py-1 text-left cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1"
                 style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
               >
+                {/* Pictorial only: the symbol text beside it already names the stock. */}
+                <span aria-hidden="true" className="flex flex-shrink-0">
+                  <SymbolAvatar
+                    size={18}
+                    symbol={row.symbol}
+                    name={displaySymbol(row.symbol)}
+                    logo={hasLogo(row.logoid) ? undefined : symbolLogoUrl(displaySymbol(row.symbol))}
+                    logoid={row.logoid ?? undefined}
+                  />
+                </span>
                 <Text span size="xs" fw={600} c={VIZ_TEXT} class="w-24 flex-shrink-0 truncate" title={row.name}>
                   {displaySymbol(row.symbol)}
                 </Text>

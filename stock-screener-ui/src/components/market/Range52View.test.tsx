@@ -7,6 +7,7 @@ import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { VIZ_SCALE_PNL } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { Week52BulkResponse } from "@/api/levels";
+import { symbolLogoUrl } from "@/config/logos";
 import { Range52View, dotOffsetPct, formatPct, pnlScaleColor } from "./Range52View";
 
 const bulkMock = vi.hoisted(() => ({
@@ -965,6 +966,13 @@ describe("Range52View accessibility", () => {
     // clickable like the chart points.
     const key = screen.getByTestId("range52-quadrant-point-key");
     expect(key).toHaveTextContent("1 BBB");
+    // Per-symbol point-key entries carry a logo avatar (pictorial only);
+    // BBB has no stored logoid in this fixture, so it resolves via the
+    // symbol endpoint. Entries stay capped by quadrantLegendEntries.
+    const pointKeyButton = screen.getByTestId("range52-point-key-1");
+    const avatarImg = pointKeyButton.querySelector('[data-testid="symbol-avatar"] img');
+    expect(avatarImg?.getAttribute("src")).toBe(symbolLogoUrl("BBB"));
+    expect(pointKeyButton.querySelector('[aria-hidden="true"] [data-testid="symbol-avatar"]')).not.toBeNull();
     fireEvent.click(screen.getByTestId("range52-point-key-1"));
     expect(onSymbolClick).toHaveBeenCalledWith("BBB");
     expect(canvas).toHaveAttribute("role", "img");

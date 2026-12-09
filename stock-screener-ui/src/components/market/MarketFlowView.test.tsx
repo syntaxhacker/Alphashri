@@ -190,6 +190,15 @@ describe("MarketFlowView — render", () => {
     expect(css).not.toMatch(/gap:\s*6px/);
   });
 
+  test("sector-only surfaces render no per-symbol logos", () => {
+    renderView(ROWS);
+    // Every surface here is a sector aggregate (bars, summary, top lists);
+    // none has a single symbol, so no row's logo is borrowed for a sector.
+    expect(document.querySelector('[data-testid="symbol-avatar"]')).toBeNull();
+    expect(document.querySelector('img[src*="/api/logos"]')).toBeNull();
+    expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Alpha");
+  });
+
   test("hover tooltip contains required fields from the aggregate row", () => {
     renderView(ROWS);
     // Gamma is the trailing bar (largest outflow) under signed-descending order.
