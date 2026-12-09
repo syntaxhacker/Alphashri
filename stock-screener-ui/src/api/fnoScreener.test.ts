@@ -103,6 +103,15 @@ describe("buildFnoScreenerUrl", () => {
     expect(url.split("?")[1]).toBe("preset=balanced");
   });
 
+  test("includes symbol only when non-empty after trim", () => {
+    expect(buildFnoScreenerUrl({ symbol: "RELIANCE" })).toContain("symbol=RELIANCE");
+    const parsed = new URLSearchParams(buildFnoScreenerUrl({ symbol: "  TCS " }).split("?")[1]);
+    expect(parsed.get("symbol")).toBe("TCS");
+    expect(buildFnoScreenerUrl({})).not.toContain("symbol=");
+    expect(buildFnoScreenerUrl({ symbol: "   " })).not.toContain("symbol=");
+    expect(buildFnoScreenerUrl({ symbol: "" })).not.toContain("symbol=");
+  });
+
   test("sends refresh=true only when refresh is set", () => {
     expect(buildFnoScreenerUrl({ refresh: true })).toContain("refresh=true");
     expect(buildFnoScreenerUrl({ refresh: false })).not.toContain("refresh");
