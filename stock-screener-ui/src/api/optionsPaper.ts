@@ -150,6 +150,7 @@ export function normalizeOptionPaperPosition(raw: unknown): OptionPaperPosition 
     closeReason: nullableStr(pick(row, "closeReason", "close_reason")),
     closedAt: nullableStr(pick(row, "closedAt", "closed_at")),
     notes: str(row.notes),
+    comment: str(row.comment),
     legs: arr(pick(row, "legs", "options", "optionLegs")).map(normalizeLeg),
     unrealizedPnl: unrealized,
     totalPnl: num(pick(row, "totalPnl", "total_pnl"), unrealized),

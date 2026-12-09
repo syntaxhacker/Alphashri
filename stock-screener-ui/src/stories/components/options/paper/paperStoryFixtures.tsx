@@ -67,6 +67,7 @@ export function paperPosition(overrides: Partial<OptionPaperPosition> = {}): Opt
     closeReason: null,
     closedAt: null,
     notes: "",
+    comment: "",
     legs: [leg(9011, 24350, "BUY", 142.5, 158.2), leg(9012, 24500, "SELL", 68.2, 54.1)],
     unrealizedPnl: 1177.5,
     totalPnl: 1177.5,
