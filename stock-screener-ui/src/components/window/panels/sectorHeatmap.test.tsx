@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { createMemo, createSignal, Show, type Accessor } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
-import { getSectorState, resetSectorState } from "@/state/sector";
+import { getSectorState, resetSectorState, setMarket } from "@/state/sector";
 import type { DockPanelContext } from "../../dock/types";
 import { getPanelSpec, WINDOW_PANEL_TYPES } from "../panelRegistry";
 
@@ -219,7 +219,25 @@ describe("sector.heatmap window panel", () => {
     expect(screen.getByTestId("stock-tile-TCS")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("stock-tile-RELIANCE"));
-    expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE", "chart", "india");
+  });
+
+  it("(e-america) stock click opens the dock with the \"usa\" provider label", async () => {
+    setMarket("america");
+    ctl.fetchSectorPerformance.mockResolvedValueOnce({
+      ...SECTOR_RESPONSE,
+      top_stock_movers: [{ symbol: "AAPL", change: 1.5 }],
+      market: "america",
+    });
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("sector-tile-Energy")).toBeInTheDocument());
+    expect(ctl.fetchSectorPerformance).toHaveBeenCalledWith("america");
+
+    fireEvent.click(screen.getByText("Stocks"));
+    await waitFor(() => expect(screen.getByTestId("stock-tile-AAPL")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("stock-tile-AAPL"));
+    expect(ctl.dockOpen).toHaveBeenCalledWith("AAPL", "chart", "usa");
   });
 
   it("(f) two mounts share one load — no double-fetch storm", async () => {

@@ -189,7 +189,9 @@ function SectorHeatmapPanel() {
                 sectors={state().data?.sectors ?? []}
                 stocks={stocks()}
                 metric={state().heatmapMetric}
-                onSymbolClick={(symbol) => dock.open(symbol)}
+                onSymbolClick={(symbol) =>
+                  dock.open(symbol, "chart", state().market === "america" ? "usa" : "india")
+                }
               />
             </Show>
           </Show>

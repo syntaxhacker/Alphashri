@@ -390,8 +390,20 @@ describe("ValuePanel", () => {
     fireEvent.click(screen.getByTestId("value-row-RELIANCE"));
 
     expect(onOpenSymbol).toHaveBeenCalledTimes(1);
-    expect(onOpenSymbol).toHaveBeenCalledWith("RELIANCE");
+    expect(onOpenSymbol).toHaveBeenCalledWith("RELIANCE", "NSE");
     expect(screen.queryByTestId("value-detail-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  test("an embedded US row hands its exchange to the host instead of the drawer", async () => {
+    const onOpenSymbol = vi.fn();
+    r(<ValuePanel embedded market="usa" onOpenSymbol={onOpenSymbol} />);
+    await screen.findByTestId("value-row-AAPL");
+
+    fireEvent.click(screen.getByTestId("value-row-AAPL"));
+
+    expect(onOpenSymbol).toHaveBeenCalledTimes(1);
+    expect(onOpenSymbol).toHaveBeenCalledWith("AAPL", "NASDAQ");
+    expect(screen.queryByTestId("value-detail-AAPL")).not.toBeInTheDocument();
   });
 
   test("an embedded row without an in-app chart keeps the detail drawer", async () => {
@@ -413,7 +425,18 @@ describe("ValuePanel", () => {
 
     fireEvent.click(screen.getByTestId("value-name-RELIANCE"));
 
-    expect(onOpenSymbol).toHaveBeenCalledWith("RELIANCE");
+    expect(onOpenSymbol).toHaveBeenCalledWith("RELIANCE", "NSE");
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  test("an embedded US symbol link hands its exchange to the host, not navigation", async () => {
+    const onOpenSymbol = vi.fn();
+    r(<ValuePanel embedded market="usa" onOpenSymbol={onOpenSymbol} />);
+    await screen.findByTestId("value-row-AAPL");
+
+    fireEvent.click(screen.getByTestId("value-name-AAPL"));
+
+    expect(onOpenSymbol).toHaveBeenCalledWith("AAPL", "NASDAQ");
     expect(routerMocks.navigate).not.toHaveBeenCalled();
   });
 

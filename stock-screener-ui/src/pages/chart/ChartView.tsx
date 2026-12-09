@@ -23,6 +23,7 @@ import { PatternChartToolbar } from "@/components/patterns/PatternChartToolbar";
 import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { FALLBACK_TIMEFRAMES } from "@/components/patterns/TimeframeSelect";
 import { SymbolTvLink } from "@/components/patterns/SymbolTvLink";
+import { stripExchange } from "@/config/tvSymbols";
 import {
   MARKET_TIME_ZONE,
   sessionDateKey,
@@ -908,7 +909,7 @@ const ChartView = () => {
                   ← Back
                 </Button>
               }
-              title={<SymbolTvLink symbol={symbol()} testId="chart-title">{symbol().toUpperCase()}</SymbolTvLink>}
+              title={<SymbolTvLink symbol={symbol()} tvSymbol={isUS() ? stripExchange(symbol()) : undefined} testId="chart-title">{symbol().toUpperCase()}</SymbolTvLink>}
               titleSize="md"
               timeframe={timeframe()}
               timeframes={visibleTimeframes()}
