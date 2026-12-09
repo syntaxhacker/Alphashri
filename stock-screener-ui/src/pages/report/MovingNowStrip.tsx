@@ -2,7 +2,6 @@ import { Show, createMemo } from "solid-js";
 import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { useNiftyReport } from "./ReportContext";
-import { fmtFlowOi } from "./niftyFlowRead";
 import type { OiPoint } from "./niftyFlowRead";
 import { formatReportFixed, formatReportNum } from "./reportFormat";
 
@@ -28,10 +27,12 @@ function signedPts(value: number): string {
 }
 
 /**
- * Live movement strip below the decision band: spot and net-OI sparklines over
- * the last 15 minutes of chain10s points, plus the futures basis level
+ * Live movement strip below the decision band: the spot sparkline over the
+ * last 15 minutes of chain10s points, plus the futures basis level
  * (front-month close − spot). Layout only — no verdict text; direction reads
  * from the signed numbers, colour only reinforces the sign of each change.
+ * The 15m CE−PE net-OI window lives in the decision strip's flow windows, so
+ * it is not restated here.
  */
 export function MovingNowStrip() {
   const store = useNiftyReport();
@@ -66,24 +67,6 @@ export function MovingNowStrip() {
       polyline: sparkPoints(values),
       last: values[values.length - 1],
       delta: values[values.length - 1] - values[0],
-    };
-  });
-
-  const flowSpark = createMemo(() => {
-    const nets = windowPoints()
-      .filter(
-        (p) =>
-          typeof p.ce === "number" &&
-          Number.isFinite(p.ce) &&
-          typeof p.pe === "number" &&
-          Number.isFinite(p.pe),
-      )
-      .map((p) => p.pe - p.ce);
-    if (nets.length < 2) return null;
-    return {
-      polyline: sparkPoints(nets),
-      last: nets[nets.length - 1],
-      delta: nets[nets.length - 1] - nets[0],
     };
   });
 
@@ -194,62 +177,6 @@ export function MovingNowStrip() {
                   }}
                 >
                   {signedPts(spark().delta)}
-                </Text>
-              </Box>
-            )}
-          </Show>
-        </Box>
-
-        <Box
-          data-testid="moving-now-flow"
-          className="flex flex-col gap-1 flex-1 min-w-0 px-2 py-1"
-          style={{ "border-left": hairline }}
-        >
-          <Text
-            size="xs"
-            fw={700}
-            c="dimmed"
-            span
-            className="tracking-[0.08em] whitespace-nowrap"
-          >
-            NET OI 15m
-          </Text>
-          <Show
-            when={flowSpark()}
-            fallback={
-              <Text size="xs" c="dimmed" span className="whitespace-nowrap">
-                —
-              </Text>
-            }
-          >
-            {(spark) => (
-              <Box className="flex items-center gap-2 min-w-0">
-                <svg
-                  data-testid="moving-now-flow-spark"
-                  class="flex-1 min-w-0"
-                  width={SPARK_W}
-                  height={SPARK_H}
-                  viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
-                  preserveAspectRatio="none"
-                  role="img"
-                  aria-label={`Net OI ${fmtFlowOi(spark().last)}`}
-                >
-                  <polyline
-                    points={spark().polyline}
-                    fill="none"
-                    stroke={spark().delta >= 0 ? palette.POSITIVE : palette.NEGATIVE}
-                    stroke-width="1.5"
-                    vector-effect="non-scaling-stroke"
-                  />
-                </svg>
-                <Text
-                  data-testid="moving-now-flow-value"
-                  size="sm"
-                  fw={700}
-                  span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
-                >
-                  {fmtFlowOi(spark().last)}
                 </Text>
               </Box>
             )}
