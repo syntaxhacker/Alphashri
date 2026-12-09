@@ -591,16 +591,21 @@ function stockTileValue(datum: StockLogoDatum): number {
 }
 
 /**
- * Image badges exist only for rows with a valid stored logoid (or the
- * builder's derived `logoUrl` for one). HeatmapStock carries no logoid
- * (see api/heatmap.ts), so sector tiles fall through to text initials
- * below instead of firing one symbol-endpoint request per tile — in this
- * DB that endpoint has no mappings, so those ~500 requests all returned
- * the same 312-byte initials placeholder the text now renders locally.
+ * Image badges exist for rows with a valid stored logoid (or the builder's
+ * derived `logoUrl` for one). HeatmapStock carries no logoid (see
+ * api/heatmap.ts), so plain-symbol tiles resolve through the symbol
+ * endpoint instead (stored symbol->logoid mapping populated by
+ * scripts/sync_stock_logos.py; unmapped symbols get the endpoint's own
+ * initials placeholder). Symbols outside the endpoint slug shape (`&`,
+ * `_`, spaces — and sector parent tiles) keep the local text initials.
  */
 function stockTileLogoImageUrl(datum: StockLogoDatum): string | null {
   if (typeof datum.logoUrl === "string" && datum.logoUrl.trim() !== "") return datum.logoUrl;
   if (hasLogo(datum.logoid)) return logoUrl(datum.logoid);
+  const name = typeof datum.name === "string" ? datum.name.trim() : "";
+  if (name && datum.sectorParent !== true && /^[A-Za-z0-9-]+$/.test(name)) {
+    return symbolLogoUrl(name);
+  }
   return null;
 }
 

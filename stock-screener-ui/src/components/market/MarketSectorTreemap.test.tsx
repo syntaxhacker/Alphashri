@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
-import { MarketSectorTreemap } from "./MarketSectorTreemap";
+import {
+  MarketSectorTreemap,
+  SECTOR_TREEMAP_LOGO_MAX_TILES,
+  SECTOR_TREEMAP_LOGO_TOP_PADDING_PX,
+  sectorTileLogoSizePx,
+} from "./MarketSectorTreemap";
 import { MarketMapView } from "./MarketMapView";
 import {
   marketLerpRgb,
@@ -506,5 +511,137 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
     expect(empty.className).not.toContain("w-[");
     const message = empty.querySelector("span") as HTMLElement;
     expect(message.className).not.toContain("whitespace-nowrap");
+  });
+});
+
+describe("MarketSectorTreemap — stock tile logos", () => {
+  let origIdle: unknown;
+  let origCancel: unknown;
+
+  beforeEach(() => {
+    const win = window as unknown as Record<string, unknown>;
+    origIdle = win.requestIdleCallback;
+    origCancel = win.cancelIdleCallback;
+    win.requestIdleCallback = (cb: () => void) => {
+      cb();
+      return 1;
+    };
+    win.cancelIdleCallback = () => {};
+  });
+
+  afterEach(() => {
+    const win = window as unknown as Record<string, unknown>;
+    if (origIdle === undefined) delete win.requestIdleCallback;
+    else win.requestIdleCallback = origIdle;
+    if (origCancel === undefined) delete win.cancelIdleCallback;
+    else win.cancelIdleCallback = origCancel;
+  });
+
+  const overlayChildren = () =>
+    (captured.option.series[1].data as any[]).flatMap((p: any) => p.children ?? []);
+  const logoChild = (name: string) => overlayChildren().find((c: any) => c.name === name);
+
+  test("tiles below the side-ratio gate hide their logo; the badge must fit above the centred label", () => {
+    expect(SECTOR_TREEMAP_LOGO_MAX_TILES).toBe(24);
+    // √(9/100)=0.30 and √(12/100)≈0.346 are below the 0.35 side-ratio gate.
+    expect(sectorTileLogoSizePx({ area: 9, largestLogoArea: 100 })).toBeNull();
+    expect(sectorTileLogoSizePx({ area: 12, largestLogoArea: 100 })).toBeNull();
+    expect(sectorTileLogoSizePx({ area: 0, largestLogoArea: 100 })).toBeNull();
+    // 1000x1000 box: area 3721 of 1e6 total => estimated side 61px. With the
+    // centred text shown, (61-28)/2-6-4 <16px fits, so the logo hides.
+    const fit = { area: 3721, largestLogoArea: 3721, totalArea: 1_000_000, widthPx: 1000, heightPx: 1000 };
+    expect(sectorTileLogoSizePx(fit)).toBeNull();
+    expect(sectorTileLogoSizePx({ ...fit, mainLabelShown: false })).toBe(20);
+  });
+
+  test("largest labelled stock tiles carry insideTop rich-text logos; sector parents never do", async () => {
+    await renderTreemap([
+      { ...row("BIG", "Energy", 100), logoid: "big-co" },
+      { ...row("MID", "Energy", 25), logoid: "mid-co" },
+    ]);
+    await vi.waitFor(() => expect(logoChild("BIG")?.label?.show).toBe(true), { timeout: 3000 });
+
+    const overlay = captured.option.series[1];
+    expect(overlay.silent).toBe(true);
+    expect(overlay.animation).toBe(false);
+    expect(overlay.color).toEqual(["transparent"]);
+    expect(overlay.tooltip).toEqual({ show: false });
+    // Same nested values as the main series, so badges land on their tiles.
+    expect(overlay.data.map((d: any) => [d.name, d.value])).toEqual(
+      captured.option.series[0].data.map((d: any) => [d.name, d.value]),
+    );
+
+    const big = logoChild("BIG");
+    expect(big.label.position).toBe("insideTop");
+    expect(big.label.padding).toBe(SECTOR_TREEMAP_LOGO_TOP_PADDING_PX);
+    expect(big.label.formatter).toBe("{logo|}");
+    expect(big.label.rich.logo.width).toBe(36);
+    expect(big.label.rich.logo.height).toBe(36);
+    expect(big.label.rich.logo.backgroundColor.image).toContain("/api/logos/big-co.svg");
+    expect(big.value).toBe(captured.option.series[0].data[0].children.find((c: any) => c.name === "BIG").value);
+
+    // √(25/100) of the largest logo tile's badge.
+    expect(logoChild("MID").label.rich.logo.width).toBe(18);
+    expect(logoChild("MID").label.rich.logo.backgroundColor.image).toContain("/api/logos/mid-co.svg");
+
+    // Sector parents are containers: no badge, no rich text at all.
+    for (const parent of overlay.data) {
+      expect(parent.sectorParent).toBe(true);
+      expect(parent.label.show).toBe(false);
+      expect(parent.label.rich).toBeUndefined();
+    }
+    // Main-series labels are untouched by the overlay.
+    expect(captured.option.series[0].data[0].children.find((c: any) => c.name === "BIG").label.show).toBe(true);
+  });
+
+  test("a symbol without a logoid resolves through the symbol endpoint with the exchange prefix stripped", async () => {
+    await renderTreemap([row("NASDAQ:AAPL", "IT", 10)]);
+    await vi.waitFor(() => expect(logoChild("NASDAQ:AAPL")?.label?.show).toBe(true), { timeout: 3000 });
+    const tile = logoChild("NASDAQ:AAPL");
+    expect(tile.label.rich.logo.backgroundColor.image).toContain("/api/logos/symbol/AAPL.svg");
+    expect(tile.label.rich.logo.backgroundColor.image).not.toContain("NASDAQ");
+    // Tile identity (name/value) is the layout/click datum — untouched.
+    expect(tile.name).toBe("NASDAQ:AAPL");
+  });
+
+  test("a sliver tile whose label is gated off also gets no logo", async () => {
+    await renderTreemap([
+      row("HUGE", "Energy", 1000),
+      row("TINY", "Energy", 0.2),
+    ]);
+    await vi.waitFor(() => expect(logoChild("HUGE")?.label?.show).toBe(true), { timeout: 3000 });
+    expect(logoChild("TINY").label.show).toBe(false);
+    expect(logoChild("TINY").label.rich).toBeUndefined();
+  });
+
+  test("the Other (n) rollup never gets a logo", async () => {
+    const rows = Array.from({ length: 14 }, (_, i) => row(`O${i}`, "Energy", 20 - i));
+    await renderTreemap(rows);
+    await vi.waitFor(() => expect(logoChild("O0")?.label?.show).toBe(true), { timeout: 3000 });
+    const other = overlayChildren().find((c: any) => c.isOther);
+    expect(other.name).toBe("Other (2)");
+    expect(other.label.show).toBe(false);
+    expect(other.label.rich).toBeUndefined();
+    expect(other.label.rich?.logo?.backgroundColor?.image).toBeUndefined();
+  });
+
+  test("badges are capped at the 24 largest eligible tiles by area", async () => {
+    // Values 100..71 across three sectors: every tile passes the builder's
+    // label gate and the 0.35 side-ratio gate, so only the 24 cap can hide
+    // the six smallest.
+    const rows = Array.from({ length: 30 }, (_, i) =>
+      row(`S${String(i).padStart(2, "0")}`, `Sec${Math.floor(i / 10)}`, 100 - i),
+    );
+    await renderTreemap(rows);
+    await vi.waitFor(() => expect(logoChild("S00")?.label?.show).toBe(true), { timeout: 3000 });
+    const shown = overlayChildren().filter((c: any) => c.label?.show === true);
+    expect(shown).toHaveLength(SECTOR_TREEMAP_LOGO_MAX_TILES);
+    expect(shown.map((c: any) => c.name)).toEqual(
+      Array.from({ length: 24 }, (_, i) => `S${String(i).padStart(2, "0")}`),
+    );
+    for (const name of ["S24", "S29"]) {
+      expect(logoChild(name).label.show).toBe(false);
+      expect(logoChild(name).label.rich).toBeUndefined();
+    }
   });
 });

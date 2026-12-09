@@ -496,4 +496,14 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
       "Alpha · n 120 · 1D median +7.50% (n 110) · 1W median -1.25% (n 115) · 1M median 0.00% (n 120)",
     );
   });
+
+  test("no company logos: rows and cells are sector medians, never a single symbol", () => {
+    renderView();
+    // The aggregate payload carries only sector names and medians — there is
+    // no symbol/logoid to badge, so a sector label must never gain an avatar.
+    expect(screen.queryAllByTestId("symbol-avatar")).toHaveLength(0);
+    expect(document.querySelector('img[src*="/api/logos/"]')).toBeNull();
+    expect(screen.getByTestId("sector-period-row-alpha").querySelector('[data-testid="symbol-avatar"]')).toBeNull();
+    expect(screen.getByTestId("sector-period-label-alpha")).toHaveTextContent("Alpha");
+  });
 });
