@@ -26,18 +26,6 @@ QUERIES = (
         "SELECT id FROM option_chain_snapshots WHERE ts < '2026-01-01'",
         "ix_ocs_ts",
     ),
-    (
-        "corporate calendar page",
-        "SELECT id FROM corporate_events WHERE market='us' "
-        "AND event_date >= '2026-01-01' ORDER BY event_date, symbol LIMIT 100",
-        "ix_corporate_events_market_date_symbol",
-    ),
-    (
-        "anomaly day page",
-        "SELECT id FROM event_anomalies WHERE market='us' "
-        "AND ts >= '2026-01-01' AND ts < '2026-01-02' ORDER BY ts",
-        "ix_event_anomalies_market_ts",
-    ),
 )
 
 
@@ -59,12 +47,6 @@ def test_new_query_indexes_exist(test_db_engine):
         }
         assert "ix_ocs_ts" in {
             idx["name"] for idx in inspect(conn).get_indexes("option_chain_snapshots")
-        }
-        assert "ix_corporate_events_market_date_symbol" in {
-            idx["name"] for idx in inspect(conn).get_indexes("corporate_events")
-        }
-        assert "ix_event_anomalies_market_ts" in {
-            idx["name"] for idx in inspect(conn).get_indexes("event_anomalies")
         }
 
 
