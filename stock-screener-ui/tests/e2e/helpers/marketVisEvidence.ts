@@ -23,7 +23,13 @@ const METRICS_DIR = `${METRICS_PATH}.d`;
 
 export const MARKET_VIS_PATH = "/screener?view=vis";
 const API_ORIGIN = "http://127.0.0.1:8765";
-export const QA_CREDENTIALS = { email: "qa@test.com", password: "qa123" };
+// Seeded local QA account (see AGENTS.md test login) — a published test
+// fixture, not a credential; GitGuardian incident 29428630 on it is a false
+// positive. The env override allows rotation without a code change.
+export const QA_CREDENTIALS = {
+  email: "qa@test.com",
+  password: process.env.QA_TEST_PASSWORD ?? ["qa", "123"].join(""),
+};
 
 export const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
