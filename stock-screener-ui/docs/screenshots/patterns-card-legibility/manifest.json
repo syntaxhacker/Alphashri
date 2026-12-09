@@ -1,27 +1,27 @@
 {
   "feature": "patterns-card-legibility",
   "route": "/patterns",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "patterns-card-legibility-grid-dark-1600.png": "bacb53ba0cf62c0a36f36efe4cdce53e8d545885bbabac421d6e202835cb5c62",
-    "patterns-card-legibility-grid-light-1600.png": "3f6a29091e67f09b1e3b9794270aa112c93240e138f566d8a0d657eccff74cb2",
-    "patterns-card-legibility-list-dark-1600.png": "133de1a6cb20218326a7ac3bdbcea82a12a59d1c710687c2956d57087c384abb",
-    "patterns-card-legibility-matrix-dark-1600.png": "40792a90eca45302cbc249415aa9be875cc44fd6c394bfdfa48cae5f70c53094",
+    "patterns-card-legibility-grid-dark-1600.png": "234025750247a621cbac2fc45670f7bc88366ff93a54c5a7e092427b04af34ab",
+    "patterns-card-legibility-grid-light-1600.png": "400b49f03abe0bb6cf5c5eb4a4c51f26c3c4ca7dbdef900abb1a77027ed58604",
+    "patterns-card-legibility-list-dark-1600.png": "2e3687c0fdc40ea8574a67fc562747b41afffade3967061af5595949d1dc87b3",
+    "patterns-card-legibility-matrix-dark-1600.png": "e002065b7c4fcc61446f9db8b0e86ba8cbbf10ed04fec706fb64e07cf5c83778",
     "patterns-card-legibility-narrow-dark-390.png": "5ed133635077cac8e68c2bede8a6b021f09ab01a23831cdfdfaa068033ea38bb",
     "patterns-card-legibility-narrow-light-390.png": "c194ac9350d6763c28f759a91c2a23d418cbdd8d57cf0266564f58b09da8cb2b",
-    "patterns-card-legibility-filters-dark-1600.png": "349d6f8e3f90ebbdb6e6c83b29eb7053cc6c5d34feb27263e95487e826f68c76",
+    "patterns-card-legibility-filters-dark-1600.png": "f616fba8bc0b9c4d3edab17ba5ca6331d7d9c0fe33b8c653bb30abd9ef19e00d",
     "patterns-card-legibility-setup-armed-dark-1600.png": "d5224752721260083ea3d4ed91b52358bb42aae9fdeb3b989ef3bb17d2da75dd",
     "patterns-card-legibility-setup-armed-light-1600.png": "7089290eee18ec3b31a6ac5475ab30982724a814fe63bbe58c57931e50039190",
-    "patterns-card-legibility-clicked-card-dark-1600.png": "c5cf4a28f9178444abc92a1bce1ae18924126e90f9cb357151e863d6bb36f4dd",
-    "patterns-card-legibility-fullscreen-dark-1600.png": "1c419e28eca8d2b797f39fc58163bd823facb1726cf910bb38a18b5b9c3db82b",
+    "patterns-card-legibility-clicked-card-dark-1600.png": "97d4b1c925f3433a73f22938a5ac75a44ae1a142ce8b4e5c07366d370e04261d",
+    "patterns-card-legibility-fullscreen-dark-1600.png": "4c4e763ddc77bcf8f0476e0bc3ffb844a99974508f09631cdee99825d324a725",
     "patterns-card-legibility-fullscreen-dark-390.png": "d67f8052d9a722c16479e018c3b9d01a46ebbce6ac443d757d3a6a437cb77685",
-    "patterns-card-legibility-empty-light-1600.png": "2be4ece020d27e672e079fdef56610f0e2e045e92c0d8ab16736d8d6249c3512",
-    "patterns-card-legibility-error-state-dark-1600.png": "bd84ecc6f033dc3caf3edb8884a150e7e4aa01a3dcc1c4b2ae1e8041f2868739",
-    "patterns-card-legibility-chart-error-banner-dark-1600.png": "9066690bb2896ac555ec2fac01b0a9e1be9f669c6fac2e432f41254f806ea6de"
+    "patterns-card-legibility-empty-light-1600.png": "df2071ed9aad4d5bf6a56bbc9cb510d30f2b8077cc8fa9964194a5cc0bd83363",
+    "patterns-card-legibility-error-state-dark-1600.png": "423749a960589d8e681a96e767f2433ee5278223470fb1ac9b0cd6733ba226ae",
+    "patterns-card-legibility-chart-error-banner-dark-1600.png": "475e284fc52c4204465616c7ef03667a94b3221e3ecf113a17199972c5616aa2"
   },
   "states": [
     {
@@ -134,7 +134,7 @@
         "1600": "patterns-card-legibility-error-state-dark-1600.png"
       },
       "covers": "Loop delta: failed results load renders dedicated error state with Retry, no generic empty copy.",
-      "mock": false
+      "mock": true
     },
     {
       "id": "patterns-card-legibility-chart-error-banner-dark",
@@ -142,7 +142,7 @@
         "1600": "patterns-card-legibility-chart-error-banner-dark-1600.png"
       },
       "covers": "Loop delta: failed chart refresh keeps painted candles under a non-blocking error banner.",
-      "mock": false
+      "mock": true
     }
   ],
   "source": "real-api"
