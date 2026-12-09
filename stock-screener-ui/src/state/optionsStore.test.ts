@@ -524,10 +524,11 @@ describe("fetchPositions", () => {
     const state = getOptionsState() as any;
     state.positions = [];
     state.error = null;
+    state.positionsError = null;
     state.loading = false;
   });
 
-  it("keeps prior positions as stale data and sets error when the refresh fails", async () => {
+  it("keeps prior positions as stale data and sets positionsError when the refresh fails", async () => {
     const kept = createMockPosition();
     const state = getOptionsState() as any;
     state.positions = [kept];
@@ -539,18 +540,39 @@ describe("fetchPositions", () => {
     await fetchPositions();
 
     expect(getOptionsState().positions).toEqual([kept]);
-    expect(getOptionsState().error).toContain("UPSTOX_ANALYTICS_TOKEN");
+    expect(getOptionsState().positionsError).toContain("UPSTOX_ANALYTICS_TOKEN");
+    expect(getOptionsState().error).toBeNull();
     expect(getOptionsState().loading).toBe(false);
   });
 
-  it("replaces positions and clears error on success", async () => {
+  it("keeps a positions auth failure out of the chain error (analytics reads still work)", async () => {
+    const kept = createMockPosition();
+    const state = getOptionsState() as any;
+    state.positions = [kept];
+    state.error = null;
+    state.positionsError = null;
+    vi.mocked(getPositions).mockRejectedValueOnce(new Error("Reconnect Upstox in Settings"));
+
+    await fetchPositions();
+
+    expect(getOptionsState().positions).toEqual([kept]);
+    expect(getOptionsState().error).toBeNull();
+    expect((getOptionsState() as any).positionsError).toBe("Reconnect Upstox in Settings");
+    expect(getOptionsState().loading).toBe(false);
+  });
+
+  it("replaces positions and clears positionsError on success", async () => {
     const fresh = createMockPosition({ trading_symbol: "NIFTY25100CE", strike_price: 25100 });
+    const state = getOptionsState() as any;
+    state.error = "CHAIN-SENTINEL";
+    state.positionsError = "Reconnect Upstox in Settings";
     vi.mocked(getPositions).mockResolvedValueOnce({ status: "ok", positions: [fresh] });
 
     await fetchPositions();
 
     expect(getOptionsState().positions).toEqual([fresh]);
-    expect(getOptionsState().error).toBeNull();
+    expect(getOptionsState().positionsError).toBeNull();
+    expect(getOptionsState().error).toBe("CHAIN-SENTINEL");
   });
 });
 

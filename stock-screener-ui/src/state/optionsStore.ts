@@ -33,6 +33,8 @@ interface OptionsStore {
   positions: OptionPosition[];
   loading: boolean;
   error: string | null;
+  /** Positions-only failure slot; the chain tab never renders this. */
+  positionsError: string | null;
   filters: OptionsFilters;
   spotPrice: number | null;
   underlyings: Underlying[];
@@ -60,6 +62,7 @@ const initialState: OptionsStore = {
   positions: [],
   loading: false,
   error: null,
+  positionsError: null,
   filters: defaultFilters,
   spotPrice: null,
   underlyings: [],
@@ -185,25 +188,28 @@ export async function fetchChain(): Promise<void> {
 
 export async function fetchPositions(): Promise<void> {
   setLoading(true);
-  setError(null);
 
   try {
     const result = await getPositions();
     state = {
       ...state,
       positions: result.positions || [],
+      positionsError: null,
       loading: false,
     };
-    notify(["positions", "loading"]);
+    notify(["positions", "positionsError", "loading"]);
   } catch (error) {
     // Keep the last good positions on screen (stale) behind the error flag;
     // clearing them would blank a working panel on a transient failure.
+    // Lands in positionsError, not the shared chain `error`: the portfolio
+    // read needs an OAuth token the analytics-only app does not have, so it
+    // 401s on every mount while chain reads succeed.
     state = {
       ...state,
-      error: error instanceof Error ? error.message : "Failed to fetch positions",
+      positionsError: error instanceof Error ? error.message : "Failed to fetch positions",
       loading: false,
     };
-    notify(["error", "loading"]);
+    notify(["positionsError", "loading"]);
   }
 }
 

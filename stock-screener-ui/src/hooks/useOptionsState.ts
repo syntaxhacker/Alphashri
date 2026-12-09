@@ -148,6 +148,9 @@ export function useOptionsState() {
     get error() {
       return readState().error;
     },
+    get positionsError() {
+      return readState().positionsError;
+    },
     get filters() {
       return readState().filters;
     },
