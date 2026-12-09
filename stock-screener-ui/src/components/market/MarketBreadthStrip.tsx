@@ -2,9 +2,13 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from
 import { Box, Loader, Paper, Text } from "@/ui";
 import { alpha, SURFACE } from "@/ui/palette";
 import { IconChevronRight } from "@/components/common/Icons";
-import { formatNumberIN, formatPercentage, formatTimeOnly } from "@/utils/ui-helpers";
+import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import type { MarketRow } from "../../types/marketScreener";
-import { BREADTH_MIN_COVERAGE, computeMarketBreadth } from "./marketBreadth";
+import {
+  BREADTH_MIN_COVERAGE,
+  computeMarketBreadth,
+  type MarketBreadth,
+} from "./marketBreadth";
 
 const DASH = "—";
 export const BREADTH_SCROLL_STEP_PX = 160;
@@ -23,6 +27,75 @@ export function shouldShowBreadthScrollCue(
 
 const countText = (value: number | null | undefined): string =>
   value == null || !Number.isFinite(value) ? DASH : formatNumberIN(value);
+
+/** Low-coverage sentence shared by the strip warning and the cluster title. */
+export function breadthCoverageNote(b: MarketBreadth): string | null {
+  const thin: string[] = [];
+  if (!b.changeCoverage.reliable) thin.push(`day change ${b.changeCoverage.covered}/${b.changeCoverage.total}`);
+  if (!b.high52Coverage.reliable) thin.push(`52W highs ${b.high52Coverage.covered}/${b.high52Coverage.total}`);
+  if (!b.low52Coverage.reliable) thin.push(`52W lows ${b.low52Coverage.covered}/${b.low52Coverage.total}`);
+  if (!b.volumeCoverage.reliable) thin.push(`volume ${b.volumeCoverage.covered}/${b.volumeCoverage.total}`);
+  return thin.length > 0
+    ? `Low field coverage: ${thin.join("; ")} (need ≥${Math.round(BREADTH_MIN_COVERAGE * 100)}%) — affected stats show ${DASH}`
+    : null;
+}
+
+const timeText = (asOf: string | null | undefined): string =>
+  asOf ? formatTimeOnlyIst(asOf) : DASH;
+
+/**
+ * Command-bar cluster forms (UX plan §8.3): the full short form at wide
+ * widths, the compact arrow form below it. Pure over the same
+ * `computeMarketBreadth` output the strip renders — no second computation.
+ */
+export type BreadthClusterForm = "full" | "compact" | "counts";
+
+export function formatBreadthCluster(
+  b: MarketBreadth,
+  asOf: string | null | undefined,
+  form: BreadthClusterForm,
+): string {
+  const time = timeText(asOf);
+  if (form === "counts") {
+    return `${countText(b.advances)}▲ ${countText(b.declines)}▼`;
+  }
+  if (form === "compact") {
+    return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${time}`;
+  }
+  return `Adv ${countText(b.advances)} · Dec ${countText(b.declines)} · NewH ${countText(b.newHighs)} · NewL ${countText(b.newLows)} · Med ${formatPercentage(b.medianChange)} · ${time}`;
+}
+
+/**
+ * Status-bar breadth string (<1024px, where the command bar hides the
+ * cluster). Measured at 390px the §8.3 rows-inclusive string truncates the
+ * time, so the segment is the loaded-row count (the toolbar count pill
+ * hides below 640px — this is where the count lives at phone width). The
+ * count is labelled (`4 rows`): a bare `4 ·` reads as a stray fragment.
+ */
+export function formatBreadthStatus(b: MarketBreadth, asOf: string | null | undefined): string {
+  const rows =
+    b.loadedRows === 1 ? "1 row" : `${countText(b.loadedRows)} rows`;
+  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${rows} · ${timeText(asOf)}`;
+}
+
+/** The full sentence carried by cluster/status `title` attributes (UX §8.3 M15). */
+export function breadthTitleSentence(b: MarketBreadth, asOf: string | null | undefined): string {
+  const note = breadthCoverageNote(b);
+  return [
+    `Advances ${countText(b.advances)}`,
+    `Declines ${countText(b.declines)}`,
+    `Unchanged ${countText(b.unchanged)}`,
+    `New highs ${countText(b.newHighs)}`,
+    `New lows ${countText(b.newLows)}`,
+    `Avg ${formatPercentage(b.avgChange)}`,
+    `Median ${formatPercentage(b.medianChange)}`,
+    `Up volume ${countText(b.upVolumeCount)}`,
+    `Down volume ${countText(b.downVolumeCount)}`,
+    `Rows ${countText(b.loadedRows)}${b.etfsExcluded > 0 ? ` (${b.etfsExcluded} ETFs excluded)` : ""}`,
+    `as of ${timeText(asOf)}`,
+    ...(note ? [note] : []),
+  ].join(" · ");
+}
 
 function BreadthStat(props: {
   label: string;
@@ -56,6 +129,14 @@ export interface MarketBreadthStripProps {
   asOf?: string | null;
   /** A cached snapshot stays visible while refreshing; only a bare load shows the skeleton. */
   isLoading?: boolean;
+  /**
+   * `strip` (default) is the standalone band; `cluster` is the inline
+   * command-bar form (UX plan §8.3) — same data path, one-line text, full
+   * detail in the `title`. The variant is static per mount.
+   */
+  variant?: "strip" | "cluster";
+  /** Cluster short form; ignored by the strip variant. */
+  form?: BreadthClusterForm;
 }
 
 /**
@@ -64,10 +145,10 @@ export interface MarketBreadthStripProps {
  * 390 — the panel's flex column must never become page-wide scrollable.
  */
 export function MarketBreadthStrip(props: MarketBreadthStripProps) {
-  const breadth = createMemo(() => computeMarketBreadth(props.rows));
-  const empty = () => props.rows.length === 0;
+  const breadth = createMemo(() => computeMarketBreadth(props.rows ?? []));
+  const empty = () => (props.rows?.length ?? 0) === 0;
   const loading = () => props.isLoading === true && empty();
-  const asOfText = () => (props.asOf ? `as of ${formatTimeOnly(props.asOf)}` : `as of ${DASH}`);
+  const asOfText = () => (props.asOf ? `as of ${formatTimeOnlyIst(props.asOf)}` : `as of ${DASH}`);
 
   let scroller: HTMLDivElement | undefined;
   let watched: HTMLDivElement | undefined;
@@ -135,17 +216,54 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
     measure();
   };
 
-  const coverageNote = createMemo(() => {
-    const b = breadth();
-    const thin: string[] = [];
-    if (!b.changeCoverage.reliable) thin.push(`day change ${b.changeCoverage.covered}/${b.changeCoverage.total}`);
-    if (!b.high52Coverage.reliable) thin.push(`52W highs ${b.high52Coverage.covered}/${b.high52Coverage.total}`);
-    if (!b.low52Coverage.reliable) thin.push(`52W lows ${b.low52Coverage.covered}/${b.low52Coverage.total}`);
-    if (!b.volumeCoverage.reliable) thin.push(`volume ${b.volumeCoverage.covered}/${b.volumeCoverage.total}`);
-    return thin.length > 0
-      ? `Low field coverage: ${thin.join("; ")} (need ≥${Math.round(BREADTH_MIN_COVERAGE * 100)}%) — affected stats show ${DASH}`
-      : null;
-  });
+  const coverageNote = createMemo(() => breadthCoverageNote(breadth()));
+
+  // Inline command-bar form: one line of short-form text, full sentence in
+  // the title (UX plan §8.3). No scroller/cue — the text ellipsis-truncates
+  // inside whichever band hosts it (command bar or the narrow band's
+  // overflow-hidden Paper), never a second surface here.
+  if (props.variant === "cluster") {
+    const clusterText = () =>
+      formatBreadthCluster(breadth(), props.asOf, props.form ?? "compact");
+    return (
+      <Box
+        data-testid="market-breadth"
+        role="region"
+        aria-label="Market breadth from loaded rows"
+        title={breadthTitleSentence(breadth(), props.asOf)}
+        className="flex items-center min-w-0 whitespace-nowrap"
+      >
+        <Show
+          when={loading()}
+          fallback={
+            <Show
+              when={!empty()}
+              fallback={
+                <Text size="xs" c="dimmed" data-testid="market-breadth-empty-text">
+                  Breadth —
+                </Text>
+              }
+            >
+              <Text
+                size="xs"
+                className="min-w-0 truncate font-mono tabular-nums leading-none"
+                data-testid="market-breadth-cluster-text"
+              >
+                {clusterText()}
+              </Text>
+            </Show>
+          }
+        >
+          <Box data-testid="market-breadth-loading" className="flex items-center gap-2 min-w-0">
+            <Loader size={12} />
+            <Text size="xs" c="dimmed">
+              Loading breadth…
+            </Text>
+          </Box>
+        </Show>
+      </Box>
+    );
+  }
 
   return (
     <Paper
@@ -170,7 +288,13 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
           >
             <Box
               ref={captureScroller}
-              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1"
+              // The one keyboard stop for the scroll region: arrow keys scroll
+              // the stats when it is focused (the cue button stays a pointer
+              // accelerator, hence its tabIndex={-1} below).
+              tabIndex={0}
+              role="group"
+              aria-label="Market breadth statistics"
+              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
               style={showCue() ? { "padding-right": `${BREADTH_CUE_RESERVE_PX}px` } : undefined}
             >
             <Text size="xs" fw={700} tt="uppercase" c="dimmed" className="flex-shrink-0 leading-none">
@@ -279,9 +403,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
                   type="button"
                   aria-label="Scroll breadth stats"
                   data-testid="market-breadth-scroll"
-                  // The stats carry no tab stops; the cue must not add a second one.
+                  // The focusable scroller above is the one tab stop; the cue must not add a second one.
                   tabIndex={-1}
-                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
+                  className="pointer-events-auto flex size-6 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
                   onClick={scrollRight}
                 >
                   <IconChevronRight size={14} />

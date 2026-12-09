@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -119,20 +120,39 @@ async def add_leg(
 
 @router.get("/replay/sessions", response_model=ReplaySessionListOut, summary="List replayable option chain sessions")
 def replay_sessions(
+    underlying: str | None = Query(
+        None,
+        description="Optional symbol; restricts the compute to that underlying instead of the full picker list.",
+    ),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    return {"sessions": service.replay_sessions(db)}
+    try:
+        return {"sessions": service.replay_sessions(db, underlying)}
+    except service.OrderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 @router.get("/replay/{position_id}", response_model=OptionReplayResultOut, summary="Recompute replay frames for a position")
 def replay_position(
     position_id: int,
+    end_ts: datetime | None = Query(
+        None, alias="endTs",
+        description="Optional ISO IST bound; frames and marks stop at or before it.",
+    ),
+    end_ts_snake: datetime | None = Query(
+        None, alias="end_ts", include_in_schema=False,
+    ),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     position = _owned(db, position_id, user.id)
-    return service.replay_for_position(db, position)
+    try:
+        return service.replay_for_position(
+            db, position, end_ts if end_ts is not None else end_ts_snake
+        )
+    except service.OrderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 @router.get("/chain-at", response_model=ChainSnapshotOut, summary="Get a historical option chain quote")

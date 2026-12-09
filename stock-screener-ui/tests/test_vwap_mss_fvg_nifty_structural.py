@@ -21,6 +21,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import oos_yf, strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import nifty_structural as NS  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 RECORD_KEYS = {"id", "topic", "variant", "gate_result", "numbers", "artifact", "note"}
 NUMBER_KEYS = {
     "train_n", "train_mean_R", "holdout_n", "holdout_mean_R",
@@ -60,6 +62,7 @@ def _metrics(n: int = 31, mean: float = 0.2) -> dict:
     }
 
 
+@pytest.mark.slow
 def test_constants_and_gate_text_are_verbatim():
     assert NS.ID == "W14" and NS.TOPIC == "nifty_structural"
     assert NS.VARIANTS == ("edge_fill", "next_open", "swing_buffer", "atr_high")
@@ -82,6 +85,7 @@ def test_spread_proxy_is_proportional_and_deterministic():
     assert NS.DEFAULT_SPREAD_PTS > 0
 
 
+@pytest.mark.slow
 def test_load_nifty_frame_uses_observed_bars_and_exact_columns(tmp_path):
     path = tmp_path / "nifty.parquet"
     _frame().to_parquet(path)

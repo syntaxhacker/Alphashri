@@ -1,0 +1,33 @@
+{
+  "feature": "market-frame",
+  "route": "/screener",
+  "routes": [
+    "/screener?view=vis",
+    "/screener"
+  ],
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "market-frame-table-1600.png": "264579bfe80312f29484a7f1d4deea1ab88a04b6196fd2d9252f9262301acf78",
+    "market-frame-table-390.png": "da6f359bf77df1aa3a3cdded24492125cb42c88d7ac2ea0b9b339f8e21069b6d"
+  },
+  "states": [
+    {
+      "id": "table-1600",
+      "files": {
+        "1600": "market-frame-table-1600.png"
+      },
+      "covers": "Market Table view at 1600x1000 after frame pass: one-bar command chrome, NAME column readable, table fills width, status bar complete."
+    },
+    {
+      "id": "table-390",
+      "files": {
+        "390": "market-frame-table-390.png"
+      },
+      "covers": "Market Table view at 390x844: wrapped command bar, single-line F&O tab, compact breadth, footer single-line with full text in title."
+    }
+  ]
+}

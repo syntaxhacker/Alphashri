@@ -1,13 +1,11 @@
 import { createSignal, createEffect, For } from "solid-js";
 import { usePolling } from "@/hooks/usePolling";
-import { Text, ToolbarRow, Divider, useDensity, type Density } from "@/ui";
+import { Text, ToolbarRow, Divider, Paper, Stack, Box, useDensity, type Density } from "@/ui";
 import { cn } from "@/ui/cn";
 import { useSearchParams } from "@solidjs/router";
 import { BrokerConnectionCard } from "../../components/settings/BrokerConnectionCard";
 import {
   getBrokerStatus,
-  connectUpstox,
-  disconnectUpstox,
   connectFyers,
   disconnectFyers,
   type BrokerStatus,
@@ -74,31 +72,15 @@ export function SettingsPage() {
   );
 
   createEffect(() => {
-    const connected = searchParams.upstox === "connected";
-    const fyersConnected = searchParams.fyers === "connected";
-    if (connected) {
-      addNotification({
-        type: "success",
-        message: "Upstox connected successfully!",
-        duration: 5000,
-      });
-    }
-    if (fyersConnected) {
-      addNotification({
-        type: "success",
-        message: "Fyers connected successfully!",
-        duration: 5000,
-      });
-    }
-    if (connected || fyersConnected) {
-      setSearchParams({ upstox: null, fyers: null });
-      void fetchStatus();
-    }
+    if (searchParams.fyers !== "connected") return;
+    addNotification({
+      type: "success",
+      message: "Fyers connected successfully!",
+      duration: 5000,
+    });
+    setSearchParams({ fyers: null });
+    void fetchStatus();
   });
-
-  const handleConnect = () => {
-    connectUpstox();
-  };
 
   const handleFyersConnect = () => {
     connectFyers();
@@ -125,27 +107,6 @@ export function SettingsPage() {
     }
   };
 
-  const handleDisconnect = async () => {
-    setLoading(true);
-    try {
-      await disconnectUpstox();
-      addNotification({
-        type: "success",
-        message: "Upstox disconnected successfully",
-        duration: 5000,
-      });
-      await fetchStatus();
-    } catch {
-      addNotification({
-        type: "error",
-        message: "Failed to disconnect Upstox",
-        duration: 5000,
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const densityItems = [
     { value: "compact", label: "Compact" },
     { value: "comfortable", label: "Comfortable" },
@@ -156,15 +117,16 @@ export function SettingsPage() {
       id="settings-page"
       class="settings-page flex h-full min-h-0 flex-col overflow-hidden"
       data-testid="settings-page"
-      style={{ gap: "4px" }}
     >
-      <div class="shrink-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-fin-border px-2 pb-1 pt-2">
-        <Text size="lg" fw={700} lh={1.2}>
-          Settings
-        </Text>
-        <Text size="xs" c="secondary">
-          Broker connection and account integration controls.
-        </Text>
+      <div class="shrink-0 border-b border-fin-border px-4 py-4 md:px-6">
+        <Stack gap={4}>
+          <Text size="lg" fw={700} lh={1.2}>
+            Settings
+          </Text>
+          <Text size="xs" c="secondary">
+            Broker connection and account integration controls.
+          </Text>
+        </Stack>
       </div>
 
       <div
@@ -172,130 +134,123 @@ export function SettingsPage() {
         role="region"
         aria-label="Settings content"
         tabIndex={0}
-        class="flex min-h-0 flex-1 flex-col items-stretch gap-1 overflow-y-auto px-2 pb-2"
+        class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 md:px-6"
       >
-        {/* One readable column: a full-width `space-between` row pushed the
-            Connect/Refresh controls ~1.2k px away from their label on desktop. */}
         <div
           data-testid="settings-form-column"
-          class="flex w-full min-w-0 max-w-[720px] flex-col gap-1"
+          class="grid w-full min-w-0 grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
         >
-          <div class="flex items-center gap-2 pt-1">
-            <Text size="xs" fw={700} c="dimmed" className="uppercase tracking-[0.06em]">
-              Broker connections
-            </Text>
-          </div>
-          <BrokerConnectionCard
-            status={status()}
-            loading={loading()}
-            onConnect={handleConnect}
-            onDisconnect={handleDisconnect}
-            onRefresh={fetchStatus}
-          />
-          <Divider />
-          <BrokerConnectionCard
-            broker="fyers"
-            title="Fyers Connection"
-            hint="Connect your Fyers account to enable Fyers order flow (5-level depth)"
-            status={fyersStatus()}
-            loading={loading()}
-            onConnect={handleFyersConnect}
-            onDisconnect={handleFyersDisconnect}
-            onRefresh={fetchStatus}
-          />
-
-          <Divider />
-
-          <div class="flex items-center gap-2 pt-1">
-            <Text size="xs" fw={700} c="dimmed" className="uppercase tracking-[0.06em]">
-              Display
-            </Text>
-          </div>
-          <ToolbarRow justify="space-between" gap={8}>
-            <div class="min-w-0">
-              <Text size="sm" fw={600}>
-                Market Ticker
+          <Paper className="min-w-0 border border-fin-border rounded-fin" p={16} data-testid="settings-broker-connections">
+            <Stack gap={8}>
+              <Text size="xs" fw={700} c="dimmed" className="uppercase tracking-[0.06em]">
+                Broker connections
               </Text>
-              <Text size="xs" c="dimmed">
-                Show live indices and commodities in the header (Nifty, Gold, USD/INR, etc.)
-              </Text>
-            </div>
-            <span
-              class={cn(
-                "relative inline-flex items-center gap-2 text-sm leading-none cursor-pointer select-none",
-                "relative inline-block shrink-0 flex items-center rounded-full border border-fin-border bg-fin-surface transition-colors duration-200 h-5 w-9",
-                showMarketTicker() ? "bg-fin-positive" : "",
-                "peer-checked:bg-fin-positive peer-focus-visible:ring-1 peer-focus-visible:ring-fin-text",
-              )}
-              data-testid="market-ticker-toggle"
-              onClick={(e) => {
-                if (!(e.target instanceof HTMLInputElement)) setShowMarketTicker((v) => !v);
-              }}
-            >
-              <input
-                type="checkbox"
-                role="switch"
-                checked={showMarketTicker()}
-                onInput={(event) => setShowMarketTicker(event.currentTarget.checked)}
-                class="peer sr-only"
-              />
-              <span
-                class={cn(
-                  "relative inline-block shrink-0 flex items-center rounded-full border border-fin-border bg-fin-surface transition-colors duration-200 h-5 w-9",
-                  showMarketTicker() ? "bg-fin-positive" : "",
-                  "peer-checked:bg-fin-positive peer-focus-visible:ring-1 peer-focus-visible:ring-fin-primary",
-                )}
-                aria-hidden="true"
-              >
-                <span
-                  class={cn(
-                    "my-auto block rounded-full bg-fin-bg shadow-sm transition-transform duration-200 h-4 w-4",
-                    showMarketTicker() ? "ml-auto mr-1" : "ml-1 mr-1",
-                  )}
-                  aria-hidden="true"
+              <Stack gap={16}>
+                <BrokerConnectionCard status={status()} loading={loading()} />
+                <Divider />
+                <BrokerConnectionCard
+                  broker="fyers"
+                  title="Fyers Connection"
+                  hint="Connect your Fyers account to enable Fyers order flow (5-level depth)"
+                  status={fyersStatus()}
+                  loading={loading()}
+                  onConnect={handleFyersConnect}
+                  onDisconnect={handleFyersDisconnect}
+                  onRefresh={fetchStatus}
                 />
-              </span>
-            </span>
-          </ToolbarRow>
-          <Divider />
-          <ToolbarRow justify="space-between" gap={8}>
-            <div class="min-w-0">
-              <Text size="sm" fw={600}>
-                Table density
+              </Stack>
+            </Stack>
+          </Paper>
+
+          <Paper className="min-w-0 border border-fin-border rounded-fin" p={16} data-testid="settings-display-preferences">
+            <Stack gap={8}>
+              <Text size="xs" fw={700} c="dimmed" className="uppercase tracking-[0.06em]">
+                Display preferences
               </Text>
-              <Text size="xs" c="dimmed">
-                Compact is the default dense layout; Comfortable adds row and card padding.
-              </Text>
-            </div>
-            <div
-              role="radiogroup"
-              aria-label="Table density"
-              class="inline-flex rounded-fin border border-fin-border bg-fin-surface"
-              data-testid="density-control"
-            >
-              <For each={densityItems}>
-                {(item) => (
-                  // Plain button: @/ui Button drops aria-* props, and the
-                  // density control's aria-pressed/aria-checked contract is
-                  // asserted by tests and E2E.
-                  <button
-                    type="button"
+              <Stack gap={16}>
+                <ToolbarRow justify="space-between" gap={8}>
+                  <Box className="min-w-0 flex-1">
+                    <Text size="sm" fw={600}>
+                      Market Ticker
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      Show live indices and commodities in the header (Nifty, Gold, USD/INR, etc.)
+                    </Text>
+                  </Box>
+                  <span
                     class={cn(
-                      "px-2 h-5 text-ui-micro leading-none rounded-sm transition-colors duration-150 border",
-                      density() === item.value
-                        ? "bg-fin-primary text-fin-bg border-fin-primary"
-                        : "bg-transparent text-fin-primary border-fin-primary",
+                      "relative inline-flex shrink-0 cursor-pointer select-none items-center text-sm leading-none",
                     )}
-                    onClick={() => setDensity(item.value as Density)}
-                    aria-pressed={density() === item.value}
-                    aria-checked={density() === item.value}
+                    data-testid="market-ticker-toggle"
+                    onClick={(e) => {
+                      if (!(e.target instanceof HTMLInputElement)) setShowMarketTicker((v) => !v);
+                    }}
                   >
-                    {item.label}
-                  </button>
-                )}
-              </For>
-            </div>
-          </ToolbarRow>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={showMarketTicker()}
+                      onInput={(event) => setShowMarketTicker(event.currentTarget.checked)}
+                      class="peer sr-only"
+                    />
+                    <span
+                      class={cn(
+                        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-fin-border bg-fin-surface transition-colors duration-200",
+                        showMarketTicker() ? "bg-fin-positive" : "",
+                        "peer-checked:bg-fin-positive peer-focus-visible:ring-1 peer-focus-visible:ring-fin-primary",
+                      )}
+                      aria-hidden="true"
+                    >
+                      <span
+                        class={cn(
+                          "my-auto block h-4 w-4 rounded-full bg-fin-bg shadow-sm transition-transform duration-200",
+                          showMarketTicker() ? "ml-auto mr-1" : "ml-1 mr-1",
+                        )}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </span>
+                </ToolbarRow>
+                <Divider />
+                <ToolbarRow justify="space-between" gap={8}>
+                  <Box className="min-w-0 flex-1">
+                    <Text size="sm" fw={600}>
+                      Table density
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      Compact is the default dense layout; Comfortable adds row and card padding.
+                    </Text>
+                  </Box>
+                  <div
+                    role="radiogroup"
+                    aria-label="Table density"
+                    class="inline-flex shrink-0 rounded-fin border border-fin-border bg-fin-surface"
+                    data-testid="density-control"
+                  >
+                    <For each={densityItems}>
+                      {(item) => (
+                        <button
+                          type="button"
+                          data-testid={`density-option-${item.value}`}
+                          class={cn(
+                            "h-5 rounded-sm border px-2 text-ui-micro leading-none transition-colors duration-150",
+                            density() === item.value
+                              ? "border-fin-primary bg-fin-primary text-fin-bg"
+                              : "border-fin-primary bg-transparent text-fin-primary",
+                          )}
+                          onClick={() => setDensity(item.value as Density)}
+                          aria-pressed={density() === item.value}
+                          aria-checked={density() === item.value}
+                        >
+                          {item.label}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </ToolbarRow>
+              </Stack>
+            </Stack>
+          </Paper>
         </div>
       </div>
     </div>

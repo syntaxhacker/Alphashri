@@ -22,7 +22,8 @@ import {
   SECTOR_RED,
 } from "../../config/colors";
 import { withAlpha } from "../../utils/color";
-import { TanStackTable, type TableColumnDef } from "./TanStackTable";
+import { chartTooltip } from "@/utils/chart/tooltip";
+import { TanStackTable, type TableColumnDef } from "../common/TanStackTable";
 import { displayOptionSymbol } from "./optionTradeUtils";
 import { EChartSolid } from "./EChartSolid";
 import type {
@@ -104,7 +105,7 @@ function DashboardSymbolCell(props: { symbol: string }) {
 function chartBase(xData: string[], series: any[], yFormatter = "₹{value}") {
   return {
     grid: { left: 48, right: 12, top: 16, bottom: 24 },
-    tooltip: { trigger: "axis" as const },
+    tooltip: chartTooltip("axis"),
     xAxis: { type: "category" as const, data: xData, axisLabel: { fontSize: typeSize("micro") }, splitLine },
     yAxis: { type: "value" as const, axisLabel: { fontSize: typeSize("micro"), formatter: yFormatter }, splitLine },
     series,
@@ -195,7 +196,7 @@ function BotComparisonChart(props: { data: PaperDashboardAnalyticsData }) {
     const bots = props.data.bot_rankings.slice(0, 8);
     return {
       grid: { left: 88, right: 12, top: 12, bottom: 20 },
-      tooltip: { trigger: "axis" as const },
+      tooltip: chartTooltip("axis"),
       xAxis: {
         type: "value" as const,
         axisLabel: { fontSize: typeSize("micro"), formatter: compactRupees, hideOverlap: true },
@@ -220,7 +221,7 @@ function BotComparisonChart(props: { data: PaperDashboardAnalyticsData }) {
 
 function ExitReasonChart(props: { data: PaperDashboardAnalyticsData }) {
   const option = () => ({
-    tooltip: { trigger: "item" as const },
+    tooltip: chartTooltip("item"),
     series: [{
       type: "pie",
       radius: ["42%", "70%"],
@@ -300,7 +301,7 @@ function BotRankingPanel(props: { bots: PaperDashboardBotRanking[] }) {
   ];
   return (
     <CompactPanel className="paper-dashboard-bot-ranking" title="Bot Ranking" description={`${props.bots.length} bots with closed trades`}>
-      <TanStackTable columns={columns} data={props.bots.slice(0, 8)} dense />
+      <TanStackTable columns={columns} data={props.bots.slice(0, 8)} dense metricsPreset="paper" remountChangedRows />
     </CompactPanel>
   );
 }
@@ -315,7 +316,7 @@ function StrategyTable(props: { rows: PaperDashboardStrategyRanking[] }) {
     { id: "hold", header: "Hold", accessorKey: "avg_hold_minutes", meta: { align: "right" }, cell: ({ row }) => formatHold(row.original.avg_hold_minutes) },
     { id: "pnl", header: "Net P&L", accessorKey: "total_net_pnl", meta: { align: "right" }, cell: ({ row }) => <PnlValue value={row.original.total_net_pnl} /> },
   ];
-  return <TanStackTable columns={columns} data={props.rows.slice(0, 12)} dense />;
+  return <TanStackTable columns={columns} data={props.rows.slice(0, 12)} dense metricsPreset="paper" remountChangedRows />;
 }
 
 function TradesTable(props: { title: string; trades: PaperDashboardTradeItem[] }) {
@@ -331,7 +332,7 @@ function TradesTable(props: { title: string; trades: PaperDashboardTradeItem[] }
   return (
     <CompactPanel scrollable style={{ height: "280px" }}>
       <Box mb={0.5}><SectionHeader title={props.title} badge={props.trades.length} color={accentColor()} /></Box>
-      <TanStackTable columns={columns} data={props.trades} dense />
+      <TanStackTable columns={columns} data={props.trades} dense metricsPreset="paper" remountChangedRows />
     </CompactPanel>
   );
 }
@@ -346,7 +347,7 @@ function SymbolPanel(props: { data: PaperDashboardAnalyticsData }) {
   return (
     <CompactPanel scrollable style={{ height: "280px" }}>
       <Box mb={0.5}><SectionHeader title="Symbol Performance" badge={props.data.symbol_performance.length} color="secondary" /></Box>
-      <TanStackTable columns={columns} data={props.data.symbol_performance.slice(0, 12)} dense />
+      <TanStackTable columns={columns} data={props.data.symbol_performance.slice(0, 12)} dense metricsPreset="paper" remountChangedRows />
     </CompactPanel>
   );
 }

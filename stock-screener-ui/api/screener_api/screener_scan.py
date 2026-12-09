@@ -2,9 +2,10 @@ from datetime import datetime, timedelta
 
 import config
 from api.tv import get_scanner_data
+from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 from trading.week52.config import LEGACY_TOUCH_BAND_MULTIPLIER
-from trading.week52.math import gap_pct_from_price_to_52w_high
+from trading.week52.math import calendar_days_between, gap_pct_from_price_to_52w_high
 
 from .screener_models import (
     MAX_WORKERS, PROFILES_WITH_52W_BUCKETS, _to_float, touched_52w_gap_threshold_pct,
@@ -214,9 +215,21 @@ def estimate_days_to_52w(current_price, high_52w, adx, atr, recent_return_5d, pe
 def _fetch_90d_daily(api, symbol):
     """Fetch 90 days of daily bars for touch/near-high analysis. None on failure."""
     try:
+        from market_feed import frame as feed_frame
+
         to_date = datetime.now(config.IST).strftime('%Y-%m-%d')
         from_date = (datetime.now(config.IST) - timedelta(days=90)).strftime('%Y-%m-%d')
-        df = api.fetch_historical_data_v3(symbol=symbol, unit='days', interval=1, to_date=to_date, from_date=from_date)
+        df = feed_frame(
+            symbol,
+            "1D",
+            from_date=from_date,
+            to_date=to_date,
+            daily_only=True,
+            api_client=api,
+            # Callers refresh price / days-since-touch from this frame and stamp
+            # its bar date; a lagged cache would stamp an older session.
+            max_lag_sessions=0,
+        )
         if df is None or df.empty:
             return None
         return df
@@ -225,7 +238,7 @@ def _fetch_90d_daily(api, symbol):
 
 
 def _lookup_upstox_52w_high(symbol, ranges=None):
-    """Upstox-computed 52W high for symbol (range cache / stock_52w_range table).
+    """Upstox-computed 52W high for symbol (range cache / 52W view over LevelBook).
 
     ``ranges`` is the bulk payload loaded once per screen. A symbol absent from
     it still goes through ``get_52w_range`` so the per-symbol DB fallback (and
@@ -270,23 +283,36 @@ def _resolve_52w_gap(symbol, tv_52w_high, price, ranges=None):
         if gap is not None and is_plausible_52w_gap(gap):
             return tv_high, gap, 'tv'
     return None, None, None
-def _last_touch_days_ago(df, threshold):
-    """Days since a daily high last reached threshold. None if never in frame."""
+def _last_touch_days_ago(df, threshold, as_of=None):
+    """Calendar days from the last touch DATE to ``as_of`` (default today IST).
+
+    One published unit end-to-end (the LevelBook contract): civil-date
+    subtraction via ``calendar_days_between`` on the touch bar's IST session
+    date. Trading-bar distance is never substituted, and elapsed-24h
+    flooring is not used either — both drift across weekends and
+    session-close stamps. A numeric (dateless) index yields None, since the
+    age is then unknowable rather than a bar count.
+    """
+    if getattr(df.index.dtype, 'kind', '') in 'iuf':
+        return None
     touched = df[df['high'] >= threshold]
     if touched.empty:
         return None
-    last_touch = touched.index[-1]
-    if hasattr(last_touch, 'to_pydatetime'):
-        last_touch = last_touch.to_pydatetime()
-    last_touch = _ensure_ist(last_touch)
-    return max(0, (datetime.now(config.IST) - last_touch).days)
+    from chart_patterns._ist_date import ist_date
+
+    touch_date = ist_date(touched.index[-1])
+    if touch_date is None:
+        return None
+    as_of_iso = str(as_of)[:10] if as_of else datetime.now(config.IST).date().isoformat()
+    return calendar_days_between(touch_date.isoformat(), as_of_iso)
 
 
-def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None):
+def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None, as_of=None):
     """Pure computation of near-high and touch recency from daily bars.
 
-    Returns (days_since_near, days_since_touch):
-    - near: daily high within 98% of the 90d period high (legacy days_ago semantic)
+    Returns (days_since_near, days_since_touch), both calendar days from the
+    touch date to ``as_of`` (default today IST; a ``today_high`` touch is 0):
+    - near: daily high within the legacy band of the 90d period high
     - touch: daily high within eps of ref_high (the high the gap is measured
       against, so gap and touch can never disagree about the reference)
     """
@@ -301,19 +327,19 @@ def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None):
     if today_high is not None and today_high >= period_high * LEGACY_TOUCH_BAND_MULTIPLIER:
         days_since_near = 0
     else:
-        days_since_near = _last_touch_days_ago(df, period_high * LEGACY_TOUCH_BAND_MULTIPLIER)
+        days_since_near = _last_touch_days_ago(df, period_high * LEGACY_TOUCH_BAND_MULTIPLIER, as_of=as_of)
 
     # True-touch logic against the gap reference high.
     touch_threshold = ref_high * (1 - eps / 100)
     if today_high is not None and today_high >= touch_threshold:
         days_since_touch = 0
     else:
-        days_since_touch = _last_touch_days_ago(df, touch_threshold)
+        days_since_touch = _last_touch_days_ago(df, touch_threshold, as_of=as_of)
     return days_since_near, days_since_touch
 
 
-def _compute_days_ago(api, symbol, today_high=None):
-    """Fetch 90 days of daily data, find the period high, and return days since it was last touched."""
+def _compute_days_ago(api, symbol, today_high=None, as_of=None):
+    """Fetch 90 days of daily data, find the period high, and return calendar days since it was last touched."""
     df = _fetch_90d_daily(api, symbol)
     if df is None:
         return 0 if today_high is not None else None
@@ -329,7 +355,7 @@ def _compute_days_ago(api, symbol, today_high=None):
     if today_high is not None and today_high >= threshold:
         return 0
 
-    return _last_touch_days_ago(df, threshold)
+    return _last_touch_days_ago(df, threshold, as_of=as_of)
 
 
 def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52w_buckets, profile_filters, ranges=None):
@@ -693,11 +719,21 @@ def _enrich_with_touch_history(data, screener):
             if stock.get('days_ago') is None:
                 if hasattr(touch_dt, 'to_pydatetime'):
                     touch_dt = touch_dt.to_pydatetime()
+                # DB touch stamps are wall-clock recordings: compare civil
+                # dates (calendar days), not elapsed 24h periods. The
+                # reference date uses the stamp's own clock — naive stamps
+                # are server-local, so their "today" is the naive date.
+                aware = getattr(touch_dt, 'tzinfo', None) is not None
                 touch_dt = _ensure_ist(touch_dt)
-                stock['days_ago'] = max(
-                    0,
-                    (datetime.now(config.IST) - touch_dt).days,
+                ref_date = (
+                    datetime.now(config.IST).date() if aware else datetime.now().date()
                 )
+                days = calendar_days_between(
+                    touch_dt.date().isoformat(),
+                    ref_date.isoformat(),
+                )
+                if days is not None:
+                    stock['days_ago'] = days
         else:
             stock['last_touched'] = None
             stock['last_touched_price'] = None
@@ -742,21 +778,22 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
         except (ValueError, ImportError):
             try:
                 from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-                from upstox_trader.config_and_utils.upstox_auth import UpstoxAuthHandler
-                import config
                 api_key = getattr(config, 'UPSTOX_API_KEY', None)
                 api_secret = getattr(config, 'UPSTOX_API_SECRET', None)
-                if api_key and api_secret:
-                    auth = UpstoxAuthHandler(api_key, api_secret, quiet=True)
-                    if auth.load_token():
-                        api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-                        api.auth_handler.access_token = auth.access_token
-                        use_api = True
+                # Token-only deployments may leave key/secret empty.
+                token = get_upstox_token()
+                api = UpstoxAPI(api_key=api_key or "", api_secret=api_secret or "", quiet=True)
+                api.auth_handler.access_token = token
+                use_api = True
             except Exception:
                 pass
 
     if not use_api and _retry_api:
-        warning = "Upstox credentials not configured. Set UPSTOX_API_KEY/UPSTOX_API_SECRET or connect via Settings > Brokers to enable live price lookups and 'days_ago' calculation."
+        warning = (
+            "Upstox credentials not configured. Set UPSTOX_API_KEY/UPSTOX_API_SECRET "
+            "and UPSTOX_ANALYTICS_TOKEN in the environment to enable live price lookups "
+            "and 'days_ago' calculation."
+        )
 
     use_intraday = (mode == 'intraday')
     use_52w_buckets = screener in PROFILES_WITH_52W_BUCKETS
@@ -766,7 +803,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
         return {
             'approaching': [],
             'touched': [],
-            'last_updated': datetime.now().isoformat(),
+            'last_updated': datetime.now(config.IST).isoformat(),
             'provider': provider,
             'mode': mode,
             'screener': screener,
@@ -824,7 +861,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
     return {
         'approaching': approaching,
         'touched': touched,
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': datetime.now(config.IST).isoformat(),
         'provider': provider,
         'mode': mode,
         'screener': screener,

@@ -69,7 +69,16 @@ function accessorOf(columns: TableColumnDef<FnoScreenerRow>[], id: string): Acce
 
 describe("buildFnoColumns", () => {
   // Build once, reuse across assertions.
-  const columns = buildFnoColumns();
+  const columns = buildFnoColumns("call");
+
+  it("symbol column leaves ≥80px for the symbol text after padding and icons", () => {
+    // Dense cell padding is 12px; copy (16) + TV ↗ (12) + chart (18) + options
+    // (18) + 2px gaps (8) = 72px of affordances. At the old 124px size only
+    // ~40px (≈5 chars at text-xs bold) remained, so RELIANCE ellipsized away.
+    const symbol = columns.find((c) => c.id === "symbol");
+    expect(symbol?.size).toBe(168);
+    expect((symbol?.size ?? 0) - 12 - 72).toBeGreaterThanOrEqual(80);
+  });
 
   it("exposes every expected data column plus the expander", () => {
     const ids = columns.map((c) => c.id);
@@ -202,7 +211,7 @@ describe("buildFnoColumns symbol cell — in-app text / TV ↗ inversion", () =>
     rowClick = vi.fn(),
     rowOverride: Partial<FnoScreenerRow> = {},
   ) {
-    const col = buildFnoColumns(onSymbolClick).find((c) => c.id === "symbol")!;
+    const col = buildFnoColumns("call", onSymbolClick).find((c) => c.id === "symbol")!;
     const row = {
       original: { ...sampleRow, ...rowOverride },
       index: 0,
@@ -330,5 +339,105 @@ describe("buildFnoColumns symbol cell — in-app text / TV ↗ inversion", () =>
 
     expect(onSymbolClick).not.toHaveBeenCalled();
     expect(rowClick).not.toHaveBeenCalled();
+  });
+});
+
+describe("buildFnoColumns put side", () => {
+  const putRow: FnoScreenerRow = {
+    ...sampleRow,
+    side: "put",
+    contract: "2900 PE",
+    call: "2900 PE",
+    pcr: 1.234,
+    pe_oi_doi: -12500,
+    pe_vol_share: 0.423,
+  };
+
+  afterEach(() => cleanup());
+
+  it("adds PCR / PE OI Δ / PUT VOL% only on the put side", () => {
+    const putColumns = buildFnoColumns("put");
+    const callColumns = buildFnoColumns("call");
+    const idsOf = (cols: TableColumnDef<FnoScreenerRow>[]) => cols.map((c) => c.id);
+
+    for (const id of ["pcr", "pe_oi_doi", "pe_vol_share"]) {
+      expect(idsOf(putColumns), id).toContain(id);
+      expect(idsOf(callColumns), id).not.toContain(id);
+    }
+    expect(putColumns.find((c) => c.id === "pcr")?.meta?.align).toBe("right");
+    expect(putColumns.find((c) => c.id === "pe_oi_doi")?.meta?.align).toBe("right");
+    expect(putColumns.find((c) => c.id === "pe_vol_share")?.meta?.align).toBe("right");
+  });
+
+  it("labels the contract column PUT on put side and CALL on call side", () => {
+    expect(buildFnoColumns("put").find((c) => c.id === "call")?.header).toBe("PUT");
+    expect(buildFnoColumns("call").find((c) => c.id === "call")?.header).toBe("CALL");
+  });
+
+  it("renders the contract label from `contract` when present", () => {
+    const col = buildFnoColumns("put").find((c) => c.id === "call")!;
+    render(() => (
+      <UIProvider>
+        {col.cell!({
+          row: { original: putRow, index: 0, isExpanded: () => false, toggle: () => {} },
+          column: col,
+        })}
+      </UIProvider>
+    ));
+    expect(screen.getByTestId("fno-cell-call-RELIANCE")).toHaveTextContent("2900 PE");
+  });
+
+  it("renders PCR at 2dp, sign-prefixed PE OI Δ and PE volume share as a percentage", () => {
+    const putColumns = buildFnoColumns("put");
+    render(() => (
+      <UIProvider>
+        {["pcr", "pe_oi_doi", "pe_vol_share"].map((id) => {
+          const col = putColumns.find((c) => c.id === id)!;
+          return col.cell!({
+            row: { original: putRow, index: 0, isExpanded: () => false, toggle: () => {} },
+            column: col,
+          });
+        })}
+      </UIProvider>
+    ));
+
+    const pcr = screen.getByTestId("fno-cell-pcr-RELIANCE");
+    expect(pcr).toHaveTextContent("1.23");
+    const doi = screen.getByTestId("fno-cell-pe-oi-doi-RELIANCE");
+    expect(doi).toHaveTextContent("-12,500");
+    const vol = screen.getByTestId("fno-cell-put-vol-RELIANCE");
+    expect(vol).toHaveTextContent("42.3%");
+
+    for (const el of [pcr, doi, vol]) {
+      expect(el.className).toContain("font-mono");
+      expect(el.className).toContain("tabular-nums");
+      expect(el.className).toContain("text-right");
+    }
+    // OI is not P&L: the sign stays in the text, but the ink stays neutral.
+    expect(doi.className).not.toContain("text-fin-positive");
+    expect(doi.className).not.toContain("text-fin-negative");
+  });
+
+  it("prefixes a positive PE OI Δ with + and sorts on the raw share", () => {
+    const putColumns = buildFnoColumns("put");
+    const doi = putColumns.find((c) => c.id === "pe_oi_doi")!;
+    const vol = putColumns.find((c) => c.id === "pe_vol_share")!;
+    expect(doi.accessorFn!(putRow)).toBe(-12500);
+    expect(vol.accessorFn!(putRow)).toBe(0.423);
+
+    render(() => (
+      <UIProvider>
+        {doi.cell!({
+          row: {
+            original: { ...putRow, pe_oi_doi: 2400 },
+            index: 0,
+            isExpanded: () => false,
+            toggle: () => {},
+          },
+          column: doi,
+        })}
+      </UIProvider>
+    ));
+    expect(screen.getByTestId("fno-cell-pe-oi-doi-RELIANCE")).toHaveTextContent("+2,400");
   });
 });

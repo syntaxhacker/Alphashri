@@ -55,8 +55,9 @@ router = APIRouter(prefix="/api/chart-patterns", tags=["chart-patterns"])
 
 # Risk sizing (stop/target/breakout/RR) is the trader's job, not the pattern
 # engine's. The DB keeps the columns for the watch trigger, but the API never
-# exposes them to the chart/scan.
-_RISK_FIELDS = ("breakout_level", "target", "stop", "rr", "breakout_score")
+# exposes them to the chart/scan. ``breakout_score`` is a ranking signal (not a
+# level), so the list's BO column and Breakout≥ rail filter depend on it.
+_RISK_FIELDS = ("breakout_level", "target", "stop", "rr")
 
 
 def _strip_risk_fields(items) -> None:
@@ -121,6 +122,7 @@ _FALLBACK_PATTERNS = [
     {"pattern_id": "descending_triangle", "name": "Descending Triangle", "family": "continuation", "direction": "bearish", "description": "Flat support with falling resistance; bearish continuation."},
     {"pattern_id": "curve_bearish", "name": "Curve Pattern (Bearish)", "family": "curve_cup", "direction": "bearish", "description": "Rounded top / dome; bearish curve pattern."},
     {"pattern_id": "cup_handle", "name": "Cup & Handle", "family": "curve_cup", "direction": "bullish", "description": "Rounded cup then shallow handle; bullish continuation."},
+    {"pattern_id": "consolidation", "name": "Consolidation", "family": "continuation", "direction": "neutral", "description": "Long, tight sideways base; neutral continuation."},
 ]
 
 _FALLBACK_UNIVERSES = [
@@ -516,8 +518,14 @@ def _clear_all_enrichment() -> None:
 # cache files.
 
 #: Hard upper bound on one symbol-chart candle fetch (seconds). Env-overridable
-#: for deployments on slower feeds; 0 disables the cap.
-_CHART_FETCH_TIMEOUT_SEC = float(os.environ.get("CHART_FETCH_TIMEOUT_SEC", "30.0"))
+#: for deployments on slower feeds; 0 disables the cap. The fetch normally
+#: takes 1-3s; a 30s cap meant a saturated rate-limit queue held the whole
+#: request for half a minute before the stale fallback could run. The budget
+#: covers the tape/partial append too, because it wraps ``fetch_for_timeframe``.
+_CHART_FETCH_TIMEOUT_SEC = float(os.environ.get("CHART_FETCH_TIMEOUT_SEC", "8.0"))
+#: Backoff before the one retry a *fast* failure gets (see
+#: ``_fetch_chart_frame``); a timeout is never retried.
+_CHART_RETRY_BACKOFF_SEC = 0.25
 #: TTL of a negative (empty-result) cache entry (seconds).
 _CHART_NEG_CACHE_TTL_SEC = float(os.environ.get("CHART_NEG_CACHE_TTL_SEC", "300.0"))
 #: TTL for a *timeout* entry. A timeout is transient (cold feed, one slow
@@ -561,6 +569,9 @@ _chart_logger = logging.getLogger(__name__)
 # can never hold a populated chart hostage: on timeout/failure the cached frame
 # is still served (marked stale) and the existing daemon refresh runs.
 _TAIL_TIMEOUT_DEFAULT_SEC = 2.0
+#: Bound on the display-only partial-today append (a provider call made
+#: outside the main fetch timeout when the frame lacks today's bar).
+_PARTIAL_APPEND_TIMEOUT_SEC = 2.0
 
 
 class _TailMergeFallback(NamedTuple):
@@ -1624,9 +1635,14 @@ def _valid_timeframe_ids() -> set:
 
 
 def _normalize_universe(uid: str) -> str:
-    """Map legacy aliases (e.g. "all") to registry ids ("all_equity")."""
+    """Map legacy aliases (e.g. "all") to registry ids ("all_equity").
+
+    Returns the canonical id: stripped/lowercased, with aliases resolved,
+    so ``" NIFTY50 "`` and ``"all"`` validate against the registry instead
+    of only matching in their exact original casing.
+    """
     key = (uid or "").strip().lower()
-    return _UNIVERSE_ALIASES.get(key, uid)
+    return _UNIVERSE_ALIASES.get(key, key)
 
 
 def _count_universe(module, uid: str) -> int:
@@ -1943,7 +1959,14 @@ def _finalize_item(item, df, *, key, lookback_bars, max_bars=None):
             _close_bar_date(df),
         )
         _enrichment_cache_put(enrich_key, cached)
-    item["candles"], item["last_close"], item["day_change_pct"], item["close_bar_date"] = cached
+    series, last_close, day_change, close_bar_date = cached
+    # Hand out copied candle dicts: the cached series is shared across
+    # items/requests, and a caller mutating its candles (e.g. marking the
+    # last bar partial) must never poison the cache for the next item.
+    item["candles"] = [dict(candle) for candle in series]
+    item["last_close"] = last_close
+    item["day_change_pct"] = day_change
+    item["close_bar_date"] = close_bar_date
     _remember_frame(key, df, item["last_close"], item["day_change_pct"])
     return item
 
@@ -1986,9 +2009,15 @@ def _fetch_candles_retry(symbol, timeframe, lookback_bars, *, log_failure: bool 
     failure; the SSE worker stays quiet (the stream already surfaces errors).
     """
     last_exc = None
+    fetch_kwargs = {"lookback_bars": lookback_bars}
+    if timeframe == "1D":
+        # Cards and the detail panel draw this frame and publish its
+        # close_bar_date/day change as current; a completed session behind is
+        # never acceptable there.
+        fetch_kwargs["max_lag_sessions"] = 0
     for attempt in (0, 1):
         try:
-            return candles.fetch_for_timeframe(symbol, timeframe, lookback_bars=lookback_bars)
+            return candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
         except Exception as exc:  # noqa: BLE001 - fail-soft per card
             last_exc = exc
             if attempt == 0:
@@ -2001,6 +2030,45 @@ def _fetch_candles_retry(symbol, timeframe, lookback_bars, *, log_failure: bool 
             symbol, timeframe, last_exc,
         )
     return None
+
+
+async def _fetch_chart_frame(symbol: str, timeframe: str, fetch_kwargs: dict):
+    """Run one chart candle fetch inside the request budget.
+
+    ``asyncio.wait_for`` bounds the wait, but it cannot stop the threadpool
+    fetch it wraps: a timed-out request is still queued/running upstream, so it
+    is never retried (a second request would only add load behind it). A fast
+    exception, by contrast, leaves most of the budget unused and gets one
+    backed-off retry. A budget of 0 (or less) disables the cap.
+    """
+    def call():
+        return run_in_threadpool(
+            candles.fetch_for_timeframe, symbol, timeframe, **fetch_kwargs
+        )
+
+    budget = _CHART_FETCH_TIMEOUT_SEC
+    if budget <= 0:
+        return await call()
+    deadline = _time.monotonic() + budget
+    last_exc: Optional[Exception] = None
+    for attempt in (0, 1):
+        remaining = deadline - _time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            return await asyncio.wait_for(call(), timeout=remaining)
+        except asyncio.TimeoutError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - re-raised after the retry window
+            last_exc = exc
+            remaining = deadline - _time.monotonic()
+            if attempt == 0 and remaining > _CHART_RETRY_BACKOFF_SEC:
+                await asyncio.sleep(_CHART_RETRY_BACKOFF_SEC)
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+    raise asyncio.TimeoutError()
 
 
 def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bars: Optional[int] = None,
@@ -2191,13 +2259,24 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     symbol = (request.symbol or "").strip().upper()
     if not symbol:
         raise HTTPException(status_code=422, detail="symbol is required")
+    if any(char in "/\\" or char.isspace() for char in symbol):
+        raise HTTPException(
+            status_code=422,
+            detail="symbol must not contain '/', '\\' or whitespace",
+        )
     tf = request.timeframe
     if tf not in _valid_timeframe_ids():
         raise HTTPException(status_code=422, detail=f"unknown timeframe {tf!r}")
-    lookback = request.lookback_bars if isinstance(request.lookback_bars, int) else 150
-    lookback = max(config.LOOKBACK_MIN, min(config.LOOKBACK_MAX, lookback))
+    lookback = _validate_lookback(request.lookback_bars)
+    if lookback is None:
+        lookback = 150
+    fetch_kwargs = {"lookback_bars": lookback}
+    if tf == "1D":
+        # The response's data_through/close_bar_date describe this frame; never
+        # let a lagged cache hit label an older session as the current read.
+        fetch_kwargs["max_lag_sessions"] = 0
     try:
-        df = candles.fetch_for_timeframe(symbol, tf, lookback_bars=lookback)
+        df = candles.fetch_for_timeframe(symbol, tf, **fetch_kwargs)
     except Exception as exc:  # noqa: BLE001 - surface a clean 502
         raise HTTPException(status_code=502, detail=f"candles unavailable: {exc}") from exc
     if df is None or getattr(df, "empty", True):
@@ -2250,6 +2329,23 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
             detail=f"lookback_bars must be between {config.LOOKBACK_MIN} and {config.LOOKBACK_MAX}",
         )
     symbols = _normalize_symbol_list(request.symbols)
+    if request.symbols and request.as_of_date is None and request.from_date is None:
+        # Live custom scans reject an oversized scope (422, matching the
+        # replay cap below) instead of silently truncating it to
+        # MAX_CUSTOM_SYMBOLS. Count unique symbols before truncation.
+        # Replay scopes keep their existing 400 cap further below.
+        unique_requested = {
+            str(item or "").strip().upper() for item in request.symbols
+        }
+        unique_requested.discard("")
+        if len(unique_requested) > MAX_CUSTOM_SYMBOLS:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"custom scan is capped at {MAX_CUSTOM_SYMBOLS} symbols "
+                    f"(requested {len(unique_requested)})"
+                ),
+            )
     if symbols:
         # Explicit symbol scope: scan only these, under the reserved universe.
         universe = "custom"
@@ -2277,18 +2373,25 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
             status_code=422,
             detail=f"unknown timeframe {request.timeframe!r}. Known: {sorted(_valid_timeframe_ids())}",
         )
+    _as_of_dt = None
+    _from_dt = None
     if request.as_of_date is not None:
         try:
-            candles.parse_asof_datetime(request.as_of_date)
+            _as_of_dt = candles.parse_asof_datetime(request.as_of_date)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         params["as_of_date"] = request.as_of_date
     if request.from_date is not None:
         try:
-            candles.parse_asof_datetime(request.from_date)
+            _from_dt = candles.parse_asof_datetime(request.from_date)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         params["from_date"] = request.from_date
+    if _as_of_dt is not None and _from_dt is not None and _from_dt > _as_of_dt:
+        raise HTTPException(
+            status_code=422,
+            detail="from_date must not be after as_of_date",
+        )
     if "as_of_date" in params or "from_date" in params:
         # Replays fetch explicit historical windows per symbol — cap the
         # resolved scope so one request cannot enqueue a universe-sized job.
@@ -2355,6 +2458,13 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
 @router.get("/jobs")
 async def list_jobs(active: int = Query(0, ge=0, le=1)):
     rows = jobs.list_active() if active else store.list_jobs(limit=50)
+    # Overlay persisted reuse/signature/provenance extras from params_json
+    # onto the top level, exactly like GET /jobs/{id} (jobs.get_job) — a
+    # DB-only row carries them only inside params.
+    rows = [
+        jobs._overlay_persisted_extras(dict(row)) if isinstance(row, dict) else row
+        for row in rows or []
+    ]
     return _json_response({"jobs": rows})
 
 
@@ -2366,12 +2476,30 @@ async def get_job(job_id: str):
     return _json_response(dto)
 
 
+def _validate_lookback(lookback_bars: Optional[int]) -> Optional[int]:
+    """Reject a public read lookback outside the scan bounds with the same 422.
+
+    Shared by ``/results`` (+stream) and ``/symbol/{symbol}/chart`` so a
+    public caller cannot bypass the scan's ``LOOKBACK_MIN..LOOKBACK_MAX``
+    range (0/negative must not silently mean "everything").
+    """
+    if lookback_bars is not None and not (
+        config.LOOKBACK_MIN <= lookback_bars <= config.LOOKBACK_MAX
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=f"lookback_bars must be between {config.LOOKBACK_MIN} and {config.LOOKBACK_MAX}",
+        )
+    return lookback_bars
+
+
 def _build_filters(
     job_id=None, universe=None, timeframe=None, family=None, direction=None,
     status=None, quality=None, formed_within_bars=None, volume_confirmed=None,
     min_rr=None, symbol=None, pattern_id=None,
     min_base_days=None, max_range_pct=None, q=None, sort="confidence",
-    max_52w_gap=None, min_range_pos=None, from_date=None, to_date=None,
+    max_52w_gap=None, min_range_pos=None, min_breakout_score=None,
+    from_date=None, to_date=None,
 ) -> dict:
     return {
         "job_id": job_id,
@@ -2392,6 +2520,7 @@ def _build_filters(
         "sort": sort,
         "max_52w_gap": max_52w_gap,
         "min_range_pos": min_range_pos,
+        "min_breakout_score": min_breakout_score,
         "from_date": from_date,
         "to_date": to_date,
     }
@@ -2428,6 +2557,7 @@ def _results_query(
     lookback_bars: Optional[int] = Query(None),
     max_52w_gap: Optional[float] = Query(None),
     min_range_pos: Optional[float] = Query(None),
+    min_breakout_score: Optional[float] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
 ) -> _ResultsQuery:
@@ -2443,11 +2573,12 @@ def _results_query(
             job_id, universe, timeframe, family, direction, status, quality,
             formed_within_bars, volume_confirmed, min_rr, symbol, pattern_id,
             min_base_days, max_range_pct, q, sort=sort, max_52w_gap=max_52w_gap,
-            min_range_pos=min_range_pos, from_date=from_date, to_date=to_date,
+            min_range_pos=min_range_pos, min_breakout_score=min_breakout_score,
+            from_date=from_date, to_date=to_date,
         ),
         limit=limit,
         offset=offset,
-        lookback_bars=lookback_bars,
+        lookback_bars=_validate_lookback(lookback_bars),
     )
 
 
@@ -2470,6 +2601,7 @@ def _summary_filters(
     sort: str = Query("confidence"),
     max_52w_gap: Optional[float] = Query(None),
     min_range_pos: Optional[float] = Query(None),
+    min_breakout_score: Optional[float] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
 ) -> dict:
@@ -2478,14 +2610,21 @@ def _summary_filters(
         job_id, universe, timeframe, family, direction, status, quality,
         formed_within_bars, volume_confirmed, min_rr, symbol, pattern_id,
         min_base_days, max_range_pct, q, sort=sort, max_52w_gap=max_52w_gap,
-        min_range_pos=min_range_pos, from_date=from_date, to_date=to_date,
+        min_range_pos=min_range_pos, min_breakout_score=min_breakout_score,
+        from_date=from_date, to_date=to_date,
     )
 
 
-#: Defensive cap on streamed items per response (the ``limit`` query param is
-#: already bounded by ``RESULTS_MAX_LIMIT``; this guards programmatic callers
-#: of the generator against unbounded lists).
-_STREAM_MAX_ITEMS = 1000
+def _stream_max_items() -> int:
+    """Defensive cap on streamed items per response.
+
+    The ``limit`` query param is already bounded by ``RESULTS_MAX_LIMIT``;
+    this guards programmatic callers of the generator against unbounded lists.
+    Derived from config (not a hard-coded 1000) so raising the env-overridable
+    results limit lifts the stream cap with it.
+    """
+    return max(1000, int(config.RESULTS_MAX_LIMIT))
+
 
 #: Bounded fan-out for per-item enrichment workers (mirrors the batch path's
 #: ``max_workers()`` bound; never exceeds the item count).
@@ -2642,12 +2781,12 @@ async def _results_sse_events(items, *, default_timeframe, lookback_bars,
     except Exception as exc:
         yield _sse_event("error", {"message": str(exc)[:300]})
         return
-    stream_items = list(items or [])[:_STREAM_MAX_ITEMS]
+    stream_items = list(items or [])[:_stream_max_items()]
     if not stream_items:
         yield _sse_event("done", {})
         return
     fetch_lb = lookback_bars or config.READ_LOOKBACK_BARS
-    out: _queue.Queue = _queue.Queue(maxsize=_STREAM_MAX_ITEMS + 10)
+    out: _queue.Queue = _queue.Queue(maxsize=_stream_max_items() + 10)
     stop = threading.Event()
     worker = threading.Thread(
         target=_stream_results_worker,
@@ -2783,6 +2922,7 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
         "patterns": summary.get("patterns", 0),
         "in_view": summary.get("in_view", 0),
         "confirmed": summary.get("confirmed", 0),
+        "forming": summary.get("forming", 0),
         "bullish": summary.get("bullish", 0),
         "bearish": summary.get("bearish", 0),
         "data_through": summary.get("data_through"),
@@ -2795,8 +2935,12 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
 
 
 def _candle_fields(symbol: str, timeframe: str) -> dict:
+    fetch_kwargs = {"lookback_bars": config.READ_LOOKBACK_BARS}
+    if timeframe == "1D":
+        # last_close/day_change/close_bar_date are served as the current read.
+        fetch_kwargs["max_lag_sessions"] = 0
     try:
-        df = candles.fetch_for_timeframe(symbol, timeframe, lookback_bars=config.READ_LOOKBACK_BARS)
+        df = candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
     except Exception:
         df = None
     if df is None or getattr(df, "empty", True):
@@ -2820,6 +2964,11 @@ async def get_symbol(
     limit: int = Query(0, ge=0, le=50),
     non_overlapping: bool = Query(False),
 ):
+    if timeframe not in _valid_timeframe_ids():
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown timeframe {timeframe!r}. Known: {sorted(_valid_timeframe_ids())}",
+        )
     detail = store.get_symbol_detail(
         symbol, timeframe, limit=limit or None, non_overlapping=non_overlapping
     )
@@ -3034,6 +3183,28 @@ def _chart_display_frame(base_df, symbol_u: str, timeframe: str) -> tuple:
     except Exception:
         pass
     return display, is_partial
+
+
+async def _chart_display_frame_bounded(base_df, symbol_u: str, timeframe: str) -> tuple:
+    """``_chart_display_frame`` with its provider call bounded and off-loop.
+
+    Appending today's bar may hit the feed; that call must not run on the event
+    loop or outside a timeout. On timeout/failure the completed-session base
+    frame is served unchanged (the freshness fields already say it is stale).
+    """
+    try:
+        return await asyncio.wait_for(
+            run_in_threadpool(_chart_display_frame, base_df, symbol_u, timeframe),
+            timeout=_PARTIAL_APPEND_TIMEOUT_SEC,
+        )
+    except asyncio.TimeoutError:
+        _chart_logger.info(
+            "chart_partial_append timeout symbol=%s timeframe=%s",
+            symbol_u, timeframe,
+        )
+        return base_df, False
+    except Exception:
+        return base_df, False
 
 
 def _mark_partial_last(series: list, is_partial: bool) -> list:
@@ -3697,6 +3868,7 @@ async def get_symbol_chart(
     refresh: bool = Query(False),
     market: str = Query("india"),
 ):
+    lookback_bars = _validate_lookback(lookback_bars)
     if market == "usa":
         return await _us_symbol_chart(
             symbol, timeframe, limit, lookback_bars, as_of_date, request,
@@ -3814,7 +3986,7 @@ async def get_symbol_chart(
             # The live-tail module keeps 1D completed-only on purpose; the
             # display edge still owns today's synthetic daily bar even when the
             # tail failed — a provider hiccup must not drop it.
-            display_df, _display_partial = _chart_display_frame(
+            display_df, _display_partial = await _chart_display_frame_bounded(
                 frame, symbol_u, timeframe,
             )
         display_df = _filter_frame_from(display_df, from_part)
@@ -3956,20 +4128,19 @@ async def get_symbol_chart(
         "include_partial_today": timeframe == "1D",
         "force_refresh": bool(refresh),
     }
+    if timeframe == "1D":
+        # The live chart must never draw a completed session older than the
+        # last one. The read side tolerates one lagged session by default for
+        # analytical readers; after the close that serves yesterday's bar as
+        # "current" (a Monday chart showing Friday until the cache is forced).
+        fetch_kwargs["max_lag_sessions"] = 0
     # With detection on, keep the normal fetch window: the engine needs the
     # history before `from_date`. With detection off the window itself can
     # start at `from_date` (display is clipped either way below).
     if from_part and not detect_patterns:
         fetch_kwargs["from_date"] = from_part
     try:
-        df = await asyncio.wait_for(
-            run_in_threadpool(
-                candles.fetch_for_timeframe,
-                symbol_u, timeframe,
-                **fetch_kwargs,
-            ),
-            timeout=_CHART_FETCH_TIMEOUT_SEC,
-        )
+        df = await _fetch_chart_frame(symbol_u, timeframe, fetch_kwargs)
     except asyncio.TimeoutError:
         df = None
         elapsed_ms = (_time.monotonic() - start) * 1000.0
@@ -4059,7 +4230,9 @@ async def get_symbol_chart(
     # synthetic session bar (1D only) is appended for display only — detection
     # and the frame identity use the completed-session base frame so an
     # unfinished bar can never form a hit.
-    display_df, is_partial = _chart_display_frame(df, symbol_u, timeframe)
+    display_df, is_partial = await _chart_display_frame_bounded(
+        df, symbol_u, timeframe,
+    )
     display_df = _filter_frame_from(display_df, from_part)
     base_df = df
     if getattr(df, "attrs", {}).get("partial_today"):
@@ -4204,14 +4377,59 @@ def _watch_snapshot(setup: str, universe: Optional[str], timeframe: str) -> Opti
     return snap
 
 
+def _watch_snapshot_matches(snap, setup: str, *, min_rel_volume,
+                            min_base_days=None, max_range_pct=None) -> bool:
+    """True only when the request matches the snapshot's build params.
+
+    Snapshots are built with the setup defaults (``arm`` with no base/range
+    overrides, ``live`` at the setup's default rel-volume). Any override —
+    a different ``min_rel_volume``, or a ``min_base_days``/``max_range_pct``
+    at all (for ``near_52w``, ``max_range_pct`` doubles as the max-gap
+    override) — must bypass the snapshot and run the live path. A payload
+    without a recorded rel-volume falls back to the setup default it was
+    built with. Never raises.
+    """
+    if not isinstance(snap, dict):
+        return False
+    if min_base_days is not None or max_range_pct is not None:
+        return False
+    build_rel = snap.get("min_rel_volume")
+    if build_rel is None:
+        try:
+            build_rel = float((watch_mod.SETUPS.get(setup) or {}).get(
+                "default_min_rel_volume", 0.7))
+        except (TypeError, ValueError):
+            build_rel = 0.7
+    try:
+        return float(build_rel) == float(min_rel_volume)
+    except (TypeError, ValueError):
+        return False
+
+
+def _watch_rank_key(item) -> tuple:
+    """Live ``/watch`` ordering: triggered, armed, invalidated, then by
+    proximity to the trigger (closest first)."""
+    if not isinstance(item, dict):
+        return (3, 1e9)
+    rank = {"triggered": 0, "armed": 1, "invalidated": 2}.get(item.get("state"), 3)
+    pct = item.get("pct_to_trigger")
+    try:
+        distance = abs(float(pct)) if pct is not None else 1e9
+        if distance != distance or distance in (float("inf"), float("-inf")):
+            distance = 1e9
+    except (TypeError, ValueError):
+        distance = 1e9
+    return (rank, distance)
+
+
 @router.get("/watch")
 async def get_watch(
     setup: str = Query("breakout"),
     universe: Optional[str] = Query(None),
     timeframe: str = Query("1D"),
-    min_base_days: Optional[int] = Query(None),
-    max_range_pct: Optional[float] = Query(None),
-    min_rel_volume: float = Query(0.7),
+    min_base_days: Optional[int] = Query(None, ge=0),
+    max_range_pct: Optional[float] = Query(None, ge=0),
+    min_rel_volume: float = Query(0.7, ge=0),
 ):
     if setup not in watch_mod.SETUPS:
         raise HTTPException(
@@ -4219,10 +4437,16 @@ async def get_watch(
             detail=f"unknown setup {setup!r}. Known: {sorted(watch_mod.SETUPS)}",
         )
     # Fast path: a fresh precomputed snapshot (rebuilt by a background job)
-    # returns instantly; only a miss/stale cache falls through to arm + live.
+    # returns instantly — but only when the request matches the params the
+    # snapshot was built with; any override falls through to arm + live.
     snap = _watch_snapshot(setup, universe, timeframe)
-    if snap is not None:
-        return _json_response(snap)
+    if snap is not None and _watch_snapshot_matches(
+        snap, setup, min_rel_volume=min_rel_volume,
+        min_base_days=min_base_days, max_range_pct=max_range_pct,
+    ):
+        payload = dict(snap)
+        payload["items"] = sorted(snap.get("items") or [], key=_watch_rank_key)
+        return _json_response(payload)
     # Store reads + price/volume fan-out can block — keep them off the loop.
     rows = await run_in_threadpool(
         watch_mod.arm,
@@ -4235,11 +4459,7 @@ async def get_watch(
     items = await run_in_threadpool(watch_mod.live, rows, min_rel_volume=min_rel_volume)
     # Surface the actionable rows first: triggered, then armed, then invalidated,
     # each ordered by proximity to the trigger (closest to 0% first).
-    _rank = {"triggered": 0, "armed": 1, "invalidated": 2}
-    items.sort(key=lambda it: (
-        _rank.get(it.get("state"), 3),
-        abs(it["pct_to_trigger"]) if it.get("pct_to_trigger") is not None else 1e9,
-    ))
+    items.sort(key=_watch_rank_key)
     return _json_response({
         "setup": setup,
         "min_rel_volume": min_rel_volume,
@@ -4308,9 +4528,12 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
         snap = _watch_snapshot(setup, universe, timeframe)
     except Exception:
         snap = None
-    if snap is not None:
+    if snap is not None and _watch_snapshot_matches(
+        snap, setup, min_rel_volume=min_rel_volume,
+        min_base_days=min_base_days, max_range_pct=max_range_pct,
+    ):
         try:
-            for row in list(snap.get("items") or [])[:_STREAM_MAX_ITEMS]:
+            for row in sorted(snap.get("items") or [], key=_watch_rank_key)[:_stream_max_items()]:
                 yield _sse_event("item", _sanitize_for_json(row))
             yield _sse_event("done", {})
         except Exception as exc:
@@ -4324,7 +4547,7 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
     except Exception as exc:
         yield _sse_event("error", {"message": str(exc)[:300]})
         return
-    rows = list(rows or [])[:_STREAM_MAX_ITEMS]
+    rows = list(rows or [])[:_stream_max_items()]
     if not rows:
         yield _sse_event("done", {})
         return
@@ -4337,7 +4560,7 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
     except Exception as exc:
         yield _sse_event("error", {"message": str(exc)[:300]})
         return
-    out: _queue.Queue = _queue.Queue(maxsize=_STREAM_MAX_ITEMS + 10)
+    out: _queue.Queue = _queue.Queue(maxsize=_stream_max_items() + 10)
     stop = threading.Event()
     worker = threading.Thread(
         target=_stream_watch_live_worker,
@@ -4370,9 +4593,9 @@ async def stream_watch(
     setup: str = Query("breakout"),
     universe: Optional[str] = Query(None),
     timeframe: str = Query("1D"),
-    min_base_days: Optional[int] = Query(None),
-    max_range_pct: Optional[float] = Query(None),
-    min_rel_volume: float = Query(0.7),
+    min_base_days: Optional[int] = Query(None, ge=0),
+    max_range_pct: Optional[float] = Query(None, ge=0),
+    min_rel_volume: float = Query(0.7, ge=0),
 ):
     """SSE twin of ``GET /watch`` (same query params, read-only, open).
 
@@ -4410,7 +4633,7 @@ _MATRIX_HIT_KEYS = (
     "id", "symbol", "name", "timeframe", "pattern_id", "pattern_name",
     "family", "direction", "status", "quality", "confidence", "start_date",
     "end_date", "start_price", "end_price", "bars_ago", "volume_confirmed",
-    "range_pos", "to_52w_high",
+    "range_pos", "to_52w_high", "tags",
 )
 
 _MATRIX_MAX_HITS = 40
@@ -4458,7 +4681,13 @@ def _matrix_latest(group: list[dict]) -> dict:
 
 
 def _matrix_slim(hit: dict) -> dict:
-    return {key: hit.get(key) for key in _MATRIX_HIT_KEYS}
+    out = {key: hit.get(key) for key in _MATRIX_HIT_KEYS}
+    # Matrix reads the store, which has no candle enrichment to tag hits; the
+    # client gates the options icon on this field, so compute it here when the
+    # stored hit carries none (same source as /results enrichment).
+    if out.get("tags") is None:
+        out["tags"] = tags_for(str(hit.get("symbol") or ""))
+    return out
 
 
 def _matrix_timeframes(requested) -> list[str]:
@@ -4507,8 +4736,8 @@ def _matrix_rows(pairs) -> list[dict]:
                 row["name"] = item.get("name")
             hit_tf = str(item.get("timeframe") or timeframe or "")
             # A stored hit may carry a close captured at an older frame. A known
-            # frame is usable only as a whole triple (date + close + change from
-            # that same frame). Some frames have an identity but no bar date
+            # frame is usable only as a dated pair (date + close from that same
+            # frame; the change may be None). Some frames have an identity but no bar date
             # (e.g. a non-datetime index); taking their fresh close while falling
             # back to the item's stale date would fabricate a cross-frame pair.
             # In that case use the item's own triple in full instead.
@@ -4524,7 +4753,6 @@ def _matrix_rows(pairs) -> list[dict]:
             if (
                 isinstance(current_bar_date, str) and current_bar_date
                 and current_close is not None
-                and current_change is not None
             ):
                 row["_candidates"].append((current_bar_date, current_close, current_change))
             row["_candidates"].append((
@@ -4542,9 +4770,11 @@ def _matrix_rows(pairs) -> list[dict]:
         candidates = row.pop("_candidates")
         # The newest frame's date wins together with the close/change from that
         # same frame, so a stale item can lend neither an older date to a
-        # current close nor a current date to an older close. With no dated
-        # frame, keep the legacy first-non-null close for backwards compat and
-        # leave the date unset (never fabricate one).
+        # current close nor a current date to an older close. The dated gate
+        # is date+close (day_change may legitimately be None). With no dated
+        # frame there is no LTP at all: an undated close or a pattern's
+        # end_price is a different bar's price and must never be fabricated
+        # into a current LTP.
         dated = [
             c for c in candidates
             if isinstance(c[0], str) and c[0] and _matrix_number(c[1]) is not None
@@ -4555,14 +4785,6 @@ def _matrix_rows(pairs) -> list[dict]:
             row["ltp"] = _matrix_number(close)
             if change is not None:
                 row["day_change_pct"] = change
-        else:
-            for _bar_date, close, change in candidates:
-                if row["ltp"] is None:
-                    number = _matrix_number(close)
-                    if number is not None:
-                        row["ltp"] = number
-                if row["day_change_pct"] is None and change is not None:
-                    row["day_change_pct"] = change
         cells: dict[str, dict] = {}
         latest_hits: list[dict] = []
         for timeframe, group in groups.items():
@@ -4578,9 +4800,6 @@ def _matrix_rows(pairs) -> list[dict]:
                 "best_id": latest.get("id"),
             }
         best_hit = min(latest_hits, key=_matrix_rank_key) if latest_hits else None
-        if row["ltp"] is None and hits:
-            freshest = min(hits, key=lambda hit: _matrix_asc(hit.get("bars_ago")))
-            row["ltp"] = _matrix_number(freshest.get("end_price"))
         row["timeframes"] = cells
         row["hits"] = [_matrix_slim(hit) for hit in latest_hits[:_MATRIX_MAX_HITS]]
         row["best"] = _matrix_slim(best_hit) if best_hit is not None else None
@@ -4597,6 +4816,12 @@ async def get_matrix(
     timeframes: Optional[list[str]] = Query(None),
 ):
     """One row per symbol, one compact cell per timeframe, from stored hits."""
+    universe = _normalize_universe(universe)
+    if universe != "custom" and universe not in _valid_universe_ids():
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown universe {universe!r}. Known: {sorted(_valid_universe_ids())}",
+        )
     tf_ids = _matrix_timeframes(timeframes)
     cache_key = _matrix_cache_key(universe, tf_ids, limit)
     cached = _read_cache_get(_matrix_cache, cache_key)
@@ -4604,17 +4829,23 @@ async def get_matrix(
         return JSONResponse(content=cached)
     pairs: list[tuple[str, list]] = []
     through_values: list = []
+    truncated = False
     for tf in tf_ids:
         try:
-            items, _total, summary = store.query_results(
+            items, total, summary = store.query_results(
                 {"universe": universe, "timeframe": tf, "sort": "confidence"},
                 limit=limit,
                 offset=0,
             )
         except Exception:
-            items, summary = [], {}
+            items, total, summary = [], 0, {}
         if not isinstance(summary, dict):
             summary = {}
+        try:
+            if total is not None and int(total) > int(limit):
+                truncated = True
+        except (TypeError, ValueError):
+            pass
         if summary.get("data_through") is not None:
             through_values.append(summary["data_through"])
         pairs.append((tf, items or []))
@@ -4622,6 +4853,7 @@ async def get_matrix(
         "universe": universe,
         "timeframes": tf_ids,
         "rows": _matrix_rows(pairs),
+        "truncated": truncated,
         "data_through": max(through_values, key=str) if through_values else None,
     })
     _read_cache_put(_matrix_cache, cache_key, payload)
@@ -4651,7 +4883,9 @@ def _lookup_pattern(hit: dict) -> dict:
     out = {key: hit.get(key) for key in _LOOKUP_HIT_KEYS}
     # Matrix cells label a hit by ``pattern_name``; the same field travels here
     # so the column and the matrix can never describe one row differently.
-    out["name"] = hit.get("pattern_name") or hit.get("name")
+    # Fall back to the pattern_id when pattern_name is empty — never to the
+    # hit's company ``name``, which would label a pattern with a company.
+    out["name"] = hit.get("pattern_name") or hit.get("pattern_id")
     return out
 
 
@@ -4681,7 +4915,9 @@ def _lookup_items(items, symbols: list[str]) -> list[dict]:
         {
             "symbol": symbol,
             "patterns": groups[symbol][:_LOOKUP_HITS_PER_SYMBOL],
-            "count": min(len(groups[symbol]), _LOOKUP_HITS_PER_SYMBOL),
+            # The group is already fully fetched, so its uncapped size is
+            # free to report alongside the capped pattern list.
+            "count": len(groups[symbol]),
         }
         for symbol in symbols
         if symbol in groups

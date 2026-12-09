@@ -35,7 +35,7 @@ function BackdropContent() {
   return (
     <Stack gap="xs">
       <Text size="sm" fw={600}>Underlying panel content</Text>
-      <Text size="xs" c="dimmed">The layer sits above this copy; blur and opacity apply to the layer itself.</Text>
+      <Text size="xs" c="dimmed">The layer sits over this copy; the dimming affects the layer, not the panel.</Text>
       <SampleRow label="Universe" value="NIFTY 500" />
       <SampleRow label="Rows" value="214 scanned" />
     </Stack>
@@ -56,7 +56,7 @@ function FrozenCard(props: { title: string; body: string }) {
     >
       <Stack gap="xs">
         <Text size="sm" fw={600}>{props.title}</Text>
-        <Text size="xs" c="dimmed">{props.body}</Text>
+        <Text size="xs" c="text">{props.body}</Text>
       </Stack>
     </Box>
   );
@@ -72,18 +72,18 @@ export const BlurAndOpacity: Story = {
         <Page>
           <Specimen
             title="Blur and opacity"
-            note="The layer dims the panel; a card above it shows the reading that stays legible while the backdrop is on."
+            note="Dim or blur the panel and switch the backdrop tint; the card above stays readable while the layer is on."
           >
             <Stack gap="sm">
-              <Group gap="xs" wrap="wrap">
+              <Group gap="xs" wrap="wrap" align="center">
                 <Button size="xs" variant={blur() ? "filled" : "outline"} onClick={() => setBlur((v) => (v ? 0 : 4))}>
-                  blur: {blur()}px
+                  {blur() ? "Soft blur on" : "Blur off"}
                 </Button>
                 <Button size="xs" variant={opacity() < 0.5 ? "filled" : "outline"} onClick={() => setOpacity((v) => (v < 0.5 ? 0.8 : 0.3))}>
-                  opacity: {opacity()}
+                  {opacity() < 0.5 ? "Dim to 80%" : "Lighten to 30%"}
                 </Button>
                 <Button size="xs" variant={tinted() ? "filled" : "outline"} onClick={() => setTinted((v) => !v)}>
-                  tint: {tinted() ? "primary" : "default"}
+                  {tinted() ? "Neutral tint" : "Brand tint"}
                 </Button>
               </Group>
               <Readout>{tinted() ? "Brand-tinted backdrop" : "Neutral backdrop"}</Readout>
@@ -96,7 +96,7 @@ export const BlurAndOpacity: Story = {
                   color={tinted() ? alpha(palette.PRIMARY, 0.35) : undefined}
                 />
                 <Box style={{ position: "relative", "z-index": 2, "margin-top": "12px" }}>
-                  <FrozenCard title="Layer readout" body="Change blur, opacity or tint above to compare the backdrop." />
+                  <FrozenCard title="Layer readout" body="Adjust the controls above to compare the backdrop." />
                 </Box>
               </Stage>
             </Stack>
@@ -113,7 +113,7 @@ export const ClickToDismiss: Story = {
       const [clicks, setClicks] = createSignal(0);
       return (
         <Page>
-          <Specimen title="Click to dismiss" note="The layer does not dismiss itself; onClick is wired here and the card stays above it.">
+          <Specimen title="Click to dismiss" note="A click on the backdrop counts a dismissal here; the layer does not close on its own.">
             <Stack gap="sm">
               <Group gap="xs" wrap="wrap">
                 <Button size="xs" variant="outline" onClick={() => setVisible((v) => !v)}>
@@ -122,11 +122,13 @@ export const ClickToDismiss: Story = {
                 <Button size="xs" variant="outline" onClick={() => setClicks(0)}>Reset click count</Button>
               </Group>
               <Readout>{clicks()} backdrop click{clicks() === 1 ? "" : "s"} recorded</Readout>
-              <Stage height={200}>
+              <Stage height={240}>
                 <BackdropContent />
                 <Show when={visible()}>
                   <Overlay fixed={false} center zIndex={2} onClick={() => setClicks((c) => c + 1)}>
-                    <FrozenCard title="Centred card" body="Click the backdrop to count a dismissal event." />
+                    <Box style={{ "margin-top": "48px" }}>
+                      <FrozenCard title="Centred card" body="Click the backdrop to count a dismissal event." />
+                    </Box>
                   </Overlay>
                 </Show>
               </Stage>
@@ -148,8 +150,8 @@ export const Playground: Story = {
   render: (args) =>
     solidStory(() => (
       <Page>
-        <Specimen title="Playground" code={`opacity=${String(args.opacity)} · blur=${String(args.blur)} · center=${String(args.center)}`}>
-          <Stage height={220}>
+        <Specimen title="Playground" note="Use the controls to change dimming, blur and alignment; the card stays above the layer.">
+          <Stage height={260}>
             <BackdropContent />
             <Overlay
               fixed={Boolean(args.fixed)}
@@ -158,7 +160,9 @@ export const Playground: Story = {
               blur={Number(args.blur ?? 0)}
               zIndex={Number(args.zIndex ?? 2)}
             >
-              <FrozenCard title="Overlay child" body="Centred copy stays readable over the dimmed panel." />
+              <Box style={{ "margin-top": "72px" }}>
+                <FrozenCard title="Overlay child" body="Centred copy stays readable over the dimmed panel." />
+              </Box>
             </Overlay>
           </Stage>
         </Specimen>
@@ -173,7 +177,7 @@ export const FixedViewportLayer: Story = {
       return (
         <Page>
           <SpecimenGrid>
-            <Specimen title="Fixed layer" code="fixed" note="A full-viewport layer dims the story canvas; a frozen notice shows the open state.">
+            <Specimen title="Fixed layer" note="A full-viewport layer dims the story canvas; a frozen notice shows the open state.">
               <Button size="xs" variant="outline" onClick={() => setVisible((v) => !v)}>
                 {visible() ? "Hide layer" : "Show layer"}
               </Button>

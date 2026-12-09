@@ -1,9 +1,9 @@
 import { createSignal, createMemo, Show } from "solid-js";
 import { alpha } from "@/ui/alpha";
 import { ActionIcon, Badge, Box, Checkbox, MultiSelect, ScrollArea, SegmentedControl, Text, TextInput, ToolbarRow, Tooltip, Group, Stack, useMediaQuery } from "@/ui";
-import type { TableColumnDef } from "./TanStackTable";
+import type { TableColumnDef } from "../common/TanStackTable";
 import { IconRefresh, IconSparkles } from "@/components/common/Icons";
-import { TanStackTable } from "./TanStackTable";
+import { TanStackTable } from "../common/TanStackTable";
 import { SideBadge } from "../common";
 import { ClickableSymbolSolid } from "./ClickableSymbolSolid";
 import { getPaperTradingState, setSelectedSymbol, setSelectedTradeId } from "../../state/paperTrading";
@@ -244,7 +244,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
         </Group>
         <Group gap="xs" className="gap-1">
           <Show when={props.onRefresh}>
-            <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} loading={props.refreshing} data-testid="watchlist-refresh">
+            <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} aria-label="Refresh watchlist scan" loading={props.refreshing} data-testid="watchlist-refresh">
               <IconRefresh size={12} />
             </ActionIcon>
           </Show>
@@ -280,7 +280,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
           </Group>
           <Group gap="xs" className="gap-1">
             <Show when={props.onRefresh}>
-              <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} loading={props.refreshing} data-testid="watchlist-refresh">
+              <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} aria-label="Refresh watchlist scan" loading={props.refreshing} data-testid="watchlist-refresh">
                 <IconRefresh size={12} />
               </ActionIcon>
             </Show>
@@ -340,6 +340,8 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
         >
           <ScrollArea className="flex-1" style={{ flex: 1 }}>
             <TanStackTable<ScanRow>
+              metricsPreset="paper"
+              remountChangedRows
               data={visibleItems()}
               columns={columns()}
               dataTestId="watchlist-scan-table"

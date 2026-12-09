@@ -36,18 +36,6 @@ describe("PatternScrollRegion", () => {
     expect(region.className).toContain("overflow-x-auto");
   });
 
-  test("attaches the narrow-only cue to the container's top, outside the scrollport", () => {
-    renderRegion();
-    const cue = screen.getByTestId("test-scroll-cue");
-    expect(cue).toHaveTextContent("Scroll sideways →");
-    expect(cue.className).toContain("md:hidden");
-    // Visible at the 390px breakpoint: hidden is applied only from md upward.
-    expect(cue.className).toContain("flex");
-    const region = screen.getByTestId("test-scroll-region");
-    expect(region).not.toContainElement(cue);
-    expect(region.previousElementSibling).toBe(cue);
-  });
-
   test("omits the cue when the content does not scroll sideways", () => {
     render(() => (
       <PatternScrollRegion
@@ -92,5 +80,50 @@ describe("PatternScrollRegion", () => {
     expect(scroller.scrollLeft).toBe(90);
     fireEvent.keyDown(region, { key: "ArrowLeft" });
     expect(scroller.scrollLeft).toBe(10);
+  });
+
+  function renderVerticalRegion() {
+    return render(() => (
+      <PatternScrollRegion
+        testId="test-scroll-region"
+        cueTestId="test-scroll-cue"
+        ariaLabel="Test results, scroll vertically for more rows and sideways for more columns"
+        vertical
+      >
+        <div class="paper-tanstack-scroll" />
+      </PatternScrollRegion>
+    ));
+  }
+
+  test("vertical mode is a labelled region that owns both axes", () => {
+    renderVerticalRegion();
+    const region = screen.getByTestId("test-scroll-region");
+    expect(region).toHaveAttribute("role", "region");
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveAttribute("data-scroll", "vertical");
+    expect(region.getAttribute("aria-label")).toContain("scroll vertically");
+    expect(region.className).toContain("overflow-y-auto");
+    expect(region.className).toContain("overflow-x-auto");
+    expect(region.className).toContain("min-h-0");
+  });
+
+  test("vertical mode neutralises the table's inner scrollport", () => {
+    renderVerticalRegion();
+    const style = screen.getByTestId("test-scroll-region-inner-scroll-off");
+    expect(style.textContent).toContain('[data-testid="test-scroll-region"] .paper-tanstack-scroll');
+    expect(style.textContent).toContain("overflow: visible !important");
+  });
+
+  test("vertical mode arrow keys scroll the region itself on both axes", () => {
+    renderVerticalRegion();
+    const region = screen.getByTestId("test-scroll-region");
+    region.scrollTop = 100;
+    fireEvent.keyDown(region, { key: "ArrowDown" });
+    expect(region.scrollTop).toBe(180);
+    fireEvent.keyDown(region, { key: "ArrowUp" });
+    expect(region.scrollTop).toBe(100);
+    region.scrollLeft = 10;
+    fireEvent.keyDown(region, { key: "ArrowRight" });
+    expect(region.scrollLeft).toBe(90);
   });
 });

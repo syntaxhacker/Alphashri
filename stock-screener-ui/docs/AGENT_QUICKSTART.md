@@ -15,7 +15,7 @@ Read this first. It replaces exploratory reading of the repo.
 |---|---|
 | Frontend unit (one file) | `npx vitest run src/path/File.test.tsx` |
 | Frontend unit (touched only) | `npx vitest run --changed` |
-| E2E (one/few specs) | `npx playwright test tests/e2e/foo.spec.ts --reporter=line --workers=2 --output=/tmp/opencode/pw-foo` |
+| E2E (one/few specs) | `npx playwright test tests/e2e/foo.spec.ts --reporter=line --workers=2 --output=/workspaces/test-rag/.agent-artifacts/<task>/pw-foo` |
 | Backend (one/few files) | `source .venv/bin/activate && CI_MODE=1 python -m pytest tests/api/test_x.py -q` |
 | Lint touched files | `npx oxlint <files>` |
 | Full lint gate | `bun run lint` |
@@ -92,7 +92,7 @@ Rules:
 - Prefer `data-testid` selectors; add one to source if missing (feature lane, not test-only lane).
 - Wait on the app, not the clock: `expect.poll`, `waitForResponse`, `toBeVisible`; **no `waitForTimeout`**.
 - E2E auth is seeded by `loginAsTestUser` (`addInitScript`), not a global setup.
-- Always pass a file filter, `--workers=2` or `4`, and `--output=/tmp/opencode/pw-<name>`.
+- Always pass a file filter, `--workers=2` or `4`, and `--output=/workspaces/test-rag/.agent-artifacts/<task>/pw-<name>` (Codespaces: never `/tmp`).
 - `tests/e2e/backtest-features.spec.ts` and `all-strategies-backtest.spec.ts` have known stale-selector failures; do not chase them unless the task touches those screens.
 
 ## 5. Backend tests
@@ -120,7 +120,7 @@ source .venv/bin/activate && CI_MODE=1 python -m pytest tests/contract/test_open
 | Add a chart | nearest `components/<feature>` + `loadEcharts` mock in unit tests |
 | Open the Options Analytics dashboard (`/options/analytics/:symbol`) | `docs/OPTIONS_ANALYTICS_PLAN.md` → `src/pages/options/OptionsAnalyticsPage.tsx` → pillar tabs in `src/components/options-dashboard/` |
 | Chart a US symbol (`/chart/:symbol?market=usa`) | `src/pages/chart/ChartView.tsx` → `market=usa` feed selector in `src/api/chartPatterns.ts` |
-| Change the Market Value view (`Table / Map / Movers / Value`) | `docs/market-screener.md` → `src/components/market/MarketMapView.tsx` → lazy `ValuePanel` in `src/components/value/` |
+| Change the Market Value view (`Table / Vis / Deep Value / Sections`) | `docs/market-screener.md` → `src/components/market/MarketMapView.tsx` → lazy `ValuePanel` in `src/components/value/` |
 | Add E2E coverage | copy the closest `tests/e2e/*.spec.ts` + fixtures above |
 
 ## 7. Reading budget

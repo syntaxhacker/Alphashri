@@ -5,7 +5,6 @@ whole symbol list) and its wiring into ``scan.run_job`` so a live 1D scan append
 each symbol's in-progress session bar without a per-symbol 1-minute tape fetch.
 """
 from datetime import datetime
-from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -80,6 +79,33 @@ def _yesterday_ts_ms(hour: int = 10, minute: int = 30) -> int:
     return _epoch_ms(_ist_at(hour, minute, 1))
 
 
+_ANALYTICS_TOKEN = "ohlc-batch-test-token"  # synthetic, not a real credential
+
+
+@pytest.fixture
+def sdk_configs(monkeypatch):
+    """Feed the single-source credential via env and record V3 SDK configs."""
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", _ANALYTICS_TOKEN)
+    monkeypatch.setattr(md, "_client_cache", None)
+    import upstox_client
+
+    captured = []
+    real_configuration = upstox_client.Configuration
+
+    def _capture_configuration(*args, **kwargs):
+        config = real_configuration(*args, **kwargs)
+        captured.append(config)
+        return config
+
+    monkeypatch.setattr(upstox_client, "Configuration", _capture_configuration)
+    return captured
+
+
+def _assert_sdk_token(captured):
+    assert captured, "fetch_ohlc_batch never built a V3 SDK Configuration"
+    assert all(getattr(c, "access_token", None) == _ANALYTICS_TOKEN for c in captured)
+
+
 @pytest.fixture
 def cp_store(test_db_engine):
     from sqlalchemy.orm import sessionmaker
@@ -103,11 +129,7 @@ def _clear_partial_cache():
 
 
 
-def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch):
-    monkeypatch.setattr(
-        md, "get_api_client",
-        lambda: SimpleNamespace(auth_handler=SimpleNamespace(access_token="tok")),
-    )
+def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch, sdk_configs):
     monkeypatch.setattr(
         md, "_ohlc_instrument_keys",
         lambda syms: {"RELIANCE": "NSE_EQ|123", "TCS": "NSE_EQ|456"},
@@ -121,13 +143,17 @@ def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch):
         ts = _today_ts_ms()
         return {
             "data": {
-                "NSE_EQ|123": {
+                # Real V3 payload: wire key is colon-separated, while the
+                # body carries the pipe-separated instrument key.
+                "NSE_EQ:RELIANCE": {
+                    "instrument_token": "NSE_EQ|123",
                     "live_ohlc": {
                         "open": 100.0, "high": 110.0, "low": 90.0,
                         "close": 105.0, "volume": 5000.0, "ts": ts,
                     },
                 },
-                "NSE_EQ|456": {
+                "NSE_EQ:TCS": {
+                    "instrument_token": "NSE_EQ|456",
                     "live_ohlc": {
                         "open": 200.0, "high": 210.0, "low": 190.0,
                         "close": 205.0, "volume": 6000.0, "ts": ts,
@@ -142,6 +168,7 @@ def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch):
     )
 
     out = md.fetch_ohlc_batch(["RELIANCE", "TCS"], interval="1d")
+    _assert_sdk_token(sdk_configs)
 
     assert set(out) == {"RELIANCE", "TCS"}
     for sym, (o, h, l, c, v) in {
@@ -160,11 +187,39 @@ def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch):
     assert calls["keys"] == "NSE_EQ|123,NSE_EQ|456"
 
 
-def test_fetch_ohlc_batch_chunks_at_500(monkeypatch):
-    monkeypatch.setattr(
-        md, "get_api_client",
-        lambda: SimpleNamespace(auth_handler=SimpleNamespace(access_token="tok")),
+def test_quote_ohlcv_keeps_zero_volume():
+    assert md._quote_ohlcv(
+        {
+            "live_ohlc": {
+                "open": 100.0,
+                "high": 101.0,
+                "low": 99.0,
+                "close": 100.5,
+                "volume": 0,
+            },
+            "last_price": 999.0,
+        }
+    ) == (100.0, 101.0, 99.0, 100.5, 0)
+
+
+def test_ohlc_bar_frame_normalizes_tz_aware_day_and_always_has_volume():
+    import config
+
+    expected = (
+        pd.Timestamp("2026-12-02")
+        .tz_localize(config.IST)
+        .tz_convert("UTC")
     )
+    for day in (
+        pd.Timestamp("2026-12-02 07:04", tz="UTC"),
+        pd.Timestamp("2026-12-02", tz=config.IST),
+    ):
+        frame = md._ohlc_bar_frame(100, 101, 99, 100.5, None, day=day)
+        assert frame.index[0] == expected
+        assert frame.iloc[0]["volume"] == 0.0
+
+
+def test_fetch_ohlc_batch_chunks_at_500(monkeypatch, sdk_configs):
     keys = {f"SYM{i}": f"NSE_EQ|{i}" for i in range(600)}
     monkeypatch.setattr(md, "_ohlc_instrument_keys", lambda syms: dict(keys))
 
@@ -180,16 +235,13 @@ def test_fetch_ohlc_batch_chunks_at_500(monkeypatch):
     )
 
     assert md.fetch_ohlc_batch(list(keys), interval="1d") == {}
+    _assert_sdk_token(sdk_configs)
     assert len(batches) == 2
     assert len(batches[0]) == 500
     assert len(batches[1]) == 100
 
 
-def test_fetch_ohlc_batch_returns_empty_on_failure(monkeypatch):
-    monkeypatch.setattr(
-        md, "get_api_client",
-        lambda: SimpleNamespace(auth_handler=SimpleNamespace(access_token="tok")),
-    )
+def test_fetch_ohlc_batch_returns_empty_on_failure(monkeypatch, sdk_configs):
     monkeypatch.setattr(md, "_ohlc_instrument_keys", lambda syms: {"RELIANCE": "NSE_EQ|123"})
 
     def boom(*args, **kwargs):
@@ -200,12 +252,13 @@ def test_fetch_ohlc_batch_returns_empty_on_failure(monkeypatch):
         boom,
     )
     assert md.fetch_ohlc_batch(["RELIANCE"]) == {}
+    _assert_sdk_token(sdk_configs)
 
     # Empty symbol list.
     assert md.fetch_ohlc_batch([]) == {}
 
-    # No OAuth token.
-    monkeypatch.setattr(md, "get_api_client", lambda: None)
+    # No analytics token configured.
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
     assert md.fetch_ohlc_batch(["RELIANCE"]) == {}
 
 
@@ -260,7 +313,8 @@ def test_scan_batch_partial_bar_zero_tape_calls(cp_store, monkeypatch, tmp_path)
     assert tape_calls == []
 
 
-def test_scan_batch_empty_falls_back_to_tape(cp_store, monkeypatch, tmp_path):
+def test_scan_batch_empty_falls_back_to_tape(cp_store, monkeypatch, tmp_path,
+                                             sdk_configs):
     """Empty batch: each symbol falls back to its own _synthetic_today_bar call."""
     monkeypatch.setattr(candles, "CACHE_DIR", tmp_path)
     symbols = ["AAA", "BBB"]
@@ -274,6 +328,7 @@ def test_scan_batch_empty_falls_back_to_tape(cp_store, monkeypatch, tmp_path):
                     "status": "queued", "params": {"force": True}})
     scan.run_job("cpj_fallback")
 
+    assert md.get_api_client().auth_handler.access_token == _ANALYTICS_TOKEN
     row = store.get_job("cpj_fallback")
     assert row["status"] == "completed"
     items, total, _ = store.query_results({"job_id": "cpj_fallback"})
@@ -320,10 +375,6 @@ def test_scan_non_trading_day_skips_batch(cp_store, monkeypatch, tmp_path):
 
 
 def _mock_batch(monkeypatch, key_map, data):
-    monkeypatch.setattr(
-        md, "get_api_client",
-        lambda: SimpleNamespace(auth_handler=SimpleNamespace(access_token="tok")),
-    )
     monkeypatch.setattr(md, "_ohlc_instrument_keys", lambda syms: dict(key_map))
     monkeypatch.setattr(
         "upstox_client.api.market_quote_v3_api.MarketQuoteV3Api.get_market_quote_ohlc",
@@ -331,7 +382,7 @@ def _mock_batch(monkeypatch, key_map, data):
     )
 
 
-def test_fetch_ohlc_batch_rejects_stale_timestamp(monkeypatch):
+def test_fetch_ohlc_batch_rejects_stale_timestamp(monkeypatch, sdk_configs):
     """Yesterday's session close is not stamped as today's bar."""
     _mock_batch(
         monkeypatch,
@@ -352,10 +403,11 @@ def test_fetch_ohlc_batch_rejects_stale_timestamp(monkeypatch):
         },
     )
     out = md.fetch_ohlc_batch(["FRESH", "STALE"])
+    _assert_sdk_token(sdk_configs)
     assert set(out) == {"FRESH"}
 
 
-def test_fetch_ohlc_batch_rejects_stale_iso_timestamp(monkeypatch):
+def test_fetch_ohlc_batch_rejects_stale_iso_timestamp(monkeypatch, sdk_configs):
     """ISO-string timestamps are checked in IST the same way."""
     stale_iso = _ist_at(10, 30, day_offset=1).isoformat()
     _mock_batch(
@@ -371,9 +423,10 @@ def test_fetch_ohlc_batch_rejects_stale_iso_timestamp(monkeypatch):
         },
     )
     assert md.fetch_ohlc_batch(["STALE"]) == {}
+    _assert_sdk_token(sdk_configs)
 
 
-def test_fetch_ohlc_batch_accepts_after_close_timestamp(monkeypatch):
+def test_fetch_ohlc_batch_accepts_after_close_timestamp(monkeypatch, sdk_configs):
     """After-hours quote with today's timestamp still yields the bar."""
     monkeypatch.setattr("trading.utils.is_market_open", lambda *a, **k: False)
     _mock_batch(
@@ -389,10 +442,12 @@ def test_fetch_ohlc_batch_accepts_after_close_timestamp(monkeypatch):
         },
     )
     out = md.fetch_ohlc_batch(["RELIANCE"])
+    _assert_sdk_token(sdk_configs)
     assert set(out) == {"RELIANCE"}
 
 
-def test_fetch_ohlc_batch_pre_market_guard_rejects_without_timestamp(monkeypatch):
+def test_fetch_ohlc_batch_pre_market_guard_rejects_without_timestamp(monkeypatch,
+                                                                    sdk_configs):
     """No timestamp pre-market: no bar (scan's tape path returns nothing)."""
     monkeypatch.setattr("trading.utils.is_market_open", lambda *a, **k: False)
     monkeypatch.setattr("trading.utils.is_trading_holiday", lambda *a, **k: False)
@@ -419,9 +474,11 @@ def test_fetch_ohlc_batch_pre_market_guard_rejects_without_timestamp(monkeypatch
         },
     )
     assert md.fetch_ohlc_batch(["RELIANCE"]) == {}
+    _assert_sdk_token(sdk_configs)
 
 
-def test_fetch_ohlc_batch_in_session_guard_accepts_without_timestamp(monkeypatch):
+def test_fetch_ohlc_batch_in_session_guard_accepts_without_timestamp(monkeypatch,
+                                                                    sdk_configs):
     """No timestamp in-session: the guard accepts the quote."""
     monkeypatch.setattr("trading.utils.is_market_open", lambda *a, **k: True)
     _mock_batch(
@@ -437,15 +494,12 @@ def test_fetch_ohlc_batch_in_session_guard_accepts_without_timestamp(monkeypatch
         },
     )
     out = md.fetch_ohlc_batch(["RELIANCE"])
+    _assert_sdk_token(sdk_configs)
     assert set(out) == {"RELIANCE"}
 
 
-def test_fetch_ohlc_batch_duplicate_keys_emit_both_symbols(monkeypatch):
+def test_fetch_ohlc_batch_duplicate_keys_emit_both_symbols(monkeypatch, sdk_configs):
     """Two symbols sharing one instrument key both get the bar."""
-    monkeypatch.setattr(
-        md, "get_api_client",
-        lambda: SimpleNamespace(auth_handler=SimpleNamespace(access_token="tok")),
-    )
     monkeypatch.setattr(
         md, "_ohlc_instrument_keys",
         lambda syms: {"AAA": "NSE_EQ|999", "BBB": "NSE_EQ|999"},
@@ -470,13 +524,14 @@ def test_fetch_ohlc_batch_duplicate_keys_emit_both_symbols(monkeypatch):
         fake_ohlc,
     )
     out = md.fetch_ohlc_batch(["AAA", "BBB"])
+    _assert_sdk_token(sdk_configs)
     assert set(out) == {"AAA", "BBB"}
     for df in out.values():
         assert df.iloc[0]["close"] == 305.0
     assert calls["keys"] == "NSE_EQ|999"
 
 
-def test_fetch_ohlc_batch_missing_symbol_yields_no_bar(monkeypatch):
+def test_fetch_ohlc_batch_missing_symbol_yields_no_bar(monkeypatch, sdk_configs):
     """A symbol absent from the response gets no bar (scan tape fallback)."""
     _mock_batch(
         monkeypatch,
@@ -491,6 +546,7 @@ def test_fetch_ohlc_batch_missing_symbol_yields_no_bar(monkeypatch):
         },
     )
     out = md.fetch_ohlc_batch(["AAA", "BBB"])
+    _assert_sdk_token(sdk_configs)
     assert set(out) == {"AAA"}
 
 

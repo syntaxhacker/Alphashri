@@ -92,3 +92,35 @@ def test_short_or_empty_sequence_is_rejected():
     hits = [_h("consolidation", "2026-01-01", "2026-02-01")]
     assert match_sequence(hits, []) == []
     assert match_sequence(hits, ["consolidation"]) == []
+
+
+def test_bars_ago_zero_is_a_real_age_not_missing():
+    """``bars_ago=0`` (formed on the latest bar) must not be read as
+    missing/∞: it satisfies even an ``max_bars_ago=0`` recency gate."""
+    hits = [
+        {**_h("consolidation", "2026-01-01", "2026-02-01"), "bars_ago": 9},
+        {**_h("rising_wedge", "2026-02-10", "2026-03-01"), "bars_ago": 0},
+    ]
+    out = match_sequence(hits, ["consolidation", "rising_wedge"], max_bars_ago=0)
+    assert [h["pattern_id"] for h in out] == ["consolidation", "rising_wedge"]
+
+
+def test_bars_ago_none_still_fails_recency_gate():
+    hits = [
+        _h("consolidation", "2026-01-01", "2026-02-01"),
+        _h("rising_wedge", "2026-02-10", "2026-03-01"),
+    ]
+    assert match_sequence(hits, ["consolidation", "rising_wedge"], max_bars_ago=3) == []
+
+
+def test_current_only_uses_end_date_tie_pool():
+    """Two hits share the max end_date; the last step may be either of
+    them, regardless of input order after sorting."""
+    hits = [
+        _h("consolidation", "2026-01-01", "2026-02-01"),
+        _h("rising_wedge", "2026-02-10", "2026-03-01"),
+        _h("double_bottom", "2026-02-15", "2026-03-01"),
+    ]
+    out = match_sequence(hits, ["consolidation", "rising_wedge"])
+    assert [h["pattern_id"] for h in out] == ["consolidation", "rising_wedge"]
+    assert match_sequence(hits, ["consolidation", "head_shoulders"]) == []

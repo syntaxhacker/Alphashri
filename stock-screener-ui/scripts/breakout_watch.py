@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import config  # noqa: E402
-from chart_patterns import candles  # noqa: E402from chart_patterns import features as F  # noqa: E402
+from chart_patterns import candles  # noqa: E402
+from chart_patterns import features as F  # noqa: E402
 from chart_patterns.detectors.consolidation import (  # noqa: E402
     _is_range_bound,
     _trailing_base_end,

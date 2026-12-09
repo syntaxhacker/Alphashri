@@ -171,6 +171,64 @@ describe("buildStockTreemapOption", () => {
     expect(html).not.toContain("0.0%");
     expect(html).not.toContain("+0.00%");
   });
+
+  it("renders no tooltip text at all for an empty datum (hover off-tile)", () => {
+    const option = buildStockTreemapOption(
+      [stock],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      false,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data?: Record<string, unknown> }) => string };
+    };
+    expect(option.tooltip.formatter({ data: {} })).toBe("");
+    expect(option.tooltip.formatter({ data: undefined })).toBe("");
+    expect(option.tooltip.formatter({ data: { name: "" } })).toBe("");
+  });
+
+  it("shows only the stock count for a sector parent tooltip", () => {
+    const option = buildStockTreemapOption(
+      [stock],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      true,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+    };
+    const html = option.tooltip.formatter({
+      data: { name: "Energy", sectorParent: true, stockCount: 7 },
+    });
+
+    expect(html).toContain("Energy");
+    expect(html).toContain("7 stocks");
+    // A sector parent has no stock-level metric, P/E or market cap.
+    expect(html).not.toContain("Tile size");
+    expect(html).not.toContain("P/E");
+    expect(html).not.toContain("MCap");
+    expect(html).not.toContain("undefined");
+  });
+
+  it("keeps metric values on stock child tooltips", () => {
+    const option = buildStockTreemapOption(
+      [stock],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      true,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+      series: Array<{ data: Array<Record<string, unknown>> }>;
+    };
+    const html = option.tooltip.formatter({ data: option.series[0]!.data[0]! });
+
+    expect(html).toContain("Reliance Industries");
+    expect(html).toContain("Day Change %");
+    expect(html).toContain("<b>+1.23%</b>");
+    expect(html).toContain("P/E");
+    expect(html).toContain("MCap");
+  });
 });
 
 const SIZING_METRICS: MetricConfig[] = [
@@ -366,9 +424,9 @@ describe("shared builder regression guard — NSE and sector callers are byte-id
   // by a stable marker). Neither caller sets the flag, so their output must
   // stay exactly this — including the incoming ZZZ, AAA tile order.
   const NSE_BEFORE =
-    '{"tooltip":{"trigger":"item","backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"formatter":"[fn]","font-size":"12px","font-weight":"bold","line-height":14,"textBorderColor":"#000000","textBorderWidth":0.5},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#13161C","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#13161C","borderWidth":0,"gapWidth":0}},{"colorSaturation":[0.35,0.5],"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"ZZZ","value":1,"path":"ZZZ","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":-2.5,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"-2.50%","metricNumeric":-2.5,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(168,41,50)"}},{"name":"AAA","value":1,"path":"AAA","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":1.25,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"+1.25%","metricNumeric":1.25,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(24,155,95)"}}]}]}';
+    '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","font-size":"12px","font-weight":"bold","line-height":14,"textBorderColor":"#000000","textBorderWidth":0.5},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#13161C","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#13161C","borderWidth":0,"gapWidth":0}},{"colorSaturation":[0.35,0.5],"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"ZZZ","value":1,"path":"ZZZ","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":-2.5,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"-2.50%","metricNumeric":-2.5,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(168,41,50)"}},{"name":"AAA","value":1,"path":"AAA","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":1.25,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"+1.25%","metricNumeric":1.25,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(24,155,95)"}}]}]}';
   const SECTOR_BEFORE =
-    '{"tooltip":{"trigger":"item","backgroundColor":"#FFFFFF","borderColor":"#D0D7DE","textStyle":{"color":"#0D1117"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":13,"textShadowColor":"rgba(0, 0, 0, 0.45)","textShadowBlur":2},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#F0F6FC","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#F0F6FC","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"ZZZ","value":1,"path":"ZZZ","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":-2.5,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"-2.50%","metricNumeric":-2.5,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(168,41,50)"}},{"name":"AAA","value":1,"path":"AAA","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":1.25,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"+1.25%","metricNumeric":1.25,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(24,155,95)"}}]}]}';
+    '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":13,"textShadowColor":"rgba(0, 0, 0, 0.45)","textShadowBlur":2},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#F0F6FC","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#F0F6FC","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"ZZZ","value":1,"path":"ZZZ","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":-2.5,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"-2.50%","metricNumeric":-2.5,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(168,41,50)"}},{"name":"AAA","value":1,"path":"AAA","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":1.25,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"+1.25%","metricNumeric":1.25,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(24,155,95)"}}]}]}';
 
   // The exact style objects used by HeatmapTreemap.tsx and SectorHeatmapView.tsx.
   const nseStyle: StockTreemapStyle = {

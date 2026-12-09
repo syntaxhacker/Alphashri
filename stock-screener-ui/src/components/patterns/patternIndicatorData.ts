@@ -107,8 +107,10 @@ export interface AlignedSRZone {
   bottom: number;
   start: number;
   end: number;
-  touches: number;
-  score: number;
+  /** Null when the backend did not report a touch count. */
+  touches: number | null;
+  /** Null when the backend did not report a strength. */
+  score: number | null;
   bars_since_touch?: number;
   color: string;
   legendName: string;
@@ -352,8 +354,8 @@ export function alignSRZones(
       bottom,
       start: sortedEpochs[startIndex]!,
       end: sortedEpochs[endIndex]!,
-      touches: isFiniteNumber(zone.touches) ? zone.touches : 0,
-      score: isFiniteNumber(zone.score) ? zone.score : 0,
+      touches: isFiniteNumber(zone.touches) ? zone.touches : null,
+      score: isFiniteNumber(zone.score) ? zone.score : null,
       ...(isFiniteNumber(zone.bars_since_touch)
         ? { bars_since_touch: zone.bars_since_touch }
         : {}),

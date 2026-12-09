@@ -1,0 +1,83 @@
+/**
+ * LevelBook API client.
+ *
+ * The fused book is the chart's single source for reference levels. The
+ * pattern matrix is skipped for this read because the chart gets patterns from
+ * its own endpoint.
+ */
+
+import { fetchWithAuth } from "../state/auth";
+import type { LevelBookPayload } from "../types/levels";
+import { apiErrorFromResponse } from "./apiError";
+import { API_BASE } from "./config";
+
+/** One symbol's populated 52-week range plus its touch history. */
+export interface Week52BulkRow {
+  high: number;
+  low: number;
+  close: number;
+  days_ago?: number | null;
+  low_days_ago?: number | null;
+  high_touches?: number | null;
+  low_touches?: number | null;
+  high_last_touch?: string | null;
+  low_last_touch?: string | null;
+  updated_at?: string | null;
+}
+
+/** Bulk 52-week LevelBook snapshot keyed by bare NSE symbol. */
+export interface Week52BulkResponse {
+  /** Conservative global stamp: the oldest row session (equals `as_of_min` when present). */
+  as_of: string | null;
+  /** Oldest row session. Optional so legacy/mocked payloads without it stay valid. */
+  as_of_min?: string | null;
+  /** Newest row session; differs from `as_of` only when rows carry mixed sessions. */
+  as_of_max?: string | null;
+  /** True when rows carry more than one session date. */
+  as_of_mixed?: boolean;
+  source_hash: string | null;
+  rows: Record<string, Week52BulkRow>;
+}
+
+/**
+ * Every populated 52-week LevelBook row. The Market Vis merges this by symbol
+ * onto the screener snapshot; a rejection is non-fatal there because MarketRow
+ * still carries high52w/low52w/close.
+ */
+export async function fetchWeek52Bulk(options?: RequestInit): Promise<Week52BulkResponse> {
+  const response = await fetchWithAuth(`${API_BASE}/api/levels/bulk/week52`, options);
+  if (!response.ok) {
+    throw await apiErrorFromResponse(response, "Failed to load 52-week range data");
+  }
+  return (await response.json()) as Week52BulkResponse;
+}
+
+export type LevelBookSource = "auto" | "live" | "snapshot";
+
+export interface FetchLevelBookOptions extends RequestInit {
+  /**
+   * `auto` reads the precomputed book (falling back live); `live` forces a
+   * candle fetch and detector run; `snapshot` returns 404 without one.
+   */
+  source?: LevelBookSource;
+}
+
+export async function fetchLevelBook(
+  symbol: string,
+  timeframe = "1D",
+  options?: FetchLevelBookOptions,
+): Promise<LevelBookPayload | null> {
+  const { source = "auto", ...init } = options ?? {};
+  const params = new URLSearchParams({
+    timeframe,
+    source,
+    include_patterns: "false",
+  });
+  const url = `${API_BASE}/api/levels/${encodeURIComponent(symbol)}?${params}`;
+  const response = await fetchWithAuth(url, init);
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw await apiErrorFromResponse(response, "Failed to load the LevelBook");
+  }
+  return (await response.json()) as LevelBookPayload;
+}

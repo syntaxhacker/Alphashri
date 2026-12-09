@@ -67,6 +67,7 @@ def _sync_create_strategy(db, request):
             "eod_exit_minute": parent.eod_exit_minute,
             "screener_profiles": json.dumps(parent.screener_profiles) if parent.screener_profiles else None,
             "custom_watchlist": json.dumps(parent.custom_watchlist) if parent.custom_watchlist else None,
+            "min_bars_since_52w_high": parent.min_bars_since_52w_high,
             "brokerage_pct": parent.brokerage_pct,
             "min_brokerage": parent.min_brokerage,
             "stt_pct": parent.stt_pct,
@@ -93,7 +94,7 @@ def _sync_create_strategy(db, request):
         "max_total_exposure_pct", "risk_per_trade_pct", "min_trade_value",
         "max_trade_value", "cooldown_minutes", "max_distance_from_or_pct",
         "enable_shorts", "eod_exit_hour", "eod_exit_minute",
-        "breakout_buffer_pct",
+        "breakout_buffer_pct", "min_bars_since_52w_high",
         "screener_profiles", "custom_watchlist",
     ]:
         request_val = getattr(request, field, None)
@@ -101,6 +102,11 @@ def _sync_create_strategy(db, request):
             strategy_data[field] = json.dumps(request_val) if request_val else defaults.get(field)
         else:
             strategy_data[field] = request_val if request_val is not None else defaults.get(field)
+
+    # Explicit None would override the column default (20 bars) on insert.
+    if strategy_data.get("min_bars_since_52w_high") is None:
+        parent_val = defaults.get("min_bars_since_52w_high")
+        strategy_data["min_bars_since_52w_high"] = parent_val if parent_val is not None else 20
 
     strategy = StrategyConfig(**strategy_data)
     db.add(strategy)

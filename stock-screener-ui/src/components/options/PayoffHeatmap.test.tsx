@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import * as palette from "@/ui/palette";
+import { typeSize } from "@/ui/typography";
 
 type ChartProps = {
   option: Record<string, any>;
@@ -170,9 +171,44 @@ describe("payoffHeatmapOption — axes, thinning and label floor", () => {
     }
   });
 
-  test("graphic disclosure carries a centred signed-zero tick", () => {
-    const zero = option().graphic.find((item: any) => item.style?.text === "0");
-    expect(zero).toBeTruthy();
+  test("visualMap bar stays hidden so it cannot collide with cell values", () => {
+    const opt = option();
+    expect(opt.visualMap.show).toBe(false);
+    expect(opt.graphic.find((item: any) => item.style?.text === "0")).toBeUndefined();
+  });
+
+  test("spot and leg guides on one strike merge into one line and caption", () => {
+    const opt = option();
+    const guides = opt.series.find((s: any) => s.name === "guides")!.markLine.data as any[];
+    const formatters = guides.map((g) => g.label.formatter);
+    expect(new Set(formatters).size).toBe(formatters.length);
+    expect(formatters.join(" ")).toContain("SPOT");
+    // Guide-row cell labels lift clear of the centred guide line.
+    const lifted = opt.series[0].data.filter((d: any) => d.label?.offset?.[1] === -5);
+    expect(lifted.length).toBeGreaterThan(0);
+    expect(lifted.every((d: any) => guides.some((g: any) => g.yAxis === opt.yAxis.data[d.y]))).toBe(true);
+  });
+
+  test("narrow option hides on-canvas guide captions (legend line takes over)", () => {
+    const narrow = option({ narrow: true });
+    const guides = narrow.series.find((s: any) => s.name === "guides")!.markLine.data as any[];
+    expect(guides.length).toBeGreaterThan(0);
+    for (const guide of guides) {
+      expect(guide.label.show).toBe(false);
+      expect(guide.lineStyle.opacity).toBe(0);
+    }
+    // No lifted labels at narrow either — glyphs stay centred, untouched.
+    for (const datum of narrow.series[0].data) expect(datum.label.offset).toEqual([0, 0]);
+    const wide = option();
+    const wideGuides = wide.series.find((s: any) => s.name === "guides")!.markLine.data as any[];
+    for (const guide of wideGuides) expect(guide.label.show).toBe(true);
+  });
+
+  test("missing-IV graphic text fits a narrow plot", () => {
+    const opt = option({ iv: null });
+    const spot = opt.graphic.find((item: any) => String(item.style?.text ?? "").startsWith("spot"));
+    expect(spot.style.text).toContain("no IV");
+    expect(spot.style.text.length).toBeLessThan(28);
   });
 });
 
@@ -223,6 +259,21 @@ describe("payoffHeatmapOption — robust fixed colour domain", () => {
     for (const color of colors) expect(color).toMatch(/^rgba\(/);
     expect(colors[0]).toBe(palette.alpha(palette.NEGATIVE, 0.92));
     expect(colors[4]).toBe(palette.alpha(palette.POSITIVE, 0.92));
+  });
+
+  test("cell ink follows the mapped fill: light on near-zero tints, dark on saturated extremes", () => {
+    const opt = option();
+    const data = opt.series[0].data as Array<{ pnl: number; label: { color: string } }>;
+    const inkFor = (pnl: number) => data.find((d) => d.pnl === pnl)?.label.color;
+    // A near-zero cell sits on the 0.16 neutral tint, not the saturated stop:
+    // dark ink there is ~1.7:1 (unreadable), light ink clears 4.5:1.
+    expect(inkFor(15)).toBe(palette.TEXT);
+    expect(inkFor(0)).toBe(palette.TEXT);
+    // Saturated extremes need the dark anchor (light ink is ~3.1:1 there).
+    expect(inkFor(1200)).toBe(palette.BG);
+    // −485 is only ~30% into the symmetric ±1200 domain: a mid NEG tint whose
+    // composite is dark, so light ink (not the saturated-extreme anchor) wins.
+    expect(inkFor(-485)).toBe(palette.TEXT);
   });
 });
 
@@ -341,6 +392,17 @@ describe("payoffHeatmapOption — pricing vs genuine exclusions", () => {
 });
 
 describe("payoffHeatmapOption — tooltip and annotations", () => {
+  test("tooltip styling uses the shared dark surface and light text", () => {
+    const opt = option();
+    expect(opt.tooltip.backgroundColor).toBe(palette.TOOLTIP_BG);
+    expect(opt.tooltip.borderColor).toBe(palette.TOOLTIP_BORDER);
+    expect(opt.tooltip.textStyle).toEqual({
+      color: palette.OPTION_PAYOFF_TOOLTIP_TEXT,
+      fontSize: typeSize("micro"),
+    });
+    expect(JSON.stringify(opt)).not.toContain('"background-color"');
+  });
+
   test("tooltip has every field and escapes injected HTML", () => {
     const opt = option();
     const formatter = opt.tooltip.formatter as (p: unknown) => string;

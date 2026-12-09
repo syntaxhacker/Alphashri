@@ -12,10 +12,8 @@ export const PATTERNS_CSV_COLUMNS: CsvColumn[] = [
   { key: "timeframe", header: "Timeframe" },
   { key: "start_date", header: "Start" },
   { key: "end_date", header: "End" },
-  { key: "breakout_level", header: "Breakout" },
-  { key: "target", header: "Target" },
-  { key: "stop", header: "Stop" },
-  { key: "rr", header: "R:R" },
+  // breakout_level/target/stop/rr are stripped by the API — CSV columns for
+  // them would be permanently blank.
   { key: "volume_confirmed", header: "Vol confirmed" },
   { key: "bars_ago", header: "Bars ago" },
 ];

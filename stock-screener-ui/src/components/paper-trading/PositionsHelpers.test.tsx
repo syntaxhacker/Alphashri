@@ -289,4 +289,15 @@ describe("P&L cell — full signed amount and % stay visible", () => {
     expect(amount.style.textOverflow || "").not.toBe("ellipsis");
     expect(pct.style.textOverflow || "").not.toBe("ellipsis");
   });
+
+  test("entry→curr stays on the 12px floor so AGE and close remain inside the panel", () => {
+    const { container } = render(() => (
+      <PositionsTableBody
+        positions={[mockPosition({ order_id: "price-row", symbol: "RELIANCE", quantity: 10, entry_price: 3750, current_price: 3800 })]}
+      />
+    ));
+    const price = container.querySelector(".paper-price-cell");
+    expect(price).not.toBeNull();
+    expect(price!.className).toContain("text-ui-micro");
+  });
 });

@@ -144,6 +144,7 @@ vi.mock("@/state/optionsDock", async (importOriginal) => {
 });
 
 import { __resetFullscreen } from "@/utils/patterns/fullscreenKey";
+import { __resetFullscreenChartCacheForTests } from "@/hooks/usePatternFullscreenSolid";
 import { fetchSymbolChart } from "../../api/chartPatterns";
 
 const mockedFetchSymbolChart = vi.mocked(fetchSymbolChart);
@@ -248,6 +249,10 @@ function renderDock() {
     <Router root={() => <UIProvider><SymbolDockProvider><DockHarness /></SymbolDockProvider></UIProvider>} />
   ));
 }
+
+// The shared chart cache is module-level (the page relies on it across hooks),
+// so every dock case starts from an empty one.
+beforeEach(() => __resetFullscreenChartCacheForTests());
 
 describe("SymbolDockProvider stale badge", () => {
   beforeEach(() => {

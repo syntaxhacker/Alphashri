@@ -1,5 +1,7 @@
-import { createEffect, createUniqueId, onCleanup, Show, splitProps } from "solid-js";
+import { createEffect, createSignal, createUniqueId, onCleanup, Show, splitProps } from "solid-js";
 import { cn } from "../cn";
+import * as palette from "../palette";
+import { alpha } from "../alpha";
 import { containBackground } from "./backgroundContainment";
 import type { UIModalProps, UISize } from "../types";
 
@@ -7,6 +9,9 @@ type ModalProps = UIModalProps & {
   /** Override the default single-line title truncation for complex title rows. */
   titleClassName?: string;
 };
+
+/** Backdrop scrim: page ink at half strength, so the dialog reads as a layer. */
+const DEFAULT_SCRIM = alpha(palette.BG, 0.5);
 
 const SIZE_MAX_WIDTH: Record<string, string> = {
   xs: "max-w-xs",
@@ -128,6 +133,20 @@ export function Modal(props: ModalProps) {
     canClose() && (Boolean(known.title) || Boolean(known.withCloseButton));
 
   let dialogRef: HTMLDivElement | undefined;
+  // Enter transition: the panel starts transparent/offset and settles on the
+  // first frame. Motion durations come from MOTION_*; `motion-reduce` skips it.
+  const [entered, setEntered] = createSignal(false);
+
+  /**
+   * Initial focus contract: the dialog itself is focused by default, so AT
+   * announces the title/description before any control. A `data-autofocus`
+   * descendant opts into landing on a specific control instead. Tab-index-only
+   * scroll containers and the close × are never picked implicitly.
+   */
+  const focusInitial = () => {
+    const auto = dialogRef?.querySelector<HTMLElement>("[data-autofocus]");
+    (auto ?? dialogRef)?.focus();
+  };
 
   // An open combobox/menu owns Escape first: the dialog must not vanish while
   // the user is only closing a dropdown. This listener runs in the capture
@@ -149,7 +168,10 @@ export function Modal(props: ModalProps) {
     if (!known.opened) return;
     const previous = document.activeElement as HTMLElement | null;
     const dialog = dialogRef;
-    const frame = window.requestAnimationFrame(() => dialogRef?.focus());
+    const frame = window.requestAnimationFrame(() => {
+      setEntered(true);
+      focusInitial();
+    });
     const onDocKey = (e: KeyboardEvent) => {
       // A nested dialog owns the keyboard; the outer one must not also close
       // on the same Escape or pull focus back with its own Tab cycle.
@@ -215,7 +237,7 @@ export function Modal(props: ModalProps) {
   };
 
   const overlayStyle: Record<string, string | number | undefined> = {
-    "background-color": known.overlayProps?.color ?? undefined,
+    "background-color": known.overlayProps?.color ?? DEFAULT_SCRIM,
     opacity: known.overlayProps?.opacity != null ? known.overlayProps.opacity : undefined,
     "backdrop-filter":
       known.overlayProps?.blur != null
@@ -223,13 +245,17 @@ export function Modal(props: ModalProps) {
         : undefined,
   };
 
-  const panelStyle: Record<string, string | number | undefined> = {
+  const panelStyle = (): Record<string, string | number | undefined> => ({
     ...(maxWidthStyle ? { "max-width": maxWidthStyle } : {}),
     ...(known.fullScreen
       ? { position: "absolute", top: "0px", left: "0px", width: "100%", height: "100%" }
       : { "max-height": "calc(100dvh - 32px)" }),
+    // Role token, not an ad-hoc shadow: a dialog owns the top elevation step.
+    "box-shadow": palette.ELEVATION_DIALOG,
+    opacity: entered() ? 1 : 0,
+    transform: entered() ? "none" : "translateY(4px)",
     ...known.style,
-  };
+  });
 
   return (
     <Show when={known.opened}>
@@ -249,11 +275,12 @@ export function Modal(props: ModalProps) {
       >
         <div
           className={cn(
-            "relative bg-fin-surface border border-fin-border rounded-sm shadow-2xl flex flex-col w-full",
+            "relative bg-fin-surface border border-fin-border rounded-lg flex flex-col w-full",
+            "transition-[opacity,transform] duration-[var(--motion-duration-base)] ease-[var(--motion-easing-standard)] motion-reduce:transition-none",
             maxWidthClass,
             known.fullScreen ? "absolute inset-0 w-full h-full max-w-none rounded-none border-0" : undefined,
           )}
-          style={panelStyle}
+          style={panelStyle()}
           onClick={(e) => e.stopPropagation()}
         >
           <Show when={known.title || showCloseButton()}>
@@ -276,19 +303,21 @@ export function Modal(props: ModalProps) {
                   aria-label="close"
                   data-testid={testId ? `${testId}-close` : undefined}
                   onClick={() => known.onClose?.()}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 flex size-7 items-center justify-center rounded text-fin-text-muted hover:text-fin-text hover:bg-fin-border"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 flex size-7 items-center justify-center rounded text-fin-text-muted hover:text-fin-text hover:bg-fin-state-hover transition-colors duration-[var(--motion-duration-fast)] ease-[var(--motion-easing-standard)] motion-reduce:transition-none"
                 >
                   ×
                 </button>
               )}
             </div>
           </Show>
-          <div className="flex-1 min-h-0 overflow-auto" style={{
-            "padding": known.padding != null ? paddingSize(known.padding) : undefined,
-          }}
-        >
-          {known.children}
-        </div>
+          <div
+            className="flex-1 min-h-0 overflow-auto overscroll-contain"
+            style={{
+              "padding": known.padding != null ? paddingSize(known.padding) : undefined,
+            }}
+          >
+            {known.children}
+          </div>
         </div>
       </div>
     </Show>

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { Popover, PopoverDropdown, PopoverTarget } from "./Popover";
+import * as palette from "../palette";
 
 afterEach(cleanup);
 
@@ -307,5 +308,135 @@ describe("Popover — disclosure ARIA on the trigger", () => {
     ));
 
     expect(container.innerHTML).not.toMatch(/middlewares|keepMounted/i);
+  });
+});
+
+describe("Popover — viewport placement", () => {  afterEach(() => vi.restoreAllMocks());
+
+  const rect = (top: number, left: number, width: number, height: number): DOMRect =>
+    ({
+      top,
+      bottom: top + height,
+      left,
+      right: left + width,
+      width,
+      height,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+  const PANEL_WIDTH = 300;
+
+  /** Resolve the real left edge, including any translateX shift from the old centring math. */
+  const leftEdge = (dropdown: HTMLElement): number => {
+    const left = Number.parseFloat(dropdown.style.left);
+    const shift = /translateX\((-?\d+(?:\.\d+)?)%\)/.exec(dropdown.style.transform);
+    return shift ? left + (Number.parseFloat(shift[1]) / 100) * PANEL_WIDTH : left;
+  };
+
+  const openNear = async (viewportWidth: number, anchorLeft: number): Promise<HTMLElement> => {
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(viewportWidth);
+    const Narrow = () => (
+      <Popover position="bottom" width={PANEL_WIDTH} offset={6}>
+        <PopoverTarget data-testid="placement-anchor">
+          <button type="button" data-testid="placement-trigger">Open</button>
+        </PopoverTarget>
+        <PopoverDropdown data-testid="placement-dropdown">
+          <span>Dropdown state</span>
+        </PopoverDropdown>
+      </Popover>
+    );
+    render(() => <Narrow />);
+    vi.spyOn(screen.getByTestId("placement-anchor"), "getBoundingClientRect").mockReturnValue(
+      rect(100, anchorLeft, 80, 30),
+    );
+    await fireEvent.click(screen.getByTestId("placement-trigger"));
+    return screen.getByTestId("placement-dropdown");
+  };
+
+  test.each([390, 1600])("keeps a 300px panel inside a %ipx viewport when the anchor is near the left edge", async (viewportWidth) => {
+    const dropdown = await openNear(viewportWidth, 60);
+    const left = leftEdge(dropdown);
+
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + PANEL_WIDTH).toBeLessThanOrEqual(viewportWidth);
+  });
+
+  test("clamps a centre-aligned panel to the right gutter", async () => {
+    const dropdown = await openNear(390, 300);
+    const left = leftEdge(dropdown);
+
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + PANEL_WIDTH).toBeLessThanOrEqual(390);
+  });
+});
+
+describe("Popover surface, motion and arrow tokens", () => {
+  test("the dropdown owns the popover elevation role and the control radius", async () => {
+    render(() => <Harness trapFocus={false} />);
+    await openPopover();
+
+    const dropdown = screen.getByTestId("dropdown");
+    expect(dropdown.style.boxShadow).toBe(palette.ELEVATION_POPOVER);
+    expect(dropdown.className).toContain("rounded-md");
+    expect(dropdown.className).not.toContain("rounded-sm");
+  });
+
+  test("motion tokens drive the enter fade and reduced motion removes it", async () => {
+    render(() => <Harness trapFocus={false} />);
+    await openPopover();
+
+    const dropdown = screen.getByTestId("dropdown");
+    expect(dropdown.className).toContain("motion-reduce:transition-none");
+    expect(dropdown.className).toContain("duration-[var(--motion-duration-base)]");
+    expect(dropdown.className).toContain("ease-[var(--motion-easing-standard)]");
+  });
+
+  test("withArrow renders a decorative arrow; the default has none", async () => {
+    function ArrowHarness(props: { withArrow?: boolean }) {
+      return (
+        <Popover opened position="bottom-start" withArrow={props.withArrow}>
+          <PopoverTarget>
+            <button type="button">open</button>
+          </PopoverTarget>
+          <PopoverDropdown data-testid="arrow-dropdown">body</PopoverDropdown>
+        </Popover>
+      );
+    }
+
+    render(() => <ArrowHarness />);
+    expect(screen.getByTestId("arrow-dropdown").querySelector("[data-popover-arrow]")).toBeNull();
+    cleanup();
+
+    render(() => <ArrowHarness withArrow />);
+    const arrow = screen.getByTestId("arrow-dropdown").querySelector("[data-popover-arrow]");
+    expect(arrow).not.toBeNull();
+    expect(arrow).toHaveAttribute("aria-hidden", "true");
+  });
+
+  test("p applies the shared padding scale", () => {
+    render(() => (
+      <Popover opened>
+        <PopoverTarget>
+          <button type="button">open</button>
+        </PopoverTarget>
+        <PopoverDropdown p="sm" data-testid="padded">body</PopoverDropdown>
+      </Popover>
+    ));
+
+    expect(screen.getByTestId("padded").style.padding).toBe("8px");
+  });
+
+  test("Escape returns focus to the trigger even without trapFocus", async () => {
+    render(() => <Harness trapFocus={false} />);
+    const opener = await openPopover();
+    (screen.getByTestId("middle") as HTMLElement).focus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await Promise.resolve();
+
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+    expect(document.activeElement).toBe(opener);
   });
 });

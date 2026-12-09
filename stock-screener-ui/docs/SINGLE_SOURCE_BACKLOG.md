@@ -31,8 +31,8 @@ All verified / parity-proven / merged to develop; status mapping from
   `get_52w_levels()` at `endpoints.py:948-979` re-derives the same way
   (to_date today at `:963-964`, `highs[-252:]` at `:972`).
   **Canonical**: `stock-screener-ui/trading/week52/ranges.py:70-87` reads the
-  release-synced `52w_range:all` Redis entry then the `stock_52w_range` DB row
-  (no per-request bar recompute). The batch builder
+  release-synced `52w_range:all` Redis entry then the four `*_52w` columns on the
+  `stock_level_book` `1D` row (no per-request bar recompute). The batch builder
   `trading/week52_utils.py:57-78` defaults `exclude_current=True` (`:62`) for
   high/low while keeping the last close (`:73`) — the exact opposite of the
   paper endpoint. Gap math is
@@ -159,10 +159,6 @@ works; the **fallback** is what diverges and changes gate behavior:
   its own module would be missing from `Base.metadata` used by
   `tests/conftest.py:73,272`. Add a guard that walks `db/models/*.py` and fails
   when a `Base` subclass isn't re-exported here. (Not in the audit artifacts.)
-- **`ANOMALY_BASELINE_SESSIONS` doc-only reader**: `api/event_radar/contract.py:88`
-  defines `5`, exported at `:221`; the only reader is `docs/event-radar.md:97`.
-  `api/event_radar/anomaly.py:357-358` derives the baseline from available bars
-  instead. Wire the constant into the fetch/poller or delete it.
 - **`news_poller._poller_executor` assigned-unused**: `api/news/news_poller.py:241`
   creates a `ThreadPoolExecutor(max_workers=3)` that is never referenced or
   shut down. Remove it or use it for the scoring calls.
@@ -183,7 +179,7 @@ works; the **fallback** is what diverges and changes gate behavior:
 - No `skip`, `xfail`, allowlist entry, or deleted assertion to make a gate green.
 - No silent gate weakening: extending guard scope is fine only together with the clone fixes it catches.
 - One lane per file set / one owner per file; do not touch another lane's files.
-- Model: `opencode-go/hy4-flash-free`. Work in a worktree; **no git writes by subagent** — leave changes unstaged; main agent is sole git actor.
+- Model: `opencode-go/hy4-flash`. Work in a worktree; **no git writes by subagent** — leave changes unstaged; main agent is sole git actor.
 - Run only narrow targeted tests plus `git diff --check`; report exact command and pass/fail counts.
 - A2, A4 and the market-hours fallbacks change behavior: get explicit user sign-off before merging anything beyond additive parity.
 - Source artifacts: `.agent-artifacts/audits/single-source/{config-registry,frontend,trading-math,backend}-findings.md` and `{REMEDIATION-PLAN,REMEDIATION-STATUS}.md`.

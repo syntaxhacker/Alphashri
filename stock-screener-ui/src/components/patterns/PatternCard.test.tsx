@@ -4,11 +4,23 @@ import "@testing-library/jest-dom/vitest";
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
   const { typeSize } = await import("@/ui/typography");
-  return { ...mockSolidUi(), typeSize };
+  const ui = mockSolidUi();
+  // The shared stub drops `c`; map tones to the same classes the real Text
+  // renders so the card's tone contract is observable in this suite.
+  const TONE_CLASS: Record<string, string> = {
+    success: "text-fin-positive",
+    error: "text-fin-negative",
+    dimmed: "text-fin-text-muted",
+  };
+  const Text = (props: Record<string, unknown>) => {
+    const tone = TONE_CLASS[String(props.c ?? "")];
+    const cls = [props.class, props.className, tone].filter(Boolean).join(" ");
+    return ui.Text({ ...props, className: cls } as never);
+  };
+  return { ...ui, typeSize, Text };
 });
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen, fireEvent } from "@solidjs/testing-library";
-import { PATTERN_CONFIRMED, PATTERN_FAILED } from "@/ui/palette";
+import { cleanup, render, screen, fireEvent, within } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { PatternCard } from "./PatternCard";
 
@@ -76,10 +88,22 @@ describe("PatternCard", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => cleanup());
 
-  test("flags cards with missing candles (red border + No chart badge)", () => {
+  test("marks missing candles neutrally (no error tone, no red border)", () => {
     render(() => <PatternCard hit={HIT} />);
-    expect(screen.getByTestId("patterns-card-no-data-IRCON")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-card-no-data-IRCON")).toHaveTextContent("No chart");
+    const marker = screen.getByTestId("patterns-card-no-data-IRCON");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
+    expect(marker.getAttribute("title")).not.toMatch(/failed to load/i);
+    const card = screen.getByTestId("patterns-card-IRCON-falling_wedge");
+    expect(card.className).not.toContain("border-fin-negative");
+    expect(card.className).toContain("border-fin-border");
+  });
+
+  test("keeps the full pattern name available when the label truncates", () => {
+    render(() => <PatternCard hit={HIT} />);
+    const name = screen.getByText("Falling Wedge");
+    expect(name).toHaveAttribute("title", "Falling Wedge");
+    expect(name.className).toContain("min-w-0");
   });
 
   test("no flag when candles are present", () => {
@@ -95,7 +119,15 @@ describe("PatternCard", () => {
     expect(screen.getByText("Falling Wedge")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("CONFIRMED");
     expect(screen.getByTestId("patterns-quality-strong")).toBeInTheDocument();
-    expect(screen.getByText("2 1D candles ago")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep · 2d ago");
+  });
+
+  test("missing or unknown quality renders — on the card, matching list/dock", () => {
+    const view = render(() => <PatternCard hit={{ ...HIT, quality: null }} />);
+    expect(view.getByTestId("patterns-quality-unknown")).toHaveTextContent("—");
+    view.unmount();
+    const unknown = render(() => <PatternCard hit={{ ...HIT, quality: "sideways" as never }} />);
+    expect(unknown.getByTestId("patterns-quality-sideways")).toHaveTextContent("—");
   });
 
   test("clicking the card passes the hit to onClick", async () => {
@@ -135,6 +167,16 @@ describe("PatternCard", () => {
     expect(screen.queryByText(/Base \d+d/)).toBeNull();
   });
 
+  test("non-consolidation shows — for Pos instead of a fabricated 0%", () => {
+    render(() => <PatternCard hit={{ ...HIT, range_pos: 0 }} />);
+    expect(screen.getByTestId("patterns-card-pos-IRCON")).toHaveTextContent("—");
+  });
+
+  test("consolidation shows the real position within its base", () => {
+    render(() => <PatternCard hit={{ ...CONSOLIDATION, range_pos: 40 }} />);
+    expect(screen.getByTestId("patterns-card-pos-CONS")).toHaveTextContent("40%");
+  });
+
   test("non-consolidation omits the breakout/target/stop/rr row", () => {
     render(() => <PatternCard hit={HIT} />);
     expect(screen.queryByText("Breakout")).toBeNull();
@@ -154,6 +196,12 @@ describe("PatternCard", () => {
     const breakout = screen.getByTestId("patterns-card-breakout-both-CONS");
     expect(breakout).toHaveTextContent("↑ ₹130.00");
     expect(breakout).toHaveTextContent("↓ ₹100.00");
+    const up = within(breakout).getByText(/↑/);
+    const down = within(breakout).getByText(/↓/);
+    expect(up.className).toContain("text-fin-positive");
+    expect(down.className).toContain("text-fin-negative");
+    expect(up.getAttribute("style") ?? "").not.toMatch(/color\s*:/);
+    expect(down.getAttribute("style") ?? "").not.toMatch(/color\s*:/);
 
     expect(screen.queryByText("Target")).toBeNull();
     expect(screen.queryByText("Stop")).toBeNull();
@@ -231,6 +279,24 @@ describe("PatternCard", () => {
       render(() => <PatternCard hit={{ ...HIT, status: "marginal", last_close: 50 }} />);
       expect(screen.getByTestId("patterns-status-marginal")).toHaveTextContent("MARGINAL");
     });
+  });
+
+  test("shows the options icon only for F&O-tagged signs", () => {
+    const tagged = { ...HIT, tags: ["F&O"] } as unknown as PatternHitDTO;
+    render(() => <PatternCard hit={tagged} />);
+    expect(screen.getByTestId("symbol-options-IRCON")).toBeInTheDocument();
+  });
+
+  test("hides the options icon for a symbol without the F&O tag", () => {
+    render(() => <PatternCard hit={HIT} />);
+    expect(screen.queryByTestId("symbol-options-IRCON")).not.toBeInTheDocument();
+  });
+
+  test("hovering the chart icon prefetches that symbol", () => {
+    const onChartPrefetch = vi.fn();
+    render(() => <PatternCard hit={HIT} onChartPrefetch={onChartPrefetch} />);
+    fireEvent.mouseEnter(screen.getByTestId("patterns-card-chart-IRCON-falling_wedge"));
+    expect(onChartPrefetch).toHaveBeenCalledWith("IRCON");
   });
 });
 
@@ -314,10 +380,13 @@ describe("PatternCard missing coverage", () => {
     expect(view.getByText("+2.50%")).toBeInTheDocument();
   });
 
-  test("falls back to end price and since-start change without enrichment", () => {
+  test("falls back to end price and shows — when the day change is missing", () => {
+    // Without enrichment there is no day change; a pattern-window move must
+    // never be presented as today's move.
     const view = render(() => <PatternCard hit={{ ...HIT, end_price: 115.4 }} />);
     expect(view.getByText("₹115.40")).toBeInTheDocument();
-    expect(view.getByText("+15.40%")).toBeInTheDocument();
+    expect(view.queryByText("+15.40%")).not.toBeInTheDocument();
+    expect(view.getAllByText("—").length).toBeGreaterThanOrEqual(1);
   });
 
   test("gain and loss day-change render with different color treatments", () => {
@@ -327,13 +396,50 @@ describe("PatternCard missing coverage", () => {
     const loss = render(() => <PatternCard hit={{ ...HIT, last_close: 118, day_change_pct: -1.25 }} />);
     const lossEl = loss.getByText("-1.25%");
     expect(lossEl).toBeInTheDocument();
-    expect(gainEl.style.color).toBe(PATTERN_CONFIRMED);
-    expect(lossEl.style.color).toBe(PATTERN_FAILED);
+    expect(gainEl.className).toContain("text-fin-positive");
+    expect(lossEl.className).toContain("text-fin-negative");
+    expect(gainEl.getAttribute("style") ?? "").not.toMatch(/\bcolor\s*:/);
+    expect(lossEl.getAttribute("style") ?? "").not.toMatch(/\bcolor\s*:/);
   });
 
-  test("uses the singular candle label when bars_ago is 1", () => {
-    const view = render(() => <PatternCard hit={{ ...HIT, bars_ago: 1 }} />);
-    expect(view.getByText("1 1D candle ago")).toBeInTheDocument();
+  test("the age label anchors a daily hit to its date and uses the 'latest' wording", () => {
+    const latest = render(() => <PatternCard hit={{ ...HIT, bars_ago: 0 }} />);
+    expect(latest.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("latest");
+    expect(latest.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep");
+    latest.unmount();
+
+    const one = render(() => <PatternCard hit={{ ...HIT, bars_ago: 1 }} />);
+    expect(one.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep · 1d ago");
+  });
+
+  test("renders the direction glyph with a title for each direction", () => {
+    const bullish = render(() => <PatternCard hit={{ ...HIT, direction: "bullish" }} />);
+    const bull = bullish.getByTestId("patterns-card-direction-IRCON");
+    expect(bull).toHaveTextContent("▲");
+    expect(bull).toHaveAttribute("title", "Bullish");
+    expect(bull).toHaveAttribute("aria-label", "Bullish");
+    expect(bull.className).toContain("text-fin-positive");
+    bullish.unmount();
+
+    const bearish = render(() => <PatternCard hit={{ ...HIT, direction: "bearish" }} />);
+    const bear = bearish.getByTestId("patterns-card-direction-IRCON");
+    expect(bear).toHaveTextContent("▼");
+    expect(bear).toHaveAttribute("title", "Bearish");
+    expect(bear.className).toContain("text-fin-negative");
+    bearish.unmount();
+
+    const neutral = render(() => <PatternCard hit={{ ...HIT, direction: "neutral" }} />);
+    const flat = neutral.getByTestId("patterns-card-direction-IRCON");
+    expect(flat).toHaveTextContent("◆");
+    expect(flat).toHaveAttribute("title", "Neutral");
+    expect(flat.className).toContain("text-fin-text-muted");
+    neutral.unmount();
+
+    const unknown = render(() => <PatternCard hit={{ ...HIT, direction: "sideways" }} />);
+    const odd = unknown.getByTestId("patterns-card-direction-IRCON");
+    expect(odd).toHaveTextContent("◆");
+    expect(odd).toHaveAttribute("title", "Unknown");
+    expect(odd).toHaveAttribute("aria-label", "Unknown");
   });
 
   test("trims a fractional range_pct to one decimal", () => {

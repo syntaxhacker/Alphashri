@@ -135,6 +135,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -887,7 +888,7 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-          description: '`no_trades` when the contract simply has no prints in the window.'
+          description: '`no_chain_data` when the recorded chain has no prints for the contract.'
           title: Empty Reason
         instrument_key:
           title: Instrument Key
@@ -896,7 +897,7 @@ components:
           title: Interval
           type: string
         source:
-          default: upstox
+          default: chain10s
           title: Source
           type: string
       required:
@@ -1217,6 +1218,29 @@ components:
           type: array
       title: HTTPValidationError
       type: object
+    IndexMembership:
+      properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
+        id:
+          title: Id
+          type: string
+        name:
+          title: Name
+          type: string
+        weight_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weight Pct
+      required:
+      - id
+      - name
+      title: IndexMembership
+      type: object
     IndexQuote:
       properties:
         change_pct:
@@ -1479,10 +1503,20 @@ components:
     OptionPaperOrderRequest:
       additionalProperties: true
       properties:
+        comment:
+          default: ''
+          title: Comment
+          type: string
         dry_run:
           default: false
           title: Dry Run
           type: boolean
+        end_ts:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: End Ts
         entry_ts:
           anyOf:
           - format: date-time
@@ -1569,6 +1603,10 @@ components:
           - type: string
           - type: 'null'
           title: Closedat
+        comment:
+          default: ''
+          title: Comment
+          type: string
         costsEst:
           default: 0.0
           title: Costsest
@@ -1700,6 +1738,14 @@ components:
             type: object
           title: Frames
           type: array
+        legCandles:
+          additionalProperties:
+            items:
+              additionalProperties: true
+              type: object
+            type: array
+          title: Legcandles
+          type: object
         maxLoss:
           default: 0.0
           title: Maxloss
@@ -1722,6 +1768,11 @@ components:
           - type: string
           - type: 'null'
           title: Skipped
+        skippedCode:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Skippedcode
         source:
           default: ''
           title: Source
@@ -2236,6 +2287,14 @@ components:
       - refresh_token
       title: RefreshRequest
       type: object
+    ReleaseSyncRequest:
+      properties:
+        levels_only:
+          default: false
+          title: Levels Only
+          type: boolean
+      title: ReleaseSyncRequest
+      type: object
     ReplayConfigSaveRequest:
       properties:
         config:
@@ -2310,10 +2369,24 @@ components:
           default: ''
           title: Expiry
           type: string
+        firstTs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Firstts
         frames:
           default: 0
           title: Frames
           type: integer
+        lastTs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastts
+        replayable:
+          default: false
+          title: Replayable
+          type: boolean
         source:
           default: snapshot
           enum:
@@ -2326,6 +2399,10 @@ components:
           default: ''
           title: Underlying
           type: string
+        usableFrames:
+          default: 0
+          title: Usableframes
+          type: integer
       title: ReplaySessionOut
       type: object
     ResetRequest:
@@ -3287,6 +3364,26 @@ components:
       - sources
       title: SourcesResponse
       type: object
+    StartRequest:
+      properties:
+        contract:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Explicit contract (e.g. NSE:NIFTY26DECFUT); defaults to the near month
+          title: Contract
+        feed:
+          default: fyers
+          description: Only fyers is wired for order flow
+          title: Feed
+          type: string
+        underlying:
+          default: NIFTY
+          description: NIFTY, BANKNIFTY or FINNIFTY
+          title: Underlying
+          type: string
+      title: StartRequest
+      type: object
     StockMover:
       properties:
         change:
@@ -3550,16 +3647,16 @@ components:
           - type: number
           - type: 'null'
           title: Max Trade Value
+        min_bars_since_52w_high:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Min Bars Since 52W High
         min_breakout_pct:
           anyOf:
           - type: number
           - type: 'null'
           title: Min Breakout Pct
-        min_days_since_52w_high:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Min Days Since 52W High
         min_or_range_pct:
           anyOf:
           - type: number
@@ -3784,16 +3881,16 @@ components:
           - type: number
           - type: 'null'
           title: Max Trade Value
+        min_bars_since_52w_high:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Min Bars Since 52W High
         min_breakout_pct:
           anyOf:
           - type: number
           - type: 'null'
           title: Min Breakout Pct
-        min_days_since_52w_high:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Min Days Since 52W High
         min_or_range_pct:
           anyOf:
           - type: number
@@ -4022,6 +4119,64 @@ components:
       - symbol
       title: SymbolChartResponse
       type: object
+    SymbolTaxonomyResponse:
+      properties:
+        as_of:
+          title: As Of
+          type: string
+        exchange:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Exchange
+        indices:
+          items:
+            $ref: '#/components/schemas/IndexMembership'
+          title: Indices
+          type: array
+        industry:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Industry
+        market:
+          title: Market
+          type: string
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        sector:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sector
+        source:
+          title: Source
+          type: string
+        symbol:
+          title: Symbol
+          type: string
+        themes:
+          items:
+            $ref: '#/components/schemas/ThemeMembership'
+          title: Themes
+          type: array
+        tradability:
+          $ref: '#/components/schemas/Tradability'
+        universes:
+          items:
+            type: string
+          title: Universes
+          type: array
+      required:
+      - symbol
+      - market
+      - as_of
+      - source
+      title: SymbolTaxonomyResponse
+      type: object
     ThemeDetailResponse:
       properties:
         constituents:
@@ -4046,6 +4201,24 @@ components:
       required:
       - themes
       title: ThemeListResponse
+      type: object
+    ThemeMembership:
+      properties:
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+        name:
+          title: Name
+          type: string
+        slug:
+          title: Slug
+          type: string
+      required:
+      - slug
+      - name
+      title: ThemeMembership
       type: object
     ThemeSummary:
       properties:
@@ -4093,6 +4266,25 @@ components:
       - refresh_token
       - expires_in
       title: TokenResponse
+      type: object
+    Tradability:
+      properties:
+        fno:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Fno
+        index:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Index
+        options:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Options
+      title: Tradability
       type: object
     TradeNotesUpdate:
       properties:
@@ -4293,129 +4485,6 @@ info:
   version: 0.1.0
 openapi: 3.1.0
 paths:
-  /api/52w-range:
-    get:
-      description: 'Get 52-week high/low for one symbol from the bulk range cache.
-
-
-        The per-symbol ``52w_range:{symbol}`` keys are gone: the bulk key already
-
-        holds every row, so there is one cached payload to read regardless of how
-
-        many symbols are requested.'
-      operationId: get_52w_range_api_52w_range_get
-      parameters:
-      - in: query
-        name: symbol
-        required: true
-        schema:
-          title: Symbol
-          type: string
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: 52-week range for one symbol
-      tags:
-      - screener
-  /api/52w-range/bulk:
-    get:
-      description: 'Get 52W ranges for all symbols. Returns dict of {symbol: {high, low, close}}.'
-      operationId: get_52w_range_bulk_api_52w_range_bulk_get
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-      summary: 52-week ranges for many symbols
-      tags:
-      - screener
-  /api/admin/52w-range-status:
-    get:
-      description: 52W Upstox batch job progress + DB coverage (admin only).
-      operationId: get_52w_range_status_api_admin_52w_range_status_get
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-      security:
-      - bearerAuth: []
-      summary: Get 52W Range Status
-      tags:
-      - admin
-  /api/admin/52w-range/cache:
-    delete:
-      description: Clear 52W Redis cache; optionally wipe DB for a full refresh.
-      operationId: delete_52w_range_cache_api_admin_52w_range_cache_delete
-      parameters:
-      - description: Also delete all stock_52w_range rows so the next batch processes full EQ universe
-        in: query
-        name: clear_db
-        required: false
-        schema:
-          default: false
-          description: Also delete all stock_52w_range rows so the next batch processes full EQ universe
-          title: Clear Db
-          type: boolean
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      security:
-      - bearerAuth: []
-      summary: Delete 52W Range Cache
-      tags:
-      - admin
-  /api/admin/52w-range/run:
-    post:
-      description: Start Upstox 52W range batch in background (admin only).
-      operationId: run_52w_range_batch_api_admin_52w_range_run_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Run52wRangeRequest'
-              default:
-                full_refresh: false
-                limit: 0
-                redis: true
-                skip_existing: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      security:
-      - bearerAuth: []
-      summary: Run 52W Range Batch
-      tags:
-      - admin
   /api/admin/cache-keys:
     get:
       operationId: get_cache_keys_endpoint_api_admin_cache_keys_get
@@ -4484,6 +4553,83 @@ paths:
       security:
       - bearerAuth: []
       summary: Reset Cache Stats Endpoint
+      tags:
+      - admin
+  /api/admin/levels/cache:
+    delete:
+      description: Clear LevelBook 52W cache; optionally wipe DB for a full refresh.
+      operationId: delete_52w_range_cache_api_admin_levels_cache_delete
+      parameters:
+      - description: Also null the 52W columns on stock_level_book so the next batch processes the full EQ universe
+        in: query
+        name: clear_db
+        required: false
+        schema:
+          default: false
+          description: Also null the 52W columns on stock_level_book so the next batch processes the full EQ universe
+          title: Clear Db
+          type: boolean
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Delete 52W Range Cache
+      tags:
+      - admin
+  /api/admin/levels/run:
+    post:
+      description: Start the LevelBook refresh batch in background (admin only).
+      operationId: run_52w_range_batch_api_admin_levels_run_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Run52wRangeRequest'
+              default:
+                full_refresh: false
+                limit: 0
+                redis: true
+                skip_existing: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Run 52W Range Batch
+      tags:
+      - admin
+  /api/admin/levels/status:
+    get:
+      description: LevelBook refresh progress + DB coverage (admin only).
+      operationId: get_52w_range_status_api_admin_levels_status_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Get 52W Range Status
       tags:
       - admin
   /api/admin/llm-stats:
@@ -4719,6 +4865,34 @@ paths:
       security:
       - bearerAuth: []
       summary: Update Pattern Timeframe
+      tags:
+      - admin
+  /api/admin/release-sync:
+    post:
+      description: Apply the latest published release assets + LevelBook snapshot (admin only).
+      operationId: sync_release_assets_api_admin_release_sync_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseSyncRequest'
+              default:
+                levels_only: false
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Sync Release Assets
       tags:
       - admin
   /api/agri/commodities:
@@ -6025,6 +6199,21 @@ paths:
       summary: Fyers Disconnect
       tags:
       - brokers
+  /api/brokers/fyers/refresh:
+    post:
+      description: Refresh the stored Fyers access token using the stored refresh token.
+      operationId: fyers_refresh_api_brokers_fyers_refresh_post
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Fyers Refresh
+      tags:
+      - brokers
   /api/brokers/status:
     get:
       description: Broker connection status. ``?broker=upstox`` (default) or ``fyers``.
@@ -6050,62 +6239,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Get Broker Status
-      tags:
-      - brokers
-  /api/brokers/upstox/auth:
-    get:
-      description: Redirects to Upstox OAuth authorization URL.
-      operationId: upstox_auth_api_brokers_upstox_auth_get
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-      summary: Upstox Auth
-      tags:
-      - brokers
-  /api/brokers/upstox/callback:
-    get:
-      description: 'Handles OAuth callback with code query param.
-
-        Exchanges code for access token and stores in DB.'
-      operationId: upstox_callback_api_brokers_upstox_callback_get
-      parameters:
-      - in: query
-        name: code
-        required: true
-        schema:
-          title: Code
-          type: string
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Upstox Callback
-      tags:
-      - brokers
-  /api/brokers/upstox/disconnect:
-    post:
-      description: Clears stored token from DB and any local files/environment.
-      operationId: upstox_disconnect_api_brokers_upstox_disconnect_post
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-      security:
-      - bearerAuth: []
-      summary: Upstox Disconnect
       tags:
       - brokers
   /api/cache/backtest:
@@ -6795,6 +6928,14 @@ paths:
           - type: 'null'
           title: Min Range Pos
       - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
+      - in: query
         name: from_date
         required: false
         schema:
@@ -7024,6 +7165,14 @@ paths:
           - type: 'null'
           title: Min Range Pos
       - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
+      - in: query
         name: from_date
         required: false
         schema:
@@ -7237,6 +7386,14 @@ paths:
           - type: number
           - type: 'null'
           title: Min Range Pos
+      - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
       - in: query
         name: from_date
         required: false
@@ -7458,7 +7615,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: integer
+          - minimum: 0
+            type: integer
           - type: 'null'
           title: Min Base Days
       - in: query
@@ -7466,7 +7624,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: number
+          - minimum: 0
+            type: number
           - type: 'null'
           title: Max Range Pct
       - in: query
@@ -7474,6 +7633,7 @@ paths:
         required: false
         schema:
           default: 0.7
+          minimum: 0
           title: Min Rel Volume
           type: number
       responses:
@@ -7560,7 +7720,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: integer
+          - minimum: 0
+            type: integer
           - type: 'null'
           title: Min Base Days
       - in: query
@@ -7568,7 +7729,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: number
+          - minimum: 0
+            type: number
           - type: 'null'
           title: Max Range Pct
       - in: query
@@ -7576,6 +7738,7 @@ paths:
         required: false
         schema:
           default: 0.7
+          minimum: 0
           title: Min Rel Volume
           type: number
       responses:
@@ -7712,189 +7875,6 @@ paths:
       summary: Debug 52W
       tags:
       - debug
-  /api/events/anomalies:
-    get:
-      description: 'Stored tripwire rows for one day (default: today in New York).'
-      operationId: get_anomalies_api_events_anomalies_get
-      parameters:
-      - in: query
-        name: date
-        required: false
-        schema:
-          anyOf:
-          - format: date
-            type: string
-          - type: 'null'
-          title: Date
-      - in: query
-        name: market
-        required: false
-        schema:
-          default: us
-          title: Market
-          type: string
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Anomalies Api Events Anomalies Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Anomalies
-      tags:
-      - events
-  /api/events/calendar:
-    get:
-      description: The calendar window, defaulting to today → today + 90 days.
-      operationId: get_calendar_api_events_calendar_get
-      parameters:
-      - in: query
-        name: market
-        required: false
-        schema:
-          default: us
-          title: Market
-          type: string
-      - in: query
-        name: from
-        required: false
-        schema:
-          anyOf:
-          - format: date
-            type: string
-          - type: 'null'
-          title: From
-      - in: query
-        name: to
-        required: false
-        schema:
-          anyOf:
-          - format: date
-            type: string
-          - type: 'null'
-          title: To
-      - in: query
-        name: types
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Types
-      - in: query
-        name: symbols
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Symbols
-      - in: query
-        name: upcoming_only
-        required: false
-        schema:
-          default: true
-          title: Upcoming Only
-          type: boolean
-      - in: query
-        name: limit
-        required: false
-        schema:
-          default: 500
-          title: Limit
-          type: integer
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Calendar Api Events Calendar Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Calendar
-      tags:
-      - events
-  /api/events/refresh:
-    post:
-      description: 'Run the calendar refresh now and upsert the result.
-
-
-        Returns the number of rows inserted *or materially updated* — a no-op
-
-        refresh is ``{"inserted": 0}``, not an error.'
-      operationId: post_refresh_api_events_refresh_post
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Post Refresh Api Events Refresh Post
-                type: object
-          description: Successful Response
-      summary: Post Refresh
-      tags:
-      - events
-  /api/events/today:
-    get:
-      description: Everything happening today, ordered by event-type priority.
-      operationId: get_today_api_events_today_get
-      parameters:
-      - in: query
-        name: market
-        required: false
-        schema:
-          default: all
-          title: Market
-          type: string
-      - in: query
-        name: types
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Types
-      - in: query
-        name: limit
-        required: false
-        schema:
-          default: 200
-          title: Limit
-          type: integer
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Today Api Events Today Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Today
-      tags:
-      - events
   /api/health:
     get:
       operationId: health_api_health_get
@@ -8138,9 +8118,22 @@ paths:
       summary: Debug Instruments
       tags:
       - symbols
+  /api/levels/bulk/week52:
+    get:
+      description: Bulk read of the populated 52W fields on the daily LevelBook rows. ``as_of`` and ``source_hash`` come from those same rows rather than a cache payload, so the response keeps the snapshot metadata.
+      operationId: week52_bulk_api_levels_bulk_week52_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      summary: Synced 52-week high/low for every symbol
+      tags:
+      - levels
   /api/levels/{symbol}:
     get:
-      description: 'Additive read of the LevelBook for a symbol: returns the fused support/resistance zones and confirmed trendline segments plus the current spot. The endpoint only wraps the existing ``market_levels.build_level_book`` service and never mutates or replaces the 52W screener columns, the original chart S/R, or any other consumer output.'
+      description: 'Additive read of the LevelBook for a symbol: fused S/R zones, pivots, 52W high/low, previous-session levels, VWAP and trendlines plus the current spot and the latest stored pattern hits for 15m, 1h, 4h, 1D, 1W and 1M. By default the daily precomputed book is served; ``source=live`` forces a candle fetch and detector run, and ``source=snapshot`` returns 404 when no stored book exists. The endpoint never mutates or replaces the 52W screener columns, the original chart S/R, or any other consumer output.'
       operationId: levels_for_symbol_api_levels__symbol__get
       parameters:
       - in: path
@@ -8169,6 +8162,25 @@ paths:
           - type: 'null'
           description: Limit the candle window passed to the detectors.
           title: Lookback Bars
+      - description: auto uses the daily precomputed book and falls back live; live forces a fetch.
+        in: query
+        name: source
+        required: false
+        schema:
+          default: auto
+          description: auto uses the daily precomputed book and falls back live; live forces a fetch.
+          pattern: ^(auto|snapshot|live)$
+          title: Source
+          type: string
+      - description: Include the six-timeframe pattern matrix; chart overlays can disable it.
+        in: query
+        name: include_patterns
+        required: false
+        schema:
+          default: true
+          description: Include the six-timeframe pattern matrix; chart overlays can disable it.
+          title: Include Patterns
+          type: boolean
       responses:
         '200':
           content:
@@ -8181,9 +8193,85 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
-      summary: Fused LevelBook S/R + trendline for a symbol
+      summary: Fused LevelBook levels for a symbol
       tags:
       - levels
+  /api/levels/{symbol}/week52:
+    get:
+      description: Small read of the synced LevelBook 52W fields for chart reference lines. Returns 404 when the symbol has no populated 52W row; it never fetches candles and never runs the LevelBook detectors.
+      operationId: week52_for_symbol_api_levels__symbol__week52_get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Synced 52-week high/low for a symbol
+      tags:
+      - levels
+  /api/logos/symbol/{symbol}.svg:
+    get:
+      operationId: get_symbol_logo_api_logos_symbol__symbol__svg_get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Symbol Logo
+      tags:
+      - logos
+  /api/logos/{logoid}.svg:
+    get:
+      operationId: get_logo_api_logos__logoid__svg_get
+      parameters:
+      - in: path
+        name: logoid
+        required: true
+        schema:
+          title: Logoid
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Logo
+      tags:
+      - logos
   /api/market-ticker:
     get:
       description: 'Get all market ticker data.
@@ -9134,6 +9222,17 @@ paths:
   /api/options-paper/replay/sessions:
     get:
       operationId: replay_sessions_api_options_paper_replay_sessions_get
+      parameters:
+      - description: Optional symbol; restricts the compute to that underlying instead of the full picker list.
+        in: query
+        name: underlying
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional symbol; restricts the compute to that underlying instead of the full picker list.
+          title: Underlying
       responses:
         '200':
           content:
@@ -9141,6 +9240,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ReplaySessionListOut'
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       security:
       - bearerAuth: []
       summary: List replayable option chain sessions
@@ -9156,6 +9261,17 @@ paths:
         schema:
           title: Position Id
           type: integer
+      - description: Optional ISO IST bound; frames and marks stop at or before it.
+        in: query
+        name: endTs
+        required: false
+        schema:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Optional ISO IST bound; frames and marks stop at or before it.
+          title: Endts
       responses:
         '200':
           content:
@@ -9289,7 +9405,7 @@ paths:
       - options
   /api/options/contract-chart:
     get:
-      description: 'Read-only OHLCV + open-interest series for the contract whose `instrument_key` the option chain published (for example `NSE_FO|106407`). The current session comes from Upstox''s intraday endpoint and the prior `days - 1` sessions from the historical one. Serialisation always deduplicates and sorts ascending; an empty series is a successful answer with `empty_reason: "no_trades"`.'
+      description: 'Read-only OHLCV + open-interest series for the contract identified by `underlying`/`expiry`/`strike`/`side` (`instrument_key` is kept for compatibility). Bars aggregate real prints only — from the latest recorded 10-second chain sessions when the leg was recorded, otherwise from the contract''s own Upstox OHLC (`source: "upstox"`) — deduplicated and sorted ascending. No prints anywhere is a successful empty answer with `empty_reason: "no_chain_data"`.'
       operationId: get_contract_chart_api_options_contract_chart_get
       parameters:
       - description: NSE F&O contract key from the option chain.
@@ -9318,6 +9434,46 @@ paths:
           description: Sessions to return, today included (1-3).
           title: Days
           type: integer
+      - description: Chain underlying, e.g. `NIFTY`.
+        in: query
+        name: underlying
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Chain underlying, e.g. `NIFTY`.
+          title: Underlying
+      - description: Contract expiry as `YYYY-MM-DD`.
+        in: query
+        name: expiry
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Contract expiry as `YYYY-MM-DD`.
+          title: Expiry
+      - description: Contract strike (finite, positive).
+        in: query
+        name: strike
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Contract strike (finite, positive).
+          title: Strike
+      - description: 'Contract side: `CE` or `PE`.'
+        in: query
+        name: side
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Contract side: `CE` or `PE`.'
+          title: Side
       responses:
         '200':
           content:
@@ -9326,19 +9482,13 @@ paths:
                 $ref: '#/components/schemas/ContractChartResponse'
           description: Successful Response
         '400':
-          description: Malformed instrument key, interval or `days`.
-        '401':
-          description: Upstox token missing, expired or rejected.
+          description: Malformed instrument key, contract identity, interval or `days`.
         '422':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
-        '502':
-          description: Upstox candle data unavailable.
-        '504':
-          description: Upstox candle request timed out.
       summary: Minute premium candles for one option contract
       tags:
       - options
@@ -9392,7 +9542,14 @@ paths:
 
         ``{"symbol", "fyToken", "oi", "oich"}`` or 404 when the contract is not
 
-        on the Fyers chain. Never changes the ``/chain`` response shape.'
+        on the Fyers chain. Never changes the ``/chain`` response shape.
+
+
+        Malformed inputs are structured 400s (validated here, before any Fyers
+
+        call); a well-formed request with no matching contract is a structured
+
+        404. ``resolve_fyers_option_symbol`` logs upstream failures itself.'
       operationId: get_fyers_symbol_api_options_fyers_symbol_get
       parameters:
       - description: Underlying symbol, e.g. NIFTY
@@ -9534,7 +9691,7 @@ paths:
       - options
   /api/options/screener:
     get:
-      description: Rank OTM calls on the NSE stock F&O universe by momentum and torque.
+      description: Rank OTM calls or puts on the NSE stock F&O universe by momentum and torque.
       operationId: get_options_screener_api_options_screener_get
       parameters:
       - description: Expiry YYYY-MM-DD (nearest by default)
@@ -9547,15 +9704,25 @@ paths:
           - type: 'null'
           description: Expiry YYYY-MM-DD (nearest by default)
           title: Expiry
-      - description: cheap_momentum|max_torque|balanced|high_pop|breakout
+      - description: call|put
+        in: query
+        name: side
+        required: false
+        schema:
+          default: call
+          description: call|put
+          title: Side
+          type: string
+      - description: cheap_momentum|max_torque|balanced|high_pop|breakout|put_momentum|put_breakdown|put_value|put_high_pop
         in: query
         name: preset
         required: false
         schema:
-          default: cheap_momentum
-          description: cheap_momentum|max_torque|balanced|high_pop|breakout
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: cheap_momentum|max_torque|balanced|high_pop|breakout|put_momentum|put_breakdown|put_value|put_high_pop
           title: Preset
-          type: string
       - in: query
         name: limit
         required: false
@@ -9745,6 +9912,144 @@ paths:
       summary: Get Underlyings
       tags:
       - options
+  /api/orderflow/contracts:
+    get:
+      operationId: orderflow_contracts_api_orderflow_contracts_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Contracts Api Orderflow Contracts Get
+                type: object
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Near-month contract for each underlying
+      tags:
+      - Order Flow
+  /api/orderflow/session:
+    get:
+      operationId: orderflow_session_api_orderflow_session_get
+      parameters:
+      - in: query
+        name: date
+        required: false
+        schema:
+          anyOf:
+          - pattern: ^\d{4}-\d{2}-\d{2}$
+            type: string
+          - type: 'null'
+          title: Date
+      - in: query
+        name: symbol
+        required: false
+        schema:
+          default: NIFTY-FUT
+          title: Symbol
+          type: string
+      - description: Include per-second book snapshots
+        in: query
+        name: include_series
+        required: false
+        schema:
+          default: false
+          description: Include per-second book snapshots
+          title: Include Series
+          type: boolean
+      - in: query
+        name: minutes
+        required: false
+        schema:
+          default: 240
+          maximum: 600
+          minimum: 5
+          title: Minutes
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Session Api Orderflow Session Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Live buffer or a recorded session
+      tags:
+      - Order Flow
+  /api/orderflow/start:
+    post:
+      operationId: orderflow_start_api_orderflow_start_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Start Api Orderflow Start Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Start recording a futures contract
+      tags:
+      - Order Flow
+  /api/orderflow/status:
+    get:
+      operationId: orderflow_status_api_orderflow_status_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Status Api Orderflow Status Get
+                type: object
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Order-flow recorder status
+      tags:
+      - Order Flow
+  /api/orderflow/stop:
+    post:
+      operationId: orderflow_stop_api_orderflow_stop_post
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Stop Api Orderflow Stop Post
+                type: object
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Stop the order-flow recorder
+      tags:
+      - Order Flow
   /api/paper/52w/{symbol}:
     get:
       description: Get 52-week high/low for a symbol (cached with 5min TTL for today, infinite for past).
@@ -11062,6 +11367,59 @@ paths:
       summary: Get Nifty Report
       tags:
       - reports-nifty
+  /api/reports/nifty/arming:
+    get:
+      description: 'Recorded historical arming events for a session (read-only).
+
+
+        Missing file or corrupt lines yield ``count: 0`` / the valid subset — this
+
+        endpoint never 500s and is not part of any live/stream path. Events are
+
+        written by ``scripts/backfill_nifty_arming.py`` only.'
+      operationId: get_nifty_arming_api_reports_nifty_arming_get
+      parameters:
+      - description: 'YYYY-MM-DD (default: today IST)'
+        in: query
+        name: date
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'YYYY-MM-DD (default: today IST)'
+          title: Date
+      - description: Newest N events
+        in: query
+        name: limit
+        required: false
+        schema:
+          default: 200
+          description: Newest N events
+          maximum: 2000
+          minimum: 1
+          title: Limit
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Nifty Arming Api Reports Nifty Arming Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Get Nifty Arming
+      tags:
+      - reports-nifty
   /api/reports/nifty/blasts:
     get:
       description: 'One feed for every fast move: spot velocity, OI blast, volume blast.
@@ -11087,7 +11445,7 @@ paths:
         required: false
         schema:
           default: 5
-          maximum: 30
+          maximum: 1440
           minimum: 1
           title: Lookback Min
           type: integer
@@ -13627,6 +13985,49 @@ paths:
       summary: Search Symbols
       tags:
       - symbols
+  /api/symbols/{symbol}/taxonomy:
+    get:
+      description: 'One cached read answering "where does this symbol belong?".
+
+
+        No per-request external calls: all sources are local files/DB and the
+
+        TradingView sector frame is consumed once by an offline build script.'
+      operationId: symbol_taxonomy_api_symbols__symbol__taxonomy_get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      - description: 'Market (Phase 1: india only)'
+        in: query
+        name: market
+        required: false
+        schema:
+          default: india
+          description: 'Market (Phase 1: india only)'
+          title: Market
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SymbolTaxonomyResponse'
+          description: Successful Response
+        '404':
+          description: Unknown symbol or unsupported market
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Symbol taxonomy — index/theme/sector/tradability membership
+      tags:
+      - symbols
   /api/user-configs/{scope}:
     delete:
       description: 'Remove the saved payload for a scope. Idempotent: the goal is "no row".'
@@ -14040,8 +14441,6 @@ tags:
   name: value
 - description: NSE market snapshot powering the one-page screener.
   name: market
-- description: 'Event Radar: scheduled corporate catalysts and intraday tripwires.'
-  name: events
 - description: 'Home Monitor: ranked scheduled and breaking market catalysts.'
   name: catalysts
 - description: Sector rotation and sector-level analytics.

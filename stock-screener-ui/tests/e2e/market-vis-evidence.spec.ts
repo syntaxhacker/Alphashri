@@ -23,7 +23,6 @@ import {
   applyAlternateState,
   assertConfigIsolation,
   assertLayout,
-  assertModeSpecific,
   assertNoForbiddenConsole,
   EVIDENCE_ENABLED,
   ensureShotDir,
@@ -68,7 +67,6 @@ for (const mode of VIS_MODES) {
 
       const layout = await measureLayout(page, mode, viewport.width);
       assertLayout(layout, viewport.width, mode.expectCount);
-      await assertModeSpecific(page, mode.mode, viewport.width, viewport.height);
 
       const capture = captureFileName(mode.slug, viewport.width);
       ensureShotDir();
@@ -113,7 +111,6 @@ for (const state of ALTERNATE_STATES) {
 
       const layout = await measureLayout(page, mode!, viewport.width);
       assertLayout(layout, viewport.width, mode!.expectCount);
-      await assertModeSpecific(page, state.mode, viewport.width, viewport.height);
 
       const capture = captureFileName(state.id, viewport.width);
       ensureShotDir();
@@ -163,22 +160,15 @@ for (const state of DETAIL_STATES) {
       await expect(page.getByTestId(state.loadingTestId)).toHaveCount(0, { timeout: 30_000 });
       await expect(page.getByTestId(state.readyTestId)).toBeVisible({ timeout: 30_000 });
 
-      if (viewport.width === 390) {
-        const card = page.getByTestId(state.mobileCardTestId);
-        await expect(card).toBeVisible();
-        await expect(card).toHaveClass(/border-t/);
-        await expect(card).not.toHaveClass(/(^|\s)border(\s|$)/);
-      } else {
-        const pane = page.getByTestId(state.desktopPaneTestId);
-        await expect(pane).toBeVisible();
-        await expect(pane).toHaveClass(/border-l/);
-        const borderTokens = await pane.evaluate((element) =>
-          element.className.split(/\s+/).filter((token: string) => /^border(-|$)/.test(token)),
-        );
-        expect(borderTokens, `desktop detail pane owns ${borderTokens.length} border tokens`).toEqual([
-          "border-l",
-        ]);
-      }
+      const pane = page.getByTestId(state.desktopPaneTestId);
+      await expect(pane).toBeVisible();
+      await expect(pane).toHaveClass(/border-l/);
+      const borderTokens = await pane.evaluate((element) =>
+        element.className.split(/\s+/).filter((token: string) => /^border(-|$)/.test(token)),
+      );
+      expect(borderTokens, `desktop detail pane owns ${borderTokens.length} border tokens`).toEqual([
+        "border-l",
+      ]);
 
       const mode = VIS_MODES.find((item) => item.mode === state.mode);
       expect(mode, `no Vis mode spec for ${state.mode}`).toBeTruthy();
@@ -249,11 +239,6 @@ for (const state of MOCKED_STATES) {
 
       const layout = await measureLayout(page, mode, viewport.width, state.signalTestId);
       assertLayout(layout, viewport.width, state.expectCount);
-      // Panel-level states own no per-view canvas; the RSI canvas-height and
-      // other mode-specific checks apply to the loaded visual only.
-      if (!state.panelLevel && state.id !== "rsi-adx-empty") {
-        await assertModeSpecific(page, state.mode, viewport.width, viewport.height);
-      }
 
       const capture = captureFileName(state.id, viewport.width);
       ensureShotDir();

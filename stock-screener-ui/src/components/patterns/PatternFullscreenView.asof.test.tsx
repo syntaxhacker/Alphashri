@@ -11,6 +11,11 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { PatternFullscreenView } from "./PatternFullscreenView";
 
+vi.mock("@/api/levels", () => ({
+  fetchLevelBook: vi.fn(async () => null),
+  fetchWeek52Range: vi.fn(async () => null),
+}));
+
 vi.mock("./PatternTradingViewChart", () => ({
   PatternTradingViewChart: () => <div data-testid="patterns-tv-chart" />,
 }));
@@ -88,6 +93,23 @@ describe("PatternFullscreenView as-of replay", () => {
     expect(banner).toHaveTextContent("Viewing as of 2026-09-30 14:30");
   });
 
+  test("forwards appliedAsOf so a pending replay shows the loading form", () => {
+    render(() =>       <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={[]}
+        asOf="2026-09-30T14:30"
+        appliedAsOf="2026-09-01T09:15"
+        fromDate={null}
+        loading
+        onAsOfChange={vi.fn()}
+      />);
+    const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
+    expect(banner).toHaveTextContent("Loading as-of 2026-09-30 14:30");
+    expect(banner).not.toHaveTextContent("Viewing as of");
+  });
+
   test("changing the To input reports (asOf, fromDate)", () => {
     const onAsOfChange = vi.fn();
     render(() =>       <PatternFullscreenView
@@ -102,6 +124,7 @@ describe("PatternFullscreenView as-of replay", () => {
     fireEvent.input(screen.getByTestId("patterns-fullscreen-asof-to"), {
       target: { value: "2026-09-30T14:30" },
     });
+    fireEvent.blur(screen.getByTestId("patterns-fullscreen-asof-to"));
     expect(onAsOfChange).toHaveBeenCalledWith("2026-09-30T14:30", "2026-06-01T09:15");
   });
 
@@ -119,6 +142,7 @@ describe("PatternFullscreenView as-of replay", () => {
     fireEvent.input(screen.getByTestId("patterns-fullscreen-asof-from"), {
       target: { value: "2026-06-01T09:15" },
     });
+    fireEvent.blur(screen.getByTestId("patterns-fullscreen-asof-from"));
     expect(onAsOfChange).toHaveBeenCalledWith("2026-09-30T14:30", "2026-06-01T09:15");
   });
 });

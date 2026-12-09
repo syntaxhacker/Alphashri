@@ -71,6 +71,15 @@ describe("SRZoneSummary", () => {
     ]);
   });
 
+  test("omits the touch phrase when touches are unknown, keeping the band and recency", () => {
+    expect(srZoneSummaryText(zone({ touches: null, bars_since_touch: 3 }))).toBe(
+      "Support: ₹99.00 to ₹101.00, last touched 3 bars ago",
+    );
+    expect(srZoneSummaryText(zone({ touches: null }))).toBe(
+      "Support: ₹99.00 to ₹101.00",
+    );
+  });
+
   test("non-finite or non-numeric recency is omitted", () => {
     expect(srZoneSummaryText(zone({ bars_since_touch: NaN }))).toBe(
       "Support: ₹99.00 to ₹101.00, 3 touches",

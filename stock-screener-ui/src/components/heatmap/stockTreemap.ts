@@ -1,13 +1,7 @@
 import { typeSize } from "@/ui";
 import type { HeatmapStock } from "../../api/heatmap";
-import {
-  TOOLTIP_DARK_BG,
-  TOOLTIP_LIGHT_BG,
-  TOOLTIP_DARK_BORDER,
-  TOOLTIP_LIGHT_BORDER,
-  TOOLTIP_DARK_TEXT,
-  TOOLTIP_LIGHT_TEXT,
-} from "../../config/colors";
+import { hasLogo, logoUrl } from "@/config/logos";
+import { TOOLTIP_BG, TOOLTIP_BORDER, TOOLTIP_TEXT } from "../../config/colors";
 import {
   METRICS,
   formatMarketCap,
@@ -167,6 +161,7 @@ export function buildStockTreemapOption(
       // The canvas override recolours with this exact value, never by array
       // index: metric mode can drop rows, which would otherwise shift colours.
       metricNumeric: mv,
+      logoid: (stock as { logoid?: string | null }).logoid,
       label: { color: textColor },
       itemStyle: { color },
     }];
@@ -178,45 +173,80 @@ export function buildStockTreemapOption(
   // two callers leave the flag off and get byte-identical output.
   if (style.sortTilesByValueDesc) data.sort((a, b) => b.value - a.value);
 
-  const tooltipBg = isDark ? TOOLTIP_DARK_BG : TOOLTIP_LIGHT_BG;
-  const tooltipBorder = isDark ? TOOLTIP_DARK_BORDER : TOOLTIP_LIGHT_BORDER;
-  const tooltipText = isDark ? TOOLTIP_DARK_TEXT : TOOLTIP_LIGHT_TEXT;
+  // Stored local logos: only the largest 24 tiles by area ever carry a visible
+  // tile logo, so a 3,600-tile map makes at most 24 logo requests for its body.
+  // The logo URL is stored on the datum (not the tooltip) so the chart can
+  // render it through ECharts rich text without touching private APIs.
+  const topLogoIndices = data
+    .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
+    .filter((entry) => hasLogo(entry.logoid))
+    .sort((a, b) => b.value - a.value || a.index - b.index)
+    .slice(0, 24)
+    .map((entry) => entry.index);
+  for (const index of topLogoIndices) {
+    const tile = data[index] as Record<string, unknown>;
+    const url = logoUrl(String(tile.logoid));
+    tile.logoUrl = url;
+    // Keep logo URL on datum only; do not inject rich text into the label so the
+    // name/metric stay centered in the tile. Tooltip still renders the logo.
+  }
+
+  // The canvas stays dark in both app themes; only the tile borders follow `isDark`.
+  const tooltipBg = TOOLTIP_BG;
+  const tooltipBorder = TOOLTIP_BORDER;
+  const tooltipText = TOOLTIP_TEXT;
   const borderColor = isDark ? style.borderDark : style.borderLight;
 
   return {
     tooltip: {
       trigger: "item" as const,
+      confine: true,
       backgroundColor: tooltipBg,
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText },
       formatter: (params: { data?: Record<string, unknown> }) => {
         const d = params.data;
-        if (!d) return "";
+        // Hovering empty treemap space yields an empty datum — never render
+        // "undefined" fields into the tooltip.
+        if (!d || typeof d.name !== "string" || !d.name) return "";
+        const logoHtml = hasLogo(d.logoid)
+          ? `<img src="${logoUrl(String(d.logoid))}" width="24" height="24" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:6px;border-radius:4px" alt="" />`
+          : `<span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;margin-right:6px;border-radius:4px;background:rgba(127,127,127,0.18);font-weight:700">${String(
+              (typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name) || "",
+            )
+              .trim()
+              .charAt(0)
+              .toUpperCase()}</span>`;
         const lines = [
-          `<div style="font-weight:bold;font-size:${typeSize("label")}px;color:${tooltipText}">${d.name}</div>`,
-          `<div style="color:${tooltipText};font-size:${typeSize("micro")}px;opacity:0.8">${d.nameFull}</div>`,
-          `<div style="margin-top:8px">`,
-          `  <div style="color:${tooltipText}">${d.metricLabel}: <b>${d.metricValue}</b></div>`,
+          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${logoHtml}${d.name}</div>`,
         ];
+        // Parent (sector) nodes don't carry per-stock metrics; show stock count only.
+        if (d.sectorParent) {
+          lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${Number(d.stockCount ?? 0)} stocks</div>`);
+          return lines.join("\n");
+        }
+        lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${d.nameFull}</div>`);
+        lines.push(`<div style="margin-top:8px">`);
+        lines.push(`  <div>${d.metricLabel}: <b>${d.metricValue}</b></div>`);
         if (sizeByMetric) {
           lines.push(
-            `  <div style="color:${tooltipText}">Tile size: <b>|${activeMetric.label}|</b></div>`,
+            `  <div>Tile size: <b>|${activeMetric.label}|</b></div>`,
           );
         }
         if (d.pe != null && Number(d.pe) > 0) {
-          lines.push(`  <div style="color:${tooltipText}">P/E: <b>${d.pe}</b></div>`);
+          lines.push(`  <div>P/E: <b>${d.pe}</b></div>`);
         }
         if (d.mcap != null && Number(d.mcap) > 0) {
-          lines.push(`  <div style="color:${tooltipText}">MCap: <b>${formatMarketCap(Number(d.mcap))}</b></div>`);
+          lines.push(`  <div>MCap: <b>${formatMarketCap(Number(d.mcap))}</b></div>`);
         }
         if (d.gap52 != null && d.gap52 !== "") {
-          lines.push(`  <div style="color:${tooltipText}">52W Gap: <b>${Number(d.gap52).toFixed(2)}%</b></div>`);
+          lines.push(`  <div>52W Gap: <b>${Number(d.gap52).toFixed(2)}%</b></div>`);
         }
         if (d.score != null && d.score !== "") {
-          lines.push(`  <div style="color:${tooltipText}">Score: <b>${d.score}</b></div>`);
+          lines.push(`  <div>Score: <b>${d.score}</b></div>`);
         }
         if (d.price != null && Number.isFinite(Number(d.price)) && Number(d.price) > 0) {
-          lines.push(`  <div style="color:${tooltipText}">Price: <b>₹${Number(d.price).toFixed(2)}</b></div>`);
+          lines.push(`  <div>Price: <b>₹${Number(d.price).toFixed(2)}</b></div>`);
         }
         if (d.change != null && d.change !== "" && Number.isFinite(Number(d.change))) {
           const ch = Number(d.change);
@@ -226,7 +256,7 @@ export function buildStockTreemapOption(
           );
         }
         if (d.sector) {
-          lines.push(`  <div style="color:${tooltipText}">Sector: ${d.sector}</div>`);
+          lines.push(`  <div>Sector: ${d.sector}</div>`);
         }
         lines.push(`</div>`);
         return lines.join("\n");
@@ -245,8 +275,11 @@ export function buildStockTreemapOption(
         squareRatio: 1,
         label: {
           show: true,
-          formatter: (params: { name?: string; data?: { metricValue?: string } }) =>
-            `${params.name}\n${params.data?.metricValue ?? ""}`,
+          position: "inside",
+          formatter: (params: { name?: string; data?: Record<string, unknown> }) => {
+            const datum = params.data ?? {};
+            return `${params.name}\n${datum.metricValue ?? ""}`;
+          },
           ...style.label,
         },
         breadcrumb: { show: false },

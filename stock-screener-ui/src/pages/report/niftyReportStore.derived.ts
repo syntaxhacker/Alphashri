@@ -1,5 +1,6 @@
 import { createMemo } from "solid-js";
 
+import { sessionDateKey } from "@/utils/chart/time";
 import type { NiftyReport, NiftyTape } from "@/types/niftyReport";
 import type { WallsPayload } from "@/api/reportNifty";
 import type { MarketAlert } from "@/components/notifications/MarketAlertCard";
@@ -17,7 +18,7 @@ import { paperToPnlLeg } from "./niftyPositions";
 import type { NiftyPnlPosition } from "./niftyPnlAttribution";
 import type { PreMovePoint } from "./niftyPreMoveHistory";
 import type { PreMoveScore } from "./niftyPreMove";
-import { scorePreMove, seedPreMoveHistory } from "./niftyPreMove";
+import { scorePreMove, scorePreMoveDown, seedPreMoveHistory } from "./niftyPreMove";
 import { buildPressure } from "./niftyPressure";
 import { buildReplaySegments, countReplayHoles, toReplayReasons } from "./NiftyReplayBar";
 import type { ReplayReason } from "./NiftyReplayBar";
@@ -226,6 +227,15 @@ export function createDerived(s: StoreState) {
     }),
   );
 
+  const preMoveDown = createMemo<PreMoveScore>(() =>
+    scorePreMoveDown({
+      points: scorePoints(),
+      rows: tapeRows(),
+      pressure: pressure(),
+      regime: report()?.regime ?? null,
+    }),
+  );
+
   const preMoveHistory = createMemo<PreMovePoint[]>(() => {
     if (mode() === "live") return livePreMoveHistory();
     return seedPreMoveHistory(scorePoints().slice(-REPLAY_PREMOVE_TAIL)).slice(-REPLAY_PREMOVE_KEEP);
@@ -325,7 +335,15 @@ export function createDerived(s: StoreState) {
 
   const alertsSessionKey = createMemo(() => {
     const label = replayFrameLabel();
-    return label ? `${symbol()}:${contextKey()}@${label}` : `${symbol()}:${contextKey()}`;
+    const suffix = label ? `@${label}` : "";
+    if (mode() === "eod") return `${symbol()}:${contextKey()}${suffix}`;
+    // Live keys are dateless in `contextKey`, so a fresh day would restore
+    // yesterday's persisted OI trail. Date the key by the IST wall clock
+    // (not the report date, which is the previous session pre-market);
+    // reading `nowMs()` flips it at IST midnight in an open SPA.
+    const istDate = sessionDateKey(new Date(nowMs()).toISOString());
+    if (!istDate) return `${symbol()}:${contextKey()}${suffix}`;
+    return `${symbol()}:live:${istDate}:${expiry()}${suffix}`;
   });
 
   const alertTrail = createMemo<MarketAlert[]>(() => oiAlertsHandle()?.trail() ?? []);
@@ -373,6 +391,7 @@ export function createDerived(s: StoreState) {
     replayCutMs,
     scorePoints,
     preMove,
+    preMoveDown,
     preMoveHistory,
     detectedBursts,
     sessionContext,

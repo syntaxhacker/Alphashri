@@ -6,9 +6,9 @@ Scope: `src/ui/**` and `src/components/common/**` component modules (99 files).
 
 ## Story catalog
 
-- Story files scanned: **95** (95 centralized under `src/stories/` — design-system + components, 0 co-located).
-- Story entries parsed from `export const …`: **398**.
-- Distinct exported component names imported by those stories: **154**.
+- Story files scanned: **272** (272 centralized under `src/stories/` — design-system + components, 0 co-located).
+- Story entries parsed from `export const …`: **1033**.
+- Distinct exported component names imported by those stories: **163**.
 - A module is marked "yes" in the Story column only when a story imports one of its **actual exported names**, resolved through `@/ui` re-exports and relative co-located imports. Filename string matches are no longer used.
 
 **Scope of the claim:** this is a primitive-level design-system catalog (tokens, layout/input/feedback primitives and a handful of shared widgets). It is **not** a claim that all 99 audited modules are tested or visually reviewed. "Story: yes" means a story imports and renders that export, nothing more.
@@ -26,7 +26,7 @@ Scope: `src/ui/**` and `src/components/common/**` component modules (99 files).
 
 ## Status
 
-- Audited modules exercised by a story: **88/99**
+- Audited modules exercised by a story: **93/99**
 - Modules with a co-located test: **99/99**
 - Violations: **0**
 
@@ -39,26 +39,26 @@ No rule violations.
 | `components/common/AnimatedValue.tsx` | yes | `AnimatedValue` | yes | 0 | 0 |
 | `components/common/BadgeComponents.tsx` | yes | `ExitReasonBadge`, `SideBadge`, `StatusBadge`, `TradingModeBadge` | yes | 0 | 0 |
 | `components/common/BrokerAuthNotice.tsx` | yes | `BrokerAuthNotice` | yes | 0 | 0 |
-| `components/common/ChartDockOutlet.tsx` | — | — | yes | 0 | 0 |
-| `components/common/ChartErrorBoundary.tsx` | — | — | yes | 0 | 0 |
-| `components/common/charts/MiniLineChart.tsx` | yes | `MiniLineChart` | yes | 0 | 0 |
-| `components/common/ColumnPicker.tsx` | — | — | yes | 0 | 0 |
+| `components/common/ChartDockOutlet.tsx` | yes | `ChartDockOutlet` | yes | 0 | 0 |
+| `components/common/ChartErrorBoundary.tsx` | yes | `ChartErrorBoundary` | yes | 0 | 0 |
+| `components/common/charts/MiniLineChart.tsx` | yes | `MiniLineChart`, `scaleValue`, `seriesBounds` | yes | 0 | 0 |
+| `components/common/ColumnPicker.tsx` | yes | `ColumnPicker` | yes | 0 | 0 |
 | `components/common/compact.tsx` | yes | `CompactPage`, `CompactPanel`, `CompactStat`, `CompactStatGrid` | yes | 0 | 0 |
-| `components/common/CorrelationHeatmap.tsx` | — | — | yes | 0 | 0 |
-| `components/common/EChart.tsx` | — | — | yes | 0 | 0 |
+| `components/common/CorrelationHeatmap.tsx` | yes | `CorrelationHeatmap` | yes | 0 | 0 |
+| `components/common/EChart.tsx` | yes | `EChart` | yes | 0 | 0 |
 | `components/common/ErrorBoundary.tsx` | yes | `ErrorBoundary` | yes | 0 | 0 |
-| `components/common/FilterStatusRow.tsx` | yes | `FILTER_STATUS_CLEAR_ALL_LABEL`, `FILTER_STATUS_ROW_ARIA_LABEL`, `FILTER_STATUS_ROW_HEIGHT_CLASS`, `FilterStatusRow` | yes | 0 | 0 |
-| `components/common/Icons.tsx` | yes | `Icon`, `IconActivity`, `IconAlertCircle`, `IconAlertTriangle`, `IconArrowDown`, `IconArrowUp`, `IconChartCandle`, `IconChartLine`, `IconCheck`, `IconChevronRight`, `IconDatabaseOff`, `IconExternalLink`, `IconMoon`, `IconSearch`, `IconSettings` | yes | 0 | 0 |
+| `components/common/FilterStatusRow.tsx` | yes | `FILTER_STATUS_CLEAR_ALL_LABEL`, `FILTER_STATUS_ROW_ARIA_LABEL`, `FilterStatusRow` | yes | 0 | 0 |
+| `components/common/Icons.tsx` | yes | `Icon`, `IconActivity`, `IconAlertCircle`, `IconAlertTriangle`, `IconArrowDown`, `IconArrowUp`, `IconBuildingFactory`, `IconChartArea`, `IconChartCandle`, `IconChartDots`, `IconChartLine`, `IconCheck`, `IconChevronRight`, `IconDatabaseOff`, `IconExternalLink`, `IconMoon`, `IconNews`, `IconSearch`, `IconSettings` | yes | 0 | 0 |
 | `components/common/KeyValue.tsx` | yes | `Delta`, `KeyValue`, `KeyValueGrid`, `KeyValuePair` | yes | 0 | 0 |
 | `components/common/MembersDrawer.tsx` | yes | `MembersDrawer` | yes | 0 | 0 |
-| `components/common/PanelModal.tsx` | — | — | yes | 0 | 0 |
+| `components/common/PanelModal.tsx` | yes | `PanelModal` | yes | 0 | 0 |
 | `components/common/PnlText.tsx` | yes | `PnlBadge`, `PnlText` | yes | 0 | 0 |
 | `components/common/preview/ExpandedPanel.tsx` | yes | `ExpandedPanel` | yes | 0 | 0 |
 | `components/common/preview/HoverPreview.tsx` | yes | `HoverPreview` | yes | 0 | 0 |
 | `components/common/PreviewChartProvider.tsx` | — | — | yes | 0 | 0 |
 | `components/common/RangeInput.tsx` | yes | `RangeInput` | yes | 0 | 0 |
 | `components/common/SectionHeader.tsx` | yes | `SectionHeader` | yes | 0 | 0 |
-| `components/common/Sparkline.tsx` | yes | `Sparkline` | yes | 0 | 0 |
+| `components/common/Sparkline.tsx` | — | — | yes | 0 | 0 |
 | `components/common/states.tsx` | yes | `EmptyCompact`, `EmptyState`, `ErrorAlert`, `InlineLoader` | yes | 0 | 0 |
 | `components/common/SymbolAutocomplete.tsx` | — | — | yes | 0 | 0 |
 | `components/common/SymbolDockProvider.tsx` | — | — | yes | 0 | 0 |
@@ -68,7 +68,7 @@ No rule violations.
 | `components/common/TableEmptyState.tsx` | yes | `TableEmptyState` | yes | 0 | 0 |
 | `components/common/TableLoadingState.tsx` | yes | `TableLoadingState` | yes | 0 | 0 |
 | `components/common/TanStackTable.tsx` | yes | `TABLE_METRICS`, `TanStackTable` | yes | 0 | 0 |
-| `components/common/TradeStatsGrid.tsx` | yes | `TradeStatsGrid`, `computeTradeStats`, `formatCurrencySigned` | yes | 0 | 0 |
+| `components/common/TradeStatsGrid.tsx` | yes | `TradeStatsGrid`, `computeTradeStats` | yes | 0 | 0 |
 | `components/common/TradingDatePicker.tsx` | yes | `TradingDatePicker` | yes | 0 | 0 |
 | `ui/data-display/Accordion.tsx` | yes | `Accordion`, `AccordionControl`, `AccordionItem`, `AccordionPanel` | yes | 0 | 0 |
 | `ui/data-display/Menu.tsx` | yes | `Menu`, `MenuDropdown`, `MenuItem`, `MenuTarget` | yes | 0 | 0 |

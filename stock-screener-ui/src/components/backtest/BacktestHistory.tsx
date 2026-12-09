@@ -20,8 +20,8 @@ import {
   setSelectedVariationId,
   getBacktestState,
 } from "../../state/backtest";
-import { TanStackTable } from "../paper-trading/TanStackTable";
-import type { TableColumnDef } from "../paper-trading/TanStackTable";
+import { TanStackTable } from "../common/TanStackTable";
+import type { TableColumnDef } from "../common/TanStackTable";
 import { InlineLoader, EmptyState } from "../common/states";
 import { getPnLTextColor } from "../../utils/ui-helpers";
 import * as palette from "@/ui/palette";
@@ -212,6 +212,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
               variant="subtle"
               color="error"
               onClick={() => handleDelete(item.id)}
+              aria-label={`Delete ${item.strategy_name} backtest result`}
               data-testid={`history-delete-btn-${item.id}`}
             >
               <IconTrash size={16} />
@@ -302,6 +303,8 @@ export function BacktestHistory(props: BacktestHistoryProps) {
             </Group>
           </div>
           <TanStackTable<BacktestHistoryItem>
+            metricsPreset="paper"
+            remountChangedRows
             data={history()}
             columns={columns()}
             dataTestId="history-table"

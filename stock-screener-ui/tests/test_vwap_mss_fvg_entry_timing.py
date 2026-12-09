@@ -14,6 +14,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import entry_timing as E  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 BULL = {"idx": 2, "dir": "bull", "top": 100.0, "bottom": 99.5}
 BEAR = {"idx": 2, "dir": "bear", "top": 101.0, "bottom": 100.5}

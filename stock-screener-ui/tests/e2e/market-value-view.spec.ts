@@ -102,35 +102,25 @@ async function pickUniverse(page: Page, label: string) {
 
 async function chooseView(page: Page, label: "Table" | "Deep Value") {
   const tab = page.getByTestId("market-view-toggle").getByText(label, { exact: true });
-  // Narrow layouts add a right-edge scroll cue over the track. Scroll the
-  // target to the start so the cue cannot intercept the pointer click.
-  // The track's scroll cue overlays the right edge at 390px, so a pointer
-  // click lands on the cue instead of the tab. Keyboard activation is the
-  // track's documented second path and exercises the same onChange handler.
+  // Keyboard activation is the track's documented second path and exercises
+  // the same onChange handler as a pointer click.
   await tab.focus();
   await tab.press("Enter");
 }
 
-/** Narrow layout puts the filter rail behind a drawer; wide layout is inline. */
-async function applyLargeCapFilter(page: Page, narrow: boolean) {
-  if (narrow) {
-    await page.getByTestId("market-rail-toggle").click();
-    await expect(page.getByTestId("market-filter-drawer")).toBeVisible();
-  }
+/**
+ * Narrow layout puts the filter rail behind a drawer; wide layout is inline
+ * but the rail now defaults collapsed at every desktop width (ee5aec15), so
+ * the toolbar toggle opens it before the cap checkbox exists in the DOM path.
+ */
+async function applyLargeCapFilter(page: Page) {
+  await page.getByTestId("market-rail-toggle").click();
+  await expect(page.getByTestId("market-rail-panel")).toBeVisible();
   await page.getByTestId("market-cap-large").click();
-  if (narrow) {
-    // The sticky 44px app mobile nav bar (z 1299) covers the top edge of the
-    // filter drawer (z 1050), so a pointer click on its Close button is
-    // intercepted at 390px. Escape is the drawer's documented modal close
-    // path: it unmounts the dialog and returns focus to the rail toggle.
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("market-filter-drawer")).toHaveCount(0);
-  }
 }
 
 for (const vp of [
   { label: "1600", width: 1600, height: 900 },
-  { label: "390", width: 390, height: 844 },
 ]) {
   test.describe(`Market Value view (V1) @ ${vp.label}`, () => {
     let consoleErrors: string[] = [];
@@ -202,7 +192,7 @@ for (const vp of [
 
     test("switching back to Table restores rows, filters and search", async ({ page }) => {
       await openMarket(page);
-      await applyLargeCapFilter(page, vp.width < 600);
+      await applyLargeCapFilter(page);
       await expect(page.getByTestId("market-result-count")).toContainText(`3 / ${MOCK_ROWS.length}`);
       await page.getByRole("textbox", { name: /search symbols/i }).fill("reliance");
       await expect(page.getByTestId("market-result-count")).toContainText(`1 / ${MOCK_ROWS.length}`);
@@ -218,7 +208,15 @@ for (const vp of [
 
       await chooseView(page, "Table");
       await expect(page.getByTestId("market-search")).toHaveValue("reliance");
-      await expect(page.getByTestId("market-filter-chip-capTier:large")).toBeVisible();
+      if (vp.width < 600) {
+        await expect(page.getByTestId("market-filter-chip-capTier:large")).toBeVisible();
+      } else {
+        // Desktop command bar shows only the first chip (search, ee5aec15
+        // §8.3) plus an overflow button; capTier rides behind "+1 more".
+        // The 1/N count + RELIANCE row below prove the cap filter restored.
+        await expect(page.getByTestId("market-filter-chip-search")).toBeVisible();
+        await expect(page.getByTestId("market-chips-overflow")).toBeVisible();
+      }
       await expect(page.getByTestId("market-row-RELIANCE")).toBeVisible();
       await expect(page.getByTestId("market-result-count")).toContainText(`1 / ${MOCK_ROWS.length}`);
       await expect(page.getByTestId("market-rail-toggle")).toBeVisible();

@@ -1,7 +1,7 @@
 {
   "feature": "market-vis",
   "route": "/screener?view=vis",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
@@ -29,12 +29,12 @@
     "market-vis-panel-error-390.png": "511ccffe1d8c91dc93ddd5f121b569516756b586b67f711d14b1a76decd70b12",
     "market-vis-panel-loading-1600.png": "095fb566e6f9fe71c4e4e4ac91e219e0f1cbd93b59c541d0bf2b21a41ececfb6",
     "market-vis-panel-loading-390.png": "b05df1d413356f0eb3a3555ea7c8c403aad068865b42d35c4483309e8c8f9b73",
-    "market-vis-range52-1600.png": "06d5abe59699764d27021c5b095622e24d52f0e3dd2112eed1aa6059f6e6b35b",
-    "market-vis-range52-390.png": "a949a4b0cf21aeb3115d239092ec25a359d1a57adffae48eadcca3a4a1d95aeb",
+    "market-vis-range52-1600.png": "c293335c8168c7f69e54b003cd7c380b477a18432c5daf4eff15e9b153ec590c",
+    "market-vis-range52-390.png": "92b52f1782ceade5966ff08f6f90b3953574204722acdfaaa8e3a7254e4dd1fb",
     "market-vis-range52-empty-1600.png": "d37588774014ced03242837df2f8348c3a645cbfa5c66e65a4f97dfd037789e6",
     "market-vis-range52-empty-390.png": "f3d90126f7549dffada94a7df8b247647355b837c959aefa79418447e004899f",
-    "market-vis-range52-within5-1600.png": "ff31118c83dad3b408cb0b15daf57593440d0ceca6fd4a385eaeeb5c492cb76b",
-    "market-vis-range52-within5-390.png": "8cc15723d7bc78bb6765b9138cbe70f78c1dec4128db29d5833750e405c82cd8",
+    "market-vis-range52-within5-1600.png": "ae641f582e101493024bb190a2e71f5aec23b5f1f70579a0ce3aa651984531e4",
+    "market-vis-range52-within5-390.png": "fe2ea6b51de7fbf3e271c1ff90782e737fffd288c64907c4e812e3b330c2c038",
     "market-vis-relvol-1600.png": "bb0f0e47206fc9080d01bb520297b5315841168f7dd96c367463a53a791bdc0e",
     "market-vis-relvol-390.png": "c2a2ea334a2458ebff28d86da8be68c4d89e6b6d0c8c41c3962991d9368644f0",
     "market-vis-relvol-empty-1600.png": "5f636eca5b6ccc53c302cdeaebd80572348a6bc143727b3ca32cfb58050e865c",
@@ -175,7 +175,7 @@
         "390": "market-vis-panel-error-390.png",
         "1600": "market-vis-panel-error-1600.png"
       },
-      "covers": "Panel-level skeleton/error while the snapshot request is stalled/failing — the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI × ADX, Sector 52W, Sector × period, 52W range, Trend, Relative volume).",
+      "covers": "Panel-level skeleton/error while the snapshot request is stalled/failing \u2014 the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI \u00d7 ADX, Sector 52W, Sector \u00d7 period, 52W range, Trend, Relative volume).",
       "mock": true,
       "primary": "market-error"
     },
@@ -185,7 +185,7 @@
         "390": "market-vis-panel-loading-390.png",
         "1600": "market-vis-panel-loading-1600.png"
       },
-      "covers": "Panel-level skeleton/error while the snapshot request is stalled/failing — the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI × ADX, Sector 52W, Sector × period, 52W range, Trend, Relative volume).",
+      "covers": "Panel-level skeleton/error while the snapshot request is stalled/failing \u2014 the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI \u00d7 ADX, Sector 52W, Sector \u00d7 period, 52W range, Trend, Relative volume).",
       "mock": true,
       "primary": "market-skeleton"
     },
@@ -245,7 +245,7 @@
         "390": "market-vis-relvol-ge2-390.png",
         "1600": "market-vis-relvol-ge2-1600.png"
       },
-      "covers": "Relative volume restricted to the 2× threshold chip.",
+      "covers": "Relative volume restricted to the 2\u00d7 threshold chip.",
       "mock": false,
       "primary": "relvol-list"
     },
@@ -431,5 +431,6 @@
     }
   ],
   "source": "mixed-live-and-route-mocks",
-  "configIsolated": true
+  "configIsolated": true,
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

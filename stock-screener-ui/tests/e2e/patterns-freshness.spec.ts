@@ -1,9 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import {
-  setupApiMocks,
-  loginAsTestUser,
-  mockDashboardResponse,
-} from "../mocks/apiResponses";
+import { setupApiMocks, loginAsTestUser } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
 /**
@@ -12,7 +8,7 @@ import { apiRoute } from "../mocks/routeHelper";
  * (−1.55% from 3484). The panel must render the chart's close unless the hit's
  * `close_bar_date` proves its bar is at least as recent as the chart's last bar.
  *
- * Fully mocked: the app-wide symbol dock is opened from a market-movers row
+ * Fully mocked: the app-wide symbol dock is opened from a Market table row
  * (the dock owned by the Patterns page has no refresh control). No
  * `waitForTimeout` — web-first assertions and `waitForResponse` only.
  */
@@ -96,37 +92,36 @@ test.describe("Pattern chart close freshness (KAYNES)", () => {
     await setupApiMocks(page);
     await loginAsTestUser(page);
 
-    // Market movers row for KAYNES — clicking it opens the app-wide symbol
+    // Market table row for KAYNES — clicking it opens the app-wide symbol
     // dock, which is the only dock wired with `onRefresh`.
-    await page.route(apiRoute("screener/dashboard"), async (route) => {
-      const sections = mockDashboardResponse.sections.map((section) => ({
-        ...section,
-        panels: section.panels.map((panel) =>
-          panel.id === "gainers"
-            ? {
-                ...panel,
-                total: panel.total + 1,
-                rows: [
-                  {
-                    symbol: "KAYNES",
-                    name: "Kaynes Technology",
-                    close: 3430,
-                    change: -1.55,
-                    logo: null,
-                    sub_label: "Rel vol",
-                    sub_value: "1.2x",
-                    spark: [100, 101, 99, 100],
-                  },
-                  ...panel.rows,
-                ],
-              }
-            : panel,
-        ),
-      }));
+    await page.route(apiRoute("market/snapshot"), async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ ...mockDashboardResponse, sections }),
+        body: JSON.stringify({
+          as_of: new Date().toISOString(),
+          universe: "nifty500",
+          total: 1,
+          update_mode: "streaming",
+          rows: [
+            {
+              symbol: "KAYNES",
+              name: "Kaynes Technology",
+              sector: "Electronics",
+              exchange: "NSE",
+              close: 3430,
+              change: -1.55,
+              relative_volume: 1.2,
+              market_cap_cr: 25000,
+              cap_tier: "mid",
+              rsi: 50,
+              adx: 20,
+              pos_52w: 0.5,
+              fno: false,
+              etf: false,
+            },
+          ],
+        }),
       });
     });
 
@@ -160,8 +155,8 @@ test.describe("Pattern chart close freshness (KAYNES)", () => {
   });
 
   async function openKaynesDock(page: Page) {
-    await page.goto("/screener?tab=market&view=movers");
-    const row = page.getByTestId("dashboard-row-gainers-KAYNES");
+    await page.goto("/screener?tab=market");
+    const row = page.getByTestId("market-row-KAYNES");
     await expect(row).toBeVisible({ timeout: 15000 });
     await row.click();
     await expect(page.getByTestId("symbol-dock")).toBeVisible({ timeout: 15000 });

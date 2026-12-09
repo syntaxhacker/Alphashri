@@ -11,12 +11,18 @@ import type {
   SRZone,
   TFSpec,
 } from "@/types/chartPatterns";
-import ChartView from "./ChartView";
+import ChartView, { levelBookFreshness } from "./ChartView";
 import { fetchSymbolChart, fetchTimeframes } from "@/api/chartPatterns";
+import { fetchLevelBook } from "@/api/levels";
 
 vi.mock("@/api/chartPatterns", () => ({
   fetchSymbolChart: vi.fn(),
   fetchTimeframes: vi.fn(),
+}));
+
+vi.mock("@/api/levels", () => ({
+  fetchLevelBook: vi.fn(async () => null),
+  fetchWeek52Range: vi.fn(async () => null),
 }));
 
 vi.mock("@/components/patterns/PatternTradingViewChart", () => ({
@@ -49,33 +55,46 @@ vi.mock("@/components/patterns/ChartTimeframeSelect", () => ({
 
 // PatternChartBody is still React and cannot mount under Solid. Stub it with
 // the same structure the assertions rely on (panel, list item, as-of banner,
-// empty state slot).
+// empty state slot). The banner mirrors the real body's applied-frame logic:
+// while a fetch is in flight for a different as-of it reads "Loading as-of",
+// and only the applied frame earns "Viewing as of".
 vi.mock("@/components/patterns/PatternChartBody", () => ({
-  PatternChartBody: (props: any) => (
-    <div
-      data-testid="patterns-fullscreen-body"
-      data-hits={(props.hits ?? []).length}
-      data-overlays={(props.overlays ?? []).length}
-      data-hit-source={props.hit?.source ?? ""}
-      data-timeframe={props.timeframe ?? "unset"}
-      data-indicators={props.indicators ? "ready" : "none"}
-      data-indicator-timeframe={props.indicators?.timeframe ?? "none"}
-      data-sr-zones={(props.srZones ?? []).length}
-    >
-      {props.asOf ? (
-        <div data-testid="patterns-fullscreen-asof-banner">as of {props.asOf}</div>
-      ) : null}
-      {props.hit ? (
-        <div data-testid="patterns-fullscreen-panel">
-          <div data-testid="patterns-fullscreen-list-item-0">
-            {props.hits?.[0]?.pattern_name ?? props.hit.pattern_name}
+  PatternChartBody: (props: any) => {
+    const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
+    const pending = () => props.loading === true && (props.asOf ?? "") !== (appliedAsOf() ?? "");
+    const labelFor = (v: any) => (typeof v === "string" && v !== "" ? v.replace("T", " ") : null);
+    const banner = () => {
+      const requested = labelFor(props.asOf);
+      if (pending()) return requested ? `Loading as-of ${requested}` : "Loading live";
+      const applied = appliedAsOf();
+      return applied ? `Viewing as of ${labelFor(applied)}` : null;
+    };
+    return (
+      <div
+        data-testid="patterns-fullscreen-body"
+        data-hits={(props.hits ?? []).length}
+        data-overlays={(props.overlays ?? []).length}
+        data-hit-source={props.hit?.source ?? ""}
+        data-timeframe={props.timeframe ?? "unset"}
+        data-indicators={props.indicators ? "ready" : "none"}
+        data-indicator-timeframe={props.indicators?.timeframe ?? "none"}
+        data-sr-zones={(props.srZones ?? []).length}
+        data-loading={props.loading ? "true" : "false"}
+        data-applied-asof={appliedAsOf() ?? ""}
+      >
+        {banner() ? <div data-testid="patterns-fullscreen-asof-banner">{banner()}</div> : null}
+        {props.hit ? (
+          <div data-testid="patterns-fullscreen-panel">
+            <div data-testid="patterns-fullscreen-list-item-0">
+              {props.hits?.[0]?.pattern_name ?? props.hit.pattern_name}
+            </div>
           </div>
-        </div>
-      ) : (
-        props.emptyState
-      )}
-    </div>
-  ),
+        ) : (
+          props.emptyState
+        )}
+      </div>
+    );
+  },
 }));
 
 // PatternChartToolbar is Solid-compilable but renders @/ui Box (broken). Stub
@@ -254,6 +273,22 @@ describe("ChartView (pattern workspace)", () => {
     await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
   });
 
+  it("shows the LevelBook freshness chip for a live NSE chart", async () => {
+    vi.mocked(fetchLevelBook).mockResolvedValue({
+      schema_version: 1,
+      symbol: "TEST",
+      timeframe: "1D",
+      as_of: "2026-12-02",
+      spot: 112.6,
+      sources: ["session"],
+      levels: [],
+    });
+    renderPage();
+    const chip = await screen.findByTestId("chart-levels-freshness");
+    expect(chip).toHaveTextContent("Levels · 02 Dec");
+    expect(chip.getAttribute("title")).toContain("2026-12-02");
+  });
+
   it("opens the fullscreen chart from the header and closes it without refetching", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
@@ -270,6 +305,40 @@ describe("ChartView (pattern workspace)", () => {
 
     expect(screen.queryByTestId("patterns-fullscreen-modal")).toBeNull();
     expect(fetchSymbolChart).toHaveBeenCalledTimes(fetchCount);
+  });
+
+  it("fullscreen refresh refetches the chart and recomputes the LevelBook live", async () => {
+    vi.mocked(fetchLevelBook).mockResolvedValue({
+      schema_version: 1,
+      symbol: "TEST",
+      timeframe: "1D",
+      as_of: "2026-12-05",
+      spot: 112.6,
+      sources: ["session"],
+      levels: [],
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+    await waitFor(() => expect(fetchLevelBook).toHaveBeenCalledTimes(1));
+    vi.mocked(fetchLevelBook).mockClear();
+
+    fireEvent.click(screen.getByTestId("chart-expand"));
+    const modal = screen.getByTestId("patterns-fullscreen-modal");
+    fireEvent.click(within(modal).getByTestId("patterns-dock-refresh"));
+
+    await waitFor(() =>
+      expect(fetchLevelBook).toHaveBeenCalledWith(
+        "TEST",
+        "1D",
+        expect.objectContaining({ source: "live" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenLastCalledWith("TEST", "1D", {
+        detectPatterns: false,
+        refresh: true,
+      }),
+    );
   });
 
   it("loads stored hits first with detection off", async () => {
@@ -347,6 +416,48 @@ describe("ChartView (pattern workspace)", () => {
     });
     expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toBeInTheDocument();
     expect(screen.getByTestId("test-asof-input")).toBeInTheDocument();
+  });
+
+  it("labels the painted frame while a replay fetch is in flight, then promotes the applied as-of", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+    expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
+
+    const replay = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockImplementationOnce(() => replay.promise);
+    fireEvent.input(screen.getByTestId("test-asof-input"), {
+      target: { value: "2026-09-20T15:30" },
+    });
+
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", {
+        detectPatterns: true,
+        asOf: "2026-09-20T15:30",
+      }),
+    );
+    // The live candles are still painted, so the banner must not claim the
+    // requested historical frame yet.
+    const body = screen.getByTestId("patterns-fullscreen-body");
+    expect(body).toHaveAttribute("data-loading", "true");
+    expect(body).toHaveAttribute("data-applied-asof", "");
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
+      "Loading as-of 2026-09-20 15:30",
+    );
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).not.toHaveTextContent(
+      "Viewing as of",
+    );
+
+    replay.resolve(chartPayload());
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
+        "Viewing as of 2026-09-20 15:30",
+      ),
+    );
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute(
+      "data-applied-asof",
+      "2026-09-20T15:30",
+    );
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-loading", "false");
   });
 
   it("shows a SCAN badge when the selected stored hit carries source=scan", async () => {
@@ -1218,5 +1329,25 @@ describe("ChartView fullscreen shortcut", () => {
     const { unmount } = await renderLoadedPage();
     unmount();
     expect(() => fireEvent.keyDown(document, { key: "f" })).not.toThrow();
+  });
+});
+
+describe("levelBookFreshness", () => {
+  it("labels a session key without timezone math", () => {
+    expect(levelBookFreshness("2026-12-02", "2026-12-03")).toEqual({
+      key: "2026-12-02",
+      label: "02 Dec",
+      today: "2026-12-03",
+      stale: true,
+    });
+  });
+
+  it("is fresh on the current IST session", () => {
+    expect(levelBookFreshness("2026-12-03T00:00:00+05:30", "2026-12-03")?.stale).toBe(false);
+  });
+
+  it("rejects a missing or malformed as_of", () => {
+    expect(levelBookFreshness(null, "2026-12-03")).toBeNull();
+    expect(levelBookFreshness("not-a-date", "2026-12-03")).toBeNull();
   });
 });

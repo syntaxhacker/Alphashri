@@ -23,6 +23,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import forward_collect as fc  # noqa: E402
 from scripts.research.vwap_mss_fvg import oos_yf  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 BARS = ("o", "h", "l", "c", "vol", "ticks", "spread_pts")
 
@@ -84,6 +86,7 @@ def _as_of() -> str:
 # loader reuse / window
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_reuses_oos_yf_loader_by_import_and_fetches_one_recent_chunk(tmp_path):
     assert fc.chunk_windows is oos_yf.chunk_windows
     assert fc.frame_from_yahoo is oos_yf.frame_from_yahoo
@@ -101,6 +104,7 @@ def test_reuses_oos_yf_loader_by_import_and_fetches_one_recent_chunk(tmp_path):
     assert manifest["requested_window"]["chunk_windows"] == [["2026-11-24", "2026-12-01"]]
 
 
+@pytest.mark.slow
 def test_days_above_yahoo_ceiling_are_clamped_and_disclosed(tmp_path):
     frames = {"NQ=F": _raw_frame(_utc("2026-11-24T14:00:00Z"), [20000.0])}
     downloader, calls = _downloader_from(frames)
@@ -120,6 +124,7 @@ def test_days_above_yahoo_ceiling_are_clamped_and_disclosed(tmp_path):
 # append / dedupe / NaN spread / no fabrication
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_append_dedupes_by_timestamp_preserves_utc_and_nan_spread(tmp_path):
     old = _contract_frame(_utc("2026-11-24T14:00:00Z", "2026-11-24T14:01:00Z"), c=777.0)
     path = tmp_path / fc.data_file_name("NQ=F")
@@ -156,6 +161,7 @@ def test_append_dedupes_by_timestamp_preserves_utc_and_nan_spread(tmp_path):
     assert manifest["totals"]["new_rows"] == 2
 
 
+@pytest.mark.slow
 def test_spread_source_is_explicitly_not_observed(tmp_path):
     frames = {"NQ=F": _raw_frame(_utc("2026-11-24T14:00:00Z"), [20000.0])}
     downloader, _ = _downloader_from(frames)
@@ -169,6 +175,7 @@ def test_spread_source_is_explicitly_not_observed(tmp_path):
     assert "must be assumed" in manifest["spread_source"]
 
 
+@pytest.mark.slow
 def test_multiindex_symbol_columns_are_flattened_without_fabrication(tmp_path, monkeypatch):
     import yfinance as yf
 
@@ -215,6 +222,7 @@ def test_empty_payload_writes_no_file_and_states_zero_new_rows(tmp_path):
     assert manifest["written_files"] == []
 
 
+@pytest.mark.slow
 def test_error_and_429_write_nothing_and_record_explicit_status(tmp_path):
     old = _contract_frame(_utc("2026-11-24T14:00:00Z"))
     path = tmp_path / fc.data_file_name("NQ=F")
@@ -242,6 +250,7 @@ def test_error_and_429_write_nothing_and_record_explicit_status(tmp_path):
     assert manifest["written_files"] == []
 
 
+@pytest.mark.slow
 def test_manifest_schema_and_sha256_of_written_files(tmp_path):
     frames = {
         "NQ=F": _raw_frame(_utc("2026-11-24T14:00:00Z", "2026-11-24T14:01:00Z"), [20000.0, 20001.0]),
@@ -288,6 +297,7 @@ def _manifest_for(frames, tmp_path, as_of=_as_of()):
     )
 
 
+@pytest.mark.slow
 def test_w18_keys_and_gate_verdict_pass_only_on_real_rows(tmp_path):
     good = _manifest_for({"NQ=F": _raw_frame(_utc("2026-11-24T14:00:00Z"), [20000.0])}, tmp_path)
     payload = fc.w18_payload(good, artifact=str(tmp_path / "manifest.json"))
@@ -344,6 +354,7 @@ def test_ledger_append_flock_fsync_and_single_row(tmp_path, monkeypatch):
     assert ledger.read_text().count("| W18 |") == 1
 
 
+@pytest.mark.slow
 def test_overlapping_prior_oos_window_is_not_usable_evidence(tmp_path):
     manifest = _manifest_for(
         {

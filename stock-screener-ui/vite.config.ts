@@ -158,7 +158,12 @@ export default defineConfig(({ mode }) => {
       },
       proxy: {
         '/api': {
-          target: env.VITE_API_BASE_URL || 'http://localhost:8765',
+          target: env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
+          changeOrigin: true
+        },
+        '/ws': {
+          target: env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
+          ws: true,
           changeOrigin: true
         }
       }

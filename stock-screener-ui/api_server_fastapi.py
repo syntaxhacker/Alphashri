@@ -7,6 +7,7 @@ Run with: uvicorn api_server_fastapi:app --reload --port 8765
 """
 import sys
 import os
+import logging
 from pathlib import Path as PathlibPath
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -60,6 +61,7 @@ from api.news_routes import (
 )
 from api.news.news_poller import _init_news_modules
 from api.bots_api.bot_operations import bot_auto_recovery_task
+from api.orderflow.auto_start import orderflow_auto_start_task
 from trading import release_sync_watcher
 
 _news_available = False
@@ -156,12 +158,6 @@ def _is_market_hours() -> bool:
         return 8 <= hour <= 16
 
 
-from cache.week52 import (
-    load_52w_ranges as _load_52w_ranges_from_redis,
-    sanitize_bulk as _sanitize_52w_ranges_bulk,
-)
-
-
 async def chart_patterns_bootstrap_task():
     """Chart-patterns background bootstrap (CONTRACT.md §5).
 
@@ -240,7 +236,12 @@ async def watch_snapshot_task():
     """
     import os
 
-    interval = int(os.environ.get("WATCH_SNAPSHOT_INTERVAL_SEC", "60"))
+    try:
+        interval = int(os.environ.get("WATCH_SNAPSHOT_INTERVAL_SEC", "60"))
+    except (TypeError, ValueError):
+        interval = 60
+    # Floor clamp: a 0/negative interval would busy-loop the refresh.
+    interval = max(5, interval)
 
     first = True
     while True:
@@ -327,6 +328,57 @@ async def touch_recorder_task():
             await asyncio.sleep(1800)
         except asyncio.CancelledError:
             break
+
+
+def resource_sample(proc_status: str = "/proc/self/status", fd_dir: str = "/proc/self/fd") -> dict:
+    """Current RSS (MB), thread count and open fd count for the API process.
+
+    Pure read of /proc so it is safe to call from the event loop; a missing
+    entry is reported as 0 instead of raising.
+    """
+    rss_kb = threads = fds = 0
+    try:
+        with open(proc_status) as fh:
+            for line in fh:
+                if line.startswith("VmRSS:"):
+                    rss_kb = int(line.split()[1])
+                elif line.startswith("Threads:"):
+                    threads = int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        fds = len(os.listdir(fd_dir))
+    except OSError:
+        pass
+    return {"rss_mb": round(rss_kb / 1024, 1), "threads": threads, "fds": fds}
+
+
+async def resource_monitor_task():
+    """Log RSS/threads/fds periodically so an overnight death is diagnosable.
+
+    An OOM kill leaves nothing in the app log; the last sample before it is the
+    only in-process evidence of growth. Disable with RESOURCE_LOG_INTERVAL_SEC=0.
+    """
+    import os
+
+    try:
+        interval = int(os.environ.get("RESOURCE_LOG_INTERVAL_SEC", "300"))
+    except (TypeError, ValueError):
+        interval = 300
+    if interval <= 0 or _ci_mode():
+        return
+    while True:
+        try:
+            sample = resource_sample()
+            print(
+                f"[resources] rss_mb={sample['rss_mb']} "
+                f"threads={sample['threads']} fds={sample['fds']}"
+            )
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(interval)
 
 
 async def db_backup_task():
@@ -554,7 +606,9 @@ async def lifespan(app: FastAPI):
     _sensex_futures_task = None
     _options_recorder_task = None
     _tick_tape_task = None
-    _event_radar_task = None
+    _orderflow_auto_task = None
+    _fyers_refresh_task = None
+    _resource_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -593,6 +647,13 @@ async def lifespan(app: FastAPI):
             else:
                 print("⚠️ Redis unavailable — caching disabled")
         _load_instruments()
+        try:
+            from api.fyers_refresh import ensure_fyers_access_token
+
+            ensure_fyers_access_token()
+            print("✅ Fyers access token ensured")
+        except Exception as e:
+            print(f"⚠️ Fyers token ensure failed: {e}")
         import traceback
         try:
             # Auto-create price_surge_events table (may not exist yet on fresh databases)
@@ -715,9 +776,30 @@ async def lifespan(app: FastAPI):
                 print(f"⚠️ Nifty OI stream failed: {e}")
                 _nifty_oi_task = None
 
-            # --- Event Radar ---
-            from api.event_radar.poller import event_radar_poller
-            _event_radar_task = _spawn_task("Event radar poller", event_radar_poller, started="📅 Event radar poller started (calendar + tripwire)")
+            # --- Order flow auto-start (market hours) ---
+            _orderflow_auto_task = _spawn_task(
+                "Order flow auto-start",
+                orderflow_auto_start_task,
+                started="⏰ Order flow auto-start task started",
+                failed="⚠️ Order flow auto-start task failed: {e}",
+            )
+
+            # --- Fyers access-token refresh (every 5 min) ---
+            try:
+                from api.fyers_refresh import fyers_refresh_task
+
+                _fyers_refresh_task = asyncio.create_task(fyers_refresh_task())
+                print("🔄 Fyers refresh task started")
+            except Exception as e:
+                print(f"⚠️ Fyers refresh task failed: {e}")
+                _fyers_refresh_task = None
+
+            _resource_task = _spawn_task(
+                "Resource monitor",
+                resource_monitor_task,
+                started="📈 Resource monitor started",
+                failed="⚠️ Resource monitor failed: {e}",
+            )
     except Exception as e:
         import traceback
         print(f"❌ Startup failed: {e}")
@@ -751,15 +833,28 @@ async def lifespan(app: FastAPI):
         _dashboard_task.cancel()
     if _market_snapshot_task:
         _market_snapshot_task.cancel()
-    # Five tasks were started above but never cancelled. Cancel them and wait
+    # Four tasks were started above but never cancelled. Cancel them and wait
     # within a bounded budget so a stuck to_thread worker cannot hang shutdown.
     await _shutdown_cancel_and_wait(
-        _event_radar_task,
         _nifty_futures_task,
         _sensex_futures_task,
         _options_recorder_task,
         _tick_tape_task,
     )
+    if _orderflow_auto_task:
+        _orderflow_auto_task.cancel()
+        try:
+            await _orderflow_auto_task
+        except asyncio.CancelledError:  # pragma: no cover - cancellation is the point
+            pass
+    if _fyers_refresh_task:
+        _fyers_refresh_task.cancel()
+        try:
+            await _fyers_refresh_task
+        except asyncio.CancelledError:  # pragma: no cover
+            pass
+    if _resource_task:
+        _resource_task.cancel()
     if _touch_task:
         _touch_task.cancel()
     if _nifty_tape_task:
@@ -838,7 +933,6 @@ OPENAPI_TAGS = [
     {"name": "news-charts", "description": "News-linked chart annotations."},
     {"name": "value", "description": "Deep Value screener (India / USA / Global)."},
     {"name": "market", "description": "NSE market snapshot powering the one-page screener."},
-    {"name": "events", "description": "Event Radar: scheduled corporate catalysts and intraday tripwires."},
     {"name": "catalysts", "description": "Home Monitor: ranked scheduled and breaking market catalysts."},
     {"name": "sector", "description": "Sector rotation and sector-level analytics."},
     {"name": "rotation", "description": "Market rotation analytics."},
@@ -884,7 +978,61 @@ app = FastAPI(
     ],
     openapi_tags=OPENAPI_TAGS,
     lifespan=lifespan,
+    # FastAPI's native OTEL path calls OpenTelemetry's single-argument
+    # get_logger with three arguments when a logger provider is configured
+    # (the CI environment has one), 500ing every request. The app does not
+    # use FastAPI's native telemetry, so keep it off.
+    telemetry={"tracing": False, "metrics": False, "logs": False},
 )
+
+_server_logger = logging.getLogger(__name__)
+
+
+@app.exception_handler(HTTPException)
+async def _structured_http_exception_handler(request: Request, exc: HTTPException):
+    """Structured missing-credential errors; default shape for everything else.
+
+    ``api.upstox_token.get_upstox_token`` raises a plain-string 503. Routes
+    that call it directly (correlation, backtest, chart, ...) get the same
+    structured ``detail.code`` the options surfaces already return, so the UI
+    has one shape to render. Every other HTTPException keeps FastAPI's
+    default ``{"detail": ...}`` body byte-for-byte.
+    """
+    detail = exc.detail
+    if (
+        exc.status_code == 503
+        and isinstance(detail, str)
+        and "credential not configured" in detail.lower()
+    ):
+        _server_logger.warning(
+            "upstox credential not configured (structured 503 for %s)", request.url.path
+        )
+        detail = {
+            "code": "upstox_credential_missing",
+            "detail": "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
+        }
+    return JSONResponse(
+        status_code=exc.status_code, content={"detail": detail}, headers=exc.headers
+    )
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    """Catch-all: structured JSON 500 instead of Starlette's plain-text page.
+
+    Exception text is logged server-side only — it can carry internal paths,
+    upstream bodies and token-shaped strings.
+    """
+    _server_logger.exception("unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": {
+                "code": "internal_error",
+                "detail": "Internal server error. Retry shortly; if it persists, check the server log.",
+            }
+        },
+    )
 
 
 def _include_api(module_path: str, router_attr: str, label: str, msg: str | None = None) -> bool:
@@ -1295,44 +1443,6 @@ async def get_screener_data(
     return response
 
 
-@app.get("/api/52w-range", tags=["screener"], summary="52-week range for one symbol")
-async def get_52w_range(symbol: str = Query(...)):
-    """Get 52-week high/low for one symbol from the bulk range cache.
-
-    The per-symbol ``52w_range:{symbol}`` keys are gone: the bulk key already
-    holds every row, so there is one cached payload to read regardless of how
-    many symbols are requested.
-    """
-    import asyncio
-    from trading.week52.ranges import get_52w_range as lookup_52w_range
-
-    entry = await asyncio.to_thread(lookup_52w_range, symbol)
-    if entry:
-        return entry
-    return {"error": "not_found", "symbol": symbol}
-
-
-@app.get("/api/52w-range/bulk", tags=["screener"], summary="52-week ranges for many symbols")
-async def get_52w_range_bulk():
-    """Get 52W ranges for all symbols. Returns dict of {symbol: {high, low, close}}."""
-    from cache.redis_client import cache_get
-    import asyncio
-
-    cached = await asyncio.to_thread(_load_52w_ranges_from_redis)
-    if cached:
-        return _sanitize_52w_ranges_bulk(cached)
-
-    from db.database import SessionLocal
-    from db.models.stock_52w_touch import Stock52WeekRange
-
-    db = SessionLocal()
-    try:
-        rows = db.query(Stock52WeekRange).all()
-        return {r.symbol: {"high": r.high_52w, "low": r.low_52w, "close": r.close} for r in rows}
-    finally:
-        db.close()
-
-
 _include_api("api.strategy_performance", "router", "strategy performance", msg="✅ Strategy Performance API loaded at /api/strategy-performance")
 
 # ======
@@ -1370,6 +1480,8 @@ _include_api("api.market_ticker", "router", "market ticker", msg="✅ Market Tic
 _include_api("api.bots_api", "router", "bots", msg="✅ Bots API loaded at /api/bots")
 
 _include_api("api.brokers", "router", "brokers", msg="✅ Brokers API loaded at /api/brokers")
+
+_include_api("api.orderflow.router", "router", "order flow", msg="✅ Order Flow API loaded at /api/orderflow")
 
 _include_api("api.sector", "router", "sector", msg="✅ Sector API loaded at /api/sector")
 
@@ -1420,6 +1532,8 @@ _include_api("api.heatmap", "router", "heatmap", msg="✅ Heatmap API loaded at 
 
 _include_api("api.symbols", "router", "symbols", msg="✅ Symbols API loaded at /api/symbols")
 
+_include_api("api.symbol_taxonomy", "router", "symbol taxonomy", msg="✅ Symbol taxonomy API loaded at /api/symbols/{symbol}/taxonomy")
+
 _include_api("api.news_routes", "router", "news", msg="✅ News API loaded")
 
 try:
@@ -1462,6 +1576,8 @@ _include_api("api.poc_nq", "router", "POC NQ", msg="✅ POC NQ API loaded at /ap
 
 _include_api("api.screener_api.dashboard", "router", "screener dashboard", msg="✅ Screener Dashboard API loaded at /api/screener/dashboard")
 
+_include_api("api.logo_routes", "router", "logos", msg="✅ Logos API loaded at /api/logos")
+
 _include_api("api.reports_api.profitability", "router", "reports profitability", msg="✅ Reports profitability API loaded at /api/reports/profitability")
 
 _include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty Report API loaded at /api/reports/nifty")
@@ -1469,9 +1585,6 @@ _include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty R
 _include_api("api.reports_api.nifty_ws", "router", "Nifty WS", msg="✅ Nifty WS API loaded at /ws/nifty/report + /ws/nifty/bursts")
 
 _include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fyers ticks WS loaded at /ws/fyers/ticks")
-
-# --- Event Radar ---
-_include_api("api.event_radar.router", "router", "event radar", msg="✅ Event radar API loaded at /api/events")
 
 # --- Home Monitor ---
 _include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts")

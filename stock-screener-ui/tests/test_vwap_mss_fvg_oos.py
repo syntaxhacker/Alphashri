@@ -20,6 +20,8 @@ if ROOT not in sys.path:
 
 from scripts.research.vwap_mss_fvg import oos, v2  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 EXPECTED_OOS_DATES = [
     "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-21", "2026-09-22",
     "2026-09-23", "2026-09-24", "2026-09-25", "2026-09-28", "2026-09-29",
@@ -27,6 +29,7 @@ EXPECTED_OOS_DATES = [
 ]
 
 
+@pytest.mark.slow
 def test_enumerate_only_dates_after_parquet_end():
     assert oos.parquet_end_date() == "2026-09-15"
     days = oos.enumerate_oos_days()
@@ -35,6 +38,7 @@ def test_enumerate_only_dates_after_parquet_end():
     assert not set(days) & set(oos.study_dates())
 
 
+@pytest.mark.slow
 def test_cached_tick_loader_never_fetches(monkeypatch):
     import scripts.smc_tick_eval as tick
 
@@ -79,6 +83,7 @@ def test_bar_builder_column_contract(tmp_path):
     assert set(build_1m_bars(ticks)[0]) == {"time", "open", "high", "low", "close"}
 
 
+@pytest.mark.slow
 def test_no_date_overlap_with_study_parquet():
     frame = oos.build_oos_frame()
     assert list(frame.columns) == list(oos.BAR_COLUMNS)
@@ -94,6 +99,7 @@ def test_no_date_overlap_with_study_parquet():
         oos.assert_no_overlap(overlapping, parquet)
 
 
+@pytest.mark.slow
 def test_frozen_thresholds_loaded_from_v2_json_unchanged():
     th = oos.load_frozen_thresholds()
     assert th["fvg_atr_min"] == 0.6009911963204518
@@ -106,6 +112,7 @@ def test_frozen_thresholds_loaded_from_v2_json_unchanged():
     assert th == frozen  # read verbatim, not re-derived
 
 
+@pytest.mark.slow
 def test_filter_predicate_is_v2_unchanged():
     th = oos.load_frozen_thresholds()
     base = dict(side=-1, fvg_atr=1.0, cost_risk=0.05, dist_atr=-0.5)
@@ -132,6 +139,7 @@ def test_verdict_rule_with_n_below_30():
         assert verdict["classification"] == "INSUFFICIENT DATA — hypothesis not tested"
 
 
+@pytest.mark.slow
 def test_end_to_end_outputs_are_honest_about_empty_caches(tmp_path):
     payload = oos.run_oos()
     assert payload["no_network_fetch"] is True

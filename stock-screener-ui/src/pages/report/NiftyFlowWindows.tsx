@@ -3,7 +3,7 @@ import { Show } from "solid-js";
 import { Tooltip, useMediaQuery } from "@/ui";
 import type { NiftyReport } from "@/types/niftyReport";
 import * as palette from "@/ui/palette";
-import { controlLabel } from "./NiftyVerdictStrip";
+import { controlHint, controlLabel } from "./NiftyVerdictStrip";
 import { REPORT_FONT, REPORT_PAD, REPORT_RADIUS, REPORT_ROW } from "./reportTokens";
 import {
   classifyFlowLeg,
@@ -28,11 +28,13 @@ function Cell(props: {
   value: JSX.Element;
   emphasis?: boolean;
   testId?: string;
+  title?: string;
 }) {
   const emphasis = () => props.emphasis ?? false;
   return (
     <div
       data-testid={props.testId}
+      title={props.title}
       class="flex items-center min-w-0"
       style={{
         "gap": `${REPORT_PAD.sm}px`,
@@ -155,6 +157,7 @@ export function NiftyFlowWindows(props: {
 
       <Cell
         testId="flow-session"
+        title={controlHint(report().control) || undefined}
         label="SESSION"
         tone={session()}
         value={

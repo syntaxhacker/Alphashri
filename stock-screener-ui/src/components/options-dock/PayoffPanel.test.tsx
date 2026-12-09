@@ -180,16 +180,20 @@ describe("PayoffPanel series split", () => {
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
   }
 
-  test("profit and loss are two series over the same 241-point grid", async () => {
+  test("profit and loss are two series over one grid with a column per breakeven", async () => {
     await renderCondor();
+    const snapshot = buildPayoff(condor(), 24031.5, 0.138, 2 / 365)!;
     const series = lastSeries();
     const profit = series.find((s) => s.name === "P&L at expiry" && s.lineStyle?.color === palette.POSITIVE);
     const loss = series.find((s) => s.name === "P&L at expiry" && s.lineStyle?.color === palette.NEGATIVE);
+    const call = chartStub.setOption.mock.calls.at(-1)?.[0] as { xAxis?: { data?: string[] } } | undefined;
+    const categories = call?.xAxis?.data ?? [];
 
     expect(profit).toBeDefined();
     expect(loss).toBeDefined();
-    expect(profit!.data).toHaveLength(241);
-    expect(loss!.data).toHaveLength(241);
+    expect(categories).toHaveLength(241 + snapshot.breakevens.length);
+    expect(profit!.data).toHaveLength(categories.length);
+    expect(loss!.data).toHaveLength(categories.length);
     expect(profit!.connectNulls).toBe(false);
     expect(loss!.connectNulls).toBe(false);
   });
@@ -201,19 +205,29 @@ describe("PayoffPanel series split", () => {
     const profit = series.find((s) => s.lineStyle?.color === palette.POSITIVE)!.data!;
     const loss = series.find((s) => s.lineStyle?.color === palette.NEGATIVE)!.data!;
 
+    const call = chartStub.setOption.mock.calls.at(-1)?.[0] as { xAxis?: { data?: string[] } } | undefined;
+    const categories = call?.xAxis?.data ?? [];
     let winners = 0;
     let losers = 0;
-    snapshot.points.forEach((point, i) => {
-      if (point.pnl >= 0) {
+    snapshot.points.forEach((point) => {
+      const i = categories.indexOf(String(Math.round(point.spot)));
+      expect(i).toBeGreaterThanOrEqual(0);
+      if (point.pnl >= 0.5) {
         winners += 1;
         expect(profit[i]).not.toBeNull();
         expect(loss[i]).toBeNull();
-      } else {
+      } else if (point.pnl <= -0.5) {
         losers += 1;
         expect(loss[i]).not.toBeNull();
         expect(profit[i]).toBeNull();
       }
     });
+    for (const be of snapshot.breakevens) {
+      const i = categories.indexOf(String(Math.round(be)));
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect(profit[i]).toBe(0);
+      expect(loss[i]).toBe(0);
+    }
     // A condor is profitable in the middle and losing on both wings: the fixture
     // is only meaningful if both halves actually carry points.
     expect(winners).toBeGreaterThan(0);
@@ -255,9 +269,9 @@ describe("PayoffPanel series split", () => {
       .map((item) => item.label?.formatter)
       .filter((text): text is string => Boolean(text));
 
-    // The PAYOFF tab used to render bare lines while the probability tab drew
-    // the very same guides with labels.
+    // The PAYOFF canvas captions its breakevens, spot and leg strikes.
     expect(captions).toContain("CE 24,200");
+    expect(captions).toContain("Spot");
     expect(captions.some((text) => text.startsWith("BE ₹"))).toBe(true);
     const sigma = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!.at(-1)![0];
     expect(sigma.label?.formatter).toBe("±1σ");

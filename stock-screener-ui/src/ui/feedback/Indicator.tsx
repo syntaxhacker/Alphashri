@@ -79,15 +79,17 @@ export function Indicator(props: UIIndicatorProps) {
           <span
             data-testid={known["data-testid"]}
             id={known.id}
+            data-position={known.position ?? "top-end"}
             className={cn("relative inline-block shrink-0", known.className)}
             style={known.style}
           >
             {known.children}
             <span
-              className="absolute shrink-0"
+              className="pointer-events-none absolute shrink-0"
               style={{ ...anchor, transform }}
             >
               <span
+                aria-hidden="true"
                 className="relative inline-flex rounded-full shrink-0"
                 style={{
                   width: `${dotSize}px`,
@@ -97,7 +99,7 @@ export function Indicator(props: UIIndicatorProps) {
               >
                 {known.processing && (
                   <span
-                    className="animate-ping border shrink-0 absolute inset-0 rounded-full"
+                    className="animate-ping motion-reduce:animate-none border shrink-0 absolute inset-0 rounded-full"
                     style={{ "border-color": col, opacity: 0.5, "animation-duration": "1.2s" }}
                   />
                 )}

@@ -1,4 +1,5 @@
 import { For, splitProps } from "solid-js";
+import { compositeOver, pickTextColor } from "@/utils/contrast";
 import { cn } from "../cn";
 import * as palette from "../palette";
 import type { UIProgressProps } from "../types";
@@ -66,6 +67,10 @@ export function Progress(props: UIProgressProps) {
   const col = resolveColor(known.color);
   const v = Math.max(0, Math.min(100, known.value ?? 0));
   const transition = known.transitionDuration != null ? `width ${known.transitionDuration}ms` : undefined;
+  const valueText = typeof known.label === "string" ? known.label : undefined;
+  // Striped + animated is the "work in progress" reading; pulse is opacity-only
+  // and Tailwind's motion-reduce variant stops it for reduced-motion users.
+  const pulse = () => (known.animated && known.striped ? "animate-pulse motion-reduce:animate-none" : undefined);
 
   const sectionsValue = known.sections;
   if (sectionsValue && sectionsValue.length > 0) {
@@ -78,6 +83,7 @@ export function Progress(props: UIProgressProps) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={v}
+        aria-valuetext={valueText}
         className={cn("flex w-full shrink-0 overflow-hidden", known.className)}
         style={{ height: h, "border-radius": br, "background-color": palette.BORDER, ...known.style }}
       >
@@ -86,7 +92,7 @@ export function Progress(props: UIProgressProps) {
           const width = Math.max(0, Math.min(100, section.value));
           return (
             <div
-              className="shrink-0 flex items-center justify-center"
+              className={cn("shrink-0 flex items-center justify-center", pulse())}
               style={{
                 width: `${width}%`,
                 height: "100%",
@@ -97,7 +103,10 @@ export function Progress(props: UIProgressProps) {
               }}
             >
               {(known.label || section.label) && (
-                <span className="text-ui-micro font-semibold text-fin-text pointer-events-none select-none">
+                <span
+                  className="text-ui-micro font-semibold pointer-events-none select-none"
+                  style={{ color: pickTextColor(scol) }}
+                >
                   {section.label ?? known.label}
                 </span>
               )}
@@ -117,6 +126,7 @@ export function Progress(props: UIProgressProps) {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={v}
+      aria-valuetext={valueText}
       className={cn("relative w-full shrink-0", known.className)}
       style={known.style}
     >
@@ -125,7 +135,7 @@ export function Progress(props: UIProgressProps) {
         style={{ height: h, "border-radius": br, "background-color": palette.BORDER, ...(known.striped ? { "background-image": STRIPE } : {}) }}
       />
       <div
-        className="absolute top-0 left-0 shrink-0"
+        className={cn("absolute top-0 left-0 shrink-0", pulse())}
         style={{
           width: `${v}%`,
           height: h,
@@ -137,8 +147,19 @@ export function Progress(props: UIProgressProps) {
         }}
       />
       {known.label && (
-        <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-fin-text pointer-events-none select-none">
-          {known.label}
+        <span className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
+          <span
+            className="text-xs font-semibold text-fin-text"
+            // The centred label can straddle the fill and the rail; a dark tint
+            // keeps the off-white ink readable over either one.
+            style={{
+              "background-color": compositeOver(col, palette.BORDER, 0.24),
+              padding: "0 8px",
+              "border-radius": "4px",
+            }}
+          >
+            {known.label}
+          </span>
         </span>
       )}
     </div>

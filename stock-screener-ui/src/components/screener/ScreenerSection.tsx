@@ -16,6 +16,7 @@ interface ScreenerSectionProps {
   action?: JSX.Element;
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
+  onReplayOptions?: (symbol: string) => void;
   section: string;
   tableId?: string;
 }
@@ -42,6 +43,10 @@ export function ScreenerSection(props: ScreenerSectionProps) {
       action={props.action}
       scrollable
       padded={false}
+      // Content-sized, shrinkable: a 1–2 row result must not reserve the whole
+      // viewport, but a long result still shrinks inside the stack and lets the
+      // table's own scrollport take over.
+      style={{ flex: "0 1 auto" }}
     >
       <ScreenerStockView
         stocks={props.stocks}
@@ -51,6 +56,7 @@ export function ScreenerSection(props: ScreenerSectionProps) {
         scoreFormula={props.scoreFormula}
         onSymbolClick={props.onSymbolClick}
         onSymbolHover={props.onSymbolHover}
+        onReplayOptions={props.onReplayOptions}
         section={props.section}
         tableId={props.tableId}
       />

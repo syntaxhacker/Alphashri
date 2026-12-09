@@ -1,12 +1,14 @@
 import json
 from datetime import datetime, timedelta
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 import pytest
 import pandas as pd
 
 from api.paper.endpoints import _read_52w_cache, _write_52w_cache, _52W_TTL_MINUTES
 import config
+
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(autouse=True)
@@ -117,12 +119,9 @@ class Test52wCacheEndpoint:
             "high": [100 + i for i in range(400)],
             "low": [50 + i for i in range(400)],
         })
-        mock_api = MagicMock()
-        mock_api.fetch_historical_data_v3.return_value = mock_df
-
         with patch("api.paper.endpoints._read_52w_cache", return_value=None), \
              patch("api.paper.endpoints._write_52w_cache") as mock_write, \
-             patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api):
+             patch("market_feed.frame", return_value=mock_df):
 
             response = client.get("/api/paper/52w/SYM", headers=auth_headers)
 
@@ -132,13 +131,22 @@ class Test52wCacheEndpoint:
         assert data["low_52w"] > 0
         mock_write.assert_called_once()
 
-    def test_endpoint_empty_data_returns_zero(self, client, auth_headers):
-        mock_api = MagicMock()
-        mock_api.fetch_historical_data_v3.return_value = pd.DataFrame()
+    def test_endpoint_daily_fetch_has_zero_session_lag(self, client, auth_headers):
+        """The level is cached under today's date, so the frame must be current."""
+        mock_df = pd.DataFrame({"high": [100.0], "low": [50.0]})
+        with patch("api.paper.endpoints._read_52w_cache", return_value=None), \
+             patch("api.paper.endpoints._write_52w_cache"), \
+             patch("market_feed.frame", return_value=mock_df) as mock_frame:
 
+            response = client.get("/api/paper/52w/SYM", headers=auth_headers)
+
+        assert response.status_code == 200
+        assert mock_frame.call_args.kwargs.get("max_lag_sessions") == 0
+
+    def test_endpoint_empty_data_returns_zero(self, client, auth_headers):
         with patch("api.paper.endpoints._read_52w_cache", return_value=None), \
              patch("api.paper.endpoints._write_52w_cache") as mock_write, \
-             patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api):
+             patch("market_feed.frame", return_value=pd.DataFrame()):
 
             response = client.get("/api/paper/52w/EMPTY", headers=auth_headers)
 
@@ -149,11 +157,8 @@ class Test52wCacheEndpoint:
         mock_write.assert_called_once()
 
     def test_endpoint_handles_http_error(self, client, auth_headers):
-        mock_api = MagicMock()
-        mock_api.fetch_historical_data_v3.side_effect = Exception("Connection error")
-
         with patch("api.paper.endpoints._read_52w_cache", return_value=None), \
-             patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api):
+             patch("market_feed.frame", side_effect=Exception("Connection error")):
 
             response = client.get("/api/paper/52w/ERROR", headers=auth_headers)
 
@@ -167,12 +172,9 @@ class Test52wCacheEndpoint:
         highs = [100.0] * 148 + highs
         lows = [90.0] * 148 + lows
         mock_df = pd.DataFrame({"high": highs, "low": lows})
-        mock_api = MagicMock()
-        mock_api.fetch_historical_data_v3.return_value = mock_df
-
         with patch("api.paper.endpoints._read_52w_cache", return_value=None), \
              patch("api.paper.endpoints._write_52w_cache"), \
-             patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api):
+             patch("market_feed.frame", return_value=mock_df):
 
             response = client.get("/api/paper/52w/CALC", headers=auth_headers)
 

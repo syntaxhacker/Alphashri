@@ -1,0 +1,66 @@
+{
+  "feature": "theme-board-quotes",
+  "route": "/screener?view=vis",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "theme-board-board-list-1600.png": "97970931d4bc6bb44844da9dc2565baee2ddf9da8d1b464c2d5a3080fd452b9d",
+    "theme-board-board-list-390.png": "1e9c016bafd24cc3f49ccf189e2cd09b4d066c9b9c01b375c552c9e7b4b4c18b",
+    "theme-board-drones-resolved-1600.png": "422ae6b2ce175d151a5b690f89b658f592d098d70dc0115a4cb17f27d5377b85",
+    "theme-board-drones-resolved-390.png": "a8a92f5bcf4bc2b52b2f240d1da44501bcd3263fae1d1bcaff7f8b3297e8d872",
+    "theme-board-drones-fallback-empty-1600.png": "e3c9672722448e39a2fdbe9b552becc137b30df411167dc6f5a37270c605c342",
+    "theme-board-drones-fallback-empty-390.png": "27a4803b026e556d9dfc6f7390d3833bd1b1637762c931408ca7f994982bbfbe",
+    "theme-board-loading-1600.png": "9e13e1809e9e27f9e5a48aa864c721c1613adf6289f89a2e670b4ffda98e4444",
+    "theme-board-loading-390.png": "381b88cd11166b02ed5073bc725a554d52dcf65574f4587276ad141ebfd95656",
+    "theme-board-error-1600.png": "077ee027f9205927a2de24e981ebb3e6ca66871022625adbf89d394cbd9ed157",
+    "theme-board-error-390.png": "b5fda1635f28f74551d45c6d38a0799bd790478ad255deaa0821a6077272cc38"
+  },
+  "states": [
+    {
+      "id": "board-list",
+      "files": {
+        "1600": "theme-board-board-list-1600.png",
+        "390": "theme-board-board-list-390.png"
+      },
+      "covers": "Theme board list at both widths: seven theme rows with change, breadth and 9/3 rhythm, all columns legible at 390 with no clipped text or overlap."
+    },
+    {
+      "id": "drones-resolved",
+      "files": {
+        "1600": "theme-board-drones-resolved-1600.png",
+        "390": "theme-board-drones-resolved-390.png"
+      },
+      "covers": "Drones & Space with full-market quote fallback: all six members rendered, no `no quote:` line, 2-column tile labels fully legible at 390."
+    },
+    {
+      "id": "drones-fallback-empty",
+      "files": {
+        "1600": "theme-board-drones-fallback-empty-1600.png",
+        "390": "theme-board-drones-fallback-empty-390.png"
+      },
+      "covers": "Drones & Space when the quote fallback returns nothing: three quote-bearing member tiles render with the honest `no quote: IDEAFORGE, ASTRAMICRO, PARAS` line and no clipped labels at 390."
+    },
+    {
+      "id": "loading",
+      "files": {
+        "1600": "theme-board-loading-1600.png",
+        "390": "theme-board-loading-390.png"
+      },
+      "covers": "Theme board loading state at both widths: skeleton row bars while the theme groups request is held, with no loaded rows or error shown.",
+      "mock": true
+    },
+    {
+      "id": "error",
+      "files": {
+        "1600": "theme-board-error-1600.png",
+        "390": "theme-board-error-390.png"
+      },
+      "covers": "Theme board error state at both widths: upstream error message with Retry action and no loaded rows shown.",
+      "mock": true
+    }
+  ],
+  "note": "Recaptured at head e13efa624b586494e5989263e2356c8fd03f34ce with loading/error states added. Deterministic route mocks: sector/groups and the mocked market snapshot are fixed fixtures; loading holds the groups response and error returns upstream 500. The full-market quote fallback resolves Drones & Space members with a single `symbols=IDEAFORGE,ASTRAMICRO,PARAS` request, so all six member tiles render with no `no quote:` line; the honest `no quote:` line appears only in drones-fallback-empty, when that one fallback request returns nothing. Canvas theme / light-mode work is not part of this feature lane's scope."
+}

@@ -1,12 +1,12 @@
 import { createSignal, createMemo, createEffect } from "solid-js";
 import { Text, Select, ScrollArea, Badge, Anchor, Group, Box } from "@/ui";
-import type { TableColumnDef } from "../paper-trading/TanStackTable";
+import type { TableColumnDef } from "@/components/common/TanStackTable";
 import {
   getPnLTextColor,
   formatTimeOnly,
   formatDuration,
 } from "../../utils/ui-helpers";
-import { TanStackTable } from "../paper-trading/TanStackTable";
+import { TanStackTable } from "@/components/common/TanStackTable";
 import { SideBadge } from "../common/BadgeComponents";
 import { alpha } from "@/ui/alpha";
 import * as palette from "@/ui/palette";
@@ -241,6 +241,8 @@ export function ReplayTradeLog(props: ReplayTradeLogProps) {
 
       <ScrollArea style={{ flex: 1 }} h="100%">
         <TanStackTable<ReplayTrade>
+          metricsPreset="paper"
+          remountChangedRows
           data={filteredTrades()}
           columns={columns()}
           dataTestId="replay-trade-log-table"

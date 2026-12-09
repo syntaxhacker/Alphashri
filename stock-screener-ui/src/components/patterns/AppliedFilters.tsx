@@ -64,6 +64,15 @@ export function buildAppliedFilterChips(
       nextValue: (filters.status ?? []).filter((x) => x !== v),
     }),
   );
+  (filters.display_statuses ?? []).forEach((v) =>
+    chips.push({
+      id: `display_statuses:${v}`,
+      group: "Setup",
+      label: titleCase(v),
+      key: "display_statuses",
+      nextValue: (filters.display_statuses ?? []).filter((x) => x !== v),
+    }),
+  );
   if (filters.quality) {
     chips.push({
       id: `quality:${filters.quality}`,
@@ -89,6 +98,18 @@ export function buildAppliedFilterChips(
       label: filters.volume_confirmed ? "Confirmed" : "Unconfirmed",
       key: "volume_confirmed",
       nextValue: null,
+    });
+  }
+  if (filters.sequence) {
+    const parts: string[] = [];
+    if (filters.sequence_gap_days != null) parts.push(`gap ${filters.sequence_gap_days}d`);
+    if (filters.sequence_max_bars != null) parts.push(`last ≤ ${filters.sequence_max_bars} bars`);
+    chips.push({
+      id: "sequence",
+      group: "Sequence",
+      label: parts.length > 0 ? `In order · ${parts.join(" · ")}` : "In order",
+      key: "sequence",
+      nextValue: false,
     });
   }
   if (filters.min_rr != null) {

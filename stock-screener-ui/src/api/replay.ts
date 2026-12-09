@@ -5,6 +5,7 @@ import { readSseStream } from "./sse";
 import { API_BASE } from "@/api/config";
 
 export async function fetchReplaySymbols(): Promise<string[]> {
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
   const response = await fetch(`${API_BASE}/api/replay/symbols`);
   if (!response.ok) {
     throw new Error(`Failed to fetch symbols: ${response.status}`);
@@ -24,6 +25,7 @@ export function runReplay(
 
   (async () => {
     try {
+      // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
       const response = await fetch(`${API_BASE}/api/replay/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

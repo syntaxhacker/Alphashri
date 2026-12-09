@@ -1,0 +1,23 @@
+{
+  "feature": "logo-heatmap",
+  "route": "/screener?view=vis&vis=heatmap",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "heatmap-1600.png": "624c3a187d08802306940bc4adfb7517b775dae7c3aefc610e02fdc7013a4a7b",
+    "heatmap-390.png": "24f2e34b1fee88bc5cc9e3346b41fb4c7fba604c19a622d38aa4d21c16f3a7fb"
+  },
+  "states": [
+    {
+      "id": "heatmap",
+      "covers": "heatmap",
+      "files": {
+        "1600": "heatmap-1600.png",
+        "390": "heatmap-390.png"
+      }
+    }
+  ]
+}

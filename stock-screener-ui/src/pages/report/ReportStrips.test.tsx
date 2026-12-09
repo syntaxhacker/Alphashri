@@ -2,11 +2,12 @@
 import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
 
-import type { BreadthPayload, NiftyReport } from "@/api/reportNifty";
+import type { BreadthPayload, NiftyBlast, NiftyReport } from "@/api/reportNifty";
+import type { PreMoveScore } from "./niftyPreMove";
 
 // The strips are one band each, so this suite only asserts the container's own
 // contract: which bands mount, the breadth fallback, and that no strip adds a
@@ -20,7 +21,29 @@ vi.mock("./NiftyPressureDesk", () => ({ NiftyPressureDesk: () => null }));
 vi.mock("./NiftyDeskPlan", () => ({ NiftyDeskPlan: () => null }));
 vi.mock("./LevelsInPlay", () => ({ LevelsInPlayContent: () => null }));
 vi.mock("@/components/notifications/MarketAlertCard", () => ({
-  MarketAlertStack: () => null,
+  MarketAlertStack: (props: {
+    alerts: Array<{ id: string; kind: string; severity: string; title: string; detail: string }>;
+    onDismiss?: (id: string) => void;
+  }) => (
+    <div data-testid="market-alert-stack">
+      {props.alerts.map((alert) => (
+        <div
+          data-testid="market-alert-row"
+          data-kind={alert.kind}
+          data-severity={alert.severity}
+        >
+          <span data-testid="market-alert-title">{alert.title}</span>
+          <span data-testid="market-alert-detail">{alert.detail}</span>
+          <button
+            data-testid="market-alert-dismiss"
+            onClick={() => props.onDismiss?.(alert.id)}
+          >
+            dismiss
+          </button>
+        </div>
+      ))}
+    </div>
+  ),
   MarketAlertLog: () => null,
 }));
 
@@ -35,6 +58,8 @@ const breadth = (over: Partial<BreadthPayload> = {}): BreadthPayload => ({
 const mode = createSignal<"live" | "eod">("live");
 const wallsData = createSignal<unknown>(null);
 const reportData = createSignal<NiftyReport | null>(null);
+const preMoveAlert = createSignal<PreMoveScore | null>(null);
+const blastAlert = createSignal<NiftyBlast | null>(null);
 
 // A real snapshot needs levels, not just metadata — one side is enough.
 const wallsWithLevels = { state: "positioning", calls: [{ strike: 22_500, oi: 1_200 }], puts: [] };
@@ -70,6 +95,10 @@ vi.mock("./ReportContext", () => ({
       trailCursor: () => null,
       soundMuted: () => false,
       criticalOnly: () => false,
+      preMoveAlert: () => preMoveAlert[0](),
+      clearPreMoveAlert: () => preMoveAlert[1](null),
+      blast: () => blastAlert[0](),
+      dismissBlast: () => blastAlert[1](null),
       dismissToast: () => {},
       toggleSound: () => {},
       toggleCriticalOnly: () => {},
@@ -87,6 +116,8 @@ afterEach(() => {
   mode[1]("live");
   wallsData[1](null);
   reportData[1](null);
+  preMoveAlert[1](null);
+  blastAlert[1](null);
 });
 describe("ReportStrips", () => {
   test("mounts every band inside one deliberate 8px column", () => {
@@ -234,6 +265,76 @@ describe("ReportStrips", () => {
     mode[1]("eod");
     render(() => <ReportStrips />);
     expect(screen.getByTestId("walls-stub")).toBeInTheDocument();
+  });
+
+  test("shows arming and fast-move notices above the OI toasts and dismisses them", () => {
+    preMoveAlert[1]({
+      score: 5,
+      max: 11,
+      state: "armed",
+      reasons: ["puts sold", "calls bought"],
+      components: [],
+    });
+    blastAlert[1]({
+      kind: "oi",
+      t: "2026-11-18T11:25:00+05:30",
+      side: "PE",
+      delta: 2.4,
+      label: "PE OI +2.4M / 10s",
+      detail: "22,700 PE build",
+      severity: "alert",
+      bias: "bull",
+    });
+    render(() => <ReportStrips />);
+
+    expect(screen.getByTestId("nifty-setup-notices")).toBeInTheDocument();
+    const rows = screen.getAllByTestId("market-alert-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAttribute("data-kind", "system");
+    expect(rows[0]).toHaveAttribute("data-severity", "alert");
+    expect(rows[0]).toHaveTextContent("SETUP ARMING 5/11");
+    expect(rows[0]).toHaveTextContent("puts sold · calls bought");
+    expect(rows[1]).toHaveAttribute("data-kind", "oi_burst");
+    expect(rows[1]).toHaveAttribute("data-severity", "alert");
+    expect(rows[1]).toHaveTextContent("PE OI +2.4M / 10s");
+    expect(rows[1]).toHaveTextContent("22,700 PE build");
+
+    fireEvent.click(screen.getAllByTestId("market-alert-dismiss")[0]);
+    expect(preMoveAlert[0]()).toBeNull();
+    expect(screen.getAllByTestId("market-alert-row")).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId("market-alert-dismiss"));
+    expect(blastAlert[0]()).toBeNull();
+    expect(screen.queryByTestId("market-alert-stack")).toBeNull();
+  });
+
+  test("maps spot and volume blasts to their alert kinds", async () => {
+    blastAlert[1]({
+      kind: "spot",
+      t: "2026-11-18T11:30:00+05:30",
+      side: null,
+      delta: 18.5,
+      label: "SPOT ↑ +18.5 pts / 10s",
+      detail: "24,500 → 24,518.5",
+      severity: "critical",
+      bias: "bull",
+    });
+    render(() => <ReportStrips />);
+    expect(screen.getByTestId("market-alert-row")).toHaveAttribute("data-kind", "price_spike");
+
+    blastAlert[1]({
+      kind: "volume",
+      t: "2026-11-18T11:31:00+05:30",
+      side: "CE",
+      delta: 12,
+      label: "CE VOL 12M / 10s",
+      detail: "22,700 CE",
+      severity: "warning",
+      bias: "bull",
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("market-alert-row")).toHaveAttribute("data-kind", "volume_spike");
+    });
   });
 
   test("uses the 8/12px section rhythm and a 16px section title", () => {

@@ -95,8 +95,7 @@ class RunnerSignalsMixin:
 
     @staticmethod
     def _calc_costs(entry_price: float, exit_price: float, quantity: int, side: str) -> float:
-        """Calculate total trading costs."""
-        from backtest.costs import calculate_trading_costs
+        """Calculate total trading costs (module-level import stays patchable)."""
         return calculate_trading_costs(entry_price, exit_price, quantity, side)['total_costs']
 
     @staticmethod
@@ -453,7 +452,7 @@ class RunnerSignalsMixin:
             market_data = {
                 'current_price': daily_data['current_price'],
                 'high_52w': daily_data['high_52w'],
-                'days_since_52w_high': daily_data.get('days_since_52w_high', 0),
+                'bars_since_52w_high': daily_data.get('bars_since_52w_high', 0),
                 'daily_highs': daily_data['daily_highs'],
                 'daily_lows': daily_data.get('daily_lows', []),
                 'daily_closes': daily_data.get('daily_closes', []),

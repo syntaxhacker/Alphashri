@@ -42,7 +42,7 @@ describe("RunnerSettingsSection", () => {
     entry_threshold_pct: 0.5,
     min_breakout_pct: 0.5,
     near_high_threshold_pct: 0.5,
-    min_days_since_52w_high: 5,
+    min_bars_since_52w_high: 5,
     enable_trailing_stop: false,
     trailing_stop_pct: 1.0,
     trailing_activation_pct: 0.5,

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup } from "@solidjs/testing-library";
+import { render, screen, cleanup, waitFor } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 
 vi.mock("@/ui", async () => {
@@ -10,11 +10,18 @@ vi.mock("@/ui", async () => {
 });
 import { OIAnalysis } from "./OIAnalysis";
 import { setupBrowserMocks } from "../../../test-utils/setupBrowser";
+import * as palette from "@/ui/palette";
+import { typeSize } from "@/ui/typography";
+
+const chartStub = vi.hoisted(() => ({
+  setOption: vi.fn(),
+  resize: vi.fn(),
+  dispose: vi.fn(),
+  on: vi.fn(),
+}));
 
 vi.mock("@/utils/loadEcharts", () => ({
-  loadEcharts: vi.fn(async () => ({
-    init: () => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn(), on: vi.fn() }),
-  })),
+  loadEcharts: vi.fn(async () => ({ init: () => chartStub })),
 }));
 
 vi.mock("./OptionAlerts", () => ({
@@ -197,6 +204,33 @@ describe("OIAnalysis", () => {
       ];
       render(() => <OIAnalysis strikeMatrix={strikeMatrix} spotPrice={24500} />);
       expect(screen.getByTestId("options-oi-distribution-chart")).toBeInTheDocument();
+    });
+
+    it("paints the tooltip on the palette surface with light text", async () => {
+      const strikeMatrix = [
+        {
+          strike: 24000,
+          ce: makeContract({ market_data: { oi: 150000, prev_oi: 50000 } }),
+          pe: makeContract({ market_data: { oi: 80000, prev_oi: 60000 } }),
+        },
+      ];
+      render(() => <OIAnalysis strikeMatrix={strikeMatrix} spotPrice={24500} />);
+      await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+      const option = chartStub.setOption.mock.calls.at(-1)?.[0] as {
+        tooltip?: {
+          backgroundColor?: string;
+          borderColor?: string;
+          textStyle?: { color?: string; fontSize?: number };
+        };
+      };
+      expect(option.tooltip?.backgroundColor).toBe(palette.TOOLTIP_BG);
+      expect(option.tooltip?.borderColor).toBe(palette.TOOLTIP_BORDER);
+      expect(option.tooltip?.textStyle).toEqual({
+        color: palette.OPTION_PAYOFF_TOOLTIP_TEXT,
+        fontSize: typeSize("micro"),
+      });
+      expect(JSON.stringify(option)).not.toContain('"background-color"');
     });
   });
 

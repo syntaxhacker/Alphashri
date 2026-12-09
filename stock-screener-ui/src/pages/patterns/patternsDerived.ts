@@ -1,3 +1,4 @@
+import { hitChangePct, hitLastPrice } from "@/components/patterns/patternFormat";
 import { matchSequence } from "@/components/patterns/sequenceMatch";
 import { selectLastN } from "@/components/patterns/selectLastN";
 import type { PatternMatrixRow } from "@/components/patterns/symbolMatrix";
@@ -78,6 +79,16 @@ export function sequenceHits(hits: PatternHitDTO[], args: SequenceFilterArgs): P
   return hits.filter((hit) => hit.id != null && keep.has(hit.id));
 }
 
+/** Same logical hit: id wins when both carry one, else the matrix identity fields. */
+function sameMatrixHit(slim: PatternHitDTO, enriched: PatternHitDTO): boolean {
+  if (slim.id != null && enriched.id != null) return slim.id === enriched.id;
+  return (
+    slim.symbol === enriched.symbol &&
+    slim.pattern_id === enriched.pattern_id &&
+    slim.timeframe === enriched.timeframe
+  );
+}
+
 /** Quote merge and per-symbol hit grouping share one pass over the hits. */
 export function buildMatrixRows(
   rows: PatternMatrixRow[],
@@ -92,17 +103,15 @@ export function buildMatrixRows(
     else bySymbol.set(hit.symbol, [hit]);
 
     const prev = quotes.get(hit.symbol);
-    const ltp = hit.last_close ?? hit.end_price ?? null;
-    const explicit = hit.day_change_pct != null;
-    const fallback = hit.start_price
-      ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
-      : null;
-    const change = hit.day_change_pct ?? fallback;
+    const ltp = hitLastPrice(hit);
+    // Day change is `day_change_pct` only (`hitChangePct`): the start→end
+    // pattern-window move is a different measurement and must never stand in
+    // for it — card/list/narrow already show "—" for the same hit.
+    const change = hitChangePct(hit);
+    const explicit = change != null;
     quotes.set(hit.symbol, {
       ltp: prev?.ltp ?? ltp,
-      change:
-        hit.day_change_pct ??
-        (prev?.explicit ? prev.change : (change ?? prev?.change ?? null)),
+      change: change ?? (prev?.explicit ? prev.change : null),
       explicit: explicit || (prev?.explicit ?? false),
     });
   }
@@ -110,18 +119,21 @@ export function buildMatrixRows(
     .filter((row) => bySymbol.has(row.symbol))
     .map((row) => {
       const quote = quotes.get(row.symbol);
-      const best = row.best;
-      const move =
-        best?.start_price && Number.isFinite(best.start_price) && Number.isFinite(best.end_price)
-          ? ((best.end_price - best.start_price) / best.start_price) * 100
-          : null;
+      const slimBest = row.best;
       const hitsForSymbol = bySymbol.get(row.symbol) ?? [];
+      // The matrix payload strips candles, but the results feed carries the
+      // same logical hit enriched. Swap the payload only; the pick and order
+      // come from the slim row (and the component's own best-of) unchanged.
+      const best = slimBest
+        ? hitsForSymbol.find((hit) => sameMatrixHit(slimBest, hit)) ?? slimBest
+        : slimBest;
       return {
         ...row,
-        ltp: quote?.ltp ?? row.ltp ?? best?.end_price ?? null,
-        day_change_pct: quote?.change ?? row.day_change_pct ?? move,
+        ltp: quote?.ltp ?? row.ltp ?? slimBest?.end_price ?? null,
+        day_change_pct: quote?.change ?? row.day_change_pct ?? null,
         hits: selectLastN(hitsForSymbol, history),
         hit_count: hitsForSymbol.length,
+        best,
       };
     });
 }

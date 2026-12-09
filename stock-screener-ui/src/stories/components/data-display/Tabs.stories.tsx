@@ -154,7 +154,7 @@ export const DisabledTab: Story = {
         <Page>
           <Specimen
             title="Disabled tab"
-            note="Locked is a native disabled button, so Overview stays selected when it is clicked."
+            note="Locked is dimmed and cannot be opened; Overview stays the selected section."
           >
             <Stack gap="sm">
               <Readout>Viewing {value() ?? "no section"} · the locked section stays unavailable</Readout>

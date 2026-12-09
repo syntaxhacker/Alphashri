@@ -54,7 +54,7 @@ export const Playground: Story = {
           code={`size="${String(args.size)}" · color="${String(args.color)}" · radius="${String(args.radius)}"`}
         >
           <Stack gap="sm" align="flex-start">
-            <Readout>{args.src ? "Photo from the local fixture" : "Initials fallback"} · {String(args.alt ?? "Avatar")}</Readout>
+            <Readout>{args.src ? "Photo shown" : "Initials shown"} · {String(args.alt ?? "Avatar")}</Readout>
             <Avatar
               size={args.size}
               color={args.color}
@@ -74,14 +74,14 @@ export const Sizes: Story = {
   render: () =>
     solidStory(() => (
       <Page>
-        <Specimen title="Sizes" note="Preset sizes map to 24 / 32 / 40 / 48 / 56px. A numeric size is used verbatim as px.">
+        <Specimen title="Sizes" note="Five preset sizes, plus a custom size.">
           <Group gap="sm" align="flex-start" wrap="wrap">
-            <LabelledSample label="xs · 24"><Avatar size="xs" color="primary" alt="xs">xs</Avatar></LabelledSample>
-            <LabelledSample label="sm · 32"><Avatar size="sm" color="primary" alt="sm">sm</Avatar></LabelledSample>
-            <LabelledSample label="md · 40"><Avatar size="md" color="primary" alt="md">md</Avatar></LabelledSample>
-            <LabelledSample label="lg · 48"><Avatar size="lg" color="primary" alt="lg">lg</Avatar></LabelledSample>
-            <LabelledSample label="xl · 56"><Avatar size="xl" color="primary" alt="xl">xl</Avatar></LabelledSample>
-            <LabelledSample label="56 · numeric"><Avatar size={56} color="primary" alt="56">56</Avatar></LabelledSample>
+            <LabelledSample label="Extra small"><Avatar size="xs" color="primary" alt="Sample avatar">A</Avatar></LabelledSample>
+            <LabelledSample label="Small"><Avatar size="sm" color="primary" alt="Sample avatar">A</Avatar></LabelledSample>
+            <LabelledSample label="Medium"><Avatar size="md" color="primary" alt="Sample avatar">A</Avatar></LabelledSample>
+            <LabelledSample label="Large"><Avatar size="lg" color="primary" alt="Sample avatar">A</Avatar></LabelledSample>
+            <LabelledSample label="Extra large"><Avatar size="xl" color="primary" alt="Sample avatar">A</Avatar></LabelledSample>
+            <LabelledSample label="Custom size"><Avatar size={56} color="primary" alt="Sample avatar">A</Avatar></LabelledSample>
           </Group>
         </Specimen>
       </Page>
@@ -113,26 +113,26 @@ export const InitialsAndFallback: Story = {
     solidStory(() => (
       <Page>
         <SpecimenGrid>
-          <Specimen title="alt-derived initials" note="No children: the first letter of up to two alt words is used.">
+          <Specimen title="Initials from the name" note="With no label set, up to two words of the name supply the initials.">
             <Group gap="sm" align="flex-start" wrap="wrap">
               <LabelledSample label="Ada Lovelace"><Avatar alt="Ada Lovelace" /></LabelledSample>
               <LabelledSample label="Nifty Fifty"><Avatar alt="Nifty Fifty" color="success" /></LabelledSample>
               <LabelledSample label="Single"><Avatar alt="Single" color="info" /></LabelledSample>
             </Group>
           </Specimen>
-          <Specimen title="explicit children" note="children wins over alt-derived initials.">
+          <Specimen title="Set label" note="A label you provide is shown instead of initials.">
             <Group gap="sm" align="flex-start" wrap="wrap">
               <LabelledSample label="AS"><Avatar color="warning">AS</Avatar></LabelledSample>
               <LabelledSample label="!"><Avatar color="error" radius="xs">!</Avatar></LabelledSample>
               <LabelledSample label="∞"><Avatar color="primary" radius="xl">∞</Avatar></LabelledSample>
             </Group>
           </Specimen>
-          <Specimen title="image and fallback" note="src renders an <img> from a local data URI; null or absent src takes the label path.">
+          <Specimen title="Photo or initials" note="A local photo is shown when supplied; otherwise the initials are used.">
             <Group gap="sm" align="flex-start" wrap="wrap">
-              <LabelledSample label="src set"><Avatar src={avatarImage} alt="Local avatar" /></LabelledSample>
-              <LabelledSample label="src null"><Avatar src={null} alt="Local avatar" /></LabelledSample>
-              <LabelledSample label="no src"><Avatar alt="Local avatar" /></LabelledSample>
-              <LabelledSample label="large"><Avatar src={avatarImage} alt="Sized avatar" size="lg" /></LabelledSample>
+              <LabelledSample label="With photo"><Avatar src={avatarImage} alt="Local avatar" /></LabelledSample>
+              <LabelledSample label="Without photo"><Avatar src={null} alt="Local avatar" /></LabelledSample>
+              <LabelledSample label="No photo given"><Avatar alt="Local avatar" /></LabelledSample>
+              <LabelledSample label="Larger size"><Avatar src={avatarImage} alt="Sized avatar" size="lg" /></LabelledSample>
             </Group>
           </Specimen>
         </SpecimenGrid>
@@ -166,7 +166,7 @@ export const Composition: Story = {
               <Avatar alt="Grace Hopper" size="sm" color="info" />
               <Stack gap="0" style={{ flex: 1, "min-width": 0 }}>
                 <Text size="sm" fw={600}>Grace Hopper</Text>
-                <Text size="xs" c="dimmed">Initials fallback when no image is set</Text>
+                <Text size="xs" c="dimmed">Initials shown without a photo</Text>
               </Stack>
               <Badge size="xs" color="warning">idle</Badge>
             </Group>

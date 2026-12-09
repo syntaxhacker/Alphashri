@@ -4,7 +4,7 @@ import { buildIndexSeries, drawdownSeries } from "../historyMath";
 import { EChart } from "../../../common/EChart";
 import { CHART_MUTED, CHART_NEGATIVE, CHART_NEUTRAL } from "./chartPalette";
 import { baseOption, categoryAxis, tooltipStyle, valueAxis } from "./core/chartBase";
-import { finite, signedPct } from "./shared";
+import { escapeHtml, finite, signedPct } from "./shared";
 
 const CHART_HEIGHT = 250;
 const PERCENT = 100;
@@ -47,14 +47,6 @@ export interface UnderwaterModel {
 interface UnderwaterTooltipParam {
   axisValue?: string;
   value?: unknown;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function percentValue(value: unknown): number | null {

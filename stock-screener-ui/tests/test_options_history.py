@@ -11,6 +11,7 @@ from __future__ import annotations
 import builtins
 import json
 import os
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -336,7 +337,10 @@ class TestBlasts:
         assert blast["side"] == "CE"
         assert blast["delta"] == 1.1     # millions
         assert blast["bias"] == "neutral"   # OI alone cannot tell buyer/writer
-        assert blast["severity"] == "critical"
+        # 1.1M vs the 0.25M generic floor (flat samples keep the median at 0)
+        # is ratio 4.4, but the fixture spot is flat at 2900, so the
+        # coincident-spot rule downgrades critical to alert.
+        assert blast["severity"] == "alert"
         assert "gate" in blast["detail"]
         assert out["count"] == len(out["blasts"]) == 1
 
@@ -896,6 +900,20 @@ class TestDailyRetry:
 
     PREV = {"SENSEX": (73525.44, 72603.57, 73246.03)}
 
+    @pytest.fixture(autouse=True)
+    def _instrument_keys(self, monkeypatch):
+        """CI has no generated instrument file / Upstox token; pin the keys."""
+        from api.reports_api import options_report as orpt
+
+        keys = {"SENSEX": "BSE_INDEX|SENSEX", "RELIANCE": "NSE_EQ|INE002A01018"}
+        monkeypatch.setattr(
+            orpt, "_resolve_daily_key",
+            lambda symbol: keys.get(str(symbol).strip().upper()),
+        )
+        orpt._FO_LOTS.update(
+            ts=time.monotonic(), by_key={}, by_symbol={"RELIANCE": 500, "SENSEX": 20},
+        )
+
     def _payload(self):
         days = _v2_days()
         rows = []
@@ -1023,6 +1041,14 @@ class TestLegacyEnrichmentRealDaily:
 
         monkeypatch.setattr(orpt, "get_daily_context", _REAL_GET_DAILY_CONTEXT)
         monkeypatch.setattr(orpt, "DAILY_FETCH_RETRY_SLEEP_SEC", 0)
+        keys = {"SENSEX": "BSE_INDEX|SENSEX", "RELIANCE": "NSE_EQ|INE002A01018"}
+        monkeypatch.setattr(
+            orpt, "_resolve_daily_key",
+            lambda symbol: keys.get(str(symbol).strip().upper()),
+        )
+        orpt._FO_LOTS.update(
+            ts=time.monotonic(), by_key={}, by_symbol={"RELIANCE": 500, "SENSEX": 20},
+        )
 
         async def fake_fetch_upstox(endpoint, params=None):
             symbol = _symbol_from_endpoint(endpoint)

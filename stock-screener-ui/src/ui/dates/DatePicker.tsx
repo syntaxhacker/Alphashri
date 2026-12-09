@@ -1,5 +1,6 @@
 import { Show, createEffect, createMemo, createSignal, createUniqueId, on, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING } from "../selection";
 import type { UIDatePickerProps } from "../types";
 
 /**
@@ -122,7 +123,7 @@ export function DatePicker(props: UIDatePickerProps) {
           disabled={known.disabled}
           className={cn(
             "w-full bg-fin-surface border border-fin-border text-fin-text rounded-fin px-2 py-1.5 text-sm",
-            "outline-none focus:ring-1 focus:ring-fin-text focus-visible:ring-2",
+            FOCUS_RING,
             rejected() && "border-fin-negative",
             known.disabled && "opacity-50 cursor-not-allowed",
           )}
@@ -135,7 +136,10 @@ export function DatePicker(props: UIDatePickerProps) {
               handleClear();
             }}
             aria-label={clearLabel()}
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-fin-text-muted hover:text-fin-text rounded"
+            className={cn(
+              "absolute right-2 top-1/2 -translate-y-1/2 p-1 text-fin-text-muted hover:text-fin-text rounded",
+              FOCUS_RING,
+            )}
           >
             <span aria-hidden="true">×</span>
           </button>

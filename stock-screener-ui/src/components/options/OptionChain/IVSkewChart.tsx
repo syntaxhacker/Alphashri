@@ -4,6 +4,12 @@ import { createMemo } from "solid-js";
 import * as palette from "@/ui/palette";
 import type { AnalyticsIvPoint } from "@/api/optionsAnalytics";
 import { smilePoints, type OptionSide } from "@/utils/optionsAnalyticsMath";
+import { chartTooltip } from "@/utils/chart/tooltip";
+import {
+  buildSmileAxes,
+  buildSmileLineSeries,
+  lastSmileQuote,
+} from "@/utils/chart/smileOption";
 import { CompactPanel } from "../../common/compact";
 import { EChartsHost } from "../../charts/EChartsHost";
 
@@ -73,49 +79,21 @@ export function buildIvSkewOption(
   const { strikes, ce, pe } = smile;
   // Anchor each wing caption on its last real quote. ECharts' line endLabel
   // hangs off the polyline bounding box, which is NaN when null gaps exist.
-  const wingEnd = (values: Array<number | null>) => {
-    for (let i = values.length - 1; i >= 0; i--) {
-      // A category axis parses numeric coords as ordinal indices, not strikes.
-      if (values[i] != null) return { index: i, iv: values[i] as number };
-    }
-    return undefined;
-  };
-  const ceEnd = wingEnd(ce);
-  const peEnd = wingEnd(pe);
-  const wingCaption = (caption: string, end: { index: number; iv: number } | undefined) => ({
-    silent: true,
-    symbol: "circle",
-    symbolSize: 4,
-    label: {
-      show: true,
-      formatter: caption,
-      position: "right" as const,
-      color: palette.VIZ_TEXT,
-      fontSize: typeSize("micro"),
-    },
-    data: end ? [{ coord: [end.index, end.iv], value: end.iv }] : [],
-  });
+  const ceEnd = lastSmileQuote(ce);
+  const peEnd = lastSmileQuote(pe);
   return {
     backgroundColor: "transparent",
     // This chart is evidence-captured byte-for-byte; an in-flight ECharts
     // animation leaves the line's first antialiased pixel run-dependent.
     animation: false,
-    tooltip: {
-      trigger: "axis",
-      formatter: (params: any) => {
-        const rows = Array.isArray(params) ? params : [params];
-        const strike = rows[0]?.axisValue ?? rows[0]?.name ?? "";
-        const lines = rows
-          .filter((p: any) => p.value != null)
-          .map((p: any) => `${p.seriesName}: ${Number(p.value).toFixed(1)}%`);
-        return lines.length ? `Strike: ${strike}<br/>${lines.join("<br/>")}` : `Strike: ${strike}`;
-      },
-      backgroundColor: isDark ? palette.CHART_DROPDOWN : palette.SURFACE,
-      textStyle: {
-        color: isDark ? palette.TEXT : palette.TOOLTIP_LIGHT_TEXT,
-        fontSize: typeSize("micro"),
-      },
-    },
+    tooltip: chartTooltip("axis", (params: any) => {
+      const rows = Array.isArray(params) ? params : [params];
+      const strike = rows[0]?.axisValue ?? rows[0]?.name ?? "";
+      const lines = rows
+        .filter((p: any) => p.value != null)
+        .map((p: any) => `${p.seriesName}: ${Number(p.value).toFixed(1)}%`);
+      return lines.length ? `Strike: ${strike}<br/>${lines.join("<br/>")}` : `Strike: ${strike}`;
+    }),
     legend: {
       data: ["Call OTM IV", "Put OTM IV"],
       textStyle: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
@@ -129,54 +107,26 @@ export function buildIvSkewOption(
       right: 28,
       bottom: narrow ? IV_SKEW_GRID_BOTTOM_NARROW : IV_SKEW_GRID_BOTTOM_WIDE,
     },
-    xAxis: {
-      type: "category",
-      data: strikes,
-      axisLabel: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
-      axisLine: { lineStyle: { color: palette.BORDER } },
-    },
-    yAxis: {
-      type: "value",
-      axisLabel: { color: palette.TEXT_MUTED, fontSize: typeSize("micro"), formatter: "{value}%" },
-      splitLine: {
-        lineStyle: { color: palette.BORDER, type: "dashed" },
-      },
-    },
+    ...buildSmileAxes({ mode: "category", strikes }),
     // A line with one point paints no stroke; a small marker keeps an
     // isolated OTM quote visible when the chain has no neighbouring strike.
+    // Name each wing at its endpoint so the two series stay legible
+    // without relying on the legend's colour swatches.
     series: [
-      {
+      buildSmileLineSeries({
         name: "Call OTM IV",
-        type: "line",
-        smooth: true,
-        symbol: "circle",
-        symbolSize: 4,
-        connectNulls: false,
+        color: palette.INFO,
         data: ce,
-        lineStyle: { width: 3, color: palette.INFO },
-        itemStyle: { color: palette.INFO },
-        // Name the wing at its endpoint so the two series stay legible
-        // without relying on the legend's colour swatches.
-        markPoint: {
-          ...wingCaption("CE", ceEnd),
-          itemStyle: { color: palette.INFO },
-        },
-      },
-      {
+        lineWidth: 3,
+        wing: { mode: "markPoint", caption: "CE", end: ceEnd },
+      }),
+      buildSmileLineSeries({
         name: "Put OTM IV",
-        type: "line",
-        smooth: true,
-        symbol: "circle",
-        symbolSize: 4,
-        connectNulls: false,
+        color: palette.WARNING,
         data: pe,
-        lineStyle: { width: 3, color: palette.WARNING },
-        itemStyle: { color: palette.WARNING },
-        markPoint: {
-          ...wingCaption("PE", peEnd),
-          itemStyle: { color: palette.WARNING },
-        },
-      },
+        lineWidth: 3,
+        wing: { mode: "markPoint", caption: "PE", end: peEnd },
+      }),
     ],
   };
 }

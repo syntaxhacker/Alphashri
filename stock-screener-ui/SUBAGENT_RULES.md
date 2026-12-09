@@ -12,7 +12,7 @@ Sibling docs: `AGENTS.md` (repo rules), `LAYOUT_CONTRACT.md` (layout acceptance)
 |---|---|
 | Main agent | Brief authoring, review, integration, **only git actor**, verifier dispatch, approver |
 | Subagent | Scoped implementation inside one brief, including its screenshots; reports to main, never to the user |
-| Independent verifier | Read-only, separate session; grades screenshots + running UI per `UI_RULES.md` §7 |
+| Independent verifier | Separate session; grades screenshots + running UI per `UI_RULES.md` §7, and fixes/recaptures every defect it finds in the same session |
 | Approver | Main agent (or named human); records the verifier's A+ verdict; no self-approval |
 
 - Subagents never ask the user anything and never spawn subagents.
@@ -22,9 +22,13 @@ Sibling docs: `AGENTS.md` (repo rules), `LAYOUT_CONTRACT.md` (layout acceptance)
 
 ### Visual verifier + approver (UI work)
 
-- **Independence.** The implementer captures the screenshots; a separate read-only verifier that
-  authored none of the changed files grades the PNGs plus the running UI.
-- **Grade, don't bless.** One A+/A/B/C/F grade with every defect at exact file:line + screenshot coordinates and its fix; A/B/C/F are FAIL, not `looks fine`/`minor`. Implement **every** item, recapture and regrade until A+; a user rejection voids A+.
+- **Independence.** The implementer captures the screenshots; a separate verifier that authored
+  none of the changed files grades the PNGs plus the running UI.
+- **Fix in place.** When the verifier finds a defect, it fixes it immediately in the same
+  session, recaptures the affected states and regrades — it does not hand the list back to
+  another agent. It still may not commit/push/PR (main is the only git actor) or approve its
+  own verdict.
+- **Grade, don't bless.** One A+/A/B/C/F grade with every defect at exact file:line + screenshot coordinates and its fix; A/B/C/F are FAIL, not `looks fine`/`minor`. Fix **every** item, recapture and regrade until A+; a user rejection voids A+.
 - **Approver and commit gate.** The main agent records A+ as approver and is the sole git actor; no
   self-verification or self-approval. No commit, push or PR before A+; only A+ ships, and any later UI change voids it.
 
@@ -67,7 +71,7 @@ Capture matrix, naming, manifest and replacement checks: [`docs/SCREENSHOT_EVIDE
 - No DB writes, migrations, or seed runs.
 - No server start/stop/restart, no `start.sh`, no killing processes.
 - No dependency installs, no lockfile edits.
-- **Codespaces: never put worktrees, virtualenvs, fixtures, screenshots, logs or benchmark JSON in `/tmp`** — a container rebuild erases them. Use `/workspaces/react/.agent-worktrees/<task>/` for worktrees and `/workspaces/react/.agent-artifacts/<task>/` for everything else (outside the repo, so `Alphashri/` stays clean). `/tmp/opencode` is allowed only outside Codespaces, or for single-use files a committed script regenerates in one command.
+- **Codespaces: never put anything in `/tmp`** — not worktrees, virtualenvs, fixtures, screenshots, logs, benchmark JSON, temporary capture scripts, E2E output, or failing-first copies. A container rebuild or server restart erases it (this has destroyed verifier screenshots). Use `/workspaces/test-rag/.agent-worktrees/<task>/` for worktrees and `/workspaces/test-rag/.agent-artifacts/<task>/` for everything else (outside the repo, so `Alphashri/` stays clean). `/tmp` is usable only outside Codespaces; "single-use" is not an exemption.
 
 Violation risk → abort, report `blocked: <command>` + reason.
 
@@ -333,7 +337,7 @@ Never run Playwright without a file filter.
 ### Prove the fix, not the test
 
 If you fix a bug, the regression test must **fail without your fix**. Verify by
-temporarily reverting your change from a `/tmp` copy (never `git checkout`), running the
+temporarily reverting your change from a copy under `/workspaces/test-rag/.agent-artifacts/<task>/` (never `git checkout`), running the
 test, and restoring. State the before/after.
 
 If you added a test that passes both ways, it is not a regression test.
@@ -392,27 +396,30 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 | Purpose | Model |
 |---|---|
-| **Default and only model for all subagent work** | `opencode-go/hy4` ("Hy4" under **OpenCode Go**) — user instruction, 2026-12-01 |
-| Never use | `opencode/*` (including Nemotron/DeepSeek free), `commandcode/*`, `opencode-go/hy4-flash-free`, or any other provider/model |
-| If Go Hy4 is unavailable (overload/quota) | stop and report; do not substitute another model |
+| **Default and only model for all subagent work** | `opencode/muse-ember-1.1-free` ("Muse Ember 1.1 Free") |
+| Never use | `commandcode/*`, or any other provider/model without explicit user approval |
+| If the current model is unavailable (overload/quota) | stop and report; do not substitute another model |
 | If the user changes the model | update this table first, then dispatch |
 
 - The user's standing instruction is **one model for every agent** — do not mix models
   across a wave unless asked.
-- **Poor mode (user-triggered).** When the user says **"we poor"**, no subagent may
-  read/open/create/capture images or screenshots, and no image tools may be called. Verify
-  programmatically only (tests, typecheck, lint, build, DOM/ARIA/text assertions). Do not
-  claim a visual A+; state that the visual gate is uncertified. This overrides evidence
-  capture requirements until the user changes it.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
   Foreground is allowed only when the user explicitly asks for a blocking result.
-- **Concurrency is 1 simultaneous subagent** (user instruction, 2026-12-01) until the
-  user changes it. Do not dispatch a second lane while one is running; queue it.
-- Hard ceiling is 1. Queued lanes wait for the slot rather than sharing files.
-- Go usage limits return `Free usage limit reached` mid-task and can leave the tree
-  half-edited. When that happens: stop and report, and dispatch a replacement only after
-  the quota resets or Extra Usage is enabled; the main agent edits only under the §1
-  `MAIN-AGENT EXCEPTION` protocol (user approval first).
+- **Concurrency is at least 3 simultaneous subagents (up to 6)** (current user limit;
+  keep the pool full until the task is done and refill as each lane reports). Never let
+  two owners touch one file.
+- **Prefer reusing an existing owner session over spawning a new one:** send defects and
+  follow-ups back to the subagent that owns those files (a follow-up keeps its context
+  and file history). Spawn a new session only when a genuinely new file set needs an
+  owner, the previous session is unusable (deprecated model, closed), or its work is
+  done and independent verification needs a fresh reader.
+- **Poor mode (user-triggered).** When the user says **"we poor"**, no subagent may
+  read/open/create/capture images or screenshots, and no image tools may be called.
+  Verify programmatically only (tests, typecheck, lint, build, DOM/ARIA/text assertions).
+  Do not claim a visual A+; state the gate is uncertified until the user changes it.
+- Free tiers return `Free usage limit reached` mid-task and can leave the tree half-edited.
+  When that happens: report it and retry later or escalate that one agent, stating why;
+  the main agent edits only under the §1 `MAIN-AGENT EXCEPTION` protocol (user approval first).
 - Verify every agent claim. Reports have asserted success while the page was blank, the
   build broken, or a test failing.
 - **Read this section before the first dispatch, not after.** It is the only place the
@@ -509,8 +516,8 @@ review, a green unit suite or a clean build does not waive performance.
   brief provides the already-running server and the tooling; otherwise it
   reports the exact command as a blocker and **only reports numbers it actually
   observed**. Never copy a number from a previous run or from the budget file.
-- **Artifacts.** Fixtures, screenshots, matrix JSON and logs go to
-  `/workspaces/react/.agent-artifacts/<task>/` in Codespaces (or
-  `/tmp/opencode/<task>/` outside); `perf/chart-perf-results.json` is the small
+- **Artifacts.** Fixtures, screenshots, matrix JSON, temporary scripts and logs go to
+  `/workspaces/test-rag/.agent-artifacts/<task>/` in Codespaces (or
+  `/tmp/opencode/<task>/` only outside Codespaces); `perf/chart-perf-results.json` is the small
   gitignored result file. A report that leaves evidence only in `/tmp` is
-  incomplete.
+  incomplete, and in Codespaces even a "temporary" file must not be placed there.

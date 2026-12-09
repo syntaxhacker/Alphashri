@@ -68,20 +68,25 @@ export const Tones: Story = {
         <SpecimenGrid>
           <Specimen
             title="Item tones"
-            note="Per-item color wins over the list color. error and danger both resolve to the negative token."
+            code="primary · success · error"
+            note="Each step has its own colour, so outcomes are easy to scan at a glance."
           >
             <Timeline color="primary" bulletSize={18} lineWidth={2} {...({ "aria-label": "Timeline tone examples" } as Record<string, unknown>)}>
-              <Timeline.Item title="primary" color="primary">Scan started on the pinned frame.</Timeline.Item>
-              <Timeline.Item title="success" color="success">Frame validated; no stale rows.</Timeline.Item>
-              <Timeline.Item title="error" color="error">Margin check rejected the short leg.</Timeline.Item>
+              <Timeline.Item title="Queued" color="primary">Scan started on the pinned frame.</Timeline.Item>
+              <Timeline.Item title="Validated" color="success">Frame validated; no stale rows.</Timeline.Item>
+              <Timeline.Item title="Rejected" color="error">Margin check rejected the short leg.</Timeline.Item>
             </Timeline>
           </Specimen>
-          <Specimen title="Item tones · continued" note="secondary resolves to muted; warning and info keep their semantic anchors.">
+          <Specimen
+            title="Item tones · continued"
+            code="danger · warning · info · secondary"
+            note="Neutral steps stay muted; caution and information steps keep their own colours."
+          >
             <Timeline color="primary" bulletSize={18} lineWidth={2} {...({ "aria-label": "More timeline tones" } as Record<string, unknown>)}>
-              <Timeline.Item title="danger" color="danger">danger maps to the negative token.</Timeline.Item>
-              <Timeline.Item title="warning" color="warning">Exposure cap is close to its limit.</Timeline.Item>
-              <Timeline.Item title="info" color="info">Feed reconnected after a brief gap.</Timeline.Item>
-              <Timeline.Item title="secondary" color="secondary">Neutral marker for a note.</Timeline.Item>
+              <Timeline.Item title="Stopped" color="danger">A risk limit stopped the order.</Timeline.Item>
+              <Timeline.Item title="Near limit" color="warning">Exposure cap is close to its limit.</Timeline.Item>
+              <Timeline.Item title="Reconnected" color="info">Feed reconnected after a brief gap.</Timeline.Item>
+              <Timeline.Item title="Note" color="secondary">Neutral marker for a note.</Timeline.Item>
             </Timeline>
           </Specimen>
         </SpecimenGrid>
@@ -102,7 +107,7 @@ export const ActiveStep: Story = {
         <Page>
           <Specimen
             title="Composed active step"
-            note="`active` is not consumed by the renderer, so the marker, Badge and colour are composed from caller state."
+            note="Use the buttons to choose the current step; the marker and badge follow your choice."
           >
             <Stack gap="sm">
               <Group gap="xs" wrap="wrap">
@@ -158,7 +163,7 @@ export const AlignmentAndLineVariants: Story = {
               <Timeline.Item title="Dotted" color="info" lineVariant="dotted">Dotted connector below the bullet.</Timeline.Item>
             </Timeline>
           </Specimen>
-          <Specimen title="Right align" code='align="right"' note="Rail on the right, labels right-aligned (flex-row-reverse).">
+          <Specimen title="Right align" code='align="right"' note="Rail on the right, labels right-aligned.">
             <Timeline align="right" bulletSize={18} lineWidth={1} {...({ "aria-label": "Right aligned timeline" } as Record<string, unknown>)}>
               <Timeline.Item title="Queued" color="secondary">Waiting for the session open.</Timeline.Item>
               <Timeline.Item title="Live" color="success">Streaming paper prices.</Timeline.Item>

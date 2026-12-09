@@ -1,4 +1,4 @@
-import { MARKET_TIME_ZONE, formatChartTimeLabel } from "@/utils/chart/time";
+import { MARKET_TIME_ZONE, formatChartTimeLabel, toEpochMs } from "@/utils/chart/time";
 
 /**
  * Chart-time formatters for lightweight-charts axes and crosshairs.
@@ -15,6 +15,18 @@ import { MARKET_TIME_ZONE, formatChartTimeLabel } from "@/utils/chart/time";
  */
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Three-letter name for a 1-based month (1 = Jan); "" when out of range. */
+export function shortMonthName(month: number): string {
+  return SHORT_MONTHS[month - 1] ?? "";
+}
+
+/** `en-GB` abbreviates September as "Sept"; the UI uses the three-letter form everywhere. */
+export function normalizeShortMonthLabel(text: string): string {
+  return text.replace(/\bSept\b/g, "Sep");
+}
 
 type FmtKind =
   | "date"
@@ -68,7 +80,7 @@ function zoneFormatter(timeZone: string, kind: FmtKind): Intl.DateTimeFormat {
 }
 
 function formatInZone(date: Date, kind: FmtKind, timeZone: string): string {
-  return zoneFormatter(timeZone, kind).format(date);
+  return normalizeShortMonthLabel(zoneFormatter(timeZone, kind).format(date));
 }
 
 /** Tick-mark granularity requested by lightweight-charts' `tickMarkFormatter`. */
@@ -115,6 +127,8 @@ interface ParsedTimestamp {
 /**
  * Parse an ISO timestamp defensively. Date-only strings are anchored at UTC
  * noon so the calendar date survives the timezone conversion unchanged.
+ * Naive datetimes (no offset) are IST wall time from the backend's `fmt_date`,
+ * so they are pinned to Asia/Kolkata rather than the browser's local zone.
  * Returns null when the value cannot be parsed.
  */
 function parseTimestamp(iso: string): ParsedTimestamp | null {
@@ -128,7 +142,7 @@ function parseTimestamp(iso: string): ParsedTimestamp | null {
     return Number.isNaN(date.getTime()) ? null : { date, dateOnly: true };
   }
 
-  const ms = Date.parse(trimmed);
+  const ms = toEpochMs(trimmed, MARKET_TIME_ZONE.india);
   if (Number.isNaN(ms)) return null;
   return { date: new Date(ms), dateOnly: false };
 }

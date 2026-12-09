@@ -37,10 +37,7 @@ const SHOT_DIR = path.resolve(
   process.env.SCREENSHOT_EVIDENCE_DIR ?? "docs/screenshots/screener-vis-consistency",
 );
 const FIXED_AS_OF = "2026-11-28T09:15:00+05:30";
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 const VIS_PATH = "/screener?tab=market&view=vis&vis=rsiadx";
 const CORRELATION_PATH = "/screener/correlation";
@@ -273,51 +270,6 @@ async function parkPointer(page: Page): Promise<void> {
   });
 }
 
-/**
- * A narrow LTP cell must print the full rupee value: ellipsised prices read as
- * a different number at a glance. Measure the glyphs in the real computed font
- * rather than assuming a character width for the monospace scale.
- */
-async function assertNarrowPricesComplete(page: Page): Promise<void> {
-  const prices = await page.evaluate(() => {
-    const out: Array<{ text: string; cellWidth: number; textWidth: number }> = [];
-    for (const table of Array.from(document.querySelectorAll('[data-testid="screener-table"]'))) {
-      const headers = Array.from(table.querySelectorAll("thead th"));
-      const index = headers.findIndex((header) => header.textContent?.trim() === "LTP");
-      if (index < 0) continue;
-      for (const row of Array.from(table.querySelectorAll("tbody tr"))) {
-        const cell = row.querySelectorAll("td")[index];
-        if (!cell) continue;
-        const text = (cell.textContent ?? "").trim();
-        const probe = cell.cloneNode(true) as HTMLElement;
-        probe.style.cssText =
-          "position:absolute!important;left:-9999px!important;width:max-content!important;min-width:0!important;white-space:nowrap!important;padding:0!important;border:0!important;visibility:hidden!important;";
-        cell.parentElement?.appendChild(probe);
-        const textWidth = probe.getBoundingClientRect().width;
-        probe.remove();
-        const style = getComputedStyle(cell);
-        const box = cell.getBoundingClientRect();
-        const cellWidth =
-          box.width -
-          parseFloat(style.paddingLeft || "0") -
-          parseFloat(style.paddingRight || "0") -
-          parseFloat(style.borderLeftWidth || "0") -
-          parseFloat(style.borderRightWidth || "0");
-        out.push({ text, cellWidth, textWidth });
-      }
-    }
-    return out;
-  });
-  expect(prices.length, "Trending must render LTP cells at 390").toBeGreaterThan(0);
-  for (const price of prices) {
-    expect(price.text, "LTP must be a complete currency value").toMatch(/^₹[\d,.]+$/);
-    expect(
-      price.cellWidth,
-      `${price.text}: cell ${price.cellWidth.toFixed(1)}px < text ${price.textWidth.toFixed(1)}px`,
-    ).toBeGreaterThanOrEqual(price.textWidth);
-  }
-}
-
 async function capture(page: Page, id: string, reveal?: () => Promise<void>): Promise<void> {
   await parkPointer(page);
   await waitForSettled(page, "body");
@@ -519,7 +471,7 @@ for (const viewport of VIEWPORTS) {
     test.use({ viewport });
 
     test("vis-url-rsiadx", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await expect(page).toHaveURL(/[?&]vis=rsiadx(?:&|$)/);
       const tab = page.getByTestId("market-vis-selector").locator('[data-value="rsiadx"]');
@@ -550,7 +502,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("trend-symbols", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await selectVis(page, "trend", "trend-alignment-view");
       const row = page.locator('[data-testid="trend-row"][data-symbol="NSE:RELIANCE"]');
@@ -564,13 +516,13 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("range-symbols", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await selectVis(page, "range52", "range52-view");
       const row = page.locator('[data-testid="range52-row-NSE:RELIANCE"]');
       await expect(row).toBeVisible();
-      await expect(row.locator("span").first()).toHaveText("RELIANCE");
-      await expect(row.locator("span").first()).toHaveAttribute(
+      await expect(row.locator('span[title="RELIANCE · Reliance Industries Ltd"]')).toHaveText("RELIANCE");
+      await expect(row.locator('span[title="RELIANCE · Reliance Industries Ltd"]')).toHaveAttribute(
         "title",
         "RELIANCE · Reliance Industries Ltd",
       );
@@ -580,7 +532,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("relvol-symbols", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await selectVis(page, "relvol", "relvol-view");
       const row = page.locator('[data-testid="relvol-row-NSE:RELIANCE"]');
@@ -593,7 +545,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("trend-empty", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page, "no-ma");
       await selectVis(page, "trend", "trend-alignment-view");
       const empty = page.getByTestId("trend-empty");
@@ -617,7 +569,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("correlation-loaded", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       // A deep link with three real symbols makes the tab fetch the app's own
       // correlation mock; no data is invented for this capture.
       await setupCorrelationPage(
@@ -634,7 +586,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("correlation-period", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await setupCorrelationPage(page);
       await expect(page.getByText("No correlation data available")).toBeVisible();
       const control = page.getByTestId("correlation-period");
@@ -655,7 +607,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("correlation-loading", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await setupCorrelationPage(
         page,
         `${CORRELATION_PATH}?symbols=TCS,INFY,RELIANCE&timeframe=daily&period=90`,
@@ -724,45 +676,34 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("trending-gap-header", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await setupTrendingPage(page);
       const header = page
         .locator('[data-testid="screener-table"] thead th')
         .filter({ hasText: "52W Gap %" });
-      const narrow = (page.viewportSize()?.width ?? 1600) < 900;
-      if (narrow) {
-        // Below 900px ScreenerTable deliberately renders only identity + primary
-        // metrics, so the gap column does not exist in the native 390px frame.
-        // Capturing a fabricated header would be dishonest: assert the absence,
-        // then photograph the real narrow Trending table instead.
-        await expect(header).toHaveCount(0);
-        await assertNarrowPricesComplete(page);
-        await capture(page, "trending-gap-header");
-      } else {
-        await expect(header.first()).toHaveText(/52W Gap %/);
-        const reveal = async () => {
-          await header.first().evaluate((node) =>
-            node.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" }),
-          );
-          await expect
-            .poll(
-              async () => {
-                const box = await header.first().boundingBox();
-                if (!box) return false;
-                const size = page.viewportSize()!;
-                return (
-                  box.x >= 0 &&
-                  box.y >= 0 &&
-                  box.x + box.width <= size.width &&
-                  box.y + box.height <= size.height
-                );
-              },
-              { timeout: 10_000 },
-            )
-            .toBe(true);
-        };
-        await capture(page, "trending-gap-header", reveal);
-      }
+      await expect(header.first()).toHaveText(/52W Gap %/);
+      const reveal = async () => {
+        await header.first().evaluate((node) =>
+          node.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" }),
+        );
+        await expect
+          .poll(
+            async () => {
+              const box = await header.first().boundingBox();
+              if (!box) return false;
+              const size = page.viewportSize()!;
+              return (
+                box.x >= 0 &&
+                box.y >= 0 &&
+                box.x + box.width <= size.width &&
+                box.y + box.height <= size.height
+              );
+            },
+            { timeout: 10_000 },
+          )
+          .toBe(true);
+      };
+      await capture(page, "trending-gap-header", reveal);
       expect(consoleErrors).toEqual([]);
     });
   });

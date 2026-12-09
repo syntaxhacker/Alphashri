@@ -4,7 +4,7 @@ import { render, screen, cleanup } from "@solidjs/testing-library";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, test } from "vitest";
 import { UIProvider } from "@/ui";
-import type { NiftyReport } from "@/types/niftyReport";
+import type { NiftyControlBlock, NiftyReport } from "@/types/niftyReport";
 import { NiftyFlowWindows } from "./NiftyFlowWindows";
 
 function report(over: Partial<NiftyReport> = {}): NiftyReport {
@@ -51,6 +51,55 @@ describe("NiftyFlowWindows session units", () => {
   test("shows the ₹cr amount by default (NIFTY)", () => {
     r(() => <NiftyFlowWindows report={report()} />);
     expect(screen.getByTestId("flow-session")).toHaveTextContent("₹2,657cr");
+  });
+});
+
+describe("NiftyFlowWindows withheld-attribution tooltip", () => {
+  const netBuild = (over: Partial<NiftyControlBlock> = {}): NiftyReport =>
+    report({
+      control: {
+        verdict: "net_call_build",
+        flow_reason: "no_flow",
+        flow_bias: 12,
+        ce_doi: 1,
+        pe_doi: 1,
+        atm_ce_iv: 1,
+        atm_pe_iv: 1,
+        skew: 1,
+        gex_regime: "short",
+        ...over,
+      },
+    });
+
+  test("a net-build SESSION cell keeps its label and exposes the reason on hover", () => {
+    r(() => <NiftyFlowWindows report={netBuild()} />);
+    const session = screen.getByTestId("flow-session");
+    expect(session).toHaveTextContent("OI BUILD · WRITER UNCONFIRMED");
+    expect(session).toHaveAttribute(
+      "title",
+      expect.stringContaining("No flow evidence in this frame"),
+    );
+  });
+
+  test("a price_conflict tooltip names the build side and the 15m move", () => {
+    r(() => (
+      <NiftyFlowWindows
+        report={netBuild({
+          flow_reason: "price_conflict",
+          build_side: "call",
+          spot_change: 12.5,
+        })}
+      />
+    ));
+    expect(screen.getByTestId("flow-session")).toHaveAttribute(
+      "title",
+      expect.stringContaining("(+12.5 pts) contradicts call writers"),
+    );
+  });
+
+  test("a confirmed control leaves the SESSION cell without a reason tooltip", () => {
+    r(() => <NiftyFlowWindows report={report()} />);
+    expect(screen.getByTestId("flow-session")).not.toHaveAttribute("title");
   });
 });
 

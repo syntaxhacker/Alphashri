@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING } from "../selection";
 
 export interface SliderProps {
   value: number;
@@ -13,13 +14,24 @@ export interface SliderProps {
   disabled?: boolean;
   size?: "xs" | "sm";
   testId?: string;
+  /** Keep `label` for aria only; the caller renders its own readout. */
+  hideHeader?: boolean;
+  /** Pointer hit height of the track in px (default 20); compact touch rows pass 44. */
+  trackHitHeight?: number;
 }
 
 interface RangeSliderProps extends Omit<SliderProps, "value" | "onChange"> {
   value: [number, number];
   onChange: (value: [number, number]) => void;
-  /** Keep `label` for aria only; the caller renders its own header. */
-  hideHeader?: boolean;
+  /** A single value renders one readout; a range renders `lo – hi`. */
+  singleReadout?: boolean;
+  /**
+   * One-thumb mode behind the `Slider` wrapper: `value[1]` is the value, the
+   * lo end is pinned to the domain minimum (fill only, no thumb), pointer
+   * seeks land on that one thumb, and PageUp/PageDown jump ten steps. The
+   * two-thumb range rendering is untouched when this is unset.
+   */
+  single?: boolean;
   /**
    * Preview the drag locally and notify once, on pointer-up. For consumers whose
    * onChange rebuilds an expensive subtree (a 3k-row table): a per-move commit
@@ -57,6 +69,8 @@ function Thumb(props: {
   onKey: (index: 0 | 1, next: number) => void;
   label: string;
   testId?: string;
+  /** PageUp/PageDown move ten steps (single-thumb mode only). */
+  largeStep?: boolean;
 }) {
   const onKeyDown = (e: KeyboardEvent) => {
     // A disabled slider keeps its DOM node (and any focus it already had), so the
@@ -71,6 +85,14 @@ function Thumb(props: {
       case "ArrowRight":
       case "ArrowUp":
         next = clean(props.value + props.step);
+        break;
+      case "PageUp":
+        if (!props.largeStep) return;
+        next = clean(props.value + props.step * 10);
+        break;
+      case "PageDown":
+        if (!props.largeStep) return;
+        next = clean(props.value - props.step * 10);
         break;
       // Home/End are the bounds themselves, so they must not be snapped onto the
       // step grid: 0..100 with step 3 would stop at 99.
@@ -108,7 +130,8 @@ function Thumb(props: {
         "pointer-events-none",
         "border-2 border-fin-primary bg-fin-surface shadow-sm",
         props.disabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fin-text",
+        "transition-[box-shadow,border-color]",
+        FOCUS_RING,
       )}
       style={{ left: `${pct(props.value, props.min, props.max)}%` }}
     />
@@ -136,6 +159,9 @@ export function RangeSlider(props: RangeSliderProps) {
   const pair = (): [number, number] => {
     const d = domain();
     const p = preview();
+    // Single mode has no lo thumb: the lo end is the domain floor, so the
+    // fill always runs min→value and `hi` alone carries the value.
+    if (props.single) return [d[0], clamp(p ? p[1] : hi(), d[0], d[1])];
     const a = clamp(p ? p[0] : lo(), d[0], d[1]);
     const b = clamp(p ? p[1] : hi(), d[0], d[1]);
     return a <= b ? [a, b] : [b, a];
@@ -194,6 +220,8 @@ export function RangeSlider(props: RangeSliderProps) {
         return snap(d[0] + ratio * (d[1] - d[0]), step());
       };
       const nearestTo = (value: number): 0 | 1 => {
+        // Single mode has exactly one thumb: any pointer position seeks it.
+        if (props.single) return 1;
         // A collapsed pair has one position, so distance cannot choose a thumb:
         // without this, every grab took the lower one and the upper end could
         // never be dragged right again.
@@ -271,7 +299,7 @@ export function RangeSlider(props: RangeSliderProps) {
   });
 
   return (
-    <div class="flex flex-col gap-1 min-w-0 w-full" data-testid={props.testId}>
+    <div class="flex flex-col gap-1 min-w-0 w-full" data-testid={props.single ? undefined : props.testId}>
       <Show when={props.label && !props.hideHeader}>
         <div class="flex items-center justify-between gap-1 min-w-0">
           <span class="text-ui-micro font-semibold uppercase tracking-[0.4px] text-fin-text-muted truncate">
@@ -281,38 +309,62 @@ export function RangeSlider(props: RangeSliderProps) {
             class="shrink-0 font-mono text-ui-micro tabular-nums text-fin-text"
             data-testid={props.testId ? `${props.testId}-readout` : undefined}
           >
-            {fmt(shownLo())} – {fmt(shownHi())}
+            {props.singleReadout ? fmt(shownHi()) : `${fmt(shownLo())} – ${fmt(shownHi())}`}
           </span>
         </div>
       </Show>
-      <div class="relative flex items-center h-[20px] px-[6px]" data-testid={props.testId ? `${props.testId}-track` : undefined} ref={trackRef()}>
-        <div class="relative w-full h-[4px] rounded-full bg-fin-surface-alt">
-          <div class="absolute h-full rounded-full bg-fin-primary/70" style={fill()} />
+      <div class="relative flex items-center px-1.5" style={{ height: `${props.trackHitHeight ?? 20}px` }} data-testid={props.testId ? `${props.testId}-track` : undefined} ref={trackRef()}>
+        <div class={cn("group relative w-full h-[4px] rounded-full", props.disabled ? "bg-fin-surface-alt opacity-50" : "bg-fin-surface-alt")}>
+          <div
+            class={cn(
+              "absolute h-full rounded-full transition-colors",
+              props.disabled ? "bg-fin-primary/40" : active() !== null ? "bg-fin-primary" : "bg-fin-primary/70 group-hover:bg-fin-primary/90",
+            )}
+            style={fill()}
+          />
         </div>
-        <Thumb
-          index={0}
-          value={shownLo()}
-          valueText={fmt(shownLo())}
-          min={domain()[0]}
-          max={domain()[1]}
-          step={step()}
-          disabled={props.disabled}
-          onKey={nudge}
-          label={props.label ? `${props.label} minimum` : "Minimum"}
-          testId={props.testId ? `${props.testId}-min` : undefined}
-        />
-        <Thumb
-          index={1}
-          value={shownHi()}
-          valueText={fmt(shownHi())}
-          min={domain()[0]}
-          max={domain()[1]}
-          step={step()}
-          disabled={props.disabled}
-          onKey={nudge}
-          label={props.label ? `${props.label} maximum` : "Maximum"}
-          testId={props.testId ? `${props.testId}-max` : undefined}
-        />
+        {props.single ? (
+          <Thumb
+            index={1}
+            value={shownHi()}
+            valueText={fmt(shownHi())}
+            min={domain()[0]}
+            max={domain()[1]}
+            step={step()}
+            disabled={props.disabled}
+            onKey={nudge}
+            label={props.label ?? "Slider"}
+            testId={props.testId}
+            largeStep
+          />
+        ) : (
+          <>
+            <Thumb
+              index={0}
+              value={shownLo()}
+              valueText={fmt(shownLo())}
+              min={domain()[0]}
+              max={domain()[1]}
+              step={step()}
+              disabled={props.disabled}
+              onKey={nudge}
+              label={props.label ? `${props.label} minimum` : "Minimum"}
+              testId={props.testId ? `${props.testId}-min` : undefined}
+            />
+            <Thumb
+              index={1}
+              value={shownHi()}
+              valueText={fmt(shownHi())}
+              min={domain()[0]}
+              max={domain()[1]}
+              step={step()}
+              disabled={props.disabled}
+              onKey={nudge}
+              label={props.label ? `${props.label} maximum` : "Maximum"}
+              testId={props.testId ? `${props.testId}-max` : undefined}
+            />
+          </>
+        )}
       </div>
       <Show when={props.marks && props.marks.length > 0}>
         <div class="relative w-full h-[12px]">
@@ -336,6 +388,8 @@ export function Slider(props: SliderProps) {
   return (
     <RangeSlider
       {...props}
+      single
+      singleReadout
       value={[props.min ?? 0, props.value]}
       onChange={(next) => props.onChange(next[1])}
     />

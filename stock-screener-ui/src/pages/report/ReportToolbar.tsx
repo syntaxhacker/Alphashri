@@ -1,9 +1,10 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "solid-js";
-import { alpha, Box, Button, SegmentedControl, Select, Text, TextInput } from "@/ui";
+import { alpha, Badge, Box, Button, Portal, SegmentedControl, Select, Text, TextInput } from "@/ui";
 import * as palette from "@/ui/palette";
-import { IconChevronRight } from "@/ui/icons";
+import { IconBellRinging, IconChevronRight } from "@/ui/icons";
 import { CompactPanel } from "@/components/common/compact";
+import { ReportAlertPanel } from "./ReportAlertPanel";
 import { NiftyDataFreshness } from "./NiftyDataFreshness";
 import { NiftyDeskGuide } from "./NiftyDeskGuide";
 import { NiftyPositionsDrawer } from "./NiftyPositionsDrawer";
@@ -41,7 +42,7 @@ export function modeSegmentLabel(closed: boolean): string {
 }
 
 export function modeGroupAriaLabel(closed: boolean): string {
-  return `${modeSegmentLabel(closed)} or EOD, chart or depth, desk or research`;
+  return `${modeSegmentLabel(closed)} or EOD, chart or depth, desk`;
 }
 const VIEW_TOGGLE_DATA: { value: string; label: string }[] = [
   { value: "chart", label: "Chart" },
@@ -49,7 +50,6 @@ const VIEW_TOGGLE_DATA: { value: string; label: string }[] = [
 ];
 const DESK_TOGGLE_DATA: { value: string; label: string }[] = [
   { value: "desk", label: "DESK" },
-  { value: "research", label: "RESEARCH" },
 ];
 /** Top-level workspace: the chart-first monitor is the default landing view. */
 export const REPORT_VIEW_DATA: { value: string; label: string }[] = [
@@ -89,35 +89,53 @@ export function expiryControlTitle(fullLabel: string): string {
  */
 export const TOOLBAR_PRIMARY_HEIGHT = 48;
 export const TOOLBAR_SECONDARY_HEIGHT = 20;
+/** The actions line the primary band wraps to below 600. */
+export const TOOLBAR_ACTIONS_HEIGHT = 26;
 export const TOOLBAR_CHROME_HEIGHT =
   TOOLBAR_PRIMARY_HEIGHT + TOOLBAR_SECONDARY_HEIGHT;
+/** Real phone chrome: strip line + wrapped actions line + status line. */
+export const TOOLBAR_PHONE_CHROME_HEIGHT =
+  TOOLBAR_PRIMARY_HEIGHT + TOOLBAR_ACTIONS_HEIGHT + TOOLBAR_SECONDARY_HEIGHT;
 
 export const TOOLBAR_CLASS =
   "flex flex-wrap items-center gap-x-2 gap-y-0 px-2 py-0 w-full max-w-full min-w-0 shrink-0 [&_[data-testid='nifty-updated-at']]:leading-[20px] min-[1200px]:flex-nowrap min-[1200px]:overflow-x-auto";
 
+// Below 600 the actions wrap to their own line. Sharing the 390 row with the
+// control strip left it ~40px wide, so even the first "UNDERLYING" caption was
+// cut to "UNDERLYIN" while every later cluster sat behind the chevron. The
+// strip keeps the full row (and its scroll cue); actions keep full labels.
 export const TOOLBAR_PRIMARY_CLASS =
-  "flex flex-nowrap items-center gap-2 h-[48px] w-full min-w-0 min-[1200px]:h-auto min-[1200px]:w-auto min-[1200px]:flex-1";
+  "flex flex-nowrap max-[600px]:flex-wrap items-center gap-2 h-[48px] max-[600px]:h-auto max-[600px]:min-h-[48px] w-full min-w-0 min-[1200px]:h-auto min-[1200px]:w-auto min-[1200px]:flex-1";
 
 export const TOOLBAR_SECONDARY_CLASS =
   "flex flex-nowrap items-center gap-2 h-[20px] w-full min-w-0 min-[1200px]:h-auto min-[1200px]:w-auto min-[1200px]:ml-auto";
 
-// The strip is the only scroll owner. Children are flex-none so a squeezed
-// control can never shrink its own text (the SegmentedControl track uses
-// overflow-hidden, which is what produced the "Depth" clip). Mandatory snap on
-// each toggle means a scroll always lands on a whole tab — "RELIANCE" is never
-// left half-shown at the strip edge at 390.
+// The strip is the only scroll owner at every width. Children are flex-none
+// so a squeezed control can never shrink its own text (the SegmentedControl
+// track uses overflow-hidden, which is what produced the "Depth" clip).
+// Mandatory snap on each toggle means a scroll always lands on a whole tab —
+// "RELIANCE" is never left half-shown at the strip edge at 390. The strip
+// keeps `w-full` + `overflow-x-auto` on the desktop too: as `w-auto` +
+// `overflow-visible` it sized to its content and painted the trailing STATE
+// readout straight over the Refresh button at 1600.
 export const TOOLBAR_STRIP_CLASS =
-  "flex flex-nowrap items-center gap-2 min-w-0 w-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory min-[1200px]:w-auto min-[1200px]:overflow-visible min-[1200px]:snap-none";
+  "flex flex-nowrap items-center gap-2 min-w-0 w-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory min-[1200px]:overflow-x-auto min-[1200px]:snap-none";
 
 export const TOOLBAR_GROUP_CLASS = "flex items-center gap-2 flex-none";
+
+/** The STATE readout gets extra air on the desktop row: it ends the strip, so
+ *  its POS button sits one gap away from Refresh and read as colliding. */
+export const TOOLBAR_STATE_GROUP_CLASS =
+  "flex items-center gap-2 flex-none min-[1200px]:ml-2";
 
 /** Fade width at the phone breakpoint — wide enough to cover a partial glyph. */
 export const TOOLBAR_FADE_CLASS = "w-10";
 
 // Refresh/Snapshot and the freshness readouts stay on their own single lines at
-// every width — a wrapped action was the fourth row at 390.
+// every width — a wrapped action was the fourth row at 390. The desktop margin
+// separates Refresh from the strip's trailing POS readout.
 export const TOOLBAR_ACTIONS_CLASS =
-  "flex flex-nowrap items-center gap-2 flex-none max-w-full min-w-0";
+  "flex flex-nowrap items-center gap-2 flex-none max-w-full min-w-0 max-[600px]:order-last max-[600px]:w-full min-[1200px]:ml-3";
 
 // Hairline is decorative (WCAG's non-text exemption); the 18px height keeps
 // the divider inside the toolbar without stretching it.
@@ -273,6 +291,7 @@ function ClusterLabel(props: { text: string; testId: string }) {
       fw={700}
       c="dimmed"
       span
+      title={props.text}
       className="tracking-[0.04em] whitespace-nowrap"
     >
       {props.text}
@@ -307,6 +326,8 @@ export function ReportToolbar(props: ReportToolbarProps) {
   const expiry = () => store.selection.expiry();
   const date = () => store.selection.date();
   const view = () => store.ui.view();
+  const alertsOpen = () => store.alerts.alertsPanelOpen();
+  const alertCount = () => store.alerts.armingTrail().length + store.alerts.trail().length;
   const reportView = () => store.ui.reportView();
   const isWindowDesk = () => store.ui.isWindowDesk();
   const deskMode = () => store.ui.deskMode();
@@ -604,7 +625,7 @@ export function ReportToolbar(props: ReportToolbarProps) {
               {/* State — the real paper book, separate from the view. */}
               <Box
                 data-testid="toolbar-group-state"
-                className={TOOLBAR_GROUP_CLASS}
+                className={TOOLBAR_STATE_GROUP_CLASS}
                 role="group"
                 aria-label="Paper positions"
               >
@@ -662,6 +683,39 @@ export function ReportToolbar(props: ReportToolbarProps) {
               Snapshot
             </Button>
             <NiftyDeskGuide />
+            <Box
+              data-testid="toolbar-group-alerts"
+              className={TOOLBAR_GROUP_CLASS}
+              role="group"
+              aria-label="Alert log"
+            >
+              <Button
+                data-testid="nifty-alerts-button"
+                size="xs"
+                variant="subtle"
+                onClick={() => store.alerts.setAlertsPanelOpen(!alertsOpen())}
+                {...{
+                  "aria-expanded": alertsOpen(),
+                  "aria-label": `Alert log — ${alertCount()} ${
+                    alertCount() === 1 ? "alert" : "alerts"
+                  }`,
+                  title: "Open the session alert log (arming events and OI bursts)",
+                }}
+              >
+                <IconBellRinging size={14} />
+                <span className="shrink-0 whitespace-nowrap">ALERTS</span>
+                {alertCount() > 0 && (
+                  <Badge data-testid="nifty-alerts-badge" size="xs" variant="filled" color="primary">
+                    {alertCount()}
+                  </Badge>
+                )}
+              </Button>
+              <Show when={alertsOpen()}>
+                <Portal target={document.body}>
+                  <ReportAlertPanel onClose={() => store.alerts.setAlertsPanelOpen(false)} />
+                </Portal>
+              </Show>
+            </Box>
           </Box>
         </Box>
 

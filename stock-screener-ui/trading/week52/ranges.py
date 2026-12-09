@@ -1,18 +1,23 @@
-"""Canonical 52W range lookups: bulk Redis cache first, then the DB table.
+"""Canonical 52W range lookups: bulk Redis cache first, then LevelBook rows.
 
 The batch writes one bulk key (``keys.BULK``) only, so a single-symbol lookup
-reads that payload rather than a per-symbol key.
+reads that payload rather than a per-symbol key. The DB fallback reads the four
+``*_52w`` columns on the ``stock_level_book`` ``1D`` row directly.
 """
 import math
 
 from db.database import SessionLocal
-from db.models.stock_52w_touch import Stock52WeekRange
+from db.models.level_book import StockLevelBook
 
 from .keys import BULK
 
 
 def sanitize_entry(info) -> dict | None:
-    """Return {high, low, close[, days_ago][, updated_at]} or None when unusable."""
+    """Return {high, low, close[, days_ago][, updated_at]} or None when unusable.
+
+    ``days_ago`` is calendar days since the last touch (one unit end-to-end),
+    never trading bars.
+    """
     if not isinstance(info, dict):
         return None
     out = {}
@@ -56,19 +61,37 @@ _sanitize_52w_range_entry = sanitize_entry
 _sanitize_52w_ranges_bulk = sanitize_bulk
 
 
+def _populated_1d(query):
+    """Restrict a ``StockLevelBook`` query to complete 52W ``1D`` rows."""
+    return query.filter(
+        StockLevelBook.timeframe == "1D",
+        StockLevelBook.high_52w.isnot(None),
+        StockLevelBook.low_52w.isnot(None),
+        StockLevelBook.close_52w.isnot(None),
+    )
+
+
+def _updated_at(computed_at, updated_at):
+    """Mirror the old view's COALESCE(computed_at, updated_at) stamp."""
+    return computed_at or updated_at
+
+
 def _sanitize_db_row(row) -> dict | None:
     return sanitize_entry(
         {
             "high": row.high_52w,
             "low": row.low_52w,
-            "close": row.close,
-            "updated_at": getattr(row, "updated_at", None),
+            "close": row.close_52w,
+            "days_ago": row.days_ago_52w,
+            "updated_at": _updated_at(
+                getattr(row, "computed_at", None), getattr(row, "updated_at", None)
+            ),
         }
     )
 
 
 def get_52w_range(symbol: str) -> dict | None:
-    """Read the bulk cache entry for one symbol, then fall back to its DB row."""
+    """Read the bulk cache entry for one symbol, then fall back to its LevelBook row."""
     from cache.redis_client import cache_get
 
     bulk = cache_get(BULK)
@@ -79,7 +102,9 @@ def get_52w_range(symbol: str) -> dict | None:
 
     db = SessionLocal()
     try:
-        row = db.query(Stock52WeekRange).filter(Stock52WeekRange.symbol == symbol).first()
+        row = _populated_1d(
+            db.query(StockLevelBook).filter(StockLevelBook.symbol == symbol)
+        ).first()
         if row is None:
             return None
         return _sanitize_db_row(row)
@@ -88,7 +113,7 @@ def get_52w_range(symbol: str) -> dict | None:
 
 
 def load_all_52w_ranges() -> dict[str, dict]:
-    """Bulk Redis key 52w_range:all, else all Stock52WeekRange rows."""
+    """Bulk Redis key 52w_range:all, else every complete 52W LevelBook row."""
     from cache.redis_client import cache_get
 
     bulk = cache_get(BULK)
@@ -99,7 +124,7 @@ def load_all_52w_ranges() -> dict[str, dict]:
 
     db = SessionLocal()
     try:
-        rows = db.query(Stock52WeekRange).all()
+        rows = _populated_1d(db.query(StockLevelBook)).all()
         return {
             row.symbol: entry
             for row in rows

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { TZ_US } from "@/utils/chart/time";
-import { formatChartTick, formatChartTimestamp, formatISTCrosshair, formatISTTick } from "./istChartTime";
+import {
+  formatChartTick,
+  formatChartTimestamp,
+  formatISTCrosshair,
+  formatISTTick,
+  normalizeShortMonthLabel,
+  shortMonthName,
+} from "./istChartTime";
 import {
   IST_DAILY_EPOCH,
   IST_TICK_EPOCH,
@@ -78,9 +85,62 @@ describe("formatChartTimestamp / formatChartTick (ISO inputs)", () => {
     expect(formatChartTick("2026-05-04T09:20:00+05:30")).toBe("04 May 09:20");
   });
 
+  it("reads a naive datetime as IST wall time, never browser-local time", () => {
+    // Backend pattern hits carry fmt_date()'s "%Y-%m-%d %H:%M" IST wall time.
+    // A UTC client used to shift 15:15 to 20:45 IST.
+    expect(formatChartTimestamp("2026-12-04 15:15")).toBe("04 Dec, 15:15");
+    expect(formatChartTick("2026-12-04 15:15")).toBe("04 Dec 15:15");
+    expect(formatChartTimestamp("2026-12-04T15:15")).toBe("04 Dec, 15:15");
+    expect(formatChartTick("2026-12-04T15:15")).toBe("04 Dec 15:15");
+    expect(formatChartTimestamp("2026-12-04 09:20:30")).toBe("04 Dec, 09:20");
+    // The same wall time with an explicit IST offset: an IST client's old
+    // host-local parse produced exactly this instant, so parity is pinned.
+    expect(formatChartTimestamp("2026-12-04 15:15")).toBe(
+      formatChartTimestamp("2026-12-04T15:15:00+05:30"),
+    );
+    expect(formatChartTick("2026-12-04 15:15")).toBe(
+      formatChartTick("2026-12-04T15:15:00+05:30"),
+    );
+  });
+
+  it("keeps a naive IST wall time on its own calendar date across the UTC rollover", () => {
+    // 01:00 IST is 19:30Z on the previous UTC day; the IST date must not slip.
+    expect(formatChartTimestamp("2026-12-04 01:00")).toBe("04 Dec, 01:00");
+    expect(formatChartTick("2026-12-04 01:00")).toBe("04 Dec 01:00");
+    // Naive IST midnight is the daily boundary in IST.
+    expect(formatChartTimestamp("2026-12-04 00:00")).toBe("04 Dec 2026");
+    expect(formatChartTick("2026-12-04 00:00")).toBe("04 Dec");
+  });
+
   it("falls back to the raw string when unparseable", () => {
     expect(formatChartTimestamp("not-a-date")).toBe("not-a-date");
     expect(formatChartTimestamp("")).toBe("");
     expect(formatChartTick("garbage")).toBe("garbage");
+  });
+
+  it("spells September as Sep, never Sept, in every formatter", () => {
+    expect(formatChartTimestamp("2026-09-26")).toBe("26 Sep 2026");
+    expect(formatChartTick("2026-09-26")).toBe("26 Sep");
+    expect(formatISTCrosshair(Date.parse("2026-09-26T00:00:00+05:30") / 1000)).toBe("26 Sep 2026");
+    expect(formatISTTick(Date.parse("2026-09-26T00:00:00+05:30") / 1000, "month")).toBe("Sep");
+  });
+});
+
+describe("shortMonthName / normalizeShortMonthLabel", () => {
+  it("maps 1-based months to the three-letter names", () => {
+    expect(shortMonthName(1)).toBe("Jan");
+    expect(shortMonthName(9)).toBe("Sep");
+    expect(shortMonthName(12)).toBe("Dec");
+  });
+
+  it("returns empty for out-of-range months", () => {
+    expect(shortMonthName(0)).toBe("");
+    expect(shortMonthName(13)).toBe("");
+    expect(shortMonthName(Number.NaN)).toBe("");
+  });
+
+  it("normalises an en-GB Sept token in formatted text", () => {
+    expect(normalizeShortMonthLabel("26 Sept 2026")).toBe("26 Sep 2026");
+    expect(normalizeShortMonthLabel("26 Sep 2026")).toBe("26 Sep 2026");
   });
 });

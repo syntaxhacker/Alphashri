@@ -9,7 +9,7 @@ import { buildLegend } from "./buildLegend";
 import { buildLivePositionMarker, buildLivePositionMarkLines } from "./buildLivePosition";
 import { getChartThemeColors, buildHolidayMap, insertHolidayGaps } from "../chartUtils";
 import { parseTimeToHHMM } from "../ui-helpers";
-import { CHART_DARK_OVERLAY, CHART_LIGHT_OVERLAY, CHART_CROSSHAIR } from "../../config/colors";
+import { CHART_DARK_OVERLAY, CHART_CROSSHAIR } from "../../config/colors";
 import { theme } from "../../config/theme";
 
 /**
@@ -45,7 +45,6 @@ export interface ChartOptionSeries extends Record<string, unknown> {
 
 export function buildChartOption(input: ChartInput): ChartOption {
   const colors = getChartThemeColors(input.isDark, theme);
-  const tooltipBg = input.isDark ? CHART_DARK_OVERLAY : CHART_LIGHT_OVERLAY;
 
   const hasMultipleDays =
     input.candles.length > 1 &&
@@ -247,10 +246,12 @@ export function buildChartOption(input: ChartInput): ChartOption {
           textStyle: { color: colors.textColor, fontSize: typeSize("label") },
         }
       : undefined,
+    // The tooltip ignores the legacy light toggle: a white popover on the dark
+    // chart canvas would be unreadable.
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "cross", lineStyle: { color: CHART_CROSSHAIR } },
-      backgroundColor: tooltipBg,
+      backgroundColor: CHART_DARK_OVERLAY,
       borderColor: colors.borderColor,
       borderWidth: 1,
       textStyle: { color: colors.textColor, fontSize: typeSize("micro") },

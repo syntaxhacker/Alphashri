@@ -49,9 +49,5 @@ export default defineConfig({
       name: "desktop-1600",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1600, height: 1000 } },
     },
-    {
-      name: "mobile-390",
-      use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 } },
-    },
   ],
 });

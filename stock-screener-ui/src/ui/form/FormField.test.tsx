@@ -178,4 +178,49 @@ describe("FormField", () => {
     expect(control).not.toHaveAttribute("aria-required");
     expect(screen.getByText("Choice").closest("label")).toHaveAttribute("for", "choice");
   });
+
+  test("controlProps point aria-errormessage at a real error node only", () => {
+    render(() => (
+      <FormField id="ticker" error="Ticker is required">
+        {spreadControl}
+      </FormField>
+    ));
+    const input = screen.getByTestId("control");
+    expect(input).toHaveAttribute("aria-errormessage", "ticker-error");
+    expect(document.getElementById("ticker-error")).toHaveTextContent("Ticker is required");
+
+    cleanup();
+    render(() => (
+      <FormField id="ticker" error>
+        {spreadControl}
+      </FormField>
+    ));
+    expect(screen.getByTestId("control")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByTestId("control")).not.toHaveAttribute("aria-errormessage");
+  });
+
+  test("drops aria-errormessage again when the error clears", () => {
+    const [error, setError] = createSignal<string | undefined>("Oops");
+    render(() => (
+      <FormField id="ticker" error={error()}>
+        {spreadControl}
+      </FormField>
+    ));
+    const input = screen.getByTestId("control");
+    expect(input).toHaveAttribute("aria-errormessage", "ticker-error");
+
+    setError(undefined);
+    expect(input).not.toHaveAttribute("aria-errormessage");
+    expect(input).toHaveAttribute("aria-invalid", "false");
+  });
+
+  test("announces a later error politely instead of only painting it", () => {
+    render(() => (
+      <FormField id="ticker" error="Oops">
+        {spreadControl}
+      </FormField>
+    ));
+    const message = screen.getByText("Oops");
+    expect(message).toHaveAttribute("aria-live", "polite");
+  });
 });

@@ -1,7 +1,7 @@
 {
   "feature": "oi-alert-labels",
   "route": "/report/index",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
@@ -77,5 +77,6 @@
     "Strict web-first assertions passed for all 12 captures: no \u0394OI +0, +NaN, NaN, undefined, NSE: or .NS in alert surfaces or visible report text; WATCH severity for wall/coil, CRITICAL plus CRITICAL 1 badge for the genuine row; wall headline FROM/TO with no '?'; coil shows no FUEL metric and no buyer/writer claim; genuine keeps \u0394OI -1.13M.",
     "390 geometry: the narrow log layout renders the HEADLINE column at non-zero width (79.875px, x=157, right=236.9 inside the 390px viewport) with SEV 64px, SYMBOL 70px, HEADLINE 60px, FACTS 96px and IST 34px columns in order and non-overlapping; no SCROLL cue is needed. At 1600 the headline is 939.875px wide. document.documentElement.scrollWidth equals window.innerWidth (1600 and 390) in every capture.",
     "Every one of the 12 PNGs was read back after the final run: wall/coil rows read honestly with FROM/TO and COILING labels and no fake delta; genuine reads OI SHIFT - unconfirmed with \u0394OI -1.13M; empty has no OI panel; loading shows the spinner; error shows 'report temporarily unavailable'. No blank canvas, clipped columns, -0.0% or NaN was observed."
-  ]
+  ],
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

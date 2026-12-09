@@ -86,21 +86,21 @@ export const States: Story = {
         <Page>
           <Specimen
             title="States"
-            note="Default, active, disabled, icon+description and the anchor variant. Disabled links stay aria-disabled and non-interactive; the non-href links are native buttons."
+            note="Default, current, unavailable, icon with details, and a link to another section. Unavailable items cannot be opened; the other items behave as buttons here."
           >
             <Stack gap="sm">
               <Box data-testid="navlink-kb-readout" data-activations={activations()}>
-                <Readout>{activations()} workspace link activation{activations() === 1 ? "" : "s"} recorded</Readout>
+                <Readout>Workspace links opened: {activations()}</Readout>
               </Box>
               <Box
                 onClickCapture={(e: MouseEvent) => e.preventDefault()}
                 style={groupStyle}
               >
                 <NavLink label="Default" description="Hover for the surface tint" data-testid="navlink-kb-default" onClick={activate} />
-                <NavLink label="Active page" description="Primary fill + aria-current" active icon={<NavIcon>A</NavIcon>} />
-                <NavLink label="Disabled" description="pointer-events: none" disabled icon={<NavIcon>D</NavIcon>} data-testid="navlink-kb-disabled" onClick={activate} />
+                <NavLink label="Active page" description="This is the current page" active icon={<NavIcon>A</NavIcon>} />
+                <NavLink label="Disabled" description="Not available in this workspace" disabled icon={<NavIcon>D</NavIcon>} data-testid="navlink-kb-disabled" onClick={activate} />
                 <NavLink label="Icon + description" description="Chain, paper, replay" icon={<NavIcon>O</NavIcon>} />
-                <NavLink label="Anchor variant" href="#navlink-anchor" description="Renders an <a> element" rightSection={<Text size="xs" c="dimmed">↗</Text>} data-testid="navlink-kb-anchor" />
+                <NavLink label="Anchor variant" href="#navlink-anchor" description="Opens the linked section" rightSection={<Text size="xs" c="dimmed">↗</Text>} data-testid="navlink-kb-anchor" />
               </Box>
             </Stack>
           </Specimen>
@@ -117,9 +117,9 @@ export const CollapsibleChildren: Story = {
       return (
         <Page>
           <SpecimenGrid>
-            <Specimen title="Uncontrolled" code="defaultOpened" note="The component owns the collapse signal and toggles on click.">
+            <Specimen title="Uncontrolled" code="defaultOpened" note="Click the row to open or close its child items.">
               <Box style={groupStyle}>
-                <NavLink label="Workspace · defaultOpened" description="Opens on first render" defaultOpened icon={<NavIcon>U</NavIcon>}>
+                <NavLink label="Workspace · defaultOpened" description="Child items shown at first" defaultOpened icon={<NavIcon>U</NavIcon>}>
                   <NavLink label="Nested · screener" />
                   <NavLink label="Nested · breadth" />
                 </NavLink>
@@ -128,7 +128,7 @@ export const CollapsibleChildren: Story = {
                 </NavLink>
               </Box>
             </Specimen>
-            <Specimen title="Controlled" code="opened · onClick" note="The parent signal owns `opened`, so clicking only reports onClick.">
+            <Specimen title="Controlled" code="opened · onClick" note="The button above controls whether the child items are shown.">
               <Stack gap="sm">
                 <Button size="xs" variant="outline" onClick={() => setControlled((v) => !v)}>
                   {controlled() ? "Collapse workspace" : "Expand workspace"}
@@ -137,7 +137,7 @@ export const CollapsibleChildren: Story = {
                 <Box style={groupStyle}>
                   <NavLink
                     label="Workspace · controlled"
-                    description="Parent owns the state"
+                    description="Controlled by the button above"
                     opened={controlled()}
                     icon={<NavIcon>C</NavIcon>}
                     onClick={() => setClicks((c) => c + 1)}

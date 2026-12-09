@@ -1,5 +1,6 @@
 import { createMemo, Show, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING } from "../selection";
 import type { UIActionIconProps, UISize } from "../types";
 
 /**
@@ -123,9 +124,12 @@ function radiusClass(radius?: UIActionIconProps["radius"]): string | undefined {
   }
 }
 
-function sizeStyle(size?: UIActionIconProps["size"]): { width?: string; height?: string } | undefined {
+function sizeStyle(size?: UIActionIconProps["size"]): { width?: string; height?: string; "min-width"?: string; "min-height"?: string } | undefined {
   if (size == null || typeof size !== "number") return undefined;
-  return { width: `${size}px`, height: `${size}px` };
+  // A numeric size below the 24px target floor keeps its drawn square but gets
+  // a 24px hit area, so a dense 16px icon is still clickable/tappable.
+  const floor = size < 24 ? { "min-width": "24px", "min-height": "24px" } : {};
+  return { width: `${size}px`, height: `${size}px`, ...floor };
 }
 
 /**
@@ -157,7 +161,13 @@ function variantClass(variant: UIActionIconProps["variant"], accent: Accent, tin
         "enabled:hover:brightness-110 enabled:active:brightness-95",
       );
     case "light":
-      return cn("border border-transparent", accent.tint, accent.text, accent.tintHover);
+      return cn(
+        "border border-transparent",
+        accent.tint,
+        accent.text,
+        accent.tintHover,
+        "enabled:active:brightness-95",
+      );
     case "outline":
       return cn(
         "border bg-transparent",
@@ -165,9 +175,10 @@ function variantClass(variant: UIActionIconProps["variant"], accent: Accent, tin
         tinted ? accent.text : "text-fin-text-muted",
         SQUARE_HOVER,
         "enabled:hover:text-fin-text",
+        "enabled:active:bg-fin-surface",
       );
     case "default":
-      return "border border-fin-border bg-fin-surface-alt text-fin-text enabled:hover:bg-fin-surface";
+      return "border border-fin-border bg-fin-surface-alt text-fin-text enabled:hover:bg-fin-surface enabled:active:bg-fin-surface";
     case "subtle":
     case "transparent":
     default:
@@ -176,6 +187,7 @@ function variantClass(variant: UIActionIconProps["variant"], accent: Accent, tin
         tinted ? accent.text : "text-fin-text-muted",
         SQUARE_HOVER,
         "enabled:hover:text-fin-text",
+        "enabled:active:bg-fin-surface",
       );
   }
 }
@@ -213,7 +225,9 @@ export function ActionIcon(props: UIActionIconProps) {
       id={known.id}
       data-testid={known["data-testid"]}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center p-0 transition-[background-color,border-color,color,filter] duration-150 disabled:cursor-not-allowed disabled:opacity-[0.45]",
+        "inline-flex shrink-0 items-center justify-center p-0 transition-[background-color,border-color,color,filter] duration-150",
+        FOCUS_RING,
+        "disabled:cursor-not-allowed disabled:opacity-[0.45]",
         known.radius == null ? "rounded-[6px]" : undefined,
         variantClass(known.variant, accent(), tinted()),
         squareClasses(known.size),

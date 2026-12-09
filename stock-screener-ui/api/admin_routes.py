@@ -1,5 +1,5 @@
 """
-Admin API — LLM stats, cache stats, 52W range batch status, and cache invalidation.
+Admin API — LLM stats, cache stats, LevelBook refresh status, and cache invalidation.
 """
 
 import asyncio
@@ -14,11 +14,13 @@ from fastapi import APIRouter, Query, HTTPException, Depends
 from pydantic import BaseModel
 
 from api.auth import get_current_user
+from config import IST
 
 router = APIRouter(tags=["admin"])
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _EXPECTED_NSE_EQ = 2466
+_IST = IST
 
 
 def _require_admin(current_user):
@@ -28,18 +30,29 @@ def _require_admin(current_user):
 
 def _52w_range_db_stats() -> dict:
     from db.database import SessionLocal
-    from db.models.stock_52w_touch import Stock52WeekRange
+    from db.models.level_book import StockLevelBook
     from sqlalchemy import func
 
     db = SessionLocal()
     try:
-        row_count = db.query(Stock52WeekRange).count()
-        latest = db.query(func.max(Stock52WeekRange.updated_at)).scalar()
+        populated = (
+            StockLevelBook.timeframe == "1D",
+            StockLevelBook.high_52w.isnot(None),
+            StockLevelBook.low_52w.isnot(None),
+            StockLevelBook.close_52w.isnot(None),
+        )
+        row_count = db.query(StockLevelBook).filter(*populated).count()
+        latest = db.query(
+            func.max(func.coalesce(StockLevelBook.computed_at, StockLevelBook.updated_at))
+        ).filter(*populated).scalar()
+        # The published universe can grow past the old constant; never show
+        # >100% coverage when a release contains more symbols than expected.
+        expected = max(_EXPECTED_NSE_EQ, row_count)
         return {
             "db_row_count": row_count,
             "db_latest_updated_at": latest.isoformat() if latest else None,
-            "expected_universe": _EXPECTED_NSE_EQ,
-            "coverage_pct": round(100.0 * row_count / _EXPECTED_NSE_EQ, 1) if _EXPECTED_NSE_EQ else 0,
+            "expected_universe": expected,
+            "coverage_pct": round(100.0 * row_count / expected, 1) if expected else 0,
         }
     finally:
         db.close()
@@ -52,8 +65,85 @@ class Run52wRangeRequest(BaseModel):
     full_refresh: bool = False
 
 
+class ReleaseSyncRequest(BaseModel):
+    levels_only: bool = False
+
+
+def run_release_sync(*, levels_only: bool = False) -> dict:
+    """Apply the newest published agri/52W assets and the LevelBook snapshot.
+
+    This is the same path as the 15-minute release-sync watcher; the admin
+    button exists so a fresh publish can be pulled immediately. A busy lock is
+    reported as ``busy`` rather than queued so the UI can retry.
+    """
+    from scripts.import_levels_asset import sync_latest_levels
+    from scripts.sync_refresh_assets import SyncBusy, run_sync
+
+    token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or None
+    result: dict = {
+        "status": "ok",
+        "release": None,
+        "levels": None,
+        "errors": [],
+    }
+    summary = None
+    if not levels_only:
+        try:
+            from scripts.sync_refresh_assets import run_sync as _run_sync
+
+            summary = _run_sync(mode="latest", allow_empty=True, token=token, state_file=None)
+            result["release"] = summary.as_dict()
+        except SyncBusy as exc:
+            result["status"] = "busy"
+            result["errors"].append(f"release sync busy: {exc}")
+            return result
+        except Exception as exc:
+            result["errors"].append(f"release sync: {type(exc).__name__}: {exc}")
+    try:
+        result["levels"] = sync_latest_levels(token=token)
+    except Exception as exc:
+        result["errors"].append(f"levels sync: {type(exc).__name__}: {exc}")
+    if result["errors"]:
+        release_ok = isinstance(result["release"], dict)
+        levels_ok = isinstance(result["levels"], dict) and result["levels"].get(
+            "status"
+        ) in {"applied", "current", "none"}
+        result["status"] = "partial" if (release_ok or levels_ok) else "failed"
+
+    # Persist a combined ledger entry so the admin status can show what was
+    # applied (LevelBook as_of + symbols, 52W/agri dates) after a reload.
+    try:
+        from scripts.sync_refresh_assets import append_state
+        from pathlib import Path
+
+        state_file = Path(__file__).resolve().parents[1] / "reports" / "refresh_runs.json"
+        record = {
+            "timestamp": datetime.now(_IST).isoformat(timespec="seconds"),
+            "status": result["status"],
+            "errors": list(result["errors"]),
+            "levels_status": (result["levels"] or {}).get("status") if isinstance(result["levels"], dict) else None,
+            "levels_as_of": (result["levels"] or {}).get("as_of") if isinstance(result["levels"], dict) else None,
+            "levels_symbols": (result["levels"] or {}).get("symbols") if isinstance(result["levels"], dict) else None,
+            "levels": result["levels"],
+        }
+        if summary is not None:
+            record.update(summary.as_dict())
+        # If levels_only, still record a levels-only entry.
+        append_state(state_file, record)
+    except Exception:
+        pass
+
+    return result
+
+
 def clear_52w_range_data(*, clear_db: bool) -> dict:
-    """Clear Redis 52W cache; optionally wipe stock_52w_range table for full Upstox rerun."""
+    """Clear Redis 52W cache; optionally null the 52W columns on stock_level_book.
+
+    The physical ``stock_52w_range`` compatibility object is gone, so a full
+    refresh clears the four ``*_52w`` columns on the LevelBook rows instead of
+    deleting rows. ``db_rows_deleted`` counts the rows cleared for backwards
+    compatibility with the admin response.
+    """
     from cache.redis_client import invalidate_52w_range_cache, invalidate_screener_cache
     from trading.week52.job import JOB_STATUS_KEY
     from cache.redis_client import cache_delete
@@ -63,13 +153,29 @@ def clear_52w_range_data(*, clear_db: bool) -> dict:
 
     db_deleted = 0
     if clear_db:
+        from sqlalchemy import or_
+
         from db.database import SessionLocal
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
 
         db = SessionLocal()
         try:
-            db_deleted = db.query(Stock52WeekRange).count()
-            db.query(Stock52WeekRange).delete()
+            populated = or_(
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+                StockLevelBook.days_ago_52w.isnot(None),
+            )
+            db_deleted = db.query(StockLevelBook).filter(populated).count()
+            db.query(StockLevelBook).filter(populated).update(
+                {
+                    StockLevelBook.high_52w: None,
+                    StockLevelBook.low_52w: None,
+                    StockLevelBook.close_52w: None,
+                    StockLevelBook.days_ago_52w: None,
+                },
+                synchronize_session=False,
+            )
             db.commit()
         finally:
             db.close()
@@ -83,9 +189,9 @@ def clear_52w_range_data(*, clear_db: bool) -> dict:
     }
 
 
-@router.get("/api/admin/52w-range-status")
+@router.get("/api/admin/levels/status")
 async def get_52w_range_status(current_user=Depends(get_current_user)):
-    """52W Upstox batch job progress + DB coverage (admin only)."""
+    """LevelBook refresh progress + DB coverage (admin only)."""
     _require_admin(current_user)
     from trading.week52 import config
     from trading.week52.job import get_job_status, is_job_stale, job_age_sec
@@ -99,45 +205,70 @@ async def get_52w_range_status(current_user=Depends(get_current_user)):
     except Exception:
         job["stale"] = False
     interval = config.batch_interval_sec()
+    try:
+        from scripts.sync_refresh_assets import read_release_sync_status
+
+        next_poll = 900
+        try:
+            next_poll = int(float(os.getenv("RELEASE_SYNC_POLL_SEC", "900")))
+        except (TypeError, ValueError):
+            next_poll = 900
+        release_sync = read_release_sync_status(next_poll_sec=next_poll)
+    except Exception:
+        release_sync = {
+            "last_synced_at": None,
+            "status": "never",
+            "levels_as_of": None,
+            "levels_symbols": None,
+            "symbols": None,
+            "week52_dates": [],
+            "agri_dates": [],
+            "errors": [],
+            "next_poll_sec": 900,
+        }
     return {
         "job": job,
         "database": _52w_range_db_stats(),
-        "fetched_at": datetime.now().isoformat(),
+        "fetched_at": datetime.now(_IST).isoformat(),
         "schedule": {
             "interval_sec": interval,
             "mode": "manual",
             "description": (
-                "No in-process scheduler runs. Start the Upstox 52W batch on demand "
-                "via POST /api/admin/52w-range/run; published release assets are "
-                "applied by the release-sync watcher."
+                "No in-process scheduler runs. Start the LevelBook refresh on "
+                "demand via POST /api/admin/levels/run; published release assets "
+                "are applied by the release-sync watcher."
             ),
         },
         "run_hint": "python scripts/compute_52w_ranges_upstox.py --redis",
+        "release_sync": release_sync,
     }
 
 
-@router.delete("/api/admin/52w-range/cache")
+@router.delete("/api/admin/levels/cache")
 async def delete_52w_range_cache(
     clear_db: bool = Query(
         False,
-        description="Also delete all stock_52w_range rows so the next batch processes full EQ universe",
+        description=(
+            "Also null the 52W columns on stock_level_book so the next batch "
+            "processes the full EQ universe"
+        ),
     ),
     current_user=Depends(get_current_user),
 ):
-    """Clear 52W Redis cache; optionally wipe DB for a full refresh."""
+    """Clear LevelBook 52W cache; optionally wipe DB for a full refresh."""
     _require_admin(current_user)
     blocking = _blocking_52w_job()
     if blocking is not None:
-        raise HTTPException(status_code=409, detail="Stop or wait for the running batch first")
+        raise HTTPException(status_code=409, detail="Stop or wait for the running LevelBook refresh first")
 
     result = await asyncio.to_thread(clear_52w_range_data, clear_db=clear_db)
     return {
         "status": "ok",
         **result,
         "message": (
-            "52W DB + Redis cleared; use Run batch with Full refresh for all ~2466 EQ."
+            "LevelBook 52W fields + Redis cleared; use LevelBook refresh with Full refresh for all ~2466 EQ."
             if clear_db
-            else "52W Redis cache cleared; DB rows kept (skip-existing still applies)."
+            else "LevelBook Redis cache cleared; DB rows kept (skip-existing still applies)."
         ),
     }
 
@@ -171,7 +302,16 @@ def _blocking_52w_job() -> dict | None:
     return None
 
 
-def _watch_52w_batch_subprocess(proc: "subprocess.Popen") -> None:
+def _log_tail(path: Path, limit: int = 600) -> str:
+    """Last ``limit`` characters of a batch log, for crash diagnostics."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return ""
+    return data[-limit:].decode("utf-8", errors="replace").strip()
+
+
+def _watch_52w_batch_subprocess(proc: "subprocess.Popen", log_path: Path | None = None) -> None:
     """Wait for a detached 52W batch process; write a terminal status if it
     exits without one (crash/hang-kill), so 'running' can never stick forever."""
     import threading
@@ -193,7 +333,9 @@ def _watch_52w_batch_subprocess(proc: "subprocess.Popen") -> None:
             job = get_job_status() or {}
             if job.get("status") == "running":
                 if rc != 0:
-                    fail_job(f"batch subprocess exited (code={rc}) without terminal status")
+                    tail = _log_tail(log_path) if log_path is not None else ""
+                    detail = f"batch subprocess exited (code={rc}) without terminal status"
+                    fail_job(f"{detail}: {tail}" if tail else detail)
                 else:
                     fail_job("batch subprocess exited without terminal status")
         except Exception:
@@ -227,15 +369,18 @@ def _run_52w_batch_subprocess(skip_existing: bool, redis: bool, limit: int, skip
     child_env = os.environ.copy()
     child_env["UPSTOX_RL_CONSUMER"] = os.environ.get("UPSTOX_52W_RL_CONSUMER", "scan52w")
     child_env.setdefault("UPSTOX_RL_CAP_SCAN52W", "60")
+    log_path = _PROJECT_ROOT / "logs" / "52w-batch.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(_PROJECT_ROOT),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            env=child_env,
-        )
+        with open(log_path, "ab", buffering=0) as log_handle:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(_PROJECT_ROOT),
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                env=child_env,
+            )
     except Exception as e:
         # Launch failure must not leave a stale "running" status behind.
         try:
@@ -246,21 +391,21 @@ def _run_52w_batch_subprocess(skip_existing: bool, redis: bool, limit: int, skip
             pass
         raise
     try:
-        _watch_52w_batch_subprocess(proc)
+        _watch_52w_batch_subprocess(proc, log_path)
     except Exception:
         pass
 
 
-@router.post("/api/admin/52w-range/run")
+@router.post("/api/admin/levels/run")
 async def run_52w_range_batch(
     body: Run52wRangeRequest = Run52wRangeRequest(),
     current_user=Depends(get_current_user),
 ):
-    """Start Upstox 52W range batch in background (admin only)."""
+    """Start the LevelBook refresh batch in background (admin only)."""
     _require_admin(current_user)
     blocking = _blocking_52w_job()
     if blocking is not None:
-        raise HTTPException(status_code=409, detail="52W batch job is already running")
+        raise HTTPException(status_code=409, detail="LevelBook refresh is already running")
 
     skip_existing = body.skip_existing and not body.full_refresh
     await asyncio.to_thread(
@@ -271,9 +416,23 @@ async def run_52w_range_batch(
     )
     return {
         "status": "started",
-        "message": "Batch started in background. Poll GET /api/admin/52w-range-status for progress.",
+        "message": "LevelBook refresh started in background. Poll GET /api/admin/levels/status for progress.",
         "options": body.model_dump(),
     }
+
+
+@router.post("/api/admin/release-sync")
+async def sync_release_assets(
+    body: ReleaseSyncRequest = ReleaseSyncRequest(),
+    current_user=Depends(get_current_user),
+):
+    """Apply the latest published release assets + LevelBook snapshot (admin only)."""
+    _require_admin(current_user)
+    result = await asyncio.to_thread(run_release_sync, levels_only=body.levels_only)
+    if result["status"] == "busy":
+        raise HTTPException(status_code=409, detail=result["errors"][0])
+    result["synced_at"] = datetime.now(_IST).isoformat(timespec="seconds")
+    return result
 
 
 @router.get("/api/admin/llm-stats")
@@ -296,7 +455,7 @@ async def get_llm_stats(
         return {
             "recent_runs": recent_runs,
             "aggregate": aggregate_stats,
-            "fetched_at": datetime.now().isoformat()
+            "fetched_at": datetime.now(_IST).isoformat()
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -794,3 +953,20 @@ async def update_pattern_timeframe(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"timeframe": row}
+
+
+def read_release_sync_status(*args, **kwargs):
+    from scripts.sync_refresh_assets import read_release_sync_status as _fn
+
+    return _fn(*args, **kwargs)
+
+
+def get_release_sync_status(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+def parse_release_sync_ledger(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+_release_sync_status = read_release_sync_status

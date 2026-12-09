@@ -12,6 +12,9 @@ from fastapi.testclient import TestClient
 from api_server_fastapi import app
 from api.auth import get_current_user
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_user():
@@ -53,6 +56,7 @@ class TestDebugApi:
             "current_price": 110.0,
             "high_52w": 100.0,
             "days_since_52w_high": 5,
+            "bars_since_52w_high": 4,
             "daily_highs": [90, 100, 95],
             "daily_closes": [95, 99, 110],
             "volume": 1000,
@@ -75,6 +79,27 @@ class TestDebugApi:
             # no secrets leaked
             assert "UPSTOX_API_KEY" not in str(data)
             assert "secret" not in str(data).lower()
+
+    def test_missing_api_key_still_returns_503(self, client_with_auth, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPSTOX_API_KEY", None)
+        monkeypatch.setattr(config, "UPSTOX_API_SECRET", "test-secret")
+
+        r = client_with_auth.get("/api/debug/52w/RELIANCE")
+        assert r.status_code == 503
+        assert "UPSTOX_API_KEY" in r.json()["detail"]
+
+    def test_missing_analytics_token_returns_503(self, client_with_auth, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPSTOX_API_KEY", "test-key")
+        monkeypatch.setattr(config, "UPSTOX_API_SECRET", "test-secret")
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+
+        r = client_with_auth.get("/api/debug/52w/RELIANCE")
+        assert r.status_code == 503
+        detail = r.json()["detail"]
+        assert detail["code"] == "upstox_credential_missing"
+        assert "UPSTOX_ANALYTICS_TOKEN" in detail["detail"]
 
     def test_no_hardcoded_secrets_in_module(self):
         text = Path(ROOT / "api" / "debug_api.py").read_text()

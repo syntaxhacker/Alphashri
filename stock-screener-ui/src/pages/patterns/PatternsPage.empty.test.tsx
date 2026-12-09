@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Harness first: its vi.mock registrations must run before PatternsPage loads.
-import { makeProps, r, resetHarness, testHooks } from "./PatternsPage.mainHarness";
+import { makeHit, makeProps, r, resetHarness, testHooks } from "./PatternsPage.mainHarness";
 import { PatternsPage } from "./PatternsPage";
 
 const { afterEach, beforeEach, describe, expect, test, cleanup, fireEvent, screen } = testHooks;
@@ -31,6 +31,11 @@ describe("PatternsPage empty and error states", () => {
     expect(empty).toHaveTextContent("No patterns match the current filters.");
     expect(empty).not.toHaveTextContent("patterns()");
     expect(empty).not.toHaveTextContent("filters()");
+    // The page and results surface own their background: the app shell's inline
+    // BG is dark even in light mode, so a sparse/empty result list must not
+    // expose it under light-theme muted text.
+    expect(screen.getByTestId("patterns-page")).toHaveClass("bg-fin-bg");
+    expect(screen.getByTestId("patterns-results-surface")).toHaveClass("bg-fin-bg");
   });
 
   test("shows empty state with refresh action", async () => {
@@ -51,9 +56,33 @@ describe("PatternsPage empty and error states", () => {
     expect(props.scan).toHaveBeenCalledTimes(1);
   });
 
-  test("shows the error alert instead of the generic empty copy when error is set", () => {
-    r(() => <PatternsPage {...makeProps({ results: [], total: 0, error: "Scan failed: boom" })} />);
-    expect(screen.getByTestId("patterns-error")).toHaveTextContent("Scan failed: boom");
-    expect(screen.getByTestId("patterns-empty")).toBeInTheDocument();
+  test("a failed scan with no rows shows a retryable error state, not the generic empty copy", () => {
+    const props = makeProps({ results: [], total: 0, error: "Scan failed: boom" });
+    r(() => <PatternsPage {...props} />);
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
+    expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
+    // "No patterns match the current filters" is false for a failed scan: it
+    // describes a filtering outcome, not a request that never produced rows.
+    expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No patterns match the current filters/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("patterns-error-retry"));
+    expect(props.scan).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failed scan keeps the alert above rows that are already showing", () => {
+    r(() => (
+      <PatternsPage
+        {...makeProps({ results: [makeHit()], total: 1, error: "Scan failed: boom" })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
+    expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
+    expect(screen.queryByTestId("patterns-error-retry")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
   });
 });

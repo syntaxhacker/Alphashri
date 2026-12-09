@@ -565,6 +565,40 @@ export const testUser = {
   created_at: "2026-01-01T00:00:00",
 };
 
+// Idle order-flow feed status served by the shared E2E mocks. The global
+// `useOrderFlowFeedHealth` hook polls /api/orderflow/status on every
+// authenticated page, so an idle shape (running:false, last_error:null)
+// keeps it silent instead of surfacing a 401 console error on pages that
+// don't register a specific orderflow mock.
+// Test-specific /api/orderflow/status handlers registered after setupApiMocks
+// take priority in Playwright (later registration wins).
+export const mockIdleOrderFlowStatus = {
+  running: false,
+  symbol: "",
+  underlying: "",
+  contract: null,
+  broker_symbol: null,
+  expiry: null,
+  feed: "fyers",
+  date: null,
+  started_at: null,
+  last_tick: null,
+  ticks: 0,
+  records: 0,
+  last_error: null,
+  file: null,
+  market_open: false,
+  capabilities: {
+    depth_levels: 5,
+    has_order_counts: true,
+    prints: true,
+    side_inferred: true,
+  },
+  sessions: [],
+  underlyings: [],
+  data_root: "experiments/data/orderflow",
+};
+
 // Helper to setup API mocks in Playwright tests
 // IMPORTANT: This must be called BEFORE page.goto()
 export async function setupApiMocks(page: import("@playwright/test").Page) {
@@ -685,6 +719,18 @@ export async function setupApiMocks(page: import("@playwright/test").Page) {
   // call logs a console error and fails the evidence honesty guards.
   await page.route(apiRoute("news/sources"), async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sources: [] }) });
+  });
+
+  // Idle fallback for the global order-flow feed health poller so an
+  // unmocked /api/orderflow/status does not log a 401 console error on every
+  // authenticated page. Test-specific orderflow/status routes registered
+  // after setupApiMocks still win (later registration wins in Playwright).
+  await page.route(apiRoute("orderflow/status"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(mockIdleOrderFlowStatus),
+    });
   });
 }
 
@@ -2095,6 +2141,52 @@ export const mockNiftyExpiries = {
   ],
 };
 
+/**
+ * 10-second chain feed for the report frame. `mockNiftyReport` is the
+ * 2026-10-12 session with spot 22,363.35 at 10:00 IST; this series runs
+ * 09:15–10:00 at the real 10-second cadence and ends exactly on that spot, so
+ * the SPOT-15m strip draws the recorded path instead of reconciling a live
+ * spot. Intra-minute variation matters: one snapshot per minute would derive
+ * flat candles (high === low) and `pickFreshestCandles` would then prefer them
+ * over the report's real bars, leaving the chart with nothing plottable.
+ */
+const NIFTY_CHAIN10S_SESSION = "2026-10-12";
+const NIFTY_CHAIN10S_START_SEC = (9 * 60 + 15) * 60;
+const NIFTY_CHAIN10S_END_SEC = 10 * 60 * 60;
+const NIFTY_CHAIN10S_STEP_SEC = 10;
+const NIFTY_CHAIN10S_STEPS =
+  (NIFTY_CHAIN10S_END_SEC - NIFTY_CHAIN10S_START_SEC) / NIFTY_CHAIN10S_STEP_SEC;
+const NIFTY_CHAIN10S_FIRST_SPOT = 22300;
+
+const niftyChain10sSummary = Array.from({ length: NIFTY_CHAIN10S_STEPS + 1 }, (_, i) => {
+  const second = NIFTY_CHAIN10S_START_SEC + i * NIFTY_CHAIN10S_STEP_SEC;
+  const hh = String(Math.floor(second / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((second % 3600) / 60)).padStart(2, "0");
+  const ss = String(second % 60).padStart(2, "0");
+  const progress = i / NIFTY_CHAIN10S_STEPS;
+  const trend =
+    NIFTY_CHAIN10S_FIRST_SPOT + (mockNiftyReport.spot - NIFTY_CHAIN10S_FIRST_SPOT) * progress;
+  // Fade the wave out so the last point lands exactly on the frame spot.
+  const wave = Math.sin(i / 9) * 2 * (1 - progress);
+  return {
+    t: `${NIFTY_CHAIN10S_SESSION}T${hh}:${mm}:${ss}+05:30`,
+    spot: Number((trend + wave).toFixed(2)),
+    ce_oi: Math.round(1_000_000 + i * 120 + Math.sin(i / 5) * 4_000),
+    pe_oi: Math.round(900_000 + i * 90 - Math.sin(i / 5) * 3_000),
+    ce_vol: 1_200 + i * 4,
+    pe_vol: 1_100 + i * 3,
+    atm_strike: 22400,
+    ce_prem: Number((120 - i * 0.02).toFixed(2)),
+    pe_prem: Number((100 + i * 0.03).toFixed(2)),
+  };
+});
+
+export const mockNiftyChain10s = {
+  date: NIFTY_CHAIN10S_SESSION,
+  count: niftyChain10sSummary.length,
+  summary: niftyChain10sSummary,
+};
+
 export async function setupNiftyReportMocks(page: import("@playwright/test").Page) {
   // IMPORTANT: Playwright gives higher priority to handlers registered LATER.
   // apiRoute("reports/nifty") also matches /live, /expiries and /snapshot,
@@ -2111,6 +2203,29 @@ export async function setupNiftyReportMocks(page: import("@playwright/test").Pag
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(mockNiftyEodReport),
+    });
+  });
+
+  // Registered after the broad `reports/nifty` handler so it wins for the
+  // chain feed; the fixture is pinned to the same session and spot as the
+  // report payload above. Non-summary or other-session reads fall through to
+  // the real API (and any earlier spec-local handler).
+  await page.route(apiRoute("reports/nifty/chain10s"), async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const date = params.get("date");
+    if (params.get("summary") !== "1" || (date && date !== mockNiftyChain10s.date)) {
+      await route.fallback();
+      return;
+    }
+    const limit = Number(params.get("limit") ?? "");
+    const summary =
+      Number.isFinite(limit) && limit > 0
+        ? mockNiftyChain10s.summary.slice(-limit)
+        : mockNiftyChain10s.summary;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...mockNiftyChain10s, count: summary.length, summary }),
     });
   });
 
@@ -2674,6 +2789,11 @@ export async function setupHomeConfigMocks(
 export async function setupHomeDeskMocks(
   page: import("@playwright/test").Page,
 ): Promise<HomeConfigMockHandle> {
+  // HomePage's section registry hydrates user.sections on mount. Register the
+  // broad user-config handler before the exact window.home one below (later
+  // route wins), or the request falls through to the real backend, whose 401
+  // on the fake E2E token also triggers a failing refresh attempt.
+  await setupUserConfigMocks(page);
   const config = await setupHomeConfigMocks(page);
   await setupHomeNetworkMocks(page);
   await setupHomePatternMocks(page);

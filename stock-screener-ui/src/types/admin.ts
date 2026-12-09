@@ -61,12 +61,34 @@ export interface Week52RangeSchedule {
   description: string;
 }
 
+export interface ReleaseSyncStatus {
+  last_synced_at?: string | null;
+  status?: string | null;
+  file_mtime?: string | null;
+  mtime?: string | null;
+  ledger_mtime?: string | null;
+  levels_as_of?: string | null;
+  levels_symbols?: number | null;
+  symbols?: number | null;
+  levels?: {
+    status?: string;
+    as_of?: string;
+    symbols?: number;
+  } | null;
+  levels_status?: string | null;
+  week52_dates?: string[];
+  agri_dates?: string[];
+  errors?: string[];
+  next_poll_sec?: number;
+}
+
 export interface Week52RangeAdminStatus {
   job: Week52RangeJobStatus;
   database: Week52RangeDbStats;
   fetched_at: string;
   run_hint?: string;
   schedule?: Week52RangeSchedule;
+  release_sync?: ReleaseSyncStatus | null;
 }
 
 export interface AdminPatternTimeframe {

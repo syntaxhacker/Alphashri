@@ -5,10 +5,9 @@ import {
   formatTfLabel,
   lastNHitsPerTimeframe,
   matrixTfOrder,
-  mergeMatrixQuotes,
 } from "./symbolMatrix";
-import type { PatternHitDTO, PatternMatrixRow } from "@/types/chartPatterns";
-import { makePatternHit } from "./patternTestFixtures";
+import { directionGlyph as canonicalDirectionGlyph } from "./patternTone";
+import type { PatternHitDTO } from "@/types/chartPatterns";
 
 describe("formatTfLabel", () => {
   test("maps the canonical timeframes to compact labels", () => {
@@ -78,6 +77,16 @@ describe("directionGlyph", () => {
   });
 });
 
+describe("directionGlyph parity with patternTone", () => {
+  test("agrees on glyph and tone for bullish/bearish/neutral/unknown", () => {
+    for (const input of ["bullish", "bearish", "neutral", "sideways", null, undefined, ""]) {
+      const canonical = canonicalDirectionGlyph(input);
+      expect(directionGlyph(input)).toBe(canonical.glyph);
+      expect(directionTone(input)).toBe(canonical.tone);
+    }
+  });
+});
+
 describe("matrixTfOrder", () => {
   test("orders timeframes by the canonical sequence", () => {
     expect(matrixTfOrder(["1D", "5m", "1h", "15m"])).toEqual(["5m", "15m", "1h", "1D"]);
@@ -103,82 +112,6 @@ describe("matrixTfOrder", () => {
     expect(input).toEqual(["1D", "5m"]);
     expect(result).not.toBe(input);
     expect(matrixTfOrder([])).toEqual([]);
-  });
-});
-
-function row(overrides: Partial<PatternMatrixRow> = {}): PatternMatrixRow {
-  return {
-    symbol: "AAA",
-    name: null,
-    ltp: null,
-    day_change_pct: null,
-    timeframes: {},
-    hits: [],
-    best: null,
-    hit_count: 0,
-    ...overrides,
-  };
-}
-
-function hit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
-  return makePatternHit({
-    symbol: "AAA",
-    name: "AAA Co",
-    pattern_id: "double_bottom",
-    pattern_name: "Double Bottom",
-    ...overrides,
-  });
-}
-
-describe("mergeMatrixQuotes", () => {
-  test("fills ltp and day change from the active results", () => {
-    const rows = [row({ ltp: null, day_change_pct: null })];
-    const merged = mergeMatrixQuotes(rows, [
-      hit({ last_close: 125.5, day_change_pct: 2.25 }),
-    ]);
-    expect(merged[0].ltp).toBe(125.5);
-    expect(merged[0].day_change_pct).toBe(2.25);
-  });
-
-  test("falls back to the pattern-window move when the day change is unavailable", () => {
-    const rows = [row({ ltp: null, day_change_pct: null })];
-    const merged = mergeMatrixQuotes(rows, [
-      hit({ last_close: null, end_price: 110, start_price: 100, day_change_pct: null }),
-    ]);
-    expect(merged[0].ltp).toBe(110);
-    expect(merged[0].day_change_pct).toBeCloseTo(10);
-  });
-
-  test("keeps the existing quote when a symbol has no active result", () => {
-    const rows = [row({ symbol: "BBB", ltp: 50, day_change_pct: -1 })];
-    const merged = mergeMatrixQuotes(rows, [hit({ symbol: "AAA", last_close: 10 })]);
-    expect(merged[0]).toEqual(rows[0]);
-  });
-
-  test("falls back to the best hit's pattern move for a row without an active result", () => {
-    const rows = [
-      row({
-        symbol: "CCC",
-        best: hit({ symbol: "CCC", start_price: 200, end_price: 210 }),
-      }),
-    ];
-    const merged = mergeMatrixQuotes(rows, [hit({ symbol: "AAA", last_close: 10 })]);
-    expect(merged[0].ltp).toBe(210);
-    expect(merged[0].day_change_pct).toBeCloseTo(5);
-  });
-
-  test("prefers a non-null day change over a fallback move", () => {
-    const rows = [row()];
-    const merged = mergeMatrixQuotes(rows, [
-      hit({ id: 1, day_change_pct: null, start_price: 100, end_price: 105 }),
-      hit({ id: 2, day_change_pct: 3.5, start_price: 100, end_price: 105 }),
-    ]);
-    expect(merged[0].day_change_pct).toBe(3.5);
-  });
-
-  test("returns the same rows when there are no hits", () => {
-    const rows = [row()];
-    expect(mergeMatrixQuotes(rows, [])).toBe(rows);
   });
 });
 

@@ -18,23 +18,27 @@ must never destabilise it.
 | | |
 |---|---|
 | Email | `options-paper@alphashri.local` |
-| Password | `optpaper123` |
+| Password | from `OPTIONS_PAPER_PASSWORD` (legacy default only when unset) |
 | Capital | **₹25,00,000** |
 | User id | 24 |
 | Bots | 6 — one per strategy (`OPT Paper - <strategy>`) |
 | Strategies | 6 (`OPTPAPER <strategy>`) |
 | Trades so far | 0 (clean start) |
 
-Created **insert-only** by `scripts/setup_options_paper.py`. It never updates or
+Created **insert-only** by `scripts/setup_options_paper.py`. It hashes
+`options_paper.book.PASSWORD` — read from `OPTIONS_PAPER_PASSWORD`, with the
+legacy default applying only when that variable is unset. It never updates or
 deletes any existing user, bot, strategy, position or trade. A DB backup is
 written first (`backups/db/…`).
 
 Log in through the normal app, or:
 
 ```bash
+# same resolution as account setup: OPTIONS_PAPER_PASSWORD, legacy default if unset
+PAPER_PW=$(python -c 'from options_paper.book import PASSWORD; print(PASSWORD)')
 TOKEN=$(curl -s -X POST http://localhost:8765/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"options-paper@alphashri.local","password":"optpaper123"}' \
+  -d "{\"email\":\"options-paper@alphashri.local\",\"password\":\"$PAPER_PW\"}" \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/paper/trades
 ```

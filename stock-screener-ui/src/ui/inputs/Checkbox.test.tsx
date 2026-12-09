@@ -101,12 +101,13 @@ describe("Checkbox — square selection box", () => {
     expect(screen.getByTestId("cb")).toBeDisabled();
   });
 
-  it("shows a keyboard focus ring on the box", () => {
+  it("carries the shared focus ring on the native input, not a one-off tone shadow", () => {
     render(() => <Checkbox label="Row" data-testid="cb" />);
-    fireEvent.focus(screen.getByTestId("cb"));
-    const style = boxOf("cb").getAttribute("style") ?? "";
-    expect(style).toContain("border-color: var(--color-fin-primary)");
-    expect(style).toContain("box-shadow: 0 0 0 1px var(--color-fin-primary)");
+    const input = screen.getByTestId("cb");
+    expect(input.className).toContain("focus-visible:ring-2");
+    expect(input.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(input.className).toContain("focus-visible:ring-offset-2");
+    expect(boxOf("cb").getAttribute("style") ?? "").not.toContain("box-shadow");
   });
 
   it("exposes an error message and invalid state on the checkbox", () => {
@@ -116,5 +117,39 @@ describe("Checkbox — square selection box", () => {
     const describedBy = input.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy!)).toHaveTextContent("Required");
+  });
+
+  it("reserves a 24px hit area around the drawn box", () => {
+    render(() => <Checkbox data-testid="cb" />);
+    const hit = screen.getByTestId("cb").parentElement as HTMLElement;
+    expect(hit.style.minWidth).toBe("24px");
+    expect(hit.style.minHeight).toBe("24px");
+  });
+
+  it("hovers the hairline to the strong border", () => {
+    render(() => <Checkbox label="Row" data-testid="cb" />);
+    fireEvent.mouseEnter(screen.getByTestId("cb"));
+    expect(boxOf("cb").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(screen.getByTestId("cb"));
+    expect(boxOf("cb").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-control)");
+  });
+
+  it("uses :focus-visible only, never a plain :focus ring", () => {
+    render(() => <Checkbox label="Row" data-testid="cb" />);
+    const input = screen.getByTestId("cb");
+    expect(input.className).toContain("focus-visible:ring-2");
+    expect(input.className).not.toMatch(/(^|\s)focus:ring-/);
+  });
+
+  it("points aria-errormessage at the error, and only for a real message", () => {
+    render(() => <Checkbox label="Accept" error="Required" data-testid="cb" />);
+    const input = screen.getByTestId("cb");
+    const described = input.getAttribute("aria-describedby");
+    expect(described).toBeTruthy();
+    expect(input).toHaveAttribute("aria-errormessage", described!);
+
+    cleanup();
+    render(() => <Checkbox label="Accept" description="Optional note" data-testid="cb" />);
+    expect(screen.getByTestId("cb")).not.toHaveAttribute("aria-errormessage");
   });
 });

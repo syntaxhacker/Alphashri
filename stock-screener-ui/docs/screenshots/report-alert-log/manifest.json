@@ -1,0 +1,36 @@
+{
+  "feature": "report-alert-log",
+  "route": "/report/index",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "report-alert-log-live-1600.png": "46a5af2f1bbbd43969b672524e67db142c61f32b8c0bc423b9ee098d08df0585",
+    "report-alert-log-live-390.png": "2bc4546398a52cfd9616385b1bea50a8bd63ce296f1fedac709b2789ed52cb4b",
+    "report-alert-log-eod-1600.png": "d8ae8d46707ec8eb4f0bda7ddcef2a3ecccbf3defa135fe9020bb7a9d80427df",
+    "report-alert-log-eod-390.png": "bd224b07d7fb80238ca96d4ef52c2f2d7c142a8ef1fcc3eccec40e90a31429e7"
+  },
+  "states": [
+    {
+      "id": "report-alert-log-live",
+      "files": {
+        "390": "report-alert-log-live-390.png",
+        "1600": "report-alert-log-live-1600.png"
+      },
+      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE and PRE-DOWN move score explanations, source/date filters, backend-persisted UP/DOWN arming rows (IGNITION badge on velocity-flagged events) merged with the in-memory trail (survives reload), and the OI burst log.",
+      "mock": false
+    },
+    {
+      "id": "report-alert-log-eod",
+      "files": {
+        "390": "report-alert-log-eod-390.png",
+        "1600": "report-alert-log-eod-1600.png"
+      },
+      "covers": "Recorded 2026-12-04 session: same drawer with backend arming history (rows keep the /13 max stored when the session was recorded and render UP, the pre-side default), full-day fast-move history and the EOD source label.",
+      "mock": false
+    }
+  ],
+  "source": "real-api"
+}

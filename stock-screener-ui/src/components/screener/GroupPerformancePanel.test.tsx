@@ -234,6 +234,31 @@ describe("GroupPerformancePanel", () => {
     expect(screen.getByTestId("group-performance-value-Good").textContent).not.toMatch(/NaN/);
   });
 
+  it("marks the selected period with aria-pressed, not fill colour alone", async () => {
+    renderWithProvider(<GroupPerformancePanel />);
+    await waitFor(() => {
+      expect(screen.getByTestId("group-performance-row-IT")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("group-performance-period-1D")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("group-performance-period-1W")).toHaveAttribute("aria-pressed", "false");
+    // 8pt rhythm inside the rail: 4px gap, 24px rows — no 2px/18px slop.
+    expect(screen.getByTestId("group-performance-period-1D").parentElement?.className).toContain("gap-1");
+    expect(screen.getByTestId("group-performance-period-1D").parentElement?.className).not.toContain("gap-[2px]");
+    expect(screen.getByTestId("group-performance-row-IT")).toHaveClass("h-6");
+  });
+
+  it("labels each magnitude bar with its group, value and count", async () => {
+    renderWithProvider(<GroupPerformancePanel />);
+    await waitFor(() => {
+      expect(screen.getByTestId("group-performance-bar-IT")).toBeInTheDocument();
+    });
+    const bar = screen.getByTestId("group-performance-bar-IT");
+    expect(bar.parentElement).toHaveAttribute("role", "img");
+    expect(bar.parentElement?.getAttribute("aria-label")).toContain("IT");
+    expect(bar.parentElement?.getAttribute("aria-label")).toContain("+2.00%");
+    expect(bar.parentElement?.getAttribute("aria-label")).toContain("20 stocks");
+  });
+
   it("exposes clickable group rows to the keyboard", async () => {
     const onSelectGroup = vi.fn();
     renderWithProvider(<GroupPerformancePanel onSelectGroup={onSelectGroup} />);

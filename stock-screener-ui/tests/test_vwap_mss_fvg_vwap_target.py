@@ -21,6 +21,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import vwap_target as V  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _day(close=(100.0,), vwap=(100.0,), t=(570,)):
     n = len(t)

@@ -80,7 +80,7 @@ export const Tones: Story = {
   render: () =>
     solidStory(() => (
       <Catalog title="Badge — tones" note="The full semantic scale plus the order/feed labels that use it in the app.">
-        <Section title="Semantic tones" note="error and danger resolve to the same negative token; secondary, default, neutral and dimmed share muted ink.">
+        <Section title="Semantic tones" note="Rejections and feed failures share the same negative colour; low-priority states use muted ink, so the important labels still stand out.">
           <SpecimenGrid min={180}>
             {colorOptions.map((color) => (
               <Specimen label={color}>

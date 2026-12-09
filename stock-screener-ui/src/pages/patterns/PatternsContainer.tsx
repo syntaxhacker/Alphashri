@@ -38,6 +38,7 @@ const PATTERN_PARAM_KEYS = [
   "family",
   "direction",
   "status",
+  "setup",
   "quality",
   "within",
   "volume_confirmed",
@@ -51,6 +52,10 @@ const PATTERN_PARAM_KEYS = [
   "relvol",
   "volm",
   "avgvol",
+  "seq",
+  "seqgap",
+  "seqbars",
+  "seqstatus",
   "hist",
   "from",
   "to",
@@ -96,6 +101,8 @@ function buildParamsObject(
   next.family = (filters.family?.length ?? 0) > 0 ? [...filters.family!] : null;
   next.direction = (filters.direction?.length ?? 0) > 0 ? [...filters.direction!] : null;
   next.status = (filters.status?.length ?? 0) > 0 ? [...filters.status!] : null;
+  next.setup =
+    (filters.display_statuses?.length ?? 0) > 0 ? filters.display_statuses!.join(",") : null;
 
   next.quality = filters.quality || null;
   next.within = filters.formed_within_bars != null ? String(filters.formed_within_bars) : null;
@@ -111,6 +118,21 @@ function buildParamsObject(
   next.relvol = filters.min_rel_volume != null ? String(filters.min_rel_volume) : null;
   next.volm = filters.min_volume_m != null ? String(filters.min_volume_m) : null;
   next.avgvol = filters.min_avg_volume_10d != null ? String(filters.min_avg_volume_10d) : null;
+  // Sequence sub-fields are only meaningful while the toggle is on; turning it
+  // off drops the whole group from the URL.
+  next.seq = filters.sequence ? "1" : null;
+  next.seqgap =
+    filters.sequence && filters.sequence_gap_days != null
+      ? String(filters.sequence_gap_days)
+      : null;
+  next.seqbars =
+    filters.sequence && filters.sequence_max_bars != null
+      ? String(filters.sequence_max_bars)
+      : null;
+  next.seqstatus =
+    filters.sequence && (filters.sequence_step_status?.length ?? 0) > 0
+      ? filters.sequence_step_status!.join(",")
+      : null;
   next.from = filters.from_date ? filters.from_date : null;
   next.to = filters.to_date ? filters.to_date : null;
   next.sort = filters.sort && filters.sort !== DEFAULT_PATTERN_FILTERS.sort ? filters.sort : null;

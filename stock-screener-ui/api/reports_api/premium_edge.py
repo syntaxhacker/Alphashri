@@ -9,6 +9,13 @@ The entry point is pure: it never fetches, never touches the DB, and never
 raises. Every numeric field is a finite float (rounded per the payload
 contract) or ``None``; a missing/dead input degrades to ``None`` plus a short
 warning code rather than a partial or fabricated number.
+
+On expiry day (``dte == 0``) the one-session ``DTE_FLOOR_DAYS`` is invalid:
+the contract has hours left, not a day, so a Black-76 fair would be about
+twice the market and flip the rich/cheap sign, and a sqrt(t) expected move
+would publish a full session's range. The block flags ``expiry_day`` and
+suppresses all fair/rich fields plus the expected move, keeping the forward,
+live premiums and the IV/HV vol read intact.
 """
 
 from __future__ import annotations
@@ -28,7 +35,8 @@ FORWARD_WINDOW_PCT = 0.02
 MIN_FORWARD_STRIKES = 5
 
 _WARNINGS = ("hv_unavailable", "no_forward", "dead_quote", "expired",
-             "dte_missing", "atm_missing", "stale_close", "no_live_row")
+             "dte_missing", "atm_missing", "stale_close", "no_live_row",
+              "expiry_day", "live_expiry_missing")
 
 
 def _finite(value: Any) -> Optional[float]:
@@ -135,6 +143,29 @@ def _quote(leg: Any) -> Optional[float]:
     return ltp if ltp is not None and ltp > 0 else None
 
 
+def _leg_iv(leg: Any) -> Optional[float]:
+    """IV from a chain leg, whichever shape the source exposed it in.
+
+    The report's normalised chain flattens Upstox ``option_greeks.iv`` into a
+    top-level ``iv``, but raw/fixture rows keep it nested. Read the flat field
+    first, then the nested snake_case and camelCase spellings, so a chain that
+    actually carries IV never leaves ``vol.atm_iv`` null. A non-positive or
+    non-finite reading is absent, never a fabricated number.
+    """
+    if not isinstance(leg, dict):
+        return None
+    iv = _finite(leg.get("iv"))
+    if iv is not None and iv > 0:
+        return iv
+    for key in ("option_greeks", "optionGreeks"):
+        greeks = leg.get(key)
+        if isinstance(greeks, dict):
+            iv = _finite(greeks.get("iv"))
+            if iv is not None and iv > 0:
+                return iv
+    return None
+
+
 def _parse_date(value: Any) -> Optional[date]:
     """Accept ISO date/datetime strings, ``date`` and ``datetime`` objects."""
     if isinstance(value, datetime):
@@ -192,7 +223,11 @@ def compute_premium_edge(rows: Any, spot: Any, expiry: Any,
     chain marks are from the last live read. Pricing those two together
     invents a large parity basis, so when ``tape_rows`` shows a frozen/CAS
     tail the block re-anchors itself to the last live tape row (spot, chain
-    rows and ``as_of``) and flags itself ``stale``. The UI decides how to
+    rows, ``as_of`` AND the row's own ``expiry``/date) and flags itself
+    ``stale``. The expiry re-anchor matters after a weekly roll: pricing the
+    old row's 0-DTE marks against the report's new 7-day expiry invents a
+    huge fake "cheap". A tape row with no usable contract suppresses the
+    time-dependent fields instead of mixing expiries. The UI decides how to
     label it; this function only makes the numbers internally consistent.
 
     ``conflict_spot`` is the spot used for the trend-conflict test: the
@@ -209,6 +244,10 @@ def compute_premium_edge(rows: Any, spot: Any, expiry: Any,
              or _is_frozen_row(_last_tape_row(tape_rows)))
     live_row: Optional[dict] = None
     no_live = False
+    #: The stale tape row is written for the contract that was live then. If
+    #: it cannot name that contract, no time-dependent number may be published
+    #: against the report's (possibly rolled) expiry.
+    suppress_fair = False
     #: ``(tape ATM strike, [IVs])`` from the last live row. The tape chain
     #: carries premiums but no greeks, so the row's own ATM IVs are the only
     #: vol read available on the stale path — and only valid for its strike.
@@ -229,6 +268,20 @@ def compute_premium_edge(rows: Any, spot: Any, expiry: Any,
             if stamp:
                 as_of = stamp
             as_of_mode = "stale_close"
+            # The report's expiry may already have rolled to the next weekly
+            # while this tape row still marks the contract that was live at
+            # 15:27. Price the marks against THEIR OWN expiry/session — never
+            # a 7-day T against 0-DTE premiums, which prints an absurd "cheap".
+            live_expiry = _parse_date(live_row.get("expiry"))
+            live_session = _parse_date(live_row.get("t"))
+            if live_expiry is not None and live_session is not None:
+                expiry = live_expiry.isoformat()
+                session_date = live_session.isoformat()
+            else:
+                # No usable contract on the tape row: do not invent one, and
+                # do not mix the report's expiry with these marks.
+                suppress_fair = True
+                _add(warnings, "live_expiry_missing")
             tape_chain = rows_from_tape_chain(live_row.get("chain"))
             if tape_chain:
                 rows = tape_chain
@@ -286,6 +339,7 @@ def compute_premium_edge(rows: Any, spot: Any, expiry: Any,
 
     # --- time to expiry -----------------------------------------------------
     t: Optional[float] = None
+    expiry_day = False
     try:
         exp_day = _parse_date(expiry)
         session_day = _parse_date(session_date)
@@ -297,6 +351,13 @@ def compute_premium_edge(rows: Any, spot: Any, expiry: Any,
             if dte < 0:
                 _add(warnings, "expired")
             else:
+                if dte == 0:
+                    # A one-day floor pretends an expiry a few hours away is a
+                    # full session: Black-76 then roughly doubles the straddle
+                    # and labels the live market "cheap". Flag the day and let
+                    # the fair block suppress the comparison below.
+                    expiry_day = True
+                    _add(warnings, "expiry_day")
                 t = max(dte, DTE_FLOOR_DAYS) / 365.0
     except Exception:
         _add(warnings, "dte_missing")
@@ -384,8 +445,7 @@ def compute_premium_edge(rows: Any, spot: Any, expiry: Any,
         # ATM IV is a points reading from the greeks, independent of the quote.
         ivs: list[float] = []
         for side in ("ce", "pe"):
-            leg = row.get(side)
-            iv = _finite(leg.get("iv")) if isinstance(leg, dict) else None
+            iv = _leg_iv(row.get(side))
             if iv is not None and iv > 0:
                 ivs.append(iv)
         atm_iv = sum(ivs) / len(ivs) if ivs else None
@@ -401,7 +461,10 @@ def compute_premium_edge(rows: Any, spot: Any, expiry: Any,
             vol["atm_iv"] = round(atm_iv, 2)
             if hv is not None:
                 vol["iv_hv"] = round(atm_iv / hv, 3)
-            if t is not None:
+            # The expected move is sqrt(t) scaled, so it inherits the same
+            # time fiction as the fair on expiry day or when the tape row's
+            # contract is unknown. Keep the IV/HV reads but omit the move.
+            if t is not None and not expiry_day and not suppress_fair:
                 expected_move = spot_f * (atm_iv / 100.0) * math.sqrt(t)
                 if math.isfinite(expected_move):
                     vol["expected_move_pts"] = round(expected_move, 2)
@@ -409,6 +472,14 @@ def compute_premium_edge(rows: Any, spot: Any, expiry: Any,
                         expected_move / spot_f * 100.0, 2)
 
         # --- Black-76 fairs on the parity forward ---------------------------
+        # On expiry day the one-day time floor is a fiction: the option expires
+        # in hours, so a full-session fair is ~2x the market and the richness
+        # % would print "cheap" while IV/HV says rich. Suppress every fair and
+        # rich field (they stay None) but keep the forward, the live premiums
+        # and the vol read above — the UI labels this "expiry day — fair
+        # comparison off". Never change the non-expiry path.
+        if expiry_day or suppress_fair:
+            return out
         if forward_value is None or hv is None or t is None:
             return out
         sigma = hv / 100.0

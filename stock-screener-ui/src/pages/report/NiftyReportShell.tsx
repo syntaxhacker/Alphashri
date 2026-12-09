@@ -9,9 +9,9 @@ import {
   untrack,
 } from "solid-js";
 import type { JSX } from "solid-js";
-import { Box, Button, Text, TYPE_CLASS } from "@/ui";
+import { Box, Button, Loader, Text, TYPE_CLASS } from "@/ui";
 import * as palette from "@/ui/palette";
-import { ErrorAlert, InlineLoader } from "@/components/common/states";
+import { ErrorAlert } from "@/components/common/states";
 import { ReportProvider, useNiftyReport } from "./ReportContext";
 import { NiftyFuturesPanel } from "./NiftyFuturesPanel";
 import { NiftyItmPeFlowPanel } from "./NiftyItmPeFlow";
@@ -19,6 +19,7 @@ import { istSessionDate } from "./niftyDataFreshness";
 import { formatReportClock, REPORT_DASH } from "./reportFormat";
 import type { DeskDockTab } from "./DeskDock";
 import { ReportToolbar } from "./ReportToolbar";
+import { MovingNowStrip } from "./MovingNowStrip";
 import type { CanvasSize } from "../../components/window/layout";
 import type { WindowLayout } from "../../components/window/types";
 import type { SavedConfigTransport } from "../../state/savedConfig";
@@ -82,6 +83,7 @@ const REPORT_CHART_FOCUS_CLASS = [
   "[&_[data-testid='nifty-setup-radar']]:hidden!",
   "[&_[data-testid='desk-dock-region']]:hidden!",
   "[&_[data-testid='nifty-side-col']]:hidden!",
+  "[&_[data-testid='moving-now-strip']]:hidden!",
   "[&_[data-testid='nifty-report-strips']]:hidden!",
   "[&_[data-testid='nifty-analytics-row']]:hidden!",
   "[&_[data-testid='nifty-iv-skew-row']]:hidden!",
@@ -171,6 +173,8 @@ const REPORT_NARROW_DASHBOARD_CLASS = [
 const REPORT_MOBILE_ORDER_CLASS = [
   "max-[600px]:[&_[data-testid='nifty-stat-strip']]:order-1",
   "max-[600px]:[&_[data-testid='nifty-main-row']]:order-2",
+  // Same slot as the chart row; DOM order (before the workspace) breaks the tie.
+  "max-[600px]:[&_[data-testid='moving-now-strip']]:order-2",
   "[&_[data-testid='desk-dock-region']]:max-[600px]:order-3",
   // The flow-windows band is a disclosure wrapper with no band testid of its
   // own. :has() pins the wrapper that owns the panel without reaching into the
@@ -194,6 +198,7 @@ const REPORT_MOBILE_ORDER_CLASS = [
  */
 const REPORT_DESK_FLOW_FIRST_CLASS = [
   "min-[1200px]:[&_[data-testid='nifty-stat-strip']]:-order-3",
+  "min-[1200px]:[&_[data-testid='moving-now-strip']]:-order-2",
   "min-[1200px]:[&_[data-testid='nifty-flow-windows-disclosure']]:-order-2",
   "min-[1200px]:[&_[data-testid='movers-strip']]:-order-2",
   "min-[1200px]:[&_[data-testid='nifty-context-rail']]:-order-2",
@@ -202,15 +207,13 @@ const REPORT_DESK_FLOW_FIRST_CLASS = [
 
 /**
  * Two low-value bands cost the phone its first viewport: an unavailable movers
- * strip is a 24px duplicate of the replay banner's "MOVERS unavailable" note,
- * and the dock wraps to five rows at 390. Hide the placeholder (the populated
- * strip is the one carrying `data-report-spacing`) and keep DESK BAY as one
- * scrollable row. Both rules are max-width gated; 1600 keeps its tuned rhythm.
+ * strip is a 24px duplicate of the replay banner's "MOVERS unavailable" note.
+ * Hide the placeholder (the populated strip is the one carrying
+ * `data-report-spacing`). The dock's own narrow layout wraps its tabs, so no
+ * shell rule forces it back into one clipped line.
  */
 const REPORT_MOBILE_UNAVAILABLE_CLASS = [
   "max-[600px]:[&_[data-testid='movers-strip']:not([data-report-spacing])]:hidden!",
-  "max-[600px]:[&_[data-testid='desk-dock']]:flex-nowrap!",
-  "max-[600px]:[&_[data-testid='desk-dock']]:overflow-x-auto!",
 ].join(" ");
 
 /**
@@ -246,7 +249,13 @@ const REPLAY_NOTE_STYLE: JSX.CSSProperties = {
   "line-height": 1.35,
 };
 
+/** Fixed human copy for every report load failure. The raw detail (status,
+ *  URL, fixture text) is logged to the console only — it is diagnostics, not
+ *  copy a reader can act on. */
+export const REPORT_LOAD_ERROR_COPY = "The report could not be loaded. Try again.";
+
 function SectionError(props: { name: string; error: unknown }) {
+  console.error(`[nifty-report] ${props.name} section failed:`, props.error);
   return (
     <Box
       data-testid="nifty-section-error"
@@ -263,7 +272,30 @@ function SectionError(props: { name: string; error: unknown }) {
         "white-space": "pre-wrap",
       }}
     >
-      {props.name} failed: {props.error instanceof Error ? props.error.message : String(props.error)}
+      {props.name} could not be loaded. Try again.
+    </Box>
+  );
+}
+
+/**
+ * Centred loading block. The shared InlineLoader stretches its spinner to the
+ * row width in a column Group, which clipped the arc at the left edge at 390;
+ * here the spinner keeps its own size, centred with an inset, and the label
+ * reads at the body step in full ink instead of dimmed micro type.
+ */
+function ReportLoadingState() {
+  return (
+    <Box
+      data-testid="nifty-report-loading"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading index report"
+      className="flex h-full min-h-[240px] flex-col items-center justify-center gap-3 px-4 py-10 text-center"
+    >
+      <Loader size="md" />
+      <Text size="sm" fw={600} span style={{ color: palette.TEXT }}>
+        Loading index report
+      </Text>
     </Box>
   );
 }
@@ -314,6 +346,20 @@ interface ReportBodyProps {
 
 function ReportBody(props: ReportBodyProps) {
   const store = useNiftyReport();
+  // The failure detail goes to the console exactly once per distinct error;
+  // the banner under it only ever shows the fixed human copy.
+  let lastLoggedError: string | null = null;
+  createEffect(() => {
+    const detail = store.data.error();
+    if (!detail) {
+      lastLoggedError = null;
+      return;
+    }
+    if (detail !== lastLoggedError) {
+      lastLoggedError = detail;
+      console.error("[nifty-report] load failed:", detail);
+    }
+  });
   const isDesk = () => store.ui.isDesk();
   const isWindowDesk = () => store.ui.isWindowDesk();
   const windowConfig = useReportWindowConfig({ transport: props.transport });
@@ -505,7 +551,12 @@ function ReportBody(props: ReportBodyProps) {
 
       <Show when={store.data.error()}>
         <Box style={{ padding: `${REPORT_PAD.md}px` }}>
-          <ErrorAlert message={store.data.error() ?? ""} onRetry={() => void store.data.refresh()} withRetry />
+          <ErrorAlert
+            data-testid="nifty-report-error"
+            message={REPORT_LOAD_ERROR_COPY}
+            onRetry={() => void store.data.refresh()}
+            withRetry
+          />
         </Box>
       </Show>
 
@@ -534,11 +585,16 @@ function ReportBody(props: ReportBodyProps) {
           when={store.data.report()}
           fallback={
             <Box class="flex-1 min-h-0" style={{ flex: 1, "min-height": "0px" }}>
-              <Show
-                when={store.data.loading() || !store.data.booted()}
-                fallback={<NoReportState reason={noReportReason()} />}
-              >
-                <InlineLoader data-testid="nifty-report-loading" message="Loading index report" />
+              {/* One failure message only: when the banner above is showing,
+                  the empty state below it stays silent instead of repeating
+                  the failure in second copy. */}
+              <Show when={!store.data.error()}>
+                <Show
+                  when={store.data.loading() || !store.data.booted()}
+                  fallback={<NoReportState reason={noReportReason()} />}
+                >
+                  <ReportLoadingState />
+                </Show>
               </Show>
             </Box>
           }
@@ -567,6 +623,11 @@ function ReportBody(props: ReportBodyProps) {
                 <ReportDecisionStrip />
               </Suspense>
             </ErrorBoundary>
+            <Show when={store.selection.mode() === "live"}>
+              <ErrorBoundary fallback={(err) => <SectionError name="moving now" error={err} />}>
+                <MovingNowStrip />
+              </ErrorBoundary>
+            </Show>
             <ErrorBoundary fallback={(err) => <SectionError name="workspace" error={err} />}>
               <Suspense fallback={<PanelSkeleton h={320} />}>
                 <ReportWorkspace secondaryTabs={secondaryTabs()} />

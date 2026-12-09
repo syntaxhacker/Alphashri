@@ -57,7 +57,9 @@ export function NumCell(props: {
       title={props.title}
       data-testid={props.testId}
       className={cn(
-        "font-mono tabular-nums whitespace-nowrap",
+        // `span` is inline by default, so `text-right` alone has no effect:
+        // give the cell a full-width block box for the alignment to land on.
+        "block w-full font-mono tabular-nums whitespace-nowrap",
         props.align === "left" ? "text-left" : "text-right",
       )}
       style={{ "font-variant-numeric": "tabular-nums" }}
@@ -122,7 +124,7 @@ export function FlashValue(props: {
           data-flash-key={sequence - 1}
           data-flash-direction={flash.direction()}
           className={cn(
-            "font-mono tabular-nums whitespace-nowrap",
+            "block w-full font-mono tabular-nums whitespace-nowrap",
             props.align === "left" ? "text-left" : "text-right",
             props.className,
             flash.className(),

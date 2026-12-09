@@ -35,10 +35,14 @@ def discover_specs():
     """Return repo-relative paths of every E2E spec file, sorted."""
     if not SPEC_ROOT.is_dir():
         raise SystemExit(f"::error::E2E spec directory not found: {SPEC_ROOT}")
+    # Storybook-dependent evidence specs are captured against a running
+    # Storybook instance (port 6006) in the visual baseline job, not against
+    # the app dev server started by the E2E workflow.
+    STORYBOOK_SPECS = {"storybook-visual-remediation-evidence.spec.ts"}
     return sorted(
         path.relative_to(REPO_ROOT).as_posix()
         for path in SPEC_ROOT.rglob("*.spec.ts")
-        if path.is_file()
+        if path.is_file() and path.name not in STORYBOOK_SPECS
     )
 
 

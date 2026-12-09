@@ -8,14 +8,19 @@ import type { SectorItem } from "../../types/sector";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
 import { SymbolDockContext } from "../common/symbolDockContext";
 
-const { mockFetchSectorPerformance, scrollIntoViewMock, dockOpen } = vi.hoisted(() => ({
+const { mockFetchSectorPerformance, mockFetchHeatmapData, scrollIntoViewMock, dockOpen } = vi.hoisted(() => ({
   mockFetchSectorPerformance: vi.fn(),
+  mockFetchHeatmapData: vi.fn(),
   scrollIntoViewMock: vi.fn(),
   dockOpen: vi.fn(),
 }));
 
 vi.mock("../../api/sector", () => ({
   fetchSectorPerformance: (...args: any[]) => mockFetchSectorPerformance(...args),
+}));
+
+vi.mock("../../api/heatmap", () => ({
+  fetchHeatmapData: (...args: any[]) => mockFetchHeatmapData(...args),
 }));
 
 vi.mock("./RotationTab", () => ({
@@ -52,8 +57,23 @@ vi.mock("./SectorHelpers", async (importOriginal) => {
 // The real view paints to a canvas; this DOM double exposes one tile whose
 // activation mirrors the component's keyboard proxy so page wiring is testable.
 vi.mock("./SectorHeatmapView", () => ({
-  SectorHeatmapView: (props: { onSymbolClick?: (symbol: string) => void }) => (
-    <div data-testid="sector-heatmap-view">
+  sectorHeatmapDefaultSector: (sectors: { sector: string; stock_count: number }[]) => {
+    let best: { sector: string; stock_count: number } | null = null;
+    for (const sector of sectors) {
+      if (!best || sector.stock_count > best.stock_count) best = sector;
+    }
+    return best?.sector ?? null;
+  },
+  SectorHeatmapView: (props: {
+    onSymbolClick?: (symbol: string) => void;
+    sectorFilter?: string | null;
+    sectorPickerOpen?: boolean;
+  }) => (
+    <div
+      data-testid="sector-heatmap-view"
+      data-sector-filter={props.sectorFilter ?? ""}
+      data-sector-picker={String(props.sectorPickerOpen ?? false)}
+    >
       <button
         type="button"
         data-testid="sector-heatmap-tile"
@@ -99,6 +119,37 @@ function renderWithDock() {
   ));
 }
 
+// Resize-capable matchMedia stub for the heatmap's 900px query.
+function stubNarrowMatchMedia(initialNarrow: boolean) {
+  let narrow = initialNarrow;
+  const listeners = new Set<{ query: string; fn: (event: { matches: boolean }) => void }>();
+  const matchesFor = (query: string) => (query.includes("max-width: 900px") ? narrow : false);
+  window.matchMedia = ((query: string) => ({
+    get matches() {
+      return matchesFor(query);
+    },
+    media: query,
+    onchange: null,
+    addListener: (fn: (event: { matches: boolean }) => void) => listeners.add({ query, fn }),
+    removeListener: (fn: (event: { matches: boolean }) => void) => {
+      for (const entry of listeners) if (entry.fn === fn) listeners.delete(entry);
+    },
+    addEventListener: (_type: string, fn: (event: { matches: boolean }) => void) =>
+      listeners.add({ query, fn }),
+    removeEventListener: (_type: string, fn: (event: { matches: boolean }) => void) => {
+      for (const entry of listeners) if (entry.fn === fn) listeners.delete(entry);
+    },
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  return {
+    setNarrow: (value: boolean) => {
+      if (value === narrow) return;
+      narrow = value;
+      for (const entry of listeners) entry.fn({ matches: matchesFor(entry.query) });
+    },
+  };
+}
+
 class IntersectionObserverStub {
   observe = vi.fn();
   unobserve = vi.fn();
@@ -111,6 +162,27 @@ describe("SectorPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dockOpen.mockClear();
+    mockFetchHeatmapData.mockImplementation(async (...args: any[]) => ({
+      stocks: [
+        {
+          symbol: "TCS",
+          name: "TCS",
+          sector: args[2] ?? "IT",
+          market_cap: 1,
+          pe_ratio: 1,
+          pb_ratio: 1,
+          dividend_yield: null,
+          perf_1y: 1,
+          roe: 1,
+          high_52w: 1,
+          low_52w: 1,
+          price: 1,
+          change_pct: 1,
+        },
+      ],
+      count: 1,
+      cached: false,
+    }));
     setupBrowserMocks();
     Object.defineProperty(window, "IntersectionObserver", {
       configurable: true,
@@ -166,11 +238,12 @@ describe("SectorPage", () => {
   });
 
   it("shows error state on fetch failure with Retry button", async () => {
-    mockFetchSectorPerformance.mockRejectedValue(new Error("API Error"));
+    mockFetchSectorPerformance.mockRejectedValue(new Error("evidence fixture: upstream 500"));
     render(() => <SectorPage />);
     await waitFor(() => {
-      expect(screen.getByText("API Error")).toBeInTheDocument();
+      expect(screen.getByText("Sector data is unavailable right now. Try again.")).toBeInTheDocument();
     });
+    expect(screen.queryByText(/evidence fixture/)).not.toBeInTheDocument();
     expect(screen.getByText("Retry")).toBeInTheDocument();
     expect(screen.getByTestId("sector-overview-error")).toHaveAttribute("role", "alert");
   });
@@ -199,28 +272,6 @@ describe("SectorPage", () => {
     expect(screen.getByText("IT")).toBeInTheDocument();
   });
 
-  it("keeps the top sector name whole at 390 and shows the matching change", async () => {
-    mockFetchSectorPerformance.mockResolvedValue({
-      ...mockResponse,
-      sectors: [{ ...mockSectors[0], sector: "Technology", avg_change: 4.05 }, ...mockSectors.slice(1)],
-    });
-    render(() => <SectorPage />);
-    const name = (await screen.findByTestId("sector-top-summary-name")) as HTMLElement;
-    expect(name).toHaveTextContent("Technology");
-    expect(name).toHaveAttribute("title", "Technology");
-    expect(name.className).not.toMatch(/\btruncate\b|\bhidden\b/);
-
-    // Both ends of the strip expose the same fields; the top change used to be
-    // hidden below sm while the weakest change stayed visible.
-    expect(screen.getByTestId("sector-top-summary-change")).toHaveTextContent(
-      "Avg Change: +4.05%",
-    );
-    expect(screen.getByTestId("sector-bottom-summary-change")).toHaveTextContent(
-      "Avg Change: -1.00%",
-    );
-    expect(screen.getByTestId("sector-top-summary-change").className).not.toMatch(/\bhidden\b/);
-  });
-
   it("renders Top Sector card with avg change value", async () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
@@ -228,8 +279,7 @@ describe("SectorPage", () => {
       const hints = screen.getAllByText(/Avg Change:/);
       expect(hints.length).toBeGreaterThanOrEqual(1);
     });
-    const hints = screen.getAllByText(/Avg Change:/);
-    expect(hints[0]).toHaveTextContent("Avg Change: +2.50%");
+    expect(screen.getByTestId("sector-top-summary-change")).toHaveTextContent("Avg Change: +2.50%");
   });
 
   it("renders Weakest Sector card with sector name", async () => {
@@ -245,9 +295,7 @@ describe("SectorPage", () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
     await waitFor(() => {
-      const hints = screen.getAllByText(/Avg Change:/);
-      const lastHint = hints[hints.length - 1];
-      expect(lastHint).toHaveTextContent("Avg Change: -1.00%");
+      expect(screen.getByTestId("sector-bottom-summary-change")).toHaveTextContent("Avg Change: -1.00%");
     });
   });
 
@@ -258,28 +306,6 @@ describe("SectorPage", () => {
       expect(screen.getByText("55 UP")).toBeInTheDocument();
     });
     expect(screen.getByText("70 DOWN")).toBeInTheDocument();
-  });
-
-  it("keeps all three summary groups readable without clipping at 390", async () => {
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-    const strip = await screen.findByTestId("sector-summary-strip");
-    expect(strip).toHaveClass("flex-wrap");
-    expect(strip.className).not.toMatch(/\boverflow-hidden\b/);
-    for (const label of ["Top Sector", "Market Breadth", "Weakest Sector"]) {
-      expect(within(strip).getByText(label)).toBeVisible();
-      expect(within(strip).getByText(label).className).not.toMatch(/\bhidden\b/);
-    }
-    const bar = screen.getByTestId("sector-context-bar");
-    expect(bar.className).not.toMatch(/\boverflow-hidden\b/);
-  });
-
-  it("keeps Refresh in the header without a fixed-height clip", async () => {
-    mockFetchSectorPerformance.mockReturnValue(new Promise(() => {}));
-    render(() => <SectorPage />);
-    const header = screen.getByTestId("sector-header");
-    expect(header.className).not.toMatch(/\boverflow-hidden\b/);
-    expect(within(header).getByTestId("sector-refresh-btn")).toHaveClass("shrink-0");
   });
 
   it("renders page title and description", () => {
@@ -349,15 +375,22 @@ describe("SectorPage", () => {
     render(() => <SectorPage />);
     await waitFor(() => expect(screen.getByTestId("sector-alerts-card")).toBeInTheDocument());
 
-    for (const cardId of ["sector-alerts-card", "sector-interval-movers-card", "sector-top-stocks-card"]) {
+    for (const cardId of ["sector-alerts-card", "sector-interval-movers-card"]) {
       const card = screen.getByTestId(cardId);
       expect(card.className).not.toMatch(/\bh-full\b/);
-      const scroller = card.querySelector<HTMLElement>(".overflow-auto");
-      expect(scroller, `${cardId} has no scroll area`).not.toBeNull();
-      expect(scroller).toHaveClass("min-h-0");
-      expect(scroller!.className).toMatch(/max-h-\[/);
-      expect(scroller).not.toHaveAttribute("flex");
+      // Empty panels render their message directly: a scrollport with nothing
+      // in it was still reserving the card body.
+      expect(card.querySelector<HTMLElement>(".overflow-auto")).toBeNull();
     }
+    const topStocks = screen.getByTestId("sector-top-stocks-card");
+    const scroller = topStocks.querySelector<HTMLElement>(".overflow-auto");
+    expect(scroller, "top stocks has no scroll area").not.toBeNull();
+    expect(scroller).toHaveClass("min-h-0");
+    expect(scroller!.className).toMatch(/max-h-\[/);
+
+    // The card stack itself must not stretch to the height of the taller grid
+    // sibling, which left the collapsed cards floating in blank space.
+    expect(screen.getByTestId("sector-alerts-card").parentElement).toHaveClass("self-start");
   });
 
   it("shows the MOVE scale so the bars have a readable range", async () => {
@@ -463,22 +496,6 @@ describe("SectorPage", () => {
     expect(screen.getByTestId("sector-summary-strip")).toBeInTheDocument();
     expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
     expect(screen.queryByText("Sector Performance")).not.toBeInTheDocument();
-  });
-
-  it("stacks the visual overview in one column at 390 with no fixed page width", async () => {
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-
-    const grid = await screen.findByTestId("sector-visual-grid");
-    expect(grid).toHaveClass("grid-cols-[minmax(0,1fr)]");
-    expect(grid).toHaveClass("lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]");
-
-    const layout = screen.getByTestId("sector-visual-layout");
-    const page = screen.getByTestId("sector-analysis-view");
-    for (const node of [grid, layout, page]) {
-      expect(node.className).not.toMatch(/(^|\s)(w|min-w|max-w)-\[\d+px\]/);
-      expect((node as HTMLElement).style.width).toBe("");
-    }
   });
 
   it("opens the app-wide dock from a visual heatmap tile by click and Enter", async () => {
@@ -778,5 +795,26 @@ describe("SectorPage", () => {
     expect(screen.queryByText("Historical Cycles")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sector-analysis-frame")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sector-iframe")).not.toBeInTheDocument();
+  });
+
+  it("desktop Stocks with All stays unfiltered; shrinking to narrow applies the default and growing back keeps it", async () => {
+    const media = stubNarrowMatchMedia(false);
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    const viewNow = () => screen.getByTestId("sector-heatmap-view");
+    await screen.findByTestId("sector-heatmap-view");
+    fireEvent.click(within(screen.getByTestId("sector-heatmap-controls")).getByText("Stocks"));
+
+    await waitFor(() => expect(mockFetchHeatmapData).toHaveBeenCalled());
+    expect(viewNow().getAttribute("data-sector-filter")).toBe("");
+    expect(viewNow().getAttribute("data-sector-picker")).toBe("false");
+
+    media.setNarrow(true);
+    await waitFor(() => expect(viewNow().getAttribute("data-sector-filter")).toBe("IT"));
+
+    media.setNarrow(false);
+    await waitFor(() => expect(viewNow().getAttribute("data-sector-filter")).toBe("IT"));
+    expect(viewNow().getAttribute("data-sector-picker")).toBe("false");
   });
 });

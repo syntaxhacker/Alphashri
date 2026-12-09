@@ -8,6 +8,13 @@ published (in the "Raw / other" group) so the index can never silently omit a
 report. ``--check`` re-parses the generated page and proves every href resolves
 and every discovered HTML file is linked.
 
+``reports/`` is gitignored: a fresh checkout has the registry but none of the
+artifacts. When not one registered target exists and no index was ever
+generated, ``--check`` says so and exits 0 instead of naming an arbitrary first
+entry; generation refuses to write an index that would drop every card. As
+soon as any artifact (or the index) is present the registry is validated
+strictly, so a single missing report still fails loudly.
+
 Usage:
     .venv/bin/python scripts/market/reports_index.py
     .venv/bin/python scripts/market/reports_index.py --check
@@ -713,10 +720,55 @@ CARDS = [
 ]
 
 
-def discover_html() -> list[Path]:
+def display_path(path: Path) -> str:
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def discover_html(reports: Path | None = None) -> list[Path]:
+    reports = reports or REPORTS
     return sorted(
-        p for p in REPORTS.rglob("*.html") if p.is_file() and p.resolve() != OUTPUT.resolve()
+        p for p in reports.rglob("*.html")
+        if p.is_file() and p.resolve() != OUTPUT.resolve()
     )
+
+
+def registered_paths(cards: list[dict], reports: Path | None = None) -> list[Path]:
+    reports = reports or REPORTS
+    return [(reports / entry["path"]).resolve() for item in cards for entry in item["links"]]
+
+
+def registry_errors(cards: list[dict], reports: Path | None = None) -> list[str]:
+    """Every registry problem, not just the first, so one run shows the real state."""
+    reports = reports or REPORTS
+    errors: list[str] = []
+    for item in cards:
+        if not item["links"]:
+            errors.append(f"card {item['slug']} has no links")
+            continue
+        for entry in item["links"]:
+            path = (reports / entry["path"]).resolve()
+            if not path.is_file():
+                errors.append(f"registered target missing: {entry['path']}")
+            elif path.suffix != ".html":
+                errors.append(f"registered target is not HTML: {entry['path']}")
+    return errors
+
+
+def archive_is_absent(cards: list[dict], reports: Path | None = None,
+                      output: Path | None = None) -> bool:
+    """True only for an unpopulated local archive: nothing registered, no HTML, no index.
+
+    A partially deleted archive must keep failing, so any surviving artifact or a
+    generated index makes this False.
+    """
+    reports = reports or REPORTS
+    output = output or OUTPUT
+    if output.is_file() or discover_html(reports):
+        return False
+    return not any(path.is_file() for path in registered_paths(cards, reports))
 
 
 def file_title(path: Path) -> str:
@@ -1066,9 +1118,12 @@ def validate(page_count: int, expected_hrefs: int) -> tuple[list[str], dict]:
     return errors, stats
 
 
-def skipped_non_html_dirs() -> list[Path]:
+def skipped_non_html_dirs(reports: Path | None = None) -> list[Path]:
+    reports = reports or REPORTS
+    if not reports.is_dir():
+        return []
     result = []
-    for directory in sorted(p for p in REPORTS.iterdir() if p.is_dir()):
+    for directory in sorted(p for p in reports.iterdir() if p.is_dir()):
         if not any(directory.rglob("*.html")):
             result.append(directory)
     return result
@@ -1079,21 +1134,29 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="validate the existing index without writing")
     args = parser.parse_args()
 
-    registered: set[Path] = set()
-    for item in CARDS:
-        if not item["links"]:
-            print(f"error: card {item['slug']} has no links", file=sys.stderr)
-            return 1
-        for entry in item["links"]:
-            path = (REPORTS / entry["path"]).resolve()
-            if not path.is_file():
-                print(f"error: registered target missing: {entry['path']}", file=sys.stderr)
-                return 1
-            if path.suffix != ".html":
-                print(f"error: registered target is not HTML: {entry['path']}", file=sys.stderr)
-                return 1
-            registered.add(path)
+    if archive_is_absent(CARDS):
+        detail = (
+            f"local reports archive is absent: 0 of {len(registered_paths(CARDS))} "
+            f"registered artifacts exist under {display_path(REPORTS)} and "
+            f"{display_path(OUTPUT)} was never generated"
+        )
+        if args.check:
+            print(f"nothing to check: {detail}")
+            return 0
+        print(
+            f"error: {detail}; refusing to write an index that would drop all "
+            f"{len(CARDS)} registered cards",
+            file=sys.stderr,
+        )
+        return 1
 
+    errors = registry_errors(CARDS)
+    if errors:
+        for error in errors:
+            print(f"error: {error}", file=sys.stderr)
+        return 1
+
+    registered = set(registered_paths(CARDS))
     extras = auto_cards(registered)
     cards = CARDS + extras
     discovered = discover_html()
@@ -1111,7 +1174,7 @@ def main() -> int:
         return 1
 
     group_counts = {key: sum(1 for c in cards if c["group"] == key) for key in GROUPS}
-    print(f"index:        {OUTPUT.relative_to(ROOT)}")
+    print(f"index:        {display_path(OUTPUT)}")
     print(f"generated:    {generated}")
     print(f"cards:        {len(cards)} ({len(extras)} auto-discovered)")
     print(f"groups:       {len(GROUPS)}  " + " · ".join(f"{k}={v}" for k, v in group_counts.items()))

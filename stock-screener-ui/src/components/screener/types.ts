@@ -10,8 +10,6 @@ export type {
   SortDirection,
 } from "../../types";
 
-import type { Stock, SummaryItem, ScreenerOption } from "../../types";
-
 export interface ProfileFilterDef {
   key: string;
   label: string;
@@ -23,34 +21,6 @@ export interface ProfileFilterDef {
 }
 
 export type { ColumnDef, FormattedCell } from "./columns";
-
-export interface ScreenerHeaderProps {
-  title: string;
-  status: string;
-  isLoading: boolean;
-  autoRefreshSeconds: number;
-  provider: string;
-  mode: string;
-  onRefresh: () => void;
-  onAutoRefreshChange: (value: number) => void;
-  onProviderChange: (value: string) => void;
-  onModeChange: (value: string) => void;
-}
-
-export interface ScreenerPageProps extends ScreenerHeaderProps {
-  screenerOptions: ScreenerOption[];
-  activeScreener: string;
-  onScreenerChange: (id: string) => void;
-
-  stocks: Stock[];
-  touchedSymbols: Set<string>;
-  summary?: SummaryItem[];
-
-  onSymbolClick: (symbol: string) => void;
-  onSymbolHover: (symbol: string | null) => void;
-
-  error?: string | null;
-}
 
 export interface ScreenerEmptyProps {
   message?: string;

@@ -1,0 +1,212 @@
+{
+  "feature": "options-workspace",
+  "route": "/options",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "options-workspace-analytics-1600.png": "32c95cb688bebfdd2c5f66ad45352758c2f4d460c65a2baf5b7b31d69030413d",
+    "options-workspace-analytics-390.png": "8aacf32738fa00cff41d2c070cb416c91d60be2b35366dfac1f453035ccdca01",
+    "options-workspace-analytics-iv-1600.png": "7d2602bb9349737264f5300b09c61b0ca8b27c21b2feaa4d28992ea7c2dd9ee7",
+    "options-workspace-analytics-iv-390.png": "337902a985124c3e3e32e6640b9d0ef35557a8059dc26f1505756a81e53c648b",
+    "options-workspace-analytics-positioning-1600.png": "ea28914954ad6c05f0e966826d62500fdf251bb37a6e9cb7c460920f1d25f9fb",
+    "options-workspace-analytics-positioning-390.png": "3cf9106318c29bb8bf48b93dad244ba0a6e5ea14764c07c24e2ce208dcd5c279",
+    "options-workspace-build-heatmap-1600.png": "6f42235a4219caecf76e6d741df630a8e88da54e77ff538182b0b88450491bfe",
+    "options-workspace-build-heatmap-390.png": "87e91291cea39e9f9f7116d4bef06fbb611b68ba7ca62cc4cab53c19b6495c3e",
+    "options-workspace-build-loaded-1600.png": "724975c7fc67fd1dd0bc193133faaa148db84b01cef5460355d793a34f31b0bd",
+    "options-workspace-build-loaded-390.png": "dc464d233abf5e5769c6f18da12da7ddfabd4a4f7ae4b270b1ae125b85d7a7fe",
+    "options-workspace-build-table-1600.png": "fb922d690936911785971acf485013dff62f7440e67d301e51c995e33d313919",
+    "options-workspace-build-table-390.png": "85d9782861141de7872a29407b8c6077f2d89c524fd1f25743f68394711cfd18",
+    "options-workspace-empty-1600.png": "032de86c0106c72334a168bee95d6c0fa93ce24475e1d8924659917c8bf2709c",
+    "options-workspace-empty-390.png": "76ad3a4fbac60883c1b360c1ccef735bb7468356759887deb1945ba8fd899600",
+    "options-workspace-error-1600.png": "b881523832fec5f4013b7ae2bd568cafa95b2aaade08bee31c2aafb0e66a0d8d",
+    "options-workspace-error-390.png": "e8e8948a1fe5957b658bd0f2abc52e402f31e1574f107361f5add0762a93c366",
+    "options-workspace-loading-1600.png": "0501986ec90b77a767ea06559ec713c2fe4daf5ae11e9ed51c15d97ac239e247",
+    "options-workspace-loading-390.png": "9564f0bb2649861e9881c208265bbe5f930df6fcd18ef8b5678b0cc7bc6bf957",
+    "options-workspace-order-1600.png": "5615a5039fe706ed2c8a8e63f0a4343649c6504522be1ad0c2eb15b6d70988df",
+    "options-workspace-order-390.png": "90ad405943505eae9d0ca7cc56dafb867719073e639829bc5f170a46b833bf9e",
+    "options-workspace-positions-1600.png": "ebf07985dbf56f6f1b2eacd836c8198f057456c41353b9ae6d42c36a44345490",
+    "options-workspace-positions-390.png": "dbaa3f587efa20d3eb615330bd91746d7f655c5310ce6d25c13d31aa92786801",
+    "options-workspace-positions-closed-1600.png": "3f5e021766bbe46d500c50aec27affe0560f7a9e382590c15169effa9c5c9306",
+    "options-workspace-positions-closed-390.png": "25f8e11c585a884a25978be5bf35895fdf1cf3d7f986a6d68080dd4c74aa0821",
+    "options-workspace-replay-1600.png": "46c337a1c9fd34e00459e53f95a6a403667b60cd9b168d875c8e1c26ba4334c2",
+    "options-workspace-replay-390.png": "319dd06769d43e42c417ca4afa1d586e49d04a0bf994abe287dbf368d79149bf",
+    "options-workspace-replay-controls-1600.png": "ec86327bca006d96cbb8a57453034a558d437b9b1ce82d654383a92a9e2a2d62",
+    "options-workspace-replay-controls-390.png": "11fa0123d3f656801539956cd725be4a793b107145d793daf89576971d85498c",
+    "options-workspace-replay-no-session-1600.png": "7ae717d6552b4e0cfab00e4c0c7308366d4b1bf867e9f654e054333b5770bc60",
+    "options-workspace-replay-no-session-390.png": "eb30fbd2885483327b1db9545460cb620bf4873d2718ced00de8495bb81f18eb",
+    "options-workspace-replay-path-1600.png": "8759f82fe9019dec9f4327ed00381aa532fe15897bfd83c6969dd6d73dca31e7",
+    "options-workspace-replay-path-390.png": "3bcd50ea1fde0efa197efd894109553a22bc8646d9fc62a2d81bf656b7cde9ff",
+    "options-workspace-strategy-picker-1600.png": "15d1e2b4da9dffe82ce195b944fa6cc9d6f7a7ea84cffc6c4418efc4845d8ebf",
+    "options-workspace-strategy-picker-390.png": "ce105fd3ae5790d418f4c52b8729683b9529153e467a7c73e45aebee5e8a089f",
+    "options-workspace-template-applied-1600.png": "185dd5718e3ef8a810ea84820dcd40040752800f9751aac850b58d68c1fa2b93",
+    "options-workspace-template-applied-390.png": "a8d36f7fb904940daac2d68cafc95792469435e6b9906d55e65cb2d54af757b2"
+  },
+  "states": [
+    {
+      "id": "options-workspace-build-loaded",
+      "files": {
+        "390": "options-workspace-build-loaded-390.png",
+        "1600": "options-workspace-build-loaded-1600.png"
+      },
+      "covers": "loaded chain + two-leg defined-risk spread; the 390 frame shows the chain rows.",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-strategy-picker",
+      "files": {
+        "390": "options-workspace-strategy-picker-390.png",
+        "1600": "options-workspace-strategy-picker-1600.png"
+      },
+      "covers": "template catalogue in left rail",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-order",
+      "files": {
+        "390": "options-workspace-order-390.png",
+        "1600": "options-workspace-order-1600.png"
+      },
+      "covers": "filled order ticket, never submitted",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-positions",
+      "files": {
+        "390": "options-workspace-positions-390.png",
+        "1600": "options-workspace-positions-1600.png"
+      },
+      "covers": "paper book with one open NIFTY spread",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-replay",
+      "files": {
+        "390": "options-workspace-replay-390.png",
+        "1600": "options-workspace-replay-1600.png"
+      },
+      "covers": "dry-run preview with frames, scrubber and Greeks",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-replay-no-session",
+      "files": {
+        "390": "options-workspace-replay-no-session-390.png",
+        "1600": "options-workspace-replay-no-session-1600.png"
+      },
+      "covers": "sessions [] -> workspace empty state",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-analytics",
+      "files": {
+        "390": "options-workspace-analytics-390.png",
+        "1600": "options-workspace-analytics-1600.png"
+      },
+      "covers": "skew/smile from mocked NIFTY analytics payload",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-loading",
+      "files": {
+        "390": "options-workspace-loading-390.png",
+        "1600": "options-workspace-loading-1600.png"
+      },
+      "covers": "chain held open on the loading surface + spinner",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-error",
+      "files": {
+        "390": "options-workspace-error-390.png",
+        "1600": "options-workspace-error-1600.png"
+      },
+      "covers": "chain 500 + visible Retry action",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-empty",
+      "files": {
+        "390": "options-workspace-empty-390.png",
+        "1600": "options-workspace-empty-1600.png"
+      },
+      "covers": "chain 200 with zero strikes",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-build-heatmap",
+      "files": {
+        "390": "options-workspace-build-heatmap-390.png",
+        "1600": "options-workspace-build-heatmap-1600.png"
+      },
+      "covers": "P&L heatmap cells + LOSS/FLAT/PROFIT legend, no runtime error",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-build-table",
+      "files": {
+        "390": "options-workspace-build-table-390.png",
+        "1600": "options-workspace-build-table-1600.png"
+      },
+      "covers": "P&L table with priced cells",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-replay-path",
+      "files": {
+        "390": "options-workspace-replay-path-390.png",
+        "1600": "options-workspace-replay-path-1600.png"
+      },
+      "covers": "replay P&L path chart + compact controls",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-replay-controls",
+      "files": {
+        "390": "options-workspace-replay-controls-390.png",
+        "1600": "options-workspace-replay-controls-1600.png"
+      },
+      "covers": "playback + SPOT RANGE / IV controls, both viewports",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-analytics-iv",
+      "files": {
+        "390": "options-workspace-analytics-iv-390.png",
+        "1600": "options-workspace-analytics-iv-1600.png"
+      },
+      "covers": "term structure + strike x expiry IV surface",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-analytics-positioning",
+      "files": {
+        "390": "options-workspace-analytics-positioning-390.png",
+        "1600": "options-workspace-analytics-positioning-1600.png"
+      },
+      "covers": "probability cone + scenario metrics",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-positions-closed",
+      "files": {
+        "390": "options-workspace-positions-closed-390.png",
+        "1600": "options-workspace-positions-closed-1600.png"
+      },
+      "covers": "CLOSED book filter with a realised position",
+      "mock": true
+    },
+    {
+      "id": "options-workspace-template-applied",
+      "files": {
+        "390": "options-workspace-template-applied-390.png",
+        "1600": "options-workspace-template-applied-1600.png"
+      },
+      "covers": "Long Strangle priced from the chain before bounds/breakevens",
+      "mock": true
+    }
+  ],
+  "source": "route-mocks"
+}

@@ -1,8 +1,9 @@
 import { createMemo, createSignal, splitProps } from "solid-js";
 import { cn } from "../cn";
-import { typeSize, type TypeRole } from "../typography";
+import { typeSize } from "../typography";
 import { stripLegacyInputProps } from "./legacyProps";
 import { createFieldA11y } from "./fieldError";
+import { fieldBox } from "./fieldScale";
 import type { UINumberInputProps } from "../types";
 
 /**
@@ -18,23 +19,9 @@ export function coerceNumberInput(raw: string): number | string {
   return Number.isNaN(num) ? raw : num;
 }
 
-type FieldBox = { h: number; fontRole: TypeRole; padY: number; padX: number };
-
-/**
- * Shared with TextInput/PasswordInput: one look for the whole text family.
- * `md` is the default step so a number field matches a Select in the same row.
- */
-const FIELD_BOX: Record<string, FieldBox> = {
-  xs: { h: 24, fontRole: "micro", padY: 4, padX: 8 },
-  sm: { h: 30, fontRole: "body", padY: 7, padX: 10 },
-  md: { h: 34, fontRole: "body", padY: 9, padX: 10 },
-  lg: { h: 38, fontRole: "label", padY: 11, padX: 12 },
-  xl: { h: 42, fontRole: "title", padY: 13, padX: 12 },
-};
-
-function boxOf(size?: string | number | undefined): FieldBox {
-  return FIELD_BOX[String(size)] ?? FIELD_BOX.md;
-}
+/** Same in-border section gutter as TextInput; steppers get their own column. */
+const SECTION_GUTTER = 32;
+const STEPPER_GUTTER = 24;
 
 /** Repeating decimals (0.1 + 0.2) must not reach a money field as 0.30000000000000004. */
 function roundTo(value: number, scale?: number): number {
@@ -97,6 +84,8 @@ export function NumberInput(props: UINumberInputProps) {
     "onBlur",
     "onFocus",
     "onKeyDown",
+    "onMouseEnter",
+    "onMouseLeave",
   ]);
 
   const field = createFieldA11y({
@@ -107,6 +96,7 @@ export function NumberInput(props: UINumberInputProps) {
   });
   const resolvedId = field.controlId;
   const [focused, setFocused] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
   const explicitWidth = createMemo(() =>
     known.w != null ? (typeof known.w === "number" ? `${known.w}px` : known.w) : undefined,
   );
@@ -153,13 +143,36 @@ export function NumberInput(props: UINumberInputProps) {
     return shown === raw ? undefined : value;
   };
 
+  const hasLeading = () => Boolean(known.leftSection || known.prefix);
+  const hasTrailing = () => Boolean(known.rightSection || known.suffix);
+
+  /** Adornments live inside the border, so the value needs a matching inset. */
+  const sectionStyle = (at: "left" | "right"): Record<string, string> => {
+    const box = fieldBox(known.size);
+    return {
+      top: "1px",
+      bottom: "1px",
+      ...(at === "left"
+        ? { left: `${box.padX}px` }
+        : { right: `${showSteppers() ? STEPPER_GUTTER + 2 : box.padX}px` }),
+      "max-width": `${SECTION_GUTTER - 2}px`,
+      "font-size": `${typeSize(box.fontRole)}px`,
+      "line-height": "1",
+    };
+  };
+
   const inputStyle = createMemo<Record<string, string>>(() => {
-    const box = boxOf(known.size);
+    const box = fieldBox(known.size);
     const border = isError()
       ? "var(--color-fin-negative)"
       : focused()
         ? "var(--color-fin-primary)"
-        : "var(--color-fin-border)";
+        : hovered() && !known.disabled
+          ? "var(--color-fin-border-strong)"
+          : "var(--color-fin-border-control)";
+    const padLeft = box.padX + (hasLeading() ? SECTION_GUTTER : 0);
+    const padRight =
+      box.padX + (showSteppers() ? STEPPER_GUTTER : 0) + (hasTrailing() ? SECTION_GUTTER : 0);
     return {
       height: explicitHeight() ?? `${box.h}px`,
       "border-radius": "6px",
@@ -173,8 +186,7 @@ export function NumberInput(props: UINumberInputProps) {
       color: "var(--color-fin-text)",
       "font-size": `${typeSize(box.fontRole)}px`,
       "line-height": "1",
-      padding: `${box.padY}px ${box.padX}px`,
-      "padding-right": showSteppers() ? `${box.padX + 16}px` : `${box.padX}px`,
+      padding: `${box.padY}px ${padRight}px ${box.padY}px ${padLeft}px`,
       ...(known.disabled ? { opacity: "0.45", cursor: "not-allowed" } : {}),
     };
   });
@@ -194,23 +206,19 @@ export function NumberInput(props: UINumberInputProps) {
     known.onChange?.(next);
   };
 
-  const stepperStyle = createMemo<Record<string, string>>(() => {
-    const box = boxOf(known.size);
-    return {
-      width: "16px",
-      height: `${Math.max(9, (box.h - 6) / 2 - 1)}px`,
-      "border-radius": "3px",
-      "border-width": "1px",
-      "border-style": "solid",
-      "border-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-border)",
-      "background-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-bg)",
-      color: "var(--color-fin-text-muted)",
-      "font-size": `${typeSize("micro")}px`,
-      "line-height": "1",
-      padding: "0px",
-      ...(known.disabled ? { opacity: "0.45", cursor: "not-allowed" } : { cursor: "pointer" }),
-    };
-  });
+  /** Each button takes half the field height, so the glyph has a real hit area. */
+  const stepperStyle = createMemo<Record<string, string>>(() => ({
+    "border-radius": "3px",
+    "border-width": "1px",
+    "border-style": "solid",
+    "border-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-border-control)",
+    "background-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-bg)",
+    color: "var(--color-fin-text)",
+    "font-size": `${typeSize("micro")}px`,
+    "line-height": "1",
+    padding: "0px",
+    ...(known.disabled ? { opacity: "0.45", cursor: "not-allowed" } : { cursor: "pointer" }),
+  }));
 
   const wrapperTestId = known["data-testid"];
   const inputTestId = known["data-testid"] ? `${known["data-testid"]}-input` : undefined;
@@ -228,10 +236,17 @@ export function NumberInput(props: UINumberInputProps) {
           {known.required && <span className="ml-1 text-fin-negative">*</span>}
         </label>
       )}
-      <div className="flex items-center gap-2 w-full min-w-0">
-        {known.leftSection && <div className="shrink-0">{known.leftSection}</div>}
-        {known.prefix && <span className="shrink-0 text-fin-text-muted">{known.prefix}</span>}
-        <div className="relative flex-1 min-w-0">
+      <div className="relative w-full min-w-0">
+        {known.leftSection && (
+          <span className="absolute flex items-center text-fin-text-muted" style={sectionStyle("left")}>
+            {known.leftSection}
+          </span>
+        )}
+        {known.prefix && (
+          <span className="absolute flex items-center text-fin-text-muted" style={sectionStyle("left")}>
+            {known.prefix}
+          </span>
+        )}
           <input
             id={resolvedId}
             type="number"
@@ -260,6 +275,14 @@ export function NumberInput(props: UINumberInputProps) {
               if (committed !== undefined) known.onChange?.(committed);
               known.onBlur?.(e);
             }}
+            onMouseEnter={(e) => {
+              setHovered(true);
+              known.onMouseEnter?.(e);
+            }}
+            onMouseLeave={(e) => {
+              setHovered(false);
+              known.onMouseLeave?.(e);
+            }}
             onKeyDown={(e) => known.onKeyDown?.(e)}
             placeholder={known.placeholder}
             name={known.name}
@@ -279,14 +302,15 @@ export function NumberInput(props: UINumberInputProps) {
             data-testid={inputTestId}
             {...(forwarded as Record<string, unknown>)}
             aria-invalid={isError()}
+            aria-errormessage={isError() && field.hasMessage() ? field.messageId : undefined}
             aria-describedby={field.describedBy()}
           />
           {showSteppers() && (
             <div
-              className="absolute flex flex-col gap-[2px]"
+              className="absolute flex flex-col gap-0.5"
               data-testid={stepperTestId}
               data-part="number-steppers"
-              style={{ "right": "2px", "top": "50%", "transform": "translateY(-50%)" }}
+              style={{ "right": "2px", "top": "1px", "bottom": "1px", "width": `${STEPPER_GUTTER - 4}px` }}
             >
               <button
                 type="button"
@@ -295,7 +319,7 @@ export function NumberInput(props: UINumberInputProps) {
                 data-part="number-stepper-up"
                 disabled={known.disabled}
                 onClick={() => stepBy(1)}
-                className="flex items-center justify-center"
+                className="flex flex-1 items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
                 style={stepperStyle()}
               >
                 +
@@ -307,22 +331,30 @@ export function NumberInput(props: UINumberInputProps) {
                 data-part="number-stepper-down"
                 disabled={known.disabled}
                 onClick={() => stepBy(-1)}
-                className="flex items-center justify-center"
+                className="flex flex-1 items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
                 style={stepperStyle()}
               >
                 −
               </button>
             </div>
           )}
-        </div>
-        {known.rightSection && <div className="shrink-0">{known.rightSection}</div>}
-        {known.suffix && <span className="shrink-0 text-fin-text-muted">{known.suffix}</span>}
+          {known.rightSection && (
+            <span className="absolute flex items-center justify-end text-fin-text-muted" style={sectionStyle("right")}>
+              {known.rightSection}
+            </span>
+          )}
+          {known.suffix && (
+            <span className="absolute flex items-center justify-end text-fin-text-muted" style={sectionStyle("right")}>
+              {known.suffix}
+            </span>
+          )}
       </div>
       {helperText() && (
         <span
           className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}
           {...(isError() ? (known.errorProps as Record<string, unknown> | undefined) : undefined)}
           id={field.messageId}
+          aria-live="polite"
         >
           {helperText()}
         </span>

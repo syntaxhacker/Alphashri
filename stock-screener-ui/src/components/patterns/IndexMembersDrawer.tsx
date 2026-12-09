@@ -44,7 +44,7 @@ export function IndexMembersDrawer(props: IndexMembersDrawerProps) {
   const symbols = createMemo(() => {
     const all = data()?.symbols ?? [];
     const term = query().trim().toUpperCase();
-    return term ? all.filter((symbol) => symbol.includes(term)) : all;
+    return term ? all.filter((symbol) => String(symbol).toUpperCase().includes(term)) : all;
   });
 
   const count = () => data()?.count ?? 0;
@@ -87,9 +87,13 @@ export function IndexMembersDrawer(props: IndexMembersDrawerProps) {
         chart: (symbol) => `index-member-chart-${symbol}`,
       }}
       footerLeft={
-        <Text size="xs" c="dimmed" truncate>
-          {symbols().length === count() ? `${count()} listed` : `${symbols().length} of ${count()}`}
-        </Text>
+        // No count until the members payload exists — never "0 listed" while
+        // the request is still in flight or has failed.
+        data() ? (
+          <Text size="xs" c="dimmed" truncate>
+            {symbols().length === count() ? `${count()} listed` : `${symbols().length} of ${count()}`}
+          </Text>
+        ) : null
       }
       footerRight={
         <button

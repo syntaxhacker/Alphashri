@@ -219,31 +219,6 @@ describe("MarketFilterRail — viewport fit", () => {
     expect(document.body.style.overflow).toBe("");
   });
 
-  test("at 390 the gallery renders as a bottom sheet over the app", () => {
-    const original = window.matchMedia;
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query.includes("640px"),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-    try {
-      mount();
-      openValueGallery();
-      const gallery = screen.getByTestId("market-preset-gallery");
-      expect(gallery.querySelector('[data-sheet="true"]')).toBeInTheDocument();
-      const panel = gallery.firstElementChild as HTMLElement;
-      expect(panel.style.alignSelf).toBe("flex-end");
-      expect(panel.style.maxHeight).toBe("82dvh");
-    } finally {
-      window.matchMedia = original;
-    }
-  });
-
   test("rail gallery entries meet the 24px target and read as clickable", () => {
     mount();
     for (const id of ["market-value-toggle", "market-movers-toggle"]) {

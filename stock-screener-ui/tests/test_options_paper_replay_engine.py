@@ -11,7 +11,10 @@ tests/test_options_paper_replay_engine.py -q``
 
 from __future__ import annotations
 
+import copy
 import json
+import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -29,12 +32,23 @@ from options_paper.replay_data import (
     FileChainProvider,
     SnapshotChainProvider,
     UpstoxChainProvider,
+    _bucket_bars,
     available_sessions,
 )
 
 IST = config.IST
 T0 = datetime(2026, 11, 20, 9, 15, tzinfo=IST)
 EXPIRY = "2026-11-23"
+
+
+@pytest.fixture(autouse=True)
+def _clear_replay_sessions_cache():
+    """Each test gets a cold ``replay_sessions`` cache (fresh DB/files)."""
+    from api.options_paper import service
+
+    service._clear_sessions_cache()
+    yield
+    service._clear_sessions_cache()
 
 
 @dataclass(frozen=True)
@@ -89,6 +103,20 @@ class FakeProvider:
             ltp, priced = b["px"].get((float(strike), opt), (0.0, False))
             out.append((b["t"], ltp, priced))
         return out
+
+    def premium_candles(self, underlying, expiry, strike, opt, from_ts, to_ts, interval_min=5):
+        lo = from_ts if from_ts.tzinfo else from_ts.replace(tzinfo=IST)
+        hi = to_ts if to_ts.tzinfo else to_ts.replace(tzinfo=IST)
+        lo, hi = lo.astimezone(IST), hi.astimezone(IST)
+        bars = []
+        for b in self.bars:
+            if not (lo <= b["t"] <= hi):
+                continue
+            ltp, priced = b["px"].get((float(strike), opt), (0.0, False))
+            if not priced or ltp is None or ltp <= 0:
+                continue
+            bars.append((b["t"], float(ltp), float(ltp), float(ltp), float(ltp)))
+        return _bucket_bars(bars, interval_min)
 
 
 def spread_bars(n=5, unpriced_at=None):
@@ -342,6 +370,144 @@ def test_skipped_no_marks_after_entry():
     assert r.skipped == "no marks after entry"
 
 
+def test_skipped_codes_present_and_reason_text_unchanged():
+    class _DownProvider:
+        source = "down"
+
+        def chain_at(self, *a, **k):
+            return None
+
+        def premium_series(self, *a, **k):
+            raise NotImplementedError
+
+    priced = {(100.0, "CE"): (8.0, True)}
+    cases = [
+        (build_replay([], T0, T0, FakeProvider([]), lot_size=1),
+         "no legs", "no_legs"),
+        (build_replay([leg()], T0, T0,
+                      FakeProvider([(T0, 100.0, priced)]), lot_size=1),
+         "no fill bar", "no_fill_bar"),
+        (build_replay([leg()], T0, T0 + timedelta(minutes=2), FakeProvider([
+            (T0, 100.0, priced),
+            (T0 + timedelta(minutes=1), 100.0, {(100.0, "CE"): (0.0, False)}),
+            (T0 + timedelta(minutes=2), 100.0, {(100.0, "CE"): (8.5, True)}),
+        ]), lot_size=1), "leg unpriced at entry", "leg_unpriced_at_entry"),
+        (build_replay([leg()], T0, T0 + timedelta(minutes=2), FakeProvider([
+            (T0, 100.0, priced),
+            (T0 + timedelta(minutes=1), 100.0, {(100.0, "CE"): (8.5, True)}),
+            (T0 + timedelta(minutes=2), 100.0, {(100.0, "CE"): (0.0, False)}),
+        ]), lot_size=1), "no marks after entry", "no_marks_after_entry"),
+        (build_replay([leg(), leg(action="SELL", strike=110.0,
+                                  expiry="2026-11-30")],
+                      T0, T0 + timedelta(minutes=2),
+                      FakeProvider([(T0 + timedelta(minutes=i), 100.0, priced)
+                                    for i in range(3)]), lot_size=1),
+         "mixed expiries", "mixed_expiries"),
+        (build_replay([leg()], T0, T0 + timedelta(minutes=2),
+                      _DownProvider(), lot_size=1),
+         "provider unavailable", "provider_unavailable"),
+    ]
+    for result, reason, code in cases:
+        assert result.skipped == reason
+        assert result.skipped_code == code
+        payload = result.as_dict()
+        assert payload["skipped"] == reason
+        assert payload["skippedCode"] == code
+        assert payload["coverage"]["expectedFrames"] is None
+        assert payload["coverage"]["cadenceSec"] is None
+        assert payload["coverage"]["distinctDays"] == 0
+        assert payload["coverage"]["marketState"] is None
+
+
+def test_coverage_dense_grid_reports_expected_frames_and_cadence():
+    bars = [(T0 + timedelta(minutes=i), 100.0,
+             {(100.0, "CE"): (8.0 + i, True)}) for i in range(5)]
+    r = build_replay([leg()], T0, T0 + timedelta(minutes=4),
+                     FakeProvider(bars), lot_size=1, costs=False)
+
+    assert r.skipped is None
+    assert r.as_dict()["skippedCode"] is None
+    assert r.coverage["frames"] == 5
+    assert r.coverage["expectedFrames"] == 5
+    assert r.coverage["cadenceSec"] == 60
+    assert r.coverage["distinctDays"] == 1
+    assert r.coverage["marketState"] == "open"
+    assert r.coverage["source"] == "fake"
+
+
+def test_coverage_sparse_sunday_grid_is_honest_about_expectations():
+    sun = datetime(2026, 11, 22, 9, 15, tzinfo=IST)  # a Sunday
+    assert sun.weekday() == 6
+    bars = [(sun + timedelta(minutes=m), 100.0,
+             {(100.0, "CE"): (8.0, True)}) for m in (0, 1, 11)]
+    r = build_replay([leg()], sun, sun + timedelta(minutes=11),
+                     FakeProvider(bars), lot_size=1, costs=False)
+
+    assert r.skipped is None
+    # Deltas are 60s then 600s: median 330s is sparse, never a dense claim.
+    assert r.coverage["cadenceSec"] == 330
+    assert r.coverage["expectedFrames"] is None
+    assert r.coverage["distinctDays"] == 1
+    assert r.coverage["marketState"] == "weekend"
+    assert r.coverage["source"] == "fake"
+
+    eve = datetime(2026, 11, 20, 16, 0, tzinfo=IST)
+    bars = [(eve + timedelta(minutes=i), 100.0,
+             {(100.0, "CE"): (8.0, True)}) for i in range(3)]
+    after = build_replay([leg()], eve, eve + timedelta(minutes=2),
+                         FakeProvider(bars), lot_size=1, costs=False)
+    assert after.coverage["marketState"] == "after-hours"
+
+    pre = datetime(2026, 11, 23, 8, 0, tzinfo=IST)  # Monday before the open
+    bars = [(pre + timedelta(minutes=i), 100.0,
+             {(100.0, "CE"): (8.0, True)}) for i in range(3)]
+    before = build_replay([leg()], pre, pre + timedelta(minutes=2),
+                          FakeProvider(bars), lot_size=1, costs=False)
+    assert before.coverage["marketState"] == "before-hours"
+
+
+def test_frame_observed_at_tracks_carried_mark_origin():
+    r = build_replay([leg(strike=100.0), leg(action="SELL", strike=110.0)],
+                     T0, T0 + timedelta(minutes=4),
+                     FakeProvider(spread_bars(unpriced_at=2)), lot_size=1,
+                     costs=False)
+
+    fresh = r.frames[1]
+    assert fresh["spotObservedAt"] == (T0 + timedelta(minutes=1)).isoformat()
+    assert fresh["markObservedAt"] == {
+        "100-CE": (T0 + timedelta(minutes=1)).isoformat(),
+        "110-CE": (T0 + timedelta(minutes=1)).isoformat(),
+    }
+
+    gap = r.frames[2]
+    assert gap["priced"] is False
+    assert gap["marks"]["100-CE"] == 8.5  # carried value, unchanged semantics
+    # The stale mark's origin stays at its last priced print (minute 1),
+    # while the priced leg and the spot move to minute 2.
+    assert gap["markObservedAt"]["100-CE"] == (
+        T0 + timedelta(minutes=1)).isoformat()
+    assert gap["markObservedAt"]["110-CE"] == (
+        T0 + timedelta(minutes=2)).isoformat()
+    assert gap["spotObservedAt"] == (T0 + timedelta(minutes=2)).isoformat()
+
+
+def test_spot_observed_at_is_null_when_provider_has_no_spot():
+    class _NoSpotProvider(FakeProvider):
+        def chain_at(self, *a, **k):
+            return None
+
+    bars = [(T0 + timedelta(minutes=i), 100.0,
+             {(100.0, "CE"): (8.0 + i, True)}) for i in range(3)]
+    r = build_replay([leg()], T0, T0 + timedelta(minutes=2),
+                     _NoSpotProvider(bars), lot_size=1, costs=False)
+
+    assert r.skipped is None
+    assert all(f["spot"] == 0.0 for f in r.frames)
+    assert all(f["spotObservedAt"] is None for f in r.frames)
+    assert r.frames[-1]["markObservedAt"]["100-CE"] == (
+        T0 + timedelta(minutes=2)).isoformat()
+
+
 # ---------------------------------------------------------------------------
 # Providers
 # ---------------------------------------------------------------------------
@@ -450,6 +616,70 @@ def test_file_provider_reads_recorded_jsonl(tmp_path):
     assert all(x[2] for x in series)
 
 
+def _write_chain_file(path, spot, start=T0, count=3):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {"t": (start + timedelta(minutes=i)).isoformat(), "spot": spot + i,
+         "expiry": EXPIRY,
+         "rows": [[100.0, 8.0 + i, 10, 1, 2.0, 5, 0],
+                  [110.0, 3.0, 8, 1, 4.0, 6, 0]]}
+        for i in range(count)
+    ]
+    path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+
+
+def test_file_provider_reads_flat_nifty_layout(tmp_path):
+    _write_chain_file(
+        tmp_path / "nifty_chain10s" / "2026-11-20.jsonl", spot=25000.0
+    )
+    provider = FileChainProvider(root=tmp_path)
+
+    quote = provider.chain_at("NIFTY", EXPIRY, T0 + timedelta(minutes=1))
+    assert quote is not None and quote.source == "file"
+    assert quote.spot == 25001.0
+    assert quote.premiums[(100.0, "CE")] == 9.0
+
+    sessions = available_sessions(
+        "NIFTY", root=tmp_path, session_factory=lambda: FakeSession([])
+    )
+    assert sessions == ["2026-11-20"]
+
+
+def test_file_provider_prefers_per_symbol_over_flat_nifty(tmp_path):
+    _write_chain_file(
+        tmp_path / "nifty_chain10s" / "2026-11-20.jsonl", spot=25000.0
+    )
+    _write_chain_file(
+        tmp_path / "options_chain10s" / "NIFTY" / "2026-11-20.jsonl",
+        spot=26000.0,
+    )
+    provider = FileChainProvider(root=tmp_path)
+
+    quote = provider.chain_at("NIFTY", EXPIRY, T0)
+    assert quote is not None
+    assert quote.spot == 26000.0
+
+
+def test_file_provider_session_stats_counts_distinct_frames(tmp_path):
+    path = tmp_path / "nifty_chain10s" / "2026-11-20.jsonl"
+    _write_chain_file(path, spot=25000.0)
+    # Duplicate the first timestamp: rows must not inflate the frame count.
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "t": T0.isoformat(), "spot": 25000.0, "expiry": EXPIRY,
+            "rows": [[100.0, 8.0, 10, 1, 2.0, 5, 0]],
+        }) + "\n")
+    provider = FileChainProvider(root=tmp_path)
+
+    frames, replayable = provider.session_stats(
+        "NIFTY", datetime(2026, 11, 20).date()
+    )
+    assert frames == 3
+    assert replayable is True
+
+
 def test_available_sessions_from_db_and_files(tmp_path):
     d = tmp_path / "options_chain10s" / "IRFC"
     d.mkdir(parents=True)
@@ -505,3 +735,1019 @@ def test_file_provider_rejects_path_traversal(tmp_path):
     for hostile in ("../secret", "..", "A/B", "A" * 40):
         with pytest.raises(ValueError):
             provider._path(hostile, datetime(2026, 11, 17).date())
+
+
+# ---------------------------------------------------------------------------
+# Composite premium_series: merge across providers, priority order, no dupes
+# ---------------------------------------------------------------------------
+class _ListProvider:
+    """Minimal provider returning a fixed series; ignores the window."""
+
+    def __init__(self, series, source):
+        self.series = list(series)
+        self.source = source
+
+    def chain_at(self, *a, **k):
+        return None
+
+    def premium_series(self, *a, **k):
+        return list(self.series)
+
+
+def _nifty_snap_row(ts, expiry, strike, side, ltp, spot=25700.0):
+    return SimpleNamespace(
+        ts=ts, underlying="NIFTY", expiry=expiry, strike=strike, side=side,
+        ltp=ltp, spot=spot,
+    )
+
+
+def test_composite_single_newer_snapshot_mark_merges_with_full_file_tape(tmp_path):
+    """A lone newer snapshot mark must not hide the recorded entry-session tape."""
+    expiry = "2026-12-08"
+    day = "2026-12-04"
+    path = tmp_path / "options_chain10s" / "NIFTY" / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = datetime.fromisoformat(f"{day}T09:15:00").replace(tzinfo=IST)
+    tape_rows = [
+        {"t": (base + timedelta(minutes=i)).isoformat(), "spot": 25700.0 + i,
+         "expiry": expiry,
+         "rows": [[25700.0, 100.0 + i, 0, 0, 100.0 + i, 0, 0]]}
+        for i in range(4)
+    ]
+    path.write_text(
+        "\n".join(json.dumps(r) for r in tape_rows) + "\n", encoding="utf-8"
+    )
+    file_provider = FileChainProvider(root=tmp_path)
+
+    # Snapshot has exactly one mark, on a NEWER day, same contract.
+    newer = base + timedelta(days=1, hours=10, minutes=3)
+    snapshot = SnapshotChainProvider(session_factory=lambda: FakeSession([
+        _nifty_snap_row(newer, expiry, 25700.0, "CE", 9.9),
+    ]))
+    composite = CompositeChainProvider([snapshot, file_provider])
+
+    hi = newer
+    series = composite.premium_series(
+        "NIFTY", expiry, 25700.0, "CE", base, hi
+    )
+    stamps = [t for t, _, _ in series]
+    assert stamps == sorted(stamps)
+    assert len(stamps) == len(set(stamps))
+    # full file tape preserved...
+    assert base in stamps
+    assert base + timedelta(minutes=1) in stamps
+    assert base + timedelta(minutes=2) in stamps
+    assert base + timedelta(minutes=3) in stamps
+    # ...and the snapshot still contributes its own newer mark
+    assert newer in stamps
+    assert series[-1][0] == newer and series[-1][1] == 9.9
+    assert composite.last_sources["premium_series"] == "snapshot+file"
+
+    # replayable: signal bar, next-bar fill, priced mark after the fill
+    replay = build_replay(
+        legs=[leg(action="SELL", opt="CE", strike=25700.0, qty=65,
+                  underlying="NIFTY", expiry=expiry)],
+        entry_ts=base, end_ts=base + timedelta(minutes=3),
+        provider=composite, lot_size=65, slippage_ticks=0.0, costs=False,
+        underlying="NIFTY", expiry=expiry,
+    )
+    assert replay.skipped is None
+    assert replay.fill_time == base + timedelta(minutes=1)
+
+
+def test_composite_duplicate_timestamp_prefers_earlier_provider():
+    """Same instant from two providers: the earlier provider's mark wins."""
+    t = T0
+    first = _ListProvider([(t, 8.0, True)], "snapshot")
+    second = _ListProvider(
+        [(t, 99.0, True), (t + timedelta(minutes=1), 9.0, True)], "file"
+    )
+    composite = CompositeChainProvider([first, second])
+    series = composite.premium_series(
+        "IRFC", EXPIRY, 100.0, "CE", T0, T0 + timedelta(minutes=5)
+    )
+    assert series == [(t, 8.0, True), (t + timedelta(minutes=1), 9.0, True)]
+    # no duplicate timestamps; earlier provider's value kept on the collision
+    stamps = [s[0] for s in series]
+    assert len(stamps) == len(set(stamps))
+    assert 99.0 not in [s[1] for s in series]
+    assert composite.last_sources["premium_series"] == "snapshot+file"
+
+
+# ---------------------------------------------------------------------------
+# File session discovery: expiry from recorded rows, session stays replayable
+# ---------------------------------------------------------------------------
+def _write_file_session(root, underlying, day, expiry, strike=25700.0, count=4):
+    path = root / "options_chain10s" / underlying / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = datetime.fromisoformat(f"{day}T09:15:00").replace(tzinfo=IST)
+    rows = [
+        {"t": (base + timedelta(minutes=i)).isoformat(), "spot": strike + i,
+         "expiry": expiry, "rows": [[strike, 100.0 + i, 0, 0, 100.0 + i, 0, 0]]}
+        for i in range(count)
+    ]
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def _patch_file_root(monkeypatch, service, root):
+    monkeypatch.setattr(
+        service, "FileChainProvider",
+        lambda *a, **k: FileChainProvider(root=root),
+    )
+    monkeypatch.setattr(service, "available_sessions", lambda *a, **k: ["2026-12-04"])
+
+
+def test_file_session_discovery_exposes_file_expiry(db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
+    _patch_file_root(monkeypatch, service, tmp_path)
+
+    sessions = service.replay_sessions(db)
+    row = next(
+        s for s in sessions
+        if s["underlying"] == "NIFTY" and s["date"] == "2026-12-04"
+    )
+    assert row["expiry"] == "2026-12-08"
+    # chain-at resolves the same expiry from the file rows, not an empty string
+    assert service.resolve_expiry(db, "NIFTY", "2026-12-04") == "2026-12-08"
+
+
+def test_file_session_remains_replayable(db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
+    _patch_file_root(monkeypatch, service, tmp_path)
+
+    sessions = service.replay_sessions(db)
+    row = next(
+        s for s in sessions
+        if s["underlying"] == "NIFTY" and s["date"] == "2026-12-04"
+    )
+    assert row["replayable"] is True
+    assert row["source"] == "chain10s"
+    assert row["frames"] >= 3
+    assert row["expiry"] == "2026-12-08"
+
+
+def test_file_session_usable_frames_are_per_expiry(db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    day = "2026-12-04"
+    base = datetime.fromisoformat(f"{day}T09:15:00").replace(tzinfo=IST)
+
+    def frame(minutes, expiry, priced):
+        px = 100.0 if priced else 0.0
+        return {
+            "t": (base + timedelta(minutes=minutes)).isoformat(),
+            "spot": 25700.0, "expiry": expiry,
+            "rows": [[25700.0, px, 0, 0, px, 0, 0]],
+        }
+
+    expiry_a, expiry_b, expiry_c = "2026-12-08", "2026-12-15", "2026-12-22"
+    rows = (
+        [frame(i, expiry_a, True) for i in range(4)]
+        + [frame(1, expiry_b, True), frame(3, expiry_b, True),
+           frame(4, expiry_b, False)]
+        + [frame(0, expiry_c, False), frame(2, expiry_c, False)]
+    )
+    path = tmp_path / "options_chain10s" / "NIFTY" / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+    )
+    _patch_file_root(monkeypatch, service, tmp_path)
+
+    usable = FileChainProvider(root=tmp_path).session_usable_by_expiry(
+        "NIFTY", datetime(2026, 12, 4).date()
+    )
+    assert usable[expiry_a] == [base + timedelta(minutes=i) for i in range(4)]
+    assert usable[expiry_b] == [
+        base + timedelta(minutes=1), base + timedelta(minutes=3)
+    ]
+    assert expiry_c not in usable
+
+    sessions = service.replay_sessions(db)
+    by_expiry = {
+        s["expiry"]: s for s in sessions
+        if s["underlying"] == "NIFTY" and s["date"] == day
+    }
+    # `frames` stays pooled across expiries: five distinct timestamps that day.
+    assert by_expiry[expiry_a]["frames"] == 5
+    assert by_expiry[expiry_a]["usableFrames"] == 4
+    assert by_expiry[expiry_a]["firstTs"] == (base).isoformat()
+    assert by_expiry[expiry_a]["lastTs"] == (
+        base + timedelta(minutes=3)
+    ).isoformat()
+
+    assert by_expiry[expiry_b]["frames"] == 5
+    assert by_expiry[expiry_b]["usableFrames"] == 2
+    assert by_expiry[expiry_b]["firstTs"] == (
+        base + timedelta(minutes=1)
+    ).isoformat()
+    assert by_expiry[expiry_b]["lastTs"] == (
+        base + timedelta(minutes=3)
+    ).isoformat()
+
+    assert by_expiry[expiry_c]["frames"] == 5
+    assert by_expiry[expiry_c]["usableFrames"] == 0
+    assert by_expiry[expiry_c]["firstTs"] is None
+    assert by_expiry[expiry_c]["lastTs"] is None
+
+
+# ---------------------------------------------------------------------------
+# Single-pass session summary + replay_sessions TTL cache (perf regression)
+# ---------------------------------------------------------------------------
+def _count_reads(monkeypatch):
+    """Record every ``FileChainProvider._read`` call made after this point."""
+    calls = []
+    orig = FileChainProvider._read
+
+    def counting(self, underlying, day):
+        calls.append((underlying, day))
+        return orig(self, underlying, day)
+
+    monkeypatch.setattr(FileChainProvider, "_read", counting)
+    return calls
+
+
+def test_session_summary_matches_legacy_methods_in_one_read(tmp_path, monkeypatch):
+    day = "2026-12-04"
+    base = datetime.fromisoformat(f"{day}T09:15:00").replace(tzinfo=IST)
+
+    def frame(minutes, expiry, priced):
+        px = 100.0 if priced else 0.0
+        return {
+            "t": (base + timedelta(minutes=minutes)).isoformat(),
+            "spot": 25700.0, "expiry": expiry,
+            "rows": [[25700.0, px, 0, 0, px, 0, 0]],
+        }
+
+    expiry_a, expiry_b, expiry_c = "2026-12-08", "2026-12-15", "2026-12-22"
+    rows = (
+        [frame(i, expiry_a, True) for i in range(4)]
+        + [frame(1, expiry_b, True), frame(3, expiry_b, True),
+           frame(4, expiry_b, False)]
+        + [frame(0, expiry_c, False), frame(2, expiry_c, False)]
+    )
+    path = tmp_path / "options_chain10s" / "NIFTY" / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+    )
+    provider = FileChainProvider(root=tmp_path)
+    day_date = datetime(2026, 12, 4).date()
+    reads = _count_reads(monkeypatch)
+
+    legacy_frames, legacy_replayable = provider.session_stats("NIFTY", day_date)
+    legacy_usable = provider.session_usable_by_expiry("NIFTY", day_date)
+    legacy_expiries = provider.session_expiries("NIFTY", day_date)
+    # The three legacy wrappers each re-read the whole file (3 reads/day was
+    # the pre-fix replay_sessions cost); the summary must need exactly one.
+    assert len(reads) == 3
+    reads.clear()
+
+    frames, replayable, usable, expiries = provider.session_summary(
+        "NIFTY", day_date)
+    assert reads == [("NIFTY", day_date)]
+    assert (frames, replayable) == (legacy_frames, legacy_replayable) == (5, True)
+    assert usable == legacy_usable
+    assert expiries == legacy_expiries == {expiry_a, expiry_b, expiry_c}
+    assert usable[expiry_a] == [base + timedelta(minutes=i) for i in range(4)]
+    assert usable[expiry_b] == [
+        base + timedelta(minutes=1), base + timedelta(minutes=3)
+    ]
+    assert expiry_c not in usable
+
+
+def test_replay_sessions_cache_hit_skips_file_reads_and_isolates_callers(
+        db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
+    _write_file_session(tmp_path, "NIFTY", "2026-12-05", "2026-12-15")
+    _patch_file_root(monkeypatch, service, tmp_path)
+    monkeypatch.setattr(
+        service, "available_sessions",
+        lambda *a, **k: ["2026-12-04", "2026-12-05"],
+    )
+    reads = _count_reads(monkeypatch)
+
+    first = service.replay_sessions(db)
+    # One _read per file day (pre-fix: three legacy reads per day).
+    assert reads == [
+        ("NIFTY", datetime(2026, 12, 4).date()),
+        ("NIFTY", datetime(2026, 12, 5).date()),
+    ]
+    expected = [
+        (s["date"], s["expiry"], s["source"], s["frames"], s["usableFrames"])
+        for s in first
+    ]
+    assert expected == [
+        ("2026-12-04", "2026-12-08", "chain10s", 4, 4),
+        ("2026-12-05", "2026-12-15", "chain10s", 4, 4),
+    ]
+    assert list(first[0]) == [
+        "underlying", "expiry", "date", "source", "frames",
+        "usableFrames", "firstTs", "lastTs", "replayable",
+    ]
+
+    # Caller mutation must not poison the cached entry.
+    first[0]["frames"] = 999
+    first.append({"bogus": True})
+    second = service.replay_sessions(db)
+    assert len(reads) == 2  # cache hit: zero file re-reads
+    assert [
+        (s["date"], s["expiry"], s["source"], s["frames"], s["usableFrames"])
+        for s in second
+    ] == expected
+    assert second[0]["frames"] == 4 and len(second) == 2
+
+
+def test_replay_sessions_cache_expiry_rereads_files(db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
+    _patch_file_root(monkeypatch, service, tmp_path)
+    reads = _count_reads(monkeypatch)
+    key = service._sessions_cache_key()
+
+    first = service.replay_sessions(db)
+    assert len(reads) == 1
+    second = service.replay_sessions(db)
+    assert second == first and len(reads) == 1
+
+    # Expired entry (injected past expiry): stale is served immediately and
+    # ONE background refresh recomputes from the files (stale-while-
+    # revalidate). Join it before counting reads.
+    service._SESSIONS_CACHE[key]["expires_at"] = 0.0
+    third = service.replay_sessions(db)
+    assert third == first
+    thread = service._SESSIONS_REFRESH_THREADS.get(key)
+    assert thread is not None
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert len(reads) == 2
+
+    # TTL monkeypatched to 0: the just-stored entry is already expired, so
+    # the next call again serves stale and refreshes in the background.
+    monkeypatch.setattr(service, "_SESSIONS_TTL_SEC", 0.0)
+    service._SESSIONS_CACHE[key]["expires_at"] = 0.0
+    fourth = service.replay_sessions(db)
+    assert fourth == first
+    thread = service._SESSIONS_REFRESH_THREADS.get(key)
+    assert thread is not None
+    thread.join(timeout=10)
+    assert len(reads) == 3
+    fifth = service.replay_sessions(db)
+    assert fifth == first
+    thread = service._SESSIONS_REFRESH_THREADS.get(key)
+    assert thread is not None
+    thread.join(timeout=10)
+    assert len(reads) == 4
+
+
+def test_replay_sessions_swr_serves_stale_and_refreshes_once(db, monkeypatch):
+    from api.options_paper import service
+
+    stale = [{
+        "underlying": "IRFC", "expiry": EXPIRY, "date": "2026-11-20",
+        "source": "snapshot", "frames": 3, "usableFrames": 3,
+        "firstTs": None, "lastTs": None, "replayable": True,
+    }]
+    fresh = [{**stale[0], "frames": 4}]
+    key = service._sessions_cache_key("IRFC")
+    service._SESSIONS_CACHE[key] = {
+        "sessions": copy.deepcopy(stale), "expires_at": 0.0,
+    }
+    gate = threading.Event()
+    calls = []
+
+    def compute(session, underlying=None):
+        calls.append(underlying)
+        assert gate.wait(timeout=10)
+        return fresh
+
+    monkeypatch.setattr(service, "_compute_replay_sessions", compute)
+    started = time.perf_counter()
+    got = service.replay_sessions(db, "IRFC")
+    assert got == stale
+    assert time.perf_counter() - started < 2  # stale returns NOW, not post-compute
+    # A concurrent caller during the refresh also gets stale; no second compute.
+    assert service.replay_sessions(db, "IRFC") == stale
+    assert calls == ["IRFC"]
+    thread = service._SESSIONS_REFRESH_THREADS[key]
+    gate.set()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert service.replay_sessions(db, "IRFC") == fresh
+    assert calls == ["IRFC"]
+    # Mutating the earlier stale return never poisoned the refreshed entry.
+    got[0]["frames"] = 999
+    assert service.replay_sessions(db, "IRFC") == fresh
+
+
+def test_replay_sessions_background_failure_keeps_stale_entry(db, monkeypatch):
+    from api.options_paper import service
+
+    stale = [{
+        "underlying": "IRFC", "expiry": EXPIRY, "date": "2026-11-20",
+        "source": "snapshot", "frames": 3, "usableFrames": 3,
+        "firstTs": None, "lastTs": None, "replayable": True,
+    }]
+    key = service._sessions_cache_key("IRFC")
+    service._SESSIONS_CACHE[key] = {
+        "sessions": copy.deepcopy(stale), "expires_at": 0.0,
+    }
+    calls = []
+
+    def boom(session, underlying=None):
+        calls.append(underlying)
+        raise RuntimeError("tape unavailable")
+
+    monkeypatch.setattr(service, "_compute_replay_sessions", boom)
+    assert service.replay_sessions(db, "IRFC") == stale
+    thread = service._SESSIONS_REFRESH_THREADS[key]
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    # Failure kept the untouched stale entry (no empty/exception poisoning);
+    # the next caller serves stale again and retries exactly one refresh.
+    assert service._SESSIONS_CACHE[key]["sessions"] == stale
+    assert service.replay_sessions(db, "IRFC") == stale
+    retry = service._SESSIONS_REFRESH_THREADS[key]
+    retry.join(timeout=10)
+    assert calls == ["IRFC", "IRFC"]
+    assert service._SESSIONS_CACHE[key]["sessions"] == stale
+
+
+def test_replay_sessions_cold_callers_single_flight(db, monkeypatch):
+    from api.options_paper import service
+
+    # Cold start is the premise: drop any entry an earlier test in this
+    # worker stored (the autouse fixture also clears, but be explicit —
+    # a cache hit here would silently skip the single flight entirely).
+    service._clear_sessions_cache()
+    calls = []
+
+    def compute(session, underlying=None):
+        calls.append(underlying)
+        time.sleep(0.2)  # hold the flight open so every caller overlaps it
+        return [{"underlying": underlying or "ALL"}]
+
+    monkeypatch.setattr(service, "_compute_replay_sessions", compute)
+    barrier = threading.Barrier(6)
+    results = []
+
+    def worker():
+        barrier.wait(timeout=10)
+        results.append(service.replay_sessions(db, "IRFC"))
+
+    threads = [threading.Thread(target=worker) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert calls == ["IRFC"]
+    assert results == [[{"underlying": "IRFC"}]] * 6
+
+
+def test_file_provider_parses_day_file_once_across_consumers(tmp_path, monkeypatch):
+    """Series + candles + chain_at (and a second provider) share one parse."""
+    path = tmp_path / "options_chain10s" / "IRFC" / "2026-11-20.jsonl"
+    _write_chain_file(path, spot=100.0, count=8)
+    parses = []
+    orig = FileChainProvider._parse_rows
+
+    def counting(self, parsed_path):
+        parses.append(parsed_path)
+        return orig(self, parsed_path)
+
+    monkeypatch.setattr(FileChainProvider, "_parse_rows", counting)
+    provider = FileChainProvider(root=tmp_path)
+
+    series = provider.premium_series(
+        "IRFC", EXPIRY, 100.0, "CE", T0, T0 + timedelta(minutes=7))
+    assert [point[1] for point in series] == [8.0 + i for i in range(8)]
+    candles = provider.premium_candles(
+        "IRFC", EXPIRY, 110.0, "PE", T0, T0 + timedelta(minutes=7))
+    assert candles
+    quote = provider.chain_at("IRFC", EXPIRY, T0 + timedelta(minutes=1))
+    assert quote is not None and quote.spot == 101.0
+    # A fresh provider instance (new request) hits the shared cache too.
+    assert FileChainProvider(root=tmp_path)._read("IRFC", T0.date())
+    assert len(parses) == 1
+
+    # A rewrite changes (mtime, size) and invalidates the cached parse.
+    _write_chain_file(path, spot=200.0, count=4)
+    quote = FileChainProvider(root=tmp_path).chain_at(
+        "IRFC", EXPIRY, T0 + timedelta(minutes=1))
+    assert quote is not None and quote.spot == 201.0
+    assert len(parses) == 2
+
+    # The full replay build (series + candles + spot chain_at) reuses it.
+    result = build_replay(
+        [leg(strike=100.0)], T0, T0 + timedelta(minutes=3),
+        FileChainProvider(root=tmp_path), lot_size=1, costs=False)
+    assert result.skipped is None
+    assert len(parses) == 2
+
+
+# ---------------------------------------------------------------------------
+# Leg candles: real per-leg OHLC from the tape, no invented bars
+# ---------------------------------------------------------------------------
+def test_file_provider_candles_aggregate_true_ohlc_from_marks(tmp_path):
+    _write_chain_file(
+        tmp_path / "options_chain10s" / "IRFC" / "2026-11-20.jsonl", spot=100.0, count=8
+    )
+    provider = FileChainProvider(root=tmp_path)
+    candles = provider.premium_candles("IRFC", EXPIRY, 100.0, "CE",
+                                      T0, T0 + timedelta(minutes=7))
+    # Buckets anchor on wall-clock 5-minute boundaries: the 09:15 bucket holds
+    # prints 09:15-09:19 and the 09:20 bucket the 09:20-09:24 prints.
+    assert candles == [
+        {"t": T0, "o": 8.0, "h": 12.0, "l": 8.0, "c": 12.0},
+        {"t": T0 + timedelta(minutes=5), "o": 13.0, "h": 15.0, "l": 13.0, "c": 15.0},
+    ]
+
+
+def test_file_provider_candles_skip_unpriced_and_empty_buckets(tmp_path):
+    path = tmp_path / "options_chain10s" / "IRFC" / "2026-11-20.jsonl"
+    path.parent.mkdir(parents=True)
+    base = datetime(2026, 11, 20, 9, 15, tzinfo=IST)
+    rows = [
+        {"t": (base + timedelta(minutes=0)).isoformat(), "spot": 100.0, "expiry": EXPIRY,
+         "rows": [[100.0, 8.0, 0, 0, 100.0, 0, 0]]},
+        {"t": (base + timedelta(minutes=2)).isoformat(), "spot": 100.0, "expiry": EXPIRY,
+         "rows": [[100.0, None, 0, 0, 100.0, 0, 0]]},
+        {"t": (base + timedelta(minutes=7)).isoformat(), "spot": 100.0, "expiry": EXPIRY,
+         "rows": [[100.0, 11.0, 0, 0, 100.0, 0, 0]]},
+    ]
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    provider = FileChainProvider(root=tmp_path)
+    candles = provider.premium_candles("IRFC", EXPIRY, 100.0, "CE",
+                                      base, base + timedelta(minutes=7))
+    # The unpriced frame opens no bar and the empty buckets stay empty: only the
+    # two real prints become honest single/aggregated candles, nothing synthetic.
+    # Labels are the first print in each bucket: the second print is at 09:22,
+    # not the floored 09:20 bucket start (grouping is still by that bucket).
+    assert candles == [
+        {"t": base, "o": 8.0, "h": 8.0, "l": 8.0, "c": 8.0},
+        {"t": base + timedelta(minutes=7), "o": 11.0, "h": 11.0, "l": 11.0, "c": 11.0},
+    ]
+
+
+def test_bucket_bars_sparse_single_prints_keep_true_print_times():
+    bars = [
+        (datetime(2026, 11, 20, 13, 16, tzinfo=IST), 10.0, 10.0, 10.0, 10.0),
+        (datetime(2026, 11, 20, 17, 22, tzinfo=IST), 20.0, 20.0, 20.0, 20.0),
+    ]
+    assert _bucket_bars(bars) == [
+        {"t": datetime(2026, 11, 20, 13, 16, tzinfo=IST),
+         "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0},
+        {"t": datetime(2026, 11, 20, 17, 22, tzinfo=IST),
+         "o": 20.0, "h": 20.0, "l": 20.0, "c": 20.0},
+    ]
+
+
+def test_composite_premium_candles_dedupes_bucket_despite_different_labels():
+    class _StubCandles:
+        def __init__(self, candles, source):
+            self.candles = candles
+            self.source = source
+
+        def premium_candles(self, *args, **kwargs):
+            return list(self.candles)
+
+    first_t = datetime(2026, 11, 20, 13, 16, tzinfo=IST)
+    second_t = datetime(2026, 11, 20, 13, 15, tzinfo=IST)
+    later_t = datetime(2026, 11, 20, 13, 21, tzinfo=IST)
+    first = _StubCandles(
+        [{"t": first_t, "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0}], "snapshot")
+    second = _StubCandles(
+        [{"t": second_t, "o": 99.0, "h": 99.0, "l": 99.0, "c": 99.0},
+         {"t": later_t, "o": 30.0, "h": 30.0, "l": 30.0, "c": 30.0}], "file")
+    composite = CompositeChainProvider([first, second])
+
+    candles = composite.premium_candles(
+        "IRFC", EXPIRY, 100.0, "CE", second_t, later_t)
+
+    # Same 13:15 bucket from both providers: the earlier provider wins and
+    # keeps its own first-print label (13:16), not just the floored bucket.
+    assert candles == [
+        {"t": first_t, "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0},
+        {"t": later_t, "o": 30.0, "h": 30.0, "l": 30.0, "c": 30.0},
+    ]
+    assert composite.last_sources["premium_candles"] == "snapshot+file"
+
+
+def test_replay_leg_candles_key_shape_and_end_bound():
+    bars = [(T0 + timedelta(minutes=i), 100.0, {
+        (100.0, "CE"): (8.0 + i, True), (110.0, "CE"): (3.0 + i / 2, True)}) for i in range(8)]
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+
+    r = build_replay(legs, T0, T0 + timedelta(minutes=6), FakeProvider(bars),
+                     lot_size=1, costs=False)
+    payload = r.as_dict()
+    assert set(payload["legCandles"]) == {"100-CE", "110-CE"}
+    for candles in payload["legCandles"].values():
+        assert len(candles) == 6
+        for candle in candles:
+            assert set(candle) == {"t", "o", "h", "l", "c"}
+    ce = payload["legCandles"]["100-CE"]
+    # The span is minutes, so candles use 1-minute buckets: one flat candle
+    # per minute from the 09:16 fill through the 09:21 end, each labelled by
+    # that minute's only print.
+    assert [c["t"] for c in ce] == [
+        (T0 + timedelta(minutes=i)).isoformat() for i in range(1, 7)
+    ]
+    assert ce[0] == {
+        "t": (T0 + timedelta(minutes=1)).isoformat(),
+        "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0,
+    }
+    assert ce[-1]["c"] == 14.0
+
+    bounded = build_replay(legs, T0, T0 + timedelta(minutes=2), FakeProvider(bars),
+                            lot_size=1, costs=False)
+    assert bounded.leg_candles["100-CE"] == [
+        {"t": (T0 + timedelta(minutes=1)).isoformat(),
+         "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0},
+        {"t": (T0 + timedelta(minutes=2)).isoformat(),
+         "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0},
+    ]
+
+
+class _BoundRecordingProvider(FakeProvider):
+    """Records the ``to_ts`` bound the engine asks the provider for."""
+
+    def __init__(self, bars):
+        super().__init__(bars)
+        self.series_ends = []
+        self.candle_ends = []
+
+    def premium_series(self, *args, **kwargs):
+        self.series_ends.append(args[5] if len(args) > 5 else kwargs.get("to_ts"))
+        return super().premium_series(*args, **kwargs)
+
+    def premium_candles(self, *args, **kwargs):
+        self.candle_ends.append(args[5] if len(args) > 5 else kwargs.get("to_ts"))
+        return super().premium_candles(*args, **kwargs)
+
+
+def test_end_beyond_last_recorded_frame_clamps_to_last_frame():
+    bars = spread_bars(n=4)
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+    last = T0 + timedelta(minutes=3)
+
+    at_last = build_replay(legs, T0, last, FakeProvider(bars),
+                           lot_size=1, costs=False)
+    recording = _BoundRecordingProvider(bars)
+    beyond = build_replay(legs, T0, last + timedelta(hours=6), recording,
+                          lot_size=1, costs=False)
+
+    assert at_last.skipped is None and beyond.skipped is None
+    assert beyond.effective_end == last
+    assert beyond.frames == at_last.frames
+    assert beyond.coverage == at_last.coverage
+    assert beyond.as_dict() == at_last.as_dict()
+    # The clamp happens before any provider fetch, so no series/candle call
+    # ever carries the future bound that stalls post-close replays.
+    assert recording.series_ends and max(recording.series_ends) == last
+    assert recording.candle_ends and max(recording.candle_ends) == last
+
+
+def test_end_within_recorded_range_is_not_clamped():
+    bars = spread_bars(n=5)
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+
+    exact = build_replay(legs, T0, T0 + timedelta(minutes=2),
+                         FakeProvider(bars), lot_size=1, costs=False)
+    assert exact.skipped is None
+    assert exact.effective_end == T0 + timedelta(minutes=2)
+    assert exact.frames[-1]["t"] == (T0 + timedelta(minutes=2)).isoformat()
+
+    # Between frames but inside the recorded range: the requested bound
+    # (and therefore closedAt downstream) is preserved verbatim.
+    between = build_replay(legs, T0, T0 + timedelta(minutes=2, seconds=30),
+                           FakeProvider(bars), lot_size=1, costs=False)
+    assert between.skipped is None
+    assert between.effective_end == T0 + timedelta(minutes=2, seconds=30)
+    assert between.frames[-1]["t"] == (T0 + timedelta(minutes=2)).isoformat()
+
+
+def test_no_recorded_frames_keeps_skipped_behaviour():
+    r = build_replay([leg()], T0, T0 + timedelta(hours=6),
+                     FakeProvider([]), lot_size=1, costs=False)
+    assert r.skipped == "no fill bar"
+    assert r.effective_end is None
+
+
+class _SeriesOnlyProvider:
+    """Premium-series-only source (like the Upstox adapter): no local rows
+    or bars for the clamp probe to read, so its last frame is unknowable
+    without fetching."""
+
+    source = "series-only"
+
+    def __init__(self, bars):
+        self.rows = [(t, px[(100.0, "CE")][0]) for t, _spot, px in bars]
+
+    def chain_at(self, underlying, expiry, ts):
+        return ChainQuote(t=self.rows[-1][0], spot=100.0, expiry=expiry,
+                          ladder=(100.0,), premiums={}, source=self.source,
+                          gaps=0)
+
+    def premium_series(self, underlying, expiry, strike, opt, from_ts, to_ts):
+        return [(t, px, True) for t, px in self.rows if from_ts <= t <= to_ts]
+
+    def premium_candles(self, *args, **kwargs):
+        return []
+
+
+def test_leg_without_local_series_is_never_clamped():
+    # A spot-only snapshot row gives the local provider a recorded frame
+    # but no CE series for the held leg; the fallthrough series provider
+    # owns the leg's real (later) history and must not be truncated to it.
+    provider = CompositeChainProvider([
+        SnapshotChainProvider(session_factory=lambda: FakeSession([
+            snap_row(0, 100.0, "UND", None)])),
+        _SeriesOnlyProvider(spread_bars(n=4)),
+    ])
+    end = T0 + timedelta(hours=6)
+    r = build_replay([leg(strike=100.0)], T0, end, provider,
+                     lot_size=1, costs=False)
+    assert r.skipped is None
+    assert r.effective_end == end
+    assert r.frames[-1]["t"] == (T0 + timedelta(minutes=3)).isoformat()
+
+
+class _RecordingProvider(FakeProvider):
+    """FakeProvider that records the candle interval the engine requests."""
+
+    def __init__(self, bars):
+        super().__init__(bars)
+        self.candle_intervals = []
+
+    def premium_candles(self, *args, **kwargs):
+        self.candle_intervals.append(
+            kwargs.get("interval_min", args[6] if len(args) > 6 else None))
+        return super().premium_candles(*args, **kwargs)
+
+
+def _minute_bars(count, extra=()):
+    bars = [(T0 + timedelta(minutes=i), 100.0 + i,
+             {(100.0, "CE"): (8.0 + i, True)}) for i in range(count)]
+    bars.extend(extra)
+    return bars
+
+
+def test_leg_candle_interval_is_1m_up_to_one_day_and_5m_beyond():
+    one_leg = [leg(strike=100.0)]
+
+    intraday = _RecordingProvider(_minute_bars(12))
+    r = build_replay(one_leg, T0, T0 + timedelta(minutes=10), intraday,
+                     lot_size=1, costs=False)
+    assert r.skipped is None
+    assert intraday.candle_intervals == [1]
+    # Fill at minute 1 through the minute-10 end: ten 1-minute candles.
+    assert len(r.leg_candles["100-CE"]) == 10
+    assert [c["c"] for c in r.leg_candles["100-CE"]] == [
+        9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+
+    # Fill-to-end of exactly one day still takes the 1-minute bucket.
+    fill_plus_day = T0 + timedelta(minutes=1, days=1)
+    exact = _RecordingProvider(_minute_bars(6, extra=[
+        (fill_plus_day, 200.0, {(100.0, "CE"): (30.0, True)}),
+    ]))
+    r = build_replay(one_leg, T0, fill_plus_day, exact, lot_size=1, costs=False)
+    assert r.skipped is None
+    assert exact.candle_intervals == [1]
+
+    # One minute past a day takes the multi-day 5-minute bucket again: the
+    # day-one prints aggregate into 5-minute candles, not one per minute.
+    past_day = fill_plus_day + timedelta(minutes=1)
+    multi = _RecordingProvider(_minute_bars(12, extra=[
+        (past_day, 200.0, {(100.0, "CE"): (30.0, True)}),
+    ]))
+    r = build_replay(one_leg, T0, past_day, multi, lot_size=1, costs=False)
+    assert r.skipped is None
+    assert multi.candle_intervals == [5]
+    first = r.leg_candles["100-CE"][0]
+    assert first == {
+        "t": (T0 + timedelta(minutes=1)).isoformat(),
+        "o": 9.0, "h": 12.0, "l": 9.0, "c": 12.0,
+    }
+
+
+def test_real_nifty_tape_sell_25700_ce_pe_has_real_1m_candles():
+    from pathlib import Path
+
+    import config
+    from options_paper.replay_data import FileChainProvider
+
+    # Expectations below are measured on the flat recorder layout; the
+    # provider prefers the per-symbol layout when both are present.
+    tape = (
+        Path(config.BASE_DIR)
+        / "experiments/data/nifty_chain10s/2026-12-04.jsonl"
+    )
+    per_symbol = (
+        Path(config.BASE_DIR)
+        / "experiments/data/options_chain10s/NIFTY/2026-12-04.jsonl"
+    )
+    if not tape.is_file() or per_symbol.is_file():
+        pytest.skip("flat NIFTY tape is absent in a clean checkout")
+
+    provider = FileChainProvider()
+    legs = [
+        DatedLeg(action="SELL", opt="CE", strike=25700.0, lots=1, qty=65,
+                 underlying="NIFTY", expiry="2026-12-08"),
+        DatedLeg(action="SELL", opt="PE", strike=25700.0, lots=1, qty=65,
+                 underlying="NIFTY", expiry="2026-12-08"),
+    ]
+    r = build_replay(legs=legs, entry_ts=datetime(2026, 12, 4, 9, 15, tzinfo=IST),
+                     end_ts=datetime(2026, 12, 4, 15, 0, tzinfo=IST),
+                     provider=provider, lot_size=65, slippage_ticks=0.0, costs=False,
+                     underlying="NIFTY", expiry="2026-12-08")
+    assert r.skipped is None
+    assert set(r.leg_candles) == {"25700-CE", "25700-PE"}
+    for key in ("25700-CE", "25700-PE"):
+        candles = r.leg_candles[key]
+        assert candles
+        # Same-day span -> 1-minute buckets over the recorded 10:19..14:59 tape.
+        assert len(candles) == pytest.approx(277, abs=4)
+
+    ce = r.leg_candles["25700-CE"]
+    assert ce[0] == {"t": "2026-12-04T10:19:06.291516+05:30", "o": 170.95, "h": 175.4, "l": 170.95, "c": 173.65}
+    pe = r.leg_candles["25700-PE"]
+    assert pe[0] == {"t": "2026-12-04T10:19:06.291516+05:30", "o": 157.6, "h": 157.6, "l": 153.95, "c": 155.4}
+
+
+# ---------------------------------------------------------------------------
+# Perf regression: one snapshot load per (underlying, expiry, day) per provider
+# ---------------------------------------------------------------------------
+class _CountingFakeSession(FakeSession):
+    """FakeSession that records every ``query()`` call on a shared counter."""
+
+    def __init__(self, rows, counter):
+        super().__init__(rows)
+        self._counter = counter
+
+    def query(self, model):
+        self._counter.append(model)
+        return super().query(model)
+
+
+def test_snapshot_provider_cache_serves_out_of_order_windows_without_requery():
+    """A day loaded whole serves later, earlier and series/candle windows."""
+    rows = []
+    for i in range(4):
+        rows.append(snap_row(i, 100.0, "CE", 8.0 + i, spot=100.0 + i))
+        rows.append(snap_row(i, 110.0, "CE", 3.0 + i, spot=100.0 + i))
+    queries = []
+    provider = SnapshotChainProvider(
+        session_factory=lambda: _CountingFakeSession(rows, queries))
+
+    late = provider.chain_at("IRFC", EXPIRY, T0 + timedelta(minutes=3))
+    assert late is not None and late.spot == 103.0
+    # Only the target day is loaded (the 5-day lookback stops at that day's
+    # hit), and it is loaded whole, so every window below hits memory.
+    assert len(queries) == 1
+    early = provider.chain_at("IRFC", EXPIRY, T0)
+    assert early is not None and early.spot == 100.0
+    assert early.premiums[(100.0, "CE")] == 8.0
+    series = provider.premium_series(
+        "IRFC", EXPIRY, 100.0, "CE", T0, T0 + timedelta(minutes=2))
+    assert [point[1] for point in series] == [8.0, 9.0, 10.0]
+    candles = provider.premium_candles(
+        "IRFC", EXPIRY, 110.0, "CE", T0, T0 + timedelta(minutes=3))
+    assert candles == [{"t": T0, "o": 3.0, "h": 6.0, "l": 3.0, "c": 6.0}]
+    assert len(queries) == 1
+
+    # A cold provider sees exactly the same quote (cache changes no semantics).
+    fresh = SnapshotChainProvider(
+        session_factory=lambda: _CountingFakeSession(rows, []))
+    assert fresh.chain_at("IRFC", EXPIRY, T0) == early
+
+
+def test_composite_replay_loads_each_snapshot_day_once(db, tmp_path, monkeypatch):
+    """Real-DB composite build: snapshot-hit, file-fallback and miss paths.
+
+    Snapshot minutes 0..7 win duplicate timestamps, the carried (unpriced)
+    minute 2 stays unpriced, file-only minutes 8..10 extend the grid, and
+    spot stays on the last snapshot quote (107) once the tape runs past it.
+    The whole build must touch the snapshot table at most once per calendar
+    day it actually reads (here: the single Nov 20 day) and parse the file
+    once. Pre-fix this build issued 15 snapshot queries (2 legs x series +
+    candles, plus one ``chain_at`` per frame).
+    """
+    from db.models.option_snapshot import OptionChainSnapshot
+
+    def snap(ts, strike, ltp, spot):
+        return OptionChainSnapshot(
+            ts=ts.replace(tzinfo=None), underlying="IRFC", expiry=EXPIRY,
+            strike=strike, side="CE", ltp=ltp, spot=spot,
+            session_date=ts.date().isoformat(), quotes_live=False,
+            iv_source="upstox",
+        )
+
+    rows = []
+    prev = datetime(2026, 11, 19, 15, 29, tzinfo=IST)
+    rows.append(snap(prev, 100.0, 7.0, 99.0))
+    rows.append(snap(prev, 110.0, 2.8, 99.0))
+    for i in range(8):
+        ts = T0 + timedelta(minutes=i)
+        rows.append(snap(ts, 90.0, 12.0, 100.0 + i))
+        rows.append(snap(ts, 100.0, None if i == 2 else 8.0 + 0.5 * i,
+                         100.0 + i))
+        rows.append(snap(ts, 110.0, 3.0 + 0.2 * i, 100.0 + i))
+    db.add_all(rows)
+    db.commit()
+
+    path = tmp_path / "options_chain10s" / "IRFC" / "2026-11-20.jsonl"
+    path.parent.mkdir(parents=True)
+    file_rows = [
+        {"t": (T0 + timedelta(minutes=i)).isoformat(), "spot": 200.0 + i,
+         "expiry": EXPIRY,
+         "rows": [[100.0, 50.0 + i, 0, 0, 0, 0, 0],
+                  [110.0, 30.0 + i, 0, 0, 0, 0, 0]]}
+        for i in range(11)
+    ]
+    path.write_text(
+        "\n".join(json.dumps(r) for r in file_rows) + "\n", encoding="utf-8")
+
+    parses = []
+    orig_parse = FileChainProvider._parse_rows
+
+    def counting_parse(self, parsed_path):
+        parses.append(parsed_path)
+        return orig_parse(self, parsed_path)
+
+    monkeypatch.setattr(FileChainProvider, "_parse_rows", counting_parse)
+
+    queries = []
+
+    class _CountingBorrowed:
+        def __init__(self, real):
+            self._real = real
+
+        def query(self, *args, **kwargs):
+            queries.append(1)
+            return self._real.query(*args, **kwargs)
+
+        def close(self):
+            pass
+
+    snapshot = SnapshotChainProvider(
+        session_factory=lambda: _CountingBorrowed(db))
+    composite = CompositeChainProvider(
+        [snapshot, FileChainProvider(root=tmp_path)])
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+    result = build_replay(
+        legs, T0, T0 + timedelta(minutes=10), composite,
+        lot_size=1, costs=False)
+    payload = result.as_dict()
+
+    assert result.skipped is None
+    assert composite.last_sources["premium_series"] == "snapshot+file"
+    # Series + candles + every per-frame spot lookup share the one day load.
+    assert len(queries) == 1
+    assert len(parses) == 1
+
+    # Fill is the next bar (minute 1), priced from the snapshot.
+    assert [l["entryPremium"] for l in payload["legs"]] == [8.5, 3.2]
+    assert payload["netDebit"] == 5.3
+    assert len(payload["frames"]) == 11
+    gap = payload["frames"][2]
+    assert gap["priced"] is False  # snapshot None wins the duplicate stamp
+    assert gap["marks"]["100-CE"] == 8.5  # carried last print
+    # File-only tail marks; spot carried from the last snapshot quote.
+    assert payload["frames"][-1]["marks"] == {"100-CE": 60.0, "110-CE": 40.0}
+    assert payload["frames"][-1]["spot"] == 107.0
+    assert payload["frames"][-1]["grossPnl"] == 14.7
+    # Candles: this 10-minute span uses 1-minute buckets. Snapshot prints win
+    # duplicates (minute 2 has no snapshot print, so the file's 52.0 lands
+    # there), file-only minutes 8..10 extend the tail; no bucket is fabricated.
+    assert payload["legCandles"]["100-CE"] == [
+        {"t": (T0 + timedelta(minutes=1)).isoformat(),
+         "o": 8.5, "h": 8.5, "l": 8.5, "c": 8.5},
+        {"t": (T0 + timedelta(minutes=2)).isoformat(),
+         "o": 52.0, "h": 52.0, "l": 52.0, "c": 52.0},
+        {"t": (T0 + timedelta(minutes=3)).isoformat(),
+         "o": 9.5, "h": 9.5, "l": 9.5, "c": 9.5},
+        {"t": (T0 + timedelta(minutes=4)).isoformat(),
+         "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0},
+        {"t": (T0 + timedelta(minutes=5)).isoformat(),
+         "o": 10.5, "h": 10.5, "l": 10.5, "c": 10.5},
+        {"t": (T0 + timedelta(minutes=6)).isoformat(),
+         "o": 11.0, "h": 11.0, "l": 11.0, "c": 11.0},
+        {"t": (T0 + timedelta(minutes=7)).isoformat(),
+         "o": 11.5, "h": 11.5, "l": 11.5, "c": 11.5},
+        {"t": (T0 + timedelta(minutes=8)).isoformat(),
+         "o": 58.0, "h": 58.0, "l": 58.0, "c": 58.0},
+        {"t": (T0 + timedelta(minutes=9)).isoformat(),
+         "o": 59.0, "h": 59.0, "l": 59.0, "c": 59.0},
+        {"t": (T0 + timedelta(minutes=10)).isoformat(),
+         "o": 60.0, "h": 60.0, "l": 60.0, "c": 60.0},
+    ]
+    assert payload["legCandles"]["110-CE"][-1]["c"] == 40.0

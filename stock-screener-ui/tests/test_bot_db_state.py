@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import config
 import pytest
 
 from db.database import Base
@@ -24,6 +25,8 @@ from sqlalchemy.pool import StaticPool
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
+
+pytestmark = pytest.mark.unit
 
 @pytest.fixture(scope="function")
 def db_engine():
@@ -116,15 +119,28 @@ def _production_helpers_use_test_db(db, monkeypatch):
     runner_core resolves its factory through trading.multi_strategy_runner first,
     while position/history helpers import db.database.SessionLocal at call time;
     both must land on the in-memory test DB (the file DB is empty in CI).
+
+    Also disable the runner's live-price refresh: ``_load_positions_from_db``
+    refetches today's prices and ``update_prices`` folds them into
+    peak/low, so with a developer ``.env`` token present the restore tests
+    observed the real RELIANCE price (~1330) instead of the DB row's
+    low_price (2470.0). The DB round-trip is what these tests prove.
     """
     import db.database as db_module
     import trading.multi_strategy_runner as multi_runner
+    from trading.runner_core import MultiStrategyRunner
 
     def factory(*args, **kwargs):
         return _SharedSession(db)
 
     monkeypatch.setattr(db_module, "SessionLocal", factory)
     monkeypatch.setattr(multi_runner, "SessionLocal", factory, raising=False)
+    monkeypatch.setattr(
+        MultiStrategyRunner, "_get_data_fetcher", lambda self: None
+    )
+    monkeypatch.setattr(
+        MultiStrategyRunner, "_fetch_live_price", lambda self, symbol: None
+    )
 
 
 class TestBotRuntimeStateModel:
@@ -770,7 +786,9 @@ class TestPositionRestore:
             side="BUY",
             quantity=10,
             entry_price=2500.0,
-            entry_time=datetime.now(timezone.utc),
+            # Positions are written with IST-aware timestamps; SQLite drops the
+            # tzinfo, so a UTC value here reads back as a previous IST day.
+            entry_time=datetime.now(config.IST),
             stop_loss=2400.0,
             take_profit=2700.0,
             current_price=2550.0,

@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import type { TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import { Badge, Box, Text, Tooltip } from "@/ui";
 import { SymbolLink } from "../common/SymbolLink";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
 import { hasIndianOptionsChain } from "../common/symbolDockContext";
 import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
 import {
@@ -18,6 +19,7 @@ import { MARKET_INTRADAY_CHANGES, type MarketIntradayChange } from "../../config
 import { MARKET_EXTRA_COLUMNS, type MarketExtraColumn } from "../../config/marketExtraColumns";
 import { formatCurrencyCompact, formatNumber } from "../../utils/ui-helpers";
 import { DashCell, FlashValue } from "../common/tableCells";
+import { formatScore } from "../patterns/patternFormat";
 
 const DASH = "–";
 
@@ -98,8 +100,12 @@ function Week52Bar(props: { row: MarketRow }) {
 }
 
 export interface MarketColumnHandlers {
-  /** Open the in-app chart. The text opens in-app; ↗ stays TradingView. */
-  onSymbolOpen?: (symbol: string) => void;
+  /**
+   * Open the in-app chart. The text opens in-app; ↗ stays TradingView. The
+   * row's exchange travels with the symbol so US rows reach the US chart
+   * provider instead of an NSE fetch (same reason `onChartOpen` carries it).
+   */
+  onSymbolOpen?: (symbol: string, exchange?: string) => void;
   /**
    * Chart-icon destination override. The row's exchange travels with the symbol
    * so the host can pick a data provider. When absent, `SymbolLink` keeps its
@@ -150,7 +156,7 @@ function patternTooltip(patterns: PatternSummaryItem["patterns"]) {
         {(pattern) => (
           <span className="block whitespace-nowrap">
             {pattern.name}
-            {pattern.confidence === null ? "" : ` · ${Math.round(pattern.confidence)}`}
+            {pattern.confidence === null ? "" : ` · ${formatScore(pattern.confidence)}`}
           </span>
         )}
       </For>
@@ -247,13 +253,14 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "symbol",
       header: "SYMBOL",
-      size: 205,
+      size: 195,
       accessorFn: (r) => r.symbol,
       meta: { align: "left" },
       cell: ({ row }) => {
         const r = row.original;
         return (
           <Box className={SYMBOL_CELL_CLASS}>
+            <SymbolAvatar symbol={r.symbol} name={r.name} logoid={r.logoid} size={16} />
             <SymbolLink
               symbol={r.symbol}
               market={r.exchange ?? "NSE"}
@@ -268,7 +275,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
               showChart={!handlers.narrow}
               showCopy
               showOptions={!handlers.narrow && Boolean(r.fno) && !r.etf && hasIndianOptionsChain(r.exchange)}
-              onTextClick={(sym) => handlers.onSymbolOpen?.(sym)}
+              onTextClick={(sym) => handlers.onSymbolOpen?.(sym, r.exchange ?? undefined)}
               // Only override the chart icon when the host supplied a destination;
               // otherwise SymbolLink falls back to the app-wide dock.
               onOpen={
@@ -277,14 +284,14 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
                   : undefined
               }
             />
-            {r.fno && !r.etf && hasIndianOptionsChain(r.exchange) ? (
+            {!handlers.narrow && r.fno && !r.etf && hasIndianOptionsChain(r.exchange) ? (
               <Box className={BADGE_WRAP_CLASS}>
                 <Badge size="xs" variant="light" color="info" data-testid={`market-fno-${r.symbol}`}>
                   F&O
                 </Badge>
               </Box>
             ) : null}
-            {r.etf ? (
+            {!handlers.narrow && r.etf ? (
               <Box className={BADGE_WRAP_CLASS}>
                 <Badge
                   size="xs"
@@ -303,7 +310,9 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "name",
       header: "NAME",
-      size: 110,
+      // Fixed floor: as the auto column this got crushed to ~21px at 1280
+      // (remainder after sized columns); PATTERNS is the auto absorber now.
+      size: 140,
       accessorFn: (r) => r.name,
       meta: { align: "left" },
       cell: ({ row }) => {
@@ -325,13 +334,13 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "sector",
       header: "SECTOR",
-      size: 80,
+      size: 64,
       accessorFn: (r) => r.sector ?? "",
       meta: { align: "left" },
       cell: ({ row }) => {
         const r = row.original;
         return r.sector ? (
-          <Text size="xs" truncate data-testid={`market-sector-${r.symbol}`} className={SECTOR_TEXT_CLASS}>
+          <Text size="xs" truncate title={r.sector} data-testid={`market-sector-${r.symbol}`} className={SECTOR_TEXT_CLASS}>
             {r.sector}
           </Text>
         ) : (
@@ -342,7 +351,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "close",
       header: "LTP",
-      size: 70,
+      size: 64,
       accessorFn: (r) => r.close,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -367,7 +376,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "day_change",
       header: "DAY %",
-      size: 60,
+      size: 54,
       accessorFn: (r) => r.change,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -399,7 +408,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "perf_w",
       header: "1W %",
-      size: 54,
+      size: 48,
       accessorFn: (r) => r.perfW,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -416,7 +425,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "perf_1m",
       header: "1M %",
-      size: 54,
+      size: 48,
       accessorFn: (r) => r.perf1m,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -433,7 +442,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "pos_52w",
       header: "52W",
-      size: 62,
+      size: 56,
       accessorFn: (r) => r.pos52w,
       meta: { align: "center" },
       cell: ({ row }) => <Week52Bar row={row.original} />,
@@ -441,7 +450,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "rsi",
       header: "RSI",
-      size: 42,
+      size: 40,
       accessorFn: (r) => r.rsi,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -458,7 +467,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "adx",
       header: "ADX",
-      size: 42,
+      size: 40,
       accessorFn: (r) => r.adx,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -475,7 +484,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "relative_volume",
       header: "RELVOL",
-      size: 56,
+      size: 52,
       accessorFn: (r) => r.relativeVolume,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -492,7 +501,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "market_cap_cr",
       header: `MCAP ${headerDescriptor.currencySymbol}${headerDescriptor.capUnit}`,
-      size: 76,
+      size: 68,
       accessorFn: (r) => marketCapOf(r),
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -513,7 +522,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "cap_tier",
       header: "CAP",
-      size: 52,
+      size: 48,
       accessorFn: (r) => r.capTier ?? "",
       meta: { align: "center" },
       cell: ({ row }) => {
@@ -536,7 +545,8 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "patterns",
       header: "PATTERNS",
-      size: 104,
+      // No size: the auto column absorbs table slack in fixed layout so the
+      // table fills its container edge-to-edge at wide widths.
       // No `accessorFn` + no sorting on purpose. The value arrives per visible
       // window, so a sort would (a) rank every not-yet-loaded row as 0, and
       // (b) reorder rows under the cursor the moment the lookup lands.

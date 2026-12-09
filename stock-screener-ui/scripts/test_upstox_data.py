@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 
-import sys, json, time, requests
+import sys
+import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+import requests
 
-with open(ROOT / ".upstox_token.json") as f:
-    token_data = json.load(f)
-access_token = token_data.get("access_token", "")
-print(f"Token: {access_token[:30]}...")
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_DIR))
+
+from scripts import upstox_common  # noqa: E402
+
+access_token = upstox_common.token()
+print("Token source: UPSTOX_ANALYTICS_TOKEN (value not printed)")
 
 HEADERS = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
 

@@ -2,7 +2,7 @@ import { Show } from "solid-js";
 import { ActionIcon, CopyButton, Text, Button, Tooltip } from "@/ui";
 import { IconCheck, IconCopy, IconX } from "@/components/common/Icons";
 import type { PaperPosition } from "../../types/paperTrading";
-import { formatNumber, getPnLTextColor } from "../../utils/ui-helpers";
+import { formatPercentage, formatSignedPnl, getPnLTextColor } from "../../utils/ui-helpers";
 import { displayOptionSymbol } from "./optionTradeUtils";
 import { alpha } from "@/ui/alpha";
 import * as palette from "@/ui/palette";
@@ -20,7 +20,7 @@ export function SelectedPositionBar(props: SelectedPositionBarProps) {
     <Show
       when={props.position}
       fallback={
-        <div class="paper-selected-bar paper-selected-bar-empty flex items-center px-2 py-1 bg-fin-bg border-0 border-t border-fin-border rounded-b-fin" id="paper-selected-bar-empty">
+        <div data-testid="selected-position-bar-empty" class="paper-selected-bar paper-selected-bar-empty flex items-center px-2 py-1 bg-fin-bg border-0 border-t border-fin-border rounded-b-fin" id="paper-selected-bar-empty">
           <Text className="paper-selected-bar-empty-text" size="xs" c="dimmed">No position selected — click a row to view details</Text>
         </div>
       }
@@ -28,7 +28,7 @@ export function SelectedPositionBar(props: SelectedPositionBarProps) {
       {(position) => {
         const pos = position;
         return (
-          <div class="paper-selected-bar flex items-center justify-between flex-wrap gap-2 px-2 py-1 border-t border-fin-border rounded-b-fin" id={`paper-selected-bar-${pos().symbol}`} style={{ "background-color": bgTint() }}>
+          <div data-testid={`selected-position-bar-${pos().symbol.toUpperCase().replace(/[^A-Z0-9]+/g, "-")}`} class="paper-selected-bar flex items-center justify-between flex-wrap gap-2 px-2 py-1 border-t border-fin-border rounded-b-fin" id={`paper-selected-bar-${pos().symbol}`} style={{ "background-color": bgTint() }}>
             <div class="paper-selected-bar-main flex items-center gap-4 flex-wrap">
               <span class="inline-flex min-w-0 items-center gap-[2px]">
                 <Text className="paper-selected-bar-symbol font-mono tabular-nums" id={`paper-selected-bar-symbol-${pos().symbol}`} size="sm" fw={600} title={pos().symbol}>
@@ -69,7 +69,7 @@ export function SelectedPositionBar(props: SelectedPositionBarProps) {
               </div>
               <div class="paper-selected-bar-pnl flex items-center px-2 py-1 rounded-[1px]" style={{ "background-color": alpha(pos().pnl >= 0 ? palette.POSITIVE : palette.NEGATIVE, 0.1) }}>
                 <Text className="paper-selected-bar-pnl-text font-mono tabular-nums" size="xs" c={getPnLTextColor(pos().pnl)} fw={700}>
-                  {pos().pnl >= 0 ? "+" : ""}₹{formatNumber(pos().pnl)} ({pos().pnl_pct.toFixed(2)}%)
+                  {formatSignedPnl(pos().pnl)} ({formatPercentage(pos().pnl_pct, 2, false)})
                 </Text>
               </div>
               <div class="paper-selected-bar-tp flex items-center gap-1">

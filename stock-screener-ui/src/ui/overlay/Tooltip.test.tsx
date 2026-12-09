@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { describe, expect, test, vi } from "vitest";
 import { Tooltip } from "./Tooltip";
+import * as palette from "../palette";
 
 type TipProps = Parameters<typeof Tooltip>[0];
 
@@ -252,10 +253,11 @@ describe("Tooltip opt-in tab stop", () => {
 
     expect(wrapper()).toHaveAttribute("role", "group");
     expect(wrapper()).toHaveAttribute("aria-label", "Helpful hint");
-    expect(wrapper().className).toContain("focus:ring-fin-text");
     expect(wrapper().className).toContain("focus-visible:ring-2");
+    expect(wrapper().className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(wrapper().className).toContain("focus-visible:ring-offset-2");
     // A plain wrapper must not borrow the focus styling without the tab stop.
-    expect(setup().wrapper().className).not.toContain("focus:ring-fin-text");
+    expect(setup().wrapper().className).not.toContain("focus-visible:ring-");
   });
 
   test("opens on focus of the wrapper and closes on its blur", async () => {
@@ -290,5 +292,49 @@ describe("Tooltip opt-in tab stop", () => {
     // The caller's own callback is untouched — a real click still fires it.
     fireEvent.click(wrapper());
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Tooltip surface and motion tokens", () => {
+  test("the floating box uses the raised surface, the popover elevation and the control radius", async () => {
+    const { trigger, tooltip } = setup();
+    trigger().focus();
+    await waitFor(() => expect(tooltip()).toBeInTheDocument());
+
+    const tip = tooltip()!;
+    expect(tip.className).toContain("bg-fin-surface-alt");
+    expect(tip.className).toContain("rounded-md");
+    expect(tip.className).not.toContain("shadow-md");
+    expect(tip.className).not.toContain("rounded-sm");
+    expect(tip.style.boxShadow).toBe(palette.ELEVATION_POPOVER);
+  });
+
+  test("motion tokens drive the fade and reduced motion removes it", async () => {
+    const { trigger, tooltip } = setup();
+    trigger().focus();
+    await waitFor(() => expect(tooltip()).toBeInTheDocument());
+
+    const tip = tooltip()!;
+    expect(tip.className).toContain("motion-reduce:transition-none");
+    expect(tip.className).toContain("duration-[var(--motion-duration-fast)]");
+    expect(tip.className).toContain("ease-[var(--motion-easing-standard)]");
+  });
+
+  test("the optional arrow is decorative and points back at the trigger", async () => {
+    const { trigger, tooltip } = setup({ withArrow: true });
+    trigger().focus();
+    await waitFor(() => expect(tooltip()).toBeInTheDocument());
+
+    const arrow = tooltip()!.querySelector('[aria-hidden="true"]') as HTMLElement;
+    expect(arrow).not.toBeNull();
+    // The arrow sits on the edge facing the trigger and points back at it: when
+    // it is pinned above (top), it is drawn by the bottom border, and vice versa.
+    if (arrow.style.top) {
+      expect(arrow.style.borderBottomColor).toBeTruthy();
+      expect(arrow.style.borderTopColor).toBeFalsy();
+    } else {
+      expect(arrow.style.borderTopColor).toBeTruthy();
+      expect(arrow.style.borderBottomColor).toBeFalsy();
+    }
   });
 });

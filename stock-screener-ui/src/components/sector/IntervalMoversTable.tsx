@@ -1,11 +1,22 @@
 import { For, Show } from "solid-js";
-import { Box, Text } from "@/ui";
+import { ActionIcon, Box, CopyButton, Text } from "@/ui";
+import { IconCheck, IconCopy } from "../common/Icons";
 import type { InternalStockMover } from "./sectorUtils";
-import { formatSectorPercentage } from "./sectorUtils";
+import { formatSectorPercentage, clickOnSpace } from "./sectorUtils";
 import { getPnLTextColor } from "../../utils/ui-helpers";
 import { MONO } from "@/ui/palette";
+import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "../common/SymbolLink";
-import { useSymbolDock } from "../common/symbolDockContext";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
+import { chartHrefForSymbol, useSymbolDock } from "../common/symbolDockContext";
+
+// Decorated feed symbols (NSE:RELIANCE, BRK.B) need a canonical chart href;
+// plain tickers render through the shared dock button.
+function needsCanonicalLink(symbol: string): boolean {
+  const raw = String(symbol ?? "").trim();
+  return displaySymbol(raw) !== raw || raw.includes(".");
+}
 
 function pct(value: number): string {
   return formatSectorPercentage(value, 2, false);
@@ -63,18 +74,57 @@ export function IntervalMoversTable(props: IntervalMoversTableProps) {
         <For each={movers()}>
           {(mover) => (
             <Box className="grid grid-cols-[minmax(0,1fr)_44px_44px_52px] items-center gap-0.5 min-h-5 px-0.5 border-b border-fin-border">
-              <SymbolLink
-                symbol={mover.symbol}
-                inAppText
-                tvLink={false}
-                showChart={false}
-                showOptions={false}
-                size="xs"
-                weight={600}
-                testId={`interval-mover-${mover.symbol}`}
-                onTextClick={(sym) => openSymbol(sym)}
-                className="min-w-0 flex-1"
-              />
+              {needsCanonicalLink(mover.symbol) ? (
+                <Box className="flex min-w-0 items-center gap-[2px]">
+                  <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />
+                  <Box
+                    component="a"
+                    href={chartHrefForSymbol(mover.symbol, props.market)}
+                    data-testid={`interval-mover-${mover.symbol}`}
+                    onKeyDown={clickOnSpace}
+                    className="min-w-0 text-fin-text no-underline hover:text-fin-primary"
+                  >
+                    <Text truncate className="text-ui-micro font-semibold">
+                      {displaySymbol(mover.symbol)}
+                    </Text>
+                  </Box>
+                  <CopyButton value={displaySymbol(mover.symbol)}>
+                    {({ copied, copy }) => (
+                      <ActionIcon
+                        variant="subtle"
+                        color={copied ? "info" : "secondary"}
+                        size="xs"
+                        style={{ width: "16px", height: "16px", "min-height": "16px", padding: "0px" }}
+                        onClick={(event: MouseEvent) => {
+                          event.stopPropagation();
+                          copy();
+                        }}
+                        aria-label={`Copy ${displaySymbol(mover.symbol)}`}
+                        data-testid={`copy-symbol-${displaySymbol(mover.symbol)}`}
+                      >
+                        {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                      </ActionIcon>
+                    )}
+                  </CopyButton>
+                </Box>
+              ) : (
+                <Box className="flex min-w-0 items-center gap-[2px]">
+                  <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />
+                  <SymbolLink
+                    symbol={mover.symbol}
+                  inAppText
+                  tvLink={false}
+                  showChart={false}
+                  showOptions={false}
+                  showCopy
+                  size="xs"
+                  weight={600}
+                  testId={`interval-mover-${mover.symbol}`}
+                  onTextClick={(sym) => openSymbol(sym)}
+                  className="min-w-0 flex-1"
+                />
+                </Box>
+              )}
               <Text c="dimmed" ta="right" className="text-ui-micro font-mono tabular-nums" style={NUM_CELL}>
                 {pct(mover.prev_change)}
               </Text>

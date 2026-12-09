@@ -1,0 +1,1147 @@
+{
+  "failures": 0,
+  "mode": "live",
+  "ok": true,
+  "results": [
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 100,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 100
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "RELIANCE",
+      "timeframe": "15m",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 28,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 28
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "RELIANCE",
+      "timeframe": "1h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 00:00:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 08:00:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 12,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 12
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "RELIANCE",
+      "timeframe": "4h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-12-01 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 247,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 247
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "RELIANCE",
+      "timeframe": "1D",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-11-30",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-29 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 53,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 53
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "RELIANCE",
+      "timeframe": "1W",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 13,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 13
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "RELIANCE",
+      "timeframe": "1M",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 100,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 100
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "TCS",
+      "timeframe": "15m",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 28,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 28
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "TCS",
+      "timeframe": "1h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 00:00:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 08:00:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 12,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 12
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "TCS",
+      "timeframe": "4h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-12-01 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 247,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 247
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "TCS",
+      "timeframe": "1D",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-11-30",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-29 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 53,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 53
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "TCS",
+      "timeframe": "1W",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 13,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 13
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "TCS",
+      "timeframe": "1M",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 100,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 100
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "HDFCBANK",
+      "timeframe": "15m",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 28,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 28
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "HDFCBANK",
+      "timeframe": "1h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 00:00:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 08:00:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 12,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 12
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "HDFCBANK",
+      "timeframe": "4h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-12-01 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 247,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 247
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "HDFCBANK",
+      "timeframe": "1D",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-11-30",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-29 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 53,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 53
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "HDFCBANK",
+      "timeframe": "1W",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 13,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 13
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "HDFCBANK",
+      "timeframe": "1M",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 100,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 100
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "INFY",
+      "timeframe": "15m",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 28,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 28
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "INFY",
+      "timeframe": "1h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 00:00:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 08:00:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 12,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 12
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "INFY",
+      "timeframe": "4h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-12-01 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 247,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 247
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "INFY",
+      "timeframe": "1D",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-11-30",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-29 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 53,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 53
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "INFY",
+      "timeframe": "1W",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 13,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 13
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "INFY",
+      "timeframe": "1M",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 100,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 100
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "SBIN",
+      "timeframe": "15m",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:45:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 28,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 28
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "SBIN",
+      "timeframe": "1h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-02",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 00:00:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 08:00:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 12,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 12
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "SBIN",
+      "timeframe": "4h",
+      "window": [
+        "2026-11-27",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-12-01 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 247,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 247
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "SBIN",
+      "timeframe": "1D",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-11-30",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-29 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 53,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 53
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "SBIN",
+      "timeframe": "1W",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "as_of": "2026-12-01",
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2025-11-30 18:30:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-11-30 18:30:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 13,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 13
+      },
+      "levels_equal": true,
+      "patterns_equal": true,
+      "source": "upstox",
+      "symbol": "SBIN",
+      "timeframe": "1M",
+      "window": [
+        "2025-12-02",
+        "2026-12-02"
+      ]
+    },
+    {
+      "candles": {
+        "differences": [],
+        "equal": true,
+        "first_bar": "2026-11-27 03:45:00+00:00",
+        "index_equal": true,
+        "last_bar": "2026-12-02 09:59:00+00:00",
+        "new_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "new_rows": 1500,
+        "old_columns": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "oi"
+        ],
+        "old_rows": 1500
+      },
+      "payload_equal": true,
+      "symbol": "RELIANCE",
+      "timeframe": "chart-15m"
+    }
+  ]
+}

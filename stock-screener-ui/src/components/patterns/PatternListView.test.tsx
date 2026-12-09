@@ -70,6 +70,19 @@ describe("PatternListView", () => {
     expect(onSymbolOpen).not.toHaveBeenCalled();
   });
 
+  test("symbol column is wide enough for symbol + copy/chart/options + row badges", () => {
+    // Dense padding 12px. Worst realistic stack (F&O tag + No-chart badge +
+    // members) is ~180px before the symbol text; at 176px the text got 0px.
+    // 216px leaves ≥100px (≈14 chars) for the typical F&O row and ≥24px even
+    // in the triple-badge case.
+    const { container } = render(() => (
+      <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />
+    ));
+    const cell = container.querySelector('[id^="paper-tanstack-cell-symbol-"]');
+    expect(cell).not.toBeNull();
+    expect((cell as HTMLElement).style.width).toBe("216px");
+  });
+
   test("emits the rendered (header-sorted) order for prev/next navigation", async () => {
     const hits = [
       makeHit({ id: 1, symbol: "BBB", confidence: 90 }),
@@ -100,7 +113,7 @@ describe("PatternListView", () => {
     render(() => <PatternListView hits={hits} onSelect={vi.fn()} />);
     const table = screen.getByTestId("patterns-list");
     expect(table).toBeInTheDocument();
-    for (const header of ["Symbol", "Pattern", "Dir", "Status", "Q", "52W gap %", "Pos %", "Bars ago", "Price", "Chg %"]) {
+    for (const header of ["Symbol", "Pattern", "Dir", "Status", "Q", "52W gap %", "Pos %", "Age", "Price", "Chg %"]) {
       expect(within(table).getAllByText(header).length).toBeGreaterThanOrEqual(1);
     }
     expect(within(table).getAllByText(/Score/).length).toBeGreaterThanOrEqual(1);
@@ -108,12 +121,18 @@ describe("PatternListView", () => {
     expect(screen.getByTestId("patterns-list-row-BBB-falling_wedge-2")).toBeInTheDocument();
   });
 
-  test("exposes a narrow horizontal scroll region with a cue and sticky symbol column", () => {
+  test("exposes a vertical and horizontal scroll region with a cue and sticky symbol column", () => {
     render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
     const region = screen.getByTestId("patterns-list-scroll-region");
     expect(region).toHaveAttribute("role", "region");
-    expect(region).toHaveAttribute("aria-label", "Pattern list, scroll sideways for more columns");
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveAttribute(
+      "aria-label",
+      "Pattern list, scroll vertically for more rows and sideways for more columns",
+    );
+    expect(region).toHaveAttribute("data-scroll", "vertical");
     expect(region.className).toContain("overflow-x-auto");
+    expect(region.className).toContain("overflow-y-auto");
     expect(region.className).toContain("[&_td:first-of-type]:sticky");
     expect(region).toContainElement(screen.getByTestId("patterns-list"));
     const cue = screen.getByTestId("patterns-list-scroll-cue");
@@ -235,15 +254,15 @@ describe("PatternListView", () => {
     }
   });
 
-  test("falls back to the pattern-window move and shows — for a missing 52W gap", () => {
+  test("shows — for a missing day change and 52W gap, never the pattern-window move", () => {
     render(() =>       <PatternListView
         hits={[makeHit({ day_change_pct: null, last_close: null, to_52w_high: null })]}
         onSelect={vi.fn()}
       />);
     const row = screen.getByTestId("patterns-list-row-IRCON-falling_wedge-1");
-    expect(within(row).getByText("+12.60%")).toBeInTheDocument();
+    expect(within(row).queryByText("+12.60%")).not.toBeInTheDocument();
     expect(within(row).getByText("₹112.60")).toBeInTheDocument();
-    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(3);
   });
 
   test("renders the To trigger column with a signed percentage", () => {
@@ -310,11 +329,18 @@ describe("PatternListView", () => {
     expect(
       within(screen.getByTestId("patterns-list-row-CCC-falling_wedge-3")).queryByText("ETF"),
     ).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("symbol-options-AAA")).toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-BBB")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-CCC")).not.toBeInTheDocument();
   });
 
   test("numeric columns are mono, tabular and right-aligned", () => {
     render(() => (
-      <PatternListView hits={[makeHit({ range_pos: 88 })]} onSelect={vi.fn()} />
+      <PatternListView
+        hits={[makeHit({ pattern_id: "consolidation", base_days: 80, range_pos: 88 })]}
+        onSelect={vi.fn()}
+      />
     ));
     // Resolve by header text, not index: adding a column must not silently
     // re-point these assertions at the wrong cell.
@@ -322,14 +348,14 @@ describe("PatternListView", () => {
     const headers = within(table)
       .getAllByRole("columnheader")
       .map((h) => h.textContent?.trim() ?? "");
-    const cells = within(screen.getByTestId("patterns-list-row-IRCON-falling_wedge-1")).getAllByRole(
+    const cells = within(screen.getByTestId("patterns-list-row-IRCON-consolidation-1")).getAllByRole(
       "cell",
     );
     const numeric: Array<[string, string]> = [
       ["Score", "78.4"],
       ["52W gap %", "13.4%"],
       ["Pos %", "88%"],
-      ["Bars ago", "2"],
+      ["Age", "26 Sep · 2d ago"],
       ["Price", "₹115.20"],
       ["Chg %", "+2.50%"],
     ];
@@ -341,6 +367,52 @@ describe("PatternListView", () => {
       expect(value.className).toContain("tabular-nums");
       expect(value.className).toContain("text-right");
     }
+  });
+
+  test("Pos % shows — for a reversal (including legacy 0.0) and the real % for a base", () => {
+    render(() => (
+      <PatternListView
+        hits={[
+          makeHit({ id: 1, symbol: "REV", range_pos: 0 }),
+          makeHit({ id: 2, symbol: "BASE", pattern_id: "consolidation", base_days: 80, range_pos: 62 }),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-list-pos-REV")).toHaveTextContent("—");
+    expect(screen.getByTestId("patterns-list-pos-BASE")).toHaveTextContent("62%");
+  });
+
+  test("renders a neutral no-candles marker in the symbol cell when candles are missing", () => {
+    render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
+    const marker = screen.getByTestId("patterns-list-no-chart-IRCON");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
+    expect(marker.getAttribute("title")).not.toMatch(/failed to load/i);
+  });
+
+  test("omits the No chart badge when candles are present", () => {
+    render(() => (
+      <PatternListView
+        hits={[makeHit({ candles: [{ t: "2026-09-26", o: 1, h: 1, l: 1, c: 1, v: 1 }] })]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-list-no-chart-IRCON")).not.toBeInTheDocument();
+  });
+
+  test("renders — without a fabricated letter when quality is missing or unknown", () => {
+    render(() => (
+      <PatternListView
+        hits={[makeHit({ id: 1, symbol: "MISS", quality: null }), makeHit({ id: 2, symbol: "UNK", quality: "sideways" })]}
+        onSelect={vi.fn()}
+      />
+    ));
+    const miss = screen.getByTestId("patterns-quality-unknown");
+    expect(miss).toHaveTextContent("—");
+    expect(miss).not.toHaveTextContent("U");
+    const unk = screen.getByTestId("patterns-quality-sideways");
+    expect(unk).toHaveTextContent("—");
   });
 
   test("text and badge columns keep their alignment", () => {

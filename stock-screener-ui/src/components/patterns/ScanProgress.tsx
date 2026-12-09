@@ -1,7 +1,7 @@
 import { createMemo, Show } from "solid-js";
-import { Alert, Badge, Box, Button, Progress, Text, Tooltip } from "@/ui";
+import { Badge, Box, Button, Progress, Text, Tooltip } from "@/ui";
 import type { JobDTO, ScanProvenance } from "@/types/chartPatterns";
-import { formatAgeLong } from "@/utils/ui-helpers";
+import { formatAgeLong, parseUtcTimestampMs } from "@/utils/ui-helpers";
 
 export interface ScanProgressProps {
   job: JobDTO | null;
@@ -9,7 +9,6 @@ export interface ScanProgressProps {
   universe?: string;
   timeframe?: string;
   variant?: "block" | "banner" | "inline";
-  onForceRefresh?: () => void;
 }
 
 const UNIVERSE_LABELS: Record<string, string> = {
@@ -30,7 +29,8 @@ function comboLabel(universe?: string, timeframe?: string): string {
 
 function etaLabel(job: JobDTO | null): string | null {
   if (!job || !job.started_at || job.done <= 0 || job.total <= 0) return null;
-  const started = Date.parse(job.started_at);
+  // Job stamps are naive UTC from the DB, not local/IST wall time.
+  const started = parseUtcTimestampMs(job.started_at);
   if (Number.isNaN(started)) return null;
   const elapsed = Date.now() - started;
   const perItem = elapsed / job.done;
@@ -49,17 +49,12 @@ export function formatReusedAge(job: JobDTO, now: number = Date.now()): string |
   const stamp = job.reused_finished_at ?? job.finished_at ?? null;
   let totalSec = fromDirect;
   if (totalSec == null && stamp) {
-    const ts = Date.parse(stamp);
+    const ts = parseUtcTimestampMs(stamp);
     if (!Number.isNaN(ts)) totalSec = Math.max(0, Math.round((now - ts) / 1000));
   }
   if (totalSec == null) return null;
   if (totalSec < 60) return `${totalSec}s ago`;
   return formatAgeLong(totalSec * 1000);
-}
-
-export interface ReusedScanNoticeProps {
-  job: JobDTO;
-  onForceRefresh?: () => void;
 }
 
 /** Fresh-vs-cached classification of a finished scan job. */
@@ -171,27 +166,17 @@ export function ScanCacheChip(props: ScanCacheChipProps) {
   );
 }
 
-export function ReusedScanNotice(props: ReusedScanNoticeProps) {
-  const age = createMemo(() => formatReusedAge(props.job));
-  const when = createMemo(() => (age() ? ` from ${age()}` : ""));
+function LiveScanSummary(props: { text: string }) {
   return (
-    <Show when={props.job.reused}>
-      <Alert color="info" data-testid="patterns-scan-reused">
-        <Box className="flex flex-wrap items-center gap-2">
-          <Text size="xs">{`Reused scan${when()} — data unchanged. Force to re-run.`}</Text>
-          {props.onForceRefresh ? (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={props.onForceRefresh}
-              data-testid="patterns-scan-reused-force"
-            >
-              Force re-run
-            </Button>
-          ) : null}
-        </Box>
-      </Alert>
-    </Show>
+    <span
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-testid="patterns-scan-progress-live"
+    >
+      {props.text}
+    </span>
   );
 }
 
@@ -199,7 +184,6 @@ export function ScanProgress(props: ScanProgressProps) {
   const status = createMemo(() => props.job?.status ?? null);
   const queued = createMemo(() => status() === "queued" || (!props.scanning && status() === "queued"));
   const running = createMemo(() => props.scanning || status() === "running");
-  const reused = createMemo(() => Boolean(props.job?.reused && !running() && !queued()));
   const total = createMemo(() => props.job?.total ?? 0);
   const done = createMemo(() => props.job?.done ?? 0);
   const pct = createMemo(() => (total() > 0 ? Math.min(100, Math.round((done() / total()) * 100)) : 0));
@@ -207,10 +191,19 @@ export function ScanProgress(props: ScanProgressProps) {
   const position = createMemo(() => props.job?.queue_position ?? null);
   const countText = createMemo(() => (total() > 0 ? `${done()} / ${total()} stocks` : "starting…"));
   const eta = createMemo(() => etaLabel(props.job));
+  // One spoken summary for every variant. The progressbar keeps its label but
+  // never becomes the live region itself (that would announce every tick of a
+  // value that is already described here).
+  const liveText = createMemo(() => {
+    if (queued() && !running()) {
+      return `Queued${combo() ? ` — ${combo()}` : ""}${
+        position() != null ? ` (position ${position()})` : ""
+      }`;
+    }
+    const progress = total() > 0 ? `${done()} of ${total()} stocks, ${pct()}%` : "starting";
+    return `Scanning${combo() ? ` ${combo()}` : ""} · ${progress}${eta() ? ` · ${eta()}` : ""}`;
+  });
 
-  if (reused()) {
-    return <ReusedScanNotice job={props.job!} onForceRefresh={props.onForceRefresh} />;
-  }
   if (!running() && !queued()) return null;
 
   if (queued() && !running()) {
@@ -219,6 +212,7 @@ export function ScanProgress(props: ScanProgressProps) {
         data-testid="patterns-scan-progress"
         className="mx-auto flex max-w-[460px] flex-col items-center gap-2"
       >
+        <LiveScanSummary text={liveText()} />
         <Text size="sm" fw={600}>
           Queued{combo() ? ` — ${combo()}` : ""}
           {position() != null ? ` (position ${position()})` : ""}
@@ -236,6 +230,7 @@ export function ScanProgress(props: ScanProgressProps) {
         data-testid="patterns-scan-progress"
         className="flex min-w-0 items-center gap-4 rounded-fin border border-fin-border bg-fin-surface p-2"
       >
+        <LiveScanSummary text={liveText()} />
         <Text size="xs" fw={700} style={{ "white-space": "nowrap" }}>
           Scanning{combo() ? ` ${combo()}` : ""}…
         </Text>
@@ -253,6 +248,7 @@ export function ScanProgress(props: ScanProgressProps) {
   if (props.variant === "inline") {
     return (
       <Box data-testid="patterns-scan-progress" className="flex min-w-[180px] flex-col gap-1">
+        <LiveScanSummary text={liveText()} />
         <Text size="xs" c="dimmed" truncate>
           Scanning{combo() ? ` ${combo()}` : ""} · {countText()}
           {eta() ? ` · ${eta()}` : ""}
@@ -267,6 +263,7 @@ export function ScanProgress(props: ScanProgressProps) {
       data-testid="patterns-scan-progress"
       className="mx-auto flex w-full max-w-[520px] flex-col items-center gap-3 rounded-fin border border-fin-border bg-fin-surface px-6 py-4"
     >
+      <LiveScanSummary text={liveText()} />
       <Text size="sm" fw={700}>
         Scanning{combo() ? ` ${combo()}` : ""}…
       </Text>

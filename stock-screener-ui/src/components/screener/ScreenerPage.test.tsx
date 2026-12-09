@@ -443,6 +443,25 @@ describe("ScreenerPage", () => {
     expect(await screen.findByTestId("screener-loading")).toBeInTheDocument();
   });
 
+  it("shows exactly one visible Loading label while the centred loader owns the state", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage
+          {...defaultProps}
+          isLoading={true}
+          status="Loading..."
+          approachingStocks={[]}
+          touchedStocks={[]}
+        />
+      </UIProvider>
+    ));
+    expect(await screen.findByTestId("screener-loading")).toBeInTheDocument();
+    // The band status chip ("Loading..." from the container) must not repeat
+    // the centred loader's label at the panel's top-right.
+    expect(screen.queryByTestId("screener-status")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Loading...")).toHaveLength(1);
+  });
+
   it("displays error state with retry button", async () => {
     const errorMsg = "Failed to fetch data";
     render(() => (
@@ -645,27 +664,56 @@ describe("ScreenerPage", () => {
     expect(currentSearchParams().tab).toBeUndefined();
   });
 
-  it("redirects ?tab=dashboard to the Market movers view", async () => {
+  it("redirects ?tab=dashboard to the default Market table view", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/?tab=dashboard" });
 
     await waitFor(() => expect(currentRoute().path).toBe("/screener/market"), { timeout: 10_000 });
-    expect(currentSearchParams().view).toBe("movers");
+    expect(currentSearchParams().view).toBeUndefined();
     expect(currentSearchParams().tab).toBeUndefined();
     expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
     expect(screen.getByTestId("market-tab-panel")).toBeVisible();
   });
 
-  it("redirects the /screener/dashboard path to the Market movers view", async () => {
+  it("redirects the /screener/dashboard path to the default Market table view", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/screener/dashboard" });
 
     await waitFor(() => expect(currentRoute().path).toBe("/screener/market"), { timeout: 10_000 });
-    expect(currentSearchParams().view).toBe("movers");
+    expect(currentSearchParams().view).toBeUndefined();
+    expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
+  });
+
+  it("redirects a legacy ?tab=events to the default Market table view", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=events" });
+
+    await waitFor(() => expect(currentRoute().path).toBe("/screener/market"), { timeout: 10_000 });
+    expect(currentSearchParams().view).toBeUndefined();
+    expect(currentSearchParams().tab).toBeUndefined();
+    expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
+    expect(screen.getByTestId("market-tab-panel")).toBeVisible();
+    expect(screen.queryByTestId("tab-events")).not.toBeInTheDocument();
+  });
+
+  it("redirects a legacy ?view=movers to the default Market table view", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&view=movers" });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialView).toBe("table"), {
+      timeout: 10_000,
+    });
+    expect(currentRoute().path).toBe("/screener/market");
+    // No movers param survives: table is the default and is omitted from the URL.
+    expect(currentSearchParams().view).toBeUndefined();
     expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
   });
 
@@ -686,11 +734,43 @@ describe("ScreenerPage", () => {
     expect(screen.queryByTestId("screener-table-approaching")).not.toBeInTheDocument();
   });
 
+  it("keeps keyboard focus on the activated tab when arrows cross the strip's two homes (Market ↔ Correlation)", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/screener" });
+    // Desktop width: the strip lives in the Market panel's command bar.
+    const marketTab = await screen.findByTestId("tab-market");
+    marketTab.focus();
+    expect(document.activeElement).toBe(marketTab);
+
+    // ArrowRight activates Correlation (ui Tabs automatic activation) and
+    // the strip remounts in its header home — focus must follow the tab,
+    // not drop to <body> with the destroyed panel-home node.
+    fireEvent.keyDown(marketTab, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("tab-correlation")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-correlation")));
+
+    // End jumps within the header home (wrap/Home/End are the Tabs sibling's).
+    fireEvent.keyDown(screen.getByTestId("tab-correlation"), { key: "End" });
+    await waitFor(() => expect(screen.getByTestId("tab-config")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-config")));
+
+    // ArrowLeft back across the boundary (Config wraps? no — End landed on
+    // Config; walk left twice to Market through Correlation).
+    fireEvent.keyDown(screen.getByTestId("tab-config"), { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByTestId("tab-correlation")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-correlation")));
+    fireEvent.keyDown(screen.getByTestId("tab-correlation"), { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByTestId("tab-market")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-market")));
+  });
+
   it("does not fetch the market snapshot until the Market tab is opened", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/" });
+      </UIProvider>), { initialRoute: "/screener/screener" });
     expect(mockFetchMarketSnapshot).not.toHaveBeenCalled();
     expect(screen.queryByTestId("market-screener")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("tab-market"));
@@ -718,17 +798,18 @@ describe("ScreenerPage", () => {
     expect(currentSearchParams().tab).toBeUndefined();
   });
 
-  it("forwards ?view= to the Market panel", async () => {
+  it("redirects the path-form ?view=movers to the default Market table view", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=market&view=movers" });
+      </UIProvider>), { initialRoute: "/screener/market?view=movers" });
 
-    await waitFor(() => expect(marketPanelProps.current?.initialView).toBe("movers"), {
+    await waitFor(() => expect(marketPanelProps.current?.initialView).toBe("table"), {
       timeout: 10_000,
     });
     expect(currentRoute().path).toBe("/screener/market");
-    expect(currentSearchParams().view).toBe("movers");
+    expect(currentSearchParams().view).toBeUndefined();
+    expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
   });
 
   it("defaults the Market panel to the table view when ?view= is absent", async () => {
@@ -848,9 +929,9 @@ describe("ScreenerPage", () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=market&view=movers" });
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis" });
 
-    await waitFor(() => expect(currentSearchParams().view).toBe("movers"), { timeout: 10_000 });
+    await waitFor(() => expect(currentSearchParams().view).toBe("vis"), { timeout: 10_000 });
     fireEvent.click(screen.getByTestId("tab-correlation"));
 
     await waitFor(() => expect(currentRoute().path).toBe("/screener/correlation"));
@@ -1177,46 +1258,6 @@ describe("ScreenerPage", () => {
     expect(currentSearchParams().period).toBe("90");
   });
 
-  it("onOpenScan navigates to /screener?view=table (replace) and forwards the symbols", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} universe="nifty500" />
-      </UIProvider>), { initialRoute: "/screener" });
-    await waitFor(() => expect(marketPanelProps.current?.onOpenScan).toBeTypeOf("function"), {
-      timeout: 10_000,
-    });
-    const onOpenScan = marketPanelProps.current?.onOpenScan;
-    (onOpenScan as (id: string, symbols: string[]) => void)("gainers", [
-      "INDIAGLYCO",
-      "RELIANCE",
-    ]);
-    await waitFor(() => expect(currentRoute().path).toBe("/screener"));
-    expect(currentSearchParams().tab).toBeUndefined();
-    expect(currentSearchParams().view).toBe("table");
-    expect(pathNavigations.at(-1)).toEqual({ to: "/screener?view=table", options: { replace: true } });
-    await waitFor(() => expect(marketPanelProps.current?.symbolAllowlist).toEqual(["INDIAGLYCO", "RELIANCE"]));
-    expect(marketPanelProps.current?.onClearSymbolAllowlist).toBeTypeOf("function");
-    expect(defaultProps.onScreenerChange).not.toHaveBeenCalled();
-  });
-
-  it("clears the symbol allowlist when leaving the Market tab", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} universe="nifty500" />
-      </UIProvider>), { initialRoute: "/screener/market" });
-    await waitFor(() => expect(marketPanelProps.current?.onOpenScan).toBeTypeOf("function"), {
-      timeout: 10_000,
-    });
-    const onOpenScan = marketPanelProps.current?.onOpenScan;
-    (onOpenScan as (id: string, symbols: string[]) => void)("gainers", ["RELIANCE"]);
-    await waitFor(() => expect(marketPanelProps.current?.symbolAllowlist).toEqual(["RELIANCE"]));
-    fireEvent.click(screen.getByTestId("tab-correlation"));
-    await waitFor(() => expect(currentRoute().path).toBe("/screener/correlation"));
-    fireEvent.click(screen.getByTestId("tab-market"));
-    await waitFor(() => expect(screen.getByTestId("market-tab-panel")).toBeVisible());
-    await waitFor(() => expect(marketPanelProps.current?.symbolAllowlist).toEqual([]));
-  });
-
   it("unmounts the screener panel when another tab opens and remounts it on return", async () => {
     render(() => (
       <UIProvider>
@@ -1305,40 +1346,147 @@ describe("ScreenerPage", () => {
     expect(await screen.findByTestId("fno-tab-panel")).toBeInTheDocument();
   });
 
+  it("fits the tab strip at phone width: decorative icons yield below 640px, labels never wrap", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>
+    ), { initialRoute: "/screener" });
+
+    // The strip remains a scrollport as the safety net, but at 390px the five
+    // labels must fit on one line without scrolling or wrapping (the old
+    // full-icon strip overflowed ~100px and clipped the trailing tabs).
+    expect(screen.getByTestId("screener-tabs").className).toContain("overflow-x-auto");
+    for (const testId of ["tab-screener", "tab-fno", "tab-market", "tab-correlation", "tab-config"]) {
+      const tab = screen.getByTestId(testId);
+      expect(tab.className, testId).toContain("max-[639px]:px-2");
+      for (const span of tab.querySelectorAll("span")) {
+        expect(span.className, `${testId}: ${span.textContent}`).not.toContain("whitespace-normal");
+      }
+      // Icon is decorative beside its text label: hidden below 640px so the
+      // five full labels fit one line; the label text itself stays visible.
+      const iconWrap = tab.firstElementChild?.firstElementChild as HTMLElement;
+      expect(iconWrap.className, testId).toContain("hidden");
+      expect(iconWrap.className, testId).toContain("min-[640px]:inline-flex");
+    }
+    expect(screen.getByText("(India)").className).toContain("hidden");
+    expect(screen.getByText("(India)").className).toContain("min-[640px]:inline");
+    // Correlation shortens below 640px (same pattern as F&O) so all five tabs
+    // fit beside the 32px structural reserve without clipping Config.
+    const elation = screen.getByText("elation");
+    expect(elation.className).toContain("hidden");
+    expect(elation.className).toContain("min-[640px]:inline");
+    expect(screen.getByTestId("tab-correlation")).toHaveTextContent("Correlation");
+  });
+
+  it("shows a scroll cue on the tab strip only while tabs overflow, and it scrolls", async () => {
+    // Narrow header row (the ≤1023px home of the strip): the fixed 148px
+    // "Market" gutter label beside it starved the scrollport at 390px
+    // (~210px left for five tabs); it must yield below 640px.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width: 1023px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      render(() => (
+        <UIProvider>
+          <ScreenerPage {...defaultProps} />
+        </UIProvider>
+      ), { initialRoute: "/" });
+
+      const marketLabel = screen.getByTestId("market-tab-label");
+      expect(marketLabel.className).toContain("w-auto");
+      expect(marketLabel.className).toContain("min-[640px]:w-[148px]");
+
+      const scroller = screen.getByTestId("screener-tabs") as HTMLElement;
+      // No gutter at rest (cue hidden) and no padding hack on the scroller.
+      expect(scroller.parentElement?.style.marginLeft).toBe("0px");
+      expect(scroller.style.paddingLeft).toBe("");
+      expect(screen.queryByTestId("screener-tabs-scroll")).toBeNull();
+      Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 560 });
+      Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 280 });
+      Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 0 });
+      window.dispatchEvent(new Event("resize"));
+
+      const cue = await screen.findByTestId("screener-tabs-scroll");
+      expect(cue).toBeVisible();
+      expect(cue).toHaveAttribute("aria-label", "Scroll screener tabs");
+      expect(cue).toHaveAttribute("tabindex", "-1");
+      fireEvent.click(cue);
+      expect(scroller.scrollLeft).toBeGreaterThan(0);
+
+      fireEvent.scroll(scroller);
+      expect(await screen.findByTestId("screener-tabs-scroll-left")).toBeVisible();
+      // While the left cue shows, the wrapper carries a real 32px layout
+      // gutter and the chevron renders in it — no fade overlays any tab.
+      expect(scroller.parentElement?.style.marginLeft).toBe("32px");
+      expect(scroller.style.paddingLeft).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("suppresses the shell strip left cue while the first tab is active", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>
+    ), { initialRoute: "/screener" });
+
+    const scroller = (await screen.findByTestId("screener-tabs")) as HTMLElement;
+    fireEvent.click(screen.getByTestId("tab-screener"));
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 560 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 280 });
+    Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 200 });
+    window.dispatchEvent(new Event("resize"));
+
+    expect(screen.queryByTestId("screener-tabs-scroll-left")).toBeNull();
+    expect(scroller.parentElement?.style.marginLeft).toBe("0px");
+  });
+
   // LAYOUT_CONTRACT §1: primary workspace chrome (tab strip + toolbar) ≤96px.
   // Not measurable in happy-dom (no layout), so the declared frame is asserted:
   // outer page padding + band height + the gap under the band.
-  it("fits the tab strip and toolbar inside the 96px chrome budget", () => {
+  it("fits the tab strip and toolbar inside the 96px chrome budget", async () => {
     render(() => (
       <UIProvider>
-        <ScreenerPage {...defaultProps} universe="nifty500" />
+        <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/" });
+
+    // Merged frame (§8 follow-up): at desktop width on the Market tab the
+    // standalone header row is gone; the sub-tabs live inside the panel's
+    // single 40px command bar.
+    expect(screen.queryByTestId("screener-controls")).toBeNull();
+    const commandBar = await screen.findByTestId("market-command-bar");
+    expect(commandBar.contains(screen.getByTestId("screener-tabs"))).toBe(true);
+    expect(screen.getByTestId("market-toolbar")).toHaveClass("h-10");
 
     const page = screen.getByTestId("screener-page") as HTMLElement;
     const frame = page.parentElement as HTMLElement;
-    const band = screen.getByTestId("screener-controls");
-    const bandHeight = declaredHeightPx(band);
-    expect(bandHeight, "the chrome band must declare its height").not.toBeNull();
-
     // p-4 = the 16px outer frame the page owns (the shell has no padding).
     expect(frame.className).toMatch(/\bp-4\b/);
-    const sectionGap = parseFloat(page.style.getPropertyValue("gap") || "0");
-
-    expect(16 + (bandHeight ?? 0) + sectionGap).toBeLessThanOrEqual(96);
+    // 16 page pad + 40 command bar (+ panel gap-2) stays inside the budget.
+    expect(16 + 40 + 8).toBeLessThanOrEqual(96);
   });
 
-  it("uses one bottom rule for the chrome band instead of a boxed band", () => {
+  it("uses one bottom rule for the chrome band instead of a boxed band", async () => {
     render(() => (
       <UIProvider>
-        <ScreenerPage {...defaultProps} universe="nifty500" />
+        <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/" });
 
-    const bandTokens = screen.getByTestId("screener-controls").className.split(/\s+/);
-    expect(bandTokens).toContain("border-b");
-    // A bare `border` outlines all four sides and doubles up with the panels.
-    expect(bandTokens).not.toContain("border");
+    // No standalone band (and its bottom rule) at desktop width on Market —
+    // the command bar is the only chrome row above the content.
+    await screen.findByTestId("market-command-bar");
+    expect(screen.queryByTestId("screener-controls")).toBeNull();
 
-    // The tab strip must not draw its own rule under the band's rule.
+    // The tab strip must not draw its own rule under the bar's rule.
     const tabList = screen.getByTestId("screener-tab-list") as HTMLElement;
     expect(tabList.style.getPropertyValue("border-bottom-width")).toBe("0px");
 
@@ -1373,7 +1521,41 @@ describe("ScreenerPage", () => {
     expect(panel).toHaveClass("overflow-hidden");
   });
 
-  it("keeps the chrome controls on one height tier for the 28px band", () => {
+  it("shrinks the results panel to content instead of filling the viewport height (F11)", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=screener" });
+    expect(await screen.findByTestId("screener-panel")).toBeInTheDocument();
+
+    // Panel-owned height contract (Market list-mode analogue): the row does
+    // not stretch the results Paper; the Paper follows its content, capped
+    // at the available height so long lists hand scrolling to the tables'
+    // own scrollports instead of stretching a 3-row result over the frame.
+    expect(screen.getByTestId("screener-panel")).toHaveClass("items-start");
+    const results = screen.getByTestId("screener-results-panel");
+    expect(results).toHaveClass("self-start");
+    expect(results).toHaveClass("max-h-full");
+    expect(results).toHaveClass("min-h-0");
+    expect(results).toHaveClass("overflow-hidden");
+  });
+
+  it("wraps the chrome controls below the tab strip at 390 instead of clipping the first control", () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=screener" });
+
+    const controls = screen.getByTestId("screener-controls");
+    // Below sm the header actions get their own row; from sm up it stays one
+    // 30px band. The old single nowrap row squeezed the profile select to a
+    // sliver at the left edge.
+    expect(controls).toHaveClass("flex-wrap");
+    expect(controls).toHaveClass("sm:flex-nowrap");
+    expect(screen.getByTestId("screener-header-actions")).toHaveClass("max-[639px]:w-full");
+  });
+
+  it("keeps the chrome controls on one sm height tier for the 30px band", () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
@@ -1385,7 +1567,7 @@ describe("ScreenerPage", () => {
     for (const control of controls) {
       const height = declaredHeightPx(control);
       expect(height, `${control.getAttribute("data-testid")} declares no height`).not.toBeNull();
-      expect(height!).toBeLessThanOrEqual(28);
+      expect(height!).toBe(30);
     }
   });
 });

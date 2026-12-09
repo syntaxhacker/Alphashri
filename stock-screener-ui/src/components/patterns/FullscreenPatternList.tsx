@@ -3,9 +3,9 @@ import { Box, Text, ToolbarRow, UnstyledButton } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { formatChartTimestamp } from "./datetime";
+import { formatScore, patternAgeLabel } from "./patternFormat";
 
-/** Identity for a fullscreen pattern hit (mirrors the page's hitIdentity). */
+/** Canonical identity for a fullscreen pattern hit (re-exported as `fullscreenHitIdentity` by patternsFullscreen). */
 export function fullscreenHitKey(hit: PatternHitDTO): string {
   return `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`;
 }
@@ -21,8 +21,10 @@ export function sortHitsNewest<T extends Pick<PatternHitDTO, "end_date" | "bars_
     const endA = a.end_date ?? "";
     const endB = b.end_date ?? "";
     if (endA !== endB) return endB < endA ? -1 : 1;
-    if (a.bars_ago !== b.bars_ago) return a.bars_ago - b.bars_ago;
-    return (b.confidence ?? 0) - (a.confidence ?? 0);
+    const barsA = a.bars_ago ?? Number.POSITIVE_INFINITY;
+    const barsB = b.bars_ago ?? Number.POSITIVE_INFINITY;
+    if (barsA !== barsB) return barsA - barsB;
+    return (b.confidence ?? Number.NEGATIVE_INFINITY) - (a.confidence ?? Number.NEGATIVE_INFINITY);
   });
 }
 
@@ -58,6 +60,8 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
           {(hit, i) => {
             const key = () => fullscreenHitKey(hit);
             const active = () => props.activeKey != null && key() === props.activeKey;
+            // Confidence policy: `formatScore` (one decimal), `%` appended here.
+            const score = () => formatScore(hit.confidence);
             return (
               <UnstyledButton
                 onClick={() => props.onSelect(hit)}
@@ -69,17 +73,25 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
                 }`}
               >
                 <ToolbarRow justify="space-between" gap={4}>
-                  <Text size="xs" fw={600} truncate style={{ flex: 1, "min-width": 0 }} lh={1.15}>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    truncate
+                    title={hit.pattern_name}
+                    className="min-w-0"
+                    style={{ flex: 1, "min-width": 0 }}
+                    lh={1.15}
+                  >
                     {hit.pattern_name}
                   </Text>
                   <StatusBadge status={hit.status} display={displayStatusForHit(hit)} />
                 </ToolbarRow>
                 <ToolbarRow justify="space-between" gap={4}>
                   <Text size="xs" c="dimmed" truncate lh={1.15}>
-                    {`${formatChartTimestamp(hit.end_date)} · ${hit.bars_ago} bar${hit.bars_ago === 1 ? "" : "s"} ago`}
+                    {patternAgeLabel(hit)}
                   </Text>
                   <Text size="xs" c="dimmed" lh={1.15}>
-                    {`${Math.round(hit.confidence)}%`}
+                    {score() === "—" ? "—" : `${score()}%`}
                   </Text>
                 </ToolbarRow>
               </UnstyledButton>

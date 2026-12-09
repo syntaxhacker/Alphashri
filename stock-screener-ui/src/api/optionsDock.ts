@@ -11,11 +11,15 @@
  */
 
 import { fetchWithAuth } from "../state/auth";
-import { ApiError, retryAfterMsOf, type ApiErrorKind } from "./apiError";
-import { API_BASE } from "./config";
+import {
+  ApiError,
+  humanMessageForApiCode,
+  retryAfterMsOf,
+  type ApiErrorKind,
+} from "./apiError";
+import { API_ENDPOINTS } from "./config";
 import { finiteNumber } from "./wireParse";
 
-const OPTIONS_BASE = `${API_BASE}/api/options`;
 
 /** One retry at most, and only for a failure that can plausibly succeed again. */
 const RETRY_DELAY_MS = 250;
@@ -44,7 +48,7 @@ export interface UnderlyingInfo {
 
 export type DockErrorKind = Extract<
   ApiErrorKind,
-  "not_fno" | "auth" | "rate_limited" | "upstream" | "network" | "timeout"
+  "not_fno" | "auth" | "rate_limited" | "upstream" | "network" | "timeout" | "credential_missing"
 >;
 
 /** Kept as a named export for existing panels; now a shared-contract subclass. */
@@ -56,8 +60,9 @@ export class OptionDockError extends ApiError {
     message: string,
     status: number | null = null,
     retryAfterMs: number | null = null,
+    code: string | null = null,
   ) {
-    super(message, status, retryAfterMs, kind);
+    super(message, status, retryAfterMs, kind, code);
     this.name = "OptionDockError";
   }
 }
@@ -393,20 +398,24 @@ function isAbort(error: unknown): boolean {
 
 async function toDockError(response: Response, fallback: string): Promise<OptionDockError> {
   const { code, detail } = await readDetail(response);
-  const message = detail || fallback;
+  const message = humanMessageForApiCode(code || null, detail, response.status, fallback);
   if (response.status === 401) {
-    return new OptionDockError("auth", "Reconnect Upstox in Settings", 401);
+    return new OptionDockError("auth", "Reconnect Upstox in Settings", 401, null, code || null);
   }
-  if (response.status === 404 && (code === "not_fno" || /not_fno/i.test(message))) {
-    return new OptionDockError("not_fno", message || "No listed options", 404);
+  // A missing server token cannot be fixed by retrying or reconnecting a broker.
+  if (code === "upstox_credential_missing") {
+    return new OptionDockError("credential_missing", message, response.status, null, code);
+  }
+  if (response.status === 404 && (code === "not_fno" || /not_fno|unknown underlying/i.test(detail))) {
+    return new OptionDockError("not_fno", message, 404, null, code || "not_fno");
   }
   if (response.status === 429) {
-    return new OptionDockError("rate_limited", message || "Rate limited", 429, retryAfterMsOf(response));
+    return new OptionDockError("rate_limited", detail || "Rate limited", 429, retryAfterMsOf(response), code || null);
   }
   if (response.status === 404) {
-    return new OptionDockError("not_fno", message || "No listed options", 404);
+    return new OptionDockError("not_fno", message || "No listed options", 404, null, code || null);
   }
-  return new OptionDockError("upstream", message || fallback, response.status);
+  return new OptionDockError("upstream", message, response.status, null, code || null);
 }
 
 function isRetryable(error: OptionDockError): boolean {
@@ -499,7 +508,7 @@ export async function fetchUnderlying(
   signal?: AbortSignal,
 ): Promise<UnderlyingInfo | null> {
   const body = await requestJson<RawUnderlyingResponse>(
-    `${OPTIONS_BASE}/underlying/${encodeURIComponent(symbol)}`,
+    `${API_ENDPOINTS.OPTIONS}/underlying/${encodeURIComponent(symbol)}`,
     signal,
     "Could not load the option listing",
   );
@@ -510,10 +519,12 @@ export async function fetchChain(
   symbol: string,
   expiry: string,
   signal?: AbortSignal,
+  options?: { refresh?: boolean },
 ): Promise<OptionDockChain | null> {
-  const query = `expiry=${encodeURIComponent(expiry)}`;
+  const refresh = options?.refresh ? "&refresh=1" : "";
+  const query = `expiry=${encodeURIComponent(expiry)}${refresh}`;
   const body = await requestJson<RawChainResponse>(
-    `${OPTIONS_BASE}/chain/${encodeURIComponent(symbol)}?${query}`,
+    `${API_ENDPOINTS.OPTIONS}/chain/${encodeURIComponent(symbol)}?${query}`,
     signal,
     "Could not load the option chain",
   );

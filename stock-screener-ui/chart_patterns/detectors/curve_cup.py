@@ -80,6 +80,11 @@ def detect_curve_bearish(df: pd.DataFrame, ctx: dict | None = None) -> list:
     if r2 < 0.55:
         return []
     peak = float(fitted.max())
+    # A dome needs both edges below the peak. With near-zero curvature a
+    # monotonic move fits as a quadratic whose maximum sits on an edge; that
+    # is a trend, not a rounded top (and its "depth" would be the whole move).
+    if fitted[0] >= peak - 1e-9 or fitted[-1] >= peak - 1e-9:
+        return []
     neckline = float(min(fitted[0], fitted[-1]))
     depth = peak - neckline
     atr_val = F.atr_value(df)

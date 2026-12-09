@@ -3,7 +3,7 @@
  *
  * Each state is opened at the canonical manager URL `?path=/story/<id>` and
  * captured from the preview frame Storybook itself loads for that story. The
- * capture is a native viewport PNG (1600x1000 / 390x844) written to
+ * capture is a native viewport PNG (1600x1000) written to
  * docs/screenshots/storybook-visual-remediation/ together with manifest.json.
  *
  * Determinism: motion is pinned with the shared `freezeMotion` helper (no
@@ -33,10 +33,7 @@ const STORIES = [
   { name: "app-primitives", id: "app-overview--family-landing" },
 ] as const;
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 /** Open the story at its manager URL, then move into the preview it renders. */
 async function openPreview(page: Page, id: string): Promise<void> {

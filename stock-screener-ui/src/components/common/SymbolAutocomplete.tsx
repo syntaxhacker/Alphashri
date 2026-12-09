@@ -340,11 +340,13 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
       <div
         ref={(el) => (listEl = el)}
         role="listbox"
+        data-testid={local.testid ? `${local.testid}-list` : "symbol-autocomplete-list"}
         data-part="symbol-autocomplete-list"
         style={menuStyle()}
       >
         <For each={options()}>{(option, index) => (
           <div
+            data-testid={`${local.testid ?? "symbol-autocomplete"}-option-${labelOf(option).toUpperCase().replace(/[^A-Z0-9]+/g, "-")}`}
             role="option"
             aria-selected={highlightedIndex() === index()}
             style={{
