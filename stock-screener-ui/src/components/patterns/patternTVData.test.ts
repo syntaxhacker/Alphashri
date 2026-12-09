@@ -13,7 +13,7 @@ import {
   srZoneLabel,
   toTVTime,
 } from "./patternTVData";
-import { TZ_US, toEpochSeconds } from "@/utils/chart/time";
+import { TZ_US } from "@/utils/chart/time";
 import { INDICATOR_SERIES_META } from "./patternIndicatorData";
 import { makeIRCONHit } from "./patternTestFixtures";
 
@@ -550,13 +550,14 @@ describe("buildPatternTVData indicator overlays", () => {
       },
     ]);
 
+    // Zones keep the backend end (last touch); never stretched to the last candle.
     expect(out.zones).toEqual([
       {
         kind: "support",
         top: 101,
         bottom: 99,
         start: toTVTime("2026-04-02"),
-        end: toTVTime("2026-04-05"),
+        end: toTVTime("2026-04-04"),
         touches: 3,
         score: 0.72,
         color: POSITIVE,
@@ -567,7 +568,7 @@ describe("buildPatternTVData indicator overlays", () => {
         top: 120,
         bottom: 110,
         start: toTVTime("2026-04-01"),
-        end: toTVTime("2026-04-05"),
+        end: toTVTime("2026-04-03"),
         touches: 2,
         score: 0.55,
         color: NEGATIVE,
@@ -725,8 +726,6 @@ describe("buildPatternTVData indicator overlays", () => {
   });
 });
 
-const LAST_CANDLE_TIME = toTVTime("2026-04-05");
-
 function srZone(overrides: Partial<SRZone> = {}): SRZone {
   return {
     kind: "support",
@@ -753,7 +752,7 @@ describe("buildPatternTVData zone display selection", () => {
         top: 102,
         bottom: 99,
         start: toTVTime("2026-04-02"),
-        end: LAST_CANDLE_TIME,
+        end: toTVTime("2026-04-04"),
         touches: 3,
         score: 0.5,
         bars_since_touch: 42,
@@ -763,7 +762,7 @@ describe("buildPatternTVData zone display selection", () => {
     ]);
   });
 
-  it("keeps one support and one resistance, picks the higher score, and ends both at the last candle", () => {
+  it("keeps one support and one resistance, picks the higher score, and keeps each backend end", () => {
     // Zones arrive score-descending per side; a lower-ranked same-kind zone must not draw.
     const out = buildPatternTVData({
       candles: CANDLES,
@@ -805,7 +804,7 @@ describe("buildPatternTVData zone display selection", () => {
         top: 102,
         bottom: 99,
         start: toTVTime("2026-04-02"),
-        end: LAST_CANDLE_TIME,
+        end: toTVTime("2026-04-04"),
         touches: 3,
         score: 0.8,
         color: POSITIVE,
@@ -816,7 +815,7 @@ describe("buildPatternTVData zone display selection", () => {
         top: 130,
         bottom: 128,
         start: toTVTime("2026-04-01"),
-        end: LAST_CANDLE_TIME,
+        end: toTVTime("2026-04-02"),
         touches: 4,
         score: 0.9,
         color: NEGATIVE,
@@ -848,7 +847,7 @@ describe("buildPatternTVData zone display selection", () => {
         top: 106,
         bottom: 104,
         start: toTVTime("2026-04-01"),
-        end: LAST_CANDLE_TIME,
+        end: toTVTime("2026-04-02"),
         touches: 4,
         score: 0.6,
         color: WARNING,
@@ -879,7 +878,7 @@ describe("buildPatternTVData zone display selection", () => {
     expect(out.zones).toHaveLength(1);
   });
 
-  it("ends the band on a partial last candle while keeping its first-touch start", () => {
+  it("keeps the backend end on a partial last candle while keeping its first-touch start", () => {
     const last = CANDLES[CANDLES.length - 1]!;
     const out = buildPatternTVData({
       candles: [...CANDLES.slice(0, -1), { ...last, is_partial: true }],
@@ -889,6 +888,6 @@ describe("buildPatternTVData zone display selection", () => {
 
     expect(out.zones).toHaveLength(1);
     expect(out.zones[0]?.start).toBe(toTVTime("2026-04-02"));
-    expect(out.zones[0]?.end).toBe(toEpochSeconds(last.t));
+    expect(out.zones[0]?.end).toBe(toTVTime("2026-04-03"));
   });
 });
