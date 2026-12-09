@@ -447,6 +447,52 @@ class TestFreshnessGuard:
         assert entry["session"] == "2026-12-07"
         assert entry["session_source"] == "intraday_agg"
 
+    def test_intraday_tape_recovers_when_historical_tape_lags(
+        self, monkeypatch, compute_only_env
+    ):
+        tape_calls = []
+
+        def fake_tape(*args, **kwargs):
+            tape_calls.append(kwargs)
+            index = pd.date_range("2026-12-07T03:45:00Z", periods=375, freq="min")
+            x = pd.Series(range(375), dtype=float).to_numpy()
+            close = 200.0 + x
+            return pd.DataFrame(
+                {
+                    "open": close - 0.2,
+                    "high": close + 1.0,
+                    "low": close - 1.0,
+                    "close": close,
+                    "volume": 10.0 + x,
+                },
+                index=index,
+            )
+
+        class _TapeAPI:
+            auth_handler = SimpleNamespace(access_token=None)
+            fetch_intraday_data_v3 = staticmethod(fake_tape)
+
+        monkeypatch.setattr(
+            sys.modules[UPSTOX_MODULE], "UpstoxAPI", lambda *a, **k: _TapeAPI()
+        )
+        summary, payload, calls = self._run_frames(
+            monkeypatch,
+            compute_only_env,
+            [_daily_frame_ending("2026-12-04")],
+            date(2026, 12, 7),
+        )
+
+        assert (summary["ok"], summary["failed"]) == (1, 0)
+        # Historical x2 + tail + gateway splice via the feed; the intraday
+        # tape fetch is the separate last resort.
+        assert len(calls) == 4
+        assert len(tape_calls) == 1
+        assert summary["by_source"] == {"intraday_agg": 1}
+        entry = payload["symbols"]["AAA"]
+        assert entry["session"] == "2026-12-07"
+        assert entry["session_source"] == "intraday_agg"
+        assert entry["close"] == 200.0 + 374
+
 
 class _FreshRange:
     symbol = "AAA"
