@@ -2,21 +2,21 @@
   "feature": "chart-tooltips-dark",
   "route": "/sector",
   "routeLabel": "Frames span the /agri, /paper, /options, /sector and /screener routes; /sector is the index route for this evidence set.",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "chart-tooltip-agri-band-light-1600.png": "eb15f684c2111e5d75e38ded61ba057d252f54f0fa243e5147985abb0078bb8f",
+    "chart-tooltip-agri-band-light-1600.png": "04e8ee836a4d3ed4b98cd58459e2f54004a4628be51dfabe9be1ead4c0638407",
     "chart-tooltip-agri-band-light-390.png": "598da4752690498bae4201bfeda65d11ebc73e509251da6bff1748dfe3db0b17",
     "chart-tooltip-paper-equity-1600.png": "9ad85ac17f488f1b84fa91518d80fc00720de35808980d2d68b7c7a3578f2759",
     "chart-tooltip-paper-equity-390.png": "6d1b1ce789dd8116b2ef43ad02ce72ce6eefdea9650b921d6f8bb521f7ebae2d",
-    "chart-tooltip-options-iv-skew-light-1600.png": "3293c16e0349f87f75fd86115bdfa585f13a7585f879efa97f4dddbc71c8a71d",
+    "chart-tooltip-options-iv-skew-light-1600.png": "f4ab34e299c588ce372d2e0bc3f6dcfe87f4f345c69d612204d1a9731864e6e7",
     "chart-tooltip-options-iv-skew-light-390.png": "19ee10d76fc13b7e7f1efb4367e453dbc36a327a50973e920c522719ca60d0e8",
-    "chart-tooltip-sector-treemap-light-1600.png": "63b395ff1b510393305f0207b1bc4d75e9e19dda435813aa5a407a3f0f74d9a8",
+    "chart-tooltip-sector-treemap-light-1600.png": "b419e7e7b55bbefef0cc75c4f6da648e1e2001e96dc54080072bc6f4c25459d7",
     "chart-tooltip-sector-treemap-light-390.png": "afbd6545124cfe04d11a1d6514911aaab33e18a27af1ed5cac5189f0c08e5643",
-    "chart-tooltip-correlation-1600.png": "784d6355c2611fb93cbde4a9658216deabfa15cbee7424c15ceb4f0497e8a676",
+    "chart-tooltip-correlation-1600.png": "a1019c461e30edb2fe67fbe99c9c239b0f2518add88722cbce633beb25388afe",
     "chart-tooltip-correlation-390.png": "5080b120633ab14d86ded831605ddb026c435d84089c053ae225025a0df04dc4"
   },
   "states": [
