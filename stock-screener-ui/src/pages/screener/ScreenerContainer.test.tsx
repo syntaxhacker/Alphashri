@@ -41,7 +41,7 @@ vi.mock("../../components/screener/ScreenerPage", () => ({
 }));
 
 function makeScreenerState(overrides: Record<string, any> = {}) {
-  return {
+  const state = {
     approachingStocks: [],
     touchedStocks: [],
     screenerOptions: [
@@ -65,6 +65,18 @@ function makeScreenerState(overrides: Record<string, any> = {}) {
     onSymbolHover: vi.fn(),
     ...overrides,
   };
+  // Mirror the real hook's statusLabel getter (container now derives status
+  // there); assertions on the resulting string are unchanged.
+  Object.defineProperty(state, "statusLabel", {
+    enumerable: true,
+    get() {
+      const total = state.approachingStocks.length + state.touchedStocks.length;
+      return state.isLoading && total === 0
+        ? "Loading..."
+        : `${total} stocks${state.isLoading ? " • Updating..." : ""}`;
+    },
+  });
+  return state;
 }
 
 describe("ScreenerContainer", () => {

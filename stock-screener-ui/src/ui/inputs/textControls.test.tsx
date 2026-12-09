@@ -22,7 +22,7 @@ describe("TextInput — the shared text look", () => {
     const style = styleOf(screen.getByTestId("ti"));
     expect(px(style, "height")).toBe(34);
     expect(style).toContain("border-radius: 6px");
-    expect(style).toContain("border-color: var(--color-fin-border)");
+    expect(style).toContain("border-color: var(--color-fin-border-control)");
     expect(px(style, "font-size")).toBe(13);
     expect(style).toContain("padding: 9px 10px");
   });

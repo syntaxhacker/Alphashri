@@ -3,6 +3,8 @@ import logging
 import os
 import threading
 from datetime import datetime
+
+from config import IST
 from typing import Dict
 
 from api.news.news_ws import news_ws_manager, sector_ws_manager
@@ -121,7 +123,7 @@ async def sector_poller_task():
                         "type": "sector_update",
                         "market": market,
                         "data": _sanitize_for_json(data.model_dump()),
-                        "timestamp": datetime.now().isoformat()
+                        "timestamp": datetime.now(IST).isoformat()
                     })
                 except Exception as e:
                     print(f"⚠️ Error polling sector data for {market}: {e}")

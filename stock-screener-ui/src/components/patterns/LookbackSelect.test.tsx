@@ -23,7 +23,7 @@ describe("LookbackSelect", () => {
     }
   });
 
-  test("keeps a full-width BARS control on a phone", () => {
+  test("keeps a readable BARS control on a phone", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("max-width"),
       addEventListener: vi.fn(),
@@ -32,7 +32,7 @@ describe("LookbackSelect", () => {
     try {
       render(() => <LookbackSelect value={null} onChange={vi.fn()} />);
       const root = screen.getByTestId("patterns-lookback-select");
-      expect(root.getAttribute("style")).toContain("128px");
+      expect(root.getAttribute("style")).toContain("108px");
       expect(within(root).getByRole("combobox")).toHaveAttribute("aria-label", "Bars history");
     } finally {
       vi.unstubAllGlobals();

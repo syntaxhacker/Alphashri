@@ -1,4 +1,4 @@
-import { API_BASE } from "./config";
+import { API_ENDPOINTS } from "./config";
 import { jsonOrThrow } from "./utils/request";
 
 export type PremiumVerdict = "CHEAP" | "FAIR" | "EXPENSIVE" | "UNKNOWN";
@@ -28,9 +28,10 @@ export interface PremiumTrackerResponse {
   cached: boolean;
 }
 
-const PREMIUM_API_BASE = `${API_BASE}/api/options`;
+
 
 export async function fetchPremiumTracker(signal?: AbortSignal): Promise<PremiumTrackerResponse> {
-  const response = await fetch(`${PREMIUM_API_BASE}/premium-tracker`, { signal });
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
+  const response = await fetch(`${API_ENDPOINTS.OPTIONS}/premium-tracker`, { signal });
   return jsonOrThrow<PremiumTrackerResponse>(response, "Failed to fetch premium snapshot");
 }

@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setupSectorTest, gotoSector } from "./helpers/sectorHelpers";
 import { navigateToSectorViaSidebar } from "./helpers/flowsB";
-import { apiRoute } from "../mocks/routeHelper";
+import { apiRoute, json } from "../mocks/routeHelper";
 
 const SECTION_IDS = ["overview", "rotation", "correlation", "history"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
@@ -670,10 +670,6 @@ const REAL_VARIANT_URL: Partial<Record<EvidenceStateId, string>> = {
   "history-lab": "/sector?hview=lab#history",
   "rotation-themes-empty": "/sector?kind=theme&period=3M#rotation",
 };
-
-function json(body: unknown) {
-  return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
-}
 
 const SECTION_API_PATH: Record<SectionId, string> = {
   overview: "/api/sector",

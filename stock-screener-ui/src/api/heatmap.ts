@@ -48,6 +48,7 @@ export async function fetchHeatmapData(
   params.set("limit", limit.toString());
 
   const url = `${HEATMAP_API_BASE}/pe?${params}`;
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
   const response = await fetch(url, { signal });
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: "Failed to fetch heatmap data" }));
@@ -57,6 +58,7 @@ export async function fetchHeatmapData(
 }
 
 export async function fetchHeatmapSectors(signal?: AbortSignal): Promise<SectorsResponse> {
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
   const response = await fetch(`${HEATMAP_API_BASE}/sectors`, { signal });
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: "Failed to fetch sectors" }));
@@ -66,6 +68,7 @@ export async function fetchHeatmapSectors(signal?: AbortSignal): Promise<Sectors
 }
 
 export async function refreshHeatmapCache(signal?: AbortSignal): Promise<{ status: string; count: number }> {
+  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
   const response = await fetch(`${HEATMAP_API_BASE}/refresh`, { method: "POST", signal });
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: "Failed to refresh cache" }));

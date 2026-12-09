@@ -3,8 +3,11 @@ import { withAlpha } from "@/utils/color";
 import { compositeOver, pickTextColor } from "@/utils/contrast";
 import { formatSectorPercentage as formatPercentage } from "../sectorUtils";
 import type { RotationPeriod, RotationRow } from "@/types/rotation";
+import { returnRamp } from "../history/visuals/chartPalette";
 
-export const ROTATION_PERIODS: RotationPeriod[] = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"];
+// Canonical period list lives in types/rotation (audit #10); re-exported
+// here so existing `from "./returnVisuals"` importers keep working.
+export { ROTATION_PERIODS } from "@/types/rotation";
 
 /** A missing or non-finite return must sort last, never read as a flat 0. */
 export function finiteReturn(value: number | null | undefined): number | null {
@@ -23,8 +26,17 @@ const HEAT_MAX_TINT = 0.24;
 export function returnHeat(value: number | null | undefined): ReturnHeat {
   const safe = finiteReturn(value);
   if (safe === null) return { fill: "transparent", ink: TEXT_MUTED };
-  const intensity = Math.min(Math.abs(safe) / HEAT_SCALE, 1) * HEAT_MAX_TINT;
-  const tint = safe >= 0 ? POSITIVE : NEGATIVE;
+  // Zero keeps the former positive-tint-at-alpha-0 presentation.
+  if (safe === 0) {
+    return {
+      fill: withAlpha(POSITIVE, 0),
+      ink: pickTextColor(compositeOver(POSITIVE, SURFACE, 0)),
+    };
+  }
+  const ramp = returnRamp(safe, HEAT_SCALE);
+  // finiteReturn guarantees finite non-zero here, so ramp is non-null.
+  const intensity = ramp!.t * HEAT_MAX_TINT;
+  const tint = ramp!.negative ? NEGATIVE : POSITIVE;
   return {
     fill: withAlpha(tint, intensity),
     ink: pickTextColor(compositeOver(tint, SURFACE, intensity)),

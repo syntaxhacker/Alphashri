@@ -56,6 +56,11 @@ export function statusLabel(status: string | null | undefined): string {
   return STATUS_LABELS[key] ?? (key ? key.charAt(0).toUpperCase() + key.slice(1) : "Unknown");
 }
 
+/** Display-status labels arrive UPPERCASE ("ARMED"); sentence-case them for pills. */
+export function titleCase(label: string): string {
+  return label.charAt(0) + label.slice(1).toLowerCase();
+}
+
 export function statusBadgeTone(status: string | null | undefined): BadgeTone {
   return STATUS_BADGE_TONE[String(status ?? "").toLowerCase()] ?? "default";
 }
@@ -73,13 +78,18 @@ export function qualityBadgeTone(quality: string | null | undefined): BadgeTone 
  * catalogue label; missing/unknown quality prints "—" — never "Unknown" and
  * never a capitalised raw value that looks like a tier.
  */
+export function qualityInfo(
+  quality: string | null | undefined,
+): (typeof QUALITY_INFO)[keyof typeof QUALITY_INFO] | undefined {
+  const key = String(quality ?? "").toLowerCase();
+  return QUALITY_INFO[key as keyof typeof QUALITY_INFO];
+}
+
 export function qualityLabel(
   quality: string | null | undefined,
   fallback = "—",
 ): string {
-  const key = String(quality ?? "").toLowerCase();
-  const info = QUALITY_INFO[key as keyof typeof QUALITY_INFO];
-  return info ? info.label : fallback;
+  return qualityInfo(quality)?.label ?? fallback;
 }
 
 export function changeChartColor(value: number | null | undefined): string {

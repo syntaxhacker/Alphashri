@@ -23,6 +23,42 @@ function useTimelineContext() {
   return useContext(TimelineContext);
 }
 
+/**
+ * Tailwind only emits classes it can find as complete strings in source. The
+ * old `bg-${tone()}` interpolation produced a class that never existed in the
+ * stylesheet, so every bullet silently fell back to no fill. Map the tone to
+ * literal class names instead.
+ */
+const TONE_BG: Record<string, string> = {
+  "fin-primary": "bg-fin-primary",
+  "fin-positive": "bg-fin-positive",
+  "fin-negative": "bg-fin-negative",
+  "fin-warning": "bg-fin-warning",
+  "fin-info": "bg-fin-info",
+  "fin-text-muted": "bg-fin-text-muted",
+};
+const TONE_TEXT: Record<string, string> = {
+  "fin-primary": "text-fin-primary",
+  "fin-positive": "text-fin-positive",
+  "fin-negative": "text-fin-negative",
+  "fin-warning": "text-fin-warning",
+  "fin-info": "text-fin-info",
+  "fin-text-muted": "text-fin-text-muted",
+};
+const TONE_BORDER: Record<string, string> = {
+  "fin-primary": "border-fin-primary",
+  "fin-positive": "border-fin-positive",
+  "fin-negative": "border-fin-negative",
+  "fin-warning": "border-fin-warning",
+  "fin-info": "border-fin-info",
+  "fin-text-muted": "border-fin-text-muted",
+};
+const LINE_VARIANT: Record<string, string> = {
+  solid: "",
+  dashed: "border-l-dashed",
+  dotted: "border-l-dotted",
+};
+
 function toneColor(c?: string): string {
   switch (c) {
     case "success": return "fin-positive";
@@ -66,6 +102,8 @@ export function Timeline(props: UITimelineProps) {
   const cls = cn(
     "ui-timeline",
     "relative flex flex-col",
+    // The last item must not draw a rail into nothing.
+    "[&>li:last-child_.ui-timeline-line]:hidden",
     known.align === "right" ? "items-end" : "items-start",
     known.className,
   );
@@ -104,33 +142,29 @@ export function TimelineItem(props: UITimelineItemProps) {
   const lineW = createMemo(() => ctx.lineWidth() ?? 2);
   const tone = createMemo(() => toneColor((known.color as string) ?? (ctx.color() as string)));
   const isRight = createMemo(() => ctx.align() === "right");
-  const size = createMemo(() => (typeof bs() === "number" ? `${bs()}px` : String(bs() ?? 16)));
-  const borderStyle = createMemo(() => {
-    const lv = known.lineVariant;
-    return lv === "dashed" ? "dashed" : lv === "dotted" ? "dotted" : "solid";
-  });
+  const size = createMemo(() => (typeof bs() === "number" ? `${bs()}px` : String(bs() ?? "16px")));
+  const dashed = createMemo(() => known.lineVariant === "dashed" || known.lineVariant === "dotted");
 
   const bulletCls = createMemo(() =>
     cn(
       "ui-timeline-bullet",
       "flex shrink-0 items-center justify-center rounded-full font-mono text-ui-micro",
-      known.bullet ? `bg-fin-surface border-2 border-${tone()} text-${tone()}` : `bg-${tone()} text-white`,
-      `w-[${size()}] h-[${size()}]`,
+      known.bullet
+        ? cn("bg-fin-surface border-2", TONE_BORDER[tone()], TONE_TEXT[tone()])
+        : cn(TONE_BG[tone()], "text-fin-bg"),
     ),
   );
   const lineCls = createMemo(() =>
     cn(
       "ui-timeline-line",
       "shrink-0 mt-1",
-      borderStyle() === "solid" || !known.lineVariant
-        ? `w-[${lineW()}px] bg-fin-border`
-        : `w-[${lineW()}px] border-l-[${lineW()}px] border-l-${borderStyle()} border-l-fin-border bg-transparent`,
+      dashed() ? cn("border-l bg-transparent", LINE_VARIANT[known.lineVariant ?? "solid"]) : "bg-fin-border",
     ),
   );
   const itemCls = createMemo(() =>
     cn(
       "ui-timeline-item",
-      "flex gap-3 relative min-h-[56px]",
+      "flex gap-2.5 relative min-h-[40px]",
       isRight() ? "flex-row-reverse text-right" : "flex-row text-left",
       known.className,
     ),
@@ -140,19 +174,30 @@ export function TimelineItem(props: UITimelineItemProps) {
     <li
       id={known.id}
       className={itemCls()}
+      data-active={known.active ? "true" : undefined}
       style={known.style as Record<string, string | undefined>}
       data-testid={known["data-testid"]}
       {...(rest as Record<string, unknown>)}
     >
       <div className="flex flex-col items-center" style={{ width: size() }}>
-        <div className={bulletCls()}>{known.bullet}</div>
-        <div className={lineCls()} />
+        <div className={bulletCls()} style={{ width: size(), height: size() }}>
+          {known.bullet}
+        </div>
+        <div
+          className={lineCls()}
+          style={{
+            width: dashed() ? "0px" : `${lineW()}px`,
+            "border-left-width": dashed() ? `${lineW()}px` : undefined,
+          }}
+        />
       </div>
-      <div className="flex-1 flex flex-col">
+      <div className="flex-1 flex flex-col min-w-0">
         <Show when={known.title}>
-          <h3 className="ui-timeline-title font-semibold text-ui-label mb-0.5">{known.title}</h3>
+          <h3 className="ui-timeline-title font-semibold text-ui-micro tracking-[0.02em] text-fin-text mb-0.5">
+            {known.title}
+          </h3>
         </Show>
-        <div className="ui-timeline-body text-ui-body text-fin-text-muted">{known.children}</div>
+        <div className="ui-timeline-body text-ui-micro leading-[1.35] text-fin-text-muted">{known.children}</div>
       </div>
     </li>
   );

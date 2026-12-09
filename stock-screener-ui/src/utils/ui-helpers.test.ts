@@ -15,6 +15,7 @@ import {
   formatDuration,
   formatElapsed,
   formatTimeOnly,
+  formatTimeOnlyIst,
   formatDateHeader,
   getOrdinalSuffix,
   getPnLClass,
@@ -436,6 +437,23 @@ describe("formatTimeOnly", () => {
 
   test("returns raw string for invalid input", () => {
     expect(formatTimeOnly("not-a-date")).toBe("not-a-date");
+  });
+});
+
+// The market desk clock is IST whatever zone the browser runs in: the same
+// instant ThemeBoard shows as 09:15 must not read 03:45 on a UTC browser.
+describe("formatTimeOnlyIst", () => {
+  test("renders the IST wall time for a UTC instant", () => {
+    expect(formatTimeOnlyIst("2026-11-22T03:45:00Z")).toBe("09:15");
+  });
+
+  test("renders the IST wall time for an offset instant", () => {
+    expect(formatTimeOnlyIst("2026-11-22T09:41:00+05:30")).toBe("09:41");
+  });
+
+  test("returns dash for empty string and raw string for invalid input", () => {
+    expect(formatTimeOnlyIst("")).toBe("-");
+    expect(formatTimeOnlyIst("not-a-date")).toBe("not-a-date");
   });
 });
 

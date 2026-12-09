@@ -1,4 +1,5 @@
 import type { PatternHitDTO } from "@/types/chartPatterns";
+import { hitLastPrice } from "./patternFormat";
 
 export interface TriggerLevels {
   upper: number | null;
@@ -58,7 +59,7 @@ export function triggerLevels(hit: PatternHitDTO): TriggerLevels {
  */
 export function triggerDistancePct(hit: PatternHitDTO): number | null {
   const { upper } = triggerLevels(hit);
-  const close = hit.last_close ?? hit.end_price ?? null;
+  const close = hitLastPrice(hit);
   if (
     close == null ||
     upper == null ||

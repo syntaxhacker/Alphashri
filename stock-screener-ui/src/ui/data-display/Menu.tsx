@@ -2,6 +2,7 @@ import { createContext, createEffect, createMemo, createSignal, createUniqueId, 
 import type { JSX } from "solid-js";
 import { cn } from "../cn";
 import * as palette from "../palette";
+import { FOCUS_RING_INSET } from "../selection";
 import type { UIMenuProps, UIMenuTargetProps, UIMenuDropdownProps, UIMenuItemProps } from "../types";
 
 type MenuContextValue = {
@@ -57,9 +58,25 @@ function isInteractive(node: HTMLElement): boolean {
  * one disabled control rather than gaining a focusable button around it.
  */
 function interactiveChildElement(node: unknown): HTMLElement | undefined {
-  if (typeof HTMLElement === "undefined" || !(node instanceof HTMLElement)) return undefined;
-  if (isInteractive(node)) return node;
-  return node.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? undefined;
+  if (typeof HTMLElement === "undefined") return undefined;
+  // Solid children can arrive as an array or fragment (whitespace, fragments,
+  // dynamic lists), not only a bare element — unwrap before probing, or a
+  // real button child is missed and wrapped in a second fallback button.
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = interactiveChildElement(item);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (node instanceof HTMLElement) {
+    if (isInteractive(node)) return node;
+    return node.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? undefined;
+  }
+  if (typeof DocumentFragment !== "undefined" && node instanceof DocumentFragment) {
+    return node.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? undefined;
+  }
+  return undefined;
 }
 
 /** Viewport gutter the dropdown may never cross. */
@@ -351,6 +368,14 @@ export function MenuTarget(props: UIMenuTargetProps) {
   const interactiveChild = interactiveChildElement(child);
   let wrapperEl: HTMLElement | undefined;
 
+  // A label on MenuTarget names the trigger, whichever branch renders it:
+  // the fallback button carries it directly; the enriched child receives it
+  // (in the effect below) instead of the nameless-function span wrapper.
+  const restProps = rest as Record<string, unknown>;
+  const targetLabel = restProps["aria-label"] as string | undefined;
+  const wrapperProps: Record<string, unknown> = { ...restProps };
+  delete wrapperProps["aria-label"];
+
   const toggle = (target: HTMLElement) => {
     if (open() && anchorEl() === target) onClose();
     else setAnchorEl(target);
@@ -377,6 +402,9 @@ export function MenuTarget(props: UIMenuTargetProps) {
   createEffect(() => {
     const el = interactiveChild ?? wrapperEl;
     if (!el) return;
+    if (interactiveChild && targetLabel && !interactiveChild.getAttribute("aria-label")) {
+      interactiveChild.setAttribute("aria-label", targetLabel);
+    }
     el.setAttribute("aria-haspopup", "menu");
     el.setAttribute("aria-expanded", String(open()));
     const id = dropdownId();
@@ -388,7 +416,7 @@ export function MenuTarget(props: UIMenuTargetProps) {
   // otherwise the wrapper itself becomes the real, keyboard-reachable trigger.
   return interactiveChild ? (
     <span
-      {...(rest as Record<string, unknown>)}
+      {...wrapperProps}
       id={known.id}
       data-testid={known["data-testid"]}
       className={cn(known.className)}
@@ -403,7 +431,8 @@ export function MenuTarget(props: UIMenuTargetProps) {
   ) : (
     <button
       type="button"
-      {...(rest as Record<string, unknown>)}
+      {...wrapperProps}
+      aria-label={targetLabel}
       id={known.id}
       data-testid={known["data-testid"]}
       className={cn(known.className)}
@@ -653,7 +682,7 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
         </Show>
         <div
           ref={(el) => (innerEl = el)}
-          className="ui-menu-dropdown-inner overflow-y-auto"
+          className="ui-menu-dropdown-inner overflow-y-auto overscroll-contain"
           style={maxHeight() === undefined ? {} : { "max-height": `${Math.max(0, maxHeight()! - SHELL_CHROME_Y)}px` }}
         >
           {known.children}
@@ -662,6 +691,15 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
     </Show>
   );
 }
+
+const MENU_ITEM_TONE: Record<string, string> = {
+  "fin-primary": "text-fin-primary",
+  "fin-positive": "text-fin-positive",
+  "fin-negative": "text-fin-negative",
+  "fin-warning": "text-fin-warning",
+  "fin-info": "text-fin-info",
+  "fin-text-muted": "text-fin-text-muted",
+};
 
 export function MenuItem(props: UIMenuItemProps) {
   const [known, rest] = splitProps(props, [
@@ -686,8 +724,8 @@ export function MenuItem(props: UIMenuItemProps) {
       case "warning": return "fin-warning";
       case "info": return "fin-info";
       case "secondary": return "fin-text-muted";
-      case "primary":
-      default: return "fin-primary";
+      case "primary": return "fin-primary";
+      default: return undefined;
     }
   });
 
@@ -703,8 +741,11 @@ export function MenuItem(props: UIMenuItemProps) {
       "flex w-full items-center gap-2 rounded-sm px-3 py-1.5 text-left text-ui-label border-none bg-transparent outline-none text-fin-text",
       known.disabled
         ? "text-fin-text-muted opacity-60 cursor-default"
-        : "cursor-pointer hover:bg-fin-surface-alt",
-      `text-${tone()}`,
+        : `cursor-pointer hover:bg-fin-surface-alt focus:bg-fin-surface-alt ${FOCUS_RING_INSET}`,
+      // A tone is an explicit request (danger action, success confirmation).
+      // Without one the item keeps the neutral text ink instead of every row
+      // inheriting the amber chrome. Disabled wins over any requested tone.
+      tone() && !known.disabled ? MENU_ITEM_TONE[tone()!] : "",
       known.className,
     ),
   );

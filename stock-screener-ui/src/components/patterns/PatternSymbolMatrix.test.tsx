@@ -183,13 +183,25 @@ describe("PatternSymbolMatrix", () => {
   test("symbol column is wide enough for symbol + copy/chart/options + row badges", () => {
     // Dense padding 12px. Worst stack (options icon + members + No-chart
     // badge) is ~152px before the symbol text; at 160px the text got ~0px.
-    // 192px leaves ≥70px for a No-chart row and ≥28px in the triple case.
+    // 228px leaves ≥70px for a common symbol such as IRCON on a No-chart row.
     const { container } = render(() => (
       <PatternSymbolMatrix rows={[fixtureRows().rowA]} timeframes={["1D"]} onSelect={vi.fn()} />
     ));
     const cell = container.querySelector('[id^="paper-tanstack-cell-symbol-"]');
     expect(cell).not.toBeNull();
-    expect((cell as HTMLElement).style.width).toBe("192px");
+    expect((cell as HTMLElement).style.width).toBe("228px");
+  });
+
+  test("symbol text is non-shrinking so common symbols render fully beside the icon cluster", () => {
+    render(() => <PatternSymbolMatrix rows={[fixtureRows().rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    const wrap = screen.getByTestId("patterns-matrix-tv-AAA-wrap");
+    expect(wrap.className).toContain("shrink-0");
+    expect(wrap.className).not.toContain("flex-1");
+    const link = screen.getByTestId("patterns-matrix-tv-AAA");
+    expect(link.textContent).toBe("AAA");
+    const text = link.querySelector("span");
+    expect(text?.textContent).toBe("AAA");
+    expect(text?.className).toContain("min-w-[36px]");
   });
 
   test("marks the row whose symbol is docked in the chart", () => {
@@ -291,10 +303,12 @@ describe("PatternSymbolMatrix", () => {
     expect(screen.getByTestId("patterns-matrix-pos-REV")).toHaveTextContent("—");
   });
 
-  test("renders a compact No chart marker by symbol when the best hit lacks candles", () => {
+  test("renders a neutral no-candles marker by symbol when the best hit lacks candles", () => {
     const { rowA } = fixtureRows();
     render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
-    expect(screen.getByTestId("patterns-matrix-no-chart-AAA")).toHaveTextContent("No chart");
+    const marker = screen.getByTestId("patterns-matrix-no-chart-AAA");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
   });
 
   test("omits the No chart marker when the best hit has candles", () => {

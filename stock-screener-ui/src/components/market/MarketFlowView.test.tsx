@@ -120,6 +120,13 @@ describe("MarketFlowView — render", () => {
     fireEvent.keyDown(bar, { key: "Enter" });
   });
 
+  test("css keeps the 12px type floor and the 8pt gap rhythm", () => {
+    renderView(ROWS);
+    const css = screen.getByTestId("market-flow-css").textContent ?? "";
+    expect(css).not.toMatch(/font-size:\s*11px/);
+    expect(css).not.toMatch(/gap:\s*6px/);
+  });
+
   test("hover tooltip contains required fields", () => {
     renderView(ROWS);
     const bar = screen.getByTestId("market-flow-bar-1");

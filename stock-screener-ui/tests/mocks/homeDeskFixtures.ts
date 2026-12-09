@@ -7,7 +7,7 @@
  * broad sector handler stays ahead of the correlation/rotation ones.
  */
 import type { Page, Route } from "@playwright/test";
-import { apiRoute } from "./routeHelper";
+import { apiRoute, json } from "./routeHelper";
 
 export const HOME_CHAIN_EXPIRY = "2026-11-27";
 
@@ -63,12 +63,6 @@ const SECTOR_RESPONSE = {
   last_updated: new Date().toISOString(),
   market: "india",
 };
-
-const json = (body: object) => ({
-  status: 200,
-  contentType: "application/json",
-  body: JSON.stringify(body),
-});
 
 /** Seeded panels own their data paths; without these the desk logs fetch errors. */
 export async function setupHomeNetworkMocks(page: Page): Promise<void> {

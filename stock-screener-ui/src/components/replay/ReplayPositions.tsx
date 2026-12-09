@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { Text, Badge, Group, Box } from "@/ui";
-import type { TableColumnDef } from "../paper-trading/TanStackTable";
-import { TanStackTable } from "../paper-trading/TanStackTable";
+import type { TableColumnDef } from "@/components/common/TanStackTable";
+import { TanStackTable } from "@/components/common/TanStackTable";
 import { SideBadge } from "../common/BadgeComponents";
 import { formatTimeOnly } from "../../utils/ui-helpers";
 import type { ReplayOpenPosition } from "../../types/replay";
@@ -77,6 +77,8 @@ export function ReplayPositions(props: ReplayPositionsProps) {
           <Badge variant="light" color="primary" size="xs">{props.positions.length}</Badge>
         </Group>
         <TanStackTable<ReplayOpenPosition>
+          metricsPreset="paper"
+          remountChangedRows
           data={props.positions}
           columns={columns}
           dataTestId="replay-positions-table"

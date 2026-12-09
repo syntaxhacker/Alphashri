@@ -5,6 +5,7 @@ import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import type { JSX } from "solid-js";
 
+import { contrastRatio } from "@/utils/contrast";
 import { SymbolAvatar } from "./SymbolAvatar";
 
 const renderWithProvider = (ui: JSX.Element) => render(() => <UIProvider>{ui}</UIProvider>);
@@ -41,6 +42,19 @@ describe("SymbolAvatar", () => {
     expect(screen.getByTestId("symbol-avatar")).toHaveAttribute("data-fallback", "initials");
     expect(screen.getByTestId("symbol-avatar")).toHaveTextContent("IN");
     expect(screen.getByTestId("symbol-avatar").querySelector("img")).toBeNull();
+  });
+
+  it("initials text clears 4.5:1 on every avatar tint (axe color-contrast)", () => {
+    // One symbol per tint bucket (hash % 6): TCS/ONGC/COALINDIA/RELIANCE/
+    // INFY/HDFCBANK cover all six. RELIANCE (ORANGE5) was axe-flagged at
+    // 3.12:1 with the old off-white initials ink.
+    for (const symbol of ["TCS", "ONGC", "COALINDIA", "RELIANCE", "INFY", "HDFCBANK"]) {
+      cleanup();
+      renderWithProvider(<SymbolAvatar symbol={symbol} logo={null} />);
+      const avatar = screen.getByTestId("symbol-avatar");
+      const span = avatar.querySelector("span")!;
+      expect(contrastRatio(span.style.color, avatar.style.backgroundColor), symbol).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("respects the size prop", () => {

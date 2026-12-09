@@ -31,6 +31,12 @@ const SHADOW_CLASS: Record<string, string> = {
   xl: "shadow-xl",
 };
 
+/** Card and Paper share one named-shadow vocabulary. */
+export function paperShadowClass(shadow: unknown): string | undefined {
+  if (shadow == null) return undefined;
+  return SHADOW_CLASS[String(shadow)];
+}
+
 const PAPER_KNOWN = [
   "children", "className", "style", "id", "data-testid", "testId", "onClick",
   "p", "px", "py", "pt", "pb", "pl", "pr", "m", "mx", "my", "mt", "mb", "ml", "mr",
@@ -43,7 +49,7 @@ export function Paper(props: UIPaperProps & Record<string, unknown>) {
   const [known, rest] = splitProps(props, PAPER_KNOWN);
 
   const testId = known["data-testid"] ?? (known.testId as string | undefined);
-  const shadowClass = known.shadow == null ? undefined : SHADOW_CLASS[String(known.shadow)];
+  const shadowClass = paperShadowClass(known.shadow);
 
   const styleObj: Record<string, string | number | undefined> = {};
   if (known.radius != null) styleObj["border-radius"] = containerRadius(known.radius);

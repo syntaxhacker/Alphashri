@@ -53,20 +53,37 @@ function signedRupees(value: number): string {
   return `${sign}₹${Math.round(Math.abs(value)).toLocaleString("en-IN")}`;
 }
 
-/** The compact P&L ladder under the canvas: five rungs, wrapping at 390 so
- *  none of them is clipped by a nowrap line with no visible affordance. */
+/** The compact P&L ladder under the canvas: five rungs as five cells with
+ *  the shock label over its amount. One run-on sentence wrapped mid-rung at
+ *  390px (and read as a single line at 1600px), so each rung is now its own
+ *  bordered column; a too-narrow amount truncates with its full text as title. */
 function ScenarioRow(props: { scenarios: ProfitScenario[] }) {
   return (
     <Box
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fin-border px-2 py-1 sm:flex-nowrap"
+      className="grid grid-cols-5 shrink-0 border-t border-fin-border"
       data-testid="prob-scenarios"
     >
       <For each={props.scenarios}>
         {(scenario, index) => (
-          <>
+          <Box
+            className={`flex min-w-0 flex-col px-1 py-1${
+              index() > 0 ? " border-l border-fin-border" : ""
+            }`}
+            data-testid={`prob-scenario-${index()}`}
+            title={`${scenario.label} ${signedRupees(scenario.pnl)}`}
+          >
             <Text
               size="xs"
-              className="font-mono tabular-nums"
+              c="dimmed"
+              className="truncate"
+              style={{ "font-size": `${typeSize("micro")}px` }}
+            >
+              {scenario.label}
+            </Text>
+            <Text
+              size="xs"
+              fw={700}
+              className="truncate font-mono tabular-nums"
               style={{
                 "font-size": `${typeSize("micro")}px`,
                 color:
@@ -74,16 +91,10 @@ function ScenarioRow(props: { scenarios: ProfitScenario[] }) {
                     ? "var(--color-fin-positive)"
                     : "var(--color-fin-negative)",
               }}
-              data-testid={`prob-scenario-${index()}`}
             >
-              {scenario.label} {signedRupees(scenario.pnl)}
+              {signedRupees(scenario.pnl)}
             </Text>
-            {index() < props.scenarios.length - 1 ? (
-              <Text size="xs" c="dimmed" style={{ "font-size": `${typeSize("micro")}px` }}>
-                ·
-              </Text>
-            ) : null}
-          </>
+          </Box>
         )}
       </For>
     </Box>
@@ -120,6 +131,7 @@ function ProbMetric(props: {
         size="xs"
         fw={700}
         className="truncate font-mono tabular-nums"
+        title={props.value}
         style={{
           "font-size": `${typeSize("micro")}px`,
           "line-height": "1.2",
@@ -136,12 +148,16 @@ function ProbMetric(props: {
 function ProbFooter(props: { metrics: AnalyticsMetricVM[]; testId?: string }) {
   return (
     <Box
-      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border sm:h-[24px] sm:flex-nowrap"
+      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border sm:min-h-[28px] sm:flex-nowrap"
       data-testid={props.testId ?? "prob-footer"}
     >
       <For each={props.metrics}>
         {(metric, index) => (
-          <Box className="flex w-1/2 min-w-0 sm:w-auto sm:flex-1">
+          <Box
+            className={`flex w-1/2 min-w-0 sm:w-auto sm:flex-1${
+              index() >= 2 ? " border-t border-fin-border sm:border-t-0" : ""
+            }`}
+          >
             <ProbMetric
               label={metric.label}
               value={metric.value}
