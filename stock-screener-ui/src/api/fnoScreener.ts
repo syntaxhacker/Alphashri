@@ -95,6 +95,7 @@ export interface FnoScreenerResponse {
 }
 
 export interface FnoScreenerParams {
+  symbol?: string;
   side?: FnoScreenerSide;
   expiry?: string;
   preset?: FnoScreenerPreset;
@@ -132,6 +133,8 @@ function setNumberParam(params: URLSearchParams, key: string, value: number | un
 /** Build the screener URL from params, omitting empty values (testable seam). */
 export function buildFnoScreenerUrl(params: FnoScreenerParams = {}): string {
   const searchParams = new URLSearchParams();
+  const symbol = params.symbol?.trim();
+  if (symbol) searchParams.set("symbol", symbol);
   if (params.side) searchParams.set("side", params.side);
   if (params.expiry) searchParams.set("expiry", params.expiry);
   if (params.preset) searchParams.set("preset", params.preset);
