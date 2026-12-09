@@ -213,6 +213,39 @@ describe("fetchAnalytics query", () => {
     );
   });
 
+  it("encodes the legs basket as JSON after the expiries count", async () => {
+    mockedFetch.mockResolvedValue(okResponse(backendPayload()));
+
+    await fetchAnalytics("nifty", [
+      {
+        key: "2026-11-19|CE|25200",
+        expiry: "2026-11-19",
+        side: "buy",
+        type: "CE",
+        strike: 25200,
+        premium: 118.4,
+        lots: 1,
+        lotSize: 50,
+      },
+    ]);
+
+    const url = mockedFetch.mock.calls[0][0] as string;
+    expect(url).toContain("/api/options/analytics/NIFTY?expiries=3&legs=");
+    const legs = JSON.parse(new URL(url, "http://localhost").searchParams.get("legs") ?? "null");
+    expect(legs).toEqual([
+      {
+        side: "buy",
+        type: "CE",
+        strike: 25200,
+        premium: 118.4,
+        lots: 1,
+        lotSize: 50,
+        expiry: "2026-11-19",
+      },
+    ]);
+    expect(legs[0]).not.toHaveProperty("key");
+  });
+
   it("defaults to three expiries and still accepts (symbol, signal)", async () => {
     mockedFetch.mockResolvedValue(okResponse(backendPayload()));
     const controller = new AbortController();

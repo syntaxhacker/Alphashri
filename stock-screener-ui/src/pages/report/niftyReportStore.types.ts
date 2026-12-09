@@ -168,6 +168,7 @@ export interface NiftyReportData {
   pnlPositions: () => NiftyPnlPosition[] | null;
   loading: () => boolean;
   error: () => string | null;
+  streamError: () => string | null;
   booted: () => boolean;
   snapshotting: () => boolean;
   freshness: NiftyReportFreshness;
@@ -350,6 +351,8 @@ export interface ReportStreamHandle {
   tape: () => NiftyTape | null;
   sensex: () => NiftySensex | null;
   connected: () => boolean;
+  /** Backend error frame message or terminal 1008 message; cleared on next report frame. */
+  error: () => string | null;
 }
 
 export interface BlastHandle {

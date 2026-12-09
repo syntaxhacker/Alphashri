@@ -27,7 +27,6 @@ import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
-import { medianFinite } from "./vis/visScale";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
 import type { SectorGroup, SectorPeriod } from "@/types/sector";
@@ -60,125 +59,8 @@ export function themeSlug(group: SectorGroup): string | null {
 }
 
 
-const PERIOD_FIELD: Record<string, keyof MarketRow> = {
-  "1D": "change",
-  "1W": "perfW",
-  "1M": "perf1m",
-  "3M": "perf3m",
-  "6M": "perf6m",
-  "YTD": "perfYtd",
-  "1Y": "perfY",
-};
-
 /** Plain-words legend for the H/L codes; kept short enough for both footers. */
 const BREADTH_LEGEND = "H/L = % within 5% of 52W high / 10% of 52W low";
-
-function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: string): SectorGroup[] {
-  if (!Array.isArray(rows) || rows.length === 0) return [];
-  const field = PERIOD_FIELD[period] ?? "change";
-  const bySector = new Map<
-    string,
-    {
-      count: number;
-      advances: number;
-      declines: number;
-      vals: number[];
-      weights: number[];
-      rangeValid: number;
-      nearHigh: number;
-      nearLow: number;
-      positions: number[];
-    }
-  >();
-  for (const row of rows) {
-    const sector = String(row?.sector ?? "").trim();
-    if (!sector) continue;
-    const raw = row?.[field];
-    const change = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
-    const weight =
-      typeof row.marketCapUsdB === "number" && Number.isFinite(row.marketCapUsdB)
-        ? row.marketCapUsdB
-        : typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
-          ? row.marketCapCr
-          : 1;
-    let acc = bySector.get(sector);
-    if (!acc) {
-      acc = {
-        count: 0,
-        advances: 0,
-        declines: 0,
-        vals: [],
-        weights: [],
-        rangeValid: 0,
-        nearHigh: 0,
-        nearLow: 0,
-        positions: [],
-      };
-      bySector.set(sector, acc);
-    }
-    acc.count += 1;
-    if (change !== null) {
-      if (change > 0) acc.advances += 1;
-      else if (change < 0) acc.declines += 1;
-      acc.vals.push(change);
-      acc.weights.push(weight > 0 ? weight : 1);
-    }
-    // Same delivered-snapshot aggregation as the weighted change / A-D counts
-    // above: 52W breadth mirrors the backend's `_range52_stats` (api/sector.py)
-    // over the rows already grouped here — no new fetch, no candle history.
-    const close = row?.close;
-    const high = row?.high52w;
-    const low = row?.low52w;
-    if (
-      typeof close === "number" &&
-      Number.isFinite(close) &&
-      typeof high === "number" &&
-      Number.isFinite(high) &&
-      typeof low === "number" &&
-      Number.isFinite(low) &&
-      close > 0 &&
-      high > low
-    ) {
-      acc.rangeValid += 1;
-      if (close >= 0.95 * high) acc.nearHigh += 1;
-      if (close <= 1.1 * low) acc.nearLow += 1;
-      acc.positions.push(((close - low) / (high - low)) * 100);
-    }
-  }
-  const items: SectorGroup[] = [];
-  for (const [name, acc] of bySector) {
-    let change = 0;
-    if (acc.vals.length > 0) {
-      const totalW = acc.weights.reduce((a, b) => a + b, 0);
-      if (totalW > 0) {
-        change = acc.vals.reduce((sum, v, i) => sum + v * acc.weights[i], 0) / totalW;
-      } else {
-        change = acc.vals.reduce((a, b) => a + b, 0) / acc.vals.length;
-      }
-    }
-    let nearHighPct: number | null = null;
-    let nearLowPct: number | null = null;
-    let medianPos52w: number | null = null;
-    if (acc.rangeValid > 0 && acc.positions.length > 0) {
-      nearHighPct = Number(((acc.nearHigh / acc.rangeValid) * 100).toFixed(1));
-      nearLowPct = Number(((acc.nearLow / acc.rangeValid) * 100).toFixed(1));
-      const median = medianFinite(acc.positions);
-      medianPos52w = median === null ? null : Number(median.toFixed(1));
-    }
-    items.push({
-      name,
-      change: Number(change.toFixed(2)),
-      stock_count: acc.count,
-      advances: acc.advances,
-      declines: acc.declines,
-      slug: null,
-      near_high_pct: nearHighPct,
-      near_low_pct: nearLowPct,
-      median_pos_52w: medianPos52w,
-    });
-  }
-  return items.sort((a, b) => (b.change - a.change) || a.name.localeCompare(b.name));
-}
 
 const finite = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -455,16 +337,9 @@ export function ThemeBoard(props: VisRenderProps) {
       : (props.rows ?? []);
   };
 
-  const fallbackGroups = createMemo(() => {
-    if (groups().length > 0) return null;
-    return sectorFallbackGroups(universe() ?? [], period());
-  });
-
-  const displayGroups = createMemo(() => {
-    if (loading()) return groups();
-    if (groups().length > 0) return groups();
-    return fallbackGroups() ?? [];
-  });
+  // Backend groups are the only board source: an empty payload is an honest
+  // empty state, never a client-side recompute from the snapshot rows.
+  const displayGroups = createMemo(() => groups());
 
   const rows = createMemo(() =>
     [...displayGroups()].sort(

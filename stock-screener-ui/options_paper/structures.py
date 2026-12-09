@@ -297,44 +297,141 @@ def adaptive_spot_range(legs: Sequence[ResolvedLeg], pct: float = 0.08,
     return best
 
 
-def _bisect_root(legs: Sequence[ResolvedLeg], a: float, b: float,
-                 fa: float) -> float:
-    for _ in range(60):
-        m = (a + b) / 2.0
-        fm = payoff_at_expiry(legs, m)
-        if fm == 0:
-            return m
-        if (fa < 0) == (fm < 0):
-            a, fa = m, fm
-        else:
-            b = m
-    return (a + b) / 2.0
+def tail_slope(legs: Sequence[ResolvedLeg]) -> float:
+    """Right-tail slope d(payoff)/d(spot) as spot -> infinity (CE legs only)."""
+    total = 0.0
+    for leg in legs or []:
+        if str(leg.opt).strip().upper() == "CE":
+            total += leg_sign(leg.action) * float(leg.qty)
+    return total
+
+
+def _segment_roots(legs: Sequence[ResolvedLeg], kinks: Sequence[float],
+                   flat_zero_endpoints: bool = True) -> list[float]:
+    """Zero-crossings on the piecewise-linear payoff between sorted kinks.
+
+    A flat-zero segment contributes its two endpoints (once, after the
+    caller's dedup) instead of every sampled point inside it; the POP
+    helper passes ``flat_zero_endpoints=False`` to keep its historical
+    skip-flat node set (the kink nodes already mark those endpoints).
+    """
+    points = [float(k) for k in kinks]
+    vals = [payoff_at_expiry(legs, k) for k in points]
+    roots: list[float] = []
+    for i in range(1, len(points)):
+        a, b = points[i - 1], points[i]
+        fa, fb = vals[i - 1], vals[i]
+        if fa == 0.0 and fb == 0.0:
+            if flat_zero_endpoints:
+                roots.extend([a, b])
+        elif fa == 0.0:
+            roots.append(a)
+        elif fb == 0.0:
+            roots.append(b)
+        elif (fa < 0) != (fb < 0):
+            roots.append(a + ((b - a) * fa) / (fa - fb))
+    return roots
+
+
+def _right_edge(legs: Sequence[ResolvedLeg], spot: float) -> float:
+    # Mirrors TS `analysePayoff` sentinel arithmetic exactly (optionsMath.ts):
+    # finite unique strikes are the kink set; beyond the last strike the
+    # payoff is `f(lastK) + tailSlope*(S-lastK)`, so the exact final-segment
+    # root `rootBeyond` is known and the sentinel must sit past it — the
+    # heuristic span falls short when gross CE units nearly cancel.
+    legs = legs or []
+    ks = sorted({float(leg.strike) for leg in legs
+                 if math.isfinite(float(leg.strike))})
+    last_k = ks[-1] if ks else float(spot)
+    first_k = ks[0] if ks else float(spot)
+    max_premium = 0.0
+    max_strike = 0.0
+    for leg in legs:
+        if math.isfinite(float(leg.entry_premium)):
+            max_premium = max(max_premium, abs(float(leg.entry_premium)))
+        if math.isfinite(float(leg.strike)):
+            max_strike = max(max_strike, abs(float(leg.strike)))
+    span = max(last_k - first_k, max_strike, float(spot), max_premium * 2, 1.0)
+    right_edge = max(last_k, float(spot), max_strike) + span
+    slope = tail_slope(legs)
+    if slope != 0.0 and ks:
+        root_beyond = last_k - payoff_at_expiry(legs, last_k) / slope
+        if math.isfinite(root_beyond) and root_beyond > last_k:
+            right_edge = max(right_edge, root_beyond + span)
+    return right_edge
+
+
+def _push_root(roots: list[float], value: float) -> None:
+    if not (value > 0) or not math.isfinite(value):
+        return
+    tol = 1e-9 * max(1.0, abs(value))
+    if any(abs(r - value) <= tol for r in roots):
+        return
+    roots.append(value)
+
+
+def analyse_payoff(legs: Sequence[ResolvedLeg],
+                   spot: float) -> tuple[list[float], float, list[float]]:
+    """(breakevens, tail slope, kink nodes) over [0, infinity) — analytic.
+
+    Shared by ``breakevens`` callers and ``api.options_analytics`` POP: the
+    kinks are spot 0, every strike and a far right sentinel (extended past
+    the exact final-segment root, mirroring TS), and each segment between
+    consecutive kinks is linear, so crossings are interpolated exactly
+    rather than sampled. Roots are unrounded and > 0 here (POP integrates
+    over them); ``breakevens`` rounds and clips to its band. BE=0 divergence
+    vs TS: TS `pushRoot` drops a 0 root, while band ``breakevens`` may
+    report 0.0 for a flat-zero segment reaching the band edge.
+    """
+    strikes: list[float] = []
+    for leg in legs or []:
+        strikes.append(float(leg.strike))
+    ks = sorted({k for k in strikes if math.isfinite(k)})
+    kinks = [0.0, *ks, _right_edge(legs, spot)]
+    roots: list[float] = []
+    for root in _segment_roots(legs, kinks, flat_zero_endpoints=False):
+        _push_root(roots, root)
+    roots.sort()
+    return roots, tail_slope(legs), kinks
 
 
 def breakevens(legs: Sequence[ResolvedLeg], lo: float, hi: float,
                steps: int = 800) -> list[float]:
-    """Spots where the expiry payoff crosses zero, rounded to 2dp.
+    """Spots in ``[lo, hi]`` where the expiry payoff crosses zero, 2dp values.
 
-    A flat zero stretch is reported once, and the list is capped: a malformed
-    structure must not turn into a thousand labels on the chart.
+    Analytic kink-segment interpolation: kinks are the band edges, spot 0
+    (when inside the band) and every strike inside the band, so a narrow
+    profitable band that a fixed sample grid would step over is still found.
+    ``steps`` is retained for source compatibility and no longer controls
+    sampling. Flat-zero segments report their endpoints once, and the list
+    is capped at 8.
     """
-    if not legs or hi <= lo or steps < 1:
+    del steps  # analytic method has no sampling density to tune
+    if not legs:
         return []
-    xs = _linspace(float(lo), float(hi), steps + 1)
-    vals = payoff_curve(legs, xs)
-    roots: list[float] = []
-    eps = 1e-7
-    for i, v in enumerate(vals):
-        if abs(v) <= eps:
-            roots.append(xs[i])
-    for i in range(steps):
-        if vals[i] * vals[i + 1] < 0:
-            roots.append(_bisect_root(legs, xs[i], xs[i + 1], vals[i]))
+    try:
+        lo_f, hi_f = float(lo), float(hi)
+    except (TypeError, ValueError):
+        return []
+    if not (math.isfinite(lo_f) and math.isfinite(hi_f)) or hi_f <= lo_f:
+        return []
+    kink_set = {lo_f, hi_f}
+    if lo_f < 0.0 <= hi_f:
+        kink_set.add(0.0)
+    for leg in legs:
+        k = float(leg.strike)
+        if math.isfinite(k) and lo_f <= k <= hi_f:
+            kink_set.add(k)
+    raw = _segment_roots(legs, sorted(kink_set))
 
     seen: set[float] = set()
     out: list[float] = []
-    for root in sorted(roots):
+    for root in sorted(raw):
+        if not (lo_f <= root <= hi_f):
+            continue
         r = round(float(root), 2)
+        if r == 0:
+            r = 0.0  # avoid -0.0 from a root an epsilon below zero
         if r in seen:
             continue
         seen.add(r)
@@ -345,21 +442,27 @@ def breakevens(legs: Sequence[ResolvedLeg], lo: float, hi: float,
 
 
 def max_profit_loss(legs: Sequence[ResolvedLeg], lo: Optional[float] = None,
-                    hi: Optional[float] = None) -> tuple[float, float]:
-    """(max profit, max loss) sampled from the expiry payoff curve.
+                    hi: Optional[float] = None) -> tuple[Optional[float], Optional[float]]:
+    """(max profit, max loss) computed analytically, ``None`` when unbounded.
 
-    For an unbounded structure (a naked call) this is the value at the edge of
-    the sampled band, which is why the API also returns the curve itself.
+    The payoff is piecewise linear with kinks at spot 0 and every strike, so
+    finite extrema occur at kinks. ``lo``/``hi`` are retained for source
+    compatibility and no longer clamp the answer to a sampled band. The
+    right tail is unbounded exactly when its slope is non-zero: slope > 0
+    makes profit unbounded (``None``), slope < 0 makes loss unbounded. The
+    left tail is bounded because spot floors at 0, so a short PE's worst
+    case is the finite payoff at spot 0, never ``None``.
     """
+    del lo, hi  # global extrema over [0, infinity); a band edge is not an extremum
     if not legs:
         return (0.0, 0.0)
-    if lo is None or hi is None:
-        spots = default_spot_range(legs)
-        if not spots:
-            return (0.0, 0.0)
-        lo, hi = spots[0], spots[-1]
-    if hi <= lo:
-        v = payoff_at_expiry(legs, float(lo))
-        return (v, v)
-    curve = payoff_curve(legs, _linspace(float(lo), float(hi), 161))
-    return (max(curve), min(curve))
+    kink_set = {0.0}
+    for leg in legs:
+        k = float(leg.strike)
+        if math.isfinite(k):
+            kink_set.add(k)
+    values = [payoff_at_expiry(legs, k) for k in sorted(kink_set)]
+    slope = tail_slope(legs)
+    max_profit = None if slope > 0 else max(values)
+    max_loss = None if slope < 0 else min(values)
+    return (max_profit, max_loss)

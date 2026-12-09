@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setupApiMocks, loginAsTestUser, setupOptionDockMocks } from "../mocks/apiResponses";
+import { setupApiMocks, setupMarketSnapshotMocks, loginAsTestUser, setupOptionDockMocks } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
 /** Multi-leg paper-order bridge. Every backend surface is spec-local. */
@@ -221,33 +221,24 @@ async function mockPaperApi(page: Page): Promise<PaperMocks> {
 }
 
 async function mockMarketAndPatterns(page: Page) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: "all_equity",
-        total: 1,
-        update_mode: "streaming",
-        rows: [{
-          symbol: UNDERLYING,
-          name: "Reliance Industries",
-          sector: "Energy",
-          close: 1417.4,
-          change: 0.8,
-          relative_volume: 1.4,
-          market_cap_cr: 1900000,
-          cap_tier: "large",
-          rsi: 58,
-          adx: 24,
-          pos_52w: 0.72,
-          fno: true,
-          etf: false,
-          exchange: "NSE",
-        }],
-      }),
-    });
+  await setupMarketSnapshotMocks(page, {
+    rows: [{
+      symbol: UNDERLYING,
+      name: "Reliance Industries",
+      sector: "Energy",
+      close: 1417.4,
+      change: 0.8,
+      relative_volume: 1.4,
+      market_cap_cr: 1900000,
+      cap_tier: "large",
+      rsi: 58,
+      adx: 24,
+      pos_52w: 0.72,
+      fno: true,
+      etf: false,
+      exchange: "NSE",
+    }],
+    recomputeFacets: true,
   });
   await page.route(apiRoute("chart-patterns/patterns/lookup"), async (route) => {
     await route.fulfill({

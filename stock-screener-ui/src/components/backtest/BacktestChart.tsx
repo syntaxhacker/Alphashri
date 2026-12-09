@@ -9,6 +9,7 @@ import type { MarkLineData } from "../../utils/chart/types";
 import { TradingViewChart } from "../chart/TradingViewChart";
 import type { TradingViewChartHandle } from "../chart/TradingViewChart";
 import type { ReplayTrade } from "../../types/replay";
+import { canonicalSide } from "./tradeFilters";
 import {
   PIVOT_OR_HIGH,
   PIVOT_OR_LOW,
@@ -175,14 +176,15 @@ export function mapTrades(chartData: SymbolChartData): ReplayTrade[] {
     if (t.type === "entry") entries.set(t.trade_id, t);
     else if (t.type === "exit") exits.set(t.trade_id, t);
   }
-  const out: ReplayTrade[] = [];
+  const out: (ReplayTrade & { sl_price?: number | null; tp_price?: number | null })[] = [];
   for (const [id, entry] of entries) {
     const exit = exits.get(id);
+    const ext = entry.trade as typeof entry.trade & { sl_price?: number | null; tp_price?: number | null };
     out.push({
       id,
       strategy: "",
       symbol: chartData.symbol,
-      side: entry.trade.side ?? "LONG",
+      side: canonicalSide(entry.trade.side),
       entry_price: entry.trade.entry_price,
       exit_price: exit?.trade.exit_price ?? entry.trade.exit_price,
       entry_time: entry.trade.entry_time || entry.time,
@@ -192,6 +194,8 @@ export function mapTrades(chartData: SymbolChartData): ReplayTrade[] {
       costs: entry.trade.trading_costs,
       exit_reason: exit?.trade.exit_reason ?? entry.trade.exit_reason,
       quantity: entry.trade.quantity,
+      sl_price: ext.sl_price,
+      tp_price: ext.tp_price,
     });
   }
   return out.sort((a, b) => (a.entry_time || "").localeCompare(b.entry_time || ""));

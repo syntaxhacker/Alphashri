@@ -33,6 +33,36 @@ from trading.week52.keys import PAPER_52W_CACHE_DIR, PAPER_52W_FILE_TTL_MINUTES
 
 console = Console()
 
+
+def _entry_costs_est(entry_price, quantity, side) -> float:
+    """Entry-leg cost estimate from the existing schedule (amounts unchanged)."""
+    try:
+        from backtest.costs import calculate_trading_costs
+        is_sell = str(getattr(side, 'value', side) or '').upper() in ('SELL', 'SHORT')
+        costs = calculate_trading_costs(
+            float(entry_price), float(entry_price), int(quantity),
+            'SHORT' if is_sell else 'LONG',
+        )
+        return float(costs['sell_costs'] if is_sell else costs['buy_costs'])
+    except Exception:
+        return 0.0
+
+
+def _position_pnl_dict(gross, pct, costs_est_entry, lot_size, qty_units) -> dict:
+    gross_val = float(gross) if gross is not None else 0.0
+    pct_val = float(pct) if pct is not None else 0.0
+    return {
+        "unrealized_pnl": gross_val,
+        "unrealized_pnl_pct": pct_val,
+        "pnl": gross_val,
+        "pnl_pct": pct_val,
+        "pnl_gross": gross_val,
+        "costs_est_entry": round(float(costs_est_entry or 0), 2),
+        "pnl_net_unrealized": round(gross_val - float(costs_est_entry or 0), 2),
+        "lot_size": lot_size,
+        "qty_units": qty_units,
+    }
+
 from .orb_utils import compute_orb_score
 from trading.pivot_utils import calculate_pivot_points as _classic_pivot_points
 from .chart_utils import format_candles_for_chart, calc_hold_duration
@@ -613,7 +643,7 @@ def get_paper_chart(
                         "high_52w": float(high_52w),
                         "low_52w": float(low_52w) if low_52w > 0 else 0,
                         "distance_to_high_pct": ((high_52w - current_price) / high_52w * 100) if high_52w > 0 and current_price > 0 else 0,
-                        "distance_to_low_pct": ((current_price - low_52w) / low_52w * 100) if low_52w > 0 and current_price > 0 else 0,
+                        "distance_from_low_pct": ((current_price - low_52w) / low_52w * 100) if low_52w > 0 and current_price > 0 else 0,
                         "near_high": ((high_52w - current_price) / high_52w * 100) <= 3.0 if high_52w > 0 and current_price > 0 else False,
                     }
 
@@ -728,19 +758,31 @@ def get_paper_chart(
             trader = get_paper_trader()
             if symbol.upper() in trader.positions:
                 pos = trader.positions[symbol.upper()]
+                _gross = getattr(pos, 'unrealized_pnl', None)
+                _pct = getattr(pos, 'unrealized_pnl_pct', None)
+                try:
+                    _costs_est = float(trader.calculate_costs(
+                        pos.entry_price, pos.quantity, pos.side,
+                    )['total'])
+                except Exception:
+                    _costs_est = _entry_costs_est(pos.entry_price, pos.quantity, pos.side)
+                _lot_size = getattr(pos, 'lot_size', None)
+                if _lot_size is None:
+                    _meta = getattr(pos, 'metadata', None) or {}
+                    if isinstance(_meta, dict):
+                        _lot_size = _meta.get('lot_size')
                 current_position = {
                     "symbol": pos.symbol,
-                    "side": pos.side.value,
+                    "side": pos.side.value if hasattr(pos.side, 'value') else str(pos.side),
                     "quantity": pos.quantity,
                     "entry_price": pos.entry_price,
                     "current_price": pos.current_price,
                     "entry_time": pos.entry_time.isoformat(),
                     "stop_loss": pos.stop_loss,
                     "take_profit": pos.take_profit,
-                    "pnl": pos.pnl,
-                    "pnl_pct": pos.pnl_pct,
-                    "margin_used": pos.margin_used,
-                    "order_id": pos.order_id,
+                    **_position_pnl_dict(_gross, _pct, _costs_est, _lot_size, pos.quantity),
+                    "margin_used": getattr(pos, 'margin_used', 0) or 0,
+                    "order_id": getattr(pos, 'order_id', ''),
                 }
 
         if not current_position:
@@ -771,6 +813,12 @@ def get_paper_chart(
                             entry_time_str = entry_time.isoformat()
                         else:
                             entry_time_str = str(entry_time) if entry_time else ""
+                        _db_gross = db_pos.unrealized_pnl if db_pos.unrealized_pnl is not None else 0
+                        _db_pct = db_pos.unrealized_pnl_pct if db_pos.unrealized_pnl_pct is not None else 0
+                        _db_costs_est = _entry_costs_est(
+                            db_pos.entry_price, db_pos.quantity, db_pos.side,
+                        ) if db_pos.entry_price and db_pos.quantity else 0.0
+                        _db_lot_size = getattr(db_pos, 'lot_size', None)
                         current_position = {
                             "symbol": db_pos.symbol,
                             "side": db_pos.side,
@@ -780,8 +828,10 @@ def get_paper_chart(
                             "entry_time": entry_time_str,
                             "stop_loss": db_pos.stop_loss or 0,
                             "take_profit": db_pos.take_profit or 0,
-                            "pnl": db_pos.unrealized_pnl or 0,
-                            "pnl_pct": db_pos.unrealized_pnl_pct or 0,
+                            **_position_pnl_dict(
+                                _db_gross, _db_pct, _db_costs_est,
+                                _db_lot_size, db_pos.quantity,
+                            ),
                         }
                 except Exception as e:
                     console.print(f"[red]Position query error: {e}[/red]")

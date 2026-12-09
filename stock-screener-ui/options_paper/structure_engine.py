@@ -55,8 +55,9 @@ class StrategyResult:
     name: str
     legs: list = field(default_factory=list)
     net_debit: float = 0.0
-    max_profit: float = 0.0
-    max_loss: float = 0.0
+    # ``None`` = unbounded on that side (analytic payoff in structures.py).
+    max_profit: Optional[float] = 0.0
+    max_loss: Optional[float] = 0.0
     breakevens: list = field(default_factory=list)
     margin_est: float = 0.0
     trades: list = field(default_factory=list)
@@ -78,6 +79,8 @@ class StrategyResult:
             "netDebit": self.net_debit,
             "maxProfit": self.max_profit,
             "maxLoss": self.max_loss,
+            "maxProfitUnbounded": self.max_profit is None,
+            "maxLossUnbounded": self.max_loss is None,
             "breakevens": self.breakevens,
             "marginEst": self.margin_est,
             "trades": self.trades,
@@ -98,6 +101,11 @@ class StrategyResult:
 def _r2(value: float) -> float:
     out = round(float(value), 2)
     return 0.0 if out == 0 else out
+
+
+def _r2_or_none(value) -> Optional[float]:
+    """``None`` stays ``None`` (unbounded payoff side); anything else rounds."""
+    return None if value is None else _r2(float(value))
 
 
 def _r3(value: float) -> float:
@@ -445,8 +453,8 @@ def _run_one(spec: ExecSpec, day: list[Tick], lot_size: int,
         name=spec.name,
         legs=top_legs,
         net_debit=_r2(net_entry),
-        max_profit=_r2(max_profit),
-        max_loss=_r2(max_loss),
+        max_profit=_r2_or_none(max_profit),
+        max_loss=_r2_or_none(max_loss),
         breakevens=bes,
         margin_est=_r2(margin_est),
         trades=trades,

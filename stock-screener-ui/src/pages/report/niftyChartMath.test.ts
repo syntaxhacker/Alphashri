@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
+import * as palette from "@/ui/palette";
 import type { NiftyReport } from "@/types/niftyReport";
-import { buildMarkLines, type WallsSource } from "./niftyChartMath";
+import { buildMarkLines, pickBackendEmas, type WallsSource } from "./niftyChartMath";
 
 function report(overrides: Partial<NiftyReport> = {}): NiftyReport {
   return {
@@ -277,6 +278,43 @@ describe("buildMarkLines with the wall-state payload (single source)", () => {
     expect(out).toContain("PW 25,800 · MP 25,800");
     expect(out).not.toContain("CW 25,900");
   });
+
+describe("pickBackendEmas (backend passthrough, never recomputed)", () => {
+  test("aligned series render verbatim — sentinel values no local EMA would produce", () => {
+    // A local SMA-seeded EMA9 over 3 closes is all-null; these sentinels can
+    // only come from the backend payload.
+    const emas = [
+      { period: 9, data: [null, 25_601.5, 25_602.25] },
+      { period: 20, data: [null, null, 25_500.75] },
+    ];
+    const out = pickBackendEmas(emas, 3);
+    expect(out.map((s) => s.label)).toEqual(["EMA9", "EMA20"]);
+    expect(out[0].color).toBe(palette.WARNING);
+    expect(out[1].color).toBe(palette.PRIMARY);
+    // Passthrough by reference: no copy, no recompute.
+    expect(out[0].data).toBe(emas[0].data);
+    expect(out[0].data).toEqual([null, 25_601.5, 25_602.25]);
+    expect(out[1].data).toEqual([null, null, 25_500.75]);
+  });
+
+  test("length-mismatched series are hidden, aligned ones still render", () => {
+    const out = pickBackendEmas(
+      [
+        { period: 9, data: [null, 1, 2] },
+        { period: 20, data: [null, 1] },
+      ],
+      3,
+    );
+    expect(out.map((s) => s.label)).toEqual(["EMA9"]);
+  });
+
+  test("absent payload or zero-length display yields no overlays", () => {
+    expect(pickBackendEmas(undefined, 3)).toEqual([]);
+    expect(pickBackendEmas(null, 3)).toEqual([]);
+    expect(pickBackendEmas([], 3)).toEqual([]);
+    expect(pickBackendEmas([{ period: 9, data: [] }], 0)).toEqual([]);
+  });
+});
 
   test("without a wall-state payload the fallback keeps the nearest per side only", () => {
     const out = labels(

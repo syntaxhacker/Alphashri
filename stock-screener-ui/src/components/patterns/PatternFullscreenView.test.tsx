@@ -28,6 +28,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import type { ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
+import type { LevelBookPayload } from "@/types/levels";
 import { SymbolDockContext } from "@/components/common/symbolDockContext";
 import { PatternFullscreenView } from "./PatternFullscreenView";
 
@@ -97,6 +98,8 @@ const HIT: PatternHitDTO = {
   day_change_pct: 1.2,
   close_bar_date: "2026-09-26",
   pivots: [{ t: "2026-05-04", price: 108, kind: "low" }],
+  // Backend build_key_points generic branch: sole low pivot -> L1/bull/low.
+  key_points: [{ t: "2026-05-04", price: 108, label: "L1", tone: "bull", kind: "low" }],
 };
 
 
@@ -657,7 +660,7 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
     expect(screen.getByTestId("chart-indicator-zones-count")).toHaveTextContent("1 zone");
   });
 
-  test("fullscreen all-on count matches the six drawable rows", () => {
+  test("fullscreen all-on count matches the eight drawable specs", () => {
     const candles = Array.from({ length: 250 }, (_, index) => {
       const day = new Date(Date.UTC(2025, 0, 1 + index)).toISOString().slice(0, 10);
       return { t: day, o: 100, h: 101, l: 99, c: 100, v: 1000 };
@@ -684,6 +687,35 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         end_date: candles[candles.length - 1]!.t,
       },
     ];
+    // PDH/PDL are drawable only from LevelBook session levels, and a loaded
+    // LevelBook suppresses the srZones fallback — mirror the zone into the book.
+    const levelBook: LevelBookPayload = {
+      schema_version: 1,
+      symbol: "IRCON",
+      timeframe: "1D",
+      as_of: "2026-09-26",
+      spot: 104,
+      sources: ["session", "price_action"],
+      levels: [
+        {
+          id: "pdh", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
+          kind: "resistance", source: "session", geometry: "horizontal",
+          price: 118, role: "PDH", evidence: {},
+        },
+        {
+          id: "pdl", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
+          kind: "support", source: "session", geometry: "horizontal",
+          price: 88, role: "PDL", evidence: {},
+        },
+        {
+          id: "zone1", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
+          kind: zones[0]!.kind, source: "price_action", geometry: "zone",
+          top: zones[0]!.top, bottom: zones[0]!.bottom,
+          start_as_of: zones[0]!.start_date, end_as_of: zones[0]!.end_date,
+          strength: zones[0]!.score, touches: zones[0]!.touches, evidence: {},
+        },
+      ],
+    };
     for (const id of [
       "sma20",
       "sma50",
@@ -705,6 +737,7 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         timeframe="1D"
         indicators={allIndicators}
         srZones={zones}
+        levelBook={levelBook}
       />
     ));
 
@@ -712,7 +745,7 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators (8 active)",
+      "Indicators 8 active",
     );
     const chipRow = screen.getByTestId("chart-active-indicators");
     expect(chipRow).toHaveAttribute("data-active-count", "8");
@@ -739,6 +772,7 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         timeframe="1D"
         indicators={allIndicators}
         srZones={zones}
+        levelBook={levelBook}
       />
     ));
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
@@ -848,6 +882,10 @@ describe("PatternFullscreenView docked symbol actions", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(link).toHaveAttribute("aria-label", "Open RELIANCE on TradingView");
     expect(link).toHaveAttribute("title", "View RELIANCE on TradingView");
+    // style.css hides every tradingview.com anchor without `pattern-tv-link`
+    // (the lightweight-charts attribution rule); jsdom applies no stylesheet,
+    // so the exemption class is the render contract.
+    expect(link.className).toContain("pattern-tv-link");
   });
 
   test("docked copy writes the displayed symbol and does not close the chart", async () => {

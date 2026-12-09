@@ -2,7 +2,8 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMou
 import { ActionIcon, Box, Button, Select, Text, ToolbarRow } from "@/ui";
 import type { CurrencyCode } from "@/config/currency";
 import { MARKET_UNIVERSE_DESCRIPTORS, marketUniverseDescriptor } from "@/config/marketUniverses";
-import type { MarketUniverse } from "@/types/marketScreener";
+import { fetchMarketSnapshot } from "@/api/marketScreener";
+import type { MarketSnapshot, MarketUniverse } from "@/types/marketScreener";
 import type { DockPanelSpec } from "../../dock/types";
 import { useSymbolDock } from "../../common/symbolDockContext";
 import { MarketMapView } from "../../market/MarketMapView";
@@ -16,7 +17,9 @@ import {
   marketTileTextColor,
   marketTreemapMetrics,
   toTreemapRow,
+  type MarketColorDomains,
   type MarketSizeMetric,
+  type MarketSnapshotAggregates,
 } from "../../market/marketTreemap";
 import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
 import type { UseMarketSnapshotResult } from "../../market/useMarketSnapshotSolid";
@@ -26,8 +29,8 @@ import {
   type MarketSnapshotEntry,
 } from "./marketSnapshotHub";
 import {
+  buildSnapshotFilterParams,
   defaultMarketFilters,
-  filterMarketRows,
   MARKET_SORT_OPTIONS,
   resetUniverseSpecificFilters,
   type MarketFilterState,
@@ -174,6 +177,13 @@ function MarketHeatmapPanel(props: {
     revision();
     return entry?.hook;
   };
+  // Backend-filtered slice, fetched only while filter params are active (see
+  // the filterParams effect below); empty params reuse the hub frame above.
+  const [filteredSnap, setFilteredSnap] = createSignal<MarketSnapshot | null>(null);
+  const [filteredLoading, setFilteredLoading] = createSignal(false);
+  const [filteredError, setFilteredError] = createSignal<Error | null>(null);
+  const [filteredNonce, setFilteredNonce] = createSignal(0);
+  let filteredForce = false;
   const snapshot: UseMarketSnapshotResult = {
     snapshot: () => live()?.snapshot() ?? null,
     rows: () => live()?.rows() ?? [],
@@ -182,7 +192,11 @@ function MarketHeatmapPanel(props: {
     asOf: () => live()?.asOf() ?? null,
     isLoading: () => live()?.isLoading() ?? false,
     error: () => live()?.error() ?? null,
-    refresh: (force) => live()?.refresh(force),
+    refresh: (force) => {
+      live()?.refresh(force);
+      if (force) filteredForce = true;
+      setFilteredNonce((n) => n + 1);
+    },
     lastUpdated: () => live()?.lastUpdated() ?? null,
     stale: () => live()?.stale() ?? false,
     ageSec: () => live()?.ageSec() ?? null,
@@ -210,17 +224,81 @@ function MarketHeatmapPanel(props: {
     if (value.sizeBy !== undefined && value.sizeBy !== sizeBy()) setSizeBy(value.sizeBy);
     if (value.filters !== undefined) setFilters(value.filters);
   }));
-  // One materialised row list and one ETF tally from a single pass; a second
-  // `.filter` over an already-materialised array was a full extra traversal.
-  const filtered = createMemo(() => {
-    const list = filterMarketRows(rows(), filters());
-    let etfs = 0;
-    for (const row of list) if (row.etf) etfs += 1;
-    return { list, etfs };
+  // Server-side filtering: the builder's params are the only filter input and
+  // displayed rows are the backend's filtered rows — no client predicate over
+  // the frame. Empty params are the hub request verbatim, so the shared frame
+  // is reused instead of refetching it; active params refetch on change and
+  // on each hub frame tick (freshness parity with the shared snapshot).
+  const filterParams = createMemo(() => buildSnapshotFilterParams(filters(), universe()));
+  const paramsActive = () => Object.keys(filterParams()).length > 0;
+  const activeFilteredSnap = (): MarketSnapshot | null => {
+    const snap = filteredSnap();
+    return snap && snap.universe === universe() ? snap : null;
+  };
+  createEffect(() => {
+    const params = filterParams();
+    const u = universe();
+    void filteredNonce();
+    void rows();
+    if (Object.keys(params).length === 0) {
+      setFilteredLoading(false);
+      setFilteredError(null);
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    setFilteredLoading(true);
+    setFilteredError(null);
+    const force = filteredForce;
+    filteredForce = false;
+    fetchMarketSnapshot(
+      { universe: u, filters: params, ...(force ? { force: true } : {}) },
+      { signal: controller.signal },
+    )
+      .then((res) => {
+        if (cancelled || controller.signal.aborted) return;
+        setFilteredSnap(res);
+        setFilteredLoading(false);
+      })
+      .catch((e: unknown) => {
+        if (cancelled || controller.signal.aborted) return;
+        setFilteredError(e instanceof Error ? e : new Error(String(e)));
+        setFilteredLoading(false);
+      });
+    onCleanup(() => {
+      cancelled = true;
+      controller.abort();
+    });
   });
-  const filteredRows = createMemo(() => filtered().list);
-  const etfCount = createMemo(() => filtered().etfs);
-  const total = () => Math.max(snapshot.total(), rows().length);
+  const filteredRows = createMemo(() =>
+    paramsActive() ? (activeFilteredSnap()?.rows ?? []) : rows(),
+  );
+  // Presentation tally over the shipped (backend-filtered) rows.
+  const etfCount = createMemo(() => {
+    let etfs = 0;
+    for (const row of filteredRows()) if (row.etf) etfs += 1;
+    return etfs;
+  });
+  const total = () => {
+    if (paramsActive()) {
+      const before = activeFilteredSnap()?.totalBeforeFilter;
+      if (typeof before === "number") return Math.max(before, filteredRows().length);
+    }
+    return Math.max(snapshot.total(), rows().length);
+  };
+  // Backend pre-gate aggregates from the active response. `color_domains`
+  // present → the shared domain; absent → its disclosed visible min/max
+  // fallback (see `marketColorDomain` in marketTreemap.ts).
+  const filteredAggregates = createMemo<MarketSnapshotAggregates | null>(() => {
+    const agg = paramsActive()
+      ? activeFilteredSnap()?.aggregates
+      : snapshot.snapshot()?.aggregates;
+    if (!isRecord(agg)) return null;
+    const domains = agg.color_domains;
+    return { color_domains: isRecord(domains) ? (domains as MarketColorDomains) : undefined };
+  });
+  const displayError = () => (paramsActive() ? filteredError() : snapshot.error());
+  const displayLoading = () => (paramsActive() ? filteredLoading() : snapshot.isLoading());
   const formatCount = (count: number) =>
     count.toLocaleString(marketUniverseDescriptor(universe()).priceLocale);
   // The screener page and this panel share one vocabulary: a single Size by
@@ -234,7 +312,9 @@ function MarketHeatmapPanel(props: {
    * Synchronous tiles for the window desk. ECharts is lazy-loaded, so a fresh
    * panel (or a slow module fetch) used to show the count with an empty body
    * for seconds. These tiles use the same metric/domain/zero-area rules as the
-   * shared builder and are removed only once a real canvas has painted.
+   * shared builder and are removed only once a real canvas has painted. The
+   * domain is the backend `aggregates.color_domains` bound when present (the
+   * shared builder's disclosed visible min/max fallback otherwise).
    */
   const immediateTiles = createMemo<{ tiles: ImmediateTile[]; flat: boolean }>(() => {
     const metric = sizeBy();
@@ -247,7 +327,11 @@ function MarketHeatmapPanel(props: {
     }
     if (valid.length === 0) return { tiles: [], flat: false };
     const flat = valid.every((entry) => Math.abs(entry.value) <= FLAT_EPSILON);
-    const domain = marketColorDomain(valid.map((entry) => entry.row), metric);
+    const domain = marketColorDomain(
+      valid.map((entry) => entry.row),
+      metric,
+      filteredAggregates()?.color_domains,
+    );
     const moving = valid
       .map((entry) => Math.abs(entry.value))
       .filter((value) => value > FLAT_EPSILON);
@@ -413,10 +497,10 @@ function MarketHeatmapPanel(props: {
       </Box>
       <Box className="flex flex-1 min-h-0 flex-col">
         <Show
-          when={snapshot.error()}
+          when={displayError()}
           fallback={
             <Show
-              when={snapshot.isLoading() && snapshot.rows().length === 0}
+              when={displayLoading() && filteredRows().length === 0}
               fallback={
                 <Show
                   when={filteredRows().length > 0}
@@ -498,6 +582,7 @@ function MarketHeatmapPanel(props: {
                       >
                         <MarketMapView
                           rows={filteredRows()}
+                          aggregates={filteredAggregates()}
                           currency={currency()}
                           sizeBy={sizeBy()}
                           onSizeByChange={(value) => chooseSizeMetric(value)}

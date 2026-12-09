@@ -4,7 +4,7 @@ import { describe, expect, test, vi, afterEach } from "vitest";
 import { createSignal } from "solid-js";
 import { render, cleanup } from "@solidjs/testing-library";
 
-const lwMocks = vi.hoisted(() => ({ series: [] as any[] }));
+const lwMocks = vi.hoisted(() => ({ series: [] as any[], markers: [] as any[] }));
 
 vi.mock("lightweight-charts", () => {
   const makeSeries = () => {
@@ -36,12 +36,16 @@ vi.mock("lightweight-charts", () => {
         height: vi.fn(() => 0),
       })),
     })),
-    createSeriesMarkers: vi.fn(() => ({ setMarkers: vi.fn() })),
+    createSeriesMarkers: vi.fn(() => {
+      const plugin = { setMarkers: vi.fn() };
+      lwMocks.markers.push(plugin);
+      return plugin;
+    }),
     ColorType: { Solid: "solid" },
     CandlestickSeries: "candlestick",
     HistogramSeries: "histogram",
     LineSeries: "line",
-    LineStyle: { Dashed: 1, Dotted: 2, LargeDashed: 3, SparseDotted: 4, Solid: 0 },
+    LineStyle: { Dashed: 2, Dotted: 1, LargeDashed: 3, SparseDotted: 4, Solid: 0 },
     TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2, TimeWithSeconds: 3, Time: 4 },
   };
 });
@@ -55,8 +59,9 @@ import {
   levelWithinAutoscale,
   visibleBarsRange,
 } from "./TradingViewChart";
-import { createChart } from "lightweight-charts";
-import { CHART_BG } from "@/ui/palette";
+import { createChart, LineStyle } from "lightweight-charts";
+import { CHART_BG, NEGATIVE, POSITIVE, PRIMARY, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
+import { toEpochSeconds } from "@/utils/chart/time";
 
 afterEach(() => {
   cleanup();
@@ -745,5 +750,148 @@ describe("TradingViewChart disposal", () => {
     handle.zoomToIndexRange(0, 1, CANDLES.length);
     expect(ts.fitContent).not.toHaveBeenCalled();
     expect(ts.setVisibleLogicalRange).not.toHaveBeenCalled();
+  });
+});
+
+describe("trade markers by side", () => {
+  test("LONG entry is a buy-side arrow below the bar, SHORT a sell-side arrow above it; TP/SL exits colour by reason", () => {
+    const trades = [
+      {
+        id: 1, strategy: "", symbol: "NIFTY", side: "LONG", entry_price: 25710, exit_price: 25725,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+        pnl: 15, net_pnl: 15, costs: 0, exit_reason: "TP", quantity: 1,
+      },
+      {
+        id: 2, strategy: "", symbol: "NIFTY", side: "SHORT", entry_price: 25725, exit_price: 25730,
+        entry_time: "2026-10-12 09:16:00", exit_time: "2026-10-12 09:16:00",
+        pnl: -5, net_pnl: -5, costs: 0, exit_reason: "SL", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} />);
+    const plugin = lwMocks.markers[start];
+    expect(plugin).toBeTruthy();
+    expect(plugin.setMarkers).toHaveBeenCalled();
+    const all = plugin.setMarkers.mock.calls.at(-1)?.[0] as any[];
+    expect(all).toHaveLength(4);
+
+    // Entry markers (TradingViewChart.tsx isBuySide): LONG -> buy, SHORT -> sell.
+    expect(all.find((m) => m.shape === "arrowUp")).toMatchObject({
+      time: toEpochSeconds("2026-10-12 09:15:00"),
+      position: "belowBar",
+      color: TV_ENTRY_BUY,
+      shape: "arrowUp",
+      text: "LONG",
+    });
+    expect(all.find((m) => m.shape === "arrowDown")).toMatchObject({
+      time: toEpochSeconds("2026-10-12 09:16:00"),
+      position: "aboveBar",
+      color: TV_ENTRY_SELL,
+      shape: "arrowDown",
+      text: "SHORT",
+    });
+    // Exit markers: TP green above for a LONG exit, SL red below for a SHORT exit.
+    expect(all.find((m) => m.shape === "circle" && m.text === "TP")).toMatchObject({
+      time: toEpochSeconds("2026-10-12 09:16:00"),
+      color: TV_EXIT_TP,
+      position: "aboveBar",
+      shape: "circle",
+      text: "TP",
+    });
+    expect(all.find((m) => m.shape === "circle" && m.text === "SL")).toMatchObject({
+      time: toEpochSeconds("2026-10-12 09:16:00"),
+      color: TV_EXIT_SL,
+      position: "belowBar",
+      shape: "circle",
+      text: "SL",
+    });
+  });
+
+  test("BUY/SELL entries classify like LONG/SHORT; BUY+SL exit sits aboveBar in SL colour, SELL+TP belowBar in TP colour", () => {
+    const trades = [
+      {
+        id: 3, strategy: "", symbol: "NIFTY", side: "BUY", entry_price: 25710, exit_price: 25690,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+        pnl: -20, net_pnl: -20, costs: 0, exit_reason: "SL", quantity: 1,
+      },
+      {
+        id: 4, strategy: "", symbol: "NIFTY", side: "SELL", entry_price: 25725, exit_price: 25700,
+        entry_time: "2026-10-12 09:16:00", exit_time: "2026-10-12 09:16:00",
+        pnl: 25, net_pnl: 25, costs: 0, exit_reason: "TP", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} />);
+    const plugin = lwMocks.markers[start];
+    expect(plugin).toBeTruthy();
+    const all = plugin.setMarkers.mock.calls.at(-1)?.[0] as any[];
+    expect(all).toHaveLength(4);
+
+    // Entry markers: isBuySide BUY -> buy arrow belowBar, SELL -> sell arrow aboveBar.
+    expect(all.find((m) => m.shape === "arrowUp")).toMatchObject({
+      time: toEpochSeconds("2026-10-12 09:15:00"),
+      position: "belowBar",
+      color: TV_ENTRY_BUY,
+      shape: "arrowUp",
+      text: "BUY",
+    });
+    expect(all.find((m) => m.shape === "arrowDown")).toMatchObject({
+      time: toEpochSeconds("2026-10-12 09:16:00"),
+      position: "aboveBar",
+      color: TV_ENTRY_SELL,
+      shape: "arrowDown",
+      text: "SELL",
+    });
+    // Exit position follows entry side (buy -> aboveBar, sell -> belowBar);
+    // exit colour follows exit_reason — the cross combos decouple the two.
+    expect(all.find((m) => m.shape === "circle" && m.text === "SL")).toMatchObject({
+      time: toEpochSeconds("2026-10-12 09:16:00"),
+      position: "aboveBar",
+      color: TV_EXIT_SL,
+      shape: "circle",
+      text: "SL",
+    });
+    expect(all.find((m) => m.shape === "circle" && m.text === "TP")).toMatchObject({
+      time: toEpochSeconds("2026-10-12 09:16:00"),
+      position: "belowBar",
+      color: TV_EXIT_TP,
+      shape: "circle",
+      text: "TP",
+    });
+  });
+
+  test("livePosition stop_loss/take_profit render as SL/TP price lines", () => {
+    const start = lwMocks.series.length;
+    render(() => (
+      <TradingViewChart
+        candles={CANDLES}
+        livePosition={{ entry_price: 25710, side: "BUY", stop_loss: 25690, take_profit: 25740 }}
+      />
+    ));
+    const candle = lwMocks.series[start];
+    const calls = candle.createPriceLine.mock.calls.map(([opts]: any[]) => opts);
+    expect(calls).toContainEqual(expect.objectContaining({
+      price: 25710, title: "Entry 25710", color: PRIMARY, lineWidth: 1, lineStyle: LineStyle.Solid,
+    }));
+    expect(calls).toContainEqual(expect.objectContaining({
+      price: 25690, title: "SL 25690", color: NEGATIVE, lineWidth: 1, lineStyle: LineStyle.Dashed,
+    }));
+    expect(calls).toContainEqual(expect.objectContaining({
+      price: 25740, title: "TP 25740", color: POSITIVE, lineWidth: 1, lineStyle: LineStyle.Dashed,
+    }));
+  });
+
+  test("livePosition stop_loss=0 draws no SL line (Entry/TP still drawn)", () => {
+    const start = lwMocks.series.length;
+    render(() => (
+      <TradingViewChart
+        candles={CANDLES}
+        livePosition={{ entry_price: 25710, side: "BUY", stop_loss: 0, take_profit: 25740 }}
+      />
+    ));
+    const candle = lwMocks.series[start];
+    const calls = candle.createPriceLine.mock.calls.map(([opts]: any[]) => opts);
+    expect(calls.map((opts) => opts.title)).toEqual(["Entry 25710", "TP 25740"]);
+    expect(calls.some((opts) => opts.price === 0)).toBe(false);
   });
 });

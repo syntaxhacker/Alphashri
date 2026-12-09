@@ -1,7 +1,8 @@
 import logging
-from datetime import datetime
+import math
+from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 import config
@@ -9,6 +10,7 @@ from api.auth import get_current_user
 from db.database import SessionLocal
 from db.models import User
 from db.models.price_surge import PriceSurgeEvent
+from trading.utils import is_market_open
 
 logger = logging.getLogger(__name__)
 
@@ -16,12 +18,26 @@ router = APIRouter(prefix="/api/notifications", tags=["Notifications"])
 
 
 class RecordSurgeRequest(BaseModel):
-    symbol: str
-    move_pct: float
+    # symbol/move_pct/price accept looser types and are validated by hand in
+    # the handler: FastAPI would otherwise answer malformed values with
+    # pydantic's 422, but the surge contract pins a 400 for them.
+    symbol: str | None = None
+    move_pct: float | str | None = None
     direction: str
-    price: float | None = None
+    price: float | str | None = None
     screener_id: str
     screen_label: str
+
+
+def _finite_number(value) -> float | None:
+    """float(value) when it is a finite number (or numeric string), else None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 # Both handlers are sync `def` on purpose: FastAPI runs them on the anyio worker
@@ -29,19 +45,55 @@ class RecordSurgeRequest(BaseModel):
 # does not compete with the default executor that the TV scans saturate.
 @router.post("/surge")
 def record_surge(body: RecordSurgeRequest, _user: User = Depends(get_current_user)):
+    # Validation and the session gate run before the DB try block so their
+    # 400s are not swallowed by the "log and return a fixed error" handler.
+    symbol = body.symbol.strip().upper() if isinstance(body.symbol, str) else ""
+    if not symbol:
+        raise HTTPException(status_code=400, detail="symbol required")
+    move_pct = _finite_number(body.move_pct)
+    if move_pct is None:
+        raise HTTPException(status_code=400, detail="move_pct must be a finite number")
+    price = None
+    if body.price is not None:
+        price = _finite_number(body.price)
+        if price is None:
+            raise HTTPException(status_code=400, detail="price must be a finite number")
+    if not is_market_open():
+        raise HTTPException(status_code=400, detail="market closed")
+
     db = SessionLocal()
     try:
+        # Dedupe is DB-backed: PriceSurgeEvent.created_at is indexed and the
+        # feed already filters on it, so the 5-minute window needs no
+        # in-memory state (which a restart or second worker would lose).
+        cutoff = datetime.now(config.IST) - timedelta(minutes=5)
+        existing = (
+            db.query(PriceSurgeEvent)
+            .filter(
+                PriceSurgeEvent.symbol == symbol,
+                PriceSurgeEvent.direction == body.direction,
+                PriceSurgeEvent.created_at >= cutoff,
+            )
+            .first()
+        )
+        if existing is not None:
+            return {
+                "status": "ok",
+                "id": getattr(existing, "id", None),
+                "accepted": False,
+                "duplicate": True,
+            }
         event = PriceSurgeEvent(
-            symbol=body.symbol.upper(),
-            move_pct=body.move_pct,
+            symbol=symbol,
+            move_pct=move_pct,
             direction=body.direction,
-            price=body.price,
+            price=price,
             screener_id=body.screener_id,
             screen_label=body.screen_label,
         )
         db.add(event)
         db.commit()
-        return {"status": "ok", "id": event.id}
+        return {"status": "ok", "id": event.id, "accepted": True, "duplicate": False}
     except Exception:
         db.rollback()
         # Client gets a fixed string; the traceback stays in the server log.

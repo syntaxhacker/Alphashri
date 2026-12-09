@@ -50,8 +50,10 @@ function makeRow(overrides: Partial<Range52Row> = {}): Range52Row {
     high: null,
     low: null,
     valueTraded: null,
-    to52wHighPct: -16.66,
-    from52wLowPct: 25,
+    // Shipped distances stay null so geometry-driven fixtures recompute
+    // from close/high/low (shipped-first would override those overrides).
+    to52wHighPct: null,
+    from52wLowPct: null,
     rangeVsAtr: null,
     fno: false,
     etf: false,

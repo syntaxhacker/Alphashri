@@ -4,9 +4,16 @@ import {
   computeTradePayoffSeries,
   isOptionTrade,
   optionBreakeven,
+  optionPayoffAt,
   parseOptionSymbol,
   resolveUnderlyingSymbol,
 } from "./optionTradeUtils";
+
+/** The pre-canonical straddle formula, kept here as the equivalence oracle. */
+function oldStraddlePayoff(side: string, strike: number, combinedPremium: number, qty: number, spot: number): number {
+  const perUnit = Math.abs(spot - strike) - combinedPremium;
+  return (side.toUpperCase() === "SELL" ? -perUnit : perUnit) * qty;
+}
 
 const STRADDLE = "NIFTY 2026-10-19 22850STRADDLE";
 
@@ -41,6 +48,21 @@ describe("structured option symbols (STRADDLE)", () => {
     const right = series[series.length - 1];
     expect(left.pnl).toBeGreaterThan(atStrike!.pnl);
     expect(right.pnl).toBeGreaterThan(atStrike!.pnl);
+  });
+
+  it("matches the old combined-premium formula at every spot (CE+PE legs split premium/2)", () => {
+    for (const side of ["BUY", "SELL"] as const) {
+      const inputs = { optionType: "STRADDLE" as const, strike: 22850, side, premium: 74.2, qty: 65 };
+      for (const spot of [0, 22000, 22775.8, 22850, 22924.2, 24000]) {
+        expect(optionPayoffAt(inputs, spot)).toBeCloseTo(
+          oldStraddlePayoff(side, 22850, 74.2, 65, spot),
+          6,
+        );
+      }
+      for (const point of buildPayoffSeries(inputs)) {
+        expect(point.pnl).toBeCloseTo(oldStraddlePayoff(side, 22850, 74.2, 65, point.underlying), 6);
+      }
+    }
   });
 
   it("flips the straddle payoff for a SELL", () => {

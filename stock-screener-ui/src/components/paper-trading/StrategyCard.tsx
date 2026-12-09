@@ -1,7 +1,7 @@
 import { createMemo, Show } from "solid-js";
 import { Badge, Text, Progress, Tooltip, Button, useMediaQuery } from "@/ui";
 import { IconX } from "@/components/common/Icons";
-import { PositionsTableBody } from "./PositionsHelpers";
+import { PositionsTableBody, calcStrategySummary } from "./PositionsHelpers";
 import { PositionNarrowCards } from "./PositionNarrowCards";
 import type { PaperPosition } from "../../types/paperTrading";
 import { formatSignedPnl, getPnLTextColor } from "../../utils/ui-helpers";
@@ -22,15 +22,10 @@ interface StrategyCardProps {
   onCloseAll: (positions: PaperPosition[]) => void;
 }
 
-function calcSummary(positions: PaperPosition[]) {
-  let totalPnl = 0;
-  for (const p of positions) totalPnl += p.pnl || 0;
-  return { totalPnl, count: positions.length };
-}
-
 export function StrategyCard(props: StrategyCardProps) {
   const narrow = useMediaQuery("(max-width: 599px)");
-  const summary = createMemo(() => calcSummary(props.positions));
+  // Shared summary (prefers backend `pnl_net_unrealized`) — single PnL loop lives in PositionsHelpers.
+  const summary = createMemo(() => calcStrategySummary(props.positions));
   const capacityPct = () => Math.min(100, (summary().count / props.maxCapacity) * 100);
 
   return (

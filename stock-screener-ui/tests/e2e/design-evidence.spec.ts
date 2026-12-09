@@ -25,6 +25,7 @@ import {
   mockNiftyReport,
   setupApiMocks,
   setupHomeDeskMocks,
+  setupMarketSnapshotMocks,
   setupNiftyTapeMocks,
   setupSectorMocks,
 } from "../mocks/apiResponses";
@@ -552,11 +553,6 @@ function expectNoFailedFetches(page: Page): void {
   expect((homeConsoleErrors.get(page) ?? []).filter((text) => text.includes("Failed to fetch"))).toEqual([]);
 }
 
-/** Exact `/api/market/snapshot` — the heatmap panel's primary feed. */
-function snapshotApiPath(url: URL): boolean {
-  return url.pathname === "/api/market/snapshot";
-}
-
 const EMPTY_HOME_SNAPSHOT = {
   as_of: "2026-10-12T10:00:00+05:30",
   universe: "all_equity",
@@ -567,42 +563,36 @@ const EMPTY_HOME_SNAPSHOT = {
 
 async function setupHomeLoading(page: Page): Promise<void> {
   await setupHomeEvidence(page);
+  // Teardown releases this deferred gate after the capture; the helper
+  // awaits `gate` before fulfilling, so the held-open loading frame and its
+  // release semantics are unchanged from the prior local handler.
   const { gate, release } = deferredGate();
   heldGates.set(page, release);
-  await page.route(snapshotApiPath, async (route) => {
-    await gate;
-    await route
-      .fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(EMPTY_HOME_SNAPSHOT),
-      })
-      .catch(() => {});
-  });
+  await setupMarketSnapshotMocks(page, { gate, body: EMPTY_HOME_SNAPSHOT });
 }
 
 async function setupHomeError(page: Page): Promise<void> {
   await setupHomeEvidence(page);
-  // The panel renders the upstream message under its fixed title, so the
-  // detail is a realistic service sentence, not fixture-labelled text.
-  await page.route(snapshotApiPath, (route) =>
-    route.fulfill({
-      status: 500,
-      contentType: "application/json",
-      body: JSON.stringify({ detail: "Market data service unavailable" }),
-    }),
-  );
+  // The panel renders the upstream `detail` under its fixed title, so the
+  // detail is a realistic service sentence, not fixture-labelled text;
+  // `body`/`status` serve it through the shared helper.
+  await setupMarketSnapshotMocks(page, {
+    status: 500,
+    body: { detail: "Market data service unavailable" },
+  });
 }
 
 async function setupHomeEmpty(page: Page): Promise<void> {
   await setupHomeEvidence(page);
-  await page.route(snapshotApiPath, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(EMPTY_HOME_SNAPSHOT),
-    }),
-  );
+  // aggregates:null keeps the base fixture's breadth/domains out of the
+  // empty frame (the prior minimal payload mapped aggregates to null).
+  await setupMarketSnapshotMocks(page, {
+    rows: [],
+    totalBeforeFilter: 0,
+    sectors: [],
+    capTierCounts: {},
+    aggregates: null,
+  });
 }
 
 const ROUTES: readonly EvidenceRoute[] = [

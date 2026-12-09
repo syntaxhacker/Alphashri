@@ -76,9 +76,12 @@ def get_analytics(
         daily_pnl[day_key]["pnl"] += t.get("pnl", 0)
         daily_pnl[day_key]["net_pnl"] += net
         daily_pnl[day_key]["trades"] += 1
-        if net >= 0:
+        # Canonical (lane15, cf. backtest/stats.py): win = net_pnl > 0,
+        # loss = net_pnl < 0, breakeven (== 0) is neither — the old >= 0
+        # counted breakeven as a win, disagreeing with backtest/FE.
+        if net > 0:
             daily_pnl[day_key]["winners"] += 1
-        else:
+        elif net < 0:
             daily_pnl[day_key]["losers"] += 1
 
         cumulative += net
@@ -94,7 +97,7 @@ def get_analytics(
             symbol_stats[sym] = {"symbol": sym, "trades": 0, "winners": 0, "net_pnl": 0.0}
         symbol_stats[sym]["trades"] += 1
         symbol_stats[sym]["net_pnl"] += net
-        if net >= 0:
+        if net > 0:
             symbol_stats[sym]["winners"] += 1
 
     daily_series = sorted(daily_pnl.values(), key=lambda x: x["date"])
@@ -116,7 +119,9 @@ def get_analytics(
 
     sorted_sym = sorted(symbol_stats.values(), key=lambda x: x["net_pnl"], reverse=True)
 
-    wins = [t for t in all_trades if t.get("net_pnl", 0) >= 0]
+    # Canonical > 0 / < 0 (breakeven neither); win_rate denominator below
+    # stays total_trades (existing choice for this endpoint).
+    wins = [t for t in all_trades if t.get("net_pnl", 0) > 0]
     losses = [t for t in all_trades if t.get("net_pnl", 0) < 0]
     total_net = sum(t.get("net_pnl", 0) for t in all_trades)
     total_gross = sum(t.get("pnl", 0) for t in all_trades)

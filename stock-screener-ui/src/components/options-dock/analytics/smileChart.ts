@@ -18,6 +18,9 @@ export interface Wing {
   delta: number;
 }
 
+// Mirrors backend `api/options_conventions.py` DELTA_TARGET (0.25) and
+// DELTA_BAND (0.15, 0.35); literals restated because the frontend cannot
+// import Python. Presentation markers only — these wings never feed RR/BF.
 const WING_TARGET = 0.25;
 const WING_LOW = 0.15;
 const WING_HIGH = 0.35;

@@ -11,10 +11,12 @@ export interface StrategyParam {
   label: string;
   type: "number" | "select" | "boolean";
   default: number | string | boolean;
-  min?: number;
-  max?: number;
-  step?: number;
-  options?: string[];
+  // Nullable to match the generated BACKEND_STRATEGY_PARAM_SCHEMA entries,
+  // which use null for absent optionals (consumers treat null as undefined).
+  min?: number | null;
+  max?: number | null;
+  step?: number | null;
+  options?: string[] | null;
 }
 
 // Chart data types
@@ -97,6 +99,9 @@ export interface ChartTrade {
     trailing_active?: boolean;
     /** Trade direction — "LONG" | "SHORT". */
     side?: string;
+    /** Backend per-trade stop-loss / take-profit prices; absent on legacy payloads. */
+    sl_price?: number | null;
+    tp_price?: number | null;
   };
 }
 
@@ -122,4 +127,6 @@ export interface BaseChartData {
   };
   total_candles: number;
   total_trades: number;
+  /** Backend emits int minutes (chart_data.py derives it; routes pass `int(tf)`), or the params `timeframe` passthrough (string "5"/"15" via URL round-trip, unconverted); `null` when unknown. */
+  timeframe?: number | string | null;
 }

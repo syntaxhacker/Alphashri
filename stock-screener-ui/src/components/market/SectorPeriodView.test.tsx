@@ -6,16 +6,19 @@ import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { compositeOver, contrastRatio, parseColor } from "@/utils/contrast";
 import { VIZ_BG, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
+import type { MarketSnapshotAggregates } from "./marketTreemap";
 import {
-  computeSectorPeriods,
   SECTOR_LABEL_MAX_CHARS,
   SECTOR_PERIOD_ALPHA_MAX,
   SECTOR_PERIOD_ALPHA_MIN,
   SectorPeriodView,
   sectorLabelLines,
+  sectorPeriodAggregateExtent,
   sectorPeriodColor,
   sectorPeriodExtent,
   sectorPeriodLegendStops,
+  sectorPeriodRowsFromAggregates,
+  type SectorPeriodRow,
 } from "./SectorPeriodView";
 
 const viewport = vi.hoisted(() => ({ narrow: false }));
@@ -59,7 +62,6 @@ const EMPTY_ROW: MarketRow = {
   revenue: null,
   netIncome: null,
   debtToEquity: null,
-  currentRatio: null,
   grossMargin: null,
   operatingMargin: null,
   revYoy: null,
@@ -85,20 +87,48 @@ const row = (symbol: string, overrides: Partial<MarketRow>): MarketRow => ({
 });
 
 /**
- * Alpha holds a +99% outlier so the median (2) differs from the mean (34);
- * A4 has no quotes at all and must not become a zero. Beta is the loss cohort.
+ * Deliberately contradictory rows: recomputing medians from these yields
+ * Alpha 1D = 2 (see history), NOT the aggregates below. Every rendered
+ * number must come from `aggregates.sector_period`, proving no recompute.
  */
 const ROWS: MarketRow[] = [
   row("A1", { sector: "Alpha", change: 1, perfW: 2, perf1m: 3 }),
   row("A2", { sector: "Alpha", change: 99, perfW: 4, perf1m: 5 }),
   row("A3", { sector: "Alpha", change: 2, perfW: null, perf1m: null }),
-  row("A4", { sector: "Alpha", change: null, perfW: null, perf1m: null }),
   row("B1", { sector: "Beta", change: -1, perfW: -2, perf1m: -3 }),
-  row("B2", { sector: "Beta", change: -3, perfW: -4, perf1m: null }),
 ];
 
-const renderView = (rows: MarketRow[], onSymbolClick = vi.fn()) => {
-  renderWithProviders(() => <SectorPeriodView rows={rows} onSymbolClick={onSymbolClick} />);
+const AGGREGATE_ROWS = [
+  {
+    sector: "Alpha",
+    n: 120,
+    cells: [
+      { period: "1D", median: 7.5, n: 110 },
+      { period: "1W", median: -1.25, n: 115 },
+      { period: "1M", median: 0, n: 120 },
+    ],
+  },
+  {
+    sector: "Beta",
+    n: 80,
+    cells: [
+      { period: "1D", median: -2.5, n: 80 },
+      { period: "1W", median: 3, n: 75 },
+      { period: "1M", median: -3, n: 70 },
+    ],
+  },
+];
+
+const AGGREGATES: MarketSnapshotAggregates = { sector_period: AGGREGATE_ROWS };
+
+const renderView = (
+  aggregates: MarketSnapshotAggregates | null | undefined = AGGREGATES,
+  rows: MarketRow[] = ROWS,
+  onSymbolClick = vi.fn(),
+) => {
+  renderWithProviders(() => (
+    <SectorPeriodView rows={rows} aggregates={aggregates} onSymbolClick={onSymbolClick} />
+  ));
   return onSymbolClick;
 };
 
@@ -108,34 +138,61 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("SectorPeriodView — sector × period heatmap", () => {
-  test("medians ignore nulls and outliers, count finite names, and sort by 1D desc", () => {
-    const sectors = computeSectorPeriods(ROWS);
+describe("SectorPeriodView — sector × period heatmap (backend aggregates)", () => {
+  test("passthrough: shipped cells render verbatim, sorted by shipped 1D desc, extent = max |median| over shipped cells", () => {
+    const sectors = sectorPeriodRowsFromAggregates(AGGREGATES);
     expect(sectors.map((entry) => entry.sector)).toEqual(["Alpha", "Beta"]);
     expect(sectors[0]).toEqual({
       sector: "Alpha",
-      n: 4,
+      n: 120,
       cells: [
-        { period: "1D", median: 2, n: 3 },
-        { period: "1W", median: 3, n: 2 },
-        { period: "1M", median: 4, n: 2 },
+        { period: "1D", median: 7.5, n: 110 },
+        { period: "1W", median: -1.25, n: 115 },
+        { period: "1M", median: 0, n: 120 },
       ],
     });
     expect(sectors[1]).toEqual({
       sector: "Beta",
-      n: 2,
+      n: 80,
       cells: [
-        { period: "1D", median: -2, n: 2 },
-        { period: "1W", median: -3, n: 2 },
-        { period: "1M", median: -3, n: 1 },
+        { period: "1D", median: -2.5, n: 80 },
+        { period: "1W", median: 3, n: 75 },
+        { period: "1M", median: -3, n: 70 },
       ],
     });
-    // One global extent across every period: the largest |median| anywhere (1M = 4).
-    expect(sectorPeriodExtent(sectors)).toBe(4);
+    // Bare array and {rows, extent} block shapes parse identically.
+    expect(sectorPeriodRowsFromAggregates(AGGREGATE_ROWS)).toEqual(sectors);
+    expect(sectorPeriodRowsFromAggregates({ sector_period: { rows: AGGREGATE_ROWS, extent: 20 } })).toEqual(
+      sectors,
+    );
+    expect(sectorPeriodExtent(sectors)).toBe(7.5);
+    expect(sectorPeriodAggregateExtent(AGGREGATES)).toBeNull();
+    expect(sectorPeriodAggregateExtent({ sector_period: { rows: AGGREGATE_ROWS, extent: 20 } })).toBe(20);
+    expect(sectorPeriodAggregateExtent({ sector_period_extent: 11 })).toBe(11);
   });
 
-  test("renders three labelled columns per sector with medians, n and a full title", () => {
-    renderView(ROWS);
+  test("parser hygiene: missing/lowercase periods, blank sectors and junk never fabricate a median", () => {
+    const sectors = sectorPeriodRowsFromAggregates([
+      { sector: "  Gamma ", n: 5, cells: [{ period: "1d", median: 1.5, n: 4 }] },
+      { sector: "   ", n: 9, cells: [{ period: "1D", median: 9, n: 9 }] },
+      { sector: "Nansec", n: 2, cells: [{ period: "1D", median: Number.NaN, n: 2 }] },
+      null,
+      "junk",
+    ]);
+    expect(sectors.map((entry) => entry.sector)).toEqual(["Gamma", "Nansec"]);
+    expect(sectors[0]!.cells).toEqual([
+      { period: "1D", median: 1.5, n: 4 },
+      { period: "1W", median: null, n: 0 },
+      { period: "1M", median: null, n: 0 },
+    ]);
+    expect(sectors[1]!.cells[0]).toEqual({ period: "1D", median: null, n: 2 });
+    expect(sectorPeriodRowsFromAggregates(null)).toEqual([]);
+    expect(sectorPeriodRowsFromAggregates("junk")).toEqual([]);
+    expect(sectorPeriodRowsFromAggregates(undefined)).toEqual([]);
+  });
+
+  test("renders three labelled columns per sector with shipped medians, n and a full title (rows ignored)", () => {
+    renderView();
     expect(screen.getByTestId("sector-period-head-1D")).toHaveTextContent("1D");
     expect(screen.getByTestId("sector-period-head-1W")).toHaveTextContent("1W");
     expect(screen.getByTestId("sector-period-head-1M")).toHaveTextContent("1M");
@@ -145,33 +202,33 @@ describe("SectorPeriodView — sector × period heatmap", () => {
       "sector-period-row-alpha",
       "sector-period-row-beta",
     ]);
-    expect(screen.getByTestId("sector-period-n-alpha")).toHaveTextContent("n 4");
-    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("2 sectors · 6 stocks");
+    expect(screen.getByTestId("sector-period-n-alpha")).toHaveTextContent("n 120");
+    // Stock count is the shipped membership sum (120 + 80), not rows.length (4).
+    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("2 sectors · 200 stocks");
 
     const alpha1d = screen.getByTestId("sector-period-cell-alpha-1D");
-    expect(alpha1d).toHaveAttribute("data-median", "2.0000");
-    expect(alpha1d).toHaveAttribute("data-n", "3");
-    expect(screen.getByTestId("sector-period-value-alpha-1D")).toHaveTextContent("+2.00%");
+    expect(alpha1d).toHaveAttribute("data-median", "7.5000");
+    expect(alpha1d).toHaveAttribute("data-n", "110");
+    expect(screen.getByTestId("sector-period-value-alpha-1D")).toHaveTextContent("+7.50%");
     expect(screen.getByTestId("sector-period-value-beta-1M")).toHaveTextContent("-3.00%");
     expect(screen.getAllByTestId(/^sector-period-cell-/)).toHaveLength(6);
 
     const title = screen.getByTestId("sector-period-row-alpha").getAttribute("title");
-    expect(title).toContain("n 4");
-    expect(title).toContain("1D median +2.00% (n 3)");
-    expect(title).toContain("1W median +3.00% (n 2)");
-    expect(title).toContain("1M median +4.00% (n 2)");
+    expect(title).toContain("n 120");
+    expect(title).toContain("1D median +7.50% (n 110)");
+    expect(title).toContain("1W median -1.25% (n 115)");
+    expect(title).toContain("1M median 0.00% (n 120)");
   });
 
-  test("fills are dimmed composites on one global domain: a tiny 1D move stays near-neutral beside a huge 1M move", () => {
-    renderView(ROWS);
+  test("fills are dimmed composites on one global domain over the shipped extent", () => {
+    renderView();
     const alpha = parseColor(screen.getByTestId("sector-period-cell-alpha-1D").style.getPropertyValue("background-color"));
     const beta = parseColor(screen.getByTestId("sector-period-cell-beta-1D").style.getPropertyValue("background-color"));
     expect(alpha.g).toBeGreaterThan(alpha.r);
     expect(beta.r).toBeGreaterThan(beta.g);
-    // The rendered Alpha 1D fill is exactly the derivation for median 2 over the global extent 4.
     expect(screen.getByTestId("sector-period-cell-alpha-1D")).toHaveAttribute(
       "data-fill",
-      sectorPeriodColor(2, 4),
+      sectorPeriodColor(7.5, 7.5),
     );
 
     // Extremes reach the dimmed end stops — never the raw saturated PNL stops.
@@ -189,6 +246,17 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     expect(sectorPeriodColor(0.25, 6.48)).not.toBe(sectorPeriodColor(6.48, 6.48));
   });
 
+  test("a backend-shipped extent wins over the max-over-cells presentation extent", () => {
+    renderView({ sector_period: { rows: AGGREGATE_ROWS, extent: 20 } });
+    expect(screen.getByTestId("sector-period-cell-alpha-1D")).toHaveAttribute(
+      "data-fill",
+      sectorPeriodColor(7.5, 20),
+    );
+    expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent(
+      "-20.00% ← loss · 0 · gain → +20.00%",
+    );
+  });
+
   test("fill hue is monotonic in the median across the global domain", () => {
     const medians = [-4, -2, -1, 0, 1, 2, 4];
     const greenMinusRed = medians.map((median) => {
@@ -202,7 +270,7 @@ describe("SectorPeriodView — sector × period heatmap", () => {
   });
 
   test("every dimmed fill keeps the single VIZ_TEXT ink at or above 4.5:1, extremes included", () => {
-    renderView(ROWS);
+    renderView();
     const fill = screen.getByTestId("sector-period-cell-beta-1M").getAttribute("data-fill")!;
     expect(contrastRatio(VIZ_TEXT, fill)).toBeGreaterThanOrEqual(4.5);
     expect(screen.getByTestId("sector-period-value-beta-1M").style.color).toBe(VIZ_TEXT);
@@ -222,29 +290,30 @@ describe("SectorPeriodView — sector × period heatmap", () => {
   });
 
   test("sector rows never forward a click to onSymbolClick", () => {
-    const onSymbolClick = renderView(ROWS);
+    const onSymbolClick = renderView();
     expect(screen.getByTestId("sector-period-row-alpha").tagName).toBe("DIV");
     fireEvent.click(screen.getByTestId("sector-period-row-alpha"));
     fireEvent.click(screen.getByTestId("sector-period-cell-beta-1D"));
     expect(onSymbolClick).not.toHaveBeenCalled();
   });
 
-  test("empty input, or rows with no sector, shows the explicit empty state", () => {
-    renderView([]);
+  test("absent aggregates show the explicit empty state even when rows carry data (no recompute fallback)", () => {
+    renderView(null);
     const empty = screen.getByTestId("sector-period-empty");
     expect(empty).toHaveTextContent("No sector period data.");
     expect(empty).toHaveClass("flex-none", "py-6");
     expect(empty).not.toHaveClass("flex-1", "min-h-0");
     expect(screen.queryAllByTestId(/^sector-period-cell-/)).toHaveLength(0);
+    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("0 sectors · 0 stocks");
     cleanup();
 
-    renderView([row("X1", { change: 1, perfW: 2, perf1m: 3 })]);
+    renderView({});
     expect(screen.getByTestId("sector-period-empty")).toBeInTheDocument();
   });
 
   test("narrow legend stacks the ramp/labels and the n note without clipping either", () => {
     viewport.narrow = true;
-    renderView(ROWS);
+    renderView();
 
     const legend = screen.getByTestId("sector-period-legend");
     expect(legend).toHaveClass("flex-col");
@@ -259,7 +328,7 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     expect(note).toBe(legend.lastElementChild);
     expect(note).toHaveTextContent("median by sector · n = quoted names");
     expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent(
-      "-4.00% ← loss · 0 · gain → +4.00%",
+      "-7.50% ← loss · 0 · gain → +7.50%",
     );
     expect(screen.getByTestId("sector-period-legend-ramp").style.background).toContain(
       sectorPeriodLegendStops()[0]!,
@@ -267,21 +336,39 @@ describe("SectorPeriodView — sector × period heatmap", () => {
   });
 
   test("wide legend stays on one line and drops the clip", () => {
-    renderView(ROWS);
+    renderView();
     const legend = screen.getByTestId("sector-period-legend");
     expect(legend).toHaveClass("flex-nowrap");
     expect(legend).not.toHaveClass("overflow-hidden");
     expect(screen.getByTestId("sector-period-legend-note")).toBeInTheDocument();
     expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent(
-      "-4.00% ← loss · 0 · gain → +4.00%",
+      "-7.50% ← loss · 0 · gain → +7.50%",
     );
   });
 
   test("a true zero median keeps the dimmed neutral fill and 0.00% text, distinct from a null cell", () => {
-    renderView([
-      row("Z1", { sector: "Zero", change: 0, perfW: 0, perf1m: 0 }),
-      row("N1", { sector: "Nullsec", change: null, perfW: null, perf1m: null }),
-    ]);
+    renderView({
+      sector_period: [
+        {
+          sector: "Zero",
+          n: 1,
+          cells: [
+            { period: "1D", median: 0, n: 1 },
+            { period: "1W", median: 0, n: 1 },
+            { period: "1M", median: 0, n: 1 },
+          ],
+        },
+        {
+          sector: "Nullsec",
+          n: 1,
+          cells: [
+            { period: "1D", median: null, n: 0 },
+            { period: "1W", median: null, n: 0 },
+            { period: "1M", median: null, n: 0 },
+          ],
+        },
+      ],
+    });
     const zeroCell = screen.getByTestId("sector-period-cell-zero-1D");
     expect(zeroCell).toHaveAttribute(
       "data-fill",
@@ -298,11 +385,11 @@ describe("SectorPeriodView — sector × period heatmap", () => {
   });
 
   test("cells pair their aria-label with an img role and keep the full title", () => {
-    renderView(ROWS);
+    renderView();
     const cell = screen.getByTestId("sector-period-cell-alpha-1D");
     expect(cell).toHaveAttribute("role", "img");
-    expect(cell).toHaveAttribute("aria-label", "Alpha 1D median +2.00% of 3");
-    expect(cell).toHaveAttribute("title", "Alpha · 1D median +2.00% (n 3)");
+    expect(cell).toHaveAttribute("aria-label", "Alpha 1D median +7.50% of 110");
+    expect(cell).toHaveAttribute("title", "Alpha · 1D median +7.50% (n 110)");
   });
 
   test("sector label lines break only at spaces at the 390px column budget", () => {
@@ -332,11 +419,20 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     }
   });
 
-  test("a sector with no finite reading in any period renders n/a cells with n 0, never NaN or a fabricated median", () => {
-    renderView([
-      row("A1", { sector: "Alpha", change: null, perfW: Number.NaN, perf1m: null }),
-      row("A2", { sector: "Alpha", change: Number.NaN, perfW: null, perf1m: Number.NaN }),
-    ]);
+  test("shipped null cells render n/a with n 0, never NaN or a fabricated median", () => {
+    renderView({
+      sector_period: [
+        {
+          sector: "Alpha",
+          n: 2,
+          cells: [
+            { period: "1D", median: null, n: 0 },
+            { period: "1W", median: null, n: 0 },
+            { period: "1M", median: null, n: 0 },
+          ],
+        },
+      ],
+    });
     for (const period of ["1D", "1W", "1M"]) {
       const cell = screen.getByTestId(`sector-period-cell-alpha-${period}`);
       expect(cell).toHaveAttribute("data-median", "n/a");
@@ -352,18 +448,28 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     expect(document.body.textContent).not.toContain("NaN");
   });
 
-  test("null-ish rows and single-stock sectors render the empty state or one honest row", () => {
-    renderView(null as unknown as MarketRow[]);
-    expect(screen.getByTestId("sector-period-empty")).toHaveTextContent("No sector period data.");
-    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("0 sectors · 0 stocks");
-    cleanup();
-
-    renderView([
-      row("ONLY", { sector: "Solo", change: 1.5, perfW: null, perf1m: -2 }),
-      null as unknown as MarketRow,
-      row("BLANK", { sector: "   ", change: 9, perfW: 9, perf1m: 9 }),
-    ]);
-    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("1 sectors · 3 stocks");
+  test("single-stock shipped sector renders one honest row regardless of the rows prop", () => {
+    renderView(
+      {
+        sector_period: [
+          {
+            sector: "Solo",
+            n: 1,
+            cells: [
+              { period: "1D", median: 1.5, n: 1 },
+              { period: "1W", median: null, n: 0 },
+              { period: "1M", median: -2, n: 1 },
+            ],
+          },
+        ],
+      },
+      [
+        row("ONLY", { sector: "Solo", change: 9, perfW: 9, perf1m: 9 }),
+        null as unknown as MarketRow,
+        row("BLANK", { sector: "   ", change: 9, perfW: 9, perf1m: 9 }),
+      ],
+    );
+    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("1 sectors · 1 stocks");
     expect(screen.getByTestId("sector-period-value-solo-1W")).toHaveTextContent("n/a");
     expect(screen.getByTestId("sector-period-value-solo-1D")).toHaveTextContent("+1.50%");
     expect(document.body.innerHTML).not.toContain("NaN");
@@ -373,12 +479,12 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     expect(sectorLabelLines(null as unknown as string, SECTOR_LABEL_MAX_CHARS)).toEqual([""]);
     expect(sectorLabelLines(undefined as unknown as string, SECTOR_LABEL_MAX_CHARS)).toEqual([""]);
     expect(sectorLabelLines(42 as unknown as string, SECTOR_LABEL_MAX_CHARS)).toEqual([""]);
-    expect(sectorPeriodExtent(null as unknown as ReturnType<typeof computeSectorPeriods>)).toBe(0.5);
+    expect(sectorPeriodExtent(null as unknown as SectorPeriodRow[])).toBe(0.5);
     expect(sectorPeriodColor(Number.NaN, 2)).toBe(VIZ_BG);
   });
 
   test("rendered label cells wrap with break-normal, never break-words, and keep the full row title", () => {
-    renderView(ROWS);
+    renderView();
     const label = screen.getByTestId("sector-period-label-alpha");
     expect(label).not.toHaveClass("break-words");
     expect(label).toHaveClass("break-normal", "whitespace-normal");
@@ -387,7 +493,7 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     const row = screen.getByTestId("sector-period-row-alpha");
     expect(row).toHaveAttribute(
       "title",
-      "Alpha · n 4 · 1D median +2.00% (n 3) · 1W median +3.00% (n 2) · 1M median +4.00% (n 2)",
+      "Alpha · n 120 · 1D median +7.50% (n 110) · 1W median -1.25% (n 115) · 1M median 0.00% (n 120)",
     );
   });
 });

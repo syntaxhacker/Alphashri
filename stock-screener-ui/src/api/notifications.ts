@@ -20,6 +20,12 @@ export async function fetchSurges(
   return apiFetch(`${API_BASE}/api/notifications/surge?limit=${limit}&offset=${offset}`);
 }
 
+/** Backend verdict for a surge record: a fresh accept, or a 5m symbol+direction duplicate. */
+export interface RecordSurgeResult {
+  accepted: boolean;
+  duplicate?: boolean;
+}
+
 export async function recordSurge(data: {
   symbol: string;
   move_pct: number;
@@ -27,8 +33,11 @@ export async function recordSurge(data: {
   price?: number;
   screener_id: string;
   screen_label: string;
-}): Promise<void> {
-  await apiFetch(`${API_BASE}/api/notifications/surge`, {
+}): Promise<RecordSurgeResult> {
+  // apiFetch returns the parsed 200 body and throws a typed ApiError
+  // (with HTTP `status`) on non-OK, so callers can tell a 400
+  // market-closed/invalid rejection apart from an accepted record.
+  return apiFetch(`${API_BASE}/api/notifications/surge`, {
     method: "POST",
     body: JSON.stringify(data),
   });

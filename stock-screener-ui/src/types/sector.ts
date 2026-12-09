@@ -12,6 +12,13 @@ export interface SectorItem {
   avg_rsi: number;
   avg_adx: number;
   top_movers: string;
+  /**
+   * Backend snapshot delta (main /api/sector list only): rounded to 2dp,
+   * null on first sight. Absent on groups items and stale cached payloads.
+   */
+  avg_change_delta?: number | null;
+  /** Backend flag verbatim: |avg_change_delta| >= 0.3 on the rounded delta. */
+  surging?: boolean;
 }
 
 export interface StockMover {

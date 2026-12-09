@@ -121,10 +121,16 @@ export function SmilePanel(props: {
       ? strike.toLocaleString("en-IN")
       : strike.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+  // Canonical backend ATM IV (normalized chain `atmIv`, CE+PE average capped
+  // at 100) only — never the nearest leg's IV, which is a different definition.
+  const canonicalAtmIv = (): number | null =>
+    props.atmIv != null && Number.isFinite(props.atmIv) && props.atmIv > 0 && props.atmIv <= 100
+      ? props.atmIv
+      : null;
   const metrics = (): AnalyticsMetricVM[] => [
     {
       label: "ATM IV",
-      value: props.atmIv != null ? `${props.atmIv.toFixed(1)}%` : "—",
+      value: canonicalAtmIv() != null ? `${canonicalAtmIv()!.toFixed(1)}%` : "—",
       testId: "smile-metric-atm",
     },
     {

@@ -2,7 +2,7 @@ import { formatNumberIN } from "@/utils/ui-helpers";
 import type { NiftyGex, NiftyPivots, NiftyStrike, NiftyWall } from "@/types/niftyReport";
 import type { PressureSeries } from "./niftyPressure";
 import { PRESSURE_BURST_RATIO } from "./niftyPressure";
-import { safeNum, median } from "@/utils/reportParsers";
+import { safeNum, safeNumNull, median } from "@/utils/reportParsers";
 import { resolveWallBoard } from "./niftyWallsFormat";
 import type { SymbolMetrics } from "./symbolMetrics";
 
@@ -24,6 +24,9 @@ export interface SetupRead {
 export interface SetupInput {
   rows: Array<{ t: string; spot?: number }>;
   spot?: number | null;
+  /** Backend `strength` scalars (SMA-seeded, 1m grid, rounded 2dp). The
+   *  TREND gate reads these verbatim; no local EMA is computed here. */
+  strength?: { ema9?: number | null; ema20?: number | null } | null;
   wallsNear?: { calls?: NiftyWall[] | null; puts?: NiftyWall[] | null } | null;
   walls?: { calls?: NiftyWall[] | null; puts?: NiftyWall[] | null } | null;
   strikes?: NiftyStrike[] | null;
@@ -37,14 +40,6 @@ export interface SetupInput {
 
 export const COIL_MAX_RATIO = 0.7;
 export const WALL_MIN_OI = 10_000_000;
-
-function ema(values: number[], span: number): number {
-  if (values.length === 0) return 0;
-  const k = 2 / (span + 1);
-  let e = values[0];
-  for (let i = 1; i < values.length; i++) e = values[i] * k + e * (1 - k);
-  return e;
-}
 
 function blockRanges(spots: number[], size = 30): number[] {
   const out: number[] = [];
@@ -74,9 +69,18 @@ export function setupRadar(input: SetupInput): SetupRead {
   const coilPass = baseRange > 0 && coilRatio > 0 && coilRatio <= COIL_MAX_RATIO;
 
   const twap = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 0;
-  const ema9 = ema(spots, 9);
-  const ema20 = ema(spots, 20);
-  const trendPass = twap > 0 && spot > twap && ema9 > ema20;
+  // Backend-owned scalars: absent/null (e.g. <20 closes) = unknown trend,
+  // which renders as the existing dim/not-passed gate — never a local EMA.
+  const backendEma9 = safeNumNull(input.strength?.ema9);
+  const backendEma20 = safeNumNull(input.strength?.ema20);
+  const trendPass =
+    backendEma9 != null &&
+    backendEma20 != null &&
+    backendEma9 > 0 &&
+    backendEma20 > 0 &&
+    twap > 0 &&
+    spot > twap &&
+    backendEma9 > backendEma20;
 
   const rvol = input.pressure?.last3Ratio ?? 0;
   const rvolPass = rvol >= PRESSURE_BURST_RATIO;
@@ -133,9 +137,12 @@ export function setupRadar(input: SetupInput): SetupRead {
     {
       key: "TREND",
       pass: trendPass,
-      detail: twap
-        ? `spot ${spot.toFixed(1)} vs TWAP30 ${twap.toFixed(1)}; EMA9 ${ema9.toFixed(1)} vs EMA20 ${ema20.toFixed(1)}`
-        : "no spot series yet",
+      detail:
+        backendEma9 != null && backendEma20 != null && backendEma9 > 0 && backendEma20 > 0
+          ? twap
+            ? `spot ${spot.toFixed(1)} vs TWAP30 ${twap.toFixed(1)}; backend EMA9 ${backendEma9.toFixed(1)} vs EMA20 ${backendEma20.toFixed(1)}`
+            : "no spot series yet"
+          : "backend EMA9/EMA20 unavailable — trend unknown",
     },
     {
       key: "RVOL",

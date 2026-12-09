@@ -1,8 +1,11 @@
 import { For, Show, createMemo } from "solid-js";
 import { alpha, TEXT } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
-import type { SectorHistorySeries } from "../../../../types/sectorHistory";
-import { monthlyTransitionCount, rankAt } from "../historyMath";
+import type {
+  SectorHistoryPersistenceBand,
+  SectorHistoryPersistenceBandTransition,
+  SectorHistorySeries,
+} from "../../../../types/sectorHistory";
 import { EChart } from "../../../common/EChart";
 import { CHART_TOP3, RANK_STOPS } from "./chartPalette";
 import { baseOption, tooltipStyle } from "./core/chartBase";
@@ -18,17 +21,35 @@ export const TRANSITION_ARIA_DESCRIPTION =
   "The left column groups the earlier month's rank band and the right column the following " +
   "month's. Link thickness is the number of monthly moves between those bands.";
 
-export type RankBandId = "top" | "mid" | "bottom";
+/** Backend band definition (`persistence.bands`): frontend never derives bands from ranks. */
+export type RankBandDefinition = SectorHistoryPersistenceBand;
 
-export const TRANSITION_BAND_FILLS: Record<RankBandId, string> = {
-  top: CHART_TOP3,
-  mid: RANK_STOPS[2],
-  bottom: RANK_STOPS[3],
-};
+/** Backend band flow (`persistence.band_transitions`): counts are pre-aggregated server-side. */
+export type BandTransitionCount = SectorHistoryPersistenceBandTransition;
+
+const BAND_FILLS = [
+  CHART_TOP3,
+  RANK_STOPS[2],
+  RANK_STOPS[3],
+  RANK_STOPS[1],
+  RANK_STOPS[4],
+  RANK_STOPS[5],
+  RANK_STOPS[6],
+];
 
 export interface RankTransitionSankeyProps {
-  months: string[];
-  series: SectorHistorySeries[];
+  /** Backend bands; absent means no flows to show (never recomputed from ranks). */
+  bands?: readonly RankBandDefinition[];
+  /** Backend pre-aggregated band flows. */
+  bandTransitions?: readonly BandTransitionCount[];
+  /** Backend `transition_n`; shown on the option as-is when present. */
+  transitionN?: number;
+  /**
+   * Accepted for existing call-site compatibility (stories/fixtures) but ignored:
+   * flows come solely from `bands`/`bandTransitions`.
+   */
+  months?: string[];
+  series?: SectorHistorySeries[];
   topN?: number;
   /** Lookback in years; labels the aggregate window when present. */
   years?: number;
@@ -37,7 +58,7 @@ export interface RankTransitionSankeyProps {
 }
 
 export interface TransitionBand {
-  id: RankBandId;
+  id: string;
   label: string;
   fill: string;
   minRank: number;
@@ -47,7 +68,7 @@ export interface TransitionSankeyNode {
   name: string;
   displayName: string;
   side: "now" | "next";
-  band: RankBandId;
+  band: string;
   itemStyle: { color: string };
   label: { color: string; position: "left" | "right" };
 }
@@ -56,8 +77,8 @@ export interface TransitionSankeyLink {
   source: string;
   target: string;
   value: number;
-  sourceBand: RankBandId;
-  targetBand: RankBandId;
+  sourceBand: string;
+  targetBand: string;
   sourceFill: string;
   lineStyle: { color: string; opacity: number };
 }
@@ -72,8 +93,12 @@ export interface TransitionSankeyOption extends Record<string, unknown> {
 }
 
 export interface TransitionSankeyInput {
-  months: string[];
-  series: SectorHistorySeries[];
+  bands?: readonly RankBandDefinition[];
+  bandTransitions?: readonly BandTransitionCount[];
+  transitionN?: number;
+  /** Ignored (see RankTransitionSankeyProps); kept so legacy fixtures type-check. */
+  months?: string[];
+  series?: SectorHistorySeries[];
   topN?: number;
 }
 
@@ -84,8 +109,8 @@ export interface TransitionTooltipParam {
     source?: string;
     target?: string;
     value?: number | string;
-    sourceBand?: RankBandId;
-    targetBand?: RankBandId;
+    sourceBand?: string;
+    targetBand?: string;
   };
   source?: string;
   target?: string;
@@ -99,62 +124,6 @@ function labelFromNode(name: string | undefined): string {
 
 function nodeName(band: TransitionBand, side: "now" | "next"): string {
   return `${band.label} · ${side}`;
-}
-
-function clampedTopN(topN: number | undefined): number {
-  if (!Number.isFinite(topN) || !topN || topN <= 0) return 10;
-  return Math.max(1, Math.floor(topN));
-}
-
-function bandForRank(rank: number, bands: TransitionBand[]): TransitionBand | null {
-  return bands.find((band) => rank >= band.minRank && rank <= band.maxRank) ?? null;
-}
-
-/**
- * Three direct-labelled bands. `topN` caps the universe (default 10) and the
- * labels clamp when a market has fewer sectors than the nominal 3/4–6/7–10
- * boundaries.
- */
-export function transitionBands(
-  topN: number | undefined,
-  sectorCount: number,
-  observedMax: number,
-): TransitionBand[] {
-  const cap = Math.max(1, Math.min(10, clampedTopN(topN), Math.max(sectorCount, observedMax)));
-  const topMax = Math.min(3, cap);
-  const bands: TransitionBand[] = [
-    {
-      id: "top",
-      label: topMax === 3 ? "Top 3" : topMax === 1 ? "Top 1" : `Top 1–${topMax}`,
-      fill: TRANSITION_BAND_FILLS.top,
-      minRank: 1,
-      maxRank: topMax,
-    },
-  ];
-
-  if (cap >= 4) {
-    const midMax = Math.min(6, cap);
-    bands.push({
-      id: "mid",
-      label: midMax === 4 ? "Mid 4" : `Mid 4–${midMax}`,
-      fill: TRANSITION_BAND_FILLS.mid,
-      minRank: 4,
-      maxRank: midMax,
-    });
-  }
-
-  if (cap >= 7) {
-    const bottomMax = Math.min(10, cap);
-    bands.push({
-      id: "bottom",
-      label: bottomMax === 7 ? "Bottom 7" : `Bottom 7–${bottomMax}`,
-      fill: TRANSITION_BAND_FILLS.bottom,
-      minRank: 7,
-      maxRank: bottomMax,
-    });
-  }
-
-  return bands;
 }
 
 /** Edge tooltip: `Top 3 → Mid 4–6 · 7 moves`. */
@@ -178,23 +147,29 @@ export function formatTransitionTooltip(
 }
 
 /**
- * Pure builder for tests and the EChart wrapper. The returned object is a valid
- * ECharts option plus the model fields (`nodes`, `links`, `transitions`) so the
- * transition counts can be asserted without reading canvas state.
+ * Pure ECharts mapping over backend bands + band transitions. No rank series is
+ * inspected: absent/invalid backend data yields an empty option (`hasData: false`).
+ * The returned object is a valid ECharts option plus the model fields (`nodes`,
+ * `links`, `transitions`) so the backend counts can be asserted without canvas state.
  */
 export function buildTransitionSankey(input: TransitionSankeyInput): TransitionSankeyOption {
-  const sectors = input.series.filter((item) => !item.is_benchmark);
-  const months = input.months;
-  let observedMax = 0;
-  for (const sector of sectors) {
-    for (const rank of sector.ranks) {
-      if (typeof rank === "number" && Number.isFinite(rank) && rank > observedMax) {
-        observedMax = rank;
-      }
-    }
-  }
+  const bands: TransitionBand[] = (input.bands ?? [])
+    .filter(
+      (band) =>
+        band != null &&
+        typeof band.id === "string" &&
+        band.id !== "" &&
+        typeof band.label === "string" &&
+        band.label !== "",
+    )
+    .map((band, index) => ({
+      id: band.id,
+      label: band.label,
+      fill: BAND_FILLS[index % BAND_FILLS.length],
+      minRank: band.min_rank,
+      maxRank: band.max_rank,
+    }));
 
-  const bands = transitionBands(input.topN, sectors.length, observedMax);
   const nodes: TransitionSankeyNode[] = bands.flatMap((band) => [
     {
       name: nodeName(band, "now"),
@@ -214,37 +189,33 @@ export function buildTransitionSankey(input: TransitionSankeyInput): TransitionS
     },
   ]);
 
-  const counts = new Map<string, number>();
-  for (let month = 0; month < months.length - 1; month++) {
-    for (const sector of sectors) {
-      const fromRank = rankAt(sector, month);
-      const toRank = rankAt(sector, month + 1);
-      if (fromRank === null || toRank === null) continue;
-      const fromBand = bandForRank(fromRank, bands);
-      const toBand = bandForRank(toRank, bands);
-      if (!fromBand || !toBand) continue;
-      const key = `${fromBand.id}->${toBand.id}`;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  }
-  const transitions = monthlyTransitionCount(sectors);
-
+  const bandById = new Map(bands.map((band) => [band.id, band]));
   const links: TransitionSankeyLink[] = [];
-  for (const fromBand of bands) {
-    for (const toBand of bands) {
-      const value = counts.get(`${fromBand.id}->${toBand.id}`) ?? 0;
-      if (value === 0) continue;
-      links.push({
-        source: nodeName(fromBand, "now"),
-        target: nodeName(toBand, "next"),
-        value,
-        sourceBand: fromBand.id,
-        targetBand: toBand.id,
-        sourceFill: fromBand.fill,
-        lineStyle: { color: alpha(fromBand.fill, 0.32), opacity: 0.9 },
-      });
-    }
+  for (const transition of input.bandTransitions ?? []) {
+    if (transition == null) continue;
+    const fromBand = bandById.get(transition.source_band);
+    const toBand = bandById.get(transition.target_band);
+    if (!fromBand || !toBand) continue;
+    const value =
+      typeof transition.count === "number" && Number.isFinite(transition.count)
+        ? Math.round(transition.count)
+        : 0;
+    if (value <= 0) continue;
+    links.push({
+      source: nodeName(fromBand, "now"),
+      target: nodeName(toBand, "next"),
+      value,
+      sourceBand: fromBand.id,
+      targetBand: toBand.id,
+      sourceFill: fromBand.fill,
+      lineStyle: { color: alpha(fromBand.fill, 0.32), opacity: 0.9 },
+    });
   }
+
+  const transitions =
+    typeof input.transitionN === "number" && Number.isFinite(input.transitionN)
+      ? Math.round(input.transitionN)
+      : links.reduce((sum, link) => sum + link.value, 0);
 
   const option = {
     ...baseOption(TRANSITION_ARIA_DESCRIPTION),
@@ -298,9 +269,9 @@ export function buildTransitionSankey(input: TransitionSankeyInput): TransitionS
 export function RankTransitionSankey(props: RankTransitionSankeyProps) {
   const option = createMemo(() =>
     buildTransitionSankey({
-      months: props.months,
-      series: props.series,
-      topN: props.topN,
+      bands: props.bands,
+      bandTransitions: props.bandTransitions,
+      transitionN: props.transitionN,
     }),
   );
   const windowLabel = () =>

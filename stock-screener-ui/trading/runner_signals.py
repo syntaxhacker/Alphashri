@@ -11,7 +11,11 @@ from rich.console import Console
 from trading.orb_signals import SignalType
 from trading.shared_portfolio import OrderSide
 from trading.strategy_runner import INTRADAY_STRATEGY_TYPES, SWING_STRATEGY_TYPES
-from trading.week52.math import gap_pct_from_price_to_52w_high
+from trading.week52.math import (
+    gap_pct_to_52w_high,
+    pct_from_52w_low,
+    signed_gap_pct_to_52w_high,
+)
 from backtest.costs import calculate_trading_costs
 
 console = Console()
@@ -56,6 +60,9 @@ class RunnerSignalsMixin:
             'status': 'watching',
             'side': None,
             'reason': None,
+            'near_pct': None,
+            'to_52w_high_pct': None,
+            'day_change_pct': None,
             'source': 'custom' if symbol in set(
                 runner.config.get('custom_watchlist', []) if hasattr(runner, 'config') else []
             ) else None,
@@ -63,6 +70,55 @@ class RunnerSignalsMixin:
         }
         if extra:
             item.update(extra)
+        return item
+
+    @staticmethod
+    def _scan_metrics(price=None, side=None, strategy_type="", or_high=None,
+                      or_low=None, high_52w=None, low_52w=None, prev_close=None) -> dict:
+        """Canonical scan metrics; None when the needed input is unavailable."""
+        def _pos(v):
+            try:
+                num = float(v) if v is not None else None
+            except (TypeError, ValueError):
+                return None
+            return num if num is not None and num > 0 else None
+
+        price_f = _pos(price)
+        side_text = str(side or '').upper()
+        is_short = side_text in ('SHORT', 'SELL') or (
+            not side_text and 'SHORT' in str(strategy_type or '').upper()
+        )
+        or_high_f = _pos(or_high)
+        or_low_f = _pos(or_low)
+        high_f = _pos(high_52w)
+        low_f = _pos(low_52w)
+        prev_close_f = _pos(prev_close)
+
+        near_pct = None
+        if price_f is not None:
+            if not is_short and or_high_f:
+                near_pct = (or_high_f - price_f) / or_high_f * 100
+            elif is_short and or_low_f:
+                near_pct = (price_f - or_low_f) / or_low_f * 100
+            elif not is_short and high_f:
+                near_pct = gap_pct_to_52w_high(high_f, price_f)
+            elif is_short and low_f:
+                near_pct = pct_from_52w_low(low_f, price_f)
+
+        return {
+            'near_pct': near_pct,
+            'to_52w_high_pct': (
+                signed_gap_pct_to_52w_high(high_f, price_f)
+                if high_f and price_f is not None else None
+            ),
+            'day_change_pct': (
+                (price_f - prev_close_f) / prev_close_f * 100
+                if price_f is not None and prev_close_f else None
+            ),
+        }
+
+    def _apply_scan_metrics(self, item: dict, **kwargs) -> dict:
+        item.update(self._scan_metrics(**kwargs))
         return item
 
     def _remaining_scan_budget(self, swing: bool = False) -> int:
@@ -284,6 +340,10 @@ class RunnerSignalsMixin:
                 signal = gen.check_entry(symbol, market_data)
 
                 scan_item = self._make_scan_item(symbol, runner, {'price': entry_price})
+                self._apply_scan_metrics(
+                    scan_item, price=entry_price, side='LONG',
+                    or_high=r1_trigger, prev_close=prev_data.get('prev_close'),
+                )
 
             elif runner.strategy_type == "EMA_CROSS":
                 ema_data = self.fetch_ema_data(
@@ -303,6 +363,13 @@ class RunnerSignalsMixin:
                 signal = runner.signal_generator.check_entry(symbol, ema_data)
 
                 scan_item = self._make_scan_item(symbol, runner, {'price': ema_data.get('current_price', 0)})
+                self._apply_scan_metrics(
+                    scan_item, price=ema_data.get('current_price'),
+                    strategy_type=getattr(runner, 'strategy_type', ''),
+                    or_high=ema_data.get('or_high'), or_low=ema_data.get('or_low'),
+                    high_52w=ema_data.get('high_52w'), low_52w=ema_data.get('low_52w'),
+                    prev_close=ema_data.get('prev_close'),
+                )
 
             else:
                 or_levels = self.fetch_or_data(symbol, runner=runner)
@@ -337,6 +404,13 @@ class RunnerSignalsMixin:
                     'or_low': or_low,
                     'or_range_pct': or_range_pct,
                 })
+                self._apply_scan_metrics(
+                    scan_item, price=current_price,
+                    strategy_type=getattr(runner, 'strategy_type', ''),
+                    or_high=or_high, or_low=or_low,
+                    high_52w=or_levels.get('high_52w'), low_52w=or_levels.get('low_52w'),
+                    prev_close=or_levels.get('prev_close'),
+                )
 
                 min_or_pct = runner.signal_generator.min_or_range_pct
                 max_or_pct = runner.signal_generator.max_or_range_pct
@@ -364,6 +438,13 @@ class RunnerSignalsMixin:
                                 continue
 
                     self._mark_signal(scan_item, 'LONG', signal.notes or '')
+                    if runner.strategy_type == "ORB":
+                        self._apply_scan_metrics(
+                            scan_item, price=current_price, side='LONG',
+                            or_high=or_high, or_low=or_low,
+                            high_52w=or_levels.get('high_52w'), low_52w=or_levels.get('low_52w'),
+                            prev_close=or_levels.get('prev_close'),
+                        )
 
                 elif signal.signal_type == SignalType.SHORT_ENTRY:
                     if runner.strategy_type == "ORB":
@@ -376,6 +457,13 @@ class RunnerSignalsMixin:
                                 continue
 
                     self._mark_signal(scan_item, 'SHORT', signal.notes or '')
+                    if runner.strategy_type == "ORB":
+                        self._apply_scan_metrics(
+                            scan_item, price=current_price, side='SHORT',
+                            or_high=or_high, or_low=or_low,
+                            high_52w=or_levels.get('high_52w'), low_52w=or_levels.get('low_52w'),
+                            prev_close=or_levels.get('prev_close'),
+                        )
 
                 new_signals.append(signal)
                 runner.signals_generated += 1
@@ -464,13 +552,38 @@ class RunnerSignalsMixin:
 
             signal = runner.signal_generator.check_entry(symbol, market_data)
 
+            _daily_lows = daily_data.get('daily_lows') or []
+            _low_52w = daily_data.get('low_52w')
+            if _daily_lows:
+                try:
+                    _low_vals = [float(v) for v in _daily_lows[-252:] if v is not None]
+                    if _low_vals:
+                        _low_52w = min(_low_vals)
+                except (TypeError, ValueError):
+                    pass
             scan_item = self._make_scan_item(symbol, runner, {
                 'price': daily_data['current_price'],
                 'high_52w': daily_data['high_52w'],
+                'low_52w': _low_52w,
+                'prev_close': daily_data.get('prev_close'),
             })
+            _swing_side = 'SHORT' if 'SHORT' in str(getattr(runner, 'strategy_type', '')).upper() else 'LONG'
+            if signal is not None and getattr(signal, 'signal_type', None) == SignalType.SHORT_ENTRY:
+                _swing_side = 'SHORT'
+            self._apply_scan_metrics(
+                scan_item, price=daily_data['current_price'], side=_swing_side,
+                high_52w=daily_data['high_52w'], low_52w=_low_52w,
+                prev_close=daily_data.get('prev_close'),
+            )
 
             if signal:
                 self._mark_signal(scan_item, 'LONG', signal.notes or '')
+                if getattr(signal, 'signal_type', None) == SignalType.SHORT_ENTRY:
+                    self._apply_scan_metrics(
+                        scan_item, price=daily_data['current_price'], side='SHORT',
+                        high_52w=daily_data['high_52w'], low_52w=_low_52w,
+                        prev_close=daily_data.get('prev_close'),
+                    )
 
                 self._swing_entered_today[strategy_id].add(symbol)
                 new_signals.append(signal)
@@ -507,7 +620,8 @@ class RunnerSignalsMixin:
                     min_ratio = getattr(runner.signal_generator, 'min_volume_ratio', 2.0)
                     self._mark_skipped(scan_item, f'Volume {vol_ratio:.1f}x < {min_ratio:.1f}x avg')
                 else:
-                    distance_pct = gap_pct_from_price_to_52w_high(daily_data['high_52w'], daily_data['current_price']) if daily_data['current_price'] > 0 else 0
+                    _gap_pct = gap_pct_to_52w_high(daily_data['high_52w'], daily_data['current_price']) if daily_data['current_price'] > 0 else None
+                    distance_pct = _gap_pct if _gap_pct is not None else 0
                     self._mark_skipped(scan_item, f'52W high distance: {distance_pct:.1f}%')
 
             scan_items.append(scan_item)

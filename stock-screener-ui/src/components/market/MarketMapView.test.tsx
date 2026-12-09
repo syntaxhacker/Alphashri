@@ -96,6 +96,10 @@ const row = (symbol: string, marketCapCr: number | null, rsi: number): MarketRow
   etf: false,
 });
 
+/** Backend aggregate domain for the outlier rows: narrower than the raw
+ * −43..12026 row range, so clamped legends only appear when it is consumed. */
+const OUTLIER_AGGREGATES = { color_domains: { change_pct: { min: -30, max: 30 } } };
+
 type Tile = Record<string, any>;
 const tiles = () => (captured.option?.series?.[0]?.data ?? []) as Tile[];
 const order = () => tiles().map((d) => d.name).join(",");
@@ -757,10 +761,36 @@ describe("visualization registry", () => {
     expect(screen.getByTestId("market-map-view")).toBeInTheDocument();
     expect(screen.getByTestId("market-map-canvas")).toBeInTheDocument();
   });
+
+  test("registry dispatch threads aggregates to the flow renderer", async () => {
+    render(() => (
+      <UIProvider>
+        {VIS_RENDERERS.flow({
+          rows: [row("A", 100, 55)],
+          aggregates: {
+            sector_flow: [
+              {
+                sector: "Gamma",
+                turnover: 9000,
+                signed_turnover: -7777,
+                median_change: -4.25,
+                advances: 2,
+                declines: 9,
+                missing: 3,
+              },
+            ],
+          },
+        })}
+      </UIProvider>
+    ));
+    expect(await screen.findByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Gamma");
+  });
 });
 
-/** The live snapshot this fixed: one +12026% print, the rest within ±43%. */
-describe("robust colour domain in the flat map", () => {
+/** The live snapshot this fixed: one +12026% print, the rest within ±43%.
+ * The clamping domain now arrives as a backend aggregate, not a client
+ * recompute — these renders pass it explicitly. */
+describe("aggregate colour domain in the flat map", () => {
   const outlierRows = () => [
     { ...row("VIVIDEL", 100, 55), change: -43 },
     { ...row("DOWN5", 110, 55), change: -5 },
@@ -770,7 +800,7 @@ describe("robust colour domain in the flat map", () => {
   ];
 
   test("(a) ±5% tiles read red/neutral/green, not the flattened raw ±12026 domain", async () => {
-    await renderMap(() => <MarketMapView rows={outlierRows()} />);
+    await renderMap(() => <MarketMapView rows={outlierRows()} aggregates={OUTLIER_AGGREGATES} />);
     // Verify level 0 has clamped visualMin/visualMax (not raw -43..12026).
     const level0 = captured.option.series[0].levels[0];
     expect(level0.visualMin).toBeGreaterThan(-43);
@@ -785,7 +815,7 @@ describe("robust colour domain in the flat map", () => {
   });
 
   test("(b) the +12026% tile saturates at the green end but keeps its true value and area", async () => {
-    await renderMap(() => <MarketMapView rows={outlierRows()} />);
+    await renderMap(() => <MarketMapView rows={outlierRows()} aggregates={OUTLIER_AGGREGATES} />);
     const bad = tiles().find((d) => d.name === "MELSTAR")!;
     // The data's value[1] is the raw metric value (12026).
     // ECharts will clamp it to visualMax at render time via level 0's visualMax.
@@ -797,8 +827,25 @@ describe("robust colour domain in the flat map", () => {
     expect(level0.visualMax).toBeLessThan(12026);
   });
 
+  test("(f) an aggregate domain deliberately differing from the rows is the one consumed", async () => {
+    const rows = [
+      { ...row("DOWN5", 110, 55), change: -5 },
+      { ...row("UP5", 130, 55), change: 5 },
+    ];
+    // Rows alone compute −5..5; the aggregate says ±2. Only consumption passes.
+    await renderMap(() => (
+      <MarketMapView
+        rows={rows}
+        aggregates={{ color_domains: { change_pct: { min: -2, max: 2 } } }}
+      />
+    ));
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.visualMin).toBe(-2);
+    expect(level0.visualMax).toBe(2);
+  });
+
   test("(e) the legend states the clamped domain, never the corrupt raw extreme", async () => {
-    await renderMap(() => <MarketMapView rows={outlierRows()} />);
+    await renderMap(() => <MarketMapView rows={outlierRows()} aggregates={OUTLIER_AGGREGATES} />);
     const legend = screen.getByTestId("market-map-legend");
     expect(legend).not.toHaveTextContent("12026");
     const range = screen.getByTestId("market-map-color-range");
@@ -843,7 +890,7 @@ describe("MarketMapView — legend honesty audit", () => {
   ];
 
   test("(a) the legend names the active metric and its clamped low..high bounds", async () => {
-    await renderMap(() => <MarketMapView rows={outlierRows()} />);
+    await renderMap(() => <MarketMapView rows={outlierRows()} aggregates={OUTLIER_AGGREGATES} />);
     expect(screen.getByTestId("market-map-color-label")).toHaveTextContent("Day Change");
     const range = screen.getByTestId("market-map-color-range");
     expect(range).toHaveTextContent("≤");
@@ -922,6 +969,26 @@ describe("MarketMapView — perf: merge updates and poll stability", () => {
     expect(captured.calls.length).toBeGreaterThan(before);
     for (const call of captured.calls) {
       expect(call.opts?.notMerge).not.toBe(true);
+    }
+  });
+
+  // Live-only defect: with animation on and animationDurationUpdate:0, ECharts'
+  // treemap update animation reverts tile shapes to their old (0-area for new
+  // nodes) shapes and animates with a zero-duration track — Animator keyframe
+  // percents are time/maxTime = 0/0 NaN, poisoning shapes, leaving logo-only
+  // frames after a metric switch. animation:false takes the renderFinally path
+  // (as the logo series already does), so layout shapes survive the switch.
+  // happy-dom cannot paint, so the contract asserted is that option shape.
+  test("a metric switch keeps every tile shape: main series carries animation:false", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 65)]} />);
+    choose("market_cap");
+    await vi.waitFor(() => expect(metricLabel()).toBe("Market Cap"));
+    expect(captured.option.series[0].animation).toBe(false);
+    expect(captured.option.series[0].animationDurationUpdate).toBe(0);
+    expect(captured.option.series[1].animation).toBe(false);
+    expect(tiles().length).toBeGreaterThan(0);
+    for (const tile of tiles()) {
+      expect(areaOf(tile), tile.name).toBeGreaterThan(0);
     }
   });
 

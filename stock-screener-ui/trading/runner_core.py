@@ -1391,8 +1391,10 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                         ps = self.portfolio.get_portfolio_status()
                         trades = self.portfolio.trades
                         today_trades = [t for t in trades if t.exit_time and t.exit_time.date() == now_ist.date()]
+                        # Canonical > 0 / < 0 (breakeven neither); old <= 0
+                        # counted breakeven as a loss in the daily summary.
                         wins = [t for t in today_trades if t.net_pnl > 0]
-                        losses = [t for t in today_trades if t.net_pnl <= 0]
+                        losses = [t for t in today_trades if t.net_pnl < 0]
                         best = max(today_trades, key=lambda t: t.net_pnl) if today_trades else None
                         worst = min(today_trades, key=lambda t: t.net_pnl) if today_trades else None
                         open_pos = self.portfolio.get_all_positions()
@@ -1751,7 +1753,11 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                         "net_pnl": 0, "strategy_breakdown": {}})
             return
 
-        winners = [t for t in trades if t.net_pnl >= 0]
+        # Canonical (lane15, cf. backtest/stats.py): win = net_pnl > 0,
+        # loss = net_pnl < 0, breakeven (== 0) is neither — old >= 0
+        # counted breakeven as a win. win_rate denominator stays
+        # total trades (existing choice); only membership changes.
+        winners = [t for t in trades if t.net_pnl > 0]
         losers = [t for t in trades if t.net_pnl < 0]
         total_pnl = sum(t.net_pnl for t in trades)
         total_costs = sum(t.costs for t in trades)
@@ -1764,7 +1770,7 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
             by_strategy.setdefault(t.strategy_name, []).append(t)
         strategy_breakdown = {}
         for sname, strades in by_strategy.items():
-            sw = [t for t in strades if t.net_pnl >= 0]
+            sw = [t for t in strades if t.net_pnl > 0]
             sl = [t for t in strades if t.net_pnl < 0]
             runner = None
             for r in self.strategies.values():

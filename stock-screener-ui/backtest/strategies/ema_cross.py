@@ -56,6 +56,7 @@ except ImportError:
 
 from .base import BaseStrategy, StrategyParam, get_ist_time
 from ..costs import calculate_trading_costs
+from ..stats import compute_stats
 from trading.indicators import ema as _calculate_ema
 
 
@@ -190,36 +191,36 @@ def run_single_stock_backtest(args):
                 'trade_list': [],
             }
 
-        gross_pnl = sum(t['gross_pnl'] for t in trades)
-        total_costs = sum(t['trading_costs'] for t in trades) if include_costs else 0
-        net_pnl = gross_pnl - total_costs
-
-        wins = sum(1 for t in trades if t['net_pnl'] > 0)
-        losses = sum(1 for t in trades if t['net_pnl'] < 0)
-        total_trades = wins + losses
-        win_rate = (wins / total_trades * 100) if total_trades > 0 else 0
-
-        gross_profits = sum(t['net_pnl'] for t in trades if t['net_pnl'] > 0)
-        gross_losses = abs(sum(t['net_pnl'] for t in trades if t['net_pnl'] < 0))
-        profit_factor = gross_profits / gross_losses if gross_losses > 0 else float('inf') if gross_profits > 0 else 0
-
-        tp_exits = sum(1 for t in trades if t['exit_reason'] == 'TP')
-        sl_exits = sum(1 for t in trades if t['exit_reason'] == 'SL')
-        eod_exits = sum(1 for t in trades if t['exit_reason'] == 'EOD')
+        s = compute_stats(trades, include_costs=include_costs)
+        pf = round(s['profit_factor'], 2) if s['profit_factor'] is not None else None
+        total_trades = s['trades']
 
         result = {
             'symbol': symbol,
             'trades': total_trades,
-            'wins': wins,
-            'losses': losses,
-            'win_rate': round(win_rate, 1),
-            'gross_pnl': round(gross_pnl, 2),
-            'total_costs': round(total_costs, 2),
-            'net_pnl': round(net_pnl, 2),
-            'pf': round(profit_factor, 2),
-            'tp_exits': tp_exits,
-            'sl_exits': sl_exits,
-            'eod_exits': eod_exits,
+            'wins': s['wins'],
+            'losses': s['losses'],
+            'breakeven': s['breakeven'],
+            'win_rate': round(s['win_rate'], 1),
+            'gross_pnl': s['gross_pnl'],
+            'total_costs': s['total_costs'],
+            'net_pnl': s['net_pnl'],
+            'pf': pf,
+            'profit_factor': pf,
+            'expectancy': s['expectancy'],
+            'avg_win': s['avg_win'],
+            'avg_loss': s['avg_loss'],
+            'gross_profit': s['gross_profit'],
+            'gross_loss': s['gross_loss'],
+            'max_drawdown': s['max_drawdown'],
+            'maxdd': s['max_drawdown']['abs_inr'],
+            'max_drawdown_pct': s['max_drawdown']['pct'],
+            'sharpe_ratio': s['sharpe_ratio'],
+            'net_pnl_pct': s['net_pnl_pct'],
+            'stats': s,
+            'tp_exits': s['exits'].get('TP', 0),
+            'sl_exits': s['exits'].get('SL', 0),
+            'eod_exits': s['exits'].get('EOD', 0),
         }
 
         return {
@@ -335,6 +336,12 @@ if _NAUTILUS_AVAILABLE:
             self.submit_order(order)
             self._position_side = side
             self._entry_price = close_f
+            if side == "SHORT":
+                self._sl_price = close_f * (1 + self._sl_pct / 100)
+                self._tp_price = close_f * (1 - self._tp_pct / 100)
+            else:
+                self._sl_price = close_f * (1 - self._sl_pct / 100)
+                self._tp_price = close_f * (1 + self._tp_pct / 100)
             self._current_entry_time = bar_time_ist
             self._entry_ema_fast = ema_fast
             self._entry_ema_slow = ema_slow
@@ -373,6 +380,16 @@ if _NAUTILUS_AVAILABLE:
 
             entry_ema_fast = getattr(self, '_entry_ema_fast', ema_fast)
             entry_ema_slow = getattr(self, '_entry_ema_slow', ema_slow)
+            _sl_price = getattr(self, '_sl_price', None)
+            _tp_price = getattr(self, '_tp_price', None)
+            if (_sl_price is None or _tp_price is None) and self._entry_price:
+                _ep = float(self._entry_price)
+                if self._position_side == "SHORT":
+                    _sl_price = _ep * (1 + self._sl_pct / 100) if _sl_price is None else _sl_price
+                    _tp_price = _ep * (1 - self._tp_pct / 100) if _tp_price is None else _tp_price
+                else:
+                    _sl_price = _ep * (1 - self._sl_pct / 100) if _sl_price is None else _sl_price
+                    _tp_price = _ep * (1 + self._tp_pct / 100) if _tp_price is None else _tp_price
 
             self.trades.append({
                 'entry_price': self._entry_price,
@@ -391,11 +408,15 @@ if _NAUTILUS_AVAILABLE:
                 'side': self._position_side,
                 'ema_fast': round(entry_ema_fast, 2),
                 'ema_slow': round(entry_ema_slow, 2),
+                'sl_price': round(_sl_price, 2) if isinstance(_sl_price, (int, float)) else None,
+                'tp_price': round(_tp_price, 2) if isinstance(_tp_price, (int, float)) else None,
             })
 
             self.close_all_positions(self._instrument_id)
             self._position_side = None
             self._entry_price = None
+            self._sl_price = None
+            self._tp_price = None
             self._current_entry_time = None
             self._last_exit_bar = self._bar_number
 
@@ -602,12 +623,11 @@ class EMACrossStrategy(BaseStrategy):
                         'visuals': self.get_visuals(result['trade_list'], params, all_candles.get(result['symbol']))
                     }
 
-        total_gross = sum(r['gross_pnl'] for r in results)
-        total_costs = sum(r['total_costs'] for r in results)
-        total_net = sum(r['net_pnl'] for r in results)
-        total_trades = sum(r['trades'] for r in results)
-        total_wins = sum(r['wins'] for r in results)
-        total_win_rate = (total_wins / total_trades * 100) if total_trades > 0 else 0
+        pooled_trades: List[Dict] = []
+        for _data in chart_data.values():
+            pooled_trades.extend((_data or {}).get('trades') or [])
+        pooled = compute_stats(pooled_trades, include_costs=bool(params.get('include_costs', True)) if isinstance(params, dict) else True)
+        _pf = round(pooled['profit_factor'], 2) if pooled['profit_factor'] is not None else None
 
         return {
             'strategy': 'ema_cross',
@@ -618,12 +638,29 @@ class EMACrossStrategy(BaseStrategy):
             },
             'results': results,
             'totals': {
-                'gross_pnl': round(total_gross, 2),
-                'total_costs': round(total_costs, 2),
-                'net_pnl': round(total_net, 2),
-                'trades': total_trades,
-                'win_rate': round(total_win_rate, 1),
+                'gross_pnl': pooled['gross_pnl'],
+                'total_costs': pooled['total_costs'],
+                'net_pnl': pooled['net_pnl'],
+                'trades': pooled['trades'],
+                'win_rate': round(pooled['win_rate'], 1),
                 'stocks_tested': len(results) + len(skipped_stocks),
+                'wins': pooled['wins'],
+                'losses': pooled['losses'],
+                'breakeven': pooled['breakeven'],
+                'gross_profit': pooled['gross_profit'],
+                'gross_loss': pooled['gross_loss'],
+                'profit_factor': _pf,
+                'pf': _pf,
+                'expectancy': pooled['expectancy'],
+                'avg_win': pooled['avg_win'],
+                'avg_loss': pooled['avg_loss'],
+                'max_drawdown': pooled['max_drawdown'],
+                'maxdd': pooled['max_drawdown']['abs_inr'],
+                'max_drawdown_pct': pooled['max_drawdown']['pct'],
+                'sharpe_ratio': pooled['sharpe_ratio'],
+                'exits': pooled['exits'],
+                'net_pnl_pct': pooled['net_pnl_pct'],
+                'stats': pooled,
             },
             'chart_data': chart_data,
             'candles': all_candles,

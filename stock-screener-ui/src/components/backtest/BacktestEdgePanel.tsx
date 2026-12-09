@@ -7,7 +7,9 @@ import * as palette from "@/ui/palette";
 import type { Trade } from "../../types/backtest";
 import { filterTrades, type TradeFilters } from "./tradeFilters";
 import {
+  backendEdgeBuckets,
   bestBucket,
+  EDGE_ALIASES,
   exitReasonEdge,
   holdEdge,
   hourEdge,
@@ -17,6 +19,7 @@ import {
   worstBucket,
   type EdgeBucket,
 } from "./edgeAnalytics";
+import type { BacktestStats } from "../../types/backtest";
 function Row(props: { b: EdgeBucket; maxAbs: number }) {
   const positive = () => props.b.netPnl >= 0;
   const width = () => (props.maxAbs > 0 ? Math.max(1.5, (Math.abs(props.b.netPnl) / props.maxAbs) * 50) : 0);
@@ -63,15 +66,27 @@ function Section(props: { title: string; buckets: EdgeBucket[] }) {
   );
 }
 
-export function BacktestEdgePanel(props: { symbol?: string; trades: Trade[]; filters?: TradeFilters }) {
+export function BacktestEdgePanel(props: {
+  symbol?: string;
+  trades: Trade[];
+  filters?: TradeFilters;
+  /** Backend canonical edge buckets (`stats.edge`); used only on the unfiltered payload. */
+  stats?: BacktestStats | null;
+}) {
   const active = createMemo(
     () => (props.filters ? filterTrades(props.trades ?? [], props.filters) : (props.trades ?? [])),
   );
-  const hours = createMemo(() => hourEdge(active()));
-  const sides = createMemo(() => sideEdge(active()));
-  const weekdays = createMemo(() => weekdayEdge(active()));
-  const holds = createMemo(() => holdEdge(active()));
-  const reasons = createMemo(() => exitReasonEdge(active()));
+  const unfiltered = createMemo(() => {
+    const f = props.filters;
+    return !f || (f.side === "ALL" && f.result === "ALL" && f.reason === "ALL");
+  });
+  const backend = (aliases: readonly string[]) =>
+    unfiltered() ? backendEdgeBuckets(props.stats ?? undefined, aliases) : null;
+  const hours = createMemo(() => backend(EDGE_ALIASES.hour) ?? hourEdge(active()));
+  const sides = createMemo(() => backend(EDGE_ALIASES.side) ?? sideEdge(active()));
+  const weekdays = createMemo(() => backend(EDGE_ALIASES.weekday) ?? weekdayEdge(active()));
+  const holds = createMemo(() => backend(EDGE_ALIASES.hold) ?? holdEdge(active()));
+  const reasons = createMemo(() => backend(EDGE_ALIASES.exitReason) ?? exitReasonEdge(active()));
   const total = createMemo(() => active().reduce((s, t) => s + t.net_pnl, 0));
   const best = createMemo(() => bestBucket(hours()));
   const worst = createMemo(() => worstBucket(hours()));

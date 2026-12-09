@@ -1,5 +1,6 @@
 import type { MarketRow } from "@/types/marketScreener";
 import type { CurrencyCode } from "@/config/currency";
+import type { MarketSnapshotAggregates } from "@/components/market/marketTreemap";
 
 /** Frozen session label shared by every viz story — no feed, no clock. */
 export const SNAPSHOT_LABEL = "frozen NSE snapshot · 2026-11-20 15:30 IST";
@@ -185,6 +186,92 @@ export const MARKET_ROWS: MarketRow[] = [
     volume: 286_000, valueTraded: 3_280_000_000, peRatio: 29.8, roe: 11.4,
   }),
 ];
+
+/**
+ * Universe-level aggregates (pre-gate, backend-shaped) paired with the
+ * 18-name slice above. Every block deliberately differs from anything
+ * recomputed over those rows — wider color_domains than the row min/max,
+ * sector counts larger than the slice, distinct medians — so a story that
+ * renders backend-wins colours/bars/legend proves it consumed these
+ * values, never a client recompute. Field names follow the F11a/F11b
+ * parsers: `sectorFlowFromAggregates`, `sectorPeriodRowsFromAggregates`,
+ * `sectorBreadthFromAggregates`, `computeMarketBreadth`, and
+ * `marketColorDomain`'s `{min,max}` bounds. `market_cap` is in treemap-row
+ * units (INR crore × the 1e7 `mcapScale`); the slice max is 1.934e13.
+ */
+export const MARKET_AGGREGATES: MarketSnapshotAggregates = {
+  color_domains: {
+    change_pct: { min: -5, max: 5 },
+    relative_volume: { min: 0, max: 8 },
+    rsi: { min: 0, max: 100 },
+    pos_52w: { min: 0, max: 100 },
+    market_cap: { min: 0, max: 30_000_000_000_000 },
+    adx: { min: 0, max: 50 },
+    perf_w: { min: -8, max: 8 },
+    perf_1m: { min: -15, max: 15 },
+    pe_ratio: { min: 5, max: 60 },
+    pb_ratio: { min: 0, max: 10 },
+    roe: { min: 0, max: 40 },
+    dividend_yield: { min: 0, max: 5 },
+  },
+  sector_flow: [
+    { sector: "Finance", turnover: 48_000_000_000, signed_turnover: 6_200_000_000, median_change: 0.84, advances: 41, declines: 18, missing_turnover: 2, members: 61 },
+    { sector: "Electronic Technology", turnover: 31_500_000_000, signed_turnover: -4_900_000_000, median_change: -1.27, advances: 9, declines: 23, missing_turnover: 1, stock_count: 34 },
+    { sector: "Energy Minerals", turnover: 22_800_000_000, signed_turnover: 1_150_000_000, median_change: 0.36, advances: 7, declines: 5, missing_turnover: 0, members: 12 },
+  ],
+  sector_period: {
+    extent: 6.5,
+    rows: [
+      {
+        sector: "Finance", n: 61,
+        cells: [
+          { period: "1D", median: 0.92, n: 59 },
+          { period: "1W", median: 1.9, n: 58 },
+          { period: "1M", median: 4.4, n: 57 },
+        ],
+      },
+      {
+        sector: "Energy Minerals", n: 12,
+        cells: [
+          { period: "1D", median: 1.24, n: 12 },
+          { period: "1W", median: 2.8, n: 12 },
+          { period: "1M", median: 6.1, n: 11 },
+        ],
+      },
+      {
+        sector: "Electronic Technology", n: 34,
+        cells: [
+          { period: "1D", median: -1.35, n: 33 },
+          { period: "1W", median: -2.1, n: 32 },
+          { period: "1M", median: -4.8, n: 31 },
+        ],
+      },
+    ],
+  },
+  sector_52w: [
+    { sector: "Finance", n: 58, near_high_pct: 18.5, near_low_pct: 4.0, median_change: 0.71 },
+    { sector: "Electronic Technology", n: 34, near_high_pct: 6.0, near_low_pct: 22.5, median_change: -1.05 },
+    { sector: "Energy Minerals", n: 12, near_high_pct: 25.0, near_low_pct: 0.0, median_change: 1.18 },
+  ],
+  breadth: {
+    total: 1847,
+    loaded_rows: 1852,
+    etfs_excluded: 5,
+    advances: 1023,
+    declines: 712,
+    unchanged: 112,
+    change_coverage: { covered: 1810, total: 1847, ratio: 0.98, reliable: true },
+    new_highs: 38,
+    new_lows: 14,
+    high52_coverage: { covered: 1760, total: 1847, ratio: 0.953, reliable: true },
+    low52_coverage: { covered: 1785, total: 1847, ratio: 0.966, reliable: true },
+    avg_change: 0.31,
+    median_change: 0.18,
+    up_volume_count: 214,
+    down_volume_count: 156,
+    volume_coverage: { covered: 1690, total: 1847, ratio: 0.915, reliable: true },
+  },
+};
 
 const bySymbol = (symbols: readonly string[]): MarketRow[] =>
   symbols.map((symbol) => MARKET_ROWS.find((row) => row.symbol === symbol)!);

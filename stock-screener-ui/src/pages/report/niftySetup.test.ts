@@ -98,6 +98,7 @@ describe("setupRadar", () => {
     const read = setupRadar({
       rows: coilRows(),
       spot: 22_414,
+      strength: { ema9: 22_420.12, ema20: 22_400.34 },
       wallsNear: walls,
       gex: { regime: "short" } as never,
       pivots: { pp: 22_420, r1: 22_600, s1: 22_300, prev: { high: 22_714, low: 22_376 } } as never,
@@ -125,6 +126,7 @@ describe("setupRadar", () => {
     const read = setupRadar({
       rows: coilRows(),
       spot: 22_414,
+      strength: { ema9: 22_420.12, ema20: 22_400.34 },
       wallsNear: walls,
       strikes: coveringStrike as never,
       pressure: pressure(5),
@@ -247,6 +249,7 @@ describe("setupRadar", () => {
     const read = setupRadar({
       rows: coilRows(),
       spot: 22_414,
+      strength: { ema9: 22_420.12, ema20: 22_400.34 },
       wallsNear: walls,
       gex: { regime: "short" } as never,
       pivots: { pp: 22_420, r1: 22_600, s1: 22_300, prev: { high: 22_714, low: 22_376 } } as never,
@@ -256,5 +259,55 @@ describe("setupRadar", () => {
     expect(read.gates.find((g) => g.key === "WALL")?.pass).toBe(true);
     expect(read.score).toBe(7);
     expect(read.state).toBe("TRIGGER");
+  });
+
+  test("TREND reads backend strength scalars verbatim, not a local EMA", () => {
+    // Falling tape: any local EMA9 would sit below EMA20, but the backend
+    // scalars say up — the gate must follow the backend numbers.
+    const falling = Array.from({ length: 90 }, (_, i) => {
+      const m = 9 * 60 + 15 + i;
+      const hh = String(Math.floor(m / 60)).padStart(2, "0");
+      const mm = String(m % 60).padStart(2, "0");
+      return { t: `2026-10-23T${hh}:${mm}:00`, spot: 22_600 - i * 2 };
+    });
+    const read = setupRadar({
+      rows: falling,
+      spot: 22_700,
+      strength: { ema9: 22_650.12, ema20: 22_600.34 },
+      wallsNear: walls,
+      strikes: [],
+      pressure: pressure(1),
+    });
+    const trend = read.gates.find((g) => g.key === "TREND");
+    expect(trend?.pass).toBe(true);
+    expect(trend?.detail).toContain("backend EMA9 22650.1 vs EMA20 22600.3");
+  });
+
+  test("TREND fails when backend ema9 <= ema20 even on a rising tape", () => {
+    const read = setupRadar({
+      rows: coilRows(),
+      spot: 22_414,
+      strength: { ema9: 22_400.34, ema20: 22_420.12 },
+      wallsNear: walls,
+      strikes: [],
+      pressure: pressure(1),
+    });
+    expect(read.gates.find((g) => g.key === "TREND")?.pass).toBe(false);
+  });
+
+  test("TREND is neutral (not passed) when backend scalars are null or absent", () => {
+    for (const strength of [{ ema9: null, ema20: null }, { ema9: 22_420, ema20: null }, undefined] as const) {
+      const read = setupRadar({
+        rows: coilRows(),
+        spot: 22_414,
+        strength,
+        wallsNear: walls,
+        strikes: [],
+        pressure: pressure(1),
+      });
+      const trend = read.gates.find((g) => g.key === "TREND");
+      expect(trend?.pass).toBe(false);
+      expect(trend?.detail).toContain("unavailable");
+    }
   });
 });

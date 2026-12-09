@@ -186,6 +186,9 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
   const [frameRows, setFrameRows] = createSignal<readonly DockChainRow[]>([]);
   const [frameSpot, setFrameSpot] = createSignal(0);
   const [frameIv, setFrameIv] = createSignal<number | null>(null);
+  // Backend ±1σ range (points) off the loaded chain frame; display-only for
+  // the payoff σ readout — the what-if sliders stay local and never read it.
+  const [frameExpectedMove, setFrameExpectedMove] = createSignal<number | null>(null);
   const [asOf, setAsOf] = createSignal<string | undefined>();
   const [listing, setListing] = createSignal<UnderlyingInfo | null>(null);
   const [status, setStatus] = createSignal<ChainStatus>("loading");
@@ -329,6 +332,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       setFrameRows(frame?.rows ?? []);
       setFrameSpot(frame?.spot ?? 0);
       setFrameIv(frame?.atmIv ?? null);
+      setFrameExpectedMove(frame?.expectedMove?.range ?? null);
       setAsOf(frame?.asOf ?? undefined);
       setStatus("ready");
     } catch (error) {
@@ -342,6 +346,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       setFrameRows([]);
       setFrameSpot(0);
       setFrameIv(null);
+      setFrameExpectedMove(null);
       setFailure(errorText(error));
       setStatus("error");
     }
@@ -500,6 +505,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     setFrameRows([]);
     setFrameSpot(0);
     setFrameIv(null);
+    setFrameExpectedMove(null);
     setAsOf(undefined);
     setListing(null);
     setStatus("loading");
@@ -515,6 +521,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     setFrameRows([]);
     setFrameSpot(0);
     setFrameIv(null);
+    setFrameExpectedMove(null);
     setAsOf(undefined);
     setStatus("loading");
     void loadChain();
@@ -783,6 +790,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
               store={store}
               spot={spot()}
               iv={iv()}
+              expectedMove={frameExpectedMove()}
               asOf={asOf()}
               expiries={expiries()}
               greeksByLeg={greeksByLeg}

@@ -14,6 +14,7 @@ import {
   toTVTime,
 } from "./patternTVData";
 import { TZ_US } from "@/utils/chart/time";
+import type { LevelBookLevel, LevelBookPayload } from "@/types/levels";
 import { INDICATOR_SERIES_META } from "./patternIndicatorData";
 import { makeIRCONHit } from "./patternTestFixtures";
 
@@ -203,9 +204,11 @@ describe("buildPatternTVData", () => {
         ],
       },
     });
-    // The scored zone wins despite arriving second; unknown evidence ranks last.
-    expect(out.zones).toHaveLength(1);
-    expect(out.zones[0]).toMatchObject({ top: 96, bottom: 94, touches: 2, score: 40 });
+    // Without display_zones the levels pass through unchanged (no re-rank):
+    // both zones draw in backend order, unknown evidence stays null.
+    expect(out.zones).toHaveLength(2);
+    expect(out.zones[0]).toMatchObject({ top: 101, bottom: 99, touches: null, score: null });
+    expect(out.zones[1]).toMatchObject({ top: 96, bottom: 94, touches: 2, score: 40 });
 
     const unknownOnly = buildPatternTVData({
       candles: CANDLES,
@@ -762,8 +765,8 @@ describe("buildPatternTVData zone display selection", () => {
     ]);
   });
 
-  it("keeps one support and one resistance, picks the higher score, and keeps each backend end", () => {
-    // Zones arrive score-descending per side; a lower-ranked same-kind zone must not draw.
+  it("passes backend zones through unchanged (no frontend re-rank) and keeps each backend end", () => {
+    // The backend ranks zones; the frontend draws what it sent, in order.
     const out = buildPatternTVData({
       candles: CANDLES,
       hit: null,
@@ -800,6 +803,17 @@ describe("buildPatternTVData zone display selection", () => {
 
     expect(out.zones).toEqual([
       {
+        kind: "resistance",
+        top: 130,
+        bottom: 128,
+        start: toTVTime("2026-04-01"),
+        end: toTVTime("2026-04-02"),
+        touches: 4,
+        score: 0.9,
+        color: NEGATIVE,
+        legendName: "Resistance",
+      },
+      {
         kind: "support",
         top: 102,
         bottom: 99,
@@ -811,20 +825,31 @@ describe("buildPatternTVData zone display selection", () => {
         legendName: "Support",
       },
       {
+        kind: "support",
+        top: 98,
+        bottom: 95,
+        start: toTVTime("2026-04-03"),
+        end: toTVTime("2026-04-04"),
+        touches: 2,
+        score: 0.4,
+        color: POSITIVE,
+        legendName: "Support",
+      },
+      {
         kind: "resistance",
-        top: 130,
-        bottom: 128,
-        start: toTVTime("2026-04-01"),
-        end: toTVTime("2026-04-02"),
-        touches: 4,
-        score: 0.9,
+        top: 140,
+        bottom: 138,
+        start: toTVTime("2026-04-03"),
+        end: toTVTime("2026-04-04"),
+        touches: 1,
+        score: 0.3,
         color: NEGATIVE,
         legendName: "Resistance",
       },
     ]);
   });
 
-  it("falls back to the top sr zone when no sided zone survives alignment", () => {
+  it("draws a lone sr zone as sent", () => {
     const out = buildPatternTVData({
       candles: CANDLES,
       hit: null,
@@ -856,7 +881,7 @@ describe("buildPatternTVData zone display selection", () => {
     ]);
   });
 
-  it("does not add an sr band when a support is already shown", () => {
+  it("keeps an sr band alongside a sided zone when the backend sends both", () => {
     const out = buildPatternTVData({
       candles: CANDLES,
       hit: null,
@@ -874,8 +899,8 @@ describe("buildPatternTVData zone display selection", () => {
       ],
     });
 
-    expect(out.zones.map((zone) => zone.kind)).toEqual(["support"]);
-    expect(out.zones).toHaveLength(1);
+    expect(out.zones.map((zone) => zone.kind)).toEqual(["support", "sr"]);
+    expect(out.zones).toHaveLength(2);
   });
 
   it("keeps the backend end on a partial last candle while keeping its first-touch start", () => {
@@ -889,5 +914,151 @@ describe("buildPatternTVData zone display selection", () => {
     expect(out.zones).toHaveLength(1);
     expect(out.zones[0]?.start).toBe(toTVTime("2026-04-02"));
     expect(out.zones[0]?.end).toBe(toTVTime("2026-04-03"));
+  });
+});
+
+describe("buildPatternTVData LevelBook display_zones and role labels", () => {
+  const zoneLevel = (overrides: Partial<LevelBookLevel> = {}): LevelBookLevel => ({
+    id: "z1",
+    symbol: "AAA",
+    timeframe: "1D",
+    as_of: "2026-04-05",
+    kind: "support",
+    source: "price_action",
+    geometry: "zone",
+    top: 106,
+    bottom: 104,
+    start_as_of: "2026-04-01",
+    end_as_of: "2026-04-04",
+    strength: 0.99,
+    touches: 9,
+    evidence: {},
+    ...overrides,
+  });
+
+  const book = (
+    levels: LevelBookLevel[],
+    extra: Partial<LevelBookPayload> = {},
+  ): LevelBookPayload => ({
+    schema_version: 1,
+    symbol: "AAA",
+    timeframe: "1D",
+    as_of: "2026-04-05",
+    spot: 104,
+    sources: ["price_action", "week52", "session"],
+    levels,
+    ...extra,
+  });
+
+  it("consumes backend display_zones even when a frontend score pick would differ", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: book([zoneLevel()], {
+        display_zones: [
+          zoneLevel({
+            id: "d1",
+            top: 101,
+            bottom: 99,
+            end_as_of: "2026-04-03",
+            strength: 0.1,
+            touches: 1,
+          }),
+          zoneLevel({
+            id: "d2",
+            kind: "resistance",
+            top: 130,
+            bottom: 128,
+            end_as_of: "2026-04-02",
+            strength: 0.05,
+            touches: 2,
+          }),
+        ],
+      }),
+    });
+    // The high-strength level zone (106/104) must not be re-picked over the backend choice.
+    expect(out.zones.map((z) => [z.top, z.bottom, z.score])).toEqual([
+      [101, 99, 10],
+      [130, 128, 5],
+    ]);
+    expect(out.zones[0]?.end).toBe(toTVTime("2026-04-03"));
+  });
+
+  it("treats a present-but-empty display_zones as authoritative (no levels fallback)", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: book([zoneLevel()], { display_zones: [] }),
+    });
+    expect(out.zones).toEqual([]);
+  });
+
+  it("preserves backend zone ends and extends only when no end was reported", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: book([
+        zoneLevel({ id: "a", end_as_of: "2026-04-03" }),
+        zoneLevel({
+          id: "b",
+          end_as_of: "2026-04-03",
+          evidence: { end_time: "2026-04-04T10:00:00+05:30" },
+        }),
+        zoneLevel({ id: "c", end_as_of: null }),
+      ]),
+    });
+    expect(out.zones[0]?.end).toBe(toTVTime("2026-04-03"));
+    expect(out.zones[1]?.end).toBe(toTVTime("2026-04-04T10:00:00+05:30"));
+    // No backend end: only then extend to the last candle.
+    expect(out.zones[2]?.end).toBe(toTVTime("2026-04-05"));
+  });
+
+  it("labels horizontal levels from top-level role/label, never defaulting unknowns to 52W High", () => {
+    const flat = (
+      id: string,
+      source: string,
+      kind: string,
+      price: number,
+      extra: Partial<LevelBookLevel> = {},
+    ): LevelBookLevel => ({
+      id,
+      symbol: "AAA",
+      timeframe: "1D",
+      as_of: "2026-04-05",
+      kind,
+      source,
+      geometry: "horizontal",
+      price,
+      evidence: {},
+      ...extra,
+    });
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: book([
+        // Top-level role wins over a stale evidence.role.
+        flat("w1", "week52", "support", 80, {
+          role: "52w_low",
+          label: "Custom Low",
+          evidence: { role: "52w_high" },
+        }),
+        flat("w2", "week52", "resistance", 120, { role: "52w_high", label: "Year High" }),
+        flat("w3", "week52", "resistance", 121, { role: "52w_high" }),
+        flat("w4", "week52", "resistance", 122, { role: "custom" }),
+        flat("w5", "week52", "support", 82, { role: "custom", label: "Custom Level" }),
+        flat("s1", "session", "resistance", 118, { role: "PDH", label: "Prev High" }),
+        flat("s2", "session", "support", 88, { role: "PDL" }),
+        flat("s3", "session", "pdc", 104, { role: "PDC" }),
+      ]),
+    });
+    expect(out.levels.map((level) => level.title)).toEqual([
+      "52W Low",
+      "Year High",
+      "52W High",
+      "resistance",
+      "Custom Level",
+      "Prev High",
+      "PDL",
+    ]);
   });
 });

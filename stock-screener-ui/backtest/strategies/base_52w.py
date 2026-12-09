@@ -56,29 +56,24 @@ def get_broker_access_token() -> Optional[str]:
 
 
 def summarize_trades(trades: List[Dict], include_costs: bool) -> Dict[str, Any]:
-    """Raw per-run trade stats; each strategy applies its own rounding and key set."""
-    gross_pnl = sum(t['gross_pnl'] for t in trades)
-    total_costs = sum(t['trading_costs'] for t in trades) if include_costs else 0
-    net_pnl = gross_pnl - total_costs
+    """Raw per-run trade stats via canonical compute_stats; legacy key set preserved.
 
-    wins = sum(1 for t in trades if t['net_pnl'] > 0)
-    losses = sum(1 for t in trades if t['net_pnl'] < 0)
-    total_trades = wins + losses
-    win_rate = (wins / total_trades * 100) if total_trades > 0 else 0
+    Canonical changes vs the former bespoke math: per-trade net is recomputed
+    from gross/costs under include_costs, total_trades includes breakeven,
+    and profit_factor is None (not inf) when there are profits but no losses.
+    """
+    from ..stats import compute_stats
 
-    gross_profits = sum(t['net_pnl'] for t in trades if t['net_pnl'] > 0)
-    gross_losses = abs(sum(t['net_pnl'] for t in trades if t['net_pnl'] < 0))
-    profit_factor = gross_profits / gross_losses if gross_losses > 0 else float('inf') if gross_profits > 0 else 0
-
+    s = compute_stats(trades, include_costs=include_costs)
     return {
-        'gross_pnl': gross_pnl,
-        'total_costs': total_costs,
-        'net_pnl': net_pnl,
-        'wins': wins,
-        'losses': losses,
-        'total_trades': total_trades,
-        'win_rate': win_rate,
-        'profit_factor': profit_factor,
+        'gross_pnl': s['gross_pnl'],
+        'total_costs': s['total_costs'],
+        'net_pnl': s['net_pnl'],
+        'wins': s['wins'],
+        'losses': s['losses'],
+        'total_trades': s['trades'],
+        'win_rate': s['win_rate'],
+        'profit_factor': s['profit_factor'],
     }
 
 

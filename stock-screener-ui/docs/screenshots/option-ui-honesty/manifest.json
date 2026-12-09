@@ -1,21 +1,21 @@
 {
   "feature": "option-ui-honesty",
   "route": "/options",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "alerts-meaning-1600.png": "0e88b18c2735729733ee14dbe77960a455fe7eabfacbacb52d7e5ae72876deec",
+    "alerts-meaning-1600.png": "d8e38e02c685cac95bfa121b6e6466c7eefac7c8b6afc2afb7394ae3d3ecab36",
     "alerts-meaning-390.png": "5e4d84d1380fbc243b501d66b3f682d7b4c0fea0ae973c7454355cbddaa81bd7",
-    "type-label-1600.png": "d507de13c281076469217d215008e6892c8fbce87ffc449e1e9eecf46b9e5482",
+    "type-label-1600.png": "e6e51528ac9b3d7debfee9c425ebdf0eb29cccddfb5169e6eae3828254e9d4a4",
     "type-label-390.png": "f0a1b3e2b8a2fb5a3a55c5e4112d54331de84b43e14762803bdc754ce8f137fc",
-    "type-calls-1600.png": "f71c91507bae507d33c69b11d3eb289540ae867ea1a22339ed87d723793cc9a5",
+    "type-calls-1600.png": "81b8028a0d39b09007af7ab434b345b2062cc4dc5914b9fa35f3a83f814fc9a4",
     "type-calls-390.png": "cc28504e3895c01d9b171a1f2c54f504778eedb290aadd665c540b9fa41a8830",
-    "type-puts-1600.png": "2be122895954945ef9f512dc30180e64e0b749811ea006336e08b4b58d25bfa4",
+    "type-puts-1600.png": "1a807af70f254ba6e7c6666cf11786c2a652b43a636a95b4a209bfb6d69f350f",
     "type-puts-390.png": "47301df6112241c00fcaed8e03a8909af48926e6ec414bf2da401ae2304993be",
-    "analytics-stale-1600.png": "bbf8708e2cae9e83908035991561374c1bbb3b082787864db3654c32576598d1",
+    "analytics-stale-1600.png": "de3d8bf430d75707b604bccd7cbecc82563f9bd123a094ee233575e474ca28e2",
     "analytics-stale-390.png": "80da18c2b2da3ab5763a114b874c6828855589842d73b72aec6b72d3a4992502"
   },
   "states": [

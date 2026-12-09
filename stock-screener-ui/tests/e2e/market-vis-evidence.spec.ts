@@ -47,6 +47,47 @@ import {
   installStateMock,
 } from "./helpers/marketVisEvidence";
 
+// Current-component overrides for helper tables that predate the bundle
+// redesign (spec-local; the helper's other importers only use QA_CREDENTIALS /
+// realLogin):
+// - Money flow is now the CSS diverging-bar view whose primary visual is
+//   `market-flow-bars` (MarketFlowView.tsx:201); the old `market-flow-svg`
+//   primary in VIS_MODES no longer exists anywhere in src.
+// - The 52W distance control is now the native select
+//   `range52-nearness-select` (Range52View.tsx:445; options incl. id "5" =
+//   <=5% in RANGE52_FILTERS, range52Metrics.ts:30-37); the old segmented
+//   `range52-filter-selector` is gone.
+// - Mocked list-mode *-empty primaries are designed compact strips, not
+//   failed charts: VIS_EMPTY_CLASS is "flex-none ... px-4 py-6" (68px,
+//   VisFrame.tsx:49, unit-pinned as flex-none/py-6 by the Range52/RelVol/
+//   Trend/SectorPeriod component tests; correlation-empty is the analogous
+//   52px centred strip, CorrelationMatrixView.tsx:436) inside the F11 height
+//   contract (MarketScreenerPanel.tsx:129-139,2126-2132: list modes are
+//   flex-none and shrink to content, canvas modes fill). The
+//   >=half-of-panel ratio is a loaded-chart assertion, so it is exempted for
+//   the shrink-panel empties in COMPACT_EMPTY_SIGNALS only; zero-size and
+//   bounds checks still apply. Canvas-mode empties (rsi-adx-empty,
+//   market-sector-map-empty) are deliberately NOT exempt: their region fills
+//   (VIS_FILL_HEIGHT_MODES) and the accepted heatmap-empty centres its message
+//   in the tall panel, so a 68px strip over a blank 842px panel is a component
+//   defect to fix in src, not an assertion to relax here.
+const PRIMARY_OVERRIDE: Record<string, string> = { flow: "market-flow-bars" };
+const primaryOf = (mode: VisModeSpec): string => PRIMARY_OVERRIDE[mode.mode] ?? mode.primaryTestId;
+const ALTERNATE_OVERRIDE: Record<string, Partial<(typeof ALTERNATE_STATES)[number]>> = {
+  "range52-within5": { controlTestId: "range52-nearness-select", controlKind: "native-select", value: "5" },
+};
+/** Shrink-panel (list-mode) empty signals; see the F11 note above. */
+const COMPACT_EMPTY_SIGNALS = new Set([
+  "correlation-empty",
+  "range52-empty",
+  "relvol-empty",
+  "trend-empty",
+  "sector-period-empty",
+  "market-flow-empty",
+  "sector-52w-breadth-empty",
+  "theme-board-empty",
+]);
+
 for (const mode of VIS_MODES) {
   for (const viewport of VIEWPORTS) {
     test(`captures ${mode.slug} at ${viewport.width}`, async ({ page, request }) => {
@@ -63,9 +104,9 @@ for (const mode of VIS_MODES) {
 
       await selectVisMode(page, mode.mode);
       await waitForVisMode(page, mode.rootTestId);
-      await expect(page.getByTestId(mode.primaryTestId)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId(primaryOf(mode))).toBeVisible({ timeout: 30_000 });
 
-      const layout = await measureLayout(page, mode, viewport.width);
+      const layout = await measureLayout(page, mode, viewport.width, primaryOf(mode));
       assertLayout(layout, viewport.width, mode.expectCount);
 
       const capture = captureFileName(mode.slug, viewport.width);
@@ -104,12 +145,12 @@ for (const state of ALTERNATE_STATES) {
       expect(mode, `no Vis mode spec for ${state.mode}`).toBeTruthy();
       await selectVisMode(page, state.mode);
       await waitForVisMode(page, mode!.rootTestId);
-      await expect(page.getByTestId(mode!.primaryTestId)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId(primaryOf(mode!))).toBeVisible({ timeout: 30_000 });
 
-      await applyAlternateState(page, state);
+      await applyAlternateState(page, { ...state, ...ALTERNATE_OVERRIDE[state.id] });
       await waitForSettled(page, `[data-testid="${mode!.rootTestId}"]`);
 
-      const layout = await measureLayout(page, mode!, viewport.width);
+      const layout = await measureLayout(page, mode!, viewport.width, primaryOf(mode!));
       assertLayout(layout, viewport.width, mode!.expectCount);
 
       const capture = captureFileName(state.id, viewport.width);
@@ -238,7 +279,18 @@ for (const state of MOCKED_STATES) {
       }
 
       const layout = await measureLayout(page, mode, viewport.width, state.signalTestId);
-      assertLayout(layout, viewport.width, state.expectCount);
+      // Designed compact empties (see PRIMARY_OVERRIDE note): exempt only the
+      // >=half-of-panel ratio for shrink-panel empty signals; the unfiltered
+      // layout is still what recordMetric publishes below.
+      const assertableLayout = COMPACT_EMPTY_SIGNALS.has(state.signalTestId)
+        ? {
+            ...layout,
+            violations: layout.violations.filter(
+              (violation) => !violation.includes("fills less than half of panel"),
+            ),
+          }
+        : layout;
+      assertLayout(assertableLayout, viewport.width, state.expectCount);
 
       const capture = captureFileName(state.id, viewport.width);
       ensureShotDir();

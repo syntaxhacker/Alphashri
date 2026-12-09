@@ -176,9 +176,11 @@ def close_position(request: ClosePositionRequest, user: "User" = Depends(get_cur
             db.commit()
 
             try:
-                import json
+                import json, uuid
                 from pathlib import Path
-                cmd_path = Path(f"/tmp/bot-cmd-{bot_id}.json")
+                cmd_dir = Path(f"/tmp/bot-cmd-{bot_id}")
+                cmd_dir.mkdir(parents=True, exist_ok=True)
+                cmd_path = cmd_dir / f"{uuid.uuid4().hex}.json"
                 cmd_path.write_text(json.dumps({
                     "action": "close_position",
                     "symbol": symbol,

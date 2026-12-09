@@ -15,8 +15,8 @@ const makeEmptyStrike = (strike: number): StrikeRow => ({
 });
 
 const zeroSummary: Summary = {
-  pcr: 0,
-  max_pain: 0,
+  pcr: null,
+  max_pain: null,
   expected_move: null,
   total_ce_oi: 0,
   total_pe_oi: 0,
@@ -38,8 +38,12 @@ describe("ChainSummary computation", () => {
       expect(computeStats(matrix, summary).pcr).toBe(1.5);
     });
 
-    test("returns 0 when no summary is provided", () => {
-      expect(computeStats([], undefined).pcr).toBe(0);
+    test("returns null when no summary is provided", () => {
+      expect(computeStats([], undefined).pcr).toBeNull();
+    });
+
+    test("passes through the backend null pcr sentinel (never 0)", () => {
+      expect(computeStats([], zeroSummary).pcr).toBeNull();
     });
 
     test("handles pcr of exactly 1.0", () => {
@@ -97,12 +101,17 @@ describe("ChainSummary computation", () => {
       expect(computeStats([], summary).maxPain).toBe(24500);
     });
 
-    test("returns 0 when no summary", () => {
-      expect(computeStats([], undefined).maxPain).toBe(0);
+    test("returns null when no summary", () => {
+      expect(computeStats([], undefined).maxPain).toBeNull();
     });
 
-    test("handles max_pain of 0", () => {
-      expect(computeStats([], zeroSummary).maxPain).toBe(0);
+    test("returns null for the backend null max_pain sentinel", () => {
+      expect(computeStats([], zeroSummary).maxPain).toBeNull();
+    });
+
+    test("falls back to levels.max_pain strike when summary max_pain is null", () => {
+      const stats = computeStats([], zeroSummary, { max_pain: { strike: 24500 } });
+      expect(stats.maxPain).toBe(24500);
     });
   });
 
@@ -123,7 +132,7 @@ describe("ChainSummary computation", () => {
       expect(computeStats(matrix, summary).resistanceStrike).toBe(24500);
     });
 
-    test("returns 0 when all CE OI values are 0", () => {
+    test("returns null when all CE OI values are 0", () => {
       const matrix = [makeStrike(24000, 0, 500), makeStrike(24500, 0, 200)];
       const summary: Summary = {
         pcr: 1.0,
@@ -132,7 +141,20 @@ describe("ChainSummary computation", () => {
         total_ce_oi: 0,
         total_pe_oi: 700,
       };
-      expect(computeStats(matrix, summary).resistanceStrike).toBe(0);
+      expect(computeStats(matrix, summary).resistanceStrike).toBeNull();
+    });
+
+    // Argmax CE strike is 24500, but the backend near-spot wall is 25000:
+    // the levels wall must win over the legacy global argmax recompute.
+    test("uses levels call_walls[0] strike, not the argmax CE OI strike", () => {
+      const matrix = [
+        makeStrike(24000, 1000, 500),
+        makeStrike(24500, 9000, 200),
+        makeStrike(25000, 3000, 800),
+      ];
+      const summary: Summary = { ...defaultSummary, total_ce_oi: 13000 };
+      const stats = computeStats(matrix, summary, { call_walls: [{ strike: 25000 }] });
+      expect(stats.resistanceStrike).toBe(25000);
     });
 
     test("picks first strike when multiple have equal max CE OI", () => {
@@ -165,7 +187,7 @@ describe("ChainSummary computation", () => {
       expect(computeStats(matrix, summary).supportStrike).toBe(24500);
     });
 
-    test("returns 0 when all PE OI values are 0", () => {
+    test("returns null when all PE OI values are 0", () => {
       const matrix = [makeStrike(24000, 500, 0), makeStrike(24500, 200, 0)];
       const summary: Summary = {
         pcr: 1.0,
@@ -174,7 +196,36 @@ describe("ChainSummary computation", () => {
         total_ce_oi: 700,
         total_pe_oi: 0,
       };
-      expect(computeStats(matrix, summary).supportStrike).toBe(0);
+      expect(computeStats(matrix, summary).supportStrike).toBeNull();
+    });
+
+    // Argmax PE strike is 24500; the backend near-spot wall is 24000.
+    test("uses levels put_walls[0] strike, not the argmax PE OI strike", () => {
+      const matrix = [
+        makeStrike(24000, 500, 3000),
+        makeStrike(24500, 200, 9000),
+        makeStrike(25000, 800, 4000),
+      ];
+      const stats = computeStats(matrix, defaultSummary, { put_walls: [{ strike: 24000 }] });
+      expect(stats.supportStrike).toBe(24000);
+    });
+
+    test("reads walls nested on the summary when no separate levels arg is passed", () => {
+      const matrix = [makeStrike(24500, 9000, 9000)];
+      const summary: Summary = {
+        ...defaultSummary,
+        levels: { call_walls: [{ strike: 25000 }], put_walls: [{ strike: 24000 }] },
+      };
+      const stats = computeStats(matrix, summary);
+      expect(stats.resistanceStrike).toBe(25000);
+      expect(stats.supportStrike).toBe(24000);
+    });
+
+    test("returns null walls (no argmax) when levels are present but empty", () => {
+      const matrix = [makeStrike(24500, 9000, 9000)];
+      const stats = computeStats(matrix, defaultSummary, { call_walls: [], put_walls: [] });
+      expect(stats.resistanceStrike).toBeNull();
+      expect(stats.supportStrike).toBeNull();
     });
 
     test("picks first strike when multiple have equal max PE OI", () => {
@@ -194,13 +245,13 @@ describe("ChainSummary computation", () => {
     { side: "ce", field: "resistanceStrike" as const },
     { side: "pe", field: "supportStrike" as const },
   ])("$side edge cases", ({ side, field }) => {
-    test(`returns 0 when ${side} has no market_data`, () => {
+    test(`returns null when ${side} has no market_data`, () => {
       const matrix = [makeEmptyStrike(24000), makeEmptyStrike(24500)];
-      expect(computeStats(matrix, zeroSummary)[field]).toBe(0);
+      expect(computeStats(matrix, zeroSummary)[field]).toBeNull();
     });
 
-    test("returns 0 when strike matrix is empty", () => {
-      expect(computeStats([], defaultSummary)[field]).toBe(0);
+    test("returns null when strike matrix is empty", () => {
+      expect(computeStats([], defaultSummary)[field]).toBeNull();
     });
   });
 
@@ -253,25 +304,30 @@ describe("ChainSummary computation", () => {
       expect(computeStats([], summary).atmIv).toBe(14.2);
     });
 
-    test("returns 0 when atm_iv is absent (old payloads)", () => {
-      expect(computeStats([], defaultSummary).atmIv).toBe(0);
+    test("returns null when atm_iv is absent (old payloads)", () => {
+      expect(computeStats([], defaultSummary).atmIv).toBeNull();
     });
 
-    test("returns 0 when no summary is provided", () => {
-      expect(computeStats([], undefined).atmIv).toBe(0);
+    test("returns null when atm_iv is the backend null sentinel", () => {
+      expect(computeStats([], { ...defaultSummary, atm_iv: null }).atmIv).toBeNull();
+    });
+
+    test("returns null when no summary is provided", () => {
+      expect(computeStats([], undefined).atmIv).toBeNull();
     });
   });
 
   describe("fallback without summary", () => {
-    test("returns all zeros when summary is undefined", () => {
+    test("returns nulls (never 0 sentinels) when summary is undefined", () => {
       const stats = computeStats([makeStrike(24000, 5000, 3000)], undefined);
-      expect(stats.pcr).toBe(0);
-      expect(stats.maxPain).toBe(0);
+      expect(stats.pcr).toBeNull();
+      expect(stats.maxPain).toBeNull();
+      expect(stats.atmIv).toBeNull();
       expect(stats.expectedMove).toBeNull();
       expect(stats.totalCE_OI).toBe(0);
       expect(stats.totalPE_OI).toBe(0);
-      expect(stats.resistanceStrike).toBe(0);
-      expect(stats.supportStrike).toBe(0);
+      expect(stats.resistanceStrike).toBeNull();
+      expect(stats.supportStrike).toBeNull();
     });
   });
 });

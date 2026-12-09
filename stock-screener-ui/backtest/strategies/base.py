@@ -168,23 +168,80 @@ class BaseStrategy(ABC):
                         'visuals': self.get_visuals(result['trade_list'], params)
                     }
 
-        total_gross = sum(r.get('gross_pnl', 0) for r in results)
-        total_costs = sum(r.get('total_costs', 0) for r in results)
-        total_net = sum(r.get('net_pnl', 0) for r in results)
-        total_trades = sum(r.get('trades', 0) for r in results)
-        total_wins = sum(r.get('wins', 0) for r in results)
-        total_win_rate = (total_wins / total_trades * 100) if total_trades > 0 else 0
+        # Canonical trade-level aggregation (pinned in backtest/stats.py).
+        from ..stats import compute_stats
 
+        _include_costs = bool(params.get('include_costs', True)) if isinstance(params, dict) else True
+        pooled_trades: List[Dict] = []
+        for _sym, _data in chart_data.items():
+            pooled_trades.extend((_data or {}).get('trades') or [])
+        pooled = compute_stats(pooled_trades, include_costs=_include_costs)
+
+        def _pf2(value):
+            return round(value, 2) if value is not None else None
+
+        for r in results:
+            sym_trades = (chart_data.get(r.get('symbol')) or {}).get('trades') or []
+            if sym_trades:
+                # Canonicalise legacy per-symbol fields from the same trade
+                # list the result was built from (chart_data[symbol].trades
+                # is run_single's trade_list), so per-symbol wins/losses/
+                # trades/win_rate agree with pooled totals under either
+                # include_costs setting — stored net_pnl may not.
+                s = compute_stats(sym_trades, include_costs=_include_costs)
+                pf2 = _pf2(s['profit_factor'])
+                r['wins'] = s['wins']
+                r['losses'] = s['losses']
+                r['breakeven'] = s['breakeven']
+                r['trades'] = s['trades']
+                r['win_rate'] = round(s['win_rate'], 1)
+                r['gross_pnl'] = s['gross_pnl']
+                r['total_costs'] = s['total_costs']
+                r['net_pnl'] = s['net_pnl']
+                r['pf'] = pf2
+                r['profit_factor'] = pf2
+                r['expectancy'] = s['expectancy']
+                r['avg_win'] = s['avg_win']
+                r['avg_loss'] = s['avg_loss']
+                r['gross_profit'] = s['gross_profit']
+                r['gross_loss'] = s['gross_loss']
+                r['max_drawdown'] = s['max_drawdown']
+                r['maxdd'] = s['max_drawdown']['abs_inr']
+                r['max_drawdown_pct'] = s['max_drawdown']['pct']
+                r['sharpe_ratio'] = s['sharpe_ratio']
+                r['net_pnl_pct'] = s['net_pnl_pct']
+                r['stats'] = s
+
+        _totals_pf = _pf2(pooled['profit_factor'])
         out: Dict[str, Any] = {
             'strategy': strategy_key,
             'results': results,
             'totals': {
-                'gross_pnl': round(total_gross, 2),
-                'total_costs': round(total_costs, 2),
-                'net_pnl': round(total_net, 2),
-                'trades': total_trades,
-                'win_rate': round(total_win_rate, 1),
+                'gross_pnl': pooled['gross_pnl'],
+                'total_costs': pooled['total_costs'],
+                'net_pnl': pooled['net_pnl'],
+                'trades': pooled['trades'],
+                'win_rate': round(pooled['win_rate'], 1),
                 'stocks_tested': len(results) + len(skipped_stocks),
+                'wins': pooled['wins'],
+                'losses': pooled['losses'],
+                'breakeven': pooled['breakeven'],
+                'gross_profit': pooled['gross_profit'],
+                'gross_loss': pooled['gross_loss'],
+                'profit_factor': _totals_pf,
+                'pf': _totals_pf,
+                'expectancy': pooled['expectancy'],
+                'avg_win': pooled['avg_win'],
+                'avg_loss': pooled['avg_loss'],
+                'max_drawdown': pooled['max_drawdown'],
+                'maxdd': pooled['max_drawdown']['abs_inr'],
+                'max_drawdown_pct': pooled['max_drawdown']['pct'],
+                'sharpe_ratio': pooled['sharpe_ratio'],
+                'exits': pooled['exits'],
+                'net_pnl_pct': pooled['net_pnl_pct'],
+                # Canonical pooled stats (incl. edge buckets); routes promote
+                # this to response top-level `stats`.
+                'stats': pooled,
             },
             'chart_data': chart_data,
             'candles': all_candles,
@@ -325,10 +382,17 @@ class NautilusBacktestMixin:
         side: str,
         exit_reason: str,
         extra: Optional[Dict] = None,
+        sl_price: Optional[float] = None,
+        tp_price: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Builds the common parts of a trade record; caller adds strategy-specific like pivots/or/52w."""
         pnl = self._calc_pnl_and_costs(entry_price, exit_price, qty, side)
         hold = self._calc_hold_minutes(entry_time, exit_time)
+        extra = dict(extra) if extra else {}
+        if sl_price is None:
+            sl_price = extra.get('sl_price', getattr(self, '_sl_price', None))
+        if tp_price is None:
+            tp_price = extra.get('tp_price', getattr(self, '_tp_price', None))
 
         rec: Dict[str, Any] = {
             'entry_price': round(entry_price, 2) if isinstance(entry_price, (int, float)) else entry_price,
@@ -345,9 +409,11 @@ class NautilusBacktestMixin:
             'hold_duration_minutes': hold,
             'date': entry_time.strftime('%Y-%m-%d') if entry_time else None,
             'side': side,
+            'sl_price': round(sl_price, 2) if isinstance(sl_price, (int, float)) else sl_price,
+            'tp_price': round(tp_price, 2) if isinstance(tp_price, (int, float)) else tp_price,
         }
         if extra:
-            rec.update(extra)
+            rec.update({k: v for k, v in extra.items() if k not in ('sl_price', 'tp_price')})
         return rec
 
 
@@ -499,6 +565,8 @@ class Week52NautilusMixin(NautilusBacktestMixin):
             'hold_duration_minutes': hold_days * 24 * 60,
             'date': entry_date_only,
             'side': 'LONG',
+            'sl_price': round(getattr(self, '_sl_price'), 2) if isinstance(getattr(self, '_sl_price', None), (int, float)) else None,
+            'tp_price': round(getattr(self, '_tp_price'), 2) if isinstance(getattr(self, '_tp_price', None), (int, float)) else None,
         }
 
         # Strategy-specific extra fields (preserve exact output shape and key names)

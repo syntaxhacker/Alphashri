@@ -29,9 +29,10 @@ const result: OptionReplayResult = {
   legs: [],
   netDebit: 2400,
   frames: [
-    frame("2026-11-17T09:48:00+05:30", -125),
-    frame("2026-11-17T09:49:00+05:30", 200),
-    frame("2026-11-17T09:50:00+05:30", 75, 75, false),
+    // Backend running drawdown 317 differs from the equity-path loop (125).
+    { ...frame("2026-11-17T09:48:00+05:30", -125), maxDrawdown: 317, chargesBooked: 77.5 },
+    { ...frame("2026-11-17T09:49:00+05:30", 200), maxDrawdown: 317, chargesBooked: 77.5 },
+    { ...frame("2026-11-17T09:50:00+05:30", 75, 75, false), maxDrawdown: 317, chargesBooked: 77.5 },
   ],
   summary: { realized: 0, unrealized: 75, total: 75, maxDrawdown: 125, costs: 125 },
   coverage: { frames: 3, first: "2026-11-17T09:48:00+05:30", last: "2026-11-17T09:50:00+05:30", gaps: 0 },
@@ -67,7 +68,8 @@ describe("options replay view", () => {
     expect(view.realized).toBe(0);
     expect(view.priced).toBe(true);
     expect(view.coverageFrames).toBe(2);
-    expect(view.maxDrawdown).toBe(125);
+    // From the frame field (317), not a local loop over equities (125).
+    expect(view.maxDrawdown).toBe(317);
   });
 
   test("an unpriced frame is surfaced, never hidden", () => {
@@ -129,6 +131,7 @@ describe("options replay view", () => {
       grossPnl: Number.NaN,
       netPnl: Number.NaN,
       equity: Number.NaN,
+      maxDrawdown: Number.NaN,
     };
     const view = optionsReplayViewAt({ ...result, frames: [bad] }, t48);
     expect(view.total).toBe(0);
@@ -143,6 +146,7 @@ describe("options replay view", () => {
       ...frame(t48, -90),
       grossPnl: 0,
       active: { "82.5:CE": false },
+      maxDrawdown: 55,
     };
     expect(frameAnyActive(preFill)).toBe(false);
     expect(frameAnyActive(frame(t48, -90))).toBeNull();
@@ -151,6 +155,8 @@ describe("options replay view", () => {
     expect(view.total).toBe(0);
     expect(view.gross).toBe(0);
     expect(view.unrealized).toBe(0);
+    // Drawdown still relays the backend field even while P&L is gated.
+    expect(view.maxDrawdown).toBe(55);
   });
 
   test("payoff interpolation ignores NaN points, mismatched arrays and a NaN spot", () => {

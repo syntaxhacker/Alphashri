@@ -66,6 +66,8 @@ from tests.test_levels_pivot_parity import HLC_CASES, PIVOT_KEYS, KINDS as PIVOT
 from tests.test_levels_price_action_parity import CLOSES, _intraday_wire, _wire
 from trading.pivot_utils import calculate_pivot_points
 
+pytestmark = pytest.mark.unit
+
 AS_OF = "2026-01-01"
 SYMBOL = "NIFTY"
 TIMEFRAME = "1D"
@@ -808,6 +810,7 @@ def test_fusion_preserves_numeric_provenance_and_only_fills_side():
         lv.id: tuple(getattr(lv, name) for name in NUMERIC_FIELDS) for lv in levels
     }
     sides_before = {lv.id: lv.side for lv in levels}
+    distances_before = {lv.id: lv.distance_pct for lv in levels}
 
     fused = fuse_levels(levels, spot=100.0)
 
@@ -815,10 +818,22 @@ def test_fusion_preserves_numeric_provenance_and_only_fills_side():
     assert {
         lv.id: tuple(getattr(lv, name) for name in NUMERIC_FIELDS) for lv in fused
     } == before
+    # Fusion fills side and stamps distance_pct; reverting both must restore
+    # the exact detector-level provenance (all other fields unchanged).
     for level in fused:
-        assert replace(level, side=sides_before[level.id]) == dict(
-            (lv.id, lv) for lv in levels
-        )[level.id]
+        assert replace(
+            level,
+            side=sides_before[level.id],
+            distance_pct=distances_before[level.id],
+        ) == dict((lv.id, lv) for lv in levels)[level.id]
+    # Signed (bounds midpoint - spot) / spot * 100 at spot=100: 90 -> -10,
+    # (95+99)/2=97 -> -3, (105+110)/2=107.5 -> 7.5, 100 -> 0.
+    assert {lv.id: lv.distance_pct for lv in fused} == {
+        "horizontal": -10.0,
+        "zone": -3.0,
+        "segment": 7.5,
+        "explicit": 0.0,
+    }
     assert {lv.id: lv.side for lv in fused} == {
         "horizontal": "below", "zone": "below", "segment": "above",
         "explicit": "inside",

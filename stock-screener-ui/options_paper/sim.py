@@ -451,7 +451,8 @@ def build_screen(runs: list[DayRun], lots: int = 1,
         s["n_win"] += 1 if t.net_pnl > 0 else 0
         s["n_loss"] += 1 if t.net_pnl < 0 else 0
     for s in by_strat.values():
-        s["win_rate"] = round(s["n_win"] / s["n_trades"], 3) if s["n_trades"] else 0.0
+        # win_rate is percent (0-100), matching the canonical contract
+        s["win_rate"] = round(100 * s["n_win"] / s["n_trades"], 2) if s["n_trades"] else 0.0
         for kk in ("net_pnl", "gross_pnl", "costs", "net_points"):
             s[kk] = round(s[kk], 2)
 
@@ -530,7 +531,7 @@ def build_screen(runs: list[DayRun], lots: int = 1,
             "net_pnl": round(net, 2), "gross_pnl": round(gross, 2),
             "costs": round(costs, 2), "n_trades": len(all_trades),
             "n_win": len(wins), "n_loss": len(losses),
-            "win_rate": round(len(wins) / len(all_trades), 3) if all_trades else 0.0,
+            "win_rate": round(100 * len(wins) / len(all_trades), 2) if all_trades else 0.0,
             "net_points": round(sum(t.points for t in all_trades), 2),
             "cost_drag_pct": round(costs / abs(gross), 3) if gross else 0.0,
             "best": round(max((t.net_pnl for t in all_trades), default=0.0), 2),
@@ -578,7 +579,7 @@ def _fallback_html(screen: dict) -> str:
     t = screen["totals"]
     rows = "".join(
         f"<tr><td>{_h.escape(str(r['label']))}</td><td>{r['n_trades']}</td>"
-        f"<td>{r['win_rate']:.0%}</td><td>{r['net_pnl']:,.0f}</td>"
+        f"<td>{r['win_rate']:.1f}%</td><td>{r['net_pnl']:,.0f}</td>"
         f"<td>{r['costs']:,.0f}</td></tr>" for r in screen["by_strategy"])
     return (
         "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Options paper sim</title>"

@@ -83,6 +83,17 @@ describe("MarketFilterRail — value gallery entry", () => {
     expect(onChange).toHaveBeenLastCalledWith({ peMax: null });
   });
 
+  // Entered in percent (5 = 5%, "%" suffix) — marketFilters converts to the
+  // snapshot's fcf/mcap ratio on the wire; the rail must not store 0.05.
+  test("the FCF yield bound is entered and emitted in percent", () => {
+    const onChange = mount({ fcfYieldMin: 5 });
+    openValueGallery();
+    const fcf = screen.getByTestId("market-filter-fcfYieldMin-input");
+    expect((fcf as HTMLInputElement).value).toBe("5");
+    fireEvent.input(fcf, { target: { value: "2.5" } });
+    expect(onChange).toHaveBeenLastCalledWith({ fcfYieldMin: 2.5 });
+  });
+
   test("the Deep Value card states its gates and applies the whole bundle once", () => {
     const onChange = mount();
     openValueGallery();

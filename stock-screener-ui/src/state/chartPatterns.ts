@@ -7,8 +7,6 @@
 
 import { createSubscriber } from "./createSubscriber";
 import { ApiError, asApiError, isAbortError } from "../api/apiError";
-import { triggerDistancePct } from "../components/patterns/triggerDistance";
-import { displayStatusForHit } from "../components/patterns/patternDisplayStatus";
 import type {
   TFSpec,
   Universe,
@@ -183,12 +181,11 @@ let resultsStreamController: AbortController | null = null;
 let inFlightQuerySig: string | null = null;
 type HitComparator = (a: PatternHitDTO, b: PatternHitDTO) => number;
 
-// Only base patterns have a horizontal trigger box; anything else has no
-// meaningful distance and sorts last.
+// Distance to trigger is backend-computed (`pct_to_trigger`); hits without
+// the field have no meaningful distance and sort last.
 function distanceOf(hit: PatternHitDTO): number | null {
-  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0
-    ? triggerDistancePct(hit)
-    : null;
+  const v = hit.pct_to_trigger;
+  return v != null && Number.isFinite(v) ? v : null;
 }
 
 // Single source for the keys / nulls-last / id DESC tie-breaks used by both the
@@ -533,12 +530,9 @@ export function ensureCatalogLoaded(force = false): Promise<void> {
  * `breakout_score`). Missing scores never pass an active bound (null =
  * unknown conviction, not zero conviction).
  *
- * Setup-state filtering is client-side page-local by design on every
- * timeframe: the server can only classify 1D from the previous completed
- * session's LevelBook close, which disagrees with the card pill (enriched live
- * last_close) intraday. Deriving the label here uses the same last_close as the
- * pill, so filter and pill always agree. The server would need candle-frame
- * closes pre-pagination to achieve that parity itself.
+ * Setup-state filtering matches the backend `display_status` field exactly —
+ * the same value the card pill renders — so filter and pill always agree.
+ * Hits without the field never pass an active `display_statuses` filter.
  *
  * `timeframe` is kept for external callers' backward compatibility and is
  * intentionally unused.
@@ -557,8 +551,9 @@ export function passesResultFilters(
     return false;
   const displayStatuses = filters.display_statuses ?? [];
   if (displayStatuses.length > 0) {
-    const label = displayStatusForHit(hit).label.toLowerCase();
-    if (!displayStatuses.includes(label)) return false;
+    const label = String(hit.display_status ?? "").trim().toLowerCase();
+    const wanted = displayStatuses.map((s) => String(s).trim().toLowerCase());
+    if (!wanted.includes(label)) return false;
   }
   return true;
 }

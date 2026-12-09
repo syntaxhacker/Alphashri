@@ -8,15 +8,17 @@
  *
  * Checks:
  *   - every referenced raw URL returns 200 at the head commit;
- *   - the referenced screenshot set equals the tracked set for each feature
- *     the PR talks about;
+ *   - the referenced screenshot set equals the desktop (manifest 1600)
+ *     tracked set for each feature the PR talks about;
  *   - old/removed names referenced by the PR return 404 at the head commit.
  *
  * Network is skipped (exit 0 with a message) when the gh CLI is missing or not
  * authenticated. No GitHub API token is read or printed.
  */
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const USAGE = "Usage: node scripts/check-evidence-urls.mjs <pr-number-or-url>";
@@ -79,6 +81,38 @@ async function mapLimit(items, limit, task) {
   return results;
 }
 
+// Desktop-only standing policy (AGENTS.md: 390 legacy/optional, night-only
+// evidence): the tracked set is each mentioned feature's manifest 1600
+// files only, so legacy 390 frames and unlisted subdir PNGs on disk are
+// not required in the PR evidence URL set.
+export function trackedDesktopSet(
+  features,
+  screenshotsRoot = join(ROOT, "docs", "screenshots"),
+) {
+  const tracked = new Set();
+  for (const feature of features) {
+    let manifest;
+    try {
+      manifest = JSON.parse(
+        readFileSync(join(screenshotsRoot, feature, "manifest.json"), "utf8"),
+      );
+    } catch {
+      continue; // no usable manifest: contributes nothing, so referenced names stay "extra"
+    }
+    if (!Array.isArray(manifest?.states)) continue;
+    for (const state of manifest.states) {
+      const file = state?.files?.["1600"];
+      if (typeof file === "string" && file.endsWith(".png")) {
+        tracked.add(`docs/screenshots/${feature}/${file}`);
+      }
+    }
+  }
+  return tracked;
+}
+
+const isMainModule = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
+
+async function main() {
 const args = process.argv.slice(2);
 if (args.includes("--help") || args.includes("-h")) {
   console.log(USAGE);
@@ -132,11 +166,8 @@ for (const url of rawUrls) {
   if (path) referenced.set(url, path);
 }
 
-const tracked = run("git", ["ls-files", "--", "docs/screenshots"])
-  .split("\n")
-  .filter((path) => path.endsWith(".png"));
 const features = new Set([...referenced.values()].map((path) => path.split("/")[2]));
-const trackedSet = new Set(tracked.filter((path) => features.has(path.split("/")[2])));
+const trackedSet = trackedDesktopSet(features);
 
 const trackedUrlChecks = await mapLimit([...referenced.entries()], 6, async ([url, path]) => ({
   url,
@@ -178,3 +209,8 @@ if (failures.length > 0) {
 }
 
 console.log("[evidence-urls] all referenced URLs resolve and match the tracked screenshot set.");
+}
+
+if (isMainModule) {
+  await main();
+}

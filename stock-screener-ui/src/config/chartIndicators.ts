@@ -319,7 +319,8 @@ export interface ChartIndicatorAvailabilityContext {
   /**
    * Drawable series actually present in the built chart data. When supplied it
    * wins over payload-key sniffing, so menu rows, chips and the trigger count
-   * cannot disagree with what the chart renders.
+   * cannot disagree with what the chart renders. For `pdh`/`pdl`, membership
+   * means the server LevelBook supplied that session level.
    */
   presentIndicatorIds?: ReadonlySet<ChartIndicatorId> | null;
 }
@@ -361,14 +362,13 @@ export function chartIndicatorAvailability(
   }
 
   if (id === "pdh" || id === "pdl") {
-    const hasCandles = (ctx.candleCount ?? 0) > 0;
-    // PDH/PDL are client-side levels computed from candles.
-    // presentIndicatorIds is server drawable series; it never includes pdh/pdl.
-    // Enable when candles exist; explicit present=true still works as override.
-    const levelDrawable = hasCandles || present === true;
-    return levelDrawable
+    // PDH/PDL are server LevelBook session levels (`patternTVData`), never
+    // computed from candles. Drawable only when the caller signals that
+    // level via `presentIndicatorIds`; candles alone must not enable a chip
+    // for a line that was never built.
+    return present === true
       ? { enabled: true, reason: null }
-      : { enabled: false, reason: "No candles" };
+      : { enabled: false, reason: "No levels" };
   }
 
   const drawable = present === true || (present !== false && hasIndicatorSeries(ctx.indicators, id));

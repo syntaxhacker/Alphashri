@@ -5,7 +5,12 @@ vi.mock("../state/auth", async () => (await import("./apiTestMocks")).fetchWithA
 
 import { fetchWithAuth } from "../state/auth";
 import { errorResponse, okResponse } from "./apiTestMocks";
-import { OptionDockError, fetchAnalytics, normalizeAnalytics } from "./optionsAnalytics";
+import {
+  OptionDockError,
+  fetchAnalytics,
+  normalizeAnalytics,
+  projectAnalyticsLegs,
+} from "./optionsAnalytics";
 
 const mockedFetch = vi.mocked(fetchWithAuth);
 
@@ -245,6 +250,91 @@ describe("fetchAnalytics", () => {
     await fetchAnalytics("NIFTY", controller.signal);
 
     expect(mockedFetch.mock.calls[0][1]).toMatchObject({ signal: controller.signal });
+  });
+});
+
+describe("fetchAnalytics legs param", () => {
+  const dockLegs = [
+    {
+      key: "2026-11-19|CE|105",
+      fromPreset: true,
+      expiry: "2026-11-19",
+      side: "buy" as const,
+      type: "CE" as const,
+      strike: 105,
+      premium: 3,
+      lots: 2,
+      lotSize: 75,
+    },
+    {
+      key: "2026-11-19|PE|95",
+      expiry: "2026-11-19",
+      side: "sell" as const,
+      type: "PE" as const,
+      strike: 95,
+      premium: 2,
+      lots: 1,
+      lotSize: 75,
+    },
+  ];
+
+  function legsParam(url: string): unknown {
+    return JSON.parse(new URL(url, "http://localhost").searchParams.get("legs") ?? "null");
+  }
+
+  it("sends projected legs: lots/lotSize always, key/fromPreset stripped", async () => {
+    mockedFetch.mockResolvedValue(okResponse(rawAnalytics()));
+
+    await fetchAnalytics("NIFTY", dockLegs);
+
+    const url = mockedFetch.mock.calls[0][0] as string;
+    expect(url).toContain("?expiries=3&legs=");
+    expect(legsParam(url)).toEqual([
+      { side: "buy", type: "CE", strike: 105, premium: 3, lots: 2, lotSize: 75, expiry: "2026-11-19" },
+      { side: "sell", type: "PE", strike: 95, premium: 2, lots: 1, lotSize: 75, expiry: "2026-11-19" },
+    ]);
+  });
+
+  it("defaults lots/lotSize when absent and dedupes identical legs", async () => {
+    mockedFetch.mockResolvedValue(okResponse(rawAnalytics()));
+    const leg = { side: "buy", type: "CE", strike: 105, premium: 3 };
+
+    await fetchAnalytics("NIFTY", [leg, { ...leg }]);
+
+    expect(legsParam(mockedFetch.mock.calls[0][0] as string)).toEqual([
+      { side: "buy", type: "CE", strike: 105, premium: 3, lots: 1, lotSize: 1 },
+    ]);
+  });
+
+  it("omits expiry when the leg carries no dated expiry", () => {
+    expect(projectAnalyticsLegs([{ side: "buy", type: "CE", strike: 105, premium: 3 }])).toEqual([
+      { side: "buy", type: "CE", strike: 105, premium: 3, lots: 1, lotSize: 1 },
+    ]);
+  });
+
+  it("skips legs entirely when any premium is missing or non-positive", async () => {
+    mockedFetch.mockResolvedValue(okResponse(rawAnalytics()));
+
+    await fetchAnalytics("NIFTY", [
+      { side: "buy", type: "CE", strike: 105, premium: 3, lots: 1, lotSize: 75 },
+      { side: "buy", type: "PE", strike: 95, premium: 0, lots: 1, lotSize: 75 },
+    ]);
+
+    const url = mockedFetch.mock.calls[0][0] as string;
+    expect(url).not.toContain("legs=");
+    expect(projectAnalyticsLegs([{ side: "buy", type: "CE", strike: 105 } as never])).toBeNull();
+    expect(projectAnalyticsLegs([])).toBeNull();
+    expect(projectAnalyticsLegs(null)).toBeNull();
+  });
+
+  it("accepts (symbol, legs, signal) and passes the signal through", async () => {
+    mockedFetch.mockResolvedValue(okResponse(rawAnalytics()));
+    const controller = new AbortController();
+
+    await fetchAnalytics("NIFTY", dockLegs, controller.signal);
+
+    expect(mockedFetch.mock.calls[0][1]).toMatchObject({ signal: controller.signal });
+    expect(mockedFetch.mock.calls[0][0]).toContain("&legs=");
   });
 });
 

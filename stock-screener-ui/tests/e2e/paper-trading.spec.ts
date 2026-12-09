@@ -549,7 +549,7 @@ test.describe("Paper Trading - Chart Controls", () => {
       high_52w: 3850,
       low_52w: 3200,
       distance_to_high_pct: 1.6,
-      distance_to_low_pct: 17.2,
+      distance_from_low_pct: 17.2,
       near_high: false,
     },
     pivot_levels: {

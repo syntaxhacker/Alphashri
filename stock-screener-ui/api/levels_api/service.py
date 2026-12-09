@@ -23,7 +23,11 @@ from sqlalchemy.orm import defer
 
 from chart_patterns._ist_date import ist_calendar_date
 from market_levels import build_level_book
-from market_levels.projection import project_book, serialize_level
+from market_levels.projection import (
+    project_book,
+    select_display_zones,
+    serialize_level,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +151,37 @@ def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
     return _load_week52(symbol)
 
 
+def _pct(value: float) -> float:
+    rounded = round(value, 4)
+    return 0.0 if rounded == 0 else rounded
+
+
+def _week52_derived(high: Any, low: Any, close: Any) -> tuple[Any, Any, Any]:
+    """Canonical 52W percentages from one row's high/low/close.
+
+    ``distance_to_high_pct`` divides by the high (the ``gap_pct_to_52w_high``
+    contract), ``distance_from_low_pct`` by the low and ``pos_pct`` places the
+    close inside the range. A degenerate or non-positive range yields ``None``
+    for all three instead of a division by a meaningless denominator.
+    """
+    try:
+        high_f, low_f, close_f = float(high), float(low), float(close)
+    except (TypeError, ValueError):
+        return None, None, None
+    if (
+        not all(math.isfinite(value) for value in (high_f, low_f, close_f))
+        or high_f <= low_f
+        or low_f <= 0
+        or close_f <= 0
+    ):
+        return None, None, None
+    return (
+        _pct((high_f - close_f) / high_f * 100.0),
+        _pct((close_f - low_f) / low_f * 100.0),
+        _pct((close_f - low_f) / (high_f - low_f) * 100.0),
+    )
+
+
 def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
     """Project populated LevelBook rows into the bulk response shape.
 
@@ -178,10 +213,19 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
         )
         if entry is None:
             continue
+        distance_to_high_pct, distance_from_low_pct, pos_pct = _week52_derived(
+            entry["high"], entry["low"], entry["close"]
+        )
         entry = {
             "high": entry["high"],
             "low": entry["low"],
             "close": entry["close"],
+            # Per-row session + derived distances: rows synced on different
+            # sessions keep their own stamp instead of the global oldest one.
+            "as_of": _as_date(str(row.as_of or "")[:10]),
+            "distance_to_high_pct": distance_to_high_pct,
+            "distance_from_low_pct": distance_from_low_pct,
+            "pos_pct": pos_pct,
             # The documented bulk row always carries these keys, even when the
             # stored row has no touch history or timestamp yet.
             "days_ago": entry.get("days_ago"),
@@ -411,6 +455,12 @@ def build_levels_payload(
     if source != "live":
         snapshot = load_snapshot(symbol, timeframe)
         if snapshot is not None:
+            # Stored books predate display selection; derive it from the
+            # book's own levels so the payload shape never depends on age.
+            snapshot.setdefault(
+                "display_zones",
+                select_display_zones(snapshot.get("levels") or []),
+            )
             snapshot["patterns"] = (
                 load_pattern_matrix(symbol) if include_patterns else {}
             )
@@ -465,5 +515,8 @@ def build_levels_payload(
         ctx=ctx or None,
     )
     payload = project_book(book, candle_count=len(frame))
+    payload.setdefault(
+        "display_zones", select_display_zones(payload.get("levels") or [])
+    )
     payload["patterns"] = patterns
     return payload

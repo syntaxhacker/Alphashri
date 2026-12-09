@@ -6,7 +6,7 @@ import { SideBadge } from "../common";
 import { ClickableSymbolSolid } from "./ClickableSymbolSolid";
 import { formatTimeAgo } from "../../utils/ui-helpers";
 import type { PaperScanItem } from "../../types/paperTrading";
-import { nearBreakoutPct } from "./PositionsHelpers";
+import { formatNear } from "./PositionsHelpers";
 
 const STATUS_BORDER_COLOR: Record<string, string> = {
   signal: palette.POSITIVE,
@@ -41,8 +41,7 @@ export function WatchlistNarrowCards(props: {
     >
       <For each={props.items}>
         {(item) => {
-          const near = () => nearBreakoutPct(item);
-          const nearText = () => Number.isFinite(near()) && near() < 9999 ? `${near().toFixed(2)}%` : "—";
+          const nearText = () => formatNear(item);
           return (
             <Box
               data-testid={`watchlist-narrow-row-${item.symbol}`}

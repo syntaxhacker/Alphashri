@@ -30,12 +30,12 @@ TIMEFRAME = "1D"
 
 _REQUIRED_RESPONSE_KEYS = {
     "schema_version", "symbol", "timeframe", "as_of", "spot",
-    "candle_count", "sources", "levels", "patterns",
+    "candle_count", "sources", "levels", "patterns", "display_zones",
 }
 _REQUIRED_LEVEL_KEYS = {
-    "id", "symbol", "timeframe", "as_of", "kind", "source", "geometry",
-    "side", "strength", "touches", "price", "bottom", "top",
-    "start_price", "end_price", "start_as_of", "end_as_of",
+    "id", "symbol", "timeframe", "as_of", "kind", "role", "label", "source",
+    "geometry", "side", "strength", "distance_pct", "touches", "price",
+    "bottom", "top", "start_price", "end_price", "start_as_of", "end_as_of",
     "evidence", "detector_version", "schema_version", "level_key", "touch",
 }
 # The existing 52W columns the screener emits. The additive endpoint must not
@@ -119,6 +119,19 @@ def test_levels_payload_is_additive_and_wellformed(existing_column_identity):
         assert level["geometry"] in ("horizontal", "zone", "segment")
         assert level["side"] in ("below", "above", "inside", None)
         assert level["evidence"] is not None
+        assert level["role"] is None or isinstance(level["role"], str)
+        assert isinstance(level["label"], str) and level["label"]
+        assert level["distance_pct"] is None or isinstance(
+            level["distance_pct"], (int, float)
+        )
+
+    # display_zones references full levels (by id) and stays within the
+    # strongest-per-kind budget while levels keeps the complete book.
+    level_ids = {level["id"] for level in payload["levels"]}
+    assert len(payload["display_zones"]) <= 2
+    assert {zone["id"] for zone in payload["display_zones"]} <= level_ids
+    # Only zone geometry is rectified for display; horizontal levels never win.
+    assert all(zone["geometry"] == "zone" for zone in payload["display_zones"])
 
     # The existing functions were not replaced by importing/using the endpoint.
     assert chart_levels.compute_sr_zones is existing_column_identity["compute_sr_zones"]
@@ -238,7 +251,11 @@ def test_week52_bulk_returns_rows_with_as_of_and_source_hash(db, monkeypatch):
     assert payload["as_of_mixed"] is False
     assert payload["source_hash"] == "abc123"
     assert set(payload["rows"]) == {"RELIANCE", "TCS"}
-    assert payload["rows"]["RELIANCE"] == {
+    reliance = payload["rows"]["RELIANCE"]
+    assert {k: reliance[k] for k in (
+        "high", "low", "close", "days_ago", "low_days_ago", "high_touches",
+        "low_touches", "high_last_touch", "low_last_touch", "updated_at",
+    )} == {
         "high": 1611.8,
         "low": 1290.0,
         "close": 1580.0,
@@ -250,6 +267,18 @@ def test_week52_bulk_returns_rows_with_as_of_and_source_hash(db, monkeypatch):
         "low_last_touch": "2026-11-15",
         "updated_at": "2026-12-02T16:00:00",
     }
+    # Per-row derived fields, computed from that row's high/low/close.
+    assert reliance["as_of"] == "2026-12-02"
+    # Percentages are rounded to 4dp in the payload.
+    assert reliance["distance_to_high_pct"] == round(
+        (1611.8 - 1580.0) / 1611.8 * 100, 4
+    )
+    assert reliance["distance_from_low_pct"] == round(
+        (1580.0 - 1290.0) / 1290.0 * 100, 4
+    )
+    assert reliance["pos_pct"] == round(
+        (1580.0 - 1290.0) / (1611.8 - 1290.0) * 100, 4
+    )
     assert payload["rows"]["TCS"]["days_ago"] is None
     assert payload["rows"]["TCS"]["low_days_ago"] is None
     assert payload["rows"]["TCS"]["high_touches"] is None
@@ -257,7 +286,8 @@ def test_week52_bulk_returns_rows_with_as_of_and_source_hash(db, monkeypatch):
     assert payload["rows"]["TCS"]["high_last_touch"] is None
     assert payload["rows"]["TCS"]["low_last_touch"] is None
     assert set(payload["rows"]["TCS"]) == {
-        "high", "low", "close", "days_ago", "low_days_ago",
+        "high", "low", "close", "as_of", "distance_to_high_pct",
+        "distance_from_low_pct", "pos_pct", "days_ago", "low_days_ago",
         "high_touches", "low_touches", "high_last_touch", "low_last_touch",
         "updated_at",
     }

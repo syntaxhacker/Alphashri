@@ -10,7 +10,7 @@ import { getPaperTradingState, setSelectedSymbol, setSelectedTradeId } from "../
 import { fetchPaperChart } from "../../api/paperTrading";
 import { formatTimeAgo } from "../../utils/ui-helpers";
 import type { PaperScanItem, PaperBotSnapshot } from "../../types/paperTrading";
-import { nearBreakoutPct } from "./PositionsHelpers";
+import { formatNear } from "./PositionsHelpers";
 import { WatchlistNarrowCards } from "./WatchlistNarrowCards";
 import * as palette from "@/ui/palette";
 interface WatchlistScan2Props {
@@ -180,8 +180,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
       meta: { align: "right" } as any,
       cell: (info) => {
         const row = info.row.original;
-        const near = nearBreakoutPct(row);
-        const nearText = Number.isFinite(near) && near < 9999 ? `${near.toFixed(2)}%` : "-";
+        const nearText = formatNear(row);
         return (
           <Text size="xs" c={row.status === "watching" ? "warning" : "dimmed"} className="font-mono tabular-nums">
             {nearText}

@@ -97,6 +97,8 @@ def test_snapshot_source_serves_the_stored_book(client, monkeypatch):
     assert payload["as_of"] == "2026-12-04"
     assert payload["candle_count"] == 60
     assert payload["patterns"] == {}
+    # Stored books gain display selection at serve time.
+    assert payload["display_zones"] == []
 
 
 def test_snapshot_source_404_without_a_stored_book(client, monkeypatch):
@@ -225,6 +227,19 @@ def test_every_level_keeps_the_projection_invariants(client, monkeypatch):
         assert level["touches"] is None or level["touches"] >= 0
         assert level["side"] in (None, "below", "above", "inside")
         assert level["touch"]["count"] == level["touches"]
+        assert level["role"] is None or isinstance(level["role"], str)
+        assert isinstance(level["label"], str) and level["label"]
+        distance = level["distance_pct"]
+        assert distance is None or math.isfinite(distance)
+        if level["side"] == "below" and distance is not None:
+            assert distance <= 0.0
+        elif level["side"] == "above" and distance is not None:
+            assert distance >= 0.0
+    assert len(payload["display_zones"]) <= 2
+    assert all(zone["geometry"] == "zone" for zone in payload["display_zones"])
+    assert {zone["id"] for zone in payload["display_zones"]} <= {
+        level["id"] for level in payload["levels"]
+    }
 
 
 def test_week52_lane_projects_the_stored_range(client, monkeypatch):
@@ -255,6 +270,11 @@ def test_week52_lane_projects_the_stored_range(client, monkeypatch):
     assert week52["52w_low"]["price"] == stored["low"]
     assert week52["52w_high"]["evidence"]["days_ago"] == 4
     assert week52["52w_low"]["evidence"]["days_ago"] == 9
+    # Role/label are promoted to the top level; evidence keeps its copy.
+    assert week52["52w_high"]["role"] == "52w_high"
+    assert week52["52w_high"]["label"] == "52W High"
+    assert week52["52w_low"]["role"] == "52w_low"
+    assert week52["52w_low"]["label"] == "52W Low"
 
 
 def test_timeframe_and_lookback_are_forwarded_to_the_fetch(client, monkeypatch):

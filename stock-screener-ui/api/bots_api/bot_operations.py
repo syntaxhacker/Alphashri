@@ -29,7 +29,11 @@ from ._db import require_db, session_scope
 
 from api.auth import get_current_user
 from api.utils import _BUY_SIDES, _get_market_price
-from api.bot_state import get_bot_state
+from api.bot_state import (
+    enrich_position_pnl_fields,
+    enrich_scan_item_metrics,
+    get_bot_state,
+)
 from config import IST
 
 
@@ -117,6 +121,12 @@ def _get_sync_functions():
             margin_used = portfolio.get("margin_used", 0)
             if "available_margin" not in portfolio:
                 portfolio["available_margin"] = cash - margin_used
+            if portfolio.get("daily_pnl_pct") is None:
+                _base = portfolio.get("day_start_total_value")
+                if _base is None:
+                    _base = portfolio.get("initial_capital") or 0
+                _daily = portfolio.get("daily_pnl") or 0
+                portfolio["daily_pnl_pct"] = (_daily / _base * 100) if _base else 0.0
             return {
                 "bot_id": bot.uuid,
                 "portfolio": portfolio,
@@ -220,7 +230,12 @@ def get_bot_positions(
             db_positions = db.query(PositionModel).filter(
                 PositionModel.bot_id == bot.id,
             ).all()
-            positions = [p.to_dict() for p in db_positions]
+            positions = [
+                enrich_position_pnl_fields(
+                    p.to_dict(), lot_size=getattr(p, 'lot_size', None)
+                )
+                for p in db_positions
+            ]
 
         if strategy_id is not None:
             strat = get_strategy_by_uuid(strategy_id, db)
@@ -312,7 +327,7 @@ def start_all_bots(
             running, _ = is_bot_running(user_id, bot.id)
             if not running:
                 try:
-                    start_bot_process(user_id, bot.id)
+                    start_bot_process(user_id, bot.id, live_trading=bot.live_trading)
                     started.append({"id": bot.uuid, "name": bot.name})
                 except Exception as e:
                     print(f"[red]Failed to start bot {bot.name}: {e}[/red]")
@@ -411,6 +426,11 @@ def get_bot_scan(
         if strategy_id is not None:
             strat = get_strategy_by_uuid(strategy_id, db)
             scan_items = [s for s in scan_items if s.get('strategy_id') == strat.id]
+
+        scan_items = [
+            enrich_scan_item_metrics(dict(s) if isinstance(s, dict) else s)
+            for s in scan_items
+        ]
 
         return {
             "bot_id": bot.uuid,
@@ -687,7 +707,11 @@ def get_strategy_performance(
             for t in all_trades:
                 strat_trades[t.strategy_id].append(t)
             for sid, sts in strat_trades.items():
-                wins = [t for t in sts if (t.net_pnl or 0) >= 0]
+                # Canonical (lane15, cf. backtest/stats.py): win = net_pnl
+                # > 0, loss = net_pnl < 0, breakeven (== 0) is neither —
+                # old >= 0 counted breakeven as a win. win_rate denominators
+                # below stay total trades (existing choice).
+                wins = [t for t in sts if (t.net_pnl or 0) > 0]
                 losses = [t for t in sts if (t.net_pnl or 0) < 0]
                 all_strategy_perf[sid] = {
                     'strategy_id': sid,

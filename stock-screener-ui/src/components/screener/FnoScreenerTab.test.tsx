@@ -77,6 +77,7 @@ const baseResponse = {
       above20: 1,
       setup: "BREAKOUT",
       call: "CE",
+      side: "call",
       strike: 3000,
       otm_pct: 1.83,
       premium: 45.5,
@@ -102,6 +103,7 @@ const baseResponse = {
       above20: 0,
       setup: "BASE",
       call: "PE",
+      side: "put",
       strike: 4200,
       otm_pct: 1.2,
       premium: 32,
@@ -127,6 +129,7 @@ const baseResponse = {
       above20: 1,
       setup: "NEAR HIGH",
       call: "CE",
+      side: "call",
       strike: 150,
       otm_pct: 3.4,
       premium: 18,
@@ -152,6 +155,7 @@ const baseResponse = {
       above20: 0,
       setup: "WEAK",
       call: "PE",
+      side: "put",
       strike: 3900,
       otm_pct: 2.6,
       premium: 89,
@@ -177,6 +181,7 @@ const baseResponse = {
       above20: 1,
       setup: "BREAKOUT",
       call: "CE",
+      side: "call",
       strike: 90,
       otm_pct: 2.5,
       premium: 5.4,
@@ -202,6 +207,7 @@ const baseResponse = {
       above20: 1,
       setup: "BREAKOUT",
       call: "CE",
+      side: "call",
       strike: 91,
       otm_pct: 3.4,
       premium: 3.9,
@@ -242,7 +248,19 @@ const renderTab = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockFetchFnoScreener.mockResolvedValue(baseResponse);
+  // The mock reflects its args: cost/POP bounds filter the fixture rows and
+  // `matched` is the filtered total, mirroring the backend contract so a
+  // missing param (or a local-only filter) fails the range tests below.
+  mockFetchFnoScreener.mockImplementation(async (params: FnoScreenerParams) => {
+    const filtered = baseResponse.rows.filter(
+      (r) =>
+        (params.min_cost === undefined || r.cost_lot >= params.min_cost) &&
+        (params.max_cost === undefined || r.cost_lot <= params.max_cost) &&
+        (params.min_pop === undefined || r.pop >= params.min_pop) &&
+        (params.max_pop === undefined || r.pop <= params.max_pop),
+    );
+    return { ...baseResponse, rows: filtered, matched: filtered.length };
+  });
 });
 
 describe("FnoScreenerTab", () => {
@@ -257,9 +275,11 @@ describe("FnoScreenerTab", () => {
 
     const firstParams = mockFetchFnoScreener.mock.calls[0][0] as FnoScreenerParams;
     expect(firstParams).toMatchObject({ preset: "cheap_momentum", limit: 50 });
+    expect(firstParams.min_cost).toBeUndefined();
     expect(firstParams.max_cost).toBeUndefined();
     expect(firstParams.expiry).toBeUndefined();
     expect(firstParams.min_pop).toBeUndefined();
+    expect(firstParams.max_pop).toBeUndefined();
     expect(buildFnoScreenerUrl(firstParams)).toContain("/api/options/screener?");
     expect(buildFnoScreenerUrl(firstParams)).not.toContain("expiry=");
     expect(buildFnoScreenerUrl(firstParams)).not.toContain("min_pop");
@@ -447,6 +467,7 @@ describe("FnoScreenerTab", () => {
   it("min POP change refetches with the entered value", async () => {
     renderTab();
     await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+    const callsBefore = mockFetchFnoScreener.mock.calls.length;
 
     const input = screen.getByTestId("fno-min-pop-min-input") as HTMLInputElement;
     fireEvent.input(input, { target: { value: "" } });
@@ -456,6 +477,8 @@ describe("FnoScreenerTab", () => {
       const lastParams = mockFetchFnoScreener.mock.calls.at(-1)![0] as FnoScreenerParams;
       expect(lastParams.min_pop).toBe(40);
     });
+    expect(mockFetchFnoScreener.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument();
   });
 
   it("renders both filter pairs as dual-thumb ranges", async () => {
@@ -470,9 +493,10 @@ describe("FnoScreenerTab", () => {
     expect(screen.getByTestId("fno-min-pop-slider-max")).toBeInTheDocument();
   });
 
-  it("cost range sends the cap to the backend and applies the floor locally", async () => {
+  it("cost range sends both bounds to the backend and refetches on either thumb", async () => {
     renderTab();
     await waitFor(() => expect(screen.getByTestId("fno-row-LT")).toBeInTheDocument());
+    expect(mockFetchFnoScreener).toHaveBeenCalledTimes(1);
 
     fireEvent.input(screen.getByTestId("fno-max-cost-select-max-input"), {
       target: { value: "8000" },
@@ -482,30 +506,65 @@ describe("FnoScreenerTab", () => {
       const lastParams = mockFetchFnoScreener.mock.calls.at(-1)![0] as FnoScreenerParams;
       expect(lastParams.max_cost).toBe(8000);
     });
+    expect(mockFetchFnoScreener.mock.calls.length).toBeGreaterThan(1);
+    // The mock reflected the cap: LT (₹17,800) is gone, TCS (₹6,400) remains.
+    await waitFor(() => expect(screen.queryByTestId("fno-row-LT")).not.toBeInTheDocument());
+    expect(screen.getByTestId("fno-row-TCS")).toBeInTheDocument();
 
-    // The floor is a local predicate over the fetched rows: no extra request.
+    // The floor is a backend param too: changing it refetches with both bounds.
+    const callsBeforeFloor = mockFetchFnoScreener.mock.calls.length;
     fireEvent.input(screen.getByTestId("fno-max-cost-select-min-input"), {
       target: { value: "5000" },
     });
+
+    await waitFor(() => {
+      const lastParams = mockFetchFnoScreener.mock.calls.at(-1)![0] as FnoScreenerParams;
+      expect(lastParams.min_cost).toBe(5000);
+      expect(lastParams.max_cost).toBe(8000);
+    });
+    expect(mockFetchFnoScreener.mock.calls.length).toBeGreaterThan(callsBeforeFloor);
+    // ₹5,000–₹8,000 leaves only TCS; NMDC (₹3,600) drops out via the refetch.
     await waitFor(() => expect(screen.queryByTestId("fno-row-NMDC")).not.toBeInTheDocument());
     expect(screen.getByTestId("fno-row-TCS")).toBeInTheDocument();
-    expect(screen.queryByTestId("fno-row-LT")).not.toBeInTheDocument();
-    expect(mockFetchFnoScreener).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("fno-row-RELIANCE")).not.toBeInTheDocument();
+    expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/1 symbols \/ 1 contracts/);
   });
 
-  it("POP range applies its ceiling locally without refetching", async () => {
+  it("POP range sends both bounds to the backend and refetches on either thumb", async () => {
     renderTab();
     await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+    expect(mockFetchFnoScreener).toHaveBeenCalledTimes(1);
 
     fireEvent.input(screen.getByTestId("fno-min-pop-max-input"), {
       target: { value: "50" },
     });
 
+    await waitFor(() => {
+      const lastParams = mockFetchFnoScreener.mock.calls.at(-1)![0] as FnoScreenerParams;
+      expect(lastParams.max_pop).toBe(50);
+    });
+    expect(mockFetchFnoScreener.mock.calls.length).toBeGreaterThan(1);
+    // POP ≤ 50 leaves TCS (48) and LT (40) via the refetched payload.
     await waitFor(() => expect(screen.queryByTestId("fno-row-RELIANCE")).not.toBeInTheDocument());
     expect(screen.getByTestId("fno-row-TCS")).toBeInTheDocument();
     expect(screen.getByTestId("fno-row-LT")).toBeInTheDocument();
     expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/2 symbols \/ 2 contracts/);
-    expect(mockFetchFnoScreener).toHaveBeenCalledTimes(1);
+
+    const callsBeforeFloor = mockFetchFnoScreener.mock.calls.length;
+    fireEvent.input(screen.getByTestId("fno-min-pop-min-input"), {
+      target: { value: "45" },
+    });
+
+    await waitFor(() => {
+      const lastParams = mockFetchFnoScreener.mock.calls.at(-1)![0] as FnoScreenerParams;
+      expect(lastParams.min_pop).toBe(45);
+      expect(lastParams.max_pop).toBe(50);
+    });
+    expect(mockFetchFnoScreener.mock.calls.length).toBeGreaterThan(callsBeforeFloor);
+    // 45–50 leaves only TCS (48); LT (40) drops out via the refetch.
+    await waitFor(() => expect(screen.queryByTestId("fno-row-LT")).not.toBeInTheDocument());
+    expect(screen.getByTestId("fno-row-TCS")).toBeInTheDocument();
+    expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/1 symbols \/ 1 contracts/);
   });
 
   it("refresh action icon refetches with refresh=true", async () => {
@@ -680,43 +739,85 @@ describe("FnoScreenerTab", () => {
     expect(screen.getByTestId("options-max-pnl-value")).toHaveTextContent("−40");
   });
 
-  it("sorts rows by premium when the PREMIUM header is clicked", async () => {
+  it("preserves backend order by default and sorts only on a header click", async () => {
     renderTab();
     await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
 
-    const firstSymbol = () => screen.getAllByTestId(/^fno-cell-symbol-/)[0].textContent;
+    // Row testids are unique per rendered row (the symbol cell testid repeats).
+    const symbolsInOrder = () =>
+      screen.getAllByTestId(/^fno-row-[A-Z]/).map((el) => el.getAttribute("data-testid")!.slice("fno-row-".length));
 
-    // Default order is move_2pct_est descending → IRFC (4.2) first now.
-    expect(firstSymbol()).toBe("IRFC");
+    // No universal initial sort: rows render in the backend's given order
+    // (move_2pct_est descending would put IRFC first — it must not).
+    expect(symbolsInOrder()).toEqual(["RELIANCE", "TCS", "NMDC", "LT", "IRFC"]);
 
     const clickPremiumHeader = () => fireEvent.click(screen.getByText(/PREMIUM/));
     clickPremiumHeader();
-    // Premium is numeric, so the first click sorts biggest-first (TanStack's
-    // auto-sort contract) → LT (89) first, and IRFC (3.9) last.
-    expect(firstSymbol()).toBe("LT");
+    // Manual sorting is still the user's choice: first click biggest-first.
+    expect(symbolsInOrder()[0]).toBe("LT");
 
     clickPremiumHeader();
-    // Second click flips to ascending → IRFC 91 CE (lowest premium, 3.9) first.
-    expect(firstSymbol()).toBe("IRFC");
+    // Second click flips to ascending → IRFC (₹5.40 deduped row) first.
+    expect(symbolsInOrder()[0]).toBe("IRFC");
   });
 
-  it("shows one row per symbol by default, deduping contracts", async () => {
+  it("renders mock rows in the exact order given (backend preset order preserved)", async () => {
+    const ordered = [baseResponse.rows[2], baseResponse.rows[0], baseResponse.rows[1]];
+    mockFetchFnoScreener.mockResolvedValueOnce({
+      ...baseResponse,
+      rows: ordered,
+      matched: ordered.length,
+    });
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-NMDC")).toBeInTheDocument());
+
+    expect(
+      screen
+        .getAllByTestId(/^fno-row-[A-Z]/)
+        .map((el) => el.getAttribute("data-testid")!.slice("fno-row-".length)),
+    ).toEqual(["NMDC", "RELIANCE", "TCS"]);
+  });
+
+  it("header count shows backend matched when present, else the fetched row count", async () => {
+    mockFetchFnoScreener.mockResolvedValueOnce({ ...baseResponse, matched: 42 });
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+    // 6 rows fetched, but `matched` (42) is the backend total — shown truthfully.
+    expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/5 symbols \/ 42 contracts/);
+  });
+
+  it("header count falls back to fetched rows when matched is absent", async () => {
+    mockFetchFnoScreener.mockResolvedValueOnce({
+      ...baseResponse,
+      matched: undefined,
+    } as never);
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+    expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/5 symbols \/ 6 contracts/);
+  });
+
+  it("shows one row per symbol by default, keeping the first (backend-best) contract", async () => {
     renderTab();
     await waitFor(() => expect(screen.getByTestId("fno-row-IRFC")).toBeInTheDocument());
 
-    // Two IRFC contracts exist in the payload; symbol mode keeps only the first.
+    // Two IRFC contracts exist in the payload; symbol mode keeps the first
+    // occurrence — strike 90 (₹5.40), not strike 91 (₹3.90).
     expect(screen.getAllByTestId("fno-row-IRFC")).toHaveLength(1);
+    expect(screen.getByTestId("fno-cell-premium-IRFC")).toHaveTextContent("₹5.40");
     expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/5 symbols \/ 6 contracts/);
     expect(mockFetchFnoScreener).toHaveBeenCalledTimes(1);
   });
 
-  it("switching to All contracts shows every contract row", async () => {
+  it("switching to All contracts shows every contract row in backend order", async () => {
     renderTab();
     await waitFor(() => expect(screen.getByTestId("fno-row-IRFC")).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "All contracts" }));
 
     expect(screen.getAllByTestId("fno-row-IRFC")).toHaveLength(2);
+    expect(
+      screen.getAllByTestId("fno-cell-premium-IRFC").map((el) => el.textContent),
+    ).toEqual(["₹5.40", "₹3.90"]);
     expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/5 symbols \/ 6 contracts/);
     // Client-side only — no refetch.
     expect(mockFetchFnoScreener).toHaveBeenCalledTimes(1);

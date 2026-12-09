@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from "vitest";
-import { compressToEncodedURIComponent } from "lz-string";
+import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
 import {
   configToPayload,
   decodeConfig,
@@ -8,6 +8,8 @@ import {
   urlToPayload,
   type BacktestConfigInput,
 } from "./useBacktestQueryParams";
+import { DEFAULT_DAYS } from "../../state/backtest";
+import { getStrategyDefaults } from "../../config/backtestDefaults";
 
 // Backend orb get_params defaults (orb.py) — the values URL stripping must
 // treat as defaults now that backtestDefaults is generated from the backend.
@@ -27,7 +29,7 @@ function orbInput(params: BacktestConfigInput["params"]): BacktestConfigInput {
     selectedStrategy: "orb",
     selectedVariation: null,
     selectedSymbols: [],
-    days: 180,
+    days: DEFAULT_DAYS,
     includeCosts: true,
     params,
   };
@@ -78,6 +80,28 @@ describe("backtest URL payload round-trip", () => {
       params,
     });
   });
+
+  test("params encode by full key, not a hand short-code map", () => {
+    const encoded = encodeConfig({ params: { stop_loss_pct: 0.7, timeframe: "15" } });
+    const json = JSON.parse(decompressFromEncodedURIComponent(encoded));
+    expect(json.r).toEqual({ stop_loss_pct: 0.7, timeframe: "15" });
+  });
+
+  test("timeframe string and number round-trip preserving type", () => {
+    const asString = decodeConfig(encodeConfig({ params: { timeframe: "5" } }));
+    expect(asString?.params?.timeframe).toBe("5");
+    expect(typeof asString?.params?.timeframe).toBe("string");
+
+    const asNumber = decodeConfig(encodeConfig({ params: { timeframe: 5 } }));
+    expect(asNumber?.params?.timeframe).toBe(5);
+    expect(typeof asNumber?.params?.timeframe).toBe("number");
+  });
+
+  test("DEFAULT_DAYS (90) is stripped from the payload; 180 is now non-default", () => {
+    expect(DEFAULT_DAYS).toBe(90);
+    expect(configToPayload(orbInput({ ...ORB_BACKEND_DEFAULTS }))).toEqual({});
+    expect(configToPayload({ ...orbInput({ ...ORB_BACKEND_DEFAULTS }), days: 180 }).days).toBe(180);
+  });
 });
 
 describe("configToPayload default stripping (backend defaults)", () => {
@@ -98,11 +122,42 @@ describe("configToPayload default stripping (backend defaults)", () => {
       selectedStrategy: "unknown_strategy",
       selectedVariation: null,
       selectedSymbols: [],
-      days: 180,
+      days: DEFAULT_DAYS,
       includeCosts: true,
       params: { custom_pct: 1.5, sl_pct: 2.0 },
     });
     expect(payload.strategy).toBe("unknown_strategy");
     expect(payload.params).toEqual({ custom_pct: 1.5, sl_pct: 2.0 });
+  });
+
+  // ema_cross generated default timeframe is the number 5; a select/URL
+  // value carries it as the string "5" and must still strip as default.
+  test("numeric-string timeframe strips against a numeric generated default (ema_cross)", () => {
+    const payload = configToPayload({
+      selectedStrategy: "ema_cross",
+      selectedVariation: null,
+      selectedSymbols: [],
+      days: DEFAULT_DAYS,
+      includeCosts: true,
+      params: { ...getStrategyDefaults("ema_cross"), timeframe: "5" },
+    });
+    expect(payload.params).toBeUndefined();
+  });
+
+  test("numeric timeframe strips against a string generated default (orb)", () => {
+    const payload = configToPayload(orbInput({ ...ORB_BACKEND_DEFAULTS, timeframe: 5 }));
+    expect(payload).toEqual({});
+  });
+
+  test("non-default numeric-string timeframe is preserved as a string", () => {
+    const payload = configToPayload({
+      selectedStrategy: "ema_cross",
+      selectedVariation: null,
+      selectedSymbols: [],
+      days: DEFAULT_DAYS,
+      includeCosts: true,
+      params: { ...getStrategyDefaults("ema_cross"), timeframe: "15" },
+    });
+    expect(payload.params).toEqual({ timeframe: "15" });
   });
 });

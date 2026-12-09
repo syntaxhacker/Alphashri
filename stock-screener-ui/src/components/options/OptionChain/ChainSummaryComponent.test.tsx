@@ -101,6 +101,38 @@ describe("ChainSummary component rendering", () => {
     expect(screen.getByText("SUP 25000")).toBeInTheDocument();
   });
 
+  it("renders — instead of 0.00 when PCR and max pain are backend nulls", () => {
+    render(() => <ChainSummary
+        strikeMatrix={[]}
+        spotPrice={24500}
+        selectedExpiry="25MAY"
+        summary={{ pcr: null, max_pain: null, expected_move: null, total_ce_oi: 0, total_pe_oi: 0 }}
+      />);
+    const dashes = screen.getAllByText("—");
+    expect(dashes.length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("0.00")).not.toBeInTheDocument();
+    expect(screen.queryByText(/bias/i)).not.toBeInTheDocument();
+  });
+
+  // Argmax CE strike is 24500 / PE 25000; backend walls say 25000 / 24000.
+  it("reads RES/SUP from backend levels walls, not the argmax OI strikes", () => {
+    const strikeMatrix = [
+      { strike: 24000, ce: { market_data: { oi: 1000 } }, pe: { market_data: { oi: 500 } } },
+      { strike: 24500, ce: { market_data: { oi: 9000 } }, pe: { market_data: { oi: 200 } } },
+      { strike: 25000, ce: { market_data: { oi: 3000 } }, pe: { market_data: { oi: 8000 } } },
+    ];
+    render(() => <ChainSummary
+        strikeMatrix={strikeMatrix}
+        spotPrice={24500}
+        selectedExpiry="25MAY"
+        summary={{ pcr: 1.0, max_pain: 24500, expected_move: null, total_ce_oi: 13000, total_pe_oi: 800 }}
+        levels={{ call_walls: [{ strike: 25000 }], put_walls: [{ strike: 24000 }] }}
+      />);
+    expect(screen.getByText("RES 25000")).toBeInTheDocument();
+    expect(screen.getByText("SUP 24000")).toBeInTheDocument();
+    expect(screen.queryByText("RES 24500")).not.toBeInTheDocument();
+  });
+
   it("renders data pending when no expected move", () => {
     render(() => <ChainSummary strikeMatrix={[]} spotPrice={24500} selectedExpiry="25MAY" />,
     );

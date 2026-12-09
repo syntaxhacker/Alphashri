@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from config import IST
 from api.market_history import (
@@ -51,7 +51,7 @@ CACHE_DIR = (
 CACHE_TTL_SECONDS = 86400
 #: Bump whenever the persisted payload shape/semantics change; old files then
 #: miss (and are validated again) instead of being served with stale fields.
-CACHE_SCHEMA_VERSION = 2
+CACHE_SCHEMA_VERSION = 3
 
 _cache_helpers = make_cache_helpers(CACHE_DIR, CACHE_TTL_SECONDS)
 _get_cache_path, _get_cache_meta_path, _read_cache, _write_cache = _cache_helpers
@@ -80,6 +80,7 @@ class SectorHistorySeries(BaseModel):
     is_benchmark: bool
     monthly_returns: List[Optional[float]]
     ranks: List[Optional[int]]
+    compounded_index: List[Optional[float]] = Field(default_factory=list)
 
 
 class SectorHistoryRisk(BaseModel):
@@ -95,7 +96,12 @@ class SectorHistorySeasonalityItem(BaseModel):
     name: str
     month: int
     avg_return: Optional[float]
-    hit_rate: Optional[float]
+    hit_rate: Optional[float] = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="Share of sampled months with positive return, percent 0-100; null when n=0",
+    )
     n: int
 
 
@@ -107,11 +113,28 @@ class SectorHistoryPersistenceItem(BaseModel):
     avg_next_rank: Optional[float]
 
 
+class SectorHistoryPersistenceBand(BaseModel):
+    id: str
+    label: str
+    min_rank: int
+    max_rank: int
+
+
+class SectorHistoryPersistenceBandTransition(BaseModel):
+    source_band: str
+    target_band: str
+    count: int
+
+
 class SectorHistoryPersistence(BaseModel):
     by_sector: List[SectorHistoryPersistenceItem]
     transition_matrix: List[List[Optional[float]]]
     #: Exact number of observed month-to-month rank pairs behind the matrix.
     transition_n: int = 0
+    bands: List[SectorHistoryPersistenceBand] = Field(default_factory=list)
+    band_transitions: List[SectorHistoryPersistenceBandTransition] = Field(
+        default_factory=list
+    )
 
 
 class SectorHistoryResponse(BaseModel):
@@ -159,6 +182,28 @@ def _month_end_closes(close: pd.Series) -> pd.Series:
 
 def _monthly_returns(closes: pd.Series) -> pd.Series:
     return closes.pct_change(fill_method=None) * 100
+
+
+def _compounded_index(returns: List[Optional[float]]) -> List[Optional[float]]:
+    """Base-100 compounded index over emitted rounded returns (frontend parity).
+
+    The factor starts at 100 before the first finite return and pauses across
+    null/non-finite months (which emit ``None``); each return is clamped at
+    -100 and a non-finite factor emits ``None``.
+    """
+    factor = 100.0
+    compounded: List[Optional[float]] = []
+    for value in returns:
+        number = finite_or_none(value)
+        if number is None:
+            compounded.append(None)
+            continue
+        try:
+            factor *= 1.0 + max(-100.0, number) / 100.0
+        except OverflowError:
+            factor = float("inf")
+        compounded.append(_round_or_none(factor))
+    return compounded
 
 
 def _rank_frame(
@@ -331,6 +376,91 @@ def _transition_sample_size(ranks: pd.DataFrame) -> int:
     return total
 
 
+def _persistence_bands(size: int) -> List[SectorHistoryPersistenceBand]:
+    """Rank bands partitioning 1..``size``; labels mirror frontend ``transitionBands``.
+
+    Top is 1..min(3, size), mid the next 3 ranks and bottom the remainder to
+    ``size`` (so every observed rank lands in a band and counts sum to
+    ``transition_n``).
+    """
+    if size <= 0:
+        return []
+    top_max = min(3, size)
+    bands = [
+        SectorHistoryPersistenceBand(
+            id="top",
+            label=(
+                "Top 3"
+                if top_max == 3
+                else "Top 1"
+                if top_max == 1
+                else f"Top 1–{top_max}"
+            ),
+            min_rank=1,
+            max_rank=top_max,
+        )
+    ]
+    if size >= 4:
+        mid_max = min(6, size)
+        bands.append(
+            SectorHistoryPersistenceBand(
+                id="mid",
+                label="Mid 4" if mid_max == 4 else f"Mid 4–{mid_max}",
+                min_rank=4,
+                max_rank=mid_max,
+            )
+        )
+    if size >= 7:
+        bands.append(
+            SectorHistoryPersistenceBand(
+                id="bottom",
+                label="Bottom 7" if size == 7 else f"Bottom 7–{size}",
+                min_rank=7,
+                max_rank=size,
+            )
+        )
+    return bands
+
+
+def _band_for_rank(
+    rank: int, bands: List[SectorHistoryPersistenceBand]
+) -> Optional[SectorHistoryPersistenceBand]:
+    for band in bands:
+        if band.min_rank <= rank <= band.max_rank:
+            return band
+    return None
+
+
+def _band_transitions(
+    ranks: pd.DataFrame, bands: List[SectorHistoryPersistenceBand]
+) -> List[SectorHistoryPersistenceBandTransition]:
+    """Band-to-band counts over the same adjacent observed rank pairs as the matrix."""
+    counts: Dict[tuple, int] = {}
+    for name in ranks.columns:
+        pairs = pd.DataFrame(
+            {"current": ranks[name], "next": ranks[name].shift(-1)}
+        ).dropna()
+        for current, nxt in zip(pairs["current"], pairs["next"]):
+            source = _band_for_rank(int(current), bands)
+            target = _band_for_rank(int(nxt), bands)
+            if source is None or target is None:
+                continue
+            key = (source.id, target.id)
+            counts[key] = counts.get(key, 0) + 1
+
+    transitions: List[SectorHistoryPersistenceBandTransition] = []
+    for source in bands:
+        for target in bands:
+            count = counts.get((source.id, target.id), 0)
+            if count:
+                transitions.append(
+                    SectorHistoryPersistenceBandTransition(
+                        source_band=source.id, target_band=target.id, count=count
+                    )
+                )
+    return transitions
+
+
 async def _fetch_history_data(
     market: str, years: int, force: bool = False
 ) -> HistoryData:
@@ -416,14 +546,14 @@ def _build_history_payload(
             ranks: List[Optional[int]] = [None] * len(month_index)
         else:
             ranks = [_rank_or_none(value) for value in rank_frame[name]]
+        emitted_returns = [_round_or_none(value) for value in returns[name]]
         series_items.append(
             SectorHistorySeries(
                 name=name,
                 is_benchmark=is_benchmark,
-                monthly_returns=[
-                    _round_or_none(value) for value in returns[name]
-                ],
+                monthly_returns=emitted_returns,
                 ranks=ranks,
+                compounded_index=_compounded_index(emitted_returns),
             )
         )
 
@@ -454,6 +584,7 @@ def _build_history_payload(
         if resolved_sources
         else _generic_source(market)
     )
+    bands = _persistence_bands(len(universe))
 
     return SectorHistoryResponse(
         market=market,
@@ -474,6 +605,8 @@ def _build_history_payload(
                 rank_frame[universe], len(universe)
             ),
             transition_n=_transition_sample_size(rank_frame[universe]),
+            bands=bands,
+            band_transitions=_band_transitions(rank_frame[universe], bands),
         ),
     )
 

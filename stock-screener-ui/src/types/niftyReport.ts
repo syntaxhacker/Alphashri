@@ -542,6 +542,8 @@ export interface NiftyReport {
   intraday?: NiftyIntradayCandle[];
   /** EMA series aligned index-wise to `intraday`. */
   emas?: NiftyEmaSeries[];
+  /** Backend `?tf=` grid echo — present only when tf != "1m"; absent means 1m. */
+  timeframe?: string;
   /** Classic pivots from the previous session — `null` renders nothing. */
   pivots?: NiftyPivots | null;
   fetchedAt?: string;
