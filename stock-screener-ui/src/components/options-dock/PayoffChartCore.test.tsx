@@ -84,7 +84,13 @@ type ChartOption = {
   xAxis?: { axisLabel?: AxisLabel & { showMinLabel?: boolean } };
   yAxis?: { axisLabel?: AxisLabel; splitNumber?: number; min?: number; max?: number };
   series?: Series[];
-  graphic?: { style?: { text?: string; fontSize?: number } }[];
+  graphic?: {
+    type?: string;
+    left?: number;
+    right?: number;
+    top?: number;
+    style?: { text?: string; fontSize?: number };
+  }[];
 };
 
 function lastOption(): ChartOption {
@@ -273,6 +279,9 @@ describe("PayoffChartCore series", () => {
     const footer = screen.getByTestId("options-payoff-footer");
     expect(footer.className).not.toContain("h-[24px]");
     expect(footer.className).toContain("min-h-[28px]");
+    // pb-1 lifts the value glyphs 4px off the viewport edge in the maximised
+    // dock, where the footer bottom sits flush at 1000px (V416 diagnostics).
+    expect(footer.className).toContain("pb-1");
     // Truncated cell values stay readable via their full text tooltip.
     expect(screen.getByTestId("options-max-pnl-value").getAttribute("title") ?? "").toContain("/");
   });
@@ -522,6 +531,24 @@ describe("PayoffChartCore series", () => {
     expect(guide.label).toMatchObject({ show: true, formatter: "CE 24,200", position: "insideEndTop" });
     expect(sigma.label!.position).toBe("insideTopLeft");
     expect(sigma.label!.offset).toEqual([4, SIGMA_LABEL_OFFSET_Y]);
+    // 40 keeps ±1σ below the top:16 density row (26 put them on one line);
+    // V286 measured 6 blank ink rows between density and σ.
+    expect(SIGMA_LABEL_OFFSET_Y).toBe(40);
+  });
+
+  test("density legend sits on its own row below the flat-vol row", async () => {
+    await renderCondor();
+    const graphics = lastOption().graphic ?? [];
+    const density = graphics.find((item) => item.style?.text === "P(S) density · scaled")!;
+    const flatVol = graphics.find((item) => item.style?.text?.startsWith("flat vol"))!;
+
+    // Anchors only: flat-vol top:2, density top:16 (+14 vs the top:2
+    // intermediate staging baseline; see source comment for guide row 0).
+    expect(flatVol).toMatchObject({ right: 8, top: 2 });
+    expect(density).toMatchObject({ left: 48, top: 16 });
+    // Anchor delta >=12, not glyph separation: V286 measured 4 blank ink
+    // rows flat-vol->density (6 rows σ->density).
+    expect(density.top! - flatVol.top!).toBeGreaterThanOrEqual(12);
   });
 
   test("zero, breakeven and spot guides ride their own empty series", async () => {

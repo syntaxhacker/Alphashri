@@ -251,7 +251,7 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
                     component="span"
                     size="xs"
                     c={OPTIONS_MUTED}
-                    className="shrink-0"
+                    className="shrink-0 pb-2"
                     data-testid="analytics-workspace-dte-label"
                   >
                     Prob · what-if DTE {dteDays()}d

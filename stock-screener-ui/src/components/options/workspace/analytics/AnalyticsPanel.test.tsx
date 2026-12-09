@@ -182,9 +182,10 @@ describe("AnalyticsPanel", () => {
       <AnalyticsPanel symbol="NIFTY" dteYears={days / 365} />
     ));
     fireEvent.click(screen.getByTestId("analytics-workspace-tab-positioning"));
-    expect(screen.getByTestId("analytics-workspace-dte-label")).toHaveTextContent(
-      `Prob · what-if DTE ${days}d`,
-    );
+    const dteLabel = screen.getByTestId("analytics-workspace-dte-label");
+    expect(dteLabel).toHaveTextContent(`Prob · what-if DTE ${days}d`);
+    // pb-2 separates the DOM title from the canvas legend row under it.
+    expect(dteLabel.className).toContain("pb-2");
   });
 
   it("wires the active tab to a reachable tabpanel", () => {

@@ -10,6 +10,7 @@ vi.mock("./OptionChain/OptionChainPanel", () => ({
   OptionChainPanel: (props: any) => (
     <div
       data-testid="options-chain-panel"
+      data-error={props.error ?? "none"}
       data-levels-call-wall-strike={props.levels?.call_wall?.strike ?? "none"}
       data-levels-put-wall-strike={props.levels?.put_wall?.strike ?? "none"}
     >
@@ -19,7 +20,11 @@ vi.mock("./OptionChain/OptionChainPanel", () => ({
 }));
 
 vi.mock("./OptionPositions/PositionsPanel", () => ({
-  PositionsPanel: () => <div data-testid="options-positions-panel">Positions Panel</div>,
+  PositionsPanel: (props: any) => (
+    <div data-testid="options-positions-panel" data-error={props.error ?? "none"}>
+      Positions Panel
+    </div>
+  ),
 }));
 
 vi.mock("./PremiumTracker/PremiumTrackerPanel", () => ({
@@ -122,6 +127,26 @@ describe("OptionsPage", () => {
     expect(bar).toContainElement(cue);
     expect(cue).toHaveTextContent("→");
     expect(cue).toHaveClass("lg:hidden", "pointer-events-none");
+  });
+
+  it("routes a positions auth failure to the positions tab, not the chain banner", () => {
+    render(() => (
+      <OptionsPage {...defaultProps} error="CHAIN-SENTINEL" positionsError="Reconnect Upstox in Settings" />
+    ));
+    expect(screen.getByTestId("options-chain-panel")).toHaveAttribute("data-error", "CHAIN-SENTINEL");
+    cleanup();
+    render(() => (
+      <OptionsPage
+        {...defaultProps}
+        activeTab="positions"
+        error="CHAIN-SENTINEL"
+        positionsError="Reconnect Upstox in Settings"
+      />
+    ));
+    expect(screen.getByTestId("options-positions-panel")).toHaveAttribute(
+      "data-error",
+      "Reconnect Upstox in Settings",
+    );
   });
 
   it("shows positions panel when activeTab is positions", () => {
