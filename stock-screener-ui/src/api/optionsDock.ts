@@ -131,6 +131,12 @@ export interface OptionDockChain {
   pcr: number | null;
   /** ATM implied vol in vol points, `null` when unavailable. */
   atmIv: number | null;
+  /**
+   * Backend ±1σ expected move (`summary.expected_move`, points) computed by
+   * `api/options.calculate_expected_move`; `null` when spot/IV unavailable.
+   * Always set by `normalizeChain`; optional only for hand-built fixtures.
+   */
+  expectedMove?: { upper: number; lower: number; range: number } | null;
   spotChangePct: number | null;
   rows: ChainRow[];
   asOf: string | null;
@@ -206,7 +212,10 @@ interface RawChainResponse {
   spot_change_pct?: unknown;
   chain?: unknown;
   levels?: unknown;
-  summary?: { pcr?: unknown } | null;
+  summary?: {
+    pcr?: unknown;
+    expected_move?: { upper?: unknown; lower?: unknown; range?: unknown } | null;
+  } | null;
 }
 
 interface RawUnderlyingResponse {
@@ -356,6 +365,14 @@ export function normalizeChain(raw: RawChainResponse | null | undefined): Option
 
   const spot = finiteNumber(raw?.spot) ?? 0;
   const summaryPcr = finiteNumber(raw?.summary?.pcr);
+  const rawMove = raw?.summary?.expected_move ?? null;
+  const moveUpper = finiteNumber(rawMove?.upper);
+  const moveLower = finiteNumber(rawMove?.lower);
+  const moveRange = finiteNumber(rawMove?.range);
+  const expectedMove =
+    moveUpper != null && moveLower != null && moveRange != null && moveRange > 0
+      ? { upper: moveUpper, lower: moveLower, range: moveRange }
+      : null;
   const ceOi = rows.reduce((sum, row) => sum + row.ce.oi, 0);
   const peOi = rows.reduce((sum, row) => sum + row.pe.oi, 0);
   const pcr = ceOi > 0 ? peOi / ceOi : summaryPcr;
@@ -365,6 +382,7 @@ export function normalizeChain(raw: RawChainResponse | null | undefined): Option
     spot,
     pcr: pcr != null && Number.isFinite(pcr) ? pcr : null,
     atmIv: atmIvOf(rows, spot),
+    expectedMove,
     spotChangePct: finiteNumber(raw?.spot_change_pct),
     rows,
     asOf: typeof raw?.timestamp === "string" ? raw.timestamp : null,

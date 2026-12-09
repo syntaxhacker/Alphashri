@@ -8,7 +8,12 @@ import {
   type MarketIntradayField,
 } from "../config/marketIntraday";
 import { MARKET_EXTRA_COLUMNS } from "../config/marketExtraColumns";
-import type { MarketRow, MarketSnapshot, MarketUniverse } from "../types/marketScreener";
+import type {
+  MarketPctKey,
+  MarketRow,
+  MarketSnapshot,
+  MarketUniverse,
+} from "../types/marketScreener";
 import { ApiError, apiErrorFromResponse } from "./apiError";
 import { isRecord } from "../utils/isRecord";
 
@@ -189,9 +194,41 @@ interface RawMarketRow {
   to_52w_high_pct?: unknown;
   from_52w_low_pct?: unknown;
   range_vs_atr?: unknown;
+  /* Backend sector percentiles: flat pct_<metric> / pct_avail_<metric>. */
+  pct_pe?: unknown;
+  pct_ps?: unknown;
+  pct_pb?: unknown;
+  pct_roe?: unknown;
+  pct_de?: unknown;
+  pct_fcf_yield?: unknown;
+  pct_rev_yoy?: unknown;
+  pct_eps_yoy?: unknown;
+  pct_off_52w_high?: unknown;
+  pct_avail_pe?: unknown;
+  pct_avail_ps?: unknown;
+  pct_avail_pb?: unknown;
+  pct_avail_roe?: unknown;
+  pct_avail_de?: unknown;
+  pct_avail_fcf_yield?: unknown;
+  pct_avail_rev_yoy?: unknown;
+  pct_avail_eps_yoy?: unknown;
+  pct_avail_off_52w_high?: unknown;
   fno?: unknown;
   etf?: unknown;
 }
+
+/** Wire `pct_<metric>` → frontend rank key (backend dist-metric spellings). */
+const PCT_WIRE_FIELDS: readonly [MarketPctKey, string][] = [
+  ["pe", "pct_pe"],
+  ["ps", "pct_ps"],
+  ["pb", "pct_pb"],
+  ["roe", "pct_roe"],
+  ["de", "pct_de"],
+  ["fcfYield", "pct_fcf_yield"],
+  ["revYoy", "pct_rev_yoy"],
+  ["epsYoy", "pct_eps_yoy"],
+  ["off52wHigh", "pct_off_52w_high"],
+];
 
 interface RawMarketSnapshot {
   as_of?: unknown;
@@ -269,6 +306,20 @@ export function mapMarketRow(raw: RawMarketRow | null | undefined): MarketRow {
       return value == null ? [] : [[spec.field, value]];
     }),
   ) as Record<string, number>;
+  // Backend-shipped sector percentiles. Null ranks are omitted (no value);
+  // avail keeps explicit false — that is the gate-skipped signal.
+  const pct = Object.fromEntries(
+    PCT_WIRE_FIELDS.flatMap(([key, rawKey]) => {
+      const value = finiteNumber(r[rawKey]);
+      return value == null ? [] : [[key, value]];
+    }),
+  ) as Partial<Record<MarketPctKey, number>>;
+  const pctAvail = Object.fromEntries(
+    PCT_WIRE_FIELDS.flatMap(([key, rawKey]) => {
+      const value = r[`pct_avail_${rawKey.slice("pct_".length)}`];
+      return value === true || value === false ? [[key, value]] : [];
+    }),
+  ) as Partial<Record<MarketPctKey, boolean>>;
   return {
     symbol: finiteText(r.symbol) ?? "",
     name: finiteText(r.name) ?? "",
@@ -324,6 +375,8 @@ export function mapMarketRow(raw: RawMarketRow | null | undefined): MarketRow {
     rangeVsAtr: finiteNumber(r.range_vs_atr),
     fno: toBool(r.fno),
     etf: toBool(r.etf),
+    ...(Object.keys(pct).length > 0 ? { pct } : {}),
+    ...(Object.keys(pctAvail).length > 0 ? { pctAvail } : {}),
   };
 }
 

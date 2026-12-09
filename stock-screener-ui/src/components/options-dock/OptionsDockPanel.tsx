@@ -965,6 +965,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                 atmIv={chain()!.atmIv}
                 dteDays={selectedExpiry()?.dteDays ?? 0}
                 dteYears={dteYears()}
+                expectedMove={chain()!.expectedMove?.range ?? null}
               />
               <Show when={optionsDockState.error && optionsDockState.status !== "error"}>
                 <Box

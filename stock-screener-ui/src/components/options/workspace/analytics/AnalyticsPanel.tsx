@@ -83,6 +83,7 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
   const data = () => optionsAnalyticsState.data;
   const ready = () => optionsAnalyticsState.status === "ready" && data() != null;
   const bf25 = () => data()?.expiries.find((entry) => entry.date === expiry())?.bf25 ?? null;
+  const rr25 = () => data()?.expiries.find((entry) => entry.date === expiry())?.rr25 ?? null;
   const onKeyDown = (event: KeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -160,6 +161,7 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
                   atmIv={atmIv()}
                   legs={legs()}
                   bf25={bf25()}
+                  rr25={rr25()}
                   data={data()}
                 />
               </Match>

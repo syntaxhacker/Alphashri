@@ -189,6 +189,9 @@ export function ProbPanel(props: {
   const prob = createMemo(() => readProb(props.legs, props.spot));
 
   const sigma = createMemo(() => {
+    // Source order, never mixed silently: backend probability.sigma (the
+    // ported logModel in api/options_analytics) for the loaded chain, else
+    // the local flat-vol σ at the live spot/IV.
     const probability = props.data?.probability;
     if (finite(probability?.sigma)) return probability!.sigma!;
     return Number.isFinite(ivDecimal())
@@ -213,6 +216,10 @@ export function ProbPanel(props: {
   const metrics = (): AnalyticsMetricVM[] => {
     const snap = snapshot();
     const probability = props.data?.probability;
+    // Backend POPs exist only on legs-aware payloads (analytics `?legs=`):
+    // leg-free loads carry sigma/model but null pops, so POP/E[P&L] fall
+    // back to the local snapshot — the same algorithm the backend port is
+    // parity-tested against, labelled by the flat-vol model hint below.
     const flatPop = finite(probability?.flatPop)
       ? formatPop(probability!.flatPop!)
       : snap
