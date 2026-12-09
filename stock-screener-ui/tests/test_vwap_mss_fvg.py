@@ -193,6 +193,7 @@ def test_grid_has_all_48_cells_with_no_duplicates():
     assert {c["vwap_filter"] for c in cells} == {"on", "off"}
 
 
+@pytest.mark.slow
 def test_metrics_bootstrap_and_binomial_are_deterministic():
     trades = [{"R": 1.0}, {"R": -0.5}, {"R": 1.0}, {"R": 1.0}]
     m = S.metrics(trades)
