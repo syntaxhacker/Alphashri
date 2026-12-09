@@ -211,6 +211,26 @@ describe("buildStockTreemapOption", () => {
     expect(html).not.toContain("undefined");
   });
 
+  it("falls back to name when a datum has no nameFull (Other rollup tooltip)", () => {
+    const option = buildStockTreemapOption(
+      [stock],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      true,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+    };
+    // The marketTreemap Other datum carries name/metricLabel/metricValue but
+    // no nameFull; the formatter must not render the literal "undefined".
+    const html = option.tooltip.formatter({
+      data: { name: "Other (256)", isOther: true, metricLabel: "Aggregate", metricValue: "256 stocks" },
+    });
+    expect(html).toContain("Other (256)");
+    expect(html).toContain("Aggregate");
+    expect(html).not.toContain("undefined");
+  });
+
   it("keeps metric values on stock child tooltips", () => {
     const option = buildStockTreemapOption(
       [stock],

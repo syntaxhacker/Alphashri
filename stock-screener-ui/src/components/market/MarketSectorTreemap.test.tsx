@@ -159,6 +159,27 @@ describe("MarketSectorTreemap", () => {
     expect(onSymbolClick).not.toHaveBeenCalled();
   });
 
+  test("drilldown flags reach the chart and tail stocks under Other are recoloured leaves", async () => {
+    const rows = Array.from({ length: 15 }, (_, i) => row(`S${i}`, "Energy", i + 1));
+    const onSymbolClick = await renderTreemap(rows);
+    const series = captured.option.series[0];
+    expect(series.nodeClick).toBe("link");
+    expect(series.leafDepth).toBe(2);
+    expect(series.breadcrumb.show).toBe(true);
+    const other = captured.option.series[0].data[0].children.find((c: any) => c.isOther);
+    expect(other.children?.map((c: any) => c.name)).toEqual(["S2", "S1", "S0"]);
+    // Canvas repaints nested tail stocks with the market ramp, like top tiles.
+    const { min, max } = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "change_pct");
+    const tail = other.children.find((c: any) => c.name === "S0");
+    expect(tail.itemStyle.color).toBe(marketTileColor(1, min, max));
+    // A drilled tail stock is a leaf: its click opens the symbol. The Other
+    // node itself must not (native drilldown consumes it instead).
+    captured.clickHandler?.({ data: other });
+    expect(onSymbolClick).not.toHaveBeenCalled();
+    captured.clickHandler?.({ data: tail });
+    expect(onSymbolClick).toHaveBeenCalledWith("S0");
+  });
+
   test("expanding opens the fullscreen overlay and Escape closes it", async () => {
     await renderTreemap([row("A", "Energy", 3)]);
     expect(screen.queryByTestId("market-sector-fullscreen-modal")).not.toBeInTheDocument();
@@ -421,6 +442,31 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
     expect(direction).toHaveTextContent("low → high");
     expect(direction).toHaveTextContent(/position in range/i);
     expect(direction).toHaveTextContent(/not gain\/loss/i);
+  });
+
+  test("V485: relvol size legend is quantitative sqrt with median/p99 from sector rows", async () => {
+    // 101 rows, relvol 0..100: median (rank 50) = 50.0, p99 (rank 99) = 99.0.
+    const rows = Array.from({ length: 101 }, (_, i) => ({
+      ...row(`R${i}`, i % 2 ? "IT" : "Energy", 1),
+      relativeVolume: i,
+    }));
+    await renderTreemap(rows, vi.fn(), "relative_volume");
+    expect(screen.getByTestId("market-sector-map-size-note")).toHaveTextContent(
+      "size ∝ √RelVol · median 50.0× · p99 99.0×",
+    );
+    expect(screen.getByTestId("market-sector-map-legend").getAttribute("title")).toContain(
+      "size ∝ √RelVol · median 50.0× · p99 99.0×",
+    );
+    expect(screen.getByTestId("market-sector-map-size-note").textContent).not.toContain("NaN");
+  });
+
+  test("V485: non-relvol sector size legend stays plain 'size: <label>' with no sqrt", async () => {
+    await renderTreemap([row("A", "Energy", 3), row("B", "IT", 5)]);
+    expect(screen.getByTestId("market-sector-map-size-note")).toHaveTextContent("size: Day Change");
+    expect(screen.getByTestId("market-sector-map-size-note").textContent).not.toContain("√");
+    expect(screen.getByTestId("market-sector-map-legend").getAttribute("title")).toContain(
+      "size: Day Change",
+    );
   });
 
   test("(d) the legend wraps inside the panel at 390 instead of overflowing it", async () => {
