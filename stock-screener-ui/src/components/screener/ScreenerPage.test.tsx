@@ -688,6 +688,20 @@ describe("ScreenerPage", () => {
     expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
   });
 
+  it("redirects a legacy ?tab=events to the default Market table view", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=events" });
+
+    await waitFor(() => expect(currentRoute().path).toBe("/screener/market"), { timeout: 10_000 });
+    expect(currentSearchParams().view).toBeUndefined();
+    expect(currentSearchParams().tab).toBeUndefined();
+    expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
+    expect(screen.getByTestId("market-tab-panel")).toBeVisible();
+    expect(screen.queryByTestId("tab-events")).not.toBeInTheDocument();
+  });
+
   it("redirects a legacy ?view=movers to the default Market table view", async () => {
     render(() => (
       <UIProvider>

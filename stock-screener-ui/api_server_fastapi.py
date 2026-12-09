@@ -606,7 +606,6 @@ async def lifespan(app: FastAPI):
     _sensex_futures_task = None
     _options_recorder_task = None
     _tick_tape_task = None
-    _event_radar_task = None
     _orderflow_auto_task = None
     _fyers_refresh_task = None
     _resource_task = None
@@ -777,10 +776,6 @@ async def lifespan(app: FastAPI):
                 print(f"⚠️ Nifty OI stream failed: {e}")
                 _nifty_oi_task = None
 
-            # --- Event Radar ---
-            from api.event_radar.poller import event_radar_poller
-            _event_radar_task = _spawn_task("Event radar poller", event_radar_poller, started="📅 Event radar poller started (calendar + tripwire)")
-
             # --- Order flow auto-start (market hours) ---
             _orderflow_auto_task = _spawn_task(
                 "Order flow auto-start",
@@ -838,10 +833,9 @@ async def lifespan(app: FastAPI):
         _dashboard_task.cancel()
     if _market_snapshot_task:
         _market_snapshot_task.cancel()
-    # Five tasks were started above but never cancelled. Cancel them and wait
+    # Four tasks were started above but never cancelled. Cancel them and wait
     # within a bounded budget so a stuck to_thread worker cannot hang shutdown.
     await _shutdown_cancel_and_wait(
-        _event_radar_task,
         _nifty_futures_task,
         _sensex_futures_task,
         _options_recorder_task,
@@ -939,7 +933,6 @@ OPENAPI_TAGS = [
     {"name": "news-charts", "description": "News-linked chart annotations."},
     {"name": "value", "description": "Deep Value screener (India / USA / Global)."},
     {"name": "market", "description": "NSE market snapshot powering the one-page screener."},
-    {"name": "events", "description": "Event Radar: scheduled corporate catalysts and intraday tripwires."},
     {"name": "catalysts", "description": "Home Monitor: ranked scheduled and breaking market catalysts."},
     {"name": "sector", "description": "Sector rotation and sector-level analytics."},
     {"name": "rotation", "description": "Market rotation analytics."},
@@ -1592,9 +1585,6 @@ _include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty R
 _include_api("api.reports_api.nifty_ws", "router", "Nifty WS", msg="✅ Nifty WS API loaded at /ws/nifty/report + /ws/nifty/bursts")
 
 _include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fyers ticks WS loaded at /ws/fyers/ticks")
-
-# --- Event Radar ---
-_include_api("api.event_radar.router", "router", "event radar", msg="✅ Event radar API loaded at /api/events")
 
 # --- Home Monitor ---
 _include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts")
