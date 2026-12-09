@@ -605,7 +605,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
               >
                 {/* Below 900px the results own the whole row; the rail stays
                     mounted (and keeps its testids) but is visually removed. */}
-                <Box className="flex max-[899px]:hidden" data-testid="screener-group-performance-host">
+                <Box className="flex h-full min-h-0 max-[899px]:hidden" data-testid="screener-group-performance-host">
                   <Suspense fallback={<Box className="p-1"><Skeleton h={24} /></Box>}>
                     <GroupPerformancePanel />
                   </Suspense>

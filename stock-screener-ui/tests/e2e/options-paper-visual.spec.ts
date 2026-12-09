@@ -576,6 +576,16 @@ async function openReplayRoute(
 ): Promise<void> {
   await setupApiMocks(page);
   await loginAsTestUser(page);
+  // loadReplay gates the first frames fetch on the paper book
+  // (ensurePositionsLoaded in ReplayPanel) — mock it instant-empty instead
+  // of letting that fetch ride the real backend's latency.
+  await page.route(apiRoute("options-paper/positions"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ positions: [] }),
+    });
+  });
   if (mock) await mock(page);
   await page.goto(path);
   await expect(page.getByTestId("options-replay-panel")).toBeVisible({ timeout: 15000 });

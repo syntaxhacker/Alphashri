@@ -10,6 +10,8 @@ import pytest
 
 from api.reports_api import chain10s, ticks
 
+pytestmark = pytest.mark.unit
+
 
 DATE = "2026-10-26"
 
