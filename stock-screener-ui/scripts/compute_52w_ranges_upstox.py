@@ -458,6 +458,38 @@ def _splice_is_settling(expected: date) -> bool:
     return expected == now_ist.date() and (now_ist.hour, now_ist.minute) < (15, 45)
 
 
+def _synthesize_from_intraday_tape(api, symbol: str, df, expected: date):
+    """Merge a bar synthesized from today's intraday tape for ``expected``.
+
+    The historical minutes store lags the same EOD ingest as the daily
+    endpoint, so the gateway backfill may find no tape rows for the
+    just-closed session tonight; the Intraday endpoint serves the current
+    trading day until rollover. Returns the merged frame, or None when the
+    tape has no rows for the expected session. Never raises.
+    """
+    fetch = getattr(api, "fetch_intraday_data_v3", None)
+    if not callable(fetch):
+        return None
+    try:
+        tape = fetch(symbol=symbol, interval="1")
+    except Exception:
+        return None
+    if tape is None or getattr(tape, "empty", True):
+        return None
+    try:
+        from market_data.market_data import _normalize_tz, _synthesize_bar_from_tape
+
+        tape = _normalize_tz(tape).sort_index()
+        day = pd.Timestamp(expected, tz=config.IST).normalize()
+        rows = tape[tape.index.tz_convert(config.IST).normalize() == day]
+        bar = _synthesize_bar_from_tape(rows) if not rows.empty else None
+    except Exception:
+        return None
+    if bar is None or bar.empty:
+        return None
+    return _merge_tail(df, bar)
+
+
 def _freshest_frame(current, candidate):
     """Keep the frame whose last session is newer; ties keep the candidate."""
     if candidate is None or candidate.empty:
@@ -505,7 +537,10 @@ def fetch_daily_frame(
     the missing completed session from the 1-minute tape (official bar wins
     when present). A session synthesized that way is tagged
     ``session_source="intraday_agg"`` on the frame; the next morning's
-    historical read supersedes it. No symbol makes more than four calls.
+    historical read supersedes it. The historical minutes store lags the
+    same ingest, so if that tape has no rows for the expected session the
+    bar is synthesized from the Intraday endpoint's current-day tape
+    instead. No symbol makes more than five calls.
     """
     from market_feed import frame as feed_frame
 
@@ -574,6 +609,24 @@ def fetch_daily_frame(
             after = _frame_last_session(df)
             if before is not None and after is not None and after > before:
                 df.attrs["session_source"] = "intraday_agg"
+
+        if _frame_is_stale(df, expected):
+            # The historical minutes store lags the same EOD ingest, so the
+            # gateway backfill above may find no tape for the just-closed
+            # session tonight. Synthesize it from the Intraday endpoint's
+            # current-day tape instead.
+            before_tape = _frame_last_session(df)
+            merged = _synthesize_from_intraday_tape(api, symbol, df, expected)
+            if merged is not None:
+                calls += 1
+                df = merged
+                after_tape = _frame_last_session(df)
+                if (
+                    before_tape is not None
+                    and after_tape is not None
+                    and after_tape > before_tape
+                ):
+                    df.attrs["session_source"] = "intraday_agg"
 
     if _frame_is_stale(df, expected):
         last = _frame_last_session(df)
