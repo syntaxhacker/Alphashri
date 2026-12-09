@@ -104,6 +104,17 @@ export type TreemapSizing = "uniform" | "market_cap" | "metric";
 /** Area given to a real-zero tile: 1% of the smallest non-zero tile. */
 const ZERO_TILE_AREA_RATIO = 0.01;
 
+/**
+ * Tile-area weight for metric sizing. Relative volume is heavily skewed
+ * (live max/median ≈227×), so linear area crushes the median tile to a speck;
+ * sqrt compresses that ratio to ≈15× while staying monotonic. Every other
+ * metric keeps its exact previous |x| weight.
+ */
+export function treemapSizeWeight(metric: string, raw: number): number {
+  const magnitude = Math.abs(raw);
+  return metric === "relative_volume" ? Math.sqrt(magnitude) : magnitude;
+}
+
 export function buildStockTreemapOption(
   stocks: HeatmapStock[],
   metric: string,
@@ -128,7 +139,7 @@ export function buildStockTreemapOption(
     ? stocks
         .map((stock) => getRawMetricValue(stock, metricKey))
         .filter((v): v is number => v !== null && Math.abs(v) > 0)
-        .map((v) => Math.abs(v))
+        .map((v) => treemapSizeWeight(metricKey, v))
     : [];
   const smallestArea = nonZeroAreas.length ? Math.min(...nonZeroAreas) : 0;
   const zeroArea = smallestArea > 0 ? smallestArea * ZERO_TILE_AREA_RATIO : 1;
@@ -137,7 +148,7 @@ export function buildStockTreemapOption(
     if (sizeByMetric && getRawMetricValue(stock, metricKey) === null) return [];
     const magnitude = Math.abs(mv);
     const weight = sizeByMetric
-      ? magnitude > 0 ? magnitude : zeroArea
+      ? magnitude > 0 ? treemapSizeWeight(metricKey, mv) : zeroArea
       : sizeBy === "market_cap"
         ? Math.max(stock.market_cap || 0, 0)
         : 1;
@@ -230,7 +241,9 @@ export function buildStockTreemapOption(
         lines.push(`  <div>${d.metricLabel}: <b>${d.metricValue}</b></div>`);
         if (sizeByMetric) {
           lines.push(
-            `  <div>Tile size: <b>|${activeMetric.label}|</b></div>`,
+            metricKey === "relative_volume"
+              ? `  <div>Tile size: <b>√|${activeMetric.label}|</b></div>`
+              : `  <div>Tile size: <b>|${activeMetric.label}|</b></div>`,
           );
         }
         if (d.pe != null && Number(d.pe) > 0) {

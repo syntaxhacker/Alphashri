@@ -423,7 +423,7 @@ describe("tile area and emitted order follow the selected metric", () => {
 
   test.each([
     ["change_pct", [5, 2]],
-    ["relative_volume", [1.4, 1.4]],
+    ["relative_volume", [Math.sqrt(1.4), Math.sqrt(1.4)]],
     ["rsi", [91, 21]],
     ["pos_52w", [48.2, 48.2]],
     ["market_cap", [1_805_376 * 1e7, 12_000 * 1e7]],
@@ -432,9 +432,8 @@ describe("tile area and emitted order follow the selected metric", () => {
     expect(data.map((d) => d.value)).toEqual([...expected]);
     expect(data[0]!.value).toBe(Math.max(...data.map((d) => d.value)));
     for (const tile of data) {
-      expect(tile.value).toBe(
-        Math.abs(getMetricValue(rows.find((r) => r.symbol === tile.name)!, metric)),
-      );
+      const raw = Math.abs(getMetricValue(rows.find((r) => r.symbol === tile.name)!, metric));
+      expect(tile.value).toBe(metric === "relative_volume" ? Math.sqrt(raw) : raw);
     }
   });
 

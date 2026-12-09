@@ -16,6 +16,7 @@ import {
   getStockMetricRange,
   resolveStockMetric,
   safeFmt,
+  treemapSizeWeight,
   type MetricConfig,
   type StockTreemapStyle,
 } from "./stockTreemap";
@@ -234,6 +235,7 @@ describe("buildStockTreemapOption", () => {
 const SIZING_METRICS: MetricConfig[] = [
   ...SECTOR_STOCK_METRICS,
   { value: "rsi", label: "RSI", fmt: (v) => v.toFixed(1) },
+  { value: "relative_volume", label: "Rel Volume", fmt: (v) => `${v.toFixed(1)}x` },
 ];
 
 const tilesOf = (
@@ -370,6 +372,70 @@ describe("metric-driven tile sizing", () => {
       ).tooltip.formatter;
     const formatter = buildTooltip("market_cap");
     expect(formatter({ data: { name: "DOWN" } })).not.toContain("Tile size");
+  });
+});
+
+describe("relative_volume sqrt sizing (V455 Option A)", () => {
+  const relRows: HeatmapStock[] = [
+    { ...stock, symbol: "BIG", relative_volume: 100 },
+    { ...stock, symbol: "ONE", relative_volume: 1 },
+    { ...stock, symbol: "QUARTER", relative_volume: 0.25 },
+    { ...stock, symbol: "FLAT", relative_volume: 0 },
+    { ...stock, symbol: "MISSING", relative_volume: null },
+  ] as HeatmapStock[];
+
+  test("treemapSizeWeight is sqrt(|x|) for relative_volume and |x| for other metrics", () => {
+    expect(treemapSizeWeight("relative_volume", 100)).toBe(10);
+    expect(treemapSizeWeight("relative_volume", 1)).toBe(1);
+    expect(treemapSizeWeight("relative_volume", 100) / treemapSizeWeight("relative_volume", 1)).toBe(10);
+    // Live skew: max/median 162.14/0.7143 ≈ 227 linear, ≈15.1 under sqrt.
+    expect(
+      treemapSizeWeight("relative_volume", 162.14) / treemapSizeWeight("relative_volume", 0.7143),
+    ).toBeCloseTo(Math.sqrt(227), 1);
+    expect(treemapSizeWeight("relative_volume", -4)).toBe(2);
+    expect(treemapSizeWeight("relative_volume", 0)).toBe(0);
+    expect(treemapSizeWeight("change_pct", -3.25)).toBe(3.25);
+    expect(treemapSizeWeight("change_pct", 100)).toBe(100);
+    expect(treemapSizeWeight("rsi", 70)).toBe(70);
+  });
+
+  test("builder weights for relative_volume are sqrt-transformed; zero floors at 1% of smallest transformed; null dropped", () => {
+    const data = tilesOf(relRows, "relative_volume");
+    expect(data.map((d) => d.name)).toEqual(["BIG", "ONE", "QUARTER", "FLAT"]);
+    expect(data.map((d) => d.value)).toEqual([10, 1, 0.5, 0.005]);
+  });
+
+  test("other metrics keep linear weights at the same numeric input", () => {
+    const rows: HeatmapStock[] = [
+      { ...stock, symbol: "A", change_pct: 100 },
+      { ...stock, symbol: "B", change_pct: 1 },
+    ] as HeatmapStock[];
+    expect(tilesOf(rows, "change_pct").map((d) => d.value)).toEqual([100, 1]);
+  });
+
+  test("sqrt transform does not leak into uniform or market_cap sizing modes", () => {
+    expect(tilesOf(relRows, "relative_volume", "uniform").map((d) => d.value)).toEqual([1, 1, 1, 1, 1]);
+    const caps = tilesOf(relRows, "relative_volume", "market_cap");
+    expect(caps.every((d) => d.value === stock.market_cap)).toBe(true);
+    expect(caps.map((d) => d.name)).toEqual(["BIG", "ONE", "QUARTER", "FLAT", "MISSING"]);
+  });
+
+  test("relvol tooltip does not claim linear tile size", () => {
+    const built = buildStockTreemapOption(
+      [{ ...stock, symbol: "BIG", relative_volume: 100 } as HeatmapStock],
+      "relative_volume",
+      SIZING_METRICS,
+      false,
+      STYLE,
+      "metric",
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Tile }) => string };
+      series: Array<{ data: Tile[] }>;
+    };
+    const html = built.tooltip.formatter({ data: built.series[0]!.data[0]! });
+    expect(html).toContain("Tile size");
+    expect(html).toContain("√");
+    expect(html).not.toContain("<b>|Rel Volume|</b>");
   });
 });
 
