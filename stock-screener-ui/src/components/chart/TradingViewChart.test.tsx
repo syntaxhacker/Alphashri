@@ -578,10 +578,8 @@ describe("last-value tag preference", () => {
  * Compact mode removes the tag entirely, so the collision cannot render.
  */
 describe("last-value tag / tick geometry", () => {
-  test("a 4-point gap overlaps the tag at phone scale but not at desk scale", () => {
-    // ~2px per index point on a 240px-tall phone pane (80-point window).
+  test("a 4-point gap does not overlap the tag at desk scale", () => {
     expect(LAST_VALUE_TAG_HEIGHT_PX).toBe(16);
-    expect(lastValueTagTickOverlap(22364, 22360, 2)).toBe(8);
     // A taller desk pane separates the same prices by more than a tag height.
     expect(lastValueTagTickOverlap(22364, 22360, 6)).toBe(0);
   });

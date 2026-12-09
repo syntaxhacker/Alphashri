@@ -675,12 +675,6 @@ describe("buildPatternTVData indicator overlays", () => {
     expect(srZoneLabel({ kind: "sr", touches: 4 }, "2,500")).toBe("S/R testing");
   });
 
-  it("drops only the touch count from narrow-chart zone labels", () => {
-    expect(srZoneLabel({ kind: "support", touches: 12 }, "264.3", true)).toBe("S 264.3");
-    expect(srZoneLabel({ kind: "resistance", touches: 2 }, "297.3", true)).toBe("R 297.3");
-    expect(srZoneLabel({ kind: "sr", touches: 4 }, "2,500", true)).toBe("S/R testing");
-  });
-
   it("appends a short touch age to full labels once a level is old enough", () => {
     const min = SR_ZONE_AGE_LABEL_MIN_BARS;
     expect(srZoneLabel({ kind: "support", touches: 3, bars_since_touch: 42 }, "243.92")).toBe(

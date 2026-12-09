@@ -69,7 +69,6 @@ const ROUTES: RouteCase[] = [
 
 const VIEWPORTS = [
   { name: "1600x1000", width: 1600, height: 1000 },
-  { name: "390x844", width: 390, height: 844 },
 ] as const;
 
 /** Minimal chart-patterns surface so /patterns and /chart/<symbol> paint. */

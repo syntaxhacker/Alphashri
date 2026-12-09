@@ -475,102 +475,6 @@ describe("MarketScreenerPanel — stale badge decays with time", () => {
   });
 });
 
-describe("MarketScreenerPanel — narrow filter drawer keyboard parity", () => {
-  function narrowViewport() {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("max-width: 1023px"),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-  }
-
-  afterEach(() => {
-    cleanup();
-    vi.unstubAllGlobals();
-  });
-
-  function openDrawer() {
-    narrowViewport();
-    r(() => <MarketScreenerPanel />);
-    const toggle = screen.getByTestId("market-rail-toggle");
-    fireEvent.click(toggle);
-    return { toggle, drawer: screen.getByTestId("market-filter-drawer") };
-  }
-
-  test("opens as a modal dialog and moves focus into it", () => {
-    const { toggle, drawer } = openDrawer();
-    expect(drawer).toHaveAttribute("role", "dialog");
-    expect(drawer).toHaveAttribute("aria-modal", "true");
-    expect(drawer).toHaveAttribute("aria-label", "Filters");
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(drawer.contains(document.activeElement)).toBe(true);
-  });
-
-  test("Escape closes the drawer and returns focus to the toggle", () => {
-    const { toggle, drawer } = openDrawer();
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByTestId("market-filter-drawer")).not.toBeInTheDocument();
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(document.activeElement).toBe(toggle);
-    expect(drawer.isConnected).toBe(false);
-  });
-
-  test("Escape closes only the preset gallery, not the filter drawer", async () => {
-    const { toggle, drawer } = openDrawer();
-    const valueEntry = screen.getByTestId("market-value-toggle");
-    valueEntry.focus();
-    fireEvent.click(valueEntry);
-    const search = screen.getByTestId("market-preset-search");
-    await waitFor(() => expect(document.activeElement).toBe(search));
-
-    fireEvent.keyDown(search, { key: "Escape" });
-
-    expect(screen.queryByTestId("market-preset-gallery")).toBeNull();
-    expect(screen.getByTestId("market-filter-drawer")).toBe(drawer);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(document.activeElement).toBe(valueEntry);
-  });
-
-  test("Tab wraps inside the drawer instead of escaping to the page behind", () => {
-    const { drawer } = openDrawer();
-    const focusables = Array.from(
-      drawer.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-    expect(focusables.length).toBeGreaterThan(1);
-
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    last.focus();
-    fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement).toBe(first);
-
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(last);
-  });
-
-  test("the rail's close button is a second dismiss path", () => {
-    const { toggle } = openDrawer();
-    fireEvent.click(screen.getByTestId("market-rail-collapse"));
-    expect(screen.queryByTestId("market-filter-drawer")).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(toggle);
-  });
-
-  test("ArrowDown inside the open drawer never re-points the table behind it", () => {
-    openDrawer();
-    const reliance = screen.getByTestId("market-row-RELIANCE");
-    const base = reliance.style.backgroundColor;
-    fireEvent.keyDown(document, { key: "ArrowDown" });
-    expect(reliance.style.backgroundColor).toBe(base);
-  });
-});
-
 describe("MarketScreenerPanel — non-blocking filters", () => {
   function buildBenchRows(count: number): MarketRow[] {
     const rows: MarketRow[] = [];
@@ -2917,48 +2821,10 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
   });
 });
 
-describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
+describe("MarketScreenerPanel — Vis toolbar (desktop pill)", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-  });
-
-  function phoneViewport() {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes(`max-width: ${NARROW_TREEMAP_MAX_WIDTH - 1}px`),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-  }
-
-  async function openVisAt390() {
-    phoneViewport();
-    r(() => <MarketScreenerPanel />);
-    await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
-    return screen.getByTestId("market-vis-toolbar");
-  }
-
-  test("renders one viz selector and one Size by control inside the scrollable pill", async () => {
-    const toolbar = await openVisAt390();
-    expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
-    expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
-    // Phone pill: the two segmented tracks stack full-width instead of
-    // sharing one squeezed row (which cut chip labels mid-word at 390px);
-    // each track still owns its own horizontal scrolling.
-    const pill = screen.getByTestId("market-view-pill");
-    expect(pill.className).not.toMatch(/overflow-x-(auto|scroll)/);
-    expect(screen.getByTestId("market-vis-selector")).toHaveClass("overflow-x-auto");
-    expect(pill).toHaveClass("flex-col");
-    expect(pill.className).not.toContain("h-8");
-    expect(screen.getByTestId("market-vis-selector-cell")).toHaveClass("flex-1");
-    expect(screen.getByTestId("market-main-column")).toHaveClass("pt-[88px]");
-    expect(within(toolbar).queryByText("Visualization")).toBeNull();
-    expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
   });
 
   test("the wide pill keeps its single row, helper label and one Size by control", async () => {

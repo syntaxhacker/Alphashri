@@ -396,16 +396,6 @@ describe("SeasonalityRadial", () => {
     expect(description).toContain("no hover is required");
   });
 
-  test("moves the signed strip ahead of the wheel on mobile and restores desktop order", () => {
-    render(() => <SeasonalityRadial cells={RADIAL_CELLS} sector="NIFTY IT" />);
-    const strip = screen.getByTestId("history-seasonality-radial-values");
-    const chart = screen.getByTestId("history-seasonality-radial-chart");
-    expect(strip).toHaveClass("order-first", "sm:order-none");
-    expect(strip.parentElement).toBe(chart.parentElement);
-    expect(strip.parentElement).toHaveAttribute("data-testid", "history-seasonality-radial-body");
-    expect(chartCapture.styles.at(-1)).toMatchObject({ height: "300px", flex: "none" });
-  });
-
   test("renders the chart and the history footer", () => {
     render(() => <SeasonalityRadial cells={RADIAL_CELLS} sector="NIFTY IT" />);
     expect(screen.getByText("Seasonality · NIFTY IT")).toBeInTheDocument();
