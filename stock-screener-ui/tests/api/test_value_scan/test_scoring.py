@@ -2,6 +2,10 @@
 
 from bisect import bisect_right
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 import api.value_scan.filters as filters
 import api.value_scan.scoring as scoring
 from api.value_scan.scoring import (
@@ -224,6 +228,44 @@ def test_flags_vocabulary():
     assert "paying-dividend" in out["flags"]
     above = score_row(make_row(), {})
     assert "above-200dma" in above["flags"]
+
+
+def test_flag_explanations_carry_actual_numbers():
+    distorted = score_row(make_row(price_earnings_ttm=4.0, return_on_equity_fq=30.0), {})
+    expl = distorted["flag_explanations"]
+    assert set(expl) == set(distorted["flags"])
+    text = expl["distorted-pe"]
+    assert "4.0" in text and "30.0" in text and "caution" in text
+
+    vocab = score_row(
+        make_row(debt_to_equity_fq=2.0, volume=10_000.0, free_cash_flow_ttm=-5.0, close=80.0),
+        {},
+    )
+    expl = vocab["flag_explanations"]
+    assert set(expl) == set(vocab["flags"])
+    assert "2.00" in expl["high-debt"]
+    assert "10,000" in expl["thin-volume"]
+    assert "-11.1%" in expl["below-200dma"]  # (80/90 - 1) * 100
+    assert "2.5%" in expl["paying-dividend"]
+    assert "-5" in expl["negative-fcf"]
+
+    above = score_row(make_row(), {})
+    assert "+11.1%" in above["flag_explanations"]["above-200dma"]  # (100/90 - 1) * 100
+
+    one_off = score_row(
+        make_row(
+            earnings_per_share_diluted_yoy_growth_ttm=120.0,
+            total_revenue_yoy_growth_ttm=5.0,
+        ),
+        {},
+    )
+    assert "one-off-earnings" in one_off["flags"]
+    assert "+120.0%" in one_off["flag_explanations"]["one-off-earnings"]
+    assert "5.0%" in one_off["flag_explanations"]["one-off-earnings"]
+
+    blank = score_row({}, {})
+    assert set(blank["flag_explanations"]) == set(blank["flags"])
+    assert "14" in blank["flag_explanations"]["unknown-fundamentals"]
 
 
 def test_percentiles_bisect_matches_old_linear_count():
