@@ -388,6 +388,28 @@ describe("Range52View range lab", () => {
     errSpy.mockRestore();
   });
 
+  test("becoming visible auto-retries a failed bulk load without clicking Retry", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    bulkMock.error = new Error("network down");
+    await renderView([ROWS[0]!, ROWS[1]!]);
+
+    expect(screen.getByTestId("range52-freshness-warning")).toBeInTheDocument();
+    expect(screen.getByTestId("range52-recency-AAA")).toHaveTextContent("No dated high touch");
+
+    // API recovers while the user is away; returning to the tab retries on its own.
+    bulkMock.error = null;
+    bulkMock.response = TOUCH_BULK;
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await waitFor(() => expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"));
+    expect(screen.queryByTestId("range52-freshness-warning")).not.toBeInTheDocument();
+    errSpy.mockRestore();
+  });
+
   test("an untouched snapshot gets a distinct notice (no retry, no em dash) so error and empty differ", async () => {
     bulkMock.response = {
       as_of: "2026-12-04",

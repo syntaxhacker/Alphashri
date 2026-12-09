@@ -84,6 +84,21 @@ export const Range52View = (props: VisRenderProps) => {
   onMount(loadBulk);
   onCleanup(() => bulkController?.abort());
 
+  // An API outage at mount leaves the range-only list + warning behind; returning
+  // to the tab is the user-driven retry signal (loadBulk's abort guard above
+  // makes re-entry safe). No interval polling — visibility only.
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "visible" && bulkError()) loadBulk();
+  };
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
+  onCleanup(() => {
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+  });
+
   const merged = createMemo(() => mergeRange52Rows(props.rows ?? EMPTY, bulk()));
   const asOf = createMemo(() => {
     const value = bulk()?.as_of;
