@@ -32,6 +32,7 @@ const counts = vi.hoisted(() => ({
   colorDomain: 0,
   tileColor: 0,
   setOption: 0,
+  resize: 0,
   roEntries: [] as Array<{ callback: (entries: any[]) => void; target: Element }>,
   option: null as any,
 }));
@@ -99,7 +100,9 @@ vi.mock("@/utils/loadEcharts", () => ({
         counts.option = option;
       },
       on: () => {},
-      resize: () => {},
+      resize: () => {
+        counts.resize++;
+      },
       dispose: () => {},
     }),
   }),
@@ -372,6 +375,34 @@ describe("market heatmap — measured hot-function counts", () => {
       // and ECharts re-laid out the whole treemap on this one size report.
       expect(counts.setOption).toBe(before);
       expect(counts.tileColor).toBe(recolored);
+    } finally {
+      restoreRO();
+      restore();
+    }
+  });
+
+  test("identical resize notifications do not re-resize the chart (RO loop guard)", async () => {
+    const restore = stubCanvasSize(1200, 700);
+    const restoreRO = stubResizeObserver();
+    try {
+      const flat = Array.from({ length: 60 }, (_, i) => row(`S${String(i).padStart(4, "0")}`, 7));
+      await renderMap(flat);
+      const canvasEntries = counts.roEntries.filter(
+        (e) => e.target.getAttribute("data-testid") === "market-map-canvas",
+      );
+      expect(canvasEntries.length).toBe(1);
+      const entry = canvasEntries[0]!;
+      entry.callback([{ contentRect: { width: 1190, height: 700 } }]);
+      await vi.waitFor(() => expect(counts.resize).toBeGreaterThan(0));
+      // Let the debounce settle so the baseline includes any mount/debounce
+      // side-effects; only the identical repeats below are measured.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const afterFirst = counts.resize;
+      // Same rect again (the loop signature): must be ignored entirely.
+      entry.callback([{ contentRect: { width: 1190, height: 700 } }]);
+      entry.callback([{ contentRect: { width: 1190, height: 700 } }]);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(counts.resize).toBe(afterFirst);
     } finally {
       restoreRO();
       restore();
