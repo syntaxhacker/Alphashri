@@ -13,6 +13,7 @@ recomputing anything.
 
 from __future__ import annotations
 
+import logging
 import math
 from datetime import datetime
 from typing import Any, Optional
@@ -23,6 +24,8 @@ from sqlalchemy.orm import defer
 from chart_patterns._ist_date import ist_calendar_date
 from market_levels import build_level_book
 from market_levels.projection import project_book, serialize_level
+
+logger = logging.getLogger(__name__)
 
 OHLC_COLUMNS = ("open", "high", "low", "close")
 _INTRADAY_TIMEFRAMES = {"1m", "3m", "5m", "10m", "15m", "30m", "1h", "2h", "3h", "4h"}
@@ -76,17 +79,32 @@ def _last_hlc(frame: Any) -> Optional[dict[str, Any]]:
     return {"high": high, "low": low, "close": close}
 
 
+class Week52ReadError(RuntimeError):
+    """A 52W LevelBook read failed; callers must not treat it as 'no data'."""
+
+
+def _week52_session():
+    """Open the 52W read session, keeping a data-layer failure observable."""
+    try:
+        from db.database import SessionLocal
+
+        return SessionLocal()
+    except Exception as exc:
+        logger.warning("52W LevelBook read could not open a session: %s", exc)
+        raise Week52ReadError("52W LevelBook store unavailable") from exc
+
+
 def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
     """Read the existing 52W snapshot; no recomputation and no network.
 
     ``days_ago`` / ``low_days_ago`` are calendar days since that side's last
-    touch (one unit end-to-end), never trading bars.
+    touch (one unit end-to-end), never trading bars. ``None`` means the symbol
+    has no populated 52W row; a failed read raises ``Week52ReadError``.
     """
-    try:
-        from db.database import SessionLocal
-        from db.models.level_book import StockLevelBook
+    from db.models.level_book import StockLevelBook
 
-        db = SessionLocal()
+    db = _week52_session()
+    try:
         try:
             row = (
                 db.query(StockLevelBook)
@@ -99,23 +117,24 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
                 )
                 .first()
             )
-            if row is None:
-                return None
-            return {
-                "high": row.high_52w,
-                "low": row.low_52w,
-                "close": row.close_52w,
-                "days_ago": _as_non_negative_int(row.days_ago_52w),
-                "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
-                "high_touches": _as_non_negative_int(row.high_touches_52w),
-                "low_touches": _as_non_negative_int(row.low_touches_52w),
-                "high_last_touch": _as_date(row.high_last_touch_52w),
-                "low_last_touch": _as_date(row.low_last_touch_52w),
-            }
-        finally:
-            db.close()
-    except Exception:
-        return None
+        except Exception as exc:
+            logger.warning("52W LevelBook read failed for %s: %s", symbol, exc)
+            raise Week52ReadError("52W LevelBook store unavailable") from exc
+        if row is None:
+            return None
+        return {
+            "high": row.high_52w,
+            "low": row.low_52w,
+            "close": row.close_52w,
+            "days_ago": _as_non_negative_int(row.days_ago_52w),
+            "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
+            "high_touches": _as_non_negative_int(row.high_touches_52w),
+            "low_touches": _as_non_negative_int(row.low_touches_52w),
+            "high_last_touch": _as_date(row.high_last_touch_52w),
+            "low_last_touch": _as_date(row.low_last_touch_52w),
+        }
+    finally:
+        db.close()
 
 
 def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
@@ -203,12 +222,15 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
 
 
 def load_week52_bulk() -> dict[str, Any]:
-    """Read every populated 52W LevelBook 1D row plus its snapshot metadata."""
-    try:
-        from db.database import SessionLocal
-        from db.models.level_book import StockLevelBook
+    """Read every populated 52W LevelBook 1D row plus its snapshot metadata.
 
-        db = SessionLocal()
+    An empty table is the documented empty payload, never an error; a failed
+    read raises ``Week52ReadError`` instead of pretending there are no rows.
+    """
+    from db.models.level_book import StockLevelBook
+
+    db = _week52_session()
+    try:
         try:
             rows = (
                 db.query(StockLevelBook)
@@ -220,18 +242,12 @@ def load_week52_bulk() -> dict[str, Any]:
                 )
                 .all()
             )
-            return _week52_bulk_from_rows(rows)
-        finally:
-            db.close()
-    except Exception:
-        return {
-            "as_of": None,
-            "as_of_min": None,
-            "as_of_max": None,
-            "as_of_mixed": False,
-            "source_hash": None,
-            "rows": {},
-        }
+        except Exception as exc:
+            logger.warning("52W LevelBook bulk read failed: %s", exc)
+            raise Week52ReadError("52W LevelBook store unavailable") from exc
+        return _week52_bulk_from_rows(rows)
+    finally:
+        db.close()
 
 
 def _vwap_config(timeframe: str) -> Optional[dict[str, Any]]:
