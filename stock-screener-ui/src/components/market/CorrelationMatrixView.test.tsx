@@ -345,6 +345,14 @@ describe("CorrelationMatrixView", () => {
     const refresh = screen.getByTestId("correlation-refresh");
     expect(toolbar).toContainElement(refresh);
     expect(refresh).toHaveClass("shrink-0");
+    // Hover and keyboard focus must visibly change the control (state matrix).
+    expect(refresh).toHaveClass(
+      "hover:bg-fin-surface-alt",
+      "focus-visible:outline-none",
+      "focus-visible:ring-1",
+      "focus-visible:ring-fin-primary",
+    );
+    expect(refresh.className).not.toContain("hover:text-fin-text");
     expect(refresh.parentElement).toBe(toolbar.lastElementChild);
     expect(screen.getByTestId("correlation-updated")).toHaveTextContent("as of 28 Nov");
     expect(formatAsOfShort("2026-11-28T10:00:00+05:30")).toBe("28 Nov");

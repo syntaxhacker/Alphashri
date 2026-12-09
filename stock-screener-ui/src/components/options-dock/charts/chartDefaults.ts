@@ -1,5 +1,5 @@
 import { onCleanup } from "solid-js";
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 
 /**

@@ -128,6 +128,11 @@ function strip(props: StripProps = {}) {
 }
 
 describe("AnalyticsTabStrip", () => {
+  test("verdict chips fade at the narrow edge instead of ending mid-word", () => {
+    render(() => strip({ data: analytics(), context, selectedExpiry: "2026-11-23" }));
+    expect(screen.getByTestId("analytics-verdict-chips").className).toContain("mask-image");
+  });
+
   test("defaults to PAYOFF with a roving tabIndex", () => {
     render(() => strip());
     const payoff = screen.getByTestId("analytics-tab-payoff");

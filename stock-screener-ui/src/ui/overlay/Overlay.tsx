@@ -8,7 +8,7 @@ import { alpha } from "../alpha";
 
 type OverlayProps = UIOverlayProps;
 
-const DEFAULT_BG = alpha(palette.SCALE_DARK[9], 0.5);
+const DEFAULT_BG = alpha(palette.BG, 0.5);
 
 export function Overlay(props: OverlayProps) {
   // `dataTestid` is accepted for compatibility but is not part of UIOverlayProps.

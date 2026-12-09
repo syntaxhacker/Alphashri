@@ -5,7 +5,7 @@ import { buildIndexSeries, relativeStrengthSeries } from "../historyMath";
 import { EChart } from "../../../common/EChart";
 import { CHART_LINE, CHART_MUTED } from "./chartPalette";
 import { baseOption, categoryAxis, niceAxis, tooltipStyle, valueAxis } from "./core/chartBase";
-import { finite } from "./shared";
+import { escapeHtml, finite } from "./shared";
 
 const CHART_HEIGHT = 240;
 const START_INDEX = 100;
@@ -48,14 +48,6 @@ export interface RelativeStrengthModel {
 interface RelativeStrengthTooltipParam {
   axisValue?: string;
   value?: unknown;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function round(value: number, digits = 2): number {

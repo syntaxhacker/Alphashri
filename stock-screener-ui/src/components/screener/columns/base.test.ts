@@ -138,13 +138,15 @@ describe("base columns", () => {
 
   describe("recentReturn5dCol", () => {
     const fmt = recentReturn5dCol.format!;
+    // Direction is carried by the sign + tone; an emoji dot is colour-only
+    // meaning whose width varies by glyph, ragging the right-aligned column.
     it.each([
-      [8.5, "🚀 +8.5%", "success"],
-      [3.2, "🟢 +3.2%", "success"],
-      [-2.1, "🔴 -2.1%", "error"],
-      [0, "🔴 0.0%", "error"],
-      [5, "🟢 +5.0%", "success"],
-      [5.01, "🚀 +5.0%", "success"],
+      [8.5, "+8.5%", "success"],
+      [3.2, "+3.2%", "success"],
+      [-2.1, "-2.1%", "error"],
+      [0, "0.0%", ""],
+      [5, "+5.0%", "success"],
+      [5.01, "+5.0%", "success"],
     ])("return %s", (val, expVal, expTone) => {
       const cell = cellOf(() => fmt(val as any, {} as any));
       expect(cell.text).toBe(expVal);
@@ -158,7 +160,7 @@ describe("base columns", () => {
     it.each([
       [1.5, "+1.5%", "success"],
       [-3.2, "-3.2%", "error"],
-      [0, "0.0%", "error"],
+      [0, "0.0%", ""],
     ])("perf %s -> %s", (val, expVal, expTone) => {
       const cell = cellOf(() => fmt(val as any, {} as any));
       expect(cell.text).toBe(expVal);

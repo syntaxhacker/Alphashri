@@ -1,9 +1,8 @@
 import { createMemo, Show } from "solid-js";
-import { Badge, Box, Card, Text, Tooltip, typeSize } from "@/ui";
+import { Box, Card, Text, Tooltip, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
-import { QUALITY_INFO } from "@/config/patternCatalog";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
@@ -17,13 +16,18 @@ import {
   formatSignedPct1,
   hitChangePct,
   hitLastPrice,
+  hitMissingCandles,
+  isBaseHit,
   patternAgeLabel,
   patternAgeTooltip,
 } from "./patternFormat";
-import { changeTextTone, directionGlyph, qualityLabel as qualityLabelFor } from "./patternTone";
+import { changeTextTone, directionGlyph } from "./patternTone";
+import { QualityBadge } from "./QualityBadge";
+import { StatusBadge } from "./StatusBadge";
 import { triggerLevels } from "./triggerDistance";
 import { hasTag } from "./rowBadges";
 import { PatternMiniChart } from "./PatternMiniChart";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternCardProps {
   hit: PatternHitDTO;
@@ -36,14 +40,6 @@ export interface PatternCardProps {
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
-
-const STATUS_BADGE_COLOR: Record<string, string> = {
-  success: "success",
-  warning: "warning",
-  error: "error",
-  info: "info",
-  neutral: "default",
-};
 
 function Metric(props: { label: string; value: string; testId?: string }) {
   return (
@@ -73,30 +69,25 @@ export function PatternCard(props: PatternCardProps) {
   const changePct = createMemo(() => hitChangePct(hit()));
   const direction = createMemo(() => directionGlyph(hit().direction));
   const baseDays = createMemo(() => hit().base_days ?? 0);
-  const isConsolidation = createMemo(() => hit().pattern_id === "consolidation" || baseDays() > 0);
-  const missingCandles = () => (hit().candles ?? []).length === 0;
   const bounds = createMemo(() => {
-    if (!isConsolidation()) return null;
+    if (!isBaseHit(hit())) return null;
     const { upper, lower } = triggerLevels(hit());
     return { lo: lower, hi: upper };
   });
   const triggerDistance = createMemo(() => {
     const last = lastPrice();
-    if (!isConsolidation() || bounds()?.hi == null || last == null || last <= 0) return null;
+    if (!isBaseHit(hit()) || bounds()?.hi == null || last == null || last <= 0) return null;
     return ((last - bounds()!.hi!) / bounds()!.hi!) * 100;
   });
   const display = createMemo(() =>
     patternDisplayStatus({
       rawStatus: hit().status,
-      isBase: isConsolidation(),
+      isBase: isBaseHit(hit()),
       lastClose: hit().last_close ?? null,
       upper: bounds()?.hi ?? null,
       lower: bounds()?.lo ?? null,
     }),
   );
-  const qualityKey = createMemo(() => String(hit().quality ?? "").toLowerCase());
-  const qualityInfo = () => QUALITY_INFO[qualityKey() as keyof typeof QUALITY_INFO];
-  const quality = () => qualityLabelFor(qualityKey(), "—");
   const canShowMembers = () => Boolean(props.onShowMembers && hasIndexMembers(hit().symbol));
 
   return (
@@ -119,7 +110,9 @@ export function PatternCard(props: PatternCardProps) {
           : undefined
       }
       className={`flex min-w-0 flex-col overflow-hidden rounded-fin border bg-fin-surface transition-[border-color] duration-[120ms] ${
-        selected() ? "border-fin-primary" : missingCandles() ? "border-fin-negative" : "border-fin-border"
+        // A missing candle payload is routine, not a failure: keep the card
+        // border neutral and let the availability marker carry the state.
+        selected() ? "border-fin-primary" : "border-fin-border"
       } ${props.onClick ? "hover:border-fin-primary" : ""}`}
       style={{
         cursor: props.onClick ? "pointer" : "default",
@@ -167,35 +160,30 @@ export function PatternCard(props: PatternCardProps) {
                 >
                   {direction().glyph}
                 </Text>
-                <Text size="xs" c="dimmed" truncate style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  truncate
+                  title={hit().pattern_name}
+                  className="min-w-0"
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
+                >
                   {hit().pattern_name}
                 </Text>
               </Box>
-              <Tooltip label={qualityInfo()?.description ?? quality()} position="left" withArrow>
-                <Text
-                  data-testid={`patterns-quality-${qualityKey() || "unknown"}`}
-                  size="xs"
-                  c="dimmed"
-                  className="cursor-help shrink-0"
-                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
-                >
-                  {quality()}
-                </Text>
-              </Tooltip>
+              <QualityBadge quality={hit().quality} variant="plain" />
             </Box>
           </Box>
           <Box className="flex shrink-0 flex-col items-end gap-1">
-            <Tooltip label={display().tooltip} withArrow position="top">
-              <Badge
-                data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
-                size="xs"
-                variant="light"
-                color={STATUS_BADGE_COLOR[display().tone]}
-                style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-              >
-                {display().label}
-              </Badge>
-            </Tooltip>
+            <StatusBadge
+              status={hit().status}
+              display={display()}
+              size="xs"
+              uppercase
+              tooltip={display().tooltip}
+              style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
+              data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
+            />
             <Tooltip label={patternAgeTooltip(hit())} withArrow position="top">
               <Text
                 data-testid={`patterns-card-age-${hit().symbol}`}
@@ -244,22 +232,11 @@ export function PatternCard(props: PatternCardProps) {
               {`${formatSignedPct1(triggerDistance()!)} to trigger`}
             </Text>
           </Show>
-          <Show when={missingCandles()}>
-            <Tooltip
-              label="Chart data failed to load (rate limit or fetch error) — pattern levels only. Refresh or force-rescan to retry."
-              withArrow
-              position="top"
-            >
-              <Badge
-                color="error"
-                size="xs"
-                variant="light"
-                data-testid={`patterns-card-no-data-${hit().symbol}`}
-                style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-              >
-                No chart
-              </Badge>
-            </Tooltip>
+          <Show when={hitMissingCandles(hit())}>
+            <ChartDataBadge
+              symbol={hit().symbol}
+              data-testid={`patterns-card-no-data-${hit().symbol}`}
+            />
           </Show>
         </Box>
 
@@ -288,7 +265,7 @@ export function PatternCard(props: PatternCardProps) {
           </Box>
         </Box>
 
-        <Show when={isConsolidation() && bounds()}>
+        <Show when={isBaseHit(hit()) && bounds()}>
           <Box className="flex h-5 min-w-0 items-center gap-2 px-1.5">
             <Box
               data-testid={`patterns-card-range-${hit().symbol}`}
@@ -379,7 +356,7 @@ export function PatternCard(props: PatternCardProps) {
             testId={`patterns-card-pos-${hit().symbol}`}
             // range_pos only exists for consolidation boxes; legacy/reversal
             // rows store 0.0 and must not read as "at the bottom of a base".
-            value={isConsolidation() ? formatRangePos(hit().range_pos) : "—"}
+            value={isBaseHit(hit()) ? formatRangePos(hit().range_pos) : "—"}
           />
           <Show when={canShowMembers()}>
             <Box className="flex shrink-0 items-center pr-1.5">

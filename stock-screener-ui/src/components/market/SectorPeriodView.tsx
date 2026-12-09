@@ -15,7 +15,7 @@ import { compositeOver } from "@/utils/contrast";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { formatSignedPct } from "./vis/visScale";
+import { formatSignedPct, medianFinite, vizPnlIndex } from "./vis/visScale";
 
 const NEUTRAL_STOP = 4;
 const EXTENT_FLOOR = 0.5;
@@ -54,14 +54,6 @@ export interface SectorPeriodRow {
 
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
-
-/** Median of the finite readings only; a missing quote is not a zero. */
-export function medianFinite(values: readonly (number | null | undefined)[]): number | null {
-  const sorted = (values ?? []).filter(finite).sort((a, b) => a - b);
-  if (sorted.length === 0) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
-}
 
 export function computeSectorPeriods(rows: readonly MarketRow[] | null | undefined): SectorPeriodRow[] {
   const groups = new Map<string, MarketRow[]>();
@@ -123,8 +115,7 @@ export function sectorPeriodColor(median: number | null, extent: number): string
   const span = finite(extent) && extent > 0 ? extent : EXTENT_FLOOR;
   const magnitude = Math.sqrt(Math.min(Math.abs(median) / span, 1));
   const t = Math.sign(median) * magnitude;
-  const raw = Math.round(((t + 1) / 2) * (VIZ_SCALE_PNL.length - 1));
-  const index = Math.max(0, Math.min(VIZ_SCALE_PNL.length - 1, raw));
+  const index = vizPnlIndex(t);
   const alpha = SECTOR_PERIOD_ALPHA_MIN + (SECTOR_PERIOD_ALPHA_MAX - SECTOR_PERIOD_ALPHA_MIN) * magnitude;
   return compositeOver(VIZ_SCALE_PNL[index]!, VIZ_PANEL, alpha);
 }

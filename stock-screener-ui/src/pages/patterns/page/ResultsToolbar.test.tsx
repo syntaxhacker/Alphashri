@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "@solidjs/testing-library";
 import type { PatternFilters } from "@/types/chartPatterns";
 
 vi.mock("@/ui", async () => {
@@ -107,5 +107,59 @@ describe("ResultsToolbar narrow layout", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  test("groups the phone toolbar into three multi-control rows", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      render(() => <ResultsToolbar {...props()} />);
+
+      const scope = screen.getByTestId("patterns-toolbar-row-scope");
+      expect(within(scope).getByTestId("symbol-filter")).toBeInTheDocument();
+      expect(within(scope).getByTestId("patterns-overflow")).toBeInTheDocument();
+      expect(within(scope).queryByTestId("patterns-open-filters")).toBeNull();
+
+      const scan = screen.getByTestId("patterns-results-toolbar");
+      expect(within(scan).getByTestId("timeframe-select")).toBeInTheDocument();
+      expect(within(scan).getByTestId("lookback-select")).toBeInTheDocument();
+      expect(within(scan).getByTestId("replay-scan-control")).toBeInTheDocument();
+
+      const results = screen.getByTestId("patterns-results-view-toolbar");
+      expect(within(results).getByTestId("results-search")).toBeInTheDocument();
+      expect(within(results).getByTestId("patterns-view-toggle")).toBeInTheDocument();
+      expect(within(results).getByTestId("patterns-open-filters")).toBeInTheDocument();
+
+      // No row is allowed to strand a single control on its own line.
+      for (const row of [scope, scan, results]) {
+        expect(row.children.length).toBeGreaterThanOrEqual(2);
+      }
+      // The symbol search owns the free space instead of a fixed 116px cell,
+      // so its placeholder is not clipped to "Search sym".
+      expect((scope.firstElementChild as HTMLElement).className).toContain("flex-1");
+      expect((scope.firstElementChild as HTMLElement).className).toContain("min-w-0");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("overflow menu target carries the accessible name for its fallback trigger button", () => {
+    render(() => <ResultsToolbar {...props()} />);
+    // In the real UI, MenuTarget wraps the icon in a fallback <button> when it
+    // cannot adopt the ActionIcon child; that wrapper must not be nameless.
+    // The @/ui mock swaps MenuTarget for a div and drops aria-label, so pin
+    // the forwarded target identity here and the trigger's name; the real
+    // fallback button's name is verified by the AX re-probe.
+    expect(screen.getByTestId("patterns-overflow-target")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "More actions" })).toHaveLength(1);
+    // The trigger must be a bare native <button> (MenuTarget enriches it
+    // deterministically); an ActionIcon component child is what made the
+    // live DOM fall back to a second wrapper button around it.
+    const trigger = screen.getByTestId("patterns-overflow");
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger.className).toContain("w-[30px]");
   });
 });

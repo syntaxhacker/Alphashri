@@ -157,8 +157,10 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
     const legend = screen.getByTestId("market-map-legend");
     expect(legend.className).toContain("flex-wrap");
-    // Status-bar slot contract (§8.3): fixed 24px row, no band growth.
-    expect(legend).toHaveClass("h-6");
+    // One line at wide widths (24px floor in the status slot), but the band
+    // may grow at narrow widths instead of clipping the wrapped notes.
+    expect(legend).toHaveClass("min-h-6");
+    expect(legend).not.toHaveClass("h-6", "overflow-hidden");
     expect(legend.className.split(/\s+/)).not.toContain("min-h-8");
     expect(legend.getAttribute("title")).toContain("size: Day Change");
     const sizeNote = screen.getByTestId("market-map-size-note");

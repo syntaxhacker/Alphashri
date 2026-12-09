@@ -1,8 +1,9 @@
 import type { JSX } from "solid-js";
-import { Alert, Box, Button } from "@/ui";
+import { Box, Button } from "@/ui";
 import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
 import type { PatternsPageModel } from "./usePatternsPage";
+import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
 import { ResultsPlaceholder, type ResultsPlaceholderModel } from "./ResultsPlaceholder";
 
 export type ResultsSurfaceModel = ResultsPlaceholderModel &
@@ -48,16 +49,10 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
         />
       ) : null}
 
-      {m.error() && m.hasRows() ? (
-        <Alert color="error" data-testid="patterns-error">
-          {m.error()}
-        </Alert>
-      ) : null}
+      {m.error() && m.hasRows() ? <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" /> : null}
 
       {m.view() === "matrix" && m.matrixError() ? (
-        <Alert color="error" data-testid="patterns-matrix-error">
-          {m.matrixError()}
-        </Alert>
+        <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
       ) : null}
 
       {m.error() && !m.hasRows() ? (
@@ -68,9 +63,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
           data-testid="patterns-error-state"
           className="flex flex-col items-center justify-center gap-2"
         >
-          <Alert color="error" data-testid="patterns-error">
-            {m.error()}
-          </Alert>
+          <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
           <Button
             size="xs"
             variant="filled"

@@ -1,8 +1,9 @@
 import { createMemo, createSignal, splitProps } from "solid-js";
 import { cn } from "../cn";
-import { typeSize, type TypeRole } from "../typography";
+import { typeSize } from "../typography";
 import { stripLegacyInputProps } from "./legacyProps";
 import { createFieldA11y } from "./fieldError";
+import { fieldBox } from "./fieldScale";
 import type { UINumberInputProps } from "../types";
 
 /**
@@ -18,27 +19,9 @@ export function coerceNumberInput(raw: string): number | string {
   return Number.isNaN(num) ? raw : num;
 }
 
-type FieldBox = { h: number; fontRole: TypeRole; padY: number; padX: number };
-
 /** Same in-border section gutter as TextInput; steppers get their own column. */
 const SECTION_GUTTER = 32;
 const STEPPER_GUTTER = 24;
-
-/**
- * Shared with TextInput/PasswordInput: one look for the whole text family.
- * `md` is the default step so a number field matches a Select in the same row.
- */
-const FIELD_BOX: Record<string, FieldBox> = {
-  xs: { h: 24, fontRole: "micro", padY: 4, padX: 8 },
-  sm: { h: 30, fontRole: "body", padY: 7, padX: 10 },
-  md: { h: 34, fontRole: "body", padY: 9, padX: 10 },
-  lg: { h: 38, fontRole: "label", padY: 11, padX: 12 },
-  xl: { h: 42, fontRole: "title", padY: 13, padX: 12 },
-};
-
-function boxOf(size?: string | number | undefined): FieldBox {
-  return FIELD_BOX[String(size)] ?? FIELD_BOX.md;
-}
 
 /** Repeating decimals (0.1 + 0.2) must not reach a money field as 0.30000000000000004. */
 function roundTo(value: number, scale?: number): number {
@@ -101,6 +84,8 @@ export function NumberInput(props: UINumberInputProps) {
     "onBlur",
     "onFocus",
     "onKeyDown",
+    "onMouseEnter",
+    "onMouseLeave",
   ]);
 
   const field = createFieldA11y({
@@ -111,6 +96,7 @@ export function NumberInput(props: UINumberInputProps) {
   });
   const resolvedId = field.controlId;
   const [focused, setFocused] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
   const explicitWidth = createMemo(() =>
     known.w != null ? (typeof known.w === "number" ? `${known.w}px` : known.w) : undefined,
   );
@@ -162,7 +148,7 @@ export function NumberInput(props: UINumberInputProps) {
 
   /** Adornments live inside the border, so the value needs a matching inset. */
   const sectionStyle = (at: "left" | "right"): Record<string, string> => {
-    const box = boxOf(known.size);
+    const box = fieldBox(known.size);
     return {
       top: "1px",
       bottom: "1px",
@@ -176,12 +162,14 @@ export function NumberInput(props: UINumberInputProps) {
   };
 
   const inputStyle = createMemo<Record<string, string>>(() => {
-    const box = boxOf(known.size);
+    const box = fieldBox(known.size);
     const border = isError()
       ? "var(--color-fin-negative)"
       : focused()
         ? "var(--color-fin-primary)"
-        : "var(--color-fin-border)";
+        : hovered() && !known.disabled
+          ? "var(--color-fin-border-strong)"
+          : "var(--color-fin-border-control)";
     const padLeft = box.padX + (hasLeading() ? SECTION_GUTTER : 0);
     const padRight =
       box.padX + (showSteppers() ? STEPPER_GUTTER : 0) + (hasTrailing() ? SECTION_GUTTER : 0);
@@ -223,7 +211,7 @@ export function NumberInput(props: UINumberInputProps) {
     "border-radius": "3px",
     "border-width": "1px",
     "border-style": "solid",
-    "border-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-border)",
+    "border-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-border-control)",
     "background-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-bg)",
     color: "var(--color-fin-text)",
     "font-size": `${typeSize("micro")}px`,
@@ -287,6 +275,14 @@ export function NumberInput(props: UINumberInputProps) {
               if (committed !== undefined) known.onChange?.(committed);
               known.onBlur?.(e);
             }}
+            onMouseEnter={(e) => {
+              setHovered(true);
+              known.onMouseEnter?.(e);
+            }}
+            onMouseLeave={(e) => {
+              setHovered(false);
+              known.onMouseLeave?.(e);
+            }}
             onKeyDown={(e) => known.onKeyDown?.(e)}
             placeholder={known.placeholder}
             name={known.name}
@@ -306,6 +302,7 @@ export function NumberInput(props: UINumberInputProps) {
             data-testid={inputTestId}
             {...(forwarded as Record<string, unknown>)}
             aria-invalid={isError()}
+            aria-errormessage={isError() && field.hasMessage() ? field.messageId : undefined}
             aria-describedby={field.describedBy()}
           />
           {showSteppers() && (
@@ -322,7 +319,7 @@ export function NumberInput(props: UINumberInputProps) {
                 data-part="number-stepper-up"
                 disabled={known.disabled}
                 onClick={() => stepBy(1)}
-                className="flex flex-1 items-center justify-center"
+                className="flex flex-1 items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
                 style={stepperStyle()}
               >
                 +
@@ -334,7 +331,7 @@ export function NumberInput(props: UINumberInputProps) {
                 data-part="number-stepper-down"
                 disabled={known.disabled}
                 onClick={() => stepBy(-1)}
-                className="flex flex-1 items-center justify-center"
+                className="flex flex-1 items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
                 style={stepperStyle()}
               >
                 −
@@ -357,6 +354,7 @@ export function NumberInput(props: UINumberInputProps) {
           className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}
           {...(isError() ? (known.errorProps as Record<string, unknown> | undefined) : undefined)}
           id={field.messageId}
+          aria-live="polite"
         >
           {helperText()}
         </span>

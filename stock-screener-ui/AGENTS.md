@@ -77,7 +77,7 @@ Everything below in this file describes the work; it does not grant the main age
 1. Branch from the latest `develop`; never commit on `develop`/`main`.
 2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
 3. `git push -u origin <branch>`, then `gh pr create --base develop`. The body lists areas changed, behaviour changes (auth, migrations), verification commands/counts, and a test plan.
-4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **662-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **8,987-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
+4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **1,153-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **11,233-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
 5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** and **390×844** screenshots for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
 6. Merge with `gh pr merge <n> --merge` (preserves commit messages/measurements; do not squash a multi-commit bundle unless the user asks). Never `--admin`/bypass.
 7. `git switch develop && git pull --ff-only`; verify the merge commit and that the key files/fields actually landed.
@@ -195,6 +195,7 @@ Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by 
 ## UI Revamp Rules (MANDATORY — read before touching any tab/page)
 Full rules: [UI_RULES.md](./UI_RULES.md). Checklist to tick for every revamp: [UI_CHECKLIST.md](./UI_CHECKLIST.md).
 Judgement rules for any screen: [docs/UX_PRINCIPLES.md](./docs/UX_PRINCIPLES.md) — in-flow over overlay, one surface per concept, no dead ends, keyboard parity, measure before claiming.
+**Design target — desktop only (user standing instruction, 2026-12-09): laptop and monitor widths are the design/verification target. Mobile layouts and 390px captures are NOT required for the visual A+ gate or PR evidence going forward; existing mobile code and frames stay as-is (do not break them gratuitously, but spend no verification or polish effort on 390). Where this file or the gate docs (`UI_RULES.md` §7, `docs/SCREENSHOT_EVIDENCE.md`) mandate 1600+390 pairs, read that as desktop-evidence-required with 390 legacy/optional until those docs are rewritten.**
 1. **`@/ui` is local semantic HTML + Tailwind.** Mantine-only props (`styles`) are dropped. Never pass `styles={{...}}` (guard test fails). Inputs honor `w`/`h`; when `w` is set the input stops being full-width.
 2. **Inputs default to `fullWidth`.** In a row, give each an explicit `w={n}` or wrap it in a flex cell (`<Box className="flex-1 min-w-0">` + `style={{ width: "100%" }}`). Accidental full-width selects are a bug.
 3. **Control rows use `<ToolbarRow>`** (from `@/ui`) — it forces `align-items:center` + explicit gap. `Group` defaults to `align-items: stretch`; if used for controls, pass `align="center"`.
@@ -613,7 +614,7 @@ bun test -- --run src/state/correlation.test.ts         # state tests only
 bun test -- --run src/components/screener/CorrelationMatrix.test.tsx  # single file
 source .venv/bin/activate && python -m pytest tests/test_correlation.py -v  # backend
 ```
-**Do NOT run the full suite locally** (~8,987 backend in the full exclusion sweep / ~6,500 frontend
+**Do NOT run the full suite locally** (~11,233 backend in the full exclusion sweep / ~6,500 frontend
 cases, 8 cores, >15 min backend). It starves the API/tape writer during market hours and the
 feedback is too slow to be useful — which is how tests stop being run at all. Local = the touched
 files only (or `npx vitest run --changed`). The full pass belongs to CI (Python 6 shards × 4
@@ -681,12 +682,12 @@ If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; 
 - **Next check: 2026-12-05**
 - Short index + measurement methodology: [docs/PERFORMANCE.md](./docs/PERFORMANCE.md). Machine-readable budgets: [`perf/budgets.json`](./perf/budgets.json) (test/wall budgets), [`perf/api_budgets.json`](./perf/api_budgets.json) (API latency budgets) and [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json) (interactive chart/UI, initial targets). Detail docs: [docs/TESTING_SPEED.md](./docs/TESTING_SPEED.md), [docs/API_LATENCY.md](./docs/API_LATENCY.md), [docs/CHART_PERFORMANCE.md](./docs/CHART_PERFORMANCE.md), [`scripts/test/run_changed.py`](./scripts/test/run_changed.py).
 
-  **Denominators (do not mix):** **~9,237** node ids collected with no marker filter → **8,987** after the full exclusion marker (`-m "not (slow or … or postgres)"`, push/nightly sweep) → **662** in the PR fast tier (`-m "unit and not slow"`). The 662-test tier is the PR gate; the 8,987 sweep is a push/nightly debt alarm.
+  **Denominators (do not mix):** **~11,546** node ids collected with no marker filter → **11,233** after the full exclusion marker (`-m "not (slow or … or postgres)"`, push/nightly sweep) → **1,153** in the PR fast tier (`-m "unit and not slow"`). The 1,153-test tier is the PR gate; the 11,233 sweep is a push/nightly debt alarm. (Counts measured locally on 2026-12-08; CI can differ by a few module-level skips.)
 
 | Surface | Budget |
 |---|---|
-| Backend PR fast tier (662 tests, `-m "unit and not slow"`, 6 shards × `-n 4`) | **< 5 min** wall per shard |
-| Backend full exclusion sweep (8,987 tests, push / nightly) | **< 20 min** wall per shard |
+| Backend PR fast tier (1,153 tests, `-m "unit and not slow"`, 6 shards × `-n 4`) | **< 5 min** wall per shard |
+| Backend full exclusion sweep (11,233 tests, push / nightly) | **< 20 min** wall per shard |
 | Backend per-test fixture setup | **p95 < 50 ms** |
 | Backend test collection (`pytest --collect-only -q`) | **< 30 s** |
 | Frontend changed-only (`vitest run --changed`) | **< 2 min** |
@@ -698,7 +699,7 @@ If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; 
 
 Any change to chart/canvas rendering, indicators, overlays, S/R zones, timeframe handling, pattern-chart data mapping, or data-dense UI must follow [`docs/CHART_PERFORMANCE.md`](./docs/CHART_PERFORMANCE.md) and the machine-readable initial targets in [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json). Before a chart PR is called done, run `bun run perf:chart:fixtures` (refresh real POWERGRID.NS fixtures), `bun run perf:chart:matrix` (11 TFs × 1600/390 functional matrix), and `bun run perf:chart`; put the measured **median/p95 numbers** and the verdict in the PR/evidence, never "looks fast". Budgets are initial targets pending baseline: a miss is an optimization task and re-measure, not a doc edit. Required exception format is in the chart doc.
 
-The fast tier is the PR gate because the full suite carries a known **~230-failure debt** and is **not a gate until green**; the 8,987-test sweep is a debt alarm on push/nightly, not a branch blocker.
+The fast tier is the PR gate because the full suite carries a known **~230-failure debt** and is **not a gate until green**; the 11,233-test sweep is a debt alarm on push/nightly, not a branch blocker.
 
 **If a budget is not met, do not lower it silently.** Optimize the code/test, mark the slow test (correct marker/category), or record an explicit exception with **owner + date** in the relevant budget file — `perf/budgets.json` for wall/test budgets, `perf/api_budgets.json` for API latency (API budget changes must also update the contract test; see [docs/API_LATENCY.md](./docs/API_LATENCY.md)). Update **last-checked** and **next-check** on every review, even when no number changed.
 
@@ -752,7 +753,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
 - One owner per file set; list new files explicitly. Docs and rules are a separate lane.
-- Run **one subagent at a time** until the user changes the limit; queue the next lane and never let two owners touch one file.
+- Run **at least 3 subagents in parallel** (up to 6) until the user changes the limit; refill the pool as lanes report and never let two owners touch one file.
 - Reserve one integration lane for cross-file wiring (API type → UI prop → tests). Product defects go back to the owning lane; the main agent merges and verifies, and is the sole git actor.
 - Remove agent artifacts (`*.log`, `tsc-*.txt`, `run-*.txt`) from the repo root before the first commit.
 - Do not commit lane-by-lane before A+ on UI work; one coherent commit/PR after the integrated gates and regrade.
@@ -800,7 +801,7 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode/tinsel-alpha-free` (Tinsel Alpha Free, the current session model).** Every subagent call MUST pass `model: "opencode/tinsel-alpha-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model (beyond the mandated `opencode/tinsel-alpha-free`) without explicit approval. **Run at most 1 subagent at a time** until the user changes the limit. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run at least 3 subagents per task** (current user limit; up to 6 allowed, and keep the pool full until the task is done). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
@@ -822,9 +823,9 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 2. **Keep a live lane list.** At the start of every turn, read the ledger and state the list:
    `DONE / RUNNING / BLOCKED` per lane, with the exact files or metric owned. Never re-dispatch a
    lane that is already running, and never let two lanes own the same file set.
-3. **Dispatch one lane at a time.** One agent, one file set, one measurable outcome. The current
-   user limit is **1 active subagent**; queue the next lane until the running one reports. Never let
-   two owners touch one file. Pass the model explicitly (`model: "opencode/tinsel-alpha-free"`). Give
+3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. The current
+   user limit is **at least 3 active subagents (up to 6)**; keep the pool full and refill as each one
+   reports. Never let two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
    working on non-overlapping review, gates or evidence only after the lane is quiet.

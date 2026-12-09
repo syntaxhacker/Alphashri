@@ -284,6 +284,54 @@ describe("OptionPositionsPanel", () => {
     expect(screen.queryByText("MARK")).toBeNull();
   });
 
+  it("keeps server order with checklist alignment and non-sortable headers", async () => {
+    fetchMock.mockResolvedValueOnce([
+      position(1, { totalPnl: -50 }),
+      position(2, { totalPnl: 75 }),
+    ]);
+    renderPanel();
+
+    const first = await screen.findByTestId("option-positions-row-1");
+    const table = screen.getByTestId("option-positions-table");
+    const headers = within(table).getAllByRole("columnheader");
+
+    // TABLE_CHECKLIST: text left, badge columns center, numbers right —
+    // explicit meta.align, mirrored on the header and the cell wrapper.
+    const headerAlign = Object.fromEntries(
+      headers.map((header) => [header.textContent?.trim(), header.style.textAlign]),
+    );
+    expect(headerAlign).toMatchObject({
+      "UNDERLYING / EXPIRY": "left",
+      BOOK: "center",
+      STATUS: "center",
+      LEGS: "left",
+      "NET PREM": "right",
+      MARK: "right",
+      "P&L": "right",
+      DTE: "right",
+    });
+    const cellClasses = [...first.querySelectorAll("td")].map((cell) => cell.className);
+    expect(cellClasses[0]).toContain("text-left");
+    expect(cellClasses[1]).toContain("text-center");
+    expect(cellClasses[2]).toContain("text-center");
+    expect(cellClasses[3]).toContain("text-left");
+    expect(cellClasses[4]).toContain("text-right");
+    expect(cellClasses[6]).toContain("text-right");
+
+    // A positions book stays in server order: headers are labels, not sort
+    // controls (sibling positions panels pass enableSorting={false}).
+    for (const header of headers) {
+      expect(header).not.toHaveAttribute("aria-sort");
+      expect(header).not.toHaveAttribute("tabindex");
+    }
+    const pnlHeader = headers.find((header) => header.textContent?.trim() === "P&L");
+    fireEvent.click(pnlHeader!);
+    const rowIds = [...table.querySelectorAll('[data-testid^="option-positions-row-"]')].map(
+      (row) => row.getAttribute("data-testid"),
+    );
+    expect(rowIds).toEqual(["option-positions-row-1", "option-positions-row-2"]);
+  });
+
   it("opens the add-leg dialog for the selected position", async () => {
     fetchMock.mockResolvedValueOnce([position(1)]);
     renderPanel();

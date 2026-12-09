@@ -21,9 +21,23 @@ export function InlineLoader(props: InlineLoaderProps) {
   const size = () => props.size ?? "sm";
   const showSpinner = () => props.showSpinner ?? true;
   return (
-    <Group justify="center" direction="column" gap="xs" py="xl" data-testid={testId()} className={props.className}>
+    <Group
+      justify="center"
+      direction="column"
+      gap="sm"
+      py="xl"
+      role="status"
+      aria-live="polite"
+      data-testid={testId()}
+      className={props.className}
+    >
       {showSpinner() && <Loader size={size()} />}
-      {props.children || (props.message && <Text size="xs" c="dimmed">{props.message}</Text>)}
+      {props.children ||
+        (props.message && (
+          <Text size="xs" c="dimmed" className="text-ui-micro text-center">
+            {props.message}
+          </Text>
+        ))}
     </Group>
   );
 }
@@ -142,7 +156,11 @@ export function EmptyState(props: EmptyStateProps) {
       data-empty-layout={row() ? "row" : "stack"}
       class={cn(
         "flex min-w-0 font-mono",
-        row() ? "items-start gap-1.5 px-1" : "flex-col items-center justify-center gap-1 px-2 py-2 text-center",
+        // One rhythm for both layouts: 8pt between glyph and copy, 8pt between
+        // the copy rows. A row band stays a single line; a stack centres.
+        row()
+          ? "items-center gap-2 px-1 py-0.5 text-left"
+          : "flex-col items-center justify-center gap-2 px-3 py-3 text-center",
         props.className,
       )}
       style={{ display: "flex", "min-width": 0 }}
@@ -157,8 +175,7 @@ export function EmptyState(props: EmptyStateProps) {
           width: row() ? "18px" : "32px",
           height: row() ? "18px" : "32px",
           "flex-shrink": 0,
-          "margin-top": row() ? "1px" : undefined,
-          "border-radius": "2px",
+          "border-radius": "4px",
           // A tint + hairline rail, never text on a saturated fill.
           border: `1px solid ${palette.alpha(ink(), 0.4)}`,
           "background-color": palette.alpha(ink(), 0.12),
@@ -169,14 +186,14 @@ export function EmptyState(props: EmptyStateProps) {
       </Box>
       <div
         class={cn(
-          "flex flex-wrap min-w-0",
-          row() ? "items-baseline gap-x-1.5 gap-y-0.5" : "flex-col items-center gap-1",
+          "flex min-w-0",
+          row() ? "flex-wrap items-center gap-x-2 gap-y-0.5" : "flex-col items-center gap-1.5",
         )}
         style={{
           display: "flex",
           "min-width": 0,
-          "align-items": row() ? "baseline" : "center",
-          gap: row() ? "6px 6px" : "4px",
+          "align-items": "center",
+          gap: row() ? "8px" : "6px",
           "flex": row() ? "1 1 auto" : "0 0 auto",
           "flex-wrap": "wrap",
         }}
@@ -189,7 +206,7 @@ export function EmptyState(props: EmptyStateProps) {
             "font-size": `${typeSize("micro")}px`,
             "line-height": "1.25",
             color: palette.TEXT,
-            "white-space": "nowrap",
+            "white-space": row() ? "nowrap" : "normal",
           }}
         >
           {title()}
@@ -222,14 +239,14 @@ export function EmptyState(props: EmptyStateProps) {
               "font-size": `${typeSize("micro")}px`,
               "line-height": "1.35",
               color: palette.TEXT_MUTED,
-              "white-space": "nowrap",
+              "white-space": row() ? "nowrap" : "normal",
             }}
           >
             {props.hint}
           </Text>
         </Show>
         <Show when={props.action}>
-          <div class="shrink-0" style={{ display: "flex", "align-items": "center", gap: "4px" }}>
+          <div class="shrink-0" style={{ display: "flex", "align-items": "center", gap: "6px" }}>
             {props.action}
           </div>
         </Show>
@@ -261,7 +278,9 @@ export function ErrorAlert(props: ErrorAlertProps) {
       withCloseButton={!!props.onClose}
       onClose={props.onClose}
       data-testid={testId()}
-      className={cn("mb-4", props.className)}
+      // Callers that bring their own className own the margin too; the default
+      // block spacing only applies when none was supplied (e.g. a table cell).
+      className={cn(props.className ?? "mb-4")}
     >
       {/* Narrow rails stack the message and a full-width Retry; wide alerts keep
           one compact row with the action pushed to the trailing edge. */}

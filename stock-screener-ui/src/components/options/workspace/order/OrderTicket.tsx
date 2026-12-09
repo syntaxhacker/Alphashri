@@ -171,6 +171,11 @@ export function OrderTicket(props: OrderTicketProps) {
 
   /** Mirrors the submit guard so an invalid ticket cannot be fired at all. */
   const requestProblems = createMemo(() => validateOrderRequest(makeRequest()));
+  const blocked = createMemo(() => submitting() || !props.onSubmit || requestProblems().length > 0);
+  /** The reason a submit is inert, announced with the button itself. */
+  const blockedHintId = createMemo(() =>
+    legs().length === 0 ? "order-ticket-empty-message" : requestProblems().length > 0 ? "order-blocked-hint" : undefined,
+  );
 
   const submit = async () => {
     if (submitting()) return;
@@ -255,7 +260,7 @@ export function OrderTicket(props: OrderTicketProps) {
         <Show
           when={legs().length > 0}
           fallback={
-            <WorkspaceState kind="empty" message="No legs — build a strategy first." data-testid="order-ticket-empty" />
+            <WorkspaceState kind="empty" message="No legs — build a strategy first." id="order-ticket-empty-message" data-testid="order-ticket-empty" />
           }
         >
           <Box className="flex min-w-0 flex-col" data-testid="order-ticket-legs">
@@ -324,17 +329,18 @@ export function OrderTicket(props: OrderTicketProps) {
         </Show>
 
         <Show when={requestProblems().length > 0 && legs().length > 0 && !error()}>
-          <Text component="span" size="xs" c={OPTIONS_MUTED} data-testid="order-blocked-hint" className="break-words">
+          <Text component="span" size="xs" c={OPTIONS_MUTED} id="order-blocked-hint" data-testid="order-blocked-hint" className="break-words">
             Not submittable — {requestProblems().join(" · ")}
           </Text>
         </Show>
 
         <Button
           size="sm"
-          variant="filled"
+          variant={blocked() ? "outline" : "filled"}
           fullWidth
           loading={submitting()}
-          disabled={submitting() || !props.onSubmit || requestProblems().length > 0}
+          disabled={blocked()}
+          aria-describedby={blockedHintId()}
           onClick={() => void submit()}
           data-testid="order-submit"
         >

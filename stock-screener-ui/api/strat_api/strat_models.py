@@ -1,9 +1,11 @@
 from typing import Optional, List
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 class StrategyCreate(BaseModel):
     """Model for creating a new strategy variation."""
+
+    model_config = ConfigDict(populate_by_name=True)
     name: str
     strategy_type: str
     parent_id: Optional[int] = None
@@ -40,7 +42,14 @@ class StrategyCreate(BaseModel):
     enable_filters: Optional[bool] = None
     # Blind 52W parameters
     near_high_threshold_pct: Optional[float] = None
-    min_days_since_52w_high: Optional[int] = None
+    # Trading bars since the 52W high. The legacy "days" key is accepted as an
+    # alias for payloads persisted before the rename; canonical wins.
+    min_bars_since_52w_high: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "min_bars_since_52w_high", "min_days_since_52w_high"
+        ),
+    )
     # S/R Breakout parameters
     pivot_type: Optional[str] = None
     breakout_buffer_pct: Optional[float] = None
@@ -55,6 +64,8 @@ class StrategyCreate(BaseModel):
 
 class StrategyUpdate(BaseModel):
     """Model for updating a strategy."""
+
+    model_config = ConfigDict(populate_by_name=True)
     name: Optional[str] = None
     description: Optional[str] = None
     is_active: Optional[bool] = None
@@ -89,7 +100,13 @@ class StrategyUpdate(BaseModel):
     enable_filters: Optional[bool] = None
     # Blind 52W parameters
     near_high_threshold_pct: Optional[float] = None
-    min_days_since_52w_high: Optional[int] = None
+    # Trading bars since the 52W high; legacy "days" key accepted as alias.
+    min_bars_since_52w_high: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "min_bars_since_52w_high", "min_days_since_52w_high"
+        ),
+    )
     # S/R Breakout parameters
     pivot_type: Optional[str] = None
     breakout_buffer_pct: Optional[float] = None

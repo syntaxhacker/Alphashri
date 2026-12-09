@@ -11,8 +11,12 @@ class Blind52WSignalGenerator(Base52WSignalGenerator):
 
     def __init__(self, config: dict):
         self.near_high_threshold_pct = float(config.get("near_high_threshold_pct", 3.0))
-        # Config key keeps its historical name; the value is trading bars.
-        self.min_bars_since_52w_high = int(config.get("min_days_since_52w_high", 20))
+        # Canonical key is min_bars_since_52w_high; the legacy "days" key is
+        # accepted for configs persisted before the rename (same bar count).
+        min_bars = config.get("min_bars_since_52w_high")
+        self.min_bars_since_52w_high = int(
+            min_bars if min_bars is not None else config.get("min_days_since_52w_high", 20)
+        )
         self.max_holding_days = int(config.get("max_holding_days", 30))
         self.sl_pct = float(config.get("sl_pct", 5.0))
         self.min_avg_volume = float(config.get("min_avg_volume", 50000))

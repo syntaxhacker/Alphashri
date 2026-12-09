@@ -66,9 +66,12 @@ for (const [width, height] of [
     }
 
     await waitForSettled(page, TABLE_ROWS);
+    // Viewport-true only: `fullPage` expands to the overflowing content
+    // (2000px wide, full scroll height), which hides exactly the overflow
+    // the 1600×1000 / 390×844 evidence contract exists to catch.
     await page.screenshot({
       path: `${process.env.SCREENER_EVIDENCE_DIR ?? "docs/screenshots/app"}/screener-${width}.png`,
-      fullPage: true,
+      fullPage: false,
     });
   });
 }

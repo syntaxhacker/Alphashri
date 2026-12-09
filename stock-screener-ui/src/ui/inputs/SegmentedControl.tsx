@@ -10,6 +10,7 @@ import {
 } from "solid-js";
 import { cn } from "../cn";
 import { alpha, SURFACE } from "../palette";
+import { FOCUS_RING_INSET, selectedState } from "../selection";
 import { typeSize, type TypeRole } from "../typography";
 import type { UISegmentedControlProps } from "../types";
 import { IconChevronLeft, IconChevronRight } from "@/components/common/Icons";
@@ -235,7 +236,7 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     "border-radius": `${TRACK_RADIUS}px`,
     "border-width": "1px",
     "border-style": "solid",
-    "border-color": "var(--color-fin-border)",
+    "border-color": "var(--color-fin-border-control)",
     "background-color": "var(--color-fin-surface)",
     padding: `${TRACK_PAD}px`,
     ...(known.scrollable
@@ -272,6 +273,37 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     ),
   );
 
+  /** Roving tab stop: the selected item, or the first item when none is. */
+  const tabStopIndex = createMemo(() => {
+    const list = items();
+    const active = list.findIndex((item) => item.value === current());
+    return active >= 0 ? active : list.findIndex((item) => !item.disabled);
+  });
+
+  /**
+   * Arrow keys move focus across the rail (Home/End jump to the ends). The
+   * items are toggle buttons, so focus does not select: Enter/Space still does.
+   */
+  const handleKeyDown = (e: KeyboardEvent) => {
+    const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+    if (!keys.includes(e.key) || !trackEl) return;
+    const buttons = [...trackEl.querySelectorAll<HTMLButtonElement>("button[data-value]:not(:disabled)")];
+    if (buttons.length === 0) return;
+    e.preventDefault();
+    const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const fallback = Math.max(buttons.findIndex((b) => b.dataset.value === current()), 0);
+    const index = from >= 0 ? from : fallback;
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? buttons.length - 1
+          : e.key === "ArrowLeft" || e.key === "ArrowUp"
+            ? Math.max(index - 1, 0)
+            : Math.min(index + 1, buttons.length - 1);
+    buttons[next].focus();
+  };
+
   const cueLabel = createMemo(
     () => known.scrollLabel ?? SEGMENTED_SCROLL_LABEL,
   );
@@ -291,27 +323,32 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
       data-testid={known["data-testid"]}
       className={rootClass()}
       style={{ ...trackStyle(), ...known.style }}
+      onKeyDown={handleKeyDown}
       {...rest}
       data-segmented-scroll-track={known.scrollable ? "" : undefined}
     >
-      <For each={items()}>{(item) => (
+      <For each={items()}>{(item, index) => (
         <button
           type="button"
           aria-pressed={current() === item.value}
           data-value={item.value}
+          tabindex={index() === tabStopIndex() ? 0 : -1}
           disabled={item.disabled}
           onClick={() => {
             if (item.disabled) return;
             handleChange(item.value);
           }}
           className={cn(
-            "flex-1 inline-flex items-center justify-center cursor-pointer select-none whitespace-nowrap transition-colors",
+            "flex-1 inline-flex items-center justify-center border cursor-pointer select-none whitespace-nowrap transition-colors",
             known.scrollable && "min-w-max snap-start",
             current() === item.value
-              ? "bg-fin-surface-alt text-fin-text ring-1 ring-inset ring-fin-text"
-              : "bg-transparent text-fin-text-muted hover:bg-fin-surface-alt/60",
-            item.disabled && "opacity-50 cursor-not-allowed",
-            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text",
+              ? selectedState(known.color)
+              : "border-transparent bg-transparent text-fin-text-muted hover:bg-fin-surface-alt/60 active:bg-fin-surface-alt/80",
+            item.disabled && "opacity-[0.45] cursor-not-allowed",
+            // The rail clips its items (overflow-hidden, or a scroll owner), so
+            // the shared focus ring is painted inside the chip, not offset
+            // outside where the rail would cut it off.
+            FOCUS_RING_INSET,
           )}
           style={itemStyle()}
         >

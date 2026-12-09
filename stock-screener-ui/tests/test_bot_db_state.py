@@ -26,6 +26,8 @@ from sqlalchemy.pool import StaticPool
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
+pytestmark = pytest.mark.unit
+
 @pytest.fixture(scope="function")
 def db_engine():
     engine = create_engine(
@@ -117,15 +119,28 @@ def _production_helpers_use_test_db(db, monkeypatch):
     runner_core resolves its factory through trading.multi_strategy_runner first,
     while position/history helpers import db.database.SessionLocal at call time;
     both must land on the in-memory test DB (the file DB is empty in CI).
+
+    Also disable the runner's live-price refresh: ``_load_positions_from_db``
+    refetches today's prices and ``update_prices`` folds them into
+    peak/low, so with a developer ``.env`` token present the restore tests
+    observed the real RELIANCE price (~1330) instead of the DB row's
+    low_price (2470.0). The DB round-trip is what these tests prove.
     """
     import db.database as db_module
     import trading.multi_strategy_runner as multi_runner
+    from trading.runner_core import MultiStrategyRunner
 
     def factory(*args, **kwargs):
         return _SharedSession(db)
 
     monkeypatch.setattr(db_module, "SessionLocal", factory)
     monkeypatch.setattr(multi_runner, "SessionLocal", factory, raising=False)
+    monkeypatch.setattr(
+        MultiStrategyRunner, "_get_data_fetcher", lambda self: None
+    )
+    monkeypatch.setattr(
+        MultiStrategyRunner, "_fetch_live_price", lambda self, symbol: None
+    )
 
 
 class TestBotRuntimeStateModel:

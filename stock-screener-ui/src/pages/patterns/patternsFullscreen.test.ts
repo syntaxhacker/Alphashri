@@ -10,8 +10,10 @@ import type {
   PatternMatrixRow,
   SRZone,
 } from "@/types/chartPatterns";
+import { fullscreenHitKey } from "@/components/patterns/FullscreenPatternList";
 import {
   __resetFullscreenChartCacheForTests,
+  fullscreenHitIdentity,
   prefetchSymbolChart,
   usePatternFullscreen,
 } from "./patternsFullscreen";
@@ -35,6 +37,8 @@ vi.mock("@/api/marketScreener", () => ({
 }));
 
 vi.mock("@/components/patterns/FullscreenPatternList", () => ({
+  fullscreenHitKey: (hit: PatternHitDTO) =>
+    `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`,
   newestHit: (hits: unknown[]) => hits?.[0] ?? null,
   sortHitsNewest: (hits: unknown[]) => [...hits],
 }));
@@ -1265,5 +1269,28 @@ describe("usePatternFullscreen (page) chart prefetch", () => {
       "1h",
       expect.objectContaining({ detectPatterns: false, lookbackBars: 250 }),
     );
+  });
+});
+
+describe("fullscreen hit identity", () => {
+  const hit = (overrides: Record<string, unknown>) =>
+    ({
+      id: 7,
+      symbol: "AAA",
+      timeframe: "1D",
+      pattern_id: "double_bottom",
+      start_date: "2026-01-01",
+      ...overrides,
+    }) as unknown as PatternHitDTO;
+
+  test("the page identity and the list key agree", () => {
+    for (const candidate of [hit({}), hit({ id: null })]) {
+      expect(fullscreenHitIdentity(candidate)).toBe(fullscreenHitKey(candidate));
+    }
+  });
+
+  test("stored hits key on their id; live hits key on their identity fields", () => {
+    expect(fullscreenHitIdentity(hit({}))).toBe("7");
+    expect(fullscreenHitIdentity(hit({ id: null }))).toBe("AAA|1D|double_bottom|2026-01-01");
   });
 });

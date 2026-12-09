@@ -375,6 +375,7 @@ export function MembersDrawer(props: MembersDrawerProps) {
                             </Box>
                             <a
                               href={`/chart/${encodeURIComponent(symbol)}`}
+                              aria-label={`Open ${symbol} chart`}
                               title={`Open ${symbol} chart`}
                               data-testid={props.ids.chart(symbol)}
                               style={{

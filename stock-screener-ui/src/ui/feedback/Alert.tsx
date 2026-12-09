@@ -64,7 +64,10 @@ export function Alert(props: UIAlertProps) {
   let textColor: string | undefined;
   if (isFilled) {
     bg = main;
-    borderColor = main;
+    // A filled alert already carries its tone in the fill. A same-colour
+    // border only fattens the edge (and reads as a second border when the
+    // alert sits inside a card), so the fill is the whole surface.
+    borderColor = undefined;
     // A solid severity fill is only as readable as its ink; never force the
     // page token onto a tone that resolves lighter than the text anchor. The
     // helper needs a parseable colour, so named tones pass their raw anchor.
@@ -85,10 +88,12 @@ export function Alert(props: UIAlertProps) {
   return (
     <div
       role="alert"
+      data-tone={tone}
+      data-variant={known.variant ?? "light"}
       data-testid={known["data-testid"]}
       id={known.id}
       className={cn(
-        "flex flex-wrap items-start gap-3 p-3 text-sm leading-snug",
+        "flex flex-wrap items-start gap-3 p-3 text-ui-body",
         br ? undefined : "rounded-fin",
         known.className,
       )}
@@ -104,13 +109,18 @@ export function Alert(props: UIAlertProps) {
       onMouseLeave={(e) => known.onMouseLeave?.(e)}
     >
       <Show when={known.icon != null}>
-        <span className="shrink-0" aria-hidden="true">{known.icon}</span>
+        <span
+          aria-hidden="true"
+          className="inline-flex shrink-0 items-center justify-center leading-none"
+        >
+          {known.icon}
+        </span>
       </Show>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <Show when={known.title != null}>
-          <div className="font-semibold">{known.title}</div>
+          <div className="font-semibold leading-snug">{known.title}</div>
         </Show>
-        <div>{known.children}</div>
+        <div className="min-w-0 break-words">{known.children}</div>
       </div>
       <Show when={known.action != null}>
         <div className={cn("shrink-0", known.children != null ? "self-start" : "self-center")}>
@@ -122,10 +132,10 @@ export function Alert(props: UIAlertProps) {
           type="button"
           aria-label="Close"
           onClick={() => known.onClose?.()}
-          className="ml-auto shrink-0 rounded p-1 text-fin-text-muted hover:bg-fin-surface-alt"
+          className="ml-auto inline-flex shrink-0 items-center justify-center rounded p-1 leading-none text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text"
           style={{ color: textColor }}
         >
-          ×
+          <span aria-hidden="true">×</span>
         </button>
       </Show>
     </div>

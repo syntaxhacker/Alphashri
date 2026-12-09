@@ -181,6 +181,15 @@ describe("OptionsPage", () => {
       expect(screen.getByTestId("options-chain-actions")).toHaveClass("ml-auto");
     });
 
+    it("exposes the sideways-scrolling controls bar as a labelled, focusable region", () => {
+      render(() => <OptionsPage {...defaultProps} />);
+      const bar = screen.getByTestId("options-chain-controls-scroll");
+      expect(bar).toHaveAttribute("role", "region");
+      expect(bar).toHaveAttribute("aria-label", "Option chain controls");
+      expect(bar.tabIndex).toBe(0);
+      expect(bar.querySelector("#options-chain-controls-bar")).not.toBeNull();
+    });
+
     it("calls refreshChain when the refresh action is clicked", () => {
       const refreshChain = vi.fn();
       render(() => <OptionsPage {...defaultProps} refreshChain={refreshChain} />);

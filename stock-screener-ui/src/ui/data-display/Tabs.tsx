@@ -9,11 +9,13 @@ import {
   useContext,
 } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING, selectedEdge, selectedPaint } from "../selection";
 import type { UITabsProps, UITabProps, UITabsPanelProps } from "../types";
 
 type TabsContextValue = {
   value: () => string | null | undefined;
   onChange: (v: string | null) => void;
+  orientation: () => "horizontal" | "vertical" | undefined;
   tabIdFor: (value: string) => string;
   panelIdFor: (value: string) => string;
   isPanelMounted: (value: string) => boolean;
@@ -82,6 +84,7 @@ export function Tabs(props: UITabsProps) {
   const ctxValue: TabsContextValue = {
     value: activeValue,
     onChange: handleChange,
+    orientation: () => known.orientation,
     tabIdFor,
     panelIdFor,
     isPanelMounted: (value) => mountedPanels().has(value),
@@ -144,7 +147,9 @@ export function TabsList(props: UITabsProps) {
     // Flat navigation strip: one rule under the whole row, active tab marked by
     // an accent underline landing on it. Pass `className="border-b-0"` (plus an
     // inline border-bottom-width:0) when a surrounding bar owns the rule.
-    "gap-0 min-h-[30px] border-b border-fin-border",
+    known.orientation === "vertical"
+      ? "gap-0 min-h-0 border-r border-fin-border"
+      : "gap-0 min-h-[30px] border-b border-fin-border",
     known.className,
   );
 
@@ -152,7 +157,9 @@ export function TabsList(props: UITabsProps) {
     <div
       id={known.id}
       role="tablist"
-      aria-orientation={known.orientation}
+      // WAI-ARIA: horizontal is the default, so only the vertical case needs the
+      // attribute. Emitting "horizontal" is redundant noise on every tab strip.
+      aria-orientation={known.orientation === "vertical" ? "vertical" : undefined}
       className={cls}
       style={known.style as Record<string, string | undefined>}
       data-testid={known["data-testid"]}
@@ -177,8 +184,9 @@ export function Tab(props: UITabProps) {
     "id",
     "data-testid",
   ]);
-  const { value, onChange, tabIdFor, panelIdFor, isPanelMounted } = useTabsContext();
+  const { value, onChange, orientation, tabIdFor, panelIdFor, isPanelMounted } = useTabsContext();
   const active = createMemo(() => value() === known.value);
+  const vertical = createMemo(() => orientation() === "vertical");
 
   const handleClick = () => {
     if (known.disabled) return;
@@ -188,26 +196,29 @@ export function Tab(props: UITabProps) {
   const cls = createMemo(() =>
     cn(
       "ui-tab",
-      "inline-flex items-center justify-center gap-1.5 px-3 min-h-[30px] text-ui-micro font-medium tracking-[0.02em] leading-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-fin-text",
-      // Full-height underline instead of a border-bottom on the button: it reads as
-      // one continuous rule with the strip, not a floating chip.
-      "border-b-2 -mb-px",
+      "inline-flex items-center justify-center gap-1.5 px-3 min-h-[30px] text-ui-micro font-medium tracking-[0.02em] leading-none transition-colors",
+      FOCUS_RING,
+      // Full-height indicator instead of a border on the button itself: it reads
+      // as one continuous rule with the strip, not a floating chip.
+      vertical() ? "border-r-2 -mr-px" : "border-b-2 -mb-px",
       active()
-        ? "text-fin-text font-semibold border-fin-primary"
+        ? `${selectedPaint()} ${selectedEdge(undefined, "strong")} font-semibold`
         : "text-fin-text-muted border-transparent hover:bg-fin-surface-alt hover:text-fin-text",
-      known.disabled ? "opacity-50 cursor-default" : "cursor-pointer",
+      known.disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
       known.className,
     ),
   );
 
   return (
     <button
+      type="button"
       id={known.id ?? tabIdFor(known.value)}
       role="tab"
       aria-selected={active()}
       aria-controls={isPanelMounted(known.value) ? panelIdFor(known.value) : undefined}
       data-testid={known["data-testid"]}
       data-value={known.value}
+      data-active={active() ? "true" : undefined}
       disabled={known.disabled}
       tabIndex={active() ? 0 : -1}
       className={cls()}

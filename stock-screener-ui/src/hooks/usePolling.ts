@@ -1,5 +1,7 @@
 import { createEffect, onCleanup } from "solid-js";
 
+import { PollTimer, type PollTimerOptions } from "@/utils/timer";
+
 export interface UsePollingOptions {
   /** Whether polling is active. Defaults to true. */
   enabled?: boolean;
@@ -21,6 +23,8 @@ export interface UsePollingOptions {
  * - `skipIfRunning` prevents overlapping async invocations.
  *
  * `fn` is held in a ref so replacing it never restarts the clock.
+ * The timer mechanics themselves live in `PollTimer` (`@/utils/timer`),
+ * shared with framework-free stores.
  */
 export function usePolling(
   fn: () => void | Promise<void>,
@@ -36,64 +40,19 @@ export function usePolling(
 
   const fnRef = { current: fn };
   fnRef.current = fn;
-  const runningRef = { current: false };
-  let timer: ReturnType<typeof setInterval> | null = null;
-
-  const clearTimer = () => {
-    const id = timer;
-    if (id !== null) {
-      clearInterval(id);
-      timer = null;
-    }
-  };
-
-  const invoke = () => {
-    if (!enabled) return;
-    if (skipIfRunning && runningRef.current) return;
-    let result: void | Promise<void>;
-    try {
-      result = fnRef.current();
-    } catch {
-      return;
-    }
-    if (skipIfRunning && result instanceof Promise) {
-      runningRef.current = true;
-      result.finally(() => {
-        runningRef.current = false;
-      }).catch(() => {
-        // Swallow rejections so a failed tick never blocks subsequent polls.
-      });
-    }
-  };
+  const timer = new PollTimer(() => fnRef.current(), {
+    skipIfRunning,
+    pauseWhenHidden,
+    isEnabled: () => enabled,
+  } satisfies PollTimerOptions);
 
   createEffect(() => {
-    clearTimer();
-    if (!enabled || !Number.isFinite(ms) || ms <= 0) return;
-    timer = setInterval(invoke, ms);
+    timer.start(ms);
   });
-  onCleanup(() => clearTimer());
+  onCleanup(() => timer.stop());
 
   createEffect(() => {
     if (!enabled || !immediate) return;
-    invoke();
+    timer.tick();
   });
-
-  if (pauseWhenHidden) {
-    const onVisibilityChange = () => {
-      if (document.hidden) {
-        clearTimer();
-      } else {
-        invoke();
-        clearTimer();
-        if (enabled && ms > 0) {
-          timer = setInterval(invoke, ms);
-        }
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    onCleanup(() => {
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      clearTimer();
-    });
-  }
 }

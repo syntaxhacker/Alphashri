@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { Box, Text, ActionIcon, NumberInput, Select, Tooltip, ToolbarRow } from "@/ui";
+import { SCREENER_MODES, SCREENER_PROVIDERS } from "@/config/constants";
 import { IconRefresh } from "./icons";
 
 interface ScreenerHeaderProps {
@@ -36,7 +37,7 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
           <Tooltip label="Refresh">
             <ActionIcon
               variant="subtle"
-              size="xs"
+              size="sm"
               aria-label="Refresh"
               onClick={props.onRefresh}
               loading={props.isLoading}
@@ -52,8 +53,8 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
             min={0}
             max={3600}
             step={10}
-            w={64}
-            size="xs"
+            w={80}
+            size="sm"
             disabled={disableControls()}
             data-testid="auto-refresh-input"
             aria-label="Auto-refresh seconds"
@@ -61,11 +62,8 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
           <Select
             value={props.provider}
             onChange={(value) => value && props.onProviderChange(value)}
-            data={[
-              { value: "upstox", label: "Upstox" },
-              { value: "indmoney", label: "IND" },
-            ]}
-            size="xs"
+            data={SCREENER_PROVIDERS}
+            size="sm"
             w={96}
             disabled={disableControls()}
             data-testid="provider-select"
@@ -74,11 +72,8 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
           <Select
             value={props.mode}
             onChange={(value) => value && props.onModeChange(value)}
-            data={[
-              { value: "intraday", label: "Intra" },
-              { value: "historical", label: "5D" },
-            ]}
-            size="xs"
+            data={SCREENER_MODES}
+            size="sm"
             w={96}
             disabled={disableControls()}
             data-testid="mode-select"

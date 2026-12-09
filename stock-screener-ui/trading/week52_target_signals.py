@@ -28,8 +28,13 @@ class Week52TargetSignalGenerator(Base52WSignalGenerator):
         self.near_high_trail_pct: float = float(config.get("near_high_trail_pct", defaults.near_high_trail_pct))
         self.max_holding_days: int = int(config.get("max_holding_days", defaults.max_holding_days))
         self.cooldown_days: int = int(config.get("cooldown_days", defaults.cooldown_days))
-        # Config key keeps its historical name; the value is trading bars.
-        self.recent_touch_bars: int = int(config.get("recent_touch_days", defaults.recent_touch_days))
+        # Canonical key is recent_touch_bars; the legacy "days" key is
+        # accepted for configs persisted before the rename (same bar count).
+        recent_touch = config.get("recent_touch_bars")
+        self.recent_touch_bars: int = int(
+            recent_touch if recent_touch is not None
+            else config.get("recent_touch_days", defaults.recent_touch_bars)
+        )
         self.min_avg_volume: float = float(config.get("min_avg_volume", defaults.min_avg_volume))
         super().__init__(sl_pct=self.sl_pct, tp_pct=self.tp_pct)
 

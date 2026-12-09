@@ -45,7 +45,14 @@ def _parse_replay_params(strategy, request) -> dict:
     """
     params = {p.name: p.default for p in strategy.params}
     specs = {p.name: p for p in strategy.params}
-    for key, raw in (getattr(request, "query_params", {}) or {}).items():
+    query = getattr(request, "query_params", {}) or {}
+    # Legacy param spellings (engine ``_aliases``, e.g. the pre-rename
+    # ``recent_touch_days``) are accepted and normalised to the canonical
+    # spec name; an explicit canonical key always wins over its alias.
+    for src, dst in (getattr(strategy, "_aliases", {}) or {}).items():
+        if src in query and dst in specs and dst not in query:
+            query = {**query, dst: query[src]}
+    for key, raw in query.items():
         spec = specs.get(key)
         if spec is None:
             continue

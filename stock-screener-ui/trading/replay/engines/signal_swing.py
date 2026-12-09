@@ -184,7 +184,7 @@ def _target_params():
         ParamSpec("trailing_stop_pct", "Trailing stop %", "float", 2.0),
         ParamSpec("max_holding_days", "Max holding days", "int", 15, min=1, max=120),
         ParamSpec("cooldown_days", "Cooldown days", "int", 7, min=0, max=60),
-        ParamSpec("recent_touch_days", "Recent touch bars", "int", 5, min=0, max=60),
+        ParamSpec("recent_touch_bars", "Recent touch bars", "int", 5, min=0, max=60),
         _WARMUP,
     ]
 
@@ -194,6 +194,7 @@ SWING_ENGINES = [
         "52w-target", "52W Target",
         "trading.week52_target_signals", "Week52TargetSignalGenerator",
         _target_params(),
+        aliases={"recent_touch_days": "recent_touch_bars"},
     ),
     SwingSignalReplay(
         "blind-52w", "Blind 52W",
@@ -201,11 +202,12 @@ SWING_ENGINES = [
         [
             _SYMBOL, _LOOKBACK,
             ParamSpec("near_high_threshold_pct", "Near-high threshold %", "float", 3.0),
-            ParamSpec("min_days_since_52w_high", "Min bars since 52W high", "int", 20, min=0, max=250),
+            ParamSpec("min_bars_since_52w_high", "Min bars since 52W high", "int", 20, min=0, max=250),
             ParamSpec("max_holding_days", "Max holding days", "int", 30, min=1, max=120),
             ParamSpec("sl_pct", "Stop loss %", "float", 5.0),
             _WARMUP,
         ],
+        aliases={"min_days_since_52w_high": "min_bars_since_52w_high"},
     ),
     SwingSignalReplay(
         "short-52w-failed", "Short 52W Failed",

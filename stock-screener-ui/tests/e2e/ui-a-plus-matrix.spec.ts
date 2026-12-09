@@ -22,7 +22,7 @@ import {
   setupStrategiesMocks,
   setupMultiStrategyBotMocks,
 } from "../mocks/apiResponses";
-import { apiRoute } from "../mocks/routeHelper";
+import { apiRoute, json } from "../mocks/routeHelper";
 import { setupScreenerEvidenceMocks } from "../mocks/screenerEvidence";
 import { setupPatternEvidenceMocks } from "../mocks/patternEvidence";
 import { setupHomePatternMocks } from "../mocks/homeDeskFixtures";
@@ -69,12 +69,6 @@ type CaptureRecord = {
 };
 
 const records: CaptureRecord[] = [];
-
-const json = (body: unknown) => ({
-  status: 200,
-  contentType: "application/json",
-  body: JSON.stringify(body),
-});
 
 /** Per-strike minute chain from design-evidence.spec.ts so the report heatmap paints. */
 function evidenceTape() {
