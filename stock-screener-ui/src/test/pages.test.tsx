@@ -180,9 +180,49 @@ const IGNORED = [
   "socket hang up",
   "Failed to initialize options state",
   "No toasters are currently registered",
+  // Fetch transport-layer messages (undici, then happy-dom Window.fetch): the
+  // ECONNREFUSED cause behind them is dropped by asApiError before logging.
+  "fetch failed",
+  'Failed to execute "fetch()" on "Window"',
 ];
 
 const noise = (message: string) => IGNORED.some((pattern) => message.includes(pattern));
+
+// asApiError keeps only name/message/kind/status, so unwrapped errors must be
+// matched through their cause/code chain and wrapped ones through the
+// transport messages above; serialize both shapes (cycle/depth bounded).
+function describeValue(value: unknown, seen: Set<unknown> = new Set(), depth = 0): string {
+  // Nested so the helper stays self-contained: String() throws on null-prototype
+  // objects (no toString) and on throwing toString/Symbol.toPrimitive.
+  const safeString = (candidate: unknown): string => {
+    try {
+      return String(candidate);
+    } catch {
+      try {
+        return Object.prototype.toString.call(candidate);
+      } catch {
+        return "<unserializable>";
+      }
+    }
+  };
+  if (value == null || typeof value !== "object") return safeString(value);
+  if (seen.has(value) || depth > 5) return safeString(value);
+  seen.add(value);
+  const record = value as Record<string, unknown>;
+  const name = typeof record.name === "string" ? record.name : "";
+  const message = typeof record.message === "string" ? record.message : "";
+  if (!name && !message) return safeString(value);
+  const parts = [name && message ? `${name}: ${message}` : name || message];
+  for (const key of ["code", "kind", "status"] as const) {
+    const field = record[key];
+    if (typeof field === "string" || typeof field === "number") parts.push(`${key}=${field}`);
+  }
+  if (Array.isArray(record.errors)) {
+    parts.push(record.errors.map((err) => describeValue(err, seen, depth + 1)).join(" "));
+  }
+  if ("cause" in record) parts.push(describeValue(record.cause, seen, depth + 1));
+  return parts.filter(Boolean).join(" ");
+}
 
 let consoleErrors: string[] = [];
 let windowErrors: string[] = [];
@@ -195,17 +235,25 @@ beforeEach(() => {
   windowErrors = [];
   originalConsoleError = console.error;
   console.error = (...args: unknown[]) => {
-    const text = args
-      .map((arg) => (arg instanceof Error ? `${arg.name}: ${arg.message}` : String(arg)))
-      .join(" ");
+    const text = args.map((arg) => describeValue(arg)).join(" ");
     if (!noise(text)) consoleErrors.push(text);
   };
   onWindowError = (event) => {
-    const text = event.message || String(event.error);
+    const described = event.error ? describeValue(event.error) : "";
+    // Plain-object errors serialize to "[object Object]" (or ""/"<unserializable>"),
+    // which would swallow event.message; fall back to it only in that case so real
+    // Errors (already informative, message duplicated by event.message) are unchanged.
+    const nonInformative =
+      !described || described === "[object Object]" || described === "<unserializable>";
+    const text = event.error
+      ? nonInformative && event.message
+        ? `${event.message} ${described}`.trim()
+        : described
+      : event.message || String(event.error);
     if (!noise(text)) windowErrors.push(text);
   };
   onUnhandledRejection = (event) => {
-    const text = String(event.reason);
+    const text = describeValue(event.reason);
     if (!noise(text)) windowErrors.push(text);
   };
   window.addEventListener("error", onWindowError);
@@ -273,7 +321,7 @@ describe("page render smoke", () => {
             </Notifications>
           ));
         } catch (error) {
-          thrown = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+          thrown = describeValue(error);
         }
         await Promise.resolve();
 

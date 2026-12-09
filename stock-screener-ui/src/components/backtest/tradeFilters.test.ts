@@ -20,10 +20,10 @@ describe("matchesTradeFilters", () => {
     expect(matchesTradeFilters(t({ net_pnl: -5 }), f)).toBe(false);
   });
 
-  test("LOSS keeps only non-positive net_pnl", () => {
+  test("LOSS keeps only negative net_pnl (breakeven is neither WIN nor LOSS)", () => {
     const f = { ...DEFAULT_TRADE_FILTERS, result: "LOSS" };
     expect(matchesTradeFilters(t({ net_pnl: -5 }), f)).toBe(true);
-    expect(matchesTradeFilters(t({ net_pnl: 0 }), f)).toBe(true);
+    expect(matchesTradeFilters(t({ net_pnl: 0 }), f)).toBe(false);
     expect(matchesTradeFilters(t({ net_pnl: 5 }), f)).toBe(false);
   });
 

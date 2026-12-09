@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   setupApiMocks,
+  setupMarketSnapshotMocks,
   setupUserConfigMocks,
   setupValueScanMocks,
   loginAsTestUser,
@@ -56,20 +57,10 @@ async function setupMarketValueMocks(page: Page): Promise<string[]> {
   await loginAsTestUser(page);
   await setupUserConfigMocks(page);
 
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    const universe = new URL(route.request().url()).searchParams.get("universe");
-    const rows = universe === "us" ? US_MOCK_ROWS : MOCK_ROWS;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: universe ?? "all_equity",
-        total: rows.length,
-        update_mode: "streaming",
-        rows,
-      }),
-    });
+  await setupMarketSnapshotMocks(page, {
+    rows: MOCK_ROWS,
+    universeRows: { us: US_MOCK_ROWS },
+    recomputeFacets: true,
   });
 
   // The PATTERNS column must not reach the real API and log a 401 on every row.

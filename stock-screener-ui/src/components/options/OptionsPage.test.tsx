@@ -7,7 +7,15 @@ import { OptionsPage } from "./OptionsPage";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
 
 vi.mock("./OptionChain/OptionChainPanel", () => ({
-  OptionChainPanel: () => <div data-testid="options-chain-panel">Chain Panel</div>,
+  OptionChainPanel: (props: any) => (
+    <div
+      data-testid="options-chain-panel"
+      data-levels-call-wall-strike={props.levels?.call_wall?.strike ?? "none"}
+      data-levels-put-wall-strike={props.levels?.put_wall?.strike ?? "none"}
+    >
+      Chain Panel
+    </div>
+  ),
 }));
 
 vi.mock("./OptionPositions/PositionsPanel", () => ({
@@ -53,6 +61,32 @@ describe("OptionsPage", () => {
   it("shows chain panel by default", () => {
     render(() => <OptionsPage {...defaultProps} />);
     expect(screen.getByTestId("options-chain-panel")).toBeInTheDocument();
+  });
+
+  it("passes levels through to the chain panel", () => {
+    render(() => (
+      <OptionsPage
+        {...defaultProps}
+        levels={{
+          spot: 24500,
+          call_wall: { strike: 25000, side: "CE", strength: 0.9, oi: 123 },
+          put_wall: { strike: 24000, side: "PE", strength: 0.8, oi: 456 },
+          call_walls: [{ strike: 25000 }],
+          put_walls: [{ strike: 24000 }],
+          max_pain: { strike: 24500 },
+        }}
+      />
+    ));
+    const panel = screen.getByTestId("options-chain-panel");
+    expect(panel).toHaveAttribute("data-levels-call-wall-strike", "25000");
+    expect(panel).toHaveAttribute("data-levels-put-wall-strike", "24000");
+  });
+
+  it("omits levels to the chain panel when the page receives none", () => {
+    render(() => <OptionsPage {...defaultProps} />);
+    const panel = screen.getByTestId("options-chain-panel");
+    expect(panel).toHaveAttribute("data-levels-call-wall-strike", "none");
+    expect(panel).toHaveAttribute("data-levels-put-wall-strike", "none");
   });
 
   it("keeps the route shell fixed and delegates vertical scroll to the tab body", () => {

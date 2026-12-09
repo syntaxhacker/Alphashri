@@ -230,6 +230,8 @@ describe("useNiftyOiAlerts", () => {
 
   test("toasts auto-expire after the TTL, the trail persists", () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: trail assertions must stay on one IST session date.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     const nonCrit = HISTORY_PLUS.map((b) =>
       b.id === FRESH.id ? { ...b, severity: "watch" as const } : b,
     );
@@ -479,6 +481,8 @@ describe("useNiftyOiAlerts critical prominence", () => {
 
   test("critical toasts survive the normal 45s timer and last 90s", () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: trail assertions must stay on one IST session date.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     const { result, setters } = useAlerts({  bursts: HISTORY  });
     setters.setBursts(HISTORY_PLUS);
     expect(result.toasts()).toHaveLength(1);
@@ -532,6 +536,8 @@ describe("useNiftyOiAlerts critical prominence", () => {
 
   test("banners auto-dismiss after five minutes with fake timers", () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: trail assertions must stay on one IST session date.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     const { result, setters } = useAlerts({  bursts: HISTORY  });
     setters.setBursts([...HISTORY, crit("crit-1", "09:30"), crit("crit-2", "09:31")]);
     expect(result.banners()).toHaveLength(2);

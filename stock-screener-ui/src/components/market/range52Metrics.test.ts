@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { cleanup } from "@solidjs/testing-library";
+import type { Week52BulkResponse } from "@/api/levels";
 import type { Range52Row } from "./range52Metrics";
 import {
   asOfCivilDate,
@@ -9,6 +10,11 @@ import {
   dateWindowCounts,
   dateWindowForTouch,
   distancePlainText,
+  dotOffsetPct,
+  mergeRange52Rows,
+  positionPct,
+  toHighPct,
+  toLowPct,
   filterByDateWindow,
   filterByPosBin,
   filterByTouchDate,
@@ -84,8 +90,10 @@ function makeRow(overrides: Partial<Range52Row> = {}): Range52Row {
     high: null,
     low: null,
     valueTraded: null,
-    to52wHighPct: -16.66,
-    from52wLowPct: 25,
+    // Shipped distances stay null here so the legacy recompute fallback is
+    // the path under test; shipped-preference tests set them explicitly.
+    to52wHighPct: null,
+    from52wLowPct: null,
     rangeVsAtr: null,
     fno: false,
     etf: false,
@@ -222,6 +230,126 @@ describe("distancePlainText", () => {
   test("missing range reads n/a", () => {
     expect(distancePlainText(makeRow({ close: null, high52w: null, low52w: null }), "high")).toBe("n/a");
     expect(distancePlainText(makeRow({ high52w: 80, low52w: 120 }), "low")).toBe("n/a");
+  });
+});
+
+describe("shipped 52W distances (backend wins; legacy recompute only when shipped fields are absent)", () => {
+  test("snapshot shipped distances beat the ((close−level)/level) recompute", () => {
+    // Geometry alone reads −16.7% to the high / +25.0% above the low.
+    const shipped = makeRow({ to52wHighPct: -2.5, from52wLowPct: 7.5 });
+    expect(toHighPct(shipped)).toBe(-2.5);
+    expect(toLowPct(shipped)).toBe(7.5);
+    expect(distancePlainText(shipped, "high")).toBe("2.5% below high");
+    expect(distancePlainText(shipped, "low")).toBe("7.5% above low");
+  });
+
+  test("a shipped distance resolves even when the levels themselves are missing", () => {
+    const shipped = makeRow({
+      close: null,
+      high52w: null,
+      low52w: null,
+      to52wHighPct: -3,
+      from52wLowPct: 44,
+    });
+    expect(toHighPct(shipped)).toBe(-3);
+    expect(toLowPct(shipped)).toBe(44);
+  });
+
+  test("legacy fallback: no shipped field recomputes from the merged range, and a missing range stays null", () => {
+    expect(toHighPct(makeRow())).toBeCloseTo(-16.6667, 3);
+    expect(toLowPct(makeRow())).toBe(25);
+    const bare = makeRow({ close: null, high52w: null, low52w: null });
+    expect(toHighPct(bare)).toBeNull();
+    expect(distancePlainText(bare, "high")).toBe("n/a");
+  });
+
+  test("bulk raw distances win over snapshot shipped fields on an unmerged row", () => {
+    const row = makeRow({
+      distanceToHighPct: 4.5,
+      distanceFromLowPct: 12,
+      posPct: 88,
+      to52wHighPct: -99,
+      from52wLowPct: 99,
+      pos52w: 1,
+    });
+    expect(toHighPct(row)).toBe(-4.5);
+    expect(toLowPct(row)).toBe(12);
+    expect(positionPct(row)).toBe(88);
+  });
+
+  test("mergeRange52Rows: bulk distances/pos win and normalise into the signed snapshot fields", () => {
+    const base = makeRow({ symbol: "TEST", to52wHighPct: -16.66, from52wLowPct: 25, pos52w: 50 });
+    const bulk = {
+      as_of: "2026-12-02",
+      source_hash: "h",
+      rows: {
+        TEST: {
+          high: 121,
+          low: 79,
+          close: 101,
+          days_ago: 5,
+          low_days_ago: 40,
+          high_touches: 2,
+          low_touches: 1,
+          high_last_touch: "2026-11-25",
+          low_last_touch: "2026-10-20",
+          distance_to_high_pct: 4.5,
+          distance_from_low_pct: 12,
+          pos_pct: 88,
+        },
+      },
+    } as unknown as Week52BulkResponse;
+    const [merged] = mergeRange52Rows([base], bulk);
+    expect(merged).toMatchObject({
+      high52w: 121,
+      low52w: 79,
+      close: 101,
+      to52wHighPct: -4.5,
+      from52wLowPct: 12,
+      pos52w: 88,
+      distanceToHighPct: 4.5,
+      distanceFromLowPct: 12,
+      posPct: 88,
+    });
+    expect(distancePlainText(merged!, "high")).toBe("4.5% below high");
+    expect(positionPct(merged!)).toBe(88);
+  });
+
+  test("mergeRange52Rows without bulk distances keeps the snapshot's shipped fields", () => {
+    const base = makeRow({ symbol: "TEST", to52wHighPct: -2.5, from52wLowPct: 7.5, pos52w: 61 });
+    const bulk = {
+      as_of: null,
+      source_hash: null,
+      rows: { TEST: { high: 121, low: 79, close: 101 } },
+    } as unknown as Week52BulkResponse;
+    const [merged] = mergeRange52Rows([base], bulk);
+    expect(merged).toMatchObject({
+      to52wHighPct: -2.5,
+      from52wLowPct: 7.5,
+      pos52w: 61,
+      distanceToHighPct: null,
+      distanceFromLowPct: null,
+      posPct: null,
+    });
+    expect(toHighPct(merged!)).toBe(-2.5);
+  });
+
+  test("dotOffsetPct stays the raw unclamped rail geometry (shipped pos cannot represent overshoot)", () => {
+    const row = makeRow({ close: 124, high52w: 120, low52w: 80, pos52w: 100, to52wHighPct: 3.33 });
+    expect(dotOffsetPct(row)).toBeCloseTo(110, 6);
+    expect(positionPct(row)).toBe(100);
+  });
+
+  test("posHistogram bins/median follow shipped positions, not recomputed geometry", () => {
+    // All three rows share close/high/low (dot = 50) but ship distinct pos52w.
+    const hist = posHistogram([
+      makeRow({ symbol: "A", pos52w: 10 }),
+      makeRow({ symbol: "B", pos52w: 50 }),
+      makeRow({ symbol: "C", pos52w: 90 }),
+    ]);
+    expect(hist.bins).toEqual([0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    expect(hist.median).toBe(50);
+    expect(hist.total).toBe(3);
   });
 });
 

@@ -62,8 +62,11 @@ def mock_paper_trader():
             "margin_used": trader.margin_used,
             "total_value": trader.cash + trader.margin_used,
             "unrealized_pnl": 0.0,
+            "unrealized_pnl_net": 0.0,
             "daily_pnl": trader.daily_pnl,
             "realized_pnl_today": 0.0,
+            "realized_pnl_today_net": 0.0,
+            "day_start_total_value": trader.initial_capital,
             "total_pnl": 0.0,
             "daily_pnl_pct": 0.0,
             "total_pnl_pct": 0.0,
@@ -377,6 +380,17 @@ class TestPortfolioManagement:
         assert data["total_value"] >= data["cash"]
         assert "total_pnl" in data
         assert "daily_pnl" in data
+        assert "realized_pnl_today_net" in data
+        assert "unrealized_pnl_net" in data
+        assert "day_start_total_value" in data
+        assert "daily_pnl_pct" in data
+        assert data["daily_pnl"] == pytest.approx(
+            data["realized_pnl_today_net"] + data["unrealized_pnl_net"], abs=0.02
+        )
+        if data["day_start_total_value"]:
+            assert data["daily_pnl_pct"] == pytest.approx(
+                data["daily_pnl"] / data["day_start_total_value"] * 100, abs=0.02
+            )
 
     def test_get_empty_portfolio(self, client, mock_paper_trader):
         """Test GET /api/paper/portfolio with no positions."""
@@ -457,6 +471,16 @@ class TestPositionsManagement:
         assert data["count"] == 2
         assert len(data["positions"]) == 2
         assert any(p["symbol"] == "RELIANCE" for p in data["positions"])
+        for p in data["positions"]:
+            assert p["pnl"] == p["unrealized_pnl"]
+            assert p["pnl_pct"] == p["unrealized_pnl_pct"]
+            assert p["pnl_gross"] == p["unrealized_pnl"]
+            assert p["costs_est_entry"] > 0
+            assert p["pnl_net_unrealized"] == pytest.approx(
+                p["unrealized_pnl"] - p["costs_est_entry"], abs=0.01
+            )
+            assert p["lot_size"] is None
+            assert p["qty_units"] == p["quantity"]
 
     def test_get_positions_when_empty(self, client, mock_paper_trader):
         """Test GET /api/paper/positions when no positions."""
@@ -1666,3 +1690,146 @@ class TestDashboardAnalyticsScanComplexity:
             ranking["max_drawdown"],
             ranking["max_drawdown_pct"],
         ) == self._reference_drawdown(values)
+
+
+class TestCanonicalPnlContract:
+    """Frozen B9 contract: position aliases/net, canonical daily, scan, SSE."""
+
+    def _real_trader(self):
+        from trading.paper_trader import PaperTrader
+        trader = object.__new__(PaperTrader)
+        trader.initial_capital = 1_000_000.0
+        trader.cash = 900_000.0
+        trader.margin_used = 100_000.0
+        trader.brokerage_pct = 0.0003
+        trader.min_brokerage = 20.0
+        trader.stt_pct = 0.00025
+        trader.exchange_pct = 0.0000297
+        trader.sebi_pct = 0.000001
+        trader.stamp_pct = 0.00003
+        trader.gst_pct = 0.18
+        trader.positions = {}
+        trader.trades = []
+        trader.daily_pnl = 0.0
+        trader.daily_trades = 0
+        trader.day_start = datetime.now().date()
+        return trader
+
+    def test_paper_position_aliases_and_net(self):
+        from trading.paper_trader import PaperPosition, OrderSide
+        trader = self._real_trader()
+        trader.positions["RELIANCE"] = PaperPosition(
+            symbol="RELIANCE", side=OrderSide.BUY, quantity=10,
+            entry_price=100.0, stop_loss=95.0, take_profit=110.0,
+            entry_time=datetime.now(), current_price=110.0,
+            unrealized_pnl=100.0, unrealized_pnl_pct=10.0,
+        )
+        pos = trader.get_positions()[0]
+        assert pos["pnl"] == pos["unrealized_pnl"] == 100.0
+        assert pos["pnl_pct"] == pos["unrealized_pnl_pct"] == 10.0
+        assert pos["pnl_gross"] == 100.0
+        assert pos["costs_est_entry"] == trader.calculate_costs(
+            100.0, 10, OrderSide.BUY
+        )["total"]
+        assert pos["pnl_net_unrealized"] == pytest.approx(
+            100.0 - pos["costs_est_entry"], abs=0.01
+        )
+        assert pos["lot_size"] is None
+        assert pos["qty_units"] == 10
+
+    def test_paper_portfolio_canonical_daily(self):
+        from trading.paper_trader import PaperPosition, PaperTrade, OrderSide, ExitReason
+        from config import IST as _IST
+        trader = self._real_trader()
+        trader.positions["RELIANCE"] = PaperPosition(
+            symbol="RELIANCE", side=OrderSide.BUY, quantity=10,
+            entry_price=100.0, stop_loss=95.0, take_profit=110.0,
+            entry_time=datetime.now(_IST), current_price=110.0,
+            unrealized_pnl=100.0, unrealized_pnl_pct=10.0,
+        )
+        today = datetime.now(_IST)
+        before = today.replace(day=1) if today.day > 1 else today
+        # before-today trade only counts when it is actually before today
+        trades = []
+        if before.date() < today.date():
+            trades.append(PaperTrade(
+                trade_id="T-OLD", symbol="OLD", side=OrderSide.BUY, quantity=1,
+                entry_price=100.0, exit_price=120.0, entry_time=before,
+                exit_time=before, pnl=20.0, pnl_pct=20.0,
+                exit_reason=ExitReason.MANUAL, net_pnl=50.0,
+            ))
+        trades.append(PaperTrade(
+            trade_id="T-NEW", symbol="NEW", side=OrderSide.BUY, quantity=1,
+            entry_price=100.0, exit_price=90.0, entry_time=today,
+            exit_time=today, pnl=-10.0, pnl_pct=-10.0,
+            exit_reason=ExitReason.MANUAL, net_pnl=-25.0,
+        ))
+        trader.trades = trades
+        status = trader.get_portfolio_status()
+        assert status["realized_pnl_today_net"] == -25.0
+        expected_before = 50.0 if before.date() < today.date() else 0.0
+        assert status["day_start_total_value"] == pytest.approx(
+            1_000_000.0 + expected_before, abs=0.01
+        )
+        assert status["unrealized_pnl_net"] == pytest.approx(
+            100.0 - trader.get_positions()[0]["costs_est_entry"], abs=0.01
+        )
+        assert status["daily_pnl"] == pytest.approx(
+            -25.0 + status["unrealized_pnl_net"], abs=0.01
+        )
+        assert status["daily_pnl_pct"] == pytest.approx(
+            status["daily_pnl"] / status["day_start_total_value"] * 100, abs=0.01
+        )
+
+    def test_bot_state_zero_pnl_not_replaced(self):
+        from api.bot_state import enrich_position_pnl_fields
+        pos = {
+            "symbol": "X", "side": "BUY", "quantity": 10, "entry_price": 100.0,
+            "current_price": 130.0, "unrealized_pnl": 0.0, "unrealized_pnl_pct": 0.0,
+        }
+        enrich_position_pnl_fields(pos)
+        # Legit stored zero must survive; aliases mirror it, net = -entry costs.
+        assert pos["unrealized_pnl"] == 0.0
+        assert pos["pnl"] == 0.0
+        assert pos["pnl_net_unrealized"] == pytest.approx(-pos["costs_est_entry"], abs=0.01)
+        assert pos["costs_est_entry"] > 0
+
+    def test_runner_scan_metrics_canonical(self):
+        from trading.runner_signals import RunnerSignalsMixin
+        long_m = RunnerSignalsMixin._scan_metrics(
+            price=99.0, side="LONG", or_high=100.0, or_low=90.0,
+            high_52w=200.0, prev_close=95.0,
+        )
+        assert long_m["near_pct"] == pytest.approx(1.0)
+        assert long_m["to_52w_high_pct"] == pytest.approx(-50.5)
+        assert long_m["day_change_pct"] == pytest.approx((99.0 - 95.0) / 95.0 * 100)
+        short_m = RunnerSignalsMixin._scan_metrics(
+            price=99.0, side="SHORT", or_low=90.0, low_52w=50.0,
+        )
+        assert short_m["near_pct"] == pytest.approx(10.0)
+        swing_long = RunnerSignalsMixin._scan_metrics(
+            price=190.0, side="LONG", high_52w=200.0,
+        )
+        assert swing_long["near_pct"] == pytest.approx(5.0)
+        swing_short = RunnerSignalsMixin._scan_metrics(
+            price=55.0, side="SHORT", low_52w=50.0,
+        )
+        assert swing_short["near_pct"] == pytest.approx(10.0)
+        none_m = RunnerSignalsMixin._scan_metrics(price=100.0, side="LONG")
+        assert none_m["near_pct"] is None
+        assert none_m["day_change_pct"] is None
+
+    def test_bot_state_scan_enrich_zero_preserved(self):
+        from api.bot_state import enrich_scan_item_metrics
+        item = {"symbol": "X", "price": 100.0, "side": "LONG", "or_high": 100.0, "near_pct": 0.0}
+        enrich_scan_item_metrics(item)
+        assert item["near_pct"] == 0.0
+
+    def test_live_stream_tick_prev_close(self):
+        from api.paper.live_stream import _build_price_event
+        tick = _build_price_event("k", "RELIANCE", {"ltp": 110.0, "ltq": 5, "cp": 100.0})
+        assert tick["prev_close"] == 100.0
+        assert tick["day_change_pct"] == pytest.approx(10.0)
+        bare = _build_price_event("k", "RELIANCE", {"ltp": 110.0, "ltq": 5})
+        assert "prev_close" not in bare
+        assert "day_change_pct" not in bare

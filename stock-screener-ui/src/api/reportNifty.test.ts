@@ -27,6 +27,7 @@ import {
   normalizeReport,
   normalizeSensex,
   normalizeTapeRow,
+  snapshotNifty,
 } from "./reportNifty";
 import { fetchWithAuth } from "../state/auth";
 
@@ -1845,6 +1846,97 @@ describe("generic options history (per-symbol endpoints)", () => {
 
     vi.mocked(fetchWithAuth).mockResolvedValueOnce(errorResponse());
     await expect(fetchOptionsSnapshot("SENSEX", "2026-10-28")).resolves.toBeNull();
+  });
+
+  test("fetchOptionsSnapshot appends tf only for a wider grid (exact URLs)", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValue(okResponse(snakeReport));
+
+    await fetchOptionsSnapshot("SENSEX", "2026-10-28");
+    const defaultUrl = String(vi.mocked(fetchWithAuth).mock.calls[0][0]);
+
+    await fetchOptionsSnapshot("SENSEX", "2026-10-28", undefined, "1m");
+    const oneMinuteUrl = String(vi.mocked(fetchWithAuth).mock.calls[1][0]);
+
+    await fetchOptionsSnapshot("SENSEX", "2026-10-28", undefined, "5m");
+    const wideUrl = String(vi.mocked(fetchWithAuth).mock.calls[2][0]);
+
+    expect(oneMinuteUrl).toBe(defaultUrl);
+    expect(defaultUrl.endsWith("/api/reports/options/SENSEX/snapshot?date=2026-10-28")).toBe(true);
+    expect(wideUrl).toBe(`${defaultUrl}&tf=5m`);
+  });
+
+  test("snapshotNifty sends tf in the JSON body only for a wider grid", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValue(okResponse(snakeReport));
+
+    await snapshotNifty();
+    expect(vi.mocked(fetchWithAuth).mock.calls[0][1]).toEqual({ method: "POST" });
+
+    await snapshotNifty(undefined, undefined, "1m");
+    expect(vi.mocked(fetchWithAuth).mock.calls[1][1]).toEqual({ method: "POST" });
+
+    await snapshotNifty(undefined, undefined, "5m");
+    const wide = vi.mocked(fetchWithAuth).mock.calls[2][1] as RequestInit;
+    expect(wide.method).toBe("POST");
+    expect(wide.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(String(wide.body))).toEqual({ tf: "5m" });
+
+    await snapshotNifty(undefined, "2026-11-27", "5m");
+    const withExpiry = vi.mocked(fetchWithAuth).mock.calls[3][1] as RequestInit;
+    expect(JSON.parse(String(withExpiry.body))).toEqual({ expiry: "2026-11-27", tf: "5m" });
+
+    await snapshotNifty("2026-11-20", undefined, "15m");
+    const withDate = vi.mocked(fetchWithAuth).mock.calls[4][1] as RequestInit;
+    expect(JSON.parse(String(withDate.body))).toEqual({ date: "2026-11-20", tf: "15m" });
+  });
+
+  test("snapshotNifty sends expiry in the JSON body when tf is absent", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValue(okResponse(snakeReport));
+
+    await snapshotNifty(undefined, "2026-11-27");
+
+    const opts = vi.mocked(fetchWithAuth).mock.calls[0][1] as RequestInit;
+    expect(opts.method).toBe("POST");
+    expect(opts.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(String(opts.body))).toEqual({ expiry: "2026-11-27" });
+  });
+
+  test("snapshotNifty sends expiry in the JSON body when tf is 1m", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValue(okResponse(snakeReport));
+
+    await snapshotNifty(undefined, "2026-11-27", "1m");
+
+    const opts = vi.mocked(fetchWithAuth).mock.calls[0][1] as RequestInit;
+    expect(opts.method).toBe("POST");
+    expect(opts.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(String(opts.body))).toEqual({ expiry: "2026-11-27" });
+  });
+
+  test("snapshotNifty sends date in the JSON body when tf is 1m", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValue(okResponse(snakeReport));
+
+    await snapshotNifty("2026-11-20", undefined, "1m");
+
+    const opts = vi.mocked(fetchWithAuth).mock.calls[0][1] as RequestInit;
+    expect(opts.method).toBe("POST");
+    expect(opts.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(String(opts.body))).toEqual({ date: "2026-11-20" });
+  });
+
+  test("snapshotNifty sends date in the JSON body when tf is absent", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValue(okResponse(snakeReport));
+
+    await snapshotNifty("2026-11-20");
+
+    const opts = vi.mocked(fetchWithAuth).mock.calls[0][1] as RequestInit;
+    expect(opts.method).toBe("POST");
+    expect(opts.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(String(opts.body))).toEqual({ date: "2026-11-20" });
   });
 
   test("fetchOptionsTapeStatus returns the recorder block, null on failure", async () => {

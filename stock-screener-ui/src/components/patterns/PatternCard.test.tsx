@@ -71,6 +71,8 @@ const CONSOLIDATION: PatternHitDTO = {
   rr: 1.5,
   base_days: 120,
   range_pct: 13,
+  trigger_upper: 130,
+  trigger_lower: 100,
   trendlines: [
     [
       { t: "2026-01-01", price: 130 },
@@ -209,73 +211,68 @@ describe("PatternCard", () => {
     expect(screen.getByText("Base 120d · 13%")).toBeInTheDocument();
   });
 
-  test("base_days alone triggers the consolidation range layout", () => {
-    render(() => <PatternCard hit={{ ...HIT, base_days: 60 }} />);
+  test("backend trigger levels render the range layout (no trendline derivation)", () => {
+    render(() => (
+      <PatternCard hit={{ ...HIT, base_days: 60, trigger_upper: 112.6, trigger_lower: 102.5 }} />
+    ));
     const range = screen.getByTestId("patterns-card-range-IRCON");
     expect(range).toHaveTextContent("₹102.50 – ₹112.60");
     expect(screen.getByTestId("patterns-card-breakout-both-IRCON")).toHaveTextContent("↓ ₹102.50");
     expect(screen.queryByText("Target")).toBeNull();
   });
 
-  test("consolidation range row falls back to pivot lows when trendlines are absent", () => {
-    render(() =>       <PatternCard
+  test("range row reads trigger_upper/trigger_lower verbatim, ignoring pivots", () => {
+    render(() => (
+      <PatternCard
         hit={{
           ...CONSOLIDATION,
           trendlines: [],
-          stop: 0,
+          trigger_upper: 128,
+          trigger_lower: 105,
           pivots: [
             { t: "2026-02-01", price: 112, kind: "low" },
-            { t: "2026-03-01", price: 105, kind: "low" },
-            { t: "2026-04-01", price: 128, kind: "high" },
+            { t: "2026-04-01", price: 140, kind: "high" },
           ],
         }}
-      />);
+      />
+    ));
     expect(screen.getByTestId("patterns-card-range-CONS")).toHaveTextContent("₹105.00 – ₹128.00");
   });
 
-  describe("status pill (derived display status)", () => {
-    test("consolidation below the trigger but inside the box shows ARMED", () => {
-      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: 120 }} />);
+  describe("status pill (backend display_status, formatted only)", () => {
+    test("renders display_status verbatim incl. pct_to_trigger below the trigger", () => {
+      render(() => (
+        <PatternCard hit={{ ...CONSOLIDATION, display_status: "armed", pct_to_trigger: -7.7 }} />
+      ));
       expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
       expect(screen.getByTestId("patterns-card-to-trigger-CONS")).toHaveTextContent("−7.7% to trigger");
     });
 
-    test("consolidation at the lower box edge is still ARMED", () => {
-      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: 100 }} />);
-      expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
-    });
-
-    test("consolidation closed above the trigger within 5% shows BREAKOUT", () => {
-      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: 133 }} />);
+    test("positive pct_to_trigger renders verbatim with a + sign", () => {
+      render(() => (
+        <PatternCard hit={{ ...CONSOLIDATION, display_status: "breakout", pct_to_trigger: 2.5, last_close: 120 }} />
+      ));
       expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("BREAKOUT");
+      expect(screen.getByTestId("patterns-card-to-trigger-CONS")).toHaveTextContent("+2.5% to trigger");
     });
 
-    test("consolidation exactly 5% above the trigger shows BREAKOUT", () => {
-      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: 136.5 }} />);
-      expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("BREAKOUT");
-    });
-
-    test("consolidation more than 5% above the trigger shows EXTENDED", () => {
-      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: 140 }} />);
+    test("EXTENDED/INVALID pass through regardless of last_close (no derivation)", () => {
+      render(() => <PatternCard hit={{ ...CONSOLIDATION, display_status: "extended", last_close: 90 }} />);
       expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("EXTENDED");
     });
 
-    test("consolidation below the box shows INVALID", () => {
-      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: 90 }} />);
+    test("INVALID passes through even when price is above the box", () => {
+      render(() => <PatternCard hit={{ ...CONSOLIDATION, display_status: "invalid", last_close: 140 }} />);
       expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("INVALID");
     });
 
-    test("consolidation without a live price falls back to the raw DB status", () => {
-      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: null }} />);
+    test("missing display_status falls back to the raw DB status", () => {
+      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: 90 }} />);
       expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("FORMING");
+      expect(screen.queryByTestId("patterns-card-to-trigger-CONS")).toBeNull();
     });
 
-    test("consolidation with a non-positive price falls back to the raw DB status", () => {
-      render(() => <PatternCard hit={{ ...CONSOLIDATION, last_close: 0 }} />);
-      expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("FORMING");
-    });
-
-    test("non-base patterns keep the raw DB status even with a live price", () => {
+    test("non-base patterns keep the raw DB status when display_status is absent", () => {
       render(() => <PatternCard hit={{ ...HIT, status: "marginal", last_close: 50 }} />);
       expect(screen.getByTestId("patterns-status-marginal")).toHaveTextContent("MARGINAL");
     });

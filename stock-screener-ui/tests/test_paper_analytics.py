@@ -111,6 +111,107 @@ class TestAnalyticsEndpoint:
         assert isinstance(result["symbol_performance"], list)
 
 
+class TestAnalyticsCanonicalWins:
+    """Breakeven (net_pnl == 0) is neither winner nor loser (canonical >0/<0)."""
+
+    def test_analytics_breakeven_excluded_everywhere(self, analytics_module):
+        win = make_trade(symbol="RELIANCE", net_pnl=100.0, pnl=110.0, costs=10.0)
+        loss = make_trade(symbol="TCS", net_pnl=-50.0, pnl=-40.0, costs=10.0)
+        breakeven = make_trade(symbol="RELIANCE", net_pnl=0.0, pnl=10.0, costs=10.0)
+        mock_db = MagicMock()
+        mock_db.__enter__.return_value = mock_db
+        mock_db.__exit__.return_value = None
+        mock_db.query.return_value.filter.return_value.order_by.return_value.all.return_value = [
+            win, loss, breakeven,
+        ]
+        with patch("db.database.SessionLocal", return_value=mock_db):
+            result = analytics_module.get_analytics(days_back=30, user=MockUser())
+
+        summary = result["summary"]
+        assert summary["total_trades"] == 3
+        assert summary["winners"] == 1
+        assert summary["losers"] == 1
+        # Existing denominator preserved: wins / total_trades.
+        assert summary["win_rate"] == 33.33
+        assert summary["avg_win"] == 100.0
+        assert summary["avg_loss"] == -50.0
+        day = result["daily_pnl"][0]
+        assert (day["trades"], day["winners"], day["losers"]) == (3, 1, 1)
+        by_symbol = {s["symbol"]: s for s in result["symbol_performance"]}
+        assert by_symbol["RELIANCE"]["trades"] == 2
+        assert by_symbol["RELIANCE"]["winners"] == 1
+        assert by_symbol["TCS"]["winners"] == 0
+
+
+class TestStrategyPerformanceCanonicalWins:
+    def test_breakeven_is_neither_win_nor_loss(self):
+        from api import strategy_performance
+
+        rows = [
+            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=100.0, pnl=110.0, costs=10.0),
+            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=0.0, pnl=10.0, costs=10.0),
+            MockTrade(strategy_id=11, strategy_name="SR", net_pnl=-30.0, pnl=-20.0, costs=10.0),
+        ]
+        mock_db = MagicMock()
+        mock_db.__enter__.return_value = mock_db
+        mock_db.__exit__.return_value = None
+        mock_db.query.return_value.filter.return_value.all.return_value = rows
+        with patch.object(strategy_performance, "SessionLocal", return_value=mock_db):
+            result = strategy_performance.get_strategy_performance(days=30, user=MockUser())
+
+        by_id = {s["strategy_id"]: s for s in result["strategies"]}
+        orb = by_id[10]
+        assert orb["trades"] == 2
+        assert orb["wins"] == 1
+        assert orb["losses"] == 0
+        # Existing denominator preserved: wins / trades.
+        assert orb["win_rate"] == 50.0
+        sr = by_id[11]
+        assert (sr["trades"], sr["wins"], sr["losses"], sr["win_rate"]) == (1, 0, 1, 0.0)
+
+
+class TestBotOperationsCanonicalWins:
+    """bot_operations strategy-performance: breakeven is neither win nor loss."""
+
+    def test_breakeven_excluded_from_winners_and_losers(self):
+        from contextlib import nullcontext
+
+        from api.bots_api import bot_operations as bot_ops
+
+        rows = [
+            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=100.0, pnl=110.0, costs=10.0),
+            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=0.0, pnl=10.0, costs=10.0),
+            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=-40.0, pnl=-30.0, costs=10.0),
+        ]
+        mock_db = MagicMock()
+        mock_db.execute.return_value.fetchall.return_value = [MockTrade(strategy_id=10)]
+        mock_db.query.return_value.filter.return_value.all.return_value = rows
+        bot = MockTrade(id=5, uuid="bot-uuid")
+        with (
+            patch.object(bot_ops, "require_db", lambda available: None),
+            patch.object(bot_ops, "session_scope", lambda db=None: nullcontext(mock_db)),
+            patch.object(bot_ops, "get_bot_by_uuid", return_value=bot),
+        ):
+            result = bot_ops.get_strategy_performance(
+                "bot-uuid", days=30, include_test=True, user_id_query=1,
+                user=MockUser(), db=MagicMock(),
+            )
+
+        perf = result["by_strategy"]["10"]
+        assert perf["trades"] == 3
+        assert perf["winners"] == 1
+        assert perf["losers"] == 1
+        # Existing denominators preserved: wins / trades (per strategy)
+        # and total_winners / total_trades (combined).
+        assert perf["win_rate"] == 33.33
+        assert perf["avg_win"] == 100.0
+        combined = result["combined"]
+        assert combined["total_trades"] == 3
+        assert combined["total_winners"] == 1
+        assert combined["total_losers"] == 1
+        assert combined["win_rate"] == 33.3
+
+
 class TestActivityFeedEndpoint:
 
     def test_activity_feed_empty(self, activity_module):
@@ -165,11 +266,23 @@ class TestDashboardAnalyticsEndpoint:
             costs=50.0,
             exit_reason="SL",
         )
+        breakeven = make_trade(
+            id=3,
+            bot_id=1,
+            bot=bot,
+            strategy_id=10,
+            strategy_name="ORB Best",
+            symbol="INFY",
+            net_pnl=0.0,
+            pnl=50.0,
+            costs=50.0,
+            exit_reason="TP",
+        )
 
         mock_db = MagicMock()
         mock_db.__enter__.return_value = mock_db
         mock_db.__exit__.return_value = None
-        mock_db.query.side_effect = [MockQuery([winner, loser]), MockQuery([bot])]
+        mock_db.query.side_effect = [MockQuery([winner, loser, breakeven]), MockQuery([bot])]
 
         with patch.object(dashboard_module, "SessionLocal", return_value=mock_db):
             result = dashboard_module.get_dashboard_analytics(
@@ -181,10 +294,28 @@ class TestDashboardAnalyticsEndpoint:
             )
 
         assert result["period"]["bot_id"] == "all"
-        assert result["summary"]["total_trades"] == 2
+        assert result["summary"]["total_trades"] == 3
         assert result["summary"]["total_net_pnl"] == 800.0
         assert result["bot_rankings"][0]["bot_name"] == "ORB Bot"
         assert result["strategy_rankings"][0]["strategy_name"] == "ORB Best"
+        # Canonical split (lane15): net_pnl > 0 wins / < 0 losses,
+        # breakeven is neither (see _summary_for_trades). win_rate keeps
+        # this endpoint's existing total_trades denominator: 1/3 = 33.33.
+        ranking = result["strategy_rankings"][0]
+        assert ranking["total_trades"] == 3
+        assert ranking["winners"] == 1
+        assert ranking["losers"] == 1
+        assert ranking["winners"] + ranking["losers"] == 2
+        assert ranking["win_rate"] == 33.33
+        assert result["summary"]["winners"] == 1
+        assert result["summary"]["losers"] == 1
+        assert result["summary"]["win_rate"] == 33.33
+        # Daily rollup uses the same canonical split.
+        assert len(result["daily_pnl"]) == 1
+        day = result["daily_pnl"][0]
+        assert day["trades"] == 3
+        assert day["winners"] == 1
+        assert day["losers"] == 1
         assert result["biggest_winners"][0]["symbol"] == "RELIANCE"
         assert result["biggest_losers"][0]["symbol"] == "TCS"
         assert result["exit_reasons"][0]["reason"] == "TP"

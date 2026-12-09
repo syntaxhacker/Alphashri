@@ -126,11 +126,37 @@ describe("payoffCurve", () => {
   });
 
   test("short put keeps a bounded loss and a bounded profit", () => {
-    const curve = payoffCurve([leg("sell", "PE", 24000, 100, 1, 50)], 24000);
+    const shortPut = [leg("sell", "PE", 24000, 100, 1, 50)];
+    const curve = payoffCurve(shortPut, 24000);
     expect(curve.maxProfit).toBeCloseTo(5000, 6);
-    // K − p = 23900 is the floor; floor × units.
+    // Spot is floored at 0, so the worst loss is finite and attained there:
+    // −(K − p) × units, never null and never a truncated chart-window value.
     expect(curve.maxLoss).toBeCloseTo(-(24000 - 100) * 50, 6);
+    expect(curve.maxLoss).toBeCloseTo(payoffAt(0, shortPut), 6);
     expect(curve.breakevens[0]).toBeCloseTo(23900, 6);
+  });
+
+  test("long put: max profit is finite, attained at payoff(0) on the spot floor", () => {
+    const longPut = [leg("buy", "PE", 24000, 100, 1, 50)];
+    const curve = payoffCurve(longPut, 24000);
+    // Left tail is bounded by spot ≥ 0: payoff(0) = (K−p)×units.
+    expect(curve.maxProfit).not.toBeNull();
+    expect(curve.maxProfit).toBeCloseTo((24000 - 100) * 50, 6);
+    expect(curve.maxProfit).toBeCloseTo(payoffAt(0, longPut), 6);
+    expect(curve.maxLoss).toBeCloseTo(-5000, 6);
+    expect(curve.breakevens).toHaveLength(1);
+    expect(curve.breakevens[0]).toBeCloseTo(23900, 6); // K − p
+  });
+
+  test("long call far root: breakeven K + premium sits far past the strike and chart window", () => {
+    const farCall = [leg("buy", "CE", 24000, 5000, 1, 50)];
+    const curve = payoffCurve(farCall, 24000);
+    expect(curve.breakevens).toHaveLength(1);
+    expect(curve.breakevens[0]).toBeCloseTo(29000, 6); // K + premium
+    expect(curve.breakevens[0]).toBeGreaterThan(curve.points[curve.points.length - 1].spot);
+    expect(payoffAt(curve.breakevens[0], farCall)).toBeCloseTo(0, 6);
+    expect(curve.maxProfit).toBeNull(); // right tail genuinely unbounded
+    expect(curve.maxLoss).toBeCloseTo(-250000, 6);
   });
 
   test("straddle: both bounds unbounded", () => {

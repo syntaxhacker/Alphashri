@@ -15,6 +15,7 @@ _ALLOWED = {
     "family", "direction", "status", "quality", "confidence", "start_date",
     "end_date", "start_price", "end_price", "bars_ago", "volume_confirmed",
     "range_pos", "to_52w_high", "tags",
+    "trigger_upper", "trigger_lower", "pct_to_trigger", "display_status",
 }
 
 
@@ -216,9 +217,49 @@ def test_matrix_hits_and_best_are_slim(matrix_client, monkeypatch):
     row = resp.json()["rows"][0]
     assert set(row["hits"][0]) == _ALLOWED
     assert set(row["best"]) == _ALLOWED
-    for banned in ("candles", "trendlines", "pivots", "notes", "payload_json"):
+    for banned in ("candles", "trendlines", "pivots", "notes", "payload_json",
+                   "key_points"):
         assert banned not in row["hits"][0]
         assert banned not in row["best"]
+
+
+def test_matrix_slim_carries_derived_trigger_scalars(matrix_client, monkeypatch):
+    """Trigger scalars travel in the slim payload; key_points does not.
+
+    The fixture goes through store.attach_derived_fields exactly as the real
+    store.query_results does (no last_close enrichment in the matrix path),
+    so trigger levels derive from the pivots while pct/display honestly
+    stay None — the row LTP is a separate candidate, never spliced back
+    into the hit to fake a close."""
+    hit = _hit(
+        "AAA", "1D", 1, 80.0, 70.0,
+        pattern_id="consolidation", pattern_name="Consolidation",
+        base_days=80, trendlines=[],
+        pivots=[
+            {"t": "2026-01-01", "price": 130.0, "kind": "high"},
+            {"t": "2026-01-02", "price": 120.0, "kind": "high"},
+            {"t": "2026-01-03", "price": 110.0, "kind": "low"},
+            {"t": "2026-01-04", "price": 100.0, "kind": "low"},
+        ],
+    )
+    store.attach_derived_fields(hit)
+    assert hit["trigger_upper"] == 130.0  # pivot-extreme fallback, no trendlines
+    assert hit["key_points"]  # attached by the store, excluded by the slim
+    _fake_store(monkeypatch, {"1D": [hit]})
+
+    resp = _get(matrix_client, ["1D"])
+
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    for slim in (row["hits"][0], row["best"]):
+        assert set(slim) == _ALLOWED
+        assert slim["trigger_upper"] == 130.0
+        assert slim["trigger_lower"] == 100.0
+        assert slim["pct_to_trigger"] is None
+        assert slim["display_status"] is None
+        assert "key_points" not in slim
+        assert "trendlines" not in slim
+        assert "pivots" not in slim
 
 
 def test_matrix_slim_keeps_tags_for_fno_icon(matrix_client, monkeypatch):

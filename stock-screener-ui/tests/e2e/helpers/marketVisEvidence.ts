@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { setupMarketSnapshotMocks } from "../../mocks/apiResponses";
 import { apiRoute } from "../../mocks/routeHelper";
 import { waitForSettled } from "./evidenceFast";
 
@@ -673,15 +674,14 @@ const VALID_GROUPS = {
   last_updated: "2026-11-28T09:15:00+05:30",
 };
 
-function snapshotBody(rows: Record<string, unknown>[]): string {
-  return JSON.stringify({
-    as_of: "2026-11-28T09:15:00+05:30",
-    universe: "all_equity",
-    total: rows.length,
-    update_mode: "intraday",
-    rows,
-  });
-}
+/**
+ * Aggregates come from the shared helper's `recomputeAggregates` (backend-
+ * faithful, pre-gate) over these same rows — no local builder. The empty
+ * variants still yield empty blocks there: flow skips change-null rows (so
+ * no Unclassified group forms), period/52w skip sector-null rows, and the
+ * 52w cohort needs a finite `to_52w_high_pct`; each fixture nulls exactly
+ * its gate. Row-gated empties (relvol/sma/rsi) read rows, not aggregates.
+ */
 
 type SnapshotFixtureKind =
   | "empty"
@@ -715,18 +715,37 @@ function snapshotRows(kind: SnapshotFixtureKind): Record<string, unknown>[] {
     sma20: 98 + index * 10,
     sma50: 95 + index * 10,
     sma200: 90 + index * 10,
+    cap_tier: "mid",
   }));
+  // Backend SMA flags: strict close > sma, null when the average is null
+  // (the no-sma variant below nulls the flags along with the averages).
+  const withSmaFlags = base.map((row) => {
+    const flag = (sma: number | null) => (sma === null ? null : row.close > sma);
+    const above20 = flag(row.sma20);
+    const above50 = flag(row.sma50);
+    const above200 = flag(row.sma200);
+    return {
+      ...row,
+      above_sma20: above20,
+      above_sma50: above50,
+      above_sma200: above200,
+      sma_count:
+        above20 === null || above50 === null || above200 === null
+          ? null
+          : [above20, above50, above200].filter(Boolean).length,
+    };
+  });
   if (kind === "no-relvol") {
-    return base.map((row) => ({ ...row, relative_volume: null }));
+    return withSmaFlags.map((row) => ({ ...row, relative_volume: null }));
   }
   if (kind === "no-rsiadx") {
-    return base.map((row) => ({ ...row, rsi: null, adx: null }));
+    return withSmaFlags.map((row) => ({ ...row, rsi: null, adx: null }));
   }
   if (kind === "no-flow") {
-    return base.map((row) => ({ ...row, sector: null, change: null }));
+    return withSmaFlags.map((row) => ({ ...row, sector: null, change: null }));
   }
   if (kind === "no-52w") {
-    return base.map((row) => ({
+    return withSmaFlags.map((row) => ({
       ...row,
       high_52w: null,
       low_52w: null,
@@ -736,7 +755,7 @@ function snapshotRows(kind: SnapshotFixtureKind): Record<string, unknown>[] {
     }));
   }
   if (kind === "no-period") {
-    return base.map((row) => ({
+    return withSmaFlags.map((row) => ({
       ...row,
       sector: null,
       change: null,
@@ -744,7 +763,16 @@ function snapshotRows(kind: SnapshotFixtureKind): Record<string, unknown>[] {
       perf_1m: null,
     }));
   }
-  return base.map((row) => ({ ...row, sma20: null, sma50: null, sma200: null }));
+  return withSmaFlags.map((row) => ({
+    ...row,
+    sma20: null,
+    sma50: null,
+    sma200: null,
+    above_sma20: null,
+    above_sma50: null,
+    above_sma200: null,
+    sma_count: null,
+  }));
 }
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -758,22 +786,17 @@ export async function installStateMock(page: Page, stateId: string): Promise<Moc
     if (stateId === "panel-loading") {
       // Hold the response open so `showInitialLoading()` keeps the panel-level
       // skeleton on screen long enough to photograph it.
-      await page.route(apiRoute("market/snapshot"), async (route) => {
-        await delay(4000);
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: snapshotBody(snapshotRows("no-sma")),
-        });
+      const rows = snapshotRows("no-sma");
+      await setupMarketSnapshotMocks(page, {
+        delayMs: 4000,
+        rows,
+        recomputeAggregates: true,
+        recomputeFacets: true,
+        asOf: "2026-11-28T09:15:00+05:30",
+        updateMode: "intraday",
       });
     } else {
-      await page.route(apiRoute("market/snapshot"), (route) =>
-        route.fulfill({
-          status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ detail: "Deliberate evidence mock" }),
-        }),
-      );
+      await setupMarketSnapshotMocks(page, { status: 503 });
     }
     return state;
   }
@@ -848,9 +871,14 @@ export async function installStateMock(page: Page, stateId: string): Promise<Moc
               : stateId === "sector-period-empty"
                 ? "no-period"
                 : "no-sma";
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: snapshotBody(snapshotRows(kind)) }),
-  );
+  const rows = snapshotRows(kind);
+  await setupMarketSnapshotMocks(page, {
+    rows,
+    recomputeAggregates: true,
+    recomputeFacets: true,
+    asOf: "2026-11-28T09:15:00+05:30",
+    updateMode: "intraday",
+  });
   return state;
 }
 

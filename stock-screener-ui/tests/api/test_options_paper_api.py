@@ -406,6 +406,122 @@ def test_replay_payload_carries_leg_candles(auth_client, chain, db):
         assert set(candles[0]) == {"t", "o", "h", "l", "c"}
 
 
+def test_replay_payload_carries_per_leg_entry_costs_and_frame_charges(auth_client, chain):
+    from options_paper.costs import COSTS_VERSION, option_entry_cost
+
+    replay = _place(auth_client, _replay_order(dryRun=True))["replay"]
+    assert replay["skipped"] is None
+    assert replay["maxProfitUnbounded"] is False
+    assert replay["maxLossUnbounded"] is False
+
+    legs = {leg["key"]: leg for leg in replay["legs"]}
+    assert set(legs) == {"82.5-CE", "85-CE"}
+    for leg in legs.values():
+        expected = option_entry_cost(
+            leg["entryPremium"], leg["qty"],
+            is_short=(leg["action"] == "SELL"))
+        assert leg["entryCosts"] == pytest.approx(expected["costs"], abs=0.01)
+        assert set(leg["entryCostBreakdown"]) == {
+            "brokerage", "txn", "sebi", "ipft", "gst", "stamp", "stt", "total"}
+        assert leg["entryCostBreakdown"]["total"] == pytest.approx(
+            leg["entryCosts"], abs=0.01)
+        assert leg["costsVersion"] == COSTS_VERSION
+
+    summary = replay["summary"]
+    assert summary["entryCosts"] == pytest.approx(
+        sum(leg["entryCosts"] for leg in legs.values()), abs=0.02)
+    assert summary["costs"] == pytest.approx(summary["entryCosts"], abs=1e-9)
+    assert summary["costsVersion"] == COSTS_VERSION
+
+    frames = replay["frames"]
+    assert frames[0]["chargesBooked"] == 0.0
+    assert all(cell["entryCostsBooked"] == 0.0
+               for cell in frames[0]["legs"].values())
+    # Both legs fill on the second frame: the full entry cost lands there.
+    assert frames[1]["chargesBooked"] == pytest.approx(
+        summary["entryCosts"], abs=0.01)
+    assert frames[1]["grossPnl"] == 0.0
+    last = frames[-1]
+    assert last["chargesBooked"] == pytest.approx(
+        summary["entryCosts"], abs=0.01)
+    assert set(last["legs"]) == set(last["marks"])
+    for key, cell in last["legs"].items():
+        assert cell["entryCostsBooked"] == pytest.approx(
+            legs[key]["entryCosts"], abs=0.01)
+        assert cell["netPnl"] == pytest.approx(
+            cell["grossPnl"] - cell["entryCostsBooked"], abs=0.02)
+    assert last["netPnl"] == pytest.approx(
+        sum(cell["netPnl"] for cell in last["legs"].values()), abs=0.02)
+    drawdowns = [frame["maxDrawdown"] for frame in frames]
+    assert drawdowns == sorted(drawdowns)
+    # Exit costs stay summary-bound (the dry-run preview's closed view).
+    assert all("exitCosts" not in frame for frame in frames)
+    assert set(summary["exitCostsByLeg"]) == set(legs)
+    assert set(summary["netIfClosedByLeg"]) == set(legs)
+    assert sum(summary["exitCostsByLeg"].values()) == pytest.approx(
+        summary["exitCosts"], abs=0.02)
+    assert sum(summary["netIfClosedByLeg"].values()) == pytest.approx(
+        summary["netIfClosed"], abs=0.02)
+
+
+def test_closed_at_view_keys_exit_costs_by_leg_key_not_position():
+    """Marks are looked up by leg key; dict order must not reprice a leg."""
+    from options_paper.costs import option_entry_cost, option_round_trip_cost
+    from options_paper.multi_day_replay import ReplayResult
+
+    # Leg order is the reverse of the marks dict order on purpose: the old
+    # positional zip would price the 85 leg at the 82.5 mark and vice versa.
+    result = ReplayResult(
+        legs=[
+            {"key": "85-CE", "action": "BUY", "opt": "CE", "strike": 85.0,
+             "qty": 10, "entryPremium": 1.0},
+            {"key": "82.5-CE", "action": "BUY", "opt": "CE", "strike": 82.5,
+             "qty": 10, "entryPremium": 2.5},
+        ],
+        frames=[{
+            "t": f"{SESSION}T09:50:00+05:30", "priced": True,
+            "marks": {"82.5-CE": 4.0, "85-CE": 0.5},
+        }],
+    )
+    view = service._closed_at_view(
+        result, datetime.fromisoformat(f"{SESSION}T09:50:00+05:30"))
+
+    expected = {}
+    for key, entry_px, exit_px in (("85-CE", 1.0, 0.5), ("82.5-CE", 2.5, 4.0)):
+        trip = option_round_trip_cost(entry_px, exit_px, 10)
+        entry = option_entry_cost(entry_px, 10)
+        expected[key] = (trip["costs"] - entry["costs"], trip["net_pnl"])
+        assert view["exitCostsByLeg"][key] == pytest.approx(
+            expected[key][0], abs=0.01)
+        assert view["netIfClosedByLeg"][key] == pytest.approx(
+            expected[key][1], abs=0.01)
+    assert view["exitCosts"] == pytest.approx(
+        sum(item[0] for item in expected.values()), abs=0.02)
+    assert view["netIfClosed"] == pytest.approx(
+        sum(item[1] for item in expected.values()), abs=0.02)
+
+
+def test_shape_replay_and_schema_derive_unbounded_from_none():
+    from api.options_paper.schemas import OptionReplayResultOut
+    from options_paper.multi_day_replay import ReplayResult
+
+    payload = service._shape_replay(ReplayResult(max_profit=None, max_loss=-5.0))
+    assert payload["maxProfit"] is None
+    assert payload["maxProfitUnbounded"] is True
+    assert payload["maxLoss"] == pytest.approx(-5.0, abs=1e-9)
+    assert payload["maxLossUnbounded"] is False
+
+    derived = OptionReplayResultOut(maxProfit=None, maxLoss=-5.0)
+    assert derived.maxProfit is None
+    assert derived.maxProfitUnbounded is True
+    assert derived.maxLossUnbounded is False
+
+    explicit = OptionReplayResultOut(
+        maxProfit=None, maxLoss=None, maxProfitUnbounded=False)
+    assert explicit.maxProfitUnbounded is False
+    assert explicit.maxLossUnbounded is True
+
+
 def test_replay_end_ts_clamps_frames_and_marks(auth_client, chain, db):
     position = _place(auth_client, _replay_order())["position"]
     db.add(OptionChainSnapshot(

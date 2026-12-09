@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import math
+import json
+from pathlib import Path
 
 import pytest
 
 from options_paper.structures import (
     LegSpec,
     ResolvedLeg,
+    analyse_payoff,
     breakevens,
     default_spot_range,
     intrinsic,
@@ -21,6 +23,8 @@ from options_paper.structures import (
     resolve_legs,
     resolve_strike,
 )
+
+pytestmark = pytest.mark.unit
 
 L50 = [24800.0, 24850.0, 24900.0, 24950.0, 25000.0]
 L2_5 = [120.0, 122.5, 125.0, 127.5, 130.0]
@@ -177,8 +181,78 @@ def test_default_spot_range_is_empty_without_legs_and_brackets_the_strikes():
 def test_max_profit_loss_signs_for_a_long_call():
     legs = [leg("BUY", "CE", 24900, 100.0)]
     max_profit, max_loss = max_profit_loss(legs)
-    assert max_profit > 0
+    # Analytic semantics deliberately replace the former band-edge sampling:
+    # a long CE's right-tail slope is positive, so profit is unbounded and
+    # reported as None — never the finite payoff at an arbitrary band edge.
+    # The loss side stays finite at the kink (premium paid, spot at/below K).
+    assert max_profit is None
     assert max_loss == pytest.approx(-100 * 65)
-    # The sampled maximum is the edge of the band, never infinity.
-    assert math.isfinite(max_profit)
     assert max_profit_loss([]) == (0.0, 0.0)
+
+
+_GOLDEN = json.loads(
+    (Path(__file__).parent / "fixtures" / "payoff_golden.json").read_text()
+)
+
+
+@pytest.mark.parametrize(
+    "case", _GOLDEN["cases"], ids=[c["name"] for c in _GOLDEN["cases"]]
+)
+def test_payoff_golden(case):
+    legs = [
+        ResolvedLeg(
+            action=row["action"], opt=row["opt"], strike=row["strike"],
+            lots=int(row["qty"]), qty=row["qty"],
+            entry_premium=row["premium"],
+        )
+        for row in case["legs"]
+    ]
+    hi = max([case["spot"], *(row["strike"] for row in case["legs"])]) * 3
+    if case["breakevens"]:
+        # The band API only reports roots inside its band: the far-root
+        # ratio crosses at 418, past 3x the strikes, so widen to cover it.
+        hi = max(hi, max(case["breakevens"]) * 2)
+    # 0.011 tolerance: breakevens are rounded to 2dp, so half a unit in the
+    # last place is representation noise, not a missed narrow root.
+    assert breakevens(legs, 0.0, hi) == pytest.approx(
+        case["breakevens"], abs=0.011)
+    # The unbounded analyse_payoff (POP node source) must surface the same
+    # roots > 0 — BE=0 divergence: it drops the flat-zero band-edge 0 root.
+    analyse_bes, _slope, _kinks = analyse_payoff(legs, case["spot"])
+    assert analyse_bes == pytest.approx(
+        [be for be in case["breakevens"] if be > 0], abs=0.011)
+    max_profit, max_loss = max_profit_loss(legs)
+    if case["maxProfit"] is None:
+        assert max_profit is None
+    else:
+        assert max_profit == pytest.approx(case["maxProfit"], abs=1e-9)
+    if case["maxLoss"] is None:
+        assert max_loss is None
+    else:
+        assert max_loss == pytest.approx(case["maxLoss"], abs=1e-9)
+    assert net_entry_cost(legs) == pytest.approx(case["netDebit"], abs=1e-9)
+
+
+def test_near_cancelling_ratio_far_root_hand_probes():
+    # M1 regression: gross CE units 101 vs 102 nearly cancel (tail slope -1),
+    # so the final-segment root sits at 418 — the heuristic sentinel (220)
+    # missed it in analyse_payoff/POP nodes though the band API found it.
+    legs = [
+        leg("BUY", "CE", 100.0, 12.0, lots=101, qty=101),
+        leg("SELL", "CE", 110.0, 5.0, lots=102, qty=102),
+    ]
+    # Hand payoff: flat -702 at/below 100; at 110: 101*(-2) - 102*(-5) = 308;
+    # above 110 the line is 418 - S (slope -1), rooting at 418.
+    assert payoff_at_expiry(legs, 100.0) == pytest.approx(-702.0, abs=1e-9)
+    assert payoff_at_expiry(legs, 110.0) == pytest.approx(308.0, abs=1e-9)
+    assert payoff_at_expiry(legs, 418.0) == pytest.approx(0.0, abs=1e-9)
+    assert payoff_at_expiry(legs, 500.0) == pytest.approx(-82.0, abs=1e-9)
+    bes, slope, kinks = analyse_payoff(legs, 100.0)
+    assert slope == pytest.approx(-1.0, abs=1e-12)
+    # Sentinel = rootBeyond 418 + span 110 (TS-exact extension), not 220.
+    assert kinks[-1] == pytest.approx(528.0, abs=1e-9)
+    assert bes == pytest.approx([106.95, 418.0], abs=0.011)
+    max_profit, max_loss = max_profit_loss(legs)
+    assert max_profit == pytest.approx(308.0, abs=1e-9)
+    assert max_loss is None
+    assert net_entry_cost(legs) == pytest.approx(702.0, abs=1e-9)

@@ -102,7 +102,7 @@ vi.mock("lightweight-charts", () => ({
   CandlestickSeries: mocks.CandlestickSeries,
   HistogramSeries: mocks.HistogramSeries,
   LineSeries: mocks.LineSeries,
-  LineStyle: { Solid: "solid", Dashed: "dashed", Dotted: "dotted" },
+  LineStyle: { Solid: 0, Dashed: 2, Dotted: 1 },
   TickMarkType: mocks.TickMarkType,
   createChart: mocks.createChart,
   createSeriesMarkers: mocks.createSeriesMarkers,

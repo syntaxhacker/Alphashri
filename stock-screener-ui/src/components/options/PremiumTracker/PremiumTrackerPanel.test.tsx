@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { PremiumTrackerPanel } from "./PremiumTrackerPanel";
+import { loadPaperTrades, tradePnl } from "./paperTrades";
 import { setupBrowserMocks } from "../../../test-utils/setupBrowser";
 
 vi.mock("@/ui", async () => {
@@ -100,6 +101,42 @@ describe("PremiumTrackerPanel v2", () => {
     expect(fillBtn).toBeInTheDocument();
     fireEvent.click(fillBtn as Element);
     expect(await screen.findByText("No closed trades yet")).toBeInTheDocument();
+  });
+
+  it("fills a SELL leg into the diary as a sell with flipped PnL sign", async () => {
+    localStorage.setItem(
+      "premium-paper-setups",
+      JSON.stringify([
+        {
+          id: "s-sell",
+          templateId: "bull-put-spread",
+          name: "Bull Put Spread",
+          underlying: "NIFTY",
+          createdAt: "2026-09-28",
+          closedAt: null,
+          legs: [
+            { legId: "l-sell", strike: 23100, optionType: "PE", action: "SELL", qty: 65, entry: 100 },
+            { legId: "l-buy", strike: 23000, optionType: "PE", action: "BUY", qty: 65, entry: 25 },
+          ],
+        },
+      ]),
+    );
+    render(() => <PremiumTrackerPanel strikeMatrix={matrix} selectedUnderlying="NIFTY" />);
+    await screen.findByTestId("setup-card-s-sell");
+    fireEvent.click(screen.getByTestId("setup-fill-s-sell"));
+    expect(await screen.findByText("PE sell")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(loadPaperTrades()).toHaveLength(2);
+    });
+    const trades = loadPaperTrades();
+    const sellTrade = trades.find((t) => t.strike === 23100);
+    const buyTrade = trades.find((t) => t.strike === 23000);
+    expect(sellTrade).toMatchObject({ direction: "sell", side: "PE", qty: 65, entry: 100 });
+    expect(buyTrade).toMatchObject({ direction: "buy", side: "PE", qty: 65, entry: 25 });
+    // Premium collected decays 100 -> 80: a sell profits (a buy would lose).
+    expect(tradePnl({ ...sellTrade!, exit: 80 })).toBe(1300);
+    expect(tradePnl({ ...buyTrade!, exit: 40 })).toBe(975);
   });
 
   it("keeps the snapshot time and risk caveat, drops the how-to-read wall", async () => {

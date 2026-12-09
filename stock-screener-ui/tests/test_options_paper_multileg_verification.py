@@ -70,7 +70,8 @@ def _resolved(row):
 
 
 # name, legs (action,opt,strike,entry premium,lots), net, side, breakevens,
-# max profit, max loss, unbounded tail direction.
+# max profit, max loss, unbounded tail direction. mp/ml of None means the
+# analytic right tail is unbounded on that side (see test below).
 # Premiums are per unit and qty=lots=1 except the explicit 2-lot wings.
 STRUCTURES = [
     dict(name="bull call spread", side="debit", net=5.0,
@@ -81,10 +82,10 @@ STRUCTURES = [
          bes=[105.0], mp=5.0, ml=-5.0, unbounded=None),
     dict(name="long straddle", side="debit", net=11.0,
          legs=[("BUY", "CE", 100, 6.0, 1), ("BUY", "PE", 100, 5.0, 1)],
-         bes=[89.0, 111.0], mp=39.0, ml=-11.0, unbounded="up"),
+         bes=[89.0, 111.0], mp=None, ml=-11.0, unbounded="up"),
     dict(name="short strangle", side="credit", net=-5.0,
          legs=[("SELL", "PE", 90, 2.0, 1), ("SELL", "CE", 110, 3.0, 1)],
-         bes=[85.0, 115.0], mp=5.0, ml=-35.0, unbounded="down"),
+         bes=[85.0, 115.0], mp=5.0, ml=None, unbounded="down"),
     dict(name="long iron condor", side="debit", net=3.0,
          legs=[("BUY", "PE", 95, 2.0, 1), ("SELL", "PE", 90, 0.5, 1),
                ("BUY", "CE", 105, 2.0, 1), ("SELL", "CE", 110, 0.5, 1)],
@@ -95,7 +96,7 @@ STRUCTURES = [
          bes=[103.0, 117.0], mp=7.0, ml=-3.0, unbounded=None),
     dict(name="1:2 ratio spread", side="debit", net=2.0,
          legs=[("BUY", "CE", 100, 12.0, 1), ("SELL", "CE", 110, 5.0, 2)],
-         bes=[102.0, 118.0], mp=8.0, ml=-32.0, unbounded="down"),
+         bes=[102.0, 118.0], mp=8.0, ml=None, unbounded="down"),
 ]
 
 # Fine enough that the 0.5-spot grid hits every integer strike kink.
@@ -144,14 +145,23 @@ def test_structure_payoff_oracle_and_breakevens(case):
 def test_structure_max_profit_loss_and_unbounded_tails(case):
     legs = [_resolved(row) for row in case["legs"]]
     mp, ml = structures.max_profit_loss(legs, BAND_LO, BAND_HI)
-    assert (mp, ml) == pytest.approx((case["mp"], case["ml"]), abs=1e-6)
+    if case["mp"] is None:
+        assert mp is None
+    else:
+        assert mp == pytest.approx(case["mp"], abs=1e-6)
+    if case["ml"] is None:
+        assert ml is None
+    else:
+        assert ml == pytest.approx(case["ml"], abs=1e-6)
 
+    # Analytic semantics deliberately replace the former band-edge assertion:
+    # the payoff at BAND_HI (e.g. -35 for the short strangle) is not an
+    # extremum — the right-tail slope is non-zero there, so that side is
+    # unbounded and must be None, while the other side stays at its kink.
     if case["unbounded"] == "up":
-        # No fabricated "infinity": the finite number is the band-edge payoff
-        # and the caller also gets the curve. Changing that must fail here.
-        assert mp == pytest.approx(_hand_payoff(legs, BAND_HI), abs=1e-9)
+        assert mp is None
     if case["unbounded"] == "down":
-        assert ml == pytest.approx(_hand_payoff(legs, BAND_HI), abs=1e-9)
+        assert ml is None
 
 
 def test_payoff_and_resolution_do_not_mutate_inputs():

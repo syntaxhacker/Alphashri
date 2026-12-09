@@ -59,6 +59,7 @@ LEVEL_FIELDS = (
     "evidence",
     "detector_version",
     "schema_version",
+    "distance_pct",
 )
 
 

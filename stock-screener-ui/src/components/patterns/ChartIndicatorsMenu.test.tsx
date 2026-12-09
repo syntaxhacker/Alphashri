@@ -67,9 +67,20 @@ describe("ChartIndicatorsMenu", () => {
     __resetChartIndicatorPrefsForTests();
   });
 
+  // Chart-supplied drawable presence: sma20 drawn, PDH/PDL LevelBook lines drawn.
+  const DRAWN_PDH_PDL = new Set<ChartIndicatorId>(["sma20", "pdh", "pdl"]);
+  const DRAWN_ALL = new Set<ChartIndicatorId>([
+    "sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones", "pdh", "pdl",
+  ]);
+
   test("wide trigger shows the label and active count; compact hides only the word", () => {
     const wide = render(() => (
-      <ChartIndicatorsMenu timeframe="5m" candleCount={300} indicators={indicators()} />
+      <ChartIndicatorsMenu
+        timeframe="5m"
+        candleCount={300}
+        indicators={indicators()}
+        presentIndicatorIds={DRAWN_PDH_PDL}
+      />
     ));
     const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
     expect(trigger).toHaveTextContent("Indicators");
@@ -79,7 +90,13 @@ describe("ChartIndicatorsMenu", () => {
     wide.unmount();
 
     render(() => (
-      <ChartIndicatorsMenu compact timeframe="5m" candleCount={300} indicators={indicators()} />
+      <ChartIndicatorsMenu
+        compact
+        timeframe="5m"
+        candleCount={300}
+        indicators={indicators()}
+        presentIndicatorIds={DRAWN_PDH_PDL}
+      />
     ));
     const compact = screen.getByTestId("patterns-chart-indicators-trigger");
     expect(compact).not.toHaveTextContent("Indicators");
@@ -95,6 +112,7 @@ describe("ChartIndicatorsMenu", () => {
         candleCount={300}
         indicators={indicators()}
         srZones={ZONES}
+        presentIndicatorIds={DRAWN_ALL}
       />
     ));
     const count = () => screen.getByTestId("patterns-chart-indicators-count");
@@ -233,6 +251,7 @@ describe("ChartIndicatorsMenu", () => {
         candleCount={300}
         indicators={indicators({ timeframe: "1m" })}
         srZones={ZONES}
+        presentIndicatorIds={DRAWN_ALL}
       />
     ));
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
@@ -291,8 +310,9 @@ describe("ChartIndicatorsMenu", () => {
         drawableZoneCount={0}
       />
     ));
-    // sma20 (from presentIndicatorIds) + pdh + pdl (candles exist) = 3 active
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
+    // Only sma20 is in the present set: pdh/pdl need LevelBook drawable
+    // presence (candles alone never enable them), so 1 active.
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
 
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
     expect(screen.getByTestId("chart-indicator-srZones-reason")).toHaveTextContent("No zones");
@@ -316,7 +336,12 @@ describe("ChartIndicatorsMenu", () => {
 
   test("toggles persist in the session store and a dirty menu offers reset", () => {
     render(() => (
-      <ChartIndicatorsMenu timeframe="5m" candleCount={300} indicators={indicators()} />
+      <ChartIndicatorsMenu
+        timeframe="5m"
+        candleCount={300}
+        indicators={indicators()}
+        presentIndicatorIds={new Set<ChartIndicatorId>(["sma20", "sma50", "pdh", "pdl"])}
+      />
     ));
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
     expect(screen.queryByTestId("chart-indicators-reset")).toBeNull();

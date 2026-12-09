@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
+import { render, screen, fireEvent, cleanup, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { TableColumnDef } from "../common/TanStackTable";
 import { SymbolDockContext } from "../common/symbolDockContext";
@@ -41,6 +41,8 @@ const sampleRow: FnoScreenerRow = {
   vol_ratio: 1.4,
   above20: 1,
   setup: "BREAKOUT",
+  setup_label: "BREAKOUT — at/above 20-day high with volume ≥1.1× average",
+  setup_rank: 0,
   call: "CE",
   strike: 3000,
   otm_pct: 1.83,
@@ -130,7 +132,7 @@ describe("buildFnoColumns", () => {
       move_2pct_est: "move_2pct_est",
     };
     EXPECTED_DATA_COLUMNS.forEach((id) => {
-      if (id === "setup") return; // ranked for meaningful sort — asserted separately below
+      if (id === "setup") return; // sorts on setup_rank — asserted separately below
       expect(accessorOf(columns, id)(sampleRow)).toBe(sampleRow[fieldById[id]]);
     });
   });
@@ -148,19 +150,31 @@ describe("buildFnoColumns", () => {
     expect(desc.map((r) => r.symbol)).toEqual(["HIGH", "LOW"]);
   });
 
-  it("SETUP accessor ranks BREAKOUT first and WEAK last", () => {
+  it("SETUP accessor sorts on backend setup_rank, not the setup token", () => {
     const setup = accessorOf(columns, "setup");
     const ranked = [
-      { ...sampleRow, symbol: "WEAK", setup: "WEAK" as const },
-      { ...sampleRow, symbol: "BASE", setup: "BASE" as const },
-      { ...sampleRow, symbol: "BREAKOUT", setup: "BREAKOUT" as const },
-      { ...sampleRow, symbol: "EXTENDED", setup: "EXTENDED" as const },
-      { ...sampleRow, symbol: "NEAR", setup: "NEAR HIGH" as const },
-      { ...sampleRow, symbol: "WATCH", setup: "WATCH" as const },
+      { ...sampleRow, symbol: "WEAK", setup: "WEAK" as const, setup_rank: 5 },
+      { ...sampleRow, symbol: "BASE", setup: "BASE" as const, setup_rank: 3 },
+      { ...sampleRow, symbol: "BREAKOUT", setup: "BREAKOUT" as const, setup_rank: 0 },
+      { ...sampleRow, symbol: "EXTENDED", setup: "EXTENDED" as const, setup_rank: 4 },
+      { ...sampleRow, symbol: "NEAR", setup: "NEAR HIGH" as const, setup_rank: 1 },
+      { ...sampleRow, symbol: "WATCH", setup: "WATCH" as const, setup_rank: 2 },
     ].sort((a, b) => (setup(a) as number) - (setup(b) as number));
     expect(ranked.map((r) => r.symbol)).toEqual([
       "BREAKOUT", "NEAR", "WATCH", "BASE", "EXTENDED", "WEAK",
     ]);
+
+    // Data-driven: a WEAK token with setup_rank 0 sorts first — no token derivation.
+    const weakFirst = { ...sampleRow, symbol: "WEAK-FIRST", setup: "WEAK" as const, setup_rank: 0 };
+    const weakLast = { ...sampleRow, symbol: "WEAK-LAST", setup: "WEAK" as const, setup_rank: 5 };
+    expect(setup(weakFirst)).toBe(0);
+    const pair = [weakLast, weakFirst].sort(
+      (a, b) => (setup(a) as number) - (setup(b) as number),
+    );
+    expect(pair.map((r) => r.symbol)).toEqual(["WEAK-FIRST", "WEAK-LAST"]);
+
+    // Unknown rank is deterministic last (6), not undefined.
+    expect(setup({ ...sampleRow, setup_rank: undefined })).toBe(6);
   });
 
   it("declares an alignment that matches the rendered cell", () => {
@@ -192,6 +206,54 @@ describe("buildFnoColumns", () => {
     for (const col of columns) {
       expect((col.meta as { align?: string } | undefined)?.align).toBeTruthy();
     }
+  });
+});
+
+describe("buildFnoColumns setup cell — tooltip label from the row", () => {
+  afterEach(() => cleanup());
+
+  function renderSetupCell(rowOverride: Partial<FnoScreenerRow>) {
+    const col = buildFnoColumns("call").find((c) => c.id === "setup")!;
+    render(() => (
+      <UIProvider>
+        {col.cell!({
+          row: {
+            original: { ...sampleRow, ...rowOverride },
+            index: 0,
+            isExpanded: () => false,
+            toggle: () => {},
+          },
+          column: col,
+        })}
+      </UIProvider>
+    ));
+    const badge = screen.getByTestId("fno-cell-setup-RELIANCE");
+    return { badge, wrapper: badge.closest("[aria-label]") as HTMLElement | null };
+  }
+
+  it("tooltip text comes from setup_label, not derived from the setup token", async () => {
+    const { badge, wrapper } = renderSetupCell({
+      setup: "WEAK",
+      setup_label: "CUSTOM",
+      setup_rank: 5,
+    });
+    // Badge still presents the token; only the tooltip changed source.
+    expect(badge).toHaveTextContent("WEAK");
+    expect(wrapper).toHaveAttribute("aria-label", "CUSTOM");
+
+    await fireEvent.mouseEnter(wrapper!);
+    await waitFor(() => expect(screen.getByRole("tooltip")).toBeInTheDocument());
+    expect(screen.getByRole("tooltip")).toHaveTextContent("CUSTOM");
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("WEAK");
+  });
+
+  it("falls back to the setup token when setup_label is absent", () => {
+    const { badge, wrapper } = renderSetupCell({
+      setup: "WEAK",
+      setup_label: undefined,
+    });
+    expect(badge).toHaveTextContent("WEAK");
+    expect(wrapper).toHaveAttribute("aria-label", "WEAK");
   });
 });
 

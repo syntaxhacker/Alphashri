@@ -121,6 +121,8 @@ EXPECTED_RELIANCE_ROW = {
     "relative_volume": 1.4, "market_cap_cr": 199000.0, "cap_tier": "large",
     "rsi": 61.2, "adx": 24.1,
     "sma20": 2880.0, "sma50": 2800.0, "sma200": 2600.0,
+    "above_sma20": True, "above_sma50": True, "above_sma200": True,
+    "sma_count": 3,
     "perf_w": 2.1, "perf_1m": 4.6,
     **{key: None for key in EXTRA_FIELDS},
     "high_52w": 3000.0, "low_52w": 1800.0, "pos_52w": 95.5,
@@ -651,12 +653,14 @@ def test_missing_numerics_are_null(client, mock_tv):
                 "relative_volume", "market_cap_cr",
                 "rsi", "adx", "sma20", "sma50",
                 "sma200", "perf_w", "perf_1m", "high_52w",
+                "above_sma20", "above_sma50", "above_sma200",
                 "low_52w", "pos_52w", "volume", "avg_volume", "gap", "atr",
                 "high", "low", "value_traded", "to_52w_high_pct",
                 "from_52w_low_pct", "range_vs_atr"):
         assert r[key] is None, key
     assert r["cap_tier"] == "micro"
     assert r["fno"] is False and r["etf"] is False
+    assert r["sma_count"] == 0
 
 
 def test_cache_hit_avoids_refetch(client, mock_tv):
@@ -2093,6 +2097,538 @@ def test_shape_rows_converts_pandas_nan_text_to_null():
     assert rows[0]["name"] is None
     assert rows[0]["sector"] is None
     assert rows[0]["exchange"] == "NSE"
+
+
+def test_shape_rows_logoid_normalized_for_stdlib_json():
+    """Missing/NaN/non-string logoid -> None; valid slug byte-identical.
+
+    Regression: the raw pass-through leaked pandas NaN, which orjson maps
+    to null but stdlib json emits as bare ``NaN`` (invalid JSON).
+    """
+    rows = [
+        dict(RELIANCE_ROW, name="NSE:NOLOGO"),
+        dict(RELIANCE_ROW, name="NSE:NANLOGO", logoid=float("nan")),
+        dict(RELIANCE_ROW, name="NSE:NUMLOGO", logoid=12345),
+        dict(RELIANCE_ROW, name="NSE:LOGO", logoid="reliance-industries"),
+    ]
+    shaped = {r["symbol"]: r for r in snapshot_mod._shape_rows(rows, universe="all_equity")}
+    assert shaped["NOLOGO"]["logoid"] is None
+    assert shaped["NANLOGO"]["logoid"] is None
+    assert shaped["NUMLOGO"]["logoid"] is None
+    assert shaped["LOGO"]["logoid"] == "reliance-industries"
+    for row in shaped.values():  # must not raise / emit bare NaN
+        assert "NaN" not in json.dumps(row, allow_nan=False)
+
+
+# --------------------------------------------------------------------------- #
+# Snapshot filters, facets and aggregates (lane18/lane27)
+# --------------------------------------------------------------------------- #
+
+
+def test_shape_rows_sma_flags_and_count():
+    rows = [
+        dict(RELIANCE_ROW, name="NSE:ABOVE", close=100.0,
+             SMA20=90.0, SMA50=110.0, SMA200=None),
+        dict(RELIANCE_ROW, name="NSE:FLAT", close=100.0,
+             SMA20=100.0, SMA50=100.0, SMA200=100.0),
+        dict(RELIANCE_ROW, name="NSE:MISS", close=None,
+             SMA20=90.0, SMA50=90.0, SMA200=90.0),
+    ]
+    shaped = {r["symbol"]: r for r in snapshot_mod._shape_rows(rows, universe="all_equity")}
+    above = shaped["ABOVE"]
+    assert (above["above_sma20"], above["above_sma50"], above["above_sma200"]) == (True, False, None)
+    assert above["sma_count"] == 1
+    flat = shaped["FLAT"]  # strict >: close == sma is not above
+    assert (flat["above_sma20"], flat["above_sma50"], flat["above_sma200"]) == (False, False, False)
+    assert flat["sma_count"] == 0
+    miss = shaped["MISS"]
+    assert (miss["above_sma20"], miss["above_sma50"], miss["above_sma200"]) == (None, None, None)
+    assert miss["sma_count"] == 0
+
+
+def _filter_raw_rows():
+    aaa = dict(
+        RELIANCE_ROW, name="NSE:AAA", description="Alpha Energy", sector="Energy",
+        close=100.0, change=2.0, market_cap_basic=1e11, RSI=70.0,
+        relative_volume_10d_calc=3.0, gap=4.0, high=110.0, low=100.0, ATR=10.0,
+        volume=100000.0, **{"Value.Traded": 50000.0},
+        price_earnings_ttm=10.0, price_sales_ratio=2.0, price_book_fq=1.5,
+        return_on_equity=20.0, dividend_yield_recent=1.2, free_cash_flow_ttm=5e9,
+        debt_to_equity_fq=0.4, total_revenue_yoy_growth_ttm=10.0,
+        earnings_per_share_diluted_yoy_growth_ttm=12.0,
+        price_52_week_high=200.0, price_52_week_low=50.0,
+    )
+    bbb = dict(
+        RELIANCE_ROW, name="NSE:BBB", description="Beta Tech", sector="Technology",
+        close=300.0, change=-3.0, market_cap_basic=2e12, RSI=40.0,
+        relative_volume_10d_calc=0.5, gap=-2.0, high=310.0, low=290.0, ATR=10.0,
+        volume=5000.0, **{"Value.Traded": 1000.0},
+        price_earnings_ttm=30.0, price_sales_ratio=5.0, price_book_fq=3.0,
+        return_on_equity=5.0, dividend_yield_recent=0.2, free_cash_flow_ttm=1e9,
+        debt_to_equity_fq=1.2, total_revenue_yoy_growth_ttm=-5.0,
+        earnings_per_share_diluted_yoy_growth_ttm=-2.0,
+        price_52_week_high=320.0, price_52_week_low=100.0,
+    )
+    ccc = dict(
+        RELIANCE_ROW, name="NSE:CCC", description="Gamma Tech", sector="Technology",
+        close=150.0, change=0.5, market_cap_basic=1e10, RSI=45.0,
+        relative_volume_10d_calc=1.5, gap=1.0, high=160.0, low=140.0, ATR=10.0,
+        volume=50000.0, **{"Value.Traded": 20000.0},
+        price_earnings_ttm=None, price_sales_ratio=4.0, price_book_fq=2.5,
+        return_on_equity=8.0, dividend_yield_recent=0.5, free_cash_flow_ttm=1e8,
+        debt_to_equity_fq=0.3, total_revenue_yoy_growth_ttm=3.0,
+        earnings_per_share_diluted_yoy_growth_ttm=4.0,
+        price_52_week_high=160.0, price_52_week_low=100.0,
+    )
+    ddd = dict(
+        RELIANCE_ROW, name="NSE:DDD", description="Delta Missing", sector="Technology",
+        close=None, change=-99.0, market_cap_basic=None, RSI=None,
+        relative_volume_10d_calc=None, gap=None, high=None, low=None, ATR=None,
+        volume=None, **{"Value.Traded": None},
+        price_earnings_ttm=None, price_sales_ratio=None, price_book_fq=None,
+        return_on_equity=None, dividend_yield_recent=None,
+        free_cash_flow_ttm=None, debt_to_equity_fq=None,
+        total_revenue_yoy_growth_ttm=None,
+        earnings_per_share_diluted_yoy_growth_ttm=None,
+        price_52_week_high=None, price_52_week_low=None,
+    )
+    return [aaa, bbb, ccc, ddd]
+
+
+def test_snapshot_filters_bounded_gates_fail_closed(client, mock_tv):
+    mock_tv.return_value = _frame(_filter_raw_rows())
+    cases = [
+        ("price_min=50&price_max=200", ["AAA", "CCC"]),
+        ("change_min=0", ["AAA", "CCC"]),
+        ("mcap_min=15000", ["BBB"]),  # INR crore: BBB = 200000 Cr
+        ("mcap_max=5000", ["CCC"]),
+        ("rsi_min=50&rsi_max=80", ["AAA"]),
+        ("relvol_min=2", ["AAA"]),
+        ("relvol_max=1", ["BBB"]),
+        ("gap_min=0", ["AAA", "CCC"]),
+        ("gap_max=0", ["BBB"]),
+        ("range_vs_atr_min=1.5", ["BBB", "CCC"]),
+        ("volume_min=10000", ["AAA", "CCC"]),
+        ("value_traded_min=10000", ["AAA", "CCC"]),
+        ("pe_max=15", ["AAA"]),  # CCC/DDD missing P/E fail closed
+        ("ps_max=3", ["AAA"]),
+        ("pb_max=2", ["AAA"]),
+        ("roe_min=10", ["AAA"]),
+        ("div_yield_min=1", ["AAA"]),
+        ("fcf_yield_min=0.02", ["AAA"]),  # shipped ratio: AAA 0.05, CCC 0.01
+        ("debt_to_equity_max=0.5", ["AAA", "CCC"]),
+        ("rev_yoy_min=0", ["AAA", "CCC"]),
+        ("eps_yoy_min=0", ["AAA", "CCC"]),
+        ("to_52w_high_min=-10", ["BBB", "CCC"]),
+        ("to_52w_high_max=-20", ["AAA"]),
+        ("from_52w_low_min=150", ["BBB"]),
+        ("from_52w_low_max=75", ["CCC"]),
+    ]
+    for query, expected in cases:
+        body = client.get(f"/api/market/snapshot?{query}").json()
+        symbols = [r["symbol"] for r in body["rows"]]
+        assert symbols == expected, query
+        assert body["total"] == len(expected), query
+        assert body["total_before_filter"] == 4, query
+
+
+def test_snapshot_fcf_yield_ratio_and_filter(client, mock_tv):
+    """Shipped fcf_yield is the ratio fcf/mcap with _fcf_yield_from guards.
+
+    Zero FCF is a true 0.0 reading (passes fcf_yield_min=0, no dash);
+    missing FCF or mcap<=0 is None and fails closed; negative FCF keeps
+    its negative ratio.
+    """
+    aaa, _bbb, ccc, _ddd = _filter_raw_rows()
+    rows = [
+        aaa,  # 5e9 / 1e11 = 0.05
+        ccc,  # 1e8 / 1e10 = 0.01
+        dict(RELIANCE_ROW, name="NSE:ZERO", free_cash_flow_ttm=0.0,
+             market_cap_basic=1e11),
+        dict(RELIANCE_ROW, name="NSE:NEGFCF", free_cash_flow_ttm=-1e9,
+             market_cap_basic=1e11),
+        dict(RELIANCE_ROW, name="NSE:NOFCF", free_cash_flow_ttm=None,
+             market_cap_basic=1e11),
+        dict(RELIANCE_ROW, name="NSE:NEGMCAP", free_cash_flow_ttm=1e9,
+             market_cap_basic=-1e11),
+        dict(RELIANCE_ROW, name="NSE:NOMCAP", free_cash_flow_ttm=1e9,
+             market_cap_basic=None),
+    ]
+    mock_tv.return_value = _frame(rows)
+
+    body = client.get("/api/market/snapshot").json()
+    by_symbol = {r["symbol"]: r for r in body["rows"]}
+    assert by_symbol["AAA"]["fcf_yield"] == pytest.approx(0.05)
+    assert by_symbol["CCC"]["fcf_yield"] == pytest.approx(0.01)
+    assert by_symbol["ZERO"]["fcf_yield"] == 0.0
+    assert by_symbol["NEGFCF"]["fcf_yield"] == pytest.approx(-0.01)
+    assert by_symbol["NOFCF"]["fcf_yield"] is None
+    assert by_symbol["NEGMCAP"]["fcf_yield"] is None
+    assert by_symbol["NOMCAP"]["fcf_yield"] is None
+
+    filtered = client.get("/api/market/snapshot?fcf_yield_min=0.02").json()
+    assert [r["symbol"] for r in filtered["rows"]] == ["AAA"]
+
+    # Zero passes an inclusive 0 bound; None/negative fail closed below 0.
+    zero_bound = client.get("/api/market/snapshot?fcf_yield_min=0").json()
+    assert [r["symbol"] for r in zero_bound["rows"]] == ["AAA", "CCC", "ZERO"]
+
+
+def test_snapshot_fcf_yield_min_inclusive_at_nonzero_bound(client, mock_tv):
+    """fcf_yield_min is inclusive at a non-zero bound (>=, not >).
+
+    The exact-bound row ships fcf/mcap == float("0.02") bit-for-bit:
+    2e9 / 1e11 has real quotient 0.02, so its correctly-rounded IEEE754
+    division equals float("0.02") (the same construction the backend
+    uses and FastAPI parses the query bound with). A > gate would drop
+    ATBOUND; a >= gate keeps it while 0.0199 and None fail closed.
+    """
+    assert 2e9 / 1e11 == float("0.02")
+    assert 1.99e9 / 1e11 == float("0.0199")
+    assert 1.99e9 / 1e11 < float("0.02")
+
+    rows = [
+        dict(RELIANCE_ROW, name="NSE:ATBOUND", free_cash_flow_ttm=2e9,
+             market_cap_basic=1e11),  # 2e9 / 1e11 == 0.02 exactly
+        dict(RELIANCE_ROW, name="NSE:BELOW", free_cash_flow_ttm=1.99e9,
+             market_cap_basic=1e11),  # 1.99e9 / 1e11 == 0.0199
+        dict(RELIANCE_ROW, name="NSE:NOFCF", free_cash_flow_ttm=None,
+             market_cap_basic=1e11),
+    ]
+    mock_tv.return_value = _frame(rows)
+
+    body = client.get("/api/market/snapshot").json()
+    by_symbol = {r["symbol"]: r for r in body["rows"]}
+    assert by_symbol["ATBOUND"]["fcf_yield"] == float("0.02")  # exact, not approx
+    assert by_symbol["BELOW"]["fcf_yield"] == float("0.0199")
+    assert by_symbol["BELOW"]["fcf_yield"] < float("0.02")
+    assert by_symbol["NOFCF"]["fcf_yield"] is None
+
+    filtered = client.get("/api/market/snapshot?fcf_yield_min=0.02").json()
+    assert [r["symbol"] for r in filtered["rows"]] == ["ATBOUND"]
+    assert filtered["total"] == 1
+    assert filtered["total_before_filter"] == 3
+
+
+def test_snapshot_pct_gates(client, mock_tv):
+    rows = [
+        _peer_row(f"P{i}", "Energy", price_earnings_ttm=10.0 * (i + 1),
+                  return_on_equity=10.0 * (i + 1),
+                  debt_to_equity_fq=0.1 * (i + 1))
+        for i in range(8)
+    ]
+    mock_tv.return_value = _frame(rows)
+    body = client.get("/api/market/snapshot?pe_pct_max=0.25").json()
+    assert [r["symbol"] for r in body["rows"]] == ["P0", "P1"]
+    body = client.get("/api/market/snapshot?roe_pct_min=0.8").json()
+    assert [r["symbol"] for r in body["rows"]] == ["P6", "P7"]
+    body = client.get("/api/market/snapshot?de_pct_max=0.25").json()
+    assert [r["symbol"] for r in body["rows"]] == ["P0", "P1"]
+
+
+def test_snapshot_off_52w_high_pct_gate(client, mock_tv):
+    # Closest to its high (smallest high) ranks highest on pct_off_52w_high.
+    rows = [
+        _peer_row(f"P{i}", "Energy", close=100.0,
+                  price_52_week_high=100.0 + 10.0 * i)
+        for i in range(8)
+    ]
+    mock_tv.return_value = _frame(rows)
+    body = client.get("/api/market/snapshot?off_52w_high_pct_min=0.8").json()
+    assert [r["symbol"] for r in body["rows"]] == ["P0", "P1"]
+
+
+def test_snapshot_pct_gate_skipped_when_avail_false(client, mock_tv):
+    rows = [
+        _peer_row(f"T{i}", "Technology",
+                  price_sales_ratio=2.0 if i == 0 else None)
+        for i in range(8)
+    ]
+    mock_tv.return_value = _frame(rows)
+    body = client.get("/api/market/snapshot?ps_pct_max=0.1").json()
+    assert [r["symbol"] for r in body["rows"]] == [f"T{i}" for i in range(8)]
+
+
+def test_snapshot_pct_gate_missing_rank_fails_when_avail_true(client, mock_tv):
+    rows = [
+        _peer_row(f"P{i}", "Energy",
+                  price_earnings_ttm=None if i == 7 else 10.0 * (i + 1))
+        for i in range(8)
+    ]
+    mock_tv.return_value = _frame(rows)
+    body = client.get("/api/market/snapshot?pe_pct_max=1").json()
+    assert [r["symbol"] for r in body["rows"]] == [f"P{i}" for i in range(7)]
+
+
+def test_snapshot_sma_fno_sector_cap_and_search_filters(client, mock_tv, monkeypatch):
+    monkeypatch.setattr(snapshot_mod, "_FNO_SYMBOLS", frozenset({"RELIANCE"}))
+    rows = [
+        RELIANCE_ROW,
+        dict(RELIANCE_ROW, name="NSE:TCS", description="Tata Consultancy",
+             sector="Technology", close=100.0, SMA20=90.0, SMA50=110.0,
+             SMA200=120.0, market_cap_basic=1e11),
+        dict(RELIANCE_ROW, name="NSE:INFY", description="Infosys",
+             sector="Technology", close=100.0, SMA20=100.0, SMA50=100.0,
+             SMA200=100.0, market_cap_basic=None),
+    ]
+    mock_tv.return_value = _frame(rows)
+    cases = [
+        ("above_sma200=true", ["RELIANCE"]),
+        ("above_sma20=true", ["RELIANCE", "TCS"]),
+        ("above_sma20=true&above_sma50=true", ["RELIANCE"]),
+        ("fno_only=true", ["RELIANCE"]),
+        ("sectors=Technology", ["TCS", "INFY"]),
+        ("sectors=Energy,Technology", ["RELIANCE", "TCS", "INFY"]),
+        ("cap_tiers=LARGE", ["RELIANCE", "TCS"]),
+        ("cap_tiers=micro", ["INFY"]),
+        ("q=reliance", ["RELIANCE"]),
+        ("q=TECH", ["TCS", "INFY"]),
+        ("q=infosys", ["INFY"]),
+    ]
+    for query, expected in cases:
+        body = client.get(f"/api/market/snapshot?{query}").json()
+        assert [r["symbol"] for r in body["rows"]] == expected, query
+
+
+def test_snapshot_facets_are_pre_filter(client, mock_tv, monkeypatch):
+    monkeypatch.setattr(snapshot_mod, "_ETF_SYMBOLS", frozenset({"GOLDBEES"}))
+    rows = [
+        RELIANCE_ROW,
+        dict(RELIANCE_ROW, name="NSE:TCS", sector="Technology",
+             market_cap_basic=1.4e12),
+        GOLDBEES_ROW,
+        dict(RELIANCE_ROW, name="NSE:INFY", sector=None, market_cap_basic=None),
+    ]
+    mock_tv.return_value = _frame(rows)
+
+    body = client.get("/api/market/snapshot").json()
+    assert body["total_before_filter"] == 4
+    assert body["sectors"] == ["Energy", "Technology"]
+    assert body["cap_tier_counts"] == {"etf": 1, "large": 2, "micro": 1}
+
+    filtered = client.get("/api/market/snapshot?sectors=Energy").json()
+    assert [r["symbol"] for r in filtered["rows"]] == ["RELIANCE", "GOLDBEES"]
+    assert filtered["total"] == 2
+    assert filtered["total_before_filter"] == 4
+    assert filtered["sectors"] == ["Energy", "Technology"]
+    assert filtered["cap_tier_counts"] == {"etf": 1, "large": 2, "micro": 1}
+
+    limited = client.get("/api/market/snapshot?limit=2").json()
+    assert len(limited["rows"]) == 2
+    assert limited["total_before_filter"] == 4
+
+
+def test_snapshot_mcap_filter_uses_usd_billions_for_us(client, mock_tv):
+    mock_tv.return_value = _us_frame([
+        _us_row("MSFT", "NASDAQ", 3_000_000_000_000),
+        _us_row("BA", "NYSE", 5_000_000_000),
+        _us_row("TINY", "NASDAQ", 100_000_000),
+    ])
+    body = client.get("/api/market/snapshot?universe=us&mcap_min=100").json()
+    assert [r["symbol"] for r in body["rows"]] == ["MSFT"]
+    body = client.get("/api/market/snapshot?universe=us&mcap_max=10").json()
+    assert [r["symbol"] for r in body["rows"]] == ["BA", "TINY"]
+
+
+def test_snapshot_filter_applies_before_limit(client, mock_tv):
+    rows = [dict(RELIANCE_ROW, name=f"NSE:SYM{i:02d}", close=100.0) for i in range(40)]
+    rows.append(dict(RELIANCE_ROW, name="NSE:KAYNES", close=9999.0))
+    mock_tv.side_effect = lambda *a, **kw: _frame(rows[: kw["limit"]])
+
+    body = client.get("/api/market/snapshot?limit=2&price_min=5000").json()
+    assert [r["symbol"] for r in body["rows"]] == ["KAYNES"]
+    assert body["total"] == 1
+    assert body["total_before_filter"] == 41
+    assert mock_tv.call_args.kwargs["limit"] == MAX_LIMIT
+
+
+def _agg_raw_rows():
+    def row(symbol, sector, **overrides):
+        base = dict(
+            RELIANCE_ROW, name=f"NSE:{symbol}", description=symbol, sector=sector,
+            SMA20=1.0, SMA50=1.0, SMA200=1.0,
+        )
+        base.update(overrides)
+        return base
+
+    return [
+        row("E1", "Energy", close=100.0, change=-4.0, **{"Perf.W": -2.0, "Perf.1M": -6.0},
+            price_52_week_high=100.0, price_52_week_low=50.0,
+            **{"Value.Traded": 1000.0}, volume=10.0, average_volume_10d_calc=10.0,
+            market_cap_basic=3e11),
+        row("E2", "Energy", close=90.0, change=-2.0, **{"Perf.W": 0.0, "Perf.1M": -2.0},
+            price_52_week_high=100.0, price_52_week_low=50.0,
+            **{"Value.Traded": 2000.0}, volume=5.0, average_volume_10d_calc=10.0,
+            market_cap_basic=2e11),
+        row("E3", "Energy", close=80.0, change=0.0, **{"Perf.W": 2.0, "Perf.1M": 0.0},
+            price_52_week_high=100.0, price_52_week_low=76.0,
+            **{"Value.Traded": None}, volume=50.0, average_volume_10d_calc=10.0,
+            market_cap_basic=1e11),
+        row("T1", "Technology", close=200.0, change=2.0, **{"Perf.W": 4.0, "Perf.1M": 3.0},
+            price_52_week_high=400.0, price_52_week_low=100.0,
+            **{"Value.Traded": 3000.0}, volume=20.0, average_volume_10d_calc=10.0,
+            market_cap_basic=4e11),
+        row("T2", "Technology", close=200.0, change=100.0, **{"Perf.W": 10.0, "Perf.1M": 20.0},
+            price_52_week_high=400.0, price_52_week_low=100.0,
+            **{"Value.Traded": None}, volume=0.0, average_volume_10d_calc=10.0,
+            market_cap_basic=5e11),
+    ]
+
+
+def test_snapshot_aggregates_over_pre_gate_frame(client, mock_tv):
+    mock_tv.return_value = _frame(_agg_raw_rows())
+    body = client.get("/api/market/snapshot").json()
+    agg = body["aggregates"]
+    assert set(agg) == {"color_domains", "sector_period", "sector_flow",
+                        "sector_52w", "breadth"}
+    assert set(agg["color_domains"]) == {
+        "change_pct", "relative_volume", "rsi", "pos_52w", "market_cap",
+        "adx", "perf_w", "perf_1m", "pe_ratio", "pb_ratio", "roe",
+        "dividend_yield",
+    }
+    # changes [-4,-2,0,2,100]: median 0, MAD-spread 1.4826*2, half 11.8608.
+    change_domain = agg["color_domains"]["change_pct"]
+    assert change_domain["min"] == -4.0
+    assert change_domain["max"] == pytest.approx(11.8608)
+    assert change_domain["clamped_low"] is False
+    assert change_domain["clamped_high"] is True
+    perf_domain = agg["color_domains"]["perf_w"]
+    assert (perf_domain["min"], perf_domain["max"]) == (-2.0, 10.0)
+    assert perf_domain["clamped_low"] is False and perf_domain["clamped_high"] is False
+
+    period = agg["sector_period"]
+    assert period["extent"] == 51.0
+    assert [r["sector"] for r in period["rows"]] == ["Technology", "Energy"]
+    tech, energy = period["rows"]
+    assert tech["n"] == 2
+    assert [(c["period"], c["median"], c["n"]) for c in tech["cells"]] == [
+        ("1D", 51.0, 2), ("1W", 7.0, 2), ("1M", 11.5, 2),
+    ]
+    assert [(c["period"], c["median"], c["n"]) for c in energy["cells"]] == [
+        ("1D", -2.0, 3), ("1W", 0.0, 3), ("1M", -2.0, 3),
+    ]
+
+    flow = {g["sector"]: g for g in agg["sector_flow"]}
+    assert [g["sector"] for g in agg["sector_flow"]] == ["Energy", "Technology"]
+    assert flow["Energy"]["turnover"] == 7000.0  # 1000+2000+50*80 fallback
+    assert flow["Energy"]["signed_turnover"] == -3000.0
+    assert flow["Energy"]["missing_turnover"] == 0
+    assert flow["Technology"]["signed_turnover"] == 3000.0
+    # FE sectorFlowFromAggregates reads median_change only (no `change` key).
+    assert flow["Energy"]["median_change"] == -2.0
+    assert flow["Technology"]["median_change"] == 51.0
+    assert "change" not in flow["Energy"]
+
+    s52 = {g["sector"]: g for g in agg["sector_52w"]}
+    assert s52["Energy"]["n"] == 3
+    assert s52["Energy"]["near_high_pct"] == pytest.approx(100 / 3)
+    assert s52["Energy"]["near_low_pct"] == pytest.approx(100 / 3)
+    assert s52["Energy"]["median_change"] == -2.0
+    assert s52["Technology"]["near_high_pct"] == 0.0
+
+    breadth = agg["breadth"]
+    assert breadth["total"] == 5 and breadth["loaded_rows"] == 5
+    assert breadth["etfs_excluded"] == 0
+    assert (breadth["advances"], breadth["declines"], breadth["unchanged"]) == (2, 2, 1)
+    assert breadth["avg_change"] == 19.2
+    assert breadth["median_change"] == 0.0
+    assert breadth["new_highs"] == 1 and breadth["new_lows"] == 0
+    assert breadth["up_volume_count"] == 1 and breadth["down_volume_count"] == 1
+    assert breadth["change_coverage"]["reliable"] is True
+
+    # Aggregates are universe-level: filtering rows must not recompute them.
+    filtered = client.get("/api/market/snapshot?price_min=150").json()
+    assert [r["symbol"] for r in filtered["rows"]] == ["T1", "T2"]
+    assert filtered["aggregates"] == agg
+
+
+def test_compute_aggregates_sector_flow_skips_and_fallbacks():
+    rows = [
+        {"sector": "Energy", "change": 2.0, "value_traded": 100.0,
+         "volume": 999.0, "close": 999.0},
+        {"sector": "Energy", "change": None, "value_traded": 50.0,
+         "volume": 1.0, "close": 1.0},
+        {"sector": "  ", "change": -1.0, "value_traded": None,
+         "volume": 10.0, "close": 5.0},
+        {"sector": "Energy", "change": 1.0, "value_traded": None,
+         "volume": None, "close": None},
+    ]
+    flow = snapshot_mod.compute_aggregates(rows)["sector_flow"]
+    assert [g["sector"] for g in flow] == ["Energy", "Unclassified"]
+    assert flow[0]["members"] == 2
+    assert flow[0]["turnover"] == 100.0 and flow[0]["signed_turnover"] == 100.0
+    assert flow[0]["missing_turnover"] == 1
+    assert flow[0]["median_change"] == 1.5
+    assert "change" not in flow[0] and "change" not in flow[1]
+    assert flow[1]["median_change"] == -1.0
+    assert flow[1]["turnover"] == 50.0 and flow[1]["signed_turnover"] == -50.0
+
+
+def test_compute_aggregates_breadth_unreliable_coverage_is_null():
+    rows = [
+        {"change": 1.0, "etf": False},
+        {"change": None, "etf": False},
+        {"change": -2.0, "etf": True},
+    ]
+    breadth = snapshot_mod.compute_aggregates(rows)["breadth"]
+    assert breadth["total"] == 2 and breadth["loaded_rows"] == 3
+    assert breadth["etfs_excluded"] == 1
+    assert breadth["change_coverage"] == {
+        "covered": 1, "total": 2, "ratio": 0.5, "reliable": False,
+    }
+    assert breadth["advances"] is None and breadth["declines"] is None
+    assert breadth["unchanged"] is None
+    assert breadth["avg_change"] is None and breadth["median_change"] is None
+
+
+def test_compute_aggregates_color_domain_degenerate_and_empty():
+    agg = snapshot_mod.compute_aggregates([{"change": 5.0}, {"change": 5.0}])
+    domain = agg["color_domains"]["change_pct"]
+    assert domain["min"] == pytest.approx(4.75)
+    assert domain["max"] == pytest.approx(5.25)
+    assert domain["clamped_low"] is False and domain["clamped_high"] is False
+    empty = snapshot_mod.compute_aggregates([])
+    assert empty["color_domains"]["change_pct"] == {
+        "min": 0.0, "max": 1.0, "clamped_low": False, "clamped_high": False,
+    }
+    assert empty["breadth"]["total"] == 0 and empty["breadth"]["advances"] == 0
+
+
+def test_compute_aggregates_market_cap_domain_uses_treemap_units():
+    # FE toTreemapRow scales native cap by mcapScale (INR Cr x1e7, USD B x1e9):
+    # 100000 Cr -> 1e12 INR, 200000 Cr -> 2e12 INR. A Cr-unit domain (~1e5)
+    # would mismatch every treemap tile value by 1e7.
+    india = snapshot_mod.compute_aggregates([
+        {"market_cap_cr": 100000.0, "currency": "INR"},
+        {"market_cap_cr": 200000.0, "currency": "INR"},
+    ])
+    domain = india["color_domains"]["market_cap"]
+    assert domain["min"] == pytest.approx(1e12)
+    assert domain["max"] == pytest.approx(2e12)
+    us = snapshot_mod.compute_aggregates([
+        {"marketCapUsdB": 3000.0, "currency": "USD"},
+        {"marketCapUsdB": 5.0, "currency": "USD"},
+    ])
+    us_domain = us["color_domains"]["market_cap"]
+    assert us_domain["min"] == pytest.approx(5e9)
+    assert us_domain["max"] == pytest.approx(3e12)
+
+
+def test_snapshot_filter_key_separates_etag_and_columns_carry_facets(client, mock_tv):
+    _reset_encoded_cache()
+    mock_tv.return_value = _frame([
+        RELIANCE_ROW,
+        dict(RELIANCE_ROW, name="NSE:TCS"),
+        dict(RELIANCE_ROW, name="NSE:INFY"),
+    ])
+    etag_plain = _etag_of(client.get("/api/market/snapshot"))
+    # Same rows/total/as_of, different filter identity -> different validator.
+    etag_filtered = _etag_of(client.get("/api/market/snapshot?price_min=0"))
+    assert etag_filtered != etag_plain
+
+    columns = client.get("/api/market/snapshot?format=columns&price_min=0").json()
+    for key in ("total_before_filter", "sectors", "cap_tier_counts", "aggregates"):
+        assert key in columns["meta"], key
 
 
 # --------------------------------------------------------------------------- #

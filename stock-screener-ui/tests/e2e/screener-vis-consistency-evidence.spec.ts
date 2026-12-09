@@ -27,6 +27,7 @@ import {
   mockTrendingResponse,
   setupApiMocks,
   setupCorrelationMocks,
+  setupMarketSnapshotMocks,
   setupUserConfigMocks,
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
@@ -84,8 +85,8 @@ const NSE_ROWS: readonly Row[] = [
   { symbol: "NSE:MARUTI", name: "Maruti Suzuki India Ltd", sector: "Automobile", close: 12486.0, change: 1.76, high: 13130, low: 10112, pos: 78.9, toHigh: -4.9, fromLow: 23.5, rsi: 63.5, adx: 27.2, relVol: 1.6, cap: 392800, sma20: 12284, sma50: 12010, sma200: 11420 },
 ];
 
-function snapshotBody(fixture: SnapshotFixture): string {
-  const rows = NSE_ROWS.map((stock, index) => ({
+function snapshotRows(fixture: SnapshotFixture) {
+  return NSE_ROWS.map((stock, index) => ({
     symbol: stock.symbol,
     name: stock.name,
     sector: stock.sector,
@@ -108,6 +109,18 @@ function snapshotBody(fixture: SnapshotFixture): string {
     sma20: fixture === "no-ma" ? null : stock.sma20,
     sma50: fixture === "no-ma" ? null : stock.sma50,
     sma200: fixture === "no-ma" ? null : stock.sma200,
+    // Strict close > sma, omitted when the sma itself is null (no-ma variant
+    // keeps the parser's null verdict, as before).
+    ...(fixture === "no-ma"
+      ? {}
+      : {
+          above_sma20: stock.close > stock.sma20,
+          above_sma50: stock.close > stock.sma50,
+          above_sma200: stock.close > stock.sma200,
+          sma_count: [stock.sma20, stock.sma50, stock.sma200].filter(
+            (sma) => stock.close > sma,
+          ).length,
+        }),
     volume: 18_400_000,
     avg_volume: Math.round(18_400_000 / stock.relVol),
     value_traded: 54_300_000_000,
@@ -118,12 +131,25 @@ function snapshotBody(fixture: SnapshotFixture): string {
     fno: true,
     etf: false,
   }));
-  return JSON.stringify({
-    as_of: FIXED_AS_OF,
-    universe: "all_equity",
-    total: rows.length,
-    update_mode: "intraday",
-    rows,
+}
+
+/**
+ * aggregates:null drops the shared fixture's domains/breadth — its pos_52w
+ * domain is 0.18–0.88 fraction scale against these rows' 32–91 percent
+ * scale, which would clamp every vis colour domain. The FE mapper maps
+ * null and absent alike, so vis scales still derive from the rows.
+ * recomputeFacets derives sectors/cap_tier_counts/total from the same rows.
+ * The helper serves rows verbatim (it only reads above_sma* to answer an
+ * explicit sma filter param, which the default filter state never sends),
+ * so the no-ma variant keeps its omitted above_sma and sma_count keys.
+ */
+async function setupSnapshot(page: Page, fixture: SnapshotFixture): Promise<void> {
+  await setupMarketSnapshotMocks(page, {
+    rows: snapshotRows(fixture),
+    asOf: FIXED_AS_OF,
+    updateMode: "intraday",
+    aggregates: null,
+    recomputeFacets: true,
   });
 }
 
@@ -159,13 +185,7 @@ async function setupVisPage(page: Page, fixture: SnapshotFixture): Promise<void>
   await setupApiMocks(page);
   await setupUserConfigMocks(page);
   await loginAsTestUser(page);
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: snapshotBody(fixture),
-    }),
-  );
+  await setupSnapshot(page, fixture);
 }
 
 async function enterVis(page: Page, fixture: SnapshotFixture = "full"): Promise<void> {
@@ -390,13 +410,7 @@ async function setupCorrelationPage(
       }),
     );
   }
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: snapshotBody("full"),
-    }),
-  );
+  await setupSnapshot(page, "full");
   await page.goto(path);
   await expect(page.getByTestId("correlation-tab")).toBeVisible({ timeout: 30_000 });
 }
@@ -651,13 +665,7 @@ for (const viewport of VIEWPORTS) {
           body: JSON.stringify({ detail: CORRELATION_ERROR_DETAIL }),
         });
       });
-      await page.route(apiRoute("market/snapshot"), (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: snapshotBody("full"),
-        }),
-      );
+      await setupSnapshot(page, "full");
       await page.goto(
         `${CORRELATION_PATH}?symbols=TCS,INFY,RELIANCE&timeframe=daily&period=90`,
       );

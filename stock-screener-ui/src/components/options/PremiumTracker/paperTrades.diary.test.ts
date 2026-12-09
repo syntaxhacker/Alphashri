@@ -79,6 +79,17 @@ describe("summarizeDay", () => {
     expect(summary).toEqual({ day: "2026-09-28", trades: 3, wins: 1, total: 1500 });
   });
 
+  it("sums mixed buy/sell directions with per-trade signs (sell decay = win)", () => {
+    const trades = [
+      makeTrade({ date: "2026-09-28", exit: 150 }), // long buy: +2500 win
+      makeTrade({ date: "2026-09-28", side: "PE", direction: "sell", exit: 80 }), // short sell: +1000 win
+      makeTrade({ date: "2026-09-28", direction: "sell", exit: 130 }), // short sell: -1500 loss
+      makeTrade({ date: "2026-09-28", direction: "sell", exit: null }), // open, ignored
+    ];
+    const summary = summarizeDay(trades, "2026-09-28");
+    expect(summary).toEqual({ day: "2026-09-28", trades: 4, wins: 2, total: 2000 });
+  });
+
   it("returns zeros for a day with no trades", () => {
     expect(summarizeDay([], "2026-09-28")).toEqual({
       day: "2026-09-28",

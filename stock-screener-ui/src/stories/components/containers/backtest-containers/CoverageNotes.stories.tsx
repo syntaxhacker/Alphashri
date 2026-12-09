@@ -28,7 +28,7 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "BacktestPage (src/components/backtest/BacktestPage.tsx)",
-    "excluded: page orchestrator over useStoreSnapshot(global backtest store + holiday store) whose effects call fetchStrategies()/fetchVariations()/fetchCosts()/loadHolidays(2026), syncs URL query params and persists trade-table sorting via useTablePrefs. BacktestPage.test mocks ../common/useTablePrefs, the ./index barrel children, ../../api/backtest, ../../state/holidays and zoomToTrade. Indirect: BacktestConfig/BacktestToolbar (Config & Toolbar), BacktestChart/BacktestChartTabs/BacktestLeftPanel/BacktestRightRail/CollapsiblePanel/BacktestTradeCharts (Charts & Panels) and the results tables (Results).",
+    "excluded: page orchestrator over useStoreSnapshot(global backtest store + holiday store) whose effects call fetchStrategies()/fetchVariations()/loadHolidays(2026), syncs URL query params and persists trade-table sorting via useTablePrefs. BacktestPage.test mocks ../common/useTablePrefs, the ./index barrel children, ../../api/backtest, ../../state/holidays and zoomToTrade. Indirect: BacktestConfig/BacktestToolbar (Config & Toolbar), BacktestChart/BacktestChartTabs/BacktestLeftPanel/BacktestRightRail/CollapsiblePanel/BacktestTradeCharts (Charts & Panels) and the results tables (Results).",
   ],
   [
     "src/pages/backtest/index.tsx",

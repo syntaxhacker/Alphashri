@@ -11,6 +11,22 @@ import {
   resolveUnderlyingSymbol,
 } from "./optionTradeUtils";
 import { mockTrade } from "./testFixtures";
+import {
+  payoffAt as canonicalPayoffAt,
+  payoffCurve as canonicalPayoffCurve,
+  type OptionLeg,
+} from "@/utils/optionsMath";
+
+/** Independent canonical-leg construction (straddle splits the combined premium). */
+function canonicalLegs(inputs: Parameters<typeof optionPayoffAt>[0]): OptionLeg[] {
+  const side = inputs.side.toUpperCase() === "SELL" ? "sell" : "buy";
+  if (inputs.optionType === "STRADDLE") {
+    return (["CE", "PE"] as const).map((type) => ({
+      side, type, strike: inputs.strike, premium: inputs.premium / 2, lots: inputs.qty, lotSize: 1,
+    }));
+  }
+  return [{ side, type: inputs.optionType, strike: inputs.strike, premium: inputs.premium, lots: inputs.qty, lotSize: 1 }];
+}
 
 describe("parseOptionSymbol", () => {
   test("parses the spaced ISO format", () => {
@@ -159,6 +175,20 @@ describe("optionPayoffAt", () => {
   test("qty scales the payoff", () => {
     expect(optionPayoffAt({ ...longCE, qty: 75 }, 110)).toBe(375);
   });
+
+  test("delegates to canonical payoffAt for CE/PE/STRADDLE, long and short", () => {
+    const cases = [
+      { optionType: "CE" as const, strike: 100, side: "BUY", premium: 5, qty: 2 },
+      { optionType: "PE" as const, strike: 100, side: "SELL", premium: 5, qty: 3 },
+      { optionType: "STRADDLE" as const, strike: 100, side: "BUY", premium: 10, qty: 2 },
+      { optionType: "STRADDLE" as const, strike: 100, side: "SELL", premium: 10, qty: 2 },
+    ];
+    for (const inputs of cases) {
+      for (const spot of [0, 80, 100, 105, 120]) {
+        expect(optionPayoffAt(inputs, spot)).toBeCloseTo(canonicalPayoffAt(spot, canonicalLegs(inputs)), 6);
+      }
+    }
+  });
 });
 
 describe("buildPayoffSeries", () => {
@@ -230,7 +260,8 @@ describe("buildPayoffSeries", () => {
       step: 5,
       pctRange: 10,
     });
-    short.forEach((p, i) => expect(p.pnl).toBe(-long[i].pnl));
+    // Canonical leg-sum yields +0 at the root where the old formula made -0.
+    short.forEach((p, i) => expect(p.pnl).toBeCloseTo(-long[i].pnl, 10));
   });
 
   test("falls back to a uniform grid when the range is narrower than one step", () => {
@@ -265,6 +296,26 @@ describe("optionBreakeven", () => {
 
   test("returns null for invalid strike", () => {
     expect(optionBreakeven("CE", 0, 10)).toBeNull();
+  });
+
+  test("single-leg breakeven is the canonical analysePayoff root", () => {
+    for (const [optionType, strike, premium] of [
+      ["CE", 100, 5],
+      ["PE", 100, 4],
+      ["CE", 22900, 120.5],
+    ] as const) {
+      const legs = canonicalLegs({ optionType, strike, side: "BUY", premium, qty: 1 });
+      expect(canonicalPayoffCurve(legs, strike).breakevens).toHaveLength(1);
+      expect(optionBreakeven(optionType, strike, premium)).toBeCloseTo(
+        canonicalPayoffCurve(legs, strike).breakevens[0],
+        6,
+      );
+    }
+  });
+
+  test("PE premium at/above strike has no positive breakeven — null, never <= 0", () => {
+    expect(optionBreakeven("PE", 100, 100)).toBeNull();
+    expect(optionBreakeven("PE", 100, 150)).toBeNull();
   });
 });
 

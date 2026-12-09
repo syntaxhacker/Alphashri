@@ -217,10 +217,10 @@ class TestAggregatedSharedSnapshot:
             trades=[_Obj(strategy_id=11, net_pnl=7.5), _Obj(strategy_id=12, net_pnl=-2.25)],
         )
         positions = [
-            {"symbol": "A", "strategy_id": 10, "pnl": 1.0, "current_price": 100.0, "quantity": 2},
-            {"symbol": "B", "strategy_id": 11, "pnl": 2.0, "current_price": 50.0, "quantity": 3},
-            {"symbol": "C", "strategy_id": 12, "pnl": -0.5, "current_price": 200.0, "quantity": 1},
-            {"symbol": "D", "strategy_id": 99, "pnl": 4.0, "current_price": 10.0, "quantity": 1},
+            {"symbol": "A", "strategy_id": 10, "unrealized_pnl": 1.0, "current_price": 100.0, "quantity": 2},
+            {"symbol": "B", "strategy_id": 11, "unrealized_pnl": 2.0, "current_price": 50.0, "quantity": 3},
+            {"symbol": "C", "strategy_id": 12, "unrealized_pnl": -0.5, "current_price": 200.0, "quantity": 1},
+            {"symbol": "D", "strategy_id": 99, "unrealized_pnl": 4.0, "current_price": 10.0, "quantity": 1},
         ]
 
         with _patched_aggregated(db, positions) as (mod, _, _):
@@ -254,7 +254,7 @@ class TestAggregatedSharedSnapshot:
     def test_one_trader_snapshot_for_all_bots(self, mock_user):
         db = _make_db([(1, [10]), (2, [11]), (3, [12])])
 
-        with _patched_aggregated(db, [{"strategy_id": 10, "pnl": 1.0}]) as (mod, get_trader, trader):
+        with _patched_aggregated(db, [{"strategy_id": 10, "unrealized_pnl": 1.0}]) as (mod, get_trader, trader):
             mod.get_aggregated_dashboard(user=mock_user)
 
         assert get_trader.call_count == 1
@@ -265,9 +265,9 @@ class TestAggregatedSharedSnapshot:
         ids = [CountingId("10"), CountingId("11"), CountingId("12")]
         db = _make_db([(1, [ids[0]]), (2, [ids[1]]), (3, [ids[2]])])
         positions = [
-            {"strategy_id": 10, "pnl": 1.0},
-            {"strategy_id": 11, "pnl": 1.0},
-            {"strategy_id": 12, "pnl": 1.0},
+            {"strategy_id": 10, "unrealized_pnl": 1.0},
+            {"strategy_id": 11, "unrealized_pnl": 1.0},
+            {"strategy_id": 12, "unrealized_pnl": 1.0},
         ]
 
         with _patched_aggregated(db, positions) as (mod, _, _):
@@ -275,3 +275,16 @@ class TestAggregatedSharedSnapshot:
 
         # One conversion per strategy for the shared index, not 3 bots x 3 positions.
         assert len(CountingId.calls) == 3
+
+    def test_unrealized_pnl_read_not_pnl_alias(self, mock_user):
+        # Aggregated must read unrealized_pnl (real position shape), never the
+        # legacy "pnl" alias — a pnl-only key contributes 0.
+        db = _make_db([(1, [10])])
+        positions = [
+            {"strategy_id": 10, "unrealized_pnl": 2.0, "pnl": 999.0},
+            {"strategy_id": 10, "pnl": 500.0},
+        ]
+        with _patched_aggregated(db, positions) as (mod, _, _):
+            result = mod.get_aggregated_dashboard(user=mock_user)
+        assert result["bots"][0]["unrealized_pnl"] == 2.0
+        assert result["summary"]["total_unrealized_pnl"] == 2.0

@@ -50,6 +50,43 @@ describe("buildCorrelationOption", () => {
     expect(infy.markPoint?.data?.[0]?.coord).toEqual([0, 0]);
   });
 
+  // Pins the Map-index alignment to the previous per-timestamp `find` output:
+  // gaps become null, values stay put, and a duplicate timestamp keeps the
+  // first point `find` would have returned.
+  test("aligns gapped and duplicate-timestamp series exactly as the find-based build did", () => {
+    const gapped: Record<string, CorrelationDataPoint[]> = {
+      A: [
+        { timestamp: "2026-04-01", value: 1 },
+        { timestamp: "2026-04-02", value: 2 },
+        { timestamp: "2026-04-02", value: 99 },
+        { timestamp: "2026-04-03", value: 3 },
+      ],
+      B: [
+        { timestamp: "2026-04-02", value: 20 },
+        { timestamp: "2026-04-03", value: 30 },
+      ],
+      C: [],
+    };
+    const option = buildCorrelationOption(gapped, ["A", "B", "C"]);
+    expect(option.xAxis.data).toEqual(["2026-04-01", "2026-04-02", "2026-04-03"]);
+    expect(option.series[0].data).toEqual([1, 2, 3]);
+    expect(option.series[1].data).toEqual([null, 20, 30]);
+    expect(option.series[2].data).toEqual([null, null, null]);
+    expect(option.legend.data).toEqual(["A", "B", "C"]);
+  });
+
+  test("tooltip renders N/A (never NaN) for a null-aligned point", () => {
+    const option = buildCorrelationOption(normalized, SYMBOLS);
+    const formatter = (option.tooltip as any).formatter as (params: any[]) => string;
+    const html = formatter([
+      { axisValue: "2026-04-01", color: "#fff", seriesName: "TCS", value: null },
+      { axisValue: "2026-04-01", color: "#fff", seriesName: "INFY", value: 0.9 },
+    ]);
+    expect(html).toContain("N/A");
+    expect(html).toContain("0.90%");
+    expect(html).not.toContain("NaN");
+  });
+
   test("the tooltip is always dark and keeps its crosshair axis pointer", () => {
     const tooltip = buildCorrelationOption(normalized, SYMBOLS).tooltip as Record<string, unknown>;
     expect(tooltip).toMatchObject({

@@ -1135,8 +1135,14 @@ class TestEmitSummary:
         t3.costs = 12.0
         t3.strategy_name = "SR Breakout"
 
+        # Breakeven: canonical >0/<0 counts it as neither winner nor loser.
+        t4 = MagicMock()
+        t4.net_pnl = 0.0
+        t4.costs = 5.0
+        t4.strategy_name = "ORB Best"
+
         mock_portfolio = MagicMock()
-        mock_portfolio.trades = [t1, t2, t3]
+        mock_portfolio.trades = [t1, t2, t3, t4]
         runner.portfolio = mock_portfolio
 
         sr = _make_strategy_runner(1, "ORB", "ORB Best")
@@ -1148,12 +1154,18 @@ class TestEmitSummary:
 
         assert len(events) == 1
         s = events[0]
-        assert s["total_trades"] == 3
+        assert s["total_trades"] == 4
         assert s["winners"] == 2
         assert s["losers"] == 1
+        # Existing denominator preserved: winners / total_trades.
+        assert s["win_rate"] == 50.0
         assert s["net_pnl"] == 400.0
-        assert s["total_costs"] == 30.0
+        assert s["total_costs"] == 35.0
         assert "ORB Best" in s["strategy_breakdown"]
+        orb = s["strategy_breakdown"]["ORB Best"]
+        assert orb["trades"] == 3
+        assert orb["win_rate"] == 33.3
+        assert orb["profit_factor"] == 2.0
 
 
 

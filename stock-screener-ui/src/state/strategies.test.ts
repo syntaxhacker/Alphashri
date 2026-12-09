@@ -12,6 +12,7 @@ import {
   clearError,
   selectStrategy,
   loadStrategies,
+  loadAllPerformance,
   createStrategy,
   updateStrategy,
   deleteStrategyAction,
@@ -22,6 +23,10 @@ import {
   expectSubscribeReturnsUnsubscribe,
   expectTriggerRerenderNotifies,
 } from "./stateTestFixtures";
+
+vi.mock("../api/paperTrading", () => ({
+  fetchDashboardAnalytics: vi.fn(),
+}));
 
 vi.mock("../api/strategies", () => ({
   listStrategies: vi.fn(),
@@ -205,6 +210,187 @@ describe("loadStrategies", () => {
 
     await loadStrategies();
     expect(getStrategiesState().error).toBe("Failed to load strategies");
+  });
+});
+
+describe("loadAllPerformance", () => {
+  restoreSandbox();
+
+  it("uses backend dashboard analytics rankings (no trades fetch/aggregation)", async () => {
+    const { fetchDashboardAnalytics } = await import("../api/paperTrading");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    vi.mocked(fetchDashboardAnalytics).mockResolvedValue({
+      period: { preset: "ALL", from_date: null, to_date: "2026-12-09", bot_id: "all", trade_count: 15 },
+      summary: {
+        total_trades: 15, winners: 7, losers: 8, win_rate: 46.67,
+        total_gross_pnl: 5000, total_net_pnl: 3750, total_costs: 100,
+        avg_win: 1000, avg_loss: -500, profit_factor: 1.2, avg_hold_minutes: 60,
+        max_drawdown: 0, max_drawdown_pct: 0, best_day: null, worst_day: null,
+      },
+      bot_rankings: [],
+      strategy_rankings: [
+        {
+          bot_id: "b1", bot_name: "Bot", strategy_id: 1, strategy_name: "ORB",
+          total_net_pnl: 4800, total_trades: 10, winners: 6, losers: 4, win_rate: 60,
+          profit_factor: 1.5, avg_hold_minutes: 45,
+        },
+        {
+          bot_id: "b1", bot_name: "Bot", strategy_id: 2, strategy_name: "EMA",
+          total_net_pnl: -1050, total_trades: 5, winners: 1, losers: 4, win_rate: 20,
+          profit_factor: 0.4, avg_hold_minutes: 30,
+        },
+      ],
+      daily_pnl: [], equity_curve: [], drawdown: [],
+      biggest_winners: [], biggest_losers: [], symbol_performance: [], exit_reasons: [],
+    } as Awaited<ReturnType<typeof fetchDashboardAnalytics>>);
+
+    await loadAllPerformance();
+
+    expect(fetchDashboardAnalytics).toHaveBeenCalledWith({ preset: "ALL" });
+    // The old path paged /api/paper/trades?limit=5000; analytics replaces it.
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    expect(getStrategiesState().allPerformance).toEqual([
+      {
+        strategy_id: 1, strategy_name: "ORB", total_trades: 10,
+        winners: 6, losers: 4, win_rate: 60, total_pnl: 4800, net_pnl: 4800,
+      },
+      {
+        strategy_id: 2, strategy_name: "EMA", total_trades: 5,
+        winners: 1, losers: 4, win_rate: 20, total_pnl: -1050, net_pnl: -1050,
+      },
+    ]);
+    expect(getStrategiesState().error).toBeNull();
+    expect(getStrategiesState().isLoading).toBe(false);
+  });
+
+  it("uses backend winner/loser counts verbatim even when win_rate reconstruction would drift by one", async () => {
+    const { fetchDashboardAnalytics } = await import("../api/paperTrading");
+    // Rounded win_rate 65% over 10 trades reconstructs to round(6.5) = 7
+    // winners; the backend count (6) must win verbatim.
+    vi.mocked(fetchDashboardAnalytics).mockResolvedValue({
+      period: { preset: "ALL", from_date: null, to_date: "2026-12-09", bot_id: "all", trade_count: 10 },
+      summary: {
+        total_trades: 10, winners: 6, losers: 4, win_rate: 65,
+        total_gross_pnl: 5000, total_net_pnl: 3750, total_costs: 100,
+        avg_win: 1000, avg_loss: -500, profit_factor: 1.2, avg_hold_minutes: 60,
+        max_drawdown: 0, max_drawdown_pct: 0, best_day: null, worst_day: null,
+      },
+      bot_rankings: [],
+      strategy_rankings: [
+        {
+          bot_id: "b1", bot_name: "Bot", strategy_id: 1, strategy_name: "ORB",
+          total_net_pnl: 4800, total_trades: 10, winners: 6, losers: 4, win_rate: 65,
+          profit_factor: 1.5, avg_hold_minutes: 45,
+        },
+      ],
+      daily_pnl: [], equity_curve: [], drawdown: [],
+      biggest_winners: [], biggest_losers: [], symbol_performance: [], exit_reasons: [],
+    } as Awaited<ReturnType<typeof fetchDashboardAnalytics>>);
+
+    await loadAllPerformance();
+
+    expect(getStrategiesState().allPerformance).toEqual([
+      {
+        strategy_id: 1, strategy_name: "ORB", total_trades: 10,
+        winners: 6, losers: 4, win_rate: 65, total_pnl: 4800, net_pnl: 4800,
+      },
+    ]);
+  });
+
+  it("legacy rankings without counts: winners reconstructed from win_rate, losers left undefined (unknown)", async () => {
+    // A legacy payload carries no losers/breakeven split, so losers stays
+    // undefined (unknown) rather than a fabricated total-winners value;
+    // see the breakeven fixture test next.
+    const { fetchDashboardAnalytics } = await import("../api/paperTrading");
+    vi.mocked(fetchDashboardAnalytics).mockResolvedValue({
+      period: { preset: "ALL", from_date: null, to_date: "2026-12-09", bot_id: "all", trade_count: 10 },
+      summary: {
+        total_trades: 10, winners: 6, losers: 4, win_rate: 60,
+        total_gross_pnl: 5000, total_net_pnl: 3750, total_costs: 100,
+        avg_win: 1000, avg_loss: -500, profit_factor: 1.2, avg_hold_minutes: 60,
+        max_drawdown: 0, max_drawdown_pct: 0, best_day: null, worst_day: null,
+      },
+      bot_rankings: [],
+      strategy_rankings: [
+        {
+          bot_id: "b1", bot_name: "Bot", strategy_id: 1, strategy_name: "ORB",
+          total_net_pnl: 4800, total_trades: 10, win_rate: 60,
+          profit_factor: 1.5, avg_hold_minutes: 45,
+        },
+      ],
+      daily_pnl: [], equity_curve: [], drawdown: [],
+      biggest_winners: [], biggest_losers: [], symbol_performance: [], exit_reasons: [],
+    } as Awaited<ReturnType<typeof fetchDashboardAnalytics>>);
+
+    await loadAllPerformance();
+
+    expect(getStrategiesState().allPerformance).toEqual([
+      {
+        strategy_id: 1, strategy_name: "ORB", total_trades: 10,
+        winners: 6, losers: undefined, win_rate: 60, total_pnl: 4800, net_pnl: 4800,
+      },
+    ]);
+    expect(getStrategiesState().allPerformance[0].losers).toBeUndefined();
+  });
+
+  it("legacy rankings with breakeven trades: losers unknown (undefined), never an upper bound presented as exact", async () => {
+    const { fetchDashboardAnalytics } = await import("../api/paperTrading");
+    // win_rate=40 over 5 trades => winners=2 recovered exactly. The book may
+    // hold 2 breakeven trades (canonical losers=1), but a legacy payload
+    // carries no breakeven count and total-winners=3 would be losers +
+    // breakeven, so losers is left undefined (unknown) for consumers.
+    // Row 2 covers winners-present-but-losers-absent; row 1 both absent.
+    vi.mocked(fetchDashboardAnalytics).mockResolvedValue({
+      period: { preset: "ALL", from_date: null, to_date: "2026-12-09", bot_id: "all", trade_count: 10 },
+      summary: {
+        total_trades: 10, winners: 4, losers: 2, win_rate: 40,
+        total_gross_pnl: 5000, total_net_pnl: 3750, total_costs: 100,
+        avg_win: 1000, avg_loss: -500, profit_factor: 1.2, avg_hold_minutes: 60,
+        max_drawdown: 0, max_drawdown_pct: 0, best_day: null, worst_day: null,
+      },
+      bot_rankings: [],
+      strategy_rankings: [
+        {
+          bot_id: "b1", bot_name: "Bot", strategy_id: 1, strategy_name: "ORB",
+          total_net_pnl: 4800, total_trades: 5, win_rate: 40,
+          profit_factor: 1.5, avg_hold_minutes: 45,
+        },
+        {
+          bot_id: "b1", bot_name: "Bot", strategy_id: 2, strategy_name: "EMA",
+          total_net_pnl: -1050, total_trades: 5, winners: 2, win_rate: 40,
+          profit_factor: 0.4, avg_hold_minutes: 30,
+        },
+      ],
+      daily_pnl: [], equity_curve: [], drawdown: [],
+      biggest_winners: [], biggest_losers: [], symbol_performance: [], exit_reasons: [],
+    } as Awaited<ReturnType<typeof fetchDashboardAnalytics>>);
+
+    await loadAllPerformance();
+
+    expect(getStrategiesState().allPerformance).toEqual([
+      {
+        strategy_id: 1, strategy_name: "ORB", total_trades: 5,
+        winners: 2, losers: undefined, win_rate: 40, total_pnl: 4800, net_pnl: 4800,
+      },
+      {
+        strategy_id: 2, strategy_name: "EMA", total_trades: 5,
+        winners: 2, losers: undefined, win_rate: 40, total_pnl: -1050, net_pnl: -1050,
+      },
+    ]);
+    expect(getStrategiesState().allPerformance[0].losers).toBeUndefined();
+    expect(getStrategiesState().allPerformance[1].losers).toBeUndefined();
+  });
+
+  it("falls back to empty performance (no trades aggregation) when analytics fails", async () => {
+    const { fetchDashboardAnalytics } = await import("../api/paperTrading");
+    vi.mocked(fetchDashboardAnalytics).mockResolvedValue(null);
+
+    await loadAllPerformance();
+
+    expect(getStrategiesState().allPerformance).toEqual([]);
+    expect(getStrategiesState().error).toBe("Failed to load performance");
+    expect(getStrategiesState().isLoading).toBe(false);
   });
 });
 

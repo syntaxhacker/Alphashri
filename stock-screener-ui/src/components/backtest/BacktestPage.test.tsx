@@ -81,7 +81,6 @@ vi.mock("../../api/backtest", () => ({
   runBacktest: vi.fn(),
   fetchStrategies: vi.fn(async () => {}),
   fetchVariations: vi.fn(async () => {}),
-  fetchCosts: vi.fn(async () => {}),
   fetchChartData: vi.fn(async () => {}),
 }));
 
@@ -94,7 +93,9 @@ vi.mock("../../state/holidays", () => ({
 vi.mock("./BacktestChart", () => ({ zoomToTrade: vi.fn() }));
 
 import { BacktestPage } from "./BacktestPage";
-import { resetBacktestState, setTradeHistory } from "../../state/backtest";
+import { resetBacktestState, setSelectedSymbols, setTradeHistory } from "../../state/backtest";
+import { fetchStrategies, fetchVariations, runBacktest } from "../../api/backtest";
+import { loadHolidays } from "../../state/holidays";
 
 function makeTrade(): Trade {
   return {
@@ -199,6 +200,44 @@ describe("BacktestPage trade-history sort persistence", () => {
     expect(lastProps()?.sortColumn).toBe("entry_time");
     expect(lastProps()?.sortDirection).toBe("desc");
     expect(prefsMock.sortingCalls).toHaveLength(0);
+  });
+});
+
+describe("BacktestPage mount effects", () => {
+  it("fetches strategies and variations on mount", async () => {
+    mountPage();
+    await waitFor(() => {
+      expect(vi.mocked(fetchStrategies)).toHaveBeenCalled();
+      expect(vi.mocked(fetchVariations)).toHaveBeenCalled();
+      expect(vi.mocked(loadHolidays)).toHaveBeenCalledWith(2026);
+    });
+  });
+});
+
+describe("BacktestPage edge stats wiring", () => {
+  it("passes the run response stats to the edge panel and clears them on symbol change", async () => {
+    const stats = {
+      edge: {
+        byHour: [
+          { key: "10", label: "10–11", count: 5, wins: 4, losses: 1, net_pnl: 500 },
+          { key: "14", label: "14–15", count: 3, wins: 0, losses: 3, net_pnl: -90 },
+        ],
+      },
+    };
+    vi.mocked(runBacktest).mockResolvedValueOnce({ stats } as never);
+    mountPage();
+    fireEvent.click(screen.getByTestId("panel-toggle-edge"));
+    // Seeded trade is 09:30Z = 15:00 IST, so client buckets say 15–16 pre-run.
+    await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"));
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+
+    await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11"));
+    expect(vi.mocked(runBacktest)).toHaveBeenCalledWith(false);
+
+    setSelectedSymbols(["OTHER"]);
+    await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"));
+    expect(screen.getByTestId("edge-insight-best")).not.toHaveTextContent("10–11");
   });
 });
 

@@ -4,7 +4,7 @@ import { describe, expect, test, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { formatDateTimeHuman, formatDuration } from "../../utils/ui-helpers";
-import { sortTrades, sortTradeRows, TradeHistoryTable } from "./TradeHistoryTable";
+import { sortTrades, sortTradeRows, TradeHistoryTable, tradePnlPct } from "./TradeHistoryTable";
 import type { Trade } from "../../types/backtest";
 import { TINT_LOSS_ROW } from "../../config/colors";
 import "@testing-library/jest-dom/vitest";
@@ -117,6 +117,29 @@ describe("formatDateTimeHuman", () => {
   });
 });
 
+describe("tradePnlPct (backend net_pnl_pct only)", () => {
+  test("returns the backend percentage, including a real zero", () => {
+    expect(tradePnlPct(makeTrade({ net_pnl_pct: 2.5 }))).toBe(2.5);
+    expect(tradePnlPct(makeTrade({ net_pnl_pct: 0 }))).toBe(0);
+  });
+
+  test("returns null when the backend percentage is missing (never recomputed)", () => {
+    expect(tradePnlPct(makeTrade({ net_pnl_pct: undefined as unknown as number }))).toBeNull();
+  });
+
+  test("renders an em dash when net_pnl_pct is missing", () => {
+    const trades = [makeTrade({ net_pnl_pct: undefined as unknown as number })];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultPropsForPct()} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
+
+  function defaultPropsForPct() {
+    return { sortColumn: "entry_time", sortDirection: "asc" as const, onSort: () => {}, onRowClick: () => {}, onClose: () => {} };
+  }
+});
+
 describe("formatDuration", () => {
   test("handles fractional minutes", () => {
     expect(formatDuration(90.5)).toBe("1h 30.5m");
@@ -208,6 +231,19 @@ describe("sortTrades", () => {
     const sorted = sortTrades(tradesWithSides, "side", "asc");
     expect((sorted[0] as any).side).toBe("LONG");
     expect((sorted[1] as any).side).toBe("SHORT");
+  });
+
+  test("sorts by side grouping BUY/SELL with LONG/SHORT", () => {
+    const tradesWithSides = [
+      makeTrade({ side: "SELL" }),
+      makeTrade({ side: "SHORT" }),
+      makeTrade({ side: "BUY" }),
+      makeTrade({ side: "LONG" }),
+    ];
+    const asc = sortTrades(tradesWithSides, "side", "asc");
+    expect(asc.map((t) => t.side)).toEqual(["BUY", "LONG", "SELL", "SHORT"]);
+    const desc = sortTrades(tradesWithSides, "side", "desc");
+    expect(desc.map((t) => t.side)).toEqual(["SELL", "SHORT", "BUY", "LONG"]);
   });
 
   test("sorts by exit_price ascending", () => {
@@ -325,6 +361,41 @@ describe("shared trade sort (external helper vs table-header path)", () => {
     expect(renderedTradeNumbers()).toEqual(expected);
   });
 
+  test("renders BUY/SELL grouped with LONG/SHORT when sorted by side", () => {
+    // Input #1 SELL, #2 SHORT, #3 BUY, #4 LONG; all other fields identical.
+    const trades = [
+      makeTrade({ side: "SELL" }),
+      makeTrade({ side: "SHORT" }),
+      makeTrade({ side: "BUY" }),
+      makeTrade({ side: "LONG" }),
+    ];
+
+    render(
+      () => (
+        <TradeHistoryTable
+          symbol="TCS" trades={trades}
+          sortColumn="side" sortDirection="asc"
+          onSort={noop} onRowClick={noop} onClose={noop}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(renderedTradeNumbers()).toEqual([3, 4, 1, 2]); // BUY, LONG, SELL, SHORT
+    cleanup();
+
+    render(
+      () => (
+        <TradeHistoryTable
+          symbol="TCS" trades={trades}
+          sortColumn="side" sortDirection="desc"
+          onSort={noop} onRowClick={noop} onClose={noop}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(renderedTradeNumbers()).toEqual([1, 2, 3, 4]); // SELL, SHORT, BUY, LONG
+  });
+
   test("null/undefined numeric values sort last in both directions", () => {
     const asNull = makeTrade({ net_pnl: null as unknown as number });
     const asUndefined = makeTrade({ net_pnl: undefined as unknown as number });
@@ -426,6 +497,19 @@ describe("TradeHistoryTable rendering", () => {
     expect(screen.getByText(/Wins: 2\/3/)).toBeInTheDocument();
   });
 
+  test("summary excludes breakeven from wins and the WR denominator", () => {
+    const trades = [
+      makeTrade({ net_pnl: 100 }),
+      makeTrade({ net_pnl: -50 }),
+      makeTrade({ net_pnl: 0 }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText(/Wins: 1\/2/)).toBeInTheDocument();
+    expect(screen.getByTestId("trade-summary-wr")).toHaveTextContent("50.0%");
+  });
+
   test("headers disambiguate Entry/Exit time and price columns", () => {
     const trades = [makeTrade()];
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
@@ -487,6 +571,19 @@ describe("TradeHistoryTable rendering", () => {
     });
     expect(screen.getByTestId("trade-history-row-0")).toBeInTheDocument();
     expect(screen.getByTestId("trade-history-row-1")).toBeInTheDocument();
+  });
+
+  test("renders BUY as LONG and SELL as SHORT", () => {
+    const trades = [makeTrade({ side: "BUY" }), makeTrade({ side: "SELL" })];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const buyRow = screen.getByTestId("trade-history-row-0");
+    const sellRow = screen.getByTestId("trade-history-row-1");
+    expect(within(buyRow).getByText("LONG")).toBeInTheDocument();
+    expect(within(buyRow).queryByText("SHORT")).toBeNull();
+    expect(within(sellRow).getByText("SHORT")).toBeInTheDocument();
+    expect(within(sellRow).queryByText("LONG")).toBeNull();
   });
 
   test("P&L color coded based on value", () => {

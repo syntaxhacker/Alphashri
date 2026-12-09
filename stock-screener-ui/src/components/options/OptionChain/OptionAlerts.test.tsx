@@ -149,7 +149,33 @@ describe("OptionAlerts", () => {
   });
 
   describe("Squeeze alert detection", () => {
-    it("triggers Squeeze alert when price rises and CE OI drops > 20000 above spot", () => {
+    it("triggers Squeeze alert when price rises above prev close and CE OI drops > 20000 above spot", () => {
+      const strikeMatrix = [
+        {
+          strike: 25000,
+          ce: makeContract({ oi: 50000, prev_oi: 80000, volume: 30000, ltp: 150, bid_price: 100, close_price: 120 }),
+          pe: makeContract({ oi: 100, prev_oi: 100 }),
+        },
+      ];
+      render(() => <OptionAlerts strikeMatrix={strikeMatrix} spotPrice={24500} />);
+      expect(screen.getByText(/Call Squeeze Alert: 25000/)).toBeInTheDocument();
+    });
+
+    // ltp (130) is above bid (100) — just the spread — but below prev close (140): no squeeze.
+    it("does not fire Squeeze on the bid spread alone (ltp < close_price but > bid)", () => {
+      const strikeMatrix = [
+        {
+          strike: 25000,
+          ce: makeContract({ oi: 50000, prev_oi: 80000, volume: 30000, ltp: 130, bid_price: 100, close_price: 140 }),
+          pe: makeContract({ oi: 100, prev_oi: 100 }),
+        },
+      ];
+      render(() => <OptionAlerts strikeMatrix={strikeMatrix} spotPrice={24500} />);
+      expect(screen.queryByText(/Call Squeeze Alert/)).not.toBeInTheDocument();
+      expect(screen.getByText("Waiting for unusual activity patterns...")).toBeInTheDocument();
+    });
+
+    it("does not fire Squeeze when close_price is unavailable, even if ltp > bid", () => {
       const strikeMatrix = [
         {
           strike: 25000,
@@ -158,7 +184,7 @@ describe("OptionAlerts", () => {
         },
       ];
       render(() => <OptionAlerts strikeMatrix={strikeMatrix} spotPrice={24500} />);
-      expect(screen.getByText(/Call Squeeze Alert: 25000/)).toBeInTheDocument();
+      expect(screen.queryByText(/Call Squeeze Alert/)).not.toBeInTheDocument();
     });
 
     it("does not trigger Squeeze for PE contracts", () => {
@@ -171,6 +197,19 @@ describe("OptionAlerts", () => {
       ];
       render(() => <OptionAlerts strikeMatrix={strikeMatrix} spotPrice={24500} />);
       expect(screen.queryByText(/Call Squeeze Alert/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("backend oi_change preference", () => {
+    // oi-prevOi would read +10k / +20% (no Wall); the backend leg fields must win.
+    it("fires the Wall from backend oi_change fields, not the recompute", () => {
+      const ce = {
+        ...makeContract({ oi: 60000, prev_oi: 50000, volume: 60000 }),
+        oi_change: 60000,
+        oi_change_pct: 60,
+      };
+      render(() => <OptionAlerts strikeMatrix={[{ strike: 24000, ce, pe: makeContract({ oi: 100, prev_oi: 100 }) }]} spotPrice={24500} />);
+      expect(screen.getByText(/New CE Wall at 24000/)).toBeInTheDocument();
     });
   });
 
@@ -206,7 +245,7 @@ describe("OptionAlerts", () => {
         {
           strike: 25000,
           ce: makeContract({
-            oi: 50000, prev_oi: 80000, volume: 60000, ltp: 150, bid_price: 100,
+            oi: 50000, prev_oi: 80000, volume: 60000, ltp: 150, bid_price: 100, close_price: 120,
           }),
           pe: makeContract({ oi: 100, prev_oi: 100 }),
         },
