@@ -19,7 +19,7 @@ const mockPortfolio = (overrides: Partial<Portfolio> = {}): Portfolio => ({
   total_value: 100000,
   cash: 50000,
   margin_used: 50000,
-  day_pnl: 0,
+  daily_pnl: 0,
   positions_count: 0,
   ...overrides,
 });
@@ -43,21 +43,30 @@ describe("PaperPortfolioCard", () => {
 
   describe("P&L formatting", () => {
     test.each([
-      { name: "positive P&L shows + prefix", day_pnl: 5000, expected: /\+₹5\.0K/ },
+      { name: "positive P&L shows + prefix", daily_pnl: 5000, expected: /\+₹5\.0K/ },
       {
         name: "negative P&L shows no + prefix",
-        day_pnl: -5000,
+        daily_pnl: -5000,
         expected: /₹-5\.0K/,
         notExpected: /\+₹5\.0K/,
       },
-      { name: "zero P&L shows 0", day_pnl: 0, expected: /₹0/ },
-      { name: "large P&L in L format", day_pnl: 100000, expected: /\+₹1\.0L/ },
-    ])("$name", ({ day_pnl, expected, notExpected }) => {
-      const result = renderWithPortfolio({ day_pnl });
+      { name: "zero P&L shows 0", daily_pnl: 0, expected: /₹0/ },
+      { name: "large P&L in L format", daily_pnl: 100000, expected: /\+₹1\.0L/ },
+    ])("$name", ({ daily_pnl, expected, notExpected }) => {
+      const result = renderWithPortfolio({ daily_pnl });
       if (notExpected) {
         expect(result.container.textContent).not.toMatch(notExpected);
       }
       expect(screen.getByText(expected)).toBeInTheDocument();
+    });
+  });
+
+  describe("backend daily_pnl field", () => {
+    // Live bug: card read the nonexistent `day_pnl` and always showed ₹0.
+    test("renders backend daily_pnl verbatim (non-zero)", () => {
+      renderWithPortfolio({ daily_pnl: 3400 });
+      expect(screen.getByText(/\+₹3\.4K/)).toBeInTheDocument();
+      expect(screen.queryByText(/₹0(?![\d.])/)).toBeNull();
     });
   });
 
@@ -70,7 +79,7 @@ describe("PaperPortfolioCard", () => {
     });
 
     test("formats large P&L in L format", () => {
-      const portfolio = mockPortfolio({ day_pnl: 100000 });
+      const portfolio = mockPortfolio({ daily_pnl: 100000 });
       render(() => <PaperPortfolioCard portfolio={portfolio} />);
       expect(screen.getByText(/\+₹1\.0L/)).toBeInTheDocument();
     });

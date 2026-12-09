@@ -682,7 +682,8 @@ describe("OptionsDockPanel", () => {
     expect(fetchAnalytics).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByTestId("analytics-tab-smile"));
-    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+    // First open pays the cold lazy analytics chunk, past the 1s default.
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1), { timeout: 5_000 });
   });
 
   test("closing the dock aborts analytics while keeping the cache", async () => {
@@ -693,12 +694,19 @@ describe("OptionsDockPanel", () => {
     await waitFor(() => expect(screen.getByTestId("analytics-tab-strip")).toBeInTheDocument());
 
     await fireEvent.click(screen.getByTestId("analytics-tab-term"));
-    await waitFor(() => expect(optionsAnalyticsState.status).toBe("ready"));
-    expect(__analyticsCache.get("NIFTY")).toBeDefined();
+    // Cold lazy analytics chunk races the 1s default, as in the smile test.
+    await waitFor(() => expect(optionsAnalyticsState.status).toBe("ready"), { timeout: 5_000 });
+    // Legs-aware loads key the cache `NIFTY::<legsHash>::<expiries>` (plain
+    // `NIFTY` is leg-free only), so find the entry by symbol prefix.
+    const niftyEntry = () =>
+      [...__analyticsCache.entries()].find(([key]) => key.startsWith("NIFTY"))?.[1];
+    expect(niftyEntry()).toBeDefined();
+    expect(niftyEntry()?.symbol).toBe("NIFTY");
 
     await fireEvent.click(screen.getByTestId("options-close"));
     expect(fetchAnalytics).toHaveBeenCalledTimes(1);
-    expect(__analyticsCache.get("NIFTY")).toBeDefined();
+    expect(niftyEntry()).toBeDefined();
+    expect(niftyEntry()?.symbol).toBe("NIFTY");
   });
 
   test("the analytics shell shows persistent context and switches expiry in place", async () => {

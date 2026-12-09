@@ -180,7 +180,12 @@ class TestLevelsNullRules:
         assert levels["gex"]["regime"] == "flat"
         for key in ("support", "resistance", "fuel_down", "fuel_up", "flip"):
             assert levels["gex"][key] is None
-        assert body["summary"]["max_pain"] == 0
+        # Null-not-0 summary sentinels: no CE OI -> no PCR, no OI -> no
+        # max pain, no usable IV -> no ATM IV / expected move.
+        assert body["summary"]["max_pain"] is None
+        assert body["summary"]["pcr"] is None
+        assert body["summary"]["atm_iv"] is None
+        assert body["summary"]["expected_move"] is None
 
     def test_thin_chain_is_flagged(self, client, upstream):
         payload = _payload()

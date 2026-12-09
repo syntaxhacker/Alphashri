@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import {
   loginAsTestUser,
   setupApiMocks,
+  setupMarketSnapshotMocks,
   setupOptionDockMocks,
   setupFnoScreenerMocks,
 } from "../mocks/apiResponses";
@@ -302,19 +303,7 @@ async function positionsTableTypography(page: Page): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function mockMarketAndPatterns(page: Page): Promise<void> {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: "all_equity",
-        total: MOCK_ROWS.length,
-        update_mode: "streaming",
-        rows: MOCK_ROWS,
-      }),
-    });
-  });
+  await setupMarketSnapshotMocks(page, { rows: MOCK_ROWS, recomputeFacets: true });
   await page.route(apiRoute("chart-patterns/patterns/lookup"), async (route) => {
     await route.fulfill({
       status: 200,

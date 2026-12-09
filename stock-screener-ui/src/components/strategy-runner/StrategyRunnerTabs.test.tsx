@@ -6,9 +6,27 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { StrategyRunnerTabs } from "./StrategyRunnerTabs";
+import type { StrategyRunnerTrade } from "../../types/strategyRunner";
+
+function makeTrade(over: Partial<StrategyRunnerTrade> = {}): StrategyRunnerTrade {
+  return {
+    bot_name: "BotOne",
+    bot_uuid: "bot-1",
+    symbol: "RELIANCE",
+    side: "LONG",
+    entry_price: 100,
+    exit_price: 101,
+    pnl: 100,
+    net_pnl: 90,
+    reason: "TP",
+    entry_time: "2026-02-16T09:30:00+05:30",
+    exit_time: "2026-02-16T10:00:00+05:30",
+    ...over,
+  };
+}
 
 afterEach(cleanup);
 
@@ -28,5 +46,39 @@ describe("StrategyRunnerTabs scroll contract", () => {
     const panel = document.querySelector('[role="tabpanel"]') as HTMLElement;
     expect(panel).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
     expect(panel).not.toHaveStyle({ "min-height": "300px" });
+  });
+});
+
+// A zero-P&L trade is neither a winner nor a loser: with no canonical losses
+// the PF gate takes the no-losses branch (Infinity / 0), which formatPF
+// renders as "—", and win rate counts only the genuine winner.
+describe("StrategyRunnerTabs breakeven handling", () => {
+  it("By Bot: a winner plus a breakeven trade shows 50.0% WR and no finite PF", () => {
+    render(() => (
+      <UIProvider>
+        <StrategyRunnerTabs
+          trades={[makeTrade(), makeTrade({ pnl: 0, net_pnl: 0, exit_price: 100, reason: "EOD" })]}
+          summary={null}
+          bots={[]}
+        />
+      </UIProvider>
+    ));
+    expect(screen.getByText("50.0%")).toBeInTheDocument();
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+  });
+
+  it("By Symbol: a breakeven-only book shows 0.0% WR and no finite PF", async () => {
+    render(() => (
+      <UIProvider>
+        <StrategyRunnerTabs
+          trades={[makeTrade({ pnl: 0, net_pnl: 0, exit_price: 100, reason: "EOD" })]}
+          summary={null}
+          bots={[]}
+        />
+      </UIProvider>
+    ));
+    await fireEvent.click(screen.getByTestId("sr-tab-bysymbol"));
+    expect(screen.getByText("0.0%")).toBeInTheDocument();
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
 });

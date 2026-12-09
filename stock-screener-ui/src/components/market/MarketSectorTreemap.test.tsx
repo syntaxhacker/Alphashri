@@ -6,7 +6,13 @@ import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import { MarketSectorTreemap } from "./MarketSectorTreemap";
 import { MarketMapView } from "./MarketMapView";
-import { marketLerpRgb, marketTileColor, toTreemapRow, type MarketSizeMetric } from "./marketTreemap";
+import {
+  marketLerpRgb,
+  marketTileColor,
+  toTreemapRow,
+  type MarketSizeMetric,
+  type MarketSnapshotAggregates,
+} from "./marketTreemap";
 import { getStockMetricRange } from "@/components/heatmap/stockTreemap";
 import { relativeLuminance } from "@/utils/contrast";
 import type { MarketRow } from "@/types/marketScreener";
@@ -78,10 +84,20 @@ const row = (symbol: string, sector: string | null, change: number): MarketRow =
   etf: false,
 });
 
-async function renderTreemap(rows: MarketRow[], onSymbolClick = vi.fn(), sizeBy?: MarketSizeMetric) {
+// Backend clamped window for the outlier fixtures (rows reach ±12026).
+const OUTLIER_AGGREGATES: MarketSnapshotAggregates = {
+  color_domains: { perf_1m: { min: -30, max: 30 }, change_pct: { min: -30, max: 30 } },
+};
+
+async function renderTreemap(
+  rows: MarketRow[],
+  onSymbolClick = vi.fn(),
+  sizeBy?: MarketSizeMetric,
+  aggregates?: MarketSnapshotAggregates | null,
+) {
   render(() => (
     <UIProvider>
-      <MarketSectorTreemap rows={rows} onSymbolClick={onSymbolClick} sizeBy={sizeBy} />
+      <MarketSectorTreemap rows={rows} onSymbolClick={onSymbolClick} sizeBy={sizeBy} aggregates={aggregates} />
     </UIProvider>
   ));
   // With no drawable tiles the canvas is not mounted, so no ECharts option is
@@ -237,14 +253,14 @@ describe("robust colour domain in the nested map", () => {
     { ...row("MELSTAR", "IT", 12026), perf1m: 12026 },
   ];
   test("(d) both treemaps paint identical colours for the same outlier-bearing data", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m");
+    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
     const sector = captured.option.series[0].data.flatMap((p: any) => p.children ?? []);
     const sectorColors = Object.fromEntries(sector.map((c: any) => [c.name, c.itemStyle.color]));
     expect(sectorColors.MELSTAR).toBe(marketLerpRgb(100));
     expect(relativeLuminance(sectorColors.UP5)).toBeGreaterThan(relativeLuminance(sectorColors.FLAT));
 
     captured.option = null;
-    render(() => <UIProvider><MarketMapView rows={outlierRows()} sizeBy="perf_1m" /></UIProvider>);
+    render(() => <UIProvider><MarketMapView rows={outlierRows()} sizeBy="perf_1m" aggregates={OUTLIER_AGGREGATES} /></UIProvider>);
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
     // Flat map uses level-based color mapping; verify level 0 config matches sector map.
     const flatLevel0 = captured.option.series[0].levels[0];
@@ -257,12 +273,56 @@ describe("robust colour domain in the nested map", () => {
   });
 
   test("(e) the sector legend reports the same clamped domain", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m");
+    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
     const legend = screen.getByTestId("market-sector-map-legend");
     expect(legend).not.toHaveTextContent("12026");
     const range = screen.getByTestId("market-sector-map-color-range");
     expect(range).toHaveTextContent("≤");
     expect(screen.getByTestId("market-sector-map-color-clamp-note")).toHaveTextContent(/saturat/i);
+  });
+});
+
+describe("MarketSectorTreemap — aggregate colour domain", () => {
+  test("tiles and legend consume aggregates.color_domains, not the visible row range", async () => {
+    const rows = [
+      { ...row("MID", "Energy", 0), perf1m: 4 },
+      { ...row("LOW", "Energy", 0), perf1m: -4 },
+    ];
+    const aggregates: MarketSnapshotAggregates = { color_domains: { perf_1m: { min: -2, max: 10 } } };
+    await renderTreemap(rows, vi.fn(), "perf_1m", aggregates);
+    const tiles = captured.option.series[0].data.flatMap((p: any) => p.children ?? []);
+    const mid = tiles.find((c: any) => c.name === "MID");
+    const low = tiles.find((c: any) => c.name === "LOW");
+    // Aggregates put 4 at the midpoint; the visible rows alone (-4..4) would saturate it.
+    expect(mid.itemStyle.color).toBe(marketTileColor("perf_1m", 4, -2, 10));
+    expect(mid.itemStyle.color).toBe(marketLerpRgb(50));
+    expect(mid.itemStyle.color).not.toBe(marketTileColor("perf_1m", 4, -4, 4));
+    expect(low.itemStyle.color).toBe(marketTileColor("perf_1m", -4, -2, 10));
+    const range = screen.getByTestId("market-sector-map-color-range");
+    expect(range).toHaveTextContent("≤-2.0%");
+    expect(range).toHaveTextContent("+10.0%");
+    expect(range).not.toHaveTextContent("-4.0%");
+  });
+
+  test("a missing metric never paints the zero position; NaN is the neutral midpoint", async () => {
+    const rows = [
+      { ...row("ZERO", "Energy", 0), perf1m: 0 },
+      { ...row("TOP", "Energy", 0), perf1m: 10 },
+      { ...row("MISSING", "Energy", 0), perf1m: null },
+    ];
+    const aggregates: MarketSnapshotAggregates = { color_domains: { perf_1m: { min: -20, max: 10 } } };
+    await renderTreemap(rows, vi.fn(), "perf_1m", aggregates);
+    const tiles = captured.option.series[0].data.flatMap((p: any) => p.children ?? []);
+    // The shared builder drops missing-metric rows (as in the flat map), so no
+    // fabricated zero tile is painted for MISSING.
+    expect(tiles.map((c: any) => c.name)).not.toContain("MISSING");
+    const zero = tiles.find((c: any) => c.name === "ZERO");
+    expect(zero.itemStyle.color).toBe(marketTileColor("perf_1m", 0, -20, 10));
+    // The canvas forwards non-finite values as NaN; the shared ramp paints
+    // that at the midpoint (-5 here), distinct from a real zero at 0.
+    expect(marketTileColor("perf_1m", Number.NaN, -20, 10)).toBe(marketTileColor("perf_1m", -5, -20, 10));
+    expect(marketTileColor("perf_1m", Number.NaN, -20, 10)).toBe(marketLerpRgb(50));
+    expect(zero.itemStyle.color).not.toBe(marketTileColor("perf_1m", Number.NaN, -20, 10));
   });
 });
 
@@ -330,7 +390,7 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
   ];
 
   test("(a)+(b) both treemaps name the active metric and identical clamped bounds", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m");
+    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
     const sectorLegend = screen.getByTestId("market-sector-map-legend");
     const sectorRange = screen.getByTestId("market-sector-map-color-range");
     expect(screen.getByTestId("market-sector-map-color-label")).toHaveTextContent("1M Return");
@@ -340,7 +400,7 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
     expect(screen.getByTestId("market-sector-map-color-direction")).toHaveTextContent(/position in range/i);
 
     captured.option = null;
-    render(() => <UIProvider><MarketMapView rows={outlierRows()} sizeBy="perf_1m" /></UIProvider>);
+    render(() => <UIProvider><MarketMapView rows={outlierRows()} sizeBy="perf_1m" aggregates={OUTLIER_AGGREGATES} /></UIProvider>);
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
     expect(screen.getByTestId("market-map-color-range").textContent?.trim()).toBe(
       sectorRange.textContent?.trim(),
@@ -359,7 +419,7 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
   });
 
   test("(d) the legend wraps inside the panel at 390 instead of overflowing it", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m");
+    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
     const legend = screen.getByTestId("market-sector-map-legend");
     expect(legend).toHaveClass("flex-wrap");
     expect(legend).toHaveClass("h-auto");
@@ -408,7 +468,7 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
   });
 
   test("(e) the narrow legend shows the literal clamp phrase beside the ≥ glyph", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m");
+    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
     expect(screen.getByTestId("market-sector-map-color-range")).toHaveTextContent("≥");
     const narrow = screen.getByTestId("market-sector-map-narrow-notes");
     const clamp = screen.getByTestId("market-sector-map-color-clamp-note-narrow");

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   setupApiMocks,
+  setupMarketSnapshotMocks,
   loginAsTestUser,
   setupUserConfigMocks,
 } from "../mocks/apiResponses";
@@ -199,20 +200,12 @@ async function setupCharts(page: Page, chartUrls: string[]) {
     });
   });
 
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    const universe = new URL(route.request().url()).searchParams.get("universe");
-    const rows = universe === "us" ? US_ROWS : [];
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: universe ?? "all_equity",
-        total: rows.length,
-        update_mode: "streaming",
-        rows,
-      }),
-    });
+  // Non-US universes serve zero rows, exactly as the local handler did;
+  // `rows: []` (not omitted) keeps the shared fixture out of those requests.
+  await setupMarketSnapshotMocks(page, {
+    rows: [],
+    universeRows: { us: US_ROWS },
+    recomputeFacets: true,
   });
 }
 

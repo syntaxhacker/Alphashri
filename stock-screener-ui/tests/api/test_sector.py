@@ -261,7 +261,7 @@ class TestSectorEndpoints:
     def test_get_sector_performance_sector_item_fields(self, mock_scan, sector_client):
         data = _fetch_sector_data(mock_scan, sector_client, params={"market": "india"})
         sector = data["sectors"][0]
-        for field in ("sector", "avg_change", "stock_count", "advances", "declines", "avg_rsi", "avg_adx", "top_movers"):
+        for field in ("sector", "avg_change", "stock_count", "advances", "declines", "avg_rsi", "avg_adx", "top_movers", "avg_change_delta", "surging"):
             assert field in sector
 
     @patch('api.tv.cache.scan_frame')
@@ -286,6 +286,59 @@ class TestSectorEndpoints:
             _assert_ist_last_updated(response.json()["last_updated"])
         finally:
             sector_module._group_cache.clear()
+
+
+class TestSectorSnapshotDelta:
+    """avg_change_delta/surging diff consecutive fresh snapshots per market."""
+
+    @patch('api.tv.cache.scan_frame')
+    def test_first_poll_delta_is_null_and_not_surging(self, mock_scan, sector_client):
+        data = _fetch_sector_data(mock_scan, sector_client, params={"market": "india"})
+        assert data["sectors"]
+        for sector in data["sectors"]:
+            assert sector["avg_change_delta"] is None
+            assert sector["surging"] is False
+
+    @patch('api.tv.cache.scan_frame')
+    def test_second_poll_diffs_against_previous_snapshot(self, mock_scan, sector_client):
+        first = _fetch_sector_data(mock_scan, sector_client, params={"market": "india"})
+
+        moved = SAMPLE_SECTOR_DATA.copy()
+        moved.loc[moved["name"] == "RELIANCE", "change"] = 3.0  # Energy avg 2.5 -> 3.0
+        _setup_scan(mock_scan, data=moved)
+        response = sector_client.get("/api/sector", params={"market": "india", "force": "true"})
+        assert response.status_code == 200
+        by_sector = {s["sector"]: s for s in response.json()["sectors"]}
+        first_by_sector = {s["sector"]: s for s in first["sectors"]}
+
+        assert by_sector["Energy"]["avg_change"] == 3.0
+        assert by_sector["Energy"]["avg_change_delta"] == 0.5
+        assert by_sector["Energy"]["surging"] is True
+        # Unchanged sectors diff to zero and are not surging.
+        for name in ("Technology", "Finance", "Industrials"):
+            assert by_sector[name]["avg_change"] == first_by_sector[name]["avg_change"]
+            assert by_sector[name]["avg_change_delta"] == 0.0
+            assert by_sector[name]["surging"] is False
+
+    def test_surging_threshold_is_inclusive_at_0_3(self):
+        def item(avg_change):
+            return SectorItem(
+                sector="Energy", avg_change=avg_change, stock_count=1,
+                advances=1, declines=0, avg_rsi=50.0, avg_adx=20.0, top_movers="",
+            )
+
+        first = item(1.0)
+        sector_module._apply_snapshot_delta([first], "india")
+        assert first.avg_change_delta is None and first.surging is False
+
+        at_threshold = item(1.3)
+        sector_module._apply_snapshot_delta([at_threshold], "india")
+        assert at_threshold.avg_change_delta == 0.3
+        assert at_threshold.surging is True
+
+        diff_market = item(2.0)
+        sector_module._apply_snapshot_delta([diff_market], "america")
+        assert diff_market.avg_change_delta is None and diff_market.surging is False
 
 
 class TestSectorResponseCache:

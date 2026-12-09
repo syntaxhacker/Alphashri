@@ -600,6 +600,34 @@ class TestBotControl:
             assert data['pid'] == 12345
             assert "started" in data['message']
 
+    def test_start_all_preserves_live_trading(self, client, db_session):
+        """POST /api/bots/start-all must restart a LIVE bot as live, not paper."""
+        from db.models import BotConfig
+
+        bot = BotConfig(
+            name="Live Bot",
+            user_id=1,
+            is_active=True,
+            live_trading=True,
+            max_total_positions=10,
+            max_total_capital_pct=0.80
+        )
+        db_session.add(bot)
+        db_session.commit()
+        db_session.refresh(bot)
+        bot_id = bot.id
+
+        with patch('api.bots_api.bot_operations._db_available', True), \
+             patch('api.bots_api.bot_operations.equity_bots_disabled', return_value=False), \
+             patch('api.bots_api.bot_operations.is_bot_running', return_value=(False, None)), \
+             patch('api.bots_api.bot_operations.start_bot_process') as mock_start:
+            response = client.post("/api/bots/start-all")
+
+            assert response.status_code == 200
+            mock_start.assert_called_once()
+            assert mock_start.call_args[0] == (1, bot_id)
+            assert mock_start.call_args[1].get("live_trading") is True
+
     def test_start_bot_not_found(self, client):
         """Test starting non-existent bot returns 404."""
         nonexistent_uuid = str(uuid.uuid4())

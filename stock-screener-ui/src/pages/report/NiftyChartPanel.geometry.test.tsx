@@ -6,7 +6,6 @@ import { ChartBody } from "./NiftyChartPanel.body";
 import type { JSX } from "solid-js";
 import { UIProvider } from "@/ui";
 import * as palette from "@/ui/palette";
-import { emaSeries } from "./niftyChartMath";
 import {
   CHART_HEIGHTS,
   NiftyChartPanel,
@@ -680,11 +679,15 @@ describe("verdict levels on the Nifty chart", () => {
 describe("NiftyChartPanel — named overlays and honest spot labels", () => {
   test("the orange EMA overlay is named in a chart legend, not left to colour memory", () => {
     const bars = reportFixtureCandles();
-    const closes = bars.map((c) => c.close);
-    // Prove the fixture is the one that produced the two-point amber segment.
-    expect(emaSeries(closes, 9).filter((v) => v != null)).toHaveLength(2);
-    expect(emaSeries(closes, 20).every((v) => v == null)).toBe(true);
-    r(() => <NiftyChartPanel report={mockReport({ candles: bars })} mode="live" view="chart" />);
+    // Backend-shaped payload: EMA9 paints only the seeded tail, EMA20 never
+    // seeds — the fixture the legend assertions below were written against.
+    const emas = [
+      { period: 9, data: [...Array(8).fill(null), 22_361, 22_367] },
+      { period: 20, data: Array(10).fill(null) },
+    ];
+    expect(emas[0].data.filter((v) => v != null)).toHaveLength(2);
+    expect(emas[1].data.every((v) => v == null)).toBe(true);
+    r(() => <NiftyChartPanel report={mockReport({ candles: bars, emas })} mode="live" view="chart" />);
     const legend = screen.getByTestId("nifty-chart-overlay-legend");
     expect(legend).toBeVisible();
     expect(legend).toHaveTextContent("EMA9");
@@ -795,10 +798,9 @@ describe("NiftyChartPanel — named overlays and honest spot labels", () => {
     ));
 
   test("DESK fill path mounts the key from the exact series the engine draws", () => {
-    const closes = reportFixtureCandles().map((c) => c.close);
     deskBody([
-      { label: "EMA9", color: palette.WARNING, data: emaSeries(closes, 9) },
-      { label: "EMA20", color: palette.PRIMARY, data: emaSeries(closes, 20) },
+      { label: "EMA9", color: palette.WARNING, data: [...Array(8).fill(null), 22_361, 22_367] },
+      { label: "EMA20", color: palette.PRIMARY, data: Array(10).fill(null) },
     ]);
     const wrap = screen.getByTestId("nifty-chart-wrap");
     expect(wrap).toHaveAttribute("data-fill", "1");

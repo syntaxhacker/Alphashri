@@ -610,3 +610,446 @@ class TestCostProportions:
         result = costs.calculate_trading_costs(100.0, 100.0, 100)
         
         assert result['breakdown']['buy_brokerage'] == result['breakdown']['sell_brokerage']
+
+
+class TestComputeStats:
+    """Pinned canonical semantics for backtest.stats.compute_stats."""
+
+    def _trade(self, gross, costs=0.0, **kw):
+        return {"gross_pnl": gross, "trading_costs": costs, "net_pnl": gross - costs, **kw}
+
+    def test_empty(self):
+        from backtest.stats import compute_stats
+
+        s = compute_stats([], include_costs=True)
+        assert s["trades"] == 0 and s["wins"] == 0 and s["losses"] == 0 and s["breakeven"] == 0
+        assert s["win_rate"] == 0 and s["profit_factor"] == 0.0
+        assert s["expectancy"] == 0.0 and s["sharpe_ratio"] is None
+        assert s["max_drawdown"] == {"abs_inr": 0.0, "pct": None, "peak_inr": 0.0}
+        assert s["exits"] == {} and s["net_pnl"] == 0.0
+
+    def test_win_rate_excludes_breakeven_from_denominator(self):
+        from backtest.stats import compute_stats
+
+        s = compute_stats([self._trade(100), self._trade(-50), self._trade(0)])
+        assert (s["trades"], s["wins"], s["losses"], s["breakeven"]) == (3, 1, 1, 1)
+        assert s["win_rate"] == 50.0
+        assert s["gross_profit"] == 100.0 and s["gross_loss"] == 50.0
+        assert s["profit_factor"] == 2.0
+        assert s["avg_win"] == 100.0 and s["avg_loss"] == -50.0
+        assert s["expectancy"] == round(50 / 3, 2)
+
+    def test_include_costs_applies_consistently_per_trade(self):
+        from backtest.stats import compute_stats
+
+        trades = [self._trade(10, 15)]  # net -5 with costs, +10 without
+        with_costs = compute_stats(trades, include_costs=True)
+        without = compute_stats(trades, include_costs=False)
+        assert (with_costs["wins"], with_costs["losses"], with_costs["net_pnl"]) == (0, 1, -5.0)
+        assert with_costs["total_costs"] == 15.0
+        assert (without["wins"], without["losses"], without["net_pnl"]) == (1, 0, 10.0)
+        assert without["total_costs"] == 0.0 and without["profit_factor"] is None
+
+    def test_profit_factor_none_iff_no_losses_and_profits(self):
+        from backtest.stats import compute_stats
+
+        assert compute_stats([self._trade(5)])["profit_factor"] is None
+        assert compute_stats([self._trade(-5)])["profit_factor"] == 0.0
+        assert compute_stats([self._trade(0)])["profit_factor"] == 0.0
+
+    def test_max_drawdown_exit_ordered(self):
+        from backtest.stats import compute_stats
+
+        # Input order is reversed; exit order is -150 first, then +100.
+        trades = [
+            self._trade(100, exit_time="2024-01-02T10:00"),
+            self._trade(-150, exit_time="2024-01-01T10:00"),
+        ]
+        s = compute_stats(trades)
+        assert s["max_drawdown"]["abs_inr"] == 150.0
+        assert s["max_drawdown"]["pct"] is None  # peak never rose above 0
+        assert s["max_drawdown"]["peak_inr"] == 0.0
+
+    def test_max_drawdown_pct_uses_peak_before_trough(self):
+        from backtest.stats import compute_stats
+
+        trades = [
+            self._trade(100, exit_time="2024-01-01T10:00"),
+            self._trade(-40, exit_time="2024-01-02T10:00"),
+            self._trade(200, exit_time="2024-01-03T10:00"),
+        ]
+        s = compute_stats(trades)
+        assert s["max_drawdown"] == {"abs_inr": 40.0, "pct": 40.0, "peak_inr": 100.0}
+
+    def test_sharpe_per_trade_sample_std(self):
+        import statistics
+
+        from backtest.stats import compute_stats
+
+        assert compute_stats([self._trade(5)])["sharpe_ratio"] is None
+        assert compute_stats([self._trade(5), self._trade(5)])["sharpe_ratio"] is None
+        nets = [11.0, -4.5, 0.0]
+        trades = [self._trade(n) for n in nets]
+        assert compute_stats(trades)["sharpe_ratio"] == pytest.approx(
+            statistics.mean(nets) / statistics.stdev(nets)
+        )
+
+    def test_exits_record_and_money_rounding(self):
+        from backtest.stats import compute_stats
+
+        trades = [
+            self._trade(10.123, 0.0, exit_reason="TP"),
+            self._trade(-2.0, 0.0, exit_reason="TP"),
+            self._trade(1.0, 0.0, exit_reason="SL"),
+        ]
+        s = compute_stats(trades)
+        assert s["exits"] == {"TP": 2, "SL": 1}
+        assert s["gross_pnl"] == round(10.123 - 2.0 + 1.0, 2)
+
+    def test_net_pnl_pct_from_entry_notional(self):
+        from backtest.stats import compute_stats
+
+        trades = [self._trade(90, 10, entry_price=100, quantity=10)]
+        s = compute_stats(trades, include_costs=True)
+        assert s["net_pnl"] == 80.0
+        assert s["net_pnl_pct"] == 8.0
+
+
+class TestComputeStatsEdge:
+    """stats.edge buckets mirror FE edgeAnalytics semantics."""
+
+    def _mixed(self):
+        return [
+            {"gross_pnl": 110, "trading_costs": 10, "net_pnl": 100, "side": "BUY",
+             "entry_time": "2024-01-15T09:20", "exit_reason": "TP", "hold_duration_minutes": 10},
+            {"gross_pnl": -40, "trading_costs": 10, "net_pnl": -50, "side": "SELL",
+             "entry_time": "2024-01-16T14:45:00+00:00", "exit_reason": "SL", "hold_duration_minutes": 90},
+            {"gross_pnl": 0, "trading_costs": 0, "net_pnl": 0,
+             "entry_time": "2024-01-17 10:05", "hold_duration_minutes": 300},
+        ]
+
+    def test_side_buckets_canonical(self):
+        from backtest.stats import compute_stats
+
+        edge = compute_stats(self._mixed())["edge"]
+        assert set(edge) == {"by_side", "by_hour", "by_weekday", "by_hold", "by_exit_reason"}
+        long_b, short_b = edge["by_side"]
+        assert (long_b["key"], long_b["label"], long_b["count"]) == ("LONG", "Long", 2)
+        assert (long_b["wins"], long_b["losses"], long_b["breakeven"]) == (1, 0, 1)
+        assert long_b["net_pnl"] == 100.0 and long_b["win_rate_pct"] == 100.0
+        assert long_b["profit_factor"] is None and long_b["expectancy"] == 50.0
+        assert (short_b["key"], short_b["count"], short_b["net_pnl"]) == ("SHORT", 1, -50.0)
+        assert short_b["profit_factor"] == 0.0
+
+    def test_hour_buckets_naive_ist_and_aware_conversion(self):
+        from backtest.stats import compute_stats
+
+        hours = {b["key"]: b for b in compute_stats(self._mixed())["edge"]["by_hour"]}
+        assert hours["09"]["label"] == "09\u201310"  # naive 09:20 assumed IST
+        assert hours["20"]["count"] == 1  # 14:45Z -> 20:15 IST
+        assert hours["10"]["breakeven"] == 1
+
+    def test_weekday_and_hold_buckets(self):
+        from backtest.stats import compute_stats
+
+        edge = compute_stats(self._mixed())["edge"]
+        assert [b["key"] for b in edge["by_weekday"]] == ["Mon", "Tue", "Wed"]
+        assert {b["key"]: b["count"] for b in edge["by_hold"]} == {"lt15": 1, "1to4h": 1, "gt4h": 1}
+        assert {b["key"]: b["label"] for b in edge["by_hold"]}["lt15"] == "<15m"
+
+    def test_hold_boundaries(self):
+        from backtest.stats import compute_stats
+
+        def bucket_for(mins):
+            trades = [{"gross_pnl": 1, "trading_costs": 0, "net_pnl": 1, "hold_duration_minutes": mins}]
+            return compute_stats(trades)["edge"]["by_hold"][0]["key"]
+
+        assert bucket_for(14) == "lt15"
+        assert bucket_for(15) == "15to60"
+        assert bucket_for(60) == "1to4h"
+        assert bucket_for(240) == "gt4h"
+
+    def test_exit_reason_sorted_net_desc_and_default_eod(self):
+        from backtest.stats import compute_stats
+
+        reasons = compute_stats(self._mixed())["edge"]["by_exit_reason"]
+        assert [b["key"] for b in reasons] == ["TP", "EOD", "SL"]
+        assert reasons[1]["breakeven"] == 1  # missing exit_reason -> EOD (FE)
+
+    def test_edge_uses_recomputed_net_without_costs(self):
+        from backtest.stats import compute_stats
+
+        trades = [{"gross_pnl": 10, "trading_costs": 15, "net_pnl": -5, "side": "LONG"}]
+        assert compute_stats(trades, include_costs=True)["edge"]["by_side"][0]["losses"] == 1
+        without = compute_stats(trades, include_costs=False)["edge"]["by_side"][0]
+        assert (without["wins"], without["net_pnl"]) == (1, 10.0)
+
+    def test_empty_edge(self):
+        from backtest.stats import compute_stats
+
+        edge = compute_stats([])["edge"]
+        assert edge == {"by_side": [], "by_hour": [], "by_weekday": [], "by_hold": [], "by_exit_reason": []}
+
+
+class TestPerSymbolCanonicalisation:
+    """base.run_backtests overwrites legacy per-symbol fields canonically."""
+
+    def _run(self, include_costs):
+        from backtest.strategies.base import BaseStrategy
+
+        class _S(BaseStrategy):
+            @classmethod
+            def get_name(cls):
+                return "fake"
+
+            @classmethod
+            def get_description(cls):
+                return "fake"
+
+            @classmethod
+            def get_params(cls):
+                return []
+
+            def validate_params(self, params):
+                return []
+
+            def run(self, symbols, days, params, progress_callback=None):
+                raise NotImplementedError
+
+        trades = [
+            {"gross_pnl": 10.0, "trading_costs": 15.0, "net_pnl": -5.0,
+             "entry_time": "2024-01-15T09:20", "exit_time": "2024-01-15T10:00", "exit_reason": "TP"},
+            {"gross_pnl": -20.0, "trading_costs": 5.0, "net_pnl": -25.0,
+             "entry_time": "2024-01-15T09:20", "exit_time": "2024-01-15T11:00", "exit_reason": "SL"},
+            {"gross_pnl": 5.0, "trading_costs": 5.0, "net_pnl": 0.0,
+             "entry_time": "2024-01-15T09:20", "exit_time": "2024-01-15T12:00", "exit_reason": "EOD"},
+        ]
+        # Legacy (stored-net) result as orb/sr/smc run_single would build it.
+        legacy = {
+            "symbol": "AAA", "trades": 2, "wins": 0, "losses": 2, "win_rate": 0.0,
+            "gross_pnl": -5.0, "total_costs": 25.0, "net_pnl": -30.0, "pf": 0.0,
+        }
+
+        def run_single(args):
+            return {"symbol": "AAA", "success": True, "result": dict(legacy),
+                    "candles": {"index": []}, "trade_list": trades}
+
+        params = {"include_costs": include_costs}
+        out = _S().run_backtests(
+            ["AAA"], 90, params, run_single, [("AAA", params, 90)],
+            strategy_key="fake", use_parallel=False,
+        )
+        return out["results"][0], out["totals"]
+
+    def test_without_costs_per_symbol_matches_totals_basis(self):
+        r, totals = self._run(False)
+        # Canonical nets without costs: +10, -20, +5 -> 2W/1L/0BE
+        assert (r["wins"], r["losses"], r["breakeven"], r["trades"]) == (2, 1, 0, 3)
+        assert r["win_rate"] == round(2 / 3 * 100, 1)
+        assert (r["gross_pnl"], r["total_costs"], r["net_pnl"]) == (-5.0, 0.0, -5.0)
+        assert r["pf"] == 0.75
+        assert totals["wins"] == r["wins"] and totals["trades"] == r["trades"]
+        assert totals["net_pnl"] == r["net_pnl"]
+        assert r["stats"]["edge"]["by_side"][0]["count"] == 3
+        assert totals["stats"]["edge"]["by_side"][0]["net_pnl"] == -5.0
+
+    def test_with_costs_breakeven_included_win_rate_excludes_it(self):
+        r, totals = self._run(True)
+        # Canonical nets with costs: -5, -25, 0 -> 0W/2L/1BE
+        assert (r["wins"], r["losses"], r["breakeven"], r["trades"]) == (0, 2, 1, 3)
+        assert r["win_rate"] == 0.0
+        assert (r["gross_pnl"], r["total_costs"], r["net_pnl"]) == (-5.0, 25.0, -30.0)
+        assert totals["breakeven"] == 1 and totals["trades"] == 3
+
+
+class TestSlTpThreading:
+    """Inline trade records always carry sl_price/tp_price keys."""
+
+    def _bar_pos(self, close=105.0, qty=10):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(close=close), SimpleNamespace(quantity=qty)
+
+    def _bare(self, cls):
+        if cls is None:
+            pytest.skip("nautilus/sim strategy class unavailable")
+        obj = object.__new__(cls)
+        obj.trades = []
+        obj._instrument_id = "TEST.SIMULATED"
+        obj.close_all_positions = lambda *_a, **_k: None
+        return obj
+
+    def test_orb_exit_threads_entry_sl_tp_long_and_short(self):
+        from datetime import datetime, timezone
+
+        from backtest.strategies.orb import ORBNautilusStrategy
+
+        ist = timezone.utc
+        for side, exp_sl, exp_tp in (("LONG", 99.0, 102.0), ("SHORT", 101.0, 98.0)):
+            s = self._bare(ORBNautilusStrategy)
+            s._entry_price = 100.0
+            s._position_side = side
+            s._current_entry_time = datetime(2024, 1, 15, 9, 20, tzinfo=ist)
+            s._position_peak = 100.0
+            s._position_low = 100.0
+            s._or_levels = {"or_high": 101.0, "or_low": 99.0}
+            s._sl_pct = 1.0
+            s._tp_pct = 2.0
+            s._bar_number = 5
+            bar, pos = self._bar_pos()
+            s._exit(bar, pos, "TP", datetime(2024, 1, 15, 10, 20, tzinfo=ist))
+            assert s.trades[0]["sl_price"] == exp_sl
+            assert s.trades[0]["tp_price"] == exp_tp
+
+    def test_sr_exit_threads_entry_sl_tp(self):
+        from datetime import datetime, timezone
+
+        from backtest.strategies.sr_breakout import SRBreakoutNautilusStrategy
+
+        s = self._bare(SRBreakoutNautilusStrategy)
+        s._entry_price = 200.0
+        s._position_side = "LONG"
+        s._current_entry_time = datetime(2024, 1, 15, 9, 20, tzinfo=timezone.utc)
+        s._pivot_points = None
+        s._sl_pct = 1.5
+        s._tp_pct = 2.5
+        s._bar_number = 5
+        bar, pos = self._bar_pos()
+        s._exit(bar, pos, "SL", datetime(2024, 1, 15, 10, 20, tzinfo=timezone.utc))
+        assert s.trades[0]["sl_price"] == 197.0
+        assert s.trades[0]["tp_price"] == 205.0
+
+    def test_smc_exit_threads_stored_sl_tp_and_none_when_absent(self):
+        from datetime import datetime, timezone
+
+        from backtest.strategies.smc import SMCNautilusStrategy
+
+        for sl, tp, exp in ((95.0, 110.0, (95.0, 110.0)), (None, None, (None, None))):
+            s = self._bare(SMCNautilusStrategy)
+            s._entry_price = 100.0
+            s._position_side = "LONG"
+            s._current_entry_time = datetime(2024, 1, 15, 9, 20, tzinfo=timezone.utc)
+            s._position_peak = 100.0
+            s._position_low = 100.0
+            s._sl = sl
+            s._tp = tp
+            s._note = ""
+            s._bar_number = 5
+            bar, pos = self._bar_pos()
+            s._exit(bar, pos, "TP", datetime(2024, 1, 15, 10, 20, tzinfo=timezone.utc))
+            assert (s.trades[0]["sl_price"], s.trades[0]["tp_price"]) == exp
+
+    def test_smc_run_single_all_win_profit_factor_is_none(self, monkeypatch):
+        # Exercises smc.run_single_stock_backtest's PF path (smc.py:131-132):
+        # both "pf" and "profit_factor" keys are emitted from one profit_factor.
+        import pandas as pd
+
+        from backtest.strategies import smc
+
+        if not getattr(smc, "_NAUTILUS_AVAILABLE", False):
+            pytest.skip("nautilus/sim strategy class unavailable")
+
+        rows = (
+            [(100.0, 100.5, 99.5, 100.0)] * 6
+            + [(100.0, 101.0, 99.0, 100.5), (100.0, 100.8, 99.2, 100.2)]  # inside-bar long @100.2
+            + [(105.0, 110.0, 104.0, 109.0), (115.0, 120.0, 114.0, 119.0)]  # TP exit
+            + [(119.0, 119.5, 118.5, 119.0)] * 3
+            + [(119.0, 120.0, 118.0, 119.5), (119.0, 119.8, 118.2, 119.2)]  # inside-bar long @119.2
+            + [(115.0, 116.0, 108.0, 109.0), (109.0, 109.5, 108.5, 109.0)]  # SL exit
+        )
+        params = {"timeframe": "1", "swing_lookback": 5, "min_rr": 1.5,
+                  "risk_reward": 2.0, "trade_size": 10}
+
+        def run(n):
+            # Varying volume: smc dedups the concatenated hist+intraday frame on
+            # full row values, so identical flat bars would collapse into one.
+            frame = pd.DataFrame(
+                [(o, h, l, c, 1000 + 10 * i) for i, (o, h, l, c) in enumerate(rows[:n])],
+                columns=["open", "high", "low", "close", "volume"],
+                index=pd.date_range("2026-01-05T03:45:00Z", periods=n, freq="1min", tz="UTC"),
+            )
+
+            class FakeClient:
+                def fetch_historical_data_v3(self, **_kw):
+                    return frame.copy()
+
+                def fetch_intraday_data_v3(self, **_kw):
+                    return frame.copy()
+
+            monkeypatch.setattr(
+                "backtest.utils.get_upstox_client_from_db", lambda **_kw: (FakeClient(), None))
+            monkeypatch.setattr(
+                "backtest.utils.get_upstox_client_with_token", lambda **_kw: (FakeClient(), None))
+            return smc.run_single_stock_backtest(("SYNTH", params, 5, None))
+
+        all_win = run(12)
+        assert all_win["success"] is True, all_win
+        result = all_win["result"]
+        assert (result["wins"], result["losses"], result["trades"]) == (1, 0, 1)
+        assert result["pf"] is None and result["profit_factor"] is None
+
+        mixed = run(len(rows))
+        assert mixed["success"] is True, mixed
+        result = mixed["result"]
+        assert (result["wins"], result["losses"], result["trades"]) == (1, 1, 2)
+        assert result["pf"] == result["profit_factor"] == 1.81
+
+    def test_ema_exit_threads_sl_tp_from_pct_entry(self):
+        from datetime import datetime, timezone
+
+        from backtest.strategies.ema_cross import EMACrossNautilusStrategy
+
+        for side, exp_sl, exp_tp in (("LONG", 99.5, 101.5), ("SHORT", 100.5, 98.5)):
+            s = self._bare(EMACrossNautilusStrategy)
+            s._entry_price = 100.0
+            s._position_side = side
+            s._current_entry_time = datetime(2024, 1, 15, 9, 20, tzinfo=timezone.utc)
+            s._entry_ema_fast = 100.0
+            s._entry_ema_slow = 99.0
+            s._sl_pct = 0.5
+            s._tp_pct = 1.5
+            s._bar_number = 5
+            bar, pos = self._bar_pos()
+            s._exit(bar, pos, "TP", datetime(2024, 1, 15, 10, 20, tzinfo=timezone.utc), 100.0, 99.0)
+            assert s.trades[0]["sl_price"] == exp_sl
+            assert s.trades[0]["tp_price"] == exp_tp
+
+    def test_week42_book_threads_stop_target_as_sl_tp(self):
+        from backtest.strategies.new_patterns_week42 import GapAndGoStrategy
+
+        trades: list = []
+        GapAndGoStrategy._book(
+            trades, "AAA", "2026-10-05", "2026-10-06", 100.0, 110.0, 10, 5.0,
+            95.0, 120.0, {}, "TARGET", 2,
+        )
+        assert trades[0]["sl_price"] == 95.0 and trades[0]["tp_price"] == 120.0
+        assert trades[0]["stop"] == 95.0 and trades[0]["target"] == 120.0
+
+    def test_week42_close_position_threads_stop_target_as_sl_tp(self):
+        import pandas as pd
+        from datetime import date
+
+        from backtest.strategies.new_patterns_week42 import Base20dBreakoutStrategy
+
+        # Constant 2.0 true range on every pre-signal/signal bar pins ATR(14)
+        # at the 2026-10-05 signal to 2.0, so the 102.137 entry below gives
+        # unrounded sl/tp of 100.137/106.137 (entry - R / entry + 2R).
+        priors = list(pd.bdate_range(end="2026-10-02", periods=25).date)
+        rows = [(100.0, 101.0, 99.0, 100.0, 1000.0)] * 25
+        rows.append((100.0, 102.0, 100.0, 102.0, 1000.0))  # signal: close > prior 20d high
+        rows.append((102.137, 107.0, 101.0, 106.0, 1000.0))  # next-open entry, hits TARGET
+        frame = pd.DataFrame(
+            rows, columns=["open", "high", "low", "close", "volume"],
+            index=pd.date_range("2026-08-28", periods=len(rows), freq="D", tz="UTC"),
+        )
+        frame["_sess"] = priors + [date(2026, 10, 5), date(2026, 10, 6)]
+
+        # _run_symbol -> close_position (new_patterns_week42.py:237-261,280-325)
+        res = Base20dBreakoutStrategy()._run_symbol("AAA", frame)
+        assert len(res["trades"]) == 1
+        trade = res["trades"][0]
+        assert trade["exit_reason"] == "TARGET"
+        assert trade["sl_price"] == round(102.137 - 2.0, 2) == 100.14 != 102.137 - 2.0
+        assert trade["tp_price"] == round(102.137 + 2 * 2.0, 2) == 106.14 != 102.137 + 4.0
+        assert trade["stop"] == trade["sl_price"]
+        assert trade["target"] == trade["tp_price"]

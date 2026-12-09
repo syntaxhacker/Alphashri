@@ -208,6 +208,20 @@ describe("payoffModel adapter", () => {
     expect(partial.greeks.partial).toBe(true);
   });
 
+  it("a leg without a carried lot size defaults to already-units (lotSize 1), consistently for math and matrix legs", () => {
+    // Workspace legs normally carry the backend lot size in `multiplier`; a leg
+    // reconstructed without one must not vanish from the payoff (qty × 1 units).
+    const bare = [{ ...bearPut[0], multiplier: undefined as unknown as number }];
+    expect(toMathLegs(bare)).toEqual([
+      { side: "buy", type: "PE", strike: 110, premium: 6, lots: 1, lotSize: 1 },
+    ]);
+    expect(toMatrixLegs(bare)).toEqual([
+      { action: "BUY", opt: "PE", strike: 110, premium: 6, qty: 1 },
+    ]);
+    // An explicit non-positive multiplier is still not a position.
+    expect(toMathLegs([{ ...bearPut[0], multiplier: 0 }])).toEqual([]);
+  });
+
   it("flags a leg without an entry price instead of silently free premium", () => {
     const bare = [{ ...bearPut[0], entryPrice: undefined }];
     expect(buildPayoffModel(input({ legs: bare })).missingEntryPrice).toBe(true);

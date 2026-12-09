@@ -107,6 +107,87 @@ describe("loadAnalytics", () => {
   });
 });
 
+describe("legs-aware keys", () => {
+  const legA = [
+    { key: "CE|105", expiry: "2026-11-19", side: "buy" as const, type: "CE" as const, strike: 105, premium: 3, lots: 1, lotSize: 75 },
+  ];
+  const legB = [
+    { key: "PE|95", expiry: "2026-11-19", side: "buy" as const, type: "PE" as const, strike: 95, premium: 2, lots: 1, lotSize: 75 },
+  ];
+
+  it("same symbol with different legs issues a new request under a different cache key", async () => {
+    await loadAnalytics("NIFTY", legA);
+    await loadAnalytics("NIFTY", legB);
+
+    expect(fetchAnalytics).toHaveBeenCalledTimes(2);
+    const keys = [...__analyticsCache.keys()];
+    expect(keys).toHaveLength(2);
+    expect(keys.every((key) => key.startsWith("NIFTY"))).toBe(true);
+    expect(new Set(keys).size).toBe(2);
+
+    // Re-opening the same basket is a zero-request cache hit.
+    await loadAnalytics("NIFTY", legA);
+    expect(fetchAnalytics).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshAnalytics reuses the last legs", async () => {
+    await loadAnalytics("NIFTY", legA);
+    fetchAnalytics.mockClear();
+
+    await refreshAnalytics();
+
+    expect(fetchAnalytics).toHaveBeenCalledTimes(1);
+    expect(fetchAnalytics.mock.calls[0][1]).toEqual([
+      { side: "buy", type: "CE", strike: 105, premium: 3, lots: 1, lotSize: 75, expiry: "2026-11-19" },
+    ]);
+  });
+
+  it("a leg edit aborts the superseded flight and its late paint is dropped", async () => {
+    let resolveFirst!: (value: OptionsAnalytics) => void;
+    let firstSignal!: AbortSignal;
+    fetchAnalytics.mockImplementationOnce(
+      (_symbol: string, _legs: unknown, signal: AbortSignal) =>
+        new Promise<OptionsAnalytics>((resolve) => {
+          firstSignal = signal;
+          resolveFirst = resolve;
+        }),
+    );
+
+    const stale = loadAnalytics("NIFTY", legA);
+    expect(firstSignal.aborted).toBe(false);
+
+    fetchAnalytics.mockImplementationOnce(async () => payload("NIFTY", 222));
+    const fresh = loadAnalytics("NIFTY", legB);
+    expect(firstSignal.aborted).toBe(true);
+
+    await fresh;
+    resolveFirst(payload("NIFTY", 111));
+    await stale;
+
+    expect(optionsAnalyticsState.data?.spot).toBe(222);
+  });
+
+  it("keeps the previous frame painted while a new-legs flight refreshes", async () => {
+    await loadAnalytics("NIFTY", legA);
+    fetchAnalytics.mockImplementationOnce(() => new Promise<OptionsAnalytics>(() => undefined));
+
+    void loadAnalytics("NIFTY", legB);
+
+    expect(optionsAnalyticsState.refreshing).toBe(true);
+    expect(optionsAnalyticsState.status).toBe("ready");
+    expect(optionsAnalyticsState.data?.symbol).toBe("NIFTY");
+  });
+
+  it("legs with a missing premium fall back to the plain leg-free key", async () => {
+    await loadAnalytics("NIFTY", [
+      { key: "CE|105", expiry: "2026-11-19", side: "buy", type: "CE", strike: 105, premium: 0, lots: 1, lotSize: 75 },
+    ]);
+
+    expect(fetchAnalytics.mock.calls[0][1]).toBeUndefined();
+    expect(__analyticsCache.has("NIFTY")).toBe(true);
+  });
+});
+
 describe("refreshAnalytics", () => {
   it("bypasses the cache once and keeps the painted frame while refreshing", async () => {
     await loadAnalytics("NIFTY");

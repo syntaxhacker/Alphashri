@@ -115,6 +115,24 @@ describe("buildMarketColumns", () => {
     expect(screen.getByTestId("market-peRatio-RELIANCE")).toHaveTextContent("22.10");
   });
 
+  test("FCF % scales the snapshot ratio to percent for display only", () => {
+    const column = buildMarketColumns().find((candidate) => candidate.id === "fcfYield");
+    if (!column?.cell || !column.accessorFn) throw new Error("fcfYield column missing");
+    const row = { ...ROW, fcfYield: 0.05 };
+    render(() => column.cell!(cellArgs(row, column)));
+    expect(screen.getByTestId("market-fcfYield-RELIANCE")).toHaveTextContent("+5.00%");
+    // Sorting/filtering still see the ratio the snapshot/filter wire use.
+    expect(column.accessorFn(row)).toBe(0.05);
+  });
+
+  test("FCF % renders the shared dash for a null yield", () => {
+    const column = buildMarketColumns().find((candidate) => candidate.id === "fcfYield");
+    if (!column?.cell) throw new Error("fcfYield column missing");
+    render(() => column.cell!(cellArgs({ ...ROW, fcfYield: null }, column)));
+    expect(screen.getByTestId("market-dash-RELIANCE-fcfYield")).toHaveTextContent("–");
+    expect(screen.queryByTestId("market-fcfYield-RELIANCE")).toBeNull();
+  });
+
   test("renders 1m and 5m intraday change columns with their own labels", () => {
     const columns = buildMarketColumns();
     const oneMinute = columns.find((column) => column.id === "change_1m");

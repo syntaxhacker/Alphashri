@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { payoffAt, payoffCurve, type OptionLeg } from "./optionsMath";
+import { netPremiumOf, payoffAt, payoffCurve, type OptionLeg } from "./optionsMath";
+import goldenFixture from "../../tests/api/test_report_sim/fixtures/payoff_golden.json";
 
 /** One lot = 100 units throughout; doubled legs use two lots. */
 const U = 100;
@@ -123,6 +124,60 @@ const CASES: StructureCase[] = [
     maxProfit: 1300,
     maxLoss: null,
   },
+  {
+    // Left tail floored at spot 0: max profit is finite and equals payoff(0).
+    name: "long put",
+    legs: [leg("buy", "PE", 100, 5)],
+    spot: 100,
+    expected: (s) => U * (Math.max(0, 100 - s) - 5),
+    probes: [0, 90, 95, 100, 110],
+    credit: false,
+    netPremium: -500,
+    breakevens: [95],
+    maxProfit: 9500, // payoff(0) = (100 − 5) × 100
+    maxLoss: -500,
+  },
+  {
+    // Mirror image: max loss is finite and equals payoff(0), never null.
+    name: "short put",
+    legs: [leg("sell", "PE", 100, 5)],
+    spot: 100,
+    expected: (s) => -U * (Math.max(0, 100 - s) - 5),
+    probes: [0, 90, 95, 100, 110],
+    credit: true,
+    netPremium: 500,
+    breakevens: [95],
+    maxProfit: 500,
+    maxLoss: -9500, // payoff(0) = −(100 − 5) × 100
+  },
+  {
+    // Peak ₹5 at spot 100 only: the profitable band (99.95, 100.05) is far
+    // narrower than a chart step, so roots must come from the kink segments.
+    name: "narrow-band butterfly",
+    legs: [leg("buy", "CE", 90, 11), leg("sell", "CE", 100, 1.025, 2), leg("buy", "CE", 110, 1)],
+    spot: 100,
+    expected: (s) =>
+      U * (Math.max(0, s - 90) - 11) - 2 * U * (Math.max(0, s - 100) - 1.025) + U * (Math.max(0, s - 110) - 1),
+    probes: [0, 90, 99.95, 100, 100.05, 110, 130],
+    credit: false,
+    netPremium: -995,
+    breakevens: [99.95, 100.05],
+    maxProfit: 5,
+    maxLoss: -995,
+  },
+  {
+    // Root K + premium = 180 lies beyond the last (only) strike and the window.
+    name: "long call far breakeven",
+    legs: [leg("buy", "CE", 100, 80)],
+    spot: 100,
+    expected: (s) => U * (Math.max(0, s - 100) - 80),
+    probes: [0, 90, 100, 150, 180, 220],
+    credit: false,
+    netPremium: -8000,
+    breakevens: [180],
+    maxProfit: null,
+    maxLoss: -8000,
+  },
 ];
 
 const deepFreeze = <T,>(value: T): T => {
@@ -200,6 +255,53 @@ describe("tail bounds", () => {
     expect(curve.maxProfit).toBeCloseTo(300, 6);
     expect(curve.maxLoss).toBeCloseTo(-8700, 6);
     expect(curve.maxLoss).not.toBeNull();
+    expect(curve.maxLoss).toBeCloseTo(payoffAt(0, shortPut), 6);
+  });
+
+  test("a long put's max profit is finite at payoff(0), not null", () => {
+    const longPut = [leg("buy", "PE", 100, 5)];
+    const curve = payoffCurve(longPut, 100);
+    expect(curve.maxProfit).not.toBeNull();
+    expect(curve.maxProfit).toBeCloseTo(payoffAt(0, longPut), 6);
+    expect(curve.maxProfit).toBeCloseTo(U * (100 - 5), 6);
+    expect(curve.maxLoss).toBeCloseTo(-500, 6);
+  });
+
+  test("narrow band: analytic roots 99.95/100.05 survive a sample grid that never lands in profit", () => {
+    const legs = CASES.find((c) => c.name === "narrow-band butterfly")!.legs;
+    // 240 points over ±90 %: step ≈ 0.75 straddles the 0.1-wide band entirely.
+    const curve = payoffCurve(legs, 100, { widthPct: 0.9, points: 240 });
+    expect(curve.points.every((p) => p.pnl <= 0)).toBe(true);
+    expect(curve.breakevens).toHaveLength(2);
+    expect(curve.breakevens[0]).toBeCloseTo(99.95, 6);
+    expect(curve.breakevens[1]).toBeCloseTo(100.05, 6);
+    expect(payoffAt(curve.breakevens[0], legs)).toBeCloseTo(0, 5);
+    expect(payoffAt(curve.breakevens[1], legs)).toBeCloseTo(0, 5);
+    expect(curve.maxProfit).toBeCloseTo(5, 6);
+  });
+
+  test("far root: long call breakeven K + premium far beyond the last strike", () => {
+    const legs = [leg("buy", "CE", 100, 1000)];
+    const curve = payoffCurve(legs, 100);
+    expect(curve.breakevens).toHaveLength(1);
+    expect(curve.breakevens[0]).toBeCloseTo(1100, 6);
+    expect(curve.breakevens[0]).toBeGreaterThan(100);
+    expect(curve.maxProfit).toBeNull();
+    expect(curve.maxLoss).toBeCloseTo(-100000, 6);
+  });
+
+  test("far root: near-cancelling CE ratio (100:101) still finds the root past the sentinel", () => {
+    // Gross CE units nearly cancel (net −100), so the final-segment root sits
+    // at 110 + 90900/100 = 1019 — past any premium-scaled sentinel.
+    const legs = [leg("buy", "CE", 100, 10, 100), leg("sell", "CE", 110, 9, 101)];
+    const curve = payoffCurve(legs, 100);
+    expect(curve.breakevens).toHaveLength(2);
+    expect(curve.breakevens[0]).toBeCloseTo(100.91, 6);
+    expect(curve.breakevens[1]).toBeCloseTo(1019, 6);
+    expect(payoffAt(curve.breakevens[1], legs)).toBeCloseTo(0, 5);
+    expect(curve.maxProfit).toBeCloseTo(90900, 6);
+    expect(curve.maxLoss).toBeNull(); // right tail is the unbounded side here
+    expect(curve.netPremium).toBeCloseTo(-9100, 6);
   });
 
   test("short strangle: finite PE left tail but unbounded CE right tail", () => {
@@ -217,5 +319,114 @@ describe("tail bounds", () => {
     const shortCall = payoffCurve([leg("sell", "CE", 100, 6)], 100);
     expect(shortCall.maxLoss).toBeNull();
     expect(shortCall.maxProfit).toBeCloseTo(600, 6);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Shared cross-language lock: the same fixture drives the Python analytic
+// payoff in tests/api/test_report_sim/test_structures.py, so a breakeven /
+// bound divergence in either language fails here or there.
+// ---------------------------------------------------------------------------
+
+interface GoldenLeg {
+  action: string;
+  opt: string;
+  strike: number;
+  premium: number;
+  qty: number;
+}
+
+interface GoldenCase {
+  name: string;
+  spot: number;
+  legs: GoldenLeg[];
+  breakevens: number[];
+  maxProfit: number | null;
+  maxLoss: number | null;
+  netDebit: number;
+}
+
+/** Breakevens are stored 2dp in the fixture: abs tolerance 0.01 (stated). */
+const GOLDEN_BE_TOL = 0.01;
+
+function goldenLegs(c: GoldenCase): OptionLeg[] {
+  return c.legs.map((l) => {
+    if (l.action !== "BUY" && l.action !== "SELL") {
+      throw new Error(`${c.name}: unknown golden action ${l.action}`);
+    }
+    if (l.opt !== "CE" && l.opt !== "PE") {
+      throw new Error(`${c.name}: unknown golden opt ${l.opt}`);
+    }
+    // Fixture qty is a unit count (lotSize 1), matching the Python ResolvedLeg
+    // construction in test_structures.py where qty doubles as lots × lotSize=1.
+    return {
+      side: l.action === "BUY" ? "buy" : "sell",
+      type: l.opt,
+      strike: l.strike,
+      premium: l.premium,
+      lots: l.qty,
+      lotSize: 1,
+    };
+  });
+}
+
+/** Hand-summed intrinsic − premium from the raw fixture legs — never payoffAt. */
+function handPayoffAt(spot: number, legs: readonly GoldenLeg[]): number {
+  let total = 0;
+  for (const l of legs) {
+    const intrinsic =
+      l.opt === "CE" ? Math.max(0, spot - l.strike) : Math.max(0, l.strike - spot);
+    total += (l.action === "BUY" ? 1 : -1) * l.qty * (intrinsic - l.premium);
+  }
+  return total;
+}
+
+const GOLDEN_CASES = (goldenFixture as unknown as { cases: GoldenCase[] }).cases.map((c) => ({
+  name: c.name,
+  spot: c.spot,
+  breakevens: c.breakevens,
+  maxProfit: c.maxProfit,
+  maxLoss: c.maxLoss,
+  netDebit: c.netDebit,
+  rawLegs: c.legs,
+  legs: goldenLegs(c),
+}));
+
+describe("shared payoff_golden.json cross-language lock", () => {
+  test("fixture carries the 11 shared cases with unique names", () => {
+    expect(GOLDEN_CASES).toHaveLength(11);
+    expect(new Set(GOLDEN_CASES.map((c) => c.name)).size).toBe(11);
+  });
+
+  test.each(GOLDEN_CASES)("$name: breakevens and unbounded tails match the fixture", (g) => {
+    const curve = payoffCurve(g.legs, g.spot);
+    // TS payoffCurve reports spots > 0 only (analysePayoff's pushRoot drops 0),
+    // while the Python band API returns the lo edge 0 for a flat-zero segment.
+    // That domain difference is the only permitted mismatch: the 0 root itself
+    // is still verified as a payoffAt probe below.
+    const expected = g.breakevens.filter((be) => be > 0);
+    expect(curve.breakevens).toHaveLength(expected.length);
+    expected.forEach((be, index) => {
+      expect(Math.abs(curve.breakevens[index] - be)).toBeLessThanOrEqual(GOLDEN_BE_TOL);
+    });
+
+    // Finite money: toBeCloseTo(..., 6) is abs < 5e-7, stricter than the
+    // 1e-6 × qty-scale bound (total qty ≥ 1 for every fixture case).
+    if (g.maxProfit === null) expect(curve.maxProfit).toBeNull();
+    else expect(curve.maxProfit).toBeCloseTo(g.maxProfit, 6);
+    if (g.maxLoss === null) expect(curve.maxLoss).toBeNull();
+    else expect(curve.maxLoss).toBeCloseTo(g.maxLoss, 6);
+  });
+
+  test.each(GOLDEN_CASES)("$name: netDebit is debit-positive −netPremiumOf", (g) => {
+    // Abs tol 1e-6 via 6dp precision (abs < 5e-7), holding at any qty scale ≥ 1.
+    expect(-netPremiumOf(g.legs)).toBeCloseTo(g.netDebit, 6);
+    expect(payoffCurve(g.legs, g.spot).netPremium).toBeCloseTo(-g.netDebit, 6);
+  });
+
+  test.each(GOLDEN_CASES)("$name: payoffAt(spot) equals hand-summed intrinsic − premium", (g) => {
+    for (const s of [0, g.spot, ...g.breakevens]) {
+      expect(payoffAt(s, g.legs)).toBeCloseTo(handPayoffAt(s, g.rawLegs), 6);
+    }
   });
 });

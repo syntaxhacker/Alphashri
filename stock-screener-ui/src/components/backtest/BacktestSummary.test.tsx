@@ -4,7 +4,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { render, screen, cleanup } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestSummary, resolveTotals, formatCosts, formatWinRate } from "./BacktestSummary";
+import { BacktestSummary, resolveTotals, formatCosts, formatWinRate, formatPf } from "./BacktestSummary";
 import "@testing-library/jest-dom/vitest";
 
 afterEach(() => {
@@ -31,6 +31,7 @@ describe("resolveTotals", () => {
       total_costs: 2500,
       win_rate: 65.5,
       trades: 42,
+      pf: null,
     };
     const result = resolveTotals(totals);
     expect(result).toEqual({
@@ -38,6 +39,7 @@ describe("resolveTotals", () => {
       totalCosts: 2500,
       winRate: 65.5,
       trades: 42,
+      pf: null,
     });
   });
 
@@ -54,6 +56,7 @@ describe("resolveTotals", () => {
       totalCosts: 0,
       winRate: 0,
       trades: 0,
+      pf: undefined,
     });
   });
 });
@@ -73,6 +76,21 @@ describe("formatCosts", () => {
 
   it("formats fractional thousands", () => {
     expect(formatCosts(12345)).toBe("₹12.3K");
+  });
+});
+
+describe("formatPf", () => {
+  it("renders backend null pf as infinity, never 0.0", () => {
+    expect(formatPf(null)).toBe("∞");
+  });
+
+  it("renders a missing pf as an em dash", () => {
+    expect(formatPf(undefined)).toBe("—");
+  });
+
+  it("renders numeric pf to one decimal, including a real zero", () => {
+    expect(formatPf(1.823)).toBe("1.8");
+    expect(formatPf(0)).toBe("0.0");
   });
 });
 
@@ -132,6 +150,16 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-trades")).toHaveTextContent("42");
   });
 
+  it("renders backend pf null as infinity", () => {
+    render(() => <BacktestSummary totals={{ ...mockTotals, pf: null }} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("∞");
+  });
+
+  it("renders backend pf numeric value", () => {
+    render(() => <BacktestSummary totals={{ ...mockTotals, pf: 1.8 }} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("1.8");
+  });
+
   it("handles negative net P&L", () => {
     const negativeTotals = { ...mockTotals, net_pnl: -5000 };
     render(() => <BacktestSummary totals={negativeTotals} />, { wrapper: Wrapper });
@@ -156,6 +184,7 @@ describe("BacktestSummary", () => {
     expect(screen.getByText("Net PnL")).toBeInTheDocument();
     expect(screen.getByText("Costs")).toBeInTheDocument();
     expect(screen.getByText("WR")).toBeInTheDocument();
+    expect(screen.getByText("PF")).toBeInTheDocument();
     expect(screen.getByText("Trades")).toBeInTheDocument();
   });
 

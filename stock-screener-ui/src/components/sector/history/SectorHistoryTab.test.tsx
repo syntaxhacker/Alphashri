@@ -8,13 +8,38 @@ import { CHART_POSITIVE } from "./visuals/chartPalette";
 import type { SectorHistoryResponse } from "../../../types/sectorHistory";
 import { SectorHistoryTab } from "./SectorHistoryTab";
 
-const { mockFetchSectorHistory } = vi.hoisted(() => ({
+const { mockFetchSectorHistory, labCapture } = vi.hoisted(() => ({
   mockFetchSectorHistory: vi.fn(),
+  labCapture: {
+    bands: undefined as unknown,
+    bandTransitions: undefined as unknown,
+    transitionN: undefined as unknown,
+    series: undefined as unknown,
+  },
 }));
 
 vi.mock("../../../api/sectorHistory", () => ({
   fetchSectorHistory: (...args: unknown[]) => mockFetchSectorHistory(...args),
 }));
+
+// Wrap (not replace) the real lab so these tests can assert the exact props
+// SectorHistoryTab hands it, without depending on the lab's internals.
+vi.mock("./HistoryLab", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./HistoryLab")>();
+  const { createEffect } = await import("solid-js");
+  return {
+    ...actual,
+    HistoryLab: (props: Record<string, unknown>) => {
+      createEffect(() => {
+        labCapture.bands = props.bands;
+        labCapture.bandTransitions = props.bandTransitions;
+        labCapture.transitionN = props.transitionN;
+        labCapture.series = props.series;
+      });
+      return actual.HistoryLab(props as never);
+    },
+  };
+});
 
 vi.mock("./visuals/SectorRankHeatmap", () => ({
   SectorRankHeatmap: (props: { months: string[]; showSummary?: boolean }) => (
@@ -98,6 +123,18 @@ vi.mock("./visuals/RelativeStrengthTrail", () => ({
   ),
 }));
 
+const BANDS = [
+  { id: "top", label: "Top 3", min_rank: 1, max_rank: 3 },
+  { id: "mid", label: "Mid 4–6", min_rank: 4, max_rank: 6 },
+  { id: "bottom", label: "Bottom 7–10", min_rank: 7, max_rank: 10 },
+];
+
+const BAND_TRANSITIONS = [
+  { source_band: "top", target_band: "mid", count: 2 },
+  { source_band: "mid", target_band: "top", count: 1 },
+  { source_band: "top", target_band: "top", count: 3 },
+];
+
 function persistence(transitionN?: number) {
   const block = {
     by_sector: [
@@ -113,6 +150,8 @@ function persistence(transitionN?: number) {
       [0.6, 0.4],
       [0.2, 0.8],
     ] as (number | null)[][],
+    bands: BANDS,
+    band_transitions: BAND_TRANSITIONS,
   };
   return transitionN === undefined
     ? (block as SectorHistoryResponse["persistence"])
@@ -135,18 +174,21 @@ function response(overrides: Partial<SectorHistoryResponse> = {}): SectorHistory
         name: "Technology",
         is_benchmark: false,
         monthly_returns: [2.1, -1.2, 3.4],
+        compounded_index: [102.1, 100.87, 104.3],
         ranks: [1, 3, 2],
       },
       {
         name: "Banking",
         is_benchmark: false,
         monthly_returns: [-0.5, 1.1, null],
+        compounded_index: [99.5, 100.59, null],
         ranks: [2, 1, 3],
       },
       {
         name: "NIFTY 50",
         is_benchmark: true,
         monthly_returns: [0.8, 0.4, 1.2],
+        compounded_index: [100.8, 101.2, 102.42],
         ranks: [null, null, null],
       },
     ],
@@ -198,6 +240,10 @@ describe("SectorHistoryTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFetchSectorHistory.mockReset();
+    labCapture.bands = undefined;
+    labCapture.bandTransitions = undefined;
+    labCapture.transitionN = undefined;
+    labCapture.series = undefined;
     window.history.replaceState({}, "", "/");
   });
 
@@ -297,6 +343,51 @@ describe("SectorHistoryTab", () => {
     await screen.findByTestId("persistence-matrix");
 
     expect(screen.getByTestId("persistence-matrix")).toHaveAttribute("data-transition-count", "7");
+  });
+
+  test("passes bands, bandTransitions and transitionN from the payload into the lab", async () => {
+    mockFetchSectorHistory.mockResolvedValue(response({ persistence: persistence(7) }));
+    renderTab();
+    await screen.findByTestId("sector-rank-heatmap");
+    switchHistoryView("Rotation Lab");
+    await screen.findByTestId("sector-history-lab");
+
+    await waitFor(() => expect(labCapture.bands).toEqual(BANDS));
+    expect(labCapture.bandTransitions).toEqual(BAND_TRANSITIONS);
+    expect(labCapture.transitionN).toBe(7);
+    const labSeries = labCapture.series as SectorHistoryResponse["series"];
+    expect(labSeries[0].compounded_index).toEqual([102.1, 100.87, 104.3]);
+    expect(labSeries[1].compounded_index).toEqual([99.5, 100.59, null]);
+  });
+
+  test("renders overview and lab without the new fields on an old-cache payload", async () => {
+    const legacySeries = response().series.map(({ compounded_index: _omitted, ...rest }) => rest);
+    mockFetchSectorHistory.mockResolvedValue(
+      response({
+        series: legacySeries,
+        persistence: {
+          by_sector: [],
+          transition_matrix: [
+            [0.6, 0.4],
+            [0.2, 0.8],
+          ],
+        } as SectorHistoryResponse["persistence"],
+      }),
+    );
+    renderTab();
+
+    expect(await screen.findByTestId("sector-rank-heatmap")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-history-risk-table")).toBeInTheDocument();
+    switchHistoryView("Rotation Lab");
+    expect(await screen.findByTestId("sector-history-lab")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-history-lab-sankey-panel")).toBeInTheDocument();
+
+    await waitFor(() => expect(labCapture.bands).toEqual([]));
+    expect(labCapture.bandTransitions).toEqual([]);
+    expect(labCapture.transitionN).toBeUndefined();
+    const labSeries = labCapture.series as SectorHistoryResponse["series"];
+    expect(labSeries[0].compounded_index).toBeUndefined();
+    expect(screen.queryByTestId("sector-history-error")).not.toBeInTheDocument();
   });
 
   test("omits the transition count when the payload has no transition_n", async () => {
@@ -578,15 +669,16 @@ describe("SectorHistoryTab", () => {
     );
   });
 
-  test("Rank transitions description hides the count without a month pair", async () => {
+  test("Rank transitions description hides the count when the payload reports no transition_n", async () => {
     const base = response();
     const shortSeries = base.series.map((item) => ({
       ...item,
       monthly_returns: item.monthly_returns.slice(0, 1),
+      compounded_index: item.compounded_index?.slice(0, 1),
       ranks: item.ranks.slice(0, 1),
     }));
     mockFetchSectorHistory.mockResolvedValue(
-      response({ months: ["2026-01"], series: shortSeries }),
+      response({ months: ["2026-01"], series: shortSeries, persistence: persistence() }),
     );
     renderTab();
     await screen.findByTestId("sector-rank-heatmap");

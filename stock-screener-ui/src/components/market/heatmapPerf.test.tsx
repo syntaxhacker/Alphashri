@@ -27,8 +27,9 @@ const counts = vi.hoisted(() => ({
   buildOption: 0,
   suppress: 0,
   suppressReallocated: 0,
-  filterMarketRows: 0,
-  filterOnFiltered: 0,
+  buildSnapshotFilterParams: 0,
+  fetchCalls: 0,
+  fetchParams: [] as Array<Record<string, string> | undefined>,
   colorDomain: 0,
   tileColor: 0,
   setOption: 0,
@@ -79,15 +80,37 @@ vi.mock("./marketFilters", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./marketFilters")>();
   return {
     ...actual,
-    filterMarketRows: (...args: Parameters<typeof actual.filterMarketRows>) => {
-      counts.filterMarketRows++;
-      const result = actual.filterMarketRows(...args);
-      return new Proxy(result, {
-        get(target, prop, receiver) {
-          if (prop === "filter") counts.filterOnFiltered++;
-          return Reflect.get(target, prop, receiver);
-        },
-      });
+    buildSnapshotFilterParams: (...args: Parameters<typeof actual.buildSnapshotFilterParams>) => {
+      counts.buildSnapshotFilterParams++;
+      return actual.buildSnapshotFilterParams(...args);
+    },
+  };
+});
+
+// The panel's backend-filtered fetch. Returns the control rows regardless of
+// params (fetch-param wiring is asserted via counts, not row membership).
+vi.mock("@/api/marketScreener", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/marketScreener")>();
+  return {
+    ...actual,
+    fetchMarketSnapshot: async (params: Parameters<typeof actual.fetchMarketSnapshot>[0]) => {
+      counts.fetchCalls++;
+      counts.fetchParams.push(params?.filters);
+      const shipped = panelCtl.getRows();
+      return {
+        asOf: "2026-11-19T10:00:00Z",
+        universe: params?.universe ?? "all_equity",
+        total: shipped.length,
+        updateMode: "test",
+        rows: shipped,
+        stale: false,
+        ageSec: 0,
+        cached: false,
+        totalBeforeFilter: shipped.length,
+        sectors: [],
+        capTierCounts: {},
+        aggregates: null,
+      };
     },
   };
 });
@@ -110,12 +133,14 @@ vi.mock("@/utils/loadEcharts", () => ({
 
 const panelCtl = vi.hoisted(() => ({
   setRows: null as unknown as (rows: MarketRow[]) => void,
+  getRows: (() => [] as MarketRow[]) as () => MarketRow[],
 }));
 
 vi.mock("./useMarketSnapshotSolid", async () => {
   const { createSignal } = await import("solid-js");
   const [rows, setRows] = createSignal<MarketRow[]>([]);
   panelCtl.setRows = setRows;
+  panelCtl.getRows = rows;
   return {
     useMarketSnapshotSolid: () => ({
       snapshot: () => null,
@@ -291,8 +316,9 @@ const reset = () => {
   counts.buildOption = 0;
   counts.suppress = 0;
   counts.suppressReallocated = 0;
-  counts.filterMarketRows = 0;
-  counts.filterOnFiltered = 0;
+  counts.buildSnapshotFilterParams = 0;
+  counts.fetchCalls = 0;
+  counts.fetchParams.length = 0;
   counts.colorDomain = 0;
   counts.tileColor = 0;
   counts.setOption = 0;
@@ -510,7 +536,7 @@ describe("market heatmap — measured hot-function counts", () => {
     }
   });
 
-  test("the panel filters rows once and counts ETFs without a second filter pass", async () => {
+  test("the panel sends filters to the backend (no client predicate) and counts ETFs over shipped rows", async () => {
     panelCtl.setRows([row("A", 1), { ...row("B", 2), etf: true }]);
     render(() => (
       <UIProvider>
@@ -518,11 +544,31 @@ describe("market heatmap — measured hot-function counts", () => {
       </UIProvider>
     ));
     await vi.waitFor(() => expect(document.querySelector('[data-testid="market-map-view"]')).toBeTruthy());
-    // Mount reads the count before entry attaches (empty rows), then again when
-    // the snapshot arrives — two legitimate filter passes, not a memo leak.
-    expect(counts.filterMarketRows).toBe(2);
-    // Before the fix etfCount calls filteredRows().filter(...) — a second full
-    // pass over the materialised array on each of those two updates.
-    expect(counts.filterOnFiltered).toBe(0);
+    // Default filters: the builder ran a bounded number of times at mount and
+    // no filtered fetch fired — empty params reuse the shared hub frame.
+    expect(counts.buildSnapshotFilterParams).toBeGreaterThan(0);
+    expect(counts.buildSnapshotFilterParams).toBeLessThanOrEqual(2);
+    expect(counts.fetchCalls).toBe(0);
+    const builderAtMount = counts.buildSnapshotFilterParams;
+
+    // Activating a filter sends exactly the builder's params to the backend.
+    fireEvent.click(screen.getByTestId("heatmap-filters-button"));
+    fireEvent.click(screen.getByTestId("heatmap-filter-cap-etf"));
+    await vi.waitFor(() => expect(counts.fetchCalls).toBeGreaterThan(0));
+    expect(counts.fetchParams.at(-1)).toEqual({ cap_tiers: "etf" });
+    // One filter change = one builder recomputation, not a per-render pass
+    // over the frame. The mock backend ships both rows, so the ETF tally is a
+    // presentation count over shipped rows.
+    expect(counts.buildSnapshotFilterParams).toBe(builderAtMount + 1);
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("market-heatmap-count")).toHaveTextContent("1 ETF"),
+    );
+
+    // A hub frame tick refetches the filtered slice without recalling the
+    // builder — params are memoised on (filters, universe) only.
+    const fetchesBeforeTick = counts.fetchCalls;
+    panelCtl.setRows([row("A", 1), { ...row("B", 2), etf: true }]);
+    await vi.waitFor(() => expect(counts.fetchCalls).toBeGreaterThan(fetchesBeforeTick));
+    expect(counts.buildSnapshotFilterParams).toBe(builderAtMount + 1);
   });
 });

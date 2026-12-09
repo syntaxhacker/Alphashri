@@ -21,9 +21,12 @@ const result: OptionReplayResult = {
       netPnl: -125,
       netDebit: 2400,
       equity: -125,
+      // 77.5 ≠ gross−net (250): proves the tooltip reads the backend field.
+      chargesBooked: 77.5,
+      maxDrawdown: 317,
     },
   ],
-  summary: { realized: 0, unrealized: -125, total: -125, maxDrawdown: 125, costs: 125 },
+  summary: { realized: 0, unrealized: -125, total: -125, maxDrawdown: 125, costs: 125, entryCosts: 88.25 },
   coverage: { frames: 1, first: null, last: null, gaps: 0 },
   payoff: { spots: [80, 85, 90], expiry: [-2400, 100, 2600] },
   breakevens: [84.9],
@@ -124,6 +127,8 @@ describe("options replay charts", () => {
           netPnl: -90,
           netDebit: 2400,
           equity: -90,
+          // 44.25 ≠ gross−net (90).
+          chargesBooked: 44.25,
         },
         {
           t: "2026-11-17T09:50:00+05:30",
@@ -135,6 +140,7 @@ describe("options replay charts", () => {
           netPnl: -80,
           netDebit: 2400,
           equity: -80,
+          // No chargesBooked (legacy): tooltip must omit the charges segment.
         },
       ],
     };
@@ -154,12 +160,14 @@ describe("options replay charts", () => {
     expect(tip("2026-11-17T09:48:00+05:30", 0)).not.toContain("Premium move");
     expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain("· priced");
     expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain(
-      "Premium move ₹0 − entry charges booked at 09:49 ₹90",
+      "Premium move ₹0 − entry charges booked at 09:49 ₹44.25",
     );
+    expect(tip("2026-11-17T09:49:00+05:30", -90)).not.toContain("₹90");
     expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain(
       "After entry charges only — exit charges not included.",
     );
     expect(tip("2026-11-17T09:50:00+05:30", -80)).toContain("· last price carried forward");
+    expect(tip("2026-11-17T09:50:00+05:30", -80)).not.toContain("entry charges booked");
   });
 
   test("playhead marker clamps to the displayed frames at or before it", () => {

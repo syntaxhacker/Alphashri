@@ -6,6 +6,7 @@ import {render, screen, cleanup, within, fireEvent} from "@solidjs/testing-libra
 import { UIProvider } from "@/ui";
 import { ParamInput } from "./ParamInput";
 import type { StrategyParam } from "../../types/backtest";
+import { BACKEND_STRATEGY_PARAM_SCHEMA } from "../../config/backtestDefaults";
 import "@testing-library/jest-dom/vitest";
 
 afterEach(() => {
@@ -170,6 +171,53 @@ describe("ParamInput", () => {
       expect(screen.getByTestId("param-test_param")).not.toBeChecked();
       setValue(true);
       expect(screen.getByTestId("param-test_param")).toBeChecked();
+    });
+  });
+
+  // Generated schema entries carry null for absent optionals (e.g. a select's
+  // min/max/step, a number's options); ParamInput must treat null as undefined.
+  describe("generated schema entries", () => {
+    const orbParam = (key: string) => BACKEND_STRATEGY_PARAM_SCHEMA.orb.find((p) => p.key === key)!;
+
+    it("renders a select schema entry (null min/max/step) with its default", () => {
+      const param = orbParam("timeframe");
+      expect(param).toMatchObject({ type: "select", options: ["1", "5", "15"], default: "5", min: null });
+      render(() => <ParamInput param={param} value={undefined} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      expect(within(screen.getByTestId("param-timeframe")).getByRole("combobox")).toHaveTextContent("5");
+    });
+
+    it("renders a number schema entry (null options) with its default and bounds", () => {
+      const param = orbParam("or_minutes");
+      expect(param).toMatchObject({ type: "number", options: null, default: 45, min: 15, max: 120 });
+      render(() => <ParamInput param={param} value={undefined} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      const input = within(screen.getByTestId("param-or_minutes")).getByRole("spinbutton");
+      expect(input).toHaveValue(45);
+      expect(input).toHaveAttribute("min", "15");
+      expect(input).toHaveAttribute("max", "120");
+    });
+
+    it("treats null min/max/step as undefined for a schema number entry with all-null bounds", () => {
+      const param = { key: "all_null", label: "All Null", type: "number", default: 7, min: null, max: null, step: null, options: null };
+      render(() => <ParamInput param={param} value={undefined} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      const input = within(screen.getByTestId("param-all_null")).getByRole("spinbutton");
+      expect(input).toHaveValue(7);
+      expect(input).not.toHaveAttribute("min");
+      expect(input).not.toHaveAttribute("max");
+    });
+
+    it("renders a boolean schema entry (null bounds/options) with its default", () => {
+      const param = orbParam("enable_shorts");
+      expect(param).toMatchObject({ type: "boolean", options: null, default: false });
+      render(() => <ParamInput param={param} value={undefined} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      expect(screen.getByTestId("param-enable_shorts")).not.toBeChecked();
     });
   });
 });

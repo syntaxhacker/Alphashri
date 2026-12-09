@@ -431,7 +431,7 @@ class TestRvOffEventLoop:
         async def fake_cached(key, loader, *args, **kwargs):
             return payload
 
-        def fake_entry(expiry, chain_payload, view=None):
+        def fake_entry(expiry, chain_payload, view=None, legs=None):
             return oa.ExpiryAnalytics(date=str(expiry.get("date") or ""))
 
         monkeypatch.setattr(oa, "_underlying_payload", underlying)
@@ -603,7 +603,7 @@ class TestSinglePassParity:
         for entry in (first, second):
             assert set(entry) == {
                 "date", "dteDays", "spot", "atmIv", "iv", "metrics", "levels",
-                "positioning", "dealer", "liquidity", "rnd",
+                "positioning", "dealer", "liquidity", "rnd", "probability",
             }
             assert entry["atmIv"] == pytest.approx(16.45)
             assert entry["metrics"] == {

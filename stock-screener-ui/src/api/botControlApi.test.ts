@@ -31,7 +31,7 @@ import {
   setLoading,
 } from "../state/paperTrading";
 import { fetchTrades, refreshLiveData } from "./paperTrading";
-import { describeNormalizeBotPortfolio, makePaperTrade, mockError } from "./apiTestMocks";
+import { describeNormalizeBotPortfolio, mockError } from "./apiTestMocks";
 import {
   fetchPaperBotStatus,
   startPaperBot,
@@ -404,9 +404,6 @@ describe("refreshBotLiveData", () => {
       .mockResolvedValueOnce(({ portfolio: { total_value: 200, initial_capital: 200 }, watchlist: ["BOT2"] }))
       .mockResolvedValueOnce(({ positions: [{ symbol: "BOT2_POS", side: "BUY" }] }))
       .mockResolvedValueOnce(({ scan_items: [{ symbol: "BOT2_SCAN" }] }));
-    mockFetchTrades.mockResolvedValue([
-      makePaperTrade({ exit_time: new Date().toISOString(), net_pnl: 200 }),
-    ]);
   }
 
   it("refreshes all bot data and updates state", async () => {
@@ -419,10 +416,6 @@ describe("refreshBotLiveData", () => {
         }))
       .mockResolvedValueOnce(({ positions: [{ symbol: "TATASTEEL", side: "BUY" }] }))
       .mockResolvedValueOnce(({ scan_items: [{ symbol: "INFY" }], timestamp: scanTimestamp }));
-
-    mockFetchTrades.mockResolvedValue([
-      makePaperTrade({ exit_time: new Date().toISOString(), net_pnl: 500, pnl: 500 }),
-    ]);
 
     await refreshBotLiveData("bot-1");
 
@@ -448,8 +441,6 @@ describe("refreshBotLiveData", () => {
       .mockResolvedValueOnce(({ positions: [] }))
       .mockResolvedValueOnce(({ scan_items: [], timestamp: null }));
 
-    mockFetchTrades.mockResolvedValue([]);
-
     await refreshBotLiveData("bot-1");
 
     const snapshot = vi.mocked(setBotSnapshot).mock.calls[0][0];
@@ -462,8 +453,6 @@ describe("refreshBotLiveData", () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(({ positions: [] }))
       .mockResolvedValueOnce(({ scan_items: [] }));
-
-    mockFetchTrades.mockResolvedValue([]);
 
     await expect(refreshBotLiveData("bot-1")).resolves.not.toThrow();
 
@@ -481,8 +470,6 @@ describe("refreshBotLiveData", () => {
       .mockResolvedValueOnce(({ positions: [{ symbol: "TATASTEEL", side: "BUY" }] }))
       .mockResolvedValueOnce(({ scan_items: [{ symbol: "INFY" }], timestamp: scanTimestamp }));
 
-    mockFetchTrades.mockResolvedValue([]);
-
     await refreshBotLiveData("bot-1");
 
     expect(setPortfolio).not.toHaveBeenCalled();
@@ -495,13 +482,131 @@ describe("refreshBotLiveData", () => {
     );
   });
 
+  async function runRefresh(positions: any[], portfolio: any = {}) {
+    mockedApiFetch
+      .mockResolvedValueOnce(({ running: true }))
+      .mockResolvedValueOnce(({ portfolio, watchlist: [] }))
+      .mockResolvedValueOnce(({ positions }))
+      .mockResolvedValueOnce(({ scan_items: [] }));
+    await refreshBotLiveData("bot-1");
+    return vi.mocked(setPositions).mock.calls[0][0] as any[];
+  }
+
+  it("uses backend daily fields verbatim and never fetches trades for the portfolio", async () => {
+    await runRefresh([], {
+      initial_capital: 100000,
+      unrealized_pnl: 2000,
+      unrealized_pnl_net: 1700,
+      realized_pnl_today_net: 800,
+      realized_pnl: 5000,
+      total_value: 120000,
+      daily_pnl: 2600,
+      daily_pnl_pct: 2.0,
+      day_start_total_value: 117400,
+    });
+
+    expect(mockFetchTrades).not.toHaveBeenCalled();
+    expect(setPortfolio).toHaveBeenCalledWith(
+      expect.objectContaining({
+        daily_pnl: 2600,
+        daily_pnl_pct: 2.0,
+        day_start_total_value: 117400,
+        realized_pnl_today_net: 800,
+        unrealized_pnl_net: 1700,
+      }),
+    );
+  });
+
+  it("preserves a legit backend zero pnl instead of recomputing", async () => {
+    const [pos] = await runRefresh([
+      {
+        symbol: "ZERO",
+        side: "BUY",
+        quantity: 10,
+        entry_price: 100,
+        current_price: 110,
+        unrealized_pnl: 0,
+        unrealized_pnl_pct: 0,
+        strategy_id: 1,
+      },
+    ]);
+
+    expect(pos.pnl).toBe(0);
+    expect(pos.pnl_pct).toBe(0);
+  });
+
+  it("maps pnl/pnl_pct from backend unrealized fields and carries the net alias", async () => {
+    const [pos] = await runRefresh([
+      {
+        symbol: "NET",
+        side: "BUY",
+        quantity: 10,
+        entry_price: 100,
+        current_price: 110,
+        pnl_net_unrealized: 85,
+        pnl_gross: 100,
+        costs_est_entry: 15,
+        unrealized_pnl: 100,
+        unrealized_pnl_pct: 10,
+        lot_size: 50,
+        qty_units: 10,
+        strategy_id: 1,
+      },
+    ]);
+
+    expect(pos.pnl).toBe(100);
+    expect(pos.pnl_pct).toBe(10);
+    expect(pos.pnl_net_unrealized).toBe(85);
+    expect(pos.pnl_gross).toBe(100);
+    expect(pos.costs_est_entry).toBe(15);
+    expect(pos.lot_size).toBe(50);
+    expect(pos.qty_units).toBe(10);
+  });
+
+  it("recomputes only when backend pnl fields are missing (net of costs, incl. short)", async () => {
+    const mapped = await runRefresh([
+      {
+        symbol: "LONGFB",
+        side: "BUY",
+        quantity: 10,
+        entry_price: 100,
+        current_price: 110,
+        costs_est_entry: 15,
+        strategy_id: 1,
+      },
+      {
+        symbol: "SHORTFB",
+        side: "SELL",
+        quantity: 4,
+        entry_price: 200,
+        current_price: 190,
+        costs_est_entry: 10,
+        strategy_id: 1,
+      },
+    ]);
+
+    expect(mapped[0]).toEqual(
+      expect.objectContaining({
+        pnl: 100,
+        pnl_pct: 10,
+        pnl_gross: 100,
+        pnl_net_unrealized: 85,
+        lot_size: null,
+        qty_units: null,
+      }),
+    );
+    expect(mapped[1]).toEqual(
+      expect.objectContaining({ pnl: 40, pnl_pct: 5, pnl_gross: 40, pnl_net_unrealized: 30 }),
+    );
+  });
+
   it("ignores stale responses when newer request started before first completed", async () => {
     // Setup mocks for Bot 1 (will be stale) and Bot 2 (winner)
     queueTwoBotsMockResponses();
 
     vi.clearAllMocks();
 
-    // Restore mock implementations: Bot 1 (4 calls) + Bot 2 (4 calls) + 1 fetchTrades
+    // Restore mock implementations: Bot 1 (4 calls) + Bot 2 (4 calls)
     queueTwoBotsMockResponses();
 
     // Fire bot-1 without await, then await bot-2

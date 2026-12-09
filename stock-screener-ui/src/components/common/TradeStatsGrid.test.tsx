@@ -40,17 +40,17 @@ describe("computeTradeStats", () => {
       profitFactor: 0,
       netPnl: 30,
       winners: 1,
-      losers: 2,
+      losers: 1,
     });
   });
 
-  test("counts a zero-P&L trade as a loser, and an empty book as all zeroes", () => {
+  test("counts a zero-P&L trade as neither winner nor loser, and an empty book as all zeroes", () => {
     expect(computeTradeStats([{ pnl: 0, net_pnl: 0 }], null)).toEqual({
       winRate: 0,
       profitFactor: 0,
       netPnl: 0,
       winners: 0,
-      losers: 1,
+      losers: 0,
     });
     expect(computeTradeStats([], null)).toEqual({
       winRate: 0,
@@ -90,7 +90,7 @@ describe("TradeStatsGrid", () => {
     expect(statCard("Total Trades").value).toBe("3");
     expect(statCard("Win Rate").value).toBe("33.3%");
     expect(statCard("Profit Factor").value).toBe("—");
-    expect(statCard("Winners / Losers").value).toBe("1 / 2");
+    expect(statCard("Winners / Losers").value).toBe("1 / 1");
     const net = statCard("Net P&L");
     expect(net.value).toBe("+₹30");
     expect(within(net.card).getByText("+₹30")).toHaveClass("text-fin-positive");

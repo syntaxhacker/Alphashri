@@ -267,6 +267,22 @@ describe("SmilePanel legend, caption and wings", () => {
     expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("₹100");
   });
 
+  // Footer ATM IV is the canonical backend atmIv prop (normalized chain,
+  // CE+PE average), never the nearest leg's IV (12.5 in this fixture).
+  test("shows the canonical backend atmIv prop, not a nearest-leg recompute", async () => {
+    view({ atmIv: 17.3 });
+    await waitFor(() => expect(screen.getByTestId("smile-metric-atm-value")).toHaveTextContent("17.3%"));
+    expect(screen.getByTestId("smile-metric-atm-value")).not.toHaveTextContent("12.5");
+  });
+
+  test("shows a dash for canonical atmIv null or out-of-band values, not a recompute", async () => {
+    view({ atmIv: null });
+    await waitFor(() => expect(screen.getByTestId("smile-metric-atm-value")).toHaveTextContent("—"));
+    cleanup();
+    view({ atmIv: 150 });
+    await waitFor(() => expect(screen.getByTestId("smile-metric-atm-value")).toHaveTextContent("—"));
+  });
+
   // The default chain's wings are 13 vs 14 (local nearest-leg RR would be
   // -1.0); a backend rr25 of +2.5 must win verbatim — no frontend recompute.
   test("consumes backend rr25 verbatim instead of recomputing from the displayed wings", async () => {

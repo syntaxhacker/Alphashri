@@ -17,7 +17,7 @@
  *     -c playwright.evidence.config.ts
  */
 import { expect, test, type Page } from "@playwright/test";
-import { loginAsTestUser, setupApiMocks, setupUserConfigMocks } from "../mocks/apiResponses";
+import { loginAsTestUser, setupApiMocks, setupMarketSnapshotMocks, setupUserConfigMocks } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 import { blockCaptureNoise, waitForSettled } from "./helpers/evidenceFast";
 
@@ -93,7 +93,7 @@ function snapshotRow(symbol: string, name: string, change: number | null, relVol
   };
 }
 
-function snapshotBody(includeFallbackMembers: boolean): string {
+function snapshotRows(includeFallbackMembers: boolean) {
   const droneRows = DRONE_MEMBERS.filter(
     (m) => includeFallbackMembers || !FALLBACK_MISSING.has(m.symbol),
   ).map((m) => snapshotRow(m.symbol, m.name, m.change, m.relVol, m.cap));
@@ -108,14 +108,51 @@ function snapshotBody(includeFallbackMembers: boolean): string {
     snapshotRow("ONGC", "ONGC Ltd", 0.8, 2.1, 248000),
     snapshotRow("COALINDIA", "Coal India Ltd", 0.2, 0.9, 231000),
   ];
-  const rows = [...droneRows, ...extraRows];
-  return JSON.stringify({
-    as_of: AS_OF,
-    universe: "all_equity",
-    total: rows.length,
-    update_mode: "intraday",
-    rows,
-  });
+  return [...droneRows, ...extraRows];
+}
+
+// aggregates.breadth is recomputed from these rows (resolved: 8 advances/
+// 2 declines, 9.3 over 10 changes; fallback: 7/1, 8.8 over 8 — median
+// 0.865 both; unchanged counts null-change rows, per backend _breadth).
+// It ships as the sole aggregates block so no 9-row fixture domains leak in.
+function snapshotBreadth(includeFallbackMembers: boolean) {
+  return includeFallbackMembers
+    ? {
+        total: 12,
+        loaded_rows: 12,
+        etfs_excluded: 0,
+        advances: 8,
+        declines: 2,
+        unchanged: 2,
+        change_coverage: { covered: 10, total: 12, ratio: 10 / 12, reliable: true },
+        new_highs: 0,
+        new_lows: 0,
+        high52_coverage: { covered: 12, total: 12, ratio: 1, reliable: true },
+        low52_coverage: { covered: 12, total: 12, ratio: 1, reliable: true },
+        avg_change: 0.93,
+        median_change: 0.865,
+        up_volume_count: 8,
+        down_volume_count: 2,
+        volume_coverage: { covered: 12, total: 12, ratio: 1, reliable: true },
+      }
+    : {
+        total: 9,
+        loaded_rows: 9,
+        etfs_excluded: 0,
+        advances: 7,
+        declines: 1,
+        unchanged: 1,
+        change_coverage: { covered: 8, total: 9, ratio: 8 / 9, reliable: true },
+        new_highs: 0,
+        new_lows: 0,
+        high52_coverage: { covered: 9, total: 9, ratio: 1, reliable: true },
+        low52_coverage: { covered: 9, total: 9, ratio: 1, reliable: true },
+        avg_change: 1.1,
+        median_change: 0.865,
+        up_volume_count: 7,
+        down_volume_count: 1,
+        volume_coverage: { covered: 9, total: 9, ratio: 1, reliable: true },
+      };
 }
 
 type GroupsMode = "ok" | "loading" | "error";
@@ -154,13 +191,15 @@ async function setupThemesPage(
   await setupApiMocks(page);
   await setupUserConfigMocks(page);
   await loginAsTestUser(page);
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: snapshotBody(includeFallbackMembers),
-    }),
-  );
+  // Fixed AS_OF/intraday are load-bearing for these frames; facets are
+  // recomputed from these rows and aggregates ships only the breadth above.
+  await setupMarketSnapshotMocks(page, {
+    rows: snapshotRows(includeFallbackMembers),
+    asOf: AS_OF,
+    updateMode: "intraday",
+    aggregates: { breadth: snapshotBreadth(includeFallbackMembers) },
+    recomputeFacets: true,
+  });
   if (mode === "loading") {
     await page.route(themeGroupsPath, async (route) => {
       await gate;

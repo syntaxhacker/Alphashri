@@ -8,14 +8,13 @@ import { MarketScreenerPanel, marketSortToSortEntry, sortEntryToMarketSort } fro
 import { valueScan } from "../../api/valueScan";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
 import { getUserConfig, putUserConfig, deleteUserConfig } from "../../api/userConfigs";
-import * as marketFilters from "./marketFilters";
 import { defaultMarketConfig, serializeMarketConfig, parseMarketConfig } from "./useMarketConfig";
-import { defaultMarketFilters } from "./marketFilters";
+import { buildSnapshotFilterParams, defaultMarketFilters } from "./marketFilters";
+import { marketCapOf } from "../../config/marketUniverses";
 import type { MarketRow } from "../../types/marketScreener";
 import {
   DEFAULT_MARKET_SIZE_METRIC,
   marketMetricOptions,
-  NARROW_TREEMAP_MAX_WIDTH,
 } from "./marketTreemap";
 import { getPanelSpec } from "../window/panelRegistry";
 import type { ValueRow, ValueScanResponse } from "../../api/valueScan";
@@ -69,6 +68,12 @@ const mockLookupPatterns = vi.hoisted(() => vi.fn());
 vi.mock("../../api/patternLookup", () => ({
   PATTERN_LOOKUP_MAX_SYMBOLS: 500,
   lookupPatterns: mockLookupPatterns,
+}));
+
+// The search box's autocomplete source; tests override the resolved value.
+const mockSearchSymbols = vi.hoisted(() => vi.fn());
+vi.mock("../../api/symbols", () => ({
+  searchSymbols: mockSearchSymbols,
 }));
 
 // happy-dom has no 2D canvas context: the real treemap's async init can land
@@ -176,6 +181,92 @@ function row(symbol: string, overrides: Partial<MarketRow> = {}): MarketRow {
 
 const ROWS: MarketRow[] = [row("RELIANCE"), row("MPHASIS")];
 
+/**
+ * The mocked snapshot hook emulates the backend: it applies the panel's
+ * captured `buildSnapshotFilterParams` output to the fixture rows the way
+ * the server would (bounds fail closed on missing values), so panel tests
+ * assert chips/counts/order against server-filtered rows — there is no
+ * client-side row filter left to exercise.
+ */
+function latestSnapshotFilterParams(): Record<string, string> | undefined {
+  for (let i = mockUseMarketSnapshot.mock.calls.length - 1; i >= 0; i -= 1) {
+    const candidate = (
+      mockUseMarketSnapshot.mock.calls[i][1] as { filters?: unknown } | undefined
+    )?.filters;
+    if (typeof candidate === "function") {
+      return (candidate as () => Record<string, string>)();
+    }
+  }
+  return undefined;
+}
+
+function applySnapshotParams(
+  rows: MarketRow[],
+  params: Record<string, string>,
+): MarketRow[] {
+  const num = (key: string): number | null =>
+    params[key] != null && Number.isFinite(Number(params[key])) ? Number(params[key]) : null;
+  const inRange = (
+    value: number | null | undefined,
+    lo: number | null,
+    hi: number | null,
+  ): boolean => {
+    if (lo === null && hi === null) return true;
+    if (value == null || !Number.isFinite(value)) return false;
+    return (lo === null || value >= lo) && (hi === null || value <= hi);
+  };
+  const pctGate = (
+    r: MarketRow,
+    key: "pe" | "roe" | "de",
+    bound: number | null,
+    direction: "min" | "max",
+  ): boolean => {
+    if (bound === null) return true;
+    if (r.pctAvail?.[key] === false) return true;
+    const v = r.pct?.[key];
+    if (v === undefined || !Number.isFinite(v)) return false;
+    return direction === "max" ? v <= bound : v >= bound;
+  };
+  const q = params.q?.toLowerCase();
+  const capTiers = params.cap_tiers?.split(",").filter(Boolean);
+  const sectors = params.sectors?.split(",").filter(Boolean);
+  const symbols = params.symbols?.split(",").filter(Boolean).map((s) => s.toUpperCase());
+  return rows.filter((r) => {
+    if (symbols && !symbols.includes(r.symbol.toUpperCase())) return false;
+    if (q && !`${r.symbol} ${r.name} ${r.sector ?? ""}`.toLowerCase().includes(q)) return false;
+    if (capTiers && !capTiers.includes((r.capTier ?? "").toLowerCase())) return false;
+    if (sectors && !sectors.includes(r.sector ?? "")) return false;
+    if (!inRange(r.close, num("price_min"), num("price_max"))) return false;
+    if (!inRange(r.change, num("change_min"), num("change_max"))) return false;
+    if (!inRange(marketCapOf(r), num("mcap_min"), num("mcap_max"))) return false;
+    if (!inRange(r.rsi, num("rsi_min"), num("rsi_max"))) return false;
+    if (!inRange(r.relativeVolume, num("relvol_min"), num("relvol_max"))) return false;
+    if (!inRange(r.gap, num("gap_min"), num("gap_max"))) return false;
+    if (!inRange(r.rangeVsAtr, num("range_vs_atr_min"), null)) return false;
+    if (!inRange(r.to52wHighPct, num("to_52w_high_min"), num("to_52w_high_max"))) return false;
+    if (!inRange(r.from52wLowPct, num("from_52w_low_min"), num("from_52w_low_max"))) return false;
+    if (!inRange(r.volume, num("volume_min"), null)) return false;
+    if (!inRange(r.valueTraded, num("value_traded_min"), null)) return false;
+    if (!inRange(r.peRatio, null, num("pe_max"))) return false;
+    if (!inRange(r.psRatio, null, num("ps_max"))) return false;
+    if (!inRange(r.pbRatio, null, num("pb_max"))) return false;
+    if (!inRange(r.roe, num("roe_min"), null)) return false;
+    if (!inRange(r.dividendYield, num("div_yield_min"), null)) return false;
+    if (!inRange(r.fcfYield, num("fcf_yield_min"), null)) return false;
+    if (!inRange(r.debtToEquity, null, num("debt_to_equity_max"))) return false;
+    if (!inRange(r.revYoy, num("rev_yoy_min"), null)) return false;
+    if (!inRange(r.epsYoy, num("eps_yoy_min"), null)) return false;
+    if (!pctGate(r, "pe", num("pe_pct_max"), "max")) return false;
+    if (!pctGate(r, "roe", num("roe_pct_min"), "min")) return false;
+    if (!pctGate(r, "de", num("de_pct_max"), "max")) return false;
+    if (params.above_sma20 === "true" && !(r.close != null && r.sma20 != null && r.close > r.sma20)) return false;
+    if (params.above_sma50 === "true" && !(r.close != null && r.sma50 != null && r.close > r.sma50)) return false;
+    if (params.above_sma200 === "true" && !(r.close != null && r.sma200 != null && r.close > r.sma200)) return false;
+    if (params.fno_only === "true" && !r.fno) return false;
+    return true;
+  });
+}
+
 type HookOverrides = {
   snapshot?: unknown;
   rows?: MarketRow[];
@@ -191,6 +282,41 @@ type HookOverrides = {
   warming?: boolean;
 };
 
+/** Backend-style aggregates.breadth payload derived from a fixture frame. */
+function fixtureBreadth(rows: MarketRow[]): Record<string, unknown> {
+  const counted = rows.filter((r) => !r.etf);
+  const finite = counted.filter((r) => r.change != null && Number.isFinite(r.change));
+  const changes = finite.map((r) => r.change as number).sort((a, b) => a - b);
+  const coverage = { covered: counted.length, total: counted.length };
+  return {
+    total: counted.length,
+    loadedRows: rows.length,
+    etfsExcluded: rows.length - counted.length,
+    advances: finite.filter((r) => (r.change as number) > 0).length,
+    declines: finite.filter((r) => (r.change as number) < 0).length,
+    unchanged: finite.filter((r) => r.change === 0).length,
+    newHighs: counted.filter(
+      (r) => r.close != null && r.high52w != null && r.close >= r.high52w,
+    ).length,
+    newLows: counted.filter(
+      (r) => r.close != null && r.low52w != null && r.close <= r.low52w,
+    ).length,
+    avgChange: changes.length
+      ? changes.reduce((sum, v) => sum + v, 0) / changes.length
+      : null,
+    medianChange: changes.length
+      ? changes[Math.floor(changes.length / 2)]
+      : null,
+    upVolumeCount: finite.filter(
+      (r) => (r.change as number) > 0 && r.volume != null && r.avgVolume != null && r.volume >= r.avgVolume,
+    ).length,
+    downVolumeCount: finite.filter(
+      (r) => (r.change as number) < 0 && r.volume != null && r.avgVolume != null && r.volume >= r.avgVolume,
+    ).length,
+    coverages: { change: coverage, high52: coverage, low52: coverage, volume: coverage },
+  };
+}
+
 function hookResult(overrides: HookOverrides = {}) {
   const o = {
     snapshot: {
@@ -199,6 +325,8 @@ function hookResult(overrides: HookOverrides = {}) {
       total: ROWS.length,
       updateMode: "streaming",
       rows: ROWS,
+      sectors: [...new Set(ROWS.map((r) => r.sector).filter(Boolean))].sort(),
+      aggregates: { breadth: fixtureBreadth(ROWS) },
     } as unknown,
     rows: ROWS,
     total: ROWS.length,
@@ -212,9 +340,25 @@ function hookResult(overrides: HookOverrides = {}) {
     warming: false,
     ...overrides,
   };
+  // Unless a test supplies its own snapshot, facets/aggregates describe the
+  // overridden fixture frame (pre-filter), like the real backend payload.
+  if (overrides.snapshot === undefined) {
+    const snap = o.snapshot as {
+      sectors: string[];
+      aggregates: { breadth: Record<string, unknown> };
+      rows: MarketRow[];
+    };
+    snap.sectors = [...new Set(o.rows.map((r) => r.sector).filter(Boolean))].sort() as string[];
+    snap.aggregates = { breadth: fixtureBreadth(o.rows) };
+    snap.rows = o.rows;
+  }
   return {
     snapshot: () => o.snapshot as never,
-    rows: () => o.rows,
+    // Server-filtered fixture rows (see applySnapshotParams above).
+    rows: () => {
+      const params = latestSnapshotFilterParams();
+      return params ? applySnapshotParams(o.rows, params) : o.rows;
+    },
     total: () => o.total,
     updateMode: () => o.updateMode,
     asOf: () => o.asOf,
@@ -282,6 +426,7 @@ beforeEach(() => {
     data_through: "2026-11-14",
     items: [],
   });
+  mockSearchSymbols.mockResolvedValue([]);
   mockValueScan.mockImplementation(async (filters) => ({
     market: filters?.market ?? "india",
     currency: filters?.market === "usa" ? "USD" : "INR",
@@ -489,10 +634,9 @@ describe("MarketScreenerPanel — non-blocking filters", () => {
     return rows;
   }
 
-  test("chips and active-count update immediately; non-filter interactions do not re-run the filter pipeline", async () => {
+  test("chips update immediately and the bound travels in the snapshot params, not a client filter", async () => {
     const rows = buildBenchRows(496);
     mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
-    const filterSpy = vi.spyOn(marketFilters, "filterOnlyMarketRows");
     renderPanel();
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
@@ -501,8 +645,7 @@ describe("MarketScreenerPanel — non-blocking filters", () => {
     // Zero active filters: the Indicator wrapper stays mounted (committed
     // @/ui contract), but the dot is absent.
     expect(screen.getByTestId("market-filter-count").querySelector(".absolute")).toBeNull();
-    const callsBefore = filterSpy.mock.calls.length;
-    expect(callsBefore).toBeGreaterThan(0);
+    expect(latestSnapshotFilterParams()).toEqual({});
 
     fireEvent.click(screen.getByTestId("market-filter-above-sma200"));
 
@@ -513,18 +656,103 @@ describe("MarketScreenerPanel — non-blocking filters", () => {
     const badge = screen.getByTestId("market-filter-count");
     expect(badge.querySelector(".absolute")).not.toBeNull();
     expect(badge).toHaveTextContent("1");
+    // The bound now reaches the backend as builder params at the hook
+    // boundary; the emulated server returns the matching subset.
     // Alternating close=100/50 vs sma200=70 → even indices pass → 248 match.
+    expect(latestSnapshotFilterParams()).toEqual({ above_sma200: "true" });
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("248 / 496");
     expect(screen.getByTestId("market-grid")).toBeInTheDocument();
 
-    // A non-filter interaction never re-invokes the 496-row filter pipeline.
-    // (The deferred render is committed by the scheduler in the browser;
-    // happy-dom does not process that work, so only the synchronous guarantee
-    // is asserted here.)
-    const callsAfterFilter = filterSpy.mock.calls.length;
+    // A non-filter interaction (rail toggle) changes neither the params nor
+    // the returned rows — no refetch-worthy state moved.
+    const paramsAfterFilter = latestSnapshotFilterParams();
     fireEvent.click(screen.getByTestId("market-rail-toggle"));
-    expect(filterSpy.mock.calls.length).toBe(callsAfterFilter);
+    expect(latestSnapshotFilterParams()).toEqual(paramsAfterFilter);
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("248 / 496");
+  });
+});
+
+describe("MarketScreenerPanel — server-filtered snapshot params & facets", () => {
+  test("filter and search changes reach the hook as buildSnapshotFilterParams output (q from search)", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(latestSnapshotFilterParams()).toEqual({});
+
+    fireEvent.click(screen.getByTestId("market-filter-above-sma200"));
+    fireEvent.input(screen.getByTestId("market-search"), { target: { value: "rel" } });
+
+    await waitFor(() =>
+      expect(latestSnapshotFilterParams()).toEqual(
+        buildSnapshotFilterParams(
+          { ...defaultMarketFilters(), aboveSma200: true, search: "rel" },
+          "all_equity",
+        ),
+      ),
+    );
+    expect(latestSnapshotFilterParams()).toMatchObject({ above_sma200: "true", q: "rel" });
+  });
+
+  test("FCF yield rail bound (percent) filters ratio rows on the wire", async () => {
+    const fcfRows = [
+      row("RELIANCE", { fcfYield: 0.05 }),
+      row("MPHASIS", { fcfYield: 0.01 }),
+      row("ONGC", { fcfYield: null }),
+    ];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: fcfRows, total: fcfRows.length }));
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-ONGC")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-value-toggle"));
+    fireEvent.input(screen.getByTestId("market-filter-fcfYieldMin-input"), {
+      target: { value: "2" },
+    });
+
+    // State is percent (2 = 2%); the builder ships the snapshot ratio.
+    await waitFor(() => expect(latestSnapshotFilterParams()).toEqual({ fcf_yield_min: "0.02" }));
+    expect(screen.getByTestId("market-filter-chip-fcfYield")).toHaveTextContent("FCF yield ≥ 2%");
+    // Emulated server: ratio >= 0.02 only; 0.01 and null (missing) fail the active bound.
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).toBeNull();
+    expect(screen.queryByTestId("market-row-ONGC")).toBeNull();
+    expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 3");
+  });
+
+  test("facet sectors, cap-tier counts and totalBeforeFilter win over the filtered rows", async () => {
+    const facetRows = [
+      row("RELIANCE", { sector: "IT", capTier: "mid" }),
+      row("ONGC", { sector: "Energy", capTier: "large" }),
+    ];
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        rows: facetRows,
+        total: facetRows.length,
+        snapshot: {
+          asOf: new Date().toISOString(),
+          universe: "all_equity",
+          total: facetRows.length,
+          updateMode: "streaming",
+          rows: facetRows,
+          totalBeforeFilter: 7,
+          sectors: ["Energy", "IT", "Pharma"],
+          capTierCounts: { mid: 11, large: 22 },
+        },
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    // Counts come from the pre-filter facet, not the two loaded rows.
+    expect(screen.getByText("Mid (11)")).toBeInTheDocument();
+    expect(screen.getByText("Large (22)")).toBeInTheDocument();
+    expect(screen.getByTestId("market-result-count")).toHaveTextContent("2 / 7");
+
+    // "Pharma" exists only in the facet — the rows never carry it.
+    const sectorSelect = screen.getByTestId("market-filter-sector");
+    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
+    expect(await screen.findByRole("option", { name: "Pharma" })).toBeInTheDocument();
   });
 });
 
@@ -692,10 +920,13 @@ describe("MarketScreenerPanel — views & presets", () => {
     );
     expect(screen.queryByTestId("market-preset-gallery")).toBeNull();
 
-    // Bounds reach the chip row, and the preset's sort reaches the grid.
+    // Bounds reach the chip row AND the snapshot params (the server applies
+    // the floor now); the preset's sort reaches the grid, so the visible
+    // order is the returned rows' day-desc order.
     expect(screen.getByTestId("market-filter-chip-mcap")).toHaveTextContent(
       "MCap ≥ 500 Cr",
     );
+    expect(latestSnapshotFilterParams()).toMatchObject({ mcap_min: "500" });
     expect(screen.queryByTestId("market-filter-chip-gap")).toBeNull();
     const order = screen
       .getAllByTestId(/^market-row-/)
@@ -838,11 +1069,19 @@ describe("MarketScreenerPanel — views & presets", () => {
         railCollapsed: false,
       }),
     });
-    mockUseMarketSnapshot.mockImplementation((universe) => {
+    mockUseMarketSnapshot.mockImplementation((universe, options) => {
       const base = hookResult();
+      const filterParams = (
+        options as { filters?: () => Record<string, string> } | undefined
+      )?.filters;
       return {
         ...base,
-        rows: () => (universe() === "all_equity" ? ALL_EQUITY_ROWS : UNIVERSE_ROWS),
+        // The primary snapshot is server-filtered; the overall (Themes)
+        // snapshot carries no filter params and stays unfiltered.
+        rows: () =>
+          universe() === "all_equity"
+            ? ALL_EQUITY_ROWS
+            : applySnapshotParams(UNIVERSE_ROWS, filterParams?.() ?? {}),
         total: () => (universe() === "all_equity" ? ALL_EQUITY_ROWS.length : UNIVERSE_ROWS.length),
       };
     });
@@ -993,8 +1232,24 @@ describe("MarketScreenerPanel — table mount & sector chips", () => {
   });
 
   test("two sectors keep their own chips and survive removing one", async () => {
+    const sectorRows = [row("RELIANCE", { sector: "IT" }), row("ONGC", { sector: "Energy" })];
     mockUseMarketSnapshot.mockReturnValue(
-      hookResult({ rows: [row("RELIANCE", { sector: "IT" }), row("ONGC", { sector: "Energy" })] }),
+      hookResult({
+        rows: sectorRows,
+        total: sectorRows.length,
+        // Pre-filter facets keep both options available after the first
+        // sector narrows the returned rows.
+        snapshot: {
+          asOf: new Date().toISOString(),
+          universe: "all_equity",
+          total: sectorRows.length,
+          updateMode: "streaming",
+          rows: sectorRows,
+          totalBeforeFilter: sectorRows.length,
+          sectors: ["Energy", "IT"],
+          capTierCounts: { mid: 2 },
+        },
+      }),
     );
     r(() => <MarketScreenerPanel />);
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
@@ -2937,6 +3192,9 @@ describe("MarketScreenerPanel — market breadth strip", () => {
   });
 
   test("breadth is computed from the full snapshot even after a filter narrows the table", () => {
+    // Breadth comes from the pre-filter aggregates payload, so narrowing
+    // the returned rows (search "UP") leaves the cluster untouched while
+    // the count pill keeps the pre-filter denominator.
     r(() => <MarketScreenerPanel />);
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
 
@@ -3394,6 +3652,237 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     // exceed one row; wrapping keeps every control at readable width instead
     // of flex-shrinking the select to a clipped "A".
     expect(screen.getByTestId("market-toolbar")).toHaveClass("flex-wrap");
+  });
+});
+
+describe("MarketScreenerPanel — search tokens & autocomplete", () => {
+  const searchInput = () => screen.getByTestId("market-search") as HTMLInputElement;
+
+  function commitViaEnter(value: string) {
+    fireEvent.input(searchInput(), { target: { value } });
+    fireEvent.keyDown(searchInput(), { key: "Enter" });
+  }
+
+  test("Enter commits an uppercased token; params carry symbols= and no q", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    commitViaEnter("reliance");
+
+    expect(screen.getByTestId("market-search-token-RELIANCE")).toBeInTheDocument();
+    expect(searchInput().value).toBe("");
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "RELIANCE" });
+    // The emulated backend applies the exact-symbol filter to the rows.
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+  });
+
+  test("comma commits the token and keeps the tail as free text (dropped from q while tokens active)", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    fireEvent.input(searchInput(), { target: { value: "tcs," } });
+
+    expect(screen.getByTestId("market-search-token-TCS")).toBeInTheDocument();
+    expect(searchInput().value).toBe("");
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "TCS" });
+
+    fireEvent.input(searchInput(), { target: { value: "mp,sb" } });
+    expect(screen.getByTestId("market-search-token-MP")).toBeInTheDocument();
+    expect(searchInput().value).toBe("sb");
+    // Tokens own the search semantics: the residual tail never becomes q.
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "TCS,MP" });
+  });
+
+  test("duplicate tokens are deduped case-insensitively", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    commitViaEnter("reliance");
+    commitViaEnter("RELIANCE");
+    commitViaEnter(" Reliance ");
+
+    expect(
+      within(screen.getByTestId("market-search-tokens")).getAllByRole("button"),
+    ).toHaveLength(1);
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "RELIANCE" });
+  });
+
+  test("Backspace on an empty input removes the last token", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    commitViaEnter("reliance");
+    commitViaEnter("tcs");
+    fireEvent.keyDown(searchInput(), { key: "Backspace" });
+
+    expect(screen.queryByTestId("market-search-token-TCS")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-search-token-RELIANCE")).toBeInTheDocument();
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "RELIANCE" });
+  });
+
+  test("a token chip's X removes just that token", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    commitViaEnter("reliance");
+    commitViaEnter("tcs");
+    fireEvent.click(screen.getByTestId("market-search-token-RELIANCE"));
+
+    expect(screen.queryByTestId("market-search-token-RELIANCE")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-search-token-TCS")).toBeInTheDocument();
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "TCS" });
+  });
+
+  test("tokens are capped at 20; further commits are ignored with the cap hint shown", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    for (let i = 1; i <= 20; i += 1) commitViaEnter(`SYM${i}`);
+    commitViaEnter("EXTRA");
+
+    expect(screen.queryByTestId("market-search-token-EXTRA")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-search-token-cap")).toBeInTheDocument();
+    const symbols = latestSnapshotFilterParams()?.symbols ?? "";
+    expect(symbols.split(",")).toHaveLength(20);
+    expect(symbols.split(",")[19]).toBe("SYM20");
+  });
+
+  test("free text without a committed token still travels as q", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    fireEvent.input(searchInput(), { target: { value: "rel" } });
+
+    expect(latestSnapshotFilterParams()).toEqual({ q: "rel" });
+    expect(screen.queryByTestId("market-search-tokens")).not.toBeInTheDocument();
+  });
+
+  test("autocomplete fetches debounced at >=2 chars (never on a single char, never synchronously)", async () => {
+    mockSearchSymbols.mockResolvedValue([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    fireEvent.input(searchInput(), { target: { value: "r" } });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(mockSearchSymbols).not.toHaveBeenCalled();
+
+    fireEvent.input(searchInput(), { target: { value: "rel" } });
+    // Debounce: nothing fires inside the same tick as the keystroke.
+    expect(mockSearchSymbols).not.toHaveBeenCalled();
+    expect(
+      await screen.findByTestId("market-search-suggestion-RELIANCE", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(mockSearchSymbols).toHaveBeenCalledWith("rel", 10);
+  });
+
+  test("Enter selects the first suggestion as a token", async () => {
+    mockSearchSymbols.mockResolvedValue([
+      { symbol: "RELIANCE", name: "Reliance Industries" },
+      { symbol: "RELX", name: "Relx Ltd" },
+    ]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    fireEvent.input(searchInput(), { target: { value: "rel" } });
+    await screen.findByTestId("market-search-suggestion-RELIANCE", {}, { timeout: 3000 });
+    fireEvent.keyDown(searchInput(), { key: "Enter" });
+
+    expect(screen.getByTestId("market-search-token-RELIANCE")).toBeInTheDocument();
+    expect(searchInput().value).toBe("");
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "RELIANCE" });
+  });
+
+  test("Enter within the debounce after further typing commits typed text, not the previous query's first suggestion", async () => {
+    mockSearchSymbols.mockResolvedValue([
+      { symbol: "RELIANCE", name: "Reliance Industries" },
+      { symbol: "RELX", name: "Relx Ltd" },
+    ]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    fireEvent.input(searchInput(), { target: { value: "rel" } });
+    await screen.findByTestId("market-search-suggestion-RELIANCE", {}, { timeout: 3000 });
+
+    // Type more and press Enter before the debounced fetch for the new query
+    // resolves: the stale "rel" suggestions are still on screen, but Enter
+    // must commit the typed text, not the previous query's first suggestion.
+    fireEvent.input(searchInput(), { target: { value: "reli" } });
+    fireEvent.keyDown(searchInput(), { key: "Enter" });
+
+    expect(screen.getByTestId("market-search-token-RELI")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-search-token-RELIANCE")).not.toBeInTheDocument();
+    expect(searchInput().value).toBe("");
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "RELI" });
+  });
+
+  test("clicking a suggestion selects that symbol as a token", async () => {
+    mockSearchSymbols.mockResolvedValue([
+      { symbol: "RELIANCE", name: "Reliance Industries" },
+      { symbol: "RELX", name: "Relx Ltd" },
+    ]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    fireEvent.input(searchInput(), { target: { value: "rel" } });
+    const suggestion = await screen.findByTestId("market-search-suggestion-RELX", {}, { timeout: 3000 });
+    expect(suggestion).toHaveTextContent("Relx Ltd");
+    fireEvent.click(suggestion);
+
+    expect(screen.getByTestId("market-search-token-RELX")).toBeInTheDocument();
+    expect(latestSnapshotFilterParams()).toEqual({ symbols: "RELX" });
+  });
+
+  test("a universe switch clears committed tokens", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    commitViaEnter("reliance");
+    expect(screen.getByTestId("market-search-token-RELIANCE")).toBeInTheDocument();
+
+    chooseUniverse("Nifty 50");
+
+    expect(screen.queryByTestId("market-search-tokens")).not.toBeInTheDocument();
+    expect(searchInput().value).toBe("");
+    expect(latestSnapshotFilterParams()).not.toHaveProperty("symbols");
+  });
+
+  test("Reset clears committed tokens along with the search text", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    commitViaEnter("reliance");
+    fireEvent.click(screen.getByTestId("market-reset"));
+
+    expect(screen.queryByTestId("market-search-tokens")).not.toBeInTheDocument();
+    expect(latestSnapshotFilterParams()).toEqual({});
+  });
+
+  test("tokens coexist with mover preset bounds at the hook boundary (0 matched stays honest)", async () => {
+    // RELIANCE sits below the gainers preset's ₹500 Cr floor, so the
+    // emulated backend returns zero rows for symbols=RELIANCE + mcap_min=500.
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        rows: [
+          row("RELIANCE", { marketCapCr: 100 }),
+          row("MPHASIS", { marketCapCr: 1000 }),
+        ],
+      }),
+    );
+    renderPanel({ initialView: "vis" });
+    await waitFor(() => expect(screen.getByTestId("market-search")).toBeInTheDocument());
+
+    commitViaEnter("reliance");
+    fireEvent.click(await screen.findByTestId("market-movers-toggle"));
+    fireEvent.click(await screen.findByTestId("market-mover-gainers"));
+    await waitFor(() =>
+      expect(screen.getByTestId("market-table-region")).not.toHaveClass("hidden"),
+    );
+
+    expect(latestSnapshotFilterParams()).toMatchObject({ symbols: "RELIANCE", mcap_min: "500" });
+    expect(latestSnapshotFilterParams()).not.toHaveProperty("q");
+    expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
+    expect(await screen.findByText("No rows match the current filters")).toBeInTheDocument();
   });
 });
 

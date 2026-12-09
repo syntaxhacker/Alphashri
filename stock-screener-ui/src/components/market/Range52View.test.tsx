@@ -85,8 +85,11 @@ function row(symbol: string, overrides: Partial<MarketRow> = {}): MarketRow {
     high: null,
     low: null,
     valueTraded: null,
-    to52wHighPct: -16.666666666666664,
-    from52wLowPct: 25,
+    // Shipped distances stay null so geometry-driven fixtures recompute
+    // from close/high/low (shipped-first would override those overrides);
+    // rows on the shipped path (ROWS, bulk merge) set them explicitly.
+    to52wHighPct: null,
+    from52wLowPct: null,
     rangeVsAtr: null,
     fno: false,
     etf: false,
@@ -350,7 +353,12 @@ describe("Range52View range lab", () => {
         },
       },
     };
-    await renderView([ROWS[0]!, row("ZZZ", { high52w: 100, low52w: 80, close: 90 })]);
+    // Bulk ships no distance here, so drop ROWS AAA's shipped -25 (its pre-merge
+    // 150/200 geometry): the merged bulk levels 189/210 must drive the 10.0%.
+    await renderView([
+      { ...ROWS[0]!, to52wHighPct: null, from52wLowPct: null },
+      row("ZZZ", { high52w: 100, low52w: 80, close: 90 }),
+    ]);
 
     await waitFor(() =>
       expect(screen.getByTestId("range52-distance-AAA")).toHaveTextContent("10.0% below high"),

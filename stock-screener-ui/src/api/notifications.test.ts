@@ -91,8 +91,18 @@ describe("recordSurge", () => {
     await expect(recordSurge({ symbol: "A", move_pct: 1, direction: "up", screener_id: "x", screen_label: "y" })).rejects.toThrow("Network error");
   });
 
-  it("returns void on success", async () => {
-    mockedApiFetch.mockResolvedValue(undefined);
-    await expect(recordSurge({ symbol: "X", move_pct: 2, direction: "down", screener_id: "s", screen_label: "lbl" })).resolves.toBeUndefined();
+  it("returns the parsed accepted body on success", async () => {
+    mockedApiFetch.mockResolvedValue({ accepted: true, duplicate: false });
+    await expect(recordSurge({ symbol: "X", move_pct: 2, direction: "down", screener_id: "s", screen_label: "lbl" })).resolves.toEqual({ accepted: true, duplicate: false });
+  });
+
+  it("returns the parsed duplicate body on a backend dedupe hit", async () => {
+    mockedApiFetch.mockResolvedValue({ accepted: false, duplicate: true });
+    await expect(recordSurge({ symbol: "X", move_pct: 2, direction: "down", screener_id: "s", screen_label: "lbl" })).resolves.toEqual({ accepted: false, duplicate: true });
+  });
+
+  it("propagates the HTTP status on a 400 rejection so callers can distinguish it", async () => {
+    mockedApiFetch.mockRejectedValue(Object.assign(new Error("market closed"), { status: 400 }));
+    await expect(recordSurge({ symbol: "X", move_pct: 2, direction: "down", screener_id: "s", screen_label: "lbl" })).rejects.toMatchObject({ status: 400 });
   });
 });

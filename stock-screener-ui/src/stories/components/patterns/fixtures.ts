@@ -150,6 +150,15 @@ export const HIT_HEAD_SHOULDERS = makeHit({
     { t: STORY_CANDLES[55]!.t, price: 101, kind: "low" },
     { t: STORY_CANDLES[70]!.t, price: 109, kind: "high" },
   ],
+  // Mirrors the pivots above with the backend H&S labels/tones KeyPointLegend
+  // consumes (LS/H/RS bear highs, N1/N2 neutral neckline lows).
+  key_points: [
+    { t: STORY_CANDLES[10]!.t, price: 110, label: "LS", tone: "bear", kind: "high" },
+    { t: STORY_CANDLES[24]!.t, price: 100, label: "N1", tone: "neutral", kind: "low" },
+    { t: STORY_CANDLES[40]!.t, price: 118, label: "H", tone: "bear", kind: "high" },
+    { t: STORY_CANDLES[55]!.t, price: 101, label: "N2", tone: "neutral", kind: "low" },
+    { t: STORY_CANDLES[70]!.t, price: 109, label: "RS", tone: "bear", kind: "high" },
+  ],
 });
 
 export const HIT_NIFTY_INDEX = makeHit({

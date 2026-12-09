@@ -858,6 +858,31 @@ function writeEvidenceManifest(
     cwd: REPO_ROOT,
     encoding: "utf8",
   }).trim();
+  // Frozen legacy widths (390 today; docs/SCREENSHOT_EVIDENCE.md:12-14): new
+  // captures are 1600-only, but pre-existing *-390.png files + manifest entries
+  // keep validating frozen. Carry them forward (hashes verbatim) instead of
+  // letting the cleanup below delete them; missing/orphaned files drop as before.
+  type PriorManifest = { sha256?: Record<string, unknown>; states?: Array<{ id?: unknown; files?: Record<string, unknown> }>; head_advanced_for?: unknown };
+  let prior: PriorManifest | undefined;
+  try {
+    prior = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as PriorManifest;
+  } catch { prior = undefined; }
+  const currentWidths = new Set(VIEWPORTS.map((v) => String(v.width)));
+  const currentIds = new Set(states.map((s) => (s.mode === "loaded" ? `${s.id}-loaded` : s.id)));
+  const onDisk = new Set(readdirSync(dir));
+  const frozenSha256: Record<string, string> = {};
+  const frozenFiles = new Map<string, Record<string, string>>();
+  const frozenWidths = new Set<number>();
+  for (const priorState of prior?.states ?? []) {
+    if (typeof priorState.id !== "string" || !currentIds.has(priorState.id) || !priorState.files) continue;
+    for (const [viewport, name] of Object.entries(priorState.files)) {
+      const digest = prior?.sha256?.[name as string];
+      if (currentWidths.has(viewport) || typeof name !== "string" || !name.endsWith(`-${viewport}.png`) || typeof digest !== "string" || !Number.isFinite(Number(viewport)) || !onDisk.has(name)) continue;
+      frozenSha256[name] = digest;
+      frozenWidths.add(Number(viewport));
+      frozenFiles.set(priorState.id, { ...frozenFiles.get(priorState.id), [viewport]: name });
+    }
+  }
   const sha256 = Object.fromEntries(
     VIEWPORTS.flatMap((viewport) =>
       states.map((state) => {
@@ -869,11 +894,10 @@ function writeEvidenceManifest(
       }),
     ),
   );
+  Object.assign(sha256, frozenSha256);
   const manifestStates = states.map((state) => ({
     id: state.mode === "loaded" ? `${state.id}-loaded` : state.id,
-    files: Object.fromEntries(
-      VIEWPORTS.map((viewport) => [String(viewport.width), `${state.id}-${viewport.width}.png`]),
-    ),
+    files: { ...frozenFiles.get(state.mode === "loaded" ? `${state.id}-loaded` : state.id), ...Object.fromEntries(VIEWPORTS.map((viewport) => [String(viewport.width), `${state.id}-${viewport.width}.png`])) },
     covers: state.covers,
     mock,
     ...(state.kind ? { kind: state.kind } : {}),
@@ -890,10 +914,11 @@ function writeEvidenceManifest(
         feature,
         route: "/sector",
         head,
-        viewports: VIEWPORTS.map((viewport) => viewport.width),
+        viewports: [...VIEWPORTS.map((viewport) => viewport.width), ...frozenWidths],
         sha256,
         states: manifestStates,
         source: mock ? "route-mocks" : "real-api",
+        ...(typeof prior?.head_advanced_for === "string" ? { head_advanced_for: prior.head_advanced_for } : {}),
       },
       null,
       2,
@@ -1137,16 +1162,27 @@ test.describe.serial("Sector single-page evidence (mocked)", () => {
     });
   }
 
-  test("writes the manifest for the twenty-four mocked state frames", async () => {
+  test("writes the manifest for the mocked state frames", async () => {
     const { sha256, states } = writeEvidenceManifest(
       EVIDENCE_DIR,
       "sector-single-page",
       SECTION_STATE_STATES,
       true,
     );
-    expect(states).toHaveLength(12);
-    expect(Object.keys(sha256)).toHaveLength(24);
-    for (const state of states) expect(state.mock).toBe(true);
+    expect(states).toHaveLength(SECTION_STATE_STATES.length);
+    // Fresh entries are VIEWPORTS × states (1600-only today: 12). Pre-existing
+    // frozen 390 entries may be carried forward on top of that (see writer).
+    expect(Object.keys(sha256).length).toBeGreaterThanOrEqual(
+      VIEWPORTS.length * SECTION_STATE_STATES.length,
+    );
+    for (const state of states) {
+      expect(state.mock).toBe(true);
+      for (const viewport of VIEWPORTS) {
+        const file = state.files[String(viewport.width)];
+        expect(file, `${state.id} at ${viewport.width}px`).toBeDefined();
+        expect(sha256[file as string]).toMatch(/^[0-9a-f]{64}$/);
+      }
+    }
   });
 });
 
@@ -1352,15 +1388,26 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
     });
   }
 
-  test("writes the real-API manifest for twenty-four captured frames", async () => {
+  test("writes the real-API manifest for the captured frames", async () => {
     const { sha256, states } = writeEvidenceManifest(
       REAL_EVIDENCE_DIR,
       "sector-single-page-real",
       REAL_STATES,
       false,
     );
-    expect(states).toHaveLength(12);
-    expect(Object.keys(sha256)).toHaveLength(24);
-    for (const state of states) expect(state.mock).toBe(false);
+    expect(states).toHaveLength(REAL_STATES.length);
+    // Fresh entries are VIEWPORTS × states (1600-only today: 12). Pre-existing
+    // frozen 390 entries may be carried forward on top of that (see writer).
+    expect(Object.keys(sha256).length).toBeGreaterThanOrEqual(
+      VIEWPORTS.length * REAL_STATES.length,
+    );
+    for (const state of states) {
+      expect(state.mock).toBe(false);
+      for (const viewport of VIEWPORTS) {
+        const file = state.files[String(viewport.width)];
+        expect(file, `${state.id} at ${viewport.width}px`).toBeDefined();
+        expect(sha256[file as string]).toMatch(/^[0-9a-f]{64}$/);
+      }
+    }
   });
 });

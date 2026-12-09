@@ -97,7 +97,7 @@ class TestRvDedicatedExecutor:
         async def fake_cached(key, loader, *args, **kwargs):
             return payload
 
-        def fake_entry(expiry, chain_payload, view=None):
+        def fake_entry(expiry, chain_payload, view=None, legs=None):
             return oa.ExpiryAnalytics(date=str(expiry.get("date") or ""))
 
         monkeypatch.setattr(oa, "_underlying_payload", underlying)

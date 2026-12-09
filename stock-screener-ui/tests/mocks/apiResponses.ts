@@ -2,6 +2,11 @@
 
 import { apiRoute } from "./routeHelper";
 import { setupHomeNetworkMocks, setupHomePatternMocks } from "./homeDeskFixtures";
+import { mockMarketSnapshotResponse } from "./marketSnapshotFixture";
+
+export { mockMarketSnapshotResponse };
+export { setupMarketSnapshotMocks } from "./marketSnapshotMock";
+export type { MarketSnapshotMockOptions } from "./marketSnapshotMock";
 
 export const mockScreenersList = {
   screeners: [
@@ -3150,6 +3155,11 @@ export async function setupOptionDockMocks(
   };
 }
 
+/* setupMarketSnapshotMocks + MarketSnapshotMockOptions + the
+ * mockSnapshotAgg* / computeMockSnapshotAggregates helpers live in
+ * ./marketSnapshotMock (leaf module: fixture leaf + routeHelper only, so
+ * homeDeskFixtures can import the helper without a cycle). Re-exported at
+ * the top of this file so existing importers are unchanged. */
 
 export const mockFnoScreenerResponse = {
   status: "ok",
@@ -3174,11 +3184,15 @@ export const mockFnoScreenerResponse = {
       vol_ratio: 1.4,
       above20: 1,
       setup: "BREAKOUT",
+      setup_label: "BREAKOUT — at/above 20-day high with volume ≥1.1× average",
+      setup_rank: 0,
+      rank: 0,
       call: "RELIANCE26NOV1420CE",
       strike: 1420,
       otm_pct: 0.18,
       premium: 27.5,
       cost_lot: 13_750,
+      lot_size: 500,
       breakeven: 1447.5,
       pop: 62,
       delta: 0.42,
@@ -3199,11 +3213,15 @@ export const mockFnoScreenerResponse = {
       vol_ratio: 1.1,
       above20: 1,
       setup: "NEAR HIGH",
+      setup_label: "NEAR HIGH — within 2% of the 20-day high",
+      setup_rank: 1,
+      rank: 1,
       call: "TCS26NOV2500CE",
       strike: 2500,
       otm_pct: 0.6,
       premium: 61.5,
-      cost_lot: 61_500,
+      cost_lot: 10_762,
+      lot_size: 175,
       breakeven: 2561.5,
       pop: 58,
       delta: 0.79,
@@ -3221,10 +3239,38 @@ export const mockFnoScreenerResponse = {
 
 export async function setupFnoScreenerMocks(page: import("@playwright/test").Page) {
   await page.route(apiRoute("options/screener"), async (route) => {
+    // Mirror the backend's inclusive cost/POP bounds when the UI sends them;
+    // with no bounds the static fixture is fulfilled unchanged.
+    const params = new URL(route.request().url()).searchParams;
+    const bound = (key: string) => {
+      const raw = params.get(key);
+      if (raw == null || raw.trim() === "") return undefined;
+      const value = Number(raw);
+      return Number.isFinite(value) ? value : undefined;
+    };
+    const minCost = bound("min_cost");
+    const maxCost = bound("max_cost");
+    const minPop = bound("min_pop");
+    const maxPop = bound("max_pop");
+    const hasBounds =
+      minCost !== undefined || maxCost !== undefined || minPop !== undefined || maxPop !== undefined;
+    const rows = hasBounds
+      ? mockFnoScreenerResponse.rows
+          .filter(
+            (row) =>
+              (minCost === undefined || row.cost_lot >= minCost) &&
+              (maxCost === undefined || row.cost_lot <= maxCost) &&
+              (minPop === undefined || row.pop >= minPop) &&
+              (maxPop === undefined || row.pop <= maxPop),
+          )
+          .map((row, i) => ({ ...row, rank: i }))
+      : mockFnoScreenerResponse.rows;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(mockFnoScreenerResponse),
+      body: JSON.stringify(
+        hasBounds ? { ...mockFnoScreenerResponse, matched: rows.length, rows } : mockFnoScreenerResponse,
+      ),
     });
   });
 }

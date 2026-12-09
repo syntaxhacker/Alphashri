@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import {
-  nearBreakoutPct,
   formatNear,
   groupPositionsByStrategy,
   calcStrategySummary,
@@ -42,135 +41,35 @@ describe("formatElapsed", () => {
   });
 });
 
-describe("nearBreakoutPct", () => {
-  test("returns 9999 for missing price", () => {
-    const item: PaperScanItem = { symbol: "TEST", status: "active", or_high: 100, or_low: 90 };
-    expect(nearBreakoutPct(item)).toBe(9999);
-  });
-
-  test("returns 9999 for missing or_high", () => {
-    const item: PaperScanItem = { symbol: "TEST", status: "active", price: 95, or_low: 90 };
-    expect(nearBreakoutPct(item)).toBe(9999);
-  });
-
-  test("returns 9999 for missing or_low", () => {
-    const item: PaperScanItem = { symbol: "TEST", status: "active", price: 95, or_high: 100 };
-    expect(nearBreakoutPct(item)).toBe(9999);
-  });
-
-  test("returns 9999 for zero or_high", () => {
-    const item: PaperScanItem = {
-      symbol: "TEST",
-      status: "active",
-      price: 95,
-      or_high: 0,
-      or_low: 90,
-    };
-    expect(nearBreakoutPct(item)).toBe(9999);
-  });
-
-  test("returns 9999 for zero or_low", () => {
-    const item: PaperScanItem = {
-      symbol: "TEST",
-      status: "active",
-      price: 95,
-      or_high: 100,
-      or_low: 0,
-    };
-    expect(nearBreakoutPct(item)).toBe(9999);
-  });
-
-  test("returns 0 when price equals or_high", () => {
-    const item: PaperScanItem = {
-      symbol: "TEST",
-      status: "active",
-      price: 100,
-      or_high: 100,
-      or_low: 90,
-    };
-    expect(nearBreakoutPct(item)).toBe(0);
-  });
-
-  test("returns positive pct when price is above or_high", () => {
-    const item: PaperScanItem = {
-      symbol: "TEST",
-      status: "active",
-      price: 110,
-      or_high: 100,
-      or_low: 90,
-    };
-    expect(nearBreakoutPct(item)).toBeCloseTo(10);
-  });
-
-  test("returns positive pct when price is below or_low", () => {
-    const item: PaperScanItem = {
-      symbol: "TEST",
-      status: "active",
-      price: 81,
-      or_high: 100,
-      or_low: 90,
-    };
-    expect(nearBreakoutPct(item)).toBeCloseTo(10);
-  });
-
-  test("returns minimum distance when price is within range near high", () => {
-    const item: PaperScanItem = {
-      symbol: "TEST",
-      status: "active",
-      price: 99,
-      or_high: 100,
-      or_low: 90,
-    };
-    const result = nearBreakoutPct(item);
-    expect(result).toBeCloseTo(1);
-  });
-
-  test("returns minimum distance when price is within range near low", () => {
-    const item: PaperScanItem = {
-      symbol: "TEST",
-      status: "active",
-      price: 91,
-      or_high: 100,
-      or_low: 90,
-    };
-    const result = nearBreakoutPct(item);
-    expect(result).toBeCloseTo(1.11, 1);
-  });
-
-  test("returns 0 when price is at exact midpoint of range", () => {
-    const item: PaperScanItem = {
-      symbol: "TEST",
-      status: "active",
-      price: 95,
-      or_high: 100,
-      or_low: 90,
-    };
-    const result = nearBreakoutPct(item);
-    expect(result).toBeGreaterThan(0);
-  });
-});
-
 describe("formatNear", () => {
-  test("returns dash when nearBreakoutPct returns 9999", () => {
-    const item: PaperScanItem = { symbol: "TEST", status: "active" };
-    expect(formatNear(item)).toBe("-");
+  // Backend near_pct is canonical; 7.77 deliberately differs from the 5.00%
+  // an OR-range recompute would produce for price 95 / or_high 100 / or_low 90.
+  test("renders backend near_pct verbatim", () => {
+    const item: PaperScanItem & { near_pct?: number } = {
+      symbol: "TEST",
+      status: "active",
+      price: 95,
+      or_high: 100,
+      or_low: 90,
+      near_pct: 7.77,
+    };
+    expect(formatNear(item)).toBe("7.77%");
   });
 
-  test("returns formatted percentage", () => {
-    const item: PaperScanItem = {
+  test("returns em dash when near_pct absent even with OR levels present", () => {
+    const item: PaperScanItem & { near_pct?: number } = {
       symbol: "TEST",
       status: "active",
       price: 95,
       or_high: 100,
       or_low: 90,
     };
-    const result = formatNear(item);
-    expect(result).toMatch(/^\d+\.\d{2}%$/);
+    expect(formatNear(item)).toBe("—");
   });
 
-  test("returns dash for missing data", () => {
-    const item: PaperScanItem = { symbol: "TEST", status: "active" };
-    expect(formatNear(item)).toBe("-");
+  test("returns em dash for non-finite near_pct", () => {
+    const item: PaperScanItem & { near_pct?: number } = { symbol: "TEST", status: "active", near_pct: NaN };
+    expect(formatNear(item)).toBe("—");
   });
 });
 

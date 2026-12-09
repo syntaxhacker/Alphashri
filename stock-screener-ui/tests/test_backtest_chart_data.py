@@ -1300,3 +1300,37 @@ class TestLegacyOutputParity:
         assert result['xAxisData'] == [c['time'] for c in candles]
         assert result['candlestick'] == [[c['open'], c['close'], c['low'], c['high']] for c in candles]
         assert result['orb_zones'] == zones
+
+
+class TestTimeframeAndSlTp:
+    def _df(self, n=3):
+        return pd.DataFrame({
+            'open': [100.0] * n, 'high': [101.0] * n, 'low': [99.0] * n,
+            'close': [100.5] * n, 'volume': [1000] * n,
+        }, index=pd.date_range('2024-01-15 09:15:00', periods=n, freq='5min'))
+
+    def test_timeframe_inferred_from_candles(self):
+        out = chart_data.build_chart_data_for_symbol('TEST', self._df(), [])
+        assert out['timeframe'] == 5
+
+    def test_timeframe_explicit_wins(self):
+        out = chart_data.build_chart_data_for_symbol('TEST', self._df(), [], timeframe=15)
+        assert out['timeframe'] == 15
+
+    def test_timeframe_none_for_single_candle(self):
+        out = chart_data.build_chart_data_for_symbol('TEST', self._df(1), [])
+        assert out['timeframe'] is None
+
+    def test_marker_threads_sl_tp_and_defaults_none(self):
+        base = {
+            'entry_price': 100.0, 'exit_price': 102.0, 'entry_time': '2024-01-15T09:15',
+            'exit_time': '2024-01-15T09:30', 'quantity': 10, 'gross_pnl': 20.0,
+            'trading_costs': 1.0, 'net_pnl': 19.0, 'net_pnl_pct': 1.9,
+            'exit_reason': 'TP', 'date': '2024-01-15',
+        }
+        with_levels = chart_data.format_trade_markers([{**base, 'sl_price': 99.0, 'tp_price': 103.0}])
+        assert with_levels[0]['trade']['sl_price'] == 99.0
+        assert with_levels[1]['trade']['tp_price'] == 103.0
+        without = chart_data.format_trade_markers([base])
+        assert without[0]['trade']['sl_price'] is None
+        assert without[0]['trade']['tp_price'] is None

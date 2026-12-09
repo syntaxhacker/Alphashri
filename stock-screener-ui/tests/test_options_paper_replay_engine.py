@@ -23,7 +23,7 @@ import pytest
 
 import config
 from options_paper import structures
-from options_paper.costs import option_entry_cost
+from options_paper.costs import COSTS_VERSION, option_entry_cost
 from options_paper.multi_day_replay import ReplayResult, build_replay
 from options_paper.replay_data import (
     MAX_ROWS,
@@ -281,6 +281,146 @@ def test_entry_costs_do_not_depend_on_a_future_mark():
         late.frames[0]["netPnl"], abs=1e-9)
 
 
+def test_legs_and_frames_carry_entry_costs_booked_at_fill():
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+    r = build_replay(legs, T0, T0 + timedelta(minutes=4),
+                     FakeProvider(spread_bars()), lot_size=1, costs=True)
+    assert r.skipped is None
+    payload = r.as_dict()
+
+    assert [l["key"] for l in payload["legs"]] == ["100-CE", "110-CE"]
+    for l in payload["legs"]:
+        expected = option_entry_cost(
+            l["entryPremium"], l["qty"], is_short=(l["action"] == "SELL"))
+        assert l["entryCosts"] == pytest.approx(expected["costs"], abs=0.01)
+        assert set(l["entryCostBreakdown"]) == {
+            "brokerage", "txn", "sebi", "ipft", "gst", "stamp", "stt", "total"}
+        for field, value in expected["breakdown"].items():
+            assert l["entryCostBreakdown"][field] == pytest.approx(
+                value, abs=0.01)
+        assert l["entryCostBreakdown"]["total"] == pytest.approx(
+            l["entryCosts"], abs=0.01)
+        assert l["costsVersion"] == COSTS_VERSION
+
+    assert payload["summary"]["entryCosts"] == pytest.approx(
+        r.costs_total, abs=0.01)
+    assert payload["summary"]["entryCosts"] == pytest.approx(
+        sum(l["entryCosts"] for l in payload["legs"]), abs=0.02)
+    assert payload["summary"]["costsVersion"] == COSTS_VERSION
+    assert payload["summary"]["costsTotal"] == pytest.approx(
+        payload["summary"]["entryCosts"], abs=1e-9)
+
+    # Signal frame (minute 0), before the minute-1 fill: nothing booked yet.
+    first = payload["frames"][0]
+    assert first["chargesBooked"] == 0.0
+    assert first["maxDrawdown"] == 0.0
+    assert first["legs"] == {
+        key: {"grossPnl": 0.0, "entryCostsBooked": 0.0, "netPnl": 0.0}
+        for key in ("100-CE", "110-CE")
+    }
+
+    # Fill frame: gross is still flat (j > fill) but entry costs are booked
+    # (j >= fill) — the preserved lookahead asymmetry.
+    fill = payload["frames"][1]
+    assert fill["grossPnl"] == 0.0
+    assert fill["chargesBooked"] == pytest.approx(
+        payload["summary"]["entryCosts"], abs=0.01)
+    for l in payload["legs"]:
+        cell = fill["legs"][l["key"]]
+        assert cell["grossPnl"] == 0.0
+        assert cell["entryCostsBooked"] == pytest.approx(
+            l["entryCosts"], abs=0.01)
+        assert cell["netPnl"] == pytest.approx(
+            -cell["entryCostsBooked"], abs=0.01)
+    assert fill["netPnl"] == pytest.approx(-fill["chargesBooked"], abs=0.01)
+    assert fill["maxDrawdown"] == pytest.approx(
+        fill["chargesBooked"], abs=0.01)
+
+    # Last frame: aggregates are the sums of the per-leg values.
+    last = payload["frames"][-1]
+    assert set(last["legs"]) == set(last["marks"])
+    # Aggregates are rounded once from raw per-leg values, so chargesBooked
+    # matches summary entryCosts (same raw basis); the sum of the rounded
+    # per-leg entryCosts can differ by a paise (0.36 vs 0.35 here).
+    assert last["chargesBooked"] == pytest.approx(
+        payload["summary"]["entryCosts"], abs=0.01)
+    assert last["chargesBooked"] == pytest.approx(
+        sum(l["entryCosts"] for l in payload["legs"]), abs=0.02)
+    expected_gross = 0.0
+    for l in payload["legs"]:
+        sign = 1.0 if l["action"] == "BUY" else -1.0
+        gross = sign * (last["marks"][l["key"]] - l["entryPremium"]) * l["qty"]
+        expected_gross += gross
+        cell = last["legs"][l["key"]]
+        assert cell["grossPnl"] == pytest.approx(gross, abs=0.01)
+        assert cell["netPnl"] == pytest.approx(
+            gross - cell["entryCostsBooked"], abs=0.01)
+    assert last["grossPnl"] == pytest.approx(expected_gross, abs=0.02)
+    assert last["netPnl"] == pytest.approx(
+        last["grossPnl"] - last["chargesBooked"], abs=0.02)
+
+    # Exit costs are summary-bound only, never per-frame.
+    assert all("exitCosts" not in frame for frame in payload["frames"])
+    drawdowns = [frame["maxDrawdown"] for frame in payload["frames"]]
+    assert drawdowns == sorted(drawdowns)
+
+
+def test_frame_max_drawdown_is_running_peak_to_trough_of_equity():
+    prices = [10.0, 10.0, 14.0, 6.0, 12.0]
+    bars = [(T0 + timedelta(minutes=i), 100.0,
+             {(100.0, "CE"): (price, True)})
+            for i, price in enumerate(prices)]
+    r = build_replay([leg()], T0, T0 + timedelta(minutes=4),
+                     FakeProvider(bars), lot_size=1, costs=False)
+
+    assert r.skipped is None
+    assert [f["netPnl"] for f in r.frames] == [0.0, 0.0, 4.0, -4.0, 2.0]
+    assert [f["maxDrawdown"] for f in r.frames] == [0.0, 0.0, 0.0, 8.0, 8.0]
+    assert r.as_dict()["summary"]["maxDrawdown"] == 8.0
+    assert all(f["chargesBooked"] == 0.0 for f in r.frames)
+    assert r.legs[0]["entryCosts"] == 0.0
+    assert r.legs[0]["entryCostBreakdown"]["total"] == 0.0
+    assert r.legs[0]["costsVersion"] == COSTS_VERSION
+
+
+def test_staggered_leg_costs_booked_only_from_its_own_fill():
+    @dataclass(frozen=True)
+    class StaggeredLeg(DatedLeg):
+        entry_time: object = None
+
+    legs = [
+        leg(strike=100.0),
+        StaggeredLeg(action="SELL", opt="CE", strike=110.0, lots=1, qty=1,
+                     entry_time=T0 + timedelta(minutes=2)),
+    ]
+    r = build_replay(legs, T0, T0 + timedelta(minutes=5),
+                     FakeProvider(spread_bars(n=6)), lot_size=1, costs=True)
+    assert r.skipped is None
+    by_key = {l["key"]: l for l in r.legs}
+
+    # Leg 2 signals at minute 2 and fills at minute 3 (next bar on the grid).
+    before = r.frames[2]
+    assert before["legs"]["110-CE"] == {
+        "grossPnl": 0.0, "entryCostsBooked": 0.0, "netPnl": 0.0}
+    assert before["chargesBooked"] == pytest.approx(
+        by_key["100-CE"]["entryCosts"], abs=0.01)
+
+    fill = r.frames[3]
+    cell = fill["legs"]["110-CE"]
+    assert cell["grossPnl"] == 0.0  # flat on its own fill frame
+    assert cell["entryCostsBooked"] == pytest.approx(
+        by_key["110-CE"]["entryCosts"], abs=0.01)
+    assert fill["chargesBooked"] == pytest.approx(
+        by_key["100-CE"]["entryCosts"] + by_key["110-CE"]["entryCosts"],
+        abs=0.02)
+
+    after = r.frames[4]["legs"]["110-CE"]
+    # SELL leg: mark 3.8 at minute 4 vs its 3.6 fill premium at minute 3.
+    assert after["grossPnl"] == pytest.approx(-0.2, abs=0.01)
+    assert after["entryCostsBooked"] == pytest.approx(
+        by_key["110-CE"]["entryCosts"], abs=0.01)
+
+
 # ---------------------------------------------------------------------------
 # Payoff (delegated to structures.py) and payload
 # ---------------------------------------------------------------------------
@@ -304,7 +444,37 @@ def test_bull_call_spread_payoff_breakevens_and_max_pnl():
     assert payload["breakevens"] == pytest.approx([105.0], abs=0.05)
     assert payload["coverage"]["frames"] == len(payload["frames"])
     assert payload["summary"]["maxDrawdown"] >= 0.0
+    assert payload["maxProfitUnbounded"] is False
+    assert payload["maxLossUnbounded"] is False
     json.dumps(payload)  # JSON-safe camelCase payload
+
+
+def test_none_payoff_bounds_become_unbounded_flags(monkeypatch):
+    """A ``None`` bound from the analytic payoff stays null, flagged unbounded."""
+    bars = [(T0 + timedelta(minutes=i), 105.0, {
+        (100.0, "CE"): (8.0, True), (110.0, "CE"): (3.0, True),
+    }) for i in range(4)]
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+    kwargs = dict(entry_ts=T0, end_ts=T0 + timedelta(minutes=3),
+                  provider=FakeProvider(bars), lot_size=1, costs=False)
+
+    monkeypatch.setattr(
+        structures, "max_profit_loss", lambda *a, **k: (None, -5.0))
+    unbounded_profit = build_replay(legs, **kwargs).as_dict()
+    assert unbounded_profit["maxProfit"] is None
+    assert unbounded_profit["maxProfitUnbounded"] is True
+    assert unbounded_profit["maxLoss"] == pytest.approx(-5.0, abs=1e-9)
+    assert unbounded_profit["maxLossUnbounded"] is False
+    json.dumps(unbounded_profit)
+
+    monkeypatch.setattr(
+        structures, "max_profit_loss", lambda *a, **k: (5.0, None))
+    unbounded_loss = build_replay(legs, **kwargs).as_dict()
+    assert unbounded_loss["maxProfit"] == pytest.approx(5.0, abs=1e-9)
+    assert unbounded_loss["maxProfitUnbounded"] is False
+    assert unbounded_loss["maxLoss"] is None
+    assert unbounded_loss["maxLossUnbounded"] is True
+    json.dumps(unbounded_loss)
 
 
 def test_ist_handling_with_naive_request():

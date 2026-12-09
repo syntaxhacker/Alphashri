@@ -50,12 +50,15 @@ const leg = (
   entryPrice,
 });
 
-function renderPanel(legs: OptionLeg[] = [leg("p1", "buy", "P", 110, 6), leg("p2", "sell", "P", 100, 3)]) {
+function renderPanel(
+  legs: OptionLeg[] = [leg("p1", "buy", "P", 110, 6), leg("p2", "sell", "P", 100, 3)],
+  expectedMove?: number | null,
+) {
   const state = createDefaultOptionsWorkspaceState();
   state.strategy.legs = legs;
   const store = createOptionsWorkspace({ initialState: state, urlEncoded: null, persist: false });
   const result = renderWithProviders(() => (
-    <PayoffPanel store={store} spot={105} iv={0.15} asOf="2026-11-27" />
+    <PayoffPanel store={store} spot={105} iv={0.15} expectedMove={expectedMove} asOf="2026-11-27" />
   ));
   return { store, ...result };
 }
@@ -334,6 +337,17 @@ describe("PayoffPanel — one surface, store-owned controls", () => {
     expect(option.yAxis).toBeDefined();
     expect(option.graphic).toBeUndefined();
     expect(screen.getByTestId("payoff-view-values").textContent).toContain("spot ₹105");
+  });
+
+  it("shows the backend ±1σ range when present, ahead of the local model sigma", () => {
+    renderPanel(undefined, 500);
+    // Local model sigma here is ₹5 (105 × 0.15 × √(30/365)); the backend range wins.
+    expect(screen.getByTestId("payoff-view-values")).toHaveTextContent("±1σ ₹500");
+  });
+
+  it("falls back to the local model sigma when the chain carries no range", () => {
+    renderPanel();
+    expect(screen.getByTestId("payoff-view-values")).toHaveTextContent("±1σ ₹5");
   });
 
   it("also suppresses heatmap guide labels at the narrow breakpoint", () => {

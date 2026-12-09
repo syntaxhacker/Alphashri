@@ -22,6 +22,7 @@ import {
   mockNiftyReport,
   setupApiMocks,
   setupHomeDeskMocks,
+  setupMarketSnapshotMocks,
   setupNiftyTapeMocks,
   setupSectorMocks,
 } from "../mocks/apiResponses";
@@ -319,14 +320,6 @@ const HOME_SNAPSHOT = {
   ],
 };
 
-const EMPTY_SNAPSHOT = {
-  as_of: new Date().toISOString(),
-  universe: "all_equity",
-  total: 0,
-  update_mode: "streaming",
-  rows: [],
-};
-
 const EMPTY_SCREENER = {
   approaching: [],
   touched: [],
@@ -358,9 +351,10 @@ const SCREENS: readonly ScreenSpec[] = [
     },
     states: {
       loading: async (page) => {
-        await page.route(apiRoute("market/snapshot"), (route) =>
-          delayThenFulfill(route, HOME_SNAPSHOT),
-        );
+        await setupMarketSnapshotMocks(page, {
+          rows: HOME_SNAPSHOT.rows,
+          delayMs: LOADING_DELAY_MS,
+        });
         return {
           wait: { testId: "market-heatmap-loading", label: "market-heatmap-loading skeleton" },
           notes: [
@@ -370,9 +364,12 @@ const SCREENS: readonly ScreenSpec[] = [
         };
       },
       error: async (page) => {
-        await page.route(apiRoute("market/snapshot"), (route) =>
-          fulfill500(route, "market snapshot exploded"),
-        );
+        // `body` carries the 500 `detail` the panel renders as its error
+        // message; the helper stringifies it and applies `status` at fulfill.
+        await setupMarketSnapshotMocks(page, {
+          status: 500,
+          body: { detail: "market snapshot exploded" },
+        });
         return {
           wait: { testId: "market-heatmap-error", label: "market-heatmap-error with Retry" },
           notes: [
@@ -381,9 +378,15 @@ const SCREENS: readonly ScreenSpec[] = [
         };
       },
       empty: async (page) => {
-        await page.route(apiRoute("market/snapshot"), (route) =>
-          route.fulfill(json(EMPTY_SNAPSHOT)),
-        );
+        // aggregates:null keeps the base fixture's breadth/domains out of the
+        // empty frame (the prior minimal payload mapped aggregates to null).
+        await setupMarketSnapshotMocks(page, {
+          rows: [],
+          totalBeforeFilter: 0,
+          sectors: [],
+          capTierCounts: {},
+          aggregates: null,
+        });
         return {
           wait: { testId: "market-heatmap-empty", label: "market-heatmap-empty" },
           notes: [

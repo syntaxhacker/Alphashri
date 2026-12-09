@@ -142,10 +142,47 @@ describe("correlation state", () => {
           RELIANCE: [{ timestamp: "2024-01-01", value: 100 }],
           TCS: [{ timestamp: "2024-01-01", value: 100 }],
         } as Record<string, CorrelationDataPoint[]>,
-        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 20 },
+        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 20, timeframe: "daily" },
       };
       setCorrelationData(data);
       expect(notify).toHaveBeenCalled();
+    });
+
+    test("stores the response axis and dropped/warning/pair-count fields, null cells included", async () => {
+      const mod = await import("./correlation");
+      mod.setSymbols(["A", "B", "C"]);
+      mod.setCorrelationData({
+        matrix: [
+          [1, null],
+          [null, 1],
+        ],
+        symbols: ["A", "C"],
+        dropped_symbols: ["B"],
+        pair_counts: [
+          [10, null],
+          [null, 10],
+        ],
+        method: "log-returns",
+        cached: false,
+        warning: "B dropped: insufficient overlap",
+        normalized: { A: [], C: [] },
+        meta: { start_date: null, end_date: null, data_points: 0, timeframe: "daily" },
+      });
+      expect(mod.symbols).toEqual(["A", "C"]);
+      expect(mod.matrix).toEqual([
+        [1, null],
+        [null, 1],
+      ]);
+      expect(mod.requestedSymbols).toEqual(["A", "B", "C"]);
+      expect(mod.droppedSymbols).toEqual(["B"]);
+      expect(mod.pairCounts).toEqual([
+        [10, null],
+        [null, 10],
+      ]);
+      expect(mod.warning).toBe("B dropped: insufficient overlap");
+      expect(mod.method).toBe("log-returns");
+      expect(mod.cached).toBe(false);
+      expect(mod.meta).toEqual({ start_date: null, end_date: null, data_points: 0, timeframe: "daily" });
     });
   });
 
@@ -158,11 +195,19 @@ describe("correlation state", () => {
           [0.5, 1],
         ],
         symbols: ["RELIANCE", "TCS"],
+        dropped_symbols: [],
+        pair_counts: [
+          [20, 20],
+          [20, 20],
+        ],
+        method: "log-returns",
+        cached: false,
+        warning: null,
         normalized: {
           RELIANCE: [{ timestamp: "2024-01-01", value: 100 }],
           TCS: [{ timestamp: "2024-01-01", value: 100 }],
         },
-        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 20 },
+        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 20, timeframe: "daily" },
       });
 
       const {
@@ -188,6 +233,158 @@ describe("correlation state", () => {
         period: 30,
         period_unit: "days",
       });
+    });
+
+    // FAIL-LOUD: a dropped middle symbol must not shift the remaining labels.
+    test("dropped symbol does not shift axis labels (requested [A,B,C], response [A,C] 2x2)", async () => {
+      const { fetchCorrelation } = await import("../api/correlation");
+      const response = {
+        matrix: [
+          [1, null],
+          [null, 1],
+        ] as (number | null)[][],
+        symbols: ["A", "C"],
+        dropped_symbols: ["B"],
+        pair_counts: [
+          [5, null],
+          [null, 5],
+        ] as (number | null)[][],
+        method: "log-returns",
+        cached: false,
+        warning: "B dropped: insufficient overlapping data",
+        normalized: {
+          A: [{ timestamp: "2024-01-01", value: 100 }],
+          C: [{ timestamp: "2024-01-01", value: 100 }],
+        },
+        meta: { start_date: null, end_date: null, data_points: 0, timeframe: "daily" },
+      };
+      vi.mocked(fetchCorrelation).mockResolvedValue(response as never);
+
+      const mod = await import("./correlation");
+      mod.setSymbols(["A", "B", "C"]);
+      await mod.fetchCorrelationData();
+
+      expect(fetchCorrelation).toHaveBeenCalledWith(
+        expect.objectContaining({ symbols: ["A", "B", "C"] }),
+      );
+      expect(mod.symbols).toEqual(["A", "C"]);
+      expect(mod.matrix).toHaveLength(2);
+      expect(mod.matrix?.[0]).toHaveLength(2);
+      expect(mod.matrix?.[1]).toHaveLength(2);
+      expect(mod.requestedSymbols).toEqual(["A", "B", "C"]);
+      expect(mod.droppedSymbols).toEqual(["B"]);
+      expect(mod.warning).toBe("B dropped: insufficient overlapping data");
+      expect(mod.pairCounts).toEqual([
+        [5, null],
+        [null, 5],
+      ]);
+
+      // A retry re-sends the requested list, not the trimmed axis.
+      vi.mocked(fetchCorrelation).mockResolvedValue(response as never);
+      await mod.fetchCorrelationData();
+      expect(fetchCorrelation).toHaveBeenLastCalledWith(
+        expect.objectContaining({ symbols: ["A", "B", "C"] }),
+      );
+      expect(mod.symbols).toEqual(["A", "C"]);
+    });
+
+    // Every off-diagonal cell is distinct and asymmetric, so any row/col clinging to request order shows up.
+    test("reorder-only response keeps response axis order (requested [A,B,C], response [C,A,B])", async () => {
+      const { fetchCorrelation } = await import("../api/correlation");
+      const response = {
+        matrix: [
+          [1, 0.11, 0.12],
+          [0.21, 1, 0.22],
+          [0.31, 0.32, 1],
+        ] as (number | null)[][],
+        symbols: ["C", "A", "B"],
+        dropped_symbols: [] as string[],
+        pair_counts: [
+          [33, 31, 32],
+          [41, 11, 42],
+          [51, 52, 22],
+        ] as (number | null)[][],
+        method: "log-returns",
+        cached: false,
+        warning: null,
+        normalized: {
+          A: [{ timestamp: "2024-01-01", value: 100 }],
+          B: [{ timestamp: "2024-01-01", value: 200 }],
+          C: [{ timestamp: "2024-01-01", value: 300 }],
+        },
+        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 20, timeframe: "daily" },
+      };
+      vi.mocked(fetchCorrelation).mockResolvedValue(response as never);
+
+      const mod = await import("./correlation");
+      mod.setSymbols(["A", "B", "C"]);
+      await mod.fetchCorrelationData();
+
+      expect(fetchCorrelation).toHaveBeenCalledWith(
+        expect.objectContaining({ symbols: ["A", "B", "C"] }),
+      );
+      expect(mod.symbols).toEqual(["C", "A", "B"]);
+      expect(mod.requestedSymbols).toEqual(["A", "B", "C"]);
+      expect(mod.matrix).toEqual(response.matrix);
+      expect(mod.matrix?.[0]).toEqual([1, 0.11, 0.12]);
+      expect(mod.pairCounts).toEqual(response.pair_counts);
+      expect(mod.pairCounts[0]).toEqual([33, 31, 32]);
+      expect(mod.droppedSymbols).toEqual([]);
+
+      // A retry re-sends the requested list, not the reordered response axis.
+      mod.setTimeframe("daily");
+      mod.setPeriod(30);
+      mod.setPeriodUnit("days");
+      vi.mocked(fetchCorrelation).mockResolvedValue(response as never);
+      await mod.fetchCorrelationData();
+      expect(fetchCorrelation).toHaveBeenLastCalledWith({
+        symbols: ["A", "B", "C"],
+        timeframe: "daily",
+        period: 30,
+        period_unit: "days",
+      });
+      expect(mod.symbols).toEqual(["C", "A", "B"]);
+      expect(mod.matrix?.[0]).toEqual([1, 0.11, 0.12]);
+    });
+
+    test("stores response meta timeframe verbatim when it differs from requested timeframe (daily vs intraday)", async () => {
+      const { fetchCorrelation } = await import("../api/correlation");
+      const responseMeta = {
+        start_date: "2024-01-01",
+        end_date: "2024-01-31",
+        data_points: 20,
+        timeframe: "intraday",
+      };
+      vi.mocked(fetchCorrelation).mockResolvedValue({
+        matrix: [
+          [1, 0.5],
+          [0.5, 1],
+        ],
+        symbols: ["A", "B"],
+        dropped_symbols: [],
+        pair_counts: [
+          [20, 20],
+          [20, 20],
+        ],
+        method: "log-returns",
+        cached: false,
+        warning: null,
+        normalized: { A: [], B: [] },
+        meta: responseMeta,
+      } as never);
+
+      const mod = await import("./correlation");
+      mod.setSymbols(["A", "B"]);
+      mod.setTimeframe("daily");
+      await mod.fetchCorrelationData();
+
+      expect(fetchCorrelation).toHaveBeenCalledWith(
+        expect.objectContaining({ symbols: ["A", "B"], timeframe: "daily" }),
+      );
+      expect(mod.meta).toEqual(responseMeta);
+      expect(mod.meta).toBe(responseMeta);
+      expect(mod.meta?.timeframe).toBe("intraday");
+      expect(mod.timeframe).toBe("daily");
     });
 
     test("sets error on failure", async () => {
@@ -245,7 +442,7 @@ describe("correlation state", () => {
         matrix: [[1]],
         symbols: ["RELIANCE"],
         normalized: { RELIANCE: [] },
-        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 1 },
+        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 1, timeframe: "daily" },
       });
       await fetchPromise;
     });
@@ -266,14 +463,14 @@ describe("correlation state", () => {
         matrix: [[2]],
         symbols: ["NEWER"],
         normalized: { NEWER: [] },
-        meta: { start_date: "2024-02-01", end_date: "2024-02-28", data_points: 2 },
+        meta: { start_date: "2024-02-01", end_date: "2024-02-28", data_points: 2, timeframe: "daily" },
       });
       await second;
       older.resolve({
         matrix: [[1]],
         symbols: ["OLDER"],
         normalized: { OLDER: [] },
-        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 1 },
+        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 1, timeframe: "daily" },
       });
       await first;
 
@@ -296,7 +493,7 @@ describe("correlation state", () => {
         matrix: [[1]],
         symbols: ["OLDER"],
         normalized: { OLDER: [] },
-        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 1 },
+        meta: { start_date: "2024-01-01", end_date: "2024-01-31", data_points: 1, timeframe: "daily" },
       });
       await first;
       expect(mod.isLoading).toBe(true);
@@ -305,7 +502,7 @@ describe("correlation state", () => {
         matrix: [[2]],
         symbols: ["NEWER"],
         normalized: { NEWER: [] },
-        meta: { start_date: "2024-02-01", end_date: "2024-02-28", data_points: 2 },
+        meta: { start_date: "2024-02-01", end_date: "2024-02-28", data_points: 2, timeframe: "daily" },
       });
       await second;
       expect(mod.isLoading).toBe(false);
@@ -327,7 +524,7 @@ describe("correlation state", () => {
         matrix: [[2]],
         symbols: ["NEWER"],
         normalized: { NEWER: [] },
-        meta: { start_date: "2024-02-01", end_date: "2024-02-28", data_points: 2 },
+        meta: { start_date: "2024-02-01", end_date: "2024-02-28", data_points: 2, timeframe: "daily" },
       });
       await second;
       older.reject(new Error("stale network error"));

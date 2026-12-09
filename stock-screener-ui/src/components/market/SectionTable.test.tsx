@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { SectionTable, type SectionScanRow } from "./SectionTable";
-import * as palette from "@/ui/palette";
 import type { SectionDefinition } from "../../state/sections/types";
 
 afterEach(() => cleanup());

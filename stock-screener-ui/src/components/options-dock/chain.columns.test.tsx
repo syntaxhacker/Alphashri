@@ -52,12 +52,13 @@ function renderTable(props: {
   onChart?: (strike: number, type: "CE" | "PE", leg: ChainLeg) => void;
   side?: "CE" | "PE";
   narrow?: boolean;
+  rows?: ChainRow[];
 } = {}) {
   if (props.narrow) narrowViewport();
   return render(() => (
     <UIProvider>
       <OptionChainTable
-        rows={ROWS}
+        rows={props.rows ?? ROWS}
         spot={24000}
         side={props.side}
         onPick={props.onPick}
@@ -153,6 +154,35 @@ describe("chain columns — type scale and touch targets", () => {
     expect(ce.className).toContain("w-5");
     expect(ce.className).not.toContain("h-[14px]");
     expect(ce.querySelector("svg")?.getAttribute("width")).toBe("12");
+  });
+
+  it("rejects flagged, zero and >100 IV prints as — and a missing delta as —, never 0", () => {
+    renderTable({
+      rows: [
+        {
+          strike: 24000,
+          ce: leg({ iv: 150, delta: null }),
+          pe: leg({ iv: 14, ivValid: false, delta: 0 }),
+        },
+      ],
+    });
+    const cells = within(screen.getByTestId("options-chain-row-24000")).getAllByRole("cell");
+    // Wide order: OI, CE IV, CE Δ, CE LTP, STRIKE, PE LTP, PE Δ, PE IV, OI.
+    expect(cells[1]).toHaveTextContent("—");
+    expect(cells[1]).not.toHaveTextContent("150");
+    expect(cells[2]).toHaveTextContent("—");
+    expect(cells[6]).toHaveTextContent("0.00");
+    expect(cells[7]).toHaveTextContent("—");
+    expect(cells[7]).not.toHaveTextContent("14.0");
+  });
+
+  it("displays a valid in-band IV", () => {
+    renderTable({
+      rows: [{ strike: 24000, ce: leg({ iv: 13.8, delta: 0.55 }), pe: leg({ iv: 0, delta: null }) }],
+    });
+    const cells = within(screen.getByTestId("options-chain-row-24000")).getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent("13.8");
+    expect(cells[7]).toHaveTextContent("—");
   });
 
   it("gaps the LTP price from its chart button by 8px", () => {

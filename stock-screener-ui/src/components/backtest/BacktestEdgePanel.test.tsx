@@ -52,6 +52,38 @@ describe("BacktestEdgePanel", () => {
     expect(screen.getByTestId("edge-section-exit-reason")).toBeInTheDocument();
   });
 
+  test("uses backend stats.edge hour buckets on the unfiltered payload", () => {
+    const trades = [makeTrade({ entry_time: "2026-02-16T09:30:00+05:30", net_pnl: 30 })];
+    const stats = {
+      edge: {
+        byHour: [
+          { key: "10", label: "10–11", count: 5, wins: 4, losses: 1, net_pnl: 500 },
+          { key: "14", label: "14–15", count: 3, wins: 0, losses: 3, net_pnl: -90 },
+        ],
+      },
+    };
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11");
+    expect(screen.getByTestId("edge-insight-worst")).toHaveTextContent("14–15");
+  });
+
+  test("falls back to filtered bucketBy when a filter is active (backend buckets ignored)", () => {
+    const trades = [
+      makeTrade({ entry_time: "2026-02-16T09:30:00+05:30", net_pnl: 30 }),
+      makeTrade({ entry_time: "2026-02-16T13:30:00+05:30", net_pnl: -20 }),
+    ];
+    const stats = {
+      edge: { byHour: [{ key: "10", label: "10–11", count: 5, wins: 4, losses: 1, net_pnl: 500 }] },
+    };
+    render(
+      () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} filters={{ side: "ALL", result: "WIN", reason: "ALL" }} />,
+      { wrapper: Wrapper },
+    );
+    // WIN filter leaves only the 09:30 trade; backend 10–11 bucket must not appear
+    expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("09–10");
+    expect(screen.getByTestId("edge-insight-best")).not.toHaveTextContent("10–11");
+  });
+
   test("reports best and worst time-of-day windows", () => {
     const trades = [
       makeTrade({ entry_time: "2026-02-16T09:30:00+05:30", net_pnl: 30 }),

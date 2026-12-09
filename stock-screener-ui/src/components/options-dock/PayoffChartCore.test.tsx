@@ -183,9 +183,11 @@ describe("PayoffChartCore series", () => {
     expect(Math.max(...(probability.data ?? []).map((value) => value ?? 0))).toBe(0);
   });
 
-  // Backend expectedMove is the fallback only: the gated snapshot σ tracks
-  // live spot/IV, the backend range is a load-time snapshot of the chain.
-  test("footer ±1σ falls back to the backend expectedMove when the model has no IV", async () => {
+  // Lane-10 precedence flipped deliberately (backend-wins everywhere): the
+  // backend expectedMove prop is now FIRST; the gated snapshot σ is only the
+  // fallback when the backend value is absent/NaN. These two pins reverse
+  // the former snapshot-first expectations on purpose.
+  test("footer ±1σ uses the backend expectedMove when the model has no IV (backend first, was fallback)", async () => {
     render(() => (
       <UIProvider>
         <PayoffChartCore legs={condor()} spot={24031.5} dteYears={2 / 365} expectedMove={300} />
@@ -195,15 +197,26 @@ describe("PayoffChartCore series", () => {
     expect(screen.getByTestId("options-expected-move-value")).toHaveTextContent("300");
   });
 
-  test("footer ±1σ prefers the live snapshot σ over a stale backend range", async () => {
+  test("footer ±1σ prefers backend expectedMove over the live snapshot σ (lane10 backend-wins, deliberately reversed from snapshot-first pin)", async () => {
     render(() => (
       <UIProvider>
         <PayoffChartCore legs={condor()} spot={24031.5} iv={0.138} dteYears={2 / 365} expectedMove={999} />
       </UIProvider>
     ));
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+    // Was 245 (snapshot σ) under snapshot-first precedence; backend 999 now wins.
+    expect(screen.getByTestId("options-expected-move-value")).toHaveTextContent("999");
+    expect(screen.getByTestId("options-expected-move-value")).not.toHaveTextContent("245");
+  });
+
+  test("footer ±1σ falls back to the snapshot σ only when backend expectedMove is absent/NaN", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={condor()} spot={24031.5} iv={0.138} dteYears={2 / 365} expectedMove={Number.NaN} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
     expect(screen.getByTestId("options-expected-move-value")).toHaveTextContent("245");
-    expect(screen.getByTestId("options-expected-move-value")).not.toHaveTextContent("999");
   });
 
   test("an unbounded basket scales density from the plotted high, not ₹1", async () => {

@@ -18,7 +18,11 @@ vi.mock("./OptionChainTable", () => ({
 }));
 
 vi.mock("./ChainSummary", () => ({
-  ChainSummary: () => <div data-testid="chain-summary">Summary</div>,
+  ChainSummary: (props: any) => (
+    <div data-testid="chain-summary" data-levels={props.levels ? JSON.stringify(props.levels) : ""}>
+      Summary
+    </div>
+  ),
 }));
 
 vi.mock("./OIAnalysis", () => ({
@@ -174,6 +178,29 @@ describe("OptionChainPanel", () => {
       render(() => <OptionChainPanel {...defaultProps} strikeMatrix={strikeMatrix} />);
       expect(screen.getByTestId("chain-summary")).toBeInTheDocument();
       expect(screen.getByTestId("options-chain-table")).toBeInTheDocument();
+    });
+
+    // RES/SUP rendering from walls is ChainSummary's own contract (covered in
+    // ChainSummaryComponent.test.tsx); here only the forwarding is panel-owned.
+    it("forwards levels verbatim to ChainSummary", () => {
+      const levels = { call_walls: [{ strike: 24600 }], put_walls: [{ strike: 24400 }] };
+      const strikeMatrix = [
+        {
+          strike: 24000,
+          ce: { market_data: { oi: 999999 } },
+          pe: { market_data: { oi: 888888 } },
+        },
+      ];
+      render(() => <OptionChainPanel {...defaultProps} strikeMatrix={strikeMatrix} levels={levels} />);
+      expect(JSON.parse(screen.getByTestId("chain-summary").getAttribute("data-levels") ?? "")).toEqual(
+        levels,
+      );
+    });
+
+    it("forwards no levels (legacy fallback) when the prop is absent", () => {
+      const strikeMatrix = [{ strike: 24500, ce: null, pe: null }];
+      render(() => <OptionChainPanel {...defaultProps} strikeMatrix={strikeMatrix} />);
+      expect(screen.getByTestId("chain-summary").getAttribute("data-levels")).toBe("");
     });
 
     it("renders chain view tabs (Option Chain Table and Deep OI Analysis)", () => {
