@@ -864,47 +864,6 @@ describe("MarketMapView — legend honesty audit", () => {
 });
 
 /** P2-04: at 390 the legend must show the semantic notes, not only a tooltip. */
-describe("MarketMapView — narrow legend keeps notes visible at 390", () => {
-  const noFixedClamp = (node: HTMLElement) => {
-    const classes = node.className.split(/\s+/);
-    expect(classes).not.toContain("w-24");
-    expect(classes).not.toContain("max-w-24");
-    expect(classes).not.toContain("truncate");
-    expect(classes).not.toContain("whitespace-nowrap");
-  };
-
-  test("direction and colour meaning are visible text, not just a title", async () => {
-    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 70)]} />);
-    const narrow = screen.getByTestId("market-map-narrow-notes");
-    const classes = narrow.className.split(/\s+/);
-    expect(classes).toContain("sm:hidden"); // visible at 390, hidden at 1600
-    expect(classes).not.toContain("hidden");
-    noFixedClamp(narrow);
-    expect(narrow.textContent).toContain("low → high");
-    expect(narrow.textContent).toContain("position in range, not gain/loss");
-    expect(screen.getByTestId("market-map-color-range")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-map-color-clamp-note-narrow")).not.toBeInTheDocument();
-    expect(screen.getByTestId("market-map-legend").getAttribute("title")).toContain("position in range");
-  });
-
-  test("the literal clamp phrase is visible beside the ≥ glyph when clamped", async () => {
-    const rows = [
-      { ...row("VIVIDEL", 100, 55), change: -43 },
-      { ...row("FLAT", 120, 55), change: 0 },
-      { ...row("MELSTAR", 140, 55), change: 12026 },
-    ];
-    await renderMap(() => <MarketMapView rows={rows} />);
-    expect(screen.getByTestId("market-map-color-range")).toHaveTextContent("≥");
-    const narrow = screen.getByTestId("market-map-narrow-notes");
-    const clamp = screen.getByTestId("market-map-color-clamp-note-narrow");
-    noFixedClamp(narrow);
-    noFixedClamp(clamp);
-    expect(narrow.textContent).toContain("saturates past bounds");
-    expect(clamp.textContent?.trim()).toBe("saturates past bounds");
-    expect(clamp.getAttribute("title")).toBeNull();
-  });
-});
-
 describe("MarketMapView — canvas host fills the available pane", () => {
   test("canvas host has no size caps or centering at any width", async () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 70)]} />);

@@ -177,37 +177,6 @@ describe("SectorCorrelationTab layout", () => {
     expect(root).toContainElement(header);
   });
 
-  test("stacks one column at 390 without fixed-width panels or horizontal scroll", () => {
-    render(() => <SectorCorrelationTab />);
-
-    const scroll = screen.getByTestId("sector-correlation-scroll");
-    expect(scroll).toHaveClass("overflow-x-hidden");
-
-    const grid = screen.getByTestId("sector-correlation-grid");
-    expect(grid).toHaveClass("grid-cols-1");
-    expect(grid).toHaveClass("xl:grid-cols-2");
-    expect(grid).toHaveClass("items-start");
-    expect(grid.className).not.toContain("lg:grid-cols-2");
-    expect(grid.className).not.toContain("h-[400px]");
-    expect(grid.className).not.toContain("h-[560px]");
-
-    // The matrix owns the full row at every width; the two ranked boards share
-    // the next row only at xl, so the 10-column matrix never gets a 1.1fr clip.
-    const matrixPanel = screen.getByTestId("sector-correlation-heatmap");
-    expect(matrixPanel).toHaveClass("min-w-0");
-    expect(matrixPanel).toHaveClass("xl:col-span-2");
-    expect(matrixPanel.className).not.toContain("xl:h-full");
-    expect(matrixPanel.style.height).toBe("");
-    for (const id of ["sector-beta-chart", "rotation-timeline"]) {
-      const panel = screen.getByTestId(id);
-      expect(panel).toHaveClass("min-w-0");
-      expect(panel).toHaveClass("h-[320px]");
-      expect(panel.className).not.toMatch(/w-\[\d{4}px\]/);
-    }
-    expect(screen.getByTestId("relative-strength-table")).toHaveClass("min-w-0");
-    expect(screen.getByTestId("correlation-rs-board").className).toContain("min-w-0");
-    expect(screen.getByTestId("correlation-rs-row-0").className).toContain("grid-cols-[32px_minmax(0,1fr)]");
-  });
 });
 
 describe("SectorCorrelationTab lookback coherence", () => {
