@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 
 from api import options_screener as mod
 
+pytestmark = pytest.mark.unit
+
 
 
 def _ms(year: int, month: int, day: int) -> int:
@@ -374,6 +376,66 @@ def test_endpoint_respects_limit_and_preset(client):
     body = client.get("/api/options/screener?preset=high_pop&limit=1").json()
     assert body["preset"] == "high_pop"
     assert len(body["rows"]) <= 1
+
+
+def test_endpoint_symbol_restricts_scan_to_one_symbol(client):
+    body = client.get("/api/options/screener", params={"symbol": "IRFC"}).json()
+    assert body["status"] == "ok"
+    assert body["scanned"] == 1
+    assert body["matched"] >= 1
+    assert {r["symbol"] for r in body["rows"]} == {"IRFC"}
+
+
+def test_endpoint_symbol_is_case_insensitive_and_trimmed(client):
+    body = client.get("/api/options/screener", params={"symbol": " irfc "}).json()
+    assert body["scanned"] == 1
+    assert {r["symbol"] for r in body["rows"]} == {"IRFC"}
+
+
+def test_endpoint_unknown_symbol_returns_empty_with_warning(client):
+    resp = client.get("/api/options/screener", params={"symbol": "NOPE"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["scanned"] == 0
+    assert body["matched"] == 0
+    assert body["rows"] == []
+    assert any("not in the F&O universe" in w for w in body["warnings"])
+
+
+def test_endpoint_symbol_still_applies_preset(client):
+    # WEAKCO is preset-blacklisted under cheap_momentum (WEAK setup, d1/d5 < 0):
+    # the symbol restriction narrows the scan, the preset still gates the rows.
+    body = client.get("/api/options/screener", params={"symbol": "WEAKCO"}).json()
+    assert body["scanned"] == 1
+    assert body["matched"] == 0
+    assert body["rows"] == []
+
+
+def test_endpoint_symbol_alias_resolves_to_target(client, monkeypatch):
+    # LTIM is the pre-rename ticker for LTM (data/symbol_aliases.json); the
+    # requested symbol is alias-resolved before the universe check.
+    contracts = CONTRACTS + [_contract("LTM", 90.0, key="NSE_EQ|LTM")]
+    monkeypatch.setattr(mod, "load_contracts", lambda: contracts)
+    monkeypatch.setattr(mod, "alias_map", lambda: {"LTIM": "LTM"}, raising=False)
+
+    async def fake_chain(symbol, instrument_key, expiry, *, force, sem):
+        return CHAINS["IRFC"] if symbol == "LTM" else CHAINS[symbol]
+
+    async def fake_momentum(symbol, instrument_key, *, force, sem):
+        return MOMENTUM["IRFC"] if symbol == "LTM" else MOMENTUM[symbol]
+
+    monkeypatch.setattr(mod, "_get_chain", fake_chain)
+    monkeypatch.setattr(mod, "_get_momentum", fake_momentum)
+    mod._SNAPSHOT_CACHE.clear()
+
+    body = client.get("/api/options/screener", params={"symbol": "LTIM"}).json()
+    assert body["scanned"] == 1
+    assert {r["symbol"] for r in body["rows"]} == {"LTM"}
+
+    body = client.get("/api/options/screener", params={"symbol": "ltim"}).json()
+    assert body["scanned"] == 1
+    assert {r["symbol"] for r in body["rows"]} == {"LTM"}
 
 
 def test_endpoint_otm_bounds_apply_without_rebuild(client):

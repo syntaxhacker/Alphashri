@@ -9704,6 +9704,16 @@ paths:
           - type: 'null'
           description: Expiry YYYY-MM-DD (nearest by default)
           title: Expiry
+      - description: Restrict scan to one F&O symbol
+        in: query
+        name: symbol
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Restrict scan to one F&O symbol
+          title: Symbol
       - description: call|put
         in: query
         name: side
