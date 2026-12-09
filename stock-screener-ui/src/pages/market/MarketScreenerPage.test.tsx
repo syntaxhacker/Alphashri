@@ -152,6 +152,61 @@ const ROWS: MarketRow[] = [
   }),
 ];
 
+/**
+ * The mocked snapshot hook emulates the backend: it applies the panel's
+ * captured `buildSnapshotFilterParams` output (handed to the hook through
+ * its `filters` accessor) to the fixture rows the way the server would
+ * (bounds fail closed on missing values), so page tests assert
+ * chips/counts/rows against server-filtered rows — there is no
+ * client-side row filter left to exercise (MarketScreenerPanel sends
+ * every bound as a snapshot param; cf. MarketScreenerPanel.test.tsx).
+ */
+function latestSnapshotFilterParams(): Record<string, string> | undefined {
+  for (let i = mockUseMarketSnapshot.mock.calls.length - 1; i >= 0; i -= 1) {
+    const candidate = (
+      mockUseMarketSnapshot.mock.calls[i][1] as { filters?: unknown } | undefined
+    )?.filters;
+    if (typeof candidate === "function") {
+      return (candidate as () => Record<string, string>)();
+    }
+  }
+  return undefined;
+}
+
+function applySnapshotParams(
+  rows: MarketRow[],
+  params: Record<string, string>,
+): MarketRow[] {
+  const num = (key: string): number | null =>
+    params[key] != null && Number.isFinite(Number(params[key])) ? Number(params[key]) : null;
+  const inRange = (
+    value: number | null | undefined,
+    lo: number | null,
+    hi: number | null,
+  ): boolean => {
+    if (lo === null && hi === null) return true;
+    if (value == null || !Number.isFinite(value)) return false;
+    return (lo === null || value >= lo) && (hi === null || value <= hi);
+  };
+  const q = params.q?.toLowerCase();
+  const capTiers = params.cap_tiers?.split(",").filter(Boolean);
+  const sectors = params.sectors?.split(",").filter(Boolean);
+  const symbols = params.symbols?.split(",").filter(Boolean).map((s) => s.toUpperCase());
+  return rows.filter((r) => {
+    if (symbols && !symbols.includes(r.symbol.toUpperCase())) return false;
+    if (q && !`${r.symbol} ${r.name} ${r.sector ?? ""}`.toLowerCase().includes(q)) return false;
+    if (capTiers && !capTiers.includes((r.capTier ?? "").toLowerCase())) return false;
+    if (sectors && !sectors.includes(r.sector ?? "")) return false;
+    if (!inRange(r.close, num("price_min"), num("price_max"))) return false;
+    if (!inRange(r.change, num("change_min"), num("change_max"))) return false;
+    if (!inRange(r.marketCapCr, num("mcap_min"), num("mcap_max"))) return false;
+    if (!inRange(r.rsi, num("rsi_min"), num("rsi_max"))) return false;
+    if (!inRange(r.relativeVolume, num("relvol_min"), num("relvol_max"))) return false;
+    if (params.fno_only === "true" && !r.fno) return false;
+    return true;
+  });
+}
+
 function hookResult(overrides: Partial<UseMarketSnapshotResult> = {}): UseMarketSnapshotResult {
   const snapshot = {
     asOf: new Date().toISOString(),
@@ -162,7 +217,12 @@ function hookResult(overrides: Partial<UseMarketSnapshotResult> = {}): UseMarket
   };
   return {
     snapshot: () => snapshot,
-    rows: () => ROWS,
+    // Server-filtered fixture rows (see applySnapshotParams above); the
+    // denominator stays the unfiltered total via `total`/`snapshot.total`.
+    rows: () => {
+      const params = latestSnapshotFilterParams();
+      return params ? applySnapshotParams(ROWS, params) : ROWS;
+    },
     total: () => ROWS.length,
     updateMode: () => "streaming",
     asOf: () => new Date().toISOString(),
