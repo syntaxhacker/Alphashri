@@ -256,7 +256,7 @@ export function buildStockTreemapOption(
           lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${Number(d.stockCount ?? 0)} stocks</div>`);
           return lines.join("\n");
         }
-        lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${d.nameFull}</div>`);
+        lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name}</div>`);
         lines.push(`<div style="margin-top:8px">`);
         lines.push(`  <div>${d.metricLabel}: <b>${d.metricValue}</b></div>`);
         if (sizeByMetric) {

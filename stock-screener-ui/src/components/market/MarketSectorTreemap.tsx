@@ -16,6 +16,7 @@ import {
   type MetricConfig,
   type StockTreemapStyle,
 } from "@/components/heatmap/stockTreemap";
+import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
 import { loadEcharts } from "@/utils/loadEcharts";
 import type { HeatmapStock } from "@/api/heatmap";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
@@ -114,6 +115,23 @@ function sectorTileLogoUrl(child: SectorTreemapTile): string | null {
   return symbol && /^[A-Za-z0-9-]+$/.test(symbol) ? symbolLogoUrl(symbol) : null;
 }
 
+// Mirrors MarketMapView's relVol size note; duplicated because MarketMapView
+// imports this file — a value import back would be a runtime cycle.
+function percentileOfSorted(sorted: number[], p: number): number {
+  if (!sorted.length) return 0;
+  const rank = p * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  if (lo === hi) return sorted[lo]!;
+  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
+}
+
+function relVolSizeNoteText(values: number[]): string {
+  if (!values.length) return "size ∝ √RelVol";
+  const sorted = [...values].sort((a, b) => a - b);
+  return `size ∝ √RelVol · median ${percentileOfSorted(sorted, 0.5).toFixed(1)}× · p99 ${percentileOfSorted(sorted, 0.99).toFixed(1)}×`;
+}
+
 /**
  * Owns one ECharts instance. The shared builder owns tile area and order; this
  * canvas repaints stock children from the SELECTED metric, so label, size and
@@ -192,21 +210,26 @@ function SectorTreemapCanvas(props: {
 
   const coloredOption = createMemo(() => {
     const { min, max } = colorDomain();
+    // Tail stocks nested under an Other rollup repaint exactly like shown
+    // tiles, so the drilled view uses the same ramp as the initial map.
+    const recolorTile = (child: SectorTreemapTile): SectorTreemapTile => {
+      if (child.isOther) {
+        return { ...child, children: child.children?.map(recolorTile) };
+      }
+      // Missing values stay NaN so the shared ramp paints the midpoint
+      // (marketPositionColor: non-finite -> marketLerpRgb(50)), mirroring
+      // the flat map — never a fabricated zero at the domain's zero position.
+      const numeric = child.metricNumeric;
+      const value = typeof numeric === "number" && Number.isFinite(numeric) ? numeric : Number.NaN;
+      return {
+        ...child,
+        itemStyle: { ...(child.itemStyle as Record<string, unknown> | undefined), color: marketTileColor(props.metric, value, min, max) },
+        label: { ...(child.label as Record<string, unknown> | undefined), color: marketTileTextColor(props.metric, value, min, max) },
+      };
+    };
     const data = (props.option.series[0].data ?? []).map((sector) => ({
       ...sector,
-      children: sector.children?.map((child) => {
-        if (child.isOther) return child;
-        // Missing values stay NaN so the shared ramp paints the midpoint
-        // (marketPositionColor: non-finite -> marketLerpRgb(50)), mirroring
-        // the flat map — never a fabricated zero at the domain's zero position.
-        const numeric = child.metricNumeric;
-        const value = typeof numeric === "number" && Number.isFinite(numeric) ? numeric : Number.NaN;
-        return {
-          ...child,
-          itemStyle: { ...(child.itemStyle as Record<string, unknown> | undefined), color: marketTileColor(props.metric, value, min, max) },
-          label: { ...(child.label as Record<string, unknown> | undefined), color: marketTileTextColor(props.metric, value, min, max) },
-        };
-      }),
+      children: sector.children?.map(recolorTile),
     }));
     // Second series: transparent tiles carrying only logo badges, mirroring
     // the flat map's overlay. Identical nesting/order/values to the main
@@ -257,9 +280,22 @@ function SectorTreemapCanvas(props: {
         ...sectorBase,
         label: { show: false },
         children: sector.children?.map((child, childIndex) => {
-          const { itemStyle: _itemStyle, label: _label, ...base } = child;
+          const { itemStyle: _itemStyle, label: _label, children: childChildren, ...base } = child;
+          // Overlay tiles are transparent and label-less; the Other rollup's
+          // nested tail stocks must not repaint their labels through here.
+          const overlayBase = {
+            ...base,
+            ...(childChildren
+              ? {
+                  children: childChildren.map((grandchild) => {
+                    const { itemStyle: _gItemStyle, label: _gLabel, ...gBase } = grandchild;
+                    return { ...gBase, label: { show: false } };
+                  }),
+                }
+              : {}),
+          };
           const entry = logoByChild.get(`${parentIndex}:${childIndex}`);
-          if (!ready || !entry) return { ...base, label: { show: false } };
+          if (!ready || !entry) return { ...overlayBase, label: { show: false } };
           const size = sectorTileLogoSizePx({
             area: entry.value,
             largestLogoArea,
@@ -268,9 +304,9 @@ function SectorTreemapCanvas(props: {
             heightPx: props.chartHeight,
             mainLabelShown: entry.mainLabelShown,
           });
-          if (size == null) return { ...base, label: { show: false } };
+          if (size == null) return { ...overlayBase, label: { show: false } };
           return {
-            ...base,
+            ...overlayBase,
             label: {
               show: true,
               position: "insideTop",
@@ -330,6 +366,7 @@ function SectorTreemapCanvas(props: {
           },
         },
         { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 } },
+        { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 } },
       ],
       data: logoData,
     };
@@ -341,12 +378,73 @@ function SectorTreemapCanvas(props: {
 
   const colorMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
   const sizeMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
+  const isRelVolSize = createMemo(() => props.metric === "relative_volume");
+  const sizeNoteText = createMemo(() =>
+    isRelVolSize()
+      ? relVolSizeNoteText(
+          props.stocks
+            .map((s) => getRawMetricValue(s, "relative_volume"))
+            .filter((v): v is number => v !== null && Number.isFinite(v)),
+        )
+      : `size: ${sizeMetric().label}`,
+  );
 
-  const handleClick = (params: ClickParams) => {
+  // The logo overlay is a second treemap series with its own view root, so
+  // a native re-root of the main series would strand its badges at the
+  // initial layout. Mirror the root onto it by tree path, read back from
+  // the main model after the native click settles.
+  const overlayNodeByPath = (segments: string[]) => {
+    const overlayTree = chart
+      ?.getModel?.()
+      ?.getSeriesByIndex?.(1)
+      ?.getData?.()?.tree;
+    let node = overlayTree?.root;
+    for (const segment of segments) {
+      node = node?.children?.find((child: { name?: string }) => child.name === segment);
+      if (!node) return null;
+    }
+    return node ?? null;
+  };
+  const syncOverlayRoot = () => {
+    const main = chart?.getModel?.()?.getSeriesByIndex?.(0);
+    const overlay = chart?.getModel?.()?.getSeriesByIndex?.(1);
+    const namesOf = (node: any): string[] => {
+      const names: string[] = [];
+      for (let current = node; current?.parentNode; current = current.parentNode) {
+        names.unshift(String(current.name ?? ""));
+      }
+      return names;
+    };
+    const mainPath = namesOf(main?.getViewRoot?.());
+    const overlayPath = namesOf(overlay?.getViewRoot?.());
+    if (mainPath.join("\u0001") === overlayPath.join("\u0001")) return;
+    const target = overlayNodeByPath(mainPath);
+    if (target && typeof chart.dispatchAction === "function") {
+      chart.dispatchAction({ type: "treemapRootToNode", seriesIndex: 1, targetNode: target });
+    }
+  };
+
+  const handleClick = (params: ClickParams & { selfType?: string }) => {
     const tile = params?.data;
-    // Parents are containers and "Other (n)" is an aggregate, neither is a symbol.
-    if (tile && !tile.sectorParent && !tile.isOther && typeof tile.name === "string") {
+    // Leaves only: sector parents and the "Other (n)" rollup are internal
+    // nodes the native drilldown consumes, so they must never open a symbol.
+    // Tail stocks nested under Other carry no flags and no children.
+    if (
+      tile &&
+      !tile.sectorParent &&
+      !tile.isOther &&
+      !(tile.children && tile.children.length > 0) &&
+      typeof tile.name === "string"
+    ) {
       props.onSymbolClick?.(tile.name);
+    }
+    // nodeClick "link" means leaf/sector clicks cause no native zoom, so
+    // only re-roots (Other drill, breadcrumb back) need overlay mirroring.
+    if (!chart || disposed) return;
+    if (params?.selfType === "breadcrumb" || tile?.isOther || !tile?.name) {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => syncOverlayRoot());
+      }
     }
   };
 
@@ -421,7 +519,7 @@ function SectorTreemapCanvas(props: {
             scale semantics stay visible at both widths. */}
         <Box
           className="flex flex-wrap items-center gap-2 px-2 py-1 h-auto min-h-8 flex-shrink-0 border-t border-fin-border"
-          title={`size: ${sizeMetric().label} · ${MARKET_COLOR_SCALE_NOTE}${
+          title={`${sizeNoteText()} · ${MARKET_COLOR_SCALE_NOTE}${
             colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
           }`}
           data-testid={`${props.testId}-legend`}
@@ -429,8 +527,14 @@ function SectorTreemapCanvas(props: {
           <Text size="xs" fw={600} data-testid={`${props.testId}-color-label`}>
             {colorMetric().label}
           </Text>
-          <Text size="xs" c="dimmed" className="hidden sm:inline" title={`size: ${sizeMetric().label}`}>
-            size: {sizeMetric().label}
+          <Text
+            size="xs"
+            c="dimmed"
+            className="hidden sm:inline"
+            title={sizeNoteText()}
+            data-testid={`${props.testId}-size-note`}
+          >
+            {sizeNoteText()}
           </Text>
           <Text
             size="xs"
