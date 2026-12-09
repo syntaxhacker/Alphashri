@@ -1,10 +1,13 @@
 """Nifty options report backend.
 
 Endpoints (all under the shared ``/api/reports`` prefix):
-  - ``GET  /api/reports/nifty/live?expiry=YYYY-MM-DD`` — on-demand report built
-    from the live Upstox option chain (5s in-memory TTL).
-  - ``GET  /api/reports/nifty?date=YYYY-MM-DD`` — serve a saved snapshot from
-    ``experiments/data/nifty_reports/{date}.json`` (404 envelope when missing).
+  - ``GET  /api/reports/nifty/live?expiry=YYYY-MM-DD[&tf=1m|5m|15m]`` — on-demand
+    report built from the live Upstox option chain (5s in-memory TTL).
+    ``tf`` picks the chart grid (backend-resampled candles + EMAs; default
+    1m unchanged, wider grids add a ``timeframe`` echo).
+  - ``GET  /api/reports/nifty?date=YYYY-MM-DD[&tf=1m|5m|15m]`` — serve a saved
+    snapshot from ``experiments/data/nifty_reports/{date}.json`` (404 envelope
+    when missing); ``tf`` resamples on read, the file stays canonical 1m.
   - ``POST /api/reports/nifty/snapshot`` — build a snapshot (same computation
     as live, plus timeline skeleton / snapshot_at / source) and persist it.
   - ``GET  /api/reports/nifty/replay?date=YYYY-MM-DD[&t=ISO]`` — per-minute
@@ -1355,6 +1358,35 @@ async def _attach_verdicts(report: dict, rows: list[dict], spot: float,
         report["emas"] = []
 
 
+def _apply_report_tf(report: Any, tf: str) -> Any:
+    """Project a canonical 1m report onto the ``?tf=`` grid (never mutates).
+
+    The cached/persisted report stays canonical 1m — verdict scalars
+    (``strength.ema9``/``ema20`` included) are computed from the 1m series
+    before this runs — so the projection happens per response on a
+    top-level copy: ``intraday``/``candles`` resample and ``emas`` realign
+    to the served candles (see ``nifty_verdicts.build_emas_block``).
+    ``tf="1m"`` returns the report untouched (no ``timeframe`` echo
+    either), keeping the default response byte-identical.
+    """
+    from api.reports_api import nifty_verdicts as nv
+
+    canonical_tf = nv.resolve_report_tf(tf)
+    if not isinstance(report, dict) or canonical_tf == "1m":
+        return report
+
+    out = dict(report)
+    display, emas = nv.build_emas_block(
+        out.get("intraday") or [], canonical_tf)
+    out["intraday"] = display
+    out["emas"] = emas
+    if out.get("candles"):
+        out["candles"] = nv.resample_candles(
+            out["candles"], nv.REPORT_TF_MINUTES[canonical_tf])
+    out["timeframe"] = canonical_tf
+    return out
+
+
 async def _async_none() -> None:
     return None
 
@@ -2057,12 +2089,22 @@ async def get_live_report(expiry: Optional[str] = None,
 
 
 @router.get("/nifty/live")
-async def get_nifty_live(expiry: Optional[str] = Query(default=None, description="Expiry YYYY-MM-DD (default: nearest)")):
-    """On-demand Nifty report from the live Upstox option chain (5s TTL)."""
+async def get_nifty_live(expiry: Optional[str] = Query(default=None, description="Expiry YYYY-MM-DD (default: nearest)"),
+                         tf: Optional[str] = Query(default=None, description="Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled candles + EMAs")):
+    """On-demand Nifty report from the live Upstox option chain (5s TTL).
+
+    ``tf=5m|15m`` serves ``intraday``/``candles`` resampled session-binned
+    from 09:15 IST with ``emas`` realigned to that grid and a ``timeframe``
+    echo; absent/``1m`` is byte-identical to before. Unsupported ``tf``
+    is a 400 before any upstream call. Verdict scalars stay 1m-based.
+    """
+    from api.reports_api.nifty_verdicts import resolve_report_tf
+
+    canonical_tf = resolve_report_tf(tf)
     _ensure_tape_task()
     if expiry:
         validate_date(expiry)
-    return await get_cached_live(expiry)
+    return _apply_report_tf(await get_cached_live(expiry), canonical_tf)
 
 
 async def _get_cached_sensex() -> dict:
@@ -2331,8 +2373,17 @@ def _derived_snapshot(date_str: str, data: dict) -> dict:
 
 
 @router.get("/nifty")
-def get_nifty_report(date: Optional[str] = Query(default=None, description="Snapshot date YYYY-MM-DD (default: today)")):
-    """Serve the saved Nifty snapshot for ``date``; 404 envelope when missing."""
+def get_nifty_report(date: Optional[str] = Query(default=None, description="Snapshot date YYYY-MM-DD (default: today)"),
+                     tf: Optional[str] = Query(default=None, description="Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled candles + EMAs")):
+    """Serve the saved Nifty snapshot for ``date``; 404 envelope when missing.
+
+    ``tf=5m|15m`` resamples the stored canonical-1m snapshot on read
+    (the file itself is never rewritten on a wider grid); absent/``1m``
+    serves it byte-identical. Unsupported ``tf`` is a 400.
+    """
+    from api.reports_api.nifty_verdicts import resolve_report_tf
+
+    canonical_tf = resolve_report_tf(tf)
     date_str = validate_date(date or _today_str())
     data = read_snapshot(date_str)
     if data is None:
@@ -2357,12 +2408,15 @@ def get_nifty_report(date: Optional[str] = Query(default=None, description="Snap
         # (null) so the panel's typed read never falls through to `undefined`.
         data.setdefault("futures", None)
         data.setdefault("itm_pe_flow", None)
-    return data
+    return _apply_report_tf(data, canonical_tf)
 
 
 class NiftySnapshotRequest(BaseModel):
     date: Optional[str] = None
     expiry: Optional[str] = None
+    #: Chart grid for the RESPONSE only (1m default): the persisted snapshot
+    #: always stays canonical 1m, a wider tf projects the returned copy.
+    tf: Optional[str] = None
     #: Archive a PAST day instead of overwriting the live record. A snapshot
     #: is always built from LIVE data, so writing one under a past date
     #: replaced that day's real report with today's tape. With ``force`` the
@@ -2386,7 +2440,14 @@ async def create_nifty_snapshot(body: NiftySnapshotRequest):
     which case the result is archived (``nifty_reports/archive/<date>.json``)
     and the past day's record and replay log are left alone. A past day's
     replay log is never appended to with a ``now`` stamp.
+
+    ``body.tf`` (1m/5m/15m) projects only the RESPONSE onto that chart grid
+    (``timeframe`` echo when wider); the persisted snapshot and replay line
+    stay canonical 1m. Unsupported ``tf`` is a 400 before any compute/write.
     """
+    from api.reports_api.nifty_verdicts import resolve_report_tf
+
+    canonical_tf = resolve_report_tf(getattr(body, "tf", None))
     date_str = validate_date(body.date or _today_str())
     if body.expiry:
         validate_date(body.expiry)
@@ -2429,7 +2490,9 @@ async def create_nifty_snapshot(body: NiftySnapshotRequest):
                                   report, sensex)
         except Exception:
             pass
-    return snapshot
+    # Response-only grid projection: everything persisted above (snapshot
+    # file/archive + replay line) used the canonical 1m ``snapshot``.
+    return _apply_report_tf(snapshot, canonical_tf)
 
 
 async def nifty_snapshot_task() -> None:

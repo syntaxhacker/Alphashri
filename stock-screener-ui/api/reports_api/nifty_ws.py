@@ -3,7 +3,13 @@
 Endpoints (no prefix, paths are exact):
   - ``/ws/nifty/report`` — full live report on connect, then a re-push every
     1s tick only when the report's ``fetched_at`` changes (the computation is
-    5s-cached upstream); otherwise a ``heartbeat`` every 10s. An ``aux``
+    5s-cached upstream); otherwise a ``heartbeat`` every 10s. Optional
+    ``?tf=1m|5m|15m`` (absent = ``1m``, byte-identical): wider grids serve
+    ``intraday``/``candles`` resampled session-anchored from 09:15 IST with
+    ``emas`` realigned to the served candles and a top-level ``timeframe``
+    echo inside the report payload, mirroring REST ``GET /nifty/live?tf=``;
+    an unsupported ``tf`` is rejected with an ``error`` frame + close 1008
+    before any compute. An ``aux``
     frame (``{"type": "aux", "tape": ..., "sensex": ...}``) carries the OI
     tape (same shape as ``GET /api/reports/nifty/tape``) and the live
     Sensex block: once on connect, then on change (plus a resend ≥ every
@@ -37,12 +43,13 @@ import threading
 import time
 from typing import Optional
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
 import config
 from api.reports_api._time import now_iso as _ist_now_iso, today_str as _ist_today
 from api.reports_api import nifty as nifty_report
 from api.reports_api import nifty_stream
+from api.reports_api.nifty_verdicts import resolve_report_tf
 
 logger = logging.getLogger(__name__)
 
@@ -316,6 +323,29 @@ async def _reject_bad_token(websocket: WebSocket, token: Optional[str]) -> bool:
     return False
 
 
+async def _resolve_ws_tf(websocket: WebSocket, tf: Optional[str]) -> Optional[str]:
+    """Canonical ``?tf=`` grid, or ``None`` after rejecting the socket.
+
+    Mirrors the REST 400 (``resolve_report_tf``) in the file's WS idiom: an
+    ``error`` frame, then close 1008 — the same connection-level rejection
+    as a bad token, and it happens before any upstream compute.
+    """
+    try:
+        return resolve_report_tf(tf)
+    except HTTPException as e:
+        try:
+            await websocket.send_json(
+                {"type": "error", "message": str(e.detail)[:200]}
+            )
+        except Exception:
+            pass
+        try:
+            await websocket.close(code=1008)
+        except Exception:
+            pass
+        return None
+
+
 def _build_tape_payload() -> Optional[dict]:
     """Build the aux ``tape`` object (same shape as GET /nifty/tape).
 
@@ -419,16 +449,25 @@ def _aux_signature(tape: Optional[dict], sensex: Optional[dict]) -> tuple:
 async def ws_nifty_report(
     websocket: WebSocket,
     expiry: Optional[str] = None,
+    tf: Optional[str] = None,
     token: Optional[str] = None,
 ):
     await websocket.accept()
     try:
         if await _reject_bad_token(websocket, token):
             return
+        canonical_tf = await _resolve_ws_tf(websocket, tf)
+        if canonical_tf is None:
+            return
 
         last_fetched: Optional[str] = None
         try:
-            report = await nifty_report.get_live_report(expiry)
+            # ``_apply_report_tf`` is the REST B15 projection (build_emas_block
+            # over the 1m grid): a no-op copy for 1m, resampled candles +
+            # aligned emas + ``timeframe`` echo for wider grids.
+            report = nifty_report._apply_report_tf(
+                await nifty_report.get_live_report(expiry), canonical_tf
+            )
             last_fetched = report.get("fetched_at") if isinstance(report, dict) else None
             await websocket.send_json({"type": "report", "data": report})
         except WebSocketDisconnect:
@@ -466,7 +505,9 @@ async def ws_nifty_report(
             try:
                 await asyncio.sleep(REPORT_INTERVAL_SEC)
                 try:
-                    report = await nifty_report.get_live_report(expiry)
+                    report = nifty_report._apply_report_tf(
+                        await nifty_report.get_live_report(expiry), canonical_tf
+                    )
                 except Exception as e:
                     logger.debug("nifty ws report: recompute failed: %s", e)
                     try:

@@ -65,6 +65,7 @@ from api.options_underlying import (
     _spot,
 )
 from api.rate_limit import RATE_LIMIT_DETAIL, analytics_limiter
+from options_paper.structures import ResolvedLeg, analyse_payoff, payoff_at_expiry
 
 router = APIRouter(prefix="/api/options", tags=["options"])
 log = logging.getLogger(__name__)
@@ -465,7 +466,6 @@ def _rnd_warnings(entries: list[ExpiryAnalytics]) -> list[str]:
 _MIN_DTE_YEARS = 15 / (365 * 24 * 60)
 _DEFAULT_WIDTH_PCT = 0.1
 _DEFAULT_POINTS = 241
-_SENTINEL_SPAN = 1.0
 
 
 def _norm_cdf(x: float) -> float:
@@ -501,22 +501,27 @@ def _leg_sign(leg: dict[str, Any]) -> float:
 
 
 def _leg_units(leg: dict[str, Any]) -> float:
-    return float(leg["lots"]) * float(leg["lotSize"])
+    return float(leg.get("lots", 1.0)) * float(leg.get("lotSize", 1.0))
 
 
-def _intrinsic(spot: float, strike: float, otype: str) -> float:
-    if otype == "CE":
-        return spot - strike if spot > strike else 0.0
-    return strike - spot if strike > spot else 0.0
+def _resolved_legs(norm_legs: list[dict[str, Any]]) -> list[ResolvedLeg]:
+    """Map TS-shaped basket legs onto ``ResolvedLeg`` for the shared payoff.
 
-
-def _payoff_at(spot: float, legs: list[dict[str, Any]]) -> float:
-    total = 0.0
-    for leg in legs:
-        total += _leg_sign(leg) * _leg_units(leg) * (
-            _intrinsic(spot, float(leg["strike"]), str(leg["type"]))
-            - float(leg["premium"]))
-    return total
+    side->action, type->opt, lots*lotSize->qty: the gross payoff formula is
+    identical, only the shape differs. ``qty`` stays a float so a fractional
+    lot keeps its exact units under that formula.
+    """
+    return [
+        ResolvedLeg(
+            action="BUY" if _leg_sign(leg) > 0 else "SELL",
+            opt=str(leg["type"]).strip().upper(),
+            strike=float(leg["strike"]),
+            lots=int(float(leg.get("lots", 1.0))),
+            qty=_leg_units(leg),  # type: ignore[arg-type]
+            entry_premium=float(leg["premium"]),
+        )
+        for leg in norm_legs
+    ]
 
 
 def _unique_sorted(values: list[float]) -> list[float]:
@@ -526,57 +531,6 @@ def _unique_sorted(values: list[float]) -> list[float]:
             continue
         out.append(value)
     return out
-
-
-def _push_root(roots: list[float], value: float) -> None:
-    if not (value > 0) or not math.isfinite(value):
-        return
-    tol = 1e-9 * max(1.0, abs(value))
-    if any(abs(r - value) <= tol for r in roots):
-        return
-    roots.append(value)
-
-
-def _analyse_payoff(legs: list[dict[str, Any]], spot: float) -> tuple[list[float], float, list[float]]:
-    """(breakevens, tail slope, kink nodes) — TS `analysePayoff`, probability subset."""
-    strikes: list[float] = []
-    tail_slope = 0.0
-    for leg in legs:
-        strikes.append(float(leg["strike"]))
-        if leg["type"] == "CE":
-            tail_slope += _leg_sign(leg) * _leg_units(leg)
-
-    ks = _unique_sorted(strikes)
-    last_k = ks[-1] if ks else spot
-    first_k = ks[0] if ks else spot
-    max_premium = 0.0
-    max_strike = 0.0
-    for leg in legs:
-        if math.isfinite(float(leg["premium"])):
-            max_premium = max(max_premium, abs(float(leg["premium"])))
-        if math.isfinite(float(leg["strike"])):
-            max_strike = max(max_strike, abs(float(leg["strike"])))
-    span = max(last_k - first_k, max_strike, spot, max_premium * 2, _SENTINEL_SPAN)
-    right_edge = max(last_k, spot, max_strike) + span
-
-    kinks = [0.0, *ks, right_edge]
-    pnl_at = [_payoff_at(k, legs) for k in kinks]
-    breakevens: list[float] = []
-    for i in range(1, len(kinks)):
-        lo, hi = kinks[i - 1], kinks[i]
-        f_lo, f_hi = pnl_at[i - 1], pnl_at[i]
-        if f_lo == 0 and f_hi == 0:
-            continue
-        if f_lo == 0:
-            _push_root(breakevens, lo)
-            continue
-        if f_hi == 0:
-            _push_root(breakevens, hi)
-            continue
-        if (f_lo < 0) != (f_hi < 0):
-            _push_root(breakevens, lo + ((hi - lo) * f_lo) / (f_lo - f_hi))
-    breakevens.sort()
-    return breakevens, tail_slope, kinks
 
 
 def _log_model(spot: Any, iv: Any, dte_years: Any) -> Optional[tuple[float, float, float]]:
@@ -633,7 +587,8 @@ def probability_of_profit(
     d_step = (s * (1 + density_span) - d_lo) / (_DEFAULT_POINTS - 1)
     grid = [d_lo + d_step * i for i in range(_DEFAULT_POINTS)]
 
-    breakevens, tail_slope, kink_nodes = _analyse_payoff(norm_legs, s)
+    resolved = _resolved_legs(norm_legs)
+    breakevens, tail_slope, kink_nodes = analyse_payoff(resolved, s)
     nodes = _unique_sorted([*kink_nodes, *breakevens, *grid])
 
     pop = 0.0
@@ -641,14 +596,14 @@ def probability_of_profit(
     for i, a in enumerate(nodes):
         b = math.inf if i == len(nodes) - 1 else nodes[i + 1]
         mass = _tail_prob(model, s, b) - _tail_prob(model, s, a)
-        f_a = _payoff_at(a, norm_legs)
+        f_a = payoff_at_expiry(resolved, a)
         if math.isinf(b):
             mid = a + max(a - nodes[i - 1], d_step)
         else:
             mid = (a + b) / 2
-        if _payoff_at(mid, norm_legs) > 0:
+        if payoff_at_expiry(resolved, mid) > 0:
             pop += mass
-        slope = tail_slope if math.isinf(b) else (_payoff_at(b, norm_legs) - f_a) / (b - a)
+        slope = tail_slope if math.isinf(b) else (payoff_at_expiry(resolved, b) - f_a) / (b - a)
         intercept = f_a - slope * a
         moment = _partial_first_moment(model, s, b) - _partial_first_moment(model, s, a)
         expected_pnl += slope * moment + intercept * mass
@@ -671,6 +626,7 @@ def _skew_pop_from_rnd(
     """
     if not rnd or not legs:
         return None
+    resolved = _resolved_legs(legs)
     strikes = rnd.get("strikes") or []
     density = rnd.get("density") or []
     total = 0.0
@@ -681,7 +637,7 @@ def _skew_pop_from_rnd(
         if strike is None or mass is None or mass < 0:
             continue
         total += mass
-        if _payoff_at(strike, legs) > 0:
+        if payoff_at_expiry(resolved, strike) > 0:
             pop += mass
     if not (total > 0) or not math.isfinite(total):
         return None

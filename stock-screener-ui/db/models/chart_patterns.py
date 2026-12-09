@@ -8,6 +8,7 @@ Two tables (see chart_patterns/CONTRACT.md §4):
 The job row is the durable source of truth (jobs.py mirrors live state to Redis).
 """
 import json
+import math
 import uuid
 
 from sqlalchemy import (
@@ -132,6 +133,22 @@ class PatternHit(Base):
         trendlines = payload.get("trendlines")
         pivots = payload.get("pivots")
         notes = payload.get("notes")
+        # Payload promotion for the read-time derived fields (CONTRACT §5):
+        # writers currently store none of these, so direct ``to_dict`` callers
+        # get the neutral defaults and ``chart_patterns.store`` recomputes the
+        # real values on read (they are never persisted — no new columns).
+        derived_points = payload.get("key_points")
+        derived_display = payload.get("display_status")
+
+        def _payload_number(key):
+            value = payload.get(key)
+            return (
+                float(value)
+                if isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(float(value))
+                else None
+            )
         return {
             "id": self.id,
             "uuid": self.uuid,
@@ -162,6 +179,11 @@ class PatternHit(Base):
             "trendlines": trendlines if isinstance(trendlines, list) else [],
             "notes": notes if isinstance(notes, str) else "",
             "pivots": pivots if isinstance(pivots, list) else [],
+            "key_points": derived_points if isinstance(derived_points, list) else [],
+            "trigger_upper": _payload_number("trigger_upper"),
+            "trigger_lower": _payload_number("trigger_lower"),
+            "pct_to_trigger": _payload_number("pct_to_trigger"),
+            "display_status": derived_display if isinstance(derived_display, str) else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 

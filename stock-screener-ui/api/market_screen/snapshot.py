@@ -25,6 +25,7 @@ import math
 import os
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -232,6 +233,13 @@ def _num(value: Any) -> float | None:
     if math.isnan(f) or math.isinf(f):
         return None
     return f
+
+
+def _finite_num(value: Any) -> float | None:
+    """Finite float or ``None``; booleans are flags, never numeric readings."""
+    if isinstance(value, bool):
+        return None
+    return _num(value)
 
 
 def _text(value: Any) -> str | None:
@@ -493,11 +501,13 @@ def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> 
             else None
         )
         fcf = _num(raw.get("free_cash_flow_ttm"))
-        # Ship the ratio, not two raw numbers: divide only when both operands are
-        # finite and non-zero, so a missing/zero cap never yields inf or NaN.
+        # Ship the ratio, not two raw numbers. Mirror
+        # value_scan._fcf_yield_from guards (minus its x100): valid iff
+        # fcf present and mcap > 0, so true-zero FCF ships 0.0 (not a dash)
+        # and negative FCF keeps its negative ratio.
         fcf_yield = (
             fcf / mcap
-            if fcf is not None and mcap is not None and fcf != 0 and mcap != 0
+            if fcf is not None and mcap is not None and mcap > 0
             else None
         )
         # Percentile inputs, parsed once and reused by the row below.
@@ -551,9 +561,26 @@ def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> 
             if is_etf and non_equity_tier is not None
             else tier_by_index.get(index, spec.cap_tiers.fallback)
         )
+        sma20 = _num(raw.get("SMA20"))
+        sma50 = _num(raw.get("SMA50"))
+        sma200 = _num(raw.get("SMA200"))
+        above_sma20 = (
+            close > sma20 if close is not None and sma20 is not None else None
+        )
+        above_sma50 = (
+            close > sma50 if close is not None and sma50 is not None else None
+        )
+        above_sma200 = (
+            close > sma200 if close is not None and sma200 is not None else None
+        )
+        sma_count = sum(
+            1 for flag in (above_sma20, above_sma50, above_sma200) if flag is True
+        )
+        raw_logoid = raw.get("logoid")
+        logoid = _text(raw_logoid) if isinstance(raw_logoid, str) else None
         row = {
             "symbol": symbol,
-            "logoid": raw.get("logoid"),
+            "logoid": logoid,
             "name": _text(raw.get("description")),
             "sector": _text(raw.get("sector")),
             "exchange": _text(raw.get("exchange")),
@@ -568,9 +595,13 @@ def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> 
             "cap_tier": cap_tier,
             "rsi": _num(raw.get("RSI")),
             "adx": _num(raw.get("ADX")),
-            "sma20": _num(raw.get("SMA20")),
-            "sma50": _num(raw.get("SMA50")),
-            "sma200": _num(raw.get("SMA200")),
+            "sma20": sma20,
+            "sma50": sma50,
+            "sma200": sma200,
+            "above_sma20": above_sma20,
+            "above_sma50": above_sma50,
+            "above_sma200": above_sma200,
+            "sma_count": sma_count,
             "perf_w": _num(raw.get("Perf.W")),
             "perf_1m": _num(raw.get("Perf.1M")),
             **{key: _num(raw.get(tv)) for key, tv in EXTRA_FIELDS.items()},
@@ -619,6 +650,711 @@ def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> 
     return shaped
 
 
+# --------------------------------------------------------------------------- #
+# Snapshot filters (applied after _shape_rows, so pct ranks stay pre-gate)
+# --------------------------------------------------------------------------- #
+#
+# Semantics replicate the frontend marketFilters.ts filterOnlyMarketRows:
+# a bounded gate fails closed on a missing/non-finite row value; a percentile
+# gate is skipped only when the shipped ``pct_avail_<metric>`` is explicitly
+# False (metric unavailable for the bucket); SMA gates are strict ``>``;
+# cap-tier matching lowercases both sides. Shipped pct metric names mirror
+# api.value_scan.scoring._DIST_METRICS: pe, ps, pb, roe, fcf_yield, rev_yoy,
+# eps_yoy, de, off_52w_high (fields ``pct_<metric>`` / ``pct_avail_<metric>``).
+
+
+def parse_csv_param(value: str | None) -> tuple[str, ...]:
+    """Split a comma-separated query value, stripping and dropping empties."""
+    if not value:
+        return ()
+    return tuple(part.strip() for part in value.split(",") if part.strip())
+
+
+@dataclass(frozen=True)
+class SnapshotFilters:
+    """Optional GET /api/market/snapshot filters (all unset = no filtering)."""
+
+    price_min: float | None = None
+    price_max: float | None = None
+    change_min: float | None = None
+    change_max: float | None = None
+    #: Universe-native cap: INR crore (India) / USD billions (US).
+    mcap_min: float | None = None
+    mcap_max: float | None = None
+    rsi_min: float | None = None
+    rsi_max: float | None = None
+    relvol_min: float | None = None
+    relvol_max: float | None = None
+    gap_min: float | None = None
+    gap_max: float | None = None
+    range_vs_atr_min: float | None = None
+    volume_min: float | None = None
+    value_traded_min: float | None = None
+    pe_max: float | None = None
+    ps_max: float | None = None
+    pb_max: float | None = None
+    roe_min: float | None = None
+    div_yield_min: float | None = None
+    #: Compared directly to the shipped ``fcf_yield`` ratio (fcf / mcap).
+    fcf_yield_min: float | None = None
+    debt_to_equity_max: float | None = None
+    rev_yoy_min: float | None = None
+    eps_yoy_min: float | None = None
+    to52w_high_min: float | None = None
+    to52w_high_max: float | None = None
+    from52w_low_min: float | None = None
+    from52w_low_max: float | None = None
+    pe_pct_max: float | None = None
+    ps_pct_max: float | None = None
+    pb_pct_max: float | None = None
+    roe_pct_min: float | None = None
+    de_pct_max: float | None = None
+    fcf_yield_pct_min: float | None = None
+    rev_yoy_pct_min: float | None = None
+    eps_yoy_pct_min: float | None = None
+    off_52w_high_pct_min: float | None = None
+    above_sma20: bool = False
+    above_sma50: bool = False
+    above_sma200: bool = False
+    fno_only: bool = False
+    sectors: tuple[str, ...] = ()
+    cap_tiers: tuple[str, ...] = ()
+    q: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "sectors",
+            tuple(sorted({s.strip() for s in self.sectors if str(s).strip()})),
+        )
+        object.__setattr__(
+            self,
+            "cap_tiers",
+            tuple(
+                sorted(
+                    {
+                        str(t).strip().lower()
+                        for t in self.cap_tiers
+                        if str(t).strip()
+                    }
+                )
+            ),
+        )
+        if isinstance(self.q, str):
+            object.__setattr__(self, "q", self.q.strip() or None)
+
+    def is_active(self) -> bool:
+        numeric = (
+            self.price_min, self.price_max, self.change_min, self.change_max,
+            self.mcap_min, self.mcap_max, self.rsi_min, self.rsi_max,
+            self.relvol_min, self.relvol_max, self.gap_min, self.gap_max,
+            self.range_vs_atr_min, self.volume_min, self.value_traded_min,
+            self.pe_max, self.ps_max, self.pb_max, self.roe_min,
+            self.div_yield_min, self.fcf_yield_min, self.debt_to_equity_max,
+            self.rev_yoy_min, self.eps_yoy_min, self.to52w_high_min,
+            self.to52w_high_max, self.from52w_low_min, self.from52w_low_max,
+            self.pe_pct_max, self.ps_pct_max, self.pb_pct_max,
+            self.roe_pct_min, self.de_pct_max, self.fcf_yield_pct_min,
+            self.rev_yoy_pct_min, self.eps_yoy_pct_min,
+            self.off_52w_high_pct_min,
+        )
+        return (
+            any(_finite_num(bound) is not None for bound in numeric)
+            or self.above_sma20
+            or self.above_sma50
+            or self.above_sma200
+            or self.fno_only
+            or bool(self.sectors)
+            or bool(self.cap_tiers)
+            or bool(self.q)
+        )
+
+
+def _native_mcap(row: dict[str, Any]) -> float | None:
+    """Universe-native cap: INR crore for India rows, USD billions for US."""
+    if row.get("currency") == "USD":
+        return _finite_num(row.get("marketCapUsdB"))
+    value = _finite_num(row.get("market_cap_cr"))
+    if value is not None:
+        return value
+    return _finite_num(row.get("marketCapUsdB"))
+
+
+def _treemap_mcap(row: dict[str, Any]) -> float | None:
+    """Cap in FE treemap units (marketTreemap.toTreemapRow): native cap × scale.
+
+    FE multiplies marketCapOf (INR Cr / USD B) by ``mcapScale`` (INR 1e7,
+    USD 1e9), so colour domains must use the scaled INR/USD values, never
+    the native Cr/B figures the filters compare against.
+    """
+    usd_b = _finite_num(row.get("marketCapUsdB"))
+    if row.get("currency") == "USD":
+        return usd_b * 1e9 if usd_b is not None else None
+    cr = _finite_num(row.get("market_cap_cr"))
+    if cr is not None:
+        return cr * 1e7
+    return usd_b * 1e9 if usd_b is not None else None
+
+
+def _in_range(value: Any, lo: Any, hi: Any) -> bool:
+    lo_f = _finite_num(lo)
+    hi_f = _finite_num(hi)
+    if lo_f is None and hi_f is None:
+        return True
+    value_f = _finite_num(value)
+    if value_f is None:
+        return False
+    if lo_f is not None and value_f < lo_f:
+        return False
+    if hi_f is not None and value_f > hi_f:
+        return False
+    return True
+
+
+def _pct_gate_passes(
+    row: dict[str, Any], metric: str, bound: Any, direction: str
+) -> bool:
+    bound_f = _finite_num(bound)
+    if bound_f is None:
+        return True
+    if row.get(f"pct_avail_{metric}") is False:
+        return True
+    value_f = _finite_num(row.get(f"pct_{metric}"))
+    if value_f is None:
+        return False
+    return value_f <= bound_f if direction == "max" else value_f >= bound_f
+
+
+def _row_above_sma(row: dict[str, Any], flag_field: str, sma_field: str) -> bool:
+    flag = row.get(flag_field)
+    if isinstance(flag, bool):
+        return flag
+    close = _finite_num(row.get("close"))
+    sma = _finite_num(row.get(sma_field))
+    return close is not None and sma is not None and close > sma
+
+
+def apply_snapshot_filters(
+    rows: list[dict[str, Any]], filters: SnapshotFilters | None
+) -> list[dict[str, Any]]:
+    """Filter shaped rows; inactive filters return the rows untouched."""
+    if filters is None or not filters.is_active():
+        return list(rows)
+    needle = filters.q.strip().lower() if filters.q else ""
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if needle:
+            haystack = (
+                f"{row.get('symbol') or ''} {row.get('name') or ''} "
+                f"{row.get('sector') or ''}"
+            ).lower()
+            if needle not in haystack:
+                continue
+        if filters.cap_tiers and (
+            str(row.get("cap_tier") or "").lower() not in filters.cap_tiers
+        ):
+            continue
+        if not _in_range(row.get("close"), filters.price_min, filters.price_max):
+            continue
+        if not _in_range(row.get("change"), filters.change_min, filters.change_max):
+            continue
+        if not _in_range(_native_mcap(row), filters.mcap_min, filters.mcap_max):
+            continue
+        if not _in_range(row.get("rsi"), filters.rsi_min, filters.rsi_max):
+            continue
+        if not _in_range(
+            row.get("relative_volume"), filters.relvol_min, filters.relvol_max
+        ):
+            continue
+        if not _in_range(row.get("gap"), filters.gap_min, filters.gap_max):
+            continue
+        if not _in_range(row.get("range_vs_atr"), filters.range_vs_atr_min, None):
+            continue
+        if not _in_range(row.get("to_52w_high_pct"),
+                         filters.to52w_high_min, filters.to52w_high_max):
+            continue
+        if not _in_range(row.get("from_52w_low_pct"),
+                         filters.from52w_low_min, filters.from52w_low_max):
+            continue
+        if not _in_range(row.get("volume"), filters.volume_min, None):
+            continue
+        if not _in_range(row.get("value_traded"), filters.value_traded_min, None):
+            continue
+        if not _in_range(row.get("pe_ratio"), None, filters.pe_max):
+            continue
+        if not _in_range(row.get("ps_ratio"), None, filters.ps_max):
+            continue
+        if not _in_range(row.get("pb_ratio"), None, filters.pb_max):
+            continue
+        if not _in_range(row.get("roe"), filters.roe_min, None):
+            continue
+        if not _in_range(row.get("dividend_yield"), filters.div_yield_min, None):
+            continue
+        if not _in_range(row.get("fcf_yield"), filters.fcf_yield_min, None):
+            continue
+        if not _in_range(
+            row.get("debt_to_equity"), None, filters.debt_to_equity_max
+        ):
+            continue
+        if not _in_range(row.get("rev_yoy"), filters.rev_yoy_min, None):
+            continue
+        if not _in_range(row.get("eps_yoy"), filters.eps_yoy_min, None):
+            continue
+        if not _pct_gate_passes(row, "pe", filters.pe_pct_max, "max"):
+            continue
+        if not _pct_gate_passes(row, "ps", filters.ps_pct_max, "max"):
+            continue
+        if not _pct_gate_passes(row, "pb", filters.pb_pct_max, "max"):
+            continue
+        if not _pct_gate_passes(row, "roe", filters.roe_pct_min, "min"):
+            continue
+        if not _pct_gate_passes(row, "de", filters.de_pct_max, "max"):
+            continue
+        if not _pct_gate_passes(row, "fcf_yield", filters.fcf_yield_pct_min, "min"):
+            continue
+        if not _pct_gate_passes(row, "rev_yoy", filters.rev_yoy_pct_min, "min"):
+            continue
+        if not _pct_gate_passes(row, "eps_yoy", filters.eps_yoy_pct_min, "min"):
+            continue
+        if not _pct_gate_passes(
+            row, "off_52w_high", filters.off_52w_high_pct_min, "min"
+        ):
+            continue
+        if filters.above_sma20 and not _row_above_sma(
+            row, "above_sma20", "sma20"
+        ):
+            continue
+        if filters.above_sma50 and not _row_above_sma(
+            row, "above_sma50", "sma50"
+        ):
+            continue
+        if filters.above_sma200 and not _row_above_sma(
+            row, "above_sma200", "sma200"
+        ):
+            continue
+        if filters.fno_only and row.get("fno") is not True:
+            continue
+        if filters.sectors and (row.get("sector") or "") not in filters.sectors:
+            continue
+        out.append(row)
+    return out
+
+
+def snapshot_facets(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pre-filter facets: distinct sectors and cap-tier counts over ``rows``."""
+    row_list = list(rows or [])
+    sectors: set[str] = set()
+    counts: dict[str, int] = {}
+    for row in row_list:
+        if not isinstance(row, dict):
+            continue
+        sector = row.get("sector")
+        if isinstance(sector, str) and sector.strip():
+            sectors.add(sector)
+        tier = str(row.get("cap_tier") or "").lower()
+        if tier:
+            counts[tier] = counts.get(tier, 0) + 1
+    return {
+        "total_before_filter": len(row_list),
+        "sectors": sorted(sectors),
+        "cap_tier_counts": {key: counts[key] for key in sorted(counts)},
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Aggregates over the PRE-GATE frame (computed once in _compute_once)
+# --------------------------------------------------------------------------- #
+#
+# Universe-level semantics change (documented): aggregates describe the whole
+# pre-gate scan frame, NOT the filtered/limited response rows, so a filtered
+# request still reports market-wide colour domains / breadth. The algorithms
+# replicate the frontend: robustColorBounds/marketColorDomain
+# (marketTreemap.ts), computeSectorPeriods/sectorPeriodExtent
+# (SectorPeriodView.tsx), aggregateSectorFlow (MarketFlowView.tsx),
+# computeSectorBreadth (Sector52BreadthView.tsx) and computeMarketBreadth
+# (marketBreadth.ts).
+
+_ROBUST_MAD_SCALE = 1.4826
+_ROBUST_IQR_SCALE = 1.349
+_ROBUST_OUTLIER_SIGMAS = 4
+_BREADTH_MIN_COVERAGE = 0.80
+_SECTOR_PERIOD_EXTENT_FLOOR = 0.5
+_UNCLASSIFIED_SECTOR = "Unclassified"
+
+#: (treemap metric, shaped-row field or None for native cap, signed?)
+_TREEMAP_COLOR_METRICS: tuple[tuple[str, str | None, bool], ...] = (
+    ("change_pct", "change", True),
+    ("relative_volume", "relative_volume", False),
+    ("rsi", "rsi", False),
+    ("pos_52w", "pos_52w", False),
+    ("market_cap", None, False),
+    ("adx", "adx", False),
+    ("perf_w", "perf_w", True),
+    ("perf_1m", "perf_1m", True),
+    ("pe_ratio", "pe_ratio", False),
+    ("pb_ratio", "pb_ratio", False),
+    ("roe", "roe", False),
+    ("dividend_yield", "dividend_yield", False),
+)
+
+
+def _percentile_sorted(sorted_values: list[float], p: float) -> float:
+    if not sorted_values:
+        return math.nan
+    if len(sorted_values) == 1:
+        return sorted_values[0]
+    at = (p / 100) * (len(sorted_values) - 1)
+    lo = math.floor(at)
+    hi = math.ceil(at)
+    if lo == hi:
+        return sorted_values[lo]
+    return sorted_values[lo] + (at - lo) * (sorted_values[hi] - sorted_values[lo])
+
+
+def _robust_color_bounds(values: list[float], signed: bool) -> tuple[float, float]:
+    finite = [v for v in values if isinstance(v, float) and math.isfinite(v)]
+    if not finite:
+        return (-math.inf, math.inf)
+    sorted_values = sorted(finite)
+    center = _percentile_sorted(sorted_values, 50)
+    deviations = sorted(abs(v - center) for v in sorted_values)
+    spread = _ROBUST_MAD_SCALE * _percentile_sorted(deviations, 50)
+    if not spread > 0:
+        spread = (
+            _percentile_sorted(sorted_values, 75)
+            - _percentile_sorted(sorted_values, 25)
+        ) / _ROBUST_IQR_SCALE
+    if not spread > 0:
+        spread = (sorted_values[-1] - sorted_values[0]) / (2 * _ROBUST_OUTLIER_SIGMAS)
+    if not spread > 0:
+        return (-math.inf, math.inf)
+    half = _ROBUST_OUTLIER_SIGMAS * spread
+    if signed:
+        extent = max(abs(center - half), abs(center + half), 0.01)
+        return (-extent, extent)
+    return (center - half, center + half)
+
+
+def _color_domain(values: list[float], signed: bool) -> dict[str, Any]:
+    finite = [v for v in values if isinstance(v, float) and math.isfinite(v)]
+    if not finite:
+        return {"min": 0.0, "max": 1.0, "clamped_low": False, "clamped_high": False}
+    raw_min = min(finite)
+    raw_max = max(finite)
+    bounds_low, bounds_high = _robust_color_bounds(finite, signed)
+    if signed:
+        raw_extent = max(abs(raw_min), abs(raw_max), 0.01)
+        extent = min(raw_extent, bounds_high)
+        domain_min = max(raw_min, -extent)
+        domain_max = min(raw_max, extent)
+        if domain_min == domain_max:
+            pad = max(abs(domain_min) * 0.05, 0.01)
+            domain_min -= pad
+            domain_max += pad
+        return {
+            "min": domain_min,
+            "max": domain_max,
+            "clamped_low": domain_min > raw_min,
+            "clamped_high": domain_max < raw_max,
+        }
+    domain_min = max(raw_min, bounds_low)
+    domain_max = max(domain_min, min(raw_max, bounds_high))
+    if domain_min == domain_max:
+        pad = max(abs(domain_min) * 0.05, 0.01)
+        domain_min -= pad
+        domain_max += pad
+    return {
+        "min": domain_min,
+        "max": domain_max,
+        "clamped_low": domain_min > raw_min,
+        "clamped_high": domain_max < raw_max,
+    }
+
+
+def _median_of(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2 == 0:
+        return (ordered[mid - 1] + ordered[mid]) / 2
+    return ordered[mid]
+
+
+def _median_field(rows: list[dict[str, Any]], field: str) -> float | None:
+    return _median_of(
+        [v for row in rows if (v := _finite_num(row.get(field))) is not None]
+    )
+
+
+def _round4(value: float) -> float:
+    # JS Math.round semantics (half toward +infinity), -0 normalized to 0.
+    rounded = math.floor(value * 10_000 + 0.5) / 10_000
+    return 0.0 if rounded == 0 else rounded
+
+
+def _rows_by_sector(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        sector = row.get("sector")
+        sector = sector.strip() if isinstance(sector, str) else ""
+        if not sector:
+            continue
+        groups.setdefault(sector, []).append(row)
+    return groups
+
+
+def _sector_period(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    result: list[dict[str, Any]] = []
+    for sector, group in _rows_by_sector(rows).items():
+        cells = []
+        for period, field in (("1D", "change"), ("1W", "perf_w"), ("1M", "perf_1m")):
+            values = [
+                v for row in group if (v := _finite_num(row.get(field))) is not None
+            ]
+            cells.append(
+                {"period": period, "median": _median_of(values), "n": len(values)}
+            )
+        result.append({"sector": sector, "n": len(group), "cells": cells})
+
+    def day_key(item: dict[str, Any]) -> tuple[bool, float, str]:
+        median = item["cells"][0]["median"]
+        return (median is None, -(median or 0.0), item["sector"])
+
+    result.sort(key=day_key)
+    extent = _SECTOR_PERIOD_EXTENT_FLOOR
+    for item in result:
+        for cell in item["cells"]:
+            if cell["median"] is not None:
+                extent = max(extent, abs(cell["median"]))
+    return {"extent": extent, "rows": result}
+
+
+def _sector_flow(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if _finite_num(row.get("change")) is None:
+            continue
+        sector = row.get("sector")
+        sector = sector.strip() if isinstance(sector, str) else ""
+        groups.setdefault(sector or _UNCLASSIFIED_SECTOR, []).append(row)
+
+    result: list[dict[str, Any]] = []
+    for sector, members in groups.items():
+        turnover = 0.0
+        signed_turnover = 0.0
+        missing_turnover = 0
+        advances = 0
+        declines = 0
+        for row in members:
+            change = _finite_num(row.get("change")) or 0.0
+            traded = _finite_num(row.get("value_traded"))
+            if traded is None:
+                volume = _finite_num(row.get("volume"))
+                close = _finite_num(row.get("close"))
+                if volume is not None and close is not None:
+                    traded = volume * close
+            if traded is not None and math.isfinite(traded):
+                turnover += traded
+                signed_turnover += traded * (
+                    1.0 if change > 0 else -1.0 if change < 0 else 0.0
+                )
+            else:
+                missing_turnover += 1
+            if change > 0:
+                advances += 1
+            elif change < 0:
+                declines += 1
+        result.append(
+            {
+                "sector": sector,
+                "members": len(members),
+                "turnover": turnover,
+                "signed_turnover": signed_turnover,
+                # FE sectorFlowFromAggregates reads median_change only.
+                "median_change": _median_field(members, "change"),
+                "advances": advances,
+                "declines": declines,
+                "missing_turnover": missing_turnover,
+            }
+        )
+    result.sort(key=lambda item: (-item["turnover"], item["sector"]))
+    return result
+
+
+def _sector_52w(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    for sector, group in _rows_by_sector(rows).items():
+        cohort = [
+            row for row in group if _finite_num(row.get("to_52w_high_pct")) is not None
+        ]
+        if not cohort:
+            continue
+        n = len(cohort)
+        near_high = sum(
+            1
+            for row in cohort
+            if (_finite_num(row.get("to_52w_high_pct")) or 0.0) >= -5
+        )
+        near_low = sum(
+            1
+            for row in cohort
+            if (v := _finite_num(row.get("from_52w_low_pct"))) is not None and v <= 10
+        )
+        result.append(
+            {
+                "sector": sector,
+                "n": n,
+                "near_high_pct": (near_high / n) * 100,
+                "near_low_pct": (near_low / n) * 100,
+                "median_change": _median_field(group, "change"),
+            }
+        )
+    result.sort(key=lambda item: (-item["near_high_pct"], item["sector"]))
+    return result
+
+
+def _coverage(covered: int, total: int) -> dict[str, Any]:
+    ratio = covered / total if total > 0 else 0.0
+    return {
+        "covered": covered,
+        "total": total,
+        "ratio": ratio,
+        "reliable": total > 0 and ratio >= _BREADTH_MIN_COVERAGE,
+    }
+
+
+def _breadth(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    snapshot = list(rows or [])
+    eligible = [
+        row
+        for row in snapshot
+        if isinstance(row, dict) and not row.get("etf")
+    ]
+    total = len(eligible)
+    change_coverages = _coverage(
+        sum(1 for row in eligible if _finite_num(row.get("change")) is not None), total
+    )
+    advances = 0
+    declines = 0
+    changes: list[float] = []
+    high52_covered = 0
+    low52_covered = 0
+    new_highs = 0
+    new_lows = 0
+    volume_covered = 0
+    up_volume_count = 0
+    down_volume_count = 0
+    for row in eligible:
+        change = _finite_num(row.get("change"))
+        if change is not None:
+            changes.append(change)
+            if change > 0:
+                advances += 1
+            elif change < 0:
+                declines += 1
+        high52 = _finite_num(row.get("high_52w"))
+        low52 = _finite_num(row.get("low_52w"))
+        close = _finite_num(row.get("close"))
+        inverted = high52 is not None and low52 is not None and high52 <= low52
+        raw_high = (
+            not inverted and close is not None and high52 is not None and high52 > 0
+        )
+        raw_low = (
+            not inverted and close is not None and low52 is not None and low52 > 0
+        )
+        to_high = _finite_num(row.get("to_52w_high_pct"))
+        from_low = _finite_num(row.get("from_52w_low_pct"))
+        if raw_high or to_high is not None:
+            high52_covered += 1
+            if (raw_high and close >= high52) or (to_high is not None and to_high >= 0):
+                new_highs += 1
+        if raw_low or from_low is not None:
+            low52_covered += 1
+            if (raw_low and close <= low52) or (
+                from_low is not None and from_low <= 0
+            ):
+                new_lows += 1
+        volume = _finite_num(row.get("volume"))
+        avg_volume = _finite_num(row.get("avg_volume"))
+        if volume is not None and avg_volume is not None:
+            volume_covered += 1
+            if change is not None and volume >= avg_volume:
+                if change > 0:
+                    up_volume_count += 1
+                elif change < 0:
+                    down_volume_count += 1
+    high52_coverage = _coverage(high52_covered, total)
+    low52_coverage = _coverage(low52_covered, total)
+    volume_coverage = _coverage(volume_covered, total)
+    change_reliable = change_coverages["reliable"]
+    return {
+        "total": total,
+        "loaded_rows": len(snapshot),
+        "etfs_excluded": len(snapshot) - total,
+        "advances": 0 if total == 0 else advances if change_reliable else None,
+        "declines": 0 if total == 0 else declines if change_reliable else None,
+        "unchanged": (
+            0
+            if total == 0
+            else total - advances - declines
+            if change_reliable
+            else None
+        ),
+        "change_coverage": change_coverages,
+        "new_highs": new_highs if high52_coverage["reliable"] else None,
+        "new_lows": new_lows if low52_coverage["reliable"] else None,
+        "high52_coverage": high52_coverage,
+        "low52_coverage": low52_coverage,
+        "avg_change": (
+            _round4(sum(changes) / len(changes)) if change_reliable else None
+        ),
+        "median_change": _round4(_median_of(changes)) if change_reliable else None,
+        "up_volume_count": (
+            up_volume_count if volume_coverage["reliable"] else None
+        ),
+        "down_volume_count": (
+            down_volume_count if volume_coverage["reliable"] else None
+        ),
+        "volume_coverage": volume_coverage,
+    }
+
+
+def compute_aggregates(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Universe aggregates over the pre-gate shaped frame (see section note)."""
+    row_list = [row for row in (rows or []) if isinstance(row, dict)]
+    color_domains: dict[str, Any] = {}
+    for metric, field, signed in _TREEMAP_COLOR_METRICS:
+        if field is None:  # market_cap: FE treemap units (INR / USD, scaled)
+            values = [
+                v for row in row_list if (v := _treemap_mcap(row)) is not None
+            ]
+        else:
+            values = [
+                v
+                for row in row_list
+                if (v := _finite_num(row.get(field))) is not None
+            ]
+        color_domains[metric] = _color_domain(values, signed)
+    return {
+        "color_domains": color_domains,
+        "sector_period": _sector_period(row_list),
+        "sector_flow": _sector_flow(row_list),
+        "sector_52w": _sector_52w(row_list),
+        "breadth": _breadth(row_list),
+    }
+
+
+#: Discoverable alias; ``compute_aggregates`` is the canonical name.
+compute_snapshot_aggregates = compute_aggregates
+
+
 def filter_rows_by_symbols(
     rows: list[dict[str, Any]], symbols: list[str]
 ) -> list[dict[str, Any]]:
@@ -655,15 +1391,19 @@ def select_rows(
 def _compute_once(universe: str, limit: int):
     """One TV scan + shape (+ cookie self-heal). Never falls back to cache.
 
-    Returns ``(rows, update_mode, as_of, stored_at)`` with shaped rows, and
-    persists the payload as the disk-stale snapshot (best-effort).
+    Returns ``(rows, update_mode, as_of, stored_at, aggregates)`` with shaped
+    rows and aggregates computed over the pre-gate frame, and persists the
+    payload as the disk-stale snapshot (best-effort).
     """
     df, update_mode = _fetch_frame_with_heal(universe, limit)
     rows = _shape_rows(df.to_dict("records"), universe=universe)
+    aggregates = compute_aggregates(rows)
     stored_at = time.time()
     as_of = datetime.now(IST).isoformat()
-    _save_stale_snapshot(universe, limit, stored_at, as_of, update_mode, rows)
-    return rows, update_mode, as_of, stored_at
+    _save_stale_snapshot(
+        universe, limit, stored_at, as_of, update_mode, rows, aggregates=aggregates
+    )
+    return rows, update_mode, as_of, stored_at, aggregates
 
 
 # --------------------------------------------------------------------------- #
@@ -695,7 +1435,9 @@ def _json_safe(value: Any) -> Any:
         return None
 
 
-def _save_stale_snapshot(universe, limit, stored_at, as_of, update_mode, rows) -> None:
+def _save_stale_snapshot(
+    universe, limit, stored_at, as_of, update_mode, rows, aggregates=None
+) -> None:
     """Persist the last shaped payload to disk (best-effort, never raises)."""
     try:
         _STALE_DIR.mkdir(parents=True, exist_ok=True)
@@ -705,6 +1447,8 @@ def _save_stale_snapshot(universe, limit, stored_at, as_of, update_mode, rows) -
             "update_mode": _json_safe(update_mode),
             "rows": [_json_safe(row) for row in rows],
         }
+        if aggregates is not None:
+            payload["aggregates"] = _json_safe(aggregates)
         tmp = _stale_path(universe, limit).with_suffix(".json.tmp")
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, allow_nan=False)
@@ -762,6 +1506,7 @@ def _claim_slot(key: tuple[str, int]) -> tuple[dict[str, Any], bool]:
             "event": threading.Event(),
             "stored_at": None, "as_of": None,
             "update_mode": None, "rows": None, "exc": None,
+            "aggregates": None,
         }
         _inflight[key] = inf
         return inf, True
@@ -787,17 +1532,21 @@ def _run_singleflight(key: tuple[str, int], universe: str, limit: int) -> dict[s
         return inf
     # We are the winner: compute once, publish to cache + inflight.
     try:
-        rows, update_mode, as_of, stored_at = _compute_once(universe, limit)
+        rows, update_mode, as_of, stored_at, aggregates = _compute_once(universe, limit)
         entry = {
             "stored_at": stored_at,
             "expires_at": stored_at + _ttl_seconds(universe),
             "as_of": as_of,
             "update_mode": update_mode,
             "rows": rows,
+            "aggregates": aggregates,
         }
         with _cache_lock:
             _cache[key] = entry
-        inf.update(stored_at=stored_at, as_of=as_of, update_mode=update_mode, rows=rows)
+        inf.update(
+            stored_at=stored_at, as_of=as_of, update_mode=update_mode,
+            rows=rows, aggregates=aggregates,
+        )
     except Exception as exc:  # waiters surface the upstream failure
         inf["exc"] = exc
         raise
@@ -818,22 +1567,29 @@ def _maybe_start_background_refresh(key: tuple[str, int], universe: str, limit: 
             "event": threading.Event(),
             "stored_at": None, "as_of": None,
             "update_mode": None, "rows": None, "exc": None,
+            "aggregates": None,
         }
         _inflight[key] = inf
 
     def _refresh() -> None:
         try:
-            rows, update_mode, as_of, stored_at = _compute_once(universe, limit)
+            rows, update_mode, as_of, stored_at, aggregates = _compute_once(
+                universe, limit
+            )
             entry = {
                 "stored_at": stored_at,
                 "expires_at": stored_at + _ttl_seconds(universe),
                 "as_of": as_of,
                 "update_mode": update_mode,
                 "rows": rows,
+                "aggregates": aggregates,
             }
             with _cache_lock:
                 _cache[key] = entry
-            inf.update(stored_at=stored_at, as_of=as_of, update_mode=update_mode, rows=rows)
+            inf.update(
+                stored_at=stored_at, as_of=as_of, update_mode=update_mode,
+                rows=rows, aggregates=aggregates,
+            )
         except Exception as exc:
             log.warning("background snapshot refresh failed for %s/%s: %s", universe, limit, exc)
             inf["exc"] = exc
@@ -855,25 +1611,55 @@ def _maybe_start_background_refresh(key: tuple[str, int], universe: str, limit: 
 
 
 def _envelope(
-    entry: dict[str, Any], universe: str, *, limit: int, cached: bool, stale: bool
+    entry: dict[str, Any],
+    universe: str,
+    *,
+    limit: int,
+    cached: bool,
+    stale: bool,
+    filters: SnapshotFilters | None = None,
 ) -> dict[str, Any]:
     """Build the response envelope from a cached/stale entry.
 
     ``entry["rows"]`` holds the whole scan window; slice to the requested cap
     here so a single cached frame serves every ``limit`` of a universe without
     a separate scan. Slicing a list yields a new list -- the cache is untouched.
+
+    Facets (``total_before_filter``/``sectors``/``cap_tier_counts``) and
+    ``aggregates`` describe the pre-filter scan-window frame. With active
+    snapshot filters, ``total`` is the filtered count before the cap (the
+    symbols-filter convention); without them it stays the returned count.
+    Legacy entries without stored aggregates get them computed once here
+    and stored back so later polls reuse them.
     """
     now = time.time()
-    rows = entry["rows"][:limit]
+    all_rows = entry.get("rows") or []
+    facets = snapshot_facets(all_rows)
+    filtered = apply_snapshot_filters(all_rows, filters)
+    rows = filtered[:limit]
+    total = len(filtered) if filters is not None and filters.is_active() else len(rows)
+    aggregates = entry.get("aggregates")
+    if aggregates is None:
+        aggregates = compute_aggregates(
+            [row for row in all_rows if isinstance(row, dict)]
+        )
+        try:
+            entry["aggregates"] = aggregates
+        except Exception:
+            pass
     return {
         "as_of": entry["as_of"],
         "universe": universe,
-        "total": len(rows),
+        "total": total,
         "update_mode": entry["update_mode"],
         "rows": rows,
         "cached": cached,
         "stale": stale,
         "age_sec": round(max(0.0, now - entry["stored_at"]), 3),
+        "total_before_filter": facets["total_before_filter"],
+        "sectors": facets["sectors"],
+        "cap_tier_counts": facets["cap_tier_counts"],
+        "aggregates": aggregates,
     }
 
 
@@ -887,7 +1673,10 @@ def _log(t0: float, universe: str, limit: int, rows: int, *, cache: str, stale: 
 
 
 def build_snapshot(
-    universe: str = "all_equity", limit: int = MAX_LIMIT, force: bool = False
+    universe: str = "all_equity",
+    limit: int = MAX_LIMIT,
+    force: bool = False,
+    filters: SnapshotFilters | None = None,
 ) -> dict[str, Any]:
     """Assemble the full snapshot response for one universe.
 
@@ -897,7 +1686,8 @@ def build_snapshot(
     shows a frame that is already past its TTL. ``force`` also scans. A cold miss
     follows the same split -- disk-stale serve when closed, a blocking scan when
     live. On upstream failure both paths fall back to whatever memory/disk frame
-    exists.
+    exists. Active ``filters`` are applied to the shaped pre-gate frame in
+    ``_envelope`` (pct ranks stay pre-gate) and force a full-frame scan.
     """
     t0 = time.perf_counter()
     universe = (universe or "all_equity").strip().lower()
@@ -911,7 +1701,10 @@ def build_snapshot(
     # US: every limit shares the one full hygienized frame. India: every limit
     # in a ladder rung shares that rung's scan; each request slices the frame
     # to its own cap in _envelope. This bounds scans/cache entries per universe.
-    fetch_limit = _scan_window(universe, limit)
+    # Active snapshot filters scan the full frame (like the symbols filter):
+    # filtering a rung-truncated head could never find later matches.
+    filters_active = filters is not None and filters.is_active()
+    fetch_limit = MAX_LIMIT if filters_active else _scan_window(universe, limit)
     key = (universe, fetch_limit)
     now = time.time()
     live = _universe_is_live(universe)
@@ -929,12 +1722,12 @@ def build_snapshot(
             cached = _is_fresh(entry, universe, now)
             _log(t0, universe, limit, min(len(entry["rows"]), limit),
                  cache="force_cooldown", stale=not cached)
-            return _envelope(entry, universe, limit=limit, cached=cached, stale=not cached)
+            return _envelope(entry, universe, limit=limit, cached=cached, stale=not cached, filters=filters)
 
     # 1. Warm memory hit: shaped rows returned directly, no per-row work.
     if entry is not None and not force and _is_fresh(entry, universe, now):
         _log(t0, universe, limit, min(len(entry["rows"]), limit), cache="hit", stale=False)
-        return _envelope(entry, universe, limit=limit, cached=True, stale=False)
+        return _envelope(entry, universe, limit=limit, cached=True, stale=False, filters=filters)
 
     # 2. Expired memory entry on a closed market: serve stale immediately and
     #    refresh in the background. Live markets skip this so a poll never
@@ -942,7 +1735,7 @@ def build_snapshot(
     if entry is not None and not force and not live:
         _maybe_start_background_refresh(key, universe, fetch_limit)
         _log(t0, universe, limit, min(len(entry["rows"]), limit), cache="hit", stale=True)
-        return _envelope(entry, universe, limit=limit, cached=True, stale=True)
+        return _envelope(entry, universe, limit=limit, cached=True, stale=True, filters=filters)
 
     # 3. Closed-market miss: serve the disk-stale snapshot immediately on a
     #    cold start. Live requests skip this too -- a days-old disk frame is
@@ -952,7 +1745,7 @@ def build_snapshot(
         if disk is not None:
             _maybe_start_background_refresh(key, universe, fetch_limit)
             _log(t0, universe, limit, min(len(disk["rows"]), limit), cache="miss", stale=True)
-            return _envelope(disk, universe, limit=limit, cached=False, stale=True)
+            return _envelope(disk, universe, limit=limit, cached=False, stale=True, filters=filters)
 
     # 4. Live request past the TTL, force, or no disk snapshot: singleflight TV
     #    scan (blocks this request, but N concurrent requests collapse to one).
@@ -964,11 +1757,11 @@ def build_snapshot(
             entry = _cache.get(key)
         if entry is not None:
             _log(t0, universe, limit, min(len(entry["rows"]), limit), cache="hit", stale=True)
-            return _envelope(entry, universe, limit=limit, cached=True, stale=True)
+            return _envelope(entry, universe, limit=limit, cached=True, stale=True, filters=filters)
         disk = _load_stale_snapshot(universe, fetch_limit)
         if disk is not None:
             _log(t0, universe, limit, min(len(disk["rows"]), limit), cache="miss", stale=True)
-            return _envelope(disk, universe, limit=limit, cached=False, stale=True)
+            return _envelope(disk, universe, limit=limit, cached=False, stale=True, filters=filters)
         raise
 
     # Only a successful forced scan arms the cooldown; failure paths above
@@ -982,6 +1775,7 @@ def build_snapshot(
         "as_of": result["as_of"],
         "update_mode": result["update_mode"],
         "rows": result["rows"],
+        "aggregates": result.get("aggregates"),
     }
     _log(t0, universe, limit, min(len(entry["rows"]), limit), cache="miss", stale=False)
-    return _envelope(entry, universe, limit=limit, cached=False, stale=False)
+    return _envelope(entry, universe, limit=limit, cached=False, stale=False, filters=filters)

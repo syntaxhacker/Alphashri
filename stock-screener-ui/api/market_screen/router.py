@@ -7,13 +7,21 @@ import hashlib
 import logging
 import threading
 from collections import OrderedDict
+from dataclasses import astuple
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from api.auth import get_current_user
 from .config import ALLOWED_UNIVERSES, UNIVERSES, UNSERVABLE_UNIVERSES
-from .snapshot import MAX_LIMIT, MAX_SYMBOLS, build_snapshot, select_rows
+from .snapshot import (
+    MAX_LIMIT,
+    MAX_SYMBOLS,
+    SnapshotFilters,
+    build_snapshot,
+    parse_csv_param,
+    select_rows,
+)
 from .wire import WIRE_FORMAT_COLUMNS, dumps, normalize_format, to_columnar
 
 logger = logging.getLogger(__name__)
@@ -68,14 +76,21 @@ _SNAPSHOT_CACHE_CONTROL = "private, no-cache"
 
 
 def _encoded_cache_key(
-    fmt: str, payload: dict[str, Any], symbols_key: tuple[str, ...]
+    fmt: str,
+    payload: dict[str, Any],
+    symbols_key: tuple[str, ...],
+    filters_key: tuple[Any, ...] = (),
 ) -> tuple[Any, ...]:
     """Identity of one encoded body.
 
     ``format`` keeps the two layouts apart, and ``symbols_key`` keeps filtered
     subsets apart -- two different filters of the same frame can share a length
     and their first/last rows (``[A,C,D]`` vs ``[A,B,D]``), so the requested
-    symbols are the only exact identity for them.
+    symbols are the only exact identity for them. ``filters_key`` (the
+    canonical snapshot-filter tuple) does the same for the snapshot filters.
+    Facets and aggregates ride along via ``repr`` (never ``dumps``: a cache
+    hit must stay encode-free) because they describe the pre-filter frame
+    and can differ while the returned rows coincide.
 
     ``_envelope`` slices the cached frame per request, so the ``rows`` list is a
     new object every time while its row dicts are shared with the shape cache.
@@ -95,6 +110,7 @@ def _encoded_cache_key(
     return (
         fmt,
         symbols_key,
+        filters_key,
         anchor,
         len(rows),
         payload.get("universe"),
@@ -103,21 +119,31 @@ def _encoded_cache_key(
         payload.get("total"),
         bool(payload.get("cached")),
         bool(payload.get("stale")),
+        payload.get("total_before_filter"),
+        repr(payload.get("sectors")),
+        repr(payload.get("cap_tier_counts")),
+        repr(payload.get("aggregates")),
     )
 
 
 def _strong_etag(
-    fmt: str, symbols_key: tuple[str, ...], payload: dict[str, Any]
+    fmt: str,
+    symbols_key: tuple[str, ...],
+    payload: dict[str, Any],
+    filters_key: tuple[Any, ...] = (),
 ) -> str:
     """Quoted strong validator for the snapshot *data* in ``payload``.
 
     Hashes the frame identity that determines the rows (format, symbol
-    filter, universe, ``as_of`` frame stamp, update mode, total, stale flag,
-    row count and row content) — deliberately excluding ``cached`` and
-    ``age_sec``: both are per-response metadata the client drops (see
-    ``_encoded_cache_key``), and including them would flip the tag on the
-    first cache-hit poll after every scan, defeating the 304. Computed only
-    on encode-miss and stored beside the body, so hits pay no hashing cost.
+    filter, snapshot filters, universe, ``as_of`` frame stamp, update mode,
+    total, stale flag, row count and row content) plus the pre-filter
+    facets and aggregates (``repr``, so the miss still costs exactly one
+    ``dumps`` for rows + one for the body) — deliberately excluding
+    ``cached`` and ``age_sec``: both are per-response metadata the client
+    drops (see ``_encoded_cache_key``), and including them would flip the
+    tag on the first cache-hit poll after every scan, defeating the 304.
+    Computed only on encode-miss and stored beside the body, so hits pay
+    no hashing cost.
     """
     rows = payload.get("rows") or []
     # Serialized rows (the wire encoder) rather than repr(): same determinism
@@ -125,6 +151,7 @@ def _strong_etag(
     material = b"|".join([
         fmt.encode("utf-8"),
         repr(symbols_key).encode("utf-8"),
+        repr(filters_key).encode("utf-8"),
         str(payload.get("universe")).encode("utf-8"),
         str(payload.get("as_of")).encode("utf-8"),
         str(payload.get("update_mode")).encode("utf-8"),
@@ -132,6 +159,10 @@ def _strong_etag(
         str(bool(payload.get("stale"))).encode("utf-8"),
         str(len(rows)).encode("utf-8"),
         dumps(rows),
+        str(payload.get("total_before_filter")).encode("utf-8"),
+        repr(payload.get("sectors")).encode("utf-8"),
+        repr(payload.get("cap_tier_counts")).encode("utf-8"),
+        repr(payload.get("aggregates")).encode("utf-8"),
     ])
     return f'"{hashlib.sha256(material).hexdigest()}"'
 
@@ -145,10 +176,13 @@ def _if_none_match_matches(header_value: str | None, etag: str) -> bool:
 
 
 def _encode_body(
-    payload: dict[str, Any], fmt: str, symbols_key: tuple[str, ...]
+    payload: dict[str, Any],
+    fmt: str,
+    symbols_key: tuple[str, ...],
+    filters_key: tuple[Any, ...] = (),
 ) -> tuple[bytes, str]:
     """Return ``(body, etag)``, encoding at most once per key."""
-    key = _encoded_cache_key(fmt, payload, symbols_key)
+    key = _encoded_cache_key(fmt, payload, symbols_key, filters_key)
     with _encoded_cache_lock:
         hit = _encoded_cache.get(key)
         if hit is not None:
@@ -160,7 +194,7 @@ def _encode_body(
         if fmt == WIRE_FORMAT_COLUMNS
         else dumps(payload)
     )
-    etag = _strong_etag(fmt, symbols_key, payload)
+    etag = _strong_etag(fmt, symbols_key, payload, filters_key)
 
     with _encoded_cache_lock:
         _encoded_cache[key] = (payload.get("rows") or [], body, etag)
@@ -207,6 +241,68 @@ async def market_snapshot(
         default=False,
         description="Bypass the in-process/disk cache and re-fetch from TradingView.",
     ),
+    q: str | None = Query(
+        default=None,
+        description="Case-insensitive substring over symbol + name + sector.",
+    ),
+    price_min: float | None = Query(default=None, description="Minimum close price."),
+    price_max: float | None = Query(default=None, description="Maximum close price."),
+    change_min: float | None = Query(default=None, description="Minimum day change %."),
+    change_max: float | None = Query(default=None, description="Maximum day change %."),
+    mcap_min: float | None = Query(
+        default=None,
+        description="Minimum market cap in the universe-native unit: INR crore (India) / USD billions (US).",
+    ),
+    mcap_max: float | None = Query(
+        default=None,
+        description="Maximum market cap in the universe-native unit: INR crore (India) / USD billions (US).",
+    ),
+    rsi_min: float | None = Query(default=None, description="Minimum RSI."),
+    rsi_max: float | None = Query(default=None, description="Maximum RSI."),
+    relvol_min: float | None = Query(default=None, description="Minimum relative volume."),
+    relvol_max: float | None = Query(default=None, description="Maximum relative volume."),
+    gap_min: float | None = Query(default=None, description="Minimum overnight gap %."),
+    gap_max: float | None = Query(default=None, description="Maximum overnight gap %."),
+    range_vs_atr_min: float | None = Query(default=None, description="Minimum (day high-day low)/ATR."),
+    to_52w_high_min: float | None = Query(default=None, description="Minimum signed % to 52W high."),
+    to_52w_high_max: float | None = Query(default=None, description="Maximum signed % to 52W high."),
+    from_52w_low_min: float | None = Query(default=None, description="Minimum signed % from 52W low."),
+    from_52w_low_max: float | None = Query(default=None, description="Maximum signed % from 52W low."),
+    volume_min: float | None = Query(default=None, description="Minimum volume."),
+    value_traded_min: float | None = Query(default=None, description="Minimum traded value."),
+    pe_max: float | None = Query(default=None, description="Maximum P/E ratio."),
+    ps_max: float | None = Query(default=None, description="Maximum P/S ratio."),
+    pb_max: float | None = Query(default=None, description="Maximum P/B ratio."),
+    roe_min: float | None = Query(default=None, description="Minimum ROE %."),
+    div_yield_min: float | None = Query(default=None, description="Minimum dividend yield."),
+    fcf_yield_min: float | None = Query(
+        default=None,
+        description="Minimum FCF yield in the shipped fcf_yield ratio unit (fcf/mcap).",
+    ),
+    debt_to_equity_max: float | None = Query(default=None, description="Maximum debt-to-equity."),
+    rev_yoy_min: float | None = Query(default=None, description="Minimum revenue YoY growth %."),
+    eps_yoy_min: float | None = Query(default=None, description="Minimum EPS YoY growth %."),
+    pe_pct_max: float | None = Query(default=None, description="Sector percentile gate: pct_pe <= value (0..1); skipped when pct_avail_pe is false."),
+    ps_pct_max: float | None = Query(default=None, description="Sector percentile gate: pct_ps <= value (0..1); skipped when pct_avail_ps is false."),
+    pb_pct_max: float | None = Query(default=None, description="Sector percentile gate: pct_pb <= value (0..1); skipped when pct_avail_pb is false."),
+    roe_pct_min: float | None = Query(default=None, description="Sector percentile gate: pct_roe >= value (0..1); skipped when pct_avail_roe is false."),
+    de_pct_max: float | None = Query(default=None, description="Sector percentile gate: pct_de <= value (0..1); skipped when pct_avail_de is false."),
+    fcf_yield_pct_min: float | None = Query(default=None, description="Sector percentile gate: pct_fcf_yield >= value (0..1); skipped when pct_avail_fcf_yield is false."),
+    rev_yoy_pct_min: float | None = Query(default=None, description="Sector percentile gate: pct_rev_yoy >= value (0..1); skipped when pct_avail_rev_yoy is false."),
+    eps_yoy_pct_min: float | None = Query(default=None, description="Sector percentile gate: pct_eps_yoy >= value (0..1); skipped when pct_avail_eps_yoy is false."),
+    off_52w_high_pct_min: float | None = Query(default=None, description="Sector percentile gate: pct_off_52w_high >= value (0..1); skipped when pct_avail_off_52w_high is false."),
+    above_sma20: bool = Query(default=False, description="Only rows with close > SMA20 (strict)."),
+    above_sma50: bool = Query(default=False, description="Only rows with close > SMA50 (strict)."),
+    above_sma200: bool = Query(default=False, description="Only rows with close > SMA200 (strict)."),
+    fno_only: bool = Query(default=False, description="Only F&O-segment rows."),
+    sectors: str | None = Query(
+        default=None,
+        description="Comma-separated exact sector names; empty = all sectors.",
+    ),
+    cap_tiers: str | None = Query(
+        default=None,
+        description="Comma-separated cap tiers (case-insensitive); empty = all tiers.",
+    ),
     response_format: str = Query(
         default="json",
         alias="format",
@@ -229,6 +325,13 @@ async def market_snapshot(
     case-insensitively) and ``total`` is the number of matches. The filter runs
     before ``limit`` truncates the response, so a symbol outside the first
     ``limit`` rows of the universe is still found.
+
+    Snapshot filters (all optional) are applied after shaping, so percentile
+    ranks stay pre-gate; a bounded gate fails closed on a missing value and a
+    percentile gate is skipped only when its ``pct_avail_*`` is false. The
+    envelope carries pre-filter facets (``total_before_filter``, ``sectors``,
+    ``cap_tier_counts``) and pre-gate ``aggregates``. With any snapshot filter
+    active, ``total`` is the filtered count before ``limit``.
 
     ``format`` is the wire layout, not a different dataset: both layouts encode
     the same rows (``columns`` hoists the field names once and transposes the
@@ -267,14 +370,65 @@ async def market_snapshot(
                 },
             )
 
+    snapshot_filters = SnapshotFilters(
+        price_min=price_min,
+        price_max=price_max,
+        change_min=change_min,
+        change_max=change_max,
+        mcap_min=mcap_min,
+        mcap_max=mcap_max,
+        rsi_min=rsi_min,
+        rsi_max=rsi_max,
+        relvol_min=relvol_min,
+        relvol_max=relvol_max,
+        gap_min=gap_min,
+        gap_max=gap_max,
+        range_vs_atr_min=range_vs_atr_min,
+        volume_min=volume_min,
+        value_traded_min=value_traded_min,
+        pe_max=pe_max,
+        ps_max=ps_max,
+        pb_max=pb_max,
+        roe_min=roe_min,
+        div_yield_min=div_yield_min,
+        fcf_yield_min=fcf_yield_min,
+        debt_to_equity_max=debt_to_equity_max,
+        rev_yoy_min=rev_yoy_min,
+        eps_yoy_min=eps_yoy_min,
+        to52w_high_min=to_52w_high_min,
+        to52w_high_max=to_52w_high_max,
+        from52w_low_min=from_52w_low_min,
+        from52w_low_max=from_52w_low_max,
+        pe_pct_max=pe_pct_max,
+        ps_pct_max=ps_pct_max,
+        pb_pct_max=pb_pct_max,
+        roe_pct_min=roe_pct_min,
+        de_pct_max=de_pct_max,
+        fcf_yield_pct_min=fcf_yield_pct_min,
+        rev_yoy_pct_min=rev_yoy_pct_min,
+        eps_yoy_pct_min=eps_yoy_pct_min,
+        off_52w_high_pct_min=off_52w_high_pct_min,
+        above_sma20=above_sma20,
+        above_sma50=above_sma50,
+        above_sma200=above_sma200,
+        fno_only=fno_only,
+        sectors=parse_csv_param(sectors),
+        cap_tiers=parse_csv_param(cap_tiers),
+        q=q,
+    )
+    filters_active = snapshot_filters.is_active()
+
     # A symbol filter must see the whole universe: the TV scan truncates to
     # ``limit``, so filtering a 12-row frame can never find rank 400. Build the
     # full frame (the same one the prewarm task caches) and apply the cap after
     # the filter. The cached frame is therefore keyed on MAX_LIMIT -- the cache
     # stores the full snapshot, and the filter stays a response transform.
-    frame_limit = MAX_LIMIT if wanted else limit
+    # Snapshot filters get the same full-frame treatment for the same reason.
+    frame_limit = MAX_LIMIT if (wanted or filters_active) else limit
     try:
-        result = await asyncio.to_thread(build_snapshot, universe, frame_limit, force)
+        result = await asyncio.to_thread(
+            build_snapshot, universe, frame_limit, force, snapshot_filters
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -289,9 +443,14 @@ async def market_snapshot(
     if wanted:
         rows, matched = select_rows(result["rows"], wanted, limit)
         result = {**result, "rows": rows, "total": matched}
+    elif filters_active:
+        # build_snapshot already filtered over the full frame and set total
+        # to the pre-cap matched count; apply the requested cap here.
+        result = {**result, "rows": result["rows"][:limit]}
 
     symbols_key = tuple(sorted(s.upper() for s in wanted)) if wanted else ()
-    body, etag = _encode_body(result, fmt, symbols_key)
+    filters_key = astuple(snapshot_filters) if filters_active else ()
+    body, etag = _encode_body(result, fmt, symbols_key, filters_key)
     headers = {"ETag": etag, "Cache-Control": _SNAPSHOT_CACHE_CONTROL}
     # Unchanged poll: the client already holds these exact bytes. `force`
     # always returns the full body (a manual refresh must not 304).
