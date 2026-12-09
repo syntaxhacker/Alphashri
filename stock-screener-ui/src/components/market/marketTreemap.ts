@@ -322,8 +322,16 @@ export function marketColorDomain(stocks: HeatmapStock[], metric: string): Marke
     // keeps an unclamped legend showing the true -12.9% .. +29.3% endpoints.
     const rawExtent = Math.max(Math.abs(rawMin), Math.abs(rawMax), 0.01);
     const extent = Math.min(rawExtent, bounds.high);
-    const min = Math.max(rawMin, -extent);
-    const max = Math.min(rawMax, extent);
+    let min = Math.max(rawMin, -extent);
+    let max = Math.min(rawMax, extent);
+    // Degenerate (every finite value identical): ECharts' value mapping
+    // divides by (max-min) — a zero span paints every tile black. Widen
+    // symmetrically (same 5%/0.01 floor convention as the extent above).
+    if (min === max) {
+      const pad = Math.max(Math.abs(min) * 0.05, 0.01);
+      min -= pad;
+      max += pad;
+    }
     return {
       min,
       max,
@@ -332,8 +340,15 @@ export function marketColorDomain(stocks: HeatmapStock[], metric: string): Marke
     };
   }
 
-  const min = Math.max(rawMin, bounds.low);
-  const max = Math.max(min, Math.min(rawMax, bounds.high));
+  let min = Math.max(rawMin, bounds.low);
+  let max = Math.max(min, Math.min(rawMax, bounds.high));
+  // Degenerate (every finite value identical): widen as in the signed branch
+  // above so value mapping never divides by a zero span.
+  if (min === max) {
+    const pad = Math.max(Math.abs(min) * 0.05, 0.01);
+    min -= pad;
+    max += pad;
+  }
   return {
     min,
     max,

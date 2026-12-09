@@ -579,6 +579,11 @@ function MarketTreemapCanvas(props: {
         observer = new ResizeObserver((entries) => {
           const rect = entries[entries.length - 1]?.contentRect;
           if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          // Identical-size notifications are the RO-loop signature: resize()
+          // re-layouts and can re-fire the observer, self-sustaining until the
+          // browser cuts it off — during which the canvas paint starves and
+          // tiles read black. A genuine change still falls through below.
+          if (lastRect && lastRect.width === rect.width && lastRect.height === rect.height) return;
           // ECharts follows the box immediately (rAF-coalesced resize only);
           // the size signals feeding label/logo gates update once the resize
           // settles, so a drag rebuilds the option at most once per settle
