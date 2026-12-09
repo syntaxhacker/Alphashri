@@ -5,6 +5,12 @@ secret:
   ignored-paths:
     - "stock-screener-ui/bun.lock"
     - "**/*.lock"
+    # Incident 29428630 (PR #564): Generic Password false positive on the
+    # seeded local QA account (qa@test.com) in this spec's real-API evidence
+    # block. Belt-and-braces with the QA_TEST_PASSWORD match below; the
+    # literal was removed from the spec head in favour of the shared
+    # QA_CREDENTIALS in tests/e2e/helpers/marketVisEvidence.ts.
+    - "stock-screener-ui/tests/e2e/sector.spec.ts"
 
   ignored-matches:
     # Test tokens in E2E mocks
