@@ -275,6 +275,20 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "confirm_ticks": INDEX_MOVE_CONFIRM_TICKS,
         },
     ),
+    # Per-user index level alerts (V854; after index_move_spike):
+    # rules carry their own level/direction/cooldown, so no catalog thresholds.
+    EventType(
+        id="index_level_cross",
+        label="Index level cross",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="warning",
+        description=(
+            "Per-user index level cross; emitted when a watched index "
+            "price crosses the user's own level (direction any/above/below)."
+        ),
+        thresholds={},
+    ),
     # PLAN §1 row 7.
     EventType(
         id="pattern_failed",

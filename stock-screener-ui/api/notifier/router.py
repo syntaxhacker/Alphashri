@@ -50,6 +50,10 @@ PREFS_VERSION = 1
 WATCHLIST_SCOPE = "notifier.watchlist"
 WATCHLIST_VERSION = 1
 WATCHLIST_MAX_BYTES = 64 * 1024
+# Index level alerts (V854): same slot RW idiom as watchlist.
+INDEX_ALERTS_SCOPE = "notifier.index_alerts"
+INDEX_ALERTS_VERSION = 1
+INDEX_ALERTS_MAX_BYTES = 65536
 _LOG = logging.getLogger(__name__)
 SEVERITY_RANK = {"info": 0, "warning": 1, "high": 2, "critical": 3}
 SEVERITY_BY_RANK = {rank: name for name, rank in SEVERITY_RANK.items()}
@@ -289,6 +293,43 @@ class WatchlistOut(BaseModel):
     items: list[WatchItemOut]
     # BACKEND §3.1 names the output `revision`; the W2 lane wording names it
     # `base_revision`. Both carry the same µs revision so either client works.
+    revision: Optional[str] = None
+    base_revision: Optional[str] = None
+
+
+class IndexAlertIn(BaseModel):
+    # Loose field types on purpose: semantic validation (unsupported_index /
+    # invalid_level / invalid_alert_params) is hand-rolled in the PUT handler
+    # so the spec'd detail codes win over FastAPI's generic schema errors.
+    model_config = ConfigDict(extra="forbid")
+
+    id: Optional[str] = Field(default=None, max_length=36)
+    index: Any = None
+    level: Any = None
+    direction: Any = "any"
+    enabled: Any = True
+    cooldown_sec: Any = None
+
+
+class IndexAlertsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[IndexAlertIn] = Field(default_factory=list)
+    base_revision: Optional[str] = None
+    revision: Optional[str] = None
+
+
+class IndexAlertOut(BaseModel):
+    id: Optional[str] = None
+    index: str
+    level: float
+    direction: str = "any"
+    enabled: bool = True
+    cooldown_sec: Optional[int] = None
+
+
+class IndexAlertsOut(BaseModel):
+    items: list[IndexAlertOut]
     revision: Optional[str] = None
     base_revision: Optional[str] = None
 
@@ -1389,6 +1430,302 @@ def put_watchlist(
         row.version = WATCHLIST_VERSION
         row.updated_at = revision_dt
     db.commit()
+    db.refresh(row)
+    revision = _watch_revision(row)
+    return {"items": items, "revision": revision, "base_revision": revision}
+
+
+# --------------------------------------------------------------------------- #
+# Index level alerts (V854). Slot RW + µs revision mirror watchlist above
+# (``_get_watchlist_row``/``_watch_revision``/``_next_watch_revision`` reuse).
+# --------------------------------------------------------------------------- #
+_INDEX_ALLOWED = ("NIFTY", "BANKNIFTY")
+
+
+def _get_index_alerts_row(db: Session, user_id: int) -> Optional[UserSavedConfig]:
+    return (
+        db.query(UserSavedConfig)
+        .filter(
+            UserSavedConfig.user_id == user_id,
+            UserSavedConfig.scope == INDEX_ALERTS_SCOPE,
+            UserSavedConfig.name == "",
+        )
+        .first()
+    )
+
+
+def _index_canonical(raw: Any) -> Any:
+    wr = _watch_rules()
+    if wr is not None and hasattr(wr, "normalise_index_name"):
+        return wr.normalise_index_name(raw)
+    if not isinstance(raw, str):
+        return raw
+    text = raw.strip().upper().lstrip("^")
+    return {"NSEI": "NIFTY", "NSEBANK": "BANKNIFTY"}.get(text, text)
+
+
+def _index_allowed_set() -> frozenset:
+    wr = _watch_rules()
+    allowed = getattr(wr, "ALLOWED_INDEX_SET", None) if wr is not None else None
+    return frozenset(allowed) if allowed else frozenset(_INDEX_ALLOWED)
+
+
+def _index_level_value(raw: Any) -> Optional[float]:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    value = float(raw)
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def _normalise_stored_index_items(config: Any) -> list[dict[str, Any]]:
+    """Tolerant GET normaliser: never 5xx on a stored blob."""
+    wr = _watch_rules()
+    if wr is not None and hasattr(wr, "normalise_index_alerts_payload"):
+        try:
+            return wr.normalise_index_alerts_payload(config).get("items", [])
+        except Exception:
+            pass
+    if not isinstance(config, dict) or not isinstance(config.get("items"), list):
+        return []
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_keys: set[tuple[Any, ...]] = set()
+    for raw in config["items"][:20]:
+        if not isinstance(raw, dict):
+            continue
+        idx = _index_canonical(raw.get("index"))
+        level = _index_level_value(raw.get("level"))
+        direction = str(raw.get("direction") or "any").strip().lower()
+        direction = {"up": "above", "down": "below"}.get(direction, direction)
+        alert_id = raw.get("id")
+        cooldown = raw.get("cooldown_sec")
+        if (
+            idx not in _index_allowed_set()
+            or level is None
+            or direction not in ("any", "above", "below")
+            or not isinstance(alert_id, str)
+            or not alert_id.strip()
+            or len(alert_id) > 36
+            or (cooldown is not None and _watch_cooldown_error(cooldown) is not None)
+        ):
+            continue
+        key = (idx, level, direction)
+        if alert_id in seen_ids or key in seen_keys:
+            continue
+        seen_ids.add(alert_id)
+        seen_keys.add(key)
+        out.append(
+            {
+                "id": alert_id,
+                "index": idx,
+                "level": level,
+                "direction": direction,
+                "enabled": raw.get("enabled") if isinstance(raw.get("enabled"), bool) else True,
+                "cooldown_sec": cooldown if isinstance(cooldown, int) and not isinstance(cooldown, bool) else None,
+            }
+        )
+    return out
+
+
+@router.get("/index-alerts", response_model=IndexAlertsOut, summary="Read user index alerts")
+def get_index_alerts(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = _get_index_alerts_row(db, user.id)
+    revision = _watch_revision(row)
+    if row is None or row.version != INDEX_ALERTS_VERSION or not isinstance(row.config, dict):
+        return {"items": [], "revision": revision, "base_revision": revision}
+    return {
+        "items": _normalise_stored_index_items(row.config),
+        "revision": revision,
+        "base_revision": revision,
+    }
+
+
+@router.put("/index-alerts", response_model=IndexAlertsOut, summary="Save user index alerts")
+def put_index_alerts(
+    body: IndexAlertsIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    raw_items = [item.model_dump() for item in body.items]
+    wr = _watch_rules()
+    payload: dict[str, Any] = {"items": raw_items}
+    size = (
+        wr.index_alerts_payload_bytes(payload)
+        if wr is not None and hasattr(wr, "index_alerts_payload_bytes")
+        else len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8"))
+    )
+    if size > INDEX_ALERTS_MAX_BYTES:
+        return JSONResponse(
+            status_code=422, content={"detail": "config_too_large", "max_bytes": INDEX_ALERTS_MAX_BYTES}
+        )
+
+    allowed = _index_allowed_set()
+    items: list[dict[str, Any]] = []
+    for raw in raw_items:
+        alert_id = raw.get("id")
+        idx = _index_canonical(raw.get("index"))
+        if idx not in allowed:
+            return JSONResponse(
+                status_code=422,
+                content={"detail": "unsupported_index", "alert_id": alert_id if isinstance(alert_id, str) else None},
+            )
+        level = _index_level_value(raw.get("level"))
+        if level is None:
+            return JSONResponse(
+                status_code=422,
+                content={"detail": "invalid_level", "alert_id": alert_id if isinstance(alert_id, str) else None},
+            )
+        direction_raw = raw.get("direction")
+        if direction_raw is None:
+            direction = "any"
+        elif isinstance(direction_raw, str):
+            direction = {"up": "above", "down": "below"}.get(
+                direction_raw.strip().lower(), direction_raw.strip().lower()
+            )
+        else:
+            direction = ""
+        errors: list[str] = []
+        if direction not in ("any", "above", "below"):
+            errors.append("direction must be any|above|below")
+        enabled = raw.get("enabled", True)
+        if not isinstance(enabled, bool):
+            errors.append("enabled must be a boolean")
+        cooldown_raw = raw.get("cooldown_sec")
+        cooldown: Optional[int] = None
+        if cooldown_raw is None:
+            cooldown = None
+        elif isinstance(cooldown_raw, bool):
+            errors.append("cooldown_sec must be null or an integer in [60, 86400]")
+        elif isinstance(cooldown_raw, int):
+            cooldown = cooldown_raw
+        elif isinstance(cooldown_raw, float) and math.isfinite(cooldown_raw) and cooldown_raw == int(cooldown_raw):
+            cooldown = int(cooldown_raw)
+        else:
+            errors.append("cooldown_sec must be null or an integer in [60, 86400]")
+        if cooldown is not None and not 60 <= cooldown <= 86400:
+            errors.append("cooldown_sec must be null or an integer in [60, 86400]")
+        if not isinstance(alert_id, str) or not alert_id.strip() or len(alert_id) > 36:
+            errors.append("id is required (max 36 chars)")
+        if errors:
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": "invalid_alert_params",
+                    "alert_id": alert_id if isinstance(alert_id, str) else None,
+                    "errors": errors,
+                },
+            )
+        items.append(
+            {
+                "id": alert_id.strip(),  # type: ignore[union-attr]
+                "index": idx,
+                "level": level,
+                "direction": direction,
+                "enabled": enabled,
+                "cooldown_sec": cooldown,
+            }
+        )
+
+    seen_ids: set[str] = set()
+    seen_keys: set[tuple[Any, ...]] = set()
+    for item in items:
+        if item["id"] in seen_ids:
+            return JSONResponse(
+                status_code=422, content={"detail": "duplicate_alert", "alert_id": item["id"]}
+            )
+        seen_ids.add(item["id"])
+        key = (item["index"], item["level"], item["direction"])
+        if key in seen_keys:
+            return JSONResponse(
+                status_code=422, content={"detail": "duplicate_alert", "alert_id": item["id"]}
+            )
+        seen_keys.add(key)
+
+    if len(items) > 20:
+        return JSONResponse(status_code=422, content={"detail": "too_many_alerts"})
+
+    payload = {"items": items}
+    if wr is not None and hasattr(wr, "validate_index_alerts_payload"):
+        try:
+            payload = wr.validate_index_alerts_payload(payload).model_dump()
+            items = payload["items"]
+            if wr.index_alerts_payload_bytes(payload) > INDEX_ALERTS_MAX_BYTES:
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "config_too_large", "max_bytes": INDEX_ALERTS_MAX_BYTES},
+                )
+        except Exception as exc:
+            messages = _validation_messages(exc)
+            joined = " ".join(messages).lower()
+            if "duplicate" in joined:
+                return JSONResponse(
+                    status_code=422, content={"detail": "duplicate_alert", "errors": messages}
+                )
+            if "too many" in joined or "at most 20" in joined:
+                return JSONResponse(status_code=422, content={"detail": "too_many_alerts"})
+            if "unsupported_index" in joined:
+                return JSONResponse(status_code=422, content={"detail": "unsupported_index"})
+            if "invalid_level" in joined or "finite" in joined:
+                return JSONResponse(status_code=422, content={"detail": "invalid_level"})
+            return JSONResponse(
+                status_code=422,
+                content={"detail": "invalid_alert_params", "alert_id": None, "errors": messages},
+            )
+
+    candidate_raw = body.base_revision if body.base_revision is not None else body.revision
+    candidate = candidate_raw.strip() if isinstance(candidate_raw, str) else None
+    if candidate == "":
+        candidate = None
+    row = _get_index_alerts_row(db, user.id)
+    if candidate is not None and not _watch_revision_matches(candidate, row):
+        current = _watch_revision(row)
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "index_alerts_conflict", "revision": current, "base_revision": current},
+        )
+
+    revision_dt = _next_watch_revision(row.updated_at if row is not None else None)
+    if row is None:
+        row = UserSavedConfig(
+            user_id=user.id,
+            scope=INDEX_ALERTS_SCOPE,
+            name="",
+            config=payload,
+            version=INDEX_ALERTS_VERSION,
+            updated_at=revision_dt,
+        )
+        savepoint = db.begin_nested()
+        db.add(row)
+        try:
+            db.flush()
+        except IntegrityError:
+            savepoint.rollback()
+            row = _get_index_alerts_row(db, user.id)
+            if row is None:
+                raise
+            if candidate is not None and not _watch_revision_matches(candidate, row):
+                current = _watch_revision(row)
+                return JSONResponse(
+                    status_code=409,
+                    content={"detail": "index_alerts_conflict", "revision": current, "base_revision": current},
+                )
+            row.config = payload
+            row.version = INDEX_ALERTS_VERSION
+            row.updated_at = _next_watch_revision(row.updated_at)
+    else:
+        row.config = payload
+        row.version = INDEX_ALERTS_VERSION
+        row.updated_at = revision_dt
+    db.commit()
+    try:
+        from api.notifier.service import bust_index_alert_cache
+
+        bust_index_alert_cache()
+    except Exception:
+        pass
     db.refresh(row)
     revision = _watch_revision(row)
     return {"items": items, "revision": revision, "base_revision": revision}

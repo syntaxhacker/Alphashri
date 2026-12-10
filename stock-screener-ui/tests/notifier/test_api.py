@@ -1220,3 +1220,146 @@ def test_watchlist_usa_symbol_key_raises_returns_503(
     assert response.status_code == 503
     assert response.json()["detail"] == "instruments_unavailable"
     assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+
+# --------------------------------------------------------------------------- #
+# V854 index level alerts: GET/PUT /api/notifications/index-alerts
+# --------------------------------------------------------------------------- #
+INDEX_ALERTS_URL = "/api/notifications/index-alerts"
+
+
+def _index_alert(alert_id="idx-alert-1", index="NIFTY", level=25790.0, direction="any", **overrides):
+    item = {
+        "id": alert_id,
+        "index": index,
+        "level": level,
+        "direction": direction,
+        "enabled": True,
+        "cooldown_sec": None,
+    }
+    item.update(overrides)
+    return item
+
+
+def test_index_alerts_unauth_requests_return_401(anon_client):
+    assert anon_client.get(INDEX_ALERTS_URL).status_code == 401
+    assert anon_client.put(INDEX_ALERTS_URL, json={"items": [_index_alert()]}).status_code == 401
+
+
+def test_index_alerts_empty_default_get(auth_client):
+    body = auth_client.get(INDEX_ALERTS_URL).json()
+    assert body["items"] == []
+    assert body["revision"] is None
+    assert body["base_revision"] is None
+
+
+def test_index_alerts_put_roundtrip_revision_bump_and_two_levels(auth_client):
+    items = [
+        _index_alert(alert_id="nifty-25790", level=25790.0),
+        _index_alert(alert_id="nifty-25810", level=25810.0),
+    ]
+    saved = auth_client.put(INDEX_ALERTS_URL, json={"items": items})
+    assert saved.status_code == 200
+    saved_body = saved.json()
+    assert saved_body["items"] == items
+    assert saved_body["revision"]
+    assert saved_body["base_revision"] == saved_body["revision"]
+
+    reread = auth_client.get(INDEX_ALERTS_URL).json()
+    assert reread["items"] == items
+    assert reread["revision"] == saved_body["revision"]
+
+    second = auth_client.put(INDEX_ALERTS_URL, json={"items": items[:1]})
+    assert second.status_code == 200
+    assert second.json()["revision"] != saved_body["revision"]
+
+
+def test_index_alerts_stale_base_revision_returns_409(auth_client):
+    saved = auth_client.put(INDEX_ALERTS_URL, json={"items": [_index_alert()]})
+    revision = saved.json()["revision"]
+    ok = auth_client.put(
+        INDEX_ALERTS_URL, json={"items": [_index_alert()], "base_revision": revision}
+    )
+    assert ok.status_code == 200
+    new_revision = ok.json()["revision"]
+    assert new_revision != revision
+    for stale in (revision, "2000-01-01T00:00:00+00:00"):
+        conflict = auth_client.put(
+            INDEX_ALERTS_URL, json={"items": [_index_alert()], "base_revision": stale}
+        )
+        assert conflict.status_code == 409
+        body = conflict.json()
+        assert body["detail"] == "index_alerts_conflict"
+        assert body["revision"] == new_revision
+        assert body["base_revision"] == new_revision
+
+
+def test_index_alerts_base_revision_without_row_returns_409(auth_client):
+    conflict = auth_client.put(
+        INDEX_ALERTS_URL,
+        json={"items": [_index_alert()], "base_revision": "2026-01-01T00:00:00+00:00"},
+    )
+    assert conflict.status_code == 409
+    body = conflict.json()
+    assert body["detail"] == "index_alerts_conflict"
+    assert body["revision"] is None
+    assert body["base_revision"] is None
+
+
+def test_index_alerts_invalid_index_and_level_422(auth_client):
+    bad_index = auth_client.put(
+        INDEX_ALERTS_URL, json={"items": [_index_alert(index="SENSEX")]}
+    )
+    assert bad_index.status_code == 422
+    assert bad_index.json()["detail"] == "unsupported_index"
+
+    for bad_level in (0, -5.0):
+        bad = auth_client.put(
+            INDEX_ALERTS_URL, json={"items": [_index_alert(level=bad_level)]}
+        )
+        assert bad.status_code == 422
+        assert bad.json()["detail"] == "invalid_level"
+
+
+def test_index_alerts_duplicate_and_too_many_422(auth_client):
+    duplicate = auth_client.put(
+        INDEX_ALERTS_URL,
+        json={"items": [_index_alert(alert_id="a-1"), _index_alert(alert_id="a-2")]},
+    )
+    assert duplicate.status_code == 422
+    assert duplicate.json()["detail"] == "duplicate_alert"
+
+    too_many = [
+        _index_alert(alert_id=f"a-{n}", level=25000.0 + n) for n in range(21)
+    ]
+    response = auth_client.put(INDEX_ALERTS_URL, json={"items": too_many})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "too_many_alerts"
+
+
+def test_index_alerts_other_user_isolation(auth_client, db):
+    from db.models import User
+
+    item_a = _index_alert()
+    assert auth_client.put(INDEX_ALERTS_URL, json={"items": [item_a]}).status_code == 200
+
+    user_b = User(
+        email="idxlevel-b@example.com",
+        hashed_password="hashed",
+        display_name="User B",
+        is_active=True,
+        id=2,
+    )
+    db.add(user_b)
+    db.commit()
+
+    app.dependency_overrides[get_current_user] = lambda: user_b
+    try:
+        assert auth_client.get(INDEX_ALERTS_URL).json()["items"] == []
+        item_b = _index_alert(alert_id="b-1", index="BANKNIFTY", level=51000.0)
+        assert auth_client.put(INDEX_ALERTS_URL, json={"items": [item_b]}).status_code == 200
+    finally:
+        user_a = db.query(User).filter(User.id == 1).one()
+        app.dependency_overrides[get_current_user] = lambda: user_a
+
+    assert auth_client.get(INDEX_ALERTS_URL).json()["items"] == [item_a]

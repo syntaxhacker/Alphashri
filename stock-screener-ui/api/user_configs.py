@@ -48,11 +48,15 @@ from sqlalchemy.orm import Session
 from api.auth import get_current_user
 from api.market_screen.config import ALL_CAP_TIERS, ALLOWED_UNIVERSES
 from api.notifier.watch_rules import (
+    INDEX_ALERTS_MAX_BYTES,
     WATCHLIST_MAX_BYTES,
     AlertRuleV1,
+    IndexAlertsPayloadV1,
+    IndexAlertsReadV1,
     WatchlistItemV1,
     WatchlistPayloadV1,
     WatchlistReadV1,
+    default_notifier_index_alerts_payload,
     default_notifier_watchlist_payload,
 )
 from db.database import get_db
@@ -505,6 +509,17 @@ def _unknown_notifier_watchlist_keys(config: dict[str, Any]) -> list[str]:
     return sorted(set(config) - WATCHLIST_FIELD_NAMES)
 
 
+NotifierIndexAlertsV1 = IndexAlertsPayloadV1
+NotifierIndexAlertsReadV1 = IndexAlertsReadV1
+
+INDEX_ALERTS_FIELD_NAMES: frozenset[str] = frozenset(NotifierIndexAlertsV1.model_fields)
+
+
+def _unknown_notifier_index_alerts_keys(config: dict[str, Any]) -> list[str]:
+    """Top-level keys only; nested strictness is the schema's job."""
+    return sorted(set(config) - INDEX_ALERTS_FIELD_NAMES)
+
+
 @dataclass(frozen=True)
 class ScopeSpec:
     scope: str
@@ -607,6 +622,18 @@ SCOPE_REGISTRY: dict[str, ScopeSpec] = {
         max_bytes=WATCHLIST_MAX_BYTES,
         unknown_keys=_unknown_notifier_watchlist_keys,
         read_schema=NotifierWatchlistReadV1,
+    ),
+    # Per-user index level alerts (V854). Full-replace like watchlist; the
+    # dedicated PUT /api/notifications/index-alerts writes this same row
+    # and carries its revision guard in the body (base_revision).
+    "notifier.index_alerts": ScopeSpec(
+        scope="notifier.index_alerts",
+        version=1,
+        schema=NotifierIndexAlertsV1,
+        default=default_notifier_index_alerts_payload,
+        max_bytes=INDEX_ALERTS_MAX_BYTES,
+        unknown_keys=_unknown_notifier_index_alerts_keys,
+        read_schema=NotifierIndexAlertsReadV1,
     ),
 }
 
