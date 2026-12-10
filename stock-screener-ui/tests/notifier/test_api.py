@@ -70,6 +70,18 @@ def _seed_event(db, n: int, minutes_ago: int, **overrides) -> NotifierEvent:
     return event
 
 
+def _seed_today_event(db, n: int, minute_offset: int, **overrides) -> NotifierEvent:
+    # Anchored to IST today: "minutes ago" seeds cross IST midnight in the
+    # first minutes of the day and silently fall out of today_count.
+    midnight = datetime.now(config.IST).replace(hour=0, minute=0, second=0, microsecond=0)
+    occurred = midnight + timedelta(minutes=minute_offset)
+    overrides.setdefault("occurred_at", occurred)
+    overrides.setdefault(
+        "created_at", occurred.astimezone(timezone.utc).replace(tzinfo=None)
+    )
+    return _seed_event(db, n, minutes_ago=0, **overrides)
+
+
 def test_unauth_requests_return_401(anon_client):
     assert anon_client.get("/api/notifications/events").status_code == 401
     assert anon_client.get("/api/notifications/unread-count").status_code == 401
@@ -187,8 +199,8 @@ def test_list_type_and_entity_filters(auth_client, db):
 
 
 def test_ack_marks_read_and_unread_count_drops(auth_client, db):
-    first = _seed_event(db, 1, minutes_ago=5)
-    second = _seed_event(db, 2, minutes_ago=4)
+    first = _seed_today_event(db, 1, minute_offset=1)
+    second = _seed_today_event(db, 2, minute_offset=2)
 
     before = auth_client.get("/api/notifications/unread-count").json()
     assert before == {"unread": 2, "today_count": 2}
@@ -2139,7 +2151,7 @@ def test_prefs_put_top_level_partial_merge_and_chat_clear(auth_client):
 def test_unread_count_consistent_under_sequential_acks(auth_client, db):
     # Simulated ack races, run sequentially: single ack, idempotent
     # re-ack, read-all up to a middle id, repeated read-all, then beyond.
-    seeded = [_seed_event(db, n, minutes_ago=30 - n * 5) for n in range(3)]
+    seeded = [_seed_today_event(db, n, minute_offset=1 + n) for n in range(3)]
 
     def counts():
         endpoint = auth_client.get("/api/notifications/unread-count").json()

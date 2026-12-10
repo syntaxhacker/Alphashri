@@ -397,7 +397,10 @@ def test_e2e_detector_tick_sector_flip_emits_exactly_once(
             session_open=True,
         )
 
-    start = datetime(2026, 12, 9, 9, 15, tzinfo=IST)
+    # Real IST today: a fixed past date expires DB prev-state against the
+    # real clock between ticks, so the sustained flip never confirms.
+    today = datetime.now(IST).date()
+    start = datetime(today.year, today.month, today.day, 9, 15, tzinfo=IST)
     # 21 sustained negative ticks: seeds the confirmed sign, emits nothing.
     for i in range(21):
         summary = tick(start + timedelta(seconds=30 * i))
@@ -416,7 +419,7 @@ def test_e2e_detector_tick_sector_flip_emits_exactly_once(
     expected_epoch = int(flip_start.timestamp())
     assert row.event_type == "sector_turn_bullish"
     assert row.severity == "warning"
-    assert row.dedupe_key == f"sector_turn:BANKING:bullish:2026-12-09:{expected_epoch}"
+    assert row.dedupe_key == f"sector_turn:BANKING:bullish:{start.date().isoformat()}:{expected_epoch}"
     payload = json.loads(row.payload_json)
     assert payload["previous_confirmed_sign"] == -1
     assert payload["new_confirmed_sign"] == 1

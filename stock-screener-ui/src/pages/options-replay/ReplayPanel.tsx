@@ -152,7 +152,7 @@ function istNowClock(date: Date = new Date()): string {
 
 /** Default replay entry: the session open, never a hardcoded past instant. */
 const REPLAY_ENTRY_CLOCK = "09:15";
-/** Pre-result bound for a known past entry day (see defaultExitClock). */
+/** Pre-result end-of-day clock; the bound day is today (see exitDay). */
 const REPLAY_PAST_EXIT_CLOCK = "23:59";
 
 function isoAt(day: string, clock: string): string {
@@ -787,17 +787,21 @@ export function ReplayPanel(props: ReplayPanelProps) {
       ?? result()?.frames[0]?.t
       ?? "").slice(0, 10);
   // Before any result exists there is no last-frame settle yet: today and
-  // unknown entry days follow the clock, while a known PAST entry day uses
-  // end-of-day 23:59. A 15:00 bound was unsafe pre-result: on sparse past
-  // recordings it can end at (or before) the fill frame, and gross P&L needs
-  // a frame strictly after fill — the backend rejects the whole request, so
-  // no result ever arrives to settle from. 23:59 is a superset bound: the
-  // first fetch returns the day's post-fill marks. Once a result exists, the
-  // last-frame settle is only a display/clamp bound: the backend bound is
-  // exclusive (frames t < endTs), so reloading with that frame's own clock
-  // drops the last frame and walks backward minute by minute — it is not a
-  // fixed point. The reload guard stays stable because loadReplayNow re-syncs
-  // loadedEndTs to the response-derived bound before publishing the result.
+  // unknown entry days follow the clock, while a known PAST entry day bounds
+  // through TODAY at 23:59. A 15:00 bound was unsafe pre-result: on sparse
+  // past recordings it can end at (or before) the fill frame, and gross P&L
+  // needs a frame strictly after fill — the backend rejects the whole
+  // request, so no result ever arrives to settle from. Entry-day 23:59 is
+  // not a superset either: an evening booking whose leg fill lands on the
+  // NEXT session (sparse multi-day recording) has no fill bar at/before
+  // entry-day end, so the backend 400s. Through-today is the superset: the
+  // backend clamps to the last recorded frame and the settle re-syncs from
+  // the result (below). Once a result exists, the last-frame settle is only
+  // a display/clamp bound: the backend bound is exclusive (frames t <
+  // endTs), so reloading with that frame's own clock drops the last frame
+  // and walks backward minute by minute — it is not a fixed point. The
+  // reload guard stays stable because loadReplayNow re-syncs loadedEndTs to
+  // the response-derived bound before publishing the result.
   const lastFrameIso = () => result()?.frames.at(-1)?.t ?? null;
   const defaultExitClock = () => {
     const lastClock = clockOf(lastFrameIso());
@@ -811,7 +815,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (props.endTs) return props.endTs.slice(0, 10);
     const last = lastFrameIso();
     if (last) return last.slice(0, 10);
-    return entryDay() || istTodayKey();
+    // Pre-result: today bounds every case — a known past entry day goes
+    // through today (see defaultExitClock), today/unknown already are today.
+    return istTodayKey();
   };
   const endTsIso = () => isoAt(exitDay(), exitClock());
 
