@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 os.environ.setdefault("CI_MODE", "1")
 
 import config  # noqa: E402

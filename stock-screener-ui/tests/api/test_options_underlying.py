@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, HTTPException
+
+pytestmark = pytest.mark.unit
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
