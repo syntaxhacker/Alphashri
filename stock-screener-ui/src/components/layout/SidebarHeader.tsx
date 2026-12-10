@@ -6,6 +6,7 @@ import { setMobileDrawerOpen } from "@/state/ui";
 import NewsPanel2 from "../news/NewsPanel";
 import { MarketStatus, MarketTicker } from "./MarketTicker";
 import { surgeAriaLabel, surgeBadgeText, surgeTooltip } from "../notifications/surgeAlertCount";
+import { MarketBreadthPill } from "../common/MarketBreadthPill";
 
 const CONTROL_SIZE = 22;
 const CONTROL_GAP = "4px";
@@ -163,21 +164,24 @@ export function SidebarHeader(props: SidebarHeaderProps) {
       }}
     >
       <Show when={collapsed()} fallback={(
-        <Box className="flex items-center justify-between min-w-0" style={{ gap: CONTROL_GAP, display: "flex", "align-items": "center", "justify-content": "space-between", "min-width": "0px" }}>
-          <Text
-            id={testId("app-logo")}
-            data-testid={testId("app-logo")}
-            fw={700}
-            style={{ "font-size": `${typeSize("body")}px`, "line-height": 1, "letter-spacing": "-0.02em", "white-space": "nowrap" }}
-          >
-            Alphashri
-          </Text>
-          <Stack direction="row" align="center" gap={CONTROL_GAP}>
-            <NewsPanel2 />
-            {bell()}
-            {collapse()}
-          </Stack>
-        </Box>
+        <>
+          <Box className="flex items-center justify-between min-w-0" style={{ gap: CONTROL_GAP, display: "flex", "align-items": "center", "justify-content": "space-between", "min-width": "0px" }}>
+            <Text
+              id={testId("app-logo")}
+              data-testid={testId("app-logo")}
+              fw={700}
+              style={{ "font-size": `${typeSize("body")}px`, "line-height": 1, "letter-spacing": "-0.02em", "white-space": "nowrap" }}
+            >
+              Alphashri
+            </Text>
+            <Stack direction="row" align="center" gap={CONTROL_GAP}>
+              <NewsPanel2 />
+              {bell()}
+              {collapse()}
+            </Stack>
+          </Box>
+          <MarketBreadthPill testId={testId("market-breadth-pill")} />
+        </>
       )}>
         {/* Rail collapsed: expand toggle on top, bell under it — a global
             notifier must stay reachable in collapsed mode (PLAN §4.1). */}

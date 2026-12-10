@@ -39,6 +39,32 @@ afterEach(() => {
   cleanup();
 });
 
+vi.mock("../window/panels/marketSnapshotHub", async () => {
+  const { createSignal } = await import("solid-js");
+  const [snapshot] = createSignal<any>(null);
+  return {
+    acquireMarketSnapshot: () => ({
+      refs: 1,
+      dispose: () => {},
+      hook: {
+        snapshot,
+        rows: () => snapshot()?.rows ?? [],
+        total: () => snapshot()?.total ?? 0,
+        updateMode: () => snapshot()?.updateMode ?? null,
+        asOf: () => snapshot()?.asOf ?? null,
+        isLoading: () => false,
+        error: () => null,
+        refresh: () => {},
+        lastUpdated: () => snapshot()?.asOf ?? null,
+        stale: () => false,
+        ageSec: () => null,
+        warming: () => false,
+      },
+    }),
+    releaseMarketSnapshot: () => {},
+  };
+});
+
 vi.mock("../layout/NavbarNested", () => ({
   NavbarNested: (props: { activePath: string; collapsed?: boolean }) => (
     <nav

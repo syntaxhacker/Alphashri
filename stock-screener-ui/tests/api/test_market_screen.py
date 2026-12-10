@@ -59,6 +59,7 @@ from api.market_screen.snapshot import (  # noqa: E402
     _STALE_MAX_AGE_SEC,
     _stale_path,
     _save_stale_snapshot,
+    SnapshotFilters,
     build_snapshot,
     COLUMNS,
 )
@@ -224,7 +225,7 @@ def _closed_market_session(monkeypatch):
 
     The live-TTL tests flip these predicates (or ``_universe_is_live``)
     themselves; without this default, running the suite during market hours
-    would silently switch every existing test onto the 5s window.
+    would silently switch every existing test onto the 30s window.
     """
     import market_data.providers.sessions as sessions_mod
     import trading.utils as trading_utils
@@ -773,7 +774,7 @@ def _wait_for(predicate, timeout: float = 5.0) -> bool:
 
 def test_ttl_constants_and_predicate_mapping(monkeypatch):
     assert OFF_TTL_SECONDS == 60.0
-    assert LIVE_TTL_SECONDS >= 3.0
+    assert LIVE_TTL_SECONDS == 30.0
 
     import market_data.providers.sessions as sessions_mod
     import trading.utils as trading_utils
@@ -816,24 +817,23 @@ def test_live_age_4s_is_warm_hit(client, mock_tv, monkeypatch):
     assert body["age_sec"] >= 4.0
 
 
-def test_live_age_6s_blocks_on_scan_for_freshness(client, mock_tv, monkeypatch):
-    """A live poll past the TTL scans instead of serving a stale frame."""
+def test_live_age_6s_is_warm_hit_under_tick_aligned_ttl(client, mock_tv, monkeypatch):
+    """A 6s-old live frame is fresh under the 30s TTL: hit, no scan."""
     monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
     key = ("all_equity", MAX_LIMIT)
     _seed_entry(key, 6.0)
-    mock_tv.return_value = _frame([dict(RELIANCE_ROW, name="NSE:FRESH")])
 
     body = build_snapshot("all_equity", MAX_LIMIT)
 
-    assert mock_tv.call_count == 1
-    assert body["cached"] is False and body["stale"] is False
-    assert body["rows"][0]["symbol"] == "FRESH"
-    assert body["age_sec"] < 1.0
+    assert mock_tv.call_count == 0
+    assert body["cached"] is True and body["stale"] is False
+    assert body["rows"][0]["symbol"] == "SEEDED"
+    assert body["age_sec"] >= 6.0
     assert key not in _inflight
 
 
-def test_live_age_past_ttl_blocks_on_scan(client, mock_tv, monkeypatch):
-    """A live frame past the TTL is never served: the request scans."""
+def test_live_age_past_ttl_serves_stale_and_refreshes_in_background(client, mock_tv, monkeypatch):
+    """An expired live frame is served stale while a background refresh runs."""
     monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
     key = ("all_equity", MAX_LIMIT)
     _seed_entry(key, LIVE_TTL_SECONDS + 1.0)
@@ -841,18 +841,20 @@ def test_live_age_past_ttl_blocks_on_scan(client, mock_tv, monkeypatch):
 
     body = build_snapshot("all_equity", MAX_LIMIT)
 
-    assert mock_tv.call_count == 1
-    assert body["cached"] is False and body["stale"] is False
-    assert body["rows"][0]["symbol"] == "LIVE"
-    assert body["as_of"] != "2026-01-05T00:00:00+05:30"
-    assert body["age_sec"] < 1.0
-    assert key not in _inflight
+    assert body["cached"] is True and body["stale"] is True
+    assert body["rows"][0]["symbol"] == "SEEDED"
+    assert body["as_of"] == "2026-01-05T00:00:00+05:30"
+    assert _wait_for(lambda: mock_tv.call_count == 1)
+    assert _wait_for(
+        lambda: key in _cache and _cache[key]["rows"][0]["symbol"] == "LIVE"
+    )
+    assert _wait_for(lambda: key not in _inflight)
 
 
 def test_live_transition_ignores_pre_open_expires_at(client, mock_tv, monkeypatch):
-    """An entry cached pre-open (60s ``expires_at``) is stale on the live 5s TTL."""
+    """An entry cached pre-open (60s ``expires_at``) is stale on the live 30s TTL."""
     key = ("all_equity", MAX_LIMIT)
-    entry = _seed_entry(key, 6.0)
+    entry = _seed_entry(key, LIVE_TTL_SECONDS + 1.0)
     assert entry["expires_at"] > time()  # the stored diagnostic still says fresh
 
     monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
@@ -861,10 +863,13 @@ def test_live_transition_ignores_pre_open_expires_at(client, mock_tv, monkeypatc
     body = build_snapshot("all_equity", MAX_LIMIT)
 
     # Not a warm hit: read-time freshness used the live TTL, not expires_at.
-    assert mock_tv.call_count == 1
-    assert body["cached"] is False and body["stale"] is False
-    assert body["rows"][0]["symbol"] == "OPEN"
-    assert key not in _inflight
+    assert body["cached"] is True and body["stale"] is True
+    assert body["rows"][0]["symbol"] == "SEEDED"
+    assert _wait_for(lambda: mock_tv.call_count == 1)
+    assert _wait_for(
+        lambda: key in _cache and _cache[key]["rows"][0]["symbol"] == "OPEN"
+    )
+    assert _wait_for(lambda: key not in _inflight)
 
 
 def test_force_with_expired_live_frame_still_scans(client, mock_tv, monkeypatch):
@@ -942,7 +947,7 @@ def test_force_cooldown_scales_with_market_state(monkeypatch):
 
 
 def test_live_upstream_failure_falls_back_to_memory_stale(client, mock_tv, monkeypatch):
-    """A blocked live refresh that fails still serves the memory frame."""
+    """A failed live background refresh still serves the memory frame stale."""
     monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
     key = ("all_equity", MAX_LIMIT)
     _seed_entry(key, LIVE_TTL_SECONDS + 1.0)
@@ -950,9 +955,62 @@ def test_live_upstream_failure_falls_back_to_memory_stale(client, mock_tv, monke
 
     body = build_snapshot("all_equity", MAX_LIMIT)
 
-    assert mock_tv.call_count == 1
     assert body["cached"] is True and body["stale"] is True
     assert body["rows"][0]["symbol"] == "SEEDED"
+    assert _wait_for(lambda: mock_tv.call_count == 1)
+    assert _wait_for(lambda: key not in _inflight)
+
+
+def test_live_expired_entry_with_filters_serves_stale_without_blocking_singleflight(client, mock_tv, monkeypatch):
+    """Expired live frame + active filters: stale serve now, bg refresh scheduled."""
+    monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
+    key = ("us", MAX_LIMIT)
+    stored_at = time() - (LIVE_TTL_SECONDS + 1.0)
+    _cache[key] = {
+        "stored_at": stored_at,
+        "expires_at": stored_at + 60.0,
+        "as_of": "2026-01-05T00:00:00+05:30",
+        "update_mode": "streaming",
+        "rows": [
+            dict(EXPECTED_RELIANCE_ROW, symbol="AAPL", cap_tier="mega"),
+            dict(EXPECTED_RELIANCE_ROW, symbol="TINY", cap_tier="micro"),
+        ],
+    }
+    fresh = {
+        "stored_at": time(), "as_of": "2026-01-05T00:00:00+05:30",
+        "update_mode": "streaming",
+        "rows": [dict(EXPECTED_RELIANCE_ROW, symbol="FRESH", cap_tier="mega")],
+        "aggregates": None,
+    }
+    with patch.object(snapshot_mod, "_run_singleflight", return_value=fresh) as singleflight, \
+            patch.object(snapshot_mod, "_maybe_start_background_refresh") as bg_refresh:
+        body = build_snapshot(
+            "us", MAX_LIMIT, filters=SnapshotFilters(cap_tiers=("mega",))
+        )
+
+    assert singleflight.call_count == 0
+    assert bg_refresh.call_count == 1
+    assert bg_refresh.call_args.args == (key, "us", MAX_LIMIT)
+    assert mock_tv.call_count == 0
+    assert body["cached"] is True and body["stale"] is True
+    assert [r["symbol"] for r in body["rows"]] == ["AAPL"]
+    assert body["total"] == 1
+
+
+def test_live_no_memory_entry_blocks_on_scan_ignoring_disk_stale(client, mock_tv, monkeypatch):
+    """Live cold miss (no memory entry): blocking scan, disk stale not served."""
+    monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
+    _save_stale_snapshot("all_equity", MAX_LIMIT,
+                         time() - 120, "2026-01-05T00:00:00+05:30",
+                         "streaming", [EXPECTED_RELIANCE_ROW])
+    mock_tv.return_value = _frame([dict(RELIANCE_ROW, name="NSE:FRESH")])
+
+    body = build_snapshot("all_equity", MAX_LIMIT)
+
+    assert mock_tv.call_count == 1
+    assert body["cached"] is False and body["stale"] is False
+    assert body["rows"][0]["symbol"] == "FRESH"
+    assert body["age_sec"] < 1.0
 
 
 
