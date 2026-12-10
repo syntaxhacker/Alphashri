@@ -2011,7 +2011,58 @@ export async function setupStrategiesMocks(page: import("@playwright/test").Page
     });
   });
 
-  // Mock paper/trades for Performance view (loadAllPerformance fetches trades directly)
+  // Mock paper/dashboard/analytics for Performance view (loadAllPerformance
+  // reads backend-owned strategy_rankings; rankings carry total_net_pnl).
+  await page.route(apiRoute("paper/dashboard/analytics"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        period: { preset: "ALL", from_date: null, to_date: "2026-12-09", bot_id: "all", trade_count: 77 },
+        summary: {
+          total_trades: 77,
+          winners: 48,
+          losers: 29,
+          win_rate: 62.34,
+          total_gross_pnl: 30700,
+          total_net_pnl: 24300,
+          total_costs: 6400,
+          avg_win: 800,
+          avg_loss: -450,
+          profit_factor: 1.4,
+          avg_hold_minutes: 45,
+          max_drawdown: 0,
+          max_drawdown_pct: 0,
+          best_day: null,
+          worst_day: null,
+        },
+        bot_rankings: [],
+        strategy_rankings: mockPerformanceData.map((row) => ({
+          bot_id: "b1",
+          bot_name: "Bot",
+          strategy_id: row.strategy_id,
+          strategy_name: row.strategy_name,
+          total_net_pnl: row.net_pnl,
+          total_trades: row.total_trades,
+          winners: row.winners,
+          losers: row.losers,
+          win_rate: row.win_rate,
+          profit_factor: 1.4,
+          avg_hold_minutes: 45,
+        })),
+        daily_pnl: [],
+        equity_curve: [],
+        drawdown: [],
+        biggest_winners: [],
+        biggest_losers: [],
+        symbol_performance: [],
+        exit_reasons: [],
+      }),
+    });
+  });
+
+  // Mock paper/trades for Performance view. Legacy route kept harmless:
+  // loadAllPerformance no longer fetches trades directly (see above).
   await page.route(apiRoute("paper/trades"), async (route) => {
     await route.fulfill({
       status: 200,
