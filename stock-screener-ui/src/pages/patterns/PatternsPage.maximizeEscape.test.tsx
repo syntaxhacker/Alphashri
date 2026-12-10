@@ -86,11 +86,7 @@ vi.mock("@/components/patterns/PatternListView", () => ({
             >
               {hit.symbol} {hit.pattern_name}
             </button>
-            <span
-              data-testid={`patterns-list-tv-${hit.symbol}-wrap`}
-              onMouseEnter={() => props.onSymbolPreview?.(hit.symbol)}
-              onMouseLeave={() => props.onSymbolPreviewEnd?.(hit.symbol)}
-            >
+            <span data-testid={`patterns-list-tv-${hit.symbol}-wrap`}>
               {hit.symbol}
             </span>
             <button
@@ -362,7 +358,7 @@ describe("PatternsPage fullscreen state wiring", () => {
     }
   });
 
-  test("a pending hover preview cannot replace a chart pinned by the dock", async () => {
+  test("hovering another symbol does not replace a chart opened by click", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("matchMedia", desktopMatchMedia);
     try {
@@ -383,15 +379,15 @@ describe("PatternsPage fullscreen state wiring", () => {
 
       r(() => <PatternsPage {...makeProps({ results: [first, second], total: 2 })} />);
 
-      fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-IRCON-wrap/));
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
       await vi.advanceTimersByTimeAsync(300);
       expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
 
       const before = fetchSymbolChart.mock.calls.length;
       fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-RELIANCE-wrap/));
-      fireEvent.mouseDown(screen.getByTestId("patterns-chart-dock-shell"));
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(400);
 
+      expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
       expect(fetchSymbolChart.mock.calls.length).toBe(before);
     } finally {
       vi.useRealTimers();
@@ -453,7 +449,7 @@ describe("PatternsPage fullscreen state wiring", () => {
     }
   });
 
-  test("stepping pins the chart and drops a pending hover preview", async () => {
+  test("stepping moves to the next hit from a click-opened chart", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("matchMedia", desktopMatchMedia);
     try {
@@ -474,11 +470,10 @@ describe("PatternsPage fullscreen state wiring", () => {
 
       r(() => <PatternsPage {...makeProps({ results: [first, second], total: 2 })} />);
 
-      fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-IRCON-wrap/));
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
       await vi.advanceTimersByTimeAsync(300);
       expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
 
-      fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-RELIANCE-wrap/));
       fireEvent.click(screen.getByTestId("patterns-chart-next"));
       const stepCalls = fetchSymbolChart.mock.calls.filter(([symbol, , opts]) => {
         const options = opts as { detectPatterns?: boolean } | undefined;
@@ -487,11 +482,11 @@ describe("PatternsPage fullscreen state wiring", () => {
       expect(stepCalls.length).toBeGreaterThan(0);
       await vi.advanceTimersByTimeAsync(300);
 
-      const previewCalls = fetchSymbolChart.mock.calls.filter(([symbol, , opts]) => {
+      const liveDetectCalls = fetchSymbolChart.mock.calls.filter(([symbol, , opts]) => {
         const options = opts as { detectPatterns?: boolean } | undefined;
         return symbol === "RELIANCE" && options?.detectPatterns === true;
       });
-      expect(previewCalls).toHaveLength(0);
+      expect(liveDetectCalls).toHaveLength(0);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

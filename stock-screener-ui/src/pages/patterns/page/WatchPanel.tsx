@@ -9,11 +9,9 @@ export type WatchPanelModel = Pick<
   | "filters"
   | "openFromSymbol"
   | "prefetchSymbolChart"
-  | "requestSymbolPreview"
-  | "endSymbolPreview"
 >;
 
-/** Watch tab shell. Preview callbacks stay page-owned so the tab can close the chart. */
+/** Watch tab shell. */
 export function WatchPanel(props: { model: WatchPanelModel }) {
   const m = props.model;
   return (
@@ -29,8 +27,6 @@ export function WatchPanel(props: { model: WatchPanelModel }) {
         minBaseDays={m.filters().min_base_days}
         onOpenSymbol={m.openFromSymbol}
         onChartPrefetch={m.prefetchSymbolChart}
-        onSymbolPreview={m.requestSymbolPreview}
-        onSymbolPreviewEnd={m.endSymbolPreview}
       />
     </Tabs.Panel>
   );

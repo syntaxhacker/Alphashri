@@ -826,6 +826,76 @@ describe("ScreenerPage", () => {
     expect(marketPanelProps.current?.initialView).toBe("table");
   });
 
+  it("forwards ?sector= to the Market panel and keeps it in the URL", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&sector=Energy" });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialSector).toBe("Energy"), {
+      timeout: 10_000,
+    });
+    // The legacy ?tab= form converges on the path form without losing the sector.
+    expect(currentRoute().path).toBe("/screener/market");
+    expect(currentSearchParams().sector).toBe("Energy");
+  });
+
+  it("passes no initial sector when ?sector= is absent", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market" });
+
+    await waitFor(() => expect(marketPanelProps.current).not.toBeNull(), { timeout: 10_000 });
+    expect(marketPanelProps.current?.initialSector).toBeUndefined();
+  });
+
+  it("drops ?sector= when leaving the Market tab", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/screener/market?sector=Energy" });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialSector).toBe("Energy"), {
+      timeout: 10_000,
+    });
+    await fireEvent.click(screen.getByTestId("tab-screener"));
+    await waitFor(() => expect(currentSearchParams().sector).toBeUndefined());
+    expect(currentRoute().path).toBe("/screener/screener");
+  });
+
+  it("does not re-seed the sector after leaving and returning to the Market tab", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/screener/market?sector=Energy" });
+
+    // First mount carries the param, so the fresh panel drills into Energy.
+    expect(await screen.findByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("tab-screener"));
+    await waitFor(() => expect(currentSearchParams().sector).toBeUndefined());
+
+    await fireEvent.click(screen.getByTestId("tab-market"));
+    expect(await screen.findByTestId("market-tab-panel")).toBeInTheDocument();
+    // The param left with the Market tab, so the remounted panel must not
+    // resurrect the drill from a value captured at ScreenerPage mount.
+    expect(marketPanelProps.current?.initialSector).toBeUndefined();
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).not.toBeInTheDocument();
+  });
+
+  it("seeds the sector on a fresh navigation that carries ?sector=", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/screener/screener" });
+
+    // A notification click from another tab is a fresh route, not a remount
+    // of an already-mounted Market panel: the param present at mount seeds.
+    seedRoute("/screener/market?sector=Energy");
+    expect(await screen.findByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument();
+  });
+
   it("forwards ?view=value to the Market panel and keeps it in the URL", async () => {
     render(() => (
       <UIProvider>

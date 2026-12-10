@@ -29,8 +29,6 @@ export interface PatternListViewProps {
   activeHit?: PatternHitDTO | null;
   /** Emits the rows in rendered (post-sort) order for prev/next navigation. */
   onOrderChange?: (hits: PatternHitDTO[]) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -147,7 +145,7 @@ export function PatternListView(props: PatternListViewProps) {
         const canShowMembers = Boolean(props.onShowMembers && hasIndexMembers(symbol));
         return (
           // Not the kit's `SymbolCell`: this identity column also carries the
-          // TradingView link, hover preview, F&O tag and members trigger.
+          // TradingView link, F&O tag and members trigger.
           <Box className="flex min-w-0 items-center gap-[2px]">
             <SymbolAvatar symbol={symbol} name={hit.name ?? undefined} logo={symbolLogoUrl(symbol)} size={18} />
             <SymbolLink
@@ -157,8 +155,6 @@ export function PatternListView(props: PatternListViewProps) {
               showOptions={hasTag(hit, "F&O")}
               onOpen={props.onSymbolOpen}
               onChartPrefetch={props.onChartPrefetch}
-              onPreview={props.onSymbolPreview}
-              onPreviewEnd={props.onSymbolPreviewEnd}
               showCopy
               size="xs"
               weight={600}

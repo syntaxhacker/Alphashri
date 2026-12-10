@@ -5,10 +5,10 @@ import {
   createMemo,
   createSignal,
   on,
+  onCleanup,
 } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
-  Modal,
   Stack,
   Text,
   Badge,
@@ -22,7 +22,10 @@ import {
   Select,
   ActionIcon,
 } from "@/ui";
-import { IconSettings } from "../common/Icons";
+import { Portal } from "@/ui/layout/Portal";
+import * as palette from "@/ui/palette";
+import { containBackground } from "@/ui/overlay/backgroundContainment";
+import { IconSettings, IconX } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { formatTimeAgo } from "../../utils/ui-helpers";
 import { ErrorAlert } from "../common/states";
@@ -89,9 +92,17 @@ export interface NotificationsDrawerProps {
   onRetry?: () => void;
   /** Explicit ack-all (header button). */
   onMarkAllRead?: () => void;
+  /** Clear one notification; wins over the store `ackOne`. Return `false`/`null` (or reject) to restore the row. */
+  onClearEvent?: (id: number | string) => Promise<boolean | number | void | null> | boolean | number | void | null;
+  /** Clear all visible notifications; wins over `onMarkAllRead`/store `ackAll`. Receives the max visible numeric id, if any. Return `false`/`null` (or reject) to restore rows. */
+  onClearAll?: (maxId: number | undefined) => Promise<boolean | number | void | null> | boolean | number | void | null;
   /** Ack-on-view (PLAN §3.1): called once per open with the unread visible ids. */
   onAcknowledgeVisible?: (ids: Array<number | string>) => void;
-  /** Full routing override; when set, the built-in routing below is skipped. */
+  /**
+   * Full routing override; when set, the built-in routing below is skipped
+   * and the parent owns everything that follows — including closing the
+   * drawer. The built-in paths close the drawer themselves (see `activate`).
+   */
   onEventActivate?: (event: NotifierEventItem) => void;
   /** Prefs rows (from GET /catalog + /prefs). Defaults to DEFAULT_NOTIFIER_PREFS. */
   prefs?: NotifierTypePref[];
@@ -260,7 +271,9 @@ function eventSymbol(event: NotifierEventItem): string | null {
 
 /**
  * Click-through routing (PLAN §4.2, verified surfaces only):
- * sector -> /sector#overview (no ?sector= until phase 2 reads it),
+ * sector -> /screener/market?sector=<name> (the Market tab reads the param
+ * and drills into that sector's stocks; /sector#overview only when no
+ * sector name resolves),
  * pattern/level -> chart href with ?tf= from the payload,
  * symbol/index -> dock chart (the provider builds /chart/{sym}?market=usa
  * for US payloads). Unknown types with no routable entity return null (inert).
@@ -271,7 +284,16 @@ export function resolveNotifierRoute(event: NotifierEventItem): NotifierRoute | 
   const market = payloadString(event, "market");
 
   if (kind === "sector" || type.startsWith("sector_")) {
-    return { kind: "navigate", href: "/sector#overview" };
+    // Sector events carry the name in the payload, the `sector` column, or
+    // the entity (DB writes entity_id = sector shard name) — first hit wins.
+    // Whitespace-only values fall through rather than short-circuiting: a
+    // blank payload sector must not mask a real column/entity name.
+    const sector = [payloadString(event, "sector"), event.sector, event.entity_id]
+      .find((value): value is string => typeof value === "string" && value.trim().length > 0)
+      ?.trim();
+    return sector
+      ? { kind: "navigate", href: `/screener/market?sector=${encodeURIComponent(sector)}` }
+      : { kind: "navigate", href: "/sector#overview" };
   }
 
   if (kind === "pattern" || type.startsWith("pattern_") || kind === "level" || type.startsWith("sr_")) {
@@ -296,6 +318,13 @@ export function resolveNotifierRoute(event: NotifierEventItem): NotifierRoute | 
   }
 
   return null;
+}
+
+function numericEventId(id: number | string): number | null {
+  if (typeof id === "number") return Number.isFinite(id) ? id : null;
+  if (id.trim() === "") return null;
+  const parsed = Number(id);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function eventGroup(event: NotifierEventItem): string {
@@ -326,6 +355,36 @@ function entityLabel(event: NotifierEventItem): string {
   return event.entity_kind === "symbol" ? displaySymbol(fallback) : fallback;
 }
 
+// Same tab-sequence rules as the Modal focus cycle: `tabindex="-1"`,
+// disabled and hidden controls are reachable programmatically, not by Tab.
+const DRAWER_FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "area[href]",
+  "button:not([disabled])",
+  "input:not([disabled]):not([type='hidden'])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "iframe",
+  "object",
+  "embed",
+  "audio[controls]",
+  "video[controls]",
+  "summary",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+function focusablesInDrawer(root: HTMLElement | undefined): HTMLElement[] {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>(DRAWER_FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.getAttribute("tabindex") === "-1" || el.hasAttribute("disabled")) return false;
+    if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
+    if (el.closest("[inert]")) return false;
+    const computed = window.getComputedStyle(el);
+    return computed.display !== "none" && computed.visibility !== "hidden";
+  });
+}
+
 export function NotificationsDrawer(props: NotificationsDrawerProps) {
   const navigate = useNavigate();
   const dock = useSymbolDock();
@@ -339,6 +398,13 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   const [draftPrefs, setDraftPrefs] = createSignal<NotifierTypePref[]>([]);
   const [seededFrom, setSeededFrom] = createSignal("");
   const [prefsRequested, setPrefsRequested] = createSignal(false);
+  // Clear/dismiss hides are optimistic and drawer-local: the store keeps
+  // acked (read) rows in `events` and polls re-merge them, so clear-all also
+  // records a watermark — numeric ids at/below it stay hidden for this
+  // drawer's lifetime while newer arrivals (id above it) still show. The
+  // store stays authoritative for the unread badge; this never fakes counts.
+  const [dismissedIds, setDismissedIds] = createSignal<ReadonlySet<number | string>>(new Set());
+  const [clearedWatermark, setClearedWatermark] = createSignal<number | null>(null);
 
   const allEvents = () => props.events ?? notifier.store.events;
   const isLoading = () => props.loading ?? (storeMode() ? notifier.store.loading : false);
@@ -417,8 +483,34 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
 
   const filteredEvents = createMemo(() => {
     const active = filter();
-    if (active === "all") return allEvents();
-    return allEvents().filter((event) => eventGroup(event) === active);
+    const dismissed = dismissedIds();
+    const watermark = clearedWatermark();
+    const base =
+      active === "all"
+        ? allEvents()
+        : allEvents().filter((event) => eventGroup(event) === active);
+    return base.filter((event) => {
+      if (dismissed.has(event.id)) return false;
+      if (watermark == null) return true;
+      const numeric = numericEventId(event.id);
+      return !(numeric != null && numeric <= watermark);
+    });
+  });
+
+  // Visible at a positive authoritative unread count; once a local clear has
+  // happened, only while an unread row beyond the watermark remains (the
+  // badge itself still comes from `unread()`/the store, never from this).
+  const showClearAll = createMemo(() => {
+    if (unread() <= 0) return false;
+    const dismissed = dismissedIds();
+    const watermark = clearedWatermark();
+    if (watermark == null && dismissed.size === 0) return true;
+    return allEvents().some((event) => {
+      if (event.read || dismissed.has(event.id)) return false;
+      if (watermark == null) return true;
+      const numeric = numericEventId(event.id);
+      return numeric == null || numeric > watermark;
+    });
   });
 
   const prefsDirty = createMemo(
@@ -433,6 +525,7 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
 
   const activate = (event: NotifierEventItem) => {
     if (props.onEventActivate) {
+      // Controlled parent owns routing AND closing — never auto-close here.
       props.onEventActivate(event);
       return;
     }
@@ -441,6 +534,10 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     if (storeMode() && typeof event.id === "number") void notifier.ackOne(event.id);
     const route = resolveNotifierRoute(event);
     if (!route) return;
+    // Close first: the drawer is a z-1300 slide-over, so a dock opened (or a
+    // navigation issued) underneath it reads as dead. The guard keeps
+    // callers that never wire onClose (stories/tests) inert-safe.
+    props.onClose?.();
     if (route.kind === "dock") dock.open(route.symbol, "chart", route.market);
     else navigate(route.href);
   };
@@ -452,6 +549,57 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   const markAllRead = () => {
     if (props.onMarkAllRead) props.onMarkAllRead();
     else if (storeMode()) void notifier.ackAll();
+  };
+  // Store ackOne resolves `false` and ackAll `null` on failure; explicit
+  // callbacks follow the same convention (void/number = success).
+  const ackFailed = (result: unknown) => result === false || result === null;
+  const dismissEvent = async (event: NotifierEventItem) => {
+    const id = event.id;
+    if (!dismissedIds().has(id)) {
+      setDismissedIds(new Set([...dismissedIds(), id]));
+    }
+    try {
+      let result: unknown;
+      if (props.onClearEvent) {
+        result = await props.onClearEvent(id);
+      } else {
+        const numeric = numericEventId(id);
+        result = numeric != null ? await notifier.ackOne(numeric) : true;
+      }
+      if (ackFailed(result)) throw new Error("Failed to clear notification");
+    } catch {
+      setDismissedIds(new Set([...dismissedIds()].filter((candidate) => candidate !== id)));
+    }
+  };
+  const clearAllEvents = async () => {
+    const current = allEvents();
+    const numericIds = current
+      .map((event) => numericEventId(event.id))
+      .filter((value): value is number => value != null);
+    const maxId = numericIds.length > 0 ? Math.max(...numericIds) : undefined;
+    const prevDismissed = dismissedIds();
+    const prevWatermark = clearedWatermark();
+    const addedIds = new Set(
+      current.map((event) => event.id).filter((id) => !prevDismissed.has(id)),
+    );
+    setDismissedIds(new Set([...prevDismissed, ...current.map((event) => event.id)]));
+    if (maxId != null) {
+      setClearedWatermark(prevWatermark == null || maxId > prevWatermark ? maxId : prevWatermark);
+    }
+    try {
+      let result: unknown;
+      if (props.onClearAll) {
+        result = await props.onClearAll(maxId);
+      } else if (props.onMarkAllRead) {
+        result = await props.onMarkAllRead();
+      } else {
+        result = maxId != null ? await notifier.ackAll(maxId) : await notifier.ackAll();
+      }
+      if (ackFailed(result)) throw new Error("Failed to clear notifications");
+    } catch {
+      setDismissedIds(new Set([...dismissedIds()].filter((id) => !addedIds.has(id))));
+      setClearedWatermark(prevWatermark);
+    }
   };
   const loadMore = () => {
     if (props.onLoadMore) props.onLoadMore();
@@ -469,13 +617,87 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     storeMode() || props.prefs !== undefined || props.onSavePrefs !== undefined;
   const isLoadingEmpty = () => isLoading() && allEvents().length === 0;
 
+  // Slide-over chrome (V852): docked right instead of a centred Modal, but
+  // the keyboard/focus contract stays the Modal one — the dialog itself
+  // takes initial focus (never the close button), Tab cycles inside, an
+  // open popup owns Escape first, and the opener is restored on close.
+  const [entered, setEntered] = createSignal(false);
+  let wrapperEl: HTMLDivElement | undefined;
+  let panelEl: HTMLDivElement | undefined;
+
+  const escapeBelongsToPopup = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.getAttribute("role") === "combobox" && active.getAttribute("aria-expanded") === "true") {
+      return true;
+    }
+    if (active?.closest('[role="listbox"],[role="menu"]')) return true;
+    if (panelEl?.querySelector('[role="combobox"][aria-expanded="true"]')) return true;
+    return Boolean(panelEl?.querySelector('[role="menu"]'));
+  };
+
+  createEffect(() => {
+    if (!props.opened) {
+      setEntered(false);
+      return;
+    }
+    const previous = document.activeElement as HTMLElement | null;
+    // Resolved in the frame callback: the Portal subtree (and its refs)
+    // flushes after this effect runs.
+    let releaseBackground: (() => void) | undefined;
+    const frame = window.requestAnimationFrame(() => {
+      setEntered(true);
+      panelEl?.focus();
+      releaseBackground = wrapperEl ? containBackground(wrapperEl) : undefined;
+    });
+    const onDocKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !escapeBelongsToPopup()) {
+        props.onClose();
+        return;
+      }
+      if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      const focusables = focusablesInDrawer(panelEl);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        panelEl?.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (active === last && !e.shiftKey) {
+        e.preventDefault();
+        first.focus();
+      } else if (active === first && e.shiftKey) {
+        e.preventDefault();
+        last.focus();
+      } else if (active == null || !focusables.includes(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    };
+    document.addEventListener("keydown", onDocKey, true);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    onCleanup(() => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onDocKey, true);
+      document.body.style.overflow = previousOverflow;
+      // Restore the background before focusing the opener: it may have been
+      // inert while this drawer was on top.
+      releaseBackground?.();
+      if (previous?.isConnected) previous.focus();
+    });
+  });
+
   const rowActionLabel = (event: NotifierEventItem, route: NotifierRoute) => {
     const entity = entityLabel(event);
     const what =
       route.kind === "navigate"
-        ? route.href.startsWith("/sector")
-          ? `Open ${entity} sector page`
-          : `Open ${entity} chart`
+        ? route.href.startsWith("/screener/market?sector=")
+          ? `Open ${entity} sector stocks`
+          : route.href.startsWith("/sector")
+            ? `Open ${entity} sector page`
+            : `Open ${entity} chart`
         : `Open ${entity} chart`;
     return `${event.title}. ${notifierTypeLabel(notifierEventType(event))}. ${what}`;
   };
@@ -531,56 +753,93 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     </Stack>
   );
 
+  const drawerTitle = () => `Notifications${unread() > 0 ? ` (${unread()})` : ""}`;
+
   return (
-    <Modal
-      opened={props.opened}
-      onClose={props.onClose}
-      title={`Notifications${unread() > 0 ? ` (${unread()})` : ""}`}
-      size="sm"
-      data-testid="notifier-drawer"
-    >
-      {/* max-h = Modal body height at the panel cap (100dvh - 32 margin - 37
-          title bar - 2 borders): % heights resolve auto against the capped
-          panel, so without this clamp both flex-1 scrollports size to
-          content and the Modal body scrolls instead. */}
-      <Stack gap="xs" className="h-full max-h-[calc(100dvh-71px)] min-h-0 px-3 pb-3">
-        <Group justify="space-between" align="center" gap="xs">
-          <Group align="center" gap="xs">
-            <Show when={props.onMarkAllRead || storeMode()}>
-              <Button
-                variant="subtle"
-                size="xs"
-                disabled={unread() === 0}
-                onClick={markAllRead}
-                data-testid="notifier-mark-all-read"
-              >
-                Mark all read
-              </Button>
-            </Show>
-            <Show when={props.onOpenSurgeAlerts}>
-              <Button
-                variant="subtle"
-                size="xs"
-                onClick={() => props.onOpenSurgeAlerts?.()}
-                data-testid="notifier-open-surge-alerts"
-              >
-                Price surge alerts
-              </Button>
-            </Show>
-          </Group>
-          <Show when={hasPrefsUi()}>
-            <ActionIcon
-              variant="subtle"
-              size="sm"
-              aria-label="Notification preferences"
-              aria-expanded={showPrefs()}
-              onClick={() => setShowPrefs((value) => !value)}
-              data-testid="notifier-prefs-toggle"
-            >
-              <IconSettings size={16} />
-            </ActionIcon>
-          </Show>
-        </Group>
+    <Show when={props.opened}>
+      <Portal>
+        <div
+          ref={(el) => (wrapperEl = el)}
+          data-testid="notifier-drawer"
+          className="fixed inset-0 z-[1300]"
+        >
+          <div
+            ref={(el) => (panelEl = el)}
+            data-testid="notifier-drawer-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={drawerTitle()}
+            tabIndex={-1}
+            className="fixed right-0 top-0 z-10 flex h-dvh w-[min(420px,94vw)] flex-col border-l border-fin-border bg-fin-surface transition-transform duration-[var(--motion-duration-base)] ease-[var(--motion-easing-standard)] motion-reduce:transition-none"
+            style={{
+              transform: entered() ? "translateX(0)" : "translateX(100%)",
+              "box-shadow": palette.ELEVATION_DRAWER,
+            }}
+          >
+            <div className="sticky top-0 z-10 shrink-0 border-b border-fin-border bg-fin-surface px-3 py-2">
+              <Group justify="space-between" align="center" gap="xs">
+                <Text size="sm" fw={600}>
+                  {drawerTitle()}
+                </Text>
+                <ActionIcon
+                  variant="subtle"
+                  size="sm"
+                  aria-label="Close notifications"
+                  onClick={() => props.onClose()}
+                  data-testid="notifier-drawer-close"
+                >
+                  <IconX size={16} />
+                </ActionIcon>
+              </Group>
+              <Group justify="space-between" align="center" gap="xs">
+                <Group align="center" gap="xs">
+                  <Show when={props.onMarkAllRead || storeMode()}>
+                    <Button
+                      variant="subtle"
+                      size="xs"
+                      disabled={unread() === 0}
+                      onClick={markAllRead}
+                      data-testid="notifier-mark-all-read"
+                    >
+                      Mark all read
+                    </Button>
+                  </Show>
+                  <Show when={showClearAll()}>
+                    <Button
+                      variant="subtle"
+                      size="xs"
+                      onClick={() => void clearAllEvents()}
+                      data-testid="notifier-clear-all"
+                    >
+                      Clear all
+                    </Button>
+                  </Show>
+                  <Show when={props.onOpenSurgeAlerts}>
+                    <Button
+                      variant="subtle"
+                      size="xs"
+                      onClick={() => props.onOpenSurgeAlerts?.()}
+                      data-testid="notifier-open-surge-alerts"
+                    >
+                      Price surge alerts
+                    </Button>
+                  </Show>
+                </Group>
+                <Show when={hasPrefsUi()}>
+                  <ActionIcon
+                    variant="subtle"
+                    size="sm"
+                    aria-label="Notification preferences"
+                    aria-expanded={showPrefs()}
+                    onClick={() => setShowPrefs((value) => !value)}
+                    data-testid="notifier-prefs-toggle"
+                  >
+                    <IconSettings size={16} />
+                  </ActionIcon>
+                </Show>
+              </Group>
+            </div>
+            <Stack gap="xs" className="min-h-0 flex-1 px-3 pb-3 pt-2">
 
         <Show when={showPrefs() && hasPrefsUi()}>
           <Stack gap="xs" className="flex-1 min-h-0">
@@ -753,8 +1012,8 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
                     data-unread={event.read ? "false" : "true"}
                     className={
                       event.read
-                        ? "mb-1 border border-fin-border bg-fin-surface p-2 rounded-fin"
-                        : "mb-1 border border-fin-border bg-fin-surface-alt p-2 rounded-fin"
+                        ? "relative mb-1 border border-fin-border bg-fin-surface p-2 rounded-fin"
+                        : "relative mb-1 border border-fin-border bg-fin-surface-alt p-2 rounded-fin"
                     }
                   >
                     <Show
@@ -773,6 +1032,22 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
                         </button>
                       )}
                     </Show>
+                    {/* Sibling of the row-action button (never nested in it):
+                        trailing-edge ghost dismiss; stopPropagation keeps a
+                        click here from activating the row. */}
+                    <ActionIcon
+                      variant="subtle"
+                      size="xs"
+                      aria-label="Clear notification"
+                      onClick={(clickEvent) => {
+                        clickEvent.stopPropagation();
+                        void dismissEvent(event);
+                      }}
+                      data-testid={`notifier-clear-${event.id}`}
+                      className="absolute right-1 top-1 z-10"
+                    >
+                      ✕
+                    </ActionIcon>
                   </li>
                 );
               }}
@@ -803,7 +1078,16 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
           }}
         />
         </div>
-      </Stack>
-    </Modal>
+            </Stack>
+          </div>
+          <div
+            data-testid="notifier-drawer-backdrop"
+            aria-hidden="true"
+            onClick={() => props.onClose()}
+            className="fixed inset-0 z-0 bg-black/50"
+          />
+        </div>
+      </Portal>
+    </Show>
   );
 }

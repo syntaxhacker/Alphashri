@@ -306,6 +306,56 @@ describe("MarketScreenerPage", () => {
     expect(screen.queryByTestId("market-grid")).not.toBeInTheDocument();
   });
 
+  // Mirror the backend contract in the mock: the snapshot hook receives the
+  // panel's filter params as `sectors=<csv>` and returns only matching rows.
+  function mockSectorFilteringSnapshot() {
+    mockUseMarketSnapshot.mockImplementation((_universe, options) => {
+      const rowsFor = () => {
+        const csv = options?.filters?.().sectors;
+        if (!csv) return ROWS;
+        const wanted = csv.split(",").map((s) => s.trim()).filter(Boolean);
+        return wanted.length > 0 ? ROWS.filter((row) => wanted.includes(row.sector)) : ROWS;
+      };
+      return hookResult({ rows: rowsFor });
+    });
+  }
+
+  test("initialSector drills the screener into that sector's stocks", async () => {
+    mockSectorFilteringSnapshot();
+    r(() => <MarketScreenerPage initialSector="Energy" />);
+    await waitFor(() => expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument());
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-SMALLCO")).not.toBeInTheDocument();
+  });
+
+  test("initialSector matches case-insensitively", async () => {
+    mockSectorFilteringSnapshot();
+    r(() => <MarketScreenerPage initialSector="energy" />);
+    await waitFor(() => expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument());
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+  });
+
+  test("unknown initialSector is ignored silently (market view unfiltered)", async () => {
+    mockSectorFilteringSnapshot();
+    r(() => <MarketScreenerPage initialSector="No Such Sector" />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-active-chips")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-SMALLCO")).toBeInTheDocument();
+  });
+
+  test("loading state shows the skeleton and no rows", () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({ isLoading: () => true, rows: () => [], total: () => 0, snapshot: () => null }),
+    );
+    r(() => <MarketScreenerPage />);
+    expect(screen.getByTestId("market-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-grid")).not.toBeInTheDocument();
+  });
+
   test("error state shows the panel and retry calls refresh", async () => {
     const refresh = vi.fn();
     mockUseMarketSnapshot.mockReturnValue(

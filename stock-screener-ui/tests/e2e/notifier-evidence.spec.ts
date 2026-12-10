@@ -269,10 +269,9 @@ test.describe("notifier evidence", () => {
         severity5: box('[data-testid="notifier-row-severity-5"]'),
       };
     });
-    // Drawer panel is the Modal size="sm" token step (max-w-sm = 384px),
-    // identical to the legacy NotificationsPanel precedent.
-    expect(metrics.panel?.w).toBeGreaterThanOrEqual(380);
-    expect(metrics.panel?.w).toBeLessThanOrEqual(392);
+    // Drawer panel is the right slide-over (w-[min(420px,94vw)]).
+    expect(metrics.panel?.w).toBeGreaterThanOrEqual(416);
+    expect(metrics.panel?.w).toBeLessThanOrEqual(424);
     // Time-ago sits on the severity baseline row, right-aligned inside the row.
     expect(metrics.time5).not.toBeNull();
     expect(metrics.row5).not.toBeNull();

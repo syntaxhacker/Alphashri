@@ -603,6 +603,12 @@ export interface MarketScreenerPanelProps {
   initialVis?: VisMode;
   onVisChange?: (vis: VisMode) => void;
   /**
+   * Deep-linked sector (`?sector=` from a notification): drilled into once,
+   * after saved-config hydration and only when the loaded snapshot knows the
+   * name (exact, then case-insensitive). Unknown names are ignored silently.
+   */
+  initialSector?: string;
+  /**
    * Wire layout override. `"columns"` (the default) requests `columns-v1`;
    * `"json"` requests the legacy rows envelope. Tests pass this explicitly.
    */
@@ -1197,6 +1203,25 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   const patchFilters = (patch: Partial<MarketFilterState>) =>
     setFilters((f) => ({ ...f, ...patch }));
+
+  // Notification deep link (`?sector=`): drill into that sector's stocks
+  // exactly once. Gated on configReady() so saved-config hydration (which
+  // replaces the whole filter set, sectors included) lands first and cannot
+  // clobber the seed; the guard keeps poll updates and later user navigation
+  // (chip removal, universe switch) from ever re-seeding. An unknown name —
+  // wrong universe, stale shard name — is ignored, never an error state.
+  const initialSector = props.initialSector?.trim() || undefined;
+  let initialSectorSeeded = false;
+  createEffect(() => {
+    if (initialSectorSeeded || !initialSector || !configReady()) return;
+    const known = sectors();
+    if (known.length === 0) return;
+    initialSectorSeeded = true;
+    const matched =
+      known.find((s) => s === initialSector) ??
+      known.find((s) => s.toLowerCase() === initialSector.toLowerCase());
+    if (matched) patchFilters({ sectors: [matched] });
+  });
 
   // One-way: the table owns the sort, the map/snapshot only need a MarketSortKey.
   // Mirror table -> filters.sort when the table sort actually changes. The stable

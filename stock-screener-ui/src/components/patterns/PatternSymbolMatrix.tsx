@@ -36,8 +36,6 @@ export interface PatternSymbolMatrixProps {
   activeSymbol?: string | null;
   /** Emits the rows in rendered (post-sort) order for prev/next navigation. */
   onRowsChange?: (rows: PatternMatrixRow[]) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -144,15 +142,12 @@ function NumText(props: {
 }
 
 /**
- * Not the kit's `SymbolCell`: this identity column also carries the hover
- * preview, the chart icon and the index-members trigger under its own
- * `patterns-matrix-*` test ids.
+ * Not the kit's `SymbolCell`: this identity column also carries the chart
+ * icon and the index-members trigger under its own `patterns-matrix-*` test ids.
  */
 function SymbolCell(props: {
   row: PatternMatrixRow;
   onShowMembers?: (symbol: string) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }) {
@@ -170,8 +165,6 @@ function SymbolCell(props: {
           showOptions={hasTag(row().best, "F&O")}
           onOpen={props.onSymbolOpen}
           onChartPrefetch={props.onChartPrefetch}
-          onPreview={props.onSymbolPreview}
-          onPreviewEnd={props.onSymbolPreviewEnd}
           showCopy
           size="xs"
           weight={700}
@@ -364,8 +357,6 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
           <SymbolCell
             row={ctx.row.original}
             onShowMembers={props.onShowMembers}
-            onSymbolPreview={props.onSymbolPreview}
-            onSymbolPreviewEnd={props.onSymbolPreviewEnd}
             onSymbolOpen={props.onSymbolOpen}
             onChartPrefetch={props.onChartPrefetch}
           />
