@@ -48,7 +48,7 @@ function eventRow(overrides: Record<string, unknown>) {
     severity: "warning",
     title: "RELIANCE moved +3.4% in 5m",
     body: "change_5m crossed the 3% spike threshold",
-    payload_json: JSON.stringify({ move_pct: 3.4 }),
+    payload_json: JSON.stringify({ trigger_kind: "5m", trigger_move_pct: 3.4, threshold_pct: 3, close: 2780.5 }),
     dedupe_key: "move:RELIANCE:up:1",
     user_id: null,
     source_job_id: null,
@@ -100,7 +100,7 @@ const POPULATED = [
     sector: "Banking",
     title: "Banking turned bullish",
     body: "signed turnover +₹812 cr sustained 3 ticks",
-    payload_json: JSON.stringify({ signed_turnover_cr: 812 }),
+    payload_json: JSON.stringify({ signed_turnover: 8120000000, turnover: 8120000000 }),
     severity: "warning",
     occurred_at: iso(95 * MIN),
     created_at: iso(95 * MIN),
@@ -112,10 +112,78 @@ const POPULATED = [
     symbol: "TCS",
     title: "TCS touched its 52W high",
     body: "Day high 4,120.00 reached the prior 52W high",
-    payload_json: JSON.stringify({ broke: false }),
+    payload_json: JSON.stringify({ reference_high: 4120, close: 4118.25, day_high: 4120 }),
     severity: "info",
     occurred_at: iso(3 * 60 * MIN),
     created_at: iso(3 * 60 * MIN),
+    read: true,
+  }),
+  eventRow({
+    id: 7,
+    entity_id: "KALYANIFRG",
+    symbol: "KALYANIFRG",
+    title: "KALYANIFRG moved +3.6% in 5m",
+    body: null,
+    payload_json: JSON.stringify({ trigger_kind: "5m", trigger_move_pct: 3.6, threshold_pct: 1, close: 712.4 }),
+    severity: "info",
+    occurred_at: iso(180 * MIN),
+    created_at: iso(180 * MIN),
+    dedupe_key: "move:KALYANIFRG:up:7",
+    read: true,
+  }),
+  eventRow({
+    id: 8,
+    entity_id: "KALYANIFRG",
+    symbol: "KALYANIFRG",
+    title: "KALYANIFRG moved +3.9% in 5m",
+    body: null,
+    payload_json: JSON.stringify({ trigger_kind: "5m", trigger_move_pct: 3.9, threshold_pct: 1, close: 728.1 }),
+    severity: "warning",
+    occurred_at: iso(35 * MIN),
+    created_at: iso(35 * MIN),
+    dedupe_key: "move:KALYANIFRG:up:8",
+    read: true,
+  }),
+  eventRow({
+    id: 9,
+    entity_id: "KALYANIFRG",
+    symbol: "KALYANIFRG",
+    title: "KALYANIFRG moved +5.3% today",
+    body: null,
+    payload_json: JSON.stringify({ trigger_kind: "day", trigger_move_pct: 5.3, threshold_pct: 5, close: 745.6 }),
+    severity: "warning",
+    occurred_at: iso(2 * MIN),
+    created_at: iso(2 * MIN),
+    dedupe_key: "move:KALYANIFRG:up:9",
+    read: true,
+  }),
+  eventRow({
+    id: 10,
+    event_type: "sector_velocity_spike",
+    entity_kind: "sector",
+    entity_id: "Consumer Durables",
+    symbol: null,
+    sector: "Consumer Durables",
+    title: "Consumer Durables bearish velocity spike",
+    body: null,
+    payload_json: JSON.stringify({ delta_signed_5m: -3040000000, signed_turnover: -3040000000, turnover_relvol: 1, velocity_mult: 2.3, currency: "INR" }),
+    severity: "high",
+    occurred_at: iso(55 * MIN),
+    created_at: iso(55 * MIN),
+    read: true,
+  }),
+  eventRow({
+    id: 11,
+    event_type: "watch_price_cross",
+    entity_kind: "symbol",
+    entity_id: "INFY",
+    symbol: "INFY",
+    title: "INFY crossed above watch level",
+    body: "Watch price crossed above 1,500",
+    payload_json: JSON.stringify({ price: 1524.6, close: 1524.6, threshold: 1500, distance_pct: 1.64 }),
+    severity: "warning",
+    occurred_at: iso(70 * MIN),
+    created_at: iso(70 * MIN),
     read: true,
   }),
 ];
@@ -237,18 +305,28 @@ test.describe("notifier evidence", () => {
     await page.getByTestId("notif-bell").click();
     await expect(page.getByTestId("notifier-drawer")).toBeVisible();
     await expect(page.getByTestId("notifier-row-5")).toBeVisible();
-    await expect(page.getByTestId("notifier-row-4")).toContainText("Pattern breakout");
+    await expect(page.getByTestId("notifier-row-4")).toContainText("[PATTERN]");
     await expect(page.getByTestId("notifier-row-3")).toContainText("Banking");
-    await expect(page.getByTestId("notifier-row-6")).toContainText("Pattern failed");
-    await expect(page.getByTestId("notifier-row-severity-6")).toHaveText("high");
+    await expect(page.getByTestId("notifier-row-6")).toContainText("[PATTERN]");
+    await expect(page.getByTestId("notifier-row-severity-6")).toHaveText("HIGH");
     await expect(page.getByTestId("notifier-row-dot-6")).toBeVisible();
     await expect(page.getByTestId("notifier-row-time-5")).toBeVisible();
+    // Payload keys the row anatomy reads: real moves, not dashes.
+    await expect(page.getByTestId("notifier-row-move-5")).toHaveText("+3.4%");
+    await expect(page.getByTestId("notifier-row-move-2")).toHaveText("4,120");
+    await expect(page.getByTestId("notifier-row-move-3")).toContainText("812");
+    await expect(page.getByTestId("notifier-row-move-10")).toContainText("304");
+    await expect(page.getByTestId("notifier-row-move-11")).toHaveText("1,500");
+    await expect(page.getByTestId("notifier-row-line2-5")).toContainText("5m move");
+    await expect(page.getByTestId("notifier-group-KALYANIFRG")).toBeVisible();
+    await expect(page.getByTestId("notifier-group-count-KALYANIFRG")).toHaveText("3 alerts");
+    await expect(page.getByTestId("notifier-group-move-KALYANIFRG")).toHaveText("+5.3%");
 
     // V611: the frame must prove the unread state — fail loudly (never shoot
     // post-ack read-state) if the held ack somehow landed early. Mock
     // unread is 3 (ids 5/4/3; 6/2 seeded read), hence suffix "(3)".
     await expect(page.getByTestId("notifier-drawer")).toContainText("Notifications (3)");
-    await expect(page.getByTestId("notifier-row-5")).toContainText("Unread");
+    await expect(page.getByTestId("notifier-row-5")).toHaveAttribute("data-unread", "true");
     await expect(page.getByTestId("notifier-mark-all-read")).toBeEnabled();
 
     const metrics = await page.evaluate(() => {
@@ -267,17 +345,23 @@ test.describe("notifier evidence", () => {
         row5: box('[data-testid="notifier-row-5"]'),
         time5: box('[data-testid="notifier-row-time-5"]'),
         severity5: box('[data-testid="notifier-row-severity-5"]'),
+        line2_5: box('[data-testid="notifier-row-line2-5"]'),
       };
     });
     // Drawer panel is the right slide-over (w-[min(420px,94vw)]).
     expect(metrics.panel?.w).toBeGreaterThanOrEqual(416);
     expect(metrics.panel?.w).toBeLessThanOrEqual(424);
-    // Time-ago sits on the severity baseline row, right-aligned inside the row.
+    // Clock sits on line 1 (above the severity text on line 2), inside the row.
     expect(metrics.time5).not.toBeNull();
     expect(metrics.row5).not.toBeNull();
-    if (metrics.row5 && metrics.time5) {
+    if (metrics.row5 && metrics.time5 && metrics.severity5) {
       expect(metrics.time5.right).toBeLessThanOrEqual(metrics.row5.right - 6);
-      expect(Math.abs(metrics.time5.y - (metrics.severity5?.y ?? -999))).toBeLessThanOrEqual(6);
+      expect(metrics.time5.y).toBeLessThan(metrics.severity5.y);
+      // Line 2 truncates alone: its span never crosses the pinned severity.
+      expect(metrics.severity5.right).toBeLessThanOrEqual(metrics.row5.right - 6);
+      if (metrics.line2_5) {
+        expect(metrics.line2_5.right).toBeLessThanOrEqual(metrics.severity5.x);
+      }
     }
     if (EVIDENCE) {
       fs.mkdirSync(SHOT_DIR, { recursive: true });
@@ -290,6 +374,14 @@ test.describe("notifier evidence", () => {
     // Held ack lands ~5s after open; awaiting it here keeps the delayed
     // route handler inside this test instead of orphaned at teardown.
     await ackLanded;
+
+    // Chronological pose: segmented toggle flattens the KALYANIFRG group.
+    await page.getByRole("button", { name: "Chronological" }).click();
+    await expect(page.getByTestId("notifier-group-KALYANIFRG")).toBeHidden();
+    await expect(page.getByTestId("notifier-row-9")).toBeVisible();
+    await shoot(page, "drawer-chronological-1600.png");
+    await page.getByRole("button", { name: "By symbol" }).click();
+    await expect(page.getByTestId("notifier-group-KALYANIFRG")).toBeVisible();
 
     // Prefs matrix (MVP toggles/floors only, plan §4.3).
     await page.getByTestId("notifier-prefs-toggle").click();
