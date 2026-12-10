@@ -200,11 +200,11 @@ class TestWatchlistKindParityWithFrontend:
             }
         )
         assert detector_kinds == set(ALL_KINDS)
-        # Router fallback deliberately excludes sma_cross (Phase-A rejection
-        # when watch_rules import fails) — pin divergence, don't equalise.
+        # Router fallback admits sma_cross too since the Phase-B flip
+        # (V850): the fallback active set matches the registry kinds.
         from api.notifier.router import _WATCH_ACTIVE_KINDS
 
-        assert set(_WATCH_ACTIVE_KINDS) == set(ALL_KINDS) - {"sma_cross"}
+        assert set(_WATCH_ACTIVE_KINDS) == set(ALL_KINDS)
 
 
 class TestWatchlistStrictWrite:
@@ -326,7 +326,6 @@ class TestWatchlistStrictWrite:
             pytest.param("pct_move_5m", {"threshold_pct": 0.05}, id="pct_below_range"),
             pytest.param("pct_move_day", {"threshold_pct": 50.1}, id="pct_above_range"),
             pytest.param("pct_move_5m", {"direction": "sideways"}, id="bad_pct_direction"),
-            pytest.param("sma_cross", {"timeframe": "5m", "direction": "above"}, id="sma_intraday_phase_b"),
             pytest.param("sma_cross", {"timeframe": "1D", "direction": "sideways"}, id="bad_sma_direction"),
             pytest.param("sma_cross", {"timeframe": "1D", "direction": "above", "period": 1}, id="period_below_range"),
             pytest.param("sma_cross", {"timeframe": "1D", "direction": "above", "period": 201}, id="period_above_range"),
@@ -351,6 +350,9 @@ class TestWatchlistStrictWrite:
             ("sma_cross", {"timeframe": "1D", "direction": "above", "period": 20}, "period", 20),
             ("sma_cross", {"timeframe": "1D", "direction": "above", "period": 50}, "period", 50),
             ("sma_cross", {"timeframe": "1D", "direction": "above", "period": 200}, "period", 200),
+            # Phase-B flip (V850): intraday admits any period 2..200.
+            ("sma_cross", {"timeframe": "5m", "direction": "above", "period": 9}, "period", 9),
+            ("sma_cross", {"timeframe": "15m", "direction": "below", "period": 21}, "period", 21),
         ],
     )
     def test_bound_edges_are_accepted(self, kind, params, key, expected):
@@ -611,13 +613,35 @@ class TestWatchlistNormalise:
 
 
 class TestValidateAlertParamsConsistency:
-    """V759: the helper must enforce the same Phase-A SMA rules as AlertRuleV1."""
+    """V759/V850: helper enforces the same SMA rules as AlertRuleV1 (incl. Phase B)."""
 
-    def test_sma_cross_intraday_timeframe_raises(self):
-        with pytest.raises(
-            ValidationError, match="sma_cross intraday timeframes are Phase B"
-        ):
-            validate_alert_params("sma_cross", {"timeframe": "5m", "direction": "above"})
+    def test_sma_cross_intraday_timeframe_accepted_phase_b(self):
+        # Phase-B flip (V850): intraday sma_cross admitted (SMA from completed
+        # bars, any period 2..200); only the 1D {20,50,200} condition remains.
+        parsed = validate_alert_params("sma_cross", {"timeframe": "5m", "direction": "above"})
+        assert parsed.timeframe == "5m"
+        assert parsed.period == 20
+        assert parsed.direction == "above"
+
+    def test_normalise_retains_stored_intraday_sma_cross(self):
+        # Tolerant reads keep a stored intraday blob post-flip (5m/9).
+        payload = _payload(
+            [
+                _item(
+                    alerts=[
+                        _alert(
+                            "sma_cross",
+                            {"timeframe": "5m", "direction": "above", "period": 9},
+                        )
+                    ]
+                )
+            ]
+        )
+        out = normalise_watchlist_payload(payload)
+        alerts = out["items"][0]["alerts"]
+        assert len(alerts) == 1 and alerts[0]["kind"] == "sma_cross"
+        assert alerts[0]["params"]["timeframe"] == "5m"
+        assert alerts[0]["params"]["period"] == 9
 
     def test_sma20_daily_cross_alias_applies_defaults(self):
         parsed = validate_alert_params("sma20_daily_cross", {"direction": "above"})
@@ -637,13 +661,14 @@ class TestValidateAlertParamsConsistency:
             validate_alert_params("sma20_daily_cross", {})
         assert [err["loc"] for err in excinfo.value.errors()] == [("direction",)]
 
-    def test_sma20_daily_cross_alias_intraday_timeframe_raises(self):
-        with pytest.raises(
-            ValidationError, match="sma_cross intraday timeframes are Phase B"
-        ):
-            validate_alert_params(
-                "sma20_daily_cross", {"timeframe": "5m", "direction": "above"}
-            )
+    def test_sma20_daily_cross_alias_intraday_timeframe_accepted_phase_b(self):
+        # Explicit intraday timeframe wins over the alias "1D" setdefault;
+        # the alias period default (20) still applies (V850 flip).
+        parsed = validate_alert_params(
+            "sma20_daily_cross", {"timeframe": "5m", "direction": "above"}
+        )
+        assert parsed.timeframe == "5m"
+        assert parsed.period == 20
 
     def test_sma20_daily_cross_alias_keeps_explicit_period_without_mutating_input(self):
         params = {"direction": "above", "period": 50}
@@ -689,15 +714,13 @@ class TestValidateAlertParamsConsistency:
                     {"timeframe": "1D", "direction": "above", "period": period}
                 )
 
-    def test_validate_alert_params_rejects_intraday_period_9_phase_a(self):
-        # Both layers pinned: the model accepts 9/5m (above), but the Phase-A
-        # helper gate still rejects every intraday sma_cross today.
-        with pytest.raises(
-            ValidationError, match="sma_cross intraday timeframes are Phase B"
-        ):
-            validate_alert_params(
-                "sma_cross", {"timeframe": "5m", "direction": "above", "period": 9}
-            )
+    def test_validate_alert_params_accepts_intraday_period_9_phase_b(self):
+        # V850 flip: helper and model now agree — 9/5m is admitted.
+        parsed = validate_alert_params(
+            "sma_cross", {"timeframe": "5m", "direction": "above", "period": 9}
+        )
+        assert parsed.period == 9
+        assert parsed.timeframe == "5m"
 
     def test_sma20_daily_cross_alias_period_30_rejected_via_folded_1d(self):
         # _fold_aliases setdefaults timeframe="1D" before params validation,

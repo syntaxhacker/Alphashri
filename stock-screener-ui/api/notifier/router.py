@@ -789,11 +789,11 @@ def put_prefs(
 
 _WATCH_PRICE_KINDS = frozenset({"price_above", "price_below", "price_crosses"})
 _WATCH_PCT_KINDS = frozenset({"pct_move_5m", "pct_move_day"})
-_WATCH_ACTIVE_KINDS = _WATCH_PRICE_KINDS | _WATCH_PCT_KINDS
-# Fallback only (no watch_rules module): plan-era rule (BACKEND §4.1) —
-# a saved-but-never-firing sma_cross is worse than a 422. The live path
-# admits sma_cross on 1D via PHASE_A_KINDS (see put_watchlist).
-_WATCH_PHASE_REJECTED_KINDS = frozenset({"sma_cross"})
+_WATCH_ACTIVE_KINDS = _WATCH_PRICE_KINDS | _WATCH_PCT_KINDS | frozenset({"sma_cross"})
+# Fallback only (no watch_rules module): no kind is phase-rejected since
+# the Phase-B flip (V850) — sma_cross now fires on 1D daily fields and on
+# intraday completed candles, so the fallback admits it too.
+_WATCH_PHASE_REJECTED_KINDS = frozenset()
 _WATCH_PARAMS_BY_KIND = {
     **{kind: frozenset({"threshold", "hysteresis_pct"}) for kind in _WATCH_PRICE_KINDS},
     **{kind: frozenset({"threshold_pct", "direction"}) for kind in _WATCH_PCT_KINDS},
@@ -1154,8 +1154,8 @@ def put_watchlist(
         )
     payload = {"items": items}
     wr = _watch_rules()
-    # W1 PHASE_A_KINDS admits sma_cross (1D only, enforced by AlertRuleV1);
-    # the local fallback keeps the BACKEND §4.1 Phase-A rejection.
+    # PHASE_A_KINDS admits sma_cross on 1D and intraday (Phase B, V850);
+    # the local fallback sets below mirror that (see _WATCH_ACTIVE_KINDS).
     active_kinds = frozenset(wr.PHASE_A_KINDS) if wr is not None else _WATCH_ACTIVE_KINDS
     phase_rejected = frozenset() if wr is not None else _WATCH_PHASE_REJECTED_KINDS
 

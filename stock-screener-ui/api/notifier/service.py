@@ -43,7 +43,10 @@ from .detectors import (
     PRICE_MOVE_RETREAT_FRACTION,
     SR_TIMEFRAME,
     VOLUME_SPIKE_REARM_RELVOL,
+    WATCH_SMA_COMPLETED_SOURCE,
+    WATCH_SMA_TIMEFRAME_MINUTES,
     canonical_index_id,
+    detect_watch_sma_completed,
     detect_52w_eod_reconcile,
     detect_52w_touch,
     detect_index_move,
@@ -59,6 +62,7 @@ from .detectors import (
     params_for_universe,
     sr_is_near,
     sr_state_key,
+    watch_sma_completed_bars,
 )
 
 logger = logging.getLogger(__name__)
@@ -98,6 +102,8 @@ __all__ = [
     "tick_snapshot_detectors",
     "tick_index_detectors",
     "tick_pattern_detectors",
+    "WATCH_SMA_MAX_SEEDS_PER_TICK",
+    "tick_watch_sma_detectors",
     "tick_eod_reconcile",
     "tick_retention_prune",
     "run_notifier_tick",
@@ -149,6 +155,13 @@ SR_MAX_SYMBOLS_ENV = "NOTIFIER_SR_MAX_SYMBOLS"
 # session); only *missing* books retry, at most once per TTL window.
 SR_BOOK_CACHE_TTL_SEC = 300
 SNAPSHOT_UNIVERSE = "all_equity"
+# Watch SMA (V737, BACKEND §2.4 budget): cold candle seeds are the only
+# broker-costly step; cap distinct (symbol, timeframe) seeds per tick and
+# back off failed seeds like the S/R missing-book cache (300 s).
+WATCH_SMA_MAX_SEEDS_PER_TICK = 5
+WATCH_SMA_MAX_SEEDS_ENV = "NOTIFIER_WATCH_SMA_MAX_SEEDS_PER_TICK"
+WATCH_SMA_SEED_RETRY_SEC = 300
+WATCH_SMA_CACHE_KEEP_BARS = 260  # > max period (200) + prior-bar evidence
 # PLAN §5.1/§5.2: sector samples collect every tick for #2 baselines via
 # the turn detector; velocity emission enabled (flipped post-merge; gate
 # retained for rollback/tests monkeypatch). The pure detector requires
@@ -752,7 +765,13 @@ def _watch_effective_params(
         if raw_period is None or raw_period != int(raw_period) or not (2 <= raw_period <= 200):
             return None
         timeframe = str(params.get("timeframe") or "1D").strip()
-        if timeframe != "1D":  # Phase A admits the daily timeframe only; period {20,50,200}@1D enforced upstream in watch_rules; detector fails closed on missing sma{period}.
+        if timeframe not in ("1m", "5m", "15m", "1D"):
+            return None
+        if timeframe == "1D" and int(raw_period) not in (20, 50, 200):
+            # Mirror watch_rules (V808 conditional): the daily snapshot
+            # supplies only sma20/50/200, so other 1D periods would be
+            # saved-but-inert. Intraday computes from completed bars (any
+            # period 2..200, Phase B).
             return None
         raw_direction = str(params.get("direction") or "").strip().lower()
         direction = {"above": "above", "up": "above", "below": "below", "down": "below"}.get(
@@ -1218,6 +1237,14 @@ def _evaluate_watch_alert(
     fingerprint = str(entry["fingerprint"])
     floor = entry.get("severity_floor")
     rule = _watch_rule_for_detector(entry, universe_key)
+
+    if kind in _WATCH_SMA_KINDS and str(
+        (entry.get("params") or {}).get("timeframe") or "1D"
+    ).strip() != "1D":
+        # Routing split (Phase B, V850): intraday sma_cross is owned solely
+        # by tick_watch_sma_detectors. Exactly one owner per rule/tf — the
+        # smacross dedupe stem is shared with the daily limb.
+        return []
 
     if kind in _WATCH_PRICE_KINDS or kind in _WATCH_SMA_KINDS:
         if kind in _WATCH_PRICE_KINDS and _watch_row_price(row) is None:
@@ -1940,6 +1967,15 @@ def tick_snapshot_detectors(
         watch_entries = watch_grouped.get(symbol) if params.key == "india" else None
         if watch_entries:
             for watch_entry in watch_entries:
+                if (
+                    watch_entry.get("kind") in _WATCH_SMA_KINDS
+                    and str((watch_entry.get("params") or {}).get("timeframe") or "1D")
+                    != "1D"
+                ):
+                    # Routing split (Phase B, V850): intraday sma_cross runs
+                    # only in tick_watch_sma_detectors; this per-row limb
+                    # owns 1D sma_cross (shared smacross dedupe stem).
+                    continue
                 if watch_evaluated >= watch_cap:
                     if not watch_cap_logged:
                         watch_cap_logged = True
@@ -2289,6 +2325,544 @@ def tick_pattern_detectors(
     )
     return summary
 
+# --------------------------------------------------------------------------- #
+# Watch SMA (V737): completed-candle limb. BACKEND §2.4 chose snapshot-bucket
+# synthesis (D); FRESHNESS §5 option B + §6 labelling win here — see the
+# artifact README decision note. Snapshot rows are a *presence gate only*:
+# no snapshot price ever enters the SMA. True completed closes come from
+# the injectable candle_fn (default: fetch_for_timeframe default window).
+# --------------------------------------------------------------------------- #
+_WATCH_SMA_INTRADAY_TIMEFRAMES = frozenset({"1m", "5m", "15m"})
+_WATCH_SMA_SYMBOL_RE = re.compile(r"^[A-Z0-9&._-]{1,32}$")
+_WATCH_SMA_MAX_RULES = 5000  # BACKEND §1.4 loader truncation cap
+_WATCH_SMA_SEVERITY_RANK = {"info": 0, "warning": 1, "high": 2, "critical": 3}
+_WATCH_SMA_PAIR_CACHE: dict[str, Any] = {
+    "date": None,
+    "pairs": {},  # (symbol, tf) -> {"bars": [...], "bar_time": iso|None, "attempt_at": mono}
+    "missing_at": {},  # (symbol, tf) -> mono of last failed/insufficient seed or refresh fetch
+    "logged_missing": set(),
+}
+
+
+def _watch_sma_pair_cache_for(now: datetime) -> dict[str, Any]:
+    """Date-keyed pair cache (``_SR_BOOK_CACHE`` idiom): a new IST date reseeds."""
+    today = _now_ist(now).date().isoformat()
+    if _WATCH_SMA_PAIR_CACHE["date"] != today:
+        _WATCH_SMA_PAIR_CACHE.update(
+            {"date": today, "pairs": {}, "missing_at": {}, "logged_missing": set()}
+        )
+    return _WATCH_SMA_PAIR_CACHE
+
+
+def _default_watch_sma_candle_fn(symbol: str, timeframe: str) -> Any:
+    """Default-window ``fetch_for_timeframe`` (BACKEND §2.4: no lookback
+    variant, so chart-populated cache entries are reused; tail-sliced later)."""
+    from chart_patterns.candles import fetch_for_timeframe
+
+    return fetch_for_timeframe(symbol, timeframe)
+
+
+def _watch_sma_parse_bar_time(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return _now_ist(parsed)
+
+
+def _watch_sma_rule_info(user_id: Any, item: Any, alert: Any) -> Optional[dict[str, Any]]:
+    """Validate one stored alert into a detector rule + clone metadata.
+
+    Tolerant by design (tick-side): a malformed alert drops alone. 1D
+    ``sma_cross`` is *not* handled here — the daily snapshot detector
+    (:func:`detectors.detect_watch_sma_daily`) owns that timeframe.
+    """
+    if not isinstance(item, Mapping) or not isinstance(alert, Mapping):
+        return None
+    kind = str(alert.get("kind") or "").strip().lower()
+    if kind not in ("sma_cross", "watch_sma_cross"):
+        return None
+    symbol = str(item.get("symbol") or "").strip().upper()
+    if not _WATCH_SMA_SYMBOL_RE.match(symbol):
+        return None
+    market = str(item.get("market") or "india").strip().lower()
+    if market != "india":
+        return None
+    alert_id = str(alert.get("id") or alert.get("alert_id") or "").strip()
+    if not alert_id or len(alert_id) > 36:
+        return None
+    params_raw = alert.get("params") if isinstance(alert.get("params"), Mapping) else {}
+    merged: dict[str, Any] = {}
+    for key in ("period", "timeframe", "direction", "hysteresis_pct"):
+        if alert.get(key) is not None:
+            merged[key] = alert.get(key)
+    merged.update(dict(params_raw))
+
+    timeframe = str(merged.get("timeframe") or "").strip()
+    tf_norm = "1D" if timeframe.lower() in ("1d", "daily", "day", "1day") else timeframe
+    if tf_norm not in _WATCH_SMA_INTRADAY_TIMEFRAMES:
+        return None
+    period_raw = merged.get("period", 20)
+    if isinstance(period_raw, bool):
+        return None
+    try:
+        period_float = float(period_raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(period_float) or period_float != int(period_float) or not 2 <= int(period_float) <= 200:
+        return None
+    period = int(period_float)
+    direction = str(merged.get("direction") or "above").strip().lower()
+    if direction not in ("above", "below", "any"):
+        return None
+    hysteresis_raw = merged.get("hysteresis_pct", 0.1)
+    if isinstance(hysteresis_raw, bool):
+        return None
+    try:
+        hysteresis = float(hysteresis_raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(hysteresis) or not 0 <= hysteresis <= 2:
+        return None
+    cooldown_raw = alert.get("cooldown_sec")
+    cooldown = (
+        int(cooldown_raw)
+        if isinstance(cooldown_raw, int) and not isinstance(cooldown_raw, bool) and 60 <= cooldown_raw <= 86400
+        else 900
+    )
+    floor_raw = alert.get("severity_floor") or alert.get("severity")
+    severity_floor = (
+        str(floor_raw).strip().lower()
+        if isinstance(floor_raw, str) and str(floor_raw).strip().lower() in _WATCH_SMA_SEVERITY_RANK
+        else None
+    )
+    params = {
+        "period": period,
+        "timeframe": tf_norm,
+        "direction": direction,
+        "hysteresis_pct": hysteresis,
+    }
+    rule = {
+        "id": alert_id,
+        "alert_id": alert_id,
+        "kind": "sma_cross",
+        "symbol": symbol,
+        "market": market,
+        "enabled": alert.get("enabled") is not False,
+        "cooldown_sec": cooldown,
+        "telegram": alert.get("telegram") is True,
+        **params,
+        "params": dict(params),
+    }
+    return {
+        "user_id": user_id,
+        "alert_id": alert_id,
+        "symbol": symbol,
+        "market": market,
+        "timeframe": tf_norm,
+        "period": period,
+        "direction": direction,
+        "severity_floor": severity_floor,
+        "telegram": alert.get("telegram") is True,
+        "item_id": str(item.get("id") or ""),
+        "rule": rule,
+    }
+
+
+def _load_watch_sma_rules(db: Any) -> tuple[list[dict[str, Any]], int]:
+    """All enabled intraday ``sma_cross`` rules, deterministic order.
+
+    Reads ``notifier.watchlist`` rows directly (tolerant tick-side reader,
+    kept from the V737 patch): a malformed alert drops alone here without
+    the grouped loader's 60 s cache, so edits apply next tick. The Phase-B
+    admission flips in ``watch_rules`` / router / ``_watch_effective_params``
+    landed alongside this limb (V850), so stored intraday rules are visible
+    on every surface. Query failures propagate to the limb's isolated
+    loader guard.
+    """
+    from db.models import UserSavedConfig
+
+    rows = (
+        db.query(UserSavedConfig)
+        .filter(
+            UserSavedConfig.scope == WATCHLIST_SCOPE,
+            UserSavedConfig.name == "",
+        )
+        .all()
+    )
+    infos: list[dict[str, Any]] = []
+    dropped = 0
+    seen: set[tuple[Any, str]] = set()
+    for row in sorted(rows or [], key=lambda r: (str(getattr(r, "user_id", "")),)):
+        user_id = getattr(row, "user_id", None)
+        config = getattr(row, "config", None)
+        if user_id is None or not isinstance(config, Mapping):
+            dropped += 1
+            continue
+        items = config.get("items")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, Mapping):
+                dropped += 1
+                continue
+            alerts = item.get("alerts")
+            if not isinstance(alerts, list):
+                continue
+            for alert in alerts:
+                if isinstance(alert, Mapping):
+                    kind = str(alert.get("kind") or "").strip().lower()
+                    if kind not in ("sma_cross", "watch_sma_cross", "sma20_daily_cross"):
+                        continue
+                info = _watch_sma_rule_info(user_id, item, alert)
+                if info is None:
+                    dropped += 1
+                    continue
+                if not info["rule"]["enabled"]:
+                    continue
+                key = (user_id, info["alert_id"])
+                if key in seen:
+                    dropped += 1
+                    continue
+                seen.add(key)
+                infos.append(info)
+    infos.sort(key=lambda i: (str(i["user_id"]), i["symbol"], i["timeframe"], i["alert_id"]))
+    if len(infos) > _WATCH_SMA_MAX_RULES:
+        dropped += len(infos) - _WATCH_SMA_MAX_RULES
+        infos = infos[:_WATCH_SMA_MAX_RULES]
+    return infos, dropped
+
+
+def _watch_sma_presence(snapshot_rows: Any) -> Optional[set[str]]:
+    """Symbols present with a usable price; ``None`` disables the gate."""
+    if snapshot_rows is None:
+        return None
+    present: set[str] = set()
+    items: Iterable[Any]
+    if isinstance(snapshot_rows, Mapping):
+        items = [{"symbol": k, "close": v} for k, v in snapshot_rows.items()]
+    else:
+        try:
+            items = list(snapshot_rows)
+        except TypeError:
+            return set()
+    for row in items:
+        if not isinstance(row, Mapping):
+            continue
+        symbol = str(row.get("symbol") or "").strip().upper()
+        if not symbol:
+            continue
+        for key in ("close", "last", "last_close"):
+            value = row.get(key)
+            if value is None or isinstance(value, bool):
+                continue
+            try:
+                price = float(value)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(price) and price > 0:
+                present.add(symbol)
+                break
+    return present
+
+
+def _watch_sma_clone_candidate(candidate: Mapping[str, Any], info: Mapping[str, Any]) -> Optional[dict]:
+    """User-scope + dedupe rewrite + severity floor (BACKEND §2.3/§2.5).
+
+    Returns ``None`` when the candidate severity is below the rule floor —
+    state has already advanced by then, so a floored cross is consumed.
+    """
+    severity_floor = info.get("severity_floor")
+    if severity_floor:
+        try:
+            from api.notifier.telegram import SEVERITY_RANK
+
+            rank = SEVERITY_RANK
+        except Exception:  # pragma: no cover - telegram rank is the source when present
+            rank = _WATCH_SMA_SEVERITY_RANK
+        cand_rank = rank.get(str(candidate.get("severity") or "info").lower(), -1)
+        if cand_rank < rank.get(str(severity_floor).lower(), 0):
+            return None
+    cand = dict(candidate)
+    payload = dict(cand.get("payload") or {})
+    alert_id = str(info["alert_id"])
+    emit_count = payload.get("emit_count")
+    n = emit_count if isinstance(emit_count, int) and not isinstance(emit_count, bool) else 0
+    payload.update(
+        {
+            "watch": True,
+            "watch_rule_id": alert_id,
+            "kind": "sma_cross",
+            "telegram": info.get("telegram") is True,
+            "severity_floor": severity_floor,
+            "sma_source": WATCH_SMA_COMPLETED_SOURCE,
+        }
+    )
+    cand["payload"] = payload
+    cand["user_id"] = info["user_id"]
+    cand["dedupe_key"] = f"watch:{info['user_id']}:{alert_id}:smacross:{n}"
+    return cand
+
+
+def _watch_sma_fetch_bars(
+    candle_fn: Callable[[str, str], Any], symbol: str, timeframe: str, now: datetime
+) -> tuple[Any, list[dict]]:
+    """One candle_fn call -> (raw, completed bars trimmed to the tail cap)."""
+    raw = candle_fn(symbol, timeframe)
+    if raw is None:
+        return None, []
+    try:
+        if len(raw) == 0:  # type: ignore[arg-type]
+            return raw, []
+    except TypeError:
+        pass
+    bars = watch_sma_completed_bars(raw, timeframe, now)
+    return raw, bars[-WATCH_SMA_CACHE_KEEP_BARS:]
+
+
+def tick_watch_sma_detectors(
+    db: Any,
+    store: Optional[DetectorStateStore] = None,
+    *,
+    now: Optional[datetime] = None,
+    snapshot_rows: Any = None,
+    candle_fn: Optional[Callable[[str, str], Any]] = None,
+    session_open: Optional[bool] = None,
+) -> dict:
+    """One completed-bar SMA cross tick (own-session limb; caller isolates).
+
+    Seeds each needed ``(symbol, timeframe)`` pair once per IST date via
+    ``candle_fn`` (default ``fetch_for_timeframe``), capped at
+    ``NOTIFIER_WATCH_SMA_MAX_SEEDS_PER_TICK`` (default 5) distinct seeds
+    per tick with 300 s backoff on failed/empty/insufficient seed *and*
+    refresh fetches (``missing_at``, SR-cache idiom), then evaluates a rule only when
+    a *new* completed bar appears for its pair (per-rule
+    ``last_bar_time`` in state ``watch-sma:{uid}:{alert_id}``; the pure
+    detector re-checks idempotently). Commits + fans out like the other
+    tick limbs — wrap in ``_run_tick_in_session`` from the loop so a
+    seed stall or failure here can never roll back global detection.
+    ``snapshot_rows`` is a presence gate only (see section header).
+    """
+    now_ist = _now_ist(now)
+    store = store or make_detector_state_store(db)
+    summary: dict[str, Any] = {
+        "skipped": False,
+        "reason": None,
+        "rules": 0,
+        "pairs": 0,
+        "watch_sma_seeded": 0,
+        "watch_sma_seed_deferred": 0,
+        "watch_sma_seed_failed": 0,
+        "watch_sma_seed_backoff": 0,
+        "watch_sma_refreshes": 0,
+        "watch_sma_refresh_failed": 0,
+        "watch_sma_evaluated": 0,
+        "watch_sma_candidates": 0,
+        "watch_sma_floor_dropped": 0,
+        "watch_sma_absent": 0,
+        "watch_sma_load_dropped": 0,
+        "candidates": 0,
+        "emitted": 0,
+        "duplicates": 0,
+        "suppressed": 0,
+        "by_type": {},
+    }
+    if session_open is None:
+        session_open = is_universe_open(SNAPSHOT_UNIVERSE, now_ist)
+    if not session_open:
+        summary.update({"skipped": True, "reason": "market_closed"})
+        return summary
+    presence = _watch_sma_presence(snapshot_rows)
+    if presence is not None and not presence:
+        summary.update({"skipped": True, "reason": "no_snapshot_rows"})
+        return summary
+    try:
+        infos, dropped = _load_watch_sma_rules(db)
+    except Exception:
+        logger.warning("notifier watch SMA rule load failed", exc_info=True)
+        summary.update({"skipped": True, "reason": "load_error"})
+        return summary
+    summary["watch_sma_load_dropped"] = dropped
+    summary["rules"] = len(infos)
+    if not infos:
+        return summary
+
+    fn = candle_fn or _default_watch_sma_candle_fn
+    cache = _watch_sma_pair_cache_for(now_ist)
+    pairs: dict[str, Any] = cache["pairs"]
+    missing_at: dict[tuple[str, str], float] = cache["missing_at"]
+    seed_cap = _env_int(WATCH_SMA_MAX_SEEDS_ENV, WATCH_SMA_MAX_SEEDS_PER_TICK)
+    expires = _session_state_expires_at(now_ist)
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for info in infos:
+        grouped.setdefault((info["symbol"], info["timeframe"]), []).append(info)
+    summary["pairs"] = len(grouped)
+
+    candidates: list[dict] = []
+    seeds_used = 0
+    deferred_pairs = 0
+    for (symbol, timeframe), pair_infos in grouped.items():
+        if presence is not None and symbol not in presence:
+            summary["watch_sma_absent"] += len(pair_infos)
+            continue
+        pair = (symbol, timeframe)
+        entry = pairs.get(pair)
+        mono = time.monotonic()
+        # A fetch only succeeds for this pair once it yields at least the
+        # largest period among its rules; fewer completed bars (or none)
+        # pace the next fetch via missing_at instead of refetching per tick.
+        required_bars = max(int(info["period"]) for info in pair_infos)
+        last_miss = missing_at.get(pair)
+        in_backoff = (
+            last_miss is not None
+            and mono - float(last_miss) < WATCH_SMA_SEED_RETRY_SEC
+        )
+        if entry is None:
+            if in_backoff:
+                summary["watch_sma_seed_backoff"] += 1
+                continue
+            if seeds_used >= seed_cap:
+                deferred_pairs += 1
+                continue
+            seeds_used += 1
+            try:
+                raw, bars = _watch_sma_fetch_bars(fn, symbol, timeframe, now_ist)
+            except Exception:
+                logger.warning(
+                    "notifier watch SMA seed failed symbol=%s timeframe=%s",
+                    symbol, timeframe, exc_info=True,
+                )
+                raw, bars = None, []
+            if (
+                raw is None
+                or (isinstance(raw, (list, tuple)) and len(raw) == 0)
+                or not bars
+            ):
+                missing_at[pair] = mono
+                summary["watch_sma_seed_failed"] += 1
+                if pair not in cache["logged_missing"]:
+                    cache["logged_missing"].add(pair)
+                    logger.warning(
+                        "notifier watch SMA seed empty symbol=%s timeframe=%s; "
+                        "retrying after %ds",
+                        symbol, timeframe, WATCH_SMA_SEED_RETRY_SEC,
+                    )
+                continue
+            if len(bars) < required_bars:
+                # Cache the bars (smaller-period rules may still evaluate)
+                # but pace the next fetch like a failed seed.
+                missing_at[pair] = mono
+            else:
+                missing_at.pop(pair, None)
+            entry = {
+                "bars": bars,
+                "bar_time": bars[-1]["bar_time"] if bars else None,
+                "attempt_at": mono,
+            }
+            pairs[pair] = entry
+            summary["watch_sma_seeded"] += 1
+        else:
+            bar_time = entry.get("bar_time")
+            bar_dt = _watch_sma_parse_bar_time(bar_time) if bar_time else None
+            minutes = WATCH_SMA_TIMEFRAME_MINUTES[timeframe]
+            due = bar_dt is None or bar_dt + timedelta(minutes=minutes) <= now_ist
+            if due and in_backoff:
+                summary["watch_sma_seed_backoff"] += 1
+            elif due:
+                try:
+                    raw, bars = _watch_sma_fetch_bars(fn, symbol, timeframe, now_ist)
+                except Exception:
+                    logger.warning(
+                        "notifier watch SMA refresh failed symbol=%s timeframe=%s",
+                        symbol, timeframe, exc_info=True,
+                    )
+                    raw, bars = None, []
+                entry["attempt_at"] = mono
+                if bars and bars[-1]["bar_time"] != bar_time:
+                    entry["bars"] = bars
+                    entry["bar_time"] = bars[-1]["bar_time"]
+                    summary["watch_sma_refreshes"] += 1
+                fetch_ok = (
+                    raw is not None
+                    and not (isinstance(raw, (list, tuple)) and len(raw) == 0)
+                    and bool(bars)
+                    and len(bars) >= required_bars
+                )
+                if fetch_ok:
+                    missing_at.pop(pair, None)
+                else:
+                    missing_at[pair] = mono
+                    summary["watch_sma_refresh_failed"] += 1
+        bars = entry.get("bars") or []
+        if not bars:
+            continue
+        curr_bar_time = bars[-1].get("bar_time")
+        for info in pair_infos:
+            key = f"watch-sma:{info['user_id']}:{info['alert_id']}"
+            prev_state = store.get(key)
+            if (
+                isinstance(prev_state, Mapping)
+                and curr_bar_time is not None
+                and prev_state.get("last_bar_time") == curr_bar_time
+                and prev_state.get("symbol") == symbol
+                and prev_state.get("period") == info["period"]
+                and prev_state.get("timeframe") == timeframe
+                and prev_state.get("direction") == info["direction"]
+            ):
+                continue
+            try:
+                new_state, found = detect_watch_sma_completed(
+                    prev_state, bars, info["rule"], now_ist
+                )
+            except Exception:
+                logger.warning(
+                    "notifier watch SMA detector failed symbol=%s timeframe=%s alert=%s",
+                    symbol, timeframe, info["alert_id"], exc_info=True,
+                )
+                continue
+            summary["watch_sma_evaluated"] += 1
+            if new_state and new_state != prev_state:
+                store.put(key, new_state, expires_at=expires)
+            for cand in found:
+                stamped = _watch_sma_clone_candidate(cand, info)
+                if stamped is None:
+                    summary["watch_sma_floor_dropped"] += 1
+                    continue
+                candidates.append(stamped)
+
+    summary["watch_sma_seed_deferred"] = deferred_pairs
+    if deferred_pairs:
+        logger.warning(
+            "notifier watch SMA seed budget exhausted deferred_pairs=%d cap=%d",
+            deferred_pairs, seed_cap,
+        )
+    created, duplicates, suppressed, created_events = _emit_candidates(
+        db, candidates, now_ist
+    )
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    _fanout_telegram_after_commit(db, created_events)
+    _publish_sse_after_commit(created_events)
+    by_type: dict[str, int] = {}
+    for cand in candidates:
+        by_type[str(cand.get("event_type"))] = by_type.get(str(cand.get("event_type")), 0) + 1
+    summary.update(
+        {
+            "watch_sma_candidates": len(candidates),
+            "candidates": len(candidates),
+            "emitted": created,
+            "duplicates": duplicates,
+            "suppressed": suppressed,
+            "by_type": by_type,
+        }
+    )
+    return summary
 
 def tick_eod_reconcile(
     db: Any,
@@ -2406,6 +2980,11 @@ def run_notifier_tick(
     watch_pct_fn: Optional[Callable[..., Any]] = None,
     watch_sma_fn: Optional[Callable[..., Any]] = None,
     watch_max_evaluated: Optional[int] = None,
+    # Phase-B completed-candle limb (V850): raw candle fetcher + presence
+    # rows. NAME TRAP: watch_sma_fn above is the *daily-detector* fn for
+    # tick_snapshot_detectors; watch_candle_fn here is the fetcher.
+    watch_snapshot_rows: Any = None,
+    watch_candle_fn: Optional[Callable[[str, str], Any]] = None,
 ) -> dict:
     """All detectors once, each isolated (PLAN §2.6 failure isolation)."""
     now_ist = _now_ist(now)
@@ -2472,6 +3051,27 @@ def run_notifier_tick(
         db.rollback()
         logger.warning("notifier pattern tick failed", exc_info=True)
         results["patterns"] = {"skipped": True, "reason": "error"}
+    # Watch SMA limb: presence rows only (prices never enter the SMA). The
+    # loop path runs this in its own session; this sync runner shares the
+    # tick session like the other limbs above.
+    try:
+        presence_rows = watch_snapshot_rows
+        if presence_rows is None:
+            presence_rows = [
+                {"symbol": s, "close": v} for s, v in effective_close.items()
+            ]
+        results["watch_sma"] = tick_watch_sma_detectors(
+            db,
+            store,
+            now=now_ist,
+            snapshot_rows=presence_rows,
+            candle_fn=watch_candle_fn,
+            session_open=session_open,
+        )
+    except Exception:
+        db.rollback()
+        logger.warning("notifier watch SMA tick failed", exc_info=True)
+        results["watch_sma"] = {"skipped": True, "reason": "error"}
     try:
         results["eod_reconcile"] = tick_eod_reconcile(
             db, store, now=now_ist, week52_refs=week52_refs, week52_bulk_fn=week52_bulk_fn
@@ -2575,6 +3175,20 @@ async def notifier_loop(
                     )
                 except Exception:
                     logger.warning("notifier index tick failed", exc_info=True)
+            # Watch SMA limb (V737): own session every tick, presence rows
+            # from the snapshot summary closes (prices are gate-only here).
+            # Isolated like the index limb: seed stalls/failures must not
+            # skip the pattern/EOD timers below.
+            try:
+                await asyncio.to_thread(
+                    _run_tick_in_session,
+                    factory,
+                    lambda db, _rows=[{"symbol": s, "close": v} for s, v in last_close_by_symbol.items()]: tick_watch_sma_detectors(
+                        db, snapshot_rows=_rows
+                    ),
+                )
+            except Exception:
+                logger.warning("notifier watch SMA tick failed", exc_info=True)
             mono = time.monotonic()
             if mono >= next_pattern:
                 await asyncio.to_thread(

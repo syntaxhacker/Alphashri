@@ -345,7 +345,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "high_min_strength": SR_HIGH_MIN_STRENGTH,
         },
     ),
-    # Watchlist per-user daily-SMA rules (V738; after the S/R level rows).
+    # Watchlist per-user daily + intraday SMA rules (V738/V850; after S/R rows).
     EventType(
         id="watch_sma_cross",
         label="Watch SMA cross",
@@ -355,7 +355,11 @@ EVENT_TYPES: tuple[EventType, ...] = (
         description=(
             "Watchlist daily SMA cross from snapshot fields; per-user events "
             "when the close crosses the rule's daily SMA (default SMA20 "
-            "with 0.1% hysteresis). (default SMA20; rules may use SMA50/200 daily fields)"
+            "with 0.1% hysteresis). (default SMA20; rules may use SMA50/200 daily fields). "
+            "Intraday rules (1m/5m/15m, any period 2..200) evaluate the SMA "
+            "over completed candles only — e.g. SMA20 · completed 5m candles, "
+            "with the last completed bar stamped on the event; forming bars "
+            "never fire."
         ),
         thresholds={
             "period": WATCH_SMA_DEFAULT_PERIOD,
