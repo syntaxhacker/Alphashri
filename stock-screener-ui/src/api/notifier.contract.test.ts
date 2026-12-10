@@ -72,7 +72,7 @@ function backendEvent(overrides: Record<string, unknown> & { id: number }) {
     occurred_at: "2026-12-09T10:00:00+05:30",
     created_at: "2026-12-09T10:00:05+05:30",
     read: false,
-    read_at: null,
+    read_at: null as string | null,
     ...overrides,
   };
 }
