@@ -922,37 +922,43 @@ export function buildSectorTreemapOption(
     const sorted = [...members].sort(bySizeThenName);
     const shown = sorted.slice(0, stockCap);
     const tail = sorted.slice(stockCap);
-    const children: SectorTreemapTile[] = shown.map((child) => ({
+    // One label gate for shown and tail tiles. Tail tiles only paint when
+    // the Other node is drilled into, where Other fills the canvas — so
+    // their gate measures against Other's own total, not the grand total.
+    const chartedTile = (child: SectorTreemapTile, total: number): SectorTreemapTile => ({
       ...child,
       label: {
         ...(child.label as Record<string, unknown> | undefined),
         // One gate for both lines: the symbol and value share this single
         // ECharts label object, so hiding it removes the whole block. The
         // tile's fill, tooltip datum and click target are untouched.
-        show: stockTileLabelVisible(child.value, totalLeafValue, options?.width, options?.height),
+        show: stockTileLabelVisible(child.value, total, options?.width, options?.height),
         ...(narrow
           ? {
               // A short single-line symbol fits a narrow tile; the "name" datum
               // still carries the full symbol to the tooltip. The canvas spread
               // preserves both this formatter and `show` when it recolours.
-              formatter: () =>
-                child.logoUrl
-                  ? `{logo| }${shortTreemapSymbol(child.name)}`
-                  : shortTreemapSymbol(child.name),
+              // No {logo|} token here: the nested option defines no rich.logo
+              // style, and tile badges come from the overlay series instead.
+              formatter: () => shortTreemapSymbol(child.name),
             }
           : {}),
       },
-    }));
+    });
+    const children: SectorTreemapTile[] = shown.map((child) => chartedTile(child, totalLeafValue));
 
     if (tail.length) {
       otherBlockCount += 1;
       const badge = otherCompactLabel(tail.length);
+      const otherValue = tail.reduce((sum, child) => sum + child.value, 0);
       children.push({
         // Full identity stays on the datum for the tooltip; the painted label
         // is the short badge below, which survives a 4px tile.
         name: otherLabel(tail.length),
-        value: tail.reduce((sum, child) => sum + child.value, 0),
+        value: otherValue,
         isOther: true,
+        // Native drilldown reveals the tail stocks under this rollup.
+        children: tail.map((child) => chartedTile(child, otherValue)),
         metricLabel: "Aggregate",
         metricValue: `${tail.length} stocks`,
         label: {
@@ -994,7 +1000,27 @@ export function buildSectorTreemapOption(
     series: [{
       ...flat.series[0],
       data: parents,
-      // level 0 = hidden root, level 1 = sector parents, level 2 = stock leaves.
+      // ECharts 6 treemap drilldown: leafDepth 2 makes depth-2 nodes (stocks
+      // and the Other rollup) leaf roots, so clicking Other re-roots into
+      // its tail stocks; the breadcrumb is the way back. "link" (not the
+      // "zoomToNode" default) because ECharts checks isLeafRoot before the
+      // zoom/link branch: Other still drills, but leaf clicks keep their
+      // symbol-open behaviour without a zoom left behind the dock. The
+      // flat builder's nodeClick:false/breadcrumb-off are overridden here.
+      nodeClick: "link",
+      // Poll setOption + drill-root restore must snap in the same task; with
+      // animation on, tiles morph to the root then zoom back every poll.
+      animation: false,
+      leafDepth: 2,
+      breadcrumb: {
+        show: true,
+        height: 18,
+        bottom: 2,
+        itemStyle: { color: parentFill, textStyle: { color: parentLabelColor } },
+        emphasis: { itemStyle: { color: parentFill } },
+      },
+      // level 0 = hidden root, level 1 = sector parents, level 2 = stock
+      // leaves and Other rollups, level 3 = tail stocks under Other.
       levels: [
         levels[0] ?? { itemStyle: { borderWidth: 0, gapWidth: 0 } },
         {
@@ -1009,6 +1035,8 @@ export function buildSectorTreemapOption(
             formatter: "{b}",
           },
         },
+        levels[1] ?? { itemStyle: { borderColor: boundary, borderWidth: 1, gapWidth: 0 } },
+        // Depth-3 tail stocks share the depth-2 stock level style.
         levels[1] ?? { itemStyle: { borderColor: boundary, borderWidth: 1, gapWidth: 0 } },
       ],
     }],
