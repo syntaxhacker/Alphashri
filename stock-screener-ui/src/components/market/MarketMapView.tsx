@@ -52,6 +52,7 @@ import { BarRaceView } from "./BarRaceView";
 import { SectorPeriodView } from "./SectorPeriodView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
+import { ConnectionsView } from "./ConnectionsView";
 
 export interface MarketMapViewProps {
   rows: MarketRow[];
@@ -124,6 +125,7 @@ export const VIS_OPTIONS = [
   { value: "race", label: "Bar race" },
   { value: "sectorperiod", label: "Sector × period" },
   { value: "corrmatrix", label: "Correlation" },
+  { value: "connections", label: "Connections" },
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
 
@@ -193,6 +195,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   race: (props) => <BarRaceView {...props} />,
   sectorperiod: (props) => <SectorPeriodView {...props} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
+  connections: (props) => <ConnectionsView {...props} />,
 };
 
 const EMPTY: MarketRow[] = [];
