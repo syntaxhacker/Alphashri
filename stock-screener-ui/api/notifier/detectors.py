@@ -72,6 +72,7 @@ __all__ = [
     "PRICE_MOVE_RETREAT_FRACTION",
     "PRICE_MOVE_COOLDOWN_SEC",
     "PRICE_MOVE_DAY_EXEMPT_MIN",
+    "PRICE_MOVE_MIN_VALUE_TRADED_INR",
     "VOLUME_SPIKE_RELVOL_MIN",
     "VOLUME_SPIKE_REARM_RELVOL",
     "VOLUME_SPIKE_MIN_VALUE_TRADED_INR",
@@ -301,6 +302,7 @@ PRICE_MOVE_DAY_PCT = 5.0
 PRICE_MOVE_RETREAT_FRACTION = 0.6  # re-arm below 1.8% (5m) / 3.0% (day)
 PRICE_MOVE_COOLDOWN_SEC = 900  # 15 min
 PRICE_MOVE_DAY_EXEMPT_MIN = 30  # day-move threshold exempt in first 30 min
+PRICE_MOVE_MIN_VALUE_TRADED_INR = 1_00_00_000  # ₹1 cr (5m-leg liquidity floor, india)
 SESSION_OPEN_IST = (9, 15)
 SESSION_OPEN_ET = (9, 30)  # mirrors market_data.providers.sessions.OPEN_TIME
 
@@ -896,6 +898,24 @@ def detect_price_move(
     the catalog constants, so existing callers are byte-identical. ``None``
     (or a non-finite/non-positive) threshold disables that leg; retreat
     bands and the 2x severity tier derive from the effective thresholds.
+
+    Stale-close guard (V847): an emit records ``last_emit_close`` (finite
+    close only). A later candidate at the identical close is suppressed
+    with cooldown-blocked semantics -- not emitted, trigger not consumed
+    (``armed``/``cooldown_until`` left exactly as retreat/cooldown-expiry
+    set them, ``last_emit_close`` unchanged) -- so a frozen print whose
+    snapshot ``change_5m`` degenerates to the day change cannot refire the
+    same stale move every cooldown cycle; a changed close emits at once.
+    Legacy state without the key leaves the guard inactive (first emit
+    allowed, sets the key). The guard sits at the shared emit point, so it
+    covers both legs; it resets with the per-day seed state.
+
+    Liquidity floor (V847, 5m leg only, india/INR): the 5m leg requires
+    ``value_traded`` >= :data:`PRICE_MOVE_MIN_VALUE_TRADED_INR` when that
+    snapshot field is present and finite (shaping always sets it, ``None``
+    on no TV coverage). Absent/``None``/non-finite fails open, mirroring
+    rows that predate the field. A floor-blocked 5m leg does not consume
+    the trigger and falls through to the (unfloored) day leg.
     """
     params = params_for_universe(universe)
     now_ist = _ist_dt(now)
@@ -926,6 +946,8 @@ def detect_price_move(
 
     change_5m = _finite(row.get("change_5m"))
     change = _finite(row.get("change"))
+    close = _finite(row.get("close"))
+    value_traded = _finite(row.get("value_traded"))
     retreat_conds = []
     if thr_5m is not None:
         retreat_conds.append(
@@ -945,10 +967,31 @@ def detect_price_move(
         state["cooldown_until"] = None
         cooldown_until = None
 
+    # V847 liquidity floor: india/INR 5m leg only; fail-open when
+    # value_traded is absent/None/non-finite (_finite -> None).
+    liquidity_ok_5m = (
+        params.key != "india"
+        or value_traded is None
+        or value_traded >= PRICE_MOVE_MIN_VALUE_TRADED_INR
+    )
+    # V847 stale-close guard: legacy state lacks the key -> _finite(None)
+    # is None -> guard inactive; a missing/non-finite close never matches.
+    last_emit_close = _finite(state.get("last_emit_close"))
+    stale_close = (
+        close is not None
+        and last_emit_close is not None
+        and close == last_emit_close
+    )
+
     trigger_kind = None
     trigger_value = None
     threshold = None
-    if thr_5m is not None and change_5m is not None and abs(change_5m) >= thr_5m:
+    if (
+        thr_5m is not None
+        and change_5m is not None
+        and abs(change_5m) >= thr_5m
+        and liquidity_ok_5m
+    ):
         trigger_kind, trigger_value, threshold = "5m", change_5m, thr_5m
     elif (
         thr_day is not None
@@ -959,10 +1002,13 @@ def detect_price_move(
         trigger_kind, trigger_value, threshold = "day", change, thr_day
 
     candidates: list[dict] = []
+    # Stale-suppressed candidates fall through unconsumed (armed/cooldown
+    # untouched, last_emit_close unchanged), exactly like cooldown-blocked.
     if (
         trigger_kind is not None
         and state.get("armed", True)
         and cooldown_until is None
+        and not stale_close
     ):
         direction = "bullish" if trigger_value > 0 else "bearish"
         severity = (
@@ -991,7 +1037,13 @@ def detect_price_move(
                     "trigger_kind": trigger_kind,
                     "trigger_move_pct": trigger_value,
                     "threshold_pct": threshold,
-                    "close": _finite(row.get("close")),
+                    "close": close,
+                    "value_traded": value_traded,
+                    "min_value_traded_inr": (
+                        PRICE_MOVE_MIN_VALUE_TRADED_INR
+                        if trigger_kind == "5m" and params.key == "india"
+                        else None
+                    ),
                     "universe": params.key,
                 },
                 dedupe_key=f"move:{symbol}:{direction}:{bucket}",
@@ -999,6 +1051,8 @@ def detect_price_move(
         )
         state["armed"] = False
         state["cooldown_until"] = _iso(now_ist + timedelta(seconds=cooldown_eff))
+        if close is not None:
+            state["last_emit_close"] = close
     return state, candidates
 
 
