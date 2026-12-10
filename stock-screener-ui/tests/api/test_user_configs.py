@@ -34,6 +34,8 @@ from db.models import User, UserSavedConfig  # noqa: E402
 # bare app has no user-configs route -> 404 instead of the expected 401).
 from tests.api.conftest import auth_client, client, db, test_engine  # noqa: E402,F401
 
+pytestmark = pytest.mark.unit
+
 SCOPE = "market.filters"
 URL = f"/api/user-configs/{SCOPE}"
 
@@ -1765,3 +1767,310 @@ class TestWindowReportScope:
         assert response.status_code == 422
         assert response.json()["detail"] in {"invalid_config", "unknown_key"}
         assert db.query(UserSavedConfig).count() == 0
+
+
+NOTIFIER_PREFS_URL = "/api/user-configs/notifier.prefs"
+# Fully specified nested prefs so a round-trip compares equal to the sample
+# itself (partial nested dicts would be normalised with schema defaults).
+NOTIFIER_PREFS_SAMPLE = {
+    "types": {
+        "price_move_spike": {
+            "enabled": False,
+            "min_severity": "high",
+            "toast": True,
+            "telegram": True,
+        },
+        "index_move_spike": {
+            "enabled": True,
+            "min_severity": "warning",
+            "toast": False,
+            "telegram": False,
+        },
+    },
+    "cooldown_scale": 2.5,
+    "telegram_chat_ref": "fake-test-chat-ref-1234",
+}
+
+
+class TestNotifierPrefsScope:
+    """`notifier.prefs` must persist through user_configs, not just the router.
+
+    The notifier router writes this same scope directly, so the generic
+    user-configs surface must agree on version 1 and shape: without a
+    `SCOPE_REGISTRY` entry every save through this surface 404s as
+    `unknown_scope`, and a drifted default here would silently disagree
+    with the router's `_default_prefs()`.
+    """
+
+    def test_scope_is_registered(self):
+        from api.notifier.router import PREFS_VERSION
+        from api.user_configs import (
+            SCOPE_REGISTRY,
+            NotifierPrefsReadV1,
+            NotifierPrefsV1,
+        )
+
+        spec = SCOPE_REGISTRY["notifier.prefs"]
+        assert spec.version == 1 == PREFS_VERSION
+        assert spec.schema is NotifierPrefsV1
+        assert spec.read_schema is NotifierPrefsReadV1
+
+    def test_default_payload_matches_router_default_prefs(self):
+        from api.notifier.router import _default_prefs
+        from api.user_configs import default_notifier_prefs_payload
+
+        assert default_notifier_prefs_payload() == _default_prefs()
+
+    def test_a_default_read_is_not_a_404(self, user_client):
+        # An empty scope must answer with the default payload, not `unknown_scope`.
+        from api.user_configs import default_notifier_prefs_payload
+
+        get = user_client.get(NOTIFIER_PREFS_URL)
+        assert get.status_code == 200, get.text
+        assert get.json()["saved"] is False
+        assert get.json()["config"] == default_notifier_prefs_payload()
+
+    def test_prefs_round_trip(self, user_client):
+        put = user_client.put(
+            NOTIFIER_PREFS_URL, json={"config": NOTIFIER_PREFS_SAMPLE, "version": 1}
+        )
+        assert put.status_code == 200, put.text
+        assert put.json()["saved"] is True
+        assert put.json()["config"] == NOTIFIER_PREFS_SAMPLE
+
+        got = user_client.get(NOTIFIER_PREFS_URL)
+        assert got.status_code == 200, got.text
+        assert got.json()["saved"] is True
+        assert got.json()["config"] == NOTIFIER_PREFS_SAMPLE
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            pytest.param(0.05, id="cooldown_scale_lower_bound"),
+            pytest.param(20, id="cooldown_scale_upper_bound"),
+        ],
+    )
+    def test_cooldown_scale_bounds_are_accepted(self, user_client, config):
+        expected = {"types": {}, "cooldown_scale": config, "telegram_chat_ref": None}
+        put = user_client.put(
+            NOTIFIER_PREFS_URL, json={"config": {"cooldown_scale": config}, "version": 1}
+        )
+        assert put.status_code == 200, put.text
+        assert put.json()["config"] == expected
+        assert user_client.get(NOTIFIER_PREFS_URL).json()["config"] == expected
+
+    def test_chat_ref_at_max_length_is_accepted(self, user_client):
+        chat_ref = "x" * 128
+        expected = {"types": {}, "cooldown_scale": 1.0, "telegram_chat_ref": chat_ref}
+        put = user_client.put(
+            NOTIFIER_PREFS_URL,
+            json={"config": {"telegram_chat_ref": chat_ref}, "version": 1},
+        )
+        assert put.status_code == 200, put.text
+        assert put.json()["config"] == expected
+
+    @pytest.mark.parametrize(
+        "config,expected_detail",
+        [
+            # Only a top-level unknown key hits the pre-validation
+            # `unknown_key` gate; every other case fails schema validation.
+            pytest.param(
+                {"types": {}, "bogusTop": 1}, "unknown_key", id="unknown_top_key"
+            ),
+            pytest.param(
+                {"types": {"price_move_spike": {"enabled": True, "bogusNested": 1}}},
+                "invalid_config",
+                id="unknown_nested_pref_key",
+            ),
+            pytest.param(
+                {"types": {"not_a_real_type": {"enabled": True}}},
+                "invalid_config",
+                id="unknown_event_type",
+            ),
+            pytest.param(
+                {"types": {"price_move_spike": {"min_severity": "urgent"}}},
+                "invalid_config",
+                id="bad_severity",
+            ),
+            pytest.param(
+                {"cooldown_scale": 0.01},
+                "invalid_config",
+                id="cooldown_scale_below_range",
+            ),
+            pytest.param(
+                {"cooldown_scale": 21}, "invalid_config", id="cooldown_scale_above_range"
+            ),
+            pytest.param(
+                {"telegram_chat_ref": "x" * 129},
+                "invalid_config",
+                id="chat_ref_over_128_chars",
+            ),
+        ],
+    )
+    def test_strict_write_rejects_invalid_payload(
+        self, user_client, db, config, expected_detail
+    ):
+        response = user_client.put(
+            NOTIFIER_PREFS_URL, json={"config": config, "version": 1}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"] == expected_detail
+        assert db.query(UserSavedConfig).count() == 0
+
+    def test_unknown_stored_keys_are_dropped_not_fatal(self, user_client, db):
+        known_type_pref = {
+            "enabled": False,
+            "min_severity": "high",
+            "toast": True,
+            "telegram": True,
+        }
+        db.add(
+            UserSavedConfig(
+                user_id=1,
+                scope="notifier.prefs",
+                name="",
+                config={
+                    "types": {
+                        "price_move_spike": {**known_type_pref, "futureNested": 1}
+                    },
+                    "cooldown_scale": 2.5,
+                    # Fake test string only; never a real chat id.
+                    "telegram_chat_ref": "fake-test-chat-ref-1234",
+                    "futureTop": 1,
+                },
+                version=1,
+            )
+        )
+        db.commit()
+        body = user_client.get(NOTIFIER_PREFS_URL).json()
+        assert body["saved"] is True
+        assert "futureTop" not in body["config"]
+        assert body["config"] == {
+            "types": {"price_move_spike": known_type_pref},
+            "cooldown_scale": 2.5,
+            "telegram_chat_ref": "fake-test-chat-ref-1234",
+        }
+
+    def test_generic_put_full_replaces_but_router_put_merges(self, user_client):
+        # Route used: the same `user_client` (auth + db overrides on the real
+        # app, user id 1) serves both surfaces, so no new fixture is needed.
+        # Fake chat refs only; never a real chat id.
+        router_url = "/api/notifications/prefs"
+
+        # 1. Seed via the router's partial PUT: disable one type.
+        seeded = user_client.put(
+            router_url,
+            json={
+                "types": {
+                    "price_move_spike": {"enabled": False, "min_severity": "high"}
+                },
+                "cooldown_scale": 2.5,
+            },
+        )
+        assert seeded.status_code == 200, seeded.text
+        assert seeded.json()["types"]["price_move_spike"] == {
+            "enabled": False,
+            "min_severity": "high",
+            "toast": False,
+            "telegram": False,
+        }
+        assert seeded.json()["cooldown_scale"] == 2.5
+
+        # 2. Generic PUT is whole-document replace: `price_move_spike` is
+        # omitted entirely, and `sr_level_touch` is sent empty so its
+        # omitted fields take write-schema defaults.
+        replaced = user_client.put(
+            NOTIFIER_PREFS_URL,
+            json={
+                "config": {
+                    "types": {
+                        "volume_spike_symbol": {
+                            "enabled": True,
+                            "min_severity": "warning",
+                            "toast": True,
+                            "telegram": False,
+                        },
+                        "sr_level_touch": {},
+                    },
+                    "cooldown_scale": 3.0,
+                    "telegram_chat_ref": "fake-test-chat-ref-5678",
+                },
+                "version": 1,
+            },
+        )
+        assert replaced.status_code == 200, replaced.text
+
+        generic = user_client.get(NOTIFIER_PREFS_URL).json()
+        assert generic["config"] == {
+            "types": {
+                "volume_spike_symbol": {
+                    "enabled": True,
+                    "min_severity": "warning",
+                    "toast": True,
+                    "telegram": False,
+                },
+                # Schema default enabled=True, though the catalog default
+                # for sr_level_touch is default_enabled=False.
+                "sr_level_touch": {
+                    "enabled": True,
+                    "min_severity": "info",
+                    "toast": False,
+                    "telegram": False,
+                },
+            },
+            "cooldown_scale": 3.0,
+            "telegram_chat_ref": "fake-test-chat-ref-5678",
+        }
+        # Replace proven: the router-disabled type is dropped, not preserved.
+        assert "price_move_spike" not in generic["config"]["types"]
+
+        # 3. Read masking: the router resurrects the catalog default for the
+        # omitted type, hiding the clobber from step 1.
+        router_read = user_client.get(router_url).json()
+        assert router_read["types"]["price_move_spike"] == {
+            "enabled": True,
+            "min_severity": "info",
+            "toast": False,
+            "telegram": False,
+        }
+        assert router_read["types"]["sr_level_touch"] == {
+            "enabled": True,
+            "min_severity": "info",
+            "toast": False,
+            "telegram": False,
+        }
+        assert router_read["types"]["volume_spike_symbol"] == {
+            "enabled": True,
+            "min_severity": "warning",
+            "toast": True,
+            "telegram": False,
+        }
+        assert router_read["cooldown_scale"] == 3.0
+        assert router_read["telegram_chat_ref"] == "••••5678"
+
+        # 4. Router partial PUT merges: only `enabled` is sent for
+        # volume_spike_symbol, so its stored severity/toast survive, as do
+        # the other type and the cooldown the payload omits.
+        merged = user_client.put(
+            router_url,
+            json={"types": {"volume_spike_symbol": {"enabled": False}}},
+        )
+        assert merged.status_code == 200, merged.text
+        body = merged.json()
+        assert body["types"]["volume_spike_symbol"] == {
+            "enabled": False,
+            "min_severity": "warning",
+            "toast": True,
+            "telegram": False,
+        }
+        assert body["types"]["sr_level_touch"]["enabled"] is True
+        assert body["types"]["price_move_spike"] == {
+            "enabled": True,
+            "min_severity": "info",
+            "toast": False,
+            "telegram": False,
+        }
+        assert body["cooldown_scale"] == 3.0
+        reread = user_client.get(router_url).json()
+        assert reread["types"]["volume_spike_symbol"]["enabled"] is False
+        assert reread["types"]["volume_spike_symbol"]["toast"] is True
