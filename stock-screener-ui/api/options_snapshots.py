@@ -6,6 +6,13 @@ by ``GET /api/options/chain`` into
 ``should_capture`` / ``mark_captured`` throttle helpers the chain route uses to
 decide when a write is worth scheduling. Scheduling itself stays in the route.
 
+Non-live captures are stamped at the close (15:30 IST) of the session their
+prints belong to (``payload["session_date"]``), never at the view minute — an
+after-hours view of daytime prints must not mint a fake evening bar. Live
+captures keep the fetch minute. ``should_capture(..., force=True)`` is the
+held-underlying bypass (see :func:`underlying_has_open_paper_position`): it
+ignores the captured bucket but still dedupes the same IST minute.
+
 Idempotency is a pre-check in one query (portable across SQLite/Postgres) plus
 a single bulk insert per call. The caller may pass a session (e.g. a test's
 transaction-scoped fixture); otherwise a short-lived session is opened from the
@@ -20,6 +27,7 @@ from typing import Any, Optional
 import config
 from db.database import SessionLocal
 from db.models.option_snapshot import OptionChainSnapshot
+from db.models.options_paper import OptionPaperPosition
 
 _IST = config.IST
 
@@ -58,6 +66,48 @@ def _normalise_ts(value: Any) -> datetime:
     else:
         stamp = stamp.astimezone(_IST)
     return stamp.replace(second=0, microsecond=0)
+
+
+#: NSE session close (IST). Non-live prints belong to the session that ended
+#: here; stamping them at the view minute would place daytime quotes on the
+#: evening of whatever day they happened to be viewed.
+_SESSION_CLOSE = (15, 30)
+
+
+def _is_live_payload(payload: dict) -> bool:
+    """Live-quote definition shared with the capture key below."""
+    return bool(payload.get("quotes_live", False)) or (
+        str(payload.get("market_state", "") or "").lower() == "open"
+    )
+
+
+def _session_close_stamp(payload: dict, fallback: datetime) -> datetime:
+    """Stamp for a non-live capture: 15:30 IST of its source session.
+
+    Falls back to ``fallback`` (the normalised fetch stamp) for live payloads
+    and for non-live payloads without a parsable ``session_date`` — direct
+    callers that pass an explicit ``ts`` and no session keep that ``ts``.
+    """
+    if _is_live_payload(payload):
+        return fallback
+    raw = payload.get("session_date")
+    session_date: date | None = None
+    if isinstance(raw, datetime):
+        session_date = raw.date()
+    elif isinstance(raw, date):
+        session_date = raw
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            session_date = date.fromisoformat(raw.strip()[:10])
+        except ValueError:
+            session_date = None
+    if session_date is None:
+        return fallback
+    hour, minute = _SESSION_CLOSE
+    return datetime(
+        session_date.year, session_date.month, session_date.day,
+        hour, minute, tzinfo=_IST,
+    )
 
 
 def _leg_values(leg: dict) -> dict:
@@ -152,7 +202,9 @@ def record_chain_snapshot(
 
     ``ts`` may be a ``datetime`` or an ISO string; it defaults to the payload's
     ``timestamp`` and finally to now (IST). It is truncated to the minute so a
-    re-poll in the same minute resolves to the same natural key. Pass an open
+    re-poll in the same minute resolves to the same natural key. A non-live
+    payload carrying ``session_date`` is instead stamped at that session's
+    15:30 IST close (see :func:`_session_close_stamp`). Pass an open
     ``session`` to join an existing transaction, or omit it for a self-managed
     one. Missing IV/LTP stay NULL; legs without a finite strike/LTP are dropped.
     """
@@ -160,7 +212,7 @@ def record_chain_snapshot(
         raise TypeError("payload must be a chain dict")
 
     raw_ts = ts if ts is not None else payload.get("timestamp")
-    stamp = _normalise_ts(raw_ts)
+    stamp = _session_close_stamp(payload, _normalise_ts(raw_ts))
     rows = _flatten(payload, stamp)
     if not rows:
         return 0
@@ -268,10 +320,50 @@ def _capture_key(payload: Any) -> Optional[tuple]:
     return ("session", underlying, expiry, session_date or minute[:10])
 
 
-def should_capture(payload: Any, last: dict) -> bool:
-    """True when ``payload`` is a new observation absent from ``last``."""
+def _minute_key(payload: Any) -> Optional[tuple]:
+    """IST-minute dedupe key for a payload, or ``None`` if it cannot be keyed.
+
+    For live payloads this is exactly the capture key; for non-live (session
+    bucketed) payloads it is the extra key the ``force`` bypass consults so a
+    held underlying still collapses repeat polls inside one view minute.
+    """
+    if not isinstance(payload, dict):
+        return None
+    underlying = str(payload.get("underlying") or "").strip().upper()
+    expiry = str(payload.get("expiry") or "").strip()
+    if not underlying or not expiry:
+        return None
+    try:
+        stamp = _normalise_ts(payload.get("timestamp"))
+    except (TypeError, ValueError):
+        return None
+    return ("minute", underlying, expiry, stamp.strftime("%Y-%m-%dT%H:%M"))
+
+
+def _remember(last: dict, key: tuple) -> None:
+    if len(last) >= _MAX_CAPTURE_KEYS:
+        for stale in list(last)[: _MAX_CAPTURE_KEYS // 2]:
+            last.pop(stale, None)
+    last[key] = True
+
+
+def should_capture(payload: Any, last: dict, *, force: bool = False) -> bool:
+    """True when ``payload`` is a new observation absent from ``last``.
+
+    ``force=True`` (held underlying) bypasses the captured bucket — a
+    non-live session captured before the position was booked must not block
+    later views — but still returns False for a payload whose IST view minute
+    was already captured, and never captures a non-capturable payload.
+    """
     key = _capture_key(payload)
-    return key is not None and key not in last
+    if key is None:
+        return False
+    if key not in last:
+        return True
+    if not force:
+        return False
+    minute_key = _minute_key(payload)
+    return minute_key is None or minute_key not in last
 
 
 def mark_captured(payload: Any, last: dict) -> bool:
@@ -279,11 +371,38 @@ def mark_captured(payload: Any, last: dict) -> bool:
     key = _capture_key(payload)
     if key is None:
         return False
-    if len(last) >= _MAX_CAPTURE_KEYS:
-        for stale in list(last)[: _MAX_CAPTURE_KEYS // 2]:
-            last.pop(stale, None)
-    last[key] = True
+    _remember(last, key)
+    minute_key = _minute_key(payload)
+    if minute_key is not None and minute_key != key:
+        _remember(last, minute_key)
     return True
+
+
+def underlying_has_open_paper_position(
+    underlying: Any,
+    *,
+    session=None,
+) -> bool:
+    """True when any user holds an OPEN options paper position on ``underlying``.
+
+    Case-insensitive exact match on ``OptionPaperPosition.underlying`` with
+    ``status == "open"``. Pass an open ``session`` to join an existing
+    transaction, or omit it for a short-lived read session. DB errors
+    propagate — the chain route's capture helper already swallows and logs.
+    """
+    symbol = str(underlying or "").strip().upper()
+    if not symbol:
+        return False
+    owns_session = session is None
+    session = session or SessionLocal()
+    try:
+        return session.query(OptionPaperPosition.id).filter(
+            OptionPaperPosition.underlying == symbol,
+            OptionPaperPosition.status == "open",
+        ).first() is not None
+    finally:
+        if owns_session:
+            session.close()
 
 
 __all__ = [
@@ -291,4 +410,5 @@ __all__ = [
     "purge_old_snapshots",
     "should_capture",
     "mark_captured",
+    "underlying_has_open_paper_position",
 ]

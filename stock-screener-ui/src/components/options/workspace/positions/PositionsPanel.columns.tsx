@@ -20,6 +20,42 @@ export function legSummary(position: OptionPaperPosition): string {
     .join(" / ")}`;
 }
 
+/** IST `HH:MM` of a wire timestamp, or null when it does not parse. */
+function istClockOf(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const ts = parseMarkTs(raw);
+  if (!Number.isFinite(ts)) return null;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(ts));
+}
+
+/**
+ * Legs cell tooltip: the visible summary plus each leg's fill time (IST) and
+ * booked entry costs when the backend carries them. Tooltip-only — the cell
+ * text and totals are unchanged, and an unparseable fill time is omitted
+ * rather than relabelled.
+ */
+export function legCellTitle(position: OptionPaperPosition): string {
+  if (position.legs.length === 0) return legSummary(position);
+  return position.legs
+    .map((leg) => {
+      const parts = [`${leg.action} ${leg.optType} ${leg.strike.toLocaleString("en-IN")}`];
+      const filled = istClockOf(leg.fillTime);
+      if (filled) parts.push(`filled ${filled}`);
+      if (leg.entryCosts != null && Number.isFinite(leg.entryCosts)) {
+        parts.push(
+          `costs ₹${leg.entryCosts.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        );
+      }
+      return parts.join(" · ");
+    })
+    .join(" / ");
+}
+
 /** "DEBIT ₹473" / "CREDIT …" net-premium label, shared by cell and confirm. */
 export function netPremiumText(position: Pick<OptionPaperPosition, "netDebit">): string {
   return `${position.netDebit < 0 ? "CREDIT" : "DEBIT"} ${formatCurrencyCompact(Math.abs(position.netDebit))}`;
@@ -183,7 +219,15 @@ export function createPositionsColumns(
       meta: { align: "left" },
       size: 240,
       cell: ({ row }) => (
-        <Text size="xs" c={OPTIONS_TEXT} className="truncate">{legSummary(row.original)}</Text>
+        <Text
+          size="xs"
+          c={OPTIONS_TEXT}
+          className="truncate"
+          title={legCellTitle(row.original)}
+          data-testid={`positions-legs-${row.original.id}`}
+        >
+          {legSummary(row.original)}
+        </Text>
       ),
     },
     {

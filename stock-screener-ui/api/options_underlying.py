@@ -99,14 +99,32 @@ INDEX_CONTRACT_META: dict[str, dict] = {
 }
 
 
-def index_lot_size(symbol: str) -> int:
+#: Per-expiry index lot overrides, ``symbol -> {expiry_iso: lot_size}``.
+#: Empty for every symbol today: no recorded per-expiry variation exists in
+#: this repo's data, so the constant ``lot_size`` above applies at every
+#: expiry. Populate an entry only from broker listing evidence for that
+#: exact expiry (see ``lot_size_for_expiry``) — never guess a re-lot.
+INDEX_LOT_SIZE_BY_EXPIRY: dict[str, dict[str, int]] = {
+    symbol: {} for symbol in INDEX_CONTRACT_META
+}
+
+
+def index_lot_size(symbol: str, expiry: str | None = None) -> int:
     """Canonical contract lot for ``symbol``; ``KeyError`` when unlisted.
 
     Consumers with a legacy single-symbol name keep that name as an alias of
-    this accessor instead of restating the lot as a second literal.
+    this accessor instead of restating the lot as a second literal. With
+    ``expiry`` (``YYYY-MM-DD``), a dated entry in
+    ``INDEX_LOT_SIZE_BY_EXPIRY`` for that exact expiry wins; otherwise the
+    per-underlying constant applies (no variation is recorded today).
     """
     key = str(symbol or "").strip().upper()
-    return int(INDEX_CONTRACT_META[key]["lot_size"])
+    lot = int(INDEX_CONTRACT_META[key]["lot_size"])
+    if expiry:
+        dated = (INDEX_LOT_SIZE_BY_EXPIRY.get(key) or {}).get(str(expiry)[:10])
+        if dated:
+            lot = int(dated)
+    return lot
 
 
 #: A contract listing only changes when the exchange rolls an expiry, so a
@@ -313,6 +331,30 @@ def _listing(rows: list[dict]) -> list[dict]:
         if not entry["tick_size"]:
             entry["tick_size"] = float(row.get("tick_size") or 0.0)
     return sorted(by_expiry.values(), key=lambda e: e["date"])
+
+
+def lot_size_for_expiry(listing: list[dict], expiry: str | None) -> Optional[int]:
+    """Lot size for exactly ``expiry`` in a ``_listing``-shaped list.
+
+    The listing already carries one ``lot_size`` per expiry from
+    ``/option/contract``, so a chosen (non-default) expiry must read its own
+    entry — falling back to the default expiry's lot is the rollover/re-lot
+    defect. Returns ``None`` when no expiry is given, the date is absent, or
+    its lot is zero/missing (callers then apply their constant fallback);
+    a lot for a *different* expiry is never substituted here.
+    """
+    if not expiry:
+        return None
+    wanted = str(expiry)[:10]
+    for row in listing or []:
+        if str(row.get("date") or "")[:10] != wanted:
+            continue
+        try:
+            lot = int(row.get("lot_size") or 0)
+        except (TypeError, ValueError):
+            return None
+        return lot or None
+    return None
 
 
 def _session_state(now: datetime, cash_open: bool, holiday: bool) -> str:

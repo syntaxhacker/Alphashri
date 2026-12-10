@@ -29,6 +29,11 @@ STRIKES = (82.5, 85.0)
 def _lot_size(monkeypatch):
     """Keep lot sizing independent of the real master and the live listing."""
     monkeypatch.setattr(service, "get_lot", lambda symbol: 1000)
+    # Expiry-aware resolver is authoritative when expiry is passed; pin it
+    # to the same fixture lot so money pins stay readable.
+    monkeypatch.setattr(
+        service, "resolve_lot_size",
+        lambda underlying, expiry=None, **kw: 1000, raising=False)
     # Tests must never touch the network; individual tests override this seam
     # with hand-built contract rows. raising=False also allows the pre-fix code
     # (which has no live seam) to run these tests, so the regression is honest.
@@ -811,8 +816,12 @@ def test_shape_replay_drops_wire_duplicates_only():
         assert dropped not in payload
     assert "coverage" not in payload["summary"]
     frame = payload["frames"][0]
-    for dropped in ("spotObservedAt", "markObservedAt", "equity", "netDebit"):
+    for dropped in ("equity", "netDebit"):
         assert dropped not in frame
+    # Observed-at stamps pass through verbatim (Lane B contract supersedes
+    # the earlier slimming pin for these fields).
+    assert frame["spotObservedAt"] == f"{SESSION}T09:50:00+05:30"
+    assert frame["markObservedAt"] == {}
     # Canonical values survive: summary money, payoff spots/expiry, coverage.
     assert payload["summary"]["total"] == pytest.approx(0.0)
     assert payload["payoff"]["spots"] == [80.0, 90.0]
@@ -1239,4 +1248,123 @@ def test_unknown_symbol_still_raises_from_spec(db, monkeypatch):
     monkeypatch.setattr(service, "get_lot", spec.get_lot)
     with pytest.raises(service.OrderError, match="no verified lot size"):
         service._lot_size(db, "UNKNOWNXYZ")
+
+
+# ---------------------------------------------------------------------------
+# R6/R8/R9/R11/R12 root-cause sweep (service layer)
+# ---------------------------------------------------------------------------
+def test_live_order_at_closed_market_flags_market_closed(
+        auth_client, monkeypatch):
+    """R6 fallback (gate broke 5 api pins incl. validation masking):
+    after-hours live booking succeeds but is flagged marketClosed."""
+    monkeypatch.setattr("api.options._fetch_chain_rows", _live_chain())
+    # Frozen clock is Sunday 2026-11-22 10:00 IST: market closed, no entryTs.
+    result = _place(auth_client, _order())
+    assert result["position"]["marketClosed"] is True
+
+    got = auth_client.get(
+        f"/api/options-paper/positions/{result['position']['id']}").json()
+    assert got["marketClosed"] is True
+
+
+def test_live_order_future_entry_ts_not_flagged(auth_client, monkeypatch):
+    """R6 exception hatch: an explicit future entry time is not flagged."""
+    monkeypatch.setattr("api.options._fetch_chain_rows", _live_chain())
+    result = _place(auth_client, _order(entryTs="2026-11-23T09:15:00+05:30"))
+    assert result["position"].get("marketClosed") in (None, False)
+
+
+def test_serialize_leg_entry_costs_wire(db):
+    """R8: per-leg entryCosts/costsVersion/breakdown from stored premium;
+    stored costs_est surfaces when present, computed only when missing."""
+    from options_paper.costs import COSTS_VERSION, option_entry_cost
+
+    position = _seed_open_position(db)  # costs_est=0.0 legacy-missing
+    payload = service.serialize_position(db, position)
+    legs = {leg["strike"]: leg for leg in payload["legs"]}
+    expected = option_entry_cost(2.5, 1000, is_short=False)
+    assert legs[82.5]["entryCosts"] == pytest.approx(expected["costs"], abs=0.01)
+    assert legs[82.5]["costsVersion"] == COSTS_VERSION
+    assert set(legs[82.5]["entryCostBreakdown"]) == {
+        "brokerage", "txn", "sebi", "ipft", "gst", "stamp", "stt", "total"}
+    assert legs[82.5]["entryCostBreakdown"]["total"] == pytest.approx(
+        legs[82.5]["entryCosts"], abs=0.01)
+    assert payload["costsEst"] == pytest.approx(
+        sum(leg["entryCosts"] for leg in payload["legs"]), abs=0.02)
+
+    position.costs_est = 123.45
+    db.commit()
+    payload = service.serialize_position(db, position)
+    assert payload["costsEst"] == pytest.approx(123.45)
+
+
+def test_live_slippage_ticks_convert_to_points(auth_client, monkeypatch):
+    """R8: slippageTicks are TICKS (0.05pts each), not raw rupees."""
+    monkeypatch.setattr("api.options._fetch_chain_rows", _live_chain())
+    result = _place(auth_client, _order(slippageTicks=2))
+    legs = {leg["strike"]: leg for leg in result["position"]["legs"]}
+    assert legs[82.5]["entryPremium"] == pytest.approx(2.6)   # 2.5 + 2*0.05
+    assert legs[85.0]["entryPremium"] == pytest.approx(0.8)   # 0.9 - 2*0.05
+    assert result["position"]["slippageTicks"] == pytest.approx(2)
+    assert result["position"]["slippagePoints"] == pytest.approx(0.1)
+
+
+def test_replay_preview_slippage_ticks_convert(auth_client, chain):
+    """R8: replay preview applies tick->points conversion too."""
+    preview = _place(
+        auth_client, _replay_order(dryRun=True, slippageTicks=2))["replay"]
+    legs = {leg["key"]: leg for leg in preview["legs"]}
+    assert legs["82.5-CE"]["entryPremium"] == pytest.approx(2.6)
+    assert legs["85-CE"]["entryPremium"] == pytest.approx(0.8)
+
+
+def test_serialize_timestamps_aware_ist(db):
+    """R9: entry/mark/created timestamps serialize with +05:30 offset."""
+    position = _seed_open_position(db)
+    payload = service.serialize_position(db, position)
+    assert payload["entryTs"].endswith("+05:30")
+    assert payload["createdAt"].endswith("+05:30")
+    for leg in payload["legs"]:
+        assert leg["entryTs"].endswith("+05:30")
+        assert leg["markTs"].endswith("+05:30")
+    direct = position.to_dict()
+    assert direct["entryTs"].endswith("+05:30")
+    assert direct["createdAt"].endswith("+05:30")
+
+
+def test_serialize_markspot_from_file_with_observed_at(
+        db, tmp_path, monkeypatch):
+    """R11: markSpot follows the composite spot; spotObservedAt additive."""
+    _patch_file_root(monkeypatch, tmp_path)
+    _write_file_chain(tmp_path)  # spot 84.0 on 2026-11-21, no DB rows
+    position = _seed_open_position(db)
+    payload = service.serialize_position(db, position)
+    assert payload["markSpot"] == pytest.approx(84.0)
+    assert payload["spotObservedAt"].startswith("2026-11-21")
+
+
+def test_serialize_leg_fill_time(db):
+    """R12: fillTime surfaces the leg entry time (no fill column exists)."""
+    position = _seed_open_position(db)
+    payload = service.serialize_position(db, position)
+    for leg in payload["legs"]:
+        assert leg["fillTime"] == payload["entryTs"]
+    leg = position.legs[0]
+    from datetime import timedelta
+
+    leg.entry_ts = datetime.fromisoformat(ENTRY_TS) + timedelta(hours=1)
+    db.commit()
+    payload = service.serialize_position(db, position)
+    first = next(item for item in payload["legs"] if item["id"] == leg.id)
+    assert first["fillTime"].startswith("2026-11-17T10:47")
+    assert first["fillTime"].endswith("+05:30")
+
+
+def test_replay_frames_carry_observed_at_passthrough(auth_client, chain):
+    """Lane B contract: _shape_replay passes observed-at/source verbatim."""
+    replay = _place(auth_client, _replay_order(dryRun=True))["replay"]
+    frame = replay["frames"][0]
+    assert "spotObservedAt" in frame
+    assert "markObservedAt" in frame
+    assert frame["markSource"]["82.5-CE"] == "snapshot"
 

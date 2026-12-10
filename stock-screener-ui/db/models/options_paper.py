@@ -23,6 +23,23 @@ from sqlalchemy.orm import relationship
 from .base import Base, IdMixin, TimestampMixin, UUIDMixin
 
 
+def _aware_iso(value):
+    """Aware IST ISO string: naive DB values are IST wall-clock."""
+    if value is None:
+        return None
+    try:
+        from config import IST
+    except Exception:  # pragma: no cover - fixed-offset IST has no DST
+        from datetime import timedelta, timezone
+
+        IST = timezone(timedelta(hours=5, minutes=30))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=IST)
+    else:
+        value = value.astimezone(IST)
+    return value.isoformat()
+
+
 class OptionPaperPosition(Base, IdMixin, UUIDMixin, TimestampMixin):
     """One multi-leg paper structure, live or backdated from a replay."""
 
@@ -79,7 +96,7 @@ class OptionPaperPosition(Base, IdMixin, UUIDMixin, TimestampMixin):
             "underlying": self.underlying,
             "expiry": self.expiry,
             "name": self.name or "",
-            "entryTs": self.entry_ts.isoformat() if self.entry_ts else None,
+            "entryTs": _aware_iso(self.entry_ts),
             "entrySpot": self.entry_spot,
             "lots": self.lots,
             "netDebit": self.net_debit,
@@ -89,11 +106,11 @@ class OptionPaperPosition(Base, IdMixin, UUIDMixin, TimestampMixin):
             "breakevens": self._breakevens_list(),
             "realizedPnl": self.realized_pnl or 0.0,
             "closeReason": self.close_reason or "",
-            "closedAt": self.closed_at.isoformat() if self.closed_at else None,
+            "closedAt": _aware_iso(self.closed_at),
             "notes": self.notes or "",
             "comment": self.comment or "",
-            "createdAt": self.created_at.isoformat() if self.created_at else None,
-            "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
+            "createdAt": _aware_iso(self.created_at),
+            "updatedAt": _aware_iso(self.updated_at),
         }
 
 
@@ -153,9 +170,9 @@ class OptionPaperLeg(Base, IdMixin):
             "qty": self.qty,
             "instrumentKey": self.instrument_key,
             "entryPremium": self.entry_premium,
-            "entryTs": self.entry_ts.isoformat() if self.entry_ts else None,
+            "entryTs": _aware_iso(self.entry_ts),
             "markPremium": self.mark_premium,
-            "markTs": self.mark_ts.isoformat() if self.mark_ts else None,
+            "markTs": _aware_iso(self.mark_ts),
             "exitPremium": self.exit_premium,
         }
 

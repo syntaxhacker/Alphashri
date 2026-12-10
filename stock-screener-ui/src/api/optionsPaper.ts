@@ -122,6 +122,19 @@ function normalizeLeg(raw: unknown): OptionPaperLeg {
     exitPremium: nullableStr(pick(row, "exitPremium", "exit_premium")) === null
       ? null
       : num(pick(row, "exitPremium", "exit_premium")),
+    entryCosts: nullableNum(pick(row, "entryCosts", "entry_costs")),
+    costsVersion: nullableStr(pick(row, "costsVersion", "costs_version")),
+    entryCostBreakdown: normalizeCostBreakdown(
+      pick(row, "entryCostBreakdown", "entry_cost_breakdown"),
+    ),
+    fillTime: nullableStr(pick(row, "fillTime", "fill_time")),
+    markSource: nullableStr(pick(row, "markSource", "mark_source")),
+    markStale: (() => {
+      const value = pick(row, "markStale", "mark_stale");
+      return value === undefined ? undefined : bool(value);
+    })(),
+    markAgeSec: nullableNum(pick(row, "markAgeSec", "mark_age_sec")),
+    spotObservedAt: nullableStr(pick(row, "spotObservedAt", "spot_observed_at")),
   };
 }
 
@@ -159,6 +172,8 @@ export function normalizeOptionPaperPosition(raw: unknown): OptionPaperPosition 
     dte: num(pick(row, "dte", "daysToExpiry", "days_to_expiry")),
     createdAt: str(pick(row, "createdAt", "created_at")),
     updatedAt: str(pick(row, "updatedAt", "updated_at")),
+    slippageTicks: nullableNum(pick(row, "slippageTicks", "slippage_ticks")),
+    slippagePoints: nullableNum(pick(row, "slippagePoints", "slippage_points")),
   };
 }
 
@@ -180,6 +195,8 @@ function normalizeCoverage(raw: unknown): ReplayCoverage {
     expectedFrames: nullableNum(pick(row, "expectedFrames", "expected_frames")),
     cadenceSec: nullableNum(pick(row, "cadenceSec", "cadence_sec")),
     distinctDays: nullableNum(pick(row, "distinctDays", "distinct_days")),
+    spanDays: nullableNum(pick(row, "spanDays", "span_days")),
+    perDay: normalizePerDay(pick(row, "perDay", "per_day")),
   };
 }
 
@@ -220,10 +237,56 @@ function normalizeFrame(raw: unknown): ReplayFrame {
     chargesBooked: nullableNum(pick(row, "chargesBooked", "charges_booked")),
     maxDrawdown: nullableNum(pick(row, "maxDrawdown", "max_drawdown")),
     legs: normalizeFrameLegs(pick(row, "legs")),
+    spotObservedAt: nullableStr(pick(row, "spotObservedAt", "spot_observed_at")),
+    markObservedAt: normalizeObservedField(
+      pick(row, "markObservedAt", "mark_observed_at"),
+      undefined,
+    ),
+    markSource: normalizeObservedField(pick(row, "markSource", "mark_source"), null),
   };
 }
 
 function normalizeCostBreakdown(raw: unknown): Record<string, number> | undefined {
+  const row = asRecord(raw);
+  const out: Record<string, number> = {};
+  for (const key of Object.keys(row)) {
+    const value = nullableNum(row[key]);
+    if (value !== null) out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Observed-at / mark-source fields ride the wire as a per-leg ISO map on the
+ * current backend, but older shapes carried a scalar: pass either through
+ * losslessly, mapping map values to nullable strings.
+ */
+function normalizeObservedField(
+  raw: unknown,
+  absent: Record<string, string | null> | string | null | undefined,
+): Record<string, string | null> | string | null | undefined {
+  if (raw === null || raw === undefined) return absent;
+  if (typeof raw === "string" || typeof raw === "number") return nullableStr(raw);
+  if (Array.isArray(raw)) return absent;
+  const row = asRecord(raw);
+  const out: Record<string, string | null> = {};
+  for (const key of Object.keys(row)) out[key] = nullableStr(row[key]);
+  return out;
+}
+
+/** Frames per day: a `{date: count}` map, or `[{date, frames}]` rows. */
+function normalizePerDay(raw: unknown): Record<string, number> | undefined {
+  if (Array.isArray(raw)) {
+    const out: Record<string, number> = {};
+    for (const entry of raw) {
+      const row = asRecord(entry);
+      const day = nullableStr(pick(row, "date", "day", "t"));
+      const count = nullableNum(pick(row, "frames", "count", "n"));
+      if (day !== null && count !== null) out[day] = count;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+  if (raw === null || raw === undefined || typeof raw !== "object") return undefined;
   const row = asRecord(raw);
   const out: Record<string, number> = {};
   for (const key of Object.keys(row)) {
