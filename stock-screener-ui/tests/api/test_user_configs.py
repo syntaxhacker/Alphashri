@@ -2451,3 +2451,119 @@ class TestNotifierWatchlistScope:
         assert body["saved"] is False
         assert body["warning"] == "invalid_saved_config"
         assert body["config"] == {"items": []}
+
+
+NOTIFIER_INDEX_ALERTS_URL = "/api/user-configs/notifier.index_alerts"
+NOTIFIER_INDEX_ALERTS_SAMPLE_ITEM = {
+    "id": "idx-1",
+    "index": "NIFTY",
+    "level": 25790.0,
+    "direction": "any",
+    "enabled": True,
+    "cooldown_sec": None,
+}
+
+
+class TestNotifierIndexAlertsScope:
+    """`notifier.index_alerts` must persist through user_configs (V854).
+
+    Mirrors TestNotifierWatchlistScope: the dedicated router PUT writes
+    this same row, so the generic surface must agree on version 1, the
+    64 KB byte cap, strict writes and tolerant reads — and a revision
+    minted on either surface must guard writes on the other, because
+    both share the one µs ``updated_at``.
+    """
+
+    def test_default_read_and_cross_surface_round_trip(self, user_client):
+        default = user_client.get(NOTIFIER_INDEX_ALERTS_URL)
+        assert default.status_code == 200, default.text
+        assert default.json()["saved"] is False
+        assert default.json()["config"] == {"items": []}
+
+        put = user_client.put(
+            NOTIFIER_INDEX_ALERTS_URL,
+            json={"config": {"items": [NOTIFIER_INDEX_ALERTS_SAMPLE_ITEM]}, "version": 1},
+        )
+        assert put.status_code == 200, put.text
+        assert put.json()["saved"] is True
+        assert put.json()["config"] == {"items": [NOTIFIER_INDEX_ALERTS_SAMPLE_ITEM]}
+        generic_revision = put.json()["updated_at"]
+        assert generic_revision
+
+        # The dedicated surface reads the same row...
+        dedicated = user_client.get("/api/notifications/index-alerts")
+        assert dedicated.status_code == 200, dedicated.text
+        assert dedicated.json()["items"] == [NOTIFIER_INDEX_ALERTS_SAMPLE_ITEM]
+
+        # ...and a generic-surface revision guards a dedicated PUT.
+        replacement = {
+            **NOTIFIER_INDEX_ALERTS_SAMPLE_ITEM,
+            "id": "idx-2",
+            "level": 26000.0,
+        }
+        dedicated_put = user_client.put(
+            "/api/notifications/index-alerts",
+            json={"items": [replacement], "base_revision": generic_revision},
+        )
+        assert dedicated_put.status_code == 200, dedicated_put.text
+
+        # The generic surface then reads the dedicated write back.
+        reread = user_client.get(NOTIFIER_INDEX_ALERTS_URL)
+        assert reread.status_code == 200, reread.text
+        assert reread.json()["config"] == {"items": [replacement]}
+
+    def test_strict_write_rejects_bool_level_alias_dup_too_many_and_oversized(
+        self, user_client, db
+    ):
+        item = NOTIFIER_INDEX_ALERTS_SAMPLE_ITEM
+        cases = [
+            # Bool is not a level, even though bool subclasses int.
+            ({"items": [{**item, "level": True}]}, "invalid_config"),
+            ({"items": [{**item, "level": None}]}, "invalid_config"),
+            # ^NSEI canonicalises onto NIFTY, so this pair fingerprints equal.
+            (
+                {
+                    "items": [
+                        {**item, "index": "^NSEI"},
+                        {**item, "id": "idx-2"},
+                    ]
+                },
+                "invalid_config",
+            ),
+            (
+                {
+                    "items": [
+                        {**item, "id": f"idx-{n}", "level": 25000.0 + n}
+                        for n in range(21)
+                    ]
+                },
+                "invalid_config",
+            ),
+        ]
+        for config, expected_detail in cases:
+            response = user_client.put(
+                NOTIFIER_INDEX_ALERTS_URL, json={"config": config, "version": 1}
+            )
+            assert response.status_code == 422, (config, response.text)
+            assert response.json()["detail"] == expected_detail
+            assert (
+                db.query(UserSavedConfig)
+                .filter(UserSavedConfig.scope == "notifier.index_alerts")
+                .count()
+                == 0
+            )
+
+        # The byte cap fires before schema validation on this surface too.
+        oversized = user_client.put(
+            NOTIFIER_INDEX_ALERTS_URL,
+            json={"config": {"items": [], "pad": "x" * 70_000}, "version": 1},
+        )
+        assert oversized.status_code == 422, oversized.text
+        assert oversized.json()["detail"] == "config_too_large"
+        assert oversized.json()["max_bytes"] == 65536
+        assert (
+            db.query(UserSavedConfig)
+            .filter(UserSavedConfig.scope == "notifier.index_alerts")
+            .count()
+            == 0
+        )

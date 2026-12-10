@@ -526,6 +526,33 @@ describe("PatternsPage rail-modal", () => {
     );
   });
 
+  test("a preset keeps the custom symbol scope instead of silently emptying it", async () => {
+    const base = makeProps();
+    const props = makeProps({
+      filters: { ...base.filters, symbols: ["RELIANCE", "TCS"], symbol: "RELIANCE" },
+    });
+    r(() => <PatternsPage {...props} />);
+    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+
+    fireEvent.input(
+      within(screen.getByTestId("patterns-preset-select-input")).getByRole("combobox"),
+      { target: { value: "builtin:fresh_reversals" } },
+    );
+
+    fireEvent.click(screen.getByTestId("patterns-filters-done"));
+    // The preset is a complete filter state, but the symbol scope is exempt:
+    // applying it must not drop a custom universe's symbols.
+    expect(props.applyFilters).toHaveBeenCalledWith(
+      expect.objectContaining({
+        family: ["reversal"],
+        formed_within_bars: 3,
+        sort: "newest",
+        symbols: ["RELIANCE", "TCS"],
+        symbol: "RELIANCE",
+      }),
+    );
+  });
+
   test("filters modal exposes the modal region; Reset all stages a reset", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);
