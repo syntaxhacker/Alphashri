@@ -2282,14 +2282,14 @@ class TestNotifierWatchlistScope:
                                 _watchlist_alert(
                                     34,
                                     "sma_cross",
-                                    {"timeframe": "5m", "direction": "above"},
+                                    {"timeframe": "1D", "period": 30, "direction": "above"},
                                 )
                             ],
                         )
                     ]
                 },
                 "invalid_config",
-                id="sma_intraday_is_phase_b",
+                id="sma_1d_period_not_snapshot_field",
             ),
             pytest.param(
                 {
