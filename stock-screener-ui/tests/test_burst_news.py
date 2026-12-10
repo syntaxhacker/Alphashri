@@ -13,6 +13,8 @@ import pytest
 
 from api.reports_api.nifty_bursts import NEWS_WINDOW_MIN, attach_news
 
+pytestmark = pytest.mark.unit
+
 
 def _burst(t: str) -> dict:
     return {"t": t, "side": "call", "delta": -16_000_000}
@@ -72,6 +74,43 @@ def test_safe_on_unparseable_burst_time():
 def test_window_default_is_ten_minutes_and_output_is_json_safe():
     assert NEWS_WINDOW_MIN == 10.0
     assert json.dumps(attach_news([_burst("2026-10-13T14:20:00+05:30")], []))
+
+
+def test_naive_ist_article_digits_attach_to_aware_burst():
+    # DB `published_at` is stored as naive IST digits (V609 probe: published
+    # minus fetched median +5.34h); anchored as UTC it lands 5:30 late.
+    burst = _burst("2026-10-13T14:20:00+05:30")
+    out = attach_news([dict(burst)], [
+        {"heading": "Naive IST digits", "published_at": "2026-10-13T14:15:00"},
+    ])
+    assert out[0]["news"][0]["heading"] == "Naive IST digits"
+    assert out[0]["news"][0]["minutes_away"] == pytest.approx(-5.0)
+
+    # `_recent_news_for` passes the raw column value: a naive datetime object.
+    out = attach_news([dict(burst)], [
+        {"heading": "Naive IST datetime", "published_at": datetime(2026, 10, 13, 14, 25)},
+    ])
+    assert out[0]["news"][0]["heading"] == "Naive IST datetime"
+    assert out[0]["news"][0]["minutes_away"] == pytest.approx(5.0)
+
+
+def test_naive_burst_t_legacy_digits_attach():
+    out = attach_news(
+        [_burst("2026-10-13T14:20:00")],
+        [{"heading": "Aware IST headline", "published_at": "2026-10-13T14:19:00+05:30"}],
+    )
+    assert out[0]["news"][0]["heading"] == "Aware IST headline"
+    assert out[0]["news"][0]["minutes_away"] == pytest.approx(-1.0)
+
+
+def test_aware_inputs_unchanged_pin():
+    # Aware timestamps keep their stated offset: clock digits are not re-anchored.
+    out = attach_news(
+        [_burst("2026-10-13T14:20:00+05:30")],
+        [{"heading": "Aware UTC headline", "published_at": "2026-10-13T08:45:00+00:00"}],
+    )
+    assert out[0]["news"][0]["heading"] == "Aware UTC headline"
+    assert out[0]["news"][0]["minutes_away"] == pytest.approx(-5.0)
 
 
 def test_headline_aliases_are_accepted():
