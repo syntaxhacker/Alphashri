@@ -82,7 +82,12 @@ def fetch_ticker_data(symbol: str, name: str, yf_symbol: str) -> tuple[str, Dict
             if hist is not None and not hist.empty:
                 current_price = float(hist['Close'].iloc[-1])
         if current_price is None:
-            return symbol, {"error": f"Could not fetch price for {symbol}", "source": "yahoo"}
+            return symbol, {
+                "symbol": symbol,
+                "name": name,
+                "error": f"Could not fetch price for {symbol}",
+                "source": "yahoo"
+            }
         # Get previous close for change calculation
         prev_close = _get_previous_close(ticker, info)
         change = current_price - prev_close
