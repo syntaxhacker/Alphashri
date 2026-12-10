@@ -826,6 +826,44 @@ describe("ScreenerPage", () => {
     expect(marketPanelProps.current?.initialView).toBe("table");
   });
 
+  it("forwards ?sector= to the Market panel and keeps it in the URL", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&sector=Energy" });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialSector).toBe("Energy"), {
+      timeout: 10_000,
+    });
+    // The legacy ?tab= form converges on the path form without losing the sector.
+    expect(currentRoute().path).toBe("/screener/market");
+    expect(currentSearchParams().sector).toBe("Energy");
+  });
+
+  it("passes no initial sector when ?sector= is absent", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market" });
+
+    await waitFor(() => expect(marketPanelProps.current).not.toBeNull(), { timeout: 10_000 });
+    expect(marketPanelProps.current?.initialSector).toBeUndefined();
+  });
+
+  it("drops ?sector= when leaving the Market tab", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/screener/market?sector=Energy" });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialSector).toBe("Energy"), {
+      timeout: 10_000,
+    });
+    await fireEvent.click(screen.getByTestId("tab-screener"));
+    await waitFor(() => expect(currentSearchParams().sector).toBeUndefined());
+    expect(currentRoute().path).toBe("/screener/screener");
+  });
+
   it("forwards ?view=value to the Market panel and keeps it in the URL", async () => {
     render(() => (
       <UIProvider>

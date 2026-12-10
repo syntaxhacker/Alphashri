@@ -287,8 +287,10 @@ describe("NotificationsDrawer", () => {
     expect(dock.open).not.toHaveBeenCalled();
   });
 
-  it("routes sector events to the sector page overview anchor", async () => {
+  it("routes sector events to the Market screener drilled into that sector, closing first", async () => {
+    const onClose = vi.fn();
     renderDrawer({
+      onClose,
       events: [
         makeEvent({
           id: 3,
@@ -303,7 +305,84 @@ describe("NotificationsDrawer", () => {
     });
     await screen.findByTestId("notifier-row-3");
     await fireEvent.click(screen.getByTestId("notifier-row-action-3"));
-    expect(routerMocks.navigate).toHaveBeenCalledWith("/sector#overview");
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/screener/market?sector=Banking");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(
+      routerMocks.navigate.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("routes sector velocity spikes with spaces in the sector name encoded", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 31,
+          type: "sector_velocity_spike",
+          entity_kind: "sector",
+          entity_id: "Consumer Durables",
+          symbol: null,
+          sector: "Consumer Durables",
+          title: "Consumer Durables velocity spike",
+        }),
+      ],
+    });
+    await screen.findByTestId("notifier-row-31");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-31"));
+    expect(routerMocks.navigate).toHaveBeenCalledWith(
+      "/screener/market?sector=Consumer%20Durables",
+    );
+  });
+
+  it("closes the drawer before opening the dock for a symbol row", async () => {
+    const onClose = vi.fn();
+    renderDrawer({ onClose });
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-1"));
+    expect(dock.open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // The drawer is a z-1300 slide-over: opening the dock underneath it
+    // leaves the chart looking dead, so the close must land first.
+    expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(
+      dock.open.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("closes the drawer before navigating for a pattern row", async () => {
+    const onClose = vi.fn();
+    renderDrawer({
+      onClose,
+      events: [
+        makeEvent({
+          id: 2,
+          type: "pattern_breakout",
+          entity_kind: "pattern",
+          entity_id: "INFY",
+          symbol: "INFY",
+          title: "INFY breakout",
+          payload: { timeframe: "15m" },
+        }),
+      ],
+    });
+    await screen.findByTestId("notifier-row-2");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-2"));
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/INFY?tf=15m");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(
+      routerMocks.navigate.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("controlled onEventActivate owns routing and closing (no auto-close)", async () => {
+    const onClose = vi.fn();
+    const onEventActivate = vi.fn();
+    renderDrawer({ onClose, onEventActivate });
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-1"));
+    expect(onEventActivate).toHaveBeenCalledTimes(1);
+    expect(onEventActivate.mock.calls[0]![0]).toMatchObject({ id: 1 });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
   });
 
   it("routes level events to the symbol chart with the level timeframe", async () => {
@@ -690,7 +769,7 @@ describe("resolveNotifierRoute", () => {
     expect(route).toEqual({ kind: "navigate", href: "/chart/AAPL?market=usa&tf=15m" });
   });
 
-  it("routes sectors to the verified overview anchor only (no invented ?sector=)", () => {
+  it("routes sector velocity spikes to the Market screener drilled into the sector", () => {
     const route = resolveNotifierRoute(
       makeEvent({
         type: "sector_velocity_spike",
@@ -698,6 +777,50 @@ describe("resolveNotifierRoute", () => {
         entity_id: "IT",
         symbol: null,
         sector: "IT",
+      }),
+    );
+    expect(route).toEqual({ kind: "navigate", href: "/screener/market?sector=IT" });
+  });
+
+  it("routes sector turns to the Market screener, encoding spaces in the sector name", () => {
+    const route = resolveNotifierRoute(
+      makeEvent({
+        type: "sector_turn_bearish",
+        entity_kind: "sector",
+        entity_id: "Consumer Durables",
+        symbol: null,
+        sector: "Consumer Durables",
+      }),
+    );
+    expect(route).toEqual({
+      kind: "navigate",
+      href: "/screener/market?sector=Consumer%20Durables",
+    });
+  });
+
+  it("prefers the payload sector, then the sector column, then entity_id", () => {
+    const base = { type: "sector_turn_bullish", entity_kind: "sector", symbol: null };
+    expect(
+      resolveNotifierRoute(
+        makeEvent({ ...base, entity_id: "Banking", sector: "Banking", payload: { sector: "IT" } }),
+      ),
+    ).toEqual({ kind: "navigate", href: "/screener/market?sector=IT" });
+    expect(
+      resolveNotifierRoute(makeEvent({ ...base, entity_id: "Banking", sector: "Banking" })),
+    ).toEqual({ kind: "navigate", href: "/screener/market?sector=Banking" });
+    expect(
+      resolveNotifierRoute(makeEvent({ ...base, entity_id: "Pharma", sector: null })),
+    ).toEqual({ kind: "navigate", href: "/screener/market?sector=Pharma" });
+  });
+
+  it("falls back to the sector overview only when no sector name resolves", () => {
+    const route = resolveNotifierRoute(
+      makeEvent({
+        type: "sector_turn_bullish",
+        entity_kind: "sector",
+        entity_id: "",
+        symbol: null,
+        sector: null,
       }),
     );
     expect(route).toEqual({ kind: "navigate", href: "/sector#overview" });
