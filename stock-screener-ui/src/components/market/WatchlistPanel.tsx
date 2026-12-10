@@ -44,7 +44,7 @@ import {
   type WatchlistRulePatch,
   type WatchlistStoreHandle,
 } from "@/state/watchlistStore";
-import { IconBellRinging, IconPencil, IconX } from "@/ui/icons";
+import { IconBellRinging, IconPencil, IconTrash, IconX } from "@/ui/icons";
 import type { AlertRuleDraft } from "./AlertRuleDialog";
 
 // Only reachable from the manage-alerts click, so it stays out of the panel
@@ -66,7 +66,8 @@ export interface WatchlistPanelProps {
    * Alert-management opener for hosts that own the dialog themselves. When
    * absent (the ScreenerPage wiring), the panel opens the W9
    * `AlertRuleDialog` directly, same folder: creates save through
-   * `store.addRule`, per-rule edits through `store.updateRule` (id preserved).
+   * `store.addRule`, per-rule edits through `store.updateRule` (id preserved),
+   * and per-rule deletes / clear-all live in the alerts cell.
    */
   onManageAlerts?: (item: WatchlistItem) => void;
   /** Symbol cap override; defaults to `WATCHLIST_MAX_SYMBOLS` (api/watchlist). */
@@ -353,6 +354,16 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     item: WatchlistItem;
     rule: WatchlistAlert | null;
   } | null>(null);
+  // Two-step inline delete: a confirm is armed per rule (`${itemId}:${ruleId}`)
+  // or per symbol for clear-all; the second click calls the store.
+  const [confirmingDeleteRule, setConfirmingDeleteRule] = createSignal<string | null>(null);
+  const [confirmingClearAllItem, setConfirmingClearAllItem] = createSignal<string | null>(null);
+  const [deletingRuleKey, setDeletingRuleKey] = createSignal<string | null>(null);
+  const [clearingAllItem, setClearingAllItem] = createSignal<string | null>(null);
+  const [alertDeleteError, setAlertDeleteError] = createSignal<string | null>(null);
+  // The store's own save error wins; a resolved-false delete has no store
+  // error of its own in mocks/edge paths, so it surfaces here too.
+  const saveErrorText = createMemo(() => storeError() ?? alertDeleteError());
   let addBarEl: HTMLDivElement | undefined;
 
   const needsIndia = createMemo(() => items().some((item) => !isUsMarket(item.market)));
@@ -475,6 +486,73 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     // if its button was rendered before a state change made it unrepresentable.
     if (watchlistRuleToDialogDraft(rule).excludedFromEdit) return;
     setAlertDialogTarget({ item, rule });
+  };
+
+  const deleteKeyOf = (item: WatchlistItem, ruleId: string) => `${item.id}:${ruleId}`;
+
+  const armDeleteRule = (item: WatchlistItem, rule: WatchlistAlert) => {
+    setConfirmingClearAllItem(null);
+    setConfirmingDeleteRule(deleteKeyOf(item, rule.id));
+  };
+
+  const armClearAll = (item: WatchlistItem) => {
+    setConfirmingDeleteRule(null);
+    setConfirmingClearAllItem(item.id);
+  };
+
+  const deleteAlertRule = async (item: WatchlistItem, rule: WatchlistAlert) => {
+    const key = deleteKeyOf(item, rule.id);
+    if (deletingRuleKey() !== null) return;
+    setDeletingRuleKey(key);
+    setAlertDeleteError(null);
+    try {
+      const saved = await storeHandle().removeRule(item.id, rule.id);
+      if (!saved) {
+        setAlertDeleteError("Could not delete the alert.");
+        return;
+      }
+      if (confirmingDeleteRule() === key) setConfirmingDeleteRule(null);
+    } catch (failure) {
+      setAlertDeleteError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : "Could not delete the alert.",
+      );
+    } finally {
+      setDeletingRuleKey(null);
+    }
+  };
+
+  const clearAllAlertRules = async (item: WatchlistItem) => {
+    if (clearingAllItem() !== null) return;
+    const rules = [...(item.alerts ?? [])];
+    if (rules.length === 0) return;
+    setClearingAllItem(item.id);
+    setAlertDeleteError(null);
+    try {
+      // The store has no remove-all: each removeRule applies optimistically
+      // and enqueues one serialised PUT of the full list, so invoking them
+      // up-front drafts each call from the latest optimistic state.
+      const results = await Promise.all(
+        rules.map((rule) => storeHandle().removeRule(item.id, rule.id)),
+      );
+      if (results.some((saved) => !saved)) {
+        setAlertDeleteError("Could not delete all alerts.");
+        return;
+      }
+      if (confirmingClearAllItem() === item.id) setConfirmingClearAllItem(null);
+      setConfirmingDeleteRule((current) =>
+        current?.startsWith(`${item.id}:`) ? null : current,
+      );
+    } catch (failure) {
+      setAlertDeleteError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : "Could not delete all alerts.",
+      );
+    } finally {
+      setClearingAllItem(null);
+    }
   };
 
   const saveAlertRule = async (item: WatchlistItem, rule: AlertRuleDraft, editRuleId: string | null) => {
@@ -727,7 +805,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     {
       id: "alerts",
       header: "ALERTS",
-      size: 132,
+      size: 180,
       accessorFn: (row) => row.item.alerts?.length ?? 0,
       enableSorting: false,
       meta: { align: "center" },
@@ -754,25 +832,113 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
                 {(rule) => {
                   const seed = watchlistRuleToDialogDraft(rule);
                   const reason = seed.excludedReason ?? `Edit alert for ${item.symbol}`;
+                  const key = deleteKeyOf(item, rule.id);
                   return (
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      disabled={seed.excludedFromEdit}
-                      title={reason}
-                      aria-label={
-                        seed.excludedFromEdit
-                          ? `Edit alert for ${item.symbol} unavailable: ${reason}`
-                          : reason
+                    <Show
+                      when={confirmingDeleteRule() === key}
+                      fallback={
+                        <>
+                          <ActionIcon
+                            size="xs"
+                            variant="subtle"
+                            disabled={seed.excludedFromEdit}
+                            title={reason}
+                            aria-label={
+                              seed.excludedFromEdit
+                                ? `Edit alert for ${item.symbol} unavailable: ${reason}`
+                                : reason
+                            }
+                            data-testid={`watchlist-alert-edit-${item.symbol}-${rule.id}`}
+                            onClick={() => editAlertRule(item, rule)}
+                          >
+                            <IconPencil size={12} />
+                          </ActionIcon>
+                          {/* Delete stays enabled for excluded-from-edit rules:
+                              it is the escape hatch for rules the dialog cannot edit. */}
+                          <ActionIcon
+                            size="xs"
+                            variant="subtle"
+                            color="error"
+                            disabled={deletingRuleKey() !== null || clearingAllItem() !== null}
+                            title={`Delete alert for ${item.symbol}`}
+                            aria-label={`Delete alert for ${item.symbol}`}
+                            data-testid={`watchlist-alert-delete-${item.symbol}-${rule.id}`}
+                            onClick={() => armDeleteRule(item, rule)}
+                          >
+                            <IconTrash size={12} />
+                          </ActionIcon>
+                        </>
                       }
-                      data-testid={`watchlist-alert-edit-${item.symbol}-${rule.id}`}
-                      onClick={() => editAlertRule(item, rule)}
                     >
-                      <IconPencil size={12} />
-                    </ActionIcon>
+                      <Box className="flex items-center gap-1">
+                        <Button
+                          size="xs"
+                          color="error"
+                          disabled={deletingRuleKey() === key}
+                          loading={deletingRuleKey() === key}
+                          aria-label={`Confirm delete alert for ${item.symbol}`}
+                          data-testid={`watchlist-alert-delete-confirm-${item.symbol}-${rule.id}`}
+                          onClick={() => void deleteAlertRule(item, rule)}
+                        >
+                          Delete?
+                        </Button>
+                        <ActionIcon
+                          size="xs"
+                          variant="subtle"
+                          disabled={deletingRuleKey() === key}
+                          aria-label={`Cancel delete alert for ${item.symbol}`}
+                          data-testid={`watchlist-alert-delete-cancel-${item.symbol}-${rule.id}`}
+                          onClick={() => setConfirmingDeleteRule(null)}
+                        >
+                          <IconX size={12} />
+                        </ActionIcon>
+                      </Box>
+                    </Show>
                   );
                 }}
               </For>
+              <Show when={count > 1}>
+                <Show
+                  when={confirmingClearAllItem() === item.id}
+                  fallback={
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      color="error"
+                      disabled={deletingRuleKey() !== null || clearingAllItem() !== null}
+                      aria-label={`Clear all alerts for ${item.symbol}`}
+                      data-testid={`watchlist-alert-clear-all-${item.symbol}`}
+                      onClick={() => armClearAll(item)}
+                    >
+                      Clear all alerts
+                    </Button>
+                  }
+                >
+                  <Box className="flex items-center gap-1">
+                    <Button
+                      size="xs"
+                      color="error"
+                      disabled={clearingAllItem() === item.id}
+                      loading={clearingAllItem() === item.id}
+                      aria-label={`Confirm clear all alerts for ${item.symbol}`}
+                      data-testid={`watchlist-alert-clear-all-confirm-${item.symbol}`}
+                      onClick={() => void clearAllAlertRules(item)}
+                    >
+                      Clear all?
+                    </Button>
+                    <ActionIcon
+                      size="xs"
+                      variant="subtle"
+                      disabled={clearingAllItem() === item.id}
+                      aria-label={`Cancel clear all alerts for ${item.symbol}`}
+                      data-testid={`watchlist-alert-clear-all-cancel-${item.symbol}`}
+                      onClick={() => setConfirmingClearAllItem(null)}
+                    >
+                      <IconX size={12} />
+                    </ActionIcon>
+                  </Box>
+                </Show>
+              </Show>
             </Show>
             <ActionIcon
               size="xs"
@@ -958,10 +1124,10 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
         </div>
       </Show>
 
-      <Show when={!hasConflict() && storeError() && items().length > 0}>
+      <Show when={!hasConflict() && saveErrorText() && items().length > 0}>
         <div role="alert" data-testid="watchlist-save-error">
           <Text size="xs" c="error">
-            {storeError()}
+            {saveErrorText()}
           </Text>
         </div>
       </Show>
