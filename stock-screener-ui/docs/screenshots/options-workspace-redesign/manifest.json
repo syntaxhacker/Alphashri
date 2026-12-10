@@ -1,7 +1,7 @@
 {
   "feature": "options-workspace-redesign",
   "route": "/options",
-  "head": "1c937a7b528ec4ad33914de45040e1bbf3fd0303",
+  "head": "d817e0830ad20cc72439a3311a544359ed33692e",
   "viewports": [1600],
   "sha256": {
     "options-redesign-loaded-1600.png": "c1c6256e5289e42e8297da0961fbc29a80142af294fc1e0d7c45d1c329f83178",
