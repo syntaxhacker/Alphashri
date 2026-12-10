@@ -19,6 +19,8 @@ from api.catalyst_radar.contract import Constituent, IndexQuote
 from api.catalyst_radar.router import CATALYSTS_TODAY_PATH
 from config import IST
 
+pytestmark = pytest.mark.unit
+
 ROW_FIELDS = {
     "symbol",
     "name",

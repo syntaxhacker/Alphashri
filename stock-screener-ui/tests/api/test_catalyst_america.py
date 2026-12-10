@@ -21,6 +21,8 @@ from api.catalyst_radar.router import CATALYSTS_TODAY_PATH
 # the submodule attribute; import_module returns the module itself.
 catalyst_router = importlib.import_module("api.catalyst_radar.router")
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _clear_caches():
