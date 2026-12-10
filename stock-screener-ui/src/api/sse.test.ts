@@ -87,6 +87,28 @@ describe("iterateSse", () => {
     ]);
   });
 
+  it("surfaces the id field alongside event and multi-line data", async () => {
+    const frames = await collect(
+      iterateSse(
+        sseResponse([`event: notifier\nid: cur-42\ndata: line one\ndata: line two\n\n`]),
+      ),
+    );
+    expect(frames).toEqual([
+      { event: "notifier", data: "line one\nline two", id: "cur-42" },
+    ]);
+  });
+
+  it("parses an id without a following space and leaves absent ids unset", async () => {
+    const frames = await collect(
+      iterateSse(sseResponse([`event: a\ndata: 1\n\nevent: b\nid:xyz\ndata: 2\n\n`])),
+    );
+    expect(frames).toEqual([
+      { event: "a", data: "1" },
+      { event: "b", data: "2", id: "xyz" },
+    ]);
+    expect(frames[0]).not.toHaveProperty("id");
+  });
+
   it("resolves silently when the signal is already aborted", async () => {
     const controller = new AbortController();
     controller.abort();
