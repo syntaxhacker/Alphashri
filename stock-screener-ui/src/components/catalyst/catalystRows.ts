@@ -267,11 +267,33 @@ const dayFormat = new Intl.DateTimeFormat("en-GB", {
   month: "short",
 });
 
-/** IST clock, independent of the host timezone (the payload is +05:30). */
-export function formatIstClock(iso: string | null | undefined): string {
+const clockFormats = new Map<string, Intl.DateTimeFormat>([[TZ_IST, clockFormat]]);
+
+function clockFormatFor(timeZone: string): Intl.DateTimeFormat {
+  const cached = clockFormats.get(timeZone);
+  if (cached) return cached;
+  try {
+    const format = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    clockFormats.set(timeZone, format);
+    return format;
+  } catch {
+    return clockFormat;
+  }
+}
+
+/** IST clock by default, independent of the host timezone. Pass `timeZone` only for the header LIVE stamp. */
+export function formatIstClock(
+  iso: string | null | undefined,
+  timeZone: string = TZ_IST,
+): string {
   if (!iso) return "—";
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "—" : clockFormat.format(date);
+  return Number.isNaN(date.getTime()) ? "—" : clockFormatFor(timeZone).format(date);
 }
 
 /** Short IST stamp for the expanded detail: `19 Nov · 10:31`. */

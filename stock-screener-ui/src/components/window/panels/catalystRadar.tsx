@@ -1,10 +1,14 @@
-import type { Accessor } from "solid-js";
+import { createMemo, type Accessor } from "solid-js";
+import { homeMarketDescriptor, normalizeHomeMarket } from "@/config/homeMarket";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
 import { CatalystRadarPanel } from "../../catalyst/CatalystRadarPanel";
 
-/** The catalyst list is market-wide, so the dock context is deliberately unused. */
-function CatalystRadarWindow() {
-  return <CatalystRadarPanel />;
+/** The catalyst list is market-wide; only the header LIVE clock follows the Home market timezone. */
+function CatalystRadarWindow(props: { context: Accessor<DockPanelContext> }) {
+  const descriptor = createMemo(() =>
+    homeMarketDescriptor(normalizeHomeMarket(props.context().market ?? "india")),
+  );
+  return <CatalystRadarPanel timezone={descriptor().timezone} clockLabel={descriptor().clockLabel} />;
 }
 
 export const CATALYST_RADAR_PANEL: DockPanelSpec = {
@@ -15,5 +19,5 @@ export const CATALYST_RADAR_PANEL: DockPanelSpec = {
   minWidth: 320,
   singleton: true,
   requires: [],
-  mount: (_ctx: Accessor<DockPanelContext>) => <CatalystRadarWindow />,
+  mount: (ctx: Accessor<DockPanelContext>) => <CatalystRadarWindow context={ctx} />,
 };

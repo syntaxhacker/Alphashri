@@ -295,3 +295,18 @@ describe("options.positioning — expiry picker", () => {
     expect(urls().some((u) => u.includes(`expiry=${farExpiry()}`))).toBe(true);
   });
 });
+
+describe("options.positioning — america market unavailable", () => {
+  it("renders the unavailable state and never fetches positioning or expiries", () => {
+    fetchMock.mockResolvedValue(jsonResponse(fixture()));
+    renderWindow({ market: "america" });
+
+    expect(screen.getByTestId("options-positioning-unavailable")).toHaveTextContent(
+      "US options are not available yet. Switch to INDIA for NIFTY options.",
+    );
+    expect(screen.queryByTestId("options-positioning-window")).not.toBeInTheDocument();
+    expect(urls()).toHaveLength(0);
+    expect(fetchNiftyExpiriesMock).not.toHaveBeenCalled();
+    expect(fetchOptionsExpiriesMock).not.toHaveBeenCalled();
+  });
+});

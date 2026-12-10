@@ -488,3 +488,18 @@ describe("options.analytics — expiry picker", () => {
     );
   });
 });
+
+describe("options.analytics — america market unavailable", () => {
+  it("renders the unavailable state and never fetches chain, analytics or expiries", () => {
+    renderWindow({ market: "america" });
+
+    expect(screen.getByTestId("options-analytics-unavailable")).toHaveTextContent(
+      "US options are not available yet. Switch to INDIA for NIFTY options.",
+    );
+    expect(screen.queryByTestId("options-analytics-window")).not.toBeInTheDocument();
+    expect(fetchChain).not.toHaveBeenCalled();
+    expect(fetchAnalytics).not.toHaveBeenCalled();
+    expect(fetchNiftyExpiriesMock).not.toHaveBeenCalled();
+    expect(fetchOptionsExpiriesMock).not.toHaveBeenCalled();
+  });
+});
