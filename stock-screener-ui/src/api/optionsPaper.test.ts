@@ -24,6 +24,20 @@ const ok = (payload: unknown) =>
 const httpError = (status: number, body: string) =>
   ({ ok: false, status, text: async () => body }) as unknown as Response;
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const sessionPayload = {
+  sessions: [{ underlying: "IRFC", expiry: "2026-11-23", date: "2026-11-17", source: "snapshot", frames: 20 }],
+};
+
 const request: OptionPaperOrderRequest = {
   underlying: "IRFC",
   expiry: "2026-11-23",
@@ -287,6 +301,22 @@ describe("options paper API client", () => {
     expect(rows[0].underlying).toBe("IRFC");
   });
 
+  test("fetchOptionPaperPositions scopes the closed status query", async () => {
+    mockedFetch.mockResolvedValueOnce(ok({ positions: [positionPayload] }));
+    const rows = await fetchOptionPaperPositions("closed");
+    expect(mockedFetch.mock.calls[0][0]).toBe(`${BASE}/positions?status=closed`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].underlying).toBe("IRFC");
+  });
+
+  test("fetchOptionPaperPositions sends status=all literally (absent status defaults to open)", async () => {
+    mockedFetch.mockResolvedValueOnce(ok({ positions: [positionPayload] }));
+    const rows = await fetchOptionPaperPositions("all");
+    expect(mockedFetch.mock.calls[0][0]).toBe(`${BASE}/positions?status=all`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].underlying).toBe("IRFC");
+  });
+
   test("fetchReplayFrames normalizes frames, summary and payoff", async () => {
     mockedFetch.mockResolvedValueOnce(ok(replayPayload));
     const result = await fetchReplayFrames(7);
@@ -487,6 +517,71 @@ describe("options paper API client", () => {
     expect(mockedFetch.mock.calls[1][0]).toContain("underlying=IRFC");
     expect(chain.legs[0].ceLtp).toBe(4.8);
     expect(chain.legs[0].peOi).toBe(50);
+  });
+
+  test("fetchReplaySessions single-flights concurrent calls into one request", async () => {
+    const pending = deferred<Response>();
+    mockedFetch.mockReturnValueOnce(pending.promise);
+
+    const first = fetchReplaySessions();
+    const second = fetchReplaySessions();
+    pending.resolve(ok(sessionPayload));
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(b).toBe(a);
+    expect(a[0].source).toBe("snapshot");
+  });
+
+  test("fetchReplaySessions refetches sequential calls (flight evicts on settle)", async () => {
+    mockedFetch
+      .mockResolvedValueOnce(ok({ sessions: [] }))
+      .mockResolvedValueOnce(ok(sessionPayload));
+
+    const first = await fetchReplaySessions();
+    const second = await fetchReplaySessions();
+
+    expect(first).toHaveLength(0);
+    expect(second).toHaveLength(1);
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("fetchReplaySessions aborting one caller neither cancels the shared fetch nor joins when pre-aborted", async () => {
+    const pending = deferred<Response>();
+    mockedFetch.mockReturnValueOnce(pending.promise);
+    const controller = new AbortController();
+
+    const aborted = fetchReplaySessions(controller.signal);
+    const patient = fetchReplaySessions();
+    controller.abort();
+    await expect(aborted).rejects.toThrow();
+
+    pending.resolve(ok(sessionPayload));
+    const rows = await patient;
+    expect(rows[0].source).toBe("snapshot");
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(fetchReplaySessions(preAborted.signal)).rejects.toThrow();
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+  });
+
+  test("fetchReplaySessions rejection rejects every waiter and the next call retries", async () => {
+    mockedFetch.mockResolvedValueOnce(httpError(503, "sessions down"));
+
+    const first = fetchReplaySessions();
+    const second = fetchReplaySessions();
+    const firstRejection = expect(first).rejects.toThrow("HTTP 503");
+    const secondRejection = expect(second).rejects.toThrow("HTTP 503");
+    await firstRejection;
+    await secondRejection;
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    mockedFetch.mockResolvedValueOnce(ok(sessionPayload));
+    const rows = await fetchReplaySessions();
+    expect(rows).toHaveLength(1);
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
   });
 
   test("HTTP failures surface status and a short body", async () => {

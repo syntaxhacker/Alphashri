@@ -1,4 +1,4 @@
-import { typeSize } from "@/ui/typography";
+import { typeSize } from "@/ui";
 /**
  * Pure view-model + ECharts option for the ATM-IV-by-expiry (term) panel.
  *
@@ -259,6 +259,9 @@ export function buildTermOption(vm: TermVM, ink: string): Record<string, unknown
           // and the x tick; the footer already names the selected expiry.
           position: "right",
           distance: 4,
+          // Staggered down-right: at the front category the unoffset caption
+          // merged with the point's IV label ("13.2·SEL") over the x tick.
+          offset: [6, 12],
           formatter: selected ? "SEL" : "",
           color: palette.PRIMARY,
           fontSize: CHART_LABEL_FONT_SIZE,

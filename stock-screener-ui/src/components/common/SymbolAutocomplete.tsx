@@ -90,6 +90,8 @@ interface SymbolAutocompleteProps {
   extraOptions?: string[];
   /** Drop the floating label, keep the field short (used inside dense headers). */
   compact?: boolean;
+  /** Field height step passed to the inner TextInput; defaults to the legacy xs. */
+  size?: "xs" | "sm";
   /** Restrict API results to F&O-enabled symbols. */
   fnoOnly?: boolean;
   /**
@@ -101,11 +103,12 @@ interface SymbolAutocompleteProps {
 }
 
 export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
-  const [local] = splitProps(props, ["label", "width", "testid", "extraOptions", "compact", "fnoOnly", "withinPortal"]);
+  const [local] = splitProps(props, ["label", "width", "testid", "extraOptions", "compact", "size", "fnoOnly", "withinPortal"]);
   const label = () => local.label ?? "Symbol";
   const width = () => local.width ?? 220;
   const extraOptions = () => local.extraOptions ?? [];
   const compact = () => local.compact ?? false;
+  const size = () => local.size ?? "xs";
   const fnoOnly = () => local.fnoOnly ?? false;
   const portalMenu = () => local.withinPortal !== false;
 
@@ -316,7 +319,7 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
       data-testid={local.testid ? `${local.testid}-wrap` : undefined}
     >
       <TextInput
-        size="xs"
+        size={size()}
         value={input()}
         onChange={(v) => handleInput(v)}
         onKeyDown={handleKeyDown}

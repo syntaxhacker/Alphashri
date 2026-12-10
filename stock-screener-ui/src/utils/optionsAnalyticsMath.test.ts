@@ -178,6 +178,22 @@ describe("termSlope / formatVp", () => {
     expect(formatVp(null)).toBe("—");
     expect(formatVp(Number.NaN)).toBe("—");
   });
+
+  it("renders a value that rounds to zero unsigned, from either side", () => {
+    expect(formatVp(-0.04)).toBe("0.0 vp");
+    expect(formatVp(0.04)).toBe("0.0 vp");
+    expect(formatVp(0)).toBe("0.0 vp");
+    expect(formatVp(-0)).toBe("0.0 vp");
+    expect(formatVp(undefined)).toBe("—");
+  });
+
+  it("keeps the sign when the rounded value is non-zero (parity with the smile reads)", () => {
+    expect(formatVp(-0.06)).toBe("-0.1 vp");
+    expect(formatVp(0.06)).toBe("+0.1 vp");
+    expect(formatVp(-0.004, 2)).toBe("0.00 vp");
+    expect(formatVp(-0.04, 2)).toBe("-0.04 vp");
+    expect(formatVp(0.04, 2)).toBe("+0.04 vp");
+  });
 });
 
 describe("surfaceGrid", () => {

@@ -148,7 +148,7 @@ function ProbMetric(props: {
 function ProbFooter(props: { metrics: AnalyticsMetricVM[]; testId?: string }) {
   return (
     <Box
-      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border sm:min-h-[28px] sm:flex-nowrap"
+      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border pb-1.5 sm:min-h-[24px] sm:flex-nowrap"
       data-testid={props.testId ?? "prob-footer"}
     >
       <For each={props.metrics}>

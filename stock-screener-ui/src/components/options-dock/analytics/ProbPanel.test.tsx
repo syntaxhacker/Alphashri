@@ -196,9 +196,12 @@ describe("ProbPanel scenario row", () => {
     // The ladder is chart-adjacent text: 12px is the readability floor.
     const valueEl = screen.getByTestId("prob-scenario-0").children[1] as HTMLElement;
     expect(valueEl.style.fontSize).toBe("12px");
-    // Footer band: two 12px lines need 28px, and phone row two is divided.
+    // Footer band: AnalyticsFooter parity — a 24px min-height floor (not a
+    // fixed height, so the two 12px lines are never clipped) plus pb-1.5
+    // glyph clearance; phone row two is divided.
     const footer = screen.getByTestId("prob-footer");
-    expect(footer.className).toContain("sm:min-h-[28px]");
+    expect(footer.className).toContain("sm:min-h-[24px]");
+    expect(footer.className).toContain("pb-1.5");
     expect(footer.className).not.toContain("sm:h-[24px]");
     expect(screen.getByTestId("prob-metric-pnl").parentElement!.className).toContain("border-t");
   });

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { OPTIONS_MUTED } from "@/ui/palette";
 import type { ChainRow } from "@/utils/optionsStrategies";
@@ -83,7 +84,7 @@ describe("StrategyPicker", () => {
     fireEvent.click(screen.getByTestId("strategy-long-strangle"));
 
     const input = vi.mocked(store.applyPreset).mock.calls[0][0];
-    expect(input.name).toBe("Long Strangle");
+    expect(input.name).toBe("Long strangle");
     expect(input.legs).toHaveLength(2);
     // Templates carry `entry: 0`; the applied legs must be priced from the
     // listed chain or MAX LOSS / BREAKEVEN render as ₹0 / +∞.
@@ -218,6 +219,58 @@ describe("StrategyPicker", () => {
     expect(lines[1].textContent).toContain("+1C");
     expect(lines[1].className).toContain("text-right");
     expect(lines[1].className).not.toContain("shrink-0");
+  });
+
+  it("hides strike summaries entirely when no chain strikes are available", () => {
+    renderWithProviders(() => (
+      <StrategyPicker
+        store={{ applyPreset: vi.fn() }}
+        symbol="NIFTY"
+        expiry={EXPIRY}
+        spot={24800}
+        rows={[]}
+        lotSize={75}
+        data-testid="picker"
+      />
+    ));
+
+    // Name only: no dash spec lines while the chain is absent.
+    expect(screen.queryByTestId("strategy-summary-iron_condor")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("strategy-summary-long-strangle")).not.toBeInTheDocument();
+    expect(screen.getByTestId("strategy-name-iron_condor")).toHaveTextContent("Iron condor");
+    expect(screen.getByTestId("strategy-iron_condor")).toHaveAttribute("aria-label", "Apply Iron condor");
+  });
+
+  it("resets the picker scroll to the top when the underlying changes", async () => {
+    let setSymbol!: (value: string) => void;
+    renderWithProviders(() => {
+      const [symbol, setSym] = createSignal("NIFTY");
+      setSymbol = setSym;
+      return (
+        <StrategyPicker
+          store={{ applyPreset: vi.fn() }}
+          symbol={symbol()}
+          expiry={EXPIRY}
+          spot={24800}
+          rows={chain()}
+          lotSize={75}
+          data-testid="picker"
+        />
+      );
+    });
+
+    const scroller = screen.getByTestId("strategy-list-scroll");
+    // Scroll tail padding: the last template row never slices flush at the
+    // panel bottom edge.
+    expect(scroller.className).toContain("pb-2");
+    // Bottom fade: a row straddling the viewport fades instead of slicing.
+    expect(scroller.getAttribute("style")).toContain(
+      "mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent)",
+    );
+    scroller.scrollTop = 240;
+    setSymbol("BANKNIFTY");
+
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
   });
 
   it("lets long strike summaries wrap rather than force horizontal overflow", () => {

@@ -567,7 +567,8 @@ export async function fetchOptionPaperPositions(
   filterStatus?: OptionPaperStatus | "all",
   signal?: AbortSignal,
 ): Promise<OptionPaperPosition[]> {
-  const query = filterStatus && filterStatus !== "all" ? `?status=${filterStatus}` : "";
+  // "all" must be sent literally: the API defaults an absent status to open.
+  const query = filterStatus ? `?status=${filterStatus}` : "";
   return get(`/positions${query}`, "Failed to fetch option positions", normalizePositionList, signal);
 }
 
@@ -613,8 +614,39 @@ export async function closeOptionPaperPosition(
   );
 }
 
-export async function fetchReplaySessions(signal?: AbortSignal): Promise<ReplaySession[]> {
-  return get("/replay/sessions", "Failed to fetch replay sessions", normalizeSessionList, signal);
+let sessionsInFlight: Promise<ReplaySession[]> | null = null;
+
+/**
+ * Single-flight: concurrent callers (container seed + panel clamp load in
+ * the same mount cycle) share one request; the flight evicts on settle, so
+ * sequential callers always refetch fresh. The shared request carries no
+ * caller's signal — an aborting caller races its own signal against the
+ * flight and rejects alone, leaving the fetch running for other waiters.
+ */
+export function fetchReplaySessions(signal?: AbortSignal): Promise<ReplaySession[]> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  sessionsInFlight ??= get("/replay/sessions", "Failed to fetch replay sessions", normalizeSessionList).finally(
+    () => {
+      sessionsInFlight = null;
+    },
+  );
+  if (!signal) return sessionsInFlight;
+  const flight = sessionsInFlight;
+  return new Promise<ReplaySession[]>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    flight.then(
+      (rows) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(rows);
+      },
+      (failure: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(failure);
+      },
+    );
+  });
 }
 
 export async function fetchReplayFrames(
