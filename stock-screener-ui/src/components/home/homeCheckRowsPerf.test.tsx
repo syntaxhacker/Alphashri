@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalystToday } from "@/api/catalysts";
+import { homeMarketDescriptor } from "@/config/homeMarket";
 import { clearHomeDerivedCache } from "./homeDerivedCache";
 import { HomeMonitorView } from "./HomeMonitorView";
 
@@ -33,10 +34,12 @@ const CHECK_IDS = ["scheduled", "demand", "positioning", "relative-strength", "b
 function snapshot(overrides: Partial<CatalystToday> = {}): CatalystToday {
   return {
     as_of: "2026-11-19T11:13:00+05:30",
+    market_id: "india",
     market: {
       nifty: { last: 25304.2, change_pct: 0.3 },
       sensex: { last: 82300, change_pct: 0.4 },
       vix: 16.31,
+      indices: [],
     },
     sector: {
       id: "auto",
@@ -87,7 +90,7 @@ afterEach(() => {
 
 describe("HomeMonitorView session rows under a catalyst tick", () => {
   it("updates one check in place without rebuilding the six-row card", async () => {
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     const rows = CHECK_IDS.map((id) => screen.getByTestId(`session-check-${id}`));
     const demandValueBefore = screen.getByTestId("session-check-demand-value");
@@ -128,7 +131,7 @@ describe("HomeMonitorView session rows under a catalyst tick", () => {
   });
 
   it("keeps card order and test ids when the tick changes only the clock", async () => {
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     const before = CHECK_IDS.map((id) => screen.getByTestId(`session-check-${id}`));
     setData(snapshot({ as_of: "2026-11-19T11:15:00+05:30" }));
@@ -143,7 +146,7 @@ describe("HomeMonitorView session rows under a catalyst tick", () => {
 
   it("does not re-derive the leaders array when a tick only moves the clock", async () => {
     const sortSpy = vi.spyOn(Array.prototype, "sort");
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
     const afterMount = sortSpy.mock.calls.length;
     expect(afterMount).toBeGreaterThan(0);
 

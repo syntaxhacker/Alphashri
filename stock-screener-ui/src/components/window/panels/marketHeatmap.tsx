@@ -1,10 +1,10 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
 import { ActionIcon, Box, Button, Select, Text, ToolbarRow } from "@/ui";
-import type { CurrencyCode } from "@/config/currency";
+import { homeMarketDescriptor, normalizeHomeMarket, type HomeApiMarket } from "@/config/homeMarket";
 import { MARKET_UNIVERSE_DESCRIPTORS, marketUniverseDescriptor } from "@/config/marketUniverses";
 import { fetchMarketSnapshot } from "@/api/marketScreener";
 import type { MarketSnapshot, MarketUniverse } from "@/types/marketScreener";
-import type { DockPanelSpec } from "../../dock/types";
+import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
 import { useSymbolDock } from "../../common/symbolDockContext";
 import { MarketMapView } from "../../market/MarketMapView";
 import {
@@ -41,7 +41,6 @@ import { HeatmapFiltersControl } from "./heatmapFilters";
 import { isRecord } from "@/utils/isRecord";
 
 const HEATMAP_UNIVERSE: MarketUniverse = "all_equity";
-const HEATMAP_CURRENCY: CurrencyCode = "INR";
 
 const UNIVERSE_OPTIONS = MARKET_UNIVERSE_DESCRIPTORS.map(({ value, label }) => ({ value, label }));
 const UNIVERSE_VALUES = new Set<string>(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.value));
@@ -139,18 +138,29 @@ export function serializeHeatmapSettings(input: {
 }
 
 function MarketHeatmapPanel(props: {
+  context?: Accessor<DockPanelContext>;
   data: Accessor<Record<string, unknown> | undefined>;
   settings?: Accessor<Record<string, unknown>>;
   onSettingsChange?: (patch: Record<string, unknown>) => void;
 }) {
   const dock = useSymbolDock();
   const stored = createMemo(() => parseHeatmapSettings(props.settings?.()));
+  // The desk market (when the host supplies one) resolves through the one
+  // home-market descriptor; no ctx market means this panel keeps its own
+  // selector/default exactly as before.
+  const ctxDescriptor = createMemo(() => {
+    const market = props.context?.().market;
+    return market === undefined ? undefined : homeMarketDescriptor(normalizeHomeMarket(market));
+  });
   const view = createMemo(() => readUniverse(props.data()));
-  const [universe, setUniverse] = createSignal<MarketUniverse>(stored().universe ?? view());
+  const [universe, setUniverse] = createSignal<MarketUniverse>(
+    stored().universe ?? ctxDescriptor()?.universe ?? view(),
+  );
   // A late data arrival is authoritative only when the window bag carries no
-  // universe of its own — one saved value per concept.
+  // universe of its own and no ctx market owns the scope — one saved value
+  // per concept.
   createEffect(on(view, (value) => {
-    if (stored().universe === undefined) setUniverse(value);
+    if (stored().universe === undefined && ctxDescriptor() === undefined) setUniverse(value);
   }));
 
   // The snapshot hook is shared across windows showing the same universe. The
@@ -225,6 +235,28 @@ function MarketHeatmapPanel(props: {
     if (value.sizeBy !== undefined && value.sizeBy !== sizeBy()) setSizeBy(value.sizeBy);
     if (value.filters !== undefined) setFilters(value.filters);
   }));
+  // A desk market flip re-seeds the universe: a US heatmap must not keep
+  // showing the India universe (and vice versa). The first run only records
+  // the starting market — mount-time precedence (settings bag, then ctx)
+  // already chose the initial universe above.
+  let previousApiMarket: HomeApiMarket | undefined;
+  let ctxMarketSeen = false;
+  createEffect(() => {
+    const descriptor = ctxDescriptor();
+    const apiMarket = descriptor?.apiMarket;
+    if (!ctxMarketSeen) {
+      ctxMarketSeen = true;
+      previousApiMarket = apiMarket;
+      return;
+    }
+    if (apiMarket === previousApiMarket) return;
+    previousApiMarket = apiMarket;
+    if (!descriptor || descriptor.universe === universe()) return;
+    const nextFilters = resetUniverseSpecificFilters(filters(), descriptor.universe);
+    setFilters(nextFilters);
+    setUniverse(descriptor.universe);
+    report({ universe: descriptor.universe, filters: serializeFilters(nextFilters) });
+  });
   // Server-side filtering: the builder's params are the only filter input and
   // displayed rows are the backend's filtered rows — no client predicate over
   // the frame. Empty params are the hub request verbatim, so the shared frame
@@ -459,7 +491,9 @@ function MarketHeatmapPanel(props: {
             <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-heatmap-count">
               {noSpread()
                 ? "No spread · 0 tiles"
-                : `${formatCount(immediateTiles().tiles.length)} stocks · ${formatCount(etfCount())} ${
+                : `${formatCount(immediateTiles().tiles.length)} ${
+                    immediateTiles().tiles.length === 1 ? "stock" : "stocks"
+                  } · ${formatCount(etfCount())} ${
                     etfCount() === 1 ? "ETF" : "ETFs"
                   }`}
             </Text>
@@ -645,9 +679,13 @@ export const MARKET_HEATMAP_PANEL: DockPanelSpec = {
   minWidth: 360,
   singleton: true,
   requires: [],
-  data: () => ({ universe: HEATMAP_UNIVERSE, currency: HEATMAP_CURRENCY }),
-  mount: (_ctx, api) => (
+  data: (ctx) => {
+    const descriptor = homeMarketDescriptor(normalizeHomeMarket(ctx().market));
+    return { universe: descriptor.universe, currency: descriptor.currency };
+  },
+  mount: (ctx, api) => (
     <MarketHeatmapPanel
+      context={ctx}
       data={api.data}
       settings={api.settings}
       onSettingsChange={api.onSettingsChange}

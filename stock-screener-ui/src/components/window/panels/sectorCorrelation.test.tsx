@@ -85,21 +85,23 @@ const RESPONSE = {
 
 const okResponse = (body: unknown) => ({ ok: true, json: async () => body }) as Response;
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
+const NO_MARKET_CTX: Accessor<DockPanelContext> = () => ({});
 
-function MountSpec() {
+function MountSpec(props?: { ctx?: Accessor<DockPanelContext> }) {
+  const ctx = props?.ctx ?? CTX;
   const spec = getPanelSpec("sector.correlation");
-  const data = createMemo(() => spec?.data?.(CTX));
+  const data = createMemo(() => spec?.data?.(ctx));
   return (
     <>
-      {spec ? spec.mount(CTX, { data, commands: spec.commands ?? {} }) : <div data-testid="missing-spec" />}
+      {spec ? spec.mount(ctx, { data, commands: spec.commands ?? {} }) : <div data-testid="missing-spec" />}
     </>
   );
 }
 
-function renderPanel() {
+function renderPanel(ctx?: Accessor<DockPanelContext>) {
   return render(() => (
     <UIProvider>
-      <MountSpec />
+      <MountSpec ctx={ctx} />
     </UIProvider>
   ));
 }
@@ -234,7 +236,8 @@ describe("sector.correlation HOME desk panel", () => {
   });
 
   it("(g) changing market refetches once and switches the benchmark", async () => {
-    renderPanel();
+    // Standalone (no host market): the panel's own selector is the source of truth.
+    renderPanel(NO_MARKET_CTX);
     await waitFor(() =>
       expect(screen.getByTestId("window-sector-correlation-heatmap")).toBeInTheDocument(),
     );

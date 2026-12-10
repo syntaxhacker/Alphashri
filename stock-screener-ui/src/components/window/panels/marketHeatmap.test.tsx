@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { createMemo, type Accessor } from "solid-js";
+import { createMemo, createSignal, type Accessor } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { MARKET_UNIVERSE_DESCRIPTORS } from "@/config/marketUniverses";
@@ -156,17 +156,18 @@ const row = (symbol: string, change: number): MarketRow => ({
 
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
 
-function MountSpec() {
+function MountSpec(props: { ctx?: Accessor<DockPanelContext> }) {
   const spec = getPanelSpec("market.heatmap");
   if (!spec) return <div data-testid="missing-spec" />;
-  const data = createMemo(() => spec.data?.(CTX));
-  return <>{spec.mount(CTX, { data, commands: spec.commands ?? {} })}</>;
+  const ctx = props.ctx ?? CTX;
+  const data = createMemo(() => spec.data?.(ctx));
+  return <>{spec.mount(ctx, { data, commands: spec.commands ?? {} })}</>;
 }
 
-function renderPanel() {
+function renderPanel(ctx?: Accessor<DockPanelContext>) {
   return render(() => (
     <UIProvider>
-      <MountSpec />
+      <MountSpec ctx={ctx} />
     </UIProvider>
   ));
 }
@@ -321,6 +322,28 @@ describe("market.heatmap window panel", () => {
     expect(ctl.universe()).toBe("nifty50");
     expect(ctl.fetches.at(-1)).toContain("/api/market/snapshot?");
     expect(ctl.fetches.at(-1)).toContain("universe=nifty50");
+  });
+
+  it("(ctx-america) defaults to the US universe for an america ctx", async () => {
+    ctl.setRows([{ ...row("AAPL", 1), exchange: "NASDAQ" }]);
+    renderPanel(() => ({ market: "america" }));
+
+    await waitFor(() => expect(ctl.universe()).toBe("us"));
+    expect(universeSelect().value).toBe("us");
+    expect(ctl.fetches.at(-1)).toContain("universe=us");
+  });
+
+  it("(ctx-flip) an america→india ctx flip resets the universe to all_equity", async () => {
+    const [market, setMarket] = createSignal<string | undefined>("america");
+    ctl.setRows([{ ...row("AAPL", 1), exchange: "NASDAQ" }]);
+    renderPanel(() => ({ market: market() }));
+
+    await waitFor(() => expect(ctl.universe()).toBe("us"));
+    setMarket("india");
+
+    await waitFor(() => expect(ctl.universe()).toBe("all_equity"));
+    expect(universeSelect().value).toBe("all_equity");
+    expect(ctl.fetches.at(-1)).toContain("universe=all_equity");
   });
 
   it("(ctx-b) the count line shows rendered rows and the ETF subset", async () => {

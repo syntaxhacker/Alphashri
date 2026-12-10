@@ -3,12 +3,19 @@ import {
   getPanelSpec,
   WINDOW_PANEL_TYPES,
 } from "../../components/window/panelRegistry";
+import { homeMarketDescriptor } from "@/config/homeMarket";
 import type { CanvasSize } from "../../components/window/layout";
 import type { WindowState } from "../../components/window/types";
 import {
   createWindowFor,
   defaultHomeConfig,
+  HOME_PANEL_CONTEXT,
   HOME_PANELS,
+  HOME_USA_WINDOW_SCOPE,
+  HOME_WINDOW_SCOPE,
+  homePanelContextFor,
+  homeWindowScopeFor,
+  isDefaultHomeSeed,
   normalizeHomeConfig,
   PRESETS,
   presetWindows,
@@ -267,5 +274,59 @@ describe("home window panel settings", () => {
     expect(parsed!.layouts[0].windows[0].settings).toBeUndefined();
     // Non-JSON values (function, NaN) are stripped; the rest survives.
     expect(parsed!.layouts[0].windows[1].settings).toEqual({ ok: 1, nested: { keep: "yes" } });
+  });
+});
+
+describe("home market contexts and scopes", () => {
+  it("(context) india context stays the legacy HOME_PANEL_CONTEXT", () => {
+    expect(HOME_PANEL_CONTEXT).toEqual({ symbol: "NIFTY", market: "india", timeframe: "1m" });
+    expect(homePanelContextFor("india")).toEqual(HOME_PANEL_CONTEXT);
+  });
+
+  it("(context) usa context carries the API market and the descriptor symbol", () => {
+    const context = homePanelContextFor("usa");
+    expect(context.market).toBe("america");
+    expect(context.symbol).toBe(homeMarketDescriptor("usa").defaultSymbol);
+    expect(context.timeframe).toBe("1m");
+  });
+
+  it("(scope) india keeps the legacy scope byte-identical; usa gets its own", () => {
+    expect(HOME_WINDOW_SCOPE).toBe("window.home");
+    expect(homeWindowScopeFor("india")).toBe("window.home");
+    expect(HOME_USA_WINDOW_SCOPE).toBe("window.home.usa");
+    expect(homeWindowScopeFor("usa")).toBe(HOME_USA_WINDOW_SCOPE);
+  });
+});
+
+describe("home usa default desk seed", () => {
+  const CANVAS: CanvasSize = { w: 1280, h: 800 };
+
+  it("(seed) usa seeds market.heatmap + sector.table and no options.chain", () => {
+    const windows = defaultHomeConfig(CANVAS, "usa").layouts[0].windows;
+    expect(windows.map((win) => win.type)).toEqual(["market.heatmap", "sector.table"]);
+    expect(windows.some((win) => win.type.startsWith("options."))).toBe(false);
+    expect(windows[1].title).toBe(getPanelSpec("sector.table")?.title);
+  });
+
+  it("(seed) the india default call is unchanged (heatmap + options.chain)", () => {
+    const windows = defaultHomeConfig(CANVAS).layouts[0].windows;
+    expect(windows.map((win) => win.type)).toEqual(["market.heatmap", "options.chain"]);
+  });
+
+  it("(seed) usa seed fits the canvas, never overlaps, and round-trips byte-stable", () => {
+    const original = defaultHomeConfig(CANVAS, "usa");
+    const windows = original.layouts[0].windows;
+    for (const win of windows) {
+      expect(win.x + win.w, `${win.type} right edge`).toBeLessThanOrEqual(CANVAS.w);
+      expect(win.y + win.h, `${win.type} bottom edge`).toBeLessThanOrEqual(CANVAS.h);
+    }
+    expect(overlaps(windows[0], windows[1])).toBe(false);
+    expect(normalizeHomeConfig(serializeHomeConfig(original), CANVAS)).toEqual(original);
+  });
+
+  it("(reseed) isDefaultHomeSeed recognises each market's own seed only", () => {
+    expect(isDefaultHomeSeed(defaultHomeConfig(undefined, "usa"), "usa")).toBe(true);
+    expect(isDefaultHomeSeed(defaultHomeConfig(undefined, "usa"))).toBe(false);
+    expect(isDefaultHomeSeed(defaultHomeConfig())).toBe(true);
   });
 });

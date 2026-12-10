@@ -1,4 +1,5 @@
 import { createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
+import { homeMarketDescriptor, normalizeHomeMarket } from "@/config/homeMarket";
 import type { SectorMarket, SectorState } from "@/state/sector";
 import {
   getSectorState,
@@ -143,6 +144,16 @@ export function detachSectorPanel(): void {
   queueMicrotask(() => queueMicrotask(() => {
     if (token === rebuildGeneration) rebuildFrame = null;
   }));
+}
+
+/**
+ * Host-provided ctx market → sector api market. `undefined` means the host did
+ * not supply one (standalone Sector page), so the panel keeps its own control.
+ */
+export function sectorMarketFromContext(ctxMarket: string | undefined): SectorMarket | undefined {
+  return ctxMarket === undefined
+    ? undefined
+    : homeMarketDescriptor(normalizeHomeMarket(ctxMarket)).apiMarket;
 }
 
 export function switchSectorMarket(market: SectorMarket): void {

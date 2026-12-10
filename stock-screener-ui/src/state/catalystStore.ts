@@ -15,6 +15,7 @@ import { isAbortError } from "../api/apiError";
 import {
   CATALYST_DEFAULT_SECTOR,
   fetchCatalystsToday,
+  type CatalystApiMarket,
   type CatalystSectorOption,
   type CatalystToday,
 } from "../api/catalysts";
@@ -31,10 +32,13 @@ interface CatalystStore {
   loading: Accessor<boolean>;
   /** Last failure, cleared by the next success. Independent of `data`. */
   error: Accessor<string | null>;
+  /** Currently selected market. */
+  market: Accessor<CatalystApiMarket>;
   /** Currently selected sector id. */
   sector: Accessor<string>;
   /** Selector options supplied by the backend (empty until first payload). */
   sectors: Accessor<CatalystSectorOption[]>;
+  setMarket: (market: CatalystApiMarket) => void;
   setSector: (sector: string) => void;
   refresh: () => void;
 }
@@ -44,6 +48,7 @@ const [version, setVersion] = createSignal(0);
 let data: CatalystToday | null = null;
 let loading = false;
 let error: string | null = null;
+let market: CatalystApiMarket = "india";
 let sector = CATALYST_DEFAULT_SECTOR;
 /** `Date.now()` of the last successful payload; 0 means "never". */
 let lastSuccessAt = 0;
@@ -109,7 +114,7 @@ function load(): Promise<void> {
 
   const task = (async () => {
     try {
-      const next = await fetchCatalystsToday(request.signal, sector);
+      const next = await fetchCatalystsToday(request.signal, sector, market);
       if (request.signal.aborted) return;
       data = next;
       error = null;
@@ -168,6 +173,28 @@ function accessor<T>(read: () => T): Accessor<T> {
   };
 }
 
+function normalizeMarket(next: CatalystApiMarket): CatalystApiMarket {
+  const value = next.trim().toLowerCase();
+  return value === "america" || value === "usa" || value === "us"
+    ? "america"
+    : "india";
+}
+
+function setMarket(next: CatalystApiMarket): void {
+  const value = normalizeMarket(next);
+  if (value === market) return;
+  // A market switch invalidates the visible payload, exactly like a sector
+  // switch: a stale india payload must never render under the new market.
+  abortInFlight();
+  data = null;
+  error = null;
+  lastSuccessAt = 0;
+  sector = CATALYST_DEFAULT_SECTOR;
+  market = value;
+  publish();
+  void load();
+}
+
 function setSector(next: string): void {
   const value = (next || CATALYST_DEFAULT_SECTOR).trim().toLowerCase();
   if (value === sector) return;
@@ -186,8 +213,10 @@ const STORE: CatalystStore = {
   data: accessor(() => data),
   loading: accessor(() => loading),
   error: accessor(() => error),
+  market: accessor(() => market),
   sector: accessor(() => sector),
   sectors: accessor(() => data?.available_sectors ?? []),
+  setMarket,
   setSector,
   refresh: () => {
     void load();
@@ -216,6 +245,7 @@ export function __resetCatalystStore(): void {
   data = null;
   loading = false;
   error = null;
+  market = "india";
   sector = CATALYST_DEFAULT_SECTOR;
   lastSuccessAt = 0;
   publish();
