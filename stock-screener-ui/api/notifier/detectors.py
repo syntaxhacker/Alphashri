@@ -75,6 +75,7 @@ __all__ = [
     "PRICE_MOVE_COOLDOWN_SEC",
     "PRICE_MOVE_DAY_EXEMPT_MIN",
     "PRICE_MOVE_MIN_VALUE_TRADED_INR",
+    "PRICE_MOVE_MAX_EMITS_PER_DAY",
     "VOLUME_SPIKE_RELVOL_MIN",
     "VOLUME_SPIKE_REARM_RELVOL",
     "VOLUME_SPIKE_MIN_VALUE_TRADED_INR",
@@ -313,6 +314,7 @@ PRICE_MOVE_1M_COOLDOWN_SEC = 300  # 1m moves fast: 5 min, not the 5m/day 15 min
 PRICE_MOVE_COOLDOWN_SEC = 900  # 15 min
 PRICE_MOVE_DAY_EXEMPT_MIN = 30  # day-move threshold exempt in first 30 min
 PRICE_MOVE_MIN_VALUE_TRADED_INR = 1_00_00_000  # ₹1 cr (5m-leg liquidity floor, india)
+PRICE_MOVE_MAX_EMITS_PER_DAY = 3  # global price_move emits per symbol per day
 SESSION_OPEN_IST = (9, 15)
 SESSION_OPEN_ET = (9, 30)  # mirrors market_data.providers.sessions.OPEN_TIME
 
@@ -895,6 +897,7 @@ def detect_price_move(
     threshold_day_pct: Optional[float] = PRICE_MOVE_DAY_PCT,
     cooldown_sec: Optional[float] = PRICE_MOVE_COOLDOWN_SEC,
     day_exempt_min: Optional[float] = PRICE_MOVE_DAY_EXEMPT_MIN,
+    max_emits_per_day: Optional[int] = PRICE_MOVE_MAX_EMITS_PER_DAY,
 ) -> tuple[dict, list[dict]]:
     """|change_5m| >= 3% or (after the 30 min open exemption) |change| >= 5%.
 
@@ -930,18 +933,33 @@ def detect_price_move(
     on no TV coverage). Absent/``None``/non-finite fails open, mirroring
     rows that predate the field. A floor-blocked 5m leg does not consume
     the trigger and falls through to the (unfloored) day leg.
+
+    Daily emit cap (V887): at most ``max_emits_per_day`` global emits per
+    symbol per day (both legs, shared emit point), tracked as
+    ``emit_date``/``emit_today`` and reset by the same per-day seed rollover
+    as ``date``. An ``emit_date`` other than today restarts the count on the
+    next emit; legacy state without the keys starts at 0. A cap-blocked
+    candidate is unconsumed like a stale suppression (no cooldown, no
+    ``last_emit_close`` advance, ``armed`` left as retreat set it).
+    ``max_emits_per_day=None`` disables the cap (the watch pct-move path).
     """
     params = params_for_universe(universe)
     now_ist = _ist_dt(now)
     today = _local_dt(now, params.tz).date().isoformat()
     symbol = str(row.get("symbol") or "").strip().upper()
     if prev_state is None:
-        return {"armed": True, "cooldown_until": None, "seen": True, "date": today}, []
+        return {
+            "armed": True, "cooldown_until": None, "seen": True, "date": today,
+            "emit_date": today, "emit_today": 0,
+        }, []
     state = dict(prev_state)
     if not symbol:
         return state, []
     if state.get("date") != today:
-        return {"armed": True, "cooldown_until": None, "seen": True, "date": today}, []
+        return {
+            "armed": True, "cooldown_until": None, "seen": True, "date": today,
+            "emit_date": today, "emit_today": 0,
+        }, []
 
     def _leg_threshold(value: Optional[float]) -> Optional[float]:
         number = _finite(value)
@@ -958,6 +976,14 @@ def detect_price_move(
     if exempt_eff is None:
         exempt_eff = float(PRICE_MOVE_DAY_EXEMPT_MIN)
     exempt_eff = max(0.0, exempt_eff)
+    cap_value = _finite(max_emits_per_day)
+    cap_eff = (
+        None
+        if max_emits_per_day is None
+        else int(cap_value)
+        if cap_value is not None and cap_value > 0
+        else 0
+    )
 
     change_1m = _finite(row.get("change_1m"))
     change_5m = _finite(row.get("change_5m"))
@@ -1003,6 +1029,15 @@ def detect_price_move(
         and last_emit_close is not None
         and close == last_emit_close
     )
+    emit_number = _finite(state.get("emit_today"))
+    emit_base = (
+        int(emit_number)
+        if state.get("emit_date") == today
+        and emit_number is not None
+        and emit_number > 0
+        else 0
+    )
+    cap_blocked = cap_eff is not None and emit_base >= cap_eff
 
     trigger_kind = None
     trigger_value = None
@@ -1032,11 +1067,13 @@ def detect_price_move(
     candidates: list[dict] = []
     # Stale-suppressed candidates fall through unconsumed (armed/cooldown
     # untouched, last_emit_close unchanged), exactly like cooldown-blocked.
+    # Cap-blocked candidates share that unconsumed semantics.
     if (
         trigger_kind is not None
         and state.get("armed", True)
         and cooldown_until is None
         and not stale_close
+        and not cap_blocked
     ):
         direction = "bullish" if trigger_value > 0 else "bearish"
         severity = (
@@ -1082,6 +1119,8 @@ def detect_price_move(
         state["cooldown_until"] = _iso(now_ist + timedelta(seconds=cooldown_eff))
         if close is not None:
             state["last_emit_close"] = close
+        state["emit_date"] = today
+        state["emit_today"] = emit_base + 1
     return state, candidates
 
 
@@ -2988,6 +3027,7 @@ def detect_watch_pct_move(
     the service clone layer rewrites the key and stamps ``user_id`` using
     the ``alert_id`` carried in the payload. A direction mismatch drops the
     candidate after state has advanced (consumed, V738 §2.3 clone parity).
+    The global per-day emit cap does not apply to per-rule watch paths.
     """
     kind = _watch_kind(rule)
     state = dict(prev_state) if isinstance(prev_state, Mapping) else {}
@@ -3042,6 +3082,7 @@ def detect_watch_pct_move(
         threshold_day_pct=None if (is_1m or is_5m) else effective_threshold,
         cooldown_sec=cooldown_sec,
         day_exempt_min=exempt_eff,
+        max_emits_per_day=None,
     )
 
     alert_id = _watch_alert_id(rule)
