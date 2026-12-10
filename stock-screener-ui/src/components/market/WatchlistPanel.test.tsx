@@ -961,3 +961,107 @@ describe("WatchlistPanel partial hub frame (V879)", () => {
     expect(screen.getByTestId("watchlist-count")).toHaveTextContent("3 of 100 symbols");
   });
 });
+
+describe("WatchlistPanel alert proximity (V897)", () => {
+  it("shows the closest rule bar and distance label under the alerts chip when a quote exists", async () => {
+    hubCtl.rows.all_equity = [makeRow({})];
+    const handle = makeHandle({
+      items: [makeItem({ alerts: [makeAlert({ id: "rule-1", params: { threshold: 2450 } })] })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alert-proximity-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-alert-proximity-label-RELIANCE")).toHaveTextContent(
+      "0.8% away",
+    );
+    const bar = screen.getByTestId("watchlist-alert-proximity-bar-RELIANCE");
+    const fill = bar.firstElementChild as HTMLElement;
+    expect(fill.className).toContain("bg-fin-negative");
+    expect(Number.parseFloat(fill.style.width)).toBeCloseTo(92.41, 1);
+    expect(screen.getByTestId("watchlist-alert-proximity-RELIANCE")).toHaveAttribute(
+      "title",
+      expect.stringContaining("18.45"),
+    );
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 1");
+  });
+
+  it("shows no proximity when the symbol has no quote, leaving the chip alone", async () => {
+    const handle = makeHandle({
+      items: [
+        makeItem({
+          id: "item-delisted",
+          symbol: "DELISTED",
+          alerts: [makeAlert({ id: "rule-1", params: { threshold: 2450 } })],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-DELISTED")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-alerts-count-DELISTED")).toHaveTextContent("Alerts · 1");
+    expect(screen.queryByTestId("watchlist-alert-proximity-DELISTED")).not.toBeInTheDocument();
+  });
+
+  it("shows only the closest rule proximity plus a muted +N for the remaining rules", async () => {
+    hubCtl.rows.all_equity = [makeRow({})];
+    const handle = makeHandle({
+      items: [
+        makeItem({
+          alerts: [
+            makeAlert({ id: "rule-far", params: { threshold: 3000 } }),
+            makeAlert({
+              id: "rule-near",
+              kind: "price_below",
+              params: { threshold: 2400 },
+            }),
+          ],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    const proximity = await screen.findByTestId("watchlist-alert-proximity-RELIANCE");
+    expect(screen.getAllByTestId(/watchlist-alert-proximity-label-/)).toHaveLength(1);
+    expect(screen.getByTestId("watchlist-alert-proximity-label-RELIANCE")).toHaveTextContent(
+      "1.3% away",
+    );
+    expect(proximity).toHaveTextContent("+1");
+    expect(proximity).not.toHaveTextContent("23.4% away");
+    const fill = screen.getByTestId("watchlist-alert-proximity-bar-RELIANCE")
+      .firstElementChild as HTMLElement;
+    expect(fill.className).toContain("bg-fin-warning");
+  });
+
+  it("sort toggle reorders rows closest-first with uncomputable rows last", async () => {
+    hubCtl.rows.all_equity = [
+      makeRow({}),
+      makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000 }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({ alerts: [makeAlert({ id: "rule-far", params: { threshold: 3000 } })] }),
+        makeItem({
+          id: "item-tcs",
+          symbol: "TCS",
+          alerts: [makeAlert({ id: "rule-close", params: { threshold: 4020 } })],
+        }),
+        makeItem({ id: "item-infy", symbol: "INFY", alerts: [makeAlert({ id: "rule-infy" })] }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-sort-mode")).toBeInTheDocument();
+    expect(
+      screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+    ).toEqual(["watchlist-row-RELIANCE", "watchlist-row-TCS", "watchlist-row-INFY"]);
+
+    fireEvent.click(screen.getByText("Closest first"));
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual(["watchlist-row-TCS", "watchlist-row-RELIANCE", "watchlist-row-INFY"]),
+    );
+  });
+});

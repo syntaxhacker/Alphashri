@@ -219,14 +219,14 @@ _IST = config.IST
 class DetectorStateStore(Protocol):
     """Prev-state persistence contract (PLAN §2.2 keys/payloads live here)."""
 
-    def get(self, key: str) -> Optional[dict]: ...
+    def get(self, key: str, *, now: Optional[datetime] = None) -> Optional[dict]: ...
 
     def put(
         self, key: str, payload: Mapping[str, Any], *, expires_at: Optional[datetime] = None
     ) -> None: ...
 
 
-def _is_expired(expires_at: Optional[datetime]) -> bool:
+def _is_expired(expires_at: Optional[datetime], now: Optional[datetime] = None) -> bool:
     if expires_at is None:
         return False
     exp = expires_at
@@ -235,7 +235,9 @@ def _is_expired(expires_at: Optional[datetime]) -> bool:
         # (_session_state_expires_at), so naive digits are IST wallclock.
         # Anchoring them to UTC would honour the state 5.5h past expiry.
         exp = exp.replace(tzinfo=_IST)
-    return exp <= datetime.now(timezone.utc)
+    # ``now`` defaults to wall clock (prod); a tick's logical now wins so
+    # state seeded under it is judged in that tick's own timeline.
+    return exp <= _now_ist(now)
 
 
 class DbDetectorStateStore:
@@ -249,9 +251,9 @@ class DbDetectorStateStore:
             )
         self._db = db
 
-    def get(self, key: str) -> Optional[dict]:
+    def get(self, key: str, *, now: Optional[datetime] = None) -> Optional[dict]:
         row = self._db.get(NotifierDetectorState, key)
-        if row is None or _is_expired(row.expires_at):
+        if row is None or _is_expired(row.expires_at, now):
             return None
         try:
             payload = json.loads(row.payload_json or "{}")
@@ -283,9 +285,9 @@ class InMemoryDetectorStateStore:
         for key, payload in (initial or {}).items():
             self._rows[key] = (dict(payload), None)
 
-    def get(self, key: str) -> Optional[dict]:
+    def get(self, key: str, *, now: Optional[datetime] = None) -> Optional[dict]:
         row = self._rows.get(key)
-        if row is None or _is_expired(row[1]):
+        if row is None or _is_expired(row[1], now):
             return None
         return json.loads(json.dumps(row[0], default=str))
 
@@ -1463,7 +1465,7 @@ def _evaluate_watch_alert(
             return []
         suffix = "price_cross" if kind in _WATCH_PRICE_KINDS else "sma_cross"
         key = f"watch:{uid}:{alert_id}:{suffix}"
-        prev = store.get(key)
+        prev = store.get(key, now=now_ist)
         prev_emit = _watch_state_emit_count(prev)
         detector_prev = None if _watch_fingerprint_mismatch(prev, fingerprint) else prev
         new_state, found = fn(detector_prev, row, rule, now_ist)
@@ -1499,7 +1501,7 @@ def _evaluate_watch_alert(
         _log_watch_fn_missing(kind)
         return []
     key = f"symbol:{symbol}:watch:{uid}:{alert_id}"
-    prev = store.get(key)
+    prev = store.get(key, now=now_ist)
     detector_prev = None if _watch_fingerprint_mismatch(prev, fingerprint) else prev
     new_state, found = pct_fn(detector_prev, row, rule, now_ist)
     if not isinstance(new_state, Mapping) or not new_state:
@@ -1981,7 +1983,7 @@ def _evaluate_pattern_trigger_crosses(
     expires = now_ist + timedelta(days=7)
     for state_key in _pattern_state_keys(db):
         try:
-            state = store.get(state_key)
+            state = store.get(state_key, now=now_ist)
         except Exception:
             logger.warning(
                 "notifier pattern-trigger state load failed key=%s", state_key, exc_info=True
@@ -2094,7 +2096,7 @@ def _evaluate_pattern_trigger_crosses(
             emitted[str(ident)] = close
         if emitted:
             try:
-                fresh = store.get(state_key)
+                fresh = store.get(state_key, now=now_ist)
                 if isinstance(fresh, Mapping) and isinstance(fresh.get("identities"), Mapping):
                     fresh_ids = {
                         key: (dict(value) if isinstance(value, Mapping) else value)
@@ -2296,7 +2298,7 @@ def tick_snapshot_detectors(
         key = f"sector:{sector}"
         try:
             new_state, found = detect_sector_turn(
-                store.get(key), sector_row, now_ist, universe=params.key
+                store.get(key, now=now_ist), sector_row, now_ist, universe=params.key
             )
         except Exception:
             logger.warning("notifier sector detector failed sector=%s", sector, exc_info=True)
@@ -2326,7 +2328,7 @@ def tick_snapshot_detectors(
             continue
         key = f"symbol:{symbol}"
         if run_globals:
-            prev = store.get(key)
+            prev = store.get(key, now=now_ist)
             try:
                 new_state, found = detect_price_move(prev, row, now_ist, universe=params.key)
             except Exception:
@@ -2338,7 +2340,7 @@ def tick_snapshot_detectors(
             candidates.extend(found)
         if vol_india:
             vol_key = f"symbol:{symbol}:vol_spike"
-            vol_prev = store.get(vol_key)
+            vol_prev = store.get(vol_key, now=now_ist)
             try:
                 vol_state, vol_found = detect_volume_spike(
                     vol_prev, row, now_ist, universe=params.key
@@ -2379,7 +2381,7 @@ def tick_snapshot_detectors(
                     if sr_near:
                         sr_near_count += 1
                         sr_key = sr_state_key(symbol)
-                        prev_sr = store.get(sr_key)
+                        prev_sr = store.get(sr_key, now=now_ist)
                         new_sr_state, sr_found = detect_sr_levels(
                             prev_sr, row, levels, now_ist
                         )
@@ -2643,7 +2645,7 @@ def tick_index_detectors(
     for canonical, row in normalized.items():
         key = f"index:{canonical}"
         try:
-            new_state, found = detect_index_move(store.get(key), row, now_ist)
+            new_state, found = detect_index_move(store.get(key, now=now_ist), row, now_ist)
         except Exception:
             logger.warning("notifier index detector failed index=%s", canonical, exc_info=True)
             continue
@@ -2731,7 +2733,7 @@ def tick_index_detectors(
                 }
                 state_key = f"indexlevel:{uid}:{alert_id}"
                 try:
-                    prev_level_state = store.get(state_key)
+                    prev_level_state = store.get(state_key, now=now_ist)
                     prev_emit = _watch_state_emit_count(prev_level_state)
                     new_level_state, level_found = level_fn(prev_level_state, row, rule, now_ist)
                 except Exception:
@@ -2886,7 +2888,7 @@ def tick_pattern_detectors(
         if job is None:
             continue
         key = f"pattern:{universe}:{timeframe}"
-        prev_state = store.get(key)
+        prev_state = store.get(key, now=now_ist)
         if prev_state is not None and prev_state.get("job_id") == job.id:
             continue
         hit_rows = db.query(PatternHit).filter(PatternHit.job_id == job.id).all()
@@ -3414,7 +3416,7 @@ def tick_watch_sma_detectors(
         curr_bar_time = bars[-1].get("bar_time")
         for info in pair_infos:
             key = f"watch-sma:{info['user_id']}:{info['alert_id']}"
-            prev_state = store.get(key)
+            prev_state = store.get(key, now=now_ist)
             if (
                 isinstance(prev_state, Mapping)
                 and curr_bar_time is not None
@@ -3500,7 +3502,7 @@ def tick_eod_reconcile(
         return summary
     key = "eod_reconcile:52w_touch"
     today = now_ist.date().isoformat()
-    prev = store.get(key)
+    prev = store.get(key, now=now_ist)
     if prev is not None and prev.get("date") == today:
         summary.update({"skipped": True, "reason": "already_reconciled_today"})
         return summary
