@@ -132,8 +132,6 @@ export interface WatchViewProps {
   timeframe: string;
   minBaseDays?: number | null;
   onOpenSymbol?: (symbol: string) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
 
@@ -829,8 +827,6 @@ export function WatchView(props: WatchViewProps) {
                     showOptions={hasTag(ctx.row.original, "F&O")}
                     onOpen={props.onOpenSymbol}
                     onChartPrefetch={props.onChartPrefetch}
-                    onPreview={props.onSymbolPreview}
-                    onPreviewEnd={props.onSymbolPreviewEnd}
                     showCopy
                   />
                   <PatternTags
