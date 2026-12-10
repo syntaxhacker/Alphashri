@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Harness first: its vi.mock registrations must run before PatternsPage loads.
 import {
+  fetchSymbolChart,
   makeHit,
   makeProps,
   mockRefreshSymbolChart,
@@ -94,6 +95,33 @@ describe("PatternsPage chart", () => {
       expect(button).toBeInTheDocument();
       fireEvent.click(button);
       expect(mockRefreshSymbolChart).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("selecting a second row while its chart is pending keeps results mounted with only chart loading", async () => {
+    vi.stubGlobal("matchMedia", dockMatchMedia);
+    try {
+      fetchSymbolChart.mockImplementation(() => new Promise(() => {}));
+      const first = makeHit({ id: 11, symbol: "IRCON", pattern_id: "falling_wedge" });
+      const second = makeHit({
+        id: 22,
+        symbol: "RELIANCE",
+        pattern_id: "rising_wedge",
+        pattern_name: "Rising Wedge",
+      });
+      r(() => <PatternsPage {...makeProps({ results: [first, second], total: 2 })} />);
+
+      fireEvent.click(screen.getByTestId(/^patterns-list-row-IRCON-falling_wedge/));
+      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId(/^patterns-list-row-RELIANCE-rising_wedge/));
+      expect(await screen.findByTestId("patterns-fullscreen-loading")).toBeInTheDocument();
+      expect(screen.queryByTestId("patterns-skeleton")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("patterns-skeleton-label")).not.toBeInTheDocument();
+      expect(screen.getByTestId("patterns-page-header")).toBeInTheDocument();
+      expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }
