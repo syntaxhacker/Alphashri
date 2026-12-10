@@ -4,6 +4,10 @@ from __future__ import annotations
 import sqlite3
 from unittest.mock import MagicMock
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from options_paper import spec
 
 

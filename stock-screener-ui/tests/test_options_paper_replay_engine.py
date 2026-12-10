@@ -21,6 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 import config
 from options_paper import structures
 from options_paper.costs import COSTS_VERSION, option_entry_cost

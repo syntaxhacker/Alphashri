@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
+pytestmark = pytest.mark.unit
+
 import config
 from api.options_snapshots import (
     mark_captured,

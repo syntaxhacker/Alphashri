@@ -6,6 +6,8 @@ from datetime import datetime
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 os.environ.setdefault("CI_MODE", "1")
 
 from api_server_fastapi import app  # noqa: E402
