@@ -781,13 +781,20 @@ class TestProfileFilters:
         # Stock with builtin: prefix — same behavior
         assert _passes_profile_filters('builtin:touched_52w_high', approaching, {})
 
-    def test_passes_profile_filters_touched_52w_high_rejects_low_volume(self):
-        """Test touched_52w_high rejects low-volume stocks."""
+    def test_passes_profile_filters_touched_52w_high_volume_gate_is_explicit_only(self):
+        """Touched_52W volume gate fires only on an explicit filter (fallback 0)."""
         low_vol = {'symbol': 'CUBEINVIT', 'touched_52w': True, 'volume_m': 0.01}
-        assert not _passes_profile_filters('touched_52w_high', low_vol, {})
-        # Also rejects stocks without volume_m key
+        # (a) No filters: fallback is 0, so a low-volume row passes.
+        assert _passes_profile_filters('touched_52w_high', low_vol, {})
+        # (b) Explicit min_volume_m still rejects low-volume rows.
+        assert not _passes_profile_filters(
+            'touched_52w_high', low_vol, {'min_volume_m': 0.1}
+        )
+        # Explicit filter also rejects stocks without a volume_m key.
         no_vol = {'symbol': 'XYZ', 'touched_52w': True}
-        assert not _passes_profile_filters('touched_52w_high', no_vol, {})
+        assert not _passes_profile_filters(
+            'touched_52w_high', no_vol, {'min_volume_m': 0.1}
+        )
 
 
 class TestRationaleBuilder:

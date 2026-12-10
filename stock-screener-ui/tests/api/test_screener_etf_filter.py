@@ -126,8 +126,10 @@ def _ranges():
     }
 
 
-class TestFetch52wHighDataDropsEtf:
-    def test_etf_excluded_by_default(self):
+class TestFetch52wHighDataIncludesEtf:
+    def test_etf_included_on_52w_high(self):
+        # New contract: the 52w_high bucket never hides ETFs, even with the
+        # default SCREENER_EXCLUDE_ETFS=1 (other screeners still exclude).
         with patch(
             'api.screener_api.screener_52w.load_all_52w_ranges',
             return_value=_ranges(),
@@ -136,7 +138,7 @@ class TestFetch52wHighDataDropsEtf:
         ):
             data = fetch_52w_high_data(provider='other', profile_filters={'min_turnover_cr': 0})
         symbols = [s['symbol'] for s in data['approaching'] + data['touched']]
-        assert 'LIQUIDBEES' not in symbols
+        assert 'LIQUIDBEES' in symbols
         assert 'RELIANCE' in symbols
 
     def test_etf_included_when_opted_out(self, monkeypatch):
