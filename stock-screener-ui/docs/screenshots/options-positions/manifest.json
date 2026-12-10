@@ -1,7 +1,7 @@
 {
   "feature": "options-positions",
   "route": "/options?view=positions",
-  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
+  "head": "e9195761fb649ecc9dabba9ded9fc77d4136849e",
   "viewports": [1600, 390],
   "sha256": {
     "options-positions-loaded-1600.png": "fd4bbf6046eb6793f93237e7443927dd7798486cbe78598ed53269e0fe31468f",

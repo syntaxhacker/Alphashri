@@ -1,7 +1,7 @@
 {
   "feature": "sector-history",
   "route": "/sector?tab=history",
-  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
+  "head": "e9195761fb649ecc9dabba9ded9fc77d4136849e",
   "viewports": [
     1600,
     390
