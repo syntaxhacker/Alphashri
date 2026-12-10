@@ -848,6 +848,14 @@ export async function loginAsTestUser(page: import("@playwright/test").Page) {
       body: JSON.stringify({ unread: 0, today_count: 0 }),
     });
   });
+  // SSE stream: same fake-token problem — the real backend 401s (and
+  // fetchWithAuth's refresh retry 401s too), logging console resource
+  // errors per attempt until the transport's backoff exhausts. An empty
+  // 200 text/event-stream ends cleanly and silently, then the transport
+  // falls back to the mocked polling above; no console noise either way.
+  await page.route(apiRoute("notifications/stream"), async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
+  });
 }
 
 export async function setupPaperTradingMocks(page: import("@playwright/test").Page) {

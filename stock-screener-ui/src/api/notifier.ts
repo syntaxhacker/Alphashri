@@ -451,6 +451,15 @@ function eventsUrl(params: NotifierEventsParams): string {
   return suffix === "" ? `${BASE}/events` : `${BASE}/events?${suffix}`;
 }
 
+/**
+ * SSE stream URL (`GET /notifications/stream`); `cursor` is the opaque
+ * resume cursor from the last `connected`/`notifier` frame `id:`.
+ */
+export function notifierStreamUrl(cursor: string | null): string {
+  if (!cursor) return `${BASE}/stream`;
+  return `${BASE}/stream?${new URLSearchParams({ cursor }).toString()}`;
+}
+
 /** Drawer feed, newest first; `cursor` pages to older events (plan §2.4). */
 export async function fetchNotifierEvents(
   params: NotifierEventsParams = {},

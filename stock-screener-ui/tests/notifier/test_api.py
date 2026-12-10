@@ -114,6 +114,58 @@ def test_list_cursor_pagination(auth_client, db):
     assert sorted(seen) == sorted(e.id for e in seeded)
 
 
+def test_list_cursor_pagination_same_second_batch(auth_client, db):
+    # V670 D-V670-1: live created_at is SQLite CURRENT_TIMESTAMP text at
+    # second resolution, but the cursor bound a fractional datetime, so the
+    # (created_at, id) tie-break equality never matched and page 2 repeated
+    # page 1. Force the stored second-text form (an ORM bind of a
+    # microsecond=0 datetime would store fractional text and mask it).
+    import sqlalchemy as sa
+
+    second_text = "2026-12-10 04:12:18"
+    seeded = []
+    for n in range(5):
+        event = _seed_event(
+            db,
+            100 + n,
+            minutes_ago=0,
+            created_at=datetime(2026, 12, 10, 4, 12, 18),
+            dedupe_key=f"same-second:{n}",
+        )
+        db.execute(
+            sa.text("UPDATE notifier_events SET created_at = :ts WHERE id = :id"),
+            {"ts": second_text, "id": event.id},
+        )
+        db.commit()
+        seeded.append(event)
+    db.expire_all()
+    stored = db.execute(
+        sa.text("SELECT created_at FROM notifier_events WHERE id = :id"),
+        {"id": seeded[0].id},
+    ).scalar()
+    assert str(stored) == second_text
+
+    pages: list[list[int]] = []
+    cursor = None
+    for _ in range(10):  # bounded: a looping cursor must fail, not hang
+        params = {"limit": 2}
+        if cursor:
+            params["cursor"] = cursor
+        body = auth_client.get("/api/notifications/events", params=params).json()
+        pages.append([e["id"] for e in body["events"]])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+    assert cursor is None
+    flat = [event_id for page in pages for event_id in page]
+    assert pages == [
+        [seeded[-1].id, seeded[-2].id],
+        [seeded[-3].id, seeded[-4].id],
+        [seeded[-5].id],
+    ]
+    assert flat == [e.id for e in reversed(seeded)]  # disjoint + complete
+
+
 def test_list_type_and_entity_filters(auth_client, db):
     _seed_event(db, 1, minutes_ago=5, event_type="price_move_spike", entity_kind="symbol")
     _seed_event(
