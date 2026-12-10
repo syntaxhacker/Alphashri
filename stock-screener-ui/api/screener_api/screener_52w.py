@@ -276,10 +276,12 @@ def _fill_days_ago_from_upstox(stocks: list[dict], api, use_api: bool, touched_g
             if stock.get('days_ago') is None:
                 stock['days_ago'] = near
             stock['days_since_touch'] = touch
-            # Ordering (checked): the caller runs _resplit_52w_buckets after
-            # this fill, and _sync_stock_metrics now preserves/promotes
-            # days_ago == 0, so a today-touch discovered here still lands in
-            # the touched bucket. classify_approach keeps its legacy input.
+            # Days Ago == 0 is touched-by-recency: align the bucket flag and
+            # the classification with _sync_stock_metrics/_resplit_52w_buckets
+            # so a today-touch that faded >touch-gap below the high
+            # classifies 'touched', not 'retest'.
+            if _days_ago_is_zero(stock.get('days_ago')):
+                stock['touched_52w'] = True
             stock['approach_type'] = classify_approach(bool(stock.get('touched_52w')), touch)
             stock['approach_rank'] = approach_rank(stock['approach_type'])
         except Exception:
