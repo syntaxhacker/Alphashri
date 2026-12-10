@@ -1,6 +1,7 @@
 import { Suspense, batch, createMemo, type JSX } from "solid-js";
 import { Tabs } from "@/ui";
 import { IndexMembersDrawer } from "@/components/patterns/IndexMembersDrawer";
+import { NearTriggerRail } from "@/components/patterns/NearTriggerRail";
 import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { PatternChartSkeleton, PatternSkeleton } from "@/components/patterns/PatternSkeleton";
 import { usePatternsPage } from "./page/usePatternsPage";
@@ -103,6 +104,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
               />
             }
           />
+          <NearTriggerRail hits={vm.results()} onSelect={vm.openChartHit} />
           <ResultsSurface model={resultsModel} results={<ResultsView model={vm} />} />
         </Tabs.Panel>
       }

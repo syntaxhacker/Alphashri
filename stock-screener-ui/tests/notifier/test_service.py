@@ -180,6 +180,29 @@ def test_db_reloaded_naive_ist_expiry_expires_at_intended_instant(session):
     assert store.get("sector:IST-FRESH") == {"x": 2}
 
 
+def test_detector_state_expiry_honours_logical_now_at_session_boundary(session):
+    # V914: a Dec-9 logical tick seeds session state expiring 2026-12-11
+    # 00:00 IST. Under that logical now the state lives even once wall
+    # clock passes the boundary; at expiry (<=) it dies.
+    # Pinned, not at(): at() is absolute here but relative on develop (merge drift).
+    logical = datetime(2026, 12, 9, 10, 0, tzinfo=IST)
+    expires = notifier_service._session_state_expires_at(logical)
+    assert expires == datetime(2026, 12, 11, 0, 0, tzinfo=IST)
+
+    memory = InMemoryDetectorStateStore()
+    memory.put("sector:BOUNDARY", {"x": 1}, expires_at=expires)
+    assert memory.get("sector:BOUNDARY", now=logical) == {"x": 1}
+    assert memory.get("sector:BOUNDARY", now=expires - timedelta(seconds=1)) == {"x": 1}
+    assert memory.get("sector:BOUNDARY", now=expires) is None
+
+    db_store = DbDetectorStateStore(session)
+    db_store.put("sector:BOUNDARY", {"x": 1}, expires_at=expires)
+    session.commit()
+    session.expunge_all()  # naive-IST reload path, as in prod SQLite reads
+    assert db_store.get("sector:BOUNDARY", now=logical) == {"x": 1}
+    assert db_store.get("sector:BOUNDARY", now=expires) is None
+
+
 def test_session_gates_india_and_us_helpers():
     sunday = datetime(2026, 12, 13, 10, 0, tzinfo=IST)  # 2026-12-13 is a Sunday
     assert is_universe_open("all_equity", sunday) is False
@@ -712,7 +735,7 @@ def test_snapshot_pattern_trigger_cross_emits_once_and_persists_flag(
     assert payload["previous_close"] == pytest.approx(2480.0)
     assert payload["close"] == pytest.approx(2510.0)
     # Flag persisted into the job state at emit time (rare whole-state put).
-    persisted = store.get("pattern:nifty500:1D")["identities"][ident]
+    persisted = store.get("pattern:nifty500:1D", now=at(9, 10, 0))["identities"][ident]
     assert persisted["trigger_emitted"] is True
     assert persisted["last_close"] == pytest.approx(2510.0)
 
@@ -743,7 +766,7 @@ def test_snapshot_pattern_trigger_seeds_silently_without_last_close(
     summary = _pattern_cross_tick(session, store, 2515.0, at(9, 11, 30))
     assert summary["pattern_trigger_candidates"] == 1
     assert event_types(session) == ["pattern_breakout"]
-    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is True
+    assert store.get("pattern:nifty500:1D", now=at(9, 11, 30))["identities"][ident]["trigger_emitted"] is True
 
 
 def test_snapshot_pattern_trigger_bearish_and_score_gate(
@@ -828,7 +851,7 @@ def test_snapshot_pattern_trigger_exact_level_touch_then_cross_emits_once(
     assert payload["previous_close"] == pytest.approx(2500.0)
     assert payload["close"] == pytest.approx(2510.0)
     assert payload["pct_to_trigger"] == pytest.approx(0.4)
-    persisted = store.get("pattern:nifty500:1D")["identities"][ident]
+    persisted = store.get("pattern:nifty500:1D", now=at(9, 11, 0))["identities"][ident]
     assert persisted["trigger_emitted"] is True
     assert persisted["last_close"] == pytest.approx(2510.0)
 
@@ -1480,7 +1503,7 @@ def test_tick_snapshot_velocity_enabled_emits_on_second_tick(session, monkeypatc
     )
     assert first["emitted"] == 0
     assert event_types(session) == []
-    stored = store.get("sector:BANKING")
+    stored = store.get("sector:BANKING", now=at(9, 9, 45, 0))
     assert stored["vel_pending"]["count"] == 1
     assert stored["vel_pending"]["dir"] == "bullish"
 
@@ -1516,7 +1539,7 @@ def test_tick_snapshot_velocity_disabled_samples_only(session, monkeypatch):
     )
     assert summary["by_type"] == {}
     assert event_types(session) == [] and db_count(session) == 0
-    stored = store.get("sector:BANKING")
+    stored = store.get("sector:BANKING", now=at(9, 9, 45, 30))
     assert len(stored["samples"]) == 62  # turn still appends both tick samples
     assert stored.get("vel_pending") in (None, {})  # velocity detector never called
 
@@ -1559,7 +1582,7 @@ def test_tick_snapshot_velocity_failure_isolated_from_turn(session, monkeypatch)
         )
     # Velocity failure neither aborts the tick nor discards the turn candidate.
     assert event_types(session) == ["sector_turn_bullish"]
-    assert store.get("sector:BANKING")["confirmed_sign"] == 1
+    assert store.get("sector:BANKING", now=nxt + timedelta(seconds=60))["confirmed_sign"] == 1
 
 
 # --------------------------------------------------------------------------- #
@@ -1579,7 +1602,7 @@ def test_tick_snapshot_volume_spike_emits_once_after_seed(session):
     )
     assert first["emitted"] == 0
     assert event_types(session) == []
-    seeded = store.get("symbol:RELIANCE:vol_spike")
+    seeded = store.get("symbol:RELIANCE:vol_spike", now=at(9, 10, 0, 0))
     assert seeded is not None and seeded["vol_armed"] is True
 
     second = tick_snapshot_detectors(
@@ -1616,7 +1639,7 @@ def test_tick_snapshot_volume_spike_india_literal_universe_emits(session):
         snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
     )
     assert first["emitted"] == 0
-    assert store.get("symbol:RELIANCE:vol_spike") is not None
+    assert store.get("symbol:RELIANCE:vol_spike", now=at(9, 10, 0, 0)) is not None
     second = tick_snapshot_detectors(
         session, store, now=at(9, 10, 0, 30), universe="india",
         snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
@@ -1733,7 +1756,7 @@ def test_tick_index_injected_rows_emit_once_and_persist_state(session):
     row = session.query(NotifierEvent).one()
     assert row.entity_id == "NIFTY"
     assert json.loads(row.payload_json)["trigger_kind"] == "5m"
-    state = store.get("index:NIFTY")
+    state = store.get("index:NIFTY", now=at(9, 10, 6))
     assert state is not None and state["samples"]
     assert state["armed"] is False
 
@@ -1789,7 +1812,7 @@ def test_tick_index_ticker_fn_rows_and_failure(session):
         ticker_fn=lambda: {"^NSEI": index_row(0.0)},
     )
     assert summary["indexes"] == 1
-    state = store.get("index:NIFTY")
+    state = store.get("index:NIFTY", now=at(9, 10, 0))
     assert state is not None and len(state["samples"]) == 1
 
     def broken():
@@ -1814,7 +1837,7 @@ def test_tick_index_whitelist_ignores_non_index_rows(session):
     )
     assert summary["indexes"] == 1
     assert store.get("index:GC=F") is None
-    assert store.get("index:NIFTY") is not None
+    assert store.get("index:NIFTY", now=at(9, 10, 0)) is not None
     assert db_count(session) == 0
 
     gc_only = tick_index_detectors(
@@ -1843,7 +1866,7 @@ def test_tick_index_stale_error_row_is_noop(session):
             session, store, now=when, session_open=True,
             index_rows={"NIFTY": index_row(0.0)},
         )
-    before = len(store.get("index:NIFTY")["samples"])
+    before = len(store.get("index:NIFTY", now=at(9, 10, 1))["samples"])
 
     # (a) Error shape: price 0 fails the belt filter before the detector.
     errored = tick_index_detectors(
@@ -1854,7 +1877,7 @@ def test_tick_index_stale_error_row_is_noop(session):
         }},
     )
     assert errored["emitted"] == 0
-    assert len(store.get("index:NIFTY")["samples"]) == before
+    assert len(store.get("index:NIFTY", now=at(9, 10, 1, 30))["samples"]) == before
 
     # (b) Stale flag passes the belt but the detector itself no-ops.
     stale = tick_index_detectors(
@@ -1862,7 +1885,7 @@ def test_tick_index_stale_error_row_is_noop(session):
         index_rows={"NIFTY": index_row(0.9, stale=True)},
     )
     assert stale["indexes"] == 1 and stale["emitted"] == 0
-    assert len(store.get("index:NIFTY")["samples"]) == before
+    assert len(store.get("index:NIFTY", now=at(9, 10, 2))["samples"]) == before
     assert db_count(session) == 0
 
 
@@ -1885,7 +1908,7 @@ def test_tick_index_per_index_failure_isolated(session, monkeypatch):
     )
     assert summary["indexes"] == 2 and summary["emitted"] == 0
     assert store.get("index:NIFTY") is None
-    bank = store.get("index:BANKNIFTY")
+    bank = store.get("index:BANKNIFTY", now=at(9, 10, 0))
     assert bank is not None and len(bank["samples"]) == 1
     assert db_count(session) == 0
 
@@ -2062,7 +2085,7 @@ def test_tick_snapshot_sr_near_only_writes_state(session):
         session, store, t0 + timedelta(seconds=30), [_sr_row(99.5)], sr_books=books
     )
     assert seeded["sr_near"] == 1
-    state = store.get("symbol:RELIANCE:sr")
+    state = store.get("symbol:RELIANCE:sr", now=t0 + timedelta(seconds=30))
     assert state is not None and state["seen"] is True
     assert event_types(session) == []
 
@@ -2316,7 +2339,7 @@ def test_tick_snapshot_sr_failure_isolated_per_symbol(session, monkeypatch, capl
         )
     assert "notifier S/R detector failed symbol=AAA" in caplog.text
     assert store.get("symbol:AAA:sr") is None
-    assert store.get("symbol:BBB:sr") is not None
+    assert store.get("symbol:BBB:sr", now=t0 + timedelta(seconds=30)) is not None
     assert event_types(session) == ["sr_level_touch"]
 
 
@@ -2479,7 +2502,7 @@ def test_watch_price_cross_cooldown_consumes_then_recross_increments(session):
     )  # re-cross inside cooldown: consumed, not deferred
     assert inside["watch_candidates"] == 0
     assert len(_watch_events(session, uid)) == 1
-    state = store.get(f"watch:{uid}:a1:price_cross")
+    state = store.get(f"watch:{uid}:a1:price_cross", now=t0 + timedelta(seconds=90))
     assert state is not None and state["side"] == "above"  # side still advanced
     _watch_tick(session, store, t0 + timedelta(seconds=120), [_watch_row(2400.0)])
     _watch_tick(session, store, t0 + timedelta(seconds=240), [_watch_row(2600.0)])
@@ -2503,7 +2526,7 @@ def test_watch_fingerprint_edit_reseeds_no_instant_emit(session):
     _watch_tick(session, store, t0, [_watch_row(2400.0)])
     _watch_tick(session, store, t0 + timedelta(seconds=30), [_watch_row(2600.0)])
     assert len(_watch_events(session, uid)) == 1
-    before = store.get(f"watch:{uid}:a1:price_cross")["watch_fingerprint"]
+    before = store.get(f"watch:{uid}:a1:price_cross", now=t0 + timedelta(seconds=30))["watch_fingerprint"]
 
     item[0]["alerts"][0]["params"]["threshold"] = 2700.0
     row = (
@@ -2519,7 +2542,7 @@ def test_watch_fingerprint_edit_reseeds_no_instant_emit(session):
     )  # above the NEW threshold, but the edit tick only reseeds
     assert edited["watch_emitted"] == 0
     assert len(_watch_events(session, uid)) == 1
-    after = store.get(f"watch:{uid}:a1:price_cross")
+    after = store.get(f"watch:{uid}:a1:price_cross", now=t0 + timedelta(seconds=60))
     assert after["watch_fingerprint"] != before
     assert after["emit_count"] == 1  # counter preserved across the reseed
 
@@ -2568,8 +2591,8 @@ def test_watch_pct_other_user_isolation_diff_thresholds(session):
     assert a_rows[0].dedupe_key == f"watch:{uid_a}:move:RELIANCE:bullish:{bucket}"
     assert json.loads(a_rows[0].payload_json)["watch_rule_id"] == "pa"
     assert _watch_events(session, uid_b) == []
-    assert store.get(f"symbol:RELIANCE:watch:{uid_a}:pa") is not None
-    assert store.get(f"symbol:RELIANCE:watch:{uid_b}:pb") is not None
+    assert store.get(f"symbol:RELIANCE:watch:{uid_a}:pa", now=t0 + timedelta(seconds=30)) is not None
+    assert store.get(f"symbol:RELIANCE:watch:{uid_b}:pb", now=t0 + timedelta(seconds=30)) is not None
 
     _watch_tick(session, store, t0 + timedelta(seconds=60), [pct_row(4.5)])
     b_rows = _watch_events(session, uid_b)
@@ -2768,7 +2791,7 @@ def test_watch_severity_floor_drops_clone_and_consumes(session):
     crossed = _watch_tick(session, store, t0 + timedelta(seconds=30), [_watch_row(2600.0)])
     assert crossed["watch_candidates"] == 0  # warning < critical floor
     assert _watch_events(session) == []
-    state = store.get(f"watch:{uid}:a1:price_cross")
+    state = store.get(f"watch:{uid}:a1:price_cross", now=t0 + timedelta(seconds=30))
     assert state is not None and state["side"] == "above"  # cross consumed
 
 
@@ -3224,7 +3247,7 @@ def test_watch_tick_market_collision_isolation(session):
         universe="us", watch_only=True,
     )
     assert len(_watch_events(session, uid_in)) == 1  # US row did not flip india rule back
-    assert store.get(f"watch:{uid_in}:a1:price_cross")["side"] == "above"
+    assert store.get(f"watch:{uid_in}:a1:price_cross", now=t_in + timedelta(seconds=30))["side"] == "above"
     assert _watch_events(session, uid_us) == []
     crossed = _watch_tick(
         session, store, t_us + timedelta(seconds=30), [_watch_row(110.0, symbol="AAA")],
@@ -3426,7 +3449,7 @@ def test_watch_sma_completed_seed_cross_emits_once(session):
     rows = [{"symbol": "RELIANCE", "close": 9.0}]
     s = _sma_tick(session, store, at(9, 9, 30), rows, candles)
     assert s["watch_sma_seeded"] == 1 and s["watch_sma_evaluated"] == 1 and s["emitted"] == 0
-    state = store.get(f"watch-sma:{uid}:a1")
+    state = store.get(f"watch-sma:{uid}:a1", now=at(9, 9, 30))
     assert state is not None and state["side"] == "below"
     s = _sma_tick(session, store, at(9, 9, 30), rows, candles)
     assert s["watch_sma_evaluated"] == 0 and s["emitted"] == 0  # same bar: no re-eval
@@ -3454,13 +3477,13 @@ def test_watch_sma_completed_forming_bar_never_evaluates(session):
     candles = _FakeCandles({("RELIANCE", "5m"): _sma_bars([10, 10, 9])})
     rows = [{"symbol": "RELIANCE", "close": 9.0}]
     _sma_tick(session, store, at(9, 9, 30), rows, candles)
-    before = store.get(f"watch-sma:{uid}:a1")
+    before = store.get(f"watch-sma:{uid}:a1", now=at(9, 9, 30))
     candles.data[("RELIANCE", "5m")] = _sma_bars([10, 10, 9]) + [
         {"t": at(9, 9, 30).isoformat(), "c": 999.0}
     ]
     s = _sma_tick(session, store, at(9, 9, 32), rows, candles)
     assert s["watch_sma_evaluated"] == 0 and s["emitted"] == 0
-    assert store.get(f"watch-sma:{uid}:a1") == before
+    assert store.get(f"watch-sma:{uid}:a1", now=at(9, 9, 32)) == before
     assert _watch_events(session, uid) == []
 
 
@@ -3510,7 +3533,7 @@ def test_watch_sma_completed_period_edit_preserves_dedupe_counter(session):
     session.commit()
     candles.data[("RELIANCE", "5m")] = _sma_bars([100.0] * 20 + [99.0, 110.0, 90.0])
     s = _sma_tick(session, store, at(9, 11, 15), rows, candles)
-    state = store.get(f"watch-sma:{uid}:a1") or {}
+    state = store.get(f"watch-sma:{uid}:a1", now=at(9, 11, 15)) or {}
     assert s["emitted"] == 0 and len(_watch_events(session, uid)) == 1
     assert state["period"] == 21 and state["emit_count"] == 1 and state["side"] == "below"
     candles.data[("RELIANCE", "5m")] = _sma_bars([100.0] * 20 + [99.0, 110.0, 90.0, 120.0])
@@ -3539,7 +3562,7 @@ def test_watch_sma_insufficient_seed_backoff_no_refetch_300s(session):
     _sma_tick(session, store, at(9, 11, 0), rows, candles)
     assert len(candles.calls) == 2
     assert pair not in notifier_service._WATCH_SMA_PAIR_CACHE["missing_at"]
-    assert (store.get(f"watch-sma:{uid}:a1") or {}).get("side") == "inside"
+    assert (store.get(f"watch-sma:{uid}:a1", now=at(9, 11, 0)) or {}).get("side") == "inside"
 
 
 def test_watch_sma_seed_failure_backoff_no_refetch_300s(session):
@@ -3862,7 +3885,7 @@ def test_watch_evaluated_cap_follows_snapshot_row_order(session):
     assert capped["watch_evaluated"] == 2
     assert [e.symbol for e in _watch_events(session, uid)] == ["CCC", "AAA"]
     # BBB was seeded below but never evaluated on the capped tick.
-    assert store.get(f"watch:{uid}:a-bbb:price_cross")["side"] == "below"
+    assert store.get(f"watch:{uid}:a-bbb:price_cross", now=t0 + timedelta(seconds=30))["side"] == "below"
 
 
 def test_watch_breaker_priority_with_partial_recent_headroom(session):
@@ -3999,7 +4022,7 @@ def test_snapshot_pattern_trigger_exact_level_touch_then_cross_emits_once(
     assert payload["previous_close"] == pytest.approx(2500.0)
     assert payload["close"] == pytest.approx(2510.0)
     assert payload["pct_to_trigger"] == pytest.approx(0.4)
-    persisted = store.get("pattern:nifty500:1D")["identities"][ident]
+    persisted = store.get("pattern:nifty500:1D", now=at(9, 11, 0))["identities"][ident]
     assert persisted["trigger_emitted"] is True
     assert persisted["last_close"] == pytest.approx(2510.0)
 

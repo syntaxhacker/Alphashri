@@ -46,6 +46,12 @@ import {
 } from "@/state/watchlistStore";
 import { IconBellRinging, IconPencil, IconTrash, IconX } from "@/ui/icons";
 import type { AlertRuleDraft } from "./AlertRuleDialog";
+import {
+  closestAlertProximity,
+  type AlertProximity,
+  type AlertProximityQuote,
+  type AlertProximityRuleInput,
+} from "./alertProximity";
 
 // Only reachable from the manage-alerts click, so it stays out of the panel
 // chunk until first use (ScreenerPage lazy-panel precedent).
@@ -91,6 +97,41 @@ function fmtPct(value: number | null | undefined): string {
 function pctColor(value: number | null | undefined): "success" | "error" | undefined {
   if (!finite(value)) return undefined;
   return value >= 0 ? "success" : "error";
+}
+
+function alertProximityLabel(rule: AlertProximityRuleInput, proximity: AlertProximity): string {
+  const kind = rule.kind === "sma20_daily_cross" ? "sma_cross" : rule.kind;
+  if (kind === "sma_cross") {
+    const period = rule.params?.period ?? 20;
+    return `${Math.abs(proximity.distancePct).toFixed(1)}% to SMA${period} cross`;
+  }
+  if (proximity.distancePct < 0) return "past trigger";
+  return `${Math.abs(proximity.distancePct).toFixed(1)}% away`;
+}
+
+function alertProximityTitle(
+  rule: AlertProximityRuleInput,
+  proximity: AlertProximity,
+  quote: AlertProximityQuote & { currency?: MarketRow["currency"] },
+): string {
+  const kind = rule.kind === "sma20_daily_cross" ? "sma_cross" : rule.kind;
+  if (proximity.absoluteDistance != null) {
+    const descriptor = descriptorForCurrency(quote.currency);
+    const amount = `${descriptor.currencySymbol}${formatPrice(proximity.absoluteDistance, descriptor)}`;
+    if (kind === "sma_cross") {
+      const period = rule.params?.period ?? 20;
+      return `Closest alert: ${amount} to SMA${period} cross`;
+    }
+    return proximity.distancePct < 0
+      ? `Closest alert: ${amount} past trigger`
+      : `Closest alert: ${amount} to trigger`;
+  }
+  if (proximity.displayPctPoints != null) {
+    return proximity.displayPctPoints > 0
+      ? `Closest alert: ${proximity.displayPctPoints.toFixed(1)}pt to trigger`
+      : "Closest alert: past trigger";
+  }
+  return `Closest alert: ${alertProximityLabel(rule, proximity)}`;
 }
 
 /** Client-side Vs-SMA20 distance from the shipped snapshot fields (no new backend field). */
@@ -343,6 +384,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   const maxSymbols = createMemo(() => props.maxSymbols ?? WATCHLIST_MAX_SYMBOLS);
   const atCap = createMemo(() => items().length >= maxSymbols());
 
+  const [sortMode, setSortMode] = createSignal<"added" | "closest">("added");
   const [addMarket, setAddMarket] = createSignal<WatchlistMarket>("india");
   const [draftSymbol, setDraftSymbol] = createSignal("");
   const [addMessage, setAddMessage] = createSignal<string | null>(null);
@@ -424,8 +466,8 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     for (const row of usHook()?.rows() ?? []) {
       byKey.set(`usa:${row.symbol.toUpperCase()}`, row);
     }
-    // Insertion order is the user's order — no client sorting.
-    return items().map((item) => {
+    // "Added" keeps insertion order; "Closest first" is a session-only display sort.
+    const mapped = items().map((item) => {
       const market = isUsMarket(item.market) ? "usa" : "india";
       return {
         item,
@@ -433,6 +475,21 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
         key: item.id || `${market}:${item.symbol}`,
       };
     });
+    if (sortMode() !== "closest") return mapped;
+    return mapped
+      .map((row, index) => ({
+        row,
+        index,
+        distancePct: closestAlertProximity(row.item.alerts ?? [], row.quote)?.proximity
+          .distancePct,
+      }))
+      .sort((a, b) => {
+        if (a.distancePct == null && b.distancePct == null) return a.index - b.index;
+        if (a.distancePct == null) return 1;
+        if (b.distancePct == null) return -1;
+        return a.distancePct - b.distancePct || a.index - b.index;
+      })
+      .map((entry) => entry.row);
   });
 
   const delayed = createMemo(() => {
@@ -807,13 +864,14 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     {
       id: "alerts",
       header: "ALERTS",
-      size: 180,
+      size: 208,
       accessorFn: (row) => row.item.alerts?.length ?? 0,
       enableSorting: false,
       meta: { align: "center" },
       cell: ({ row }) => {
         const item = row.original.item;
         const count = item.alerts?.length ?? 0;
+        const closest = closestAlertProximity(item.alerts ?? [], row.original.quote);
         return (
           <Box className="flex flex-wrap items-center justify-center gap-1">
             <Show
@@ -951,6 +1009,60 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
             >
               <IconBellRinging size={12} />
             </ActionIcon>
+            <Show when={closest}>
+              {(picked) => {
+                const { rule: closestRule, proximity } = picked();
+                const quote = row.original.quote;
+                const fillClass =
+                  proximity.band === "close"
+                    ? "bg-fin-negative"
+                    : proximity.band === "near"
+                      ? "bg-fin-warning"
+                      : "bg-fin-text-muted";
+                const labelColor =
+                  proximity.band === "close"
+                    ? "error"
+                    : proximity.band === "near"
+                      ? "warning"
+                      : "dimmed";
+                const title = quote ? alertProximityTitle(closestRule, proximity, quote) : "";
+                return (
+                  <div
+                    className="flex basis-full items-center justify-center gap-1"
+                    data-testid={`watchlist-alert-proximity-${item.symbol}`}
+                    title={title}
+                  >
+                    <div
+                      role="img"
+                      aria-label={title}
+                      data-testid={`watchlist-alert-proximity-bar-${item.symbol}`}
+                      className="h-1 w-16 shrink-0 overflow-hidden rounded bg-fin-border"
+                    >
+                      <div
+                        className={`h-full ${fillClass}`}
+                        style={{ width: `${proximity.progress * 100}%` }}
+                      />
+                    </div>
+                    <Text
+                      size="xs"
+                      c={labelColor}
+                      fw={proximity.band === "close" ? 700 : 600}
+                      className="whitespace-nowrap"
+                      data-testid={`watchlist-alert-proximity-label-${item.symbol}`}
+                    >
+                      {alertProximityLabel(closestRule, proximity)}
+                    </Text>
+                    <Show when={count > 1}>
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        data-testid={`watchlist-alert-proximity-more-${item.symbol}`}
+                      >{`+${count - 1}`}</Text>
+                    </Show>
+                  </div>
+                );
+              }}
+            </Show>
           </Box>
         );
       },
@@ -1078,6 +1190,18 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
           Add
         </Button>
         <Box className="ml-auto flex items-center gap-2">
+          <div role="group" aria-label="Watchlist order">
+            <SegmentedControl
+              size="xs"
+              value={sortMode()}
+              onChange={(value) => setSortMode(value === "closest" ? "closest" : "added")}
+              data={[
+                { value: "added", label: "Added" },
+                { value: "closest", label: "Closest first" },
+              ]}
+              data-testid="watchlist-sort-mode"
+            />
+          </div>
           <Show when={delayed()}>
             <Badge size="xs" variant="light" color="warning" data-testid="watchlist-delayed">
               Delayed

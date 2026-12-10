@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setupApiMocks, loginAsTestUser } from "../mocks/apiResponses";
+import { setupApiMocks, loginAsTestUser, setupMarketSnapshotMocks } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
 /**
@@ -290,6 +290,7 @@ test.describe("Options Analytics dashboard", () => {
     page.on("pageerror", (error) => consoleErrors.push(error.message));
     await setupApiMocks(page);
     await loginAsTestUser(page);
+    await setupMarketSnapshotMocks(page);
     mocks = await setupDashboardMock(page);
   });
 
