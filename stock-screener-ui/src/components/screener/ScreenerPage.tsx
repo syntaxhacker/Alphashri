@@ -131,7 +131,7 @@ const SCREENER_TABS: ReadonlyArray<{
   { id: "screener", label: "Screener", shortLabel: "Screener", icon: IconTable, testId: "tab-screener", ownedParams: [] },
   { id: "fno", label: "F&O (India)", shortLabel: "F&O", icon: IconChartCandle, testId: "tab-fno", ownedParams: [] },
   { id: "watchlist", label: "Watchlist", shortLabel: "Watchlist", icon: IconBookmarkPlus, testId: "tab-watchlist", ownedParams: [] },
-  { id: "market", label: "Market", shortLabel: "Market", icon: IconWorld, testId: "tab-market", ownedParams: ["view", "vis"], prefetch: true },
+  { id: "market", label: "Market", shortLabel: "Market", icon: IconWorld, testId: "tab-market", ownedParams: ["view", "vis", "sector"], prefetch: true },
   { id: "correlation", label: "Correlation", shortLabel: "Corr", icon: IconChartDots, testId: "tab-correlation", ownedParams: ["symbols", "timeframe", "period"] },
   { id: "config", label: "Config", shortLabel: "Config", icon: IconSettings, testId: "tab-config", ownedParams: [] },
 ];
@@ -196,6 +196,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
   const activeTab = createMemo(() => pathTab() ?? legacyTab() ?? "market");
   const marketView = () => normalizeMarketView(firstParam(searchParams.view));
   const marketVis = () => normalizeVis(firstParam(searchParams.vis));
+  // Notification deep links (`?sector=`): read once on mount, like `?view=`
+  // seeds the panel — later URL writes (view/vis echoes, tab switches) must
+  // never re-drill a Market panel the user has since navigated themselves.
+  const [initialSector] = createSignal(firstParam(searchParams.sector)?.trim() || undefined);
   const isMarketTab = () => activeTab() === "market";
   const isFnoTab = () => activeTab() === "fno";
   // ≥1024px on the Market tab the sub-tabs render inside the panel's command
@@ -510,6 +514,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
               setSearchParams({ view: view === "table" ? null : view }, { replace: true });
             }}
             initialVis={marketVis()}
+            initialSector={initialSector()}
             onVisChange={(v) => {
               const vis = normalizeVis(v);
               setSearchParams({ vis: vis === DEFAULT_VIS_MODE ? null : vis }, { replace: true });

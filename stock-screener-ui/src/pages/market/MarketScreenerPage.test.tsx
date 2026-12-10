@@ -152,61 +152,6 @@ const ROWS: MarketRow[] = [
   }),
 ];
 
-/**
- * The mocked snapshot hook emulates the backend: it applies the panel's
- * captured `buildSnapshotFilterParams` output (handed to the hook through
- * its `filters` accessor) to the fixture rows the way the server would
- * (bounds fail closed on missing values), so page tests assert
- * chips/counts/rows against server-filtered rows — there is no
- * client-side row filter left to exercise (MarketScreenerPanel sends
- * every bound as a snapshot param; cf. MarketScreenerPanel.test.tsx).
- */
-function latestSnapshotFilterParams(): Record<string, string> | undefined {
-  for (let i = mockUseMarketSnapshot.mock.calls.length - 1; i >= 0; i -= 1) {
-    const candidate = (
-      mockUseMarketSnapshot.mock.calls[i][1] as { filters?: unknown } | undefined
-    )?.filters;
-    if (typeof candidate === "function") {
-      return (candidate as () => Record<string, string>)();
-    }
-  }
-  return undefined;
-}
-
-function applySnapshotParams(
-  rows: MarketRow[],
-  params: Record<string, string>,
-): MarketRow[] {
-  const num = (key: string): number | null =>
-    params[key] != null && Number.isFinite(Number(params[key])) ? Number(params[key]) : null;
-  const inRange = (
-    value: number | null | undefined,
-    lo: number | null,
-    hi: number | null,
-  ): boolean => {
-    if (lo === null && hi === null) return true;
-    if (value == null || !Number.isFinite(value)) return false;
-    return (lo === null || value >= lo) && (hi === null || value <= hi);
-  };
-  const q = params.q?.toLowerCase();
-  const capTiers = params.cap_tiers?.split(",").filter(Boolean);
-  const sectors = params.sectors?.split(",").filter(Boolean);
-  const symbols = params.symbols?.split(",").filter(Boolean).map((s) => s.toUpperCase());
-  return rows.filter((r) => {
-    if (symbols && !symbols.includes(r.symbol.toUpperCase())) return false;
-    if (q && !`${r.symbol} ${r.name} ${r.sector ?? ""}`.toLowerCase().includes(q)) return false;
-    if (capTiers && !capTiers.includes((r.capTier ?? "").toLowerCase())) return false;
-    if (sectors && !sectors.includes(r.sector ?? "")) return false;
-    if (!inRange(r.close, num("price_min"), num("price_max"))) return false;
-    if (!inRange(r.change, num("change_min"), num("change_max"))) return false;
-    if (!inRange(r.marketCapCr, num("mcap_min"), num("mcap_max"))) return false;
-    if (!inRange(r.rsi, num("rsi_min"), num("rsi_max"))) return false;
-    if (!inRange(r.relativeVolume, num("relvol_min"), num("relvol_max"))) return false;
-    if (params.fno_only === "true" && !r.fno) return false;
-    return true;
-  });
-}
-
 function hookResult(overrides: Partial<UseMarketSnapshotResult> = {}): UseMarketSnapshotResult {
   const snapshot = {
     asOf: new Date().toISOString(),
@@ -217,12 +162,7 @@ function hookResult(overrides: Partial<UseMarketSnapshotResult> = {}): UseMarket
   };
   return {
     snapshot: () => snapshot,
-    // Server-filtered fixture rows (see applySnapshotParams above); the
-    // denominator stays the unfiltered total via `total`/`snapshot.total`.
-    rows: () => {
-      const params = latestSnapshotFilterParams();
-      return params ? applySnapshotParams(ROWS, params) : ROWS;
-    },
+    rows: () => ROWS,
     total: () => ROWS.length,
     updateMode: () => "streaming",
     asOf: () => new Date().toISOString(),
@@ -295,6 +235,47 @@ describe("MarketScreenerPage", () => {
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("3 / 3");
     expect(screen.getByTestId("market-mode-badge")).toHaveTextContent("Live");
     expect(screen.getByTestId("market-grid")).toHaveAttribute("aria-label", "Market screener results");
+  });
+
+  // Mirror the backend contract in the mock: the snapshot hook receives the
+  // panel's filter params as `sectors=<csv>` and returns only matching rows.
+  function mockSectorFilteringSnapshot() {
+    mockUseMarketSnapshot.mockImplementation((_universe, options) => {
+      const rowsFor = () => {
+        const csv = options?.filters?.().sectors;
+        if (!csv) return ROWS;
+        const wanted = csv.split(",").map((s) => s.trim()).filter(Boolean);
+        return wanted.length > 0 ? ROWS.filter((row) => wanted.includes(row.sector)) : ROWS;
+      };
+      return hookResult({ rows: rowsFor });
+    });
+  }
+
+  test("initialSector drills the screener into that sector's stocks", async () => {
+    mockSectorFilteringSnapshot();
+    r(() => <MarketScreenerPage initialSector="Energy" />);
+    await waitFor(() => expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument());
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-SMALLCO")).not.toBeInTheDocument();
+  });
+
+  test("initialSector matches case-insensitively", async () => {
+    mockSectorFilteringSnapshot();
+    r(() => <MarketScreenerPage initialSector="energy" />);
+    await waitFor(() => expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument());
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+  });
+
+  test("unknown initialSector is ignored silently (market view unfiltered)", async () => {
+    mockSectorFilteringSnapshot();
+    r(() => <MarketScreenerPage initialSector="No Such Sector" />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-active-chips")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-SMALLCO")).toBeInTheDocument();
   });
 
   test("loading state shows the skeleton and no rows", () => {

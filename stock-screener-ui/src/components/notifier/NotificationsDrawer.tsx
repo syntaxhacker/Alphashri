@@ -98,7 +98,11 @@ export interface NotificationsDrawerProps {
   onClearAll?: (maxId: number | undefined) => Promise<boolean | number | void | null> | boolean | number | void | null;
   /** Ack-on-view (PLAN §3.1): called once per open with the unread visible ids. */
   onAcknowledgeVisible?: (ids: Array<number | string>) => void;
-  /** Full routing override; when set, the built-in routing below is skipped. */
+  /**
+   * Full routing override; when set, the built-in routing below is skipped
+   * and the parent owns everything that follows — including closing the
+   * drawer. The built-in paths close the drawer themselves (see `activate`).
+   */
   onEventActivate?: (event: NotifierEventItem) => void;
   /** Prefs rows (from GET /catalog + /prefs). Defaults to DEFAULT_NOTIFIER_PREFS. */
   prefs?: NotifierTypePref[];
@@ -266,7 +270,9 @@ function eventSymbol(event: NotifierEventItem): string | null {
 
 /**
  * Click-through routing (PLAN §4.2, verified surfaces only):
- * sector -> /sector#overview (no ?sector= until phase 2 reads it),
+ * sector -> /screener/market?sector=<name> (the Market tab reads the param
+ * and drills into that sector's stocks; /sector#overview only when no
+ * sector name resolves),
  * pattern/level -> chart href with ?tf= from the payload,
  * symbol/index -> dock chart (the provider builds /chart/{sym}?market=usa
  * for US payloads). Unknown types with no routable entity return null (inert).
@@ -277,7 +283,14 @@ export function resolveNotifierRoute(event: NotifierEventItem): NotifierRoute | 
   const market = payloadString(event, "market");
 
   if (kind === "sector" || type.startsWith("sector_")) {
-    return { kind: "navigate", href: "/sector#overview" };
+    // Sector events carry the name in the payload, the `sector` column, or
+    // the entity (DB writes entity_id = sector shard name) — first hit wins.
+    const sectorName =
+      payloadString(event, "sector") ?? event.sector ?? event.entity_id;
+    const sector = sectorName?.trim() ? sectorName.trim() : undefined;
+    return sector
+      ? { kind: "navigate", href: `/screener/market?sector=${encodeURIComponent(sector)}` }
+      : { kind: "navigate", href: "/sector#overview" };
   }
 
   if (kind === "pattern" || type.startsWith("pattern_") || kind === "level" || type.startsWith("sr_")) {
@@ -509,6 +522,7 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
 
   const activate = (event: NotifierEventItem) => {
     if (props.onEventActivate) {
+      // Controlled parent owns routing AND closing — never auto-close here.
       props.onEventActivate(event);
       return;
     }
@@ -517,6 +531,10 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     if (storeMode() && typeof event.id === "number") void notifier.ackOne(event.id);
     const route = resolveNotifierRoute(event);
     if (!route) return;
+    // Close first: the drawer is a z-1300 slide-over, so a dock opened (or a
+    // navigation issued) underneath it reads as dead. The guard keeps
+    // callers that never wire onClose (stories/tests) inert-safe.
+    props.onClose?.();
     if (route.kind === "dock") dock.open(route.symbol, "chart", route.market);
     else navigate(route.href);
   };
@@ -672,9 +690,11 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     const entity = entityLabel(event);
     const what =
       route.kind === "navigate"
-        ? route.href.startsWith("/sector")
-          ? `Open ${entity} sector page`
-          : `Open ${entity} chart`
+        ? route.href.startsWith("/screener/market?sector=")
+          ? `Open ${entity} sector stocks`
+          : route.href.startsWith("/sector")
+            ? `Open ${entity} sector page`
+            : `Open ${entity} chart`
         : `Open ${entity} chart`;
     return `${event.title}. ${notifierTypeLabel(notifierEventType(event))}. ${what}`;
   };
