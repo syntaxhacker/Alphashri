@@ -562,6 +562,36 @@ describe("PatternsPage rail-modal", () => {
     expect(props.resetFilters).not.toHaveBeenCalled();
   });
 
+  test("near-trigger rail lists armed hits within 2% sorted by distance and opens the chart on click", async () => {
+    const hits = [
+      makeHit({ id: 1, symbol: "FARCO", pct_to_trigger: -4.5 }),
+      makeHit({ id: 2, symbol: "MIDCO", pattern_name: "Consolidation", pct_to_trigger: -1.8 }),
+      makeHit({
+        id: 3,
+        symbol: "BEARCO",
+        direction: "bearish",
+        pattern_name: "Rising Wedge",
+        pct_to_trigger: -0.9,
+      }),
+      makeHit({ id: 4, symbol: "FORMCO", status: "forming", pct_to_trigger: -0.2 }),
+    ];
+    r(() => <PatternsPage {...makeProps({ results: hits, total: hits.length })} />);
+    const rail = await screen.findByTestId("near-trigger-rail");
+    expect(rail).toHaveTextContent("Near trigger");
+    expect(screen.getByTestId("near-trigger-count")).toHaveTextContent("2");
+    const chips = within(rail).getAllByTestId(/^near-trigger-chip-/);
+    expect(chips.map((chip) => chip.getAttribute("data-symbol"))).toEqual(["BEARCO", "MIDCO"]);
+    fireEvent.click(screen.getByTestId("near-trigger-chip-MIDCO-falling_wedge"));
+    expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-fullscreen-active-hit")).toHaveTextContent("Consolidation");
+  });
+
+  test("near-trigger rail is hidden when no result qualifies", async () => {
+    r(() => <PatternsPage {...makeProps()} />);
+    expect(await screen.findByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
+    expect(screen.queryByTestId("near-trigger-rail")).not.toBeInTheDocument();
+  });
+
   test("a grid card's expand action opens the fullscreen modal on desktop", async () => {
     // The card tooltip promises "Open fullscreen chart". On desktop the docked
     // sheet already owns the non-maximized slot, so expand must also maximize;
