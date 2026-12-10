@@ -1,0 +1,183 @@
+{
+  "date": "2026-10-22",
+  "generated_at": "2026-10-22T15:31:03.691518",
+  "n_trades": 21,
+  "n_settled": 21,
+  "n_open_mtm": 0,
+  "net_pnl": -10821.46,
+  "gross_pnl": -8866.0,
+  "costs": 1955.46,
+  "cost_drag_pct_of_gross": null,
+  "net_points": -166.483,
+  "by_strategy": {
+    "agent_discretionary": {
+      "n": 6,
+      "wins": 1,
+      "net": -5593.95,
+      "gross": -5034.25,
+      "costs": 559.6999999999999,
+      "points": -86.06,
+      "open": 0
+    },
+    "nifty_gap": {
+      "n": 1,
+      "wins": 0,
+      "net": -212.34,
+      "gross": -117.0,
+      "costs": 95.34,
+      "points": -3.267,
+      "open": 0
+    },
+    "nifty_iv_delta": {
+      "n": 3,
+      "wins": 1,
+      "net": -1938.95,
+      "gross": -1673.75,
+      "costs": 265.2,
+      "points": -29.829,
+      "open": 0
+    },
+    "nifty_spot_scalp": {
+      "n": 11,
+      "wins": 5,
+      "net": -3076.22,
+      "gross": -2041.0,
+      "costs": 1035.22,
+      "points": -47.327,
+      "open": 0
+    }
+  },
+  "by_book": {
+    "manual": {
+      "n": 6,
+      "wins": 1,
+      "losses": 5,
+      "net": -5593.95,
+      "gross": -5034.25,
+      "costs": 559.7
+    },
+    "coded": {
+      "n": 15,
+      "wins": 6,
+      "losses": 9,
+      "net": -5227.51,
+      "gross": -3831.75,
+      "costs": 1395.76
+    }
+  },
+  "account": {
+    "source": "journal",
+    "initial_capital": 2500000.0,
+    "realized_pnl": -12613.14,
+    "equity": 2487386.86,
+    "days": 6,
+    "trades": 130,
+    "by_book": {
+      "manual": {
+        "net": -7027.85
+      },
+      "coded": {
+        "net": -5585.29
+      }
+    }
+  },
+  "db_account": {
+    "email": "options-paper@alphashri.local",
+    "exists": true,
+    "owner_email": "qa@test.com",
+    "accounts": [
+      "options-paper@alphashri.local",
+      "qa@test.com"
+    ],
+    "initial_capital": 2500000.0,
+    "realized_pnl": -6319.65,
+    "equity": 2493680.35,
+    "trades": 103,
+    "by_strategy": {
+      "nifty_iv_delta": {
+        "n": 16,
+        "net": -1989.38,
+        "wins": 7
+      },
+      "nifty_spot_scalp": {
+        "n": 50,
+        "net": 2639.5099999999993,
+        "wins": 20
+      },
+      "nifty_open_straddle": {
+        "n": 2,
+        "net": 116.45000000000005,
+        "wins": 1
+      },
+      "agent_discretionary": {
+        "n": 31,
+        "net": -3968.7699999999995,
+        "wins": 11
+      },
+      "nifty_momentum": {
+        "n": 2,
+        "net": -808.6400000000003,
+        "wins": 1
+      },
+      "nifty_gap": {
+        "n": 2,
+        "net": -2308.82,
+        "wins": 0
+      }
+    },
+    "by_book": {
+      "manual": {
+        "n": 31,
+        "net": -3968.77,
+        "wins": 11
+      },
+      "coded": {
+        "n": 72,
+        "net": -2350.88,
+        "wins": 29
+      }
+    }
+  },
+  "reconciliation": {
+    "date": "2026-10-22",
+    "journal_n": 21,
+    "db_n": 21,
+    "journal_net": -10821.46,
+    "db_net": -10821.46,
+    "delta": 0.0,
+    "missing_in_db": [],
+    "missing_in_journal": [],
+    "duplicates": [],
+    "in_sync": true
+  },
+  "equity_curve": [
+    [
+      "2026-10-14",
+      -1536.53
+    ],
+    [
+      "2026-10-15",
+      -1404.41
+    ],
+    [
+      "2026-10-16",
+      -3029.03
+    ],
+    [
+      "2026-10-19",
+      -907.82
+    ],
+    [
+      "2026-10-21",
+      -1791.68
+    ],
+    [
+      "2026-10-22",
+      -12613.14
+    ]
+  ],
+  "day_close": 22687.65,
+  "tape_last": 22687.65,
+  "official_close": 22687.65,
+  "cas": true
+}

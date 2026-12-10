@@ -1,0 +1,108 @@
+<!doctype html><html><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>NSE Bulk Deals — forward-move EDA</title>
+<style>
+body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+margin:0;background:#0b1220;color:#e2e8f0;line-height:1.5}
+.wrap{max-width:1100px;margin:0 auto;padding:32px 24px 64px}
+h1{font-size:26px;margin:0 0 4px;color:#f1f5f9} h2{font-size:19px;margin:32px 0 8px;
+border-bottom:1px solid #24324a;padding-bottom:6px;color:#f1f5f9}
+.meta{color:#94a3b8;font-size:13px;margin-bottom:20px}
+.disc{background:#241a0c;border:1px solid #7c4a1e;color:#fbbf24;padding:10px 14px;
+border-radius:8px;font-size:13px;margin:16px 0}
+.caveat{background:#2a1414;border:1px solid #7f1d1d;color:#fca5a5;padding:10px 14px;
+border-radius:8px;font-size:13px;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:12.5px;background:#111a2b;
+margin:8px 0 4px;color:#e2e8f0} th,td{border:1px solid #24324a;padding:5px 8px;text-align:left}
+th{background:#1a2537;font-weight:600;color:#cbd5e1} td.num,th.num{text-align:right}
+code{background:#1a2537;padding:1px 5px;border-radius:4px;font-size:12px;color:#93c5fd}
+pre{background:#050a14;color:#cbd5e1;padding:14px;border-radius:8px;overflow-x:auto;
+font-size:12.5px;border:1px solid #1e293b}
+.cards{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+.card{background:#111a2b;border:1px solid #24324a;border-radius:10px;padding:12px 16px;
+min-width:150px} .card .k{font-size:11px;color:#94a3b8;text-transform:uppercase;
+letter-spacing:.04em} .card .v{font-size:20px;font-weight:700;margin-top:2px;color:#f8fafc}
+.chart{background:#111a2b;border:1px solid #24324a;border-radius:10px;padding:10px;
+margin:12px 0} .chart img{max-width:100%;display:block;border-radius:6px} .chart .cap{font-size:12px;
+color:#94a3b8;margin-top:6px}
+.pos{color:#22c55e}.neg{color:#ef4444}
+a{color:#60a5fa}
+</style></head><body><div class='wrap'>
+<h1>NSE Bulk/Block Deals — forward-move EDA</h1>
+<div class='meta'>Window <b>2026-09-17 → 2026-09-30</b> (10 sessions) · institutional threshold <b>₹20 Cr</b> · generated 2026-10-01 02:21 IST</div>
+<div class='disc'><b>Descriptive study of the past — not investment advice, not evidence of a tradable edge.</b> Retail decisions should not be based on this.</div>
+<div class='cards'>
+<div class='card'><div class='k'>Deduped deals</div><div class='v'>866</div></div>
+<div class='card'><div class='k'>Events evaluated</div><div class='v'>46</div></div>
+<div class='card'><div class='k'>Institutional BUY</div><div class='v'>38</div></div>
+<div class='card'><div class='k'>Unresolved symbols</div><div class='v'>26</div></div>
+<div class='card'><div class='k'>Last price session</div><div class='v'>2026-09-30</div></div>
+</div>
+<h2>Method</h2>
+<ol><li>NSE archive API fetched <b>day by day</b> for bulk + block deals; latest session topped up with the snapshot API and archives CSV.</li><li>Dedupe on <code>(date, symbol, client, side, qty, watp)</code>; <code>value_cr = qty×watp/1e7</code>.</li><li>Classification reuses <code>bulk_deals.classify_client</code>; only equity instruments.</li><li>Prices from <b>yfinance</b> daily bars; entry = close on the deal date (else next session, flagged); benchmark <code>^NSEI</code> over the same window.</li></ol>
+<div class='caveat'><b>Caveats:</b> archive caps at ~70 rows/day (partial coverage); deal date ≠ price-impact start; volumes/values as disclosed; the 2026-09-30 close is an intraday proxy (daily bar unsettled); means with n&lt;20 are flagged as insufficient.</div>
+<h2>Cohort &amp; value-bucket aggregates</h2>
+<table><tr><th>Scope</th><th class='num'>n</th><th class='num'>+1 mean</th><th class='num'>+2 mean</th><th class='num'>+5 mean</th><th class='num'>since mean</th><th class='num'>since median</th><th class='num'>since %pos</th><th class='num'>NIFTY since</th><th class='num'>since excess</th><th class='num'>mean vol_z</th></tr>
+<tr><td>institutional_buy</td><td class='num'>38</td><td class='num pos'>+3.24%</td><td class='num pos'>+3.56%</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num pos'>+2.60%</td><td class='num pos'>+3.69%</td><td class='num'>65.8%</td><td class='num neg'>-1.50%</td><td class='num pos'>+4.10%</td><td class='num '>18.02</td></tr>
+<tr><td>large_buy (≥₹50 Cr BUY)</td><td class='num'>29</td><td class='num pos'>+2.46%</td><td class='num pos'>+3.37%</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num pos'>+1.62%</td><td class='num pos'>+1.71%</td><td class='num'>58.6%</td><td class='num neg'>-1.64%</td><td class='num pos'>+3.26%</td><td class='num '>22.08</td></tr>
+<tr><td>institutional_sell</td><td class='num'>8</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>75.0%</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td></tr>
+<tr><td>BUY 20-50 Cr</td><td class='num'>9</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>88.9%</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td></tr>
+<tr><td>BUY 50-100 Cr</td><td class='num'>14</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>57.1%</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td></tr>
+<tr><td>BUY 100+ Cr</td><td class='num'>15</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>60.0%</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td><td class='num'>insufficient sample (n&lt;20)</td></tr>
+</table>
+<h2>Top events by deal value</h2>
+<table><tr><th>Date</th><th>Symbol</th><th>Client</th><th>Type</th><th>Side</th><th class='num'>₹ Cr</th><th>Entry</th><th class='num'>Since</th><th class='num'>+1</th><th class='num'>+2</th><th class='num'>+5</th><th class='num'>vol_z</th></tr>
+<tr><td>2026-09-29</td><td>BSE</td><td>UTI MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>868.14</td><td>2026-09-29</td><td class='num neg'>-3.37%</td><td class='num neg'>-3.37%</td><td class='num '>–</td><td class='num '>–</td><td class='num'>13.92</td></tr>
+<tr><td>2026-09-29</td><td>BSE</td><td>NIPPON INDIA MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>809.46</td><td>2026-09-29</td><td class='num neg'>-3.37%</td><td class='num neg'>-3.37%</td><td class='num '>–</td><td class='num '>–</td><td class='num'>13.92</td></tr>
+<tr><td>2026-09-29</td><td>BSE</td><td>GOLDMAN SACHS INVESTMENTS MAUR</td><td>fpi</td><td>SELL</td><td class='num'>762.10</td><td>2026-09-29</td><td class='num neg'>-3.37%</td><td class='num neg'>-3.37%</td><td class='num '>–</td><td class='num '>–</td><td class='num'>13.92</td></tr>
+<tr><td>2026-09-22</td><td>RHIM</td><td>SBI MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>600.00</td><td>2026-09-22</td><td class='num pos'>+1.71%</td><td class='num pos'>+2.54%</td><td class='num pos'>+1.21%</td><td class='num pos'>+3.69%</td><td class='num'>89.17</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>A91 EMERGING FUND II LLP</td><td>mutual_fund</td><td>SELL</td><td class='num'>484.87</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+<tr><td>2026-09-29</td><td>AXISCADES</td><td>KOTAK MAHINDRA MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>380.00</td><td>2026-09-29</td><td class='num pos'>+7.92%</td><td class='num pos'>+7.92%</td><td class='num '>–</td><td class='num '>–</td><td class='num'>5.88</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>GOVERNMENT OF SINGAPORE</td><td>fpi</td><td>BUY</td><td class='num'>308.01</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>XPONENTIA OPPORTUNITIES FUND -</td><td>mutual_fund</td><td>SELL</td><td class='num'>298.72</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+<tr><td>2026-09-18</td><td>ENTERO</td><td>HDFC MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>235.60</td><td>2026-09-18</td><td class='num neg'>-1.45%</td><td class='num pos'>+3.65%</td><td class='num pos'>+6.32%</td><td class='num pos'>+5.17%</td><td class='num'>-0.40</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>INVESCO MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>200.32</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>SBI MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>200.00</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+<tr><td>2026-09-29</td><td>AXISCADES</td><td>KOTAK MAHINDRA MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>166.00</td><td>2026-09-29</td><td class='num pos'>+7.92%</td><td class='num pos'>+7.92%</td><td class='num '>–</td><td class='num '>–</td><td class='num'>5.88</td></tr>
+<tr><td>2026-09-28</td><td>CLEANMAX</td><td>ICICI PRUDENTIAL LIFE INSURANC</td><td>insurance</td><td>BUY</td><td class='num'>143.71</td><td>2026-09-28</td><td class='num neg'>-3.36%</td><td class='num pos'>+0.68%</td><td class='num neg'>-3.36%</td><td class='num '>–</td><td class='num'>36.92</td></tr>
+<tr><td>2026-09-30</td><td>EBGNG</td><td>UNIFI CAPITAL PRIVATE LIMITED</td><td>pms</td><td>BUY</td><td class='num'>135.79</td><td>2026-09-30</td><td class='num pos'>+0.00%</td><td class='num '>–</td><td class='num '>–</td><td class='num '>–</td><td class='num'>0.10</td></tr>
+<tr><td>2026-09-28</td><td>ELECTCAST</td><td>BELGRAVE INVESTMENT FUND</td><td>mutual_fund</td><td>SELL</td><td class='num'>133.74</td><td>2026-09-28</td><td class='num pos'>+2.53%</td><td class='num pos'>+5.78%</td><td class='num pos'>+2.53%</td><td class='num '>–</td><td class='num'>11.69</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>HDFC LIFE INSURANCE COMPANY LI</td><td>insurance</td><td>BUY</td><td class='num'>121.00</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+<tr><td>2026-09-29</td><td>HONASA</td><td>SEQUOIA CAPITAL GLOBAL GROWTH </td><td>mutual_fund</td><td>SELL</td><td class='num'>112.60</td><td>2026-09-29</td><td class='num neg'>-2.33%</td><td class='num neg'>-2.33%</td><td class='num '>–</td><td class='num '>–</td><td class='num'>66.29</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>HDFC LIFE INSURANCE COMPANY LI</td><td>insurance</td><td>SELL</td><td class='num'>109.41</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+<tr><td>2026-09-21</td><td>ANURAS</td><td>360 ONE PIPE FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>104.85</td><td>2026-09-21</td><td class='num pos'>+1.74%</td><td class='num pos'>+3.20%</td><td class='num pos'>+2.81%</td><td class='num pos'>+2.27%</td><td class='num'>34.77</td></tr>
+<tr><td>2026-09-28</td><td>CLEANMAX</td><td>HSBC INDIA INFRASTRUCTURE EQUI</td><td>mutual_fund</td><td>BUY</td><td class='num'>101.53</td><td>2026-09-28</td><td class='num neg'>-3.36%</td><td class='num pos'>+0.68%</td><td class='num neg'>-3.36%</td><td class='num '>–</td><td class='num'>36.92</td></tr>
+<tr><td>2026-09-22</td><td>RHIM</td><td>BANDHAN MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>100.00</td><td>2026-09-22</td><td class='num pos'>+1.71%</td><td class='num pos'>+2.54%</td><td class='num pos'>+1.21%</td><td class='num pos'>+3.69%</td><td class='num'>89.17</td></tr>
+<tr><td>2026-09-28</td><td>CLEANMAX</td><td>GOLDMAN SACHS INVESTMENTS MAUR</td><td>fpi</td><td>BUY</td><td class='num'>92.62</td><td>2026-09-28</td><td class='num neg'>-3.36%</td><td class='num pos'>+0.68%</td><td class='num neg'>-3.36%</td><td class='num '>–</td><td class='num'>36.92</td></tr>
+<tr><td>2026-09-18</td><td>AVALON</td><td>VANGUARD TOTAL INTERNATIONAL S</td><td>fpi</td><td>BUY</td><td class='num'>90.14</td><td>2026-09-18</td><td class='num neg'>-8.93%</td><td class='num neg'>-2.04%</td><td class='num neg'>-2.73%</td><td class='num neg'>-8.24%</td><td class='num'>10.94</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>ADITYA BIRLA SUN LIFE MUTUAL F</td><td>mutual_fund</td><td>BUY</td><td class='num'>90.00</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+<tr><td>2026-09-22</td><td>RHIM</td><td>NIPPON INDIA MUTUAL FUND</td><td>mutual_fund</td><td>BUY</td><td class='num'>89.88</td><td>2026-09-22</td><td class='num pos'>+1.71%</td><td class='num pos'>+2.54%</td><td class='num pos'>+1.21%</td><td class='num pos'>+3.69%</td><td class='num'>89.17</td></tr>
+<tr><td>2026-09-18</td><td>AVALON</td><td>VANGUARD EMERGING MARKETS STOC</td><td>fpi</td><td>BUY</td><td class='num'>87.31</td><td>2026-09-18</td><td class='num neg'>-8.93%</td><td class='num neg'>-2.04%</td><td class='num neg'>-2.73%</td><td class='num neg'>-8.24%</td><td class='num'>10.94</td></tr>
+<tr><td>2026-09-29</td><td>HONASA</td><td>ICICI PRUDENTIAL LIFE INSURANC</td><td>insurance</td><td>BUY</td><td class='num'>80.00</td><td>2026-09-29</td><td class='num neg'>-2.33%</td><td class='num neg'>-2.33%</td><td class='num '>–</td><td class='num '>–</td><td class='num'>66.29</td></tr>
+<tr><td>2026-09-21</td><td>AARTIPHARM</td><td>UNIFI CAPITAL PRIVATE LIMITED</td><td>pms</td><td>BUY</td><td class='num'>75.03</td><td>2026-09-21</td><td class='num pos'>+12.68%</td><td class='num pos'>+4.41%</td><td class='num pos'>+11.06%</td><td class='num pos'>+7.98%</td><td class='num'>5.19</td></tr>
+<tr><td>2026-09-28</td><td>ELECTCAST</td><td>BELGRAVE INVESTMENT FUND</td><td>mutual_fund</td><td>SELL</td><td class='num'>73.41</td><td>2026-09-28</td><td class='num pos'>+2.53%</td><td class='num pos'>+5.78%</td><td class='num pos'>+2.53%</td><td class='num '>–</td><td class='num'>11.69</td></tr>
+<tr><td>2026-09-24</td><td>SEDEMAC</td><td>MONETARY AUTHORITY OF SINGAPOR</td><td>fpi</td><td>BUY</td><td class='num'>71.31</td><td>2026-09-24</td><td class='num pos'>+5.32%</td><td class='num pos'>+3.96%</td><td class='num pos'>+7.07%</td><td class='num '>–</td><td class='num'>5.46</td></tr>
+</table>
+<h2>Charts</h2>
+<div class='chart'><img src='chart_a_since_by_symbol.png' alt='chart_a_since_by_symbol.png'><div class='cap'>Since-deal % by symbol (top 25 by value).</div></div>
+<div class='chart'><img src='chart_b_value_vs_since.png' alt='chart_b_value_vs_since.png'><div class='cap'>Deal value vs since-deal %.</div></div>
+<div class='chart'><img src='chart_c_volz_vs_since.png' alt='chart_c_volz_vs_since.png'><div class='cap'>Volume z-score vs since-deal %.</div></div>
+<div class='chart'><img src='chart_d_mean_path.png' alt='chart_d_mean_path.png'><div class='cap'>Mean cumulative path: BUY vs SELL vs NIFTY.</div></div>
+<h2>Proven vs suggestive</h2>
+<p><b>Proven:</b> disclosed deals, values, dates; realised close-to-close moves since entry; excess vs NIFTY. <b>Suggestive only:</b> cross-sectional patterns by client type / value bucket / volume z-score — confounded by beta, sector moves, and small samples; events are not independent.</p>
+<h2>Largest symbols excluded (unresolved by yfinance)</h2>
+<table><tr><th>Symbol</th><th class='num'>Max deal ₹ Cr</th><th>Why</th></tr>
+<tr><td>GLASSWALL</td><td class='num'>118.76</td><td>insufficient history (11 usable rows &lt; 30)</td></tr>
+<tr><td>HEROMOTORS</td><td class='num'>75.81</td><td>insufficient history (6 usable rows &lt; 30)</td></tr>
+<tr><td>ELEVATE</td><td class='num'>65.80</td><td>insufficient history (1 usable rows &lt; 30)</td></tr>
+<tr><td>KANOHAR</td><td class='num'>63.04</td><td>insufficient history (11 usable rows &lt; 30)</td></tr>
+<tr><td>SSRETAIL</td><td class='num'>57.77</td><td>insufficient history (6 usable rows &lt; 30)</td></tr>
+<tr><td>NDRINVIT</td><td class='num'>50.32</td><td>yfinance: no data (delisted / unsupported symbol)</td></tr>
+<tr><td>CAPINVIT</td><td class='num'>49.99</td><td>yfinance: no data (delisted / unsupported symbol)</td></tr>
+<tr><td>ARCIL</td><td class='num'>38.88</td><td>insufficient history (10 usable rows &lt; 30)</td></tr>
+</table>
+<h2>Re-run</h2>
+<pre>cd /home/mysyntax/Documents/Alphashri/stock-screener-ui
+source .venv/bin/activate
+python india_board/scripts/bulk_deal_eda.py --days 10 --min-cr 20 --out reports/bulk_deals_eda</pre>
+</div></body></html>

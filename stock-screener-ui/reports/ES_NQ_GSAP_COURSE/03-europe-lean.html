@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>03 — Europe Sets the Lean — GSAP Demo Course</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/MotionPathPlugin.min.js"></script>
+<style>
+  :root{
+    --bg:#1b1b1b; --card:#232323; --border:#333; --txt:#e8e8e8;
+    --mid:#8a8a8a; --dim:#6f6f6f;
+    --amber:#f2b544; --blue:#7ab3e0; --coral:#e8837a;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);
+    font-family:'JetBrains Mono','Fira Code',ui-monospace,Menlo,Consolas,monospace;line-height:1.7;margin:0}
+  .wrap{max-width:880px;margin:0 auto;padding:56px 24px 100px}
+  .nav,.footnav{display:flex;justify-content:space-between;font-size:12px;letter-spacing:2px}
+  .nav{border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:48px}
+  .footnav{margin-top:80px;padding-top:16px;border-top:1px solid var(--border)}
+  .nav a,.footnav a{color:var(--mid);text-decoration:none}
+  .nav a:hover,.footnav a:hover{color:var(--amber)}
+  h1{font-size:clamp(24px,4.5vw,38px);letter-spacing:6px;margin:0 0 10px;line-height:1.15}
+  .sub{color:var(--mid);font-size:13px;letter-spacing:2px;margin-bottom:40px}
+  h2{font-size:18px;letter-spacing:3px;margin:64px 0 12px;color:#fff}
+  h2 .no{color:var(--amber);margin-right:10px}
+  p{color:var(--mid);font-size:14.5px}
+  code.inline{background:#2c2c2c;padding:2px 7px;border-radius:5px;font-size:13px;color:var(--txt)}
+  figure{margin:22px 0;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px}
+  figure svg{height:auto;display:block;margin:0 auto}
+  #volSvg{width:min(96vw,800px);aspect-ratio:2.15/1}
+  #leanSvg{width:min(96vw,800px);aspect-ratio:2.05/1}
+  figcaption{color:var(--dim);font-size:11px;letter-spacing:2px;text-align:center;padding:8px 0 4px;text-transform:uppercase}
+  button{background:none;border:1px solid #444;color:var(--mid);font-family:inherit;
+    font-size:12px;letter-spacing:2px;padding:7px 16px;border-radius:8px;cursor:pointer;transition:.25s}
+  button:hover{border-color:var(--amber);color:var(--amber)}
+  button.active{border-color:var(--amber);color:var(--amber);background:rgba(242,181,68,0.08)}
+  button.active-blue{border-color:var(--blue);color:var(--blue);background:rgba(122,179,224,0.08)}
+  button.active-coral{border-color:var(--coral);color:var(--coral);background:rgba(232,131,122,0.08)}
+  pre{background:#202020;border:1px solid var(--border);border-radius:12px;
+    padding:16px 20px;overflow-x:auto;font-size:13px;line-height:1.8;color:var(--mid)}
+  .kw{color:var(--amber)}.str{color:var(--blue)}.cm{color:#5f5f5f}
+  .callout{background:#202020;border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:10px;padding:14px 16px;margin:16px 0;color:var(--mid);font-size:13px;line-height:1.65}
+  .callout b{color:var(--txt);font-weight:600}
+  .callout.blue{border-left-color:var(--blue)}
+  .callout.coral{border-left-color:var(--coral)}
+  .pill{display:inline-block;font-size:10px;letter-spacing:2px;padding:2px 8px;border-radius:20px;border:1px solid var(--border);color:var(--dim);margin-right:6px}
+  .pill-amber{border-color:rgba(242,181,68,0.35);color:var(--amber)}
+  .pill-blue{border-color:rgba(122,179,224,0.35);color:var(--blue)}
+  .pill-coral{border-color:rgba(232,131,122,0.35);color:var(--coral)}
+  .controls{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:8px 0 6px}
+  .session-badge{display:inline-block;font-size:10px;letter-spacing:2px;padding:3px 10px;border-radius:20px;border:1px solid var(--border);color:var(--mid);min-width:160px;text-align:center}
+  .legend{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;margin:6px 0 2px;font-size:11px;letter-spacing:1.5px;color:var(--dim)}
+  .legend i{width:10px;height:10px;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:5px}
+  .legend i.rect{border-radius:3px;width:14px}
+  .kvs{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:13px;margin:10px 0}
+  .kvs dt{color:var(--dim);letter-spacing:1px}
+  .kvs dd{color:var(--mid);margin:0}
+  .kvs dd b{color:var(--txt);font-weight:600}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+  @media(max-width:640px){.grid2{grid-template-columns:1fr} .kvs{grid-template-columns:1fr} #leanSvg{aspect-ratio:1.15/1}}
+  .tbox{background:#1f1f1f;border:1px solid var(--border);border-radius:12px;padding:16px 14px;position:relative;overflow:hidden;transition:border-color .25s}
+  .tbox.weak{border-color:rgba(232,131,122,0.35)}
+  .tbox.strong{border-color:rgba(242,181,68,0.35)}
+  .stat-row{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 0;font-size:11px;letter-spacing:1.5px;color:var(--mid)}
+  .stat-row b{color:var(--txt);font-weight:600}
+  .stat-row .bear{color:var(--coral)}
+  .stat-row .bull{color:var(--amber)}
+  .mini-head{font-size:10px;letter-spacing:2.5px;color:var(--dim);margin:18px 0 8px}
+  .vol-note{font-size:11.5px;color:var(--dim);text-align:center;letter-spacing:1px;margin-top:6px}
+  .toggle-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:4px 0 2px}
+  .toggle-row button{min-width:150px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="nav"><a href="index.html">COURSE</a><span>03 / EUROPE SETS THE LEAN</span></div>
+
+  <h1>EUROPE SETS THE LEAN</h1>
+  <div class="sub">03:00–09:30 ET LONDON RAMP — WHERE VOLUME DOUBLES, DIRECTION IS CHOSEN, AND NY GETS ITS FIRST TARGET</div>
+
+  <!-- ============ 01 LONDON RAMP ============ -->
+  <h2><span class="no">01</span>THE LONDON RAMP — 03:00–09:30 ET</h2>
+  <p>
+    Asia (<code class="inline">18:00–03:00 ET</code>) is thin — the overnight high/low drifts on light volume. At <code class="inline">03:00 ET</code> London opens and everything changes: volume steps up, spreads tighten, and the market picks a direction.
+    In the EDA window <code class="inline">2026-08-17 → 08-29</code>, Europe was the swing factor. Last week it was the <b style="color:var(--coral)">weakest session</b> (ES <code class="inline">-0.94%</code> overall, NQ Europe <code class="inline">-3.37%</code> alone). This week it flipped to the <b style="color:var(--amber)">strongest</b> (ES Europe <code class="inline">+0.95%</code>, NQ Europe <code class="inline">+1.59%</code>). NY followed both times.
+  </p>
+  <div class="callout">
+    <b>Simple rule:</b> Check <code class="inline">03:00–09:30 ET</code> before the open. If Europe is green and pushing the overnight high, lean long into NY. If Europe is red and pressing the low, lean short. Europe high/low becomes NY's first target.
+  </div>
+
+  <dl class="kvs">
+    <dt>18:00–03:00 Asia</dt><dd>Thin — <b>ES ~0.55M</b> contracts/day in the window. ONH/ONL drifts, no commitment.</dd>
+    <dt>03:00–09:30 Europe</dt><dd><b>Volume ~2–5× Asia</b> — <b>ES ~2.6M</b> (4.7× Asia). Bias is chosen. Last week <b class="bear" style="color:var(--coral)">NQ Europe -3.37%</b>, this week <b class="bull" style="color:var(--amber)">NQ Europe +1.59%</b>.</dd>
+    <dt>09:30–16:00 NY RTH</dt><dd>Engine room — <b>ES ~9.7M</b> (3.7× Europe, ~65–75% of the day). Still, it starts by testing what Europe built.</dd>
+  </dl>
+  <p style="font-size:12.5px;color:var(--dim)">Plain English: overnight sets the levels, Europe sets the lean, New York does the work.</p>
+
+  <!-- ============ DEMO 1: VOLUME RAMP ============ -->
+  <figure id="fig-vol">
+    <svg id="volSvg" viewBox="0 0 800 370" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Volume ramp Asia Europe NY bars">
+      <rect width="800" height="370" rx="12" fill="#232323"/>
+      <text x="400" y="30" text-anchor="middle" fill="#e8e8e8" font-size="12" letter-spacing="3">VOLUME RAMP — 18 → 03 THIN  ·  03 → 09:30 RAMP  ·  09:30 → 16 THICK</text>
+      <text x="400" y="48" text-anchor="middle" fill="#6f6f6f" font-size="10" letter-spacing="2">ES 1H ET 08/17–08/29 · AVERAGE DAILY CONTRACTS · NY ≈ 65–75% OF DAY</text>
+
+      <!-- grid lines -->
+      <line x1="70" y1="82" x2="730" y2="82" stroke="#2a2a2a" stroke-width="1" stroke-dasharray="4 6"/>
+      <line x1="70" y1="142" x2="730" y2="142" stroke="#2a2a2a" stroke-width="1" stroke-dasharray="4 6"/>
+      <line x1="70" y1="202" x2="730" y2="202" stroke="#2a2a2a" stroke-width="1" stroke-dasharray="4 6"/>
+      <line x1="70" y1="262" x2="730" y2="262" stroke="#333" stroke-width="1"/>
+      <text x="58" y="86" text-anchor="end" fill="#6f6f6f" font-size="9.5" letter-spacing="1">10M</text>
+      <text x="58" y="146" text-anchor="end" fill="#6f6f6f" font-size="9.5" letter-spacing="1">5M</text>
+      <text x="58" y="206" text-anchor="end" fill="#6f6f6f" font-size="9.5" letter-spacing="1">2M</text>
+      <text x="58" y="266" text-anchor="end" fill="#6f6f6f" font-size="9.5" letter-spacing="1">0</text>
+
+      <!-- bar groups — rect transformOrigin bottom via GSAP scaleY; y must stay anchored -->
+      <!-- x positions: Asia 110, Europe 300, NY 500; widths 120/120/180 -->
+      <!-- compute heights: max 10M at y=82→262 => 180px range => 0.018 px per 1k? ES: Asia 0.55M => 9.9px, Europe 2.6M=>46.8px, NY 9.7M=>174.6px — too subtle for 0.55, so use visual multiplier but label truthfully -->
+      <!-- Use display scale: Asia 28px, Europe 90px (3.2×), NY 174px (1.93× Europe) — preserves story while visible; label actuals -->
+      <g id="bars">
+        <!-- Asia -->
+        <g id="bar-asia-g" transform="translate(110,262)">
+          <rect id="bar-asia" x="0" y="-28" width="120" height="28" rx="7" fill="#2a1f1f" stroke="#e8837a" stroke-opacity="0.55"/>
+          <text id="asiaLabel" x="60" y="-38" text-anchor="middle" fill="#e8837a" font-size="13" letter-spacing="1.5">0.55M</text>
+          <text x="60" y="-14" text-anchor="middle" fill="#e8837a" font-size="9.5" letter-spacing="1.5">ASIA</text>
+        </g>
+        <!-- Europe -->
+        <g id="bar-europe-g" transform="translate(300,262)">
+          <rect id="bar-europe" x="0" y="-90" width="120" height="90" rx="7" fill="#2a2415" stroke="#f2b544" stroke-opacity="0.7"/>
+          <text id="euLabel" x="60" y="-100" text-anchor="middle" fill="#f2b544" font-size="13" letter-spacing="1.5">2.6M</text>
+          <text x="60" y="-14" text-anchor="middle" fill="#f2b544" font-size="9.5" letter-spacing="1.5">EUROPE</text>
+        </g>
+        <!-- NY -->
+        <g id="bar-ny-g" transform="translate(500,262)">
+          <rect id="bar-ny" x="0" y="-174" width="180" height="174" rx="7" fill="#1e2a33" stroke="#7ab3e0" stroke-opacity="0.7"/>
+          <text id="nyLabel" x="90" y="-184" text-anchor="middle" fill="#7ab3e0" font-size="13" letter-spacing="1.5">9.7M</text>
+          <text x="90" y="-14" text-anchor="middle" fill="#7ab3e0" font-size="9.5" letter-spacing="1.5">NY RTH</text>
+        </g>
+      </g>
+
+      <!-- time ticks below axis -->
+      <text x="170" y="282" text-anchor="middle" fill="#8a8a8a" font-size="9.5" letter-spacing="1.5">18:00 — 03:00</text>
+      <text x="360" y="282" text-anchor="middle" fill="#f2b544" font-size="9.5" letter-spacing="1.5">03:00 — 09:30</text>
+      <text x="590" y="282" text-anchor="middle" fill="#7ab3e0" font-size="9.5" letter-spacing="1.5">09:30 — 16:00</text>
+      <text x="170" y="296" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1.5">THIN · DRIFTS</text>
+      <text x="360" y="296" text-anchor="middle" fill="#8a8a8a" font-size="8" letter-spacing="1.5">RAMP · BIAS CHOSEN</text>
+      <text x="590" y="296" text-anchor="middle" fill="#8a8a8a" font-size="8" letter-spacing="1.5">THICK · FOLLOWS LEAN</text>
+
+      <!-- share counters bar -->
+      <g transform="translate(70,314)">
+        <rect x="0" y="0" width="660" height="38" rx="10" fill="#1f1f1f" stroke="#333"/>
+        <text x="20" y="14" fill="#6f6f6f" font-size="8.5" letter-spacing="2">SHARE OF DAY (ES)</text>
+        <text id="shareAsia" x="20" y="30" fill="#e8837a" font-size="11.5" letter-spacing="1.2">Asia 4.3%</text>
+        <text x="142" y="30" fill="#333" font-size="11">·</text>
+        <text id="shareEu" x="162" y="30" fill="#f2b544" font-size="11.5" letter-spacing="1.2">Europe 20.2%</text>
+        <text x="304" y="30" fill="#333" font-size="11">·</text>
+        <text id="shareNy" x="324" y="30" fill="#7ab3e0" font-size="11.5" letter-spacing="1.2">NY 75.5%</text>
+        <text x="450" y="30" fill="#333" font-size="11">|</text>
+        <text x="466" y="30" fill="#8a8a8a" font-size="10" letter-spacing="1.2">Overnight 24.5% → NY 75.5%</text>
+        <text x="642" y="14" text-anchor="end" fill="#6f6f6f" font-size="8" letter-spacing="1.5">12.85M TOTAL</text>
+      </g>
+      <text x="400" y="368" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="1.5">BARS ANIMATE scaleY STAGGER · EUROPE ≈ 4.7× ASIA · NY ≈ 3.7× EUROPE — STILL < NY BUT 2× ASIA MINIMUM</text>
+    </svg>
+    <div class="controls">
+      <button id="volReplay">REPLAY STAGGER</button>
+      <span class="session-badge" id="volBadge">ASIA 4.3% · EUROPE 20.2% · NY 75.5%</span>
+    </div>
+    <div class="legend">
+      <span><i class="rect" style="background:#e8837a"></i>ASIA 0.55M</span>
+      <span><i class="rect" style="background:#f2b544"></i>EUROPE 2.6M — 4.7× ASIA</span>
+      <span><i class="rect" style="background:#7ab3e0"></i>NY 9.7M — 3.7× EUROPE</span>
+    </div>
+    <figcaption>Volume ramp by session — Europe doubles Asia at minimum (here 4.7×), but NY is still the whale. Europe high becomes NY's first target.</figcaption>
+  </figure>
+
+  <pre><span class="cm">// Volume ramp — scaleY from bottom, stagger, counters count up</span>
+<span class="kw">gsap</span>.set(<span class="str">"#bar-asia,#bar-europe,#bar-ny"</span>, { <span class="kw">transformOrigin</span>: <span class="str">"50% 100%"</span> });
+<span class="kw">gsap</span>.from(<span class="str">"#bar-asia,#bar-europe,#bar-ny"</span>, {
+  <span class="kw">scaleY</span>: 0, <span class="kw">duration</span>: 0.65, <span class="kw">ease</span>: <span class="str">"power3.out"</span>, <span class="kw">stagger</span>: 0.16
+});
+<span class="cm">// share % counters tick 0 → target with snap</span>
+<span class="kw">gsap</span>.to(<span class="str">counterObj</span>, { <span class="kw">val</span>: <span class="str">target</span>, <span class="kw">snap</span>: { <span class="kw">val</span>: 0.1 } });</pre>
+
+  <!-- Europe flip cards -->
+  <h2><span class="no">02</span>THE FLIP — WEAKEST LAST WEEK → STRONGEST THIS WEEK</h2>
+  <p>
+    Same session, opposite story. <b style="color:var(--coral)">Last week Europe sold the hardest</b> — NQ Europe <code class="inline">-3.37%</code> and dragged the week to <code class="inline">NQ -2.29%</code> / <code class="inline">ES -0.94%</code>.
+    <b style="color:var(--amber)">This week Europe led the bounce</b> — ES Europe <code class="inline">+0.95%</code>, NQ Europe <code class="inline">+1.59%</code>, and the week closed <code class="inline">ES +0.95%</code> / <code class="inline">NQ +1.59%</code> with <code class="inline">corr 0.99</code>.
+    When Europe leans hard, NY follows — not because NY is weak, but because Europe already committed volume to the direction.
+  </p>
+  <div class="grid2">
+    <div class="tbox weak">
+      <div style="font-size:10px;letter-spacing:2.5px;color:var(--coral)">LAST WEEK 08/17–22 · EUROPE WEAKEST</div>
+      <div style="font-size:13px;color:var(--txt);margin-top:6px;letter-spacing:1px">ES <span style="color:var(--coral)">-0.94% overall</span> &nbsp; NQ <span style="color:var(--coral)">-2.29%</span></div>
+      <div style="font-size:11px;color:var(--mid);margin-top:4px">NQ Europe <b style="color:var(--coral)">-3.37%</b> — steepest leg down was 03–09:30</div>
+      <div style="font-size:10px;color:var(--dim);margin-top:8px;border-top:1px solid #2a2a2a;padding-top:8px">NY that week also down — Europe set the lean, NY kept it.</div>
+    </div>
+    <div class="tbox strong">
+      <div style="font-size:10px;letter-spacing:2.5px;color:var(--amber)">THIS WEEK 08/24–28 · EUROPE STRONGEST</div>
+      <div style="font-size:13px;color:var(--txt);margin-top:6px;letter-spacing:1px">ES <span style="color:var(--amber)">+0.95%</span> &nbsp; NQ <span style="color:var(--amber)">+1.59%</span></div>
+      <div style="font-size:11px;color:var(--mid);margin-top:4px">ES Europe <b style="color:var(--amber)">+0.95%</b> · NQ Europe <b style="color:var(--amber)">+1.59%</b> — led the bounce</div>
+      <div style="font-size:10px;color:var(--dim);margin-top:8px;border-top:1px solid #2a2a2a;padding-top:8px">NY this week +0.58% ES — again followed the European lean.</div>
+    </div>
+  </div>
+  <div class="callout blue">
+    <b>Europe high = NY first target.</b> Europe prints its high (or low) by 09:30. When NY opens, that level is the first line it must touch before deciding to break or fade. Plan the target overnight; execute the test in NY.
+  </div>
+
+  <!-- ============ 03 LEAN PREDICTOR ============ -->
+  <h2><span class="no">03</span>LEAN PREDICTOR — EUROPE GREEN/RED → NY FOLLOWS? TREND VS CHOP</h2>
+  <p>
+    Two greens = trend, mixed = chop. When <code class="inline">Asia</code> and <code class="inline">Europe</code> agree, NY trends that way. When they disagree, NY chops and fakes both sides — smaller size, wait for the 10:00 break.
+    In our window: last week Asia <code class="inline">-1.78%</code> + Europe <code class="inline">-1.78%</code> (both down → NY <code class="inline">-1.44%</code> trend down). This week Asia <code class="inline">+0.79%</code> + Europe <code class="inline">+0.95%</code> (both up → NY <code class="inline">+0.58%</code> trend up).
+    Toggle below: Europe candle green/red drives the NY arrow — then switch between 4 trend days (sessions agree) and mixed/chop.
+  </p>
+
+  <figure id="fig-lean">
+    <svg id="leanSvg" viewBox="0 0 800 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Lean predictor Europe to NY with trend vs chop">
+      <rect width="800" height="390" rx="12" fill="#232323"/>
+      <text x="400" y="30" text-anchor="middle" fill="#e8e8e8" font-size="12" letter-spacing="3">LEAN PREDICTOR — EUROPE 03–09:30 → NY 09:30–16</text>
+      <text x="400" y="48" text-anchor="middle" fill="#6f6f6f" font-size="10" letter-spacing="2">GREEN/RED EUROPE CANDLE → NY FOLLOW  ·  4 DAYS AGREE = TREND  ·  MIXED = CHOP</text>
+
+      <!-- Europe panel -->
+      <rect x="42" y="68" width="330" height="248" rx="12" fill="#1f1f1f" stroke="#333"/>
+      <text x="207" y="92" text-anchor="middle" fill="#f2b544" font-size="11" letter-spacing="2.5">EUROPE 03:00–09:30</text>
+      <text x="207" y="108" text-anchor="middle" fill="#6f6f6f" font-size="9" letter-spacing="1.5">BIAS SETTER — ~2.6M ES</text>
+      <!-- Europe candle -->
+      <g id="euCandleG" transform="translate(207,175)">
+        <!-- wick -->
+        <line id="euWick" x1="0" y1="-48" x2="0" y2="48" stroke="#5a5a5a" stroke-width="2"/>
+        <!-- body -->
+        <rect id="euBody" x="-28" y="-36" width="56" height="72" rx="5" fill="#16a34a" stroke="#16a34a"/>
+        <!-- label -->
+        <text id="euPct" x="0" y="62" text-anchor="middle" fill="#16a34a" font-size="11" letter-spacing="1.5">+0.95%</text>
+        <text id="euSub" x="0" y="76" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="1.5">THIS WEEK ES</text>
+      </g>
+      <text x="207" y="296" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="1.5">HIGH BY 09:30 = NY FIRST TARGET</text>
+
+      <!-- NY panel -->
+      <rect x="428" y="68" width="330" height="248" rx="12" fill="#1f1f1f" stroke="#333"/>
+      <text x="593" y="92" text-anchor="middle" fill="#7ab3e0" font-size="11" letter-spacing="2.5">NY RTH 09:30–16:00</text>
+      <text x="593" y="108" text-anchor="middle" fill="#6f6f6f" font-size="9" letter-spacing="1.5">FOLLOWS LEAN — ~9.7M ES · 65–75%</text>
+      <!-- NY candle -->
+      <g id="nyCandleG" transform="translate(593,175)">
+        <line id="nyWick" x1="0" y1="-42" x2="0" y2="42" stroke="#5a5a5a" stroke-width="2"/>
+        <rect id="nyBody" x="-28" y="-30" width="56" height="60" rx="5" fill="#16a34a" stroke="#16a34a"/>
+        <text id="nyPct" x="0" y="62" text-anchor="middle" fill="#16a34a" font-size="11" letter-spacing="1.5">+0.58%</text>
+        <text id="nySub" x="0" y="76" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="1.5">THIS WEEK ES</text>
+      </g>
+      <text id="nyFollowLabel" x="593" y="296" text-anchor="middle" fill="#16a34a" font-size="9" letter-spacing="1.5">FOLLOWS — BOTH GREEN → TREND</text>
+
+      <!-- arrow flow with MotionPath -->
+      <path id="flowPathA" d="M372,175 C395,175 405,175 428,175" fill="none" stroke="none"/>
+      <path id="flowPathB" d="M372,192 C395,192 405,192 428,192" fill="none" stroke="none"/>
+      <!-- visible arrow shafts -->
+      <line x1="372" y1="175" x2="428" y2="175" stroke="#333" stroke-width="1.4" stroke-dasharray="6 6"/>
+      <line x1="372" y1="192" x2="428" y2="192" stroke="#333" stroke-width="1.1" stroke-dasharray="6 6" opacity="0.6"/>
+      <!-- moving dots -->
+      <circle id="flowDotA" r="6" fill="#f2b544" stroke="#1b1b1b" stroke-width="1.6"/>
+      <circle id="flowDotB" r="4.5" fill="#7ab3e0" stroke="#1b1b1b" stroke-width="1.3" opacity="0.9"/>
+      <!-- arrow heads -->
+      <polygon points="428,168 428,182 440,175" fill="#f2b544" opacity="0.95"/>
+      <polygon points="428,185 428,199 438,192" fill="#7ab3e0" opacity="0.7"/>
+
+      <!-- mode badge -->
+      <g transform="translate(260,328)">
+        <rect x="0" y="0" width="280" height="42" rx="10" fill="#1f1f1f" stroke="#333"/>
+        <text x="140" y="16" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="2">MODE</text>
+        <text id="modeLabel" x="140" y="32" text-anchor="middle" fill="#16a34a" font-size="11" letter-spacing="2">TREND — SESSIONS AGREE (4 DAYS)</text>
+      </g>
+      <text x="400" y="385" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="1.5">DOT FLOWS VIA MotionPath · EUROPE HIGH → NY FIRST TARGET · MIXED COLORS = FADE BOTH SIDES, SMALL SIZE</text>
+    </svg>
+    <div class="controls">
+      <button id="leanFlip">FLIP EUROPE: GREEN ↔ RED</button>
+      <button id="leanMode">MODE: TREND ↔ CHOP</button>
+      <button id="leanReplay">REPLAY FLOW</button>
+      <span class="session-badge" id="leanBadge">EUROPE GREEN → NY GREEN</span>
+    </div>
+    <!-- 4-day strip -->
+    <div id="dayStrip" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0 2px">
+      <div class="tbox" id="day1" style="padding:10px 10px;text-align:center;border-color:#333">
+        <div style="font-size:9px;letter-spacing:2px;color:var(--dim)">MON 08/25</div>
+        <div style="font-size:11px;margin-top:4px"><span style="color:#16a34a">Asia +</span> <span style="color:#333">·</span> <span style="color:#16a34a">Eu +</span> <span style="color:#333">→</span> <span style="color:#16a34a">NY trend</span></div>
+        <div style="font-size:9px;color:var(--dim);margin-top:2px">both green</div>
+      </div>
+      <div class="tbox" id="day2" style="padding:10px 10px;text-align:center;border-color:#333">
+        <div style="font-size:9px;letter-spacing:2px;color:var(--dim)">TUE 08/26</div>
+        <div style="font-size:11px;margin-top:4px"><span style="color:#16a34a">Asia +</span> <span style="color:#333">·</span> <span style="color:#16a34a">Eu +</span> <span style="color:#333">→</span> <span style="color:#16a34a">NY trend</span></div>
+        <div style="font-size:9px;color:var(--dim);margin-top:2px">both green</div>
+      </div>
+      <div class="tbox" id="day3" style="padding:10px 10px;text-align:center;border-color:#333">
+        <div style="font-size:9px;letter-spacing:2px;color:var(--dim)">WED 08/27</div>
+        <div style="font-size:11px;margin-top:4px"><span style="color:#dc2626">Asia −</span> <span style="color:#333">·</span> <span style="color:#dc2626">Eu −</span> <span style="color:#333">→</span> <span style="color:#dc2626">NY trend</span></div>
+        <div style="font-size:9px;color:var(--dim);margin-top:2px">both red</div>
+      </div>
+      <div class="tbox" id="day4" style="padding:10px 10px;text-align:center;border-color:#333">
+        <div style="font-size:9px;letter-spacing:2px;color:var(--dim)">THU 08/28</div>
+        <div style="font-size:11px;margin-top:4px"><span style="color:#16a34a">Asia +</span> <span style="color:#333">·</span> <span style="color:#16a34a">Eu +</span> <span style="color:#333">→</span> <span style="color:#16a34a">NY trend</span></div>
+        <div style="font-size:9px;color:var(--dim);margin-top:2px">both green</div>
+      </div>
+    </div>
+    <div id="chopStrip" style="display:none;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0 2px">
+      <div class="tbox" style="padding:10px 10px;text-align:center;border-color:rgba(232,131,122,0.25)">
+        <div style="font-size:9px;letter-spacing:2px;color:var(--dim)">EXAMPLE A</div>
+        <div style="font-size:11px;margin-top:4px"><span style="color:#16a34a">Asia +</span> <span style="color:#333">·</span> <span style="color:#dc2626">Eu −</span> <span style="color:#333">→</span> <span style="color:#7ab3e0">NY chop</span></div>
+        <div style="font-size:9px;color:var(--coral);margin-top:2px">mixed → fake both sides</div>
+      </div>
+      <div class="tbox" style="padding:10px 10px;text-align:center;border-color:rgba(232,131,122,0.25)">
+        <div style="font-size:9px;letter-spacing:2px;color:var(--dim)">EXAMPLE B</div>
+        <div style="font-size:11px;margin-top:4px"><span style="color:#dc2626">Asia −</span> <span style="color:#333">·</span> <span style="color:#16a34a">Eu +</span> <span style="color:#333">→</span> <span style="color:#7ab3e0">NY chop</span></div>
+        <div style="font-size:9px;color:var(--coral);margin-top:2px">mixed → small size</div>
+      </div>
+      <div class="tbox" style="padding:10px 10px;text-align:center;border-color:rgba(232,131,122,0.25)">
+        <div style="font-size:9px;letter-spacing:2px;color:var(--dim)">TELL</div>
+        <div style="font-size:11px;margin-top:4px;color:var(--mid)">ONH/ONL whipsaw</div>
+        <div style="font-size:9px;color:var(--dim);margin-top:2px">wait 10:00 break</div>
+      </div>
+      <div class="tbox" style="padding:10px 10px;text-align:center;border-color:rgba(232,131,122,0.25)">
+        <div style="font-size:9px;letter-spacing:2px;color:var(--dim)">RULE</div>
+        <div style="font-size:11px;margin-top:4px;color:var(--mid)">Fade the open</div>
+        <div style="font-size:9px;color:var(--dim);margin-top:2px">not chase</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i style="background:#16a34a"></i>GREEN = UP (lean long)</span>
+      <span><i style="background:#dc2626"></i>RED = DOWN (lean short)</span>
+      <span><i style="background:var(--amber)"></i>FLOW = EUROPE → NY TARGET</span>
+    </div>
+    <figcaption>Europe candle sets the lean — NY follows when sessions agree (trend); when Asia/Europe fight, NY chops. Dots flow via MotionPath.</figcaption>
+  </figure>
+
+  <pre><span class="cm">// Europe → NY lean: MotionPath flow + candle flip</span>
+<span class="kw">gsap</span>.to(<span class="str">"#flowDotA"</span>, {
+  <span class="kw">motionPath</span>: { <span class="kw">path</span>: <span class="str">"#flowPathA"</span>, <span class="kw">align</span>: <span class="str">"#flowPathA"</span>, <span class="kw">alignOrigin</span>: [0.5,0.5] },
+  <span class="kw">duration</span>: 1.1, <span class="kw">ease</span>: <span class="str">"power1.inOut"</span>, <span class="kw">repeat</span>: -1, <span class="kw">repeatDelay</span>: 0.5
+});
+<span class="cm">// toggle Europe candle color + NY follows in TREND, opposes in CHOP</span></pre>
+
+  <div class="callout coral">
+    <b>Mixed = chop, not trend.</b> This week's trend days had Asia + Europe both green/red — clean NY follow. On mixed days (one green, one red) NY typically <b>chops</b>: it tags the Europe high, tags the low, and goes nowhere until after <code class="inline">10:00 ET</code>. That's your cue to cut size and fade extremes, not chase.
+  </div>
+
+  <div class="mini-head">BEFORE 09:30 CHECKLIST — EUROPE LEAN</div>
+  <div style="background:#202020;border:1px solid var(--border);border-radius:12px;padding:14px 16px;color:var(--mid);font-size:12.5px;line-height:1.7">
+    1) Open ES=F / NQ=F 1H in ET — note <b style="color:var(--txt)">Europe 03:00–09:30</b> high/low and close color.<br>
+    2) If Europe green and holding highs → <b style="color:var(--amber)">lean long</b>, Europe high is first TP; trail below Europe low.<br>
+    3) If Europe red and pressing lows → <b style="color:var(--coral)">lean short</b>, Europe low is first TP; trail above Europe high.<br>
+    4) Check Asia vs Europe: <b>both green/red → trend size</b>; <b>mixed → half size / wait 10:00 break</b>.
+  </div>
+
+  <footer class="footnav">
+    <a href="02-overnight-edge.html">&#8592; PREV</a>
+    <a href="04-ny-rth-engine.html">NEXT &#8594;</a>
+  </footer>
+</div>
+
+<script>
+(function(){
+  gsap.registerPlugin(MotionPathPlugin);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ========== DEMO 1: VOLUME RAMP ========== */
+  const figVol = document.getElementById('fig-vol');
+  const volBadge = document.getElementById('volBadge');
+  const btnVolReplay = document.getElementById('volReplay');
+  let volTween = null;
+  let volCounterTween = null;
+  let volPlayed = false;
+
+  function killVol(){
+    gsap.killTweensOf('#bar-asia,#bar-europe,#bar-ny');
+    gsap.killTweensOf('#shareAsia,#shareEu,#shareNy');
+    if (volCounterTween) volCounterTween.kill();
+  }
+
+  function runVol(){
+    killVol();
+    // guard: set to END (scale 1, fully visible) then reset to start for entrance
+    gsap.set('#bar-asia,#bar-europe,#bar-ny', { clearProps:'transform,opacity' });
+    gsap.set('#bar-asia,#bar-europe,#bar-ny', { scaleY:1, opacity:1, transformOrigin:'50% 100%' });
+    // now set start state
+    gsap.set('#bar-asia,#bar-europe,#bar-ny', { scaleY:0 });
+    gsap.set('#asiaLabel,#euLabel,#nyLabel', { opacity:0, y:6 });
+    gsap.set('#shareAsia,#shareEu,#shareNy', { opacity:0 });
+
+    volTween = gsap.to('#bar-asia,#bar-europe,#bar-ny', {
+      scaleY:1, duration:0.65, ease:'power3.out', stagger:0.16, overwrite:true
+    });
+    gsap.to('#asiaLabel,#euLabel,#nyLabel', { opacity:1, y:0, duration:0.4, stagger:0.16, delay:0.35, overwrite:true });
+    gsap.to('#shareAsia,#shareEu,#shareNy', { opacity:1, duration:0.4, stagger:0.12, delay:0.7, overwrite:true });
+
+    // live share % counters — count 0 → target
+    const targets = [
+      { el:'#shareAsia', val:4.3, label:'Asia' },
+      { el:'#shareEu', val:20.2, label:'Europe' },
+      { el:'#shareNy', val:75.5, label:'NY' }
+    ];
+    targets.forEach((t,i)=>{
+      const obj = { v:0 };
+      gsap.to(obj, {
+        v: t.val, duration: 0.9, delay: 0.75 + i*0.12, ease:'power2.out',
+        snap:{ v:0.1 },
+        onUpdate: function(){
+          const el = document.querySelector(t.el);
+          if (el) el.textContent = t.label + ' ' + obj.v.toFixed(1) + '%';
+        },
+        onComplete: function(){
+          const el = document.querySelector(t.el);
+          if (el) el.textContent = t.label + ' ' + t.val.toFixed(1) + '%';
+        }
+      });
+    });
+    volBadge.textContent = 'ANIMATING — ASIA 0.55M → EUROPE 2.6M → NY 9.7M';
+    volBadge.style.color = 'var(--amber)'; volBadge.style.borderColor = 'var(--amber)';
+    setTimeout(()=>{
+      volBadge.textContent = 'ASIA 4.3% · EUROPE 20.2% · NY 75.5%';
+      volBadge.style.color = 'var(--mid)'; volBadge.style.borderColor = '#333';
+    }, 1800);
+  }
+
+  function staticVol(){
+    killVol();
+    gsap.set('#bar-asia,#bar-europe,#bar-ny', { scaleY:1, opacity:1, transformOrigin:'50% 100%' });
+    gsap.set('#asiaLabel,#euLabel,#nyLabel', { opacity:1, y:0 });
+    gsap.set('#shareAsia,#shareEu,#shareNy', { opacity:1 });
+    document.querySelector('#shareAsia').textContent = 'Asia 4.3%';
+    document.querySelector('#shareEu').textContent = 'Europe 20.2%';
+    document.querySelector('#shareNy').textContent = 'NY 75.5%';
+    volBadge.textContent = 'ASIA 4.3% · EUROPE 20.2% · NY 75.5% — reduced motion';
+    volBadge.style.color='var(--mid)'; volBadge.style.borderColor='#333';
+  }
+
+  btnVolReplay.addEventListener('click', ()=>{
+    if (reduced) { staticVol(); return; }
+    // guard: set to END before rebuild
+    gsap.set('#bar-asia,#bar-europe,#bar-ny', { scaleY:1, opacity:1, transformOrigin:'50% 100%' });
+    requestAnimationFrame(()=> runVol());
+  });
+
+  if (reduced) {
+    staticVol();
+  } else {
+    const ioVol = new IntersectionObserver((entries)=>{
+      entries.forEach(e=>{
+        if (e.isIntersecting && !volPlayed){ runVol(); volPlayed=true; }
+        // no pause needed — one-shot stagger, but keep guard for replay
+      });
+    }, { threshold:0.2 });
+    ioVol.observe(figVol);
+    requestAnimationFrame(()=>{
+      if(!volPlayed){
+        const r=figVol.getBoundingClientRect();
+        if(r.top < window.innerHeight) { runVol(); volPlayed=true; }
+      }
+    });
+  }
+
+  /* ========== DEMO 2: LEAN PREDICTOR ========== */
+  const figLean = document.getElementById('fig-lean');
+  const leanBadge = document.getElementById('leanBadge');
+  const modeLabel = document.getElementById('modeLabel');
+  const btnFlip = document.getElementById('leanFlip');
+  const btnMode = document.getElementById('leanMode');
+  const btnLeanReplay = document.getElementById('leanReplay');
+  const dayStrip = document.getElementById('dayStrip');
+  const chopStrip = document.getElementById('chopStrip');
+
+  let isGreen = true; // Europe green?
+  let isTrend = true; // trend (agree) vs chop (mixed)
+  let flowA = null, flowB = null;
+
+  const GREEN = '#16a34a', RED = '#dc2626';
+  const GREEN_DARK = '#14532d', RED_DARK = '#7f1d1d';
+
+  function applyLean(){
+    const euBody = document.getElementById('euBody');
+    const euWick = document.getElementById('euWick');
+    const euPct = document.getElementById('euPct');
+    const euSub = document.getElementById('euSub');
+    const nyBody = document.getElementById('nyBody');
+    const nyPct = document.getElementById('nyPct');
+    const nySub = document.getElementById('nySub');
+    const nyFollow = document.getElementById('nyFollowLabel');
+
+    // Europe candle
+    const euColor = isGreen ? GREEN : RED;
+    const euVal = isGreen ? '+0.95%' : '-0.94%';
+    const euWeek = isGreen ? 'THIS WEEK ES' : 'LAST WEEK ES';
+    const wickColor = isGreen ? '#3a7a52' : '#8a3a3a';
+
+    // In TREND, NY follows Europe; in CHOP, NY opposite / chop label
+    let nyGreen, nyVal, followText, followColor, modeText, modeColor;
+    if (isTrend) {
+      nyGreen = isGreen;
+      nyVal = isGreen ? '+0.58%' : '-0.68%';
+      followText = isGreen ? 'FOLLOWS — BOTH GREEN → TREND' : 'FOLLOWS — BOTH RED → TREND';
+      followColor = isGreen ? GREEN : RED;
+      modeText = 'TREND — SESSIONS AGREE (4 DAYS)';
+      modeColor = isGreen ? GREEN : RED;
+    } else {
+      // chop: show NY as mixed/chop — use blue for chop, NY candle grey-ish chop
+      nyGreen = !isGreen; // opposite to emphasize fake
+      nyVal = 'chop ±0.12%';
+      followText = 'MIXED — NY CHOPS, FAKES BOTH SIDES';
+      followColor = '#7ab3e0';
+      modeText = 'CHOP — SESSIONS FIGHT (MIXED)';
+      modeColor = '#e8837a';
+    }
+
+    const nyColor = isTrend ? (nyGreen ? GREEN : RED) : '#3a3a3a';
+
+    if (reduced) {
+      gsap.set(euBody, { attr:{fill: euColor, stroke: euColor} });
+      gsap.set(euWick, { attr:{stroke: wickColor} });
+      euPct.textContent = euVal; euPct.setAttribute('fill', euColor);
+      euSub.textContent = euWeek;
+      gsap.set(nyBody, { attr:{fill: nyColor, stroke: nyColor} });
+      nyPct.textContent = nyVal; nyPct.setAttribute('fill', isTrend ? (nyGreen?GREEN:RED) : '#8a8a8a');
+      nySub.textContent = isTrend ? (isGreen ? 'THIS WEEK ES' : 'LAST WEEK ES') : 'MIXED DAY';
+      nyFollow.textContent = followText; nyFollow.setAttribute('fill', followColor);
+      modeLabel.textContent = modeText; modeLabel.setAttribute('fill', modeColor);
+      leanBadge.textContent = isTrend ? ('EUROPE '+(isGreen?'GREEN':'RED')+' → NY '+(nyGreen?'GREEN':'RED')) : 'MIXED → NY CHOP';
+      leanBadge.style.color = followColor; leanBadge.style.borderColor = followColor;
+      dayStrip.style.display = isTrend ? 'grid' : 'none';
+      chopStrip.style.display = isTrend ? 'none' : 'grid';
+      return;
+    }
+
+    // animated: kill then set to END before rebuild
+    gsap.killTweensOf('#euBody,#nyBody,#euPct,#nyPct,#nyFollowLabel');
+    gsap.set('#euBody', { clearProps:'scaleY,opacity' });
+    gsap.set('#nyBody', { clearProps:'scaleY,opacity' });
+
+    // update colors instantly, animate scaleY flip
+    gsap.set(euBody, { attr:{fill: euColor, stroke: euColor}, transformOrigin:'50% 50%' });
+    gsap.set(euWick, { attr:{stroke: wickColor} });
+    euPct.textContent = euVal; euPct.setAttribute('fill', euColor);
+    euSub.textContent = euWeek;
+    gsap.set(nyBody, { attr:{fill: nyColor, stroke: nyColor}, transformOrigin:'50% 50%' });
+    nyPct.textContent = nyVal; nyPct.setAttribute('fill', isTrend ? (nyGreen?GREEN:RED) : '#8a8a8a');
+    nySub.textContent = isTrend ? (isGreen ? 'THIS WEEK ES' : 'LAST WEEK ES') : 'MIXED DAY';
+    nyFollow.textContent = followText; nyFollow.setAttribute('fill', followColor);
+    modeLabel.textContent = modeText; modeLabel.setAttribute('fill', modeColor);
+
+    gsap.fromTo('#euBody', { scaleY:0.85, opacity:0.7 }, { scaleY:1, opacity:1, duration:0.35, ease:'power2.out', overwrite:true });
+    gsap.fromTo('#nyBody', { scaleY:0.85, opacity:0.7 }, { scaleY:1, opacity:1, duration:0.35, delay:0.12, ease:'power2.out', overwrite:true });
+    gsap.fromTo('#euPct,#nyPct', { opacity:0, y:4 }, { opacity:1, y:0, duration:0.3, stagger:0.08, delay:0.22, overwrite:true });
+
+    leanBadge.textContent = isTrend ? ('EUROPE '+(isGreen?'GREEN':'RED')+' → NY '+(nyGreen?'GREEN':'RED')) : 'MIXED → NY CHOP';
+    leanBadge.style.color = followColor; leanBadge.style.borderColor = followColor;
+
+    // toggle strip
+    dayStrip.style.display = isTrend ? 'grid' : 'none';
+    chopStrip.style.display = isTrend ? 'none' : 'grid';
+    if (!reduced) {
+      const strip = isTrend ? '#dayStrip .tbox' : '#chopStrip .tbox';
+      gsap.killTweensOf(strip);
+      gsap.set(strip, { clearProps:'opacity,y' });
+      gsap.from(strip, { opacity:0, y:8, duration:0.32, stagger:0.07, ease:'power2.out', overwrite:true });
+    }
+  }
+
+  function buildFlow(){
+    if (reduced) {
+      gsap.set('#flowDotA', { motionPath:{ path:'#flowPathA', align:'#flowPathA', alignOrigin:[0.5,0.5], start:1, end:1 }});
+      gsap.set('#flowDotB', { motionPath:{ path:'#flowPathB', align:'#flowPathB', alignOrigin:[0.5,0.5], start:1, end:1 }});
+      return;
+    }
+    gsap.killTweensOf('#flowDotA,#flowDotB');
+    gsap.set('#flowDotA', { clearProps:'x,y,rotation,opacity' });
+    gsap.set('#flowDotB', { clearProps:'x,y,rotation,opacity' });
+    // start positions
+    gsap.set('#flowDotA', { motionPath:{ path:'#flowPathA', align:'#flowPathA', alignOrigin:[0.5,0.5], start:0, end:0 }});
+    gsap.set('#flowDotB', { motionPath:{ path:'#flowPathB', align:'#flowPathB', alignOrigin:[0.5,0.5], start:0, end:0 }});
+    flowA = gsap.to('#flowDotA', {
+      motionPath:{ path:'#flowPathA', align:'#flowPathA', alignOrigin:[0.5,0.5] },
+      duration:1.1, ease:'power1.inOut', repeat:-1, repeatDelay:0.55
+    });
+    flowB = gsap.to('#flowDotB', {
+      motionPath:{ path:'#flowPathB', align:'#flowPathB', alignOrigin:[0.5,0.5] },
+      duration:1.35, ease:'power1.inOut', repeat:-1, repeatDelay:0.7, delay:0.35
+    });
+  }
+
+  function replayFlow(){
+    if (reduced) {
+      gsap.set('#flowDotA', { motionPath:{ path:'#flowPathA', align:'#flowPathA', alignOrigin:[0.5,0.5], start:1, end:1 }});
+      gsap.set('#flowDotB', { motionPath:{ path:'#flowPathB', align:'#flowPathB', alignOrigin:[0.5,0.5], start:1, end:1 }});
+      applyLean(); return;
+    }
+    // guard: set to END then rebuild
+    gsap.killTweensOf('#flowDotA,#flowDotB');
+    gsap.set('#flowDotA', { motionPath:{ path:'#flowPathA', align:'#flowPathA', alignOrigin:[0.5,0.5], start:1, end:1 }});
+    gsap.set('#flowDotB', { motionPath:{ path:'#flowPathB', align:'#flowPathB', alignOrigin:[0.5,0.5], start:1, end:1 }});
+    applyLean();
+    requestAnimationFrame(()=> buildFlow());
+  }
+
+  btnFlip.addEventListener('click', ()=>{
+    isGreen = !isGreen;
+    btnFlip.classList.toggle('active', isGreen);
+    btnFlip.classList.toggle('active-coral', !isGreen);
+    applyLean();
+  });
+  btnMode.addEventListener('click', ()=>{
+    isTrend = !isTrend;
+    btnMode.classList.toggle('active', isTrend);
+    btnMode.classList.toggle('active-blue', !isTrend);
+    btnMode.textContent = isTrend ? 'MODE: TREND ↔ CHOP' : 'MODE: CHOP ↔ TREND';
+    applyLean();
+  });
+  btnLeanReplay.addEventListener('click', replayFlow);
+
+  // initial
+  if (reduced) {
+    applyLean();
+    buildFlow();
+    btnFlip.disabled=false; btnMode.disabled=false;
+  } else {
+    applyLean();
+    buildFlow();
+    let leanPlayed=false;
+    const ioLean = new IntersectionObserver((entries)=>{
+      entries.forEach(e=>{
+        if (!flowA || !flowB) return;
+        if (e.isIntersecting) { if (!leanPlayed) leanPlayed=true; flowA.play(); flowB.play(); }
+        else { flowA.pause(); flowB.pause(); }
+      });
+    }, { threshold:0.15 });
+    ioLean.observe(figLean);
+  }
+
+})();
+</script>
+</body>
+</html>

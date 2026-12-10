@@ -1,0 +1,396 @@
+{
+  "study": "double_vwap_causal_context_regime",
+  "pre_registered": true,
+  "n_hypotheses": 8,
+  "no_post_hoc_additions": true,
+  "method": {
+    "cost_pts": 1.1,
+    "is_cut": "2026-06-23",
+    "is_rule": "date <= cut",
+    "oos_rule": "date > cut",
+    "split": "median (or sign for H2/H8); no threshold tuning",
+    "baseline_config": {
+      "range_src": "or30",
+      "legs": "A",
+      "stop_src": "sigext",
+      "stop_buf": 30.0,
+      "stop_atr": 1.0,
+      "target_a": "rr1.75",
+      "target_b": "onvwap",
+      "fb_rr": 2.0,
+      "touch_tol": 2.0,
+      "allow_touched": false,
+      "sess_end": 780,
+      "eps": 0.25,
+      "dir_filter": "none",
+      "require_untouched": false,
+      "a_side_filter": "none"
+    },
+    "improvement_rule": "selected bucket: n>=25 AND avgR>baseline AND IS>0 AND OOS>0",
+    "selected_bucket": "higher-avgR of the two buckets, fixed before permutation",
+    "median_split_note": "a median split partitions the same trades, so one bucket beats the baseline average by construction; the informative guards are both-halves-positive, n>=25 and the permutation p after 8-test family-wise correction",
+    "stale_session_guard": "prior 1m session must be <=5 calendar days before the trade date (the feed has 5 stray Jul-2025 sessions)",
+    "permutation": "1000 shuffles of binary membership labels among baseline trades, one-sided, seed=42",
+    "multiple_testing": "8 pre-registered tests; Bonferroni alpha=0.00625",
+    "causality": "all daily features use D-1 close or earlier; H5/H6 use prior-session 1m RTH and the D 09:30 open, which is known before entries (>=10:00 ET)"
+  },
+  "baseline": {
+    "stats": {
+      "n": 133,
+      "avgR": 0.3598,
+      "t": 3.02,
+      "PF": 1.71,
+      "win": 51.1,
+      "IS": 0.3568,
+      "OOS": 0.3648,
+      "IS_n": 83,
+      "OOS_n": 50
+    },
+    "context_reported": {
+      "avgR": 0.36,
+      "t": 3.02,
+      "PF": 1.71,
+      "win": 51.1,
+      "IS": 0.309,
+      "OOS": 0.264
+    },
+    "note": "Context numbers use a different historical split convention; this study uses the task-specified IS<=2026-06-23 / OOS>2026-06-23 consistently for baseline and every bucket."
+  },
+  "data_sources": {
+    "vix": {
+      "ticker": "^VIX",
+      "rows": 241,
+      "first": "2025-10-01",
+      "last": "2026-09-14",
+      "status": "ok"
+    },
+    "es": {
+      "ticker": "ES=F",
+      "rows": 239,
+      "first": "2025-10-01",
+      "last": "2026-09-14",
+      "status": "ok"
+    },
+    "nq": {
+      "ticker": "NQ=F",
+      "rows": 239,
+      "first": "2025-10-01",
+      "last": "2026-09-14",
+      "status": "ok"
+    }
+  },
+  "hypotheses": [
+    {
+      "id": 1,
+      "name": "vix_level",
+      "definition": "VIX close on prior trading day (D-1)",
+      "split": "low vs high half of prior-day VIX close (median split)",
+      "available": true,
+      "n_valid": 128,
+      "n_unavailable": 5,
+      "threshold": 17.75,
+      "buckets": {
+        "high": {
+          "n": 64,
+          "avgR": 0.2562,
+          "t": 1.48,
+          "PF": 1.47,
+          "win": 46.9,
+          "IS": 0.3159,
+          "OOS": -0.0311,
+          "IS_n": 53,
+          "OOS_n": 11
+        },
+        "low": {
+          "n": 64,
+          "avgR": 0.4433,
+          "t": 2.59,
+          "PF": 1.95,
+          "win": 54.7,
+          "IS": 0.3917,
+          "OOS": 0.4764,
+          "IS_n": 25,
+          "OOS_n": 39
+        }
+      },
+      "selected": "low",
+      "improves": true,
+      "reason": "n>=25, avgR>baseline, both halves positive"
+    },
+    {
+      "id": 2,
+      "name": "vix_1d_change",
+      "definition": "VIX close(D-1) - VIX close(D-2)",
+      "split": "up (>0) vs down (<=0)",
+      "available": true,
+      "n_valid": 128,
+      "n_unavailable": 5,
+      "threshold": null,
+      "buckets": {
+        "up": {
+          "n": 54,
+          "avgR": 0.4457,
+          "t": 2.37,
+          "PF": 1.93,
+          "win": 53.7,
+          "IS": 0.6353,
+          "OOS": 0.1478,
+          "IS_n": 33,
+          "OOS_n": 21
+        },
+        "down": {
+          "n": 74,
+          "avgR": 0.2798,
+          "t": 1.75,
+          "PF": 1.53,
+          "win": 48.6,
+          "IS": 0.1238,
+          "OOS": 0.5219,
+          "IS_n": 45,
+          "OOS_n": 29
+        }
+      },
+      "selected": "up",
+      "improves": true,
+      "reason": "n>=25, avgR>baseline, both halves positive"
+    },
+    {
+      "id": 3,
+      "name": "vix_60d_pct",
+      "definition": "percentile rank of VIX close(D-1) within trailing 60 daily closes ending D-1",
+      "split": "bottom vs top half of that percentile (median split)",
+      "available": true,
+      "n_valid": 128,
+      "n_unavailable": 5,
+      "threshold": 31.666666666666664,
+      "buckets": {
+        "bottom": {
+          "n": 65,
+          "avgR": 0.2512,
+          "t": 1.48,
+          "PF": 1.47,
+          "win": 47.7,
+          "IS": 0.1217,
+          "OOS": 0.4334,
+          "IS_n": 38,
+          "OOS_n": 27
+        },
+        "top": {
+          "n": 63,
+          "avgR": 0.4515,
+          "t": 2.59,
+          "PF": 1.95,
+          "win": 54.0,
+          "IS": 0.5477,
+          "OOS": 0.2842,
+          "IS_n": 40,
+          "OOS_n": 23
+        }
+      },
+      "selected": "top",
+      "improves": true,
+      "reason": "n>=25, avgR>baseline, both halves positive"
+    },
+    {
+      "id": 4,
+      "name": "nq_rv10",
+      "definition": "10-day std of NQ=F daily returns ending D-1",
+      "split": "low vs high half (median split)",
+      "available": true,
+      "n_valid": 128,
+      "n_unavailable": 5,
+      "threshold": 0.01147258746934806,
+      "buckets": {
+        "high": {
+          "n": 64,
+          "avgR": 0.2714,
+          "t": 1.58,
+          "PF": 1.51,
+          "win": 48.4,
+          "IS": 0.3851,
+          "OOS": 0.1771,
+          "IS_n": 29,
+          "OOS_n": 35
+        },
+        "low": {
+          "n": 64,
+          "avgR": 0.4282,
+          "t": 2.48,
+          "PF": 1.88,
+          "win": 53.1,
+          "IS": 0.3136,
+          "OOS": 0.8026,
+          "IS_n": 49,
+          "OOS_n": 15
+        }
+      },
+      "selected": "low",
+      "improves": true,
+      "reason": "n>=25, avgR>baseline, both halves positive"
+    },
+    {
+      "id": 5,
+      "name": "nq_overnight_gap_abs",
+      "definition": "abs(first RTH bar open on D - last RTH close on D-1), from 1m bars",
+      "split": "small vs large |gap| (median split)",
+      "available": true,
+      "n_valid": 130,
+      "n_unavailable": 3,
+      "threshold": 173.56799999999748,
+      "buckets": {
+        "large": {
+          "n": 65,
+          "avgR": 0.4651,
+          "t": 2.74,
+          "PF": 2.01,
+          "win": 55.4,
+          "IS": 0.4539,
+          "OOS": 0.4798,
+          "IS_n": 37,
+          "OOS_n": 28
+        },
+        "small": {
+          "n": 65,
+          "avgR": 0.2342,
+          "t": 1.37,
+          "PF": 1.42,
+          "win": 46.2,
+          "IS": 0.2424,
+          "OOS": 0.2184,
+          "IS_n": 43,
+          "OOS_n": 22
+        }
+      },
+      "selected": "large",
+      "improves": true,
+      "reason": "n>=25, avgR>baseline, both halves positive"
+    },
+    {
+      "id": 6,
+      "name": "prior_rth_range_atr14",
+      "definition": "prior-day RTH range (1m) / ATR14 of NQ=F daily bars ending D-1",
+      "split": "narrow vs wide (median split)",
+      "available": true,
+      "n_valid": 127,
+      "n_unavailable": 6,
+      "threshold": 0.6573272238421634,
+      "buckets": {
+        "narrow": {
+          "n": 64,
+          "avgR": 0.3399,
+          "t": 1.97,
+          "PF": 1.66,
+          "win": 50.0,
+          "IS": 0.1746,
+          "OOS": 0.5272,
+          "IS_n": 34,
+          "OOS_n": 30
+        },
+        "wide": {
+          "n": 63,
+          "avgR": 0.3381,
+          "t": 1.95,
+          "PF": 1.67,
+          "win": 50.8,
+          "IS": 0.4391,
+          "OOS": 0.1211,
+          "IS_n": 43,
+          "OOS_n": 20
+        }
+      },
+      "selected": "narrow",
+      "improves": false,
+      "reason": "fails at least one of: n>=25 / avgR>baseline / both halves positive"
+    },
+    {
+      "id": 7,
+      "name": "es_nq_corr20",
+      "definition": "correlation of ES=F and NQ=F daily returns over 20 days ending D-1",
+      "split": "low vs high half (median split)",
+      "available": true,
+      "n_valid": 128,
+      "n_unavailable": 5,
+      "threshold": 0.9329311304085472,
+      "buckets": {
+        "high": {
+          "n": 64,
+          "avgR": 0.34,
+          "t": 1.97,
+          "PF": 1.66,
+          "win": 50.0,
+          "IS": 0.4196,
+          "OOS": 0.0275,
+          "IS_n": 51,
+          "OOS_n": 13
+        },
+        "low": {
+          "n": 64,
+          "avgR": 0.3596,
+          "t": 2.09,
+          "PF": 1.72,
+          "win": 51.6,
+          "IS": 0.1902,
+          "OOS": 0.4832,
+          "IS_n": 27,
+          "OOS_n": 37
+        }
+      },
+      "selected": "low",
+      "improves": false,
+      "reason": "fails at least one of: n>=25 / avgR>baseline / both halves positive"
+    },
+    {
+      "id": 8,
+      "name": "es_prior_move_vs_nq_gap",
+      "definition": "sign(ES close(D-1) - ES close(D-2)) vs sign(NQ gap from H5)",
+      "split": "same sign vs opposite sign",
+      "available": true,
+      "n_valid": 127,
+      "n_unavailable": 6,
+      "threshold": null,
+      "buckets": {
+        "same": {
+          "n": 58,
+          "avgR": 0.1062,
+          "t": 0.59,
+          "PF": 1.18,
+          "win": 41.4,
+          "IS": 0.3033,
+          "OOS": -0.1938,
+          "IS_n": 35,
+          "OOS_n": 23
+        },
+        "opposite": {
+          "n": 69,
+          "avgR": 0.5347,
+          "t": 3.27,
+          "PF": 2.23,
+          "win": 58.0,
+          "IS": 0.3381,
+          "OOS": 0.8406,
+          "IS_n": 42,
+          "OOS_n": 27
+        }
+      },
+      "selected": "opposite",
+      "improves": true,
+      "reason": "n>=25, avgR>baseline, both halves positive"
+    }
+  ],
+  "permutation": {
+    "best_hypothesis": 8,
+    "best_name": "es_prior_move_vs_nq_gap",
+    "best_bucket": "opposite",
+    "observed_avgR": 0.5347,
+    "n": 69,
+    "p": 0.06,
+    "n_shuffles": 1000,
+    "seed": 42,
+    "family_wise_threshold": 0.00625,
+    "note": "p is conditional on the selected split; family-wise threshold accounts for the 8 hypotheses."
+  },
+  "verdict": {
+    "result": "no change",
+    "why": "6 bucket(s) clear the descriptive bar but the best split's permutation p=0.0600 fails even the nominal 0.05 bar and is far above the family-wise 0.0063; not enough evidence after 8 tests"
+  }
+}

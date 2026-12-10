@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Options Buying Course — From Zero to First Paper Trade</title>
+<style>
+body{background:#0B1220;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0}
+#progress{position:fixed;top:0;left:0;height:3px;background:#38BDF8;width:0;z-index:50}
+.hero{max-width:960px;margin:0 auto;padding:56px 24px 20px;text-align:center}
+.hero h1{font-size:34px;margin:0 0 8px}.hero p{color:#94A3B8;font-size:15px}
+nav.toc{position:sticky;top:0;z-index:40;background:rgba(11,18,32,.92);backdrop-filter:blur(6px);border-bottom:1px solid #1E3A5F}
+nav.toc div{max-width:960px;margin:0 auto;padding:10px 24px;display:flex;gap:18px;flex-wrap:wrap}
+nav.toc a{color:#94A3B8;text-decoration:none;font-size:13px;font-weight:600}
+nav.toc a.on{color:#38BDF8}
+.wrap{max-width:960px;margin:0 auto;padding:8px 24px 80px}
+.chap{margin-top:26px}.chaphead{font-size:13px;font-weight:800;letter-spacing:1.5px;color:#38BDF8;text-transform:uppercase;margin-bottom:6px}
+.reveal{will-change:transform,opacity}
+.statrow{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin:18px 0}
+.stat{background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:12px 18px;text-align:center;min-width:140px}
+.stat b{font-size:24px;display:block;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:#94A3B8}
+footer{color:#64748B;font-size:12px;text-align:center;padding:30px}
+</style></head><body>
+<div id="progress"></div>
+<div class="hero">
+<h1>Options Buying — From Zero to First Paper Trade</h1>
+<p>A beginner course built on real Nifty expiry tape, not textbook theory.</p>
+<div class="statrow">
+<div class="stat"><b data-count="4">0</b><span>chapters</span></div>
+<div class="stat"><b data-count="30">0</b><span>quiz questions</span></div>
+<div class="stat"><b data-count="282" data-prefix="+" data-suffix="%">0</b><span>best CE day (real)</span></div>
+<div class="stat"><b data-count="75">0</b><span>Nifty lot size</span></div>
+</div></div>
+<nav class="toc"><div>
+<a href="#ch1" data-spy="ch1">1 · Foundations</a>
+<a href="#ch2" data-spy="ch2">2 · The Greeks</a>
+<a href="#ch3" data-spy="ch3">3 · Spot Engine</a>
+<a href="#ch4" data-spy="ch4">4 · Timing</a>
+</div></nav>
+<div class="wrap">
+<section id="play" class="chap"><div class="chaphead">Playground — press play, watch premium move</div>
+<div class="card reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:16px;margin:14px 0">
+<h3 style="margin:0 0 4px">1 · Theta eater — 22700 straddle, expiry day</h3>
+<p style="color:#94A3B8;font-size:13px;margin:0 0 10px">₹146.50 at 09:15 → ₹48.90 at 15:25. Press play and watch time eat it.</p>
+<div style="font-size:34px;font-weight:800;font-variant-numeric:tabular-nums"><span id="theta-num">₹146.50</span> <span id="theta-t" style="font-size:14px;color:#94A3B8">09:15</span></div>
+<div style="height:10px;background:#0B1220;border-radius:6px;margin:10px 0;overflow:hidden"><div id="theta-bar" style="height:100%;width:100%;background:#F59E0B;border-radius:6px"></div></div>
+<button id="theta-play" style="background:#38BDF8;border:0;border-radius:8px;padding:8px 22px;font-weight:700;cursor:pointer">▶ Play the decay</button>
+</div>
+<div class="card reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:16px;margin:14px 0">
+<h3 style="margin:0 0 4px">2 · RBI vertical replay — 22650CE, Oct 07</h3>
+<p style="color:#94A3B8;font-size:13px;margin:0 0 10px">₹116.70 at 14:20 → ₹148.90 top → ₹128 fade. This is what +27% then −14% looks like.</p>
+<div style="font-size:34px;font-weight:800;font-variant-numeric:tabular-nums"><span id="spike-num">₹116.70</span> <span id="spike-t" style="font-size:14px;color:#94A3B8">14:20</span></div>
+<div style="height:10px;background:#0B1220;border-radius:6px;margin:10px 0;overflow:hidden"><div id="spike-bar" style="height:100%;width:20%;background:#16A34A;border-radius:6px"></div></div>
+<button id="spike-play" style="background:#16A34A;border:0;border-radius:8px;padding:8px 22px;font-weight:700;cursor:pointer">▶ Replay the spike</button>
+</div>
+</section>
+<section id="ch1" class="chap"><div class="chaphead">1 · Foundations</div>
+<section style="background:#0B1220;color:#E2E8F0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding:32px 20px;line-height:1.7;font-size:16px;">
+<div style="max-width:860px;margin:0 auto;">
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:28px;margin-bottom:20px;">
+<div style="color:#94A3B8;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px;">Chapter 1 &bull; Options Foundations</div>
+<h1 style="margin:0 0 10px 0;font-size:32px;line-height:1.25;">What an option actually is</h1>
+<p style="color:#94A3B8;margin:0;font-size:17px;">An option is a ticket. You pay a small fee today. The ticket gives you the <strong style="color:#E2E8F0;">right</strong> to buy or sell something later at a fixed price. You are never forced to use it. If the deal is bad, you throw the ticket away. The most you lose is the fee you paid.</p>
+<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:18px;">
+<div style="flex:1;min-width:160px;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;text-align:center;"><div style="font-size:28px;font-weight:800;" data-count="2">2</div><div style="color:#94A3B8;font-size:13px;">types only: Call and Put</div></div>
+<div style="flex:1;min-width:160px;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;text-align:center;"><div style="font-size:28px;font-weight:800;" data-count="75">75</div><div style="color:#94A3B8;font-size:13px;">Nifty lot size (quantity)</div></div>
+<div style="flex:1;min-width:160px;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;text-align:center;"><div style="font-size:28px;font-weight:800;color:#DC2626;" data-count="6750">₹6,750</div><div style="color:#94A3B8;font-size:13px;">max loss in our example</div></div>
+</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">1. The one-sentence idea</h2>
+<p style="margin:0 0 10px 0;">You pay <strong>premium</strong>. You get a <strong>choice</strong>. That is the whole product.</p>
+<ul style="margin:0;padding-left:20px;color:#E2E8F0;">
+<li><strong>Call (CE)</strong> = the right to <strong>BUY</strong> at a fixed price. You want the market to go <strong style="color:#16A34A;">UP</strong>.</li>
+<li><strong>Put (PE)</strong> = the right to <strong>SELL</strong> at a fixed price. You want the market to go <strong style="color:#DC2626;">DOWN</strong>.</li>
+</ul>
+<p style="background:#0B1220;border-left:4px solid #16A34A;border-radius:0 8px 8px 0;padding:12px 14px;color:#94A3B8;margin:14px 0 0 0;">Think of a movie ticket booked for ₹90. If you go, good. If you skip the movie, you lose only ₹90. You never owe extra money. Options work exactly like that.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">2. Call example with real rupee math</h2>
+<p style="margin:0 0 12px 0;"><strong>Setup:</strong> Nifty is at <strong>22,800</strong>. You buy the <strong>22850CE</strong> at <strong>₹90</strong> premium. One lot = <strong>75 quantity</strong>. So you pay <strong>90 &times; 75 = ₹6,750</strong>.</p>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;margin-bottom:12px;">
+<div style="font-weight:700;margin-bottom:6px;">Case A: Nifty jumps to 23,000 on expiry day</div>
+<p style="margin:0;color:#94A3B8;">Your ticket lets you buy at 22,850 even though the market is at 23,000. Profit per share = 23,000 − 22,850 = <strong style="color:#E2E8F0;">150</strong>. You paid 90 premium. Net per share = 150 − 90 = <strong style="color:#16A34A;">+60</strong>.</p>
+<p style="margin:8px 0 0 0;">Total = 60 &times; 75 = <strong style="color:#16A34A;">+₹4,500 profit</strong>.</p>
+</div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;">
+<div style="font-weight:700;margin-bottom:6px;">Case B: Nifty falls to 22,700 on expiry day</div>
+<p style="margin:0;color:#94A3B8;">Your ticket lets you buy at 22,850. But the market sells cheaper at 22,700. Why use the ticket? You throw it away. Loss per share = premium paid = <strong style="color:#E2E8F0;">90</strong>.</p>
+<p style="margin:8px 0 0 0;">Total = 90 &times; 75 = <strong style="color:#DC2626;">−₹6,750 loss</strong>. That is the maximum. It cannot grow bigger.</p>
+</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">3. Put example with real rupee math</h2>
+<p style="margin:0 0 12px 0;"><strong>Setup:</strong> Nifty is at <strong>22,800</strong>. You buy the <strong>22850PE</strong> at <strong>₹90</strong> premium. You pay again <strong>90 &times; 75 = ₹6,750</strong>.</p>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;margin-bottom:12px;">
+<div style="font-weight:700;margin-bottom:6px;">Case A: Nifty crashes to 22,600</div>
+<p style="margin:0;color:#94A3B8;">Your ticket lets you sell at 22,850 even though the market is at 22,600. Profit per share = 22,850 − 22,600 = <strong style="color:#E2E8F0;">250</strong>. Minus 90 premium = <strong style="color:#16A34A;">+160</strong> net per share.</p>
+<p style="margin:8px 0 0 0;">Total = 160 &times; 75 = <strong style="color:#16A34A;">+₹12,000 profit</strong>.</p>
+</div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;">
+<div style="font-weight:700;margin-bottom:6px;">Case B: Nifty rises to 23,000</div>
+<p style="margin:0;color:#94A3B8;">Your ticket lets you sell at 22,850. But the market buys at 23,000. Your ticket is useless. You throw it away.</p>
+<p style="margin:8px 0 0 0;">Total = 90 &times; 75 = <strong style="color:#DC2626;">−₹6,750 loss</strong>. Same cap. Buyers never lose more than premium.</p>
+</div>
+<p style="color:#94A3B8;margin:12px 0 0 0;">Memory trick: <strong style="color:#E2E8F0;">Call = up. Put = down.</strong> Say it five times. Call-up. Put-down.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">4. Four words: strike, expiry, premium, lot</h2>
+<div style="display:grid;gap:10px;">
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Strike price.</strong> <span style="color:#94A3B8;">The fixed price written on your ticket. Example: 22,850. All profit math starts from here.</span></div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Expiry date.</strong> <span style="color:#94A3B8;">The last day the ticket is valid. Nifty options expire every Thursday. After expiry, the ticket value becomes zero or its final profit. No extra days.</span></div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Premium.</strong> <span style="color:#94A3B8;">The price of the ticket, quoted per share. Example: ₹90. This is both your cost and your maximum loss.</span></div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Lot size.</strong> <span style="color:#94A3B8;">How many shares one ticket covers. Nifty lot = </span><strong data-count="75">75</strong><span style="color:#94A3B8;">. You never buy 1 share. You buy 1 lot = 75 shares.</span><div style="margin-top:8px;background:#111C33;border:1px dashed #1E3A5F;border-radius:8px;padding:10px 12px;">₹90 premium &times; <span data-count="75">75</span> lot = <strong style="color:#DC2626;" data-count="6750">₹6,750</strong> <span style="color:#94A3B8;">per lot. ₹45 premium &times; 75 = ₹3,375. Always multiply before you trade.</span></div></div>
+</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">5. ITM vs ATM vs OTM (in the money, at the money, out of the money)</h2>
+<p style="margin:0 0 12px 0;color:#94A3B8;">These words only compare <strong style="color:#E2E8F0;">strike vs current Nifty level (spot)</strong>. Spot = 22,800 in our story.</p>
+<ul style="margin:0 0 14px 0;padding-left:20px;">
+<li><strong>Call (CE):</strong> strike <em>below</em> spot = ITM. Strike <em>equal</em> = ATM. Strike <em>above</em> = OTM.</li>
+<li><strong>Put (PE):</strong> opposite. Strike <em>above</em> spot = ITM. Strike <em>equal</em> = ATM. Strike <em>below</em> = OTM.</li>
+</ul>
+<svg viewBox="0 0 640 210" width="100%" role="img" aria-label="ITM ATM OTM number line for calls and puts" style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;">
+<line x1="40" y1="60" x2="600" y2="60" stroke="#1E3A5F" stroke-width="3" />
+<line x1="40" y1="150" x2="600" y2="150" stroke="#1E3A5F" stroke-width="3" />
+<text x="16" y="64" fill="#E2E8F0" font-size="13" font-weight="700">CE</text>
+<text x="16" y="154" fill="#E2E8F0" font-size="13" font-weight="700">PE</text>
+<circle cx="170" cy="60" r="7" fill="#16A34A" /><text x="138" y="42" fill="#16A34A" font-size="12" font-weight="700">22700 ITM</text><text x="150" y="82" fill="#94A3B8" font-size="11">strike below spot</text>
+<circle cx="320" cy="60" r="7" fill="#E2E8F0" /><text x="296" y="42" fill="#E2E8F0" font-size="12" font-weight="700">22800 ATM</text><text x="292" y="82" fill="#94A3B8" font-size="11">strike = spot</text>
+<circle cx="470" cy="60" r="7" fill="#DC2626" /><text x="438" y="42" fill="#DC2626" font-size="12" font-weight="700">22900 OTM</text><text x="434" y="82" fill="#94A3B8" font-size="11">strike above spot</text>
+<circle cx="170" cy="150" r="7" fill="#DC2626" /><text x="138" y="132" fill="#DC2626" font-size="12" font-weight="700">22700 OTM</text><text x="150" y="172" fill="#94A3B8" font-size="11">strike below spot</text>
+<circle cx="320" cy="150" r="7" fill="#E2E8F0" /><text x="296" y="132" fill="#E2E8F0" font-size="12" font-weight="700">22800 ATM</text><text x="292" y="172" fill="#94A3B8" font-size="11">strike = spot</text>
+<circle cx="470" cy="150" r="7" fill="#16A34A" /><text x="438" y="132" fill="#16A34A" font-size="12" font-weight="700">22900 ITM</text><text x="434" y="172" fill="#94A3B8" font-size="11">strike above spot</text>
+<line x1="320" y1="90" x2="320" y2="122" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4 3" />
+<text x="328" y="110" fill="#E2E8F0" font-size="11">spot 22800</text>
+</svg>
+<p style="color:#94A3B8;margin:12px 0 0 0;">Rule of thumb: <strong style="color:#E2E8F0;">ITM tickets cost more</strong> (they already have value). <strong style="color:#E2E8F0;">OTM tickets are cheap</strong> (they are lottery tickets). ATM sits in the middle.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">6. Intrinsic value vs time value</h2>
+<p style="margin:0 0 10px 0;">Premium = <strong>intrinsic value</strong> + <strong>time value</strong>. Two parts. One is real today. One is hope for tomorrow.</p>
+<ul style="margin:0 0 12px 0;padding-left:20px;color:#94A3B8;">
+<li><strong style="color:#E2E8F0;">Intrinsic</strong> = profit if you used the ticket right now. For a call: spot − strike (or zero if negative). For a put: strike − spot (or zero if negative).</li>
+<li><strong style="color:#E2E8F0;">Time value</strong> = the rest of the premium. It is the price of hope. It dies to <strong>0</strong> at expiry.</li>
+</ul>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;">
+<div style="font-weight:700;margin-bottom:6px;">Worked example: 22800CE, spot 22,900, premium ₹150</div>
+<p style="margin:0;color:#94A3B8;">Intrinsic = 22,900 − 22,800 = <strong style="color:#16A34A;" data-count="100">100</strong>. Premium = 150. Time value = 150 − 100 = <strong style="color:#E2E8F0;" data-count="50">50</strong>.</p>
+<p style="margin:10px 0 0 0;color:#94A3B8;">Now hold till expiry. Spot stays at 22,900. Final ticket value = intrinsic only = 100. The 50 of time value melts to <strong data-count="0">0</strong>. If you paid 150 and got back 100, you lost <strong style="color:#DC2626;">50 per share &times; 75 = ₹3,750</strong> even though you were right about direction. This melting is called <strong>time decay</strong>.</p>
+</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">7. Breakeven: the line between win and loss</h2>
+<p style="margin:0 0 10px 0;">Breakeven = the spot price where profit is exactly zero. One step past it, you win.</p>
+<div style="display:grid;gap:10px;margin-bottom:12px;">
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Call breakeven = strike + premium.</strong> <span style="color:#94A3B8;">Example: 22850CE at ₹90 → 22,850 + 90 = </span><strong data-count="22940">22,940</strong><span style="color:#94A3B8;">. Nifty must cross 22,940 for profit.</span></div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Put breakeven = strike − premium.</strong> <span style="color:#94A3B8;">Example: 22850PE at ₹90 → 22,850 − 90 = </span><strong data-count="22760">22,760</strong><span style="color:#94A3B8;">. Nifty must fall below 22,760 for profit.</span></div>
+</div>
+<p style="color:#94A3B8;margin:0;">Between strike and breakeven you get <em>some money back</em> but still a loss. Example: call with breakeven 22,940, Nifty expires at 22,900. Ticket pays 50 intrinsic. You paid 90. Loss = 40 per share &times; 75 = <strong style="color:#DC2626;">₹3,000</strong>. Small comfort. Still red.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">8. Payoff at expiry: the hockey sticks</h2>
+<p style="margin:0 0 12px 0;color:#94A3B8;">Flat while you lose premium. Sloping up once you cross breakeven. Loss is capped. Profit is open.</p>
+<svg viewBox="0 0 640 260" width="100%" role="img" aria-label="Long call payoff diagram" style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;margin-bottom:12px;">
+<text x="20" y="24" fill="#E2E8F0" font-size="14" font-weight="700">Long Call: buy 22850CE at ₹90</text>
+<line x1="60" y1="20" x2="60" y2="220" stroke="#1E3A5F" stroke-width="2" />
+<line x1="40" y1="200" x2="610" y2="200" stroke="#1E3A5F" stroke-width="2" />
+<text x="8" y="120" fill="#94A3B8" font-size="11">profit</text><text x="8" y="216" fill="#94A3B8" font-size="11">loss</text>
+<text x="520" y="236" fill="#94A3B8" font-size="11">Nifty at expiry →</text>
+<polyline points="60,160 330,160 600,40" fill="none" stroke="#16A34A" stroke-width="3" />
+<circle cx="330" cy="160" r="6" fill="#E2E8F0" /><text x="300" y="148" fill="#E2E8F0" font-size="11" font-weight="700">strike 22850</text>
+<circle cx="392" cy="132" r="6" fill="#E2E8F0" /><text x="400" y="124" fill="#E2E8F0" font-size="11" font-weight="700">breakeven 22940</text>
+<line x1="392" y1="132" x2="392" y2="200" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 3" />
+<text x="70" y="150" fill="#DC2626" font-size="11">max loss −₹6,750 flat</text>
+<text x="470" y="60" fill="#16A34A" font-size="11">profit grows →</text>
+</svg>
+<svg viewBox="0 0 640 260" width="100%" role="img" aria-label="Long put payoff diagram" style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;">
+<text x="20" y="24" fill="#E2E8F0" font-size="14" font-weight="700">Long Put: buy 22850PE at ₹90</text>
+<line x1="60" y1="20" x2="60" y2="220" stroke="#1E3A5F" stroke-width="2" />
+<line x1="40" y1="120" x2="610" y2="120" stroke="#1E3A5F" stroke-width="2" />
+<text x="8" y="60" fill="#94A3B8" font-size="11">profit</text><text x="8" y="180" fill="#94A3B8" font-size="11">loss</text>
+<text x="520" y="236" fill="#94A3B8" font-size="11">Nifty at expiry →</text>
+<polyline points="60,40 268,120 600,120" fill="none" stroke="#16A34A" stroke-width="3" />
+<circle cx="330" cy="120" r="6" fill="#E2E8F0" /><text x="300" y="108" fill="#E2E8F0" font-size="11" font-weight="700">strike 22850</text>
+<circle cx="262" cy="120" r="6" fill="#E2E8F0" /><text x="170" y="108" fill="#E2E8F0" font-size="11" font-weight="700">breakeven 22760</text>
+<line x1="262" y1="120" x2="262" y2="200" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 3" />
+<text x="420" y="110" fill="#DC2626" font-size="11">max loss −₹6,750 flat</text>
+<text x="70" y="60" fill="#16A34A" font-size="11">← profit grows</text>
+</svg>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">9. Why buyers can never lose more than premium</h2>
+<p style="margin:0 0 10px 0;">You bought a <strong>right</strong>, not a duty. Rights can be ignored. Duties cannot.</p>
+<ul style="margin:0;padding-left:20px;color:#94A3B8;">
+<li>Worst day ever? Ticket expires worthless. You lose the <strong style="color:#E2E8F0;">₹6,750</strong> you paid. Nobody bills you extra.</li>
+<li>Compare with buying Nifty futures: losses keep growing as the market falls. No cap. That is why beginners start with <strong style="color:#E2E8F0;">buying options</strong>, never selling them.</li>
+<li>Sellers collect your premium. But their loss is <strong>uncapped</strong>. That chapter comes much later. Do not sell options yet.</li>
+</ul>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-top:12px;">Max profit for a call buyer = <strong style="color:#16A34A;">unlimited</strong> (market can rise forever). Max loss = <strong style="color:#DC2626;" data-count="6750">₹6,750</strong> (premium &times; lot). Same deal mirrored for put buyers.</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:0;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">10. Self-quiz: 5 questions</h2>
+<p style="color:#94A3B8;margin:0 0 14px 0;">Try first. Then open the answer.</p>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;">Q1. Nifty at 22,800. You buy 22850CE at ₹90. Nifty expires at 23,000. Profit or loss per lot?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">Profit. 23,000 − 22,850 = 150 intrinsic. Minus 90 premium = +60 per share. 60 &times; 75 = <strong style="color:#16A34A;">+₹4,500</strong>.</p></details>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;">Q2. Same ticket (22850CE at ₹90). Nifty expires at 22,700. What do you lose?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">Full premium. Ticket is worthless (22,700 &lt; 22,850). Loss = 90 &times; 75 = <strong style="color:#DC2626;">−₹6,750</strong>. That is the max.</p></details>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;">Q3. Spot 22,800. Is the 22900CE ITM, ATM, or OTM? What about the 22900PE?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">22900CE: strike above spot → <strong>OTM</strong>. 22900PE: strike above spot → <strong>ITM</strong>. Same strike, opposite answer for calls vs puts.</p></details>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;">Q4. 22800CE, spot 22,900, premium ₹150. What is intrinsic value? What is time value?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">Intrinsic = 22,900 − 22,800 = <strong>100</strong>. Time value = 150 − 100 = <strong>50</strong>. At expiry, time value becomes 0.</p></details>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><summary style="cursor:pointer;font-weight:700;">Q5. You buy 22800PE at ₹120. What is your breakeven? What is your max loss per lot?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">Put breakeven = strike − premium = 22,800 − 120 = <strong>22,680</strong>. Max loss = 120 &times; 75 = <strong>₹9,000</strong>.</p></details>
+</div>
+
+</div>
+</section>
+</section>
+<section id="ch2" class="chap"><div class="chaphead">2 · The Greeks</div>
+<section class="reveal" style="background:#0B1220;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:28px;line-height:1.7;max-width:860px;margin:0 auto;border-radius:12px;">
+  <p style="color:#94A3B8;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px 0;">Beginner Options Course &bull; Chapter 2</p>
+  <h1 style="font-size:30px;line-height:1.25;margin:0 0 10px 0;color:#E2E8F0;">The Greeks &mdash; the five dials that move your premium</h1>
+  <p style="color:#94A3B8;font-size:16px;margin:0 0 16px 0;">Option price looks random. It is not. Five dials move it. Learn the dials and you stop guessing.</p>
+  <div style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:16px;margin:0 0 16px 0;">
+    <p style="margin:0 0 8px 0;font-size:15px;"><span style="font-size:20px;">&#127911;</span> <strong>Think of an option like a music mixer.</strong></p>
+    <p style="margin:0;color:#94A3B8;font-size:14px;">There are five volume knobs. They are called <strong style="color:#E2E8F0;">Delta, Gamma, Theta, Vega, Rho</strong>. Together they are called &ldquo;the Greeks&rdquo; because they use Greek letters. You turn one knob, the price changes. On expiry day, all five knobs move fast at the same time. This chapter shows each knob with real Nifty numbers from <strong style="color:#E2E8F0;">6 Oct 2026</strong>, an expiry day.</p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 4px 0;">
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">&#916; Delta = direction</span>
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">&#915; Gamma = speed</span>
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">&#920; Theta = rent</span>
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">Vega = fear</span>
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">Rho = ignore for now</span>
+  </div>
+</section>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 1 &bull; &#916; Delta</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Delta: how much of Nifty your option copies</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Delta tells you how many rupees your option gains when Nifty moves 1 point. That is all it is.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">If delta is <strong>0.50</strong>, and Nifty moves up 10 points, your call gains about <strong>&#8377;5</strong>. If Nifty falls 10 points, your call loses about &#8377;5. Simple.</p>
+  <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;color:#94A3B8;">Think in shares. This helps a lot:</p>
+    <ul style="margin:0;padding-left:20px;font-size:14px;color:#E2E8F0;">
+      <li>Delta <strong>1.00</strong> = behaves like 100 Nifty shares.</li>
+      <li>Delta <strong>0.50</strong> = behaves like 50 Nifty shares.</li>
+      <li>Delta <strong>0.10</strong> = behaves like 10 Nifty shares. Small copy.</li>
+    </ul>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;">A call has positive delta (0 to +1). It likes Nifty going up. A put has negative delta (0 to &minus;1). It likes Nifty going down.</p>
+  </div>
+  <p style="margin:0 0 8px 0;font-size:15px;"><strong>The math intuition (no fear):</strong> Delta is the slope of the price line. Steep slope = big delta. Flat slope = small delta. Near the current Nifty price (ATM), the slope is about half. So delta is about 0.5. Far away strikes are flat, so delta is near 0 or near 1.</p>
+  <svg viewBox="0 0 520 220" role="img" aria-label="Delta curve from 0 to 1 across strikes" style="width:100%;height:auto;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;margin:0 0 12px 0;">
+    <text x="16" y="24" fill="#94A3B8" font-size="12">Delta curve: 0 &#8594; 1 across strikes (call option)</text>
+    <line x1="50" y1="20" x2="50" y2="190" stroke="#1E3A5F" stroke-width="1"/>
+    <line x1="50" y1="190" x2="500" y2="190" stroke="#1E3A5F" stroke-width="1"/>
+    <text x="8" y="60" fill="#94A3B8" font-size="11">1.0</text>
+    <text x="8" y="125" fill="#94A3B8" font-size="11">0.5</text>
+    <text x="8" y="185" fill="#94A3B8" font-size="11">0.0</text>
+    <line x1="50" y1="55" x2="500" y2="55" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="50" y1="122" x2="500" y2="122" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="4 4"/>
+    <path d="M 55 182 C 150 180, 190 170, 235 140 S 320 70, 495 58" fill="none" stroke="#16A34A" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="275" cy="122" r="6" fill="#2563EB" stroke="#E2E8F0" stroke-width="2"/>
+    <text x="285" y="115" fill="#E2E8F0" font-size="12">ATM &#8776; 0.50</text>
+    <text x="60" y="206" fill="#94A3B8" font-size="11">Far OTM (delta ~0.05)</text>
+    <text x="360" y="206" fill="#94A3B8" font-size="11">Deep ITM (delta ~0.95)</text>
+  </svg>
+  <div style="background:#0B1220;border-left:4px solid #16A34A;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>&#9989; Real example &mdash; Nifty expiry day, 6 Oct 2026</strong></p>
+    <p style="margin:0;font-size:14px;color:#E2E8F0;">Nifty spot rose <strong><span data-count="83">+83</span> points</strong> in a morning push. The <strong>22650CE</strong> call gained about <strong>&#8377;<span data-count="32">32</span></strong>. Do the math: 32 &divide; 83 = <strong>0.39 per point</strong>. That 0.39 <em>is</em> the delta. It behaved like 39 Nifty shares. Not 100. Not 5. About 39.</p>
+  </div>
+  <p style="margin:0 0 6px 0;font-size:15px;"><strong>What it means for your trade:</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;color:#E2E8F0;">
+    <li>Want fast moves? Pick delta near <strong>0.50</strong> (ATM). It copies spot best.</li>
+    <li>Want cheap lottery ticket? Far OTM delta <strong>0.10</strong> is cheap but barely moves. Spot must run far.</li>
+    <li>Want safe and slow? Deep ITM delta <strong>0.90</strong> moves almost 1-to-1 with Nifty but costs a lot.</li>
+    <li>Check delta before you buy. If delta is 0.10, ask: &ldquo;Can Nifty really run that far today?&rdquo; If no, skip.</li>
+  </ul>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 2 &bull; &#915; Gamma</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Gamma: the speedometer of delta</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Gamma tells you how fast delta itself changes. Delta is speed. Gamma is acceleration.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">Low gamma: delta stays calm. High gamma: delta jumps. A delta of 0.30 can become 0.70 in seconds. Then your option suddenly moves much faster.</p>
+  <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>Buyer view vs seller view:</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;"><span style="color:#16A34A;">&#9679;</span> <strong>Long gamma (buyer loves it):</strong> You own the option. Big jumps help you. If Nifty jumps your way, your delta grows and gains speed. If it jumps against you, your delta shrinks and losses slow down. Big moves = good.</p>
+    <p style="margin:0;font-size:14px;"><span style="color:#DC2626;">&#9679;</span> <strong>Short gamma (seller fears it):</strong> You sold the option. Big jumps hurt you. Your loss speeds up exactly when you are wrong. This is why sellers fear expiry afternoon.</p>
+  </div>
+  <div style="background:#0B1220;border-left:4px solid #DC2626;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>&#9888; Real example &mdash; the 15:20 whipsaw, 6 Oct 2026</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;">At about <strong>15:20</strong>, near the <strong>22800</strong> strike, both the call and the put swung <strong><span data-count="20">20</span>% to <span data-count="100">100</span>% per tick for about <span data-count="15">15</span> seconds</strong> while spot looked almost frozen. Same Nifty. Prices jumping wildly.</p>
+    <p style="margin:0;font-size:14px;color:#94A3B8;">That is <strong style="color:#E2E8F0;">gamma explosion near ATM on expiry</strong>. Close to the strike + close to expiry = gamma is highest. Each tiny spot tick flips delta hard. Option prices whip up and down. Buyers can double in seconds. Sellers can blow up in seconds. If you see both sides pumping together, that is gamma, not direction. Step back.</p>
+  </div>
+  <p style="margin:0 0 6px 0;font-size:15px;"><strong>What it means for your trade:</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;">
+    <li>Morning gamma is calm. Afternoon expiry gamma is wild. Same strike, different animal.</li>
+    <li>Never hold a short ATM option into the last 30 minutes unless you know gamma risk. Losses accelerate.</li>
+    <li>As a buyer, gamma is your friend only if you get a real move. Sideways chop + high gamma = you get whipped both ways.</li>
+    <li>Rule of thumb: if prices jump but Nifty barely moves, say &ldquo;gamma&rdquo; out loud and reduce size.</li>
+  </ul>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 3 &bull; &#920; Theta</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Theta: the daily rent you pay (or collect)</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Theta is rent. Every minute you hold an option, a little value melts away. Even if Nifty does not move, your option gets cheaper.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">Buyers <strong>pay</strong> rent. Sellers <strong>collect</strong> rent. That is the whole game of expiry day.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>The math intuition:</strong> An option is &ldquo;time + hope&rdquo;. Less time left = less hope = lower price. The melt is slow at first, then very fast near expiry. The last day melts fastest. The last hour melts insanely fast.</p>
+  <svg viewBox="0 0 520 220" role="img" aria-label="Theta decay curve steepening into expiry" style="width:100%;height:auto;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;margin:0 0 12px 0;">
+    <text x="16" y="24" fill="#94A3B8" font-size="12">Theta decay: slow start, cliff into expiry</text>
+    <line x1="50" y1="20" x2="50" y2="190" stroke="#1E3A5F" stroke-width="1"/>
+    <line x1="50" y1="190" x2="500" y2="190" stroke="#1E3A5F" stroke-width="1"/>
+    <text x="8" y="60" fill="#94A3B8" font-size="11">High</text>
+    <text x="8" y="185" fill="#94A3B8" font-size="11">Zero</text>
+    <path d="M 55 55 C 200 60, 300 75, 370 110 S 450 175, 495 186" fill="none" stroke="#DC2626" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="370" cy="110" r="5" fill="#DC2626" stroke="#E2E8F0" stroke-width="2"/>
+    <text x="300" y="95" fill="#E2E8F0" font-size="12">Morning bleeds fastest</text>
+    <text x="60" y="206" fill="#94A3B8" font-size="11">7 days to expiry</text>
+    <text x="380" y="206" fill="#94A3B8" font-size="11">Expiry day &#8594;</text>
+  </svg>
+  <div style="background:#0B1220;border-left:4px solid #DC2626;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>&#9989; Real example &mdash; pinned 22700 straddle, 6 Oct 2026</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;">A straddle = call + put at the same strike. The 22700 straddle opened at <strong>&#8377;<span data-count="146">146.50</span></strong> and died at <strong>&#8377;<span data-count="48">48.90</span></strong> the same day. Loss = <strong>&#8377;<span data-count="97">97.60</span></strong>. Fall = <strong><span data-count="66">66.6</span>% in one day</strong>. Nifty stayed pinned near 22700, so neither side paid off. Time rent ate both.</p>
+    <p style="margin:0;font-size:14px;color:#94A3B8;">Morning bled fastest because hope was highest at open. By afternoon there was nothing left to melt. This is normal on pin days.</p>
+  </div>
+  <p style="margin:0 0 6px 0;font-size:15px;"><strong>What it means for your trade:</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;">
+    <li><strong>Buyer rule:</strong> you pay rent every minute. You need a fast move, now. &ldquo;It will move later&rdquo; loses money.</li>
+    <li><strong>Seller rule:</strong> you collect rent every minute. Sideways days are paydays. Big trend days are danger.</li>
+    <li>Never buy a straddle just because &ldquo;it looks cheap&rdquo; at &#8377;146. On a pin day it can lose two-thirds by close.</li>
+    <li>On expiry day, enter late only with small size. There is little time left to be right.</li>
+  </ul>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 4 &bull; Vega</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Vega: the fear gauge (IV crush hurts)</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Vega tells you how much your option price changes when fear changes. Fear has a number. It is called <strong>IV (implied volatility)</strong>.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">High fear = high IV = options cost more. Low fear = low IV = options cost less. Same Nifty, different price, just because of fear.</p>
+  <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>HV vs IV &mdash; do not mix them:</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;color:#94A3B8;">HV (historical volatility) = how much Nifty <em>actually</em> moved in the past. Fact. IV (implied volatility) = how much fear the market <em>prices in</em> for the future. Opinion. When IV is much higher than HV, you are paying extra for fear.</p>
+    <p style="margin:0;font-size:14px;">Vega math in one line: <strong>+1 point of IV &asymp; +Vega rupees</strong> in your premium. If vega is 8 and IV falls 5 points, your option loses about &#8377;40 even if Nifty stays still.</p>
+  </div>
+  <div style="background:#0B1220;border-left:4px solid #DC2626;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>&#9888; Real example &mdash; RBI week panic pricing</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;">Before the RBI event, fear was high. IV/HV hit <strong><span data-count="2">2.7</span>&times;</strong>. That means buyers paid almost triple the normal fear price. After the event passed, fear crashed to about <strong><span data-count="1">1.1</span>&times;</strong>. Normal again.</p>
+    <p style="margin:0;font-size:14px;color:#94A3B8;">Buyers who bought pre-event paid double and lost money <em>even when direction was right</em>. Example shape: a straddle priced at <strong>&#8377;<span data-count="194">194</span></strong> on fear fell to <strong>&#8377;<span data-count="172">172</span></strong> just from fear leaving the room. That &#8377;22 vanished with zero Nifty move. This is called <strong style="color:#E2E8F0;">IV crush</strong>.</p>
+  </div>
+  <p style="margin:0 0 6px 0;font-size:15px;"><strong>What it means for your trade:</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;">
+    <li>Never buy options right before a big event (RBI, budget, election) unless you expect a HUGE move. You pay double fear price.</li>
+    <li>After the event, IV crush hits. Direction right + fear gone = still a loss. This surprises every beginner once.</li>
+    <li>Sellers love pre-event fear. High IV = rich premium to collect. But one big surprise move can still hurt. Size small.</li>
+    <li>Quick check: if IV/HV is above 2, ask &ldquo;am I paying for panic?&rdquo; If yes, wait or sell instead of buying.</li>
+  </ul>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 5 &bull; &#961; Rho</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Rho: the interest-rate dial (ignore it for now)</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Rho tells you how much option price changes when interest rates change.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">Honest truth: <strong>as a beginner, ignore this dial.</strong> Rates change slowly. Your expiry trade lasts hours. Rho moves pennies while delta, gamma, theta, and vega move tens of rupees.</p>
+  <p style="margin:0;font-size:14px;color:#94A3B8;">Come back to rho when you hold long-term options for months (LEAPS) or manage crores. For Nifty weekly expiry, rho is noise. Focus your brain on the other four dials.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Put it together</p>
+  <h2 style="margin:0 0 10px 0;font-size:24px;">Greeks dashboard &mdash; one table to remember</h2>
+  <p style="margin:0 0 12px 0;font-size:14px;color:#94A3B8;">Read a row. Ask: &ldquo;Which dial is hurting or helping me right now?&rdquo;</p>
+  <div style="overflow-x:auto;border:1px solid #1E3A5F;border-radius:8px;">
+    <table style="width:100%;border-collapse:collapse;font-size:14px;min-width:560px;">
+      <thead>
+        <tr style="background:#0B1220;">
+          <th style="text-align:left;padding:10px 12px;color:#94A3B8;border-bottom:1px solid #1E3A5F;">Greek</th>
+          <th style="text-align:left;padding:10px 12px;color:#94A3B8;border-bottom:1px solid #1E3A5F;">What it tells you</th>
+          <th style="text-align:left;padding:10px 12px;color:#94A3B8;border-bottom:1px solid #1E3A5F;">Good for buyer when</th>
+          <th style="text-align:left;padding:10px 12px;color:#94A3B8;border-bottom:1px solid #1E3A5F;">Danger sign</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;"><strong>&#916; Delta</strong></td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#94A3B8;">How much premium moves per 1 Nifty point</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#16A34A;">Nifty runs your way fast</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#DC2626;">Delta near 0.10: barely moves</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;"><strong>&#915; Gamma</strong></td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#94A3B8;">How fast delta itself jumps</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#16A34A;">Big breakout, gains speed up</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#DC2626;">Expiry ATM chop: both sides whip</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;"><strong>&#920; Theta</strong></td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#94A3B8;">Rent melting every minute</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#16A34A;">Quick intraday spike, exit fast</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#DC2626;">Pinned day: straddle &minus;66% bleeds</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;"><strong>Vega</strong></td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#94A3B8;">How fear (IV) lifts or crushes price</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#16A34A;">Fear rising + you already own it</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#DC2626;">Pre-event 2.7&times; fear, then IV crush</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;"><strong>&#961; Rho</strong></td>
+          <td style="padding:10px 12px;color:#94A3B8;">Rate effect (tiny for weeklies)</td>
+          <td style="padding:10px 12px;color:#16A34A;">Long-term holds only</td>
+          <td style="padding:10px 12px;color:#94A3B8;">Ignore as a beginner</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin:12px 0 0 0;font-size:14px;color:#94A3B8;">One-line memory trick: <strong style="color:#E2E8F0;">&ldquo;Direction, Speed, Rent, Fear, Forget-it.&rdquo;</strong> Delta, Gamma, Theta, Vega, Rho.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Check yourself</p>
+  <h2 style="margin:0 0 10px 0;font-size:24px;">Self-quiz &mdash; 5 questions</h2>
+  <p style="margin:0 0 12px 0;font-size:14px;color:#94A3B8;">Try each one. Then open the answer. No shame in re-reading.</p>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q1.</strong> Nifty rises 50 points. Your call delta is 0.40. About how much does the call gain?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;">About <strong style="color:#E2E8F0;">&#8377;20</strong>. Math: 0.40 &times; 50 = 20. Delta is rupees-per-point. Small delta, small gain.</p>
+  </details>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q2.</strong> Both 22800 call and put jump 50% in seconds but Nifty barely moves. Which Greek is this?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;"><strong style="color:#E2E8F0;">Gamma.</strong> Near ATM on expiry, tiny spot ticks flip delta hard. Both sides whip together. It is not direction. It is speed. Reduce size or step away.</p>
+  </details>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q3.</strong> You buy the 22700 straddle at &#8377;146.50 and Nifty stays pinned. What happens by close, and why?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;"><strong style="color:#E2E8F0;">Theta rent eats it.</strong> On 6 Oct 2026 this exact straddle fell to &#8377;48.90 (&minus;66.6%). No move = no delta gain, but rent melts every minute. Buyers need movement, not patience.</p>
+  </details>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q4.</strong> IV/HV is 2.7&times; before RBI. You buy a call, Nifty goes your way, yet you lose. What happened?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;"><strong style="color:#E2E8F0;">IV crush (vega).</strong> You paid panic price. After the event, fear crashed to ~1.1&times;. The fear premium (like &#8377;194 &rarr; &#8377;172) vanished and ate your direction profit. Never pay double fear unless you expect a monster move.</p>
+  </details>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q5.</strong> Interest rates rise 0.25%. Should you change your Nifty weekly expiry trade because of rho?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;"><strong style="color:#E2E8F0;">No.</strong> That is rho, and it barely moves weekly options. Your day is decided by direction (delta), speed (gamma), rent (theta), and fear (vega). Ignore rho for now.</p>
+  </details>
+  <p style="margin:12px 0 0 0;font-size:14px;color:#94A3B8;">Next chapter: time decay in action &mdash; how to survive expiry day as a buyer. You now know the five dials. Good. Keep this table open while you trade.</p>
+</div>
+
+</section>
+<section id="ch3" class="chap"><div class="chaphead">3 · Spot Is the Engine</div>
+<section style="background:#0B1220;color:#E2E8F0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding:28px 20px;line-height:1.7;font-size:15.5px;max-width:900px;margin:0 auto;">
+
+  <!-- HERO -->
+  <div class="reveal" style="background:linear-gradient(135deg,#111C33 0%,#0F2540 100%);border:1px solid #1E3A5F;border-radius:14px;padding:28px 24px;margin-bottom:20px;">
+    <div style="display:inline-block;background:#1E3A5F;color:#93C5FD;font-size:12px;font-weight:700;letter-spacing:1.5px;padding:4px 12px;border-radius:20px;margin-bottom:12px;">CHAPTER 3 &bull; BEGINNER OPTIONS COURSE</div>
+    <h1 style="margin:8px 0 10px;font-size:30px;line-height:1.25;color:#F8FAFC;">Spot is the engine &mdash; how Nifty&rsquo;s move becomes your profit</h1>
+    <p style="color:#94A3B8;margin:0;font-size:16px;">Options do not move on their own. <strong style="color:#E2E8F0;">Spot moves first. Premium follows.</strong> Today you learn the engine room: delta, strike choice, pinning, settlement traps, and gap rules &mdash; with real expiry-day numbers from Nifty.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:18px;">
+      <div style="flex:1;min-width:140px;background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:12px;text-align:center;">
+        <div style="font-size:26px;font-weight:800;color:#16A34A;" data-count="282">+282%</div>
+        <div style="font-size:12px;color:#94A3B8;">22700CE expiry-day run<br>₹20 &rarr; ₹76</div>
+      </div>
+      <div style="flex:1;min-width:140px;background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:12px;text-align:center;">
+        <div style="font-size:26px;font-weight:800;color:#F59E0B;" data-count="58">+58 pts</div>
+        <div style="font-size:12px;color:#94A3B8;">Close vs settlement gap<br>22717.7 &rarr; 22776.1</div>
+      </div>
+      <div style="flex:1;min-width:140px;background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:12px;text-align:center;">
+        <div style="font-size:26px;font-weight:800;color:#DC2626;" data-count="162">−162 pts</div>
+        <div style="font-size:12px;color:#94A3B8;">Gap-day flush<br>22732 open &rarr; 22570 low</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KEY IDEA BOX -->
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-left:4px solid #16A34A;border-radius:10px;padding:16px 18px;margin-bottom:20px;">
+    <strong style="color:#F8FAFC;">One-line summary of this chapter:</strong>
+    <span style="color:#CBD5E1;">Spot is the car. Your option is the trailer. The trailer cannot go anywhere the car does not go. Pick the right trailer (strike), hook it at the right time (entry), and unhook before the parking lot closes (15:20 exit).</span>
+  </div>
+
+  <!-- SECTION 1 -->
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:22px;margin-bottom:20px;">
+    <div style="color:#60A5FA;font-size:12px;font-weight:700;letter-spacing:1.2px;margin-bottom:6px;">SECTION 1 &bull; THE ENGINE</div>
+    <h2 style="margin:0 0 10px;font-size:22px;color:#F8FAFC;">How premium follows spot, tick by tick</h2>
+    <p style="color:#CBD5E1;margin:0 0 12px;">New traders think premium is fixed till expiry. It is not. <strong style="color:#E2E8F0;">Premium breathes with every spot tick.</strong> Nifty moves 5 points, your call option moves a few paise or rupees in the same second. That link has a name: <strong style="color:#E2E8F0;">delta</strong>.</p>
+    <p style="color:#CBD5E1;margin:0 0 12px;">Think of delta as a gear ratio between spot and premium:</p>
+    <ul style="color:#CBD5E1;margin:0 0 12px;padding-left:20px;">
+      <li style="margin-bottom:8px;"><strong style="color:#E2E8F0;">Delta 1.0 means 1:1.</strong> Deep in-the-money call. Spot +10 &rarr; premium +10. Like first gear &mdash; heavy but strong.</li>
+      <li style="margin-bottom:8px;"><strong style="color:#E2E8F0;">Delta 0.5 means half speed.</strong> At-the-money call. Spot +10 &rarr; premium +5. This is where most expiry-day action lives.</li>
+      <li style="margin-bottom:8px;"><strong style="color:#E2E8F0;">Delta 0.1 means crawl.</strong> Far out-of-the-money lottery ticket. Spot +10 &rarr; premium +1. Cheap ticket, tiny engine &mdash; until spot sprints.</li>
+    </ul>
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin:14px 0;">
+      <div style="font-weight:700;color:#F8FAFC;margin-bottom:8px;">📼 Live-tape example (intraday, not theory)</div>
+      <p style="color:#94A3B8;margin:0;font-size:14px;">Morning: Nifty at <strong style="color:#E2E8F0;">22680</strong>. The 22700CE (just above spot) trades at <strong style="color:#E2E8F0;">₹20</strong>. Nifty climbs 40 points to 22720. The same 22700CE jumps to about <strong style="color:#16A34A;">₹38–42</strong>. Nifty adds another 50 points. The call doubles again toward <strong style="color:#16A34A;">₹76</strong>. Nobody "announced" a new price. Spot dragged premium up, tick by tick, through delta.</p>
+    </div>
+    <p style="color:#CBD5E1;margin:0 0 12px;">Three rules fall out of this:</p>
+    <ol style="color:#CBD5E1;margin:0;padding-left:20px;">
+      <li style="margin-bottom:8px;"><strong style="color:#E2E8F0;">Direction first, option second.</strong> If you cannot say where spot goes next, do not buy the option. The option adds nothing except leverage to your spot view.</li>
+      <li style="margin-bottom:8px;"><strong style="color:#E2E8F0;">Delta changes as spot moves.</strong> Your lazy 0.1-delta lottery ticket becomes a 0.5-delta runner once spot reaches its strike. Winners accelerate. That is why <span style="color:#16A34A;font-weight:700;">+282%</span> days happen &mdash; delta grows while price grows.</li>
+      <li style="margin-bottom:0;"><strong style="color:#E2E8F0;">Time decay pulls the other way.</strong> Every minute, a little premium melts (theta). On expiry day, delta usually wins big moves, theta wins sideways days. Trend day = delta&rsquo;s day. Flat day = theta eats you.</li>
+    </ol>
+  </div>
+
+  <!-- SECTION 2 -->
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:22px;margin-bottom:20px;">
+    <div style="color:#60A5FA;font-size:12px;font-weight:700;letter-spacing:1.2px;margin-bottom:6px;">SECTION 2 &bull; STRIKE SELECTION MASTERCLASS</div>
+    <h2 style="margin:0 0 10px;font-size:22px;color:#F8FAFC;">ATM vs 2-strikes-OTM vs lottery: % lies, ₹ pays rent</h2>
+    <p style="color:#CBD5E1;margin:0 0 12px;">Same Nifty move. Three different strikes. Three very different wallets. Study this real expiry-day table. It is the most important table in this course.</p>
+    <div style="overflow-x:auto;margin:14px 0;border:1px solid #1E3A5F;border-radius:10px;">
+      <table style="width:100%;border-collapse:collapse;font-size:13.5px;min-width:560px;">
+        <thead>
+          <tr style="background:#0F2540;color:#93C5FD;text-align:left;">
+            <th style="padding:10px 12px;border-bottom:1px solid #1E3A5F;">Strike (CE)</th>
+            <th style="padding:10px 12px;border-bottom:1px solid #1E3A5F;text-align:right;">Open ₹</th>
+            <th style="padding:10px 12px;border-bottom:1px solid #1E3A5F;text-align:right;">Close ₹</th>
+            <th style="padding:10px 12px;border-bottom:1px solid #1E3A5F;text-align:right;">Day %</th>
+            <th style="padding:10px 12px;border-bottom:1px solid #1E3A5F;text-align:right;">MFE %*</th>
+            <th style="padding:10px 12px;border-bottom:1px solid #1E3A5F;text-align:right;">Best ₹ / lot</th>
+          </tr>
+        </thead>
+        <tbody style="color:#E2E8F0;">
+          <tr style="background:#13253F;">
+            <td style="padding:10px 12px;font-weight:700;">22700CE <span style="font-size:11px;background:#16A34A;color:#fff;padding:2px 8px;border-radius:12px;margin-left:6px;">ATM HERO</span></td>
+            <td style="padding:10px 12px;text-align:right;">20.0</td>
+            <td style="padding:10px 12px;text-align:right;">76.0</td>
+            <td style="padding:10px 12px;text-align:right;color:#16A34A;font-weight:700;" data-count="282">+282%</td>
+            <td style="padding:10px 12px;text-align:right;color:#16A34A;" data-count="340">~+340%</td>
+            <td style="padding:10px 12px;text-align:right;font-weight:700;">₹3,640</td>
+          </tr>
+          <tr>
+            <td style="padding:10px 12px;font-weight:700;">22750CE <span style="font-size:11px;background:#7C3AED;color:#fff;padding:2px 8px;border-radius:12px;margin-left:6px;">2-STRIKES OTM</span></td>
+            <td style="padding:10px 12px;text-align:right;">8.5</td>
+            <td style="padding:10px 12px;text-align:right;">34.6</td>
+            <td style="padding:10px 12px;text-align:right;color:#16A34A;font-weight:700;" data-count="308">+308%</td>
+            <td style="padding:10px 12px;text-align:right;color:#16A34A;" data-count="360">~+360%</td>
+            <td style="padding:10px 12px;text-align:right;font-weight:700;">₹1,538</td>
+          </tr>
+          <tr style="background:#13253F;">
+            <td style="padding:10px 12px;font-weight:700;">22450CE <span style="font-size:11px;background:#0EA5E9;color:#fff;padding:2px 8px;border-radius:12px;margin-left:6px;">DEEP ITM</span></td>
+            <td style="padding:10px 12px;text-align:right;">185.0</td>
+            <td style="padding:10px 12px;text-align:right;">410.0</td>
+            <td style="padding:10px 12px;text-align:right;color:#16A34A;font-weight:700;" data-count="122">+122%</td>
+            <td style="padding:10px 12px;text-align:right;color:#16A34A;" data-count="150">~+150%</td>
+            <td style="padding:10px 12px;text-align:right;font-weight:700;color:#16A34A;">₹13,496</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="color:#94A3B8;margin:0 0 12px;font-size:13px;">*MFE = Maximum Favourable Excursion: the best peak price the option touched intraday before any pullback. Day % uses open&rarr;close. Best ₹/lot = (peak − open) &times; lot size (65). Numbers rounded for teaching.</p>
+    <p style="color:#CBD5E1;margin:0 0 12px;">Read it slowly. The <strong style="color:#E2E8F0;">22750CE wins on %</strong> (<span style="color:#16A34A;font-weight:700;">+308%</span> beats +282%). But it puts only <strong style="color:#E2E8F0;">₹1,538 per lot</strong> in your pocket. The "boring" deep-ITM 22450CE shows a smaller <span style="color:#16A34A;font-weight:700;">+122%</span> &mdash; yet banks <strong style="color:#16A34A;">₹13,496 per lot</strong>, nearly 9&times; more money. Why? Because % is measured on a tiny base (₹8.5). A 300% jump on ₹8.5 is still only ₹26.</p>
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin:14px 0;">
+      <div style="font-weight:700;color:#F8FAFC;margin-bottom:8px;">🧠 The lesson: size beats convexity on trend days</div>
+      <ul style="color:#CBD5E1;margin:0;padding-left:20px;font-size:14px;">
+        <li style="margin-bottom:6px;"><strong style="color:#E2E8F0;">Lottery (far OTM):</strong> biggest %, smallest ₹. Needs a miracle sprint. Most expire at zero. Fun to screenshot, painful to live on.</li>
+        <li style="margin-bottom:6px;"><strong style="color:#E2E8F0;">2-strikes OTM:</strong> the sweet spot for small accounts on confirmed trends. Good % <em>and</em> meaningful ₹ (₹1,538/lot here). Still dies fast if spot stalls.</li>
+        <li style="margin-bottom:6px;"><strong style="color:#E2E8F0;">ATM (like 22700CE):</strong> the balanced hero &mdash; <span data-count="282" style="color:#16A34A;font-weight:700;">+282%</span> and ₹3,640/lot. Moves from the first 10 points of spot.</li>
+        <li style="margin-bottom:0;"><strong style="color:#E2E8F0;">Deep ITM (like 22450CE):</strong> lowest %, fattest ₹ (₹13,496/lot). Costs more margin, but behaves almost like futures. Best when you are <em>sure</em> of direction and want size.</li>
+      </ul>
+    </div>
+    <p style="color:#CBD5E1;margin:0;">Beginner rule of thumb: <strong style="color:#E2E8F0;">on expiry day, trade ATM or 1–2 strikes OTM with the trend, never far-OTM lottery tickets against it.</strong> Ask two questions before entry: (1) "If I am right, how many <em>rupees per lot</em> do I make?" &mdash; not what %. (2) "If spot goes nowhere for one hour, how much theta do I lose?" If answer 2 scares you, go closer to ATM or skip.</p>
+  </div>
+
+  <!-- SVG PAYOFF FAN -->
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:22px;margin-bottom:20px;">
+    <div style="color:#60A5FA;font-size:12px;font-weight:700;letter-spacing:1.2px;margin-bottom:6px;">VISUAL &bull; THE PAYOFF FAN</div>
+    <h2 style="margin:0 0 10px;font-size:22px;color:#F8FAFC;">One spot, three hockey sticks</h2>
+    <p style="color:#94A3B8;margin:0 0 14px;font-size:14px;">Each line is a call option&rsquo;s profit at expiry. Flat = worthless below its strike. Rising = ₹1 profit per ₹1 of spot above strike. Notice: deep-ITM starts earning first, ATM later, OTM last &mdash; but OTM rises steepest <em>once</em> it starts.</p>
+    <svg viewBox="0 0 640 340" role="img" aria-label="Spot versus three call strikes payoff fan diagram" style="width:100%;height:auto;background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;">
+      <line x1="60" y1="20" x2="60" y2="290" stroke="#1E3A5F" stroke-width="1.5"/>
+      <line x1="60" y1="290" x2="620" y2="290" stroke="#1E3A5F" stroke-width="1.5"/>
+      <text x="14" y="160" fill="#94A3B8" font-size="12" transform="rotate(-90 14 160)">Profit ₹</text>
+      <text x="330" y="315" fill="#94A3B8" font-size="12" text-anchor="middle">Nifty spot at expiry →</text>
+      <!-- grid -->
+      <line x1="60" y1="230" x2="620" y2="230" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="5 5" opacity="0.7"/>
+      <line x1="60" y1="170" x2="620" y2="170" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="5 5" opacity="0.7"/>
+      <line x1="60" y1="110" x2="620" y2="110" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="5 5" opacity="0.7"/>
+      <!-- spot marker -->
+      <line x1="230" y1="20" x2="230" y2="290" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="230" y="305" fill="#F59E0B" font-size="11" text-anchor="middle">spot 22700</text>
+      <!-- deep ITM 22450: kink early -->
+      <polyline points="60,250 150,250 600,40" fill="none" stroke="#0EA5E9" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="150" cy="250" r="5" fill="#0EA5E9"/>
+      <text x="120" y="268" fill="#0EA5E9" font-size="11">22450 ITM</text>
+      <!-- ATM 22700 -->
+      <polyline points="60,250 230,250 600,70" fill="none" stroke="#16A34A" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="230" cy="250" r="5" fill="#16A34A"/>
+      <text x="238" y="268" fill="#16A34A" font-size="11">22700 ATM</text>
+      <!-- OTM 22750 -->
+      <polyline points="60,250 310,250 600,100" fill="none" stroke="#A78BFA" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="310" cy="250" r="5" fill="#A78BFA"/>
+      <text x="316" y="268" fill="#A78BFA" font-size="11">22750 OTM</text>
+      <!-- annotations -->
+      <text x="470" y="60" fill="#94A3B8" font-size="11">flat = expires zero</text>
+      <text x="470" y="140" fill="#94A3B8" font-size="11">rising = ₹1 per ₹1 spot</text>
+      <rect x="70" y="30" width="220" height="52" rx="8" fill="#111C33" stroke="#1E3A5F"/>
+      <text x="82" y="50" fill="#E2E8F0" font-size="11">Left of kink → premium → 0</text>
+      <text x="82" y="68" fill="#E2E8F0" font-size="11">Right of kink → profit climbs</text>
+    </svg>
+    <p style="color:#94A3B8;margin:12px 0 0;font-size:13.5px;">How to read it: if Nifty expires at 22776 (our settlement print), all three lines are in profit &mdash; but the blue ITM line is highest (most ₹), green ATM next, purple OTM lowest. If Nifty expires at 22600, all three are flat at zero. Strike choice = choosing where your kink sits.</p>
+  </div>
+
+  <!-- SECTION 3 -->
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:22px;margin-bottom:20px;">
+    <div style="color:#60A5FA;font-size:12px;font-weight:700;letter-spacing:1.2px;margin-bottom:6px;">SECTION 3 &bull; PINNING &amp; MAX PAIN</div>
+    <h2 style="margin:0 0 10px;font-size:22px;color:#F8FAFC;">Walls, ceilings, floors: why expiry sticks to a magnet</h2>
+    <p style="color:#CBD5E1;margin:0 0 12px;">On expiry day our <strong style="color:#E2E8F0;">max pain migrated 22700 &rarr; 22750</strong> and Nifty settled at <strong style="color:#E2E8F0;">22776</strong> &mdash; pinned right beside it. That is not luck. It is writers defending walls.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin:14px 0;">
+      <div style="flex:1;min-width:200px;background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px;">
+        <div style="font-weight:700;color:#DC2626;margin-bottom:6px;">🧱 Call wall = ceiling</div>
+        <p style="color:#94A3B8;margin:0;font-size:13.5px;">Huge call open interest at a strike (here <strong style="color:#E2E8F0;">22800</strong>). Call writers lose money if spot crosses above. So they sell futures / spot into every rally near the wall. Price gets pushed down. Ceiling holds.</p>
+      </div>
+      <div style="flex:1;min-width:200px;background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px;">
+        <div style="font-weight:700;color:#16A34A;margin-bottom:6px;">🧱 Put wall = floor</div>
+        <p style="color:#94A3B8;margin:0;font-size:13.5px;">Huge put open interest at a strike (here <strong style="color:#E2E8F0;">22700</strong>). Put writers lose if spot breaks below. So they buy every dip near the wall. Price gets supported. Floor holds.</p>
+      </div>
+    </div>
+    <p style="color:#CBD5E1;margin:0 0 12px;">Proof from our day: the defended <strong style="color:#E2E8F0;">22800 wall unwound only −11.8%</strong> while surrounding strikes collapsed <strong style="color:#DC2626;">−60%</strong>. Writers at 22800 fought all day to keep spot below their strike &mdash; and mostly succeeded. When you see one strike decaying far slower than neighbours, you are looking at the defended wall.</p>
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin:14px 0;">
+      <div style="font-weight:700;color:#F8FAFC;margin-bottom:8px;">☀️ Morning chain reading (5-minute routine)</div>
+      <ol style="color:#CBD5E1;margin:0;padding-left:20px;font-size:14px;">
+        <li style="margin-bottom:6px;">Find the <strong style="color:#E2E8F0;">two fattest call OI strikes above spot</strong> → nearest one is your likely ceiling.</li>
+        <li style="margin-bottom:6px;">Find the <strong style="color:#E2E8F0;">two fattest put OI strikes below spot</strong> → nearest one is your likely floor.</li>
+        <li style="margin-bottom:6px;">Note <strong style="color:#E2E8F0;">max pain</strong> → the magnet price where writers lose least. Expect drift toward it after 13:00.</li>
+        <li style="margin-bottom:0;">Plan: buy support / sell resistance <em>inside</em> the walls; do NOT buy breakouts into a wall unless OI visibly unwinds.</li>
+      </ol>
+    </div>
+    <p style="color:#CBD5E1;margin:0;">Simple sentence to remember: <strong style="color:#E2E8F0;">trade between the walls, never into a wall.</strong> Premiums look cheap just below a call wall for a reason &mdash; the wall usually wins.</p>
+  </div>
+
+  <!-- SECTION 4 -->
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:22px;margin-bottom:20px;">
+    <div style="color:#60A5FA;font-size:12px;font-weight:700;letter-spacing:1.2px;margin-bottom:6px;">SECTION 4 &bull; SETTLEMENT TRAP</div>
+    <h2 style="margin:0 0 10px;font-size:22px;color:#F8FAFC;">Why closing marks lie: 22717.7 vs 22776.1</h2>
+    <p style="color:#CBD5E1;margin:0 0 12px;">Here is a true story from our expiry day. The last <strong style="color:#E2E8F0;">tradeable close printed 22717.7</strong>. Then the official <strong style="color:#E2E8F0;">settlement print came at 22776.1</strong> &mdash; a <strong style="color:#F59E0B;" data-count="58">+58 point</strong> jump in a single final bar that no retail trader could trade.</p>
+    <div style="background:#0B1220;border:1px solid #DC2626;border-radius:10px;padding:14px 16px;margin:14px 0;">
+      <div style="font-weight:700;color:#FCA5A5;margin-bottom:6px;">⚠️ What happened?</div>
+      <p style="color:#CBD5E1;margin:0;font-size:14px;">Settlement is a weighted average of the last 30 minutes, not the last tick. A late spike (or the exchange&rsquo;s averaging math) can print a settlement far from where you could actually exit. Option buyers holding into the close get settled on fantasy prices &mdash; writers adjust, buyers stare at a P&amp;L that never existed on screen.</p>
+    </div>
+    <p style="color:#CBD5E1;margin:0 0 12px;">Two protections, no exceptions:</p>
+    <ul style="color:#CBD5E1;margin:0;padding-left:20px;">
+      <li style="margin-bottom:8px;"><strong style="color:#E2E8F0;">Exit intraday options by 15:20–15:25.</strong> Liquidity thins, spreads widen, and the settlement lottery begins. Your edge was the intraday move &mdash; book it.</li>
+      <li style="margin-bottom:0;"><strong style="color:#E2E8F0;">Never judge a strategy by settlement marks.</strong> Backtests and screenshots that use settlement prices overstate reality by tens of points on volatile expiries. Judge by tradeable closes only.</li>
+    </ul>
+  </div>
+
+  <!-- SECTION 5 -->
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:22px;margin-bottom:20px;">
+    <div style="color:#60A5FA;font-size:12px;font-weight:700;letter-spacing:1.2px;margin-bottom:6px;">SECTION 5 &bull; GAP OPENINGS</div>
+    <h2 style="margin:0 0 10px;font-size:22px;color:#F8FAFC;">Gap rules: re-strike at the open, never yesterday&rsquo;s strikes</h2>
+    <p style="color:#CBD5E1;margin:0 0 12px;">Overnight news reprices Nifty before you wake up. Yesterday&rsquo;s ATM is suddenly deep ITM or far OTM. Traders who refuse to re-strike trade the wrong delta all day.</p>
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin:14px 0;">
+      <div style="font-weight:700;color:#F8FAFC;margin-bottom:8px;">📉 Real example: the 22732 open</div>
+      <p style="color:#94A3B8;margin:0 0 8px;font-size:14px;">Previous support sat at <strong style="color:#E2E8F0;">22762</strong>. Nifty opened at <strong style="color:#E2E8F0;">22732</strong> &mdash; <em>below</em> support. Rule: <strong style="color:#DC2626;">gap below support = no fresh longs; expect a flush.</strong> Nifty flushed to <strong style="color:#DC2626;" data-count="22570">22570</strong> before stabilising. Traders holding yesterday&rsquo;s 22700CE from ₹20 watched it bleed while the new ATM (22650/22700 puts for the down-move) ran.</p>
+    </div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin:14px 0;">
+      <div style="flex:1;min-width:220px;background:#0B1220;border:1px solid #DC2626;border-radius:10px;padding:14px;">
+        <div style="font-weight:700;color:#FCA5A5;margin-bottom:6px;">Gap BELOW support → bearish</div>
+        <p style="color:#94A3B8;margin:0;font-size:13.5px;">Do not buy calls hoping for a snap-back. Wait for the flush, then trade the new ATM puts <em>with</em> momentum &mdash; or sit out the first 15 minutes.</p>
+      </div>
+      <div style="flex:1;min-width:220px;background:#0B1220;border:1px solid #16A34A;border-radius:10px;padding:14px;">
+        <div style="font-weight:700;color:#86EFAC;margin-bottom:6px;">Gap ABOVE resistance → bullish</div>
+        <p style="color:#94A3B8;margin:0;font-size:13.5px;">Do not short "because it is too high". Re-strike upward: new ATM calls are your vehicle. Old puts from yesterday are lottery dust now.</p>
+      </div>
+    </div>
+    <p style="color:#CBD5E1;margin:0;">Morning checklist: <strong style="color:#E2E8F0;">(1)</strong> mark overnight high/low + yesterday support/resistance, <strong style="color:#E2E8F0;">(2)</strong> compare the 9:15 open to those lines, <strong style="color:#E2E8F0;">(3)</strong> pick fresh ATM ±1 strike at the open &mdash; then apply the wall rules from Section 3. Five minutes of homework beats five hours of hoping.</p>
+  </div>
+
+  <!-- TAKEAWAYS -->
+  <div class="reveal" style="background:linear-gradient(135deg,#052E16 0%,#111C33 100%);border:1px solid #16A34A;border-radius:12px;padding:22px;margin-bottom:20px;">
+    <h2 style="margin:0 0 10px;font-size:20px;color:#F8FAFC;">✅ Takeaways to tape on your monitor</h2>
+    <ol style="color:#CBD5E1;margin:0;padding-left:20px;">
+      <li style="margin-bottom:6px;">Spot moves, premium follows via delta. No spot view = no trade.</li>
+      <li style="margin-bottom:6px;">Compare strikes in <strong style="color:#E2E8F0;">₹/lot</strong>, not %. Size beats convexity on trend days (₹13,496 beats ₹1,538).</li>
+      <li style="margin-bottom:6px;">Trade between walls, never into a wall. Max pain is the magnet after lunch.</li>
+      <li style="margin-bottom:6px;">Exit by <strong style="color:#E2E8F0;">15:20–15:25</strong>. Settlement prints (+58 pts here) are not tradeable.</li>
+      <li style="margin-bottom:0;">Gap below support = flush coming; re-strike at the open every single day.</li>
+    </ol>
+  </div>
+
+  <!-- QUIZ -->
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:22px;margin-bottom:8px;">
+    <div style="color:#60A5FA;font-size:12px;font-weight:700;letter-spacing:1.2px;margin-bottom:6px;">CHECK YOURSELF &bull; 5 QUESTIONS</div>
+    <h2 style="margin:0 0 12px;font-size:22px;color:#F8FAFC;">Chapter 3 quiz</h2>
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:12px 16px;margin-bottom:10px;">
+      <summary style="cursor:pointer;font-weight:700;color:#F8FAFC;">Q1. Nifty rises 10 points. Your ATM call has delta 0.5. About how much does premium rise?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;font-size:14px;"><strong style="color:#16A34A;">Answer: ~₹5.</strong> Delta 0.5 × 10 points = 5. Delta is the gear ratio between spot and premium. Deep-ITM (≈1.0) would move ~₹10; far-OTM (≈0.1) only ~₹1.</p>
+    </details>
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:12px 16px;margin-bottom:10px;">
+      <summary style="cursor:pointer;font-weight:700;color:#F8FAFC;">Q2. 22750CE gained +308% but made ₹1,538/lot, while 22450CE gained +122% but made ₹13,496/lot. Which strike earned more money, and why?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;font-size:14px;"><strong style="color:#16A34A;">Answer: 22450CE (deep ITM).</strong> % is measured on the starting price. 300% of tiny ₹8.5 is still only ~₹26. Deep-ITM starts from ₹185 with delta near 1.0, so every spot point becomes almost a full rupee × 65 lot size. Always compare ₹/lot, not %.</p>
+    </details>
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:12px 16px;margin-bottom:10px;">
+      <summary style="cursor:pointer;font-weight:700;color:#F8FAFC;">Q3. What is a "call wall" and what should you do when price approaches one?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;font-size:14px;"><strong style="color:#16A34A;">Answer: a call wall is a strike with huge call open interest that acts as a ceiling.</strong> Writers defend it by selling rallies (22800 held here, decaying only −11.8% vs −60% elsewhere). Do NOT buy breakouts into the wall &mdash; trade between walls or wait for visible OI unwind.</p>
+    </details>
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:12px 16px;margin-bottom:10px;">
+      <summary style="cursor:pointer;font-weight:700;color:#F8FAFC;">Q4. Tradeable close was 22717.7 but settlement printed 22776.1. Why must you exit by 15:20–15:25?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;font-size:14px;"><strong style="color:#16A34A;">Answer: settlement is a 30-minute average, not a tradeable price.</strong> The +58 pt gap could not be captured on screen. Holding late means thin liquidity, wide spreads, and P&amp;L decided by averaging math. Book the intraday move while it is real.</p>
+    </details>
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:12px 16px;margin-bottom:0;">
+      <summary style="cursor:pointer;font-weight:700;color:#F8FAFC;">Q5. Nifty opens at 22732, below yesterday&rsquo;s support at 22762. What is the rule, and which strikes do you trade?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;font-size:14px;"><strong style="color:#16A34A;">Answer: gap below support = expect a flush, no fresh longs.</strong> (It flushed to 22570.) Throw away yesterday&rsquo;s strikes and re-strike at the open &mdash; the new ATM puts for the down-move, not yesterday&rsquo;s 22700CE. Mirror rule: gap above resistance = trade new ATM calls, never old puts.</p>
+    </details>
+  </div>
+
+  <p style="color:#64748B;font-size:12px;text-align:center;margin:16px 0 0;">Chapter 3 &bull; Spot is the engine &bull; Real Nifty expiry numbers: 22700CE ₹20→₹76 • settlement 22776.1 • Next: Chapter 4 — Time decay &amp; Greeks in plain words.</p>
+</section>
+
+</section>
+<section id="ch4" class="chap"><div class="chaphead">4 · Timing & Survival</div>
+<section style="background:#0B1220;color:#E2E8F0;padding:32px 24px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;max-width:900px;margin:0 auto;border-radius:12px;">
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:28px;margin-bottom:24px;">
+    <p style="color:#94A3B8;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px;">Chapter 4 &bull; Beginner Options Course</p>
+    <h1 style="font-size:32px;margin:0 0 12px;color:#E2E8F0;">When buying is RIGHT &mdash; timing, events, and staying alive</h1>
+    <p style="color:#94A3B8;font-size:16px;margin:0;">Buying options loses money most days. A few days pay for everything. This chapter teaches you how to tell those days apart.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:16px;">
+      <span style="background:#0B1220;border:1px solid #1E3A5F;border-radius:20px;padding:6px 14px;font-size:13px;color:#94A3B8;">⏱ 25 min read</span>
+      <span style="background:#0B1220;border:1px solid #1E3A5F;border-radius:20px;padding:6px 14px;font-size:13px;color:#94A3B8;">📊 <span data-count="3">3</span> real case studies</span>
+      <span style="background:#0B1220;border:1px solid #1E3A5F;border-radius:20px;padding:6px 14px;font-size:13px;color:#94A3B8;">📝 10-question exam</span>
+    </div>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">1. The big idea: most days you should NOT buy</h2>
+    <p style="color:#94A3B8;margin:0 0 12px;">An option buyer pays every minute. Time decay eats the price. So buying is only right when something big is about to move the price <b style="color:#E2E8F0;">more than the price already expects</b>.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px;">
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:32px;font-weight:800;color:#DC2626;"><span data-count="80">80</span>%</div>
+        <div style="color:#94A3B8;font-size:13px;">of buy-and-hold option days lose money to decay</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:32px;font-weight:800;color:#16A34A;">+<span data-count="152">152</span>%</div>
+        <div style="color:#94A3B8;font-size:13px;">what one right day paid (Sep 24 put)</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:32px;font-weight:800;color:#E2E8F0;"><span data-count="20">20</span>%</div>
+        <div style="color:#94A3B8;font-size:13px;">average pain on a wrong trade before you must exit</div>
+      </div>
+    </div>
+    <p style="background:#0B1220;border-left:4px solid #16A34A;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:16px 0 0;">Simple rule. No setup, no trade. Waiting <b>is</b> the strategy. Professionals skip 4 days out of 5.</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">2. Cheap vs expensive: the 5 checks</h2>
+    <p style="color:#94A3B8;margin:0 0 16px;">Before you buy, run these 5 checks. They take 5 minutes. They save you from most bad trades.</p>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 1 &mdash; Straddle vs average range</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">Add the ATM call price + ATM put price. That is the <b style="color:#E2E8F0;">straddle</b>. It tells you what move the market expects today, in points. Compare it to the average daily range of the last 10 days.</p>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li>Straddle cost 120 points, average range 100 points &rarr; market expects a <b style="color:#E2E8F0;">big</b> day. Only buy if you agree a big day is coming (event day).</li>
+        <li>Straddle cost 60 points, average range 100 points &rarr; market expects a <b style="color:#E2E8F0;">small</b> day. Options are cheap. A surprise move pays well.</li>
+      </ul>
+      <p style="color:#94A3B8;margin:8px 0 0;">Formula: <code style="background:#111C33;border:1px solid #1E3A5F;border-radius:6px;padding:2px 8px;color:#E2E8F0;">straddle % = (call + put) / spot &times; 100</code></p>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 2 &mdash; IV vs HV with the 1.1x / 0.9x rules</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">IV</b> (implied volatility) is what the market expects. <b style="color:#E2E8F0;">HV</b> (historical volatility) is what actually happened. Divide them: <code style="background:#111C33;border:1px solid #1E3A5F;border-radius:6px;padding:2px 8px;color:#E2E8F0;">IV / HV</code>.</p>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li>Ratio above <b style="color:#DC2626;">1.1x</b> &rarr; options are <b style="color:#DC2626;">EXPENSIVE</b>. Sellers have the edge. Do not buy unless a real event is coming.</li>
+        <li>Ratio below <b style="color:#16A34A;">0.9x</b> &rarr; options are <b style="color:#16A34A;">CHEAP</b>. Buyers have the edge. Good time to buy.</li>
+        <li>Ratio between 0.9x and 1.1x &rarr; <b style="color:#E2E8F0;">FAIR</b>. No edge. Buy only with a strong directional trigger.</li>
+      </ul>
+      <p style="color:#94A3B8;margin:8px 0 0;">Real example. Nifty IV/HV read <b style="color:#DC2626;">2.10x</b> one week and <b style="color:#DC2626;">2.73x</b> another week. Both verdicts: <b style="color:#DC2626;">EXPENSIVE</b>. Buying naked calls or puts those weeks was a losing game. Only event-day spikes or spreads made sense.</p>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 3 &mdash; IV rank diary (your own history book)</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">Write down today's ATM IV every day in a small diary. After 20 days you can see if today is high or low <b style="color:#E2E8F0;">compared to its own past</b>.</p>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li>Today's IV is the highest in 20 days &rarr; expensive. Be careful buying.</li>
+        <li>Today's IV is the lowest in 20 days &rarr; cheap. Good for buying.</li>
+        <li>IV jumps into an event and crashes after &rarr; that crash is called <b style="color:#E2E8F0;">IV crush</b>. Never buy just before the news if IV already jumped.</li>
+      </ul>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 4 &mdash; Events on the calendar</h3>
+      <p style="color:#94A3B8;margin:0;">Ask: is there an RBI policy, budget, election result, US Fed meeting, or big earnings in the next 48 hours? If yes, IV is high for a reason. Only buy if you have a plan for <b style="color:#E2E8F0;">which side</b> and <b style="color:#E2E8F0;">when to exit</b> &mdash; never buy just because "something will happen".</p>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:16px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 5 &mdash; Skew glance (which side is scared?)</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">Compare the IV of an OTM put and an OTM call at the same distance. If puts cost much more than calls, the market fears a fall. If calls cost more, it fears missing a rally.</p>
+      <ul style="color:#94A3B8;margin:8px 0 0;padding-left:20px;">
+        <li>Puts much costlier &rarr; crowd is hedged for a fall. A fall may already be priced in. Prefer buying calls on support, or sell put spreads.</li>
+        <li>Both sides same &rarr; no fear direction. Follow the trend trigger instead.</li>
+      </ul>
+    </div>
+
+    <h3 style="color:#E2E8F0;font-size:17px;margin:16px 0 8px;">Verdict table example (copy this into your diary)</h3>
+    <div style="overflow-x:auto;">
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+      <thead>
+        <tr style="background:#0B1220;">
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:left;">Date</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:right;">Straddle%</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:right;">HV daily</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:right;">IV/HV</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:center;">Verdict</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:center;">Right side</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;">Sep 23</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.55%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.42%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">2.10x</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#DC2626;">EXPENSIVE</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#94A3B8;">sell-side / wait</td>
+        </tr>
+        <tr>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;">Sep 24</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.48%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.61%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.82x</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#16A34A;">CHEAP</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#94A3B8;">buy puts on breakdown</td>
+        </tr>
+        <tr>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;">Oct 6</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.60%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.58%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">1.02x</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#E2E8F0;">FAIR</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#94A3B8;">buy with trend trigger</td>
+        </tr>
+        <tr>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;">Oct 7 (RBI)</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.71%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.40%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">2.73x</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#DC2626;">EXPENSIVE</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#94A3B8;">fade the spike, no chasing</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <p style="color:#94A3B8;font-size:13px;margin:12px 0 0;">How to read it. Green CHEAP rows are buyer days. Red EXPENSIVE rows are seller or wait days. The "right side" column is your plan before the market opens.</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">3. Event playbook: RBI, opening range, expiry</h2>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">RBI announcement at 10:00 &mdash; the +<span data-count="64">64</span> point vertical</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">On Oct 7 the RBI statement hit at 10:00. Between <b style="color:#E2E8F0;">10:16 and 10:18</b> Nifty ripped up about <b style="color:#16A34A;">+64 points</b> in almost a straight line. If you watched options, calls doubled in seconds. Why did it move like that? Four forces joined at once:</p>
+      <ol style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li><b style="color:#E2E8F0;">Trapped shorts.</b> Traders who shorted before the event rushed to cover. Covering means buying. Buying pushes price up.</li>
+        <li><b style="color:#E2E8F0;">Thin book.</b> Market makers pull orders around big news. Few sellers are standing. Even small buying jumps the price.</li>
+        <li><b style="color:#E2E8F0;">Gamma.</b> Dealers who sold options must hedge. When price rises, they must buy more futures. That buying pushes price higher, which forces more buying. A loop.</li>
+        <li><b style="color:#E2E8F0;">Momentum algos.</b> Computer programs see the jump and pile in for the next 30 seconds. They add fuel, then leave.</li>
+      </ol>
+      <p style="background:#0B1220;border-left:4px solid #DC2626;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:12px 0 0;">Why chasing bar 4+ fails. By the 4th one-minute candle the algos are already selling, the book refills, and IV crushes the option price. You buy the top. The spike retraces. Late longs lost on Oct 7.</p>
+      <p style="color:#94A3B8;margin:12px 0 0;">Second window: <b style="color:#E2E8F0;">12:00 press conference</b>. The governor speaks again. A second spike or reversal often comes. Do not hold through it hoping. Either be flat, or have a stop and half-profit already booked.</p>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Opening-range-break: the 09:47 rule</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">The first 15&ndash;30 minutes are noise. Let the market draw its range from 09:15 to about 09:45. Then:</p>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li>Wait for a full candle to <b style="color:#E2E8F0;">close</b> outside the range, after <b style="color:#E2E8F0;">09:47</b>.</li>
+        <li>Buy the option only on that close, not on a wick poking out.</li>
+        <li>If price falls back inside the range, exit fast. It was a fake breakout.</li>
+        <li>No breakout by 10:30? Do nothing. Flat is a position.</li>
+      </ul>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Expiry-day rules (read twice)</h3>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li><b style="color:#E2E8F0;">Square off by 13:30&ndash;15:25.</b> Never carry expiry options into settlement hoping for magic. Time decay goes vertical in the last hour.</li>
+        <li><b style="color:#DC2626;">STT trap.</b> If your option expires in-the-money and you forget to sell, a penalty tax (STT) can eat the whole profit. Always sell before close.</li>
+        <li><b style="color:#E2E8F0;">Max 2 attempts.</b> Expiry tempts revenge trades. Two tries, then stop. The third trade is always emotion.</li>
+        <li>Position size stays small. Expiry moves are fast both ways. A <span data-count="40">40</span>% stop can trigger in one candle.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">4. Case study 1 &mdash; Sep 24 crash: the put that rose +<span data-count="152">152</span>%</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <span style="background:rgba(220,38,38,.15);border:1px solid #DC2626;border-radius:20px;padding:4px 12px;font-size:12px;color:#DC2626;">Nifty &minus;1% that day</span>
+      <span style="background:rgba(22,163,74,.15);border:1px solid #16A34A;border-radius:20px;padding:4px 12px;font-size:12px;color:#16A34A;">22800 PE +152%</span>
+    </div>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Setup.</b> Nifty had rallied for days. IV/HV was cheap the day before (0.82x). The diary said buyers had the edge. The plan written pre-market: "buy puts only on a breakdown below support, never before."</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Trigger.</b> Morning dip broke the opening range to the downside after 09:47. Sellers took control. The ATM 22800 put was chosen &mdash; close to price, so delta was strong.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Entry.</b> Bought the 22800 PE on the breakdown confirmation. One lot only. Risk fixed at 1% of capital.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Exits.</b> At +50%, half sold (rule: take half at +50%). Rest trailed with a stop at cost. Nifty kept falling to &minus;1%. The put finished up <b style="color:#16A34A;">+152%</b>. Full exit before 15:00. No holding into close.</p>
+    <p style="background:#0B1220;border-left:4px solid #16A34A;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:12px 0 0;"><b>Diary lesson:</b> "Cheap options + breakdown trigger + ATM strike = the only buy I need. I waited 3 days for this. Waiting paid."</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">5. Case study 2 &mdash; Oct 6 trend: the call that rose +<span data-count="206">206</span>%</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <span style="background:rgba(22,163,74,.15);border:1px solid #16A34A;border-radius:20px;padding:4px 12px;font-size:12px;color:#16A34A;">22600 CE +206% held from morning dip</span>
+      <span style="background:rgba(220,38,38,.15);border:1px solid #DC2626;border-radius:20px;padding:4px 12px;font-size:12px;color:#DC2626;">OTM lottery tickets died</span>
+    </div>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Setup.</b> Verdict was FAIR (1.02x). No event. So the plan was: only a clean trend-breakout buy, ATM or ITM strike, held the whole day if the trend lived.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Trigger.</b> Morning dip found support. Price reclaimed the opening range after 09:47 and held. That was the long trigger &mdash; dip bought by the market, not by hope.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Entry.</b> Bought the 22600 CE near the dip-reclaim. Not the cheapest far-OTM lottery &mdash; the strike close to price. OTM lottery buyers that day watched their options die even as Nifty rose, because delta was too weak and decay too strong.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Exits.</b> Half at +50%. Stop moved to cost. Trend continued all session. Final gain <b style="color:#16A34A;">+206%</b>. Exit before 15:25 per the square-off rule.</p>
+    <p style="background:#0B1220;border-left:4px solid #16A34A;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:12px 0 0;"><b>Diary lesson:</b> "Strike choice is the trade. ATM/ITM rides the trend. Far OTM needs a miracle. I will never buy far OTM on a normal day again."</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">6. Case study 3 &mdash; Oct 7 RBI fade: the spike that retraced</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <span style="background:rgba(220,38,38,.15);border:1px solid #DC2626;border-radius:20px;padding:4px 12px;font-size:12px;color:#DC2626;">+64pt spike fully retraced</span>
+      <span style="background:rgba(22,163,74,.15);border:1px solid #16A34A;border-radius:20px;padding:4px 12px;font-size:12px;color:#16A34A;">short-the-rip toward gap fill won</span>
+    </div>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Setup.</b> RBI day. IV/HV was 2.73x &mdash; very expensive. Diary verdict: do NOT chase. Plan written pre-market: "Let the 10:00 spike happen. Fade the rip toward gap fill. No buying after bar 3."</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Trigger.</b> 10:16&ndash;10:18 vertical +64 points. Calls doubled. Then momentum stalled &mdash; wicks on top, no follow-through. That stall was the short trigger.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Entry.</b> Short-the-rip toward the gap fill (buying puts / selling the spike, defined-risk only). Late longs who bought calls on bar 4+ were the exit liquidity.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Exits.</b> Spike fully retraced through the session. Fade position covered into weakness. Late longs lost to IV crush + retrace. Flat before the 12:00 presser second window, then re-assessed.</p>
+    <p style="background:#0B1220;border-left:4px solid #DC2626;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:12px 0 0;"><b>Diary lesson:</b> "On event days the spike is the trap, not the gift. My edge is after the spike, not inside it. Chasing bar 4+ is donating."</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">7. Risk management: how to stay alive</h2>
+    <p style="color:#94A3B8;margin:0 0 16px;">Options forgive small mistakes. They punish big ones. These 8 rules keep you alive long enough to learn.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="font-size:24px;font-weight:800;color:#E2E8F0;"><span data-count="2">2</span>% max</div>
+        <div style="color:#E2E8F0;font-size:14px;font-weight:700;margin:4px 0;">Risk only 1&ndash;2% per trade</div>
+        <div style="color:#94A3B8;font-size:13px;">With ₹1,00,000 capital, risk ₹1,000&ndash;₹2,000 per trade. Ten losses in a row still leaves you standing.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="font-size:24px;font-weight:800;color:#DC2626;">&minus;<span data-count="40">40</span>% stop</div>
+        <div style="color:#E2E8F0;font-size:14px;font-weight:700;margin:4px 0;">Stop on premium, always</div>
+        <div style="color:#94A3B8;font-size:13px;">Why &minus;40%? Average pain on a wrong trade is about &minus;20%. If it reaches &minus;40%, your read was wrong. Exit. No debate.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="font-size:24px;font-weight:800;color:#16A34A;">+<span data-count="50">50</span>% half</div>
+        <div style="color:#E2E8F0;font-size:14px;font-weight:700;margin:4px 0;">Take half at +50%</div>
+        <div style="color:#94A3B8;font-size:13px;">Sell half at +50%. Move stop to cost. Now it is a free trade. Winners like +152% and +206% only happen if you stay in the game.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="font-size:24px;font-weight:800;color:#E2E8F0;"><span data-count="2">2</span> trades</div>
+        <div style="color:#E2E8F0;font-size:14px;font-weight:700;margin:4px 0;">Max 2 trades per day</div>
+        <div style="color:#94A3B8;font-size:13px;">Two attempts, then done &mdash; win or lose. Trade 3 is always revenge.</div>
+      </div>
+    </div>
+    <ul style="color:#94A3B8;margin:16px 0 0;padding-left:20px;">
+      <li><b style="color:#E2E8F0;">Never hold into settlement</b> hoping for a miracle. Square off by 13:30&ndash;15:25 on expiry.</li>
+      <li><b style="color:#E2E8F0;">Never sell naked as a beginner.</b> Selling a call or put without protection can lose unlimited money. Use <b style="color:#E2E8F0;">spreads only</b> (buy + sell together so loss is capped).</li>
+      <li><b style="color:#DC2626;">STT trap warning:</b> letting an in-the-money option expire can trigger penalty tax bigger than your profit. Always sell first.</li>
+      <li><b style="color:#E2E8F0;">Charges eat ~10% of small trades.</b> Brokerage + STT + GST + stamp on both legs can take about a tenth of a small option trade. Tiny profits are not profits. Aim for +50% moves, not +5%.</li>
+    </ul>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">8. The 4-phase roadmap</h2>
+    <p style="color:#94A3B8;margin:0 0 16px;">Do not rush. Each phase has one job. Move on only when the job is done.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+      <div style="background:#0B1220;border:1px solid #16A34A;border-radius:10px;padding:16px;">
+        <div style="color:#16A34A;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Phase 1 &bull; Paper &bull; <span data-count="2">2</span> weeks</div>
+        <div style="color:#E2E8F0;font-weight:700;margin:6px 0;">Paper trade only</div>
+        <div style="color:#94A3B8;font-size:13px;">Fill the verdict table daily. Take only 09:47-break and event-fade paper trades. Goal: 10 logged trades with entry, exit, lesson.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="color:#94A3B8;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Phase 2 &bull; Buyer small &bull; <span data-count="4">4</span> weeks</div>
+        <div style="color:#E2E8F0;font-weight:700;margin:6px 0;">Buy with tiny size</div>
+        <div style="color:#94A3B8;font-size:13px;">One lot. ATM only. 1% risk. &minus;40% stop, +50% half rule every time. Goal: follow rules 20 trades in a row.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="color:#94A3B8;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Phase 3 &bull; Spreads &bull; Month <span data-count="3">3</span></div>
+        <div style="color:#E2E8F0;font-weight:700;margin:6px 0;">Learn defined risk</div>
+        <div style="color:#94A3B8;font-size:13px;">Vertical spreads on expensive-IV days (2.10x/2.73x weeks). Goal: profit on days when naked buying loses.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="color:#94A3B8;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Phase 4 &bull; Both sides &bull; Month <span data-count="4">4</span>+</div>
+        <div style="color:#E2E8F0;font-weight:700;margin:6px 0;">Buy cheap, spread expensive</div>
+        <div style="color:#94A3B8;font-size:13px;">Read the verdict, pick the side. Cheap days you buy. Expensive days you spread or wait. Goal: one full expiry cycle green.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">9. Chapter cheat sheet</h2>
+    <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+      <li>Run the 5 checks: straddle vs range, IV/HV 1.1x/0.9x, IV diary, events, skew.</li>
+      <li>RBI 10:00 spikes fade &mdash; never chase bar 4+. Watch 12:00 presser too.</li>
+      <li>Breakouts count only after 09:47 on a candle close.</li>
+      <li>Expiry: out by 13:30&ndash;15:25, max 2 tries, beware STT.</li>
+      <li>Risk 1&ndash;2%, stop &minus;40%, half at +50%, max 2/day, spreads only for selling.</li>
+    </ul>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:0;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">10. Final exam &mdash; <span data-count="10">10</span> questions</h2>
+    <p style="color:#94A3B8;margin:0 0 16px;">Answer first, then open each answer. Pass mark: 8 out of 10.</p>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q1. IV/HV is 2.10x. Cheap or expensive? What should a buyer do?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#DC2626;">Answer: EXPENSIVE</b> (above 1.1x). Do not buy naked. Wait, or use a spread. This was the real Nifty reading &mdash; buyers lost those weeks.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q2. IV/HV is 0.82x. Cheap or expensive? What is the edge?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#16A34A;">Answer: CHEAP</b> (below 0.9x). Buyers have the edge &mdash; like Sep 24, when the 22800 PE rose +152%.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q3. Why did the Oct 7 RBI spike (+64pt in 10:16&ndash;10:18) happen so fast?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> four forces &mdash; trapped shorts covering + thin order book + dealer gamma hedging loop + momentum algos. All four fired in the same 2 minutes.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q4. Why does chasing the spike on bar 4+ usually fail?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> algos exit, the book refills, and IV crushes the premium. You buy the top and the spike retraces &mdash; late longs lost on Oct 7.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q5. What is the 09:47 opening-range-break rule?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> let the 09:15&ndash;09:45 range form. Buy only on a full candle close outside the range after 09:47. Fall back inside = exit fast.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q6. The 22800 PE gained +152% while Nifty fell only &minus;1%. How is that possible?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> leverage + rising IV. An ATM put has strong delta, and fear pushed IV up. Small index move &times; leverage + IV boost = +152%. (Sep 24 case study.)</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q7. On Oct 6 the 22600 CE rose +206% but OTM lottery calls died. Why?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> strike choice. ATM/ITM has real delta and rides the trend. Far OTM has weak delta and heavy decay &mdash; it needs a miracle move, which did not come.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q8. Why is the stop &minus;40% on premium (not &minus;10% or &minus;80%)?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> average pain on a wrong trade is about &minus;20% from normal wiggle. &minus;40% means your read was actually wrong. &minus;10% exits noise; &minus;80% lets small losses become big ones.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q9. Name three expiry-day rules.</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> any three &mdash; square off by 13:30&ndash;15:25; never hold into settlement; beware the STT trap (always sell ITM options); max 2 attempts; keep size small.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q10. Why must a beginner never sell naked options, and what should they do instead?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> naked selling has unlimited loss &mdash; one spike can wipe out the account. Beginners should use spreads only (buy + sell together), which cap the loss, starting in month 3 of the roadmap.</p>
+    </details>
+  </div>
+
+</section>
+
+</section>
+<footer>Built from live Nifty sessions (Sep–Oct 2026) · paper trade only · not financial advice</footer>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+<script>
+(function(){
+if(!window.gsap) return;
+gsap.registerPlugin(ScrollTrigger);
+gsap.utils.toArray(".reveal").forEach(function(el){
+  gsap.from(el,{autoAlpha:0,y:28,duration:0.7,ease:"power2.out",
+    scrollTrigger:{trigger:el,start:"top 88%"}});
+});
+document.querySelectorAll("[data-count]").forEach(function(el){
+  var target=parseFloat(el.getAttribute("data-count"));
+  var dec=(el.getAttribute("data-count").split(".")[1]||"").length;
+  var pre=el.getAttribute("data-prefix")||"", suf=el.getAttribute("data-suffix")||"";
+  var obj={v:0};
+  ScrollTrigger.create({trigger:el,start:"top 92%",once:true,
+    onEnter:function(){gsap.to(obj,{v:target,duration:1.4,ease:"power1.out",
+      onUpdate:function(){el.textContent=pre+obj.v.toFixed(dec)+suf;}});}});
+});
+var bar=document.getElementById("progress");
+ScrollTrigger.create({start:0,end:"max",onUpdate:function(s){bar.style.width=(s.progress*100)+"%";}});
+var links=document.querySelectorAll("nav.toc a");
+["ch1","ch2","ch3","ch4"].forEach(function(id){
+  ScrollTrigger.create({trigger:"#"+id,start:"top 40%",end:"bottom 40%",
+    onToggle:function(s){links.forEach(function(a){a.classList.toggle("on",s.isActive&&a.getAttribute("data-spy")===id);});}});
+});
+function player(numId,tId,barId,btnId,pts,color){
+  var num=document.getElementById(numId),t=document.getElementById(tId),
+      bar=document.getElementById(barId),btn=document.getElementById(btnId);
+  if(!num||!btn) return;
+  var max=Math.max.apply(null,pts.map(function(p){return p[1];}));
+  var tl=gsap.timeline({paused:true,onComplete:function(){btn.textContent="↻ Replay";}});
+  pts.forEach(function(p,i){
+    tl.call(function(){
+      num.textContent="₹"+p[1].toFixed(2);t.textContent=p[0];
+      bar.style.width=Math.max(2,(p[1]/max*100))+"%";
+      num.style.color=color;
+    },null,i*0.45);
+  });
+  tl.call(function(){num.style.color="";},null,"+=0.2");
+  btn.addEventListener("click",function(){tl.restart();btn.textContent="▶ Playing…";});
+}
+var theta=[[ "09:15",146.50],["09:45",136.65],["10:00",122.65],["10:30",119.55],["11:00",110.60],["11:30",104.75],["12:00",94.75],["12:30",90.35],["13:00",84.00],["13:30",78.65],["14:00",73.10],["14:30",65.35],["15:00",53.15],["15:15",47.45],["15:25",48.90]];
+var spike=[["14:20",116.70],["14:22",116.95],["14:24",119.40],["14:26",128.75],["14:27",133.80],["14:28",139.75],["14:29",144.60],["14:30",142.80],["14:32",144.15],["14:34",137.00],["14:36",130.60],["14:38",129.95],["14:40",128.50]];
+player("theta-num","theta-t","theta-bar","theta-play",theta,"#F59E0B");
+player("spike-num","spike-t","spike-bar","spike-play",spike,"#16A34A");
+gsap.utils.toArray("svg polyline, svg path.hockey").forEach(function(line){
+  try{
+    var len=line.getTotalLength();
+    gsap.fromTo(line,{strokeDasharray:len,strokeDashoffset:len},
+      {strokeDashoffset:0,duration:1.6,ease:"power2.out",
+       scrollTrigger:{trigger:line,start:"top 90%",once:true}});
+  }catch(e){}
+});
+["ch1","ch2","ch3","ch4"].forEach(function(id){
+  ScrollTrigger.create({trigger:"#"+id,start:"top 40%",end:"bottom 40%",
+    onToggle:function(s){links.forEach(function(a){a.classList.toggle("on",s.isActive&&a.getAttribute("data-spy")===id);});}});
+});
+})();
+</script></body></html>

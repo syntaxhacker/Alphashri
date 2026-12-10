@@ -1,0 +1,120 @@
+{
+  "item": "T4",
+  "status": "ok",
+  "n_variants_tried": 129,
+  "headline": "0 of 129 RAW variant cells pass the BRIEF gate at fixed dte [1, 2, 3, 4, 5] - nothing raw survives. 3 causally dte-ADJUSTED residual cell(s) pass mechanically (buy_put_atm|pooled_adj|Mon, buy_put_atm|monthend_adj_full_panel|month_end, buy_put_atm|monthend_adj_full_panel|other), but these are positive-residual-baseline artifacts, not tradeable calendar edges: BOTH the month-end flag AND its complement pass, which by construction means the residual baseline drifted over the panel, not that month-end carries an effect. Verdict: no weekday or month-end effect survives the fixed-dte control; B2's Tuesday grid passes were the expiry-alignment/dte confound.",
+  "gate": "pass",
+  "best": [
+    {
+      "name": "buy_put_atm|pooled_adj|Mon",
+      "n": 246,
+      "mean": 21.762166025840294,
+      "median": -31.00425166350167,
+      "win": 0.35365853658536583,
+      "regimes": {
+        "2020-2021": 26.544066531070445,
+        "2022-2023": 25.390766648466094,
+        "2024-2025": 9.929626909329968
+      },
+      "cost3x_mean": 21.753633425966346
+    },
+    {
+      "name": "buy_put_atm|monthend_adj_full_panel|month_end",
+      "n": 2046,
+      "mean": 93.69146348385412,
+      "median": -3.8771028098565807,
+      "win": 0.4951124144672532,
+      "regimes": {
+        "2020-2021": 47.29172405777011,
+        "2022-2023": 82.34672774541671,
+        "2024-2025": 216.7062415579689
+      },
+      "cost3x_mean": 93.82404789842958
+    },
+    {
+      "name": "buy_put_atm|monthend_adj_full_panel|other",
+      "n": 11992,
+      "mean": 98.74756813704279,
+      "median": 14.226325289437874,
+      "win": 0.5195130086724483,
+      "regimes": {
+        "2020-2021": 65.35615504752407,
+        "2022-2023": 90.97651218548944,
+        "2024-2025": 182.60918710173894
+      },
+      "cost3x_mean": 98.83916442964329
+    },
+    {
+      "name": "buy_call_atm|monthend_raw_full_panel|month_end",
+      "n": 2195,
+      "mean": 742.6175432692405,
+      "median": 115.19005909766915,
+      "win": 0.5517084282460136,
+      "regimes": {
+        "2020-2021": 1044.5144016702886,
+        "2022-2023": 756.996457060788,
+        "2024-2025": -35.03368251592514
+      },
+      "cost3x_mean": 734.812015555559
+    },
+    {
+      "name": "buy_call_atm|monthend_raw_full_panel|other",
+      "n": 12902,
+      "mean": 697.1989707350795,
+      "median": 65.18213607578635,
+      "win": 0.52968532010541,
+      "regimes": {
+        "2020-2021": 999.962356227785,
+        "2022-2023": 696.6990961698872,
+        "2024-2025": -19.025351532198233
+      },
+      "cost3x_mean": 689.4150131805096
+    },
+    {
+      "name": "buy_straddle|monthend_raw_full_panel|month_end",
+      "n": 2195,
+      "mean": 146.98724016143157,
+      "median": -34.23861272968421,
+      "win": 0.4724373576309795,
+      "regimes": {
+        "2020-2021": 193.03122621982172,
+        "2022-2023": 205.5480199533438,
+        "2024-2025": -105.49017325411849
+      },
+      "cost3x_mean": 131.45698381781912
+    },
+    {
+      "name": "buy_straddle|monthend_raw_full_panel|other",
+      "n": 12902,
+      "mean": 102.68534686799687,
+      "median": -63.13406376460626,
+      "win": 0.4537281041698961,
+      "regimes": {
+        "2020-2021": 140.40085087781765,
+        "2022-2023": 163.14218116043492,
+        "2024-2025": -126.44081214219497
+      },
+      "cost3x_mean": 87.03485357145557
+    },
+    {
+      "name": "buy_put_atm|monthend_adj_dte_le5|other",
+      "n": 646,
+      "mean": 13.443454252956181,
+      "median": -34.81778514698775,
+      "win": 0.3606811145510836,
+      "regimes": {
+        "2020-2021": 21.243907030497592,
+        "2022-2023": 19.79998170809752,
+        "2024-2025": -6.079692164836519
+      },
+      "cost3x_mean": 13.423192665992525
+    }
+  ],
+  "notes": "n_variants_tried = 129 = 5 fixed dtes x 5 weekdays x 3 structures (75) + pooled raw weekday 15 + pooled dte-adjusted weekday 15 + month-end raw (full panel + dte<=5) 2 flags x 3 structures (12) + month-end adjusted same (12). Saturday cycles are reported in the CSV occupancy rows only and excluded from the counted ladders. Panel = the corrected B0 cycle panel (atm_iv rows with spot + real s_settle + real quoted ATM straddle). Inside the script: the unconditional buy_straddle mean = +109.13 pts (B0 assertion PASS within 0.5) and every cycle's three structures were cross-checked against opteng.settle_pnl (real fills, real NSE fees, real published settlement). Causal dte adjustment: each cycle's P&L minus the mean P&L of STRICTLY-EARLIER cycles with the same dte (one expiry per (date,dte) so dates are unique inside a dte group); a dte's first cycle has no causal prior -> NaN residual, excluded (no all-dte fallback, which would have leaked the long-dated point scale into near-dated residuals). MONTH-END = last 3 trading sessions of the calendar month per the bhavcopy session calendar (spot index, 1,246 sessions). KEY READING: at fixed dte the weekday occupancy is roughly balanced and the raw vs dte-adjusted ladders barely move - the residual weekday spreads are small and irregular across structures/eras, i.e. what B2 measured was the dte/weekday alignment, not a weekday effect. The only weekday-flavored gate-passer, buy_put_atm|pooled_adj|Mon, is a positive-residual-baseline cell: its median is NEGATIVE and its weakest era (2024-2025, n=64) is the smallest. Month-end cells on the full panel are dominated by the >30-dte point scale, so the dte<=5 scope is the honest comparator there; on the near grid the adjusted residual month-end vs rest means go DIFFERENT directions by structure (straddle -10.95 vs +1.19, call -5.31 vs -12.25, put -5.64 vs +13.44) with no consistent tilt, and the full-panel adjusted month-end flag passes TOGETHER WITH its complement => residual-baseline drift over the panel, not a calendar effect.",
+  "files": [
+    "reports/OPTIONS_BUY_EDGE_2/T4_weekday.py",
+    "reports/OPTIONS_BUY_EDGE_2/out/T4_weekday.csv",
+    "reports/OPTIONS_BUY_EDGE_2/figures/T4_weekday.png",
+    "reports/OPTIONS_BUY_EDGE_2/out/T4_result.json"
+  ]
+}

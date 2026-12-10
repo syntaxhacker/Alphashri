@@ -1,0 +1,87 @@
+[
+  {
+    "id": "W03",
+    "topic": "session_context",
+    "variant": "open_only",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 19,
+      "train_mean_R": -0.021280885783945075,
+      "holdout_n": 9,
+      "holdout_mean_R": 0.26710426628877226,
+      "holdout_ci_low": -0.39155817216826594,
+      "placebo_p": 0.1708829117088291,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W03_session_context.json",
+    "note": "Pre-registered decision-time filter 'open_only' applied to v1 cell sl5_htf15_strict_edge_vwapon (strict FVG, edge fill, 1:1, full fill-bar spread, cut 2026-07-14, seed 20261129, 5000 bootstrap / 10000 placebo draws). Entry-bar values only; no lookahead. 5 session-context variants tried one at a time (open_only, no_lunch, late_only, short_only, vwap_extended); no combinations and no threshold tuning. Same parquet and same cut as v1 \u2014 NOT a fresh holdout; v1's 48 cells and SIDE_CONDITIONS.md's ~74 exploratory buckets still apply. Gate: PASS iff holdout n>=30, boot95 CI lower>0, placebo p<0.05; same-bar target share disclosed."
+  },
+  {
+    "id": "W03",
+    "topic": "session_context",
+    "variant": "no_lunch",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 47,
+      "train_mean_R": -0.09078172196352441,
+      "holdout_n": 16,
+      "holdout_mean_R": 0.16816620741946964,
+      "holdout_ci_low": -0.33239960185308576,
+      "placebo_p": 0.29157084291570845,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W03_session_context.json",
+    "note": "Pre-registered decision-time filter 'no_lunch' applied to v1 cell sl5_htf15_strict_edge_vwapon (strict FVG, edge fill, 1:1, full fill-bar spread, cut 2026-07-14, seed 20261129, 5000 bootstrap / 10000 placebo draws). Entry-bar values only; no lookahead. 5 session-context variants tried one at a time (open_only, no_lunch, late_only, short_only, vwap_extended); no combinations and no threshold tuning. Same parquet and same cut as v1 \u2014 NOT a fresh holdout; v1's 48 cells and SIDE_CONDITIONS.md's ~74 exploratory buckets still apply. Gate: PASS iff holdout n>=30, boot95 CI lower>0, placebo p<0.05; same-bar target share disclosed."
+  },
+  {
+    "id": "W03",
+    "topic": "session_context",
+    "variant": "late_only",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 16,
+      "train_mean_R": 0.10816910652034768,
+      "holdout_n": 3,
+      "holdout_mean_R": -0.4296288047554763,
+      "holdout_ci_low": -1.1069299156242711,
+      "placebo_p": 0.8613138686131386,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W03_session_context.json",
+    "note": "Pre-registered decision-time filter 'late_only' applied to v1 cell sl5_htf15_strict_edge_vwapon (strict FVG, edge fill, 1:1, full fill-bar spread, cut 2026-07-14, seed 20261129, 5000 bootstrap / 10000 placebo draws). Entry-bar values only; no lookahead. 5 session-context variants tried one at a time (open_only, no_lunch, late_only, short_only, vwap_extended); no combinations and no threshold tuning. Same parquet and same cut as v1 \u2014 NOT a fresh holdout; v1's 48 cells and SIDE_CONDITIONS.md's ~74 exploratory buckets still apply. Gate: PASS iff holdout n>=30, boot95 CI lower>0, placebo p<0.05; same-bar target share disclosed."
+  },
+  {
+    "id": "W03",
+    "topic": "session_context",
+    "variant": "short_only",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 31,
+      "train_mean_R": 0.19119984975999796,
+      "holdout_n": 12,
+      "holdout_mean_R": 0.08097065464315512,
+      "holdout_ci_low": -0.43399309836204186,
+      "placebo_p": 0.5981401859814018,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W03_session_context.json",
+    "note": "Pre-registered decision-time filter 'short_only' applied to v1 cell sl5_htf15_strict_edge_vwapon (strict FVG, edge fill, 1:1, full fill-bar spread, cut 2026-07-14, seed 20261129, 5000 bootstrap / 10000 placebo draws). Entry-bar values only; no lookahead. 5 session-context variants tried one at a time (open_only, no_lunch, late_only, short_only, vwap_extended); no combinations and no threshold tuning. Same parquet and same cut as v1 \u2014 NOT a fresh holdout; v1's 48 cells and SIDE_CONDITIONS.md's ~74 exploratory buckets still apply. Gate: PASS iff holdout n>=30, boot95 CI lower>0, placebo p<0.05; same-bar target share disclosed."
+  },
+  {
+    "id": "W03",
+    "topic": "session_context",
+    "variant": "vwap_extended",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 57,
+      "train_mean_R": 0.04543166107214215,
+      "holdout_n": 19,
+      "holdout_mean_R": 0.1796554479977294,
+      "holdout_ci_low": -0.25113246690274055,
+      "placebo_p": 0.201979802019798,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W03_session_context.json",
+    "note": "Pre-registered decision-time filter 'vwap_extended' applied to v1 cell sl5_htf15_strict_edge_vwapon (strict FVG, edge fill, 1:1, full fill-bar spread, cut 2026-07-14, seed 20261129, 5000 bootstrap / 10000 placebo draws). Entry-bar values only; no lookahead. 5 session-context variants tried one at a time (open_only, no_lunch, late_only, short_only, vwap_extended); no combinations and no threshold tuning. Same parquet and same cut as v1 \u2014 NOT a fresh holdout; v1's 48 cells and SIDE_CONDITIONS.md's ~74 exploratory buckets still apply. Gate: PASS iff holdout n>=30, boot95 CI lower>0, placebo p<0.05; same-bar target share disclosed."
+  }
+]

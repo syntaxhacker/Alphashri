@@ -1,0 +1,22 @@
+
+=== RANKED PARAMETER IMPORTANCE (min-regime avgR spread) ===
+       entry_depth  spread=0.792  best=0.9 -> minR=0.778
+            target  spread=0.582  best=trail1R -> minR=0.466
+         zone_type  spread=0.396  best=fvg -> minR=0.862
+              sess  spread=0.180  best=nyam -> minR=0.489
+                tf  spread=0.132  best=3m -> minR=0.567
+             sides  spread=0.101  best=short -> minR=0.567
+        sl_buf_pts  spread=0.096  best=0.0 -> minR=0.466
+      disp_min_atr  spread=0.089  best=0.0 -> minR=0.534
+       max_per_day  spread=0.078  best=1 -> minR=0.509
+      min_risk_atr  spread=0.067  best=0.0 -> minR=0.466
+       gap_min_atr  spread=0.044  best=0.5 -> minR=0.510
+     require_sweep  spread=0.030  best=True -> minR=0.496
+         stop_mode  spread=0.024  best=origin -> minR=0.490
+          vol_gate  spread=0.004  best=False -> minR=0.466
+               tpR  spread=0.000  best=1.5 -> minR=0.466
+
+=== MUSE ROW ===
+| AK | Unified CE-retrace edge | WORKS - both-regime positive, robust, prop-viable. Best = leg zone, depth 0.79, 5m, RTH, both sides, stop at leg origin, 1R-trail. | leg-zone (sweep reversal leg) LIMIT at 0.79 depth, stop at leg origin, 1R-trail, 5m RTH both sides, cost 1pt: IS n=1265 2.75/d win61.5% avgR+0.598 PF2.49 Rm+34.51 t+12.83 | OOS n=1790 2.788/d win58.8% avgR+0.466 PF2.06 Rm+27.29 t+12.21; halves+ [0.538, 0.656]/[0.494, 0.439], 16/16 pert both+, cost2 +0.52/0.36; attrib: depth is the lever (proximal 0.0 -> IS+0.02/OOS+0.03), zone-type inert-ish (fvg/ob comparable), sweep requirement NOT needed, trail1R adds ~+0.2R; placebo 0.0% of 300 random draws >= real (rand -0.11/-0.14); prop MFF50k 0.25% pass 97/98% dd-fail 0/0% md16/19d, 0.5% pass 90/96% dd 9/3% md7/9d |
+
+wrote /tmp/opencode/agent_AK_result.json

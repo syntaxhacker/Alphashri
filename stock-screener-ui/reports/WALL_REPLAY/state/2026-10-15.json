@@ -1,0 +1,70 @@
+{
+  "date": "2026-10-15",
+  "realized": -818.65,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 23000.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-15T12:43:43.565227+05:30",
+      "exit_time": "2026-10-15T13:20:15.182252+05:30",
+      "entry_premium": 137.2,
+      "exit_premium": 126.0,
+      "qty": 65,
+      "gross": -728.0,
+      "costs": 90.65,
+      "net": -818.65,
+      "reason": "opposite break confirmed: 1-min close back below 23000 (22,999.2) with wall OI rebuilding +146k - roll-up with price failing = rejection, exit per rule 7",
+      "entry_reason": "first 1-min close above 23000 call wall (23,002.2); wall OI -500k from 12:13 peak, 5m -223k = writers abandoning; next wall 23,200 -> target next wall"
+    }
+  ],
+  "position": {
+    "opt": "PE",
+    "strike": 23000.0,
+    "direction": "LONG",
+    "lots": 1,
+    "qty": 65,
+    "entry_time": "2026-10-15T14:29:34.798366+05:30",
+    "entry_premium": 128.05,
+    "entry_spot": 22999.95,
+    "stop": 108.84,
+    "target": 180.0,
+    "best": 128.05,
+    "reason": "failed-break fade: 58pt rejection from 23,052, lower-high retest 23,012.2, close back inside 23,000 with wall OI +223k; corridor 300pts, max pain 22,950; target 22,900",
+    "trail_arm": 0.15,
+    "trail_pct": 0.2,
+    "fill_index": 207
+  },
+  "last_at": "2026-10-15T14:32:10.958315+05:30",
+  "last_index": 209,
+  "notes": [
+    {
+      "at": "2026-10-15T10:24:03.900224+05:30",
+      "text": "NO TRADE: mid-range between 22700 put and 23000 call walls; the cross was a single +222pt spike bar with no break of 23000 and no OI confirmation"
+    },
+    {
+      "at": "2026-10-15T10:54:55.561025+05:30",
+      "text": "NO TRADE: coiled under 23000 call wall (9.5M, OI +271k) with ATR 4.5; no close beyond the wall yet, waiting for the break trigger"
+    },
+    {
+      "at": "2026-10-15T11:40:28.361498+05:30",
+      "text": "NO TRADE: 35 pts under the 23000 call wall, RSI 76 overbought, no close beyond; break-watch only, target room to 23200/23500 is adequate"
+    },
+    {
+      "at": "2026-10-15T12:13:32.200868+05:30",
+      "text": "NO TRADE: price pressing up into 23000 (wall reinforced to 10.0M, +365k) with rising closes - no rejection for a fade and no close beyond for a break; wrong side of the wall to short"
+    },
+    {
+      "at": "2026-10-15T12:36:40.969414+05:30",
+      "text": "NO TRADE: first touch of 23000 with OI already falling -251k is the fuel setup, but no 1-min close beyond the wall yet; waiting for the first close above 23000"
+    },
+    {
+      "at": "2026-10-15T13:22:04.997051+05:30",
+      "text": "NO TRADE: wall whipsaw - 22,999.2 then 23,002.0 within 3 min, OI at 23000 rising +189k (writers adding, not abandoning). Same trap that stopped trade 1; need acceptance beyond or a real OI drain"
+    },
+    {
+      "at": "2026-10-15T14:00:21.582404+05:30",
+      "text": "NO TRADE: price accepted above 23000 (43 pts) and wall OI drained to 8.8M - break was real after my stop - but entry is now 43 pts late with 157 pts to 23200 and IV falling to 11.83; no fresh level, no edge. Watching 23200 break"
+    }
+  ]
+}

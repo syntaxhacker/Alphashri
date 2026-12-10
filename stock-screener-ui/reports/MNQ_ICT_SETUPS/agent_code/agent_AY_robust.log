@@ -1,0 +1,65 @@
+
+====================================================================================================
+[AY] ROBUSTNESS battery
+====================================================================================================
+
+### M15_all_3R_atr_b08 -- yearly avgR
+  IS: 2025:n245/+0.134  2026:n198/+0.106
+  OOS: 2022:n249/+0.312  2023:n248/-0.044  2024:n123/+0.066
+  HOLDOUT: 2024:n128/+0.374
+  variant                    IS      OOS      HLD  both+ hld>=0
+  body0.6                 0.159    0.092    0.429      Y      Y
+  body1.0                 0.095    0.149    0.390      Y      Y
+  body1.2                 0.078    0.237    0.420      Y      Y
+  cf0.6                   0.117    0.158    0.405      Y      Y
+  cf0.8                   0.129    0.082    0.273      Y      Y
+  atr0.75                 0.027    0.128    0.394      Y      Y
+  atr1.25                 0.137    0.119    0.364      Y      Y
+  atr1.5                  0.099    0.091    0.348      Y      Y
+  exit2R                  0.020    0.031    0.331      Y      Y
+  exit4R                  0.173    0.156    0.439      Y      Y
+  sess_nyam               0.117    0.122    0.429      Y      Y
+  sess_mid               -0.124    0.139   -0.096      n      n
+  sess_power             -0.007   -0.037   -0.227      n      n
+  trend_ema              -0.022    0.186    0.260      n      Y
+  trend_daydir            0.116    0.132    0.376      Y      Y
+  long_only              -0.039    0.117    0.290      n      Y
+  short_only              0.066    0.109    0.219      Y      Y
+  tf_5m                   0.070    0.020    0.258      Y      Y
+  tf_1h                  -0.017    0.110    0.225      n      Y
+  no_atr_filter_0.2       0.082    0.114    0.403      Y      Y
+  -> 15/20 both-positive, 18/20 holdout>=0
+
+### M15_all_3R_atr_b08 -- ES cross-check (same rules, ES 1pt->0.25pt cost)
+  ES 15m: IS n=445 avgR=+0.024 PF=1.03 | OOS n=625 avgR=+0.032 PF=1.05
+
+### M15_all_4R_atr_b08 -- yearly avgR
+  IS: 2025:n245/+0.201  2026:n198/+0.139
+  OOS: 2022:n249/+0.332  2023:n248/-0.003  2024:n123/+0.121
+  HOLDOUT: 2024:n128/+0.439
+  variant                    IS      OOS      HLD  both+ hld>=0
+  body0.6                 0.195    0.145    0.503      Y      Y
+  body1.0                 0.139    0.159    0.440      Y      Y
+  body1.2                 0.165    0.245    0.392      Y      Y
+  cf0.6                   0.166    0.195    0.512      Y      Y
+  cf0.8                   0.180    0.112    0.304      Y      Y
+  atr0.75                 0.128    0.184    0.447      Y      Y
+  atr1.25                 0.131    0.107    0.302      Y      Y
+  atr1.5                  0.117    0.080    0.298      Y      Y
+  exit2R                  0.020    0.031    0.331      Y      Y
+  exit4R                  0.173    0.156    0.439      Y      Y
+  sess_nyam               0.170    0.164    0.503      Y      Y
+  sess_mid               -0.167    0.133   -0.077      n      n
+  sess_power             -0.000   -0.027   -0.201      n      n
+  trend_ema               0.055    0.220    0.346      Y      Y
+  trend_daydir            0.180    0.168    0.443      Y      Y
+  long_only              -0.005    0.125    0.279      n      Y
+  short_only              0.124    0.164    0.308      Y      Y
+  tf_5m                   0.147    0.108    0.374      Y      Y
+  tf_1h                  -0.028    0.113    0.248      n      Y
+  no_atr_filter_0.2       0.146    0.146    0.437      Y      Y
+  -> 16/20 both-positive, 18/20 holdout>=0
+
+### M15_all_4R_atr_b08 -- ES cross-check (same rules, ES 1pt->0.25pt cost)
+  ES 15m: IS n=445 avgR=+0.059 PF=1.09 | OOS n=625 avgR=+0.056 PF=1.08
+[AY] total 30.3s

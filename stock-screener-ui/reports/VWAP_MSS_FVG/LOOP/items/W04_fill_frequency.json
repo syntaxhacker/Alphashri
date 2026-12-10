@@ -1,0 +1,71 @@
+[
+  {
+    "id": "W04",
+    "topic": "fill_frequency",
+    "variant": "mss5_next_open",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 132,
+      "train_mean_R": -0.077561,
+      "holdout_n": 69,
+      "holdout_mean_R": -0.296763,
+      "holdout_ci_low": -0.524713,
+      "placebo_p": 0.90041,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.263061,
+        "1.0": -0.296763,
+        "2.0": -0.364168
+      }
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/fill_frequency.py",
+    "note": "W04 mss5_next_open: one of 3 pre-registered combinations of the two Wave-1 structural findings (W01 next_open cuts same-bar target share from 56.25% to 6.98%; W02 only mss5 n=65 and mss_and_bos n=35 clear n>=30, both negative with edge fill). Original v1 parquet and v1 70/30 split (cut 2026-07-14), strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open. HTF events are used only at/after HTF bar close. Cost filter variant uses v2's train-frozen spread/risk max 0.10009547066807306 at decision time on the fill bar, not post-hoc. Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. All 3 variants are reported; no winner was cherry-picked. Gate (d) second instrument/context is NOT tested here \u2014 same parquet and cut as v1 \u2014 so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.fill_frequency"
+  },
+  {
+    "id": "W04",
+    "topic": "fill_frequency",
+    "variant": "mss_and_bos_next_open",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 114,
+      "train_mean_R": -0.087521,
+      "holdout_n": 38,
+      "holdout_mean_R": -0.316397,
+      "holdout_ci_low": -0.625112,
+      "placebo_p": 0.89531,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.006579,
+      "cost_sweep": {
+        "0.5": -0.289777,
+        "1.0": -0.316397,
+        "2.0": -0.369636
+      }
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/fill_frequency.py",
+    "note": "W04 mss_and_bos_next_open: one of 3 pre-registered combinations of the two Wave-1 structural findings (W01 next_open cuts same-bar target share from 56.25% to 6.98%; W02 only mss5 n=65 and mss_and_bos n=35 clear n>=30, both negative with edge fill). Original v1 parquet and v1 70/30 split (cut 2026-07-14), strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open. HTF events are used only at/after HTF bar close. Cost filter variant uses v2's train-frozen spread/risk max 0.10009547066807306 at decision time on the fill bar, not post-hoc. Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. All 3 variants are reported; no winner was cherry-picked. Gate (d) second instrument/context is NOT tested here \u2014 same parquet and cut as v1 \u2014 so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.fill_frequency"
+  },
+  {
+    "id": "W04",
+    "topic": "fill_frequency",
+    "variant": "mss5_next_open_cost",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 111,
+      "train_mean_R": -0.018872,
+      "holdout_n": 58,
+      "holdout_mean_R": -0.19697,
+      "holdout_ci_low": -0.451846,
+      "placebo_p": 0.818618,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.174569,
+        "1.0": -0.19697,
+        "2.0": -0.241772
+      }
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/fill_frequency.py",
+    "note": "W04 mss5_next_open_cost: one of 3 pre-registered combinations of the two Wave-1 structural findings (W01 next_open cuts same-bar target share from 56.25% to 6.98%; W02 only mss5 n=65 and mss_and_bos n=35 clear n>=30, both negative with edge fill). Original v1 parquet and v1 70/30 split (cut 2026-07-14), strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open. HTF events are used only at/after HTF bar close. Cost filter variant uses v2's train-frozen spread/risk max 0.10009547066807306 at decision time on the fill bar, not post-hoc. Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. All 3 variants are reported; no winner was cherry-picked. Gate (d) second instrument/context is NOT tested here \u2014 same parquet and cut as v1 \u2014 so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.fill_frequency"
+  }
+]

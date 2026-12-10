@@ -1,0 +1,60 @@
+
+=== A 5m mid/fvg/disp0.8: positive-in-BOTH 23/27 ===
+  OK               base IN +0.1205/1.21  OOS +0.1355/1.25
+  OK                L=6 IN +0.1103/1.20  OOS +0.0840/1.15
+  OK                L=8 IN +0.1053/1.19  OOS +0.1020/1.18
+  OK               L=16 IN +0.0851/1.15  OOS +0.1918/1.36
+  OK               L=20 IN +0.1307/1.23  OOS +0.1679/1.31
+  OK   require_disp=0.0 IN +0.0980/1.17  OOS +0.1267/1.23
+  OK   require_disp=0.5 IN +0.0870/1.15  OOS +0.1276/1.23
+  OK   require_disp=1.0 IN +0.1596/1.29  OOS +0.1273/1.23
+  OK   require_disp=1.5 IN +0.1679/1.32  OOS +0.1476/1.27
+  OK    min_gap_atr=0.0 IN +0.0832/1.14  OOS +0.0198/1.03
+  OK    min_gap_atr=0.2 IN +0.0885/1.15  OOS +0.0469/1.08
+  OK    min_gap_atr=0.5 IN +0.1223/1.22  OOS +0.1947/1.37
+                tpR=1.0 IN +0.0173/1.04  OOS -0.0094/0.98
+  OK           tpR=1.25 IN +0.0826/1.16  OOS +0.0652/1.12
+  OK            tpR=2.0 IN +0.1966/1.32  OOS +0.1406/1.22
+  OK            tpR=2.5 IN +0.1186/1.17  OOS +0.1763/1.26
+  OK     entry_lvl=prox IN +0.1075/1.20  OOS +0.0269/1.05
+       entry_lvl=distal IN -2.0000/0.00  OOS -0.7500/0.25
+        sl_basis=origin IN -0.0172/0.96  OOS +0.0247/1.06
+           sl_basis=min IN -0.0100/0.98  OOS +0.0236/1.05
+  OK           ctx=none IN +0.1205/1.21  OOS +0.1355/1.25
+  OK   label_filter=BOS IN +0.0381/1.06  OOS +0.1281/1.23
+  OK label_filter=CHoCH IN +0.1394/1.25  OOS +0.1683/1.31
+  OK    break_type=both IN +0.1197/1.21  OOS +0.1213/1.22
+  OK      max_per_day=1 IN +0.0097/1.02  OOS +0.0645/1.11
+  OK      max_per_day=2 IN +0.1195/1.21  OOS +0.1197/1.21
+  OK      max_per_day=5 IN +0.1205/1.21  OOS +0.1355/1.25
+
+=== B 15m prox/origin/both: positive-in-BOTH 24/29 ===
+  OK               base IN +0.0914/1.22  OOS +0.1068/1.24
+                    L=6 IN -0.0047/0.99  OOS +0.0410/1.09
+  OK                L=8 IN +0.0375/1.10  OOS +0.0400/1.09
+  OK               L=12 IN +0.0715/1.22  OOS +0.0521/1.15
+  OK               L=16 IN +0.0486/1.17  OOS +0.0528/1.17
+                   L=20 IN +0.0539/1.23  OOS -0.0217/0.93
+  OK   require_disp=0.0 IN +0.0847/1.20  OOS +0.0922/1.21
+  OK   require_disp=0.5 IN +0.0714/1.17  OOS +0.1015/1.23
+  OK   require_disp=0.8 IN +0.0678/1.16  OOS +0.0998/1.22
+  OK   require_disp=1.0 IN +0.0784/1.19  OOS +0.0685/1.15
+       require_disp=1.5 IN +0.0772/1.19  OOS -0.0100/0.98
+  OK    min_gap_atr=0.0 IN +0.0183/1.04  OOS +0.0572/1.13
+  OK   min_gap_atr=0.35 IN +0.0405/1.09  OOS +0.0814/1.19
+        min_gap_atr=0.5 IN +0.0802/1.20  OOS -0.0069/0.99
+  OK            tpR=1.0 IN +0.0793/1.22  OOS +0.0640/1.17
+  OK           tpR=1.25 IN +0.0965/1.25  OOS +0.0721/1.17
+  OK            tpR=2.0 IN +0.0765/1.17  OOS +0.1156/1.25
+  OK            tpR=2.5 IN +0.0435/1.09  OOS +0.0893/1.18
+  OK      entry_lvl=mid IN +0.0852/1.19  OOS +0.0494/1.10
+  OK   entry_lvl=distal IN +0.0881/1.19  OOS +0.0234/1.05
+           sl_basis=fvg IN -0.1805/0.72  OOS -0.0777/0.87
+  OK       sl_basis=min IN +0.0895/1.21  OOS +0.1012/1.23
+  OK       ctx=ema_with IN +0.0853/1.20  OOS +0.0777/1.17
+  OK   label_filter=BOS IN +0.0012/1.00  OOS +0.1409/1.36
+  OK label_filter=CHoCH IN +0.1269/1.30  OOS +0.0578/1.13
+  OK   break_type=close IN +0.0639/1.15  OOS +0.0940/1.21
+  OK      max_per_day=2 IN +0.0734/1.19  OOS +0.0569/1.13
+  OK      max_per_day=5 IN +0.0605/1.15  OOS +0.0621/1.15
+  OK     max_per_day=99 IN +0.0605/1.15  OOS +0.0621/1.15

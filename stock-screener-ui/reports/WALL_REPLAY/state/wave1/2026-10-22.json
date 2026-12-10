@@ -1,0 +1,53 @@
+{
+  "date": "2026-10-22",
+  "realized": 164.4,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 22600.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-22T12:27:57.244038+05:30",
+      "exit_time": "2026-10-22T12:29:50.472336+05:30",
+      "entry_premium": 183.65,
+      "exit_premium": 187.05,
+      "qty": 65,
+      "gross": 221.0,
+      "costs": 99.67,
+      "net": 121.33,
+      "reason": "STOP",
+      "entry_reason": "Wall hold: 22,600 put wall tested 5x in 16 min (22,589-22,617 coil), put OI 11.2-11.3M with +364k on the deepest dip = writers defending; price closed back above the wall on 12:20/12:24/12:27, RSI 24->58 off oversold, back above EMA9/20. Stop 160 = just back inside/under the wall (spot ~22,585). Target 245 ~ spot 22,745, short of max pain 22,800 (call wall 23,000 too far for one lot)."
+    },
+    {
+      "opt": "CE",
+      "strike": 22600.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-22T14:06:01.206900+05:30",
+      "exit_time": "2026-10-22T14:10:05.946370+05:30",
+      "entry_premium": 186.3,
+      "exit_premium": 188.5,
+      "qty": 65,
+      "gross": 143.0,
+      "costs": 99.93,
+      "net": 43.07,
+      "reason": "STOP",
+      "entry_reason": "Wall hold #9: spot 22,619 at the 22,600 put wall, put OI rebuilding +340k to 11.0M (strongest defence since 12:19 which held), price above the wall, RSI 45.5 neutral with room, EMAs flat/converged. Target max pain / call wall 22,800 (250 ~ spot 22,745); stop 172 = 1-min close back inside the wall (spot ~22,590)."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-22T15:02:48.518507+05:30",
+  "last_index": 311,
+  "notes": [
+    {
+      "at": "2026-10-22T12:11:08.090627+05:30",
+      "text": "NO TRADE: put wall 22600 under test (spot 22602.7, first touch of the day), price below EMA9/20/50 and 178 pts off the high, RSI 33.4. Put OI +166k/5m is a defence sign but a touch is not a hold \u2014 wait for the reaction (bounce + OI stable) before buying CE, or a break with put OI falling to go PE."
+    },
+    {
+      "at": "2026-10-22T12:29:50.472336+05:30",
+      "text": "EXIT LESSON: +2% trail arm (~7 spot pts at 183 premium) is inside the coil width (28 pts) \u2014 noise stop, +121. Coil has now resolved UP (spot 22,630, RSI 60, EMA9>EMA20, GEX +25). Do not re-chase mid-range; wait for 22,600 retest or 22,700+ structure."
+    },
+    {
+      "at": "2026-10-22T14:20:59.419655+05:30",
+      "text": "MECHANICS: round-trip cost is flat ~100/lot (0.8% of a 186 premium). Trail arms at +2% (3.7 pts) and gives back 20% of peak = a 0.7 pt pullback once armed -> any entry that ticks +2% then wiggles is scratched for ~+40 net. So under this gym only ONE-WAY moves (wall break / writer covering) survive; mean-reverting wall holds get eaten. Trade 1 +121 (peak only +3.4 pts), trade 2 +43. Remaining setup to look for: call-wall 22800 OI collapse + close through -> CE; or 22600 break with put OI falling -> PE."
+    }
+  ]
+}

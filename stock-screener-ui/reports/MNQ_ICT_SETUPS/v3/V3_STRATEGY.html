@@ -1,0 +1,90 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<title>v3 Strategy — HTF Range Breakout</title>
+<style>
+ body{background:#0D1117;color:#E6EDF3;font-family:system-ui,-apple-system,Segoe UI,sans-serif;
+      max-width:940px;margin:0 auto;padding:28px 22px;line-height:1.6}
+ h1{font-size:24px;border-bottom:2px solid #1F6FEB;padding-bottom:8px}
+ h2{font-size:18px;border-left:4px solid #1F6FEB;padding-left:10px;margin-top:30px}
+ .lead{color:#8B949E;font-size:15px}
+ table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
+ th,td{border:1px solid #30363D;padding:6px 10px;text-align:left}
+ th{background:#161B22}td.num{text-align:right;font-variant-numeric:tabular-nums}
+ .box{background:#161B22;border-left:3px solid #3FB950;padding:10px 14px;border-radius:6px;margin:14px 0}
+ .warn{background:#161B22;border-left:3px solid #D29922;padding:10px 14px;border-radius:6px;margin:14px 0}
+ code{background:#161B22;border:1px solid #30363D;border-radius:4px;padding:1px 6px;font-size:13px}
+ ol,ul{padding-left:22px}li{margin:4px 0}
+ img{width:100%;border:1px solid #30363D;border-radius:6px;margin:10px 0;background:#0D1117}
+ .up{color:#3FB950}.dn{color:#F85149}.dim{color:#8B949E}
+ .kpi{display:flex;gap:14px;flex-wrap:wrap;margin:14px 0}
+ .kpi div{background:#161B22;border:1px solid #30363D;border-radius:8px;padding:10px 16px;min-width:120px}
+ .kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+ .kpi span{color:#8B949E;font-size:12px}
+</style></head><body>
+
+<h1>v3 Strategy — HTF Range Breakout</h1>
+<p class="lead">Trade the breakout of a higher-timeframe range and <b>let the move run</b>. Built and tuned with
+walk-forward autoresearch (2025 train / 2026 test) on 21 months of real NQ 1-minute data.</p>
+
+<h2>The idea</h2>
+<p>A <b>liquidity sweep → iFVG</b> model (v1) timed pullbacks and only won ~26% of the time — too lumpy to pass a
+prop drawdown at size. v3 flips it: <b>enter in the direction of the break</b> (a 1-hour 40-bar range break) and
+<b>trail</b> the winner. Higher win rate (≈44%), smoother equity, and it catches the big runs (+18R seen).</p>
+
+<h2>The rules (exact)</h2>
+<ol>
+  <li><b>Timeframe / instrument:</b> NQ (or MNQ) 1-hour candles.</li>
+  <li><b>Range:</b> compute the highest high and lowest low of the <b>previous 40 hourly bars</b>.</li>
+  <li><b>Entry (LONG):</b> when a 1h candle <b>closes above</b> that 40-bar high → buy at the close.<br>
+      <b>Entry (SHORT):</b> when a 1h candle <b>closes below</b> the 40-bar low → sell at the close.</li>
+  <li><b>Stop:</b> the breakout candle's extreme ± <code>0.2 × ATR(14h)</code> (below the low for a long, above the high for a short).</li>
+  <li><b>Trail:</b> once the trade is in profit, trail the stop <b>2 × risk</b> behind the best price (peak).</li>
+  <li><b>Time cap:</b> close after <b>20 bars</b> (~20 hours) if neither the stop nor the trail has exited.</li>
+  <li><b>One position at a time</b> (skip new signals while a trade is open).</li>
+</ol>
+
+<h2>Parameters</h2>
+<table>
+<tr><th>Parameter</th><th>Value</th><th>Role</th></tr>
+<tr><td>Timeframe</td><td>1 hour</td><td>signal bar size</td></tr>
+<tr><td>Breakout lookback (K)</td><td>40 bars</td><td>the "range" being broken</td></tr>
+<tr><td>Stop buffer</td><td>0.2 × ATR(14)</td><td>room beyond the signal bar</td></tr>
+<tr><td>Trail</td><td>2.0 × risk</td><td>let winners run</td></tr>
+<tr><td>Max hold</td><td>20 bars</td><td>time cap</td></tr>
+</table>
+
+<h2>Example trade — the big one</h2>
+<img src="figures/20260918_1530_L.png" alt="v3 example: 2026-09-18 LONG breakout +8.49R"/>
+<p class="dim">Yellow dotted = the 40-bar high (breakout level) · ▲ = entry at the breakout close ·
+red dashed = initial stop · orange step = trailing stop · ✕ = exit. This one ran <b class="up">+8.49R</b>.</p>
+
+<h2>Performance (21 months, 2025-01 → 2026-10)</h2>
+<div class="kpi">
+  <div><b>+0.60R</b><span>avg / trade</span></div>
+  <div><b>44%</b><span>win rate</span></div>
+  <div><b>~2.6</b><span>profit factor</span></div>
+  <div><b>+18.8R</b><span>biggest winner</span></div>
+</div>
+<div class="box"><b>Prop profile — $50k account, one position at a time:</b>
+at <b>0.5% risk</b> it passed <b>39 of 39</b> rolling evals (0 drawdown-breaches), median
+<b>~28 trading days</b> to the +$3,000 target. At 0.25% risk, 79% of evals (median 55 days).</div>
+
+<h2>Risk &amp; sizing</h2>
+<ul>
+  <li>Risk <b>0.25–0.5% of the account per trade</b> (stop distance → position size).</li>
+  <li><b>Daily circuit-breaker:</b> stop trading for the day at −$800 (keeps the daily loss under the $1,000 rule).</li>
+  <li>Trade the breakout only — no averaging down.</li>
+</ul>
+
+<h2>Honest caveats</h2>
+<div class="warn">
+  <ul style="margin:0">
+    <li><b>Regime:</b> 2025–26 was a strong bull market — long breakouts are flattered. Out-of-regime (2022–24) test pending.</li>
+    <li><b>Executions:</b> the entry is at the signal bar's close; stop fills assumed exact. Real slippage will shave the edge.</li>
+    <li><b>Correlated signals:</b> in a trend, consecutive bars make new extremes — take <b>one at a time</b> or the drawdown is correlated.</li>
+    <li>Not financial advice. Demo/forward-test before risking capital.</li>
+  </ul>
+</div>
+
+<p class="dim" style="margin-top:26px">Generated from the autorresearch session · frozen config <code>best_v3_final.json</code> ·
+data: Dukascopy NQ 1-min.</p>
+</body></html>

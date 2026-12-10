@@ -1,0 +1,58 @@
+{
+  "date": "2026-10-21",
+  "realized": 0.0,
+  "trades": [],
+  "position": null,
+  "last_at": "2026-10-21T14:42:16.344091+05:30",
+  "last_index": 328,
+  "notes": [
+    {
+      "at": "2026-10-21T09:18:03.331939+05:30",
+      "text": "NO TRADE: mid-range. Spot 23060 sits 60 pts above the 23000 put wall and 440 pts below the 23500 call wall \u2014 no wall within 50 pts to break or fade. Max pain == 23000 (pin zone), corridor to 24000 is 1000 pts but no trigger. Default NO TRADE."
+    },
+    {
+      "at": "2026-10-21T09:48:04.532542+05:30",
+      "text": "NO TRADE: mid-range. Spot 23,074.8 is 75 pts over the 23,000 put wall and 425 pts under the 23,500 call wall. Put OI +30k / call +20k in 5m = no aggressive movement either way (well under the 500k trigger). Max pain 23,050 only 25 pts away = pin zone, fade vetoed by rule 12. RSI 30.2 oversold but no structural edge."
+    },
+    {
+      "at": "2026-10-21T10:04:03.329769+05:30",
+      "text": "NO TRADE: this is a put-wall TOUCH, not a break. Close 22,997.8 is only 2.2 pts below the 13.0M wall = 0.25x ATR(9.0), i.e. inside noise. v3.1 requires the break trigger OI moving >=500k in 5m; +144k is a third of that. Writers are ADDING (+144k) at the wall rather than abandoning, so the trapped-writer flush is not yet in play. Last 3 closes (23,037.8 / 23,016.8 / 22,997.8) are a one-way slide with no higher-low rejection, so no fade either. Wait for a decisive close + OI."
+    },
+    {
+      "at": "2026-10-21T10:34:26.902253+05:30",
+      "text": "NO TRADE: the 10:04 breakdown failed. Price slid 67 pts under the 23,000 put wall to a 22,930.7 low and is now back at 22,986.3 on higher lows (22,955.2 / 22,965.9 / 22,986.3). Put-wall OI is down 2.4M from its 13.0M peak = abandonment, i.e. the bearish fuel is leaving, not arriving. RSI 77 on the bounce. Still BELOW the wall, so a long reclaim is not confirmed, and a fade is vetoed by rule 12 (max pain 23,000 == the strike). No break, no fade. Wait for a close above 23,000 or a fresh break with OI."
+    },
+    {
+      "at": "2026-10-21T10:42:25.992093+05:30",
+      "text": "NO TRADE: textbook pin. Spot 22,993.4 is 6.6 pts under the 23,000 strike and max pain is 23,000 (+7) \u2014 rule 12 vetoes every fade when max pain == the strike. Price is above EMA9/20/50 with rising closes (22,967.3/22,978.3/22,993.4) and put writers adding +374k in 5m (support defence), but no close above the call wall (23,500, 15.7M) and no fresh break. Corridor up to 23,500 is 507 pts but untriggered. Stand aside."
+    },
+    {
+      "at": "2026-10-21T11:12:02.633471+05:30",
+      "text": "NO TRADE: the put-wall break is 68 min old and stalled. Price has closed below 23,000 since 10:04 but only ever 48-70 pts under it (22,930.7 low) \u2014 the first-close-beyond window is gone, so entering here is chasing a break that has already refused to extend. Put-wall OI 5m -232k and cumulative -2.1M from its 13.0M peak (abandonment is real), and GEX just collapsed 2,460 -> 30 which says the pin is dead and moves will amplify \u2014 but the entry is mid-range between 22,500 and 23,000, not at a wall. No fresh break, no wall-side rejection, so no fade either."
+    },
+    {
+      "at": "2026-10-21T11:42:16.179052+05:30",
+      "text": "NO TRADE: the morning pin broke \u2014 spot 22,822.3 is a fresh session low and the put wall has walked 23,000 -> 22,500 -> 22,000 (9.2M), i.e. writers fled 1,000 pts. But the trade already left: this is a 129-pt run in 30 min and price is now dead mid-range, 322 pts above the 22,500 wall and 178 pts under 23,000/max-pain. RSI 18.7 is deeply oversold, so a short here is the definition of chasing into exhaustion. Rule 11 (no mid-range) and rule 2 (enter on the FIRST close beyond) both apply. No fade either \u2014 no wall-side rejection to trade off."
+    },
+    {
+      "at": "2026-10-21T12:12:16.417255+05:30",
+      "text": "NO TRADE: dead mid-range drift. Spot 22,772.6 is 272 pts over the 22,500 put wall (9.1M) and 727 under the 23,000 level; ATR has collapsed 7.5 -> 4.3 and RSI is 15.5 \u2014 the down-move is exhausted, not accelerating. Call wall 23,500 added +178k in 5m (resistance rebuilding) while the 22,000 put wall lost -100k. Nothing is at the price. No wall to break or fade, no OI trigger. Stand aside."
+    },
+    {
+      "at": "2026-10-21T12:42:18.016067+05:30",
+      "text": "NO TRADE: mid-range, RSI repaired 15.5 -> 63.4 with no wall involved. The call wall has walked DOWN 23,500 -> 23,000 (16.5M, the biggest OI on the board) \u2014 that is now the short zone, but spot 22,752.2 sits 248 pts below it and 248 pts above the 22,500 put wall (9.5M). Dead centre, ATR 7.7. Note the 23,000 call wall for a fade/break later; nothing to act on now."
+    },
+    {
+      "at": "2026-10-21T13:12:16.307938+05:30",
+      "text": "NO TRADE: still mid-range and coil-bound. Spot 22,723.7 is 223 pts over the 22,500 put wall and 276 under the 23,000 call wall (16.8M). OI is frozen \u2014 call -6k / put +69k in 5m, nowhere near the 500k trigger. RSI 30.1 with ATR 7.9 = slow bleed, not a break. Nothing at the price, no trigger. Stand aside."
+    },
+    {
+      "at": "2026-10-21T13:42:17.787260+05:30",
+      "text": "NO TRADE: dead tape. ATR 3.6, tiny closes (22,708.0 / 22,703.8 / 22,699.3) \u2014 a 9-pt range in 30 minutes. Spot is sitting on the minor 22,700 shelf (7.8M), 199 pts above the 22,500 put wall and 201 below max pain 22,900. OI flat (-38k / +62k). No break, no rejection, no corridor edge. Nothing to trade into 15:00."
+    },
+    {
+      "at": "2026-10-21T14:12:16.123168+05:30",
+      "text": "NO TRADE: 48 min to the 15:00 flat-by rule and still mid-range. Spot 22,691.6 sits 192 pts over the 22,500 put wall (writers adding +271k = support defence for expiry) and 308 under the 23,000 call wall (17.5M, +94k). No 500k trigger, no close beyond either wall. A late-day entry here would need a full structural break plus trail room we no longer have before the forced flat. Stand aside."
+    }
+  ]
+}

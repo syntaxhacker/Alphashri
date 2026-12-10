@@ -1,0 +1,129 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+    <title>NIFTY + SENSEX options-entry EDA — Oct 14 + Oct 15</title><style>body{background:#0D1117;color:#E6EDF3;font-family:system-ui,sans-serif;max-width:1180px;margin:0 auto;padding:24px;line-height:1.55}h1,h2{border-bottom:1px solid #30363D;padding-bottom:6px}h2{border-left:4px solid #1F6FEB;padding-left:10px}table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}th,td{border:1px solid #30363D;padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}th{background:#161B22}img{max-width:100%;background:#0D1117;border:1px solid #30363D;border-radius:6px;margin:10px 0}.up{color:#3FB950}.dn{color:#F85149}.dim{color:#8B949E}.warn{background:#161B22;border-left:3px solid #D29922;padding:8px 12px;margin:12px 0}.good{background:#161B22;border-left:3px solid #3FB950;padding:8px 12px;margin:12px 0}td.pos{color:#3FB950;font-weight:600}td.neg{color:#F85149;font-weight:600}.split{display:flex;gap:16px;align-items:flex-start;margin:12px 0}.split .L{flex:0 0 270px;min-width:0}.split .R{flex:1;min-width:0}.split .R img{margin:0}@media(max-width:900px){.split{flex-direction:column}.split .L{flex:auto;width:100%}}.kv{font-size:13px}.kv b{color:#E6EDF3}</style></head><body>
+    <h1>NIFTY + SENSEX options-entry EDA — where should we have entered, and why</h1>
+    <p class="dim">Entries priced on <b>fixed Fyers contracts</b> (day-open ATM strike, 19-Oct weekly expiry,
+    5-minute candles with per-bar OI) wherever Fyers auth is live; otherwise the tape's rolling-ATM leg.
+    PCR / max pain / walls come from <code>experiments/data/nifty_tape/</code> (live chain is snapshot-only).
+    Realized = premium change entry → 15:00 (per-row exit time shown). Stop column = first touch of −40% premium.
+    OI 30m = contract OI change vs 30 min before entry (writer-footprint proxy).
+    No costs/spread/slippage modelled — indicative only.</p>
+    
+    <h2>NIFTY 2026-10-14 — gap -0.03% (prev 22722 → open 22716)</h2>
+    <p class="dim">Priced on: fixed Fyers contracts NIFTY26O1922700CE / NIFTY26O1922700PE (day-open ATM, 5m candles + OI).</p>
+    
+    
+    <div class="good"><b>Best rule entry: RSI cool-down SHORT @ 10:50</b> — NIFTY26O1922700PE premium 134.0, MFE +81% by 13:10, realized +42% (@15:00). Why: RSI 5m overheated to 71 then cooled. Contract OI +7% vs 30 min before — fresh writing on this side.</div><p>Hindsight-optimal (exit 15:00, no stop): <b>10:55 SHORT</b> NIFTY26O1922700PE 124.5 → 190.7 (+53.1%).</p>
+    <table><tr><th>Signal</th><th>Side</th><th>Time</th><th>Leg</th><th>Entry prem</th><th>MFE</th><th>-40% stop</th><th>Realized</th><th>OI 30m</th></tr>
+    <tr><td>ORB break</td><td>SHORT</td><td>13:00</td><td class='dim'>NIFTY26O1922700PE</td><td>202.3</td><td class="pos">+20% (13:10)</td><td>—</td><td class="neg">-6% (@15:00)</td><td>-23%</td></tr><tr><td>VWAP loss</td><td>SHORT</td><td>10:00</td><td class='dim'>NIFTY26O1922700PE</td><td>146.8</td><td class="pos">+65% (13:10)</td><td>—</td><td class="pos">+30% (@15:00)</td><td>+14%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>10:05</td><td class='dim'>NIFTY26O1922700PE</td><td>159.6</td><td class="pos">+52% (13:10)</td><td>—</td><td class="pos">+19% (@15:00)</td><td>+8%</td></tr><tr><td>VWAP reclaim</td><td>LONG</td><td>10:25</td><td class='dim'>NIFTY26O1922700CE</td><td>155.1</td><td class="pos">+12% (10:55)</td><td>13:05</td><td class="neg">-39% (@15:00)</td><td>+17%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>10:50</td><td class='dim'>NIFTY26O1922700PE</td><td>134.0</td><td class="pos">+81% (13:10)</td><td>—</td><td class="pos">+42% (@15:00)</td><td>+7%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>11:00</td><td class='dim'>NIFTY26O1922700PE</td><td>138.6</td><td class="pos">+75% (13:10)</td><td>—</td><td class="pos">+38% (@15:00)</td><td>+9%</td></tr><tr><td>VWAP loss</td><td>SHORT</td><td>11:20</td><td class='dim'>NIFTY26O1922700PE</td><td>144.2</td><td class="pos">+68% (13:10)</td><td>—</td><td class="pos">+32% (@15:00)</td><td>+0%</td></tr><tr><td>VWAP reclaim</td><td>LONG</td><td>11:45</td><td class='dim'>NIFTY26O1922700CE</td><td>150.7</td><td class="pos">+8% (12:15)</td><td>13:10</td><td class="neg">-38% (@15:00)</td><td>+11%</td></tr><tr><td>VWAP loss</td><td>SHORT</td><td>12:40</td><td class='dim'>NIFTY26O1922700PE</td><td>138.2</td><td class="pos">+76% (13:10)</td><td>—</td><td class="pos">+38% (@15:00)</td><td>-0%</td></tr><tr><td>RSI snapback</td><td>LONG</td><td>13:25</td><td class='dim'>NIFTY26O1922700CE</td><td>93.2</td><td class="pos">+29% (13:50)</td><td>—</td><td class="pos">+1% (@15:00)</td><td>+20%</td></tr><tr><td>RSI snapback</td><td>LONG</td><td>13:35</td><td class='dim'>NIFTY26O1922700CE</td><td>93.1</td><td class="pos">+29% (13:50)</td><td>—</td><td class="pos">+1% (@15:00)</td><td>+8%</td></tr><tr><td>Put-wall bounce</td><td>LONG</td><td>10:15</td><td class='dim'>NIFTY26O1922700CE</td><td>145.2</td><td class="pos">+19% (10:55)</td><td>13:10</td><td class="neg">-35% (@15:00)</td><td>+17%</td></tr><tr><td>Put-wall bounce</td><td>LONG</td><td>10:30</td><td class='dim'>NIFTY26O1922700CE</td><td>154.7</td><td class="pos">+12% (10:55)</td><td>13:05</td><td class="neg">-39% (@15:00)</td><td>+12%</td></tr><tr><td>Put-wall bounce</td><td>LONG</td><td>10:35</td><td class='dim'>NIFTY26O1922700CE</td><td>154.2</td><td class="pos">+12% (10:55)</td><td>13:10</td><td class="neg">-39% (@15:00)</td><td>+18%</td></tr><tr><td>Put-wall bounce</td><td>LONG</td><td>10:40</td><td class='dim'>NIFTY26O1922700CE</td><td>166.4</td><td class="pos">+4% (10:55)</td><td>13:00</td><td class="neg">-43% (@15:00)</td><td>+4%</td></tr><tr><td>Put-wall bounce</td><td>LONG</td><td>11:10</td><td class='dim'>NIFTY26O1922700CE</td><td>157.1</td><td class="pos">+4% (12:15)</td><td>13:05</td><td class="neg">-40% (@15:00)</td><td>+2%</td></tr><tr><td>Put-wall bounce</td><td>LONG</td><td>11:35</td><td class='dim'>NIFTY26O1922700CE</td><td>140.2</td><td class="pos">+17% (12:15)</td><td>—</td><td class="neg">-33% (@15:00)</td><td>+10%</td></tr><tr><td>Put-wall bounce</td><td>LONG</td><td>11:40</td><td class='dim'>NIFTY26O1922700CE</td><td>144.3</td><td class="pos">+13% (12:15)</td><td>13:10</td><td class="neg">-35% (@15:00)</td><td>+10%</td></tr><tr><td>Put-wall bounce</td><td>LONG</td><td>12:00</td><td class='dim'>NIFTY26O1922700CE</td><td>163.3</td><td class="pos">+0% (12:15)</td><td>13:05</td><td class="neg">-42% (@15:00)</td><td>-3%</td></tr><tr><td>13:30 trend side</td><td>SHORT</td><td>13:30</td><td class='dim'>NIFTY26O1922700PE</td><td>217.7</td><td class="neg">+0% (13:30)</td><td>—</td><td class="neg">-12% (@15:00)</td><td>-34%</td></tr></table>
+    <h3>Hindsight top-5 windows (exhaustive 5m grid, exit 15:00)</h3>
+    <table><tr><th>Entry</th><th>Side</th><th>Premium</th><th>Return</th><th>Note</th></tr>
+    <tr><td>10:55</td><td>SHORT</td><td>124.5 → 190.7</td><td class="pos">+53.1%</td><td>exit 15:00, no stop</td></tr><tr><td>12:15</td><td>SHORT</td><td>126.8 → 190.7</td><td class="pos">+50.4%</td><td>exit 15:00, no stop</td></tr><tr><td>12:00</td><td>SHORT</td><td>127.5 → 190.7</td><td class="pos">+49.5%</td><td>exit 15:00, no stop</td></tr><tr><td>12:20</td><td>SHORT</td><td>128.5 → 190.7</td><td class="pos">+48.4%</td><td>exit 15:00, no stop</td></tr><tr><td>12:05</td><td>SHORT</td><td>130.5 → 190.7</td><td class="pos">+46.1%</td><td>exit 15:00, no stop</td></tr></table>
+    <img src="figures/NIFTY_2026-10-14_replay.png"/>
+    <h3>Final view — spot chart</h3>
+    <div class="split"><div class="L kv">
+    <b>Open</b> 22716 · <b>High</b> 22758<br><b>Low</b> 22559 · <b>Close</b> 22623<br><b>Range</b> 0.88% · <b>Day</b> -0.41%<br><b>Close</b> below VWAP (-50 pts)<br><b>Signals:</b> 8W / 12L<br><b>Best:</b> RSI cool-down SHORT @10:50 (+42%)<br><span class='dim'>Yellow ▲▼ = rule entries with realized %.</span>
+    </div><div class="R"><img src="figures/NIFTY_2026-10-14_spot.png"/></div></div>
+    
+    <h2>NIFTY 2026-10-15 — gap +0.21% (prev 22623 → open 22671)</h2>
+    <p class="dim">Priced on: fixed Fyers contracts NIFTY26O1922650CE / NIFTY26O1922650PE (day-open ATM, 5m candles + OI).</p>
+    
+    
+    <div class="good"><b>Best rule entry: RSI snapback LONG @ 09:45</b> — NIFTY26O1922650CE premium 209.4, MFE +102% by 13:40, realized +57% (@15:00). Why: RSI 5m washed to 29 then snapped back. Contract OI -20% vs 30 min before — positions closing into the move (covering fuel, not fresh writing).</div><p>Hindsight-optimal (exit 15:00, no stop): <b>09:40 LONG</b> NIFTY26O1922650CE 183.7 → 328.4 (+78.8%).</p>
+    <table><tr><th>Signal</th><th>Side</th><th>Time</th><th>Leg</th><th>Entry prem</th><th>MFE</th><th>-40% stop</th><th>Realized</th><th>OI 30m</th></tr>
+    <tr><td>ORB break</td><td>LONG</td><td>09:50</td><td class='dim'>NIFTY26O1922650CE</td><td>249.0</td><td class="pos">+70% (13:40)</td><td>—</td><td class="pos">+32% (@15:00)</td><td>-35%</td></tr><tr><td>RSI snapback</td><td>LONG</td><td>09:45</td><td class='dim'>NIFTY26O1922650CE</td><td>209.4</td><td class="pos">+102% (13:40)</td><td>—</td><td class="pos">+57% (@15:00)</td><td>-20%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>10:15</td><td class='dim'>NIFTY26O1922650PE</td><td>55.0</td><td class="pos">+4% (11:15)</td><td>13:30</td><td class="neg">-33% (@15:00)</td><td>+11%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>11:05</td><td class='dim'>NIFTY26O1922650PE</td><td>50.6</td><td class="pos">+13% (11:15)</td><td>—</td><td class="neg">-27% (@15:00)</td><td>-5%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>13:10</td><td class='dim'>NIFTY26O1922650PE</td><td>39.5</td><td class="pos">+2% (13:15)</td><td>—</td><td class="neg">-7% (@15:00)</td><td>-4%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>14:00</td><td class='dim'>NIFTY26O1922650PE</td><td>33.5</td><td class="pos">+10% (15:00)</td><td>—</td><td class="pos">+10% (@15:00)</td><td>-1%</td></tr><tr><td>VWAP loss</td><td>SHORT</td><td>15:10</td><td>NIFTY26O1922650PE</td><td>35.6</td><td colspan='4' class='dim'>skipped: no premium after entry</td></tr><tr><td>VWAP reclaim</td><td>LONG</td><td>15:25</td><td>NIFTY26O1922650CE</td><td>345.3</td><td colspan='4' class='dim'>skipped: no premium after entry</td></tr><tr><td>Call-wall rejection</td><td>SHORT</td><td>10:50</td><td class='dim'>NIFTY26O1922650PE</td><td>50.1</td><td class="pos">+14% (11:15)</td><td>—</td><td class="neg">-27% (@15:00)</td><td>-8%</td></tr><tr><td>13:30 trend side</td><td>LONG</td><td>13:30</td><td class='dim'>NIFTY26O1922650CE</td><td>414.9</td><td class="pos">+2% (13:40)</td><td>—</td><td class="neg">-21% (@15:00)</td><td>-4%</td></tr></table>
+    <h3>Hindsight top-5 windows (exhaustive 5m grid, exit 15:00)</h3>
+    <table><tr><th>Entry</th><th>Side</th><th>Premium</th><th>Return</th><th>Note</th></tr>
+    <tr><td>09:40</td><td>LONG</td><td>183.7 → 328.4</td><td class="pos">+78.8%</td><td>exit 15:00, no stop</td></tr><tr><td>09:30</td><td>LONG</td><td>192.6 → 328.4</td><td class="pos">+70.5%</td><td>exit 15:00, no stop</td></tr><tr><td>09:35</td><td>LONG</td><td>196.2 → 328.4</td><td class="pos">+67.4%</td><td>exit 15:00, no stop</td></tr><tr><td>09:45</td><td>LONG</td><td>209.4 → 328.4</td><td class="pos">+56.8%</td><td>exit 15:00, no stop</td></tr><tr><td>09:50</td><td>LONG</td><td>249.0 → 328.4</td><td class="pos">+31.9%</td><td>exit 15:00, no stop</td></tr></table>
+    <img src="figures/NIFTY_2026-10-15_replay.png"/>
+    <h3>Final view — spot chart</h3>
+    <div class="split"><div class="L kv">
+    <b>Open</b> 22671 · <b>High</b> 23056<br><b>Low</b> 22637 · <b>Close</b> 22997<br><b>Range</b> 1.85% · <b>Day</b> +1.44%<br><b>Close</b> above VWAP (+53 pts)<br><b>Signals:</b> 3W / 5L<br><b>Best:</b> RSI snapback LONG @09:45 (+57%)<br><span class='dim'>Yellow ▲▼ = rule entries with realized %.</span>
+    </div><div class="R"><img src="figures/NIFTY_2026-10-15_spot.png"/></div></div>
+    
+    <h2>SENSEX 2026-10-15 — gap +0.25% (prev 72782 → open 72964)</h2>
+    <p class="dim">Priced on: fixed Fyers contracts SENSEX26O2273000CE / SENSEX26O2273000PE (day-open ATM, 5m candles + OI).</p>
+    <div class="warn">Sensex expired <b>today</b> (Thursday expiry). The 0-DTE legs are already purged from Fyers history, so this section prices the next-weekly (22-Oct, 7 DTE) ATM legs — the contracts actually tradeable today.</div>
+    <div class="warn">No options tape for Sensex — PCR/max-pain/walls unavailable; day-type read is spot-VWAP + RSI only. Bottom strip shows contract OI instead.</div>
+    <div class="good"><b>Best rule entry: ORB break LONG @ 09:50</b> — SENSEX26O2273000CE premium 910.0, MFE +61% by 13:35, realized +30% (@15:00). Why: first 5m close outside 09:15-09:45 box (73435/72899) +0.1% buffer. Contract OI flat (±3%) — no fresh writing behind it.</div><p>Hindsight-optimal (exit 15:00, no stop): <b>09:40 LONG</b> SENSEX26O2273000CE 720.8 → 1181.3 (+63.9%).</p>
+    <table><tr><th>Signal</th><th>Side</th><th>Time</th><th>Leg</th><th>Entry prem</th><th>MFE</th><th>-40% stop</th><th>Realized</th><th>OI 30m</th></tr>
+    <tr><td>ORB break</td><td>LONG</td><td>09:50</td><td class='dim'>SENSEX26O2273000CE</td><td>910.0</td><td class="pos">+61% (13:35)</td><td>—</td><td class="pos">+30% (@15:00)</td><td>-3%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>11:15</td><td class='dim'>SENSEX26O2273000PE</td><td>308.0</td><td class="neg">+0% (11:15)</td><td>13:55</td><td class="neg">-39% (@15:00)</td><td>+3%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>12:00</td><td class='dim'>SENSEX26O2273000PE</td><td>278.7</td><td class="neg">+0% (12:00)</td><td>—</td><td class="neg">-32% (@15:00)</td><td>+2%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>13:15</td><td class='dim'>SENSEX26O2273000PE</td><td>226.7</td><td class="neg">+0% (13:15)</td><td>—</td><td class="neg">-17% (@15:00)</td><td>+25%</td></tr><tr><td>RSI cool-down</td><td>SHORT</td><td>14:00</td><td class='dim'>SENSEX26O2273000PE</td><td>195.8</td><td class="pos">+6% (14:50)</td><td>—</td><td class="neg">-3% (@15:00)</td><td>-1%</td></tr><tr><td>13:30 trend side</td><td>LONG</td><td>13:30</td><td class='dim'>SENSEX26O2273000CE</td><td>1441.0</td><td class="pos">+1% (13:35)</td><td>—</td><td class="neg">-18% (@15:00)</td><td>+0%</td></tr></table>
+    <h3>Hindsight top-5 windows (exhaustive 5m grid, exit 15:00)</h3>
+    <table><tr><th>Entry</th><th>Side</th><th>Premium</th><th>Return</th><th>Note</th></tr>
+    <tr><td>09:40</td><td>LONG</td><td>720.8 → 1181.3</td><td class="pos">+63.9%</td><td>exit 15:00, no stop</td></tr><tr><td>09:30</td><td>LONG</td><td>738.7 → 1181.3</td><td class="pos">+59.9%</td><td>exit 15:00, no stop</td></tr><tr><td>09:35</td><td>LONG</td><td>751.6 → 1181.3</td><td class="pos">+57.2%</td><td>exit 15:00, no stop</td></tr><tr><td>09:45</td><td>LONG</td><td>795.7 → 1181.3</td><td class="pos">+48.5%</td><td>exit 15:00, no stop</td></tr><tr><td>09:50</td><td>LONG</td><td>910.0 → 1181.3</td><td class="pos">+29.8%</td><td>exit 15:00, no stop</td></tr></table>
+    <img src="figures/SENSEX_2026-10-15_replay.png"/>
+    <h3>Final view — spot chart</h3>
+    <div class="split"><div class="L kv">
+    <b>Open</b> 72964 · <b>High</b> 74763<br><b>Low</b> 72899 · <b>Close</b> 74316<br><b>Range</b> 2.55% · <b>Day</b> +1.85%<br><b>Close</b> above VWAP (+383 pts)<br><b>Signals:</b> 1W / 5L<br><b>Best:</b> ORB break LONG @09:50 (+30%)<br><span class='dim'>Yellow ▲▼ = rule entries with realized %.</span>
+    </div><div class="R"><img src="figures/SENSEX_2026-10-15_spot.png"/></div></div>
+    
+    <h2>Theta context — straddle decay</h2>
+    <p class="dim">Rolling-ATM straddle (CE+PE) rebased to 100 at session start. Steep = premium melted
+    even without direction; entries after the burn need real momentum to pay.</p>
+    <img src="figures/NIFTY_straddle_decay.png"/>
+    <p class="dim">History context lives in the learning report
+    (<code>reports/NIFTY_LEARNING/</code> — 60 sessions, confirmed lessons) and the breadth edge
+    report (<code>reports/NIFTY_BREADTH_EDGE/</code> — 10:30 day-type gate). This page stays focused
+    on the three premium case studies above.</p>
+    <h2>Why each edge works (mechanism + when it breaks)</h2>
+    <p><b>RSI snapback LONG.</b> A sub-30 5m print means stops and intraday shorts rush the same exit;
+    once the flush exhausts, the first green bar faces thin offers and ATM-call delta snaps ~0.35 → ~0.5
+    while IV is still up — premium jumps faster than spot. Breaks when the wash is news-driven and ongoing
+    (Oct-14 13:25/13:35 LONGs: +1% — dead-cat bounce into a falling-PCR tape).</p>
+    <p><b>RSI cool-down SHORT.</b> Overheated call buying forces dealer hedging; when momentum stalls the
+    overpaid call deflates even sideways. Best pinned under a wall/max-pain (Oct-14 10:50 PE +42%).
+    Breaks on trend days — Oct-15 cool-down SHORTs lost −33%/−27%/−7% fading put-writing support.</p>
+    <p><b>VWAP cross.</b> The institutional benchmark: crosses flip passive programs buy↔sell — sustained
+    flow, not a wick. Breaks on chop days (Oct-14 printed reclaim/loss/reclaim/loss; LONG reclaims −39%/−38%).</p>
+    <p><b>ORB break.</b> The box maps the overnight-inventory auction; a confirmed break = one side's stops
+    tripping. Breaks when the box is abnormally wide (Oct-13: 1.26%, breakout at 14:15, money already made)
+    or on head-fake reversals into VWAP.</p>
+    <p><b>PCR-trend day gate.</b> Rising PCR + spot above VWAP = writers building a floor (Oct-15: PCR
+    0.86 → 1.82, floor held all day). Falling PCR + pinned spot = call-writing day (Oct-14, every LONG died).
+    Breaks on 0/1-DTE sessions where rolls/expiry flows spoof PCR.</p>
+    <p><b>12:30 exit + no-13:30 entries.</b> Morning premium carries overnight IV; midday on grind days the
+    move is priced in and the afternoon melts (Oct-15 snap: +73.9% at 12:30 vs +56.8% at 15:00 — the ~17 pts
+    given back is pure decay). 13:30 entries lost 3/3 across indices and sides — ~2 hours left cannot fund
+    the IV crush already in the premium. Breaks only on viral afternoon-trend days.</p>
+    <h2>Oct-15 Nifty autopsy — fixed-leg straddle account (22650CE+PE)</h2>
+    <table><tr><th>Time</th><th>CE</th><th>PE</th><th>Straddle</th><th>Note</th></tr>
+    <tr><td>09:15</td><td>169.4</td><td>104.8</td><td>274.2</td><td>session start</td></tr>
+    <tr><td>09:45</td><td>209.4</td><td>77.9</td><td>287.4</td><td>snap entry bar</td></tr>
+    <tr><td>10:00</td><td>271.2</td><td>61.2</td><td>332.4</td><td>delta expansion</td></tr>
+    <tr><td>12:30</td><td>364.3</td><td>45.1</td><td>409.4</td><td>grind top</td></tr>
+    <tr><td>13:40</td><td>423.6</td><td>31.6</td><td>455.3</td><td>MFE bar (+66% vs start)</td></tr>
+    <tr><td>15:00</td><td>328.4</td><td>36.7</td><td>365.1</td><td>−20% melt in 80 min, spot −0.2%</td></tr>
+    </table>
+    <p class="dim">Morning LONGs won on delta expansion + short-covering (CE OI −70% on the day — no offer
+    wall formed; PE OI +25.8% = fresh put writing = support). Afternoon fade was pure 4-DTE IV/theta bleed
+    into the 23000 call wall. Cross-index: Sensex agreed bar-for-bar (gap bucket, day-type, side, 09:40–09:50
+    optimum, fade, 13:30 failure) — confluence raises conviction but adds no independent edge; on disagreement
+    days stand down (index-specific flows the tape can't see).</p>
+    <h2>Strategy in plain English (with no-gamble rules)</h2>
+    <div class="good"><b>What we trade:</b> Nifty weekly ATM options, intraday only — CE if the day
+    points up, PE if it points down. Buy, never sell. Always out by 15:00. One contract per idea.</div>
+    <p><b>1. Decide the day-type by 10:30, then obey it.</b> Trend-up = price stretched above VWAP
+    with put-writing rising (PCR climbing); trend-down = price pinned near max pain with PCR falling
+    (Oct 14). Anything else = chop day = <b>no fresh trades</b>. The side you don't take is where
+    every big loser in this report came from.</p>
+    <p><b>2. Take ONE first signal on the day-type side only</b> (RSI snap/cool, VWAP cross, or
+    opening-box break after 10:00). Never take both sides the same morning — Oct 14 fired LONGs and
+    SHORTs together; the LONGs lost −33…−43%.</p>
+    <p><b>3. Exits decide the money.</b> Book half around +25% when premium spikes early; be flat by
+    12:30–13:00 on grind days (afternoon melt ate every holder). Never use tight premium trailing
+    stops (20–30% wiggle is noise — worst results in testing). No fresh entries at/after 13:30 —
+    the 13:30 signal lost on both days.</p>
+    <p><b>4. No-gamble rules (non-negotiable):</b> max 2 entries per day · one side per day ·
+    −40% premium stop is an EXIT, not a display number (several report rows bled past it to −43%) ·
+    skip anything that can't clear costs (a +1% "win" is a loss after spread) · fixed size (1 lot)
+    while evidence is thin · no averaging down, ever · chop days are holidays, not opportunities.</p>
+    <div class="warn"><b>Honest status: promising but unproven</b> (2 premium sessions). Costs don't kill
+    the big winners (+19…+57% survive ~2–4% friction), but nothing here is tradeable as specified yet:
+    no pre-registered single rule, hindsight-picked "best" rows, stops not applied. Next: freeze ONE rule,
+    backfill it on 20 sessions of Fyers candles, paper-trade 10–20 sessions.</div>
+    <h2>Caveats</h2>
+    <div class="warn">Fixed-contract rows are one tradable contract (Fyers 5m candles, oi_flag=1).
+    Rolling-ATM fallback rows (if any) carry small strike-roll jumps. Oct 14 tape ends 14:52 — tape-only
+    rows after that are unpriced. Oct 13 tape has no ATM LTP (excluded from premium study).
+    Index has no volume in the yfinance feed, so VWAP = session average-price line. n=2 premium sessions: treat
+    ranks as case studies, not statistics. Fyers token is daily — if it lapses the script falls back to tape.</div>
+    </body></html>

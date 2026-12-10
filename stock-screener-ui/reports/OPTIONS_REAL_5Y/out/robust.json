@@ -1,0 +1,156 @@
+{
+  "cost_sweep": {
+    "x1": {
+      "sell_strangle_1s": 14.38,
+      "sell_strangle_2s": 10.93,
+      "sell_straddle": 14.7,
+      "sell_condor_1_2": 4.89,
+      "buy_straddle": -17.48,
+      "buy_call_atm": 13.46
+    },
+    "x2": {
+      "sell_strangle_1s": 14.12,
+      "sell_strangle_2s": 10.87,
+      "sell_straddle": 13.59,
+      "sell_condor_1_2": 4.67,
+      "buy_straddle": -18.59,
+      "buy_call_atm": 12.81
+    },
+    "x3": {
+      "sell_strangle_1s": 13.87,
+      "sell_strangle_2s": 10.8,
+      "sell_straddle": 12.49,
+      "sell_condor_1_2": 4.46,
+      "buy_straddle": -19.7,
+      "buy_call_atm": 12.15
+    }
+  },
+  "focus": {
+    "sell_strangle_1s@3": {
+      "n": 262,
+      "mean": 14.38,
+      "median": 42.67,
+      "win_pct": 78.6,
+      "boot95": [
+        4.05,
+        23.89
+      ],
+      "mean_drop_best2": 13.16,
+      "worst": -490.17,
+      "worst5_mean": -325.9,
+      "by_regime": {
+        "2020-2021": 13.63,
+        "2022-2023": 15.09,
+        "2024-2025": 14.31
+      },
+      "all_regimes_positive": true
+    },
+    "sell_strangle_2s@3": {
+      "n": 262,
+      "mean": 10.93,
+      "median": 11.67,
+      "win_pct": 96.2,
+      "boot95": [
+        8.94,
+        12.69
+      ],
+      "mean_drop_best2": 10.5,
+      "worst": -136.31,
+      "worst5_mean": -76.5,
+      "by_regime": {
+        "2020-2021": 11.49,
+        "2022-2023": 8.6,
+        "2024-2025": 13.67
+      },
+      "all_regimes_positive": true
+    },
+    "sell_straddle@3": {
+      "n": 262,
+      "mean": 14.7,
+      "median": 36.08,
+      "win_pct": 56.9,
+      "boot95": [
+        -4.64,
+        34.34
+      ],
+      "mean_drop_best2": 11.78,
+      "worst": -652.89,
+      "worst5_mean": -461.41,
+      "by_regime": {
+        "2020-2021": 2.09,
+        "2022-2023": 14.07,
+        "2024-2025": 31.66
+      },
+      "all_regimes_positive": true
+    },
+    "sell_condor_1_2@1": {
+      "n": 262,
+      "mean": 4.89,
+      "median": 19.09,
+      "win_pct": 78.6,
+      "boot95": [
+        -0.49,
+        9.84
+      ],
+      "mean_drop_best2": 4.5,
+      "worst": -179.2,
+      "worst5_mean": -173.63,
+      "by_regime": {
+        "2020-2021": 5.06,
+        "2022-2023": 5.31,
+        "2024-2025": 4.04
+      },
+      "all_regimes_positive": true
+    },
+    "buy_straddle@3": {
+      "n": 262,
+      "mean": -17.48,
+      "median": -38.88,
+      "win_pct": 42.7,
+      "boot95": [
+        -36.69,
+        2.66
+      ],
+      "mean_drop_best2": -21.79,
+      "worst": -406.49,
+      "worst5_mean": -364.94,
+      "by_regime": {
+        "2020-2021": -4.68,
+        "2022-2023": -16.67,
+        "2024-2025": -34.96
+      },
+      "all_regimes_positive": false
+    },
+    "buy_call_atm@5": {
+      "n": 262,
+      "mean": 13.46,
+      "median": -53.8,
+      "win_pct": 41.2,
+      "boot95": [
+        -8.5,
+        36.68
+      ],
+      "mean_drop_best2": 6.9,
+      "worst": -237.02,
+      "worst5_mean": -214.15,
+      "by_regime": {
+        "2020-2021": 43.58,
+        "2022-2023": -0.59,
+        "2024-2025": -4.85
+      },
+      "all_regimes_positive": false
+    },
+    "equity_sell_strangle_1s@3": {
+      "cycles": 262,
+      "total_pts": 3768.6,
+      "max_dd_pts": -659.2,
+      "avg_pts_per_cycle": 14.38
+    }
+  },
+  "caveats": [
+    "sample starts 2020-04-13: the March-2020 crash is OUT of sample, so the worst short-vol tail of the decade is not measured here",
+    "settlement uses the bhavcopy SETTLE_PR of expiring rows, validated against intrinsic (median |last close - intrinsic| = 5.9 pts)",
+    "entry is the real traded close shifted by a fixed 0.35%/side spread + 0.15%/side slippage; no historical bid/ask series exists for these contracts",
+    "held to expiry: no management, no stop, no gamma hedging"
+  ]
+}

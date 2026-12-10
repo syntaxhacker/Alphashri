@@ -1,0 +1,82 @@
+{
+ "item": "B3",
+ "status": "ok",
+ "n_variants_tried": 84,
+ "headline": "YES \u2014 a cheap-IV rule turns option buying positive: rv_gt_iv__not_expiry_week / buy_call_atm (trailing 20-day realised vol exceeds implied (premium priced below what RV has been doing); fires on 18% of cycles) gives mean +38.5 pts/contract, positive in ALL THREE regimes (+8.3/+24.7/+80.2) and +34.6 after the 3x cost sweep (n=1474); GATE passes for 5/84 cells, all buy_call_atm \u2014 caveat: win rate 43% and median -107 pts, so the edge is right-tail skew, not a steady payout",
+ "gate": "pass",
+ "best": [
+  {
+   "name": "rv_gt_iv__not_expiry_week / buy_call_atm",
+   "n": 1474,
+   "mean": 38.48,
+   "median": -106.77,
+   "win": 0.43,
+   "regimes": {
+    "2020-2021": 8.27,
+    "2022-2023": 24.72,
+    "2024-2025": 80.23
+   },
+   "cost3x_mean": 34.59
+  },
+  {
+   "name": "vrp_q1__not_expiry_week / buy_call_atm",
+   "n": 1633,
+   "mean": 37.29,
+   "median": -101.11,
+   "win": 0.429,
+   "regimes": {
+    "2020-2021": 8.8,
+    "2022-2023": 24.42,
+    "2024-2025": 82.99
+   },
+   "cost3x_mean": 33.52
+  },
+  {
+   "name": "rv_gt_iv / buy_call_atm",
+   "n": 1581,
+   "mean": 36.63,
+   "median": -83.34,
+   "win": 0.431,
+   "regimes": {
+    "2020-2021": 11.07,
+    "2022-2023": 21.78,
+    "2024-2025": 75.48
+   },
+   "cost3x_mean": 32.94
+  },
+  {
+   "name": "vrp_q1 / buy_call_atm",
+   "n": 1750,
+   "mean": 35.22,
+   "median": -81.62,
+   "win": 0.429,
+   "regimes": {
+    "2020-2021": 10.18,
+    "2022-2023": 21.39,
+    "2024-2025": 78.15
+   },
+   "cost3x_mean": 31.64
+  },
+  {
+   "name": "ss_pct_le20__not_expiry_week / buy_call_atm",
+   "n": 1443,
+   "mean": 32.05,
+   "median": -76.24,
+   "win": 0.421,
+   "regimes": {
+    "2020-2021": 57.7,
+    "2022-2023": 26.06,
+    "2024-2025": 3.03
+   },
+   "cost3x_mean": 30.3
+  }
+ ],
+ "notes": "Cycle panel: 19096 ATM-IV rows -> 7993 priced cycles (complete-case: real s_settle + spot, dte 1..90, sane iv/straddle, 0.02<iv<2.0, |fwd-spot|/spot<=1.5%, ALL 4 structures priced; 0 cycles dropped for missing leg quote or settlement). HORIZON CAP disclosed: the raw panel contains real long-term NIFTY contracts out to ~1,480 dte; those rows are sparse-quote, stale-print, multi-year lottery cells (on them buy_call_atm showed a mean +160 pts artifact from a handful of monster payoffs) and were excluded - dte<=90 keeps all routine cycle-to-expiry buys and matches sibling B2's tradable grid. Point-in-time only: rv20 = trailing 20-session close-close realised vol (nifty_daily) as of the entry close; iv/straddle/fwd are entry-day real quotes; quintile flags (vrp_q1, iv_chg5 q1) are CAUSAL expanding percentiles vs strictly-earlier cycles (min 60 past); iv_rank and straddle/spot ranks use the pooled trailing-252-session pool, entry date INCLUDED. iv_chg5 = iv minus iv 5 quoted observations earlier within the SAME expiry series; expiry_week = dte<=5. Frequencies of cheap conditions (15 cheap definitions): vrp_q1 (iv<rv20 quartile): 21.9%, rv20>iv: 19.8%, iv_rank<=p20: 38.3%, iv_chg5_q1: 10.5%, straddle/spot<=p20: 27.2%. Structures are priced on the SAME cheap set per signal, so n and freq_pct are comparable across structures. Variant count: 84 cells = 21 signals x 4 structures (1 unconditional ref + 5 cheap + 5 rich-flip controls + 10 cheap-with-timing) \u2014 multiple testing is a suspicion, not a result. cost3x_mean = mean P&L with total per-leg cost (fill impact + NSE fees) TRIPLED (pnl3 = pnl1 - 2*cost1). Effect vs unconditional: best cheap signal iv_rank_le20__not_expiry_week changes mean P&L per structure by [buy_call_atm +63.3, buy_put_atm +40.2, buy_straddle +103.5, buy_strangle_1s +34.5] pts. SKEW CAUTION: the gate-passing cells are all buy_call_atm with win rate ~0.42-0.45 and NEGATIVE medians (-76 to -107 pts) \u2014 the positive mean is right-tail driven (drift payoffs of the 2020-2025 bull market), a median cycle still loses raw; do not read this as a steady payout. RAW best mean anywhere in the grid: +78.0 pts (iv_rank_le20__not_expiry_week / buy_call_atm, n=2778, gate_pass=False). CAVEATS: (1) vrp/rv20 compares an ATM straddle of MIXED dte (2-90+) against a 20-day RV \u2014 the same vol-pt gap means different things at dte 3 vs dte 60, which is what the dte<=7 and not_expiry_week variants probe; (2) BOTH the iv_rank and ss_pct pools mix maturities (within a trailing-252-session pool the percentiles are not hit uniformly across dte \u2014 hence iv_rank<=20 fires on 38.3% of cycles instead of ~20%), so low ss_pct partly proxies short-dte / low absolute premium level rather than vol richness, and the best-BY-MEAN cheap cell (iv_rank_le20/buy_call_atm +78.0) FAILS the regime gate (2024-2025 -44.4) \u2014 the gate-passers are the rv20>iv / vrp_q1 / ss_pct variants on buy_call_atm; (3) cheap flags fire mainly in the low-IV stretches of 2020-2021, so their n skews to that era (per-regime means in the CSV); (4) exits are same-expiry cash settles against the REAL s_settle (no mid-life exit), so no exit-timing edge is testable here; (5) 2020 IV prints at 0.50+ (quarantine era) are real and retained.",
+ "files": [
+  "reports/OPTIONS_BUY_EDGE_2/B3_cheap.py",
+  "reports/OPTIONS_BUY_EDGE_2/out/B3_cheap.csv",
+  "reports/OPTIONS_BUY_EDGE_2/figures/B3_cheap.png",
+  "reports/OPTIONS_BUY_EDGE_2/figures/B3_freq.png",
+  "reports/OPTIONS_BUY_EDGE_2/out/B3_result.json"
+ ]
+}

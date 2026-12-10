@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Heatmap concepts — pick one</title>
+    <style>
+      :root {
+        --bg: #000000;
+        --surface: #13161c;
+        --surface-alt: #1f242d;
+        --border: #2c313b;
+        --text: #e8e8e8;
+        --muted: #9b9b9b;
+        --primary: #d9902a;
+        --positive: #2fa36b;
+        --negative: #d94a55;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      header {
+        padding: 28px 32px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.01em; }
+      .sub { color: var(--muted); font-size: 13px; }
+      .rec { margin-top: 10px; color: var(--text); font-size: 13px; }
+      .rec b { color: var(--primary); font-weight: 600; }
+      main { padding: 24px 32px 48px; }
+      .hero {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+        background: var(--surface);
+        margin-bottom: 28px;
+      }
+      .hero img { display: block; width: 100%; height: auto; }
+      .hero figcaption { padding: 10px 14px; color: var(--muted); font-size: 12px; }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
+        gap: 20px;
+      }
+      figure {
+        margin: 0;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+      figure img { display: block; width: 100%; height: auto; background: var(--bg); }
+      figcaption { padding: 12px 14px 14px; }
+      .name { font-weight: 700; font-size: 14px; margin-bottom: 3px; }
+      .num { color: var(--primary); font-variant-numeric: tabular-nums; margin-right: 6px; }
+      .use { color: var(--text); font-size: 12.5px; }
+      .trade { color: var(--muted); font-size: 12px; margin-top: 4px; }
+      .badge {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 1px 6px;
+        border: 1px solid var(--primary);
+        border-radius: 999px;
+        color: var(--primary);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        vertical-align: 2px;
+      }
+      .cb { margin-top: 28px; }
+      .cb h2 { font-size: 15px; margin: 0 0 10px; }
+      .cb .grid { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+      footer { padding: 0 32px 40px; color: var(--muted); font-size: 12px; }
+      a { color: var(--primary); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Heatmap concepts — pick one</h1>
+      <div class="sub">Same data, same palette anchors, 1600×900 @150 dpi. Dark theme only.</div>
+      <div class="rec">
+        <b>Recommendation:</b> 06 for the screener table · 01 default + 02 display mode for the Market map ·
+        03 for correlation · 04 for RSI · 05 for phone.
+      </div>
+    </header>
+
+    <main>
+      <figure class="hero">
+        <img src="00-contact-sheet.png" alt="All six heatmap concepts" />
+        <figcaption>All six at a glance — the same 12-sector × 14-stock grid in every variant.</figcaption>
+      </figure>
+
+      <div class="grid">
+        <figure>
+          <img src="01-muted-diverging.png" alt="Muted diverging heatmap" />
+          <figcaption>
+            <div class="name"><span class="num">01</span>Muted diverging<span class="badge">default</span></div>
+            <div class="use">Green/red centred at zero, 2px gaps, inline legend. Quiet enough to read for minutes.</div>
+            <div class="trade">Trade-off: low contrast at ±0.5% — fine for scanning, weak for precision.</div>
+          </figcaption>
+        </figure>
+
+        <figure>
+          <img src="02-banded-traffic-light.png" alt="Banded traffic-light heatmap" />
+          <figcaption>
+            <div class="name"><span class="num">02</span>Banded traffic-light</div>
+            <div class="use">Five flat bands, no gradient, numbers only on outliers. Reads from across a desk.</div>
+            <div class="trade">Trade-off: loses magnitude inside a band (−1.2% and −4% look identical).</div>
+          </figcaption>
+        </figure>
+
+        <figure>
+          <img src="03-annotated-correlation.png" alt="Annotated correlation heatmap" />
+          <figcaption>
+            <div class="name"><span class="num">03</span>Annotated correlation</div>
+            <div class="use">Lower triangle only, every cell labelled, cluster dividers, compact colourbar.</div>
+            <div class="trade">Trade-off: 12×12 is the readable ceiling; not a wall-board.</div>
+          </figcaption>
+        </figure>
+
+        <figure>
+          <img src="04-sequential-rsi.png" alt="Sequential RSI heatmap" />
+          <figcaption>
+            <div class="name"><span class="num">04</span>Sequential metric (RSI)</div>
+            <div class="use">Amber ramp for non-directional metrics, plus a distribution strip. No false good/bad.</div>
+            <div class="trade">Trade-off: colour-blind-safe by construction, but no red/green convention.</div>
+          </figcaption>
+        </figure>
+
+        <figure>
+          <img src="05-compact-tiles.png" alt="Compact ticker tiles" />
+          <figcaption>
+            <div class="name"><span class="num">05</span>Compact ticker tiles</div>
+            <div class="use">No axes, ticker + % stacked, sorted by value. Built for a phone.</div>
+            <div class="trade">Trade-off: the 52-cell cap is real; not a replacement for a 14-column table.</div>
+          </figcaption>
+        </figure>
+
+        <figure>
+          <img src="06-hybrid-grid.png" alt="Hybrid financial grid" />
+          <figcaption>
+            <div class="name"><span class="num">06</span>Hybrid financial grid<span class="badge">closest to product</span></div>
+            <div class="use">Diverging tiles + a NET verdict column + header row. A screener table with heat.</div>
+            <div class="trade">Trade-off: the NET column must be a sector-index return, not a stock average.</div>
+          </figcaption>
+        </figure>
+      </div>
+
+      <section class="cb">
+        <h2>Colour-blind variants (blue / orange)</h2>
+        <div class="grid">
+          <figure>
+            <img src="colorblind/01-muted-diverging.png" alt="Muted diverging, colour-blind variant" />
+            <figcaption><div class="name"><span class="num">01b</span>Muted diverging — deuteranopia-safe</div></figcaption>
+          </figure>
+          <figure>
+            <img src="colorblind/02-banded-traffic-light.png" alt="Banded traffic-light, colour-blind variant" />
+            <figcaption><div class="name"><span class="num">02b</span>Banded — deuteranopia-safe</div></figcaption>
+          </figure>
+          <figure>
+            <img src="colorblind/06-hybrid-grid.png" alt="Hybrid grid, colour-blind variant" />
+            <figcaption><div class="name"><span class="num">06b</span>Hybrid grid — deuteranopia-safe</div></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <footer>
+        Source: <code>reports/heatmap_concepts/</code> · generator <code>generate_concepts.py</code> ·
+        palette read at runtime from <code>src/ui/palette.ts</code>. Tell me the number and I'll implement it
+        on the chosen surface.
+      </footer>
+    </main>
+  </body>
+</html>

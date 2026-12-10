@@ -1,0 +1,52 @@
+baseline G: {"IS": {"n": 83, "tpd": 0.18, "win": 36.1, "avgR": 0.3774, "PF": 1.56, "Rm": 1.43, "t": 1.79, "sbt": 0.0, "prop05": 63.9}, "OOS": {"n": 88, "tpd": 0.137, "win": 35.2, "avgR": 0.3203, "PF": 1.46, "Rm": 0.92, "t": 1.58, "sbt": 0.0, "prop05": 52.3}, "HOLDOUT": {"n": 18, "tpd": 0.137, "win": 33.3, "avgR": 0.2806, "PF": 1.4, "Rm": 0.81, "t": 0.61, "sbt": 0.0, "prop05": 11.1}, "gate": true}
+baseline M: {"IS": {"n": 77, "tpd": 0.167, "win": 40.3, "avgR": 0.419, "PF": 1.7, "Rm": 1.47, "t": 2.0, "sbt": 0.0, "prop05": 45.8}, "OOS": {"n": 188, "tpd": 0.293, "win": 46.8, "avgR": 0.3146, "PF": 1.61, "Rm": 1.93, "t": 2.77, "sbt": 0.0, "prop05": 78.9}, "HOLDOUT": {"n": 41, "tpd": 0.313, "win": 39.0, "avgR": 0.0328, "PF": 1.06, "Rm": 0.22, "t": 0.15, "sbt": 0.0, "prop05": 0.0}, "gate": true}
+AX M engine matches AW: True
+[wave1 G] 26 cfg, gate-pass 19
+   sl_buffer=2.0            gate=True IS=+0.429 OOS=+0.371 HOLD=+0.282 nIS=83 RmIS=1.62
+   base                     gate=True IS=+0.377 OOS=+0.320 HOLD=+0.281 nIS=83 RmIS=1.43
+   kz_start=540             gate=True IS=+0.377 OOS=+0.320 HOLD=+0.281 nIS=83 RmIS=1.43
+   entry_mode=next_open     gate=True IS=+0.384 OOS=+0.319 HOLD=+0.166 nIS=83 RmIS=1.45
+   close_back_buffer=1.0    gate=True IS=+0.347 OOS=+0.279 HOLD=+0.281 nIS=82 RmIS=1.3
+   close_back_buffer=0.5    gate=True IS=+0.378 OOS=+0.263 HOLD=+0.281 nIS=83 RmIS=1.43
+[wave1 M] 35 cfg, gate-pass 24
+   rr=2.5                   gate=True IS=+0.336 OOS=+0.334 HOLD=+0.237 nIS=77 RmIS=1.18
+   sess_end=900             gate=True IS=+0.370 OOS=+0.333 HOLD=+0.033 nIS=75 RmIS=1.27
+   direction=short          gate=True IS=+1.123 OOS=+0.324 HOLD=+0.222 nIS=31 RmIS=1.59
+   max_per_day=2            gate=True IS=+0.419 OOS=+0.320 HOLD=+0.033 nIS=77 RmIS=1.47
+   rr=4.0                   gate=False IS=+0.390 OOS=+0.317 HOLD=-0.055 nIS=77 RmIS=1.37
+   base                     gate=True IS=+0.419 OOS=+0.315 HOLD=+0.033 nIS=77 RmIS=1.47
+[wave2 G] chosen={'sl_buffer': 2.0} gate=True IS=+0.429 OOS=+0.371 HOLD=+0.282 nIS=83
+[wave2 M] chosen={'rr': 2.5, 'direction': 'short', 'max_per_day': 2} gate=True IS=+0.870 OOS=+0.350 HOLD=+0.358 nIS=31
+[wave3 G] 36 cfg, gate-pass 8
+[wave3 M] 24 cfg, gate-pass 23
+[wave4 G] 48 cfg, gate-pass 24
+   sl_buffer=1.0+max_per_day=1+kz_end=720+trend_filter= IS=+0.152(266) OOS=+0.015(377) HOLD=+0.189(67) Rm=+1.84/+0.19 t=1.35/0.17
+   sl_buffer=2.0+max_per_day=1+kz_end=720+trend_filter= IS=+0.176(266) OOS=+0.017(377) HOLD=+0.253(67) Rm=+2.14/+0.22 t=1.56/0.19
+   sl_buffer=1.0+max_per_day=1+kz_end=690+trend_filter= IS=+0.183(253) OOS=+0.022(364) HOLD=+0.061(64) Rm=+2.11/+0.27 t=1.57/0.24
+   sl_buffer=2.0+max_per_day=1+kz_end=690+trend_filter= IS=+0.192(253) OOS=+0.024(364) HOLD=+0.128(64) Rm=+2.22/+0.29 t=1.65/0.26
+   sl_buffer=1.0+max_per_day=1+kz_end=630+trend_filter= IS=+0.203(206) OOS=+0.046(307) HOLD=+0.057(50) Rm=+1.91/+0.47 t=1.57/0.45
+[wave4 M] 72 cfg, gate-pass 52
+   rr=3.0+sess_start=540+min_gap_atr=0.5+trend=none+con IS=+0.028(455) OOS=+0.069(805) HOLD=+0.009(155) Rm=+0.57/+1.82 t=0.35/1.21
+   rr=3.0+sess_start=540+min_gap_atr=0.5+trend=with+con IS=+0.059(345) OOS=+0.100(622) HOLD=+0.133(126) Rm=+0.93/+2.03 t=0.64/1.56
+   rr=2.5+sess_start=570+min_gap_atr=0.5+trend=with+con IS=+0.004(295) OOS=+0.122(593) HOLD=+0.084(118) Rm=+0.06/+2.37 t=0.05/2.01
+   rr=3.0+sess_start=570+min_gap_atr=0.5+trend=with+con IS=+0.048(294) OOS=+0.113(591) HOLD=+0.086(118) Rm=+0.64/+2.19 t=0.49/1.75
+   rr=2.5+sess_start=540+min_gap_atr=0.5+trend=with+con IS=+0.093(282) OOS=+0.140(545) HOLD=+0.071(112) Rm=+1.19/+2.49 t=1.00/2.22
+[finalists G] sl_buffer=2.0(+0.43/+0.37/+0.28), sl_buffer=1.0+max_per_day=1+kz_end=720+trend_filter=none+direction=both+tpR=3.0+entry_mode=close_inside(+0.15/+0.02/+0.19), sl_buffer=2.0+max_per_day=1+kz_end=720+trend_filter=with_pd+direction=both+tpR=3.0+entry_mode=close_inside(+0.36/+0.30/+0.23)
+[finalists M] rr=2.5+direction=short+max_per_day=2+htf_min=15+min_gap_atr=1.0(+0.87/+0.35/+0.36), rr=2.5+direction=short+max_per_day=3+htf_min=15+min_gap_atr=1.0(+0.87/+0.34/+0.36), rr=2.5+sess_start=570+min_gap_atr=1.0+trend=none+confirm=prev_high+htf_min=15+max_per_day=2+direction=both(+0.47/+0.25/+0.15), min_gap_atr=0.25(+0.02/+0.07/+0.02), rr=2.5+sess_start=540+min_gap_atr=1.0+trend=with+confirm=prev_high+htf_min=15+max_per_day=2+direction=both(+0.43/+0.24/+0.35), rr=2.5+sess_start=570+min_gap_atr=1.0+trend=with+confirm=prev_high+htf_min=15+max_per_day=2+direction=both(+0.57/+0.25/+0.14), rr=3.0+sess_start=570+min_gap_atr=1.0+trend=none+confirm=prev_high+htf_min=15+max_per_day=2+direction=both(+0.50/+0.23/+0.04)
+[head G] G_base                             IS +0.377(83) OOS +0.320(88) HOLD +0.281(18) t=1.79/1.58 xES=0.2252
+[head G] G_sl2                              IS +0.429(83) OOS +0.371(88) HOLD +0.282(18) t=2.03/1.82 xES=0.2341
+[head G] G_sl2_kz720                        IS +0.356(112) OOS +0.296(119) HOLD +0.230(28) t=1.98/1.71 xES=0.2067
+[head G] G_sl2_mpd3_kz630                   IS +0.336(135) OOS +0.196(132) HOLD +0.116(24) t=2.06/1.21 xES=0.3143
+[head G] G_sl2_mpd2_kz960                   IS +0.162(247) OOS -0.042(292) HOLD +0.078(62) t=1.41/-0.41 xES=0.2236
+[head M] M_base                             IS +0.419(77) OOS +0.315(188) HOLD +0.033(41) t=2.00/2.77 xES=-0.1142
+[head M] M_rr25                             IS +0.336(77) OOS +0.334(188) HOLD +0.237(41) t=1.79/3.12 xES=-0.1018
+[head M] M_sess540                          IS +0.296(93) OOS +0.314(201) HOLD +0.274(42) t=1.58/2.79 xES=-0.0883
+[head M] M_gap075                           IS +0.189(155) OOS +0.153(344) HOLD +0.140(69) t=1.36/1.84 xES=-0.0454
+[head M] M_trendnone                        IS +0.383(101) OOS +0.259(256) HOLD +0.008(45) t=2.14/2.64 xES=-0.1211
+[head M] M_prevhigh                         IS +0.633(63) OOS +0.195(172) HOLD +0.020(36) t=2.75/1.73 xES=-0.1159
+[head M] M_rr25_sess540_gap1_with_cif       IS +0.173(93) OOS +0.302(201) HOLD +0.373(42) t=1.04/2.88 xES=-0.0952
+[head M] M_rr25_sess540_gap075_with_cif     IS +0.057(183) OOS +0.135(369) HOLD +0.224(74) t=0.50/1.77 xES=-0.036
+[head M] M_rr25_sess570_gap1_none_prevhigh  IS +0.468(86) OOS +0.252(226) HOLD +0.145(39) t=2.66/2.62 xES=-0.1425
+[head M] M_rr25_sess540_gap1_with_prevhigh  IS +0.425(74) OOS +0.245(185) HOLD +0.351(38) t=2.21/2.29 xES=-0.1085
+[head M] M_rr25_sess570_gap075_with_prevhigh IS +0.302(122) OOS +0.134(299) HOLD +0.161(59) t=2.10/1.64 xES=-0.0775
+wrote agent_AX_result.json in 281.7 s

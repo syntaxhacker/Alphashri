@@ -1,0 +1,3157 @@
+{
+  "ticker": "RKLB",
+  "generated_utc": "2026-10-13 15:02:23Z",
+  "strategy": {
+    "filter": "1.0 <= |pre_chg|% <= 5.0",
+    "time_exit": "12:30 America/New_York",
+    "timezone": "America/New_York",
+    "variants": {
+      "baseline": "target=opposite range edge else MOC",
+      "ema9_1230": "EMA9 close-cross exit (skip bar0) or time>=12:30",
+      "time_1230": "time>=12:30 exit"
+    }
+  },
+  "liquidity": {
+    "avg_daily_dollar_volume_60d": 1325901711.878444,
+    "median_daily_dollar_volume_60d": 1232650116.1727905,
+    "avg_daily_shares_60d": 18910820.05,
+    "last_close": 63.349998474121094
+  },
+  "sets": {
+    "A": {
+      "label": "A \u00b7 6mo 1h",
+      "period": "6mo",
+      "interval": "1h",
+      "sessions_total": 128,
+      "candidates_pre_filter": 120,
+      "trades_after_filter": 73,
+      "filtered_out_by_pre_chg": 47,
+      "skip_log": [
+        "skip 2026-04-13: no pre-market bars",
+        "skip 2026-04-29: entry 77.0000 outside (77.8000,79.6000)",
+        "skip 2026-05-05: entry 82.7200 outside (80.2600,82.7163)",
+        "skip 2026-05-19: entry 124.6800 outside (124.7000,131.1588)",
+        "skip 2026-09-25: entry 73.8107 outside (74.1318,75.2500)",
+        "skip 2026-09-29: entry 73.7583 outside (71.2000,73.7398)",
+        "skip 2026-10-07: entry 72.9100 outside (72.9600,74.5000)",
+        "skip 2026-10-13: incomplete regular session (drops in-progress/last bar)"
+      ],
+      "variants": {
+        "baseline": {
+          "n": 73,
+          "win_pct": 38.36,
+          "profit_factor": 1.369,
+          "profit_factor_inf": false,
+          "avg_pct": 0.2129,
+          "total_pct": 15.544,
+          "gross_profit": 57.6519,
+          "gross_loss": 42.108,
+          "max_win": 4.2122,
+          "max_loss": -3.189
+        },
+        "ema9_1230": {
+          "n": 73,
+          "win_pct": 34.25,
+          "profit_factor": 1.784,
+          "profit_factor_inf": false,
+          "avg_pct": 0.5326,
+          "total_pct": 38.8814,
+          "gross_profit": 88.4818,
+          "gross_loss": 49.6003,
+          "max_win": 9.8902,
+          "max_loss": -3.8047
+        },
+        "time_1230": {
+          "n": 73,
+          "win_pct": 35.62,
+          "profit_factor": 1.731,
+          "profit_factor_inf": false,
+          "avg_pct": 0.5013,
+          "total_pct": 36.5949,
+          "gross_profit": 86.6472,
+          "gross_loss": 50.0523,
+          "max_win": 9.8902,
+          "max_loss": -4.8326
+        }
+      },
+      "edge_buckets_baseline_candidates": [
+        {
+          "bucket": "0.2-1",
+          "lo": 0.2,
+          "hi": 1.0,
+          "n": 29,
+          "win_pct": 48.28,
+          "profit_factor": 0.719,
+          "profit_factor_inf": false,
+          "avg_pct": -0.24,
+          "total_pct": -6.9612,
+          "gross_profit": 17.8079,
+          "gross_loss": 24.769,
+          "max_win": 3.2662,
+          "max_loss": -4.3321
+        },
+        {
+          "bucket": "1-2",
+          "lo": 1.0,
+          "hi": 2.0,
+          "n": 27,
+          "win_pct": 29.63,
+          "profit_factor": 0.393,
+          "profit_factor_inf": false,
+          "avg_pct": -0.4155,
+          "total_pct": -11.2179,
+          "gross_profit": 7.2638,
+          "gross_loss": 18.4816,
+          "max_win": 1.5094,
+          "max_loss": -3.189
+        },
+        {
+          "bucket": "2-3",
+          "lo": 2.0,
+          "hi": 3.0,
+          "n": 18,
+          "win_pct": 44.44,
+          "profit_factor": 1.38,
+          "profit_factor_inf": false,
+          "avg_pct": 0.2399,
+          "total_pct": 4.3184,
+          "gross_profit": 15.6889,
+          "gross_loss": 11.3705,
+          "max_win": 3.1316,
+          "max_loss": -2.9829
+        },
+        {
+          "bucket": "3-5",
+          "lo": 3.0,
+          "hi": 5.0,
+          "n": 28,
+          "win_pct": 42.86,
+          "profit_factor": 2.831,
+          "profit_factor_inf": false,
+          "avg_pct": 0.8016,
+          "total_pct": 22.4435,
+          "gross_profit": 34.6993,
+          "gross_loss": 12.2558,
+          "max_win": 4.2122,
+          "max_loss": -2.835
+        },
+        {
+          "bucket": ">5",
+          "lo": 5.0,
+          "hi": null,
+          "n": 8,
+          "win_pct": 0.0,
+          "profit_factor": 0.0,
+          "profit_factor_inf": false,
+          "avg_pct": -1.7223,
+          "total_pct": -13.7787,
+          "gross_profit": 0.0,
+          "gross_loss": 13.7787,
+          "max_win": -0.2788,
+          "max_loss": -5.5458
+        }
+      ],
+      "trades_sample": [
+        {
+          "date": "2026-04-14",
+          "side": "SHORT",
+          "prev_close": 70.62000274658203,
+          "pre_hi": 73.73,
+          "pre_lo": 71.4487,
+          "pre_last": 73.6,
+          "pre_chg_pct": 4.219763717811786,
+          "entry": 73.5199966430664,
+          "stop": 73.73,
+          "target": 71.4487,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 73.73,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.28564114053642703
+            },
+            "ema9_1230": {
+              "exit": 73.73,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.28564114053642703
+            },
+            "time_1230": {
+              "exit": 73.73,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.28564114053642703
+            }
+          }
+        },
+        {
+          "date": "2026-04-15",
+          "side": "SHORT",
+          "prev_close": 72.22000122070312,
+          "pre_hi": 73.78,
+          "pre_lo": 72.2,
+          "pre_last": 73.61,
+          "pre_chg_pct": 1.9246728825842219,
+          "entry": 73.57499694824219,
+          "stop": 73.78,
+          "target": 72.2,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 73.78,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2786314104804206
+            },
+            "ema9_1230": {
+              "exit": 73.78,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2786314104804206
+            },
+            "time_1230": {
+              "exit": 73.78,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2786314104804206
+            }
+          }
+        },
+        {
+          "date": "2026-04-16",
+          "side": "SHORT",
+          "prev_close": 73.5999984741211,
+          "pre_hi": 77.2,
+          "pre_lo": 74.2495,
+          "pre_last": 76.91,
+          "pre_chg_pct": 4.497284775138621,
+          "entry": 76.95999908447266,
+          "stop": 77.2,
+          "target": 74.2495,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 77.2,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.3118515051746783
+            },
+            "ema9_1230": {
+              "exit": 77.2,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.3118515051746783
+            },
+            "time_1230": {
+              "exit": 77.2,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.3118515051746783
+            }
+          }
+        },
+        {
+          "date": "2026-04-17",
+          "side": "SHORT",
+          "prev_close": 82.93000030517578,
+          "pre_hi": 84.5,
+          "pre_lo": 81.88,
+          "pre_last": 84.0,
+          "pre_chg_pct": 1.2902444120182155,
+          "entry": 84.08000183105469,
+          "stop": 84.5,
+          "target": 81.88,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 84.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.4995220739757257
+            },
+            "ema9_1230": {
+              "exit": 84.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.4995220739757257
+            },
+            "time_1230": {
+              "exit": 84.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.4995220739757257
+            }
+          }
+        },
+        {
+          "date": "2026-04-22",
+          "side": "SHORT",
+          "prev_close": 86.63999938964844,
+          "pre_hi": 90.6715,
+          "pre_lo": 88.6151,
+          "pre_last": 90.48,
+          "pre_chg_pct": 4.432133699680474,
+          "entry": 90.56999969482422,
+          "stop": 90.6715,
+          "target": 88.6151,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 90.6715,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.11206835101885985
+            },
+            "ema9_1230": {
+              "exit": 90.6715,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.11206835101885985
+            },
+            "time_1230": {
+              "exit": 90.6715,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.11206835101885985
+            }
+          }
+        },
+        {
+          "date": "2026-04-24",
+          "side": "SHORT",
+          "prev_close": 84.5999984741211,
+          "pre_hi": 86.69,
+          "pre_lo": 85.1758,
+          "pre_last": 86.29,
+          "pre_chg_pct": 1.9976377734757023,
+          "entry": 86.30999755859375,
+          "stop": 86.69,
+          "target": 85.1758,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 85.1758,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 1.3140975445211613
+            },
+            "ema9_1230": {
+              "exit": 81.86000061035156,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 5.155830233016973
+            },
+            "time_1230": {
+              "exit": 81.27999877929688,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 5.827828665945833
+            }
+          }
+        },
+        {
+          "date": "2026-04-28",
+          "side": "LONG",
+          "prev_close": 82.29000091552734,
+          "pre_hi": 82.25,
+          "pre_lo": 78.36,
+          "pre_last": 80.08,
+          "pre_chg_pct": -2.685625095321076,
+          "entry": 80.07499694824219,
+          "stop": 78.36,
+          "target": 82.25,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 78.36,
+              "reason": "STOP",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -2.1417383872655127
+            },
+            "ema9_1230": {
+              "exit": 78.36,
+              "reason": "STOP",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -2.1417383872655127
+            },
+            "time_1230": {
+              "exit": 78.36,
+              "reason": "STOP",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -2.1417383872655127
+            }
+          }
+        },
+        {
+          "date": "2026-05-01",
+          "side": "SHORT",
+          "prev_close": 82.51000213623047,
+          "pre_hi": 85.2,
+          "pre_lo": 82.51,
+          "pre_last": 83.49,
+          "pre_chg_pct": 1.1877322002143087,
+          "entry": 83.52999877929688,
+          "stop": 85.2,
+          "target": 82.51,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 82.51,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 1.221116717590183
+            },
+            "ema9_1230": {
+              "exit": 80.39849853515625,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 3.7489528192316643
+            },
+            "time_1230": {
+              "exit": 80.31999969482422,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 3.842929643700968
+            }
+          }
+        },
+        {
+          "date": "2026-05-06",
+          "side": "SHORT",
+          "prev_close": 78.76000213623047,
+          "pre_hi": 80.69,
+          "pre_lo": 78.48,
+          "pre_last": 79.5889,
+          "pre_chg_pct": 1.0524350448033015,
+          "entry": 79.75,
+          "stop": 80.69,
+          "target": 78.48,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 80.69,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.1786833855799346
+            },
+            "ema9_1230": {
+              "exit": 80.69,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.1786833855799346
+            },
+            "time_1230": {
+              "exit": 80.69,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.1786833855799346
+            }
+          }
+        },
+        {
+          "date": "2026-05-12",
+          "side": "LONG",
+          "prev_close": 117.3499984741211,
+          "pre_hi": 115.82,
+          "pre_lo": 111.15,
+          "pre_last": 112.77,
+          "pre_chg_pct": -3.902853458605804,
+          "entry": 112.76000213623047,
+          "stop": 111.15,
+          "target": 115.82,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 115.82,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.7137263265325284
+            },
+            "ema9_1230": {
+              "exit": 113.84500122070312,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 0.9622198154641826
+            },
+            "time_1230": {
+              "exit": 117.47350311279297,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 4.180117849650178
+            }
+          }
+        },
+        {
+          "date": "2026-05-15",
+          "side": "LONG",
+          "prev_close": 132.5500030517578,
+          "pre_hi": 131.601,
+          "pre_lo": 124.41,
+          "pre_last": 128.0,
+          "pre_chg_pct": -3.4326691414568566,
+          "entry": 128.0399932861328,
+          "stop": 124.41,
+          "target": 131.601,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 124.41,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -2.835046451479284
+            },
+            "ema9_1230": {
+              "exit": 124.41,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -2.835046451479284
+            },
+            "time_1230": {
+              "exit": 124.41,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -2.835046451479284
+            }
+          }
+        },
+        {
+          "date": "2026-05-22",
+          "side": "SHORT",
+          "prev_close": 125.44999694824219,
+          "pre_hi": 132.37,
+          "pre_lo": 127.22,
+          "pre_last": 131.41,
+          "pre_chg_pct": 4.75089931984356,
+          "entry": 131.6750030517578,
+          "stop": 132.37,
+          "target": 127.22,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 132.37,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.5278123653955853
+            },
+            "ema9_1230": {
+              "exit": 132.37,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.5278123653955853
+            },
+            "time_1230": {
+              "exit": 132.37,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.5278123653955853
+            }
+          }
+        },
+        {
+          "date": "2026-05-26",
+          "side": "SHORT",
+          "prev_close": 135.75999450683594,
+          "pre_hi": 143.7,
+          "pre_lo": 140.21,
+          "pre_last": 141.96,
+          "pre_chg_pct": 4.566886965255357,
+          "entry": 141.96499633789062,
+          "stop": 143.7,
+          "target": 140.21,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 143.7,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.2221348267990544
+            },
+            "ema9_1230": {
+              "exit": 143.7,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.2221348267990544
+            },
+            "time_1230": {
+              "exit": 143.7,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.2221348267990544
+            }
+          }
+        },
+        {
+          "date": "2026-05-27",
+          "side": "SHORT",
+          "prev_close": 143.1999969482422,
+          "pre_hi": 156.22,
+          "pre_lo": 146.09,
+          "pre_last": 149.8,
+          "pre_chg_pct": 4.6089407768237,
+          "entry": 149.72000122070312,
+          "stop": 156.22,
+          "target": 146.09,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 146.09,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.4245265770149946
+            },
+            "ema9_1230": {
+              "exit": 142.32000732421875,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 4.942555327378071
+            },
+            "time_1230": {
+              "exit": 148.38499450683594,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 0.891668917300666
+            }
+          }
+        },
+        {
+          "date": "2026-05-28",
+          "side": "LONG",
+          "prev_close": 150.22999572753906,
+          "pre_hi": 148.57,
+          "pre_lo": 142.78,
+          "pre_last": 147.0,
+          "pre_chg_pct": -2.150033827729758,
+          "entry": 147.1699981689453,
+          "stop": 142.78,
+          "target": 148.57,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 142.78,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -2.982943686596884
+            },
+            "ema9_1230": {
+              "exit": 142.78,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -2.982943686596884
+            },
+            "time_1230": {
+              "exit": 142.78,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -2.982943686596884
+            }
+          }
+        },
+        {
+          "date": "2026-06-02",
+          "side": "SHORT",
+          "prev_close": 122.38999938964844,
+          "pre_hi": 126.22,
+          "pre_lo": 120.94,
+          "pre_last": 125.25,
+          "pre_chg_pct": 2.3367927319341453,
+          "entry": 125.26000213623047,
+          "stop": 126.22,
+          "target": 120.94,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 126.22,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7664041572707736
+            },
+            "ema9_1230": {
+              "exit": 126.22,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7664041572707736
+            },
+            "time_1230": {
+              "exit": 126.22,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7664041572707736
+            }
+          }
+        },
+        {
+          "date": "2026-06-03",
+          "side": "LONG",
+          "prev_close": 123.31999969482422,
+          "pre_hi": 123.26,
+          "pre_lo": 117.51,
+          "pre_last": 119.6,
+          "pre_chg_pct": -3.016542088898788,
+          "entry": 119.4000015258789,
+          "stop": 117.51,
+          "target": 123.26,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 117.51,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.582915830590892
+            },
+            "ema9_1230": {
+              "exit": 117.51,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.582915830590892
+            },
+            "time_1230": {
+              "exit": 117.51,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.582915830590892
+            }
+          }
+        },
+        {
+          "date": "2026-06-04",
+          "side": "LONG",
+          "prev_close": 114.69999694824219,
+          "pre_hi": 116.0,
+          "pre_lo": 111.14,
+          "pre_last": 113.17,
+          "pre_chg_pct": -1.333911934568388,
+          "entry": 113.08999633789062,
+          "stop": 111.14,
+          "target": 116.0,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 111.14,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.7242872057970704
+            },
+            "ema9_1230": {
+              "exit": 111.14,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.7242872057970704
+            },
+            "time_1230": {
+              "exit": 111.14,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.7242872057970704
+            }
+          }
+        },
+        {
+          "date": "2026-06-05",
+          "side": "LONG",
+          "prev_close": 119.94999694824219,
+          "pre_hi": 124.49,
+          "pre_lo": 114.02,
+          "pre_last": 114.245,
+          "pre_chg_pct": -4.756145971978521,
+          "entry": 114.2699966430664,
+          "stop": 114.02,
+          "target": 124.49,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 114.02,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2187771509675418
+            },
+            "ema9_1230": {
+              "exit": 114.02,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2187771509675418
+            },
+            "time_1230": {
+              "exit": 114.02,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2187771509675418
+            }
+          }
+        },
+        {
+          "date": "2026-06-08",
+          "side": "SHORT",
+          "prev_close": 110.08000183105469,
+          "pre_hi": 115.58,
+          "pre_lo": 107.24,
+          "pre_last": 114.71,
+          "pre_chg_pct": 4.206030243396253,
+          "entry": 114.56700134277344,
+          "stop": 115.58,
+          "target": 107.24,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 115.58,
+              "reason": "STOP",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -0.8841975833824666
+            },
+            "ema9_1230": {
+              "exit": 115.58,
+              "reason": "STOP",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -0.8841975833824666
+            },
+            "time_1230": {
+              "exit": 115.58,
+              "reason": "STOP",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -0.8841975833824666
+            }
+          }
+        },
+        {
+          "date": "2026-06-09",
+          "side": "SHORT",
+          "prev_close": 113.6500015258789,
+          "pre_hi": 120.05,
+          "pre_lo": 114.9,
+          "pre_last": 118.3,
+          "pre_chg_pct": 4.0915076213723145,
+          "entry": 118.4000015258789,
+          "stop": 120.05,
+          "target": 114.9,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 114.9,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.956082331733669
+            },
+            "ema9_1230": {
+              "exit": 106.69000244140625,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 9.890201801993372
+            },
+            "time_1230": {
+              "exit": 106.69000244140625,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 9.890201801993372
+            }
+          }
+        },
+        {
+          "date": "2026-06-11",
+          "side": "SHORT",
+          "prev_close": 105.05000305175781,
+          "pre_hi": 111.5,
+          "pre_lo": 106.0,
+          "pre_last": 106.42,
+          "pre_chg_pct": 1.3041379423541777,
+          "entry": 106.36000061035156,
+          "stop": 111.5,
+          "target": 106.0,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 106.0,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 0.3384736821038765
+            },
+            "ema9_1230": {
+              "exit": 110.40670013427734,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -3.804719350041009
+            },
+            "time_1230": {
+              "exit": 111.5,
+              "reason": "STOP",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": -4.8326432494850735
+            }
+          }
+        },
+        {
+          "date": "2026-06-12",
+          "side": "SHORT",
+          "prev_close": 114.77999877929688,
+          "pre_hi": 125.7329,
+          "pre_lo": 115.25,
+          "pre_last": 118.25,
+          "pre_chg_pct": 3.0231758647910167,
+          "entry": 118.0,
+          "stop": 125.7329,
+          "target": 115.25,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 115.25,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.330508474576271
+            },
+            "ema9_1230": {
+              "exit": 107.125,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 9.216101694915254
+            },
+            "time_1230": {
+              "exit": 106.8666000366211,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 9.435084714727887
+            }
+          }
+        },
+        {
+          "date": "2026-06-16",
+          "side": "LONG",
+          "prev_close": 109.25,
+          "pre_hi": 111.5,
+          "pre_lo": 106.95,
+          "pre_last": 107.39,
+          "pre_chg_pct": -1.7025171624713953,
+          "entry": 107.70999908447266,
+          "stop": 106.95,
+          "target": 111.5,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 106.95,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7055975219873667
+            },
+            "ema9_1230": {
+              "exit": 106.95,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7055975219873667
+            },
+            "time_1230": {
+              "exit": 106.95,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7055975219873667
+            }
+          }
+        },
+        {
+          "date": "2026-06-23",
+          "side": "LONG",
+          "prev_close": 100.29000091552734,
+          "pre_hi": 97.52,
+          "pre_lo": 70.62,
+          "pre_last": 96.0,
+          "pre_chg_pct": -4.277595848404414,
+          "entry": 96.0250015258789,
+          "stop": 70.62,
+          "target": 97.52,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 97.52,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 1.5568846137619552
+            },
+            "ema9_1230": {
+              "exit": 97.5,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 1.5360567046943219
+            },
+            "time_1230": {
+              "exit": 97.27690124511719,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 1.3037226757042886
+            }
+          }
+        },
+        {
+          "date": "2026-06-24",
+          "side": "LONG",
+          "prev_close": 95.12000274658203,
+          "pre_hi": 96.1,
+          "pre_lo": 93.5,
+          "pre_last": 94.16,
+          "pre_chg_pct": -1.0092543301745582,
+          "entry": 94.01499938964844,
+          "stop": 93.5,
+          "target": 96.1,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 93.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.5477842822867118
+            },
+            "ema9_1230": {
+              "exit": 93.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.5477842822867118
+            },
+            "time_1230": {
+              "exit": 93.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.5477842822867118
+            }
+          }
+        },
+        {
+          "date": "2026-07-07",
+          "side": "LONG",
+          "prev_close": 93.08999633789062,
+          "pre_hi": 92.353,
+          "pre_lo": 89.98,
+          "pre_last": 90.01,
+          "pre_chg_pct": -3.308622257015781,
+          "entry": 90.01000213623047,
+          "stop": 89.98,
+          "target": 92.353,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 89.98,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.03333200257573665
+            },
+            "ema9_1230": {
+              "exit": 89.98,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.03333200257573665
+            },
+            "time_1230": {
+              "exit": 89.98,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.03333200257573665
+            }
+          }
+        },
+        {
+          "date": "2026-07-08",
+          "side": "SHORT",
+          "prev_close": 83.41000366210938,
+          "pre_hi": 87.57,
+          "pre_lo": 80.51,
+          "pre_last": 86.23,
+          "pre_chg_pct": 3.380885042655457,
+          "entry": 86.3499984741211,
+          "stop": 87.57,
+          "target": 80.51,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 83.34500122070312,
+              "reason": "MOC",
+              "exit_bar": 6,
+              "exit_time": "15:30",
+              "pnl_pct": 3.480020042291674
+            },
+            "ema9_1230": {
+              "exit": 82.08499908447266,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 4.939200306907531
+            },
+            "time_1230": {
+              "exit": 82.08499908447266,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 4.939200306907531
+            }
+          }
+        },
+        {
+          "date": "2026-07-09",
+          "side": "SHORT",
+          "prev_close": 83.3499984741211,
+          "pre_hi": 88.4,
+          "pre_lo": 83.35,
+          "pre_last": 86.4,
+          "pre_chg_pct": 3.659270044049112,
+          "entry": 86.29499816894531,
+          "stop": 88.4,
+          "target": 83.35,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 83.35,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 3.412710158681161
+            },
+            "ema9_1230": {
+              "exit": 84.02989959716797,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 2.624831820892809
+            },
+            "time_1230": {
+              "exit": 83.91000366210938,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 2.763769114597672
+            }
+          }
+        },
+        {
+          "date": "2026-07-13",
+          "side": "LONG",
+          "prev_close": 81.04000091552734,
+          "pre_hi": 80.91,
+          "pre_lo": 78.35,
+          "pre_last": 79.92,
+          "pre_chg_pct": -1.3820346777818848,
+          "entry": 79.61000061035156,
+          "stop": 78.35,
+          "target": 80.91,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 78.35,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.58271649377143
+            },
+            "ema9_1230": {
+              "exit": 78.35,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.58271649377143
+            },
+            "time_1230": {
+              "exit": 78.35,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.58271649377143
+            }
+          }
+        },
+        {
+          "date": "2026-07-14",
+          "side": "SHORT",
+          "prev_close": 76.7300033569336,
+          "pre_hi": 79.86,
+          "pre_lo": 76.2745,
+          "pre_last": 78.83,
+          "pre_chg_pct": 2.7368650478191814,
+          "entry": 78.76000213623047,
+          "stop": 79.86,
+          "target": 76.2745,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 79.86,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.3966452944819303
+            },
+            "ema9_1230": {
+              "exit": 79.86,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.3966452944819303
+            },
+            "time_1230": {
+              "exit": 79.86,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.3966452944819303
+            }
+          }
+        },
+        {
+          "date": "2026-07-16",
+          "side": "LONG",
+          "prev_close": 76.19999694824219,
+          "pre_hi": 76.42,
+          "pre_lo": 73.22,
+          "pre_last": 73.3,
+          "pre_chg_pct": -3.805770425702215,
+          "entry": 73.26000213623047,
+          "stop": 73.22,
+          "target": 76.42,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 73.22,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.054602968965367094
+            },
+            "ema9_1230": {
+              "exit": 73.22,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.054602968965367094
+            },
+            "time_1230": {
+              "exit": 73.22,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.054602968965367094
+            }
+          }
+        },
+        {
+          "date": "2026-07-17",
+          "side": "LONG",
+          "prev_close": 67.3499984741211,
+          "pre_hi": 67.61,
+          "pre_lo": 63.64,
+          "pre_last": 66.0,
+          "pre_chg_pct": -2.0044521228011924,
+          "entry": 65.83999633789062,
+          "stop": 63.64,
+          "target": 67.61,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 67.61,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.688341070108402
+            },
+            "ema9_1230": {
+              "exit": 68.30999755859375,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 3.7515208962453306
+            },
+            "time_1230": {
+              "exit": 70.22000122070312,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 6.652498673199081
+            }
+          }
+        },
+        {
+          "date": "2026-07-22",
+          "side": "SHORT",
+          "prev_close": 69.12000274658203,
+          "pre_hi": 72.8932,
+          "pre_lo": 70.15,
+          "pre_last": 70.51,
+          "pre_chg_pct": 2.0109913168177673,
+          "entry": 70.80000305175781,
+          "stop": 72.8932,
+          "target": 70.15,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 70.15,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 0.9180833668645847
+            },
+            "ema9_1230": {
+              "exit": 72.58000183105469,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -2.514122461259811
+            },
+            "time_1230": {
+              "exit": 72.8932,
+              "reason": "STOP",
+              "exit_bar": 2,
+              "exit_time": "11:30",
+              "pnl_pct": -2.956492737312405
+            }
+          }
+        },
+        {
+          "date": "2026-07-23",
+          "side": "LONG",
+          "prev_close": 69.75,
+          "pre_hi": 70.14,
+          "pre_lo": 67.35,
+          "pre_last": 68.14,
+          "pre_chg_pct": -2.308243727598569,
+          "entry": 68.12999725341797,
+          "stop": 67.35,
+          "target": 70.14,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 70.14,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.9502463343798135
+            },
+            "ema9_1230": {
+              "exit": 67.35,
+              "reason": "STOP",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -1.144866116046761
+            },
+            "time_1230": {
+              "exit": 67.35,
+              "reason": "STOP",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": -1.144866116046761
+            }
+          }
+        },
+        {
+          "date": "2026-07-24",
+          "side": "LONG",
+          "prev_close": 69.98999786376953,
+          "pre_hi": 70.75,
+          "pre_lo": 68.62,
+          "pre_last": 69.25,
+          "pre_chg_pct": -1.057290879205175,
+          "entry": 69.30000305175781,
+          "stop": 68.62,
+          "target": 70.75,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 68.62,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.9812453417208933
+            },
+            "ema9_1230": {
+              "exit": 68.62,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.9812453417208933
+            },
+            "time_1230": {
+              "exit": 68.62,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.9812453417208933
+            }
+          }
+        },
+        {
+          "date": "2026-07-27",
+          "side": "SHORT",
+          "prev_close": 63.90999984741211,
+          "pre_hi": 68.4,
+          "pre_lo": 64.67,
+          "pre_last": 64.79,
+          "pre_chg_pct": 1.3769365587371851,
+          "entry": 64.80999755859375,
+          "stop": 68.4,
+          "target": 64.67,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 64.67,
+              "reason": "TARGET",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 0.2160122880226598
+            },
+            "ema9_1230": {
+              "exit": 65.47000122070312,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 2,
+              "exit_time": "11:30",
+              "pnl_pct": -1.0183670528804998
+            },
+            "time_1230": {
+              "exit": 64.80500030517578,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 0.007710621210023667
+            }
+          }
+        },
+        {
+          "date": "2026-07-28",
+          "side": "LONG",
+          "prev_close": 66.94000244140625,
+          "pre_hi": 65.7,
+          "pre_lo": 64.2,
+          "pre_last": 64.64,
+          "pre_chg_pct": -3.4359162795362663,
+          "entry": 64.5,
+          "stop": 64.2,
+          "target": 65.7,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 64.2,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.46511627906976605
+            },
+            "ema9_1230": {
+              "exit": 64.2,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.46511627906976605
+            },
+            "time_1230": {
+              "exit": 64.2,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.46511627906976605
+            }
+          }
+        },
+        {
+          "date": "2026-07-30",
+          "side": "SHORT",
+          "prev_close": 58.599998474121094,
+          "pre_hi": 61.75,
+          "pre_lo": 58.29,
+          "pre_last": 60.8414,
+          "pre_chg_pct": 3.824917379253434,
+          "entry": 60.85499954223633,
+          "stop": 61.75,
+          "target": 58.29,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 61.75,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.4707098258089675
+            },
+            "ema9_1230": {
+              "exit": 61.75,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.4707098258089675
+            },
+            "time_1230": {
+              "exit": 61.75,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.4707098258089675
+            }
+          }
+        },
+        {
+          "date": "2026-07-31",
+          "side": "SHORT",
+          "prev_close": 64.68000030517578,
+          "pre_hi": 68.0706,
+          "pre_lo": 65.5,
+          "pre_last": 66.11,
+          "pre_chg_pct": 2.21088387148598,
+          "entry": 66.13999938964844,
+          "stop": 68.0706,
+          "target": 65.5,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 65.5,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 0.9676434767984042
+            },
+            "ema9_1230": {
+              "exit": 64.17919921875,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 2,
+              "exit_time": "11:30",
+              "pnl_pct": 2.964620787712499
+            },
+            "time_1230": {
+              "exit": 64.94999694824219,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 1.7992174968064742
+            }
+          }
+        },
+        {
+          "date": "2026-08-03",
+          "side": "LONG",
+          "prev_close": 64.94999694824219,
+          "pre_hi": 66.24,
+          "pre_lo": 63.1,
+          "pre_last": 63.3586,
+          "pre_chg_pct": -2.450187872234,
+          "entry": 63.34000015258789,
+          "stop": 63.1,
+          "target": 66.24,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 63.1,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.37890772341289125
+            },
+            "ema9_1230": {
+              "exit": 63.1,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.37890772341289125
+            },
+            "time_1230": {
+              "exit": 63.1,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.37890772341289125
+            }
+          }
+        },
+        {
+          "date": "2026-08-04",
+          "side": "SHORT",
+          "prev_close": 70.43000030517578,
+          "pre_hi": 73.94,
+          "pre_lo": 70.43,
+          "pre_last": 72.67,
+          "pre_chg_pct": 3.1804624238509493,
+          "entry": 73.58499908447266,
+          "stop": 73.94,
+          "target": 70.43,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 73.94,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.4824365291080789
+            },
+            "ema9_1230": {
+              "exit": 73.94,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.4824365291080789
+            },
+            "time_1230": {
+              "exit": 73.94,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.4824365291080789
+            }
+          }
+        },
+        {
+          "date": "2026-08-06",
+          "side": "LONG",
+          "prev_close": 74.81999969482422,
+          "pre_hi": 75.3788,
+          "pre_lo": 72.25,
+          "pre_last": 72.45,
+          "pre_chg_pct": -3.1676018504289916,
+          "entry": 72.33200073242188,
+          "stop": 72.25,
+          "target": 75.3788,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 75.3788,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 4.212242488423845
+            },
+            "ema9_1230": {
+              "exit": 78.11499786376953,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 7.995074203381614
+            },
+            "time_1230": {
+              "exit": 76.66999816894531,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 5.997341968420056
+            }
+          }
+        },
+        {
+          "date": "2026-08-07",
+          "side": "SHORT",
+          "prev_close": 75.66999816894531,
+          "pre_hi": 79.37,
+          "pre_lo": 74.16,
+          "pre_last": 78.78,
+          "pre_chg_pct": 4.109953622717311,
+          "entry": 78.0,
+          "stop": 79.37,
+          "target": 74.16,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 79.37,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.7564102564102624
+            },
+            "ema9_1230": {
+              "exit": 79.37,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.7564102564102624
+            },
+            "time_1230": {
+              "exit": 79.37,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.7564102564102624
+            }
+          }
+        },
+        {
+          "date": "2026-08-10",
+          "side": "SHORT",
+          "prev_close": 82.83000183105469,
+          "pre_hi": 86.72,
+          "pre_lo": 83.25,
+          "pre_last": 84.11,
+          "pre_chg_pct": 1.5453315714710092,
+          "entry": 84.04000091552734,
+          "stop": 86.72,
+          "target": 83.25,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 86.72,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -3.1889565150843486
+            },
+            "ema9_1230": {
+              "exit": 86.72,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -3.1889565150843486
+            },
+            "time_1230": {
+              "exit": 86.72,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -3.1889565150843486
+            }
+          }
+        },
+        {
+          "date": "2026-08-11",
+          "side": "LONG",
+          "prev_close": 80.04000091552734,
+          "pre_hi": 77.99,
+          "pre_lo": 71.83,
+          "pre_last": 76.3,
+          "pre_chg_pct": -4.6726647585555,
+          "entry": 76.2699966430664,
+          "stop": 71.83,
+          "target": 77.99,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 77.99,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.2551506918021547
+            },
+            "ema9_1230": {
+              "exit": 78.73500061035156,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 3.2319445073808684
+            },
+            "time_1230": {
+              "exit": 78.26499938964844,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 2.6157110717054177
+            }
+          }
+        },
+        {
+          "date": "2026-08-13",
+          "side": "LONG",
+          "prev_close": 81.16999816894531,
+          "pre_hi": 81.5,
+          "pre_lo": 76.67,
+          "pre_last": 78.48,
+          "pre_chg_pct": -3.314030096867082,
+          "entry": 78.5,
+          "stop": 76.67,
+          "target": 81.5,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 81.5,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 3.821656050955413
+            },
+            "ema9_1230": {
+              "exit": 81.48500061035156,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 3.802548548218554
+            },
+            "time_1230": {
+              "exit": 81.20999908447266,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 3.452228133086188
+            }
+          }
+        },
+        {
+          "date": "2026-08-18",
+          "side": "LONG",
+          "prev_close": 82.08000183105469,
+          "pre_hi": 81.43,
+          "pre_lo": 78.51,
+          "pre_last": 78.54,
+          "pre_chg_pct": -4.312867631680939,
+          "entry": 78.5199966430664,
+          "stop": 78.51,
+          "target": 81.43,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 78.51,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.012731334047100251
+            },
+            "ema9_1230": {
+              "exit": 78.51,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.012731334047100251
+            },
+            "time_1230": {
+              "exit": 78.51,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.012731334047100251
+            }
+          }
+        },
+        {
+          "date": "2026-08-19",
+          "side": "LONG",
+          "prev_close": 79.16000366210938,
+          "pre_hi": 78.82,
+          "pre_lo": 75.75,
+          "pre_last": 77.14,
+          "pre_chg_pct": -2.551798343430678,
+          "entry": 77.0250015258789,
+          "stop": 75.75,
+          "target": 78.82,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 75.75,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.6553086668236294
+            },
+            "ema9_1230": {
+              "exit": 75.75,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.6553086668236294
+            },
+            "time_1230": {
+              "exit": 75.75,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.6553086668236294
+            }
+          }
+        },
+        {
+          "date": "2026-08-20",
+          "side": "LONG",
+          "prev_close": 75.83999633789062,
+          "pre_hi": 77.0,
+          "pre_lo": 74.34,
+          "pre_last": 74.87,
+          "pre_chg_pct": -1.2790036718474895,
+          "entry": 75.0,
+          "stop": 74.34,
+          "target": 77.0,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 74.34,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.8799999999999919
+            },
+            "ema9_1230": {
+              "exit": 74.34,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.8799999999999919
+            },
+            "time_1230": {
+              "exit": 74.34,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.8799999999999919
+            }
+          }
+        },
+        {
+          "date": "2026-08-21",
+          "side": "SHORT",
+          "prev_close": 72.94999694824219,
+          "pre_hi": 74.86,
+          "pre_lo": 72.95,
+          "pre_last": 74.13,
+          "pre_chg_pct": 1.6175505155881176,
+          "entry": 74.12000274658203,
+          "stop": 74.86,
+          "target": 72.95,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 74.86,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.9983772611936288
+            },
+            "ema9_1230": {
+              "exit": 74.86,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.9983772611936288
+            },
+            "time_1230": {
+              "exit": 74.86,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.9983772611936288
+            }
+          }
+        },
+        {
+          "date": "2026-08-24",
+          "side": "LONG",
+          "prev_close": 72.56999969482422,
+          "pre_hi": 72.0,
+          "pre_lo": 70.811,
+          "pre_last": 71.3,
+          "pre_chg_pct": -1.7500340363303057,
+          "entry": 71.08000183105469,
+          "stop": 70.811,
+          "target": 72.0,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 70.811,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.37844938678258666
+            },
+            "ema9_1230": {
+              "exit": 70.811,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.37844938678258666
+            },
+            "time_1230": {
+              "exit": 70.811,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.37844938678258666
+            }
+          }
+        },
+        {
+          "date": "2026-08-25",
+          "side": "SHORT",
+          "prev_close": 68.27999877929688,
+          "pre_hi": 70.5294,
+          "pre_lo": 68.84,
+          "pre_last": 69.638,
+          "pre_chg_pct": 1.9888711847998675,
+          "entry": 69.8949966430664,
+          "stop": 70.5294,
+          "target": 68.84,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 68.84,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 1.5094022372645162
+            },
+            "ema9_1230": {
+              "exit": 67.48999786376953,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 3.4408740178907373
+            },
+            "time_1230": {
+              "exit": 67.4000015258789,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 3.569633360065414
+            }
+          }
+        },
+        {
+          "date": "2026-08-27",
+          "side": "SHORT",
+          "prev_close": 66.18000030517578,
+          "pre_hi": 67.94,
+          "pre_lo": 66.71,
+          "pre_last": 66.91,
+          "pre_chg_pct": 1.1030518154396596,
+          "entry": 67.0167007446289,
+          "stop": 67.94,
+          "target": 66.71,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 66.71,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 0.4576482298011264
+            },
+            "ema9_1230": {
+              "exit": 66.66200256347656,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 0.5292683423851945
+            },
+            "time_1230": {
+              "exit": 66.66200256347656,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 0.5292683423851945
+            }
+          }
+        },
+        {
+          "date": "2026-08-28",
+          "side": "LONG",
+          "prev_close": 67.52999877929688,
+          "pre_hi": 67.968,
+          "pre_lo": 66.5,
+          "pre_last": 66.81,
+          "pre_chg_pct": -1.0661910148258569,
+          "entry": 66.69999694824219,
+          "stop": 66.5,
+          "target": 67.968,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 66.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2998455133324529
+            },
+            "ema9_1230": {
+              "exit": 66.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2998455133324529
+            },
+            "time_1230": {
+              "exit": 66.5,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.2998455133324529
+            }
+          }
+        },
+        {
+          "date": "2026-08-31",
+          "side": "LONG",
+          "prev_close": 64.38999938964844,
+          "pre_hi": 64.5288,
+          "pre_lo": 63.0142,
+          "pre_last": 63.66,
+          "pre_chg_pct": -1.1337154784408887,
+          "entry": 63.54999923706055,
+          "stop": 63.0142,
+          "target": 64.5288,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 63.0142,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.8431144665507428
+            },
+            "ema9_1230": {
+              "exit": 63.0142,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.8431144665507428
+            },
+            "time_1230": {
+              "exit": 63.0142,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.8431144665507428
+            }
+          }
+        },
+        {
+          "date": "2026-09-01",
+          "side": "LONG",
+          "prev_close": 63.91999816894531,
+          "pre_hi": 64.8,
+          "pre_lo": 61.89,
+          "pre_last": 62.2,
+          "pre_chg_pct": -2.6908607919531313,
+          "entry": 62.084999084472656,
+          "stop": 61.89,
+          "target": 64.8,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 62.54999923706055,
+              "reason": "MOC",
+              "exit_bar": 6,
+              "exit_time": "15:30",
+              "pnl_pct": 0.7489734387451819
+            },
+            "ema9_1230": {
+              "exit": 62.78969955444336,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 1.1350575507167004
+            },
+            "time_1230": {
+              "exit": 62.78969955444336,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 1.1350575507167004
+            }
+          }
+        },
+        {
+          "date": "2026-09-03",
+          "side": "SHORT",
+          "prev_close": 63.099998474121094,
+          "pre_hi": 65.02,
+          "pre_lo": 63.35,
+          "pre_last": 64.54,
+          "pre_chg_pct": 2.282094390968159,
+          "entry": 64.69999694824219,
+          "stop": 65.02,
+          "target": 63.35,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 63.35,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.086548704665532
+            },
+            "ema9_1230": {
+              "exit": 63.310001373291016,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 2.1483703871935598
+            },
+            "time_1230": {
+              "exit": 63.81999969482422,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 1.3601194666545917
+            }
+          }
+        },
+        {
+          "date": "2026-09-04",
+          "side": "SHORT",
+          "prev_close": 63.810001373291016,
+          "pre_hi": 65.75,
+          "pre_lo": 63.82,
+          "pre_last": 64.76,
+          "pre_chg_pct": 1.4887926755422942,
+          "entry": 64.76000213623047,
+          "stop": 65.75,
+          "target": 63.82,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 63.82,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 1.4515165306095277
+            },
+            "ema9_1230": {
+              "exit": 63.91999816894531,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 1.2971030567882111
+            },
+            "time_1230": {
+              "exit": 63.9900016784668,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 1.189006226627175
+            }
+          }
+        },
+        {
+          "date": "2026-09-08",
+          "side": "SHORT",
+          "prev_close": 64.26000213623047,
+          "pre_hi": 65.6778,
+          "pre_lo": 63.87,
+          "pre_last": 65.32,
+          "pre_chg_pct": 1.6495453291805795,
+          "entry": 65.2699966430664,
+          "stop": 65.6778,
+          "target": 63.87,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 65.6778,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.6247945118853002
+            },
+            "ema9_1230": {
+              "exit": 65.6778,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.6247945118853002
+            },
+            "time_1230": {
+              "exit": 65.6778,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.6247945118853002
+            }
+          }
+        },
+        {
+          "date": "2026-09-09",
+          "side": "SHORT",
+          "prev_close": 65.87000274658203,
+          "pre_hi": 69.64,
+          "pre_lo": 65.87,
+          "pre_last": 67.34,
+          "pre_chg_pct": 2.231664175077408,
+          "entry": 67.3499984741211,
+          "stop": 69.64,
+          "target": 65.87,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 65.87,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.197473656498703
+            },
+            "ema9_1230": {
+              "exit": 63.849998474121094,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 5.196733599548422
+            },
+            "time_1230": {
+              "exit": 63.849998474121094,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 5.196733599548422
+            }
+          }
+        },
+        {
+          "date": "2026-09-10",
+          "side": "LONG",
+          "prev_close": 63.06999969482422,
+          "pre_hi": 63.56,
+          "pre_lo": 61.51,
+          "pre_last": 61.63,
+          "pre_chg_pct": -2.283176949091359,
+          "entry": 61.630001068115234,
+          "stop": 61.51,
+          "target": 63.56,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 63.56,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 3.131589969877946
+            },
+            "ema9_1230": {
+              "exit": 63.619998931884766,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 3.2289434192450006
+            },
+            "time_1230": {
+              "exit": 63.095001220703125,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 2.377089286382983
+            }
+          }
+        },
+        {
+          "date": "2026-09-14",
+          "side": "LONG",
+          "prev_close": 62.95000076293945,
+          "pre_hi": 61.89,
+          "pre_lo": 60.5,
+          "pre_last": 60.5,
+          "pre_chg_pct": -3.891978924934092,
+          "entry": 60.56999969482422,
+          "stop": 60.5,
+          "target": 61.89,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 61.89,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 2.179297196345509
+            },
+            "ema9_1230": {
+              "exit": 62.900001525878906,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 3.8467918817800317
+            },
+            "time_1230": {
+              "exit": 63.0099983215332,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 4.0283946491706635
+            }
+          }
+        },
+        {
+          "date": "2026-09-15",
+          "side": "SHORT",
+          "prev_close": 62.54999923706055,
+          "pre_hi": 64.46,
+          "pre_lo": 61.69,
+          "pre_last": 63.76,
+          "pre_chg_pct": 1.9344536813719504,
+          "entry": 63.68000030517578,
+          "stop": 64.46,
+          "target": 61.69,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 64.46,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.224873886755958
+            },
+            "ema9_1230": {
+              "exit": 64.46,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.224873886755958
+            },
+            "time_1230": {
+              "exit": 64.46,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.224873886755958
+            }
+          }
+        },
+        {
+          "date": "2026-09-17",
+          "side": "SHORT",
+          "prev_close": 63.70000076293945,
+          "pre_hi": 65.57,
+          "pre_lo": 64.04,
+          "pre_last": 65.4242,
+          "pre_chg_pct": 2.7067491623385953,
+          "entry": 65.4800033569336,
+          "stop": 65.57,
+          "target": 64.04,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 65.57,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.13744141486344288
+            },
+            "ema9_1230": {
+              "exit": 65.57,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.13744141486344288
+            },
+            "time_1230": {
+              "exit": 65.57,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.13744141486344288
+            }
+          }
+        },
+        {
+          "date": "2026-09-21",
+          "side": "SHORT",
+          "prev_close": 64.56999969482422,
+          "pre_hi": 65.9,
+          "pre_lo": 64.95,
+          "pre_last": 65.29,
+          "pre_chg_pct": 1.1150693953518864,
+          "entry": 65.48999786376953,
+          "stop": 65.9,
+          "target": 64.95,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 65.9,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.6260530609320669
+            },
+            "ema9_1230": {
+              "exit": 65.9,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.6260530609320669
+            },
+            "time_1230": {
+              "exit": 65.9,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.6260530609320669
+            }
+          }
+        },
+        {
+          "date": "2026-09-22",
+          "side": "SHORT",
+          "prev_close": 69.88999938964844,
+          "pre_hi": 72.45,
+          "pre_lo": 68.41,
+          "pre_last": 71.61,
+          "pre_chg_pct": 2.4610110536162244,
+          "entry": 71.73999786376953,
+          "stop": 72.45,
+          "target": 68.41,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 72.45,
+              "reason": "STOP",
+              "exit_bar": 5,
+              "exit_time": "14:30",
+              "pnl_pct": -0.9896879807255196
+            },
+            "ema9_1230": {
+              "exit": 71.05999755859375,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 0.9478677521946208
+            },
+            "time_1230": {
+              "exit": 71.53990173339844,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 0.2789185061742903
+            }
+          }
+        },
+        {
+          "date": "2026-09-23",
+          "side": "SHORT",
+          "prev_close": 71.9800033569336,
+          "pre_hi": 73.8,
+          "pre_lo": 72.25,
+          "pre_last": 72.81,
+          "pre_chg_pct": 1.1530933653206787,
+          "entry": 72.80000305175781,
+          "stop": 73.8,
+          "target": 72.25,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 72.25,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 0.7554986657992073
+            },
+            "ema9_1230": {
+              "exit": 71.9364013671875,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 1,
+              "exit_time": "10:30",
+              "pnl_pct": 1.1862660005059713
+            },
+            "time_1230": {
+              "exit": 70.89199829101562,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 2.62088555049328
+            }
+          }
+        },
+        {
+          "date": "2026-09-30",
+          "side": "SHORT",
+          "prev_close": 69.69999694824219,
+          "pre_hi": 71.48,
+          "pre_lo": 69.6795,
+          "pre_last": 70.58,
+          "pre_chg_pct": 1.2625582357073561,
+          "entry": 70.62999725341797,
+          "stop": 71.48,
+          "target": 69.6795,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 71.48,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.2034585581707657
+            },
+            "ema9_1230": {
+              "exit": 71.48,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.2034585581707657
+            },
+            "time_1230": {
+              "exit": 71.48,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -1.2034585581707657
+            }
+          }
+        },
+        {
+          "date": "2026-10-01",
+          "side": "SHORT",
+          "prev_close": 69.68000030517578,
+          "pre_hi": 73.89,
+          "pre_lo": 69.68,
+          "pre_last": 72.23,
+          "pre_chg_pct": 3.6595862279794167,
+          "entry": 72.0999984741211,
+          "stop": 73.89,
+          "target": 69.68,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 69.68,
+              "reason": "TARGET",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": 3.3564473305636735
+            },
+            "ema9_1230": {
+              "exit": 71.55000305175781,
+              "reason": "EMA9_CROSS",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 0.7628230707393032
+            },
+            "time_1230": {
+              "exit": 71.55000305175781,
+              "reason": "TIME_1230",
+              "exit_bar": 3,
+              "exit_time": "12:30",
+              "pnl_pct": 0.7628230707393032
+            }
+          }
+        },
+        {
+          "date": "2026-10-02",
+          "side": "SHORT",
+          "prev_close": 70.45999908447266,
+          "pre_hi": 72.25,
+          "pre_lo": 70.46,
+          "pre_last": 72.0595,
+          "pre_chg_pct": 2.270083645061849,
+          "entry": 72.13999938964844,
+          "stop": 72.25,
+          "target": 70.46,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 72.25,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.15248213374305458
+            },
+            "ema9_1230": {
+              "exit": 72.25,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.15248213374305458
+            },
+            "time_1230": {
+              "exit": 72.25,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.15248213374305458
+            }
+          }
+        },
+        {
+          "date": "2026-10-06",
+          "side": "SHORT",
+          "prev_close": 73.0199966430664,
+          "pre_hi": 75.35,
+          "pre_lo": 72.7531,
+          "pre_last": 74.62,
+          "pre_chg_pct": 2.1911851965081164,
+          "entry": 74.7750015258789,
+          "stop": 75.35,
+          "target": 72.7531,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 75.35,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7689715311100149
+            },
+            "ema9_1230": {
+              "exit": 75.35,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7689715311100149
+            },
+            "time_1230": {
+              "exit": 75.35,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7689715311100149
+            }
+          }
+        },
+        {
+          "date": "2026-10-08",
+          "side": "LONG",
+          "prev_close": 71.91999816894531,
+          "pre_hi": 71.7266,
+          "pre_lo": 70.1,
+          "pre_last": 70.58,
+          "pre_chg_pct": -1.8631788140449634,
+          "entry": 70.6050033569336,
+          "stop": 70.1,
+          "target": 71.7266,
+          "entry_time": "09:30",
+          "variants": {
+            "baseline": {
+              "exit": 70.1,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7152515160726347
+            },
+            "ema9_1230": {
+              "exit": 70.1,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7152515160726347
+            },
+            "time_1230": {
+              "exit": 70.1,
+              "reason": "STOP",
+              "exit_bar": 0,
+              "exit_time": "09:30",
+              "pnl_pct": -0.7152515160726347
+            }
+          }
+        }
+      ]
+    },
+    "B": {
+      "label": "B \u00b7 60d 5m",
+      "period": "60d",
+      "interval": "5m",
+      "sessions_total": 60,
+      "candidates_pre_filter": 56,
+      "trades_after_filter": 40,
+      "filtered_out_by_pre_chg": 16,
+      "skip_log": [
+        "skip 2026-09-25: entry 73.8107 outside (74.1318,75.2500)",
+        "skip 2026-09-29: entry 73.7583 outside (71.2000,73.7398)",
+        "skip 2026-10-07: entry 72.9100 outside (72.9600,74.5000)",
+        "skip 2026-10-13: incomplete regular session (drops in-progress/last bar)"
+      ],
+      "variants": {
+        "baseline": {
+          "n": 40,
+          "win_pct": 42.5,
+          "profit_factor": 1.642,
+          "profit_factor_inf": false,
+          "avg_pct": 0.3245,
+          "total_pct": 12.9808,
+          "gross_profit": 33.2154,
+          "gross_loss": 20.2346,
+          "max_win": 4.2122,
+          "max_loss": -3.189
+        },
+        "ema9_1230": {
+          "n": 40,
+          "win_pct": 37.5,
+          "profit_factor": 1.28,
+          "profit_factor_inf": false,
+          "avg_pct": 0.1792,
+          "total_pct": 7.168,
+          "gross_profit": 32.7236,
+          "gross_loss": 25.5556,
+          "max_win": 5.8608,
+          "max_loss": -5.0764
+        },
+        "time_1230": {
+          "n": 40,
+          "win_pct": 37.5,
+          "profit_factor": 1.461,
+          "profit_factor_inf": false,
+          "avg_pct": 0.2837,
+          "total_pct": 11.3482,
+          "gross_profit": 35.9675,
+          "gross_loss": 24.6193,
+          "max_win": 5.7026,
+          "max_loss": -3.189
+        }
+      }
+    },
+    "C": {
+      "label": "C \u00b7 1y 1h",
+      "period": "1y",
+      "interval": "1h",
+      "sessions_total": 252,
+      "candidates_pre_filter": 233,
+      "trades_after_filter": 142,
+      "filtered_out_by_pre_chg": 91,
+      "skip_log": [
+        "skip 2025-10-13: no pre-market bars",
+        "skip 2025-11-28: incomplete regular session (drops in-progress/last bar)",
+        "skip 2025-12-23: entry 75.5000 outside (70.0800,74.0700)",
+        "skip 2025-12-24: incomplete regular session (drops in-progress/last bar)",
+        "skip 2025-12-30: entry 73.5000 outside (70.1500,73.4900)",
+        "skip 2026-01-05: entry 73.1100 outside (74.1000,75.9600)",
+        "skip 2026-01-15: entry 89.5800 outside (89.7800,90.5100)",
+        "skip 2026-01-16: entry 94.0825 outside (92.6400,93.3700)",
+        "skip 2026-01-30: incomplete regular session (drops in-progress/last bar)",
+        "skip 2026-02-02: no pre-market bars",
+        "skip 2026-02-10: entry 74.5950 outside (74.7000,76.7600)",
+        "skip 2026-02-20: entry 75.4820 outside (75.5000,77.5999)",
+        "skip 2026-04-29: entry 77.0000 outside (77.8000,79.6000)",
+        "skip 2026-05-05: entry 82.7200 outside (80.2600,82.7163)",
+        "skip 2026-05-19: entry 124.6800 outside (124.7000,131.1588)",
+        "skip 2026-09-25: entry 73.8107 outside (74.1318,75.2500)",
+        "skip 2026-09-29: entry 73.7583 outside (71.2000,73.7398)",
+        "skip 2026-10-07: entry 72.9100 outside (72.9600,74.5000)",
+        "skip 2026-10-13: incomplete regular session (drops in-progress/last bar)"
+      ],
+      "variants": {
+        "baseline": {
+          "n": 142,
+          "win_pct": 33.8,
+          "profit_factor": 0.98,
+          "profit_factor_inf": false,
+          "avg_pct": -0.0134,
+          "total_pct": -1.9053,
+          "gross_profit": 91.1967,
+          "gross_loss": 93.1021,
+          "max_win": 4.2122,
+          "max_loss": -3.4048
+        },
+        "ema9_1230": {
+          "n": 142,
+          "win_pct": 26.06,
+          "profit_factor": 1.138,
+          "profit_factor_inf": false,
+          "avg_pct": 0.1102,
+          "total_pct": 15.6533,
+          "gross_profit": 128.9225,
+          "gross_loss": 113.2692,
+          "max_win": 9.8902,
+          "max_loss": -3.8047
+        },
+        "time_1230": {
+          "n": 142,
+          "win_pct": 26.76,
+          "profit_factor": 1.226,
+          "profit_factor_inf": false,
+          "avg_pct": 0.1834,
+          "total_pct": 26.0371,
+          "gross_profit": 141.0286,
+          "gross_loss": 114.9915,
+          "max_win": 9.8902,
+          "max_loss": -4.8326
+        }
+      }
+    }
+  },
+  "caveats": [
+    "EMA9 computed per-session on that session's regular bars (span=9); with only 7 hourly bars/session the 1h EMA9 is near-flat, so ema9_1230 \u2248 time_1230 on Set A/C.",
+    "Set B figures/exits use 5m bars where EMA9 (span=9) has ~78 bars/session and adapts normally.",
+    "In-progress session (today) is dropped via completeness check; historical sessions missing their final regular bar are also dropped.",
+    "Bucket table uses candidate trades BEFORE the 1.0-5.0 |pre_chg| filter so every bucket is populated; in-strategy buckets are 1-2, 2-3, 3-5.",
+    "Intrabar stop is checked before target (conservative) when a bar spans both.",
+    "Gross P&L only - no commissions, spread, slippage or borrow costs are modelled. With avg per-trade P&L of ~0.2-0.5%, a realistic round-trip cost (~0.05-0.15%) would materially erode the edge, especially the thin baseline results."
+  ],
+  "figures": [
+    {
+      "file": "figures/RKLB_2026m07m23_LONG_p2.95pct.png",
+      "date": "2026-07-23",
+      "side": "LONG",
+      "pre_chg_pct": -2.308243727598569,
+      "baseline": {
+        "exit": 70.14,
+        "reason": "TARGET",
+        "exit_bar": 2,
+        "exit_time": "09:40",
+        "pnl_pct": 2.9502463343798135
+      },
+      "ema9_1230": {
+        "exit": 69.06500244140625,
+        "reason": "EMA9_CROSS",
+        "exit_bar": 5,
+        "exit_time": "09:55",
+        "pnl_pct": 1.3723840095140716
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m07m30_SHORT_m1.47pct.png",
+      "date": "2026-07-30",
+      "side": "SHORT",
+      "pre_chg_pct": 3.824917379253434,
+      "baseline": {
+        "exit": 61.75,
+        "reason": "STOP",
+        "exit_bar": 2,
+        "exit_time": "09:40",
+        "pnl_pct": -1.4707098258089675
+      },
+      "ema9_1230": {
+        "exit": 61.75,
+        "reason": "STOP",
+        "exit_bar": 2,
+        "exit_time": "09:40",
+        "pnl_pct": -1.4707098258089675
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m08m06_LONG_p4.21pct.png",
+      "date": "2026-08-06",
+      "side": "LONG",
+      "pre_chg_pct": -3.1676018504289916,
+      "baseline": {
+        "exit": 75.3788,
+        "reason": "TARGET",
+        "exit_bar": 1,
+        "exit_time": "09:35",
+        "pnl_pct": 4.212242488423845
+      },
+      "ema9_1230": {
+        "exit": 74.68000030517578,
+        "reason": "EMA9_CROSS",
+        "exit_bar": 1,
+        "exit_time": "09:35",
+        "pnl_pct": 3.2461421624985443
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m08m07_SHORT_m1.76pct.png",
+      "date": "2026-08-07",
+      "side": "SHORT",
+      "pre_chg_pct": 4.109953622717311,
+      "baseline": {
+        "exit": 79.37,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -1.7564102564102624
+      },
+      "ema9_1230": {
+        "exit": 79.37,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -1.7564102564102624
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m08m10_SHORT_m3.19pct.png",
+      "date": "2026-08-10",
+      "side": "SHORT",
+      "pre_chg_pct": 1.5453315714710092,
+      "baseline": {
+        "exit": 86.72,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -3.1889565150843486
+      },
+      "ema9_1230": {
+        "exit": 86.72,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -3.1889565150843486
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m08m11_LONG_p2.26pct.png",
+      "date": "2026-08-11",
+      "side": "LONG",
+      "pre_chg_pct": -4.6726647585555,
+      "baseline": {
+        "exit": 77.99,
+        "reason": "TARGET",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": 2.2551506918021547
+      },
+      "ema9_1230": {
+        "exit": 76.30999755859375,
+        "reason": "EMA9_CROSS",
+        "exit_bar": 2,
+        "exit_time": "09:40",
+        "pnl_pct": 0.05244646294471078
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m08m13_LONG_p3.82pct.png",
+      "date": "2026-08-13",
+      "side": "LONG",
+      "pre_chg_pct": -3.314030096867082,
+      "baseline": {
+        "exit": 81.5,
+        "reason": "TARGET",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": 3.821656050955413
+      },
+      "ema9_1230": {
+        "exit": 83.10070037841797,
+        "reason": "EMA9_CROSS",
+        "exit_bar": 12,
+        "exit_time": "10:30",
+        "pnl_pct": 5.860764813271291
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m08m19_LONG_m1.66pct.png",
+      "date": "2026-08-19",
+      "side": "LONG",
+      "pre_chg_pct": -2.551798343430678,
+      "baseline": {
+        "exit": 75.75,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -1.6553086668236294
+      },
+      "ema9_1230": {
+        "exit": 75.75,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -1.6553086668236294
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m09m10_LONG_p3.13pct.png",
+      "date": "2026-09-10",
+      "side": "LONG",
+      "pre_chg_pct": -2.283176949091359,
+      "baseline": {
+        "exit": 63.56,
+        "reason": "TARGET",
+        "exit_bar": 1,
+        "exit_time": "09:35",
+        "pnl_pct": 3.131589969877946
+      },
+      "ema9_1230": {
+        "exit": 63.54499816894531,
+        "reason": "EMA9_CROSS",
+        "exit_bar": 9,
+        "exit_time": "10:15",
+        "pnl_pct": 3.1072482032144855
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m09m15_SHORT_m1.22pct.png",
+      "date": "2026-09-15",
+      "side": "SHORT",
+      "pre_chg_pct": 1.9344536813719504,
+      "baseline": {
+        "exit": 64.46,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -1.224873886755958
+      },
+      "ema9_1230": {
+        "exit": 64.46,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -1.224873886755958
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m09m30_SHORT_m1.20pct.png",
+      "date": "2026-09-30",
+      "side": "SHORT",
+      "pre_chg_pct": 1.2625582357073561,
+      "baseline": {
+        "exit": 71.48,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -1.2034585581707657
+      },
+      "ema9_1230": {
+        "exit": 71.48,
+        "reason": "STOP",
+        "exit_bar": 0,
+        "exit_time": "09:30",
+        "pnl_pct": -1.2034585581707657
+      }
+    },
+    {
+      "file": "figures/RKLB_2026m10m01_SHORT_p3.36pct.png",
+      "date": "2026-10-01",
+      "side": "SHORT",
+      "pre_chg_pct": 3.6595862279794167,
+      "baseline": {
+        "exit": 69.68,
+        "reason": "TARGET",
+        "exit_bar": 3,
+        "exit_time": "09:45",
+        "pnl_pct": 3.3564473305636735
+      },
+      "ema9_1230": {
+        "exit": 71.11509704589844,
+        "reason": "EMA9_CROSS",
+        "exit_bar": 4,
+        "exit_time": "09:50",
+        "pnl_pct": 1.366021427276684
+      }
+    }
+  ]
+}
