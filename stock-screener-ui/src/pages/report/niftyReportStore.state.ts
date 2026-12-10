@@ -26,8 +26,9 @@ import type { WallSnapshot } from "./NiftySqueezeRadar";
 import type { ChartSize, ChartTimeframe } from "./NiftyChartPanel";
 import type { DeskDockKey } from "./DeskDock";
 import type { TapeRange } from "./tapeRange";
-import { readStoredEnum } from "./niftyReportStore.helpers";
+import { persist, readStoredEnum } from "./niftyReportStore.helpers";
 import {
+  HEAT_MODE_KEY,
   NIFTY_DESK_MODE_KEY,
   SIDE_TAB_KEY,
   STREAMED_BURST_MAX,
@@ -36,6 +37,7 @@ import type {
   BlastHandle,
   ChartView,
   DeskMode,
+  DoiMode,
   HeatMetric,
   NiftyReportStoreOptions,
   ReportIndex,
@@ -96,6 +98,15 @@ export function createStoreState(options: NiftyReportStoreOptions) {
   const [chartSize, setChartSize] = createSignal<ChartSize>("fill");
   const [expandRange, setExpandRange] = createSignal<TapeRange>(1);
   const [heatMetric, setHeatMetric] = createSignal<HeatMetric>("oi");
+  // heatMetric stays session-only; the ΔOI mode persists like sideTab (own
+  // key) so a reload keeps the user's Δ5f/since choice.
+  const [heatModeValue, setHeatModeValue] = createSignal<DoiMode>(
+    readStoredEnum<DoiMode>(HEAT_MODE_KEY, ["d5", "since"], "d5"),
+  );
+  const setHeatMode = (next: DoiMode) => {
+    persist(HEAT_MODE_KEY, next);
+    setHeatModeValue(next);
+  };
   const [detailOpen, setDetailOpen] = createSignal(false);
   const [deskDockTab, setDeskDockTab] = createSignal<DeskDockKey | null>(null);
   const [planOpen, setPlanOpen] = createSignal(false);
@@ -286,6 +297,8 @@ export function createStoreState(options: NiftyReportStoreOptions) {
     setExpandRange,
     heatMetric,
     setHeatMetric,
+    heatMode: heatModeValue,
+    setHeatMode,
     detailOpen,
     setDetailOpen,
     deskDockTab,

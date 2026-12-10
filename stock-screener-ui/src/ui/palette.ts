@@ -560,13 +560,19 @@ export const TV_SERIES_TEXT = "#E5E7EB";
 export const RSI_OVERBOUGHT = TV_HUE_RED;
 export const RSI_OVERSOLD = TV_HUE_GREEN;
 
-// ----- Nifty OI heatmap cells ----------------------------------------------
-export const HEATMAP_CE = "#DC2626";
-export const HEATMAP_PE = "#16A34A";
-export const HEATMAP_SPOT = TEXT_ON_ACCENT;
-export const HEATMAP_MP = "#F59E0B";
-export const HEATMAP_FLIP = "#38BDF8";
-export const HEATMAP_TOUCH_STROKE = "#000";
+// ----- ΔOI heatmap (doiHeatmap) ---------------------------------------------
+// Net ΔOI (ΔCE+ΔPE) cells: teal = positions added, orange = positions closed.
+// Pill inks pair with their fills (checked in contrast.test.ts); DOI_AFTER_*
+// are the episode aftermath verdict inks (FELL / RALLY / FLAT).
+export const DOI_ADDED = "#2DB4DC";
+export const DOI_CLOSED = "#FF6E3C";
+export const DOI_ADDED_PILL_TEXT = "#03252E";
+export const DOI_CLOSED_PILL_TEXT = "#2B0E02";
+export const DOI_MOMENT_PILL = "#F2F4F8";
+export const DOI_PILL_TEXT = "#11141A";
+export const DOI_AFTER_FELL = "#FF5C6C";
+export const DOI_AFTER_RALLY = "#2FE08A";
+export const DOI_AFTER_FLAT = "#9AA3B2";
 
 // ----- Option payoff chart tooltip -----------------------------------------
 export const OPTION_PAYOFF_TOOLTIP_TEXT = "#E6EDF3";
