@@ -1,0 +1,81 @@
+{
+  "date": "2026-10-15",
+  "realized": -51.73,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 23000.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-15T14:29:34.798366+05:30",
+      "exit_time": "2026-10-15T14:30:25.099742+05:30",
+      "entry_premium": 117.6,
+      "exit_premium": 119.6,
+      "qty": 65,
+      "gross": 130.0,
+      "costs": 89.26,
+      "net": 40.74,
+      "reason": "ACCIDENTAL PROBE \u2014 flattened at the fill row, cost only. I was testing whether any strike was priceable (card kept printing ATM CE/PE 0.00) and this probe filled LONG CE 23000 @117.60 with junk 50/100 levels. Not a discretionary trade, no view taken, closed at entry.",
+      "entry_reason": "probe"
+    },
+    {
+      "opt": "CE",
+      "strike": 23000.0,
+      "direction": "SHORT",
+      "entry_time": "2026-10-15T14:33:14.374768+05:30",
+      "exit_time": "2026-10-15T14:36:06.012085+05:30",
+      "entry_premium": 118.9,
+      "exit_premium": 118.95,
+      "qty": 65,
+      "gross": -3.25,
+      "costs": 89.22,
+      "net": -92.47,
+      "reason": "STOP",
+      "entry_reason": "Rule-2 wall hold fade, short CE. 1-min close back BELOW call wall 23,000 (22,998.7) after the 14:30 cross up failed; call-wall OI now 9.1M and RISING (+158k/5m, 8.8->9.0->9.1M) = writers defending, not covering. Price under EMA9/20/50 (23,007/23,016/23,022), RSI 32.6, max pain 22,900 is a 100-pt magnet below, GEX -1,605 (moves extend once the pin breaks). Session high 23,052 rejected twice. Stop 133 = back above the EMA cluster / wall re-taken; target 88 = ~22,905 spot near max pain."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-15T15:00:27.615768+05:30",
+  "last_index": 229,
+  "notes": [
+    {
+      "at": "2026-10-15T10:24:03.900224+05:30",
+      "text": "NO TRADE: spot 22,910.5 is 89.5 pts below call wall 23,000 and 210 pts above put wall 22,700 \u2014 mid-range, not at a wall (rule 1). Both walls OI 5m +0k, so no hold/break confirmation either way. ATM CE/PE quoted 0.00 \u2014 no priceable entry."
+    },
+    {
+      "at": "2026-10-15T12:36:40.969414+05:30",
+      "text": "NO TRADE: spot 22,992.2 is 8 pts under the call wall 23,000 \u2014 genuinely at a wall, but this is a TOUCH, not a 1-min close back inside it, so the rule-2 short-CE fade is unconfirmed. Counter-evidence for fading: call-wall OI rose 9.4M->9.8M with 5m +0k (no break fuel), GEX -576 and getting more negative (dealers amplify, walls break in negative gamma), PCR 1.73, RSI 69.9 in a clean bullish EMA stack. Also ATM CE/PE printed 0.00 -> no priceable premium to define a premium stop. Standing aside."
+    },
+    {
+      "at": "2026-10-15T12:42:43.209626+05:30",
+      "text": "NO TRADE (rule 3 setup present, blocked on data): 1-min close THROUGH call wall 23,000 at 23,002.2 with call-wall OI falling 9.8M->9.5M \u2014 textbook break-with-covering-writers, RSI 85.7 is explicitly not a veto (rule 4). Blocked because ATM 23,000 CE quotes 0.00 (third consecutive card with CE/PE 0.00) \u2014 no priceable premium, so no premium stop/target can be set. Entering at 0.00 would corrupt the ledger. Recording it as a data-gap miss, not a discretionary pass."
+    },
+    {
+      "at": "2026-10-15T12:54:01.093516+05:30",
+      "text": "NO TRADE: break has stalled, not extended \u2014 call-wall OI rebuilt 9.5M->9.7M (writers re-selling 23,000) and spot 23,003.8 sits only 4 pts above the wall with the session high 23,009. Rule 6: covering is finite fuel and it has run out; this is a failed/absorbed break, not a fresh one. ATM CE/PE still 0.00 (no priceable premium) on top of that."
+    },
+    {
+      "at": "2026-10-15T13:12:22.402293+05:30",
+      "text": "NO TRADE: failed-break fade would be the play (poked 23,022.2, rejected, back under EMA9 23,012 / EMA20 23,008, RSI 49.2 from 78) but premium is still 0.00 so no stop/target can be priced. Also ambiguous: call-wall OI fell 9.7M->9.3M while spot holds 3 pts ABOVE the wall \u2014 that is not a clean 'writers defending' hold, and GEX deepened to -1,847 (max amplification), which argues against fading. Standing down."
+    },
+    {
+      "at": "2026-10-15T13:19:14.977671+05:30",
+      "text": "NO TRADE: spot 22,999.2 is only 0.8 pt below the call wall \u2014 inside the noise band, NOT a 1-min close back inside it, so the rule-2 short-CE fade is unconfirmed. Call-wall OI did rebuild 9.3M->9.5M (writers defending) and RSI collapsed 78->32.7, which is the fade argument; the counter is that price is still pinned AT the wall and GEX is -1,616 (negative gamma = moves extend, fades get run over). Also ATM CE/PE still 0.00 -> unpriceable."
+    },
+    {
+      "at": "2026-10-15T13:22:04.997051+05:30",
+      "text": "NO TRADE: call wall now ADDING size (+189k/5m, 9.3M->9.6M) while price oscillates across it (22,999 -> 23,002) \u2014 that is absorption at 23,000, a pin waiting to be resolved, not an entry. Rule 1 says act only at a wall and we are at one, but both directions are unconfirmed: no decisive close below for the fade, and no OI-falling break for the follow. ATM CE/PE still 0.00."
+    },
+    {
+      "at": "2026-10-15T14:29:34.798366+05:30",
+      "text": "PROBE FLATTENED (+41 on 1 lot, cost-adjusted): the earlier 'strike not priced' was a tape-row premium gap, not a permanent data hole. Card at 14:29:34 now shows ATM CE 117.60 / PE 128.05 \u2014 so premiums ARE readable here; I record the probe as a data check, not a trade idea. NO TRADE now: spot sits exactly ON the wall 23,000, call-wall OI has bled 9.6M->8.8M all afternoon (writers leaving = upside fuel, argues against the rule-2 short-CE fade) while price is under EMA9/20/50 with RSI 30.7 (argues against the rule-3 long-CE follow). Two-sided, and only ~30 min to the 15:00 cutoff \u2014 a 22,950-23,052 two-hour range is not a wall trade."
+    },
+    {
+      "at": "2026-10-15T14:30:25.099742+05:30",
+      "text": "NO TRADE: cross back up to 23,001.0 but call-wall OI REBUILT 8.8M->9.0M (+132k/5m) \u2014 writers are selling the cross, so this is neither rule 3 (needs the wall's OI falling) nor rule 2 (needs a close below). Watching for the failure: if price closes back under 23,000 with call OI still >=9.0M, that is the rule-2 short-CE trigger (stop back above 23,030 / ~140 premium, target ~93 = max pain 22,900 pull)."
+    },
+    {
+      "at": "2026-10-15T14:44:24.684904+05:30",
+      "text": "STOPPED OUT (-92 net: 118.90 -> 118.95 fill, ~8 pts through the 111.54 ratchet; the premium gapped while spot moved only +6 pts, i.e. the trail sat inside the premium noise band). NO RE-ENTRY: sizing.md is explicit that a losing wall trade is a wrong read, not a discount, and the fade's own failure signal \u2014 premium expanding at a wall that price cannot break \u2014 is evidence against the short-CE thesis. 16 minutes to the 15:00 cutoff; standing flat rather than paying twice for the same idea."
+    }
+  ]
+}

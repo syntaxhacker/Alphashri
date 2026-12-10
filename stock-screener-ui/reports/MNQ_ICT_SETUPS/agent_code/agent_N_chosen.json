@@ -1,0 +1,5 @@
+[
+ ["EMA-FVG-tf15-ema34-rr2.5-risk1", {"tf": 15, "ema_len": 34, "overlap": "overlap", "slope_lb": 5, "tp_R": 2.5, "min_risk_atr": 1.0, "session": "rth"}],
+ ["EMA-FVG-tf15-ema34-rr2-risk1", {"tf": 15, "ema_len": 34, "overlap": "overlap", "slope_lb": 5, "tp_R": 2.0, "min_risk_atr": 1.0, "session": "rth"}],
+ ["EMA-FVG-tf15-ema50-rr2.5-risk1", {"tf": 15, "ema_len": 50, "overlap": "overlap", "slope_lb": 5, "tp_R": 2.5, "min_risk_atr": 1.0, "session": "rth"}]
+]

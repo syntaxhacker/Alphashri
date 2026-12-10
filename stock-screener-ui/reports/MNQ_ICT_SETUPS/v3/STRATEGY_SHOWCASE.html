@@ -1,0 +1,250 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Strategy Showcase — winner + loser</title><style>body{background:#0D1117;color:#E6EDF3;font-family:system-ui;max-width:1280px;margin:0 auto;padding:22px;line-height:1.5}h1{text-align:center;border-bottom:2px solid #1F6FEB;padding-bottom:10px}.nav{position:sticky;top:0;background:#0D1117;padding:8px 0;display:flex;gap:6px;flex-wrap:wrap;z-index:10;border-bottom:1px solid #30363D}.nav a{background:#161B22;border:1px solid #30363D;border-radius:6px;padding:4px 10px;color:#58A6FF;text-decoration:none;font-size:13px}.card{border:1px solid #30363D;border-radius:10px;padding:14px 18px;margin:20px 0;background:#0b0f14}.hd{display:flex;justify-content:space-between;align-items:center}h2{margin:0;font-size:19px}.verdict{font-size:13px;color:#8B949E}.desc{color:#c9d1d9;font-size:14px}.meta{display:flex;gap:22px;flex-wrap:wrap;font-size:13px;color:#8B949E;margin:6px 0 12px}.meta b{color:#E6EDF3}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:760px){.grid2{grid-template-columns:1fr}}figure{margin:0}img{width:100%;border:1px solid #30363D;border-radius:6px;background:#0D1117}figcaption{font-size:12px;padding:3px 2px}.up{color:#3FB950}.dn{color:#F85149}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #30363D;padding:5px 8px}th{background:#161B22}.dim{color:#8B949E}figure img{cursor:zoom-in}.ph{display:none;padding:30px;text-align:center;color:#8B949E;border:1px dashed #30363D;border-radius:6px;font-size:12.5px;cursor:zoom-in}#lb{position:fixed;inset:0;background:#000e;display:none;align-items:center;justify-content:center;z-index:99;cursor:zoom-out;padding:14px}#lb.on{display:flex}#lb img{max-width:98vw;max-height:94vh;border:1px solid #30363D;border-radius:8px}button.tg{background:#161B22;border:1px solid #30363D;border-radius:6px;padding:4px 10px;color:#58A6FF;font-size:13px;cursor:pointer}button.tg.on{background:#1F6FEB;color:#fff;border-color:#1F6FEB}</style></head><body>
+<h1>MNQ / NQ — Strategy Showcase</h1>
+<p class="dim" style="text-align:center">One real WINNER and one real LOSER per strategy · Dukascopy NQ 1-min · walk-forward validated</p>
+<div class="nav"><a href="#v3">v3</a> <a href="#v1">v1</a> <a href="#G">G</a> <a href="#J">J</a> <a href="#M">M</a> <a href="#L">L</a> <a href="#K">K</a> <a href="#O">O</a> <a href="#AH">AH</a> <a href="#AG">AG</a> <a href="#AK-2R">AK-2R</a> <a href="#AY">AY</a> <a href="#V">V</a> <a href="#W">W</a> <a href="#AE">AE</a> <a href="#X">X</a> <a href="#failed">✗ failed</a>
+ <button id="tg" class="tg" title="Collapse the multi-day / wide-window charts">▧ collapse long-range</button></div>
+<section class="card" style="padding:10px 18px"><b style="font-size:13px">How to read each chart</b>
+<span class="dim" style="font-size:12.5px">
+&nbsp;· top-left box = <b>entry / stop / exit / R</b> &nbsp;· ▲/▼ = entry (green = long, red = short) &nbsp;· red dashed = stop
+&nbsp;· ✕ = exit &nbsp;· blue band = the trade window &nbsp;· orange step = trailing stop (v3) &nbsp;· blue box = gap zone
+&nbsp;· inside the zone the <b>arrow = the original gap direction</b>: tag <b style="color:#A371F7">FVG</b> = trade runs WITH the gap; tag <b style="color:#FF7B72">iFVG</b> = the gap was inverted and the trade runs OPPOSITE it
+&nbsp;· <b>click any chart to zoom full-screen</b></span></section>
+<section class="card" style="border-color:#F85149;background:#1a0d0d"><h2 style="color:#F85149">⚠️ FINAL HONEST VERDICT — the limit-entry "edges" were fill artifacts</h2>
+<p class="desc" style="font-size:13px">One honest engine (agents AT/AV/AW) re-scored every sleeve with: <b>no profit exit on the entry-fill bar</b>, <b>gap-through stops fill at the OPEN</b>, stop-before-target. The LIMIT-retrace family collapses because 23–41% of its exits were <b>same-bar targets</b> — a target credited on the very bar the limit filled, which is impossible once the stop is checked first (the fill bar had opened on the far side of the entry).</p>
+<p class="desc" style="font-size:13px"><b>Then agent AZ asked the fair question — "MNQ is liquid, so assume the fill happens at the level: does that rescue them?" — and the answer is <span class="dn">no</span>.</b> A middle engine crediting a same-bar target <i>only when the bar opened at/through the limit</i> (the only provable ordering) found <b>99.5–100% of those targets were AMBIGUOUS</b> (the bar opened on the near side and merely <i>dipped</i> in). The reason is <b>structural</b>: a <i>retrace</i> limit is approached by a dip, never a gap-through, so the provable case almost never occurs. All six limit sleeves stay dead.</p>
+<p class="desc" style="font-size:13px"><b>Finally, agent BA bought the FINER DATA to settle it outright:</b> 1-second NQ bars (validated against our 1m feed — they agree). Re-simulating every trade tick-by-tick gives <b class="dn">negative</b> results in <b>every</b> window for all six limit sleeves (HOLDOUT: J −0.27, X −0.42, K −0.28, AK-2R −0.27, AG −0.29, AH −0.39) — <b>slightly worse</b> than the cautious bound, because 1s resolution also applies the <b>ask-side spread</b> to longs and catches the stop more often. Only <b>~5%</b> of the same-bar targets were provably real. <b>The finer data did not improve the strategies — it confirmed they are dead.</b></p>
+<table><tr><th>#</th><th>sleeve</th><th>original IS/OOS/HOLD</th><th>HONEST IS/OOS/HOLD</th><th>same-bar targets</th><th>verdict</th></tr>
+<tr style="background:#12261a"><td>1</td><td><b>G — PDH/PDL sweep + daily bias</b> <span class="dim">(MARKET entry)</span></td><td>+.38/.32/.28</td><td class="up">+.38/.32/.28</td><td>0%</td><td class="up">✅ SURVIVES (thin)</td></tr>
+<tr style="background:#12261a"><td>2</td><td><b>M — HTF FVG + trend (15m)</b> <span class="dim">(CONFIRMATION entry)</span></td><td>+.42/.32/.03</td><td class="up">+.42/.32/.03</td><td>0%</td><td class="up">✅ SURVIVES (thin, holdout flat)</td></tr>
+<tr><td>3</td><td>v3 — 1h breakout (trail 2R)</td><td>+.85/.31/.14</td><td>+.65/<b>+.10 (t.77)</b>/.005</td><td>0%</td><td class="dn">⚠️ dead (trail bug –0.21R/trade)</td></tr>
+<tr><td>4</td><td>X — 5m Order Block (limit CE)</td><td>+.19/.23/.28</td><td class="dn">−.21/−.27/−.03</td><td class="dn">23.6%</td><td class="dn">❌ BROKEN</td></tr>
+<tr><td>5</td><td>J — 15m FVG (limit mid)</td><td>+.44/.37/.28</td><td class="dn">−.29/−.30/−.14</td><td class="dn">40.9%</td><td class="dn">❌ BROKEN</td></tr>
+<tr><td>6</td><td>AK-2R — 0.79 CE-retrace (limit)</td><td>+.39/.26/.38</td><td class="dn">−.26/−.33/−.18</td><td class="dn">36.6%</td><td class="dn">❌ BROKEN</td></tr>
+<tr><td>7</td><td>K — 1m iFVG (limit, retest)</td><td>+.21/.13/.26</td><td class="dn">−.19/−.45/−.07</td><td class="dn">31.2%</td><td class="dn">❌ BROKEN</td></tr>
+</table>
+<p class="desc" style="font-size:13px"><b>Conclusion:</b> the project's LIMIT-entry "edges" were not tradeable alpha — they were an intrabar target-crediting bug. Only the <b>market-entry</b> sleeves survive honestly: <b>AY momentum-continuation</b> (+0.17/+0.16/+0.44, t 2.81), <b>G</b> PDH/PDL sweep (+0.36/+0.30/+0.23) and <b>M</b> HTF FVG (+0.47/+0.25/+0.15) — and all three are <b>real but far too slow to pass an eval</b> (~0.09 R/day vs ~0.5 needed). Everything ranked below reflects the <i>original buggy</i> claims and should be read as <b>unproven / falsified</b>.</p>
+</section>
+<section class="card"><h2>Ranked sleeves — HONEST fill-honest re-score <span class="dim" style="font-size:13px">— only these numbers count</span></h2>
+<table><tr><th>#</th><th>sleeve</th><th>freq</th><th>HONEST edge IS / OOS / HOLDOUT</th><th>prop-viable?</th><th>verdict</th></tr>
+<tr style="background:#12261a"><td>1</td><td><b>AY — Momentum continuation (15m, market entry)</b></td><td>~0.96/day</td><td class="up">+0.17 / +0.16 / <b>+0.44</b> &nbsp;(t 2.81)</td><td>~37–42% @0.5%</td><td class="up">✅ HONEST — real but too slow</td></tr>
+<tr style="background:#12261a"><td>2</td><td><b>G — PDH/PDL sweep + daily bias</b> <span class="dim">(reclaim-close entry)</span></td><td>~0.2/day</td><td class="up">+0.36 / +0.30 / +0.23</td><td>slow</td><td class="up">✅ HONEST — too slow</td></tr>
+<tr style="background:#12261a"><td>3</td><td><b>M — HTF FVG + confirmation</b> <span class="dim">(next-bar-open entry)</span></td><td>~0.3/day</td><td class="up">+0.47 / +0.25 / +0.15 &nbsp;(t 2.66)</td><td>slow</td><td class="up">✅ HONEST — too slow</td></tr>
+<tr><td>⚠️</td><td>v3 — 1h breakout (trail 2R)</td><td>~0.35/day</td><td>+0.65 / +0.10 (t 0.77) / +0.005</td><td>46%</td><td class="dn">dead (trail-stop bug)</td></tr>
+<tr><td>❌</td><td>AH — FVG-cont 3m + vol-regime gate</td><td>—</td><td class="dn">−0.21 / −0.23 / −0.20</td><td>4%</td><td class="dn">BROKEN · 37.1% same-bar targets</td></tr>
+<tr><td>❌</td><td>J — FVG continuation (15m, limit at mid)</td><td>—</td><td class="dn">−0.29 / −0.30 / −0.14</td><td>6%</td><td class="dn">BROKEN · 40.9% same-bar targets</td></tr>
+<tr><td>❌</td><td>AK-2R — 0.79 CE-retrace (limit)</td><td>—</td><td class="dn">−0.26 / −0.33 / −0.18</td><td>3%</td><td class="dn">BROKEN · 36.6% same-bar targets</td></tr>
+<tr><td>❌</td><td>K — iFVG (1m, limit retest)</td><td>—</td><td class="dn">−0.19 / −0.45 / −0.07</td><td>6%</td><td class="dn">BROKEN · 31.2% same-bar targets</td></tr>
+<tr><td>❌</td><td>X — Order Block (5m, limit at CE)</td><td>—</td><td class="dn">−0.21 / −0.27 / −0.03</td><td>4%</td><td class="dn">BROKEN · 23.6% same-bar targets</td></tr>
+<tr><td>❌</td><td>AG — iFVG + partial/trail</td><td>—</td><td class="dn">−0.06 / −0.07 / −0.08</td><td>~1%</td><td class="dn">BROKEN · 17.7% same-bar targets</td></tr>
+<tr><td>❌</td><td>V · O · L · W · AE <span class="dim">(all limit-entry)</span></td><td>—</td><td class="dn">—</td><td>—</td><td class="dn">same limit-retrace artifact (not individually re-scored → unproven)</td></tr>
+</table>
+<p class="dim" style="font-size:12.5px;margin:6px 0 0"><b>Method:</b> every number above is from ONE fill-honest engine (no profit exit on the entry-fill bar; gap-through stops fill at the bar <b>OPEN</b>; a limit whose bar opened beyond the level fills at the OPEN; stop-before-target; one position; cost 1 pt). A sleeve counts as a survivor only if it is positive in IS <b>and</b> OOS, <b>non-negative on the untouched HOLDOUT</b>, and has <b>&lt;2% same-bar targets</b> and negligible gap-through over-credit.</p>
+<p class="dim" style="font-size:12.5px;margin:6px 0 0"><b>What to do with this:</b> nothing above is a tradeable eval-passer. The three honest survivors are <b>real but ~6–9× too slow</b> (~0.09 R/day vs the ~0.5 R/day a 60-day $50k eval needs). The next step is <b>not</b> to trade them — it is to (a) search harder in the honest space (market entries), (b) accept a much slower funding path, or (c) stop. The honest process, packaged for reuse, is in <code>india_nify_plan.md</code>.</p>
+</section>
+
+<section id="v3" class="card">
+ <div class="hd"><h2>v3 — HTF Range Breakout</h2><span class="verdict">✅ best · robust</span></div>
+ <p class="desc">1h close beyond the 40-bar high/low → enter at the close; SL = bar extreme ±0.2·ATR; trail 2R; ≤20 bars.</p>
+ <div class="meta"><span><b>Edge</b> +0.42R (mixed) / +0.58R long · win ~44% · PF ~2.1 · + every yr</span><span><b>Prop</b> MFF $50k · 100% pass @0.5% · median ~28d</span>
+   <span><b>Sample</b> n=93, avg +0.42R</span></div>
+ <div class="grid2">
+   <figure data-long="1"><img src="figures_showcase/v3_win.png"/><figcaption class="up">WINNER +8.49R · 2026-09-18 15:30</figcaption></figure>
+   <figure data-long="1"><img src="figures_showcase/v3_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-22 10:30</figcaption></figure>
+ </div>
+</section>
+<section id="v1" class="card">
+ <div class="hd"><h2>v1 — LRL (sweep → FVG)</h2><span class="verdict">⚠️ fat but lumpy</span></div>
+ <p class="desc">Sweep a prior low → a bullish FVG forms → limit entry at the gap midpoint; SL at the sweep; fixed 60-min time exit (morning session).</p>
+ <div class="meta"><span><b>Edge</b> +0.50R · win 26% · PF 1.70</span><span><b>Prop</b> MFF $50k · ~95% pass @0.25% · ~6-8 wk (lumpy)</span>
+   <span><b>Sample</b> n=96, avg +0.44R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/v1_win.png"/><figcaption class="up">WINNER +9.38R · 2026-07-29 11:16</figcaption></figure>
+   <figure><img src="figures_showcase/v1_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-02-05 10:03</figcaption></figure>
+ </div>
+</section>
+<section id="G" class="card">
+ <div class="hd"><h2>G — PDH/PDL sweep + daily bias (HONEST survivor)</h2><span class="verdict">✅ HONEST survivor (low freq)</span></div>
+ <p class="desc">Sweep the prior-day high/low in the **09:30–12:00** kill zone, taken in the DAILY-BIAS direction; **MARKET entry at the reclaim close**; SL beyond the sweep (+2pt); TP 3R; 1/day. Agent AX raised trades ~+35% and R/mo ~+25%.</p>
+ <div class="meta"><span><b>Edge</b> +0.36R in / +0.30R OOS / +0.23R HOLDOUT · **0% same-bar targets (fill-honest)** · ES-OOS +0.21</span><span><b>Prop</b> MFF $50k · **NOT prop-viable** (~0.09 R/day vs ~0.5 needed)</span>
+   <span><b>Sample</b> n=214, avg +0.22R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/G_win.png"/><figcaption class="up">WINNER +3.00R · 2026-08-14 09:30</figcaption></figure>
+   <figure><img src="figures_showcase/G_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-07 10:03</figcaption></figure>
+ </div>
+</section>
+<section id="J" class="card">
+ <div class="hd"><h2>J — FVG Continuation (15m)</h2><span class="verdict">✅ best FVG result</span></div>
+ <p class="desc">15m bullish/bearish FVG (gap ≥0.35·ATR) with the EMA50 trend; LIMIT entry at the FVG midpoint on the first retrace; SL far edge; TP 2R.</p>
+ <div class="meta"><span><b>Edge</b> +0.44R in (t5.8) / +0.37R OOS (t6.1) · win 50% · PF ~1.8</span><span><b>Prop</b> MFF $50k · 88% pass @0.5% · median ~27d</span>
+   <span><b>Sample</b> n=393, avg -0.04R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/J_win.png"/><figcaption class="up">WINNER +2.00R · 2026-08-13 11:45</figcaption></figure>
+   <figure><img src="figures_showcase/J_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-07 10:00</figcaption></figure>
+ </div>
+</section>
+<section id="M" class="card">
+ <div class="hd"><h2>M — HTF FVG + confirmation (HONEST survivor)</h2><span class="verdict">✅ HONEST survivor (thin)</span></div>
+ <p class="desc">15m FVG (gap ≥1.0·ATR) aligned to the EMA200; **MARKET entry at the confirmation bar's open** (no resting limit); SL far edge; TP 3R. Agent AX tuned: RR 2.5 + prev-high confirm + max 2/day.</p>
+ <div class="meta"><span><b>Edge</b> +0.47R in / +0.25R OOS / +0.15R HOLDOUT · joint t 2.66/2.62 · **0% same-bar targets**</span><span><b>Prop</b> MFF $50k · **NOT prop-viable** (~6-9x too slow)</span>
+   <span><b>Sample</b> n=301, avg +0.15R</span></div>
+ <div class="grid2">
+   <figure data-long="1"><img src="figures_showcase/M_win.png"/><figcaption class="up">WINNER +3.00R · 2026-09-15 09:45</figcaption></figure>
+   <figure data-long="1"><img src="figures_showcase/M_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-06 13:45</figcaption></figure>
+ </div>
+</section>
+<section id="L" class="card">
+ <div class="hd"><h2>L — FVG retest (15m)</h2><span class="verdict">✅ works (thin)</span></div>
+ <p class="desc">Price returns into an UNFILLED 15m FVG → enter in the gap direction (imbalance as support/resistance); SL far edge; TP 2.5R.</p>
+ <div class="meta"><span><b>Edge</b> +0.12R in / +0.14R OOS · PF ~1.25 · all 5 yrs +</span><span><b>Prop</b> MFF $50k · ~34-50% pass @0.5% (slow)</span>
+   <span><b>Sample</b> n=607, avg +0.78R</span></div>
+ <div class="grid2">
+   <figure data-long="1"><img src="figures_showcase/L_win.png"/><figcaption class="up">WINNER +2.50R · 2026-09-11 10:45</figcaption></figure>
+   <figure data-long="1"><img src="figures_showcase/L_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-06 13:45</figcaption></figure>
+ </div>
+</section>
+<section id="K" class="card">
+ <div class="hd"><h2>K — Inversion FVG (1m)</h2><span class="verdict">⚠️ cost-fragile</span></div>
+ <p class="desc">1m FVG that price CLOSES BEYOND (inverts) → limit entry on the retest of the inverted zone; SL zone edge; TP 1.5R; NY kill zone; displacement ≥1.7·ATR.</p>
+ <div class="meta"><span><b>Edge</b> +0.25 in / +0.23 OOS @0.03R cost — but COST-FRAGILE: at an honest 1pt (its stops are only 8-13pt) → +0.15/+0.05R</span><span><b>Prop</b> MFF $50k · 56%/44% @0.5% at honest cost (the 82%/73% figure assumed 0.03R)</span>
+   <span><b>Sample</b> n=2794, avg -0.30R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/K_win.png"/><figcaption class="up">WINNER +1.50R · 2026-08-25 10:32</figcaption></figure>
+   <figure><img src="figures_showcase/K_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-02 10:54</figcaption></figure>
+ </div>
+</section>
+<section id="O" class="card">
+ <div class="hd"><h2>O — VWAP + sweep + FVG (5m)</h2><span class="verdict">✅ works (thin/slow)</span></div>
+ <p class="desc">Sweep a 12-bar swing → displacement leaves a 3-bar FVG → limit at mid; SL sweep extreme; TP 2R; VWAP as the BIAS GATE (longs only above, shorts only below).</p>
+ <div class="meta"><span><b>Edge</b> +0.42R in / +0.23R OOS · PF ~1.3 · 12/12 robust (VWAP is the edge)</span><span><b>Prop</b> MFF $50k · 36-49% pass @0.5% (slow, 44-157d)</span>
+   <span><b>Sample</b> n=149, avg +0.03R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/O_win.png"/><figcaption class="up">WINNER +2.00R · 2026-09-15 14:25</figcaption></figure>
+   <figure><img src="figures_showcase/O_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-10 15:00</figcaption></figure>
+ </div>
+</section>
+<section id="AH" class="card">
+ <div class="hd"><h2>AH — FVG continuation 3m + vol-regime (BEST)</h2><span class="verdict">✅ BEST eval plan</span></div>
+ <p class="desc">3m FVG (gap ≥0.35·ATR) with EMA50 trend; LIMIT at the FVG midpoint; SL far edge; TP 2R; RTH — taken ONLY in a high-vol regime (ATR(14) > 0.66-pctile of the prior 10 sessions) with a daily-loss brake. 5× the trades of J.</p>
+ <div class="meta"><span><b>Edge</b> +0.29R in (t8.4) / +0.29R OOS (t10.3) · 4.2/day · PF ~1.49 · 22/22 robust</span><span><b>Prop</b> MFF $50k · 82%/77% pass @0.5% · median 8/6 days (93%/86% @0.25%)</span>
+   <span><b>Sample</b> n=1079, avg +0.09R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/AH_win.png"/><figcaption class="up">WINNER +2.00R · 2026-09-14 11:06</figcaption></figure>
+   <figure><img src="figures_showcase/AH_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-07 10:51</figcaption></figure>
+ </div>
+</section>
+<section id="AG" class="card">
+ <div class="hd"><h2>AG — iFVG + partial/trail (K improved)</h2><span class="verdict">✅ best pass rate</span></div>
+ <p class="desc">K's iFVG core (1m inverted FVG, disp ≥1.7·ATR) + **partial 50% at +1R (stop→break-even) then trail 1R** behind the peak; session 10:00–14:00. The exits carry the improvement.</p>
+ <div class="meta"><span><b>Edge</b> +0.22R in (t9.1) / +0.23R OOS (t11.5) · 3.4/day · PF 1.78 · 20/20 & 24/24 robust</span><span><b>Prop</b> MFF $50k · 92%/88% pass @0.5% · DD-fail 4-7% · median 15/14d</span>
+   <span><b>Sample</b> n=2233, avg -0.06R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/AG_win.png"/><figcaption class="up">WINNER +4.99R · 2025-05-12 10:55</figcaption></figure>
+   <figure><img src="figures_showcase/AG_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-02 10:54</figcaption></figure>
+ </div>
+</section>
+<section id="AK-2R" class="card">
+ <div class="hd"><h2>AK-2R — deep retrace + FIXED 2R (the honest AK)</h2><span class="verdict">❌ later BROKEN by AW (36.6% same-bar targets → −0.26/−0.33/−0.18)</span></div>
+ <p class="desc">After agent AT found AK's 'edge' was a trailing-stop fill artifact, AU showed the **entry** is real: sweep → reversal leg → LIMIT at the **0.79 deep retrace** → SL the leg origin → **FIXED 2R exit** (no trail = honest-fill-invariant). 5m RTH.</p>
+ <div class="meta"><span><b>Edge</b> +0.39R in / +0.26R OOS (PF 1.4-1.7) · cross-instrument: ES +0.36/+0.28, Gold +0.36 · depth peaks at 0.79</span><span><b>Prop</b> MFF $50k · real but modest (use as a sleeve)</span>
+   <span><b>Sample</b> n=4126, avg +0.04R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/AK-2R_win.png"/><figcaption class="up">WINNER +2.00R · 2026-09-08 09:30</figcaption></figure>
+   <figure><img src="figures_showcase/AK-2R_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-02 12:25</figcaption></figure>
+ </div>
+</section>
+<section id="AY" class="card">
+ <div class="hd"><h2>AY — Momentum continuation (HONEST survivor)</h2><span class="verdict">✅ HONEST survivor</span></div>
+ <p class="desc">15m bar with body ≥0.8·ATR closing in the extreme 30% of its range → **MARKET entry at the next bar's OPEN** (no resting limit → no same-bar-target artifact) → stop 1.0·ATR → **TP 4R**; 1/day; RTH. The ONLY honest survivor of a 615-config market-entry search.</p>
+ <div class="meta"><span><b>Edge</b> +0.17R in (t1.9) / +0.16R OOS (t2.1) / **+0.44R HOLDOUT (t2.5)** · pooled t 2.81 · survives 2pt · ES +0.06</span><span><b>Prop</b> MFF $50k · honest but small (~37-42% pass @0.5%)</span>
+   <span><b>Sample</b> n=453, avg +0.19R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/AY_win.png"/><figcaption class="up">WINNER +4.00R · 2026-07-31 09:45</figcaption></figure>
+   <figure><img src="figures_showcase/AY_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-03 09:45</figcaption></figure>
+ </div>
+</section>
+<section id="V" class="card">
+ <div class="hd"><h2>V — 4h FVG + weekly-draw target</h2><span class="verdict">✅ works (thin, low-freq)</span></div>
+ <p class="desc">4h FVG (gap ≥0.25·ATR) aligned to the EMA150 trend; limit at the near edge on the retrace; SL the far edge; TARGET = the prior-week high/low (the draw).</p>
+ <div class="meta"><span><b>Edge</b> +0.85R in (t1.8) / +0.39R OOS (t1.3) · PF 2.2/1.5 · 21/22 robust</span><span><b>Prop</b> MFF $50k · 75%/47% pass @0.5% · median ~12d</span>
+   <span><b>Sample</b> n=192, avg +0.15R</span></div>
+ <div class="grid2">
+   <figure data-long="1"><img src="figures_showcase/V_win.png"/><figcaption class="up">WINNER +4.56R · 2025-05-08 10:30</figcaption></figure>
+   <figure data-long="1"><img src="figures_showcase/V_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-23 09:30</figcaption></figure>
+ </div>
+</section>
+<section id="W" class="card">
+ <div class="hd"><h2>W — ICT Silver Bullet AM (10:00–11:00)</h2><span class="verdict">⚠️ works_thin</span></div>
+ <p class="desc">Sweep the 09:00–10:00 ET range inside the 10:00–11:00 window; require displacement ≥0.5·ATR; enter at the DISTAL edge of the breaker (body of the failed candle); stop beyond the sweep; TP 3R; flat at 11:00. (Literal published FVG/proximal version FAILS.)</p>
+ <div class="meta"><span><b>Edge</b> +0.09R in (t1.0) / +0.17R OOS (t2.2) · all 5 yrs + · but ES negative, short-driven</span><span><b>Prop</b> MFF $50k · not viable (18%/39% @0.5%)</span>
+   <span><b>Sample</b> n=333, avg -0.12R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/W_win.png"/><figcaption class="up">WINNER +3.00R · 2026-07-22 10:02</figcaption></figure>
+   <figure><img src="figures_showcase/W_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-06 10:17</figcaption></figure>
+ </div>
+</section>
+<section id="AE" class="card">
+ <div class="hd"><h2>AE — Session-VWAP σ-band fade (3σ)</h2><span class="verdict">⚠️ works_thin (edge is the target, not the entry)</span></div>
+ <p class="desc">Fade a ≥3σ session-VWAP tag (rejection candle required) in the first RTH hour; stop at the tag; TARGET the +1σ band. (Fade±2σ and ≥1σ continuation both fail.)</p>
+ <div class="meta"><span><b>Edge</b> +0.43R in (t1.4) / +0.32R OOS (t1.2) · win ~18% · PF ~1.3</span><span><b>Prop</b> MFF $50k · not viable (50-61% DD-fail)</span>
+   <span><b>Sample</b> n=23, avg -0.53R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/AE_win.png"/><figcaption class="up">WINNER +0.66R · 2026-06-09 09:30</figcaption></figure>
+   <figure><img src="figures_showcase/AE_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-13 09:32</figcaption></figure>
+ </div>
+</section>
+<section id="X" class="card">
+ <div class="hd"><h2>X — Order Block mitigation (5m)</h2><span class="verdict">✅ works</span></div>
+ <p class="desc">Bullish OB = the last DOWN-close candle (body ≥0.2·ATR) before the bar that closes above it and breaks a swing high; LIMIT at the OB 50% mean-threshold (CE); SL the OB extreme; TP 2R; RTH. (Mirror for shorts.)</p>
+ <div class="meta"><span><b>Edge</b> +0.19R in (t2.9) / +0.23R OOS (t4.3) · win 43% · PF ~1.35 · 32/32 robust</span><span><b>Prop</b> MFF $50k · 61%/60% pass @0.5% · median ~25d</span>
+   <span><b>Sample</b> n=754, avg -0.01R</span></div>
+ <div class="grid2">
+   <figure><img src="figures_showcase/X_win.png"/><figcaption class="up">WINNER +2.00R · 2026-09-17 11:05</figcaption></figure>
+   <figure><img src="figures_showcase/X_loss.png"/><figcaption class="dn">LOSER -1.00R · 2025-01-02 15:00</figcaption></figure>
+ </div>
+</section>
+<div id="failed"></div><section class="card"><h2>✗ Tested &amp; Failed (logged, no chart)</h2>
+<table><tr><th>concept</th><th>verdict</th></tr>
+<tr><td>C · 1m VWAP/EMA pullback</td><td class="dn">martingale (win% = break-even)</td></tr>
+<tr><td>D · 1m micro range breakout</td><td class="dn">negative after costs</td></tr>
+<tr><td>E · Asia-range sweep reversal</td><td class="dn">CI95 spans 0 (noise)</td></tr>
+<tr><td>F · London-range sweep reversal</td><td class="dn">+0.06R, t&lt;1 (not exploitable)</td></tr>
+<tr><td>H · kill-zone timing × trigger</td><td class="dn">sign flips by period (noise)</td></tr>
+<tr><td>P · HTF trend + LTF sweep + FVG</td><td class="dn">confluence inert; sweep+trend filters HURT</td></tr>
+<tr><td>T · HTF FVG + higher R:R + 1D bias</td><td class="dn">higher RR breaks edge; 1D bias overfits</td></tr>
+<tr><td>U · VWAP + D/W bias + HTF FVG</td><td class="dn">limit entry catches the knife; VWAP leg not additive</td></tr>
+<tr><td>AC · Equal-highs/lows liquidity sweep</td><td class="dn">reversal negative both regimes; "equal" clustering adds nothing vs plain swing sweep</td></tr>
+<tr><td>AA · CRT reference-candle range</td><td class="dn">reference candle adds nothing; survivor is a generic London-range sweep-reverse</td></tr>
+<tr><td>AD · MSS/BOS + displacement continuation</td><td class="dn">BOS continuation negative both regimes; displacement inert; reduces to the weaker FVG-retrace edge</td></tr>
+<tr><td>Y · Breaker / Mitigation block (failed-OB polarity flip)</td><td class="dn">looks +0.33/+0.35R but 51-54% resolve on the FILL bar (intrabar look-ahead) → −0.05/−0.12R under honest intrabar; MSS inert; not tradeable</td></tr>
+<tr><td>AK · Unified CE-retrace ("the edge")</td><td class="dn">BREAK-TESTED: +0.60/+0.47R was a TRAILING-STOP FILL artifact — 72-74% of trail exits credited a price the bar never opened at; honest gap-fill → −0.07/−0.13R (and −0.09 on holdout). Entry idea plausible, the trailing exit was not</td></tr>
+<tr><td>Z · Power of 3 / AMD (Accumulation→Manipulation→Distribution)</td><td class="dn">noise-level (0/2880 variants t≥1.5 both regimes); accumulation-range + reversal-timing inert; not viable</td></tr>
+<tr><td>BB · EQH/EQL + FVG + iFVG combo (all TFs)</td><td class="dn">see honest table — no timeframe clears the gate (user's "A++" chart)</td></tr>
+<tr><td>BC · CISD + LRLR pool target (all TFs)</td><td class="dn">no edge; CISD def inert, pool target worse than fixed R, sweep adds nothing, placebo ≈ equal</td></tr>
+<tr><td>BD · CISD + LRLR (corrected detector, gate passed)</td><td class="dn">FAILED — and the canonical Oct-13 trade was itself a −1.13R STOP-OUT: the +200pt rally came from a deeper low AFTER the entry was stopped (hindsight illusion)</td></tr>
+<tr><td>BE · CISD + LRLR (sweep-COMPLETE timing)</td><td class="dn">gate passes (Oct-13 = +2.61R) but the grid is negative/noise at every TF & regime → the single good example does not generalise</td></tr>
+<tr><td>BF/BG/BH/BI/BJ · CISD+LRLR deep-dive (catalog + context + variants + TF-alignment + LRLR-path)</td><td class="dn">comprehensively dead: 42,209-instance catalog avg −0.062R; 1/94 context buckets survive (multiple-testing null); all reference/flip/structure variants inert-or-harmful; all 5 TF-alignment layers inert; the LRLR path thesis refuted (|r|≤0.06)</td></tr>
+</table></section>
+<p class="dim" style="text-align:center;margin-top:24px">Charts: yellow dotted = key level · ▲/▼ = entry · red dashed = stop · orange step = trail · ✕ = exit · zone arrow = original gap. Click any chart to zoom. Not financial advice.</p>
+<div id="lb"><img/></div>
+<script>
+ var lb=document.getElementById('lb');
+ document.querySelectorAll('figure img').forEach(function(im){
+   im.addEventListener('click',function(){ lb.querySelector('img').src=im.src; lb.classList.add('on'); });
+ });
+ lb.addEventListener('click',function(){ lb.classList.remove('on'); });
+ document.addEventListener('keydown',function(e){ if(e.key==='Escape') lb.classList.remove('on'); });
+ var tg=document.getElementById('tg');
+ function applyCollapse(){
+   document.querySelectorAll('figure[data-long]').forEach(function(f){
+     var im=f.querySelector('img'), ph=f.querySelector('.ph');
+     if(tg.classList.contains('on')){
+       im.style.display='none';
+       if(!ph){ ph=document.createElement('div'); ph.className='ph'; ph.textContent='▸ long-range chart collapsed — click to zoom'; f.appendChild(ph);
+         ph.addEventListener('click',function(){ lb.querySelector('img').src=im.src; lb.classList.add('on'); }); }
+       ph.style.display='block';
+     } else { im.style.display=''; if(ph) ph.style.display='none'; }
+   });
+ }
+ tg.addEventListener('click',function(){ tg.classList.toggle('on'); applyCollapse(); });
+</script>
+</body></html>

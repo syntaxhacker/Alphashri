@@ -1,0 +1,14 @@
+{
+  "kind": "agri",
+  "as_of": "2026-11-24",
+  "date": "2026-11-24",
+  "rows": 3281,
+  "commodities": 22,
+  "source": "data.gov.in/35985678-0d79-46b4-9ed6-6f13308a1d24",
+  "arrivals_present": false,
+  "sha256": "46a79dab3c29aa1943839531c02f90c60adf04cbb5bd6fec3e1a3fdf76b147ab",
+  "created_at": "2026-11-25T16:00:55+05:30",
+  "status": "complete",
+  "quarantined": 0,
+  "duplicates": 0
+}

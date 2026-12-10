@@ -1,0 +1,29 @@
+{
+  "item": "F1_spreads",
+  "status": "ok",
+  "n_variants_tried": 18,
+  "headline": "Selling the far wing BEATS the NAKED LONG ATM benchmark (B0 naked mean +109.1 pts vs best cell +297.3 pts: call_debit w=3 unconditional, dte<=7 +3.6 vs naked dte<=7 -10.9); the wing-shorts are CALL-side only (all put_debit cells negative); 5/18 cells pass the GATE (n>=30, all 3 regimes, 3x cost) -> gate pass.",
+  "gate": "pass",
+  "best": [
+    {
+      "name": "call_debit_w3_unconditional",
+      "n": 14923,
+      "mean": 297.2533,
+      "median": 72.9425,
+      "win": 0.6373,
+      "regimes": {
+        "2020-2021": 261.9953,
+        "2022-2023": 453.4724,
+        "2024-2025": 17.0521
+      },
+      "cost3x_mean": 281.1591
+    }
+  ],
+  "notes": "GRID disclosed: 2 structures (call_debit, put_debit) x 3 widths (1/2/3 grid steps) x 3 conditions = 18 cells (n_variants_tried); no p-hacking (nothing re-cut after seeing results); squeeze/trend_up NOT cheaply derivable from the EOD tape -> skipped (spec-allowed). STEP: width w = w grid steps away in that (date,expiry) grid (w=1: median 50, p90 1000, max 1000 pts; w=2: median 50, p90 1000, max 1000 pts; w=3: median 50, p90 1000, max 1000 pts); payoff clamp = w*that cycle-specific step per spec. DROPPED cycles with a missing leg row / no in-grid far strike (per width, both structures): {1: 685, 2: 532, 3: 559}. CONDITION defs (all causal): unconditional; |gap|>=1.5% = B5/T2 entry-day open vs PREVIOUS session close from nifty_daily (B0's embedded gap column is a DIFFERENT definition and was IGNORED; cycles with no prev close for the gap: 0); cheap = B7's pooled trailing-365d iv_rank <= 0.20 (n per cheap cell 4118-4286). COST COLS: 0x = mid fills, no wedge, NO fees (pure pricing benchmark); 1x = frozen fills long*1.005 / short*0.995 + real NSE leg_fee per leg / 75; 3x = 3x wedge AND 3x fees recomputed per leg (stricter than fees-only). GATE: mean>0 AND n>=30 AND positive in ALL 3 regimes AND positive at 3x cost; 5/18 cells pass, ALL of them call_debit-side; every put_debit cell is negative in every condition, and cheap cells fail (2024-2025 negative: the iv_rank signal flipped in that regime, as B5 found). TENOR HONESTY: the naked-long B0 benchmark pools dte 3-350 (naked dte<=7 is -10.9 pts, so the +109.1 line itself rides long-dated cycles). Tenor-matched dte<=7 unconditional slice at 1x: call_debit_w1: +0.4; call_debit_w2: +2.2; call_debit_w3: +3.6; put_debit_w1: -1.9; put_debit_w2: -3.2; put_debit_w3: -4.4 (naked dte<=7 -10.9) - the call-debit advantage over the naked long persists on the matched short-tenor slice, driven by capping the crash tail, but absolute magnitudes shrink. CAVEATS: (1) 2024-2025 margins are thin for wide cells (best cell: +17.1); (2) wins are large-frequency/small-amplitude (win 64%, median 72.9, be_ratio median 1.77); (3) sanity examples reproduced to 1e-6 from independent parquet reads (near-expiry and sparse far-expiry grids).",
+  "files": [
+    "F1_spreads.py",
+    "out/F1_spreads.csv",
+    "figures/F1_spreads.png",
+    "out/F1_result.json"
+  ]
+}

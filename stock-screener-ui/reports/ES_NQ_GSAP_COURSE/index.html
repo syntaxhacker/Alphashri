@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ES &amp; NQ Futures — Session &amp; Edge Course</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/MotionPathPlugin.min.js"></script>
+<style>
+  :root{
+    --bg:#1b1b1b; --card:#232323; --border:#333; --txt:#e8e8e8;
+    --mid:#8a8a8a; --dim:#6f6f6f;
+    --amber:#f2b544; --blue:#7ab3e0; --coral:#e8837a;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);
+    font-family:'JetBrains Mono','Fira Code',ui-monospace,Menlo,Consolas,monospace;line-height:1.6;margin:0}
+  .wrap{max-width:920px;margin:0 auto;padding:72px 24px 120px}
+  h1{font-size:clamp(26px,5vw,42px);letter-spacing:6px;margin:0 0 10px;line-height:1.15}
+  .sub{color:var(--mid);font-size:13px;letter-spacing:2px;margin-bottom:56px;line-height:1.5}
+  .sub b{color:var(--amber);font-weight:normal}
+  .hero{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:8px;margin-bottom:64px;overflow:hidden}
+  .hero svg{width:min(96vw,800px);aspect-ratio:4/1;height:auto;display:block;margin:0 auto}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px}
+  a.mod{display:block;text-decoration:none;color:var(--txt);background:var(--card);
+    border:1px solid var(--border);border-radius:14px;padding:20px 22px;
+    transition:border-color .25s, transform .25s}
+  a.mod:hover{border-color:var(--amber);transform:translateY(-3px)}
+  .no{color:var(--amber);font-size:13px;letter-spacing:3px}
+  .t{font-size:14.5px;font-weight:bold;margin:6px 0 8px;letter-spacing:1px;line-height:1.35}
+  .d{color:var(--mid);font-size:12.5px;line-height:1.65}
+  .tag{display:inline-block;margin-top:12px;font-size:10.5px;letter-spacing:2px;
+    color:var(--dim);border:1px solid var(--border);border-radius:10px;padding:2px 10px}
+  .tag.live{color:var(--blue);border-color:#2c4256}
+  .eyebrow{color:var(--dim);font-size:11px;letter-spacing:3px;margin-bottom:10px}
+  .stats{margin-top:18px;border-top:1px solid var(--border);padding-top:16px;display:flex;flex-wrap:wrap;gap:10px 18px;color:var(--mid);font-size:11px;letter-spacing:1.5px}
+  .stats b{color:var(--txt);font-weight:normal}
+  .stats .bear{color:var(--coral)}
+  .stats .bull{color:var(--amber)}
+  footer{margin-top:80px;color:var(--dim);font-size:12px;letter-spacing:2px;text-align:center;line-height:1.6}
+  footer a{color:var(--blue);text-decoration:none;border-bottom:1px solid #2c4256}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="eyebrow">YFINANCE EDA &middot; ES=F / NQ=F &middot; 1H ET &middot; 08/17&ndash;08/29 2026</div>
+  <h1>ES &amp; NQ FUTURES<br>SESSION &amp; EDGE COURSE</h1>
+  <div class="sub">CME Globex 18:00&rarr;17:00 ET &middot; <b>6 modules</b> &middot; every demo is live SVG + GSAP</div>
+
+  <!-- Animated hero — sessions wire: Asia → Europe → NY RTH, dot = price sweeping ONH/ONL -->
+  <div class="hero">
+    <svg viewBox="0 0 800 200" xmlns="http://www.w3.org/2000/svg" font-family="inherit" role="img" aria-label="Animated wire showing Asia, Europe and NY RTH sessions">
+      <rect width="800" height="200" fill="#232323"/>
+      <!-- session lane backgrounds -->
+      <rect x="52" y="22" width="210" height="28" rx="7" fill="#1f1f1f" stroke="#333"/>
+      <rect x="275" y="22" width="195" height="28" rx="7" fill="#1f1f1f" stroke="#333"/>
+      <rect x="483" y="22" width="250" height="28" rx="7" fill="#242a30" stroke="#2c4256"/>
+      <text x="157" y="41" text-anchor="middle" fill="#8a8a8a" font-size="10.5" letter-spacing="2.5">ASIA 18&ndash;03 ET</text>
+      <text x="372" y="41" text-anchor="middle" fill="#f2b544" font-size="10.5" letter-spacing="2.5">EUROPE 03&ndash;09:30</text>
+      <text x="608" y="41" text-anchor="middle" fill="#7ab3e0" font-size="10.5" letter-spacing="2.5">NY RTH 09:30&ndash;16</text>
+      <!-- wire -->
+      <path id="heroWire" d="M60,115 C180,62 260,168 372,108 S540,58 610,118 S710,152 740,118"
+            fill="none" stroke="#4a4a4a" stroke-width="2" stroke-linecap="round"/>
+      <path id="heroDash" d="M60,115 C180,62 260,168 372,108 S540,58 610,118 S710,152 740,118"
+            fill="none" stroke="#f2b544" stroke-width="2"
+            stroke-dasharray="6 14" stroke-linecap="round"/>
+      <circle id="heroDot" r="8" fill="#7ab3e0" stroke="#1b1b1b" stroke-width="2"/>
+      <!-- session ticks -->
+      <line x1="60" y1="140" x2="60" y2="148" stroke="#333" stroke-width="1.5"/>
+      <line x1="265" y1="140" x2="265" y2="148" stroke="#333" stroke-width="1.5"/>
+      <line x1="372" y1="140" x2="372" y2="148" stroke="#f2b544" stroke-width="1.5"/>
+      <line x1="482" y1="140" x2="482" y2="148" stroke="#7ab3e0" stroke-width="1.5"/>
+      <text x="60" y="165" fill="#6f6f6f" font-size="9.5" letter-spacing="2" text-anchor="middle">18:00</text>
+      <text x="265" y="165" fill="#6f6f6f" font-size="9.5" letter-spacing="2" text-anchor="middle">03:00</text>
+      <text x="372" y="165" fill="#8a8a8a" font-size="9.5" letter-spacing="2" text-anchor="middle">09:30 OPEN</text>
+      <text x="482" y="165" fill="#7ab3e0" font-size="9.5" letter-spacing="2" text-anchor="middle">NY</text>
+      <text x="740" y="165" fill="#6f6f6f" font-size="9.5" letter-spacing="2" text-anchor="middle">17:00</text>
+      <text x="60" y="188" fill="#6f6f6f" font-size="10" letter-spacing="2.5">OVERNIGHT 18&ndash;09:30 MAKES ONH/ONL &middot; EUROPE SETS LEAN &middot; NY 65% VOLUME FINISHES IT</text>
+    </svg>
+  </div>
+
+  <div class="grid">
+    <a class="mod" href="01-foundations.html">
+      <span class="no">01</span>
+      <div class="t">ES &amp; NQ Foundations</div>
+      <div class="d">What ES &amp; NQ are, why CME trades 18:00&rarr;17:00 ET, and how to pull ES=F / NQ=F on yfinance in one line.</div>
+      <span class="tag live">&#9679; live demos</span>
+    </a>
+    <a class="mod" href="02-overnight-edge.html">
+      <span class="no">02</span>
+      <div class="t">Overnight Edge</div>
+      <div class="d">ONH/ONL 18&ndash;09:30: the high/low NY must touch first. Last week ES 7824&rarr;7661 broke, this week 7655 held.</div>
+      <span class="tag live">&#9679; live demos</span>
+    </a>
+    <a class="mod" href="03-europe-lean.html">
+      <span class="no">03</span>
+      <div class="t">Europe Sets the Lean</div>
+      <div class="d">03:00&ndash;09:30 volume ramp picks bias: NQ Europe &minus;3.37% last week, +1.59% this week &mdash; NY followed both times.</div>
+      <span class="tag live">&#9679; live demos</span>
+    </a>
+    <a class="mod" href="04-ny-rth-engine.html">
+      <span class="no">04</span>
+      <div class="t">NY RTH &mdash; Engine Room</div>
+      <div class="d">NY is 65% of volume but 60% of range. U-shape 09:30&ndash;11:30 &amp; 15:00&ndash;16:00 best; 12:00&ndash;13:00 thin.</div>
+      <span class="tag live">&#9679; live demos</span>
+    </a>
+    <a class="mod" href="05-correlation-beta.html">
+      <span class="no">05</span>
+      <div class="t">Correlation &amp; Beta</div>
+      <div class="d">Corr 0.88&rarr;0.99 this week, beta 0.49: NQ is 1.6&times; ES. Same bet &mdash; size NQ 60&ndash;70% wider.</div>
+      <span class="tag live">&#9679; live demos</span>
+    </a>
+    <a class="mod" href="06-weekly-replay.html">
+      <span class="no">06</span>
+      <div class="t">Weekly Replay &amp; Monday Gameplan</div>
+      <div class="d">Last week ES &minus;1.00% NQ &minus;2.35% vs this week +0.68% / +1.33%: 3 scenarios + Monday checklist + downloads.</div>
+      <span class="tag live">&#9679; live demos</span>
+    </a>
+  </div>
+
+  <div class="stats">
+    <span>ES last week <b class="bear">&minus;1.00%</b> &middot; this week <b class="bull">+0.68%</b></span>
+    <span>NQ last week <b class="bear">&minus;2.35%</b> &middot; this week <b class="bull">+1.33%</b></span>
+    <span>2-WK ES <b class="bear">&minus;0.60%</b> NQ <b class="bear">&minus;2.01%</b></span>
+    <span>corr <b>0.88</b> &rarr; <b>0.99</b> beta <b>0.49</b></span>
+    <span>NY <b>65%</b> vol &middot; NQ <b>1.6&times;</b> ES range</span>
+  </div>
+
+  <footer>
+    built with gsap 3.15 &middot; MotionPathPlugin &middot; all plugins free &middot; prefers-reduced-motion respected<br>
+    <span style="margin-top:8px;display:inline-block">source: yfinance ES=F / NQ=F 1H UTC&rarr;ET 2026-08-17&ndash;08-29 &middot; <a href="../ES_NQ_EDA/es_nq_eda_report.html">EDA report</a> &middot; <a href="../ES_NQ_EDA/LEARNINGS_PLAIN_ENGLISH.md">learnings (plain English)</a></span>
+  </footer>
+</div>
+
+<script>
+gsap.registerPlugin(MotionPathPlugin);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!reduced) {
+  gsap.to('#heroDash', {strokeDashoffset:-40, duration:1.4, ease:'none', repeat:-1});
+  gsap.to('#heroDot', {
+    motionPath:{ path:'#heroWire', align:'#heroWire', alignOrigin:[0.5,0.5] },
+    duration: 3.2, ease:'none', repeat:-1
+  });
+} else {
+  gsap.set('#heroDot', {attr:{cx:372, cy:108}});
+  gsap.set('#heroDash', {strokeDashoffset:0});
+}
+</script>
+</body>
+</html>

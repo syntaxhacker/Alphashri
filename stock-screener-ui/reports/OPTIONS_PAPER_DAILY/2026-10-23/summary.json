@@ -1,0 +1,160 @@
+{
+  "date": "2026-10-23",
+  "generated_at": "2026-10-23T15:30:15.728515",
+  "n_trades": 3,
+  "n_settled": 3,
+  "n_open_mtm": 0,
+  "net_pnl": -124.83,
+  "gross_pnl": 156.0,
+  "costs": 280.83,
+  "cost_drag_pct_of_gross": 180.0,
+  "net_points": -1.921,
+  "by_strategy": {
+    "agent_discretionary": {
+      "n": 3,
+      "wins": 2,
+      "net": -124.83,
+      "gross": 156.0,
+      "costs": 280.83000000000004,
+      "points": -1.921,
+      "open": 0
+    }
+  },
+  "by_book": {
+    "manual": {
+      "n": 3,
+      "wins": 2,
+      "losses": 1,
+      "net": -124.83,
+      "gross": 156.0,
+      "costs": 280.83
+    },
+    "coded": {
+      "n": 0,
+      "wins": 0,
+      "losses": 0,
+      "net": 0.0,
+      "gross": 0.0,
+      "costs": 0.0
+    }
+  },
+  "account": {
+    "source": "journal",
+    "initial_capital": 2500000.0,
+    "realized_pnl": -12737.97,
+    "equity": 2487262.03,
+    "days": 7,
+    "trades": 133,
+    "by_book": {
+      "manual": {
+        "net": -7152.68
+      },
+      "coded": {
+        "net": -5585.29
+      }
+    }
+  },
+  "db_account": {
+    "email": "options-paper@alphashri.local",
+    "exists": true,
+    "owner_email": "qa@test.com",
+    "accounts": [
+      "options-paper@alphashri.local",
+      "qa@test.com"
+    ],
+    "initial_capital": 2500000.0,
+    "realized_pnl": -6444.48,
+    "equity": 2493555.52,
+    "trades": 106,
+    "by_strategy": {
+      "nifty_iv_delta": {
+        "n": 16,
+        "net": -1989.38,
+        "wins": 7
+      },
+      "nifty_spot_scalp": {
+        "n": 50,
+        "net": 2639.5099999999993,
+        "wins": 20
+      },
+      "nifty_open_straddle": {
+        "n": 2,
+        "net": 116.45000000000005,
+        "wins": 1
+      },
+      "agent_discretionary": {
+        "n": 34,
+        "net": -4093.5999999999995,
+        "wins": 13
+      },
+      "nifty_momentum": {
+        "n": 2,
+        "net": -808.6400000000003,
+        "wins": 1
+      },
+      "nifty_gap": {
+        "n": 2,
+        "net": -2308.82,
+        "wins": 0
+      }
+    },
+    "by_book": {
+      "manual": {
+        "n": 34,
+        "net": -4093.6,
+        "wins": 13
+      },
+      "coded": {
+        "n": 72,
+        "net": -2350.88,
+        "wins": 29
+      }
+    }
+  },
+  "reconciliation": {
+    "date": "2026-10-23",
+    "journal_n": 3,
+    "db_n": 3,
+    "journal_net": -124.83,
+    "db_net": -124.83,
+    "delta": 0.0,
+    "missing_in_db": [],
+    "missing_in_journal": [],
+    "duplicates": [],
+    "in_sync": true
+  },
+  "equity_curve": [
+    [
+      "2026-10-14",
+      -1536.53
+    ],
+    [
+      "2026-10-15",
+      -1404.41
+    ],
+    [
+      "2026-10-16",
+      -3029.03
+    ],
+    [
+      "2026-10-19",
+      -907.82
+    ],
+    [
+      "2026-10-21",
+      -1791.68
+    ],
+    [
+      "2026-10-22",
+      -12613.14
+    ],
+    [
+      "2026-10-23",
+      -12737.97
+    ]
+  ],
+  "day_close": 22600.0,
+  "tape_last": 22600.0,
+  "official_close": 22600.0,
+  "cas": true
+}

@@ -1,0 +1,95 @@
+{
+  "study": "strict v2 \u2014 train-frozen filter, single application to v1 holdout",
+  "same_dataset_caveat": "The holdout is the SAME parquet and the SAME cut date as v1, not a new instrument, not new dates. v1 tested 48 cells and SIDE_CONDITIONS.md added ~74 exploratory buckets fitted on all 80 trades. Multiple comparisons apply; no result here can validate an edge on new data.",
+  "freezing_protocol": "Train context computed, train medians frozen, v2.json written, and only then were holdout rows enriched or analysed. Thresholds were never updated.",
+  "thresholds": {
+    "source": "train only \u2014 trades with date < cut_date; no holdout row was read",
+    "cut_date": "2026-07-14",
+    "train_n": 60,
+    "rule": "short only (side == -1); FVG_ATR >= train median; cost/risk <= train median; close < VWAP at the fill bar",
+    "side": "short only (side == -1)",
+    "fvg_atr_min": 0.6009911963204518,
+    "cost_risk_max": 0.10009547066807306,
+    "vwap_condition": "close < VWAP at the fill bar (dist_atr < 0)",
+    "frozen_before_holdout": true
+  },
+  "train_unfiltered": {
+    "n": 60,
+    "wins": 31,
+    "win_rate_pct": 51.666666666666664,
+    "win_rate_wilson95": [
+      0.39307810032592494,
+      0.6382495046026722
+    ],
+    "mean_R": -0.08156623473059978,
+    "total_R": -4.893974083835986,
+    "mean_R_boot95": [
+      -0.34913320446035717,
+      0.17855086698833675
+    ]
+  },
+  "train_result": {
+    "n": 14,
+    "wins": 12,
+    "win_rate_pct": 85.71428571428571,
+    "win_rate_wilson95": [
+      0.6005862050302965,
+      0.9599060787285351
+    ],
+    "mean_R": 0.6623804591198035,
+    "total_R": 9.27332642767725,
+    "mean_R_boot95": [
+      0.23624381366090402,
+      0.9520093852051157
+    ]
+  },
+  "train_removed": 46,
+  "unfiltered_holdout": {
+    "n": 20,
+    "wins": 12,
+    "win_rate_pct": 60.0,
+    "win_rate_wilson95": [
+      0.3865815007622531,
+      0.781193467627183
+    ],
+    "mean_R": 0.11661324493848983,
+    "total_R": 2.3322648987697967,
+    "mean_R_boot95": [
+      -0.2969043962759431,
+      0.5215364476523993
+    ]
+  },
+  "holdout_result": {
+    "n": 5,
+    "wins": 3,
+    "win_rate_pct": 60.0,
+    "win_rate_wilson95": [
+      0.2307242812760128,
+      0.882379225767352
+    ],
+    "mean_R": 0.14846854655757774,
+    "total_R": 0.7423427327878888,
+    "mean_R_boot95": [
+      -0.6602340770378732,
+      0.9511254108232245
+    ]
+  },
+  "holdout_removed": 15,
+  "permutation": 0.31386861313868614,
+  "permutation_resamples": 10000,
+  "bootstrap_resamples": 5000,
+  "seed": 20261129,
+  "verdict_rule": "PROMISING only if holdout n >= 30 AND bootstrap 95% mean-R CI lower > 0 AND permutation p < 0.05; otherwise NOT PROMISING; with n < 30: INSUFFICIENT DATA \u2014 hypothesis not tested",
+  "verdict": {
+    "n": 5,
+    "mean_ci_low": -0.6602340770378732,
+    "permutation_p": 0.31386861313868614,
+    "min_n": 30,
+    "alpha": 0.05,
+    "rule": "PROMISING only if holdout n >= 30 AND bootstrap 95% mean-R CI lower > 0 AND permutation p < 0.05; otherwise NOT PROMISING; with n < 30: INSUFFICIENT DATA \u2014 hypothesis not tested",
+    "classification": "INSUFFICIENT DATA \u2014 hypothesis not tested",
+    "text": "Holdout n=5 < 30 pre-registered minimum. The hypothesis was not tested; no claim is made regardless of the observed mean R, CI or p-value."
+  },
+  "source_trades": "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/VWAP_MSS_FVG/trades.csv",
+  "R_formula": "R = (gross - spread_pts of fill bar) / risk_points; unchanged from v1"
+}

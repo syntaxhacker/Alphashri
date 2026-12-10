@@ -1,0 +1,62 @@
+{
+  "date": "2026-10-22",
+  "realized": 1919.46,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 22600.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-22T12:26:49.923001+05:30",
+      "exit_time": "2026-10-22T12:52:50.373611+05:30",
+      "entry_premium": 176.6,
+      "exit_premium": 207.7,
+      "qty": 65,
+      "gross": 2021.5,
+      "costs": 102.04,
+      "net": 1919.46,
+      "reason": "TARGET",
+      "entry_reason": "Rule 4 FADE long at put wall: 22,600 top put wall 4 consecutive cards (11.3M), last 3 closes ascending 22596.8/22598.5/22600.2 = higher low rejection off the 22,589.6 low; max pain 22,800 +200 pts (>=40), corridor 22,600-23,000 = 400 pts (>=50), GEX +9.25 long gamma pulls to pin. Stop 0.15 (=~50 spot, just under 22,560 session low)."
+    }
+  ],
+  "position": {
+    "opt": "CE",
+    "strike": 22600.0,
+    "direction": "LONG",
+    "lots": 1,
+    "qty": 65,
+    "entry_time": "2026-10-22T14:09:01.405687+05:30",
+    "entry_premium": 194.85,
+    "entry_spot": 22624.95,
+    "stop": 165.62,
+    "target": 220.0,
+    "best": 194.85,
+    "reason": "Rule 4 FADE long, 2nd test of 22,600: top put wall 11.1M with OI BUILDING +285k/5m (writers adding = support firming), last 3 closes ascending 22619.4/22621.8/22625.0 = higher low; max pain 22,800 +175 (>=40); corridor 22,600-22,700/22,800 = 75-200 pts (>=50); GEX 11.85 long gamma pins up. No break confirmed.",
+    "trail_arm": 0.15,
+    "trail_pct": 0.2,
+    "fill_index": 277
+  },
+  "last_at": "2026-10-22T14:07:56.918092+05:30",
+  "last_index": 276,
+  "notes": [
+    {
+      "at": "2026-10-22T12:11:08.090627+05:30",
+      "text": "NO TRADE: 22,600 put-wall touch only (spot 22,602.7 holds above). Last 3 closes descending 22627.6/22615.7/22602.7 = no higher-low rejection, so fade (rule 4) fails; call-side break needs a close above 23,000 (400 pts away). Wall history is 1 card, under the 3-card requirement."
+    },
+    {
+      "at": "2026-10-22T12:17:49.929446+05:30",
+      "text": "NO TRADE: 22,600 put-wall cross is 0.9 pts beyond (0.16x ATR 5.7) = wall test, not a flush. OI trigger fails: 5m +120k vs the 500k requirement (rule 10 relaxes direction only, not magnitude; rule 12 restates 500k). GEX rising 5.71->7.45 with max pain 22,800 (+201 above) = dealers long gamma, mean-revert up."
+    },
+    {
+      "at": "2026-10-22T12:19:50.223764+05:30",
+      "text": "NO TRADE: reclaimed 22,600 but the breakdown low was 22,589.6 = 11 pts, under rule 5's 40-pt rejection threshold, so no failed-break fade. Long-CE fade (rule 4) is blocked: close 22,600.8 sits 0.8 pts ON the wall - no rejection distance, no structural stop, and 0.5xATR(5.8)=2.9 pts would be noise-stopped in one bar. Put wall also contested (22,600 11.2M vs 22,000 11.1M)."
+    },
+    {
+      "at": "2026-10-22T12:55:49.997926+05:30",
+      "text": "NO TRADE: spot 22,752.5 is mid-range - 248 pts below the 23,000 call wall and 152 above the broken 22,600. Rule 1 forbids mid-range. Max pain 22,800 is NOT a wall (ladder is 23,000/23,500/24,000) and RSI 87.7 alone is not a signal. Watching for a 23,000 call-wall test or a failed retest."
+    },
+    {
+      "at": "2026-10-22T13:34:57.435277+05:30",
+      "text": "NO TRADE: back on the 22,600 put wall (spot 22,622.3, +22 pts) but last 3 closes descending 22651.9/22623.6/22622.3 = no higher-low rejection, so rule 4 fails. No break either (still above the wall). Put OI bleeding -222k/5m (11.3M->11.0M) = support weakening but under the 500k trigger. Watching for a close below 22,600 with OI >=500k => bearish flush short, or a higher-low bounce => CE fade."
+    }
+  ]
+}

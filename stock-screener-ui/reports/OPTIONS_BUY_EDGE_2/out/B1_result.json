@@ -1,0 +1,95 @@
+{
+ "item": "B1",
+ "status": "ok",
+ "n_variants_tried": 53,
+ "headline": "Corrected: across 15,097 real cycles the buyer beats the break-even move in 45.6% of cases (45.9% before costs). No condition with n>=100 reaches a coin-flip: the best is dte_b=>90 at 63.6% (n=4894), the worst is dte_b=31-90 at 34.1%.",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "ivchg_b=fall",
+   "n": 2429,
+   "mean": 204.96253010987115,
+   "median": 20.381110798685995,
+   "win": 0.515850144092219,
+   "regimes": {
+    "2020-2021": 0.508301404853129,
+    "2022-2023": 0.55637707948244,
+    "2024-2025": 0.44858156028368795
+   },
+   "cost3x_mean": null
+  },
+  {
+   "name": "ivchg_b=flat",
+   "n": 3320,
+   "mean": 494.0838094805554,
+   "median": 141.72153324930935,
+   "win": 0.5662650602409639,
+   "regimes": {
+    "2020-2021": 0.6121739130434782,
+    "2022-2023": 0.600896860986547,
+    "2024-2025": 0.39080459770114945
+   },
+   "cost3x_mean": null
+  },
+  {
+   "name": "dte_b=>90",
+   "n": 4894,
+   "mean": 693.1345249729675,
+   "median": 561.0259664248892,
+   "win": 0.6360850020433183,
+   "regimes": {
+    "2020-2021": 0.6438232642019838,
+    "2022-2023": 0.6793427230046948,
+    "2024-2025": 0.4358974358974359
+   },
+   "cost3x_mean": null
+  },
+  {
+   "name": "dte_b=31-90",
+   "n": 4830,
+   "mean": -284.6257999071245,
+   "median": -324.3178759866201,
+   "win": 0.3409937888198758,
+   "regimes": {
+    "2020-2021": 0.32432432432432434,
+    "2022-2023": 0.33636363636363636,
+    "2024-2025": 0.406827880512091
+   },
+   "cost3x_mean": null
+  },
+  {
+   "name": "rank_b=60-80",
+   "n": 2373,
+   "mean": -83.6221962475504,
+   "median": -306.38725935879074,
+   "win": 0.3683101559207754,
+   "regimes": {
+    "2020-2021": 0.41505791505791506,
+    "2022-2023": 0.35753176043557167,
+    "2024-2025": 0.3142493638676845
+   },
+   "cost3x_mean": null
+  },
+  {
+   "name": "dte_b=15-30",
+   "n": 2907,
+   "mean": -117.1775371522863,
+   "median": -113.90370526953092,
+   "win": 0.38802889576883387,
+   "regimes": {
+    "2020-2021": 0.3373860182370821,
+    "2022-2023": 0.44301628106255353,
+    "2024-2025": 0.3691899070385126
+   },
+   "cost3x_mean": null
+  }
+ ],
+ "notes": "CORRECTION: the wave-1 agent computed ratio = implied/realised, which is unbounded (realised -> 0 at a near-the-money expiry), so its headline 'mean ratio 5.75x' and its 'most overpriced' ranking were division artifacts. Also its top-level gate said 'pass' while its own notes said 'RESULT: FAIL' - the gate here is FAIL, and the agent's original files are preserved (out/B1_result_agent.json). All numbers above are recomputed from the per-cycle table in out/B0_breakeven.csv so B0 and B1 agree by construction. Points are NOT comparable across DTE buckets; ratios and win rates are. The richness itself is regime-dependent: see win_2020_2021 / 2022-2023 / 2024-2025 columns.",
+ "files": [
+  "B1_fix.py",
+  "out/B1_richness_v2.csv",
+  "figures/B1_richness_v2.png",
+  "out/B1_result.json",
+  "out/B1_result_agent.json"
+ ]
+}

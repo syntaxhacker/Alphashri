@@ -1,0 +1,75 @@
+{
+  "item": "H1",
+  "status": "ok",
+  "gate": "fail",
+  "n_variants_tried": 15,
+  "headline": "Independent raw recompute confirms the programme: pooled dte<=90 ATM straddle zero-cost mean is -105.2 pts (programme: -166.3), with every 1-7/8-30/31-90 band negative at zero cost.",
+  "best": [
+    {
+      "name": "ATM CE | dte<=90 pooled",
+      "n": 3422,
+      "mean": 35.05,
+      "mean_zero_cost": 38.1,
+      "median": -72.86,
+      "win": 0.4331,
+      "regimes": {
+        "2020-2021": 123.5436275221273,
+        "2022-2023": -24.674129412090377,
+        "2024-2025": -25.76859756383401
+      }
+    },
+    {
+      "name": "ATM PE | dte<=90 pooled",
+      "n": 3422,
+      "mean": -145.51,
+      "mean_zero_cost": -143.34,
+      "median": -214.95,
+      "win": 0.2291,
+      "regimes": {
+        "2020-2021": -283.9053459950051,
+        "2022-2023": -56.374323544822126,
+        "2024-2025": -42.342489803373546
+      }
+    },
+    {
+      "name": "ATM straddle | dte<=90 pooled",
+      "n": 3422,
+      "mean": -110.46,
+      "mean_zero_cost": -105.25,
+      "median": -105.33,
+      "win": 0.3834,
+      "regimes": {
+        "2020-2021": -160.36171847287775,
+        "2022-2023": -81.04845295691251,
+        "2024-2025": -68.11108736720753
+      }
+    },
+    {
+      "name": "ATM straddle | >90",
+      "n": 1602,
+      "mean": 697.8,
+      "mean_zero_cost": 718.83,
+      "median": 741.24,
+      "win": 0.6317,
+      "regimes": {
+        "2020-2021": 437.80956748250424,
+        "2022-2023": 1229.5755734266872,
+        "2024-2025": -211.740178003697
+      }
+    },
+    {
+      "name": "ATM straddle | 1-7",
+      "n": 409,
+      "mean": -15.1,
+      "mean_zero_cost": -13.46,
+      "median": -46.75,
+      "win": 0.3765,
+      "regimes": {
+        "2020-2021": -8.967907494128257,
+        "2022-2023": -10.760897050521717,
+        "2024-2025": -29.893210125796685
+      }
+    }
+  ],
+  "notes": "Method: entry dates sampled every 3rd listed session from nifty_opt_eod (sessions sorted ascending; n_sampled=416). For each sampled date and each listed expiry, ATM strike = listed strike nearest ^NSEI close (nifty_daily). Entry price = close if volume>0 else settle (price defect). Long fill = ref*1.0050. Exit = intrinsic payoff vs REAL published underlying settle on expiry date (max(0,settle-strike) CE / max(0,strike-settle) PE), no wedge; exit fee included in real cost. Zero-cost = fees and wedge removed. dte = (expiry-entry) calendar days; dte<1 excluded. Regime means in CSV are real-cost. Dropped cycles total=8925; per-structure drops: ATM CE=2962, ATM PE=2915, ATM straddle=3048. Pooled dte<=90 ATM straddle zero-cost mean by regime: {'2020-2021': -154.81, '2022-2023': -76.1, '2024-2025': -63.06}. Verdict vs programme claim: CONFIRM. Programme claimed pooled dte<=90 straddle zero-cost mean ~ -166.3 pts; H1 recomputed = -105.25 pts (n=3422)."
+}

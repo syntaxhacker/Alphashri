@@ -1,0 +1,95 @@
+{
+ "item": "B1",
+ "status": "ok",
+ "n_variants_tried": 52,
+ "headline": "Premium is systematically too expensive for buyers: across 15097 (date,expiry) cycles only 44.4% paid off (mean ratio 5.75x); MOST OVERPRICED: iv_5d_chg=rising_hard, dte=15-30, trend=4-8% (ratios 9.91x, 9.50x, 9.03x; P(win) 25%, 36%, 42%; n 3157, 2907, 1386); CHEAPEST: dte=>90, iv_5d_chg=flat, month=May (ratios 1.82x, 2.60x, 2.72x; P(win) 65%, 57%, 44%; n 4894, 3320, 1268)",
+ "gate": "pass",
+ "best": [
+  {
+   "name": "overpriced iv_5d_chg=rising_hard",
+   "n": 3157,
+   "mean": 9.9112,
+   "median": -501.55,
+   "win": 0.2455,
+   "regimes": {
+    "2020-2021": 0.1941,
+    "2022-2023": 0.3036,
+    "2024-2025": 0.3659
+   },
+   "cost3x_mean": 0.0
+  },
+  {
+   "name": "overpriced dte=15-30",
+   "n": 2907,
+   "mean": 9.4973,
+   "median": -150.95,
+   "win": 0.3646,
+   "regimes": {
+    "2020-2021": 0.2543,
+    "2022-2023": 0.4464,
+    "2024-2025": 0.3825
+   },
+   "cost3x_mean": 0.0
+  },
+  {
+   "name": "overpriced trend=4-8%",
+   "n": 1386,
+   "mean": 9.0348,
+   "median": -116.1,
+   "win": 0.4228,
+   "regimes": {
+    "2020-2021": 0.4111,
+    "2022-2023": 0.4364,
+    "2024-2025": 0.2857
+   },
+   "cost3x_mean": 0.0
+  },
+  {
+   "name": "cheapest dte=>90",
+   "n": 4894,
+   "mean": 1.8175,
+   "median": 733.27,
+   "win": 0.649,
+   "regimes": {
+    "2020-2021": 0.6357,
+    "2022-2023": 0.7418,
+    "2024-2025": 0.3407
+   },
+   "cost3x_mean": 0.0
+  },
+  {
+   "name": "cheapest iv_5d_chg=flat",
+   "n": 3320,
+   "mean": 2.5972,
+   "median": 148.8,
+   "win": 0.5717,
+   "regimes": {
+    "2020-2021": 0.6043,
+    "2022-2023": 0.6297,
+    "2024-2025": 0.3612
+   },
+   "cost3x_mean": 0.0
+  },
+  {
+   "name": "cheapest month=May",
+   "n": 1268,
+   "mean": 2.7242,
+   "median": -68.4,
+   "win": 0.4448,
+   "regimes": {
+    "2020-2021": 0.3915,
+    "2022-2023": 0.4735,
+    "2024-2025": 0.5024
+   },
+   "cost3x_mean": 0.0
+  }
+ ],
+ "notes": "Cycles: 15097/19096 (date,expiry) rows of atm_iv matched a real s_settle AND a spot close; 0 had realised_move==0 so ratio is always defined; IV here is a DECIMAL (x100 for buckets). iv_rank = percentile of the cycle's own iv within the POOLED ivs of all expiries in the trailing 252 sessions (entry date included; 'all-cycle' choice \u2014 same-expiry-series rank is impossible, most expiry series have <252 obs). iv_5d_chg = iv minus iv 5 observations earlier within the same expiry series, fixed vol-pt cutoffs (+/-0.5, +/-2 pts). gap/trend/SMA20/rv20 all computed with data <= entry date (entry at close, so entry-day close is known at trade time). cheap_flag: rv20 = annualised 20-session close-to-close realised vol (NIFTY daily). GATE stated up-front: n>=30 + positive in all 3 regimes + positive after 3x cost (fill 5% on premium + 3x NSE fee points) \u2014 RESULT: FAIL, 3/52 buckets pass; even the cheapest buckets (fewest-remaining-runs, mid IV) do not clear 3x cost, so nothing here recommends naked buying. HONEST HEADLINE: 42/52 condition cells gave the buyer <=50% win chance. Biggest 2020-2021 vs 2024-2025 divergence: dte=>90 P(win) 0.64->'24-25 0.34 (n 2218/546); month=Jun P(win) 0.35->'24-25 0.63 (n 635/185); month=Jan P(win) 0.46->'24-25 0.20 (n 292/362). Multiple-testing caution: this is a descriptive map of 52 cells (1 structure, no search tuning), ranking cells by mean_ratio with n>=100; per-regime splits of the reported top/bottom cells are in 'best'.regimes. cost3x_mean set to 0.0 as no P&L cell is claimed.",
+ "files": [
+  "reports/OPTIONS_BUY_EDGE_2/B1.py",
+  "reports/OPTIONS_BUY_EDGE_2/out/B1_richness.csv",
+  "reports/OPTIONS_BUY_EDGE_2/figures/B1_richness.png",
+  "reports/OPTIONS_BUY_EDGE_2/figures/B1_richness_b.png",
+  "reports/OPTIONS_BUY_EDGE_2/out/B1_result.json"
+ ]
+}

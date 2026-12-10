@@ -1,0 +1,590 @@
+{
+  "timeframe": "1h",
+  "window": {
+    "start": "2026-03-02T04:00:00Z",
+    "end": "2026-09-15T03:00:00Z",
+    "bars": 2839,
+    "sessions": 155
+  },
+  "sections": [
+    {
+      "id": "open_to_close",
+      "title": "Open vs close",
+      "insight": "Across all 2,839 corrected hourly bars (155 sessions), the base rate is 51.5% up hours with almost no drift (mean signed body 0.3 bp); mean |body| is 18.8 bp (median 12.7 bp). Activity is strongly intraday-shaped: 13:00 and 14:00 UTC carry the largest average |body| (39.3 and 37.7 bp) versus 12-17 bp in the quiet 04:00-11:00 UTC hours. Coverage caveat: hours 02/03 are now present after the prep fix, but hour 21 is absent and hour 20 has only 5 bars because the Dukascopy feed has a recurring daily gap there. The opening gap (n = 2,684) is small noise (median 0.03 bp, 54.4% positive) and does not predict the body: Pearson r = -0.002 (p = 0.91), with no monotone pattern across the gap quintiles.",
+      "table": {
+        "columns": [
+          "Bucket",
+          "Mean body bp",
+          "% up",
+          "n"
+        ],
+        "rows": [
+          [
+            "Q1",
+            2.445,
+            54.0,
+            537
+          ],
+          [
+            "Q2",
+            0.064,
+            50.84,
+            537
+          ],
+          [
+            "Q3",
+            -0.529,
+            49.25,
+            536
+          ],
+          [
+            "Q4",
+            -0.966,
+            48.79,
+            537
+          ],
+          [
+            "Q5",
+            0.464,
+            54.0,
+            537
+          ],
+          [
+            "All bars",
+            0.296,
+            51.38,
+            2684
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Hourly body size and direction by UTC hour (coverage note: hour 21 absent, hour 20 sparse)",
+        "x_label": "UTC hour",
+        "y_label": "bp",
+        "labels": [
+          "00",
+          "01",
+          "02",
+          "03",
+          "04",
+          "05",
+          "06",
+          "07",
+          "08",
+          "09",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16",
+          "17",
+          "18",
+          "19",
+          "20",
+          "22",
+          "23"
+        ],
+        "series": [
+          {
+            "name": "Mean |body| bp",
+            "values": [
+              18.738,
+              17.614,
+              12.201,
+              11.084,
+              11.851,
+              14.0,
+              13.1,
+              13.556,
+              16.924,
+              12.183,
+              11.56,
+              15.934,
+              21.989,
+              39.257,
+              37.701,
+              26.636,
+              20.327,
+              21.241,
+              19.595,
+              23.165,
+              38.903,
+              17.693,
+              13.526
+            ]
+          },
+          {
+            "name": "Mean signed body bp",
+            "values": [
+              3.047,
+              -3.913,
+              -3.387,
+              1.0,
+              -0.67,
+              -0.346,
+              2.066,
+              0.629,
+              -0.849,
+              0.298,
+              0.037,
+              0.91,
+              -0.3,
+              -0.417,
+              3.437,
+              0.02,
+              2.07,
+              0.541,
+              -5.32,
+              2.27,
+              -8.584,
+              1.608,
+              4.367
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "next_hour",
+      "title": "The next hour",
+      "insight": "Next-bar statistics use only the 2,493 rows with has_next = 1; the 346 session-final bars are excluded because every next_* field (and followthrough_bp) is NaN there. Base rates: next hour up 51.7% of 2,493 bars, mean next return 0.26 bp; follow-through (next open-to-close same direction as current) 51.3%. The next bar breaks the prior high 52.1%, the prior low 48.1%, stays inside 12.2%, and breaks both 12.4% (n = 308). Conditioning on body direction and size adds no edge: top-quintile bodies (n = 499) follow through 50.1% versus 49.3% for bottom-quintile bodies (n = 499, z = 0.25, p = 0.8); large up bars (n = 249) average -1.19 bp next versus -0.11 bp after large down bars (n = 250, t-test p = 0.75). So a big close predicts neither reliable continuation nor significant reversal.",
+      "table": {
+        "columns": [
+          "Condition",
+          "n",
+          "Mean next ret bp",
+          "% next up",
+          "Follow-through %"
+        ],
+        "rows": [
+          [
+            "Up Q1",
+            258,
+            -0.593,
+            50.0,
+            49.61
+          ],
+          [
+            "Up Q2",
+            268,
+            2.284,
+            57.84,
+            57.46
+          ],
+          [
+            "Up Q3",
+            243,
+            1.611,
+            55.56,
+            55.56
+          ],
+          [
+            "Up Q4",
+            263,
+            -1.377,
+            52.09,
+            52.09
+          ],
+          [
+            "Up Q5",
+            249,
+            -1.189,
+            49.4,
+            49.4
+          ],
+          [
+            "Down Q1",
+            241,
+            1.507,
+            51.45,
+            48.96
+          ],
+          [
+            "Down Q2",
+            230,
+            1.176,
+            50.87,
+            48.7
+          ],
+          [
+            "Down Q3",
+            256,
+            -0.312,
+            50.78,
+            49.22
+          ],
+          [
+            "Down Q4",
+            235,
+            -0.284,
+            49.36,
+            50.64
+          ],
+          [
+            "Down Q5",
+            250,
+            -0.107,
+            49.2,
+            50.8
+          ],
+          [
+            "All (has_next)",
+            2493,
+            0.262,
+            51.7,
+            51.3
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Next-hour return by current body direction and size quintile (has_next = 1 only)",
+        "x_label": "Direction x body quintile",
+        "y_label": "bp / %",
+        "labels": [
+          "Up Q1",
+          "Up Q2",
+          "Up Q3",
+          "Up Q4",
+          "Up Q5",
+          "Down Q1",
+          "Down Q2",
+          "Down Q3",
+          "Down Q4",
+          "Down Q5"
+        ],
+        "series": [
+          {
+            "name": "Mean next ret bp",
+            "values": [
+              -0.593,
+              2.284,
+              1.611,
+              -1.377,
+              -1.189,
+              1.507,
+              1.176,
+              -0.312,
+              -0.284,
+              -0.107
+            ]
+          },
+          {
+            "name": "Follow-through %",
+            "values": [
+              49.61,
+              57.46,
+              55.56,
+              52.09,
+              49.4,
+              48.96,
+              48.7,
+              49.22,
+              50.64,
+              50.8
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "high_low_timing",
+      "title": "High / low timing",
+      "insight": "Over all 2,839 bars, extremes cluster at the hour edges rather than uniformly: 35.6% of highs and 36.0% of lows are made in the first quarter and 30.9%/29.9% in the last (chi-square vs uniform p ~ 2.6e-66). There is no strong order: high precedes low in 47.1% and follows it in 48.3% (mean minute 27.8 vs 27.4), a slight low-first tilt. Lower wicks exceed upper wicks in both directions (up n = 1462: 9.34 vs 8.54 bp; down n = 1377: 10.55 vs 9.12 bp). On average 35.7% (median 32.7%) of an hour's range is set in the first 5 minutes and 55.5% in the first 15, but this collapses at 13:00 UTC (16.2% / 25.6%) when the cash-session open spreads the range; the newly restored morning hours 02/03 sit near 36.5%/32.5%.",
+      "table": {
+        "columns": [
+          "Phase (0-3)",
+          "High %",
+          "Low %",
+          "n"
+        ],
+        "rows": [
+          [
+            "Q0",
+            35.58,
+            36.0,
+            2839
+          ],
+          [
+            "Q1",
+            15.96,
+            17.05,
+            2839
+          ],
+          [
+            "Q2",
+            17.58,
+            17.08,
+            2839
+          ],
+          [
+            "Q3",
+            30.89,
+            29.87,
+            2839
+          ]
+        ]
+      },
+      "chart": {
+        "type": "line",
+        "title": "Share of hourly range set in the first 5 / 15 minutes by UTC hour",
+        "x_label": "UTC hour",
+        "y_label": "Share of range",
+        "labels": [
+          "00",
+          "01",
+          "02",
+          "03",
+          "04",
+          "05",
+          "06",
+          "07",
+          "08",
+          "09",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16",
+          "17",
+          "18",
+          "19",
+          "20",
+          "22",
+          "23"
+        ],
+        "series": [
+          {
+            "name": "First 5m range share",
+            "values": [
+              0.4126,
+              0.3898,
+              0.3651,
+              0.3246,
+              0.3264,
+              0.3264,
+              0.3544,
+              0.3875,
+              0.4384,
+              0.3723,
+              0.3635,
+              0.3867,
+              0.2875,
+              0.1623,
+              0.3501,
+              0.3524,
+              0.3649,
+              0.3694,
+              0.36,
+              0.3234,
+              0.2543,
+              0.5489,
+              0.3223
+            ]
+          },
+          {
+            "name": "First 15m range share",
+            "values": [
+              0.6242,
+              0.5842,
+              0.5809,
+              0.5392,
+              0.5149,
+              0.5291,
+              0.5577,
+              0.6225,
+              0.6444,
+              0.5891,
+              0.5732,
+              0.5566,
+              0.498,
+              0.256,
+              0.5598,
+              0.5673,
+              0.5626,
+              0.5704,
+              0.546,
+              0.5287,
+              0.59,
+              0.7241,
+              0.5088
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "boundary_effect",
+      "title": "Top-of-hour burst",
+      "insight": "Using all 2,839 hourly bars and 170,156 aligned 1-minute bars, the top of the hour carries a genuine burst: per-minute absolute 1m body return averages 2.64 bp in minutes 0-4 versus 2.28 bp over minutes 5-59 (ratio 1.16; 2.94 vs 2.29 bp, ratio 1.28, using close-to-close returns), and minute 0 alone is 3.35 bp. In range terms the first 5 minutes account for 35.7% of the hour's high-low range versus the random-walk null sqrt(5/60) = 28.9% (t = 21.4, p = 6.6e-95); the first 15 minutes account for 55.5% versus 50.0% (p = 3.1e-43). The sum of absolute 1m returns in the first 5 minutes is only 10.0% (uniform null 8.3%), and 60.8% of 2,837 bars have a higher per-minute burst in the first 5 than the rest (paired t = 13.8, p = 6.3e-42): front-loading is real, not a scaling artifact.",
+      "table": {
+        "columns": [
+          "Window",
+          "Mean abs 1m ret bp/min",
+          "Share of abs-return sum",
+          "n"
+        ],
+        "rows": [
+          [
+            "First 5 min (0-4)",
+            2.643,
+            9.96,
+            14174
+          ],
+          [
+            "Minutes 5-59",
+            2.276,
+            90.04,
+            155982
+          ],
+          [
+            "First 15 min (0-14)",
+            2.4,
+            26.8,
+            42524
+          ],
+          [
+            "Minutes 15-59",
+            2.276,
+            73.2,
+            127632
+          ],
+          [
+            "Full hour",
+            2.307,
+            100.0,
+            170156
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Observed first-5/15-minute shares vs random-walk nulls",
+        "x_label": "Window / null",
+        "y_label": "Share (%)",
+        "labels": [
+          "First 5m range share",
+          "RW null sqrt(5/60)",
+          "First 15m range share",
+          "RW null sqrt(15/60)",
+          "First 5m abs-ret share",
+          "Uniform 5/60"
+        ],
+        "series": [
+          {
+            "name": "Share (%)",
+            "values": [
+              35.7,
+              28.868,
+              55.486,
+              50.0,
+              9.963,
+              8.333
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "patterns",
+      "title": "Conditional patterns",
+      "insight": "Conditional counts use the same 2,493 has_next = 1 bars (base n = 2,493). Base rates: an inside next bar occurs in 12.2% of bars (n = 304) and a next bar breaking both the prior high and low in 12.4% (n = 308). A top-quintile body (n = 499) is followed by a reversal 49.9% of the time (249 bars, 10.0% of all) versus a 48.6% reversal base rate \u2014 essentially a coin flip, so a big candle alone is not a reversal signal. The three most common current-to-next configurations are Up(S) -> Up(S) (100, 4.0%), Up(L) -> Up(L) (94, 3.8%) and Dn(L) -> Dn(L) (92, 3.7%) \u2014 a mild same-size persistence.",
+      "table": {
+        "columns": [
+          "Pattern",
+          "n",
+          "% of bars",
+          "Note"
+        ],
+        "rows": [
+          [
+            "Next bar inside current",
+            304,
+            12.19,
+            "Base n = 2493"
+          ],
+          [
+            "Next breaks both H & L",
+            308,
+            12.35,
+            "Base n = 2493"
+          ],
+          [
+            "Large body -> reversal",
+            249,
+            9.99,
+            "49.9% of n=499; reversal base 48.6%"
+          ],
+          [
+            "Large body -> continuation",
+            250,
+            10.03,
+            "50.1% of n=499"
+          ],
+          [
+            "Up(S) -> Up(S)",
+            100,
+            4.01,
+            "Most common of 2,493"
+          ],
+          [
+            "Up(L) -> Up(L)",
+            94,
+            3.77,
+            "Most common of 2,493"
+          ],
+          [
+            "Dn(L) -> Dn(L)",
+            92,
+            3.69,
+            "Most common of 2,493"
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Counts of the main hourly patterns (has_next = 1 only)",
+        "x_label": "Pattern",
+        "y_label": "Count",
+        "labels": [
+          "Next bar inside current",
+          "Next breaks both H & L",
+          "Large body -> reversal",
+          "Large body -> continuation",
+          "Up(S) -> Up(S)",
+          "Up(L) -> Up(L)",
+          "Dn(L) -> Dn(L)"
+        ],
+        "series": [
+          {
+            "name": "Count",
+            "values": [
+              304,
+              308,
+              249,
+              250,
+              100,
+              94,
+              92
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "key_findings": [
+    "Corrected sample: 2,839 bars / 155 sessions; 2,493 have a contiguous next bar and 346 session-final bars are excluded from all next_* statistics.",
+    "Mean |body| 18.8 bp (median 12.7 bp); 51.5% of hours close up, signed mean 0.3 bp \u2014 no drift.",
+    "Coverage honesty: hours 02/03 restored; hour 21 absent and hour 20 has just 5 bars due to a recurring Dukascopy feed gap.",
+    "Gap does not predict body: Pearson r = -0.002 (p = 0.91) over n = 2,684; gap quintiles show no monotone trend.",
+    "Next-hour base rates (n = 2,493): 51.7% up, mean 0.26 bp, follow-through 51.3%; big-vs-small follow-through p = 0.8 (no edge).",
+    "Break rates (n = 2,493): high 52.1%, low 48.1%, inside 12.2%, both 12.4% (n = 308); large-body reversal 49.9% vs 48.6% base.",
+    "Highs/lows U-shaped (\u224836% Q0, \u224830% Q3; chi-square p ~ 1.8e-69); high precedes low 47.1% vs follows 48.3%.",
+    "Top-of-hour burst: first 5 min set 35.7% of hourly range vs RW null 28.9% (t = 21.4, p = 6.6e-95); minute 0 abs 1m return 3.35 bp vs 2.28 bp for minutes 5-59."
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "date": "2026-11-17",
+  "underlying": "NIFTY",
+  "expiry": "2026-11-17",
+  "spot_last": 25466.4,
+  "tape_first": "2026-11-17T09:15:31.271671+05:30",
+  "tape_last": "2026-11-17T14:07:49.851148+05:30",
+  "tape_rows": 290,
+  "chain10s_first": "2026-11-17T09:15:31.230030+05:30",
+  "chain10s_last": "2026-11-17T14:09:03.043586+05:30",
+  "chain10s_rows": 4456,
+  "futures_file": "reports/nifty_2026-11-17/data/futures_1m.json",
+  "tape_file": "experiments/data/nifty_tape/2026-11-17.jsonl",
+  "chain10s_file": "experiments/data/nifty_chain10s/2026-11-17.jsonl",
+  "report_json": "experiments/data/nifty_reports/2026-11-17.json",
+  "notes": [
+    "ITM PE expanded from ~11:10; morning peak 11:55-12:05 (30-35M per 5m)",
+    "Session-largest ITM PE bucket is 13:05 (135.0M), confirmed in tape cumulative volume",
+    "NIFTY futures 11:45->12:00 +50.5 pts, OI +96,915, volume 350,220 = long buildup",
+    "after 12:15 futures long unwinding (-40.9 pts, OI -126,685 into 12:45)"
+  ],
+  "snapshots_file": "experiments/data/nifty_snapshots/2026-11-17.jsonl",
+  "snapshots_rows": 284,
+  "snapshots_note": "283 full report snapshots from 09:16 to 14:07; last[\"report\"] has strikes/greeks/gex/iv_surface"
+}

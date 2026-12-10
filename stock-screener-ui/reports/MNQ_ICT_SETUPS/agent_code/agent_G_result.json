@@ -1,0 +1,184 @@
+{
+  "concept": "PDH/PDL sweep",
+  "verdict": "works",
+  "best_config": "P3_kz1030_buf25_3R",
+  "config": {
+    "direction": "both",
+    "sweep_buffer": 2.5,
+    "close_back_buffer": 0.0,
+    "sl_buffer": 1.0,
+    "tpR": 3.0,
+    "target_mode": "fixed",
+    "kz_start": 570,
+    "kz_end": 630,
+    "max_per_day": 1,
+    "cost_points": 1.0,
+    "entry_mode": "close_inside",
+    "trend_filter": "with_pd",
+    "pivot_lookback": 3
+  },
+  "in_sample": {
+    "n": 83,
+    "tpd": 0.18,
+    "win": 36.1,
+    "avgR": 0.377,
+    "PF": 1.56,
+    "Rm": 1.43,
+    "n_days": 459
+  },
+  "oos_2022_2024": {
+    "n": 88,
+    "tpd": 0.14,
+    "win": 35.2,
+    "avgR": 0.32,
+    "PF": 1.46,
+    "Rm": 0.92,
+    "n_days": 641
+  },
+  "t_stat": {
+    "in": 1.79,
+    "oos": 1.58
+  },
+  "sensitivity_around_best": {
+    "sweep_buffer=1.0": {
+      "in_avgR": 0.202,
+      "in_PF": 1.28,
+      "oos_avgR": 0.162,
+      "oos_PF": 1.22,
+      "both_positive": true
+    },
+    "sweep_buffer=2.0": {
+      "in_avgR": 0.33,
+      "in_PF": 1.48,
+      "oos_avgR": 0.27,
+      "oos_PF": 1.38,
+      "both_positive": true
+    },
+    "sweep_buffer=3.0": {
+      "in_avgR": 0.348,
+      "in_PF": 1.52,
+      "oos_avgR": 0.294,
+      "oos_PF": 1.42,
+      "both_positive": true
+    },
+    "sl_buffer=0.25": {
+      "in_avgR": 0.375,
+      "in_PF": 1.56,
+      "oos_avgR": 0.203,
+      "oos_PF": 1.28,
+      "both_positive": true
+    },
+    "sl_buffer=0.5": {
+      "in_avgR": 0.376,
+      "in_PF": 1.56,
+      "oos_avgR": 0.226,
+      "oos_PF": 1.32,
+      "both_positive": true
+    },
+    "sl_buffer=1.5": {
+      "in_avgR": 0.379,
+      "in_PF": 1.57,
+      "oos_avgR": 0.323,
+      "oos_PF": 1.47,
+      "both_positive": true
+    },
+    "tpR=2.5": {
+      "in_avgR": 0.259,
+      "in_PF": 1.39,
+      "oos_avgR": 0.208,
+      "oos_PF": 1.31,
+      "both_positive": true
+    },
+    "tpR=3.5": {
+      "in_avgR": 0.389,
+      "in_PF": 1.55,
+      "oos_avgR": 0.309,
+      "oos_PF": 1.43,
+      "both_positive": true
+    },
+    "tpR=4.0": {
+      "in_avgR": 0.426,
+      "in_PF": 1.58,
+      "oos_avgR": 0.173,
+      "oos_PF": 1.22,
+      "both_positive": true
+    },
+    "kz_end=600": {
+      "in_avgR": 0.457,
+      "in_PF": 1.7,
+      "oos_avgR": 0.32,
+      "oos_PF": 1.47,
+      "both_positive": true
+    },
+    "kz_end=660": {
+      "in_avgR": 0.242,
+      "in_PF": 1.34,
+      "oos_avgR": 0.285,
+      "oos_PF": 1.41,
+      "both_positive": true
+    },
+    "kz_end=720": {
+      "in_avgR": 0.317,
+      "in_PF": 1.46,
+      "oos_avgR": 0.224,
+      "oos_PF": 1.31,
+      "both_positive": true
+    }
+  },
+  "prop": {
+    "0.25": {
+      "in": {
+        "risk_pct": 0.25,
+        "n_starts": 459,
+        "pass_rate": 46.4,
+        "fail_dd": 0.0,
+        "fail_time": 53.6,
+        "med_days": 194
+      },
+      "oos": {
+        "risk_pct": 0.25,
+        "n_starts": 641,
+        "pass_rate": 15.0,
+        "fail_dd": 0.0,
+        "fail_time": 85.0,
+        "med_days": 363
+      }
+    },
+    "0.5": {
+      "in": {
+        "risk_pct": 0.5,
+        "n_starts": 459,
+        "pass_rate": 62.7,
+        "fail_dd": 0.0,
+        "fail_time": 37.3,
+        "med_days": 111
+      },
+      "oos": {
+        "risk_pct": 0.5,
+        "n_starts": 641,
+        "pass_rate": 52.1,
+        "fail_dd": 24.0,
+        "fail_time": 23.9,
+        "med_days": 156
+      }
+    },
+    "0.75": {
+      "in": {
+        "risk_pct": 0.75,
+        "n_starts": 459,
+        "pass_rate": 67.8,
+        "fail_dd": 6.8,
+        "fail_time": 25.5,
+        "med_days": 59
+      },
+      "oos": {
+        "risk_pct": 0.75,
+        "n_starts": 641,
+        "pass_rate": 59.6,
+        "fail_dd": 32.0,
+        "fail_time": 8.4,
+        "med_days": 83
+      }
+    }
+  }
+}

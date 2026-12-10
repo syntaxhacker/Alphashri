@@ -1,0 +1,215 @@
+<html><head><meta charset='utf-8'><title>NETWEB timeframe edge</title>
+<style>body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:1080px;margin:24px auto;padding:0 16px;color:#1a1a1a}
+h1{border-bottom:2px solid #1565c0;padding-bottom:6px} h2{color:#1565c0;margin-top:32px}
+table{border-collapse:collapse;font-size:13px} td,th{border:1px solid #ddd;padding:5px 9px;text-align:right}
+th{background:#f5f5f5} img{max-width:100%;border:1px solid #eee;border-radius:6px;margin:8px 0}
+.verdict{background:#eef5ee;border-left:4px solid #1a7f37;padding:12px 16px;border-radius:6px;font-size:15px}
+.note{color:#607d8b;font-size:12px} .good{color:#1a7f37;font-weight:bold}.bad{color:#c62828;font-weight:bold}</style></head><body>
+<h1>NETWEB — Timeframe Edge Report</h1>
+<div class='note'>Which holding period pays on this stock? Monte-Carlo random-entry study + session attribution.</div>
+<h2>Verdict</h2>
+<div class='verdict'>• Best holding period: <b>overnight</b> (PF 2.06, win 62%, median +0.24%/trade, n=655) — <span class='good'>statistically real</span> (95% CI lower bound above 1)<br>• Weakest: <b>5m</b> (PF 0.35) — avoid scalping this name<br>• The stock's move concentrates in the <b>overnight</b> session (+183% of the total log-move over 588 sessions).<br>• Edge survives both regimes<br>• For context, NIFTY itself made +36% overnight vs -18% intraday over the same span — compare NETWEB's split against that before calling the edge stock-specific.</div>
+<h2>How to read this</h2>
+<ul><li><b>Profit factor (PF)</b> = gross wins ÷ gross losses. PF &gt; 1 with the CI lower bound above 1 means random long entries made money at that horizon.</li><li>This measures the stock's <b>drift structure</b>, not strategy skill — it answers “what timeframe”, not “what setup”.</li><li>The heatmap shows <b>when</b> to enter each horizon; the stops chart asks whether intraday noise shakes the trade out before the drift arrives.</li></ul>
+<h2>Monte-Carlo results (random long entries, net of costs)</h2>
+<table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th>horizon</th>
+      <th>n</th>
+      <th>mean_pct</th>
+      <th>median_pct</th>
+      <th>win_pct</th>
+      <th>pf</th>
+      <th>pf_ci_lo</th>
+      <th>pf_ci_hi</th>
+      <th>t_stat</th>
+      <th>ann_sharpe</th>
+      <th>ann_edge_pct</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>0</th>
+      <td>5m</td>
+      <td>2000</td>
+      <td>-0.13</td>
+      <td>-0.12</td>
+      <td>24.85</td>
+      <td>0.35</td>
+      <td>0.30</td>
+      <td>0.41</td>
+      <td>-14.88</td>
+      <td>-45.75</td>
+      <td>-2384.75</td>
+    </tr>
+    <tr>
+      <th>1</th>
+      <td>15m</td>
+      <td>2000</td>
+      <td>-0.12</td>
+      <td>-0.13</td>
+      <td>31.15</td>
+      <td>0.53</td>
+      <td>0.46</td>
+      <td>0.62</td>
+      <td>-8.78</td>
+      <td>-15.58</td>
+      <td>-775.95</td>
+    </tr>
+    <tr>
+      <th>2</th>
+      <td>1h</td>
+      <td>2000</td>
+      <td>-0.13</td>
+      <td>-0.15</td>
+      <td>36.25</td>
+      <td>0.70</td>
+      <td>0.61</td>
+      <td>0.81</td>
+      <td>-5.00</td>
+      <td>-4.44</td>
+      <td>-205.27</td>
+    </tr>
+    <tr>
+      <th>3</th>
+      <td>4h</td>
+      <td>1176</td>
+      <td>-0.18</td>
+      <td>-0.27</td>
+      <td>40.56</td>
+      <td>0.79</td>
+      <td>0.67</td>
+      <td>0.93</td>
+      <td>-2.77</td>
+      <td>-1.60</td>
+      <td>-70.94</td>
+    </tr>
+    <tr>
+      <th>4</th>
+      <td>overnight</td>
+      <td>655</td>
+      <td>0.33</td>
+      <td>0.24</td>
+      <td>61.83</td>
+      <td>2.06</td>
+      <td>1.54</td>
+      <td>2.77</td>
+      <td>5.24</td>
+      <td>3.25</td>
+      <td>83.59</td>
+    </tr>
+    <tr>
+      <th>5</th>
+      <td>1d</td>
+      <td>656</td>
+      <td>-0.27</td>
+      <td>-0.62</td>
+      <td>42.23</td>
+      <td>0.80</td>
+      <td>0.64</td>
+      <td>0.98</td>
+      <td>-2.14</td>
+      <td>-1.33</td>
+      <td>-68.24</td>
+    </tr>
+    <tr>
+      <th>6</th>
+      <td>3d</td>
+      <td>654</td>
+      <td>0.33</td>
+      <td>-0.23</td>
+      <td>48.32</td>
+      <td>1.15</td>
+      <td>0.92</td>
+      <td>1.40</td>
+      <td>1.33</td>
+      <td>0.48</td>
+      <td>27.38</td>
+    </tr>
+    <tr>
+      <th>7</th>
+      <td>5d</td>
+      <td>652</td>
+      <td>0.91</td>
+      <td>0.36</td>
+      <td>51.69</td>
+      <td>1.36</td>
+      <td>1.08</td>
+      <td>1.62</td>
+      <td>2.87</td>
+      <td>0.80</td>
+      <td>46.02</td>
+    </tr>
+  </tbody>
+</table>
+<h2>Session attribution — where the move happens</h2>
+
+<h2>Contribution to the total move (log-share)</h2>
+
+<h2>Profit factor: horizon × entry session</h2>
+
+<h2>Equity curves — every sequential entry</h2>
+
+<h2>Per-trade distributions</h2>
+
+<h2>Does the edge survive stops?</h2>
+
+<h2>Edge efficiency (return per time-in-market)</h2>
+
+<h2>Regime split (above vs below 200d-MA, previous-day classified)</h2>
+<table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th>pf_up_regime</th>
+      <th>pf_down_regime</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>5m</th>
+      <td>0.35</td>
+      <td>0.34</td>
+    </tr>
+    <tr>
+      <th>15m</th>
+      <td>0.53</td>
+      <td>0.49</td>
+    </tr>
+    <tr>
+      <th>1h</th>
+      <td>0.71</td>
+      <td>0.64</td>
+    </tr>
+    <tr>
+      <th>4h</th>
+      <td>0.85</td>
+      <td>0.68</td>
+    </tr>
+    <tr>
+      <th>overnight</th>
+      <td>1.82</td>
+      <td>2.37</td>
+    </tr>
+    <tr>
+      <th>1d</th>
+      <td>0.87</td>
+      <td>0.68</td>
+    </tr>
+    <tr>
+      <th>3d</th>
+      <td>1.19</td>
+      <td>1.09</td>
+    </tr>
+    <tr>
+      <th>5d</th>
+      <td>1.37</td>
+      <td>1.33</td>
+    </tr>
+  </tbody>
+</table>
+<h2>Caveats</h2>
+<ul><li>Random-entry sampling measures average drift; real setups can beat these numbers (and bad ones will lose to them).</li><li>Same-day completion enforced for intraday horizons — cross-day holds belong to the daily rows.</li><li>Overnight SL/TP fills use the opening gap only; intrabar double-hits assume SL first (conservative).</li><li>Flat round-trip costs; slippage not modeled. 5m rows are expected to be noise-dominated — check n and CI width.</li><li>Upstox minute history depth limits how far back the intraday sessions reach; the daily rows always cover the full window.</li></ul>
+<hr><div class='note'>Generated 2026-08-24 · lookback 2024-01-01 → 2026-08-21 · costs 12bps round-trip · seed 42. Session contributions: overnight +183%, open -22%, midday -14%, close -47%. Bucket-chain sanity: chained +322.2% vs actual +322.2% (diff 0.00%) over 90% of sessions with minute data — large diff = data problem.</div></body></html>

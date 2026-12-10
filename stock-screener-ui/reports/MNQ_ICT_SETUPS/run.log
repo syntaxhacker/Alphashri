@@ -1,0 +1,12 @@
+cache hit -> /tmp/opencode/mnq_ict_cache/mnq_ict_551b0423f20b.pkl
+1m:  87 trades  win 41.4%  avg +0.54R  sum +46.8R  PF 1.92
+2m:  43 trades  win 25.6%  avg -0.11R  sum -4.6R  PF 0.85
+3m:  28 trades  win 35.7%  avg +0.46R  sum +12.8R  PF 1.71
+4m:  26 trades  win 46.2%  avg +0.72R  sum +18.7R  PF 2.33
+5m:  21 trades  win 38.1%  avg +0.33R  sum +6.9R  PF 1.53
+6m:  20 trades  win 40.0%  avg +0.22R  sum +4.3R  PF 1.36
+7m:  12 trades  win 41.7%  avg +0.29R  sum +3.5R  PF 1.5
+8m:   8 trades  win 50.0%  avg +0.52R  sum +4.1R  PF 2.03
+9m:  14 trades  win 57.1%  avg +0.88R  sum +12.4R  PF 3.06
+rendering 259 figures with 8 processes...
+saved report (95 KB) + 259 figures -> /home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/MNQ_ICT_SETUPS/MNQ_ICT_SETUPS_report.html

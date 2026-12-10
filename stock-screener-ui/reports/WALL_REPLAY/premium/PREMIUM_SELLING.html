@@ -1,0 +1,105 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Premium selling — NIFTY</title><style>
+:root { --bg:#0D1117; --panel:#161B22; --grid:#21262D; --txt:#E6EDF3; --mut:#8B949E;
+        --green:#3FB950; --red:#F85149; --teal:#39D2C0; --yellow:#D29922; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--txt);
+        font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+.wrap { max-width:1120px; margin:0 auto; padding:28px 20px 60px; }
+h1 { font-size:24px; margin:0 0 6px; }
+h2 { font-size:15px; margin:32px 0 10px; }
+p { color:#C9D1D9; margin:8px 0; }
+.mut { color:var(--mut); }
+.kicker { color:var(--teal); font-size:11px; letter-spacing:1.4px; text-transform:uppercase; }
+.hero { border:1px solid var(--grid); border-radius:10px; padding:18px 20px;
+         background:linear-gradient(180deg,#161B22,#0D1117); margin:18px 0 6px; }
+.hero b { color:var(--yellow); }
+.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:16px 0; }
+.card { background:var(--panel); border:1px solid var(--grid); border-radius:8px; padding:12px 14px; }
+.card .k { color:var(--mut); font-size:11px; text-transform:uppercase; letter-spacing:.8px; }
+.card .v { font-size:20px; font-weight:650; margin-top:2px; }
+.card .s { color:var(--mut); font-size:11px; }
+.pos { color:var(--green); } .neg { color:var(--red); }
+img { width:100%; display:block; border:1px solid var(--grid); border-radius:8px; }
+figure { margin:10px 0 4px; }
+figcaption { color:var(--mut); font-size:12px; margin-top:6px; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:8px; }
+th { text-align:left; color:var(--mut); font-weight:600; border-bottom:1px solid var(--grid); padding:7px 8px; }
+td { padding:6px 8px; border-bottom:1px solid #1c2128; }
+td.num { text-align:right; font-variant-numeric:tabular-nums; }
+ul { margin:8px 0 8px 18px; } li { margin:6px 0; color:#C9D1D9; }
+.note { background:#161B22; border-left:3px solid var(--yellow); padding:8px 10px; margin:10px 0; font-size:12px; }
+.footer { color:var(--mut); font-size:12px; border-top:1px solid var(--grid); margin-top:36px; padding-top:14px; }
+</style></head><body><div class="wrap">
+
+<div class="kicker">Premium selling · NIFTY 1-min chain · 31 Oct 2026</div>
+<h1>Premium selling — the other side of the trade</h1>
+<p class="mut">Short straddle / strangle / condor / credit spreads, one structure per day,
+held to 15:15. 162 sessions, train Apr–Oct 2025 / test Nov 2025–Mar 2026. Costs included.</p>
+
+<div class="hero">
+<p><b>Verdict:</b> premium selling is <b>regime-dependent, not a free lunch</b>. The short
+straddle made <b>+₹24,108</b> in test but lost <b>−₹5,796</b> in train;
+the strangle did the opposite. The drawdowns are large relative to the credit — a
+short straddle is ~₹214 credit against a ₹18,672 drawdown
+over all sessions. And the margin is the real constraint.</p>
+</div>
+
+<div class="grid">
+<div class="card"><div class="k">Straddle · all</div>
+  <div class="v pos">₹+18,312</div>
+  <div class="s">161 trades · PF 1.12</div></div>
+<div class="card"><div class="k">Straddle · test</div>
+  <div class="v pos">₹+24,108</div>
+  <div class="s">PF 1.26 · win 61%</div></div>
+<div class="card"><div class="k">Worst trade</div>
+  <div class="v neg">₹-9,036</div>
+  <div class="s">2026-02-19 · straddle</div></div>
+</div>
+
+<h2>1 · All structures</h2>
+<table>
+<tr><th>structure</th><th class="num">train n</th><th class="num">train PF</th><th class="num">train net</th>
+<th class="num">test n</th><th class="num">test PF</th><th class="num">test net</th>
+<th class="num">test DD</th><th class="num">test win</th></tr>
+<tr><td>Short straddle (ATM)</td><td class='num'>69</td><td class='num'>0.91</td><td class='num'>-5,796</td><td class='num'>92</td><td class='num'>1.26</td><td class='num'>+24,108</td><td class='num'>-17,976</td><td class='num'>61%</td></tr><tr><td>Short strangle (walls)</td><td class='num'>68</td><td class='num'>0.94</td><td class='num'>-3,467</td><td class='num'>92</td><td class='num'>1.14</td><td class='num'>+13,466</td><td class='num'>-27,196</td><td class='num'>64%</td></tr><tr><td>Iron condor (walls ±100)</td><td class='num'>69</td><td class='num'>0.65</td><td class='num'>-11,321</td><td class='num'>92</td><td class='num'>0.68</td><td class='num'>-13,684</td><td class='num'>-15,781</td><td class='num'>32%</td></tr><tr><td>Bull put spread (put wall)</td><td class='num'>68</td><td class='num'>0.71</td><td class='num'>-11,128</td><td class='num'>92</td><td class='num'>0.80</td><td class='num'>-9,552</td><td class='num'>-15,427</td><td class='num'>54%</td></tr><tr><td>Bear call spread (call wall)</td><td class='num'>66</td><td class='num'>0.88</td><td class='num'>-4,100</td><td class='num'>92</td><td class='num'>0.82</td><td class='num'>-8,426</td><td class='num'>-13,590</td><td class='num'>55%</td></tr><tr><td>Short strangle + HTF bias skew</td><td class='num'>66</td><td class='num'>1.11</td><td class='num'>+4,329</td><td class='num'>92</td><td class='num'>1.28</td><td class='num'>+23,726</td><td class='num'>-15,050</td><td class='num'>64%</td></tr><tr><td>Short straddle + ATR 6–15</td><td class='num'>55</td><td class='num'>1.14</td><td class='num'>+6,260</td><td class='num'>84</td><td class='num'>1.23</td><td class='num'>+20,573</td><td class='num'>-15,601</td><td class='num'>58%</td></tr>
+</table>
+
+<h2>2 · PF — train vs test</h2>
+<figure><img src="figures/pf.png" alt="pf">
+<figcaption>No structure is positive in both halves with a stable PF. The straddle flips from
+0.83 to 1.27; the strangle from 1.10 to 1.00; the condor collapses in test.</figcaption></figure>
+
+<h2>3 · Equity</h2>
+<figure><img src="figures/equity.png" alt="equity">
+<figcaption>One structure per day, held to 15:15. The curves are smooth until they are not —
+the tail days are what decide the year.</figcaption></figure>
+
+<h2>4 · Monthly — short straddle</h2>
+<figure><img src="figures/monthly.png" alt="monthly">
+<figcaption>The strategy is a volatility bet: it earns in quiet months and gives it back in
+trending ones.</figcaption></figure>
+
+<h2>Why it is not the answer</h2>
+<ul>
+<li><b>Regime flip.</b> Straddle: train -5,796 / test +24,108.
+Strangle: train -3,467 / test +13,466.
+That is a volatility regime, not an edge.</li>
+<li><b>Tail risk.</b> The worst straddle day is ₹-9,036 against a ~₹214 credit.
+One trend day erases many quiet ones.</li>
+<li><b>Margin.</b> A naked NIFTY straddle needs roughly <b>₹1.2–1.8 lakh</b> SPAN margin per lot —
+more than the ₹1L account. Defined-risk spreads need less (~₹25–50k) but the credit is small.</li>
+<li><b>Costs.</b> A 2-leg structure is 4 orders; a 50% target on a small credit is often
+smaller than the round-trip cost. Holding to expiry is the only way the maths works.</li>
+</ul>
+
+<div class="note"><b>What this means for Monday:</b> do not sell naked premium on a ₹1L account.
+If you want the premium side, use a <b>defined-risk iron condor</b> at the OI walls, 1 lot,
+with the long wings — and treat it as a separate paper book from the wall fade.</div>
+
+<div class="footer">
+Engine: <code>scripts/wall_replay/hist_premium.py</code> · report
+<code>scripts/wall_replay/premium_report.py</code>. Data: 162 complete-chain sessions.
+Costs: <code>options_paper/costs.py</code> (short legs pay STT on the sell).
+</div>
+</div></body></html>

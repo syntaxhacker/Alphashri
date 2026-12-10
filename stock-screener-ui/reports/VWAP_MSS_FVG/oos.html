@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VWAP MSS FVG — unseen-date OOS check</title>
+<style>
+body{background:#000;color:#e8edf4;font:14px/1.5 system-ui,sans-serif;margin:0;padding:24px;max-width:1080px}
+h1,h2{color:#fff} h2{margin-top:32px;border-bottom:1px solid #2c313b;padding-bottom:6px}
+table{border-collapse:collapse;width:100%} th,td{border:1px solid #2c313b;padding:6px 8px;text-align:left}
+th{background:#13161c} .num{text-align:right}
+.verdict{font-size:20px;font-weight:700;padding:12px;background:#13161c;border-left:4px solid #f0b429}
+.warn{background:#1f242d;border-left:4px solid #d29922;padding:12px}
+code{color:#8ab4f8}
+</style></head><body>
+<h1>Strict v2 filter — genuinely unseen-date OOS check</h1>
+<p class="warn"><strong>TRUE out-of-sample date range: the cached sessions start after the study parquet end (2026-09-15 03:59 UTC) and were not used in training — not in v1 training, v1 holdout, v2 threshold freezing or v2 holdout. No outcome was inspected before applying the frozen filter.</strong></p>
+<p><strong>No network fetch.</strong> No network fetch: Dukascopy was never contacted. Each session is read only from its already-cached JSON file; a missing cache is a hard error, never a fetch (Dukascopy returns HTTP 429 / zero ticks in this environment).</p>
+<p class="warn"><strong>Data availability:</strong> All 11 cached OOS JSON files contain zero ticks. These cache files were created by failed Dukascopy fetches (HTTP 429 / no ticks). No 1m bars can be built, so zero trades can be emitted; the frozen hypothesis cannot be tested on this date range. No network fetch was attempted to repair them.</p>
+
+<h2>Provenance — cached Dukascopy session JSONs after the study parquet</h2>
+<p>Study parquet: <code>experiments/data/duka_cache/usatechidxusd_1m.parquet</code>, last bar
+2026-09-15 03:59:00+00:00 (cutoff date <code>2026-09-15</code>).
+Only the 11 cached session days strictly after that cutoff are read:
+2026-09-16 → 2026-09-30.
+Cached days at or before the cutoff were never read by this module.</p>
+<table>
+<tr><th>Cached day</th><th>Ticks</th><th>File mtime (UTC)</th><th>Used</th></tr>
+<tr><td>2026-09-16</td><td class=num>0</td><td>2026-09-03T12:13:41.452020+00:00</td><td>no</td></tr>
+<tr><td>2026-09-17</td><td class=num>0</td><td>2026-09-03T12:13:41.546771+00:00</td><td>no</td></tr>
+<tr><td>2026-09-18</td><td class=num>0</td><td>2026-09-03T12:13:41.648660+00:00</td><td>no</td></tr>
+<tr><td>2026-09-21</td><td class=num>0</td><td>2026-09-03T12:13:41.741323+00:00</td><td>no</td></tr>
+<tr><td>2026-09-22</td><td class=num>0</td><td>2026-09-03T12:13:41.845269+00:00</td><td>no</td></tr>
+<tr><td>2026-09-23</td><td class=num>0</td><td>2026-09-03T12:13:41.945642+00:00</td><td>no</td></tr>
+<tr><td>2026-09-24</td><td class=num>0</td><td>2026-09-03T12:13:42.041316+00:00</td><td>no</td></tr>
+<tr><td>2026-09-25</td><td class=num>0</td><td>2026-09-03T12:13:42.143809+00:00</td><td>no</td></tr>
+<tr><td>2026-09-28</td><td class=num>0</td><td>2026-09-03T12:13:42.230475+00:00</td><td>no</td></tr>
+<tr><td>2026-09-29</td><td class=num>0</td><td>2026-09-03T12:13:42.316852+00:00</td><td>no</td></tr>
+<tr><td>2026-09-30</td><td class=num>0</td><td>2026-09-03T12:13:42.414462+00:00</td><td>no</td></tr>
+</table>
+<p>Bars built: <strong>0</strong> across <strong>0</strong>
+usable sessions from 0 cached ticks. Column contract:
+<code>o, h, l, c, vol, ticks, spread_pts</code>, UTC minute index. Builder:
+scripts/research/double_vwap/build_bars.py:one_file — exact builder of the study parquet (mid-quote OHLC, vol, ticks, mean spread_pts, UTC minute index). smc_tick_eval.build_1m_bars is bid-only and lacks vol/ticks/spread_pts, so it cannot reproduce the parquet contract.</p>
+<p>passed — no OOS session date appears in the study parquet. Date overlap with the study parquet is asserted in code.</p>
+
+<h2>Frozen thresholds (read unchanged from <code>reports/VWAP_MSS_FVG/v2.json</code>)</h2>
+<table>
+<tr><th>Parameter</th><th>Frozen value</th></tr>
+<tr><td>cell</td><td><code>sl5_htf15_strict_edge_vwapon</code></td></tr>
+<tr><td>side</td><td>short only (side == -1)</td></tr>
+<tr><td>fvg_atr_min (FVG height / ATR14 at zone bar)</td>
+<td class=num>0.6009911963204518</td></tr>
+<tr><td>cost_risk_max (fill-bar spread_pts / risk_points)</td>
+<td class=num>0.10009547066807306</td></tr>
+<tr><td>VWAP condition</td><td>close &lt; VWAP at the fill bar (dist_atr &lt; 0)</td></tr>
+<tr><td>frozen before holdout</td><td>True</td></tr>
+</table>
+<p>No threshold was re-derived, tuned or updated on OOS data. Predicates, context
+fields, statistics and verdict come from <code>v2.py</code> unchanged.</p>
+
+<h2>Unfiltered vs filtered on the unseen dates</h2>
+<table>
+<tr><th></th><th>n</th><th>wins</th><th>WR %</th><th>Wilson 95% WR</th>
+<th>mean R</th><th>boot 95% mean R</th><th>total R</th></tr>
+<tr><td>unfiltered</td><td class=num>0</td><td class=num>0</td>
+<td class=num>n/a</td><td class=num>—</td>
+<td class=num>n/a</td><td class=num>—</td>
+<td class=num>n/a</td></tr>
+<tr><td><strong>filtered</strong></td><td class=num>0</td><td class=num>0</td>
+<td class=num>n/a</td>
+<td class=num>[n/a, n/a]</td>
+<td class=num>n/a</td>
+<td class=num>[n/a, n/a]</td>
+<td class=num>n/a</td></tr>
+</table>
+<p>Removed by the frozen filter: <strong>0</strong> of 0.
+Wilson 95% WR interval; 5000 seeded bootstrap resamples and
+10000 seeded permutation draws (seed 20261129).
+Permutation p (one-sided, same-size random subset of the unfiltered OOS trades):
+<strong>n/a</strong>.</p>
+
+<h2>Verdict (pre-registered rule, unchanged)</h2>
+<p>PROMISING only if holdout n &gt;= 30 AND bootstrap 95% mean-R CI lower &gt; 0 AND permutation p &lt; 0.05; otherwise NOT PROMISING; with n &lt; 30: INSUFFICIENT DATA — hypothesis not tested</p>
+<p class="verdict">INSUFFICIENT DATA — hypothesis not tested</p>
+<p>Holdout n=0 &lt; 30 pre-registered minimum. The hypothesis was not tested; no claim is made regardless of the observed mean R, CI or p-value.</p>
+</body></html>

@@ -1,0 +1,1521 @@
+{
+  "artifact": "VWAP/MSS/FVG study \u2014 per-trade gallery (research only)",
+  "verdict": "NO VALIDATED EDGE",
+  "classification_from_source": "NO EDGE",
+  "verdict_text": "Answer: no usable edge in this specification. no cell had positive train and holdout expectancy with a 95% CI above zero at n>=30; 48 cells were tested. The best-by-train cell sl5_htf15_strict_edge_vwapon scored -0.0816R on train but +0.1166R on holdout (n=20, win 60.0%, 95% CI [-0.2918, +0.5219]R, binomial p=0.5034). After the round-turn spread cost the expectancy does not clear zero with confidence, so the probability/edge question is answered in the negative for this data and rule set. The seeded random-entry 1:1 baseline keeps the same entry times and sides, uses a risk unit matched to the best cell's median trade risk (11.837 pts; median cost/risk 0.0784), and has n=20: expectancy -0.3785R, win 35.0%. The strategy holdout is above that risk-matched baseline. The unmatched-risk baseline is not reported as a comparator. 48/48 cells had negative train expectancy. ",
+  "baseline_caveat": "The source verdict's 'above that risk-matched baseline' line is descriptive only (see reports/VWAP_MSS_FVG/AUDIT.md finding F2); it is not a validation and is not repeated on the gallery page.",
+  "best_cell": "sl5_htf15_strict_edge_vwapon",
+  "trade_count": 80,
+  "segments": {
+    "train": {
+      "n": 60,
+      "win_rate": 51.667,
+      "mean_R": -0.08157,
+      "total_R": -4.894
+    },
+    "holdout": {
+      "n": 20,
+      "win_rate": 60.0,
+      "mean_R": 0.11661,
+      "total_R": 2.3323
+    }
+  },
+  "all": {
+    "n": 80,
+    "win_rate": 53.75,
+    "mean_R": -0.03202,
+    "total_R": -2.5617
+  },
+  "biggest_win_R": 0.97747,
+  "biggest_loss_R": -1.31448,
+  "source_summary_numbers": {
+    "train": {
+      "n": 60,
+      "expectancy_R": -0.08157,
+      "mean_R": -0.08157,
+      "win_rate": 51.667,
+      "profit_factor": 0.851,
+      "max_drawdown_R": 10.86186,
+      "total_R": -4.894,
+      "binomial_p": 0.897422,
+      "ci_exp": [
+        -0.35444735717354453,
+        0.1895285287192621
+      ],
+      "ci_win": [
+        0.38333333333333336,
+        0.65
+      ]
+    },
+    "holdout": {
+      "n": 20,
+      "expectancy_R": 0.11661,
+      "mean_R": 0.11661,
+      "win_rate": 60.0,
+      "profit_factor": 1.269,
+      "max_drawdown_R": 2.38803,
+      "total_R": 2.3323,
+      "binomial_p": 0.503445,
+      "ci_exp": [
+        -0.29180485130664924,
+        0.5218649939404343
+      ],
+      "ci_win": [
+        0.4,
+        0.8
+      ]
+    }
+  },
+  "figures": [
+    {
+      "id": "trade_001_2025-07-09_LONG",
+      "row": 0,
+      "date": "2025-07-09",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.1704461816952532,
+      "exit": "stop",
+      "path": "figures/trade_001_2025-07-09_LONG.png",
+      "sha256": "c87f25a92c7b00d459fbcb7c573f086fcc788e4b49eb3f99af5787bc9d7e19c4",
+      "bytes": 54592,
+      "zone_top": 22785.262,
+      "zone_bottom": 22776.8835,
+      "window": [
+        "09:56",
+        "11:16"
+      ]
+    },
+    {
+      "id": "trade_002_2025-07-10_SHORT",
+      "row": 1,
+      "date": "2025-07-10",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9039732062546796,
+      "exit": "target",
+      "path": "figures/trade_002_2025-07-10_SHORT.png",
+      "sha256": "46af87ba58f7cc26ef43b677499f1ccc4ec86a95b05a708e9f0ab4c8598354d7",
+      "bytes": 57249,
+      "zone_top": 22772.1835,
+      "zone_bottom": 22757.4775,
+      "window": [
+        "09:42",
+        "11:05"
+      ]
+    },
+    {
+      "id": "trade_003_2025-07-14_LONG",
+      "row": 2,
+      "date": "2025-07-14",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.7277913219813238,
+      "exit": "target",
+      "path": "figures/trade_003_2025-07-14_LONG.png",
+      "sha256": "4fa6f88d3ee99cdb7fb83683d6256df8545c05afd6f7011064d6a1d2557a18a8",
+      "bytes": 46550,
+      "zone_top": 22835.9675,
+      "zone_bottom": 22830.733,
+      "window": [
+        "11:35",
+        "12:58"
+      ]
+    },
+    {
+      "id": "trade_004_2025-07-15_SHORT",
+      "row": 3,
+      "date": "2025-07-15",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.1854658690460134,
+      "exit": "stop",
+      "path": "figures/trade_004_2025-07-15_SHORT.png",
+      "sha256": "c261928545a2aab69ec28923afd4a5bc57fb48133c19fb08d7cf615eddee9f7b",
+      "bytes": 50181,
+      "zone_top": 22965.728000000003,
+      "zone_bottom": 22958.0,
+      "window": [
+        "10:36",
+        "11:58"
+      ]
+    },
+    {
+      "id": "trade_005_2026-03-03_LONG",
+      "row": 4,
+      "date": "2026-03-03",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.1565560899600176,
+      "exit": "stop",
+      "path": "figures/trade_005_2026-03-03_LONG.png",
+      "sha256": "3faee7aed8a0362b176a40b391c3efea0e7873bfd658d8a1a2fd716d320ec279",
+      "bytes": 47744,
+      "zone_top": 24663.8665,
+      "zone_bottom": 24656.7125,
+      "window": [
+        "11:50",
+        "13:10"
+      ]
+    },
+    {
+      "id": "trade_006_2026-03-05_SHORT",
+      "row": 5,
+      "date": "2026-03-05",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9678570720595948,
+      "exit": "target",
+      "path": "figures/trade_006_2026-03-05_SHORT.png",
+      "sha256": "f511458c34354de966997604a016f3cc0ad8de7beee056660a0b59f837cc75bd",
+      "bytes": 54115,
+      "zone_top": 24890.21,
+      "zone_bottom": 24855.2235,
+      "window": [
+        "11:53",
+        "13:17"
+      ]
+    },
+    {
+      "id": "trade_007_2026-03-09_LONG",
+      "row": 6,
+      "date": "2026-03-09",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.8421674306132395,
+      "exit": "target",
+      "path": "figures/trade_007_2026-03-09_LONG.png",
+      "sha256": "2d91819cd2c43a05bf0f1cf9e82c8f0bf4af6bc3a45a9a13a78f21da2d4db5d9",
+      "bytes": 53929,
+      "zone_top": 24515.6875,
+      "zone_bottom": 24508.421000000002,
+      "window": [
+        "10:16",
+        "11:37"
+      ]
+    },
+    {
+      "id": "trade_008_2026-03-10_SHORT",
+      "row": 7,
+      "date": "2026-03-10",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9131961513437564,
+      "exit": "target",
+      "path": "figures/trade_008_2026-03-10_SHORT.png",
+      "sha256": "9e68713d78fa7e6c99c10675c81c8bb0d0aa6f1410be20a5c2998070410ffe03",
+      "bytes": 50374,
+      "zone_top": 25030.686999999998,
+      "zone_bottom": 25017.8235,
+      "window": [
+        "14:43",
+        "15:59"
+      ]
+    },
+    {
+      "id": "trade_009_2026-03-13_SHORT",
+      "row": 8,
+      "date": "2026-03-13",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.0705829371764537,
+      "exit": "stop",
+      "path": "figures/trade_009_2026-03-13_SHORT.png",
+      "sha256": "b38ab6a051c1e47b8052d4677c22b0e6bc387f60dc19211800b0bb6dc4d18aa1",
+      "bytes": 52514,
+      "zone_top": 24566.646500000003,
+      "zone_bottom": 24550.706,
+      "window": [
+        "10:08",
+        "11:30"
+      ]
+    },
+    {
+      "id": "trade_010_2026-03-25_SHORT",
+      "row": 9,
+      "date": "2026-03-25",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.6761258714905422,
+      "exit": "target",
+      "path": "figures/trade_010_2026-03-25_SHORT.png",
+      "sha256": "f63163b1fdd128fdfae89023ae12c8375d84a3478a72d9851b8592ba9b82bcf3",
+      "bytes": 50196,
+      "zone_top": 24256.0325,
+      "zone_bottom": 24251.61,
+      "window": [
+        "13:01",
+        "14:22"
+      ]
+    },
+    {
+      "id": "trade_011_2026-03-26_SHORT",
+      "row": 10,
+      "date": "2026-03-26",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.8094069804427219,
+      "exit": "target",
+      "path": "figures/trade_011_2026-03-26_SHORT.png",
+      "sha256": "73aa4d5a16971572721a78fdaf8f7cd2c04e3e2871082a376b019fff0adec1ce",
+      "bytes": 53292,
+      "zone_top": 23805.7515,
+      "zone_bottom": 23799.8845,
+      "window": [
+        "12:01",
+        "13:22"
+      ]
+    },
+    {
+      "id": "trade_012_2026-03-30_SHORT",
+      "row": 11,
+      "date": "2026-03-30",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.1433146965412502,
+      "exit": "stop",
+      "path": "figures/trade_012_2026-03-30_SHORT.png",
+      "sha256": "005cd74a7a07cd58d8f50336acffe768fdde3474e0ce6d16501620a6c304030e",
+      "bytes": 54839,
+      "zone_top": 23122.861,
+      "zone_bottom": 23115.052,
+      "window": [
+        "10:06",
+        "11:26"
+      ]
+    },
+    {
+      "id": "trade_013_2026-04-02_LONG",
+      "row": 12,
+      "date": "2026-04-02",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.9629254191341384,
+      "exit": "target",
+      "path": "figures/trade_013_2026-04-02_LONG.png",
+      "sha256": "351d105f3ff454f5fdd50842edcda58a07e55cdd5e4253a9df4a49ba61cce813",
+      "bytes": 52641,
+      "zone_top": 23743.236,
+      "zone_bottom": 23713.033000000003,
+      "window": [
+        "09:30",
+        "10:51"
+      ]
+    },
+    {
+      "id": "trade_014_2026-04-06_SHORT",
+      "row": 13,
+      "date": "2026-04-06",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.0241751775593853,
+      "exit": "stop",
+      "path": "figures/trade_014_2026-04-06_SHORT.png",
+      "sha256": "91dc573d8e6f00a8a8a757b7464e122fc30f8ddaef2b1ce874bad325a6b63bdf",
+      "bytes": 48455,
+      "zone_top": 24152.2555,
+      "zone_bottom": 24105.489,
+      "window": [
+        "09:30",
+        "10:22"
+      ]
+    },
+    {
+      "id": "trade_015_2026-04-06_SHORT",
+      "row": 14,
+      "date": "2026-04-06",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.7249915675732099,
+      "exit": "target",
+      "path": "figures/trade_015_2026-04-06_SHORT.png",
+      "sha256": "b2415f932695d137d157a24c177bdb6c3d0d98bf87d8e766dd267fee9960764a",
+      "bytes": 53051,
+      "zone_top": 24140.345500000003,
+      "zone_bottom": 24136.271,
+      "window": [
+        "12:59",
+        "14:20"
+      ]
+    },
+    {
+      "id": "trade_016_2026-04-08_SHORT",
+      "row": 15,
+      "date": "2026-04-08",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.0943391452976852,
+      "exit": "stop",
+      "path": "figures/trade_016_2026-04-08_SHORT.png",
+      "sha256": "22ec7d913f363f4df918c5cc348df0ad3a73edb4c7fe3ae47798e643d1d86ed8",
+      "bytes": 46377,
+      "zone_top": 24971.669,
+      "zone_bottom": 24959.822,
+      "window": [
+        "12:01",
+        "13:31"
+      ]
+    },
+    {
+      "id": "trade_017_2026-04-10_SHORT",
+      "row": 16,
+      "date": "2026-04-10",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.182467382159063,
+      "exit": "stop",
+      "path": "figures/trade_017_2026-04-10_SHORT.png",
+      "sha256": "d57b978440196c6b6f3ffb8a557a9cd1ec3b6d7723258c6332d020b176ac595b",
+      "bytes": 46368,
+      "zone_top": 25119.4035,
+      "zone_bottom": 25113.162,
+      "window": [
+        "11:42",
+        "13:02"
+      ]
+    },
+    {
+      "id": "trade_018_2026-04-15_LONG",
+      "row": 17,
+      "date": "2026-04-15",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.1711940607497586,
+      "exit": "stop",
+      "path": "figures/trade_018_2026-04-15_LONG.png",
+      "sha256": "a73c85de0fd65031d5216c003cadb6080108f93a8ccdef24d3d922c2910fb9e7",
+      "bytes": 57462,
+      "zone_top": 25926.8855,
+      "zone_bottom": 25920.34,
+      "window": [
+        "09:38",
+        "10:59"
+      ]
+    },
+    {
+      "id": "trade_019_2026-04-16_LONG",
+      "row": 18,
+      "date": "2026-04-16",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.2410433189684984,
+      "exit": "stop",
+      "path": "figures/trade_019_2026-04-16_LONG.png",
+      "sha256": "487f8c2cefca66260d56f9c3e59653e3d419ef5d5704fc0323d422649fb13ce2",
+      "bytes": 57553,
+      "zone_top": 26204.978,
+      "zone_bottom": 26200.38,
+      "window": [
+        "09:34",
+        "10:54"
+      ]
+    },
+    {
+      "id": "trade_020_2026-04-16_LONG",
+      "row": 19,
+      "date": "2026-04-16",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.140255181401569,
+      "exit": "stop",
+      "path": "figures/trade_020_2026-04-16_LONG.png",
+      "sha256": "b2953c1515e5e51caa038279d8b6fc846d94d8b1f2de436defe7bf11f0acdbc8",
+      "bytes": 49482,
+      "zone_top": 26326.9945,
+      "zone_bottom": 26319.065499999997,
+      "window": [
+        "11:02",
+        "12:22"
+      ]
+    },
+    {
+      "id": "trade_021_2026-04-20_SHORT",
+      "row": 20,
+      "date": "2026-04-20",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.8584672825916619,
+      "exit": "target",
+      "path": "figures/trade_021_2026-04-20_SHORT.png",
+      "sha256": "76e640a8036f74e5ec96d710620c0cc7a07ffdf0459a86316dbd1390a3f492cb",
+      "bytes": 51431,
+      "zone_top": 26520.208,
+      "zone_bottom": 26512.321,
+      "window": [
+        "11:07",
+        "12:29"
+      ]
+    },
+    {
+      "id": "trade_022_2026-04-23_SHORT",
+      "row": 21,
+      "date": "2026-04-23",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9765148342502324,
+      "exit": "target",
+      "path": "figures/trade_022_2026-04-23_SHORT.png",
+      "sha256": "e7c677584363af7549b5d74fb16e447fca77d4fdd33b72bcac4c48d0376f2c63",
+      "bytes": 49339,
+      "zone_top": 26768.928,
+      "zone_bottom": 26720.870000000003,
+      "window": [
+        "12:58",
+        "14:21"
+      ]
+    },
+    {
+      "id": "trade_023_2026-04-27_SHORT",
+      "row": 22,
+      "date": "2026-04-27",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.070975810545239,
+      "exit": "stop",
+      "path": "figures/trade_023_2026-04-27_SHORT.png",
+      "sha256": "1f8e25f93881a1df78b640d982fa91c14515b5cdaabd684363e6747101fe7449",
+      "bytes": 53035,
+      "zone_top": 27208.369,
+      "zone_bottom": 27192.5275,
+      "window": [
+        "09:30",
+        "10:33"
+      ]
+    },
+    {
+      "id": "trade_024_2026-04-29_LONG",
+      "row": 23,
+      "date": "2026-04-29",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.1606498527128442,
+      "exit": "stop",
+      "path": "figures/trade_024_2026-04-29_LONG.png",
+      "sha256": "d44c2f0f9f721dc8337b11218b7a4b35ba08829fa047be63898b3e91d74e18aa",
+      "bytes": 51874,
+      "zone_top": 27118.673000000003,
+      "zone_bottom": 27111.731,
+      "window": [
+        "10:38",
+        "11:59"
+      ]
+    },
+    {
+      "id": "trade_025_2026-04-30_SHORT",
+      "row": 24,
+      "date": "2026-04-30",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9556491034274136,
+      "exit": "target",
+      "path": "figures/trade_025_2026-04-30_SHORT.png",
+      "sha256": "deb4a27cebc75163216c438a025bbd1ed5e9ed7a188302a45d46fea630f5caed",
+      "bytes": 52195,
+      "zone_top": 27181.931,
+      "zone_bottom": 27156.6645,
+      "window": [
+        "09:30",
+        "10:46"
+      ]
+    },
+    {
+      "id": "trade_026_2026-05-04_LONG",
+      "row": 25,
+      "date": "2026-05-04",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.9389159015687956,
+      "exit": "target",
+      "path": "figures/trade_026_2026-05-04_LONG.png",
+      "sha256": "8acff090570628dbdf07a13731ed96800ca518b2b561eeea5a6a8a737c84fd8f",
+      "bytes": 55999,
+      "zone_top": 27770.789,
+      "zone_bottom": 27752.55,
+      "window": [
+        "09:35",
+        "11:00"
+      ]
+    },
+    {
+      "id": "trade_027_2026-05-04_SHORT",
+      "row": 26,
+      "date": "2026-05-04",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.096324185961594,
+      "exit": "stop",
+      "path": "figures/trade_027_2026-05-04_SHORT.png",
+      "sha256": "7f25b51b8bdcd95622eaffba269d6af63e451a0c843d42ecd47c403a5b36d92d",
+      "bytes": 49551,
+      "zone_top": 27609.3165,
+      "zone_bottom": 27597.778,
+      "window": [
+        "11:49",
+        "13:11"
+      ]
+    },
+    {
+      "id": "trade_028_2026-05-07_SHORT",
+      "row": 27,
+      "date": "2026-05-07",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9236330508434528,
+      "exit": "target",
+      "path": "figures/trade_028_2026-05-07_SHORT.png",
+      "sha256": "be3bf2b89fb3ea50b293d89fc39f39db3952afc364c480ea5dc1ed517cf29e46",
+      "bytes": 50014,
+      "zone_top": 28627.061,
+      "zone_bottom": 28612.4,
+      "window": [
+        "12:01",
+        "13:23"
+      ]
+    },
+    {
+      "id": "trade_029_2026-05-11_LONG",
+      "row": 28,
+      "date": "2026-05-11",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.1970069064515545,
+      "exit": "stop",
+      "path": "figures/trade_029_2026-05-11_LONG.png",
+      "sha256": "e9ff52723a22234f20fa1914d7690ca77ca2902423efcab4eef1c637d83e08c9",
+      "bytes": 53336,
+      "zone_top": 29287.157,
+      "zone_bottom": 29281.523500000003,
+      "window": [
+        "10:16",
+        "11:36"
+      ]
+    },
+    {
+      "id": "trade_030_2026-05-12_LONG",
+      "row": 29,
+      "date": "2026-05-12",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.129162715659641,
+      "exit": "stop",
+      "path": "figures/trade_030_2026-05-12_LONG.png",
+      "sha256": "80f59091550bae396d8e550e61b416eeb319130c7d85b153feefa5207178cd4d",
+      "bytes": 56871,
+      "zone_top": 29081.1025,
+      "zone_bottom": 29072.3855,
+      "window": [
+        "09:36",
+        "10:57"
+      ]
+    },
+    {
+      "id": "trade_031_2026-05-12_SHORT",
+      "row": 30,
+      "date": "2026-05-12",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9625297833123562,
+      "exit": "target",
+      "path": "figures/trade_031_2026-05-12_SHORT.png",
+      "sha256": "a13aaf28c37b061572f634fbc0591895a4c86355ec7b2f6f37c44dd303e50128",
+      "bytes": 57544,
+      "zone_top": 28975.902000000002,
+      "zone_bottom": 28946.022,
+      "window": [
+        "09:52",
+        "11:13"
+      ]
+    },
+    {
+      "id": "trade_032_2026-05-13_LONG",
+      "row": 31,
+      "date": "2026-05-13",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.1924031482183828,
+      "exit": "stop",
+      "path": "figures/trade_032_2026-05-13_LONG.png",
+      "sha256": "5b17003dec57dde8f512ebabac88fcccc5ea6ac265dfb8d248fcab0f93431b7e",
+      "bytes": 48266,
+      "zone_top": 29340.004500000003,
+      "zone_bottom": 29334.169,
+      "window": [
+        "12:19",
+        "13:39"
+      ]
+    },
+    {
+      "id": "trade_033_2026-05-14_LONG",
+      "row": 32,
+      "date": "2026-05-14",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.120591660126261,
+      "exit": "stop",
+      "path": "figures/trade_033_2026-05-14_LONG.png",
+      "sha256": "6062284bbed32a081d7aabeb54fc597a2ad1e6e4b5d01d94b20990bc161283a4",
+      "bytes": 52718,
+      "zone_top": 29496.652000000002,
+      "zone_bottom": 29487.369,
+      "window": [
+        "09:37",
+        "10:57"
+      ]
+    },
+    {
+      "id": "trade_034_2026-05-15_LONG",
+      "row": 33,
+      "date": "2026-05-15",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.103866755374552,
+      "exit": "stop",
+      "path": "figures/trade_034_2026-05-15_LONG.png",
+      "sha256": "413c253fc54442c1654627a2020ebdaede8e955c3ac2a233e6584c422a108e32",
+      "bytes": 51542,
+      "zone_top": 29230.809999999998,
+      "zone_bottom": 29219.9565,
+      "window": [
+        "09:56",
+        "11:16"
+      ]
+    },
+    {
+      "id": "trade_035_2026-05-18_SHORT",
+      "row": 34,
+      "date": "2026-05-18",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9394277276537972,
+      "exit": "target",
+      "path": "figures/trade_035_2026-05-18_SHORT.png",
+      "sha256": "119372b6eaede41b75ada1c18a73b11b390920198b8777f92b234c0debce6f0d",
+      "bytes": 48602,
+      "zone_top": 28943.8815,
+      "zone_bottom": 28925.4405,
+      "window": [
+        "11:08",
+        "12:30"
+      ]
+    },
+    {
+      "id": "trade_036_2026-05-19_LONG",
+      "row": 35,
+      "date": "2026-05-19",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.8710441027096651,
+      "exit": "target",
+      "path": "figures/trade_036_2026-05-19_LONG.png",
+      "sha256": "45dd978304001ed313eb0adfbaa8300f5f133e56fa2d0df63676fe5e66542504",
+      "bytes": 45436,
+      "zone_top": 28993.156,
+      "zone_bottom": 28984.3205,
+      "window": [
+        "12:37",
+        "13:58"
+      ]
+    },
+    {
+      "id": "trade_037_2026-05-21_LONG",
+      "row": 36,
+      "date": "2026-05-21",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.94720059366121,
+      "exit": "target",
+      "path": "figures/trade_037_2026-05-21_LONG.png",
+      "sha256": "060ccfe28ebc7a5f0c5e89ac1b2656d8d5d0bd36ea6de7405326c08dc86e27e7",
+      "bytes": 52213,
+      "zone_top": 29287.0435,
+      "zone_bottom": 29261.5585,
+      "window": [
+        "12:43",
+        "14:04"
+      ]
+    },
+    {
+      "id": "trade_038_2026-05-22_LONG",
+      "row": 37,
+      "date": "2026-05-22",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.314482837974654,
+      "exit": "stop",
+      "path": "figures/trade_038_2026-05-22_LONG.png",
+      "sha256": "9dad93cfa9651664a956f919050ddfd645dda9af7789d10fb81df5aa3e3fe726",
+      "bytes": 51641,
+      "zone_top": 29610.93,
+      "zone_bottom": 29607.3735,
+      "window": [
+        "13:19",
+        "14:39"
+      ]
+    },
+    {
+      "id": "trade_039_2026-05-25_SHORT",
+      "row": 38,
+      "date": "2026-05-25",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.1559312374368145,
+      "exit": "stop",
+      "path": "figures/trade_039_2026-05-25_SHORT.png",
+      "sha256": "5835540b4d7ada09bcc60b24d284278b213089ab5577a646ed8fed57e890c42a",
+      "bytes": 54866,
+      "zone_top": 29908.217,
+      "zone_bottom": 29900.896500000003,
+      "window": [
+        "10:31",
+        "11:51"
+      ]
+    },
+    {
+      "id": "trade_040_2026-05-27_SHORT",
+      "row": 39,
+      "date": "2026-05-27",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9542450055197712,
+      "exit": "target",
+      "path": "figures/trade_040_2026-05-27_SHORT.png",
+      "sha256": "3c884917a25917b45040e758fbeed5cf268741326c21a5019620ad35a701ef93",
+      "bytes": 51804,
+      "zone_top": 29954.6885,
+      "zone_bottom": 29930.23,
+      "window": [
+        "10:00",
+        "11:22"
+      ]
+    },
+    {
+      "id": "trade_041_2026-06-01_LONG",
+      "row": 40,
+      "date": "2026-06-01",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.158673913842761,
+      "exit": "stop",
+      "path": "figures/trade_041_2026-06-01_LONG.png",
+      "sha256": "3231ba97be694cc65645b38571eda4eac083c0a3d279be8080193320af72d047",
+      "bytes": 45570,
+      "zone_top": 30463.1215,
+      "zone_bottom": 30455.9945,
+      "window": [
+        "11:15",
+        "12:35"
+      ]
+    },
+    {
+      "id": "trade_042_2026-06-02_SHORT",
+      "row": 41,
+      "date": "2026-06-02",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9385410709917934,
+      "exit": "target",
+      "path": "figures/trade_042_2026-06-02_SHORT.png",
+      "sha256": "c167d6d4f8919c44296d7fc50721eaaed54b22f11589ffba14ce1364726c0293",
+      "bytes": 47195,
+      "zone_top": 30487.3565,
+      "zone_bottom": 30469.163,
+      "window": [
+        "09:30",
+        "10:13"
+      ]
+    },
+    {
+      "id": "trade_043_2026-06-02_LONG",
+      "row": 42,
+      "date": "2026-06-02",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.066676801649995,
+      "exit": "stop",
+      "path": "figures/trade_043_2026-06-02_LONG.png",
+      "sha256": "b91210dd13d53d41d7050fcc6c100830acfd562a3c42de6e3c9486723e0f1e5e",
+      "bytes": 51912,
+      "zone_top": 30587.1025,
+      "zone_bottom": 30570.261,
+      "window": [
+        "09:34",
+        "10:56"
+      ]
+    },
+    {
+      "id": "trade_044_2026-06-03_SHORT",
+      "row": 43,
+      "date": "2026-06-03",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.0524057241810112,
+      "exit": "stop",
+      "path": "figures/trade_044_2026-06-03_SHORT.png",
+      "sha256": "432976eb4398ef78bbccb3e476c34d8af4c6c62346f62ae3cbb9816bac6b504e",
+      "bytes": 52402,
+      "zone_top": 30558.163,
+      "zone_bottom": 30536.595500000003,
+      "window": [
+        "09:30",
+        "10:32"
+      ]
+    },
+    {
+      "id": "trade_045_2026-06-04_LONG",
+      "row": 44,
+      "date": "2026-06-04",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.8788636918712333,
+      "exit": "target",
+      "path": "figures/trade_045_2026-06-04_LONG.png",
+      "sha256": "3630b2f482e5733296d51c4bd549350cd71e15b32d6bdf62c15bbec111ea0932",
+      "bytes": 48082,
+      "zone_top": 30374.299,
+      "zone_bottom": 30365.0505,
+      "window": [
+        "11:30",
+        "12:51"
+      ]
+    },
+    {
+      "id": "trade_046_2026-06-09_SHORT",
+      "row": 45,
+      "date": "2026-06-09",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.966414344277823,
+      "exit": "target",
+      "path": "figures/trade_046_2026-06-09_SHORT.png",
+      "sha256": "578e60e05312d8f7d6b1573e3dbf76d3c9cdcf3a11294b921e0c4725af051beb",
+      "bytes": 58119,
+      "zone_top": 29405.131500000003,
+      "zone_bottom": 29370.822500000002,
+      "window": [
+        "09:39",
+        "11:00"
+      ]
+    },
+    {
+      "id": "trade_047_2026-06-10_LONG",
+      "row": 46,
+      "date": "2026-06-10",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.9774739361080222,
+      "exit": "target",
+      "path": "figures/trade_047_2026-06-10_LONG.png",
+      "sha256": "13d7cea79d670bc3cba4c1690b9c0ae5d2870dd5c861d7f77a6110b792f3f469",
+      "bytes": 55425,
+      "zone_top": 28871.9945,
+      "zone_bottom": 28802.239,
+      "window": [
+        "09:30",
+        "10:18"
+      ]
+    },
+    {
+      "id": "trade_048_2026-06-11_LONG",
+      "row": 47,
+      "date": "2026-06-11",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.049057303513688,
+      "exit": "stop",
+      "path": "figures/trade_048_2026-06-11_LONG.png",
+      "sha256": "e925e23dbf704302b774c96683ca3a34347f9f54f18e433574adc25de6b41d29",
+      "bytes": 45154,
+      "zone_top": 29178.6,
+      "zone_bottom": 29149.4335,
+      "window": [
+        "13:40",
+        "15:02"
+      ]
+    },
+    {
+      "id": "trade_049_2026-06-19_LONG",
+      "row": 48,
+      "date": "2026-06-19",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.7486642359541457,
+      "exit": "target",
+      "path": "figures/trade_049_2026-06-19_LONG.png",
+      "sha256": "a75e3a255524a2769a92c9b5a138beb28fd77c81f584c8a6bf577205d031f9ee",
+      "bytes": 50143,
+      "zone_top": 30374.694,
+      "zone_bottom": 30369.0125,
+      "window": [
+        "10:43",
+        "12:04"
+      ]
+    },
+    {
+      "id": "trade_050_2026-06-23_LONG",
+      "row": 49,
+      "date": "2026-06-23",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.937811712443844,
+      "exit": "target",
+      "path": "figures/trade_050_2026-06-23_LONG.png",
+      "sha256": "6976666eb7bb62f3b09355c0ae92359e2c2fb51b6b412c8432ed3b0e5899a12b",
+      "bytes": 53361,
+      "zone_top": 29661.284,
+      "zone_bottom": 29638.228,
+      "window": [
+        "09:30",
+        "10:44"
+      ]
+    },
+    {
+      "id": "trade_051_2026-06-23_SHORT",
+      "row": 50,
+      "date": "2026-06-23",
+      "segment": "train",
+      "side": "SHORT",
+      "R": -1.113128571739436,
+      "exit": "stop",
+      "path": "figures/trade_051_2026-06-23_SHORT.png",
+      "sha256": "a8d599ccb7800f448a0173e460ef65feae53a3488d8a88e2ce13555d1f46dd0d",
+      "bytes": 50068,
+      "zone_top": 29323.444,
+      "zone_bottom": 29312.934,
+      "window": [
+        "14:08",
+        "15:30"
+      ]
+    },
+    {
+      "id": "trade_052_2026-06-24_LONG",
+      "row": 51,
+      "date": "2026-06-24",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.078376501460313,
+      "exit": "stop",
+      "path": "figures/trade_052_2026-06-24_LONG.png",
+      "sha256": "091893e73f58c087e80dec960943e5d40d93d5c10b8fa0cc42786f8ee7944db2",
+      "bytes": 49400,
+      "zone_top": 29480.699999999997,
+      "zone_bottom": 29466.010000000002,
+      "window": [
+        "10:51",
+        "12:13"
+      ]
+    },
+    {
+      "id": "trade_053_2026-06-24_SHORT",
+      "row": 52,
+      "date": "2026-06-24",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.8882572951669423,
+      "exit": "target",
+      "path": "figures/trade_053_2026-06-24_SHORT.png",
+      "sha256": "5cfad562363b2cf70c8658a8a8b62c81dfc00c7ff6494dbcc9ab4f863840a535",
+      "bytes": 51662,
+      "zone_top": 29138.932999999997,
+      "zone_bottom": 29128.695,
+      "window": [
+        "13:05",
+        "14:26"
+      ]
+    },
+    {
+      "id": "trade_054_2026-06-25_SHORT",
+      "row": 53,
+      "date": "2026-06-25",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9693523331914152,
+      "exit": "target",
+      "path": "figures/trade_054_2026-06-25_SHORT.png",
+      "sha256": "28fd9d673869f53cf6b8fc3f19d63af2feb34928fed697037081c51384ea9845",
+      "bytes": 51133,
+      "zone_top": 29388.1725,
+      "zone_bottom": 29349.6355,
+      "window": [
+        "09:30",
+        "10:31"
+      ]
+    },
+    {
+      "id": "trade_055_2026-06-25_LONG",
+      "row": 54,
+      "date": "2026-06-25",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.1449229797309128,
+      "exit": "stop",
+      "path": "figures/trade_055_2026-06-25_LONG.png",
+      "sha256": "fbfd271445bf63c732d5dd2d4fb6cc50544a90076302bbcded8c9db1c62ad5ed",
+      "bytes": 49868,
+      "zone_top": 29481.492,
+      "zone_bottom": 29475.066,
+      "window": [
+        "14:05",
+        "15:25"
+      ]
+    },
+    {
+      "id": "trade_056_2026-06-26_LONG",
+      "row": 55,
+      "date": "2026-06-26",
+      "segment": "train",
+      "side": "LONG",
+      "R": -1.0254022380612378,
+      "exit": "stop",
+      "path": "figures/trade_056_2026-06-26_LONG.png",
+      "sha256": "38d0e79c68a072d932497d836a7ca14abc25962c75619aac411273afbbe3db03",
+      "bytes": 51678,
+      "zone_top": 29321.7215,
+      "zone_bottom": 29275.202,
+      "window": [
+        "09:42",
+        "11:10"
+      ]
+    },
+    {
+      "id": "trade_057_2026-06-29_SHORT",
+      "row": 56,
+      "date": "2026-06-29",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.9462336502081466,
+      "exit": "target",
+      "path": "figures/trade_057_2026-06-29_SHORT.png",
+      "sha256": "9e77466b4fd68723bd3b57464f0c5a5b2bd55b67c92446cd5e86386f7b0084eb",
+      "bytes": 53448,
+      "zone_top": 29273.0,
+      "zone_bottom": 29252.022,
+      "window": [
+        "09:30",
+        "10:47"
+      ]
+    },
+    {
+      "id": "trade_058_2026-06-29_LONG",
+      "row": 57,
+      "date": "2026-06-29",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.9503843713902552,
+      "exit": "target",
+      "path": "figures/trade_058_2026-06-29_LONG.png",
+      "sha256": "067d6466e620d766cd4f720d6fd24e058757a9aa7ef3860ac78d9bf3c3d699ca",
+      "bytes": 49129,
+      "zone_top": 29589.862,
+      "zone_bottom": 29569.074500000002,
+      "window": [
+        "11:37",
+        "13:03"
+      ]
+    },
+    {
+      "id": "trade_059_2026-07-02_SHORT",
+      "row": 58,
+      "date": "2026-07-02",
+      "segment": "train",
+      "side": "SHORT",
+      "R": 0.966496065847203,
+      "exit": "target",
+      "path": "figures/trade_059_2026-07-02_SHORT.png",
+      "sha256": "24cceb7c5b7875aba081f43f4e1e14f50d084e181db7eff4b601f2b828dcfd6d",
+      "bytes": 54675,
+      "zone_top": 29636.75,
+      "zone_bottom": 29598.71,
+      "window": [
+        "10:05",
+        "11:26"
+      ]
+    },
+    {
+      "id": "trade_060_2026-07-08_LONG",
+      "row": 59,
+      "date": "2026-07-08",
+      "segment": "train",
+      "side": "LONG",
+      "R": 0.8913499874774679,
+      "exit": "target",
+      "path": "figures/trade_060_2026-07-08_LONG.png",
+      "sha256": "8042e45feef25c602697b0dc77dd72a468b464d4bcf940565880e9f8819afad6",
+      "bytes": 43409,
+      "zone_top": 29157.801,
+      "zone_bottom": 29144.1175,
+      "window": [
+        "14:01",
+        "15:23"
+      ]
+    },
+    {
+      "id": "trade_061_2026-07-15_SHORT",
+      "row": 60,
+      "date": "2026-07-15",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": 0.8778295482340271,
+      "exit": "target",
+      "path": "figures/trade_061_2026-07-15_SHORT.png",
+      "sha256": "fe5fd5359dd5fcf74c33015b6d425d996ed4f07d09ecce1bd2c4745d8e585b8e",
+      "bytes": 53132,
+      "zone_top": 29631.034,
+      "zone_bottom": 29623.444499999998,
+      "window": [
+        "09:37",
+        "10:58"
+      ]
+    },
+    {
+      "id": "trade_062_2026-07-17_LONG",
+      "row": 61,
+      "date": "2026-07-17",
+      "segment": "holdout",
+      "side": "LONG",
+      "R": 0.9616177506143908,
+      "exit": "target",
+      "path": "figures/trade_062_2026-07-17_LONG.png",
+      "sha256": "2fba7ff8b11035071a8496263b991cfed4fc5884d61fc6829d481200f82b4844",
+      "bytes": 54973,
+      "zone_top": 28662.3955,
+      "zone_bottom": 28638.2165,
+      "window": [
+        "09:57",
+        "11:18"
+      ]
+    },
+    {
+      "id": "trade_063_2026-07-20_SHORT",
+      "row": 62,
+      "date": "2026-07-20",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": -1.0685548445460102,
+      "exit": "stop",
+      "path": "figures/trade_063_2026-07-20_SHORT.png",
+      "sha256": "81d801b9f5d8fe1c7293961d0f2e9d12bc2ec28aa5ba1fa9bab378dad56754b9",
+      "bytes": 55325,
+      "zone_top": 28711.877500000002,
+      "zone_bottom": 28698.244,
+      "window": [
+        "14:19",
+        "15:40"
+      ]
+    },
+    {
+      "id": "trade_064_2026-07-22_LONG",
+      "row": 63,
+      "date": "2026-07-22",
+      "segment": "holdout",
+      "side": "LONG",
+      "R": 0.9210049494371568,
+      "exit": "target",
+      "path": "figures/trade_064_2026-07-22_LONG.png",
+      "sha256": "c87259114a2ec2d4c0db375d0377f293024c8ab0c62f7c637379a3fef96d4de8",
+      "bytes": 60412,
+      "zone_top": 29055.366,
+      "zone_bottom": 29043.538999999997,
+      "window": [
+        "09:30",
+        "10:50"
+      ]
+    },
+    {
+      "id": "trade_065_2026-07-24_SHORT",
+      "row": 64,
+      "date": "2026-07-24",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": -1.0350998979067445,
+      "exit": "stop",
+      "path": "figures/trade_065_2026-07-24_SHORT.png",
+      "sha256": "fa85b65131ce2263d7bbabac897f98d42918c6fb59cc0f1ff6bd3fef268ea51e",
+      "bytes": 55824,
+      "zone_top": 28258.011,
+      "zone_bottom": 28231.550000000003,
+      "window": [
+        "09:42",
+        "11:03"
+      ]
+    },
+    {
+      "id": "trade_066_2026-07-28_LONG",
+      "row": 65,
+      "date": "2026-07-28",
+      "segment": "holdout",
+      "side": "LONG",
+      "R": -1.0476336482783652,
+      "exit": "stop",
+      "path": "figures/trade_066_2026-07-28_LONG.png",
+      "sha256": "23381fe9b1bdb172ee0ad0411b1d31d745f5c5c4fd6d7e3fe513e0d5f8df4555",
+      "bytes": 47290,
+      "zone_top": 27877.2935,
+      "zone_bottom": 27857.75,
+      "window": [
+        "11:41",
+        "13:03"
+      ]
+    },
+    {
+      "id": "trade_067_2026-07-29_SHORT",
+      "row": 66,
+      "date": "2026-07-29",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": 0.9700355325200706,
+      "exit": "target",
+      "path": "figures/trade_067_2026-07-29_SHORT.png",
+      "sha256": "e19f1e455547c808620ea6be017a8c6264db41590afd73a067b49a61140fab8c",
+      "bytes": 53797,
+      "zone_top": 27644.288,
+      "zone_bottom": 27613.245000000003,
+      "window": [
+        "09:30",
+        "10:49"
+      ]
+    },
+    {
+      "id": "trade_068_2026-08-05_SHORT",
+      "row": 67,
+      "date": "2026-08-05",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": -1.1277794862880175,
+      "exit": "stop",
+      "path": "figures/trade_068_2026-08-05_SHORT.png",
+      "sha256": "b5b5d867a8e9056ea27189fa6d6f89b51b46503f607907bb86e9841f3a00767d",
+      "bytes": 49774,
+      "zone_top": 29664.95,
+      "zone_bottom": 29657.627999999997,
+      "window": [
+        "11:13",
+        "12:33"
+      ]
+    },
+    {
+      "id": "trade_069_2026-08-06_LONG",
+      "row": 68,
+      "date": "2026-08-06",
+      "segment": "holdout",
+      "side": "LONG",
+      "R": 0.9345812090434864,
+      "exit": "target",
+      "path": "figures/trade_069_2026-08-06_LONG.png",
+      "sha256": "661762f7c2e1fd7a1d70fe4385b3f3b184696d0203d64ba1fc6b5e1f525ea260",
+      "bytes": 56307,
+      "zone_top": 29483.8665,
+      "zone_bottom": 29469.739500000003,
+      "window": [
+        "10:23",
+        "11:44"
+      ]
+    },
+    {
+      "id": "trade_070_2026-08-11_SHORT",
+      "row": 69,
+      "date": "2026-08-11",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": 0.8427506556795649,
+      "exit": "target",
+      "path": "figures/trade_070_2026-08-11_SHORT.png",
+      "sha256": "84b5021745f6f6da2ea87155a9462d62d185589e8fa97602e45f00d1cfc2c004",
+      "bytes": 57059,
+      "zone_top": 29617.315499999997,
+      "zone_bottom": 29611.472,
+      "window": [
+        "10:45",
+        "12:07"
+      ]
+    },
+    {
+      "id": "trade_071_2026-08-14_SHORT",
+      "row": 70,
+      "date": "2026-08-14",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": 0.9395940463554088,
+      "exit": "target",
+      "path": "figures/trade_071_2026-08-14_SHORT.png",
+      "sha256": "edb40cbd2810c03caae6029aad12f6de9171e174141b92721db7362c95546b3a",
+      "bytes": 48813,
+      "zone_top": 30004.95,
+      "zone_bottom": 29989.627500000002,
+      "window": [
+        "11:21",
+        "12:43"
+      ]
+    },
+    {
+      "id": "trade_072_2026-08-24_SHORT",
+      "row": 71,
+      "date": "2026-08-24",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": 0.9380245882118784,
+      "exit": "target",
+      "path": "figures/trade_072_2026-08-24_SHORT.png",
+      "sha256": "520b4cc8305a6c66dec20a2e26c18f7a42c1bbffbc78a7ab42c20055fc6a2e33",
+      "bytes": 55848,
+      "zone_top": 28925.139000000003,
+      "zone_bottom": 28910.072,
+      "window": [
+        "09:30",
+        "10:48"
+      ]
+    },
+    {
+      "id": "trade_073_2026-08-25_SHORT",
+      "row": 72,
+      "date": "2026-08-25",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": -1.0811886131870612,
+      "exit": "stop",
+      "path": "figures/trade_073_2026-08-25_SHORT.png",
+      "sha256": "65fee6845be0b8b73eb777d55bfc7e5ff7a7c7fcb125dd31103767f7bf2df893",
+      "bytes": 53380,
+      "zone_top": 29261.0605,
+      "zone_bottom": 29249.599000000002,
+      "window": [
+        "09:30",
+        "10:20"
+      ]
+    },
+    {
+      "id": "trade_074_2026-08-26_SHORT",
+      "row": 73,
+      "date": "2026-08-26",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": 0.9363678963651642,
+      "exit": "target",
+      "path": "figures/trade_074_2026-08-26_SHORT.png",
+      "sha256": "974dbe160a0af33561b9b16187e4f92ac2f10551f158c3206d859a7d2b3627ee",
+      "bytes": 57593,
+      "zone_top": 29166.612,
+      "zone_bottom": 29152.067000000003,
+      "window": [
+        "09:43",
+        "11:04"
+      ]
+    },
+    {
+      "id": "trade_075_2026-08-28_LONG",
+      "row": 74,
+      "date": "2026-08-28",
+      "segment": "holdout",
+      "side": "LONG",
+      "R": -1.16334227895845,
+      "exit": "stop",
+      "path": "figures/trade_075_2026-08-28_LONG.png",
+      "sha256": "4563dbf7b58b4799ff6f89a2051251d052fbe9805cfc103b4ee870337583a203",
+      "bytes": 50607,
+      "zone_top": 29730.139,
+      "zone_bottom": 29724.462,
+      "window": [
+        "10:22",
+        "11:42"
+      ]
+    },
+    {
+      "id": "trade_076_2026-08-28_SHORT",
+      "row": 75,
+      "date": "2026-08-28",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": 0.8865983459038524,
+      "exit": "target",
+      "path": "figures/trade_076_2026-08-28_SHORT.png",
+      "sha256": "388f0d865f85008ddc03dd7c7f221967e44c4007ee2cda3c4bf4ec117b74024e",
+      "bytes": 48517,
+      "zone_top": 29454.967,
+      "zone_bottom": 29446.6895,
+      "window": [
+        "12:53",
+        "14:14"
+      ]
+    },
+    {
+      "id": "trade_077_2026-09-01_LONG",
+      "row": 76,
+      "date": "2026-09-01",
+      "segment": "holdout",
+      "side": "LONG",
+      "R": 0.8774246682692572,
+      "exit": "target",
+      "path": "figures/trade_077_2026-09-01_LONG.png",
+      "sha256": "fa9f73ca00b72e124913f98f40ac1666a8f739a5b986efd0f4a2e169e1bad0e5",
+      "bytes": 55524,
+      "zone_top": 29255.0055,
+      "zone_bottom": 29247.378,
+      "window": [
+        "11:08",
+        "12:29"
+      ]
+    },
+    {
+      "id": "trade_078_2026-09-04_SHORT",
+      "row": 77,
+      "date": "2026-09-04",
+      "segment": "holdout",
+      "side": "SHORT",
+      "R": -1.1069299156242711,
+      "exit": "stop",
+      "path": "figures/trade_078_2026-09-04_SHORT.png",
+      "sha256": "8fe1819cf1290387d00e419bcd2c01006a43bb2b7fafdda8375888b16042fea2",
+      "bytes": 50362,
+      "zone_top": 29454.345,
+      "zone_bottom": 29445.6725,
+      "window": [
+        "13:28",
+        "14:50"
+      ]
+    },
+    {
+      "id": "trade_079_2026-09-09_LONG",
+      "row": 78,
+      "date": "2026-09-09",
+      "segment": "holdout",
+      "side": "LONG",
+      "R": 0.9194763063376108,
+      "exit": "target",
+      "path": "figures/trade_079_2026-09-09_LONG.png",
+      "sha256": "5635fb6d1bf4f4a785845d3b4c208db7b3c78f9b4a347b5def3a411492126246",
+      "bytes": 55057,
+      "zone_top": 29508.617,
+      "zone_bottom": 29497.172,
+      "window": [
+        "09:30",
+        "10:38"
+      ]
+    },
+    {
+      "id": "trade_080_2026-09-14_LONG",
+      "row": 79,
+      "date": "2026-09-14",
+      "segment": "holdout",
+      "side": "LONG",
+      "R": -1.0425119134131515,
+      "exit": "stop",
+      "path": "figures/trade_080_2026-09-14_LONG.png",
+      "sha256": "ae8ab7a00fdfc74660925b3ec5ebabc13b4a197813912fd06f4c35fd1b9fbc0f",
+      "bytes": 54028,
+      "zone_top": 29041.0495,
+      "zone_bottom": 29019.189,
+      "window": [
+        "09:36",
+        "11:01"
+      ]
+    }
+  ],
+  "data_provenance": {
+    "trades": "reports/VWAP_MSS_FVG/trades.csv",
+    "bars": "experiments/data/duka_cache/usatechidxusd_1m.parquet",
+    "summary": "reports/VWAP_MSS_FVG/summary.json",
+    "fvg_helper": "scripts.research.ict_pine.imbalance.fvg(strict=True)",
+    "vwap_helper": "scripts.research.vwap_mss_fvg.strategy.session_vwap",
+    "timezone": "America/New_York",
+    "display_window": "RTH 09:30-15:59 ET, entry +/- 40 minutes"
+  },
+  "generated_at_utc": "2026-11-30T04:28:00+00:00"
+}

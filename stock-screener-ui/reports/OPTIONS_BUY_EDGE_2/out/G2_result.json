@@ -1,0 +1,95 @@
+{
+  "status": "done",
+  "gate": "pass",
+  "n_variants_tried": 24,
+  "headline": "No OTM strike offset beats ATM on a dte<=90, cost-aware basis; the only gate passer is ATM CE on large gap days and it is dominated by the >90-DTE bucket.",
+  "best": [
+    {
+      "name": "CE_off0_abs_gap>=1.5%",
+      "n": 437,
+      "mean": 570.4328796848606,
+      "median": 156.51553018907845,
+      "win": 0.5766590389016019,
+      "regimes": {
+        "2020-2021": 554.3605463008626,
+        "2022-2023": 640.9569317447799,
+        "2024-2025": 208.2334064099104
+      },
+      "cost3x_mean": 561.3692557873676
+    },
+    {
+      "name": "CE_off0_unconditional",
+      "n": 14610,
+      "mean": 492.50607491792914,
+      "median": 39.662278418860424,
+      "win": 0.5193018480492814,
+      "regimes": {
+        "2020-2021": 575.0063406361626,
+        "2022-2023": 635.8318866114607,
+        "2024-2025": -21.510550587731284
+      },
+      "cost3x_mean": 483.641766181353
+    },
+    {
+      "name": "CE_off0_cheap_iv_rank<=0.20",
+      "n": 4314,
+      "mean": 447.4762968770711,
+      "median": 35.11100108692466,
+      "win": 0.5254983773759851,
+      "regimes": {
+        "2020-2021": 527.8076832454528,
+        "2022-2023": 405.2939971997874,
+        "2024-2025": -25.107947506256117
+      },
+      "cost3x_mean": 441.77821949819804
+    },
+    {
+      "name": "CE_off2_abs_gap>=1.5%",
+      "n": 345,
+      "mean": 210.92146952662844,
+      "median": 27.279028918120005,
+      "win": 0.5246376811594203,
+      "regimes": {
+        "2020-2021": 429.4356013136792,
+        "2022-2023": -28.693438237019553,
+        "2024-2025": 224.0155493555971
+      },
+      "cost3x_mean": 205.89076701974525
+    },
+    {
+      "name": "CE_off2_cheap_iv_rank<=0.20",
+      "n": 3298,
+      "mean": 151.7154822673642,
+      "median": -50.566721644651025,
+      "win": 0.39266221952698604,
+      "regimes": {
+        "2020-2021": 343.33796216553105,
+        "2022-2023": -11.906561586961349,
+        "2024-2025": -20.463586092902556
+      },
+      "cost3x_mean": 148.9581064403631
+    },
+    {
+      "name": "CE_off1_abs_gap>=1.5%",
+      "n": 334,
+      "mean": 134.80245705526252,
+      "median": 45.95360943485588,
+      "win": 0.5269461077844312,
+      "regimes": {
+        "2020-2021": 267.7203386281347,
+        "2022-2023": -21.75555832621221,
+        "2024-2025": 253.64047761818514
+      },
+      "cost3x_mean": 129.79498990458288
+    }
+  ],
+  "notes": {
+    "method": "Frozen B0 cycle set (15,097 cycles, 2020-04-13..2025-04-30). Single long option at ATM +/- k*50 (k=0..3) in same (date,expiry), both sides. Entry ref = bhavcopy close if volume>0 else settle; entry fill = ref*1.005; exit = intrinsic payoff from the underlying settlement S published in the option's expiry-day bhavcopy settle row (max(0,S-K) CE / max(0,K-S) PE), per frozen engine. Fees via opteng.leg_fee on entry fill. 3x = 3x wedge + 3x fees. Conditions: unconditional, |entry-day gap|>=1.5%, cheap pooled trailing-365d iv_rank<=0.20. Regimes 2020-2021/2022-2023/2024-2025. Gate: mean>0 & n>=30 & all 3 regimes>0 & 3x>0.",
+    "dropped_cycles": {
+      "dropped_entry_missing_or_nonpos": 28557,
+      "dropped_exit_missing_or_nonpos": 976
+    },
+    "artifact_cells": [],
+    "n_pass": 1
+  }
+}
