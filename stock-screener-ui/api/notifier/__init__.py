@@ -1,7 +1,8 @@
 """Global notifier detectors + tick service (PLAN §2.1 package).
 
-Router registration is owned by the API lane (V500); this package exposes
-the pure detectors, the prev-state/event service, and the loop entry point.
+Router registered in ``api_server_fastapi.py``; this package re-exports
+core detector/service entry points (see ``__all__``);
+catalog/retention/telegram/legacy are imported directly.
 """
 
 from .detectors import (

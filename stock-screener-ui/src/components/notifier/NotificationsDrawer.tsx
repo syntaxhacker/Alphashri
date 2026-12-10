@@ -130,18 +130,26 @@ export function notifierTypeLabel(type: string): string {
   return NOTIFIER_TYPE_LABELS[type] ?? type.replaceAll("_", " ");
 }
 
-/** MVP prefs defaults from the PLAN §1 taxonomy (thresholds stay global — §2.5). */
+/** Fallback prefs defaults from the PLAN §1 taxonomy, used before server
+ *  prefs load (thresholds stay global — §2.5). The three rows added for
+ *  sector velocity / volume spike / legacy surge use router ``_default_prefs``
+ *  parity values (``min_severity: "info"``; toast only when enabled at a
+ *  high+ catalog severity, which none of the three reach) — see
+ *  ``api/notifier/router.py`` ``_default_prefs``. */
 export const DEFAULT_NOTIFIER_PREFS: NotifierTypePref[] = [
   { type: "sector_turn_bullish", label: "Sector turn bullish", enabled: true, min_severity: "warning", toast: false, telegram: false },
   { type: "sector_turn_bearish", label: "Sector turn bearish", enabled: true, min_severity: "warning", toast: false, telegram: false },
+  { type: "sector_velocity_spike", label: "Sector velocity spike", enabled: true, min_severity: "info", toast: false, telegram: false },
   { type: "stock_52w_high_touch", label: "52W high touch", enabled: true, min_severity: "warning", toast: false, telegram: false },
   { type: "stock_52w_low_touch", label: "52W low touch", enabled: true, min_severity: "warning", toast: false, telegram: false },
+  { type: "volume_spike_symbol", label: "Volume spike", enabled: true, min_severity: "info", toast: false, telegram: false },
   { type: "price_move_spike", label: "Price move spike", enabled: true, min_severity: "warning", toast: false, telegram: false },
   { type: "pattern_failed", label: "Pattern failed", enabled: true, min_severity: "high", toast: true, telegram: false },
   { type: "pattern_breakout", label: "Pattern breakout", enabled: true, min_severity: "high", toast: true, telegram: false },
   { type: "index_move_spike", label: "Index move spike", enabled: false, min_severity: "high", toast: true, telegram: false },
   { type: "sr_level_touch", label: "S/R level touch", enabled: false, min_severity: "info", toast: false, telegram: false },
   { type: "sr_level_break", label: "S/R level break", enabled: false, min_severity: "warning", toast: false, telegram: false },
+  { type: "price_surge_legacy", label: "Price surge", enabled: true, min_severity: "info", toast: false, telegram: false },
 ];
 
 const STORE_SEVERITIES: readonly StoreSeverity[] = ["info", "warning", "high", "critical"];

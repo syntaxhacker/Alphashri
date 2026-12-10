@@ -1,25 +1,27 @@
-"""Pure notifier detectors (PLAN §1/§2.2/§5.1 MVP).
+"""Pure notifier detectors (PLAN §1/§2.2/§5.1).
 
 Every function is pure: ``(prev_state, current_inputs, now) -> (new_state,
 [candidate events])`` with no I/O and no clock reads (``now`` is passed in).
 Candidate events are plain dicts the service layer persists through
 ``service.create_event`` (insert-or-ignore on the unique ``dedupe_key``).
 
-MVP scope per PLAN §5.1:
+Scope per PLAN §5.1 (all rows live; #11 bridged in ``legacy.py``):
   #1 sector turn          -> detect_sector_turn
   #3 52W touch + EOD      -> detect_52w_touch / detect_52w_eod_reconcile
   #5 price move           -> detect_price_move
-  #6 index move           -> detect_index_move (phase-2 emission; samples
+  #6 index move           -> detect_index_move (live emission; samples
                              market_ticker ``change_percent`` every tick)
   #7/#8 pattern failed / breakout -> detect_pattern_transitions
   #2 sector velocity      -> detect_sector_velocity_spike (pure; service
-                             emission gated by VELOCITY_ENABLED)
+                             emission ON via VELOCITY_ENABLED, gate retained
+                             for rollback/tests)
   #4 volume spike         -> detect_volume_spike (India universes only;
                              the ₹ value gate is INR-denominated)
   #9/#10 S/R touch/break  -> detect_sr_levels (single entry; the
                              detect_sr_touch / detect_sr_break wrappers are
                              dispatch views that also advance state)
-Not in MVP: #11 legacy cutover.
+Not a pure detector here: #11 legacy cutover (bridge in ``legacy.py``;
+frontend still records surges, cutover pending).
 
 Universe parameterisation (V534 prep): the currency-denominated thresholds
 and session clocks diverge per universe (india: INR/IST, us: USD/ET), so the
@@ -290,7 +292,7 @@ PRICE_MOVE_DAY_EXEMPT_MIN = 30  # day-move threshold exempt in first 30 min
 SESSION_OPEN_IST = (9, 15)
 SESSION_OPEN_ET = (9, 30)  # mirrors market_data.providers.sessions.OPEN_TIME
 
-# --- #6 index move (PLAN §1 row 6; phase-2 emission) -------------------------
+# --- #6 index move (PLAN §1 row 6; live emission) ----------------------------
 INDEX_MOVE_5M_PCT = 0.40  # Δchange_percent (pp) over 5 min
 INDEX_MOVE_REARM_PCT = 0.20  # |Δ5m| below this re-arms
 INDEX_MOVE_DAY_PCT = 1.5  # |change_percent| first-cross-today threshold
@@ -318,7 +320,7 @@ VOLUME_SPIKE_COOLDOWN_SEC = 1800  # 30 min
 VOLUME_SPIKE_WARNING_RELVOL = 8.0  # info below this, warning at/above
 VOLUME_SPIKE_DEDUPE_BUCKET_SEC = 300  # mirrors price_move's 5 min bucket
 
-# --- #2 sector velocity (PLAN §1 row 2; service emission gated) ------------
+# --- #2 sector velocity (PLAN §1 row 2; service emission on) ----------------
 VELOCITY_WINDOW_SEC = 300  # 5 min
 VELOCITY_MIN_SAMPLES = 20
 VELOCITY_MULT = 3.0
@@ -617,7 +619,8 @@ def detect_sector_turn(
 
 
 # --------------------------------------------------------------------------- #
-# #2 Sector velocity (pure math; service emission gated by VELOCITY_ENABLED)
+# #2 Sector velocity (pure math; service emission on — VELOCITY_ENABLED gate
+# retained in service for rollback/tests)
 # --------------------------------------------------------------------------- #
 def _sample_at_or_before(samples: list, when: datetime) -> Optional[tuple]:
     found = None
@@ -2097,7 +2100,7 @@ def _is_stale_or_closed(row: Mapping[str, Any]) -> bool:
         return True
     if row.get("market_open") is False or row.get("is_open") is False:
         return True
-    # India-only in Phase 2 (no US candle/LevelBook source). The service
+    # India-only (no US candle/LevelBook source). The service
     # session gate is primary; this is a defensive pure-layer no-op for rows
     # that explicitly declare a US market/universe.
     market = str(row.get("market") or row.get("universe") or "").strip().lower()

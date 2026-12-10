@@ -1,4 +1,4 @@
-"""Telegram fan-out for emitted notifier events (PLAN §3.3, phase 2).
+"""Telegram fan-out for emitted notifier events (PLAN §3.3).
 
 Per-user opt-in only: the recipient's ``telegram`` flag for the event type,
 severity floor and ``telegram_chat_ref`` all live in the ``notifier.prefs``
@@ -14,27 +14,28 @@ Rate-limit precedent being reused (``trading/telegram_notifier.py:34-42``):
 per-key cooldown, ``ThreadPoolExecutor(max_workers=3)`` fire-and-forget.
 Here the same numbers become a per-user sliding window plus the PLAN §3.3
 per-recipient cooldown key ``notif:{user_id}:{event_type}:{entity_id}``;
-the transport's own 25/min + 60 s machinery still applies downstream once
-it is parameterised per-user (PLAN §3.3).
+the transport's own 25/min + 60 s machinery still applies downstream for
+each per-user send (PLAN §3.3).
 
-Transport contract (PLAN §3.3 parameterisation, owned by the integration
-lane — this module does not edit ``trading/telegram_notifier.py``): a
-sender exists only if the lazily imported module exposes
+Transport contract (landed): the default transport
+(``trading/telegram_notifier.py``) exposes
 ``send_notifier_alert(chat_id, text, *, cooldown_key)`` (or the
-``(chat_id, event)`` form), or ``_send_message``/``send_alert`` accepting a
-``chat_id`` keyword. Today's transport hard-codes the single global chat,
-so calls skip with ``transport_no_per_user_chat`` — the global bot chat
-receives nothing by default (PLAN §6.3). An injected transport may be a
+``(chat_id, event)`` form) and ``_send_message``/``send_alert`` with a
+``chat_id`` keyword, so per-user sends dispatch. A global-only transport
+(only possible via
+injection/test doubles) still resolves to no sender and skips with
+``transport_no_per_user_chat`` — the global bot chat never receives
+per-user alerts by default (PLAN §6.3). An injected transport may be a
 module-like object with those attributes, or a callable
 ``transport(chat_id, text, *, cooldown_key)``.
 
 Integration (service lane, post-commit — PLAN §3.3 "fan-out is
-post-commit, best-effort")::
+post-commit, best-effort"): ``service._fanout_telegram_after_commit``
+calls ``fanout_telegram`` once per opted-in recipient after each tick's
+commit. Direct-call form::
 
     from api.notifier.telegram import maybe_send_telegram_for_user
     maybe_send_telegram_for_user(db, user_id, event)  # never raises
-
-Call it once per opted-in recipient after ``create_event``'s commit.
 """
 
 from __future__ import annotations
