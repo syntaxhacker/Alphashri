@@ -34,6 +34,7 @@ const ALL_COLUMNS = [
   { key: "tv_price", label: "Price" },
   { key: "upstox_price", label: "LTP" },
   { key: "to_52w_high", label: "52W Gap %" },
+  { key: "from_52w_low_pct", label: "52W Low Gap %" },
   { key: "recent_return_5d", label: "Return 5D" },
   { key: "perf_w", label: "Perf W" },
   { key: "sector", label: "Sector" },
@@ -55,6 +56,7 @@ const INDICATOR_FILTER_KEYS: Record<string, string> = {
   RSI: "min_rsi",
   Volume: "min_volume_m",
   "52W Gap %": "max_52w_gap",
+  "52W Low Gap %": "max_52w_low_gap",
   Stochastic: "min_stoch_k",
   ATR: "min_atr_pct",
   Momentum: "min_move_pct",
@@ -112,11 +114,20 @@ function humanizeFilterKey(key: string): string {
     .replace(/\bcr\b/gi, "Cr");
 }
 
+// Labels for the 52W gap filters, mirroring the generated PROFILE_META labels
+// ("52W Gap ≤" / "52W Low Gap ≤"). Used only until the generated mirror carries
+// the key; the generated label still wins when present.
+const KNOWN_GAP_FILTER_LABELS: Record<string, string> = {
+  max_52w_gap: "52W Gap ≤",
+  max_52w_low_gap: "52W Low Gap ≤",
+};
+
 function labelForFilterKey(key: string, filters?: unknown): string {
   // Generated PROFILE_META label wins; saved-entry labels and humanized keys
   // remain the fallback for unknown/custom keys preserved inert on load.
   const generated = GENERATED_FILTER_BY_KEY[key];
   if (generated) return generated.label;
+  if (KNOWN_GAP_FILTER_LABELS[key]) return KNOWN_GAP_FILTER_LABELS[key];
   // Range pairs are split into `<base>_min` / `<base>_max`.
   const range = /^(.*)_(min|max)$/.exec(key);
   const generatedBase = range ? GENERATED_FILTER_BY_KEY[range[1]] : undefined;
