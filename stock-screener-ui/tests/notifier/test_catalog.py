@@ -43,6 +43,7 @@ EXPECTED_IDS = [
     "price_move_spike",
     "watch_price_cross",
     "index_move_spike",
+    "index_level_cross",
     "pattern_failed",
     "pattern_breakout",
     "sr_level_touch",
@@ -65,10 +66,10 @@ LOADER_KEYS = {
 class TestNotifierCatalog:
     def test_event_types_len_unique_and_order(self):
         assert isinstance(EVENT_TYPES, tuple)
-        assert len(EVENT_TYPES) == 15
+        assert len(EVENT_TYPES) == 16
         ids = [entry.id for entry in EVENT_TYPES]
         assert ids == EXPECTED_IDS
-        assert len(set(ids)) == 15
+        assert len(set(ids)) == 16
 
     def test_event_type_entries_are_frozen_dataclasses(self):
         for entry in EVENT_TYPES:
@@ -95,9 +96,9 @@ class TestNotifierCatalog:
         for entry in plain:
             assert set(entry) == LOADER_KEYS
             assert isinstance(entry["thresholds"], dict)
-            # watch_price_cross is the one threshold-free entry: watch
-            # rules carry their own threshold/cooldown (see watch test).
-            if entry["id"] != "watch_price_cross":
+            # watch_price_cross / index_level_cross are threshold-free:
+            # per-user rules carry their own level/cooldown (see watch test).
+            if entry["id"] not in ("watch_price_cross", "index_level_cross"):
                 assert entry["thresholds"]
         # The plain view must be a copy: mutating it cannot corrupt the registry.
         plain[0]["thresholds"]["bogus"] = 1
@@ -319,3 +320,12 @@ class TestNotifierCatalog:
         for type_id in ("watch_price_cross", "watch_sma_cross"):
             assert prefs_types[type_id]["enabled"] is True
             assert prefs_types[type_id]["min_severity"] == "info"
+
+    def test_index_level_cross_entry(self):
+        entry = CATALOG_BY_ID["index_level_cross"]
+        assert entry is get_event_type("index_level_cross")
+        assert entry.label == "Index level cross"
+        assert entry.entity_kind == "symbol"
+        assert entry.default_enabled is True
+        assert entry.default_severity == "warning"
+        assert entry.thresholds == {}

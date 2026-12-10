@@ -50,6 +50,8 @@ from .detectors import (
     detect_52w_eod_reconcile,
     detect_52w_touch,
     detect_index_move,
+    detect_index_level_cross,
+    index_level_fingerprint,
     detect_pattern_transitions,
     detect_price_move,
     detect_sector_turn,
@@ -89,6 +91,12 @@ __all__ = [
     "WATCH_MAX_EVALUATED_PER_TICK",
     "load_watch_items",
     "bust_watch_cache",
+    "INDEX_ALERTS_SCOPE",
+    "INDEX_ALERTS_VERSION",
+    "INDEX_LEVEL_MAX_EVALUATED_PER_TICK",
+    "INDEX_ALERT_MAX_EVALUATED_PER_TICK",
+    "load_index_alerts",
+    "bust_index_alert_cache",
     "SR_MAX_SYMBOLS_PER_SESSION",
     "SR_BOOK_CACHE_TTL_SEC",
     "SNAPSHOT_UNIVERSE",
@@ -126,6 +134,12 @@ WATCHLIST_SCOPE = "notifier.watchlist"
 WATCHLIST_VERSION = 1
 WATCHLIST_TTL_SEC = 60
 WATCH_MAX_EVALUATED_PER_TICK = 5000
+# Index level alerts (V854): per-user level rules on the whitelisted indexes.
+INDEX_ALERTS_SCOPE = "notifier.index_alerts"
+INDEX_ALERTS_VERSION = 1
+INDEX_LEVEL_MAX_EVALUATED_PER_TICK = 1000
+INDEX_ALERT_MAX_EVALUATED_PER_TICK = INDEX_LEVEL_MAX_EVALUATED_PER_TICK
+_INDEX_ALERT_CACHE: dict[str, Any] = {"failure_logged": False}
 _WATCH_SEVERITY_RANK = {"info": 0, "warning": 1, "high": 2, "critical": 3}
 _WATCH_PRICE_KINDS = frozenset({"price_above", "price_below", "price_crosses"})
 _WATCH_PCT_KINDS = frozenset({"pct_move_5m", "pct_move_day"})
@@ -1086,6 +1100,164 @@ def load_watch_items(
         }
     )
     return grouped
+
+
+def bust_index_alert_cache() -> None:
+    """Reset the index-alerts loader failure log-once flag (test isolation)."""
+    _INDEX_ALERT_CACHE["failure_logged"] = False
+
+
+def _index_alert_sort_key(entry: Mapping[str, Any]) -> tuple:
+    uid = entry.get("user_id")
+    uid_key: tuple = (0, uid, "") if isinstance(uid, int) and not isinstance(uid, bool) else (1, 0, str(uid or ""))
+    return (
+        uid_key,
+        str(entry.get("index") or ""),
+        float(entry.get("level") or 0.0),
+        str(entry.get("direction") or ""),
+        str(entry.get("alert_id") or ""),
+    )
+
+
+def _normalise_index_alert_entries(raw: Any) -> list[dict[str, Any]]:
+    """Tolerant entry normaliser for loader output / injected tick entries.
+
+    Accepts loader-shaped entry dicts, stored alert items carrying a
+    ``user_id``, ``(user_id, item)`` pairs, a ``{"items": [...]}`` payload,
+    or a ``{user_id: [items]}`` mapping. Bad entries drop alone; disabled
+    alerts drop; output is deterministically sorted (the tick cap then
+    truncates in that order).
+    """
+    candidates: list[tuple[Any, Any]] = []
+
+    def _collect(value: Any, uid_hint: Any = None) -> None:
+        if value is None:
+            return
+        if isinstance(value, Mapping) and isinstance(value.get("items"), list):
+            for item in value["items"]:
+                _collect(item, uid_hint)
+            return
+        if isinstance(value, Mapping) and value and all(
+            isinstance(v, (list, tuple)) for v in value.values()
+        ) and not any(k in value for k in ("level", "threshold", "index")):
+            for uid_key, group in value.items():
+                for item in group:
+                    _collect(item, uid_key)
+            return
+        if isinstance(value, (list, tuple, set)):
+            for item in value:
+                _collect(item, uid_hint)
+            return
+        candidates.append((uid_hint, value))
+
+    _collect(raw)
+    entries: list[dict[str, Any]] = []
+    seen_ids: set[tuple[Any, str]] = set()
+    for uid_hint, item in candidates:
+        uid = uid_hint
+        alert_map: Any = item
+        if isinstance(item, (list, tuple)) and len(item) == 2 and isinstance(item[1], Mapping):
+            uid, alert_map = item[0], item[1]
+        if not isinstance(alert_map, Mapping):
+            continue
+        if uid is None:
+            uid = alert_map.get("user_id", alert_map.get("uid", alert_map.get("owner_id")))
+        if uid is None:
+            continue
+        if alert_map.get("enabled") is False:
+            continue
+        alert_id = str(alert_map.get("alert_id") or alert_map.get("id") or "").strip()
+        if not alert_id or len(alert_id) > 36:
+            continue
+        canonical = canonical_index_id(alert_map)
+        if canonical is None or canonical not in _INDEX_CANONICAL_IDS:
+            continue
+        level = _watch_finite(alert_map.get("level", alert_map.get("threshold")))
+        if level is None or level <= 0:
+            continue
+        dir_raw = str(alert_map.get("direction") or "any").strip().lower()
+        direction = {"up": "above", "down": "below", "both": "any", "crosses": "any"}.get(dir_raw, dir_raw)
+        if direction not in ("any", "above", "below"):
+            continue
+        cooldown_raw = alert_map.get("cooldown_sec")
+        if cooldown_raw is None:
+            cooldown_sec = 900
+        else:
+            cooldown_value = _watch_finite(cooldown_raw)
+            if (
+                cooldown_value is None
+                or cooldown_value != int(cooldown_value)
+                or not (60 <= cooldown_value <= 86400)
+            ):
+                continue
+            cooldown_sec = int(cooldown_value)
+        dedupe_id = (uid, alert_id)
+        if dedupe_id in seen_ids:
+            continue
+        seen_ids.add(dedupe_id)
+        entries.append(
+            {
+                "user_id": uid,
+                "alert_id": alert_id,
+                "index": canonical,
+                "level": float(level),
+                "direction": direction,
+                "enabled": True,
+                "cooldown_sec": cooldown_sec,
+                "fingerprint": index_level_fingerprint(canonical, float(level), direction),
+            }
+        )
+    entries.sort(key=_index_alert_sort_key)
+    return entries
+
+
+def load_index_alerts(db: Any, now: Optional[datetime] = None) -> list[dict[str, Any]]:
+    """All users' ``notifier.index_alerts`` rules as flat loader entries.
+
+    One fresh sweep per tick (ops seed rules directly post-merge, so no
+    TTL cache may hide them for a minute; max 20 alerts/user bounds the
+    cost). Stored blobs parse tolerantly through ``watch_rules`` — wrong
+    version / non-dict / bad items contribute zero rules, bad items drop
+    alone, disabled alerts drop. On any load failure the limb is skipped
+    (empty list, log-once until the next success) — a broken loader must
+    never fail the index tick.
+    """
+    try:
+        from api.notifier.watch_rules import normalise_index_alerts_payload
+        from db.models import UserSavedConfig
+
+        rows = (
+            db.query(UserSavedConfig)
+            .filter(
+                UserSavedConfig.scope == INDEX_ALERTS_SCOPE,
+                UserSavedConfig.name == "",
+            )
+            .all()
+        )
+    except Exception:
+        if not _INDEX_ALERT_CACHE.get("failure_logged"):
+            _INDEX_ALERT_CACHE["failure_logged"] = True
+            logger.warning(
+                "notifier index alerts load failed; skipping index level limb", exc_info=True
+            )
+        return []
+    _INDEX_ALERT_CACHE["failure_logged"] = False
+
+    raw_entries: list[dict[str, Any]] = []
+    for row in rows or []:
+        if getattr(row, "version", INDEX_ALERTS_VERSION) != INDEX_ALERTS_VERSION:
+            continue
+        uid = getattr(row, "user_id", None)
+        if uid is None:
+            continue
+        try:
+            normalised = normalise_index_alerts_payload(getattr(row, "config", None))
+        except Exception:  # noqa: BLE001 - one corrupt blob contributes zero rules
+            continue
+        for item in normalised.get("items") or []:
+            if isinstance(item, Mapping):
+                raw_entries.append({**dict(item), "user_id": uid})
+    return _normalise_index_alert_entries(raw_entries)
 
 
 def _resolve_watch_grouped(
@@ -2144,6 +2316,9 @@ def tick_index_detectors(
     index_rows: Optional[Any] = None,
     ticker_fn: Optional[Callable[[], Any]] = None,
     session_open: Optional[bool] = None,
+    index_alerts: Optional[Any] = None,
+    index_alert_load_fn: Optional[Callable[..., Any]] = None,
+    index_level_fn: Optional[Callable[..., Any]] = None,
 ) -> dict:
     """One tick of #6: sample whitelisted index ``change_percent`` rows.
 
@@ -2155,6 +2330,11 @@ def tick_index_detectors(
     Session gate reuses the snapshot idiom: ``is_universe_open`` on
     ``SNAPSHOT_UNIVERSE`` (its spec's ``tv_market`` is india) unless
     ``session_open`` is injected.
+
+    After the index-move limb, per-user index level alerts (V854) evaluate
+    against the same normalized rows: entries resolve from ``index_alerts``
+    / ``index_alert_load_fn`` when injected, else :func:`load_index_alerts`;
+    any loader failure skips only this limb that tick.
     """
     now_ist = _now_ist(now)
     store = store or make_detector_state_store(db)
@@ -2167,6 +2347,11 @@ def tick_index_detectors(
         "duplicates": 0,
         "suppressed": 0,
         "by_type": {},
+        "index_level_candidates": 0,
+        "index_level_evaluated": 0,
+        "index_alerts_evaluated": 0,
+        "index_alert_load_failed": False,
+        "index_level_load_failed": False,
     }
     if session_open is None:
         # Index session is the India equity session.
@@ -2205,6 +2390,146 @@ def tick_index_detectors(
         store.put(key, new_state, expires_at=expires)
         candidates.extend(found)
 
+    # --- Index level alerts (V854): after the index-move limb, own isolation.
+    # Loader/evaluation failures skip only this limb; index-move candidates
+    # above still emit below.
+    level_candidates: list[dict] = []
+    level_evaluated = 0
+    level_load_failed = False
+    try:
+        if index_alerts is not None:
+            raw_level_entries: Any = index_alerts
+        elif index_alert_load_fn is not None:
+            import inspect as _inspect
+
+            try:
+                _params = _inspect.signature(index_alert_load_fn).parameters.values()
+                _arity = sum(
+                    1
+                    for _p in _params
+                    if _p.kind
+                    in (_inspect.Parameter.POSITIONAL_ONLY, _inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                )
+                _has_var = any(_p.kind is _inspect.Parameter.VAR_POSITIONAL for _p in _params)
+            except (TypeError, ValueError):
+                _arity, _has_var = 2, False
+            raw_level_entries = (
+                index_alert_load_fn(db, now_ist) if (_has_var or _arity >= 2) else index_alert_load_fn(db)
+            )
+        else:
+            raw_level_entries = load_index_alerts(db, now_ist)
+        level_entries = _normalise_index_alert_entries(raw_level_entries)
+    except Exception:
+        logger.warning(
+            "notifier index alerts load failed; skipping index level limb", exc_info=True
+        )
+        level_entries = []
+        level_load_failed = True
+
+    if level_entries and not level_load_failed:
+        level_fn = index_level_fn or globals().get("detect_index_level_cross")
+        by_index: dict[str, list[dict[str, Any]]] = {}
+        for _entry in level_entries:
+            by_index.setdefault(str(_entry["index"]), []).append(_entry)
+        cap = INDEX_LEVEL_MAX_EVALUATED_PER_TICK
+        cap_logged = False
+        stop = False
+        for canonical, row in normalized.items():
+            if stop:
+                break
+            if row.get("stale") or row.get("error"):
+                continue
+            for entry in by_index.get(canonical, []):
+                if level_evaluated >= cap:
+                    if not cap_logged:
+                        cap_logged = True
+                        logger.warning(
+                            "notifier index alerts evaluated cap reached evaluated=%d cap=%d",
+                            level_evaluated,
+                            cap,
+                        )
+                    stop = True
+                    break
+                level_evaluated += 1
+                uid = entry["user_id"]
+                alert_id = str(entry["alert_id"])
+                level_value = float(entry["level"])
+                direction_value = str(entry["direction"])
+                fingerprint = str(
+                    entry.get("fingerprint")
+                    or index_level_fingerprint(canonical, level_value, direction_value)
+                )
+                rule = {
+                    "id": alert_id,
+                    "alert_id": alert_id,
+                    "index": canonical,
+                    "level": level_value,
+                    "direction": direction_value,
+                    "enabled": True,
+                    "cooldown_sec": entry["cooldown_sec"],
+                    "fingerprint": fingerprint,
+                }
+                state_key = f"indexlevel:{uid}:{alert_id}"
+                try:
+                    prev_level_state = store.get(state_key)
+                    prev_emit = _watch_state_emit_count(prev_level_state)
+                    new_level_state, level_found = level_fn(prev_level_state, row, rule, now_ist)
+                except Exception:
+                    logger.warning(
+                        "notifier index level detector failed index=%s user_id=%s alert_id=%s",
+                        canonical,
+                        uid,
+                        alert_id,
+                        exc_info=True,
+                    )
+                    continue
+                if not isinstance(new_level_state, Mapping) or not new_level_state:
+                    continue
+                found_list = (
+                    [level_found] if isinstance(level_found, Mapping) else list(level_found or [])
+                )
+                service_emit = max(prev_emit, _watch_state_emit_count(new_level_state))
+                for cand in found_list:
+                    if not isinstance(cand, Mapping):
+                        continue
+                    cand_payload = (
+                        dict(cand.get("payload")) if isinstance(cand.get("payload"), Mapping) else {}
+                    )
+                    raw_emit = cand_payload.get("emit_count")
+                    emit_num = (
+                        raw_emit
+                        if isinstance(raw_emit, int) and not isinstance(raw_emit, bool) and raw_emit > 0
+                        else service_emit + 1
+                    )
+                    emit_num = max(emit_num, service_emit if raw_emit is None else emit_num)
+                    service_emit = max(service_emit, emit_num)
+                    clone = dict(cand)
+                    clone["user_id"] = uid
+                    clone["dedupe_key"] = f"indexlevel:{uid}:{alert_id}:{emit_num}"
+                    clone["event_type"] = "index_level_cross"
+                    clone["entity_kind"] = "symbol"
+                    clone["entity_id"] = canonical
+                    clone["symbol"] = canonical
+                    side_value = cand_payload.get("side") or new_level_state.get("side")
+                    payload = dict(cand_payload)
+                    payload.setdefault("index", canonical)
+                    payload.setdefault("level", level_value)
+                    payload.setdefault("direction", direction_value)
+                    payload.setdefault("price", _watch_finite(row.get("price")) or _watch_finite(row.get("close")))
+                    payload.setdefault("side", side_value)
+                    payload["alert_id"] = alert_id
+                    payload["emit_count"] = emit_num
+                    clone["payload"] = payload
+                    if not clone.get("occurred_at"):
+                        clone["occurred_at"] = now_ist
+                    level_candidates.append(clone)
+                state_to_put = dict(new_level_state)
+                state_to_put["fingerprint"] = fingerprint
+                state_to_put["index_fingerprint"] = fingerprint
+                state_to_put["emit_count"] = service_emit
+                store.put(state_key, state_to_put, expires_at=expires)
+    candidates.extend(level_candidates)
+
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, candidates, now_ist
     )
@@ -2226,6 +2551,11 @@ def tick_index_detectors(
             "duplicates": duplicates,
             "suppressed": suppressed,
             "by_type": by_type,
+            "index_level_candidates": len(level_candidates),
+            "index_level_evaluated": level_evaluated,
+            "index_alerts_evaluated": level_evaluated,
+            "index_alert_load_failed": level_load_failed,
+            "index_level_load_failed": level_load_failed,
         }
     )
     return summary

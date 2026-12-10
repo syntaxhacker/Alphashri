@@ -89,6 +89,25 @@ __all__ = [
     "watchlist_payload_bytes",
     "default_notifier_watchlist_payload",
     "normalise_watchlist_payload",
+    "MAX_INDEX_ALERTS",
+    "INDEX_ALERTS_MAX_BYTES",
+    "INDEX_ALERTS_SCOPE",
+    "INDEX_ALERT_DEFAULT_COOLDOWN_SEC",
+    "ALLOWED_INDEXES",
+    "ALLOWED_INDEX_SET",
+    "IndexAlertItemV1",
+    "IndexAlertsPayloadV1",
+    "IndexAlertsReadV1",
+    "NotifierIndexAlertsV1",
+    "NotifierIndexAlertItemV1",
+    "NotifierIndexAlertsReadV1",
+    "normalise_index_name",
+    "canonical_index_name",
+    "validate_index_alerts_payload",
+    "effective_index_alert_cooldown_sec",
+    "index_alerts_payload_bytes",
+    "default_notifier_index_alerts_payload",
+    "normalise_index_alerts_payload",
 ]
 
 # Caps (BACKEND §1.4). The byte ceiling and the count caps are set
@@ -715,3 +734,181 @@ def normalise_watchlist_payload(payload: Any) -> dict[str, Any]:
         )
 
     return {"items": out_items}
+
+
+# --------------------------------------------------------------------------- #
+# Index level alerts (V854; ``notifier.index_alerts`` scope)
+# --------------------------------------------------------------------------- #
+# Allowed indexes are the canonical ids of service._INDEX_TICKER_MAP values
+# ({"^NSEI": "NIFTY", "^NSEBANK": "BANKNIFTY"} — the map has no CNX500 entry,
+# so no other index can be ticked and none is admitted here).
+INDEX_ALERTS_SCOPE = "notifier.index_alerts"
+ALLOWED_INDEXES = ("NIFTY", "BANKNIFTY")
+ALLOWED_INDEX_SET = frozenset(ALLOWED_INDEXES)
+INDEX_ALIASES = {"NSEI": "NIFTY", "NSEBANK": "BANKNIFTY"}
+MAX_INDEX_ALERTS = 20
+INDEX_ALERTS_MAX_BYTES = 65536
+INDEX_ALERT_DEFAULT_COOLDOWN_SEC = 900
+
+IndexAlertDirection = Literal["any", "above", "below"]
+
+
+def normalise_index_name(value: Any) -> Any:
+    """Canonical index spelling: upper, ``^`` stripped, ticker alias folded."""
+    if not isinstance(value, str):
+        return value
+    raw = value.strip().upper().lstrip("^")
+    return INDEX_ALIASES.get(raw, raw)
+
+
+canonical_index_name = normalise_index_name
+
+
+class IndexAlertItemV1(BaseModel):
+    """One per-user index level alert (V854)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
+    index: str
+    level: float = Field(gt=0)
+    direction: IndexAlertDirection = "any"
+    enabled: bool = True
+    #: Null = default 900 s (see :func:`effective_index_alert_cooldown_sec`).
+    cooldown_sec: Optional[int] = Field(default=None, ge=COOLDOWN_SEC_MIN, le=COOLDOWN_SEC_MAX)
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def _id_strip(cls, value: Any) -> Any:
+        return _strip_id(value)
+
+    @field_validator("index", mode="before")
+    @classmethod
+    def _index_normalise(cls, value: Any) -> Any:
+        return normalise_index_name(value)
+
+    @field_validator("index")
+    @classmethod
+    def _index_allowed(cls, value: str) -> str:
+        if value not in ALLOWED_INDEX_SET:
+            raise ValueError(f"unsupported_index {value!r}")
+        return value
+
+    @field_validator("level", mode="before")
+    @classmethod
+    def _level_not_bool(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("invalid_level level must be a positive finite number")
+        return value
+
+    @field_validator("direction", mode="before")
+    @classmethod
+    def _direction_normalise(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            return {"up": "above", "down": "below"}.get(lowered, lowered)
+        return value
+
+    @model_validator(mode="after")
+    def _finite(self) -> "IndexAlertItemV1":
+        if not math.isfinite(self.level):
+            raise ValueError("invalid_level level must be finite")
+        return self
+
+
+class IndexAlertsPayloadV1(BaseModel):
+    """The ``notifier.index_alerts`` scope payload (strict write)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[IndexAlertItemV1] = Field(default_factory=list, max_length=MAX_INDEX_ALERTS)
+
+    @model_validator(mode="after")
+    def _caps_and_uniqueness(self) -> "IndexAlertsPayloadV1":
+        ids: set[str] = set()
+        seen: set[tuple[Any, ...]] = set()
+        for item in self.items:
+            if item.id in ids:
+                raise ValueError(f"duplicate_alert duplicate alert id {item.id!r}")
+            ids.add(item.id)
+            key = (item.index, item.level, item.direction)
+            if key in seen:
+                raise ValueError(f"duplicate_alert duplicate (index, level, direction) {key!r}")
+            seen.add(key)
+        return self
+
+
+class IndexAlertsReadV1(IndexAlertsPayloadV1):
+    """Tolerant generic-surface read view (mirrors WatchlistReadV1)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    items: list[dict[str, Any]] = Field(default_factory=list, max_length=1000)  # type: ignore[assignment]
+
+    @model_validator(mode="after")
+    def _caps_and_uniqueness(self) -> "IndexAlertsReadV1":
+        return self
+
+
+NotifierIndexAlertsV1 = IndexAlertsPayloadV1
+NotifierIndexAlertItemV1 = IndexAlertItemV1
+NotifierIndexAlertsReadV1 = IndexAlertsReadV1
+
+
+def validate_index_alerts_payload(payload: Any) -> IndexAlertsPayloadV1:
+    """Strict-write validation entry point for the dedicated router."""
+    return IndexAlertsPayloadV1.model_validate(payload)
+
+
+def effective_index_alert_cooldown_sec(alert: Any) -> int:
+    """The alert's cooldown, or the 900 s default while ``null``."""
+    raw = alert.get("cooldown_sec") if isinstance(alert, dict) else getattr(alert, "cooldown_sec", None)
+    if isinstance(raw, int) and not isinstance(raw, bool) and COOLDOWN_SEC_MIN <= raw <= COOLDOWN_SEC_MAX:
+        return raw
+    return INDEX_ALERT_DEFAULT_COOLDOWN_SEC
+
+
+def index_alerts_payload_bytes(payload: Any) -> int:
+    """Compact-JSON size, mirroring ``user_configs._compact_bytes``."""
+    return len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
+def default_notifier_index_alerts_payload() -> dict[str, Any]:
+    """Empty index-alerts payload."""
+    return {"items": []}
+
+
+class _IndexAlertItemTolerantV1(IndexAlertItemV1):
+    """Read-side item: unknown keys dropped, everything else still strict."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
+def normalise_index_alerts_payload(payload: Any) -> dict[str, Any]:
+    """Tolerant read: ``{"items": [...]}``; bad items drop alone, caps re-apply."""
+    if not isinstance(payload, dict):
+        return {"items": []}
+    items_raw = payload.get("items")
+    if not isinstance(items_raw, list):
+        return {"items": []}
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_keys: set[tuple[Any, ...]] = set()
+    for raw in items_raw:
+        if len(out) >= MAX_INDEX_ALERTS:
+            break
+        if not isinstance(raw, dict):
+            continue
+        try:
+            item = _IndexAlertItemTolerantV1.model_validate(raw)
+        except ValidationError:
+            continue
+        if item.id in seen_ids:
+            continue
+        key = (item.index, item.level, item.direction)
+        if key in seen_keys:
+            continue
+        seen_ids.add(item.id)
+        seen_keys.add(key)
+        out.append(item.model_dump())
+    return {"items": out}

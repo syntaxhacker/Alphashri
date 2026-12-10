@@ -26,6 +26,7 @@ from api.notifier.detectors import (  # noqa: E402
     detect_52w_eod_reconcile,
     detect_52w_touch,
     detect_index_move,
+    detect_index_level_cross,
     detect_pattern_transitions,
     detect_price_move,
     detect_watch_pct_move,
@@ -2578,3 +2579,141 @@ def test_watch_sma_completed_below_direction_down_cross():
         state, _sma_completed_bars([10, 10, 11, 9]), rule, _sma_completed_at(9, 35)
     )
     assert len(events) == 1 and events[0]["direction"] == "bearish"
+
+
+# --------------------------------------------------------------------------- #
+# Index level cross (V854): pure side-machine mirroring watch price
+# --------------------------------------------------------------------------- #
+def _index_level_rule(level=25790.0, direction="any", alert_id="idx-alert-1", **overrides):
+    rule = {
+        "id": alert_id,
+        "alert_id": alert_id,
+        "index": "NIFTY",
+        "level": level,
+        "direction": direction,
+        "enabled": True,
+        "cooldown_sec": 60,
+    }
+    rule.update(overrides)
+    return rule
+
+
+def _index_level_row(price, **overrides):
+    row = {"symbol": "^NSEI", "index": "NIFTY", "price": price, "change_percent": 0.0}
+    row.update(overrides)
+    return row
+
+
+def _run_index_level(state, steps, rule):
+    events = []
+    for price, when in steps:
+        state, found = detect_index_level_cross(state, _index_level_row(price), rule, when)
+        events.extend(found)
+    return state, events
+
+
+def test_index_level_seed_silent_both_sides():
+    rule = _index_level_rule()
+    below_state, events = detect_index_level_cross(None, _index_level_row(25797.0 - 20), rule, w_at(0))
+    # 25777 is below 25790; a rule seeded above also stays silent.
+    assert events == [] and below_state["side"] == "below"
+    above_state, events = detect_index_level_cross(None, _index_level_row(25797.0), rule, w_at(0))
+    assert events == [] and above_state["side"] == "above"
+    assert below_state["emit_count"] == 0 and above_state["emit_count"] == 0
+
+
+def test_index_level_any_crosses_up_and_down():
+    rule = _index_level_rule()
+    state, _ = detect_index_level_cross(None, _index_level_row(25780.0), rule, w_at(0))
+    state, events = _run_index_level(state, [(25800.0, w_at(30)), (25780.0, w_at(120))], rule)
+    assert [e["direction"] for e in events] == ["bullish", "bearish"]
+    assert all(e["event_type"] == "index_level_cross" for e in events)
+    assert events[0]["payload"]["index"] == "NIFTY"
+    assert events[0]["payload"]["level"] == 25790.0
+    assert events[0]["payload"]["direction"] == "any"
+    assert events[0]["payload"]["price"] == 25800.0
+    assert events[0]["payload"]["side"] == "above"
+    assert events[1]["payload"]["side"] == "below"
+    assert state["emit_count"] == 2
+
+
+def test_index_level_direction_filters():
+    above_rule = _index_level_rule(direction="above")
+    state, _ = detect_index_level_cross(None, _index_level_row(25780.0), above_rule, w_at(0))
+    state, events = _run_index_level(state, [(25800.0, w_at(30)), (25780.0, w_at(120))], above_rule)
+    assert [e["direction"] for e in events] == ["bullish"]
+    assert state["side"] == "below" and state["emit_count"] == 1
+
+    below_rule = _index_level_rule(direction="below")
+    state, _ = detect_index_level_cross(None, _index_level_row(25800.0), below_rule, w_at(0))
+    state, events = _run_index_level(state, [(25780.0, w_at(30)), (25800.0, w_at(120))], below_rule)
+    assert [e["direction"] for e in events] == ["bearish"]
+    assert state["side"] == "above" and state["emit_count"] == 1
+
+
+def test_index_level_cooldown_consumes_flip_and_recross_emits():
+    rule = _index_level_rule()  # cooldown 60s
+    state, _ = detect_index_level_cross(None, _index_level_row(25780.0), rule, w_at(0))
+    state, events = _run_index_level(state, [(25800.0, w_at(30))], rule)
+    assert len(events) == 1  # up-cross emits, cooldown until w_at(90)
+    # Flips inside cooldown advance side but are consumed.
+    state, events = _run_index_level(state, [(25780.0, w_at(60)), (25800.0, w_at(80))], rule)
+    assert events == [] and state["side"] == "above" and state["emit_count"] == 1
+    # After expiry a fresh cross emits with the next monotonic count.
+    state, events = _run_index_level(state, [(25780.0, w_at(100))], rule)
+    assert [e["direction"] for e in events] == ["bearish"]
+    assert events[0]["payload"]["emit_count"] == 2
+    assert state["emit_count"] == 2
+
+
+def test_index_level_fingerprint_reseed_preserves_emit_count():
+    rule = _index_level_rule()
+    state, _ = detect_index_level_cross(None, _index_level_row(25780.0), rule, w_at(0))
+    state, events = _run_index_level(state, [(25800.0, w_at(30))], rule)
+    assert len(events) == 1 and state["emit_count"] == 1
+    # Level edit (fingerprint change) reseeds silently at the new level.
+    edited = _index_level_rule(level=25700.0)
+    state, events = _run_index_level(state, [(25800.0, w_at(120))], edited)
+    assert events == [] and state["side"] == "above" and state["emit_count"] == 1
+    # The next genuine cross uses emit_count 2 (never reuses dedupe suffix 1).
+    state, events = _run_index_level(state, [(25650.0, w_at(150))], edited)
+    assert len(events) == 1 and events[0]["payload"]["emit_count"] == 2
+    assert events[0]["dedupe_key"] != "indexlevel:NIFTY:1"
+    assert events[0]["dedupe_key"].endswith(":2")
+
+
+def test_index_level_equality_is_inside_and_never_flips():
+    rule = _index_level_rule()
+    state, _ = detect_index_level_cross(None, _index_level_row(25780.0), rule, w_at(0))
+    state, events = _run_index_level(state, [(25790.0, w_at(30))], rule)
+    assert events == [] and state["side"] == "inside"
+    # Inside -> above is not a flip (both sides must be above/below).
+    state, events = _run_index_level(state, [(25800.0, w_at(60))], rule)
+    assert events == [] and state["side"] == "above" and state["emit_count"] == 0
+    # Seeded exactly at the level: inside, then above emits nothing either.
+    state2, _ = detect_index_level_cross(None, _index_level_row(25790.0), rule, w_at(0))
+    assert state2["side"] == "inside"
+    state2, events2 = _run_index_level(state2, [(25800.0, w_at(30))], rule)
+    assert events2 == []
+
+
+def test_index_level_two_alerts_same_index_evaluate_independently():
+    # Band seeded post-merge by main: 25790 / 25810, NIFTY between them.
+    low_rule = _index_level_rule(level=25790.0, alert_id="nifty-25790")
+    high_rule = _index_level_rule(level=25810.0, alert_id="nifty-25810")
+    low_state, _ = detect_index_level_cross(None, _index_level_row(25797.0), low_rule, w_at(0))
+    high_state, _ = detect_index_level_cross(None, _index_level_row(25797.0), high_rule, w_at(0))
+    assert low_state["side"] == "above" and high_state["side"] == "below"
+    # Fall through the low level only: low alert emits, high stays silent.
+    low_state, low_events = _run_index_level(low_state, [(25785.0, w_at(30))], low_rule)
+    high_state, high_events = _run_index_level(high_state, [(25785.0, w_at(30))], high_rule)
+    assert len(low_events) == 1 and low_events[0]["direction"] == "bearish"
+    assert low_events[0]["payload"]["side"] == "below"
+    assert high_events == []
+    # Rise through both: each alert emits on its own namespace/count.
+    low_state, low_events = _run_index_level(low_state, [(25815.0, w_at(120))], low_rule)
+    high_state, high_events = _run_index_level(high_state, [(25815.0, w_at(120))], high_rule)
+    assert len(low_events) == 1 and low_events[0]["direction"] == "bullish"
+    assert len(high_events) == 1 and high_events[0]["direction"] == "bullish"
+    assert low_events[0]["dedupe_key"] != high_events[0]["dedupe_key"]
+    assert low_state["emit_count"] == 2 and high_state["emit_count"] == 1

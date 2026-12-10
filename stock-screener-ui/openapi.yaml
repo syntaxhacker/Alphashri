@@ -1476,6 +1476,101 @@ components:
           type: array
       title: HTTPValidationError
       type: object
+    IndexAlertIn:
+      additionalProperties: false
+      properties:
+        cooldown_sec:
+          title: Cooldown Sec
+        direction:
+          default: any
+          title: Direction
+        enabled:
+          default: true
+          title: Enabled
+        id:
+          anyOf:
+          - maxLength: 36
+            type: string
+          - type: 'null'
+          title: Id
+        index:
+          title: Index
+        level:
+          title: Level
+      title: IndexAlertIn
+      type: object
+    IndexAlertOut:
+      properties:
+        cooldown_sec:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Cooldown Sec
+        direction:
+          default: any
+          title: Direction
+          type: string
+        enabled:
+          default: true
+          title: Enabled
+          type: boolean
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        index:
+          title: Index
+          type: string
+        level:
+          title: Level
+          type: number
+      required:
+      - index
+      - level
+      title: IndexAlertOut
+      type: object
+    IndexAlertsIn:
+      additionalProperties: false
+      properties:
+        base_revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Revision
+        items:
+          items:
+            $ref: '#/components/schemas/IndexAlertIn'
+          title: Items
+          type: array
+        revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revision
+      title: IndexAlertsIn
+      type: object
+    IndexAlertsOut:
+      properties:
+        base_revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Revision
+        items:
+          items:
+            $ref: '#/components/schemas/IndexAlertOut'
+          title: Items
+          type: array
+        revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revision
+      required:
+      - items
+      title: IndexAlertsOut
+      type: object
     IndexMembership:
       properties:
         as_of:
@@ -10218,6 +10313,47 @@ paths:
       security:
       - bearerAuth: []
       summary: Mark one notifier event read
+      tags:
+      - Notifications
+  /api/notifications/index-alerts:
+    get:
+      operationId: get_index_alerts_api_notifications_index_alerts_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexAlertsOut'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Read user index alerts
+      tags:
+      - Notifications
+    put:
+      operationId: put_index_alerts_api_notifications_index_alerts_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndexAlertsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexAlertsOut'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Save user index alerts
       tags:
       - Notifications
   /api/notifications/prefs:
