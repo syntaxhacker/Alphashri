@@ -186,6 +186,21 @@ SCREENER_PROFILES = {
             'order_by': ('volume', False),
         },
     },
+    '52w_low': {
+        'label': '52W Low',
+        'description': 'Upstox 52-week low range',
+        'indicators': ['52W Low', '52W Low Gap %'],
+        'columns': [
+            'symbol', 'score', 'touched_52w', 'tv_price', 'upstox_price', 'day_change',
+            'from_52w_low_pct', 'low_52w', 'high_52w', 'days_ago', 'sector',
+        ],
+        'default_sort': {'column': 'from_52w_low_pct', 'direction': 'asc'},
+        'query': {
+            'select': ['name', 'close'],
+            'filters': [],
+            'order_by': ('volume', False),
+        },
+    },
     'near_52w_breakout': {
         'label': 'Near 52W',
         'description': '52-week high breakout candidate logic',
