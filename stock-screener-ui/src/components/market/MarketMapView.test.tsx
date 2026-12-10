@@ -721,7 +721,7 @@ describe("market view vocabulary", () => {
 });
 
 describe("visualization registry", () => {
-  test("VIS_OPTIONS registers all twelve modes in display order with their exact labels", () => {
+  test("VIS_OPTIONS registers all thirteen modes in display order with their exact labels", () => {
     expect(VIS_OPTIONS.map((o) => o.value)).toEqual([
       "heatmap",
       "sector",
@@ -735,6 +735,7 @@ describe("visualization registry", () => {
       "race",
       "sectorperiod",
       "corrmatrix",
+      "connections",
     ]);
     expect(VIS_OPTIONS.map((o) => o.label)).toEqual([
       "Heatmap",
@@ -749,6 +750,7 @@ describe("visualization registry", () => {
       "Bar race",
       "Sector × period",
       "Correlation",
+      "Connections",
     ]);
     const defaultMode: VisMode = VIS_OPTIONS[0]!.value;
     expect(defaultMode).toBe("heatmap");
