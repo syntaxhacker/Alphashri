@@ -7,9 +7,10 @@ so UI and backend cannot drift. The router loader
 and normalises each entry to ``{id, label, entity_kind, default_enabled,
 default_severity, description, thresholds}`` — keep that shape.
 
-Thresholds for detector-backed types import the detector constants
-instead of restating them; types whose detectors have not landed yet
-(#11) carry the PLAN §1 literals.
+Most numeric thresholds import the detector constants; entries with no
+named detector constant carry plain literals (52W tolerance/behaviour
+flags, price-move ``high_multiple``, pattern ``pct_to_trigger_min``, and
+#11's ``dedupe_window_sec``, mirroring ``legacy._DEDUPE_WINDOW_SEC``).
 """
 
 from __future__ import annotations
@@ -135,7 +136,8 @@ EVENT_TYPES: tuple[EventType, ...] = (
         ),
         thresholds=dict(_SECTOR_TURN_THRESHOLDS),
     ),
-    # PLAN §1 row 2 (phase-2 emission; MVP collects samples only).
+    # PLAN §1 row 2 (emission ON; VELOCITY_ENABLED gate retained in service
+    # for rollback/tests).
     EventType(
         id="sector_velocity_spike",
         label="Sector velocity spike",
@@ -237,7 +239,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "high_multiple": 2.0,
         },
     ),
-    # PLAN §1 row 6 (OFF default; phase 2 recommended ON).
+    # PLAN §1 row 6 (OFF default; detector live, opt-in via prefs).
     EventType(
         id="index_move_spike",
         label="Index move spike",
@@ -289,7 +291,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "pct_to_trigger_min": 0.0,
         },
     ),
-    # PLAN §1 row 9 (OFF default, phase 2 watchlist opt-in).
+    # PLAN §1 row 9 (OFF default; detector live, opt-in via prefs).
     EventType(
         id="sr_level_touch",
         label="S/R level touch",
@@ -310,7 +312,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "warning_touches": SR_WARNING_TOUCHES,
         },
     ),
-    # PLAN §1 row 10 (OFF default, phase 2).
+    # PLAN §1 row 10 (OFF default; detector live).
     EventType(
         id="sr_level_break",
         label="S/R level break",

@@ -676,6 +676,13 @@ describe("NotificationsDrawer store wiring (V503)", () => {
     const back = notifierRowsToPrefs(rows, record);
     expect(back.types.pattern_breakout).toEqual(record.types.pattern_breakout);
     expect(back.cooldown_scale).toBe(1.5);
-    expect(notifierPrefsToRows(null).length).toBeGreaterThan(0);
+    const fallback = notifierPrefsToRows(null);
+    expect(fallback).toHaveLength(13);
+    expect(fallback.find((r) => r.type === "sector_velocity_spike"))
+      .toMatchObject({ label: "Sector velocity spike", enabled: true, min_severity: "info", toast: false, telegram: false });
+    expect(fallback.find((r) => r.type === "volume_spike_symbol"))
+      .toMatchObject({ label: "Volume spike", enabled: true, min_severity: "info", toast: false, telegram: false });
+    expect(fallback.find((r) => r.type === "price_surge_legacy"))
+      .toMatchObject({ label: "Price surge", enabled: true, min_severity: "info", toast: false, telegram: false });
   });
 });
