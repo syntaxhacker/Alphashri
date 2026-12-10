@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
+import * as palette from "@/ui/palette";
 import { createSignal } from "solid-js";
 import {
   DEFAULT_NOTIFIER_PREFS,
@@ -205,7 +206,7 @@ describe("NotificationsDrawer", () => {
     expect(onMarkAllRead).toHaveBeenCalledTimes(1);
   });
 
-  it("closes via Escape (Modal precedent)", async () => {
+  it("closes via Escape", async () => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
     await screen.findByTestId("notifier-row-1");
@@ -342,7 +343,7 @@ describe("NotificationsDrawer", () => {
     expect(dock.open).toHaveBeenCalledWith("NIFTY", "chart", undefined);
   });
 
-  it("renders unknown/no-route types inert (no button, no navigation)", async () => {
+  it("renders unknown/no-route types inert (no row-action button, no navigation)", async () => {
     renderDrawer({
       events: [
         makeEvent({
@@ -358,7 +359,8 @@ describe("NotificationsDrawer", () => {
     const row = await screen.findByTestId("notifier-row-9");
     expect(row).toHaveTextContent("Something happened");
     expect(screen.queryByTestId("notifier-row-action-9")).not.toBeInTheDocument();
-    expect(row.querySelector("button")).toBeNull();
+    // Only the trailing clear affordance is a button on an inert row.
+    expect(screen.getByTestId("notifier-clear-9")).toBeInTheDocument();
     expect(dock.open).not.toHaveBeenCalled();
     expect(routerMocks.navigate).not.toHaveBeenCalled();
   });
@@ -447,6 +449,93 @@ describe("NotificationsDrawer", () => {
     const saved = (onSavePrefs.mock.calls[0]![0] as NotifierTypePref[]);
     expect(saved.find((p) => p.type === "pattern_breakout")!.enabled).toBe(false);
     expect(saved.find((p) => p.type === "stock_52w_high_touch")!.enabled).toBe(true);
+  });
+});
+
+describe("NotificationsDrawer slide-over layout (V852)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(notifierMock.store, {
+      events: [],
+      unreadCount: 0,
+      todayCount: 0,
+      cursor: null,
+      loading: false,
+      error: null,
+      prefs: null,
+      prefsLoading: false,
+      prefsError: null,
+    });
+    notifierMock.pollOnce.mockResolvedValue(undefined);
+    notifierMock.ackOne.mockResolvedValue(true);
+    notifierMock.ackAll.mockResolvedValue(0);
+    notifierMock.loadMore.mockResolvedValue(false);
+    notifierMock.loadPrefs.mockResolvedValue(null);
+    notifierMock.savePrefs.mockResolvedValue(null);
+  });
+
+  afterEach(() => cleanup());
+
+  it("docks the panel to the right edge at min(420px, 94vw) with the drawer elevation token", async () => {
+    renderDrawer({ unreadCount: 1 });
+    await screen.findByTestId("notifier-row-1");
+
+    const panel = screen.getByTestId("notifier-drawer-panel");
+    expect(panel).toHaveAttribute("role", "dialog");
+    expect(panel).toHaveAttribute("aria-label", "Notifications (1)");
+    for (const cls of [
+      "fixed",
+      "right-0",
+      "top-0",
+      "h-dvh",
+      "w-[min(420px,94vw)]",
+      "bg-fin-surface",
+      "border-l",
+      "border-fin-border",
+      "transition-transform",
+      "duration-[var(--motion-duration-base)]",
+      "motion-reduce:transition-none",
+    ]) {
+      expect(panel.className).toContain(cls);
+    }
+    expect(panel.style.boxShadow).toBe(palette.ELEVATION_DRAWER);
+    // Slide-in settles on the first frame (Modal entered-transition pattern).
+    await waitFor(() => expect(panel.style.transform).toContain("translateX(0"));
+
+    // Legacy testid survives on the wrapper for AppLayout/e2e consumers.
+    const wrapper = screen.getByTestId("notifier-drawer");
+    expect(wrapper).toContainElement(panel);
+    expect(wrapper).toHaveTextContent("Notifications (1)");
+  });
+
+  it("backdrop click closes; panel click does not", async () => {
+    const onClose = vi.fn();
+    renderDrawer({ onClose });
+    await screen.findByTestId("notifier-row-1");
+
+    await fireEvent.click(screen.getByTestId("notifier-drawer-panel"));
+    expect(onClose).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByTestId("notifier-drawer-backdrop"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("close button is labelled Close notifications and closes", async () => {
+    const onClose = vi.fn();
+    renderDrawer({ onClose });
+    await screen.findByTestId("notifier-row-1");
+
+    const close = screen.getByTestId("notifier-drawer-close");
+    expect(close).toHaveAccessibleName("Close notifications");
+    await fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders no panel or backdrop while closed", async () => {
+    renderDrawer({ opened: false });
+    expect(screen.queryByTestId("notifier-drawer")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-drawer-panel")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-drawer-backdrop")).not.toBeInTheDocument();
   });
 });
 
@@ -816,5 +905,173 @@ describe("NotificationsDrawer store wiring (V503)", () => {
     expect(back.types.pattern_breakout).toEqual(record.types.pattern_breakout);
     expect(back.cooldown_scale).toBe(1.5);
     expect(notifierPrefsToRows(null).length).toBeGreaterThan(0);
+  });
+});
+
+describe("NotificationsDrawer clear/dismiss (V850clear)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(notifierMock.store, {
+      events: [],
+      unreadCount: 0,
+      todayCount: 0,
+      cursor: null,
+      loading: false,
+      error: null,
+      prefs: null,
+      prefsLoading: false,
+      prefsError: null,
+    });
+    notifierMock.pollOnce.mockResolvedValue(undefined);
+    notifierMock.ackOne.mockResolvedValue(true);
+    notifierMock.ackAll.mockResolvedValue(0);
+    notifierMock.loadMore.mockResolvedValue(false);
+    notifierMock.loadPrefs.mockResolvedValue(null);
+    notifierMock.savePrefs.mockResolvedValue(null);
+  });
+
+  afterEach(() => cleanup());
+
+  it("dismisses one row via ackOne without navigating; row gone and mock unread decremented", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 3 }), makeStoreEvent({ id: 2 })] as never;
+    notifierMock.store.unreadCount = 2;
+    // Mirror the real store semantics on the plain mock: mark read + decrement.
+    notifierMock.ackOne.mockImplementation(async (id: number) => {
+      const events = notifierMock.store.events as unknown as NotifierEvent[];
+      const ev = events.find((e) => e.id === id);
+      if (ev && !ev.read) {
+        ev.read = true;
+        notifierMock.store.unreadCount = Math.max(0, notifierMock.store.unreadCount - 1);
+      }
+      return true;
+    });
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-2");
+    await screen.findByTestId("notifier-row-3");
+    expect(screen.getByTestId("notifier-clear-2")).toHaveAttribute("aria-label", "Clear notification");
+
+    await fireEvent.click(screen.getByTestId("notifier-clear-2"));
+
+    expect(screen.queryByTestId("notifier-row-2")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifier-row-3")).toBeInTheDocument();
+    await waitFor(() => expect(notifierMock.ackOne).toHaveBeenCalledWith(2));
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    await waitFor(() => expect(notifierMock.store.unreadCount).toBe(1));
+  });
+
+  it("restores the row when the single ack fails", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 3 })] as never;
+    notifierMock.store.unreadCount = 1;
+    notifierMock.ackOne.mockResolvedValue(false);
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+
+    await fireEvent.click(screen.getByTestId("notifier-clear-3"));
+
+    expect(notifierMock.ackOne).toHaveBeenCalledWith(3);
+    await waitFor(() => expect(screen.getByTestId("notifier-row-3")).toBeInTheDocument());
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("clear-all acks up to the max visible id, removes all rows, and hides the button", async () => {
+    notifierMock.store.events = [
+      makeStoreEvent({ id: 3 }),
+      makeStoreEvent({ id: 2 }),
+      makeStoreEvent({ id: 1, read: true }),
+    ] as never;
+    notifierMock.store.unreadCount = 2;
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    // Ack-on-view fires ackAll(3) once on open.
+    await waitFor(() => expect(notifierMock.ackAll).toHaveBeenCalledTimes(1));
+
+    await fireEvent.click(screen.getByTestId("notifier-clear-all"));
+
+    await waitFor(() => expect(notifierMock.ackAll).toHaveBeenCalledTimes(2));
+    expect(notifierMock.ackAll.mock.calls.at(-1)![0]).toBe(3);
+    await waitFor(() => expect(screen.queryByTestId("notifier-row-3")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("notifier-row-2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-1")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("notifier-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-clear-all")).not.toBeInTheDocument();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("restores rows when clear-all ackAll fails (null)", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 3 })] as never;
+    notifierMock.store.unreadCount = 1;
+    notifierMock.ackAll.mockResolvedValue(null);
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    await waitFor(() => expect(notifierMock.ackAll).toHaveBeenCalledTimes(1));
+
+    await fireEvent.click(screen.getByTestId("notifier-clear-all"));
+
+    await waitFor(() => expect(notifierMock.ackAll).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId("notifier-row-3")).toBeInTheDocument());
+  });
+
+  it("hides Clear all at zero unread", async () => {
+    renderDrawer({ events: [makeEvent({ id: 1, read: true })], unreadCount: 0 });
+    await screen.findByTestId("notifier-row-1");
+    expect(screen.queryByTestId("notifier-clear-all")).not.toBeInTheDocument();
+  });
+
+  it("controlled dismiss uses onClearEvent and removes the row without navigating", async () => {
+    const onClearEvent = vi.fn(async (_id: number | string) => true);
+    renderDrawer({
+      events: [
+        makeEvent({ id: 1 }),
+        makeEvent({ id: 2, entity_id: "INFY", symbol: "INFY", title: "INFY breakout" }),
+      ],
+      unreadCount: 2,
+      onClearEvent,
+    });
+    await screen.findByTestId("notifier-row-1");
+    await screen.findByTestId("notifier-row-2");
+
+    await fireEvent.click(screen.getByTestId("notifier-clear-1"));
+
+    expect(onClearEvent).toHaveBeenCalledWith(1);
+    await waitFor(() => expect(screen.queryByTestId("notifier-row-1")).not.toBeInTheDocument());
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("watermark: new arrival after clear-all shows while cleared older rows stay hidden", async () => {
+    const [events, setEvents] = createSignal([makeEvent({ id: 2 }), makeEvent({ id: 1 })]);
+    const onMarkAllRead = vi.fn();
+    render(() => (
+      <UIProvider>
+        <NotificationsDrawer
+          opened
+          onClose={vi.fn()}
+          events={events()}
+          unreadCount={events().filter((e) => !e.read).length}
+          onMarkAllRead={onMarkAllRead}
+        />
+      </UIProvider>
+    ));
+    await screen.findByTestId("notifier-row-2");
+
+    await fireEvent.click(screen.getByTestId("notifier-clear-all"));
+
+    expect(onMarkAllRead).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId("notifier-row-2")).not.toBeInTheDocument());
+    expect(await screen.findByTestId("notifier-empty")).toBeInTheDocument();
+
+    // Poll merges a brand-new arrival plus the already-cleared rows again.
+    setEvents([
+      makeEvent({ id: 5, title: "New arrival alert" }),
+      makeEvent({ id: 2 }),
+      makeEvent({ id: 1 }),
+    ]);
+    await screen.findByTestId("notifier-row-5");
+    expect(screen.queryByTestId("notifier-row-2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifier-clear-all")).toBeInTheDocument();
   });
 });
