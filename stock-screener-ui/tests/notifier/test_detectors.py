@@ -1348,6 +1348,41 @@ def test_pattern_trigger_cross_emitted_and_invalid_inputs():
     assert detect_pattern_trigger_cross(2490.0, 2510.0, 2500.0, "sideways") == (False, "above")
 
 
+def test_pattern_trigger_cross_prev_side_through_exact_level():
+    # below -> equal (held below) -> above emits when side is threaded.
+    assert detect_pattern_trigger_cross(2490.0, 2500.0, 2500.0, "bullish") == (False, "below")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side="below"
+    ) == (True, "above")
+    # above -> equal (held above) -> below emits for bearish.
+    assert detect_pattern_trigger_cross(2510.0, 2500.0, 2500.0, "bearish") == (False, "above")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2490.0, 2500.0, "bearish", prev_side="above"
+    ) == (True, "below")
+    # No established side at equality: seeding semantics unchanged.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side=None
+    ) == (False, "above")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side="inside"
+    ) == (False, "above")
+    # Equal -> equal holds the threaded established side.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2500.0, 2500.0, "bullish", prev_side="below"
+    ) == (False, "below")
+    # Threaded side does not invent a wrong-direction cross.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2490.0, 2500.0, "bullish", prev_side="above"
+    ) == (False, "below")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bearish", prev_side="below"
+    ) == (False, "above")
+    # already_emitted still blocks a threaded-side cross.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", already_emitted=True, prev_side="below"
+    ) == (False, "above")
+
+
 def test_pattern_job_state_persists_score_last_close_and_trigger_flag():
     # The snapshot-tick trigger monitor needs score/last_close/level per
     # identity; the job diff persists them at job time (option (a)).
