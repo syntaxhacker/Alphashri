@@ -1202,6 +1202,55 @@ def test_usa_universe_symbols_normal_rows_still_return_set(monkeypatch):
     assert notifier_router._usa_universe_symbols() == {"AAPL", "BRKB"}
 
 
+def test_usa_universe_symbols_memoizes_success_per_loader(monkeypatch):
+    from api.market_screen import snapshot as snapshot_mod
+    from api.notifier import router as notifier_router
+
+    calls = []
+
+    def fake_build_snapshot(*args):
+        calls.append(args)
+        return {"rows": [{"symbol": "AAPL"}]}
+
+    monkeypatch.setattr(snapshot_mod, "build_snapshot", fake_build_snapshot)
+    assert notifier_router._usa_universe_symbols() == {"AAPL"}
+    assert notifier_router._usa_universe_symbols() == {"AAPL"}
+    assert len(calls) == 1
+
+    def _boom(*args):
+        calls.append(args)
+        raise RuntimeError("tv scan down")
+
+    monkeypatch.setattr(snapshot_mod, "build_snapshot", _boom)
+    assert notifier_router._usa_universe_symbols() is None
+    assert notifier_router._usa_universe_symbols() is None
+    assert len(calls) == 3
+
+
+def test_india_universe_symbols_memoizes_per_instruments_list(monkeypatch):
+    from api import symbols as symbols_mod
+    from api.notifier import router as notifier_router
+
+    class CountingList(list):
+        iter_count = 0
+
+        def __iter__(self):
+            self.iter_count += 1
+            return super().__iter__()
+
+    instruments = CountingList(
+        [{"trading_symbol": "reliance", "segment": "NSE_EQ"}]
+    )
+    monkeypatch.setattr(symbols_mod, "_current_instruments", lambda: instruments)
+    assert notifier_router._india_universe_symbols() == {"RELIANCE"}
+    assert notifier_router._india_universe_symbols() == {"RELIANCE"}
+    assert instruments.iter_count == 1
+
+    other = [{"trading_symbol": "TCS", "segment": "NSE_EQ"}]
+    monkeypatch.setattr(symbols_mod, "_current_instruments", lambda: other)
+    assert notifier_router._india_universe_symbols() == {"TCS"}
+
+
 def test_watchlist_usa_symbol_key_raises_returns_503(
     auth_client, watch_usa_universe, monkeypatch
 ):
