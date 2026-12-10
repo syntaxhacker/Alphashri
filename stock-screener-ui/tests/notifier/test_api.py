@@ -1465,3 +1465,730 @@ def test_index_alerts_other_user_isolation(auth_client, db):
         app.dependency_overrides[get_current_user] = lambda: user_a
 
     assert auth_client.get(INDEX_ALERTS_URL).json()["items"] == [item_a]
+
+
+def test_india_universe_symbols_evil_symbol_str_returns_none_and_put_503(
+    auth_client, monkeypatch
+):
+    # Mirror of the USA evil-str seam (V809): extraction raising inside the
+    # India seam must fail closed as None -> PUT 503, never escape as 500.
+    from api import symbols as symbols_mod
+    from api.notifier import router as notifier_router
+
+    class EvilStr:
+        def __str__(self):
+            raise RuntimeError("evil str")
+
+        __repr__ = __str__
+
+    monkeypatch.setattr(
+        symbols_mod,
+        "_current_instruments",
+        lambda: [
+            {"trading_symbol": "RELIANCE", "segment": "NSE_EQ"},
+            {"trading_symbol": EvilStr(), "segment": "NSE_EQ"},
+        ],
+    )
+    assert notifier_router._india_universe_symbols() is None
+    response = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()]})
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"] == "instruments_unavailable"
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+
+
+def test_watchlist_india_universe_raises_503(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+
+    def _boom():
+        raise RuntimeError("instruments unavailable")
+
+    monkeypatch.setattr(notifier_router, "_india_universe_symbols", _boom)
+    response = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()]})
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"] == "instruments_unavailable"
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+
+
+def _parse_revision(text):
+    return datetime.fromisoformat(text)
+
+
+
+def test_canonical_equivalent_duplicates_rejected_watchlist_and_index(
+    auth_client, watch_universe
+):
+    # Spellings that canonicalise to the same alert must collide even though
+    # their raw params differ (phase-6 raw fingerprint misses these; the
+    # canonical whole-payload validation catches them).
+    cases = [
+        # omitted hysteresis_pct defaults to 0.0
+        [
+            _watch_alert(alert_id="a1", params={"threshold": 2500.0}),
+            _watch_alert(alert_id="a2", params={"threshold": 2500.0, "hysteresis_pct": 0}),
+        ],
+        # omitted pct params default to threshold_pct=null / direction=any
+        [
+            _watch_alert(alert_id="a1", kind="pct_move_5m", params={}),
+            _watch_alert(
+                alert_id="a2",
+                kind="pct_move_5m",
+                params={"threshold_pct": None, "direction": "any"},
+            ),
+        ],
+        # sma20_daily_cross alias defaults timeframe=1D / period=20 /
+        # hysteresis_pct=0.1 — identical to the explicit sma_cross spelling
+        [
+            _watch_alert(alert_id="a1", kind="sma20_daily_cross", params={"direction": "above"}),
+            _watch_alert(
+                alert_id="a2",
+                kind="sma_cross",
+                params={"period": 20, "timeframe": "1D", "direction": "above"},
+            ),
+        ],
+    ]
+    for alerts in cases:
+        response = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item(alerts=alerts)]})
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"] == "duplicate_alert"
+        assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+    # The alias on its own is accepted and stored in canonical form.
+    solo = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(
+                    alerts=[
+                        _watch_alert(
+                            alert_id="a1", kind="sma20_daily_cross", params={"direction": "above"}
+                        )
+                    ]
+                )
+            ]
+        },
+    )
+    assert solo.status_code == 200, solo.text
+    stored = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert stored[0]["alerts"][0]["kind"] == "sma_cross"
+    assert stored[0]["alerts"][0]["params"] == {
+        "period": 20,
+        "timeframe": "1D",
+        "direction": "above",
+        "hysteresis_pct": 0.1,
+    }
+
+    # Index alerts: ^NSEI/up aliases canonicalise onto NIFTY/above.
+    dup_index = auth_client.put(
+        INDEX_ALERTS_URL,
+        json={
+            "items": [
+                _index_alert(alert_id="i1", index="^NSEI", level=25790, direction="up"),
+                _index_alert(alert_id="i2", index="NIFTY", level=25790.0, direction="above"),
+            ]
+        },
+    )
+    assert dup_index.status_code == 422
+    assert dup_index.json()["detail"] == "duplicate_alert"
+    assert dup_index.json()["alert_id"] == "i2"
+    assert auth_client.get(INDEX_ALERTS_URL).json()["items"] == []
+
+
+def test_watchlist_and_index_revisions_monotonic_on_rapid_puts(
+    auth_client, watch_universe
+):
+    # Two back-to-back writes (same wall-clock second) must still advance
+    # strictly byte-for-byte, not merely differ.
+    first = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()]})
+    second = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item(alerts=[])]})
+    assert first.status_code == second.status_code == 200
+    rev1, rev2 = first.json()["revision"], second.json()["revision"]
+    assert _parse_revision(rev2) > _parse_revision(rev1)
+    assert auth_client.get(WATCHLIST_URL).json()["revision"] == rev2
+
+    stale = auth_client.put(
+        WATCHLIST_URL, json={"items": [_watch_item()], "base_revision": rev1}
+    )
+    assert stale.status_code == 409
+    assert stale.json()["revision"] == rev2
+
+    idx1 = auth_client.put(INDEX_ALERTS_URL, json={"items": [_index_alert()]})
+    idx2 = auth_client.put(
+        INDEX_ALERTS_URL, json={"items": [_index_alert(level=26000.0)]}
+    )
+    assert idx1.status_code == idx2.status_code == 200
+    irev1, irev2 = idx1.json()["revision"], idx2.json()["revision"]
+    assert _parse_revision(irev2) > _parse_revision(irev1)
+    assert auth_client.get(INDEX_ALERTS_URL).json()["revision"] == irev2
+
+    stale_idx = auth_client.put(
+        INDEX_ALERTS_URL,
+        json={"items": [_index_alert()], "base_revision": irev1},
+    )
+    assert stale_idx.status_code == 409
+    assert stale_idx.json()["detail"] == "index_alerts_conflict"
+    assert stale_idx.json()["revision"] == irev2
+
+
+def test_bool_null_and_fractional_numeric_fields_watchlist_and_index(
+    auth_client, watch_universe
+):
+    # Index surface: bool/null/string levels and bool/fractional cooldowns
+    # are rejected with the semantic detail codes; nothing is stored.
+    for bad_level in (True, None, "25790"):
+        rejected = auth_client.put(
+            INDEX_ALERTS_URL, json={"items": [_index_alert(level=bad_level)]}
+        )
+        assert rejected.status_code == 422, (bad_level, rejected.text)
+        assert rejected.json()["detail"] == "invalid_level"
+        assert auth_client.get(INDEX_ALERTS_URL).json()["items"] == []
+
+    for bad_cooldown in (True, 600.5):
+        rejected = auth_client.put(
+            INDEX_ALERTS_URL,
+            json={"items": [_index_alert(cooldown_sec=bad_cooldown)]},
+        )
+        assert rejected.status_code == 422, (bad_cooldown, rejected.text)
+        assert rejected.json()["detail"] == "invalid_alert_params"
+        assert auth_client.get(INDEX_ALERTS_URL).json()["items"] == []
+
+    # Positive controls: an int level and an integral-float cooldown fold
+    # to their canonical numeric types.
+    accepted = auth_client.put(
+        INDEX_ALERTS_URL,
+        json={"items": [_index_alert(level=25790, cooldown_sec=600.0)]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    stored_idx = auth_client.get(INDEX_ALERTS_URL).json()["items"]
+    assert stored_idx[0]["level"] == 25790.0
+    assert stored_idx[0]["cooldown_sec"] == 600
+
+    # Watchlist surface: null threshold / fractional or null sma period /
+    # bool cooldown are rejected in phase 5 and store nothing.
+    watch_rejects = [
+        _watch_alert(params={"threshold": None}),
+        _watch_alert(
+            kind="sma_cross",
+            params={"period": 20.5, "timeframe": "1D", "direction": "above"},
+        ),
+        _watch_alert(
+            kind="sma_cross",
+            params={"period": None, "timeframe": "1D", "direction": "above"},
+        ),
+        _watch_alert(cooldown_sec=True),
+    ]
+    for alert in watch_rejects:
+        rejected = auth_client.put(
+            WATCHLIST_URL, json={"items": [_watch_item(alerts=[alert])]}
+        )
+        assert rejected.status_code == 422, (alert, rejected.text)
+        assert rejected.json()["detail"] == "invalid_alert_params"
+        assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+    # A fractional cooldown is rejected at the schema layer (still 422,
+    # and still nothing stored).
+    fractional = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(alerts=[_watch_alert(cooldown_sec=600.5)])]},
+    )
+    assert fractional.status_code == 422
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+    # Explicit null pct threshold is the one null numeric that is legal
+    # (it means "follow the catalog default").
+    pct_null = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(
+                    alerts=[
+                        _watch_alert(
+                            kind="pct_move_5m",
+                            params={"threshold_pct": None, "direction": "any"},
+                        )
+                    ]
+                )
+            ]
+        },
+    )
+    assert pct_null.status_code == 200, pct_null.text
+    stored_watch = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert stored_watch[0]["alerts"][0]["params"] == {
+        "threshold_pct": None,
+        "direction": "any",
+    }
+
+    # An integral-float sma period folds to int.
+    sma_float = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(
+                    alerts=[
+                        _watch_alert(
+                            kind="sma_cross",
+                            params={"period": 20.0, "timeframe": "1D", "direction": "above"},
+                        )
+                    ]
+                )
+            ]
+        },
+    )
+    assert sma_float.status_code == 200, sma_float.text
+    stored_sma = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert stored_sma[0]["alerts"][0]["params"]["period"] == 20
+    assert isinstance(stored_sma[0]["alerts"][0]["params"]["period"], int)
+
+
+def test_watchlist_bool_as_number_params_rejected(auth_client, watch_universe):
+    # bool is an int subclass: True must not coerce to 1.0/1 in any numeric
+    # param (price threshold/hysteresis, pct threshold, sma period/hysteresis).
+    rejects = [
+        _watch_alert(params={"threshold": True}),
+        _watch_alert(params={"threshold": 2500.0, "hysteresis_pct": True}),
+        _watch_alert(kind="pct_move_5m", params={"threshold_pct": True}),
+        _watch_alert(
+            kind="sma_cross",
+            params={"period": True, "timeframe": "5m", "direction": "above"},
+        ),
+        _watch_alert(
+            kind="sma_cross",
+            params={
+                "period": 20,
+                "timeframe": "5m",
+                "direction": "above",
+                "hysteresis_pct": True,
+            },
+        ),
+    ]
+    for alert in rejects:
+        rejected = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item(alerts=[alert])]})
+        assert rejected.status_code == 422, (alert, rejected.text)
+        assert rejected.json()["detail"] == "invalid_alert_params"
+        assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+
+def test_watchlist_india_seam_failure_modes_and_phase2_order(auth_client, monkeypatch):
+    from api import symbols as symbols_mod
+    from api.notifier import router as notifier_router
+
+    # The real India loader seam raising (instruments source down) fails
+    # closed as 503, never a blanket unknown_symbol and never a 5xx escape.
+    def _boom_instruments():
+        raise RuntimeError("instruments source down")
+
+    monkeypatch.setattr(symbols_mod, "_current_instruments", _boom_instruments)
+    response = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()]})
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"] == "instruments_unavailable"
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+    # A malformed symbol is rejected on format alone, before the universe
+    # loader is consulted — so it wins even when the loader would fail.
+    calls = []
+
+    def _counting_none():
+        calls.append(1)
+        return None
+
+    monkeypatch.setattr(notifier_router, "_india_universe_symbols", _counting_none)
+    bad_format = auth_client.put(
+        WATCHLIST_URL, json={"items": [_watch_item(symbol="BAD SYMBOL!")]}
+    )
+    assert bad_format.status_code == 422
+    assert bad_format.json()["detail"] == "unknown_symbol"
+    assert bad_format.json()["symbol"] == "BAD SYMBOL!"
+    assert calls == []
+
+    # Within phase 2, item order decides mixed-market failures: a USA
+    # unknown on the first item beats an unavailable India universe on
+    # the second, and vice versa.
+    monkeypatch.setattr(notifier_router, "_usa_universe_symbols", lambda: {"AAPL"})
+    usa_item = _watch_item(symbol="MSFT", item_id="item-usa", market="usa", alerts=[])
+    india_item = _watch_item(symbol="RELIANCE", item_id="item-india", alerts=[])
+
+    usa_first = auth_client.put(WATCHLIST_URL, json={"items": [usa_item, india_item]})
+    assert usa_first.status_code == 422
+    assert usa_first.json()["detail"] == "unknown_symbol"
+    assert usa_first.json()["symbol"] == "MSFT"
+
+    india_first = auth_client.put(WATCHLIST_URL, json={"items": [india_item, usa_item]})
+    assert india_first.status_code == 503
+    assert india_first.json()["detail"] == "instruments_unavailable"
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+
+def test_events_cursor_garbage_legacy_tuple_and_past_oldest(auth_client, db):
+    import base64
+
+    def encode(payload):
+        return base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+
+    seeded = [_seed_event(db, n, minutes_ago=30 - n * 10) for n in range(3)]
+    oldest_id = min(e.id for e in seeded)
+    middle_id = seeded[1].id
+
+    # Legacy {created_at, id} tuple cursors decode by id alone.
+    legacy = auth_client.get(
+        "/api/notifications/events",
+        params={
+            "cursor": encode({"created_at": "2026-01-01T00:00:00+00:00", "id": middle_id}),
+            "limit": 10,
+        },
+    )
+    assert legacy.status_code == 200, legacy.text
+    legacy_body = legacy.json()
+    assert [e["id"] for e in legacy_body["events"]] == [oldest_id]
+    assert legacy_body["next_cursor"] is None
+
+    # Cursor at (or below) the oldest id: the page past the end is empty
+    # with a null next cursor, while unread_count still reports the total.
+    for end_id in (oldest_id, 0):
+        page = auth_client.get(
+            "/api/notifications/events",
+            params={"cursor": encode({"id": end_id}), "limit": 10},
+        )
+        assert page.status_code == 200, page.text
+        body = page.json()
+        assert body["events"] == []
+        assert body["next_cursor"] is None
+        assert body["unread_count"] == 3
+
+    # A cursor beyond the newest id is past the *start* of the descending
+    # id<cursor paging: it behaves exactly like the first page.
+    first_page = auth_client.get(
+        "/api/notifications/events", params={"limit": 2}
+    ).json()
+    beyond = auth_client.get(
+        "/api/notifications/events",
+        params={"cursor": encode({"id": max(e.id for e in seeded) + 9999}), "limit": 2},
+    )
+    assert beyond.status_code == 200, beyond.text
+    beyond_body = beyond.json()
+    assert [e["id"] for e in beyond_body["events"]] == [
+        e["id"] for e in first_page["events"]
+    ]
+    assert beyond_body["next_cursor"] == first_page["next_cursor"]
+
+    # Garbage cursors are a clean 400, never a silent first page or a 5xx.
+    garbage = [
+        "garbage!!",
+        encode({"nope": 1}),
+        encode({"id": "abc"}),
+        encode({"id": True}),
+        encode({"id": 1.5}),
+        encode([1, 2]),
+    ]
+    for raw in garbage:
+        rejected = auth_client.get(
+            "/api/notifications/events", params={"cursor": raw}
+        )
+        assert rejected.status_code == 400, (raw, rejected.text)
+        assert rejected.json()["detail"] == "invalid_cursor"
+
+    # An empty cursor parameter is falsy and means "first page".
+    empty = auth_client.get(
+        "/api/notifications/events", params={"cursor": "", "limit": 2}
+    )
+    assert empty.status_code == 200
+    assert [e["id"] for e in empty.json()["events"]] == [
+        e["id"] for e in first_page["events"]
+    ]
+
+
+def test_watchlist_and_index_exact_caps_boundaries(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+    from api.notifier import watch_rules
+
+    monkeypatch.setattr(
+        notifier_router,
+        "_india_universe_symbols",
+        lambda: {f"SYM{n}" for n in range(100)},
+    )
+
+    # Exactly 100 items x 2 alerts = 200 total alerts: accepted.
+    items_100x2 = [
+        _watch_item(
+            symbol=f"SYM{n}",
+            item_id=f"i{n}",
+            alerts=[
+                _watch_alert(alert_id=f"a{n}-0", params={"threshold": 1000.0 + n}),
+                _watch_alert(
+                    alert_id=f"a{n}-1",
+                    kind="price_below",
+                    params={"threshold": 900.0 + n},
+                ),
+            ],
+        )
+        for n in range(100)
+    ]
+    accepted = auth_client.put(WATCHLIST_URL, json={"items": items_100x2})
+    assert accepted.status_code == 200, accepted.text
+    stored = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert len(stored) == 100
+    assert sum(len(item["alerts"]) for item in stored) == 200
+
+    # Exactly 10 alerts per item (20 items x 10 = 200 total): accepted.
+    items_20x10 = [
+        _watch_item(
+            symbol=f"SYM{n}",
+            item_id=f"j{n}",
+            alerts=[
+                _watch_alert(
+                    alert_id=f"b{n}-{j}", params={"threshold": 1000.0 + n * 10 + j}
+                )
+                for j in range(10)
+            ],
+        )
+        for n in range(20)
+    ]
+    accepted10 = auth_client.put(WATCHLIST_URL, json={"items": items_20x10})
+    assert accepted10.status_code == 200, accepted10.text
+    stored10 = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert len(stored10) == 20
+    assert all(len(item["alerts"]) == 10 for item in stored10)
+
+    # 201 total alerts (still within per-item and item-count caps):
+    # too_many_alerts, and the previously stored blob is untouched.
+    over = items_100x2[:-1] + [
+        _watch_item(
+            symbol="SYM99",
+            item_id="i99",
+            alerts=[
+                _watch_alert(alert_id="a99-0", params={"threshold": 1099.0}),
+                _watch_alert(
+                    alert_id="a99-1", kind="price_below", params={"threshold": 999.0}
+                ),
+                _watch_alert(
+                    alert_id="a99-2",
+                    kind="price_crosses",
+                    params={"threshold": 9999.0},
+                ),
+            ],
+        )
+    ]
+    rejected = auth_client.put(WATCHLIST_URL, json={"items": over})
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "too_many_alerts"
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == stored10
+
+    # Index alerts: exactly 20 accepted, the 21st rejected, blob untouched.
+    idx20 = [_index_alert(alert_id=f"x{n}", level=25000.0 + n) for n in range(20)]
+    accepted_idx = auth_client.put(INDEX_ALERTS_URL, json={"items": idx20})
+    assert accepted_idx.status_code == 200, accepted_idx.text
+    assert len(auth_client.get(INDEX_ALERTS_URL).json()["items"]) == 20
+
+    rejected_idx = auth_client.put(
+        INDEX_ALERTS_URL,
+        json={"items": idx20 + [_index_alert(alert_id="x20", level=25999.0)]},
+    )
+    assert rejected_idx.status_code == 422
+    assert rejected_idx.json()["detail"] == "too_many_alerts"
+    assert len(auth_client.get(INDEX_ALERTS_URL).json()["items"]) == 20
+
+    # Phase 1 beats phase 2: an over-cap pre-canonical payload reports
+    # config_too_large without ever loading the universe — even for a
+    # symbol that would otherwise be unknown. (Caps-legal payloads stay
+    # under 64 KB, so the size fn is pinned to trip on the raw shape.)
+    calls = []
+
+    def _counting_loader():
+        calls.append(1)
+        return {"RELIANCE"}
+
+    monkeypatch.setattr(notifier_router, "_india_universe_symbols", _counting_loader)
+    real_bytes = watch_rules.watchlist_payload_bytes
+    monkeypatch.setattr(
+        watch_rules,
+        "watchlist_payload_bytes",
+        lambda payload: real_bytes(payload) + watch_rules.WATCHLIST_MAX_BYTES,
+    )
+    oversized = auth_client.put(
+        WATCHLIST_URL, json={"items": [_watch_item(symbol="NOPEXYZ")]}
+    )
+    assert oversized.status_code == 422
+    body = oversized.json()
+    assert body["detail"] == "config_too_large"
+    assert body["max_bytes"] == watch_rules.WATCHLIST_MAX_BYTES
+    assert calls == []
+
+
+def test_watchlist_validation_errors_beat_stale_revision(auth_client, watch_universe):
+    # Semantic validation runs before the revision guard: a stale writer
+    # with an invalid payload hears about the payload (422), not 409.
+    first = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()]})
+    rev1 = first.json()["revision"]
+    auth_client.put(WATCHLIST_URL, json={"items": [_watch_item(alerts=[])]})
+
+    unknown = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(symbol="NOPEXYZ")], "base_revision": rev1},
+    )
+    assert unknown.status_code == 422
+    assert unknown.json()["detail"] == "unknown_symbol"
+
+    bad_params = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [_watch_item(alerts=[_watch_alert(params={"threshold": 0})])],
+            "base_revision": rev1,
+        },
+    )
+    assert bad_params.status_code == 422
+    assert bad_params.json()["detail"] == "invalid_alert_params"
+
+    # The same stale revision with a valid payload is the 409 case.
+    stale_valid = auth_client.put(
+        WATCHLIST_URL, json={"items": [_watch_item()], "base_revision": rev1}
+    )
+    assert stale_valid.status_code == 409
+    assert stale_valid.json()["detail"] == "watchlist_conflict"
+
+    # Index surface mirrors it: invalid level (422) beats stale revision.
+    idx_first = auth_client.put(INDEX_ALERTS_URL, json={"items": [_index_alert()]})
+    idx_rev1 = idx_first.json()["revision"]
+    auth_client.put(
+        INDEX_ALERTS_URL, json={"items": [_index_alert(level=26000.0)]}
+    )
+    bad_level = auth_client.put(
+        INDEX_ALERTS_URL,
+        json={"items": [_index_alert(level=0)], "base_revision": idx_rev1},
+    )
+    assert bad_level.status_code == 422
+    assert bad_level.json()["detail"] == "invalid_level"
+
+    stale_idx = auth_client.put(
+        INDEX_ALERTS_URL,
+        json={"items": [_index_alert()], "base_revision": idx_rev1},
+    )
+    assert stale_idx.status_code == 409
+    assert stale_idx.json()["detail"] == "index_alerts_conflict"
+
+
+def test_prefs_put_top_level_partial_merge_and_chat_clear(auth_client):
+    seeded = auth_client.put(
+        "/api/notifications/prefs",
+        json={
+            "types": {"pattern_breakout": {"enabled": False, "min_severity": "high"}},
+            "cooldown_scale": 2.5,
+            "telegram_chat_ref": "fake-chat-123456",
+        },
+    )
+    assert seeded.status_code == 200, seeded.text
+    seeded_type = seeded.json()["types"]["pattern_breakout"]
+    assert seeded_type["enabled"] is False
+    assert seeded_type["min_severity"] == "high"
+    # Masked echo only; never the raw stored ref.
+    assert seeded.json()["telegram_chat_ref"].endswith("3456")
+    assert seeded.json()["telegram_chat_ref"] != "fake-chat-123456"
+
+    # Cooldown-only PUT merges: types and chat ref survive untouched.
+    merged = auth_client.put(
+        "/api/notifications/prefs", json={"cooldown_scale": 3.0}
+    )
+    assert merged.status_code == 200, merged.text
+    body = merged.json()
+    assert body["cooldown_scale"] == 3.0
+    assert body["types"]["pattern_breakout"] == seeded_type
+    assert body["telegram_chat_ref"].endswith("3456")
+
+    # Explicit null chat ref is no-change at the top level too.
+    null_chat = auth_client.put(
+        "/api/notifications/prefs", json={"telegram_chat_ref": None}
+    )
+    assert null_chat.status_code == 200
+    assert null_chat.json()["telegram_chat_ref"].endswith("3456")
+
+    # Empty types object is a no-op merge.
+    empty_types = auth_client.put("/api/notifications/prefs", json={"types": {}})
+    assert empty_types.status_code == 200
+    assert empty_types.json()["types"]["pattern_breakout"] == seeded_type
+    assert empty_types.json()["cooldown_scale"] == 3.0
+
+    # Empty string is the one value that clears the chat ref.
+    cleared = auth_client.put(
+        "/api/notifications/prefs", json={"telegram_chat_ref": ""}
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["telegram_chat_ref"] is None
+    assert auth_client.get("/api/notifications/prefs").json()[
+        "telegram_chat_ref"
+    ] is None
+
+    # Malformed shapes are 422 and leave the stored prefs untouched.
+    before = auth_client.get("/api/notifications/prefs").json()
+    for payload in ({"types": []}, {"types": {"pattern_breakout": None}}):
+        rejected = auth_client.put("/api/notifications/prefs", json=payload)
+        assert rejected.status_code == 422, (payload, rejected.text)
+    assert auth_client.get("/api/notifications/prefs").json() == before
+
+    # An unknown type beside a valid partial change stores nothing.
+    unknown = auth_client.put(
+        "/api/notifications/prefs",
+        json={
+            "types": {"nope_type": {"enabled": True}},
+            "cooldown_scale": 9.0,
+        },
+    )
+    assert unknown.status_code == 422
+    assert unknown.json()["detail"] == "unknown_event_type"
+    assert auth_client.get("/api/notifications/prefs").json() == before
+
+
+def test_unread_count_consistent_under_sequential_acks(auth_client, db):
+    # Simulated ack races, run sequentially: single ack, idempotent
+    # re-ack, read-all up to a middle id, repeated read-all, then beyond.
+    seeded = [_seed_event(db, n, minutes_ago=30 - n * 5) for n in range(3)]
+
+    def counts():
+        endpoint = auth_client.get("/api/notifications/unread-count").json()
+        listed = auth_client.get("/api/notifications/events").json()
+        assert listed["unread_count"] == endpoint["unread"]
+        return endpoint
+
+    assert counts() == {"unread": 3, "today_count": 3}
+
+    ack = auth_client.post(f"/api/notifications/events/{seeded[0].id}/read")
+    assert ack.status_code == 200
+    first_read_at = ack.json()["read_at"]
+    assert counts() == {"unread": 2, "today_count": 2}
+
+    # Re-acking the same event is idempotent: same read_at, same counts.
+    again = auth_client.post(f"/api/notifications/events/{seeded[0].id}/read")
+    assert again.json()["read_at"] == first_read_at
+    assert counts()["unread"] == 2
+
+    # read-all up to the middle id acks only the remaining one below it.
+    acked = auth_client.post(
+        "/api/notifications/events/read-all", json={"up_to_id": seeded[1].id}
+    )
+    assert acked.status_code == 200
+    assert acked.json() == {"acked": 1}
+    assert counts()["unread"] == 1
+
+    # Repeating the same read-all acks nothing and changes nothing.
+    repeated = auth_client.post(
+        "/api/notifications/events/read-all", json={"up_to_id": seeded[1].id}
+    )
+    assert repeated.json() == {"acked": 0}
+    assert counts()["unread"] == 1
+
+    # up_to_id beyond the newest id acks the remainder.
+    beyond = auth_client.post(
+        "/api/notifications/events/read-all", json={"up_to_id": 999999}
+    )
+    assert beyond.json() == {"acked": 1}
+    assert counts() == {"unread": 0, "today_count": 0}
+
+    # And a bare read-all afterwards is a clean no-op.
+    noop = auth_client.post("/api/notifications/events/read-all", json={})
+    assert noop.json() == {"acked": 0}
+    assert counts()["unread"] == 0
+
+    # Malformed up_to_id values are schema-rejected (422).
+    for bad in (0, -1, 1.5):
+        rejected = auth_client.post(
+            "/api/notifications/events/read-all", json={"up_to_id": bad}
+        )
+        assert rejected.status_code == 422, (bad, rejected.text)
