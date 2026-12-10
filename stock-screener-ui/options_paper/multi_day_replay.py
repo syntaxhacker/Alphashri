@@ -557,6 +557,7 @@ def build_replay(
     *,
     underlying: str = "",
     expiry: str = "",
+    use_booked_entry_premiums: bool = False,
 ) -> ReplayResult:
     """Precompute replay frames for a held structure, with staggered entries.
 
@@ -571,6 +572,14 @@ def build_replay(
     the NEXT bar; it contributes no P&L and no entry cost before that fill.
     Legs without ``entry_time`` all use the shared ``entry_ts`` — the original
     single-entry behaviour, including its refusal reasons.
+
+    ``use_booked_entry_premiums`` is for replaying a SAVED position: a leg
+    carrying a stored ``entry_premium`` keeps that booked price (the price
+    the position actually filled at, which may predate the tape's next
+    session) instead of repricing to the fill-bar mark. Fill timing,
+    marks and the charges model are unchanged — entry costs are computed
+    from the booked premium. Preview/order pricing must leave it off so a
+    preset premium can never bypass the real-print check.
     """
     entry = _as_ist(entry_ts)
     end = _as_ist(end_ts)
@@ -636,17 +645,29 @@ def build_replay(
     slip = max(float(slippage_ticks or 0.0), 0.0)
 
     # Each leg's premium comes from ITS OWN fill bar. A preset entry_premium is
-    # never trusted to bypass the real-print check (backdated/live orders).
+    # never trusted to bypass the real-print check (backdated/live orders) —
+    # except saved-position replay (``use_booked_entry_premiums``), where the
+    # stored premium IS the fill the position booked and the tape's next
+    # fill bar (possibly the next session) must not reprice it.
     entry_legs: list = []
     for i, leg in enumerate(legs):
-        raw = series[i].get(grid[fill_i[i]])
-        if raw is None or not raw[1] or not raw[0] > 0:
-            reason = ("leg unpriced at entry " + _leg_key(legs[i])
-                      if leg_reasons else "leg unpriced at entry")
-            return _shell(legs, und, exp, entry, reason, source,
-                          skipped_code="leg_unpriced_at_entry")
-        sign = structures.leg_sign(leg.action)
-        fill_px = max(raw[0] + sign * slip, 0.0)
+        booked_px = 0.0
+        if use_booked_entry_premiums:
+            try:
+                booked_px = float(getattr(leg, "entry_premium", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                booked_px = 0.0
+        if booked_px > 0:
+            fill_px = booked_px
+        else:
+            raw = series[i].get(grid[fill_i[i]])
+            if raw is None or not raw[1] or not raw[0] > 0:
+                reason = ("leg unpriced at entry " + _leg_key(legs[i])
+                          if leg_reasons else "leg unpriced at entry")
+                return _shell(legs, und, exp, entry, reason, source,
+                              skipped_code="leg_unpriced_at_entry")
+            sign = structures.leg_sign(leg.action)
+            fill_px = max(raw[0] + sign * slip, 0.0)
         qty = int(leg.qty) if int(getattr(leg, "qty", 0) or 0) > 0 else (
             int(getattr(leg, "lots", 1) or 1) * max(int(lot_size or 0), 1))
         entry_legs.append(replace(leg, entry_premium=fill_px, qty=qty))
