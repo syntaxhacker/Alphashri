@@ -19,7 +19,8 @@ CATALYSTS_TODAY_PATH = ROUTER_PREFIX + TODAY_PATH
 
 router = APIRouter(prefix=ROUTER_PREFIX, tags=["catalysts"])
 
-_ALLOWED_MARKETS = ("india",)
+_ALLOWED_MARKETS = ("india", "america")
+_MARKET_ALIASES = {"usa": "america", "us": "america"}
 
 
 @router.get(
@@ -37,7 +38,7 @@ _ALLOWED_MARKETS = ("india",)
 async def catalysts_today(
     market: str = Query(
         default="india",
-        description="Market id. v1 supports `india`.",
+        description="Market id: india or america (usa alias accepted).",
     ),
     sector: str = Query(
         default=DEFAULT_SECTOR,
@@ -46,6 +47,7 @@ async def catalysts_today(
     _user=Depends(get_current_user),
 ) -> CatalystToday:
     value = (market or "").strip().lower()
+    value = _MARKET_ALIASES.get(value, value)
     if value not in _ALLOWED_MARKETS:
         raise HTTPException(status_code=400, detail=f"unknown market '{market}'")
     return await build_catalysts(value, sector)
