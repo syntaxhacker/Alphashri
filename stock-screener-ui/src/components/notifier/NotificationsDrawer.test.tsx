@@ -7,6 +7,7 @@ import * as palette from "@/ui/palette";
 import { createSignal } from "solid-js";
 import {
   DEFAULT_NOTIFIER_PREFS,
+  groupDrawerEvents,
   NotificationsDrawer,
   notifierPrefsToRows,
   notifierRowsToPrefs,
@@ -138,13 +139,13 @@ describe("NotificationsDrawer", () => {
 
     const row1 = await screen.findByTestId("notifier-row-1");
     expect(row1).toHaveTextContent("RELIANCE");
-    expect(row1).toHaveTextContent("52W high touch");
-    expect(row1).toHaveTextContent("10m ago");
-    expect(screen.getByTestId("notifier-row-severity-1")).toHaveTextContent("warning");
+    expect(row1).toHaveTextContent("[52W]");
+    expect(screen.getByTestId("notifier-row-time-1")).toHaveTextContent(/^\d{2}:\d{2}:\d{2}$/);
+    expect(screen.getByTestId("notifier-row-severity-1")).toHaveTextContent("WARN");
     expect(row1).toHaveAttribute("data-unread", "true");
 
     const row2 = screen.getByTestId("notifier-row-2");
-    expect(row2).toHaveTextContent("Pattern breakout");
+    expect(row2).toHaveTextContent("[PATTERN]");
     expect(row2).toHaveAttribute("data-unread", "false");
   });
 
@@ -435,8 +436,11 @@ describe("NotificationsDrawer", () => {
         }),
       ],
     });
-    const row = await screen.findByTestId("notifier-row-9");
-    expect(row).toHaveTextContent("Something happened");
+    await screen.findByTestId("notifier-row-9");
+    // No metric builder exists for this type: line 2 falls back to the body.
+    expect(screen.getByTestId("notifier-row-line2-9")).toHaveTextContent(
+      "Day high reached the prior 52W high",
+    );
     expect(screen.queryByTestId("notifier-row-action-9")).not.toBeInTheDocument();
     // Only the trailing clear affordance is a button on an inert row.
     expect(screen.getByTestId("notifier-clear-9")).toBeInTheDocument();
@@ -470,8 +474,9 @@ describe("NotificationsDrawer", () => {
     };
     renderDrawer({ events: [storeEvent] });
     const row = await screen.findByTestId("notifier-row-42");
-    expect(row).toHaveTextContent("RELIANCE moved 4%");
-    expect(row).toHaveTextContent("Price move spike");
+    expect(row).toHaveTextContent("RELIANCE");
+    expect(screen.getByTestId("notifier-row-move-42")).toHaveTextContent("+4.0%");
+    expect(row).toHaveTextContent("[MOVE]");
   });
 
   it("shows the empty state when there are no events", async () => {
@@ -528,6 +533,27 @@ describe("NotificationsDrawer", () => {
     const saved = (onSavePrefs.mock.calls[0]![0] as NotifierTypePref[]);
     expect(saved.find((p) => p.type === "pattern_breakout")!.enabled).toBe(false);
     expect(saved.find((p) => p.type === "stock_52w_high_touch")!.enabled).toBe(true);
+  });
+
+  it("labels each pref switch by its own state (Enabled on, Disabled off)", async () => {
+    const prefs: NotifierTypePref[] = [
+      { type: "stock_52w_high_touch", label: "52W high touch", enabled: true, min_severity: "warning", toast: false, telegram: false },
+      { type: "pattern_breakout", label: "Pattern breakout", enabled: false, min_severity: "high", toast: false, telegram: false },
+    ];
+    renderDrawer({ prefs, onSavePrefs: vi.fn() });
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-prefs-toggle"));
+    expect(await screen.findByTestId("notifier-prefs")).toBeInTheDocument();
+
+    const labelOf = (type: string) =>
+      screen.getByTestId(`notifier-pref-enabled-${type}`).closest("label")?.textContent ?? "";
+    expect(labelOf("stock_52w_high_touch")).toContain("Enabled");
+    expect(labelOf("pattern_breakout")).toContain("Disabled");
+    expect(labelOf("pattern_breakout")).not.toContain("Enabled");
+
+    await fireEvent.click(screen.getByTestId("notifier-pref-enabled-pattern_breakout"));
+    expect(labelOf("pattern_breakout")).toContain("Enabled");
+    expect(labelOf("pattern_breakout")).not.toContain("Disabled");
   });
 });
 
@@ -643,7 +669,7 @@ describe("notifierTypeLabel watch labels (V775)", () => {
       ],
     });
     const row = await screen.findByTestId("notifier-row-11");
-    expect(row).toHaveTextContent("Watch SMA cross");
+    expect(row).toHaveTextContent("[SMA]");
     expect(row).not.toHaveTextContent("watch sma cross");
   });
 });
@@ -1317,5 +1343,333 @@ describe("NotificationsDrawer clear-all/dismiss edges (V879)", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSavePrefs).not.toHaveBeenCalled();
+  });
+});
+
+describe("groupDrawerEvents (V889 final grouping)", () => {
+  const at = (hhmmss: string) => `2026-12-10T${hhmmss}+05:30`;
+  const priceMove = (id: number, symbol: string, time: string, overrides: Partial<NotifierEventItem> = {}) =>
+    makeEvent({
+      id,
+      type: "price_move_spike",
+      entity_kind: "symbol",
+      entity_id: symbol,
+      symbol,
+      title: `${symbol} moved`,
+      body: null,
+      occurred_at: at(time),
+      payload: { trigger_kind: "day", trigger_move_pct: 5, threshold_pct: 5 },
+      ...overrides,
+    });
+
+  it("groups >=2 same-symbol price_move_spike events, singles stay flat", () => {
+    const items = groupDrawerEvents([
+      priceMove(3, "KALYANIFRG", "09:45:00"),
+      priceMove(1, "INFY", "10:00:00"),
+      priceMove(2, "KALYANIFRG", "09:30:00"),
+    ]);
+    const group = items.find((item) => item.kind === "group");
+    expect(group?.kind).toBe("group");
+    if (group?.kind === "group") {
+      expect(group.symbol).toBe("KALYANIFRG");
+      expect(group.events.map((event) => event.id)).toEqual([3, 2]);
+      expect(group.latest.id).toBe(3);
+    }
+    expect(items.some((item) => item.kind === "event" && item.event.id === 1)).toBe(true);
+  });
+
+  it("orders items by latest occurred_at desc, interleaving singles", () => {
+    const items = groupDrawerEvents([
+      priceMove(1, "KALYANIFRG", "09:30:00"),
+      makeEvent({ id: 2, type: "pattern_breakout", entity_kind: "pattern", entity_id: "INFY", symbol: "INFY", occurred_at: at("10:00:00") }),
+      priceMove(3, "KALYANIFRG", "11:00:00"),
+      makeEvent({ id: 4, type: "stock_52w_high_touch", occurred_at: at("09:00:00") }),
+    ]);
+    expect(items.map((item) => (item.kind === "group" ? `g:${item.latest.id}` : `e:${item.event.id}`))).toEqual([
+      "g:3",
+      "e:2",
+      "e:4",
+    ]);
+  });
+
+  it("does not group mixed types or different symbols", () => {
+    const items = groupDrawerEvents([
+      priceMove(1, "RELIANCE", "10:00:00"),
+      makeEvent({ id: 2, type: "volume_spike_symbol", entity_id: "RELIANCE", symbol: "RELIANCE", occurred_at: at("10:05:00") }),
+      priceMove(3, "INFY", "10:10:00"),
+      makeEvent({ id: 4, type: "pattern_breakout", entity_kind: "pattern", entity_id: "TCS", symbol: "TCS", occurred_at: at("10:15:00") }),
+      makeEvent({ id: 5, type: "pattern_breakout", entity_kind: "pattern", entity_id: "TCS", symbol: "TCS", occurred_at: at("10:20:00") }),
+    ]);
+    expect(items.every((item) => item.kind === "event")).toBe(true);
+    expect(items.map((item) => (item.kind === "event" ? item.event.id : null))).toEqual([5, 4, 3, 2, 1]);
+  });
+
+  it("preserves input order for equal timestamps (stability)", () => {
+    const items = groupDrawerEvents([
+      makeEvent({ id: 1, type: "pattern_breakout", entity_kind: "pattern", entity_id: "INFY", symbol: "INFY", occurred_at: at("10:00:00") }),
+      makeEvent({ id: 2, type: "stock_52w_high_touch", occurred_at: at("10:00:00") }),
+      makeEvent({ id: 3, type: "pattern_breakout", entity_kind: "pattern", entity_id: "TCS", symbol: "TCS", occurred_at: at("10:00:00") }),
+    ]);
+    expect(items.map((item) => (item.kind === "event" ? item.event.id : null))).toEqual([1, 2, 3]);
+  });
+
+  it("tie-breaks equal timestamps by the group's latest input index, not its first", () => {
+    const items = groupDrawerEvents([
+      makeEvent({ id: 1, type: "pattern_breakout", entity_kind: "pattern", entity_id: "INFY", symbol: "INFY", occurred_at: at("10:00:00") }),
+      priceMove(2, "KALYANIFRG", "09:00:00"),
+      makeEvent({ id: 3, type: "pattern_breakout", entity_kind: "pattern", entity_id: "TCS", symbol: "TCS", occurred_at: at("10:00:00") }),
+      priceMove(4, "KALYANIFRG", "10:00:00"),
+    ]);
+    expect(items.map((item) => (item.kind === "group" ? `g:${item.latest.id}` : `e:${item.event.id}`))).toEqual([
+      "e:1",
+      "e:3",
+      "g:4",
+    ]);
+  });
+
+  it("keeps all events in a group (render caps mini-rows at 3 collapsed)", () => {
+    const items = groupDrawerEvents([
+      priceMove(1, "KALYANIFRG", "09:30:00"),
+      priceMove(2, "KALYANIFRG", "09:45:00"),
+      priceMove(3, "KALYANIFRG", "11:12:00"),
+      priceMove(4, "KALYANIFRG", "15:14:00"),
+      priceMove(5, "KALYANIFRG", "15:29:00"),
+    ]);
+    expect(items).toHaveLength(1);
+    const group = items[0]!;
+    expect(group.kind).toBe("group");
+    if (group.kind === "group") expect(group.events.map((event) => event.id)).toEqual([5, 4, 3, 2, 1]);
+  });
+});
+
+describe("NotificationsDrawer final row + group anatomy (V889)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(notifierMock.store, {
+      events: [],
+      unreadCount: 0,
+      todayCount: 0,
+      cursor: null,
+      loading: false,
+      error: null,
+      prefs: null,
+      prefsLoading: false,
+      prefsError: null,
+    });
+    notifierMock.pollOnce.mockResolvedValue(undefined);
+    notifierMock.ackOne.mockResolvedValue(true);
+    notifierMock.ackAll.mockResolvedValue(0);
+    notifierMock.loadMore.mockResolvedValue(false);
+    notifierMock.loadPrefs.mockResolvedValue(null);
+    notifierMock.savePrefs.mockResolvedValue(null);
+  });
+
+  afterEach(() => cleanup());
+
+  const kalyaniGroup = () =>
+    [
+      makeEvent({ id: 103, type: "price_move_spike", entity_id: "KALYANIFRG", symbol: "KALYANIFRG", severity: "info", title: "KALYANIFRG +3.9% 5m move", body: null, occurred_at: "2026-12-10T11:12:00+05:30", payload: { trigger_kind: "5m", trigger_move_pct: 3.9, threshold_pct: 1 } }),
+      makeEvent({ id: 105, type: "price_move_spike", entity_id: "KALYANIFRG", symbol: "KALYANIFRG", severity: "warning", title: "KALYANIFRG +5.3% day move", body: null, occurred_at: "2026-12-10T15:29:07+05:30", payload: { trigger_kind: "day", trigger_move_pct: 5.3, threshold_pct: 5 } }),
+      makeEvent({ id: 101, type: "price_move_spike", entity_id: "KALYANIFRG", symbol: "KALYANIFRG", severity: "info", title: "KALYANIFRG +3.6% 5m move", body: null, occurred_at: "2026-12-10T09:30:00+05:30", payload: { trigger_kind: "5m", trigger_move_pct: 3.6, threshold_pct: 1 } }),
+      makeEvent({ id: 104, type: "price_move_spike", entity_id: "KALYANIFRG", symbol: "KALYANIFRG", severity: "warning", title: "KALYANIFRG +5.0% day move", body: null, occurred_at: "2026-12-10T15:14:00+05:30", payload: { trigger_kind: "day", trigger_move_pct: 5, threshold_pct: 5 } }),
+      makeEvent({ id: 102, type: "price_move_spike", entity_id: "KALYANIFRG", symbol: "KALYANIFRG", severity: "critical", title: "KALYANIFRG +3.4% 5m move", body: null, occurred_at: "2026-12-10T09:45:00+05:30", payload: { trigger_kind: "5m", trigger_move_pct: 3.4, threshold_pct: 1 } }),
+    ];
+
+  it("renders the D1 dense row: tick, entity+tag, big mono move, clock, [DAY] metric, WARN text", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 1,
+          type: "price_move_spike",
+          entity_id: "KALYANIFRG",
+          symbol: "KALYANIFRG",
+          severity: "warning",
+          title: "KALYANIFRG +5.3% day move",
+          body: "KALYANIFRG moved +5.30% (today, threshold 5%).",
+          occurred_at: "2026-12-10T09:41:07+05:30",
+          payload: { trigger_kind: "day", trigger_move_pct: 5.3, threshold_pct: 5 },
+        }),
+        makeEvent({
+          id: 2,
+          type: "sector_velocity_spike",
+          entity_kind: "sector",
+          entity_id: "Consumer Durables",
+          symbol: null,
+          sector: "Consumer Durables",
+          severity: "high",
+          title: "Consumer Durables bearish velocity spike",
+          body: null,
+          occurred_at: "2026-12-10T09:33:52+05:30",
+          payload: { delta_signed_5m: -3040000000, turnover_relvol: 1, velocity_mult: 2.3, currency: "INR" },
+        }),
+      ],
+      unreadCount: 2,
+    });
+    const row = await screen.findByTestId("notifier-row-1");
+    expect(screen.getByTestId("notifier-row-dot-1").className).toContain("bg-fin-warning");
+    expect(row).toHaveTextContent("KALYANIFRG");
+    expect(row).toHaveTextContent("NSE");
+    const move = screen.getByTestId("notifier-row-move-1");
+    expect(move).toHaveTextContent("+5.3%");
+    expect(move.className).toContain("font-mono");
+    expect(move.className).toContain("tabular-nums");
+    expect(screen.getByTestId("notifier-row-time-1")).toHaveTextContent("09:41:07");
+    expect(row).toHaveTextContent("[DAY]");
+    expect(row).toHaveTextContent("Day move");
+    expect(row).toHaveTextContent("thr 5.0%");
+    expect(screen.getByTestId("notifier-row-severity-1")).toHaveTextContent("WARN");
+    // Body restates the move + threshold already in the metric line: suppressed.
+    expect(row.textContent).not.toContain("(today, threshold");
+    // A single price_move_spike stays a flat row (no group card).
+    expect(screen.queryByTestId("notifier-group-KALYANIFRG")).not.toBeInTheDocument();
+
+    const sector = screen.getByTestId("notifier-row-2");
+    expect(sector).toHaveTextContent("SECTOR");
+    expect(sector).toHaveTextContent("[VELOCITY]");
+    expect(screen.getByTestId("notifier-row-move-2")).toHaveTextContent(/304/);
+    expect(sector).toHaveTextContent("turnover relvol 1.0x");
+    expect(screen.getByTestId("notifier-row-severity-2")).toHaveTextContent("HIGH");
+  });
+
+  it("shows a group card (latest + count + peak), caps mini-rows at 3, expands to all", async () => {
+    renderDrawer({ events: kalyaniGroup(), unreadCount: 5 });
+    const group = await screen.findByTestId("notifier-group-KALYANIFRG");
+    expect(group).toHaveTextContent("KALYANIFRG");
+    expect(screen.getByTestId("notifier-group-count-KALYANIFRG")).toHaveTextContent("5 alerts");
+    expect(screen.getByTestId("notifier-group-severity-KALYANIFRG")).toHaveTextContent("CRITICAL");
+    expect(screen.getByTestId("notifier-group-move-KALYANIFRG")).toHaveTextContent("+5.3%");
+    expect(screen.getByTestId("notifier-group-time-KALYANIFRG")).toHaveTextContent("15:29:07");
+    expect(screen.getAllByTestId(/^notifier-group-row-KALYANIFRG-/)).toHaveLength(3);
+    expect(screen.getByTestId("notifier-group-row-KALYANIFRG-105")).toHaveTextContent("Day move");
+    expect(screen.queryByTestId("notifier-group-row-KALYANIFRG-101")).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("notifier-group-toggle-KALYANIFRG"));
+    expect(screen.getByTestId("notifier-group-toggle-KALYANIFRG")).toHaveTextContent(/Show fewer|earlier/);
+    expect(screen.getAllByTestId(/^notifier-group-row-KALYANIFRG-/)).toHaveLength(5);
+    expect(screen.getByTestId("notifier-group-row-KALYANIFRG-101")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("notifier-group-toggle-KALYANIFRG"));
+    expect(screen.getAllByTestId(/^notifier-group-row-KALYANIFRG-/)).toHaveLength(3);
+    expect(screen.getByTestId("notifier-group-toggle-KALYANIFRG")).toHaveTextContent("+2 earlier");
+    expect(screen.getByTestId("notifier-group-toggle-KALYANIFRG")).not.toHaveTextContent("today");
+  });
+
+  it("chronological segmented toggle flattens groups back to rows", async () => {
+    renderDrawer({ events: kalyaniGroup(), unreadCount: 5 });
+    await screen.findByTestId("notifier-group-KALYANIFRG");
+    const segmented = screen.getByTestId("notifier-group-mode");
+    expect(segmented).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "By symbol" })).toHaveAttribute("aria-pressed", "true");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Chronological" }));
+    await waitFor(() => expect(screen.queryByTestId("notifier-group-KALYANIFRG")).not.toBeInTheDocument());
+    for (const id of [101, 102, 103, 104, 105]) {
+      expect(screen.getByTestId(`notifier-row-${id}`)).toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "Chronological" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("line 2 is one truncating span: metric wins over body, body is the no-metric fallback", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 1,
+          type: "price_move_spike",
+          entity_id: "RELIANCE",
+          symbol: "RELIANCE",
+          severity: "warning",
+          title: "RELIANCE +5.3% day move",
+          body: "RELIANCE moved +5.30% in detail",
+          occurred_at: "2026-12-10T10:00:00+05:30",
+          payload: { trigger_kind: "day", trigger_move_pct: 5.3, threshold_pct: 5 },
+        }),
+        makeEvent({
+          id: 2,
+          type: "stock_52w_high_touch",
+          entity_id: "TCS",
+          symbol: "TCS",
+          severity: "info",
+          title: "TCS touched 52W high",
+          body: "TCS day high reached prior high",
+          occurred_at: "2026-12-10T09:00:00+05:30",
+          payload: {},
+        }),
+      ],
+      unreadCount: 2,
+    });
+    const row1 = await screen.findByTestId("notifier-row-1");
+    const row2 = screen.getByTestId("notifier-row-2");
+    for (const row of [row1, row2]) {
+      expect(row.querySelectorAll('[data-testid^="notifier-row-line2-"]')).toHaveLength(1);
+    }
+    expect(screen.getByTestId("notifier-row-line2-1")).toHaveTextContent("Day move · thr 5.0%");
+    expect(row1.textContent).not.toContain("in detail");
+    expect(screen.getByTestId("notifier-row-line2-2")).toHaveTextContent("TCS day high reached prior high");
+    expect(screen.getByTestId("notifier-row-severity-1")).toHaveTextContent("WARN");
+    expect(screen.getByTestId("notifier-row-severity-1").className).toContain("flex-none");
+    expect(screen.getByTestId("notifier-row-severity-2")).toHaveTextContent("INFO");
+  });
+
+  it("chronological mode stable-sorts a copy desc by occurred_at (unparseable last)", async () => {
+    const scrambled = [
+      makeEvent({ id: 201, type: "pattern_breakout", entity_kind: "pattern", entity_id: "INFY", symbol: "INFY", body: null, occurred_at: "2026-12-10T09:00:00+05:30" }),
+      makeEvent({ id: 202, type: "pattern_breakout", entity_kind: "pattern", entity_id: "TCS", symbol: "TCS", body: null, occurred_at: "2026-12-10T11:00:00+05:30" }),
+      makeEvent({ id: 203, type: "pattern_breakout", entity_kind: "pattern", entity_id: "SBIN", symbol: "SBIN", body: null, occurred_at: "2026-12-10T10:00:00+05:30" }),
+      makeEvent({ id: 204, type: "pattern_breakout", entity_kind: "pattern", entity_id: "ITC", symbol: "ITC", body: null, occurred_at: "not-a-date", created_at: null }),
+    ];
+    renderDrawer({ events: scrambled, unreadCount: 4 });
+    await screen.findByTestId("notifier-row-201");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Chronological" }));
+    await waitFor(() => {
+      const ids = screen.getAllByTestId(/^notifier-row-\d+$/).map((el) => el.getAttribute("data-testid"));
+      expect(ids).toEqual(["notifier-row-202", "notifier-row-203", "notifier-row-201", "notifier-row-204"]);
+    });
+    expect(scrambled.map((event) => event.id)).toEqual([201, 202, 203, 204]);
+  });
+
+  it("group dismiss acks every id in the group (controlled onClearEvent count)", async () => {
+    const onClearEvent = vi.fn(async (_id: number | string) => true);
+    renderDrawer({ events: kalyaniGroup().slice(0, 3), unreadCount: 3, onClearEvent });
+    await screen.findByTestId("notifier-group-KALYANIFRG");
+
+    await fireEvent.click(screen.getByTestId("notifier-group-clear-KALYANIFRG"));
+
+    await waitFor(() => expect(onClearEvent).toHaveBeenCalledTimes(3));
+    expect(new Set(onClearEvent.mock.calls.map((call) => call[0]))).toEqual(new Set([101, 103, 105]));
+    await waitFor(() => expect(screen.queryByTestId("notifier-group-KALYANIFRG")).not.toBeInTheDocument());
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("group dismiss keeps succeeded acks dismissed and restores only the failed id", async () => {
+    const onClearEvent = vi.fn(async (id: number | string) => id !== 103);
+    renderDrawer({ events: kalyaniGroup().slice(0, 3), unreadCount: 3, onClearEvent });
+    await screen.findByTestId("notifier-group-KALYANIFRG");
+
+    await fireEvent.click(screen.getByTestId("notifier-group-clear-KALYANIFRG"));
+
+    await waitFor(() => expect(onClearEvent).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByTestId("notifier-row-103")).toBeInTheDocument());
+    expect(screen.queryByTestId("notifier-group-KALYANIFRG")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-105")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-101")).not.toBeInTheDocument();
+  });
+
+  it("group dismiss on rejection keeps partial success hidden and restores the failed id", async () => {
+    const onClearEvent = vi.fn(async (id: number | string) => {
+      if (id === 103) throw new Error("ack failed");
+      return true;
+    });
+    renderDrawer({ events: kalyaniGroup().slice(0, 3), unreadCount: 3, onClearEvent });
+    await screen.findByTestId("notifier-group-KALYANIFRG");
+
+    await fireEvent.click(screen.getByTestId("notifier-group-clear-KALYANIFRG"));
+
+    await waitFor(() => expect(onClearEvent).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByTestId("notifier-row-103")).toBeInTheDocument());
+    expect(screen.queryByTestId("notifier-group-KALYANIFRG")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-105")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-101")).not.toBeInTheDocument();
   });
 });
