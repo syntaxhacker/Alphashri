@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import h from "solid-js/h";
+import type { Accessor } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
@@ -135,6 +136,32 @@ describe("section panel mount", () => {
     expect(await screen.findByTestId("section-table-empty-vwap-reclaim")).toHaveTextContent(
       "No symbols matched VWAP Reclaim",
     );
+  });
+
+  it("an america ctx scans the america market (spec data and fetch agree)", async () => {
+    scan.mockResolvedValue({ ...result([]), market: "america" });
+    const spec = createSectionPanelSpec(SECTION);
+    const americaCtx: Accessor<DockPanelContext> = () => ({ market: "america" });
+
+    expect(spec.data?.(americaCtx)).toEqual({ sectionId: SECTION.id, market: "america" });
+
+    render(() => h(UIProvider, {}, spec.mount(americaCtx, noopApi))());
+
+    expect(await screen.findByTestId("section-window-vwap-reclaim")).toBeInTheDocument();
+    expect(scan).toHaveBeenCalledWith("america", [SECTION], true);
+  });
+
+  it("an undefined ctx market falls back to the india scan", async () => {
+    scan.mockResolvedValue(result([]));
+    const spec = createSectionPanelSpec(SECTION);
+    const noMarketCtx: Accessor<DockPanelContext> = () => ({});
+
+    expect(spec.data?.(noMarketCtx)).toEqual({ sectionId: SECTION.id, market: "india" });
+
+    render(() => h(UIProvider, {}, spec.mount(noMarketCtx, noopApi))());
+
+    expect(await screen.findByTestId("section-window-vwap-reclaim")).toBeInTheDocument();
+    expect(scan).toHaveBeenCalledWith("india", [SECTION], true);
   });
 
   it("names a failed scan and retries through the same fetch", async () => {

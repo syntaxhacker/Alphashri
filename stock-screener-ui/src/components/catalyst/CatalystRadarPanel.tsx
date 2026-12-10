@@ -12,6 +12,7 @@ import {
 import { EmptyState, ErrorAlert, InlineLoader } from "@/components/common/states";
 import { TanStackTable, type TableColumnDef } from "@/components/common/TanStackTable";
 import { IconRefresh } from "@/components/common/Icons";
+import { TZ_IST, TZ_IST_LABEL } from "@/config/constants";
 import { useCatalystToday } from "@/state/catalystStore";
 import { buildRadarColumns, joinOrDash, upper } from "./CatalystRadarPanel.columns";
 import {
@@ -35,6 +36,10 @@ import {
 export interface CatalystRadarPanelProps {
   /** Injectable clock so the stale state is testable without waiting. */
   now?: () => number;
+  /** Header LIVE/STALE stamp timezone; defaults to IST so non-Home hosts render unchanged. */
+  timezone?: string;
+  /** Header stamp suffix matching `timezone` (e.g. "IST", "ET"); defaults to "IST". */
+  clockLabel?: string;
 }
 
 /** One labelled line of the inline detail; label column stays fixed so rows scan. */
@@ -133,6 +138,8 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
   const narrow = useMediaQuery("(max-width: 699px)", false);
 
   const now = () => props.now?.() ?? Date.now();
+  const timezone = () => props.timezone ?? TZ_IST;
+  const clockLabel = () => props.clockLabel ?? TZ_IST_LABEL;
 
   // The panel renders a structural subset of the store payload and never
   // re-derives it; the cast keeps this panel decoupled from the API DTO module.
@@ -151,7 +158,7 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
 
   const confirmed = createMemo(() => confirmedCount(rows()));
   const total = createMemo(() => rows().length);
-  const asOfLabel = createMemo(() => formatIstClock(view()?.as_of));
+  const asOfLabel = createMemo(() => formatIstClock(view()?.as_of, timezone()));
   const stale = createMemo(() => isStale(view()?.as_of, now()));
   const warnings = createMemo(() => warningLabels(view()?.warnings));
 
@@ -177,7 +184,7 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
 
   const asOfText = () => {
     if (asOfLabel() === "—") return "AS OF —";
-    return `${stale() ? "STALE" : "LIVE"} ${asOfLabel()} IST`;
+    return `${stale() ? "STALE" : "LIVE"} ${asOfLabel()} ${clockLabel()}`;
   };
 
   const emptyCopy = () => {
@@ -302,7 +309,7 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
           className="shrink-0 border-b border-fin-border bg-fin-surface-alt px-2 py-1"
         >
           <Text component="span" c="warning" className="text-ui-micro">
-            {`STALE — no update since ${asOfLabel()} IST. Showing the last good read.`}
+            {`STALE — no update since ${asOfLabel()} ${clockLabel()}. Showing the last good read.`}
           </Text>
         </Box>
       </Show>

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { createMemo, type Accessor } from "solid-js";
+import { createMemo, createSignal, type Accessor } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import {
@@ -455,5 +455,53 @@ describe("options.chain — expiry picker", () => {
     const empty = await screen.findByTestId("options-chain-expiry-empty");
     expect(empty).toHaveTextContent(/no expiries listed/i);
     expect(fetchChainMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("options.chain — america market unavailable", () => {
+  it("renders the unavailable state and never fetches chain or expiries", () => {
+    fetchChainMock.mockResolvedValue(fixture());
+    renderWindow({ market: "america" });
+
+    expect(screen.getByTestId("options-chain-unavailable")).toHaveTextContent(
+      "US options are not available yet. Switch to INDIA for NIFTY options.",
+    );
+    expect(screen.queryByTestId("options-chain-window")).not.toBeInTheDocument();
+    expect(fetchChainMock).not.toHaveBeenCalled();
+    expect(fetchNiftyExpiriesMock).not.toHaveBeenCalled();
+    expect(fetchOptionsExpiriesMock).not.toHaveBeenCalled();
+  });
+
+  it("switching america -> india mounts the chain and switching back unmounts it", async () => {
+    fetchChainMock.mockResolvedValue(fixture());
+    const [ctx, setCtx] = createSignal<DockPanelContext>({
+      symbol: "NIFTY",
+      market: "america",
+      expiry: "2026-11-26",
+    });
+    render(() => (
+      <UIProvider>
+        <DirectChain ctx={ctx} />
+      </UIProvider>
+    ));
+
+    expect(screen.getByTestId("options-chain-unavailable")).toBeInTheDocument();
+    expect(fetchChainMock).not.toHaveBeenCalled();
+
+    setCtx({ symbol: "NIFTY", market: "india", expiry: "2026-11-26" });
+    await waitFor(() =>
+      expect(screen.getByTestId("options-strike-cell-24000")).toBeInTheDocument(),
+    );
+    expect(fetchChainMock).toHaveBeenCalledWith(
+      "NIFTY",
+      "2026-11-26",
+      expect.any(AbortSignal),
+    );
+
+    setCtx({ symbol: "NIFTY", market: "america", expiry: "2026-11-26" });
+    await waitFor(() =>
+      expect(screen.getByTestId("options-chain-unavailable")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("options-chain-window")).not.toBeInTheDocument();
   });
 });
