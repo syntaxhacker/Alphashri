@@ -318,7 +318,7 @@ describe("CatalystRadarPanel table contract", () => {
 });
 
 describe("catalyst.radar panel spec", () => {
-  test("mount ignores the dock context and renders the catalyst radar", async () => {
+  test("mount with no market in context renders the catalyst radar with the IST header stamp", async () => {
     store.data = payload();
     const { CATALYST_RADAR_PANEL } = await import("../window/panels/catalystRadar");
 
@@ -334,5 +334,40 @@ describe("catalyst.radar panel spec", () => {
     expect(CATALYST_RADAR_PANEL.requires).toEqual([]);
     expect(screen.getByTestId("catalyst-radar-panel")).toBeInTheDocument();
     expect(screen.getByTestId("catalyst-title")).toHaveTextContent("CATALYST RADAR");
+    expect(screen.getByTestId("catalyst-asof")).toHaveTextContent("10:32 IST");
+  });
+
+  test("mount with india market renders the header stamp in IST", async () => {
+    store.data = payload();
+    const { CATALYST_RADAR_PANEL } = await import("../window/panels/catalystRadar");
+
+    render(
+      () =>
+        CATALYST_RADAR_PANEL.mount(() => ({ market: "india" }), {
+          data: () => undefined,
+          commands: {},
+        }),
+      { wrapper: TestWrapper },
+    );
+
+    expect(screen.getByTestId("catalyst-asof")).toHaveTextContent("10:32 IST");
+    expect(screen.getByTestId("catalyst-asof")).not.toHaveTextContent("ET");
+  });
+
+  test("mount with america market renders the header stamp in ET", async () => {
+    store.data = payload();
+    const { CATALYST_RADAR_PANEL } = await import("../window/panels/catalystRadar");
+
+    render(
+      () =>
+        CATALYST_RADAR_PANEL.mount(() => ({ market: "america" }), {
+          data: () => undefined,
+          commands: {},
+        }),
+      { wrapper: TestWrapper },
+    );
+
+    expect(screen.getByTestId("catalyst-asof")).toHaveTextContent("00:02 ET");
+    expect(screen.getByTestId("catalyst-asof")).not.toHaveTextContent("IST");
   });
 });

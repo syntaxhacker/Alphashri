@@ -1,27 +1,36 @@
-import type { JSX } from "solid-js";
+import { For, type JSX } from "solid-js";
 import { Box, Text } from "@/ui";
 import type { CatalystIndexQuote, CatalystToday } from "@/api/catalysts";
 import { useCatalystToday } from "@/state/catalystStore";
-import { TZ_IST } from "@/config/constants";
+import type { HomeMarketDescriptor } from "@/config/homeMarket";
 import { formatPercentage } from "@/utils/ui-helpers";
 
-const IST_HHMM = new Intl.DateTimeFormat("en-GB", {
-  timeZone: TZ_IST,
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function clockFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = clockFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    clockFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
 
 /** Wall clock from the server snapshot — a local tick would drift from the feed. */
-function istClockLabel(iso: string | null | undefined): string {
+function clockLabel(iso: string | null | undefined, timeZone: string, suffix: string): string {
   if (!iso) return "—";
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime())) return "—";
-  const parts = IST_HHMM.formatToParts(at);
+  const parts = clockFormatter(timeZone).formatToParts(at);
   const hour = Number(parts.find((part) => part.type === "hour")?.value ?? Number.NaN) % 24;
   const minute = parts.find((part) => part.type === "minute")?.value ?? "";
   if (!Number.isFinite(hour) || minute === "") return "—";
-  return `${String(hour).padStart(2, "0")}:${minute} IST`;
+  return `${String(hour).padStart(2, "0")}:${minute}${suffix ? ` ${suffix}` : ""}`;
 }
 
 /** A sub-0.005% move rounds to "-0.00%" — show a plain zero instead. */
@@ -33,17 +42,17 @@ function pct(value: number | null | undefined): string {
 }
 
 /** Null/absent is a dash — never a fabricated zero. */
-function levelText(value: number | null | undefined): string {
+function levelText(value: number | null | undefined, locale: string): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return value.toLocaleString("en-IN", {
+  return value.toLocaleString(locale, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
 }
 
-function countText(value: number | null | undefined): string {
+function countText(value: number | null | undefined, locale: string): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return value.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  return value.toLocaleString(locale, { maximumFractionDigits: 0 });
 }
 
 function changeTone(value: number | null | undefined): "success" | "error" | "dimmed" {
@@ -51,14 +60,19 @@ function changeTone(value: number | null | undefined): "success" | "error" | "di
   return value > 0 ? "success" : "error";
 }
 
-function IndexQuote(props: { label: string; testId: string; quote: CatalystIndexQuote | null | undefined }) {
+function IndexQuote(props: {
+  label: string;
+  testId: string;
+  quote: CatalystIndexQuote | null | undefined;
+  locale: string;
+}) {
   return (
     <span class="flex items-baseline gap-1 whitespace-nowrap" data-testid={props.testId}>
       <Text component="span" size="xs" fw={700} c="dimmed">
         {props.label}
       </Text>
       <Text component="span" size="xs" fw={700} className="font-mono tabular-nums">
-        {levelText(props.quote?.last)}
+        {levelText(props.quote?.last, props.locale)}
       </Text>
       <Text
         component="span"
@@ -94,11 +108,52 @@ function Segment(props: { label: string; children: JSX.Element; testId?: string;
  * store and never polls on its own — the store owns the 30 s cadence and the
  * visibility pause, so two consumers of this bar cannot double the request.
  */
-export function SessionPulseBar() {
+interface IndexQuoteEntry {
+  id: string;
+  label: string;
+  testId: string;
+  quote: CatalystIndexQuote | null | undefined;
+}
+
+/** Legacy india payloads carry nifty/sensex fields instead of named indices. */
+function legacyQuote(
+  market: CatalystToday["market"],
+  id: string,
+): CatalystIndexQuote | null | undefined {
+  if (!market) return undefined;
+  if (id === "nifty") return market.nifty;
+  if (id === "sensex") return market.sensex;
+  return undefined;
+}
+
+export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
   const store = useCatalystToday();
   const data = (): CatalystToday | null => store.data();
   const sector = () => data()?.sector ?? null;
   const breadth = () => sector()?.breadth ?? null;
+
+  const indexQuotes = (): IndexQuoteEntry[] => {
+    const market = data()?.market ?? null;
+    const generic = market?.indices;
+    if (Array.isArray(generic) && generic.length > 0) {
+      return generic.map((quote) => ({
+        id: quote.id,
+        label: quote.label,
+        testId: `pulse-index-${quote.id}`,
+        quote,
+      }));
+    }
+    const isIndia = props.market.apiMarket === "india";
+    return props.market.indices.map((def) => {
+      const legacy = isIndia && (def.id === "nifty" || def.id === "sensex");
+      return {
+        id: def.id,
+        label: def.label,
+        testId: legacy ? `pulse-${def.id}` : `pulse-index-${def.id}`,
+        quote: legacy ? legacyQuote(market, def.id) : undefined,
+      };
+    });
+  };
 
   const alertCount = (): number | null => {
     const high = data()?.counts?.high;
@@ -109,15 +164,15 @@ export function SessionPulseBar() {
     const count = alertCount();
     if (count === null) return "—";
     if (count === 0) return "Quiet";
-    return `${countText(count)} HIGH`;
+    return `${countText(count, props.market.priceLocale)} HIGH`;
   };
 
   const catalystText = (): string => {
     const counts = data()?.counts;
     if (!counts) return "—";
-    const high = countText(counts.high);
-    const medium = countText(counts.medium);
-    const low = countText(counts.low);
+    const high = countText(counts.high, props.market.priceLocale);
+    const medium = countText(counts.medium, props.market.priceLocale);
+    const low = countText(counts.low, props.market.priceLocale);
     if (high === "—" && medium === "—" && low === "—") return "—";
     return `${high}H ${medium}M ${low}L`;
   };
@@ -125,10 +180,10 @@ export function SessionPulseBar() {
   const breadthText = (): string => {
     const value = breadth();
     if (!value) return "—";
-    const advancing = countText(value.advancing);
-    const declining = countText(value.declining);
+    const advancing = countText(value.advancing, props.market.priceLocale);
+    const declining = countText(value.declining, props.market.priceLocale);
     if (advancing === "—" && declining === "—") return "—";
-    const total = countText(value.total);
+    const total = countText(value.total, props.market.priceLocale);
     return total === "—" ? `${advancing} / ${declining}` : `${advancing} / ${declining} of ${total}`;
   };
 
@@ -151,7 +206,9 @@ export function SessionPulseBar() {
 
   const refreshHint = (): string => {
     const warnings = data()?.warnings ?? [];
-    const updated = data()?.as_of ? `Updated ${istClockLabel(data()?.as_of)}` : "NO UPDATE";
+    const updated = data()?.as_of
+      ? `Updated ${clockLabel(data()?.as_of, props.market.timezone, props.market.clockLabel)}`
+      : "NO UPDATE";
     const detail = warnings.length > 0 ? ` · ${warnings.join(", ")}` : "";
     return `${updated}${detail}`;
   };
@@ -166,27 +223,27 @@ export function SessionPulseBar() {
       <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 min-[900px]:flex-nowrap">
         <Segment label="SESSION" testId="pulse-clock">
           <Text component="span" size="xs" fw={600} className="font-mono tabular-nums">
-            {istClockLabel(data()?.as_of)}
+            {clockLabel(data()?.as_of, props.market.timezone, props.market.clockLabel)}
           </Text>
         </Segment>
-        <IndexQuote
-          label="NIFTY"
-          testId="pulse-nifty"
-          quote={data()?.market?.nifty}
-        />
-        <IndexQuote
-          label="SENSEX"
-          testId="pulse-sensex"
-          quote={data()?.market?.sensex}
-        />
+        <For each={indexQuotes()}>
+          {(entry) => (
+            <IndexQuote
+              label={entry.label}
+              testId={entry.testId}
+              quote={entry.quote}
+              locale={props.market.priceLocale}
+            />
+          )}
+        </For>
         <Segment label="BREADTH" testId="pulse-breadth">
           <Text component="span" size="xs" fw={600} className="font-mono tabular-nums">
             {breadthText()}
           </Text>
         </Segment>
-        <Segment label="VIX" testId="pulse-vix">
+        <Segment label={props.market.vixLabel} testId="pulse-vix">
           <Text component="span" size="xs" fw={600} className="font-mono tabular-nums">
-            {levelText(data()?.market?.vix)}
+            {levelText(data()?.market?.vix, props.market.priceLocale)}
           </Text>
         </Segment>
       </div>

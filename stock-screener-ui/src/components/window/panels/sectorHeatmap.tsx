@@ -1,4 +1,4 @@
-import { createMemo, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js";
 import type { Accessor } from "solid-js";
 import { Box, Loader, Select, Text, ToolbarRow } from "@/ui";
 import type { HeatmapStock } from "@/api/heatmap";
@@ -16,9 +16,12 @@ import { SECTOR_STOCK_METRICS } from "../../heatmap/stockTreemap";
 import { toTreemapRow } from "../../market/marketTreemap";
 import { useSymbolDock } from "../../common/symbolDockContext";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
+import { homeMarketDescriptor } from "@/config/homeMarket";
 import {
   attachSectorPanel,
   detachSectorPanel,
+  sectorMarketFromContext,
+  switchSectorMarket,
   useSectorPanelState,
 } from "./sectorPanelStore";
 
@@ -86,7 +89,7 @@ function toHeatmapStocks(movers: StockMover[]): HeatmapStock[] {
   });
 }
 
-function SectorHeatmapPanel() {
+function SectorHeatmapPanel(props: { ctx: Accessor<DockPanelContext> }) {
   const dock = useSymbolDock();
   const state = useSectorPanelState();
   const stocks = createMemo(() => toHeatmapStocks(state().data?.top_stock_movers ?? []));
@@ -95,6 +98,12 @@ function SectorHeatmapPanel() {
       ? stocks().length > 0
       : (state().data?.sectors.length ?? 0) > 0,
   );
+
+  // Before onMount(attach) for the same single-flight reason as the table panel.
+  createEffect(() => {
+    const market = sectorMarketFromContext(props.ctx().market);
+    if (market !== undefined) switchSectorMarket(market);
+  });
 
   onMount(attachSectorPanel);
   onCleanup(detachSectorPanel);
@@ -190,7 +199,7 @@ function SectorHeatmapPanel() {
                 stocks={stocks()}
                 metric={state().heatmapMetric}
                 onSymbolClick={(symbol) =>
-                  dock.open(symbol, "chart", state().market === "america" ? "usa" : "india")
+                  dock.open(symbol, "chart", homeMarketDescriptor(state().market).chartMarket)
                 }
               />
             </Show>
@@ -209,5 +218,5 @@ export const SECTOR_HEATMAP_PANEL: DockPanelSpec = {
   minWidth: 320,
   singleton: false,
   requires: [],
-  mount: (_ctx: Accessor<DockPanelContext>) => <SectorHeatmapPanel />,
+  mount: (ctx: Accessor<DockPanelContext>) => <SectorHeatmapPanel ctx={ctx} />,
 };
