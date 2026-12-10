@@ -7,10 +7,9 @@ so UI and backend cannot drift. The router loader
 and normalises each entry to ``{id, label, entity_kind, default_enabled,
 default_severity, description, thresholds}`` — keep that shape.
 
-Most numeric thresholds import the detector constants; entries with no
-named detector constant carry plain literals (52W tolerance/behaviour
-flags, price-move ``high_multiple``, pattern ``pct_to_trigger_min``, and
-#11's ``dedupe_window_sec``, mirroring ``legacy._DEDUPE_WINDOW_SEC``).
+Thresholds for detector-backed types import the detector constants
+instead of restating them; types whose detectors have not landed yet
+(#11) carry the PLAN §1 literals.
 """
 
 from __future__ import annotations
@@ -70,6 +69,8 @@ from .detectors import (
     VOLUME_SPIKE_REARM_RELVOL,
     VOLUME_SPIKE_RELVOL_MIN,
     VOLUME_SPIKE_WARNING_RELVOL,
+    WATCH_SMA_DEFAULT_HYSTERESIS_PCT,
+    WATCH_SMA_DEFAULT_PERIOD,
 )
 
 __all__ = [
@@ -136,8 +137,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
         ),
         thresholds=dict(_SECTOR_TURN_THRESHOLDS),
     ),
-    # PLAN §1 row 2 (emission ON; VELOCITY_ENABLED gate retained in service
-    # for rollback/tests).
+    # PLAN §1 row 2 (phase-2 emission; MVP collects samples only).
     EventType(
         id="sector_velocity_spike",
         label="Sector velocity spike",
@@ -239,7 +239,21 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "high_multiple": 2.0,
         },
     ),
-    # PLAN §1 row 6 (OFF default; detector live, opt-in via prefs).
+    # Watchlist per-user price rules (V738; after their pct sibling):
+    # rules carry their own threshold/cooldown, so no catalog thresholds.
+    EventType(
+        id="watch_price_cross",
+        label="Watch price cross",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="warning",
+        description=(
+            "Watchlist price threshold cross; per-user events emitted when a "
+            "user's own price rule's threshold is crossed."
+        ),
+        thresholds={},
+    ),
+    # PLAN §1 row 6 (OFF default; phase 2 recommended ON).
     EventType(
         id="index_move_spike",
         label="Index move spike",
@@ -291,7 +305,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "pct_to_trigger_min": 0.0,
         },
     ),
-    # PLAN §1 row 9 (OFF default; detector live, opt-in via prefs).
+    # PLAN §1 row 9 (OFF default, phase 2 watchlist opt-in).
     EventType(
         id="sr_level_touch",
         label="S/R level touch",
@@ -312,7 +326,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "warning_touches": SR_WARNING_TOUCHES,
         },
     ),
-    # PLAN §1 row 10 (OFF default; detector live).
+    # PLAN §1 row 10 (OFF default, phase 2).
     EventType(
         id="sr_level_break",
         label="S/R level break",
@@ -329,6 +343,23 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "cooldown_sec": SR_BREAK_COOLDOWN_SEC,
             "timeframe": SR_TIMEFRAME,
             "high_min_strength": SR_HIGH_MIN_STRENGTH,
+        },
+    ),
+    # Watchlist per-user daily-SMA rules (V738; after the S/R level rows).
+    EventType(
+        id="watch_sma_cross",
+        label="Watch SMA cross",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="warning",
+        description=(
+            "Watchlist daily SMA cross from snapshot fields; per-user events "
+            "when the close crosses the rule's daily SMA (default SMA20 "
+            "with 0.1% hysteresis). (default SMA20; rules may use SMA50/200 daily fields)"
+        ),
+        thresholds={
+            "period": WATCH_SMA_DEFAULT_PERIOD,
+            "hysteresis_pct": WATCH_SMA_DEFAULT_HYSTERESIS_PCT,
         },
     ),
     # PLAN §1 row 11 (compat until the phase-2 client cutover).

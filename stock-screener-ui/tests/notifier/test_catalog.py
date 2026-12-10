@@ -28,8 +28,11 @@ from api.notifier.catalog import (  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
-# PLAN §1 order (paired rows expand to one entry each): the sequence is
-# part of the contract, not an implementation detail.
+# PLAN §1 order (paired rows expand to one entry each), plus the V738
+# watchlist per-user types interleaved after their siblings
+# (watch_price_cross after price_move_spike, watch_sma_cross after
+# sr_level_break): the sequence is part of the contract, not an
+# implementation detail.
 EXPECTED_IDS = [
     "sector_turn_bullish",
     "sector_turn_bearish",
@@ -38,11 +41,13 @@ EXPECTED_IDS = [
     "stock_52w_low_touch",
     "volume_spike_symbol",
     "price_move_spike",
+    "watch_price_cross",
     "index_move_spike",
     "pattern_failed",
     "pattern_breakout",
     "sr_level_touch",
     "sr_level_break",
+    "watch_sma_cross",
     "price_surge_legacy",
 ]
 
@@ -60,10 +65,10 @@ LOADER_KEYS = {
 class TestNotifierCatalog:
     def test_event_types_len_unique_and_order(self):
         assert isinstance(EVENT_TYPES, tuple)
-        assert len(EVENT_TYPES) == 13
+        assert len(EVENT_TYPES) == 15
         ids = [entry.id for entry in EVENT_TYPES]
         assert ids == EXPECTED_IDS
-        assert len(set(ids)) == 13
+        assert len(set(ids)) == 15
 
     def test_event_type_entries_are_frozen_dataclasses(self):
         for entry in EVENT_TYPES:
@@ -90,7 +95,10 @@ class TestNotifierCatalog:
         for entry in plain:
             assert set(entry) == LOADER_KEYS
             assert isinstance(entry["thresholds"], dict)
-            assert entry["thresholds"]
+            # watch_price_cross is the one threshold-free entry: watch
+            # rules carry their own threshold/cooldown (see watch test).
+            if entry["id"] != "watch_price_cross":
+                assert entry["thresholds"]
         # The plain view must be a copy: mutating it cannot corrupt the registry.
         plain[0]["thresholds"]["bogus"] = 1
         assert "bogus" not in EVENT_TYPES[0].thresholds
@@ -265,3 +273,44 @@ class TestNotifierCatalog:
         sr_break = CATALOG_BY_ID["sr_level_break"]
         assert sr_break.default_enabled is False
         assert sr_break.default_severity == "warning"
+
+    def test_watch_entries_and_prefs_defaults(self):
+        from api.notifier.detectors import (
+            WATCH_PRICE_DEFAULT_SEVERITY,
+            WATCH_SMA_DEFAULT_HYSTERESIS_PCT,
+            WATCH_SMA_DEFAULT_PERIOD,
+            WATCH_SMA_DEFAULT_SEVERITY,
+        )
+        from api.notifier.router import _default_prefs
+
+        price_cross = CATALOG_BY_ID["watch_price_cross"]
+        assert price_cross is get_event_type("watch_price_cross")
+        assert price_cross.label == "Watch price cross"
+        assert price_cross.entity_kind == "symbol"
+        assert price_cross.default_enabled is True
+        assert price_cross.default_severity == WATCH_PRICE_DEFAULT_SEVERITY == "warning"
+        assert price_cross.thresholds == {}
+        assert "watchlist" in price_cross.description.lower()
+
+        sma_cross = CATALOG_BY_ID["watch_sma_cross"]
+        assert sma_cross is get_event_type("watch_sma_cross")
+        assert sma_cross.label == "Watch SMA cross"
+        assert sma_cross.entity_kind == "symbol"
+        assert sma_cross.default_enabled is True
+        assert sma_cross.default_severity == WATCH_SMA_DEFAULT_SEVERITY == "warning"
+        assert sma_cross.thresholds == {
+            "period": WATCH_SMA_DEFAULT_PERIOD,
+            "hysteresis_pct": WATCH_SMA_DEFAULT_HYSTERESIS_PCT,
+        }
+        assert "daily sma" in sma_cross.description.lower()
+
+        # Router prefs defaults derive from the catalog: the new types are
+        # present, enabled, at the router-hardcoded "info" floor.
+        prefs_types = _default_prefs()["types"]
+        assert [tid for tid in prefs_types if tid.startswith("watch_")] == [
+            "watch_price_cross",
+            "watch_sma_cross",
+        ]
+        for type_id in ("watch_price_cross", "watch_sma_cross"):
+            assert prefs_types[type_id]["enabled"] is True
+            assert prefs_types[type_id]["min_severity"] == "info"

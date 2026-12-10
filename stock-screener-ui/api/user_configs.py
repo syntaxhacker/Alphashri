@@ -47,6 +47,14 @@ from sqlalchemy.orm import Session
 
 from api.auth import get_current_user
 from api.market_screen.config import ALL_CAP_TIERS, ALLOWED_UNIVERSES
+from api.notifier.watch_rules import (
+    WATCHLIST_MAX_BYTES,
+    AlertRuleV1,
+    WatchlistItemV1,
+    WatchlistPayloadV1,
+    WatchlistReadV1,
+    default_notifier_watchlist_payload,
+)
 from db.database import get_db
 
 router = APIRouter(prefix="/api/user-configs", tags=["user-configs"])
@@ -480,6 +488,23 @@ def _unknown_notifier_keys(config: dict[str, Any]) -> list[str]:
     return sorted(set(config) - NOTIFIER_FIELD_NAMES)
 
 
+# ``notifier.watchlist`` write/read schemas live in the registry module
+# (api/notifier/watch_rules.py, BACKEND §1.3/§3.3) so the dedicated
+# router and the tick loader share one bounds table; these aliases are
+# the BACKEND §3.3 names, resolved to the same class objects.
+NotifierWatchlistV1 = WatchlistPayloadV1
+NotifierWatchItemV1 = WatchlistItemV1
+NotifierAlertRuleV1 = AlertRuleV1
+NotifierWatchlistReadV1 = WatchlistReadV1
+
+WATCHLIST_FIELD_NAMES: frozenset[str] = frozenset(NotifierWatchlistV1.model_fields)
+
+
+def _unknown_notifier_watchlist_keys(config: dict[str, Any]) -> list[str]:
+    """Top-level keys only; nested strictness is the schema's job."""
+    return sorted(set(config) - WATCHLIST_FIELD_NAMES)
+
+
 @dataclass(frozen=True)
 class ScopeSpec:
     scope: str
@@ -551,6 +576,37 @@ SCOPE_REGISTRY: dict[str, ScopeSpec] = {
         max_bytes=MAX_CONFIG_BYTES,
         unknown_keys=_unknown_notifier_keys,
         read_schema=NotifierPrefsReadV1,
+    ),
+    # Global watchlist + per-symbol alert rules (BACKEND §3.3). Without an
+    # entry here the scope 404s as `unknown_scope`; the notifier router's
+    # dedicated watchlist PUT writes this same row, so both surfaces must
+    # agree on version 1 and shape.
+    #
+    # Write-surface contract (pinned cross-surface in
+    # tests/api/test_user_configs.py::TestNotifierWatchlistScope): this
+    # generic surface is FULL-REPLACE with optional `If-Match`, like every
+    # other scope — PUT validates the whole document against
+    # NotifierWatchlistV1 (strict, extra="forbid", caps 100 items /
+    # 200 alerts / 10 per symbol) and replaces the entire row. The
+    # dedicated PUT /api/notifications/watchlist is likewise full-replace
+    # but carries its guard in the body (`base_revision`, BACKEND §3.1):
+    # both surfaces read/write the same row and the same µs revision, so
+    # a revision from either surface guards the other. The byte cap here
+    # is 64 KB (ScopeSpec.max_bytes), not the 16 KB generic default —
+    # the caps arithmetic in BACKEND §1.4 needs it. Reads are tolerant:
+    # NotifierWatchlistReadV1 keeps items loosely typed so one bad stored
+    # alert cannot wipe the list here; per-item strictness lives in
+    # watch_rules.normalise_watchlist_payload (dedicated GET + loader).
+    # Schema admits market "usa" (storage layer) while the v1 engine
+    # ticks india only — a usa item is inert until a US limb lands.
+    "notifier.watchlist": ScopeSpec(
+        scope="notifier.watchlist",
+        version=1,
+        schema=NotifierWatchlistV1,
+        default=default_notifier_watchlist_payload,
+        max_bytes=WATCHLIST_MAX_BYTES,
+        unknown_keys=_unknown_notifier_watchlist_keys,
+        read_schema=NotifierWatchlistReadV1,
     ),
 }
 

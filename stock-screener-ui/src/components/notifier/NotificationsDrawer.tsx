@@ -118,11 +118,13 @@ export const NOTIFIER_TYPE_LABELS: Record<string, string> = {
   stock_52w_low_touch: "52W low touch",
   volume_spike_symbol: "Volume spike",
   price_move_spike: "Price move spike",
+  watch_price_cross: "Watch price cross",
   index_move_spike: "Index move spike",
   pattern_failed: "Pattern failed",
   pattern_breakout: "Pattern breakout",
   sr_level_touch: "S/R level touch",
   sr_level_break: "S/R level break",
+  watch_sma_cross: "Watch SMA cross",
   price_surge_legacy: "Price surge",
 };
 
@@ -130,12 +132,15 @@ export function notifierTypeLabel(type: string): string {
   return NOTIFIER_TYPE_LABELS[type] ?? type.replaceAll("_", " ");
 }
 
-/** Fallback prefs defaults from the PLAN §1 taxonomy, used before server
- *  prefs load (thresholds stay global — §2.5). The three rows added for
- *  sector velocity / volume spike / legacy surge use router ``_default_prefs``
- *  parity values (``min_severity: "info"``; toast only when enabled at a
- *  high+ catalog severity, which none of the three reach) — see
- *  ``api/notifier/router.py`` ``_default_prefs``. */
+// User-scoped watch types are exempt from per-type prefs (router §2.6.1: the
+// watch rule's own severity_floor governs emission), so they never render as
+// prefs toggles and never round-trip back in a saved prefs record.
+export const NOTIFIER_USER_SCOPED_EXEMPT_TYPES: ReadonlySet<string> = new Set([
+  "watch_price_cross",
+  "watch_sma_cross",
+]);
+
+/** MVP prefs defaults from the PLAN §1 taxonomy (thresholds stay global — §2.5). */
 export const DEFAULT_NOTIFIER_PREFS: NotifierTypePref[] = [
   { type: "sector_turn_bullish", label: "Sector turn bullish", enabled: true, min_severity: "warning", toast: false, telegram: false },
   { type: "sector_turn_bearish", label: "Sector turn bearish", enabled: true, min_severity: "warning", toast: false, telegram: false },
@@ -156,7 +161,8 @@ const STORE_SEVERITIES: readonly StoreSeverity[] = ["info", "warning", "high", "
 
 /** Store `NotifierPrefs` record → drawer rows: stored values win, catalog
  *  defaults (labels + MVP on/off) fill anything the record omits, and types
- *  the server knows beyond the MVP list still render with a derived label. */
+ *  the server knows beyond the MVP list still render with a derived label —
+ *  except user-scoped exempt types, which never render as toggles. */
 export function notifierPrefsToRows(prefs: NotifierPrefs | null): NotifierTypePref[] {
   if (!prefs) return DEFAULT_NOTIFIER_PREFS.map((pref) => ({ ...pref }));
   const rows = DEFAULT_NOTIFIER_PREFS.map((def) => {
@@ -173,6 +179,7 @@ export function notifierPrefsToRows(prefs: NotifierPrefs | null): NotifierTypePr
       : { ...def };
   });
   for (const [type, stored] of Object.entries(prefs.types)) {
+    if (NOTIFIER_USER_SCOPED_EXEMPT_TYPES.has(type)) continue;
     if (!rows.some((row) => row.type === type)) {
       rows.push({
         type,
@@ -195,6 +202,7 @@ export function notifierRowsToPrefs(
 ): NotifierPrefs {
   const types: NotifierPrefs["types"] = {};
   for (const row of rows) {
+    if (NOTIFIER_USER_SCOPED_EXEMPT_TYPES.has(row.type)) continue;
     types[row.type] = {
       enabled: row.enabled,
       min_severity: (STORE_SEVERITIES as readonly string[]).includes(row.min_severity)
@@ -334,9 +342,14 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   const allEvents = () => props.events ?? notifier.store.events;
   const isLoading = () => props.loading ?? (storeMode() ? notifier.store.loading : false);
   const errorMessage = () => props.error ?? (storeMode() ? notifier.store.error : null);
+  // Filter here (not only in seedDraft, which consumes this) so the draft
+  // seeded from controlled `props.prefs` never contains exempt rows and the
+  // prefsDirty comparison stays coherent against the same filtered source.
   const sourcePrefs = () =>
-    props.prefs ??
-    (storeMode() ? notifierPrefsToRows(notifier.store.prefs) : DEFAULT_NOTIFIER_PREFS);
+    (props.prefs ??
+      (storeMode() ? notifierPrefsToRows(notifier.store.prefs) : DEFAULT_NOTIFIER_PREFS)).filter(
+      (pref) => !NOTIFIER_USER_SCOPED_EXEMPT_TYPES.has(pref.type),
+    );
   const unread = () =>
     props.unreadCount ??
     (storeMode()

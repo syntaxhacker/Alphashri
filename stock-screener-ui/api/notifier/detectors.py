@@ -1,27 +1,25 @@
-"""Pure notifier detectors (PLAN §1/§2.2/§5.1).
+"""Pure notifier detectors (PLAN §1/§2.2/§5.1 MVP).
 
 Every function is pure: ``(prev_state, current_inputs, now) -> (new_state,
 [candidate events])`` with no I/O and no clock reads (``now`` is passed in).
 Candidate events are plain dicts the service layer persists through
 ``service.create_event`` (insert-or-ignore on the unique ``dedupe_key``).
 
-Scope per PLAN §5.1 (all rows live; #11 bridged in ``legacy.py``):
+MVP scope per PLAN §5.1:
   #1 sector turn          -> detect_sector_turn
   #3 52W touch + EOD      -> detect_52w_touch / detect_52w_eod_reconcile
   #5 price move           -> detect_price_move
-  #6 index move           -> detect_index_move (live emission; samples
+  #6 index move           -> detect_index_move (phase-2 emission; samples
                              market_ticker ``change_percent`` every tick)
   #7/#8 pattern failed / breakout -> detect_pattern_transitions
   #2 sector velocity      -> detect_sector_velocity_spike (pure; service
-                             emission ON via VELOCITY_ENABLED, gate retained
-                             for rollback/tests)
+                             emission gated by VELOCITY_ENABLED)
   #4 volume spike         -> detect_volume_spike (India universes only;
                              the ₹ value gate is INR-denominated)
   #9/#10 S/R touch/break  -> detect_sr_levels (single entry; the
                              detect_sr_touch / detect_sr_break wrappers are
                              dispatch views that also advance state)
-Not a pure detector here: #11 legacy cutover (bridge in ``legacy.py``;
-frontend still records surges, cutover pending).
+Not in MVP: #11 legacy cutover.
 
 Universe parameterisation (V534 prep): the currency-denominated thresholds
 and session clocks diverge per universe (india: INR/IST, us: USD/ET), so the
@@ -141,6 +139,15 @@ __all__ = [
     "detect_52w_eod_reconcile",
     "pattern_identity",
     "detect_pattern_transitions",
+    "WATCH_PRICE_COOLDOWN_SEC",
+    "WATCH_SMA_COOLDOWN_SEC",
+    "WATCH_PRICE_DEFAULT_SEVERITY",
+    "WATCH_SMA_DEFAULT_SEVERITY",
+    "WATCH_SMA_DEFAULT_PERIOD",
+    "WATCH_SMA_DEFAULT_HYSTERESIS_PCT",
+    "detect_watch_price",
+    "detect_watch_pct_move",
+    "detect_watch_sma_daily",
 ]
 
 # --------------------------------------------------------------------------- #
@@ -292,7 +299,7 @@ PRICE_MOVE_DAY_EXEMPT_MIN = 30  # day-move threshold exempt in first 30 min
 SESSION_OPEN_IST = (9, 15)
 SESSION_OPEN_ET = (9, 30)  # mirrors market_data.providers.sessions.OPEN_TIME
 
-# --- #6 index move (PLAN §1 row 6; live emission) ----------------------------
+# --- #6 index move (PLAN §1 row 6; phase-2 emission) -------------------------
 INDEX_MOVE_5M_PCT = 0.40  # Δchange_percent (pp) over 5 min
 INDEX_MOVE_REARM_PCT = 0.20  # |Δ5m| below this re-arms
 INDEX_MOVE_DAY_PCT = 1.5  # |change_percent| first-cross-today threshold
@@ -320,7 +327,7 @@ VOLUME_SPIKE_COOLDOWN_SEC = 1800  # 30 min
 VOLUME_SPIKE_WARNING_RELVOL = 8.0  # info below this, warning at/above
 VOLUME_SPIKE_DEDUPE_BUCKET_SEC = 300  # mirrors price_move's 5 min bucket
 
-# --- #2 sector velocity (PLAN §1 row 2; service emission on) ----------------
+# --- #2 sector velocity (PLAN §1 row 2; service emission gated) ------------
 VELOCITY_WINDOW_SEC = 300  # 5 min
 VELOCITY_MIN_SAMPLES = 20
 VELOCITY_MULT = 3.0
@@ -619,8 +626,7 @@ def detect_sector_turn(
 
 
 # --------------------------------------------------------------------------- #
-# #2 Sector velocity (pure math; service emission on — VELOCITY_ENABLED gate
-# retained in service for rollback/tests)
+# #2 Sector velocity (pure math; service emission gated by VELOCITY_ENABLED)
 # --------------------------------------------------------------------------- #
 def _sample_at_or_before(samples: list, when: datetime) -> Optional[tuple]:
     found = None
@@ -860,6 +866,10 @@ def detect_price_move(
     now: datetime,
     *,
     universe: str = "india",
+    threshold_5m_pct: Optional[float] = PRICE_MOVE_5M_PCT,
+    threshold_day_pct: Optional[float] = PRICE_MOVE_DAY_PCT,
+    cooldown_sec: Optional[float] = PRICE_MOVE_COOLDOWN_SEC,
+    day_exempt_min: Optional[float] = PRICE_MOVE_DAY_EXEMPT_MIN,
 ) -> tuple[dict, list[dict]]:
     """|change_5m| >= 3% or (after the 30 min open exemption) |change| >= 5%.
 
@@ -869,6 +879,11 @@ def detect_price_move(
     (restart warm-up). Re-arm needs a retreat below 60% of threshold or the
     15 min cooldown expiring; the per-5-min dedupe bucket is the service
     backstop.
+
+    Watch threading (V738 §2.3): the four keyword-only overrides default to
+    the catalog constants, so existing callers are byte-identical. ``None``
+    (or a non-finite/non-positive) threshold disables that leg; retreat
+    bands and the 2x severity tier derive from the effective thresholds.
     """
     params = params_for_universe(universe)
     now_ist = _ist_dt(now)
@@ -882,13 +897,34 @@ def detect_price_move(
     if state.get("date") != today:
         return {"armed": True, "cooldown_until": None, "seen": True, "date": today}, []
 
+    def _leg_threshold(value: Optional[float]) -> Optional[float]:
+        number = _finite(value)
+        return number if number is not None and number > 0 else None
+
+    thr_5m = _leg_threshold(threshold_5m_pct)
+    thr_day = _leg_threshold(threshold_day_pct)
+    cooldown_eff = _finite(cooldown_sec)
+    if cooldown_eff is None:
+        cooldown_eff = float(PRICE_MOVE_COOLDOWN_SEC)
+    cooldown_eff = max(0.0, cooldown_eff)
+    exempt_eff = _finite(day_exempt_min)
+    if exempt_eff is None:
+        exempt_eff = float(PRICE_MOVE_DAY_EXEMPT_MIN)
+    exempt_eff = max(0.0, exempt_eff)
+
     change_5m = _finite(row.get("change_5m"))
     change = _finite(row.get("change"))
-    retreat_5m = PRICE_MOVE_5M_PCT * PRICE_MOVE_RETREAT_FRACTION
-    retreat_day = PRICE_MOVE_DAY_PCT * PRICE_MOVE_RETREAT_FRACTION
-    if (change_5m is None or abs(change_5m) < retreat_5m) and (
-        change is None or abs(change) < retreat_day
-    ):
+    retreat_conds = []
+    if thr_5m is not None:
+        retreat_conds.append(
+            change_5m is None
+            or abs(change_5m) < thr_5m * PRICE_MOVE_RETREAT_FRACTION
+        )
+    if thr_day is not None:
+        retreat_conds.append(
+            change is None or abs(change) < thr_day * PRICE_MOVE_RETREAT_FRACTION
+        )
+    if retreat_conds and all(retreat_conds):
         state["armed"] = True
 
     cooldown_until = _parse_iso(state.get("cooldown_until"))
@@ -900,14 +936,15 @@ def detect_price_move(
     trigger_kind = None
     trigger_value = None
     threshold = None
-    if change_5m is not None and abs(change_5m) >= PRICE_MOVE_5M_PCT:
-        trigger_kind, trigger_value, threshold = "5m", change_5m, PRICE_MOVE_5M_PCT
+    if thr_5m is not None and change_5m is not None and abs(change_5m) >= thr_5m:
+        trigger_kind, trigger_value, threshold = "5m", change_5m, thr_5m
     elif (
-        change is not None
-        and abs(change) >= PRICE_MOVE_DAY_PCT
-        and _session_elapsed_min(now, params) >= PRICE_MOVE_DAY_EXEMPT_MIN
+        thr_day is not None
+        and change is not None
+        and abs(change) >= thr_day
+        and _session_elapsed_min(now, params) >= exempt_eff
     ):
-        trigger_kind, trigger_value, threshold = "day", change, PRICE_MOVE_DAY_PCT
+        trigger_kind, trigger_value, threshold = "day", change, thr_day
 
     candidates: list[dict] = []
     if (
@@ -949,9 +986,7 @@ def detect_price_move(
             )
         )
         state["armed"] = False
-        state["cooldown_until"] = _iso(
-            now_ist + timedelta(seconds=PRICE_MOVE_COOLDOWN_SEC)
-        )
+        state["cooldown_until"] = _iso(now_ist + timedelta(seconds=cooldown_eff))
     return state, candidates
 
 
@@ -2100,7 +2135,7 @@ def _is_stale_or_closed(row: Mapping[str, Any]) -> bool:
         return True
     if row.get("market_open") is False or row.get("is_open") is False:
         return True
-    # India-only (no US candle/LevelBook source). The service
+    # India-only in Phase 2 (no US candle/LevelBook source). The service
     # session gate is primary; this is a defensive pure-layer no-op for rows
     # that explicitly declare a US market/universe.
     market = str(row.get("market") or row.get("universe") or "").strip().lower()
@@ -2381,3 +2416,716 @@ def detect_sr_break(
     """
     state, candidates = detect_sr_levels(prev_state, row, levels, now, **kwargs)
     return state, [c for c in candidates if c.get("event_type") == "sr_level_break"]
+
+
+# --------------------------------------------------------------------------- #
+# Watchlist per-user rules (V738 §2.3/§2.4; pure — the service layer owns
+# user-scoping, the dedupe rewrite, and severity-floor enforcement, so these
+# functions never read a user id and never touch I/O)
+# --------------------------------------------------------------------------- #
+WATCH_PRICE_COOLDOWN_SEC = 900
+WATCH_SMA_COOLDOWN_SEC = 900
+WATCH_PRICE_DEFAULT_SEVERITY = "warning"
+WATCH_SMA_DEFAULT_SEVERITY = "warning"
+WATCH_SMA_DEFAULT_PERIOD = 20
+WATCH_SMA_DEFAULT_HYSTERESIS_PCT = 0.1
+
+_WATCH_SEVERITIES = frozenset({"info", "warning", "high", "critical"})
+_WATCH_PRICE_KINDS = {
+    "price_above": "price_above",
+    "price_below": "price_below",
+    "price_crosses": "price_crosses",
+    "price_cross": "price_crosses",
+    "crosses": "price_crosses",
+}
+_WATCH_PCT_KINDS = ("pct_move_5m", "pct_move_day")
+_WATCH_SMA_KINDS = ("sma_cross", "sma_daily_cross", "watch_sma_cross")
+
+
+def _rule_get(rule: Any, key: str, default: Any = None) -> Any:
+    """Flat rule field first, then its nested ``params`` (both shapes work)."""
+    if isinstance(rule, Mapping):
+        if key in rule:
+            return rule[key]
+        params = rule.get("params")
+        if isinstance(params, Mapping) and key in params:
+            return params[key]
+        return default
+    if rule is not None and hasattr(rule, key):
+        return getattr(rule, key)
+    params = getattr(rule, "params", None) if rule is not None else None
+    if isinstance(params, Mapping) and key in params:
+        return params[key]
+    if params is not None and hasattr(params, key):
+        return getattr(params, key)
+    return default
+
+
+def _watch_kind(rule: Any) -> str:
+    return str(_rule_get(rule, "kind") or "").strip().lower()
+
+
+def _watch_alert_id(rule: Any) -> str:
+    return str(_rule_get(rule, "id") or _rule_get(rule, "alert_id") or "").strip()
+
+
+def _watch_symbol(row: Any, rule: Any) -> str:
+    raw = ""
+    if isinstance(row, Mapping):
+        raw = str(row.get("symbol") or "").strip()
+    if not raw:
+        raw = str(_rule_get(rule, "symbol") or "").strip()
+    return raw.upper()
+
+
+def _watch_market(row: Any, rule: Any) -> str:
+    raw = _rule_get(rule, "market")
+    if not (isinstance(raw, str) and raw.strip()):
+        raw = row.get("market") if isinstance(row, Mapping) else None
+    return str(raw or "india").strip().lower() or "india"
+
+
+def _watch_severity(rule: Any, default: Optional[str]) -> Optional[str]:
+    # ``severity_floor`` is deliberately not read here: it is a service-side
+    # emit gate, never the candidate severity.
+    raw = _rule_get(rule, "severity")
+    if isinstance(raw, str) and raw.strip().lower() in _WATCH_SEVERITIES:
+        return raw.strip().lower()
+    return default
+
+
+def _watch_cooldown(rule: Any, default: float) -> float:
+    value = _finite(_rule_get(rule, "cooldown_sec"))
+    if value is None or value < 0:
+        return float(default)
+    return value
+
+
+def _watch_enabled(rule: Any) -> bool:
+    value = _rule_get(rule, "enabled", True)
+    if value is False:
+        return False
+    if isinstance(value, str) and value.strip().lower() in ("false", "0", "no"):
+        return False
+    return True
+
+
+def _watch_row_price(row: Mapping[str, Any]) -> Optional[float]:
+    for key in ("close", "last", "last_close"):
+        value = _finite(row.get(key))
+        if value is not None and value > 0:
+            return value
+    return None
+
+
+def _watch_row_as_of(row: Mapping[str, Any], now_ist: datetime) -> str:
+    for key in ("as_of", "frame_as_of", "timestamp", "ts"):
+        value = row.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+        if isinstance(value, datetime):
+            return _iso(value)
+    return _iso(now_ist)
+
+
+def _watch_rule_summary(
+    rule: Any,
+    *,
+    alert_id: str,
+    kind: str,
+    symbol: str,
+    market: str,
+    cooldown_sec: float,
+    effective_params: dict,
+) -> dict:
+    telegram = _rule_get(rule, "telegram", False)
+    return {
+        "id": alert_id,
+        "alert_id": alert_id,
+        "kind": kind,
+        "symbol": symbol,
+        "market": market,
+        "enabled": _watch_enabled(rule),
+        "cooldown_sec": cooldown_sec,
+        "severity": _watch_severity(rule, None),
+        "telegram": telegram is True,
+        "params": dict(effective_params),
+    }
+
+
+def _watch_side_for(
+    value: float, reference: float, hysteresis_pct: float, prev_side: Any
+) -> tuple[str, float, float]:
+    hi = reference * (1 + hysteresis_pct / 100.0)
+    lo = reference * (1 - hysteresis_pct / 100.0)
+    if value > hi:
+        return "above", hi, lo
+    if value < lo:
+        return "below", hi, lo
+    held = prev_side if prev_side in ("above", "below", "inside") else "inside"
+    return held, hi, lo
+
+
+def _watch_flip(prev_side: Any, side: str) -> tuple[bool, bool]:
+    """(is_flip, is_up_flip); both sides must be established above/below."""
+    if prev_side not in ("above", "below") or side not in ("above", "below"):
+        return False, False
+    if prev_side == side:
+        return False, False
+    return True, side == "above"
+
+
+def _watch_emit_count(state: Mapping[str, Any]) -> int:
+    raw = state.get("emit_count")
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return 0
+    return raw
+
+
+def _watch_cooldown_active(
+    state: Mapping[str, Any], now_ist: datetime
+) -> tuple[bool, Optional[datetime]]:
+    until = _parse_iso(state.get("cooldown_until"))
+    if until is not None and now_ist < until:
+        return True, until
+    return False, None
+
+
+def detect_watch_price(
+    prev_state: Optional[Mapping[str, Any]],
+    row: Mapping[str, Any],
+    rule: Any,
+    now: datetime,
+) -> tuple[dict, list[dict]]:
+    """Price-level watch rule (``price_above``/``price_below``/``price_crosses``).
+
+    ``rule`` is the alert dict (flat fields or nested ``params``):
+    ``{id/alert_id, kind, threshold, hysteresis_pct=0, cooldown_sec=900,
+    severity?, symbol?, market?}``. Side machine per V738 §2.3: ``hi/lo``
+    are ``threshold*(1 +/- hysteresis_pct/100)``; inside the band the
+    previous side holds (at ``h=0``, an exact-threshold print holds too).
+    First sight — or a fingerprint change of symbol/kind/threshold/
+    hysteresis — seeds the side silently. A flip during cooldown updates
+    the side but emits nothing (consumed, never queued); ``emit_count``
+    increments only on emitted flips. Missing/non-finite/non-positive
+    prices and invalid rules fail closed without advancing state.
+    """
+    now_ist = _ist_dt(now)
+    state = dict(prev_state) if isinstance(prev_state, Mapping) else {}
+    kind = _WATCH_PRICE_KINDS.get(_watch_kind(rule))
+    symbol = _watch_symbol(row, rule)
+    if (
+        kind is None
+        or not symbol
+        or not isinstance(row, Mapping)
+        or not _watch_enabled(rule)
+    ):
+        return state, []
+    threshold = _finite(_rule_get(rule, "threshold"))
+    if threshold is None or threshold <= 0:
+        return state, []
+    hysteresis = _finite(_rule_get(rule, "hysteresis_pct"))
+    if hysteresis is None:
+        hysteresis = _finite(_rule_get(rule, "hysteresis"))
+    if hysteresis is None or hysteresis < 0:
+        hysteresis = 0.0
+    price = _watch_row_price(row)
+    if price is None:
+        return state, []
+
+    cooldown_sec = _watch_cooldown(rule, WATCH_PRICE_COOLDOWN_SEC)
+    seeded = (
+        state.get("symbol") == symbol
+        and state.get("kind") == kind
+        and _finite(state.get("threshold")) == threshold
+        and _finite(state.get("hysteresis_pct")) == hysteresis
+        and state.get("side") in ("above", "below", "inside")
+    )
+    if not seeded:
+        side, _, _ = _watch_side_for(price, threshold, hysteresis, None)
+        return (
+            {
+                "symbol": symbol,
+                "kind": kind,
+                "threshold": threshold,
+                "hysteresis_pct": hysteresis,
+                "side": side,
+                "prev_side": None,
+                "prev_price": None,
+                "last_price": price,
+                "last_close": price,
+                "armed": True,
+                "cooldown_until": None,
+                "emit_count": 0,
+                "seen": True,
+            },
+            [],
+        )
+
+    prev_side = state["side"]
+    prev_price = _finite(state.get("last_price"))
+    if prev_price is None:
+        prev_price = _finite(state.get("last_close"))
+    side, band_hi, band_lo = _watch_side_for(price, threshold, hysteresis, prev_side)
+    in_cooldown, cooldown_until = _watch_cooldown_active(state, now_ist)
+    emit_count = _watch_emit_count(state)
+    flip, up_flip = _watch_flip(prev_side, side)
+    matches = flip and (
+        kind == "price_crosses"
+        or (kind == "price_above" and up_flip)
+        or (kind == "price_below" and not up_flip)
+    )
+
+    state.update(
+        {
+            "symbol": symbol,
+            "kind": kind,
+            "threshold": threshold,
+            "hysteresis_pct": hysteresis,
+            "side": side,
+            "prev_side": prev_side,
+            "prev_price": prev_price,
+            "last_price": price,
+            "last_close": price,
+            "armed": not in_cooldown,
+            "cooldown_until": _iso(cooldown_until) if cooldown_until else None,
+            "emit_count": emit_count,
+            "seen": True,
+        }
+    )
+
+    candidates: list[dict] = []
+    if matches and not in_cooldown:
+        emit_count += 1
+        state["emit_count"] = emit_count
+        state["armed"] = False
+        new_cooldown = now_ist + timedelta(seconds=cooldown_sec)
+        state["cooldown_until"] = _iso(new_cooldown)
+        direction = "bullish" if up_flip else "bearish"
+        alert_id = _watch_alert_id(rule)
+        market = _watch_market(row, rule)
+        as_of = _watch_row_as_of(row, now_ist)
+        distance_pct = (price - threshold) / threshold * 100.0
+        candidates.append(
+            _candidate(
+                now=now_ist,
+                event_type="watch_price_cross",
+                entity_kind="symbol",
+                entity_id=symbol,
+                symbol=symbol,
+                sector=str(row.get("sector") or "").strip() or None,
+                direction=direction,
+                severity=_watch_severity(rule, WATCH_PRICE_DEFAULT_SEVERITY),
+                title=(
+                    f"{symbol} crossed {'above' if up_flip else 'below'} "
+                    f"{threshold:,.2f}"
+                ),
+                body=(
+                    f"{symbol} close {price:,.2f} crossed "
+                    f"{'above' if up_flip else 'below'} the watch threshold "
+                    f"{threshold:,.2f} ({distance_pct:+.2f}%)."
+                ),
+                payload={
+                    "watch": True,
+                    "watch_rule": _watch_rule_summary(
+                        rule,
+                        alert_id=alert_id,
+                        kind=kind,
+                        symbol=symbol,
+                        market=market,
+                        cooldown_sec=cooldown_sec,
+                        effective_params={
+                            "threshold": threshold,
+                            "hysteresis_pct": hysteresis,
+                        },
+                    ),
+                    "alert_id": alert_id,
+                    "symbol": symbol,
+                    "market": market,
+                    "kind": kind,
+                    "threshold": threshold,
+                    "hysteresis_pct": hysteresis,
+                    "band_hi": band_hi,
+                    "band_lo": band_lo,
+                    "side": side,
+                    "prev_side": prev_side,
+                    "cross_direction": "up" if up_flip else "down",
+                    "price": price,
+                    "close": price,
+                    "prev_price": prev_price,
+                    "last_price": price,
+                    "distance_pct": distance_pct,
+                    "emit_count": emit_count,
+                    "cooldown_until": _iso(new_cooldown),
+                    "as_of": as_of,
+                    "frame_as_of": as_of,
+                },
+                dedupe_key=f"pcross:{symbol}:{direction}:{emit_count}",
+            )
+        )
+    return state, candidates
+
+
+def detect_watch_pct_move(
+    prev_state: Optional[Mapping[str, Any]],
+    row: Mapping[str, Any],
+    rule: Any,
+    now: datetime,
+) -> tuple[dict, list[dict]]:
+    """Per-rule pct-move watch rule over threaded :func:`detect_price_move`.
+
+    ``rule``: ``{id/alert_id, kind: pct_move_5m|pct_move_day,
+    threshold_pct (null/absent = catalog default for the leg),
+    direction: any|up|down, cooldown_sec?, day_exempt_min?, severity?}``.
+    One call per alert with the other leg disabled (``None``); candidates
+    keep the global ``price_move_spike`` type and inner dedupe key — the
+    service clone layer rewrites the key and stamps ``user_id`` using the
+    ``alert_id`` carried in the payload. A direction mismatch drops the
+    candidate after state has advanced (consumed, V738 §2.3 clone parity).
+    """
+    kind = _watch_kind(rule)
+    state = dict(prev_state) if isinstance(prev_state, Mapping) else {}
+    if (
+        kind not in _WATCH_PCT_KINDS
+        or not isinstance(row, Mapping)
+        or not _watch_enabled(rule)
+    ):
+        return state, []
+    symbol = _watch_symbol(row, rule)
+    if not symbol:
+        return state, []
+    is_5m = kind == "pct_move_5m"
+    global_threshold = PRICE_MOVE_5M_PCT if is_5m else PRICE_MOVE_DAY_PCT
+    raw_threshold = _rule_get(rule, "threshold_pct")
+    if raw_threshold is None:
+        effective_threshold = global_threshold
+    else:
+        effective_threshold = _finite(raw_threshold)
+        if effective_threshold is None or effective_threshold <= 0:
+            return state, []
+    direction_raw = str(_rule_get(rule, "direction") or "any").strip().lower()
+    dir_map = {
+        "any": "any",
+        "both": "any",
+        "up": "up",
+        "bullish": "up",
+        "down": "down",
+        "bearish": "down",
+    }
+    dir_norm = dir_map.get(direction_raw)
+    if dir_norm is None:
+        return state, []
+    cooldown_sec = _watch_cooldown(rule, PRICE_MOVE_COOLDOWN_SEC)
+    exempt = _finite(_rule_get(rule, "day_exempt_min"))
+    exempt_eff = float(PRICE_MOVE_DAY_EXEMPT_MIN) if exempt is None else max(0.0, exempt)
+    universe_raw = _rule_get(rule, "universe")
+    universe = (
+        universe_raw.strip()
+        if isinstance(universe_raw, str) and universe_raw.strip()
+        else "india"
+    )
+
+    new_state, candidates = detect_price_move(
+        prev_state,
+        row,
+        now,
+        universe=universe,
+        threshold_5m_pct=effective_threshold if is_5m else None,
+        threshold_day_pct=None if is_5m else effective_threshold,
+        cooldown_sec=cooldown_sec,
+        day_exempt_min=exempt_eff,
+    )
+
+    alert_id = _watch_alert_id(rule)
+    market = _watch_market(row, rule)
+    summary = _watch_rule_summary(
+        rule,
+        alert_id=alert_id,
+        kind=kind,
+        symbol=symbol,
+        market=market,
+        cooldown_sec=cooldown_sec,
+        effective_params={
+            "threshold_pct": effective_threshold,
+            "global_threshold_pct": global_threshold,
+            "direction": dir_norm,
+            "day_exempt_min": exempt_eff,
+        },
+    )
+    severity_override = _watch_severity(rule, None)
+    stamped: list[dict] = []
+    for cand in candidates:
+        if dir_norm == "up" and cand.get("direction") != "bullish":
+            continue
+        if dir_norm == "down" and cand.get("direction") != "bearish":
+            continue
+        cand = dict(cand)
+        payload = dict(cand.get("payload") or {})
+        payload.update(
+            {
+                "watch": True,
+                "watch_rule": summary,
+                "alert_id": alert_id,
+                "symbol": symbol,
+                "market": market,
+                "kind": kind,
+                "global_threshold_pct": global_threshold,
+            }
+        )
+        payload.setdefault("threshold_pct", effective_threshold)
+        cand["payload"] = payload
+        if severity_override is not None:
+            cand["severity"] = severity_override
+        stamped.append(cand)
+    return new_state, stamped
+
+
+def detect_watch_sma_daily(
+    prev_state: Optional[Mapping[str, Any]],
+    row: Mapping[str, Any],
+    rule: Any,
+    now: datetime,
+) -> tuple[dict, list[dict]]:
+    """Daily-SMA cross watch rule over the snapshot ``sma{period}`` fields.
+
+    ``rule``: ``{id/alert_id, kind: sma_cross, period=20,
+    timeframe: 1D (only daily is evaluated here), direction:
+    above|below|any, hysteresis_pct=0.1, cooldown_sec=900, severity?}``.
+    (Write schema restricts direction to above|below and 1D periods to
+    {20,50,200}; this detector also tolerates any/any-period and fails closed.)
+    The side machine mirrors :func:`detect_watch_price` with the current
+    SMA as the moving reference: a flip of the established side matching
+    ``direction`` emits (``above`` = up-flip). State stores the previous
+    tick's ``prev_close``/``prev_sma{period}``/``prev_above`` for evidence.
+    Missing/invalid SMA or close, a non-daily timeframe, and invalid
+    directions fail closed without advancing state.
+    """
+    now_ist = _ist_dt(now)
+    state = dict(prev_state) if isinstance(prev_state, Mapping) else {}
+    if (
+        _watch_kind(rule) not in _WATCH_SMA_KINDS
+        or not isinstance(row, Mapping)
+        or not _watch_enabled(rule)
+    ):
+        return state, []
+    symbol = _watch_symbol(row, rule)
+    if not symbol:
+        return state, []
+    timeframe_raw = _rule_get(rule, "timeframe")
+    timeframe = "1D" if timeframe_raw is None else str(timeframe_raw).strip()
+    if timeframe.lower() not in ("1d", "daily", "day", "1day"):
+        return state, []
+    period_value = _finite(_rule_get(rule, "period"))
+    if period_value is None:
+        period = WATCH_SMA_DEFAULT_PERIOD
+    elif period_value <= 0 or period_value != int(period_value):
+        return state, []
+    else:
+        period = int(period_value)
+    direction_raw = str(_rule_get(rule, "direction") or "").strip().lower()
+    dir_map = {
+        "above": "above",
+        "up": "above",
+        "bullish": "above",
+        "below": "below",
+        "down": "below",
+        "bearish": "below",
+        "any": "any",
+        "crosses": "any",
+        "both": "any",
+    }
+    dir_norm = dir_map.get(direction_raw)
+    if dir_norm is None:
+        return state, []
+    hysteresis = _finite(_rule_get(rule, "hysteresis_pct"))
+    if hysteresis is None:
+        hysteresis = float(WATCH_SMA_DEFAULT_HYSTERESIS_PCT)
+    elif hysteresis < 0:
+        hysteresis = 0.0
+
+    sma_field = f"sma{period}"
+    above_field = f"above_sma{period}"
+    sma = _finite(row.get(sma_field))
+    close = _watch_row_price(row)
+    if sma is None or sma <= 0 or close is None:
+        return state, []
+    above_flag_raw = row.get(above_field)
+    above_flag = (
+        above_flag_raw
+        if isinstance(above_flag_raw, bool)
+        else close > sma
+    )
+
+    cooldown_sec = _watch_cooldown(rule, WATCH_SMA_COOLDOWN_SEC)
+    seeded = (
+        state.get("symbol") == symbol
+        and state.get("kind") == "sma_cross"
+        and state.get("period") == period
+        and state.get("timeframe") == "1D"
+        and state.get("direction") == dir_norm
+        and _finite(state.get("hysteresis_pct")) == hysteresis
+        and state.get("side") in ("above", "below", "inside")
+    )
+    if not seeded:
+        side, _, _ = _watch_side_for(close, sma, hysteresis, None)
+        fresh: dict[str, Any] = {
+            "symbol": symbol,
+            "kind": "sma_cross",
+            "period": period,
+            "timeframe": "1D",
+            "direction": dir_norm,
+            "hysteresis_pct": hysteresis,
+            "side": side,
+            "above": side == "above",
+            "prev_above": None,
+            "prev_close": None,
+            f"prev_{sma_field}": None,
+            "prev_sma": None,
+            "last_close": close,
+            "last_price": close,
+            sma_field: sma,
+            "last_sma": sma,
+            "armed": True,
+            "cooldown_until": None,
+            "emit_count": 0,
+            "seen": True,
+        }
+        if period == WATCH_SMA_DEFAULT_PERIOD:
+            fresh["prev_sma20"] = None
+            fresh["last_sma20"] = sma
+        return fresh, []
+
+    prev_side = state["side"]
+    prev_close = _finite(state.get("last_close"))
+    if prev_close is None:
+        prev_close = _finite(state.get("prev_close"))
+    prev_sma = _finite(state.get("last_sma"))
+    if prev_sma is None:
+        prev_sma = _finite(state.get(sma_field))
+    if prev_sma is None:
+        prev_sma = _finite(state.get("prev_sma"))
+    side, band_hi, band_lo = _watch_side_for(close, sma, hysteresis, prev_side)
+    in_cooldown, cooldown_until = _watch_cooldown_active(state, now_ist)
+    emit_count = _watch_emit_count(state)
+    flip, up_flip = _watch_flip(prev_side, side)
+    matches = flip and (
+        dir_norm == "any"
+        or (dir_norm == "above" and up_flip)
+        or (dir_norm == "below" and not up_flip)
+    )
+    prev_above = (
+        prev_side == "above" if prev_side in ("above", "below") else None
+    )
+
+    state.update(
+        {
+            "symbol": symbol,
+            "kind": "sma_cross",
+            "period": period,
+            "timeframe": "1D",
+            "direction": dir_norm,
+            "hysteresis_pct": hysteresis,
+            "side": side,
+            "above": side == "above",
+            "prev_above": prev_above,
+            "prev_close": prev_close,
+            f"prev_{sma_field}": prev_sma,
+            "prev_sma": prev_sma,
+            "last_close": close,
+            "last_price": close,
+            sma_field: sma,
+            "last_sma": sma,
+            "armed": not in_cooldown,
+            "cooldown_until": _iso(cooldown_until) if cooldown_until else None,
+            "emit_count": emit_count,
+            "seen": True,
+        }
+    )
+    if period == WATCH_SMA_DEFAULT_PERIOD:
+        state["prev_sma20"] = prev_sma
+        state["last_sma20"] = sma
+
+    candidates: list[dict] = []
+    if matches and not in_cooldown:
+        emit_count += 1
+        state["emit_count"] = emit_count
+        state["armed"] = False
+        new_cooldown = now_ist + timedelta(seconds=cooldown_sec)
+        state["cooldown_until"] = _iso(new_cooldown)
+        direction = "bullish" if up_flip else "bearish"
+        alert_id = _watch_alert_id(rule)
+        market = _watch_market(row, rule)
+        as_of = _watch_row_as_of(row, now_ist)
+        distance_pct = (close - sma) / sma * 100.0
+        payload: dict[str, Any] = {
+            "watch": True,
+            "watch_rule": _watch_rule_summary(
+                rule,
+                alert_id=alert_id,
+                kind="sma_cross",
+                symbol=symbol,
+                market=market,
+                cooldown_sec=cooldown_sec,
+                effective_params={
+                    "period": period,
+                    "timeframe": "1D",
+                    "direction": dir_norm,
+                    "hysteresis_pct": hysteresis,
+                },
+            ),
+            "alert_id": alert_id,
+            "symbol": symbol,
+            "market": market,
+            "kind": "sma_cross",
+            "period": period,
+            "timeframe": "1D",
+            "direction": dir_norm,
+            "cross_direction": "up" if up_flip else "down",
+            sma_field: sma,
+            "sma": sma,
+            "close": close,
+            "prev_close": prev_close,
+            f"prev_{sma_field}": prev_sma,
+            "prev_sma": prev_sma,
+            above_field: above_flag,
+            "above": side == "above",
+            "prev_above": prev_above,
+            "side": side,
+            "prev_side": prev_side,
+            "band_hi": band_hi,
+            "band_lo": band_lo,
+            "distance_pct": distance_pct,
+            "sma_source": "tv_snapshot_daily",
+            "emit_count": emit_count,
+            "cooldown_until": _iso(new_cooldown),
+            "as_of": as_of,
+            "frame_as_of": as_of,
+        }
+        if period == WATCH_SMA_DEFAULT_PERIOD:
+            payload["sma20"] = sma
+            payload["prev_sma20"] = prev_sma
+            payload["above_sma20"] = above_flag
+        candidates.append(
+            _candidate(
+                now=now_ist,
+                event_type="watch_sma_cross",
+                entity_kind="symbol",
+                entity_id=symbol,
+                symbol=symbol,
+                sector=str(row.get("sector") or "").strip() or None,
+                direction=direction,
+                severity=_watch_severity(rule, WATCH_SMA_DEFAULT_SEVERITY),
+                title=(
+                    f"{symbol} crossed {'above' if up_flip else 'below'} "
+                    f"SMA{period}"
+                ),
+                body=(
+                    f"{symbol} close {close:,.2f} crossed "
+                    f"{'above' if up_flip else 'below'} daily SMA{period} "
+                    f"{sma:,.2f} ({distance_pct:+.2f}%)."
+                ),
+                payload=payload,
+                dedupe_key=f"smacross:{symbol}:1D:{direction}:{emit_count}",
+            )
+        )
+    return state, candidates

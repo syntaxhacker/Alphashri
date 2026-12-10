@@ -231,6 +231,10 @@ vi.mock("./FnoScreenerTab", () => ({
   FnoScreenerTab: () => <div data-testid="fno-screener-tab">F&amp;O</div>,
 }));
 
+vi.mock("../market/WatchlistPanel", () => ({
+  WatchlistPanel: () => <div data-testid="watchlist-panel-stub">Watchlist</div>,
+}));
+
 vi.mock("./ScreenerLoading", () => ({
   ScreenerLoading: ({ message }: any) => (
     <div data-testid="screener-loading" data-message={message}>
@@ -1569,6 +1573,20 @@ describe("ScreenerPage", () => {
       expect(height, `${control.getAttribute("data-testid")} declares no height`).not.toBeNull();
       expect(height!).toBe(30);
     }
+  });
+
+  it("mounts the Watchlist panel when the Watchlist tab is clicked", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=screener" });
+    expect(await screen.findByTestId("screener-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-tab-panel")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("tab-watchlist"));
+    expect(await screen.findByTestId("watchlist-tab-panel")).toBeInTheDocument();
+    expect(await screen.findByTestId("watchlist-panel-stub")).toBeInTheDocument();
+    expect(screen.queryByTestId("screener-panel")).not.toBeInTheDocument();
   });
 });
 

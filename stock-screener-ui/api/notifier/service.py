@@ -28,6 +28,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Mapping, Optional, Protocol
@@ -37,6 +38,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .detectors import (
     PRICE_MOVE_5M_PCT,
+    PRICE_MOVE_COOLDOWN_SEC,
     PRICE_MOVE_DAY_PCT,
     PRICE_MOVE_RETREAT_FRACTION,
     SR_TIMEFRAME,
@@ -51,6 +53,9 @@ from .detectors import (
     detect_sector_velocity_spike,
     detect_sr_levels,
     detect_volume_spike,
+    detect_watch_pct_move,
+    detect_watch_price,
+    detect_watch_sma_daily,
     params_for_universe,
     sr_is_near,
     sr_state_key,
@@ -59,8 +64,8 @@ from .detectors import (
 logger = logging.getLogger(__name__)
 
 # V498 schema (db/models/notifier.py). Imported defensively so this module
-# stays importable if ``db.models.notifier`` is unavailable; the Db store and
-# create_event raise a clear dependency error.
+# stays importable while the schema lane is in flight; the Db store and
+# create_event raise a clear dependency error if it is unavailable.
 try:  # pragma: no cover - exercised only when V498 is absent
     from db.models.notifier import NotifierDetectorState, NotifierEvent
 except Exception:  # noqa: BLE001 - dependency note carried by the call sites
@@ -75,6 +80,11 @@ __all__ = [
     "MAX_EVENTS_PER_MINUTE",
     "STALE_MAX_AGE_SEC",
     "WEEK52_REF_TTL_SEC",
+    "WATCHLIST_SCOPE",
+    "WATCHLIST_TTL_SEC",
+    "WATCH_MAX_EVALUATED_PER_TICK",
+    "load_watch_items",
+    "bust_watch_cache",
     "SR_MAX_SYMBOLS_PER_SESSION",
     "SR_BOOK_CACHE_TTL_SEC",
     "SNAPSHOT_UNIVERSE",
@@ -103,6 +113,34 @@ EOD_RECONCILE_HOUR_IST = 16
 MAX_EVENTS_PER_MINUTE = 60  # global insert circuit-breaker (PLAN §2.5)
 STALE_MAX_AGE_SEC = 120
 WEEK52_REF_TTL_SEC = 300  # EOD reference is stable intraday; refresh >= 5 min
+# Watchlist limb (BACKEND §2.1/§1.4): rules are user-edited, so the loader
+# TTL is 60 s (not the week-52 300 s); a dedicated PUT busts the in-process
+# cache and the TTL is the multi-worker backstop.
+WATCHLIST_SCOPE = "notifier.watchlist"
+WATCHLIST_VERSION = 1
+WATCHLIST_TTL_SEC = 60
+WATCH_MAX_EVALUATED_PER_TICK = 5000
+_WATCH_SEVERITY_RANK = {"info": 0, "warning": 1, "high": 2, "critical": 3}
+_WATCH_PRICE_KINDS = frozenset({"price_above", "price_below", "price_crosses"})
+_WATCH_PCT_KINDS = frozenset({"pct_move_5m", "pct_move_day"})
+_WATCH_SMA_KINDS = frozenset({"sma_cross"})
+_WATCH_KIND_ALIASES = {
+    "price_cross": "price_crosses",
+    "crosses": "price_crosses",
+    "sma20_daily_cross": "sma_cross",
+    "sma_daily_cross": "sma_cross",
+    "watch_sma_cross": "sma_cross",
+}
+_WATCH_SYMBOL_RE = re.compile(r"^[A-Z0-9&._-]{1,32}$")
+_WATCH_CACHE: dict[str, Any] = {
+    "grouped": None,
+    "at": 0.0,
+    "bind": None,
+    "failed_at": None,
+    "failure_logged": False,
+    "last_load_failed": False,
+    "missing_fn_logged": set(),
+}
 # S/R (#9/#10, R5 ratified): F&O 218 measured (V530); cap 300 kept.
 SR_MAX_SYMBOLS_PER_SESSION = 300
 SR_SYMBOLS_ENV = "NOTIFIER_SR_SYMBOLS"
@@ -359,6 +397,28 @@ def _stored_telegram_opted_in(config_blob: Any, event_type: str) -> bool:
     )
 
 
+def _event_payload_dict(event: Any) -> dict:
+    """Parsed event payload (DB rows store JSON text in ``payload_json``)."""
+    if isinstance(event, Mapping):
+        raw = event.get("payload")
+        if isinstance(raw, Mapping):
+            return dict(raw)
+        raw = event.get("payload_json")
+    else:
+        raw = getattr(event, "payload_json", None)
+        if raw is None:
+            raw = getattr(event, "payload", None)
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
 def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
     """``(user_id, effective_prefs)`` pairs that may receive ``event``.
 
@@ -386,6 +446,51 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
 
     owner_id = getattr(event, "user_id", None)
     if owner_id is not None:
+        # BACKEND §2.6.3 watch branch (before the per-type checks): an
+        # explicit per-user rule implies enabled, so per-type prefs never
+        # gate its rows. The rule flag and severity_floor are read from the
+        # event payload (snapshotted at emit), never reloaded from the rule
+        # at fan-out, and the high channel floor is kept:
+        # recipient = owner iff payload.telegram is True and
+        # rank(severity) >= max(rank(payload severity_floor or info),
+        # rank(high)) and the owner's telegram_chat_ref resolves. The
+        # synthetic pref below lets telegram.py re-gate as defence in depth.
+        payload = _event_payload_dict(event)
+        if payload.get("watch") is True:
+            telegram_flag = payload.get("telegram")
+            if telegram_flag is None:
+                rule_summary = payload.get("watch_rule")
+                if isinstance(rule_summary, Mapping):
+                    telegram_flag = rule_summary.get("telegram")
+            if telegram_flag is not True:
+                return []
+            floor_name = payload.get("severity_floor")
+            floor_name = (
+                str(floor_name).strip().lower()
+                if isinstance(floor_name, str) and str(floor_name).strip().lower() in SEVERITY_RANK
+                else "info"
+            )
+            if severity_rank < max(SEVERITY_RANK[floor_name], channel_floor):
+                return []
+            effective = _effective_prefs(db, owner_id)
+            chat_ref = effective.get("telegram_chat_ref")
+            if (
+                not isinstance(chat_ref, str)
+                or not chat_ref.strip()
+                or chat_ref.startswith("••••")
+            ):
+                return []
+            synthetic = {
+                "types": {
+                    str(event_type): {
+                        "enabled": True,
+                        "telegram": True,
+                        "min_severity": floor_name,
+                    }
+                },
+                "telegram_chat_ref": chat_ref,
+            }
+            return [(owner_id, synthetic)]
         candidate_ids = [owner_id]
     else:
         rows = (
@@ -541,6 +646,667 @@ def _resolve_week52_refs(
         rows = bulk.get("rows") if isinstance(bulk, Mapping) else bulk
         return dict(rows) if isinstance(rows, Mapping) else {}
     return _cached_week52_refs(now)
+
+
+# --- Watchlist rules (BACKEND §2.1 loader, §2.3 clone layer, §2.5 dedupe) ----
+# Loader output is grouped by symbol: ``{symbol: [entry, ...]}`` where each
+# entry is a normalised dict ``{user_id, item_id, symbol, market, alert_id,
+# kind, params (effective), cooldown_sec (effective), severity_floor,
+# telegram, fingerprint}``. Bounds/fingerprints come from the
+# ``watch_rules`` registry (single source); this module only re-applies the
+# loader-level rules the registry leaves to it: disabled alerts drop,
+# non-india items drop (engine ticks india only), and the global
+# 5,000-evaluated-per-tick deterministic truncation.
+
+
+def bust_watch_cache() -> None:
+    """Drop the in-process watchlist cache (dedicated PUT + test isolation)."""
+    _WATCH_CACHE.update(
+        {
+            "grouped": None,
+            "at": 0.0,
+            "bind": None,
+            "failed_at": None,
+            "failure_logged": False,
+            "last_load_failed": False,
+            "missing_fn_logged": set(),
+        }
+    )
+
+
+def _watch_cache_bind(db: Any) -> Any:
+    try:
+        return db.get_bind()
+    except Exception:  # noqa: BLE001 - fake sessions in tests carry no bind
+        return getattr(db, "bind", None)
+
+
+def _watch_finite(value: Any) -> Optional[float]:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _watch_fingerprint(kind: str, effective_params: Mapping[str, Any]) -> str:
+    canonical = json.dumps(
+        {"kind": kind, "params": dict(effective_params)},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def _watch_sort_key(entry: Mapping[str, Any]) -> tuple:
+    uid = entry.get("user_id")
+    if isinstance(uid, int) and not isinstance(uid, bool):
+        uid_key: tuple = (0, uid, "")
+    else:
+        uid_key = (1, 0, str(uid or ""))
+    return (uid_key, str(entry.get("item_id") or ""), str(entry.get("alert_id") or ""))
+
+
+def _watch_effective_params(
+    kind: str, params: Mapping[str, Any]
+) -> Optional[dict[str, Any]]:
+    """Effective (defaults-filled) params per kind, or ``None`` if invalid.
+
+    Mirrors the ``watch_rules`` bounds (the registry re-validates DB blobs
+    upstream in :func:`load_watch_items`; this is the same gate for entries
+    injected straight into a tick).
+    """
+    if kind in _WATCH_PRICE_KINDS:
+        threshold = _watch_finite(params.get("threshold"))
+        hysteresis = _watch_finite(params.get("hysteresis_pct", 0.0))
+        if threshold is None or threshold <= 0:
+            return None
+        if hysteresis is None or hysteresis < 0 or hysteresis > 50:
+            return None
+        return {"threshold": threshold, "hysteresis_pct": hysteresis}
+    if kind in _WATCH_PCT_KINDS:
+        raw_threshold = params.get("threshold_pct")
+        if raw_threshold is None:
+            threshold_pct = PRICE_MOVE_5M_PCT if kind == "pct_move_5m" else PRICE_MOVE_DAY_PCT
+        else:
+            threshold_pct = _watch_finite(raw_threshold)
+            if threshold_pct is None or threshold_pct < 0.1 or threshold_pct > 50:
+                return None
+        raw_direction = str(params.get("direction") or "any").strip().lower()
+        direction = {
+            "any": "any",
+            "both": "any",
+            "up": "up",
+            "bullish": "up",
+            "down": "down",
+            "bearish": "down",
+        }.get(raw_direction)
+        if direction is None:
+            return None
+        return {"threshold_pct": float(threshold_pct), "direction": direction}
+    if kind in _WATCH_SMA_KINDS:
+        raw_period = _watch_finite(params.get("period", 20))
+        if raw_period is None or raw_period != int(raw_period) or not (2 <= raw_period <= 200):
+            return None
+        timeframe = str(params.get("timeframe") or "1D").strip()
+        if timeframe != "1D":  # Phase A admits the daily timeframe only; period {20,50,200}@1D enforced upstream in watch_rules; detector fails closed on missing sma{period}.
+            return None
+        raw_direction = str(params.get("direction") or "").strip().lower()
+        direction = {"above": "above", "up": "above", "below": "below", "down": "below"}.get(
+            raw_direction
+        )
+        if direction is None:
+            return None
+        hysteresis = _watch_finite(params.get("hysteresis_pct", 0.1))
+        if hysteresis is None or hysteresis < 0 or hysteresis > 2:
+            return None
+        return {
+            "period": int(raw_period),
+            "timeframe": timeframe,
+            "direction": direction,
+            "hysteresis_pct": hysteresis,
+        }
+    return None
+
+
+def _normalise_watch_alert(
+    raw_alert: Any,
+    *,
+    user_id: Any,
+    item_id: str,
+    symbol: str,
+    market: str,
+) -> Optional[dict[str, Any]]:
+    """One tolerant alert -> normalised loader entry (``None`` = drop it)."""
+    if user_id is None or not isinstance(raw_alert, Mapping):
+        return None
+    alert_id = str(
+        raw_alert.get("id") or raw_alert.get("alert_id") or ""
+    ).strip()
+    if not alert_id or len(alert_id) > 36:
+        return None
+    raw_kind = str(raw_alert.get("kind") or "").strip().lower()
+    kind = _WATCH_KIND_ALIASES.get(raw_kind, raw_kind)
+    if (
+        kind not in _WATCH_PRICE_KINDS
+        and kind not in _WATCH_PCT_KINDS
+        and kind not in _WATCH_SMA_KINDS
+    ):
+        return None
+    if raw_alert.get("enabled") is False:
+        return None
+    raw_cooldown = raw_alert.get("cooldown_sec")
+    if raw_cooldown is None:
+        cooldown_sec = (
+            PRICE_MOVE_COOLDOWN_SEC if kind in _WATCH_PCT_KINDS else 900
+        )
+    else:
+        cooldown_value = _watch_finite(raw_cooldown)
+        if (
+            cooldown_value is None
+            or cooldown_value != int(cooldown_value)
+            or not (60 <= cooldown_value <= 86400)
+        ):
+            return None
+        cooldown_sec = int(cooldown_value)
+    floor_raw = (
+        raw_alert["severity_floor"]
+        if "severity_floor" in raw_alert
+        else raw_alert.get("severity")
+    )
+    if floor_raw is None:
+        severity_floor = None
+    elif isinstance(floor_raw, str) and floor_raw.strip().lower() in _WATCH_SEVERITY_RANK:
+        severity_floor = floor_raw.strip().lower()
+    else:
+        return None
+    telegram_raw = raw_alert.get("telegram", False)
+    if not isinstance(telegram_raw, bool):
+        return None
+    params_raw = raw_alert.get("params")
+    params: dict[str, Any] = dict(params_raw) if isinstance(params_raw, Mapping) else {}
+    if params_raw is not None and not isinstance(params_raw, Mapping):
+        return None
+    # Flat param spellings fold into params (watch_rules alias idiom).
+    for key in ("threshold", "threshold_pct", "hysteresis_pct", "direction", "timeframe", "period"):
+        if key in raw_alert and key not in params:
+            params[key] = raw_alert[key]
+    effective = _watch_effective_params(kind, params)
+    if effective is None:
+        return None
+    return {
+        "user_id": user_id,
+        "item_id": str(item_id or ""),
+        "symbol": symbol,
+        "market": market,
+        "alert_id": alert_id,
+        "kind": kind,
+        "params": effective,
+        "cooldown_sec": int(cooldown_sec),
+        "severity_floor": severity_floor,
+        "telegram": telegram_raw,
+        "fingerprint": _watch_fingerprint(kind, effective),
+    }
+
+
+def _normalise_watch_entry(entry: Any, symbol_hint: Optional[str]) -> Optional[dict]:
+    """Accept loader entries, ``(uid, item, alert)`` triples, or flat alerts."""
+    user_id: Any = None
+    item: Mapping[str, Any] = {}
+    alert_raw: Any = None
+    item_id = ""
+    symbol_raw: Any = symbol_hint
+    market_raw: Any = "india"
+    try:
+        if isinstance(entry, (tuple, list)) and len(entry) == 3:
+            user_id, item, alert_raw = entry
+            if isinstance(item, Mapping):
+                item_id = str(item.get("id") or "")
+                symbol_raw = symbol_raw or item.get("symbol")
+                market_raw = item.get("market") or market_raw
+        elif isinstance(entry, Mapping):
+            user_id = entry.get("user_id")
+            raw_item = entry.get("item")
+            if isinstance(raw_item, Mapping):
+                item = raw_item
+                item_id = str(raw_item.get("id") or "")
+                symbol_raw = symbol_raw or raw_item.get("symbol")
+                market_raw = raw_item.get("market") or market_raw
+            item_id = str(entry.get("item_id") or item_id)
+            symbol_raw = entry.get("symbol") or symbol_raw
+            market_raw = entry.get("market") or market_raw
+            alert_raw = entry.get("alert") if isinstance(entry.get("alert"), Mapping) else entry
+            if user_id is None and isinstance(alert_raw, Mapping):
+                user_id = alert_raw.get("user_id")
+        elif entry is not None and hasattr(entry, "alert"):
+            user_id = getattr(entry, "user_id", None)
+            raw_item = getattr(entry, "item", None)
+            if isinstance(raw_item, Mapping):
+                item = raw_item
+                item_id = str(raw_item.get("id") or "")
+                symbol_raw = symbol_raw or raw_item.get("symbol")
+                market_raw = raw_item.get("market") or market_raw
+            alert_raw = getattr(entry, "alert")
+        else:
+            return None
+    except Exception:  # noqa: BLE001 - one bad entry never sinks the limb
+        return None
+    symbol = str(symbol_raw or "").strip().upper()
+    if not _WATCH_SYMBOL_RE.fullmatch(symbol):
+        return None
+    market = str(market_raw or "india").strip().lower() or "india"
+    if market != "india":
+        return None
+    return _normalise_watch_alert(
+        alert_raw, user_id=user_id, item_id=item_id, symbol=symbol, market=market
+    )
+
+
+def _normalise_watch_grouped(raw: Any) -> dict[str, list[dict]]:
+    """Grouped-by-symbol mapping (or flat entry list) -> normalised entries."""
+    grouped: dict[str, list[dict]] = {}
+    if raw is None:
+        return grouped
+    pairs: list[tuple[Any, Any]] = []
+    if isinstance(raw, Mapping):
+        pairs = list(raw.items())
+    elif isinstance(raw, (list, tuple, set)):
+        pairs = [(None, list(raw))]
+    else:
+        return grouped
+    for symbol_hint, entries in pairs:
+        hint = (
+            str(symbol_hint).strip().upper()
+            if isinstance(symbol_hint, str) and str(symbol_hint).strip()
+            else None
+        )
+        if isinstance(entries, Mapping) or (
+            entries is not None and hasattr(entries, "alert")
+        ):
+            entries_iter = [entries]
+        elif isinstance(entries, (list, tuple, set)):
+            entries_iter = list(entries)
+        else:
+            continue
+        for entry in entries_iter:
+            normalised = _normalise_watch_entry(entry, hint)
+            if normalised is not None:
+                grouped.setdefault(normalised["symbol"], []).append(normalised)
+    return grouped
+
+
+def load_watch_items(db: Any, now: Optional[datetime] = None) -> dict[str, list[dict]]:
+    """All users' ``notifier.watchlist`` rules, grouped by symbol (BACKEND §2.1).
+
+    One indexed sweep over the ``user_saved_configs`` default slots, parsed
+    tolerantly through the ``watch_rules`` normaliser (wrong version /
+    non-dict blobs contribute zero rules; bad items/alerts drop alone).
+    Cached in-process for ``WATCHLIST_TTL_SEC`` (60 s, week-52 idiom);
+    :func:`bust_watch_cache` is the dedicated-PUT bust. On any load failure
+    the limb is skipped (empty grouping, log-once) and retried after the
+    TTL — a broken watchlist must never fail the global tick.
+    """
+    _now_ist(now)  # signature parity with the week-52 loader; TTL is monotonic
+    mono = time.monotonic()
+    bind = _watch_cache_bind(db)
+    cached_bind = _WATCH_CACHE.get("bind")
+    same_bind = bind is None or cached_bind is None or bind is cached_bind
+    if (
+        same_bind
+        and _WATCH_CACHE["grouped"] is not None
+        and mono - float(_WATCH_CACHE["at"]) < WATCHLIST_TTL_SEC
+    ):
+        _WATCH_CACHE["last_load_failed"] = False
+        return _WATCH_CACHE["grouped"]
+    failed_at = _WATCH_CACHE.get("failed_at")
+    if (
+        same_bind
+        and failed_at is not None
+        and mono - float(failed_at) < WATCHLIST_TTL_SEC
+    ):
+        _WATCH_CACHE["last_load_failed"] = True
+        return {}
+    try:
+        from api.notifier.watch_rules import normalise_watchlist_payload
+        from db.models import UserSavedConfig
+
+        rows = (
+            db.query(UserSavedConfig)
+            .filter(
+                UserSavedConfig.scope == WATCHLIST_SCOPE,
+                UserSavedConfig.name == "",
+            )
+            .all()
+        )
+    except Exception:
+        if not _WATCH_CACHE["failure_logged"]:
+            _WATCH_CACHE["failure_logged"] = True
+            logger.warning(
+                "notifier watchlist load failed; skipping watch limb", exc_info=True
+            )
+        _WATCH_CACHE.update({"failed_at": mono, "bind": bind, "last_load_failed": True})
+        return {}
+
+    counts: dict[str, int] = {}
+    entries: list[dict] = []
+    for row in rows:
+        if getattr(row, "version", WATCHLIST_VERSION) != WATCHLIST_VERSION:
+            counts["bad_version"] = counts.get("bad_version", 0) + 1
+            continue
+        try:
+            normalised = normalise_watchlist_payload(getattr(row, "config", None))
+        except Exception:  # noqa: BLE001 - one corrupt blob contributes zero rules
+            counts["bad_blob"] = counts.get("bad_blob", 0) + 1
+            continue
+        for item in normalised.get("items") or []:
+            if not isinstance(item, Mapping):
+                counts["bad_item"] = counts.get("bad_item", 0) + 1
+                continue
+            market = str(item.get("market") or "india").strip().lower()
+            if market != "india":
+                counts["unsupported_market"] = counts.get("unsupported_market", 0) + 1
+                continue
+            symbol = str(item.get("symbol") or "").strip().upper()
+            for alert in item.get("alerts") or []:
+                if isinstance(alert, Mapping) and alert.get("enabled") is False:
+                    counts["disabled"] = counts.get("disabled", 0) + 1
+                    continue
+                entry = _normalise_watch_alert(
+                    alert,
+                    user_id=getattr(row, "user_id", None),
+                    item_id=str(item.get("id") or ""),
+                    symbol=symbol,
+                    market=market,
+                )
+                if entry is None:
+                    counts["invalid_alert"] = counts.get("invalid_alert", 0) + 1
+                    continue
+                entries.append(entry)
+
+    # Deterministic global truncation (BACKEND §1.4): sort, then cap.
+    entries.sort(key=_watch_sort_key)
+    cap = WATCH_MAX_EVALUATED_PER_TICK
+    if cap > 0 and len(entries) > cap:
+        counts["truncated_evaluated"] = len(entries) - cap
+        entries = entries[:cap]
+        logger.warning(
+            "notifier watchlist truncated evaluated=%d dropped=%d",
+            cap,
+            counts["truncated_evaluated"],
+        )
+    if counts:
+        logger.warning("notifier watchlist load dropped counts=%s", counts)
+
+    grouped: dict[str, list[dict]] = {}
+    for entry in entries:
+        grouped.setdefault(entry["symbol"], []).append(entry)
+    _WATCH_CACHE.update(
+        {
+            "grouped": grouped,
+            "at": mono,
+            "bind": bind,
+            "failed_at": None,
+            "failure_logged": False,
+            "last_load_failed": False,
+        }
+    )
+    return grouped
+
+
+def _resolve_watch_grouped(
+    db: Any,
+    now: datetime,
+    watch_items: Optional[Any],
+    watch_load_fn: Optional[Callable[..., Any]],
+) -> tuple[dict[str, list[dict]], bool]:
+    """Resolve + normalise the tick's watch rules; ``(grouped, load_failed)``."""
+    try:
+        if watch_items is not None:
+            raw = watch_items
+        elif watch_load_fn is not None:
+            import inspect as _inspect
+
+            try:
+                params = _inspect.signature(watch_load_fn).parameters.values()
+                arity = sum(
+                    1
+                    for p in params
+                    if p.kind
+                    in (_inspect.Parameter.POSITIONAL_ONLY, _inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                )
+                has_var = any(
+                    p.kind is _inspect.Parameter.VAR_POSITIONAL for p in params
+                )
+            except (TypeError, ValueError):
+                arity, has_var = 2, False
+            raw = watch_load_fn(db, now) if (has_var or arity >= 2) else watch_load_fn(db)
+        else:
+            # The prod loader swallows its own failures into {}; the
+            # last-load-failed flag is how this tick still reports it.
+            _WATCH_CACHE["last_load_failed"] = False
+            raw = load_watch_items(db, now)
+            if _WATCH_CACHE.get("last_load_failed"):
+                return {}, True
+    except Exception:
+        logger.warning(
+            "notifier watchlist load failed; skipping watch limb", exc_info=True
+        )
+        return {}, True
+    return _normalise_watch_grouped(raw), False
+
+
+def _watch_row_price(row: Mapping[str, Any]) -> Optional[float]:
+    for key in ("close", "last", "last_close"):
+        value = _watch_finite(row.get(key))
+        if value is not None and value > 0:
+            return value
+    return None
+
+
+def _watch_state_emit_count(state: Any) -> int:
+    if not isinstance(state, Mapping):
+        return 0
+    raw = state.get("emit_count")
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 0
+
+
+def _watch_fingerprint_mismatch(state: Any, fingerprint: str) -> bool:
+    if not isinstance(state, Mapping):
+        return False
+    stored = state.get("watch_fingerprint")
+    return isinstance(stored, str) and stored != fingerprint
+
+
+def _near_watch_price_move(row: Mapping[str, Any], kind: str, threshold_pct: float) -> bool:
+    """Pct seed-persistence guard (``_near_price_move`` at rule thresholds)."""
+    key = "change_5m" if kind == "pct_move_5m" else "change"
+    value = _watch_finite(row.get(key))
+    return (
+        value is not None
+        and abs(value) >= threshold_pct * PRICE_MOVE_RETREAT_FRACTION
+    )
+
+
+def _watch_rule_for_detector(entry: Mapping[str, Any], universe_key: str) -> dict:
+    """Rule dict for the W3 pure fns (flat fields + nested effective params)."""
+    rule = {
+        "id": entry["alert_id"],
+        "alert_id": entry["alert_id"],
+        "kind": entry["kind"],
+        "symbol": entry["symbol"],
+        "market": entry.get("market") or "india",
+        "enabled": True,
+        "cooldown_sec": entry["cooldown_sec"],
+        "severity_floor": entry.get("severity_floor"),
+        "telegram": entry["telegram"] is True,
+        "universe": universe_key,
+        "params": dict(entry["params"]),
+    }
+    rule.update(dict(entry["params"]))
+    return rule
+
+
+def _log_watch_fn_missing(kind: str) -> None:
+    logged = _WATCH_CACHE.setdefault("missing_fn_logged", set())
+    if kind not in logged:
+        logged.add(kind)
+        logger.warning(
+            "notifier watch detector unavailable kind=%s; skipping watch alerts of this kind",
+            kind,
+        )
+
+
+def _stamp_watch_candidate(
+    cand: Mapping[str, Any], entry: Mapping[str, Any], dedupe_key: str, now: datetime
+) -> dict:
+    """Clone-layer stamp (BACKEND §2.3): user scope + payload evidence."""
+    out = dict(cand)
+    out["user_id"] = entry["user_id"]
+    out["dedupe_key"] = dedupe_key
+    payload = dict(out.get("payload")) if isinstance(out.get("payload"), Mapping) else {}
+    payload["watch"] = True
+    payload["watch_rule_id"] = entry["alert_id"]
+    payload["kind"] = entry["kind"]
+    payload["telegram"] = entry["telegram"] is True
+    payload["severity_floor"] = entry.get("severity_floor")
+    out["payload"] = payload
+    if not out.get("symbol"):
+        out["symbol"] = entry["symbol"]
+    if not out.get("entity_id"):
+        out["entity_id"] = entry["symbol"]
+    if not out.get("entity_kind"):
+        out["entity_kind"] = "symbol"
+    if not out.get("occurred_at"):
+        out["occurred_at"] = now
+    return out
+
+
+def _below_watch_floor(severity: Any, floor: Optional[str]) -> bool:
+    if not floor:
+        return False
+    rank = _WATCH_SEVERITY_RANK.get(str(severity or "").strip().lower(), -1)
+    return rank < _WATCH_SEVERITY_RANK[floor]
+
+
+def _evaluate_watch_alert(
+    store: DetectorStateStore,
+    entry: Mapping[str, Any],
+    row: Mapping[str, Any],
+    symbol: str,
+    now_ist: datetime,
+    expires: datetime,
+    *,
+    universe_key: str,
+    price_fn: Optional[Callable[..., Any]],
+    pct_fn: Optional[Callable[..., Any]],
+    sma_fn: Optional[Callable[..., Any]],
+) -> list[dict]:
+    """Evaluate one watch alert against one snapshot row (BACKEND §2.3 clone).
+
+    The W3 pure fn owns side/cooldown/emit-count semantics and fingerprint
+    reseeding on its native fields; the service owns the state key, the
+    canonical-params fingerprint (reseed across detector generations),
+    emit-count monotonicity across reseeds, the severity-floor/direction
+    clone gates, the stored dedupe rewrite, and payload stamping.
+    """
+    kind = str(entry["kind"])
+    uid = entry["user_id"]
+    alert_id = str(entry["alert_id"])
+    fingerprint = str(entry["fingerprint"])
+    floor = entry.get("severity_floor")
+    rule = _watch_rule_for_detector(entry, universe_key)
+
+    if kind in _WATCH_PRICE_KINDS or kind in _WATCH_SMA_KINDS:
+        if kind in _WATCH_PRICE_KINDS and _watch_row_price(row) is None:
+            return []  # no usable price: skip without advancing state
+        fn = price_fn if kind in _WATCH_PRICE_KINDS else sma_fn
+        if fn is None:
+            _log_watch_fn_missing(kind)
+            return []
+        suffix = "price_cross" if kind in _WATCH_PRICE_KINDS else "sma_cross"
+        key = f"watch:{uid}:{alert_id}:{suffix}"
+        prev = store.get(key)
+        prev_emit = _watch_state_emit_count(prev)
+        detector_prev = None if _watch_fingerprint_mismatch(prev, fingerprint) else prev
+        new_state, found = fn(detector_prev, row, rule, now_ist)
+        if not isinstance(new_state, Mapping) or not new_state:
+            return []
+        found_list = (
+            [found] if isinstance(found, Mapping) else list(found or [])
+        )
+        stem = "pcross" if kind in _WATCH_PRICE_KINDS else "smacross"
+        service_emit = prev_emit
+        out: list[dict] = []
+        for cand in found_list:
+            if not isinstance(cand, Mapping):
+                continue
+            if _below_watch_floor(cand.get("severity"), floor):
+                continue  # consumed: detector state advances, no row
+            service_emit += 1
+            clone = _stamp_watch_candidate(
+                cand, entry, f"watch:{uid}:{alert_id}:{stem}:{service_emit}", now_ist
+            )
+            clone["payload"]["emit_count"] = service_emit
+            out.append(clone)
+        state_to_put = dict(new_state)
+        state_to_put["watch_fingerprint"] = fingerprint
+        # Monotonic across reseeds: a detector seed resets its counter to 0,
+        # which would reuse a stored dedupe key on the next genuine cross.
+        state_to_put["emit_count"] = service_emit
+        store.put(key, state_to_put, expires_at=expires)
+        return out
+
+    # pct_move_5m / pct_move_day: threaded detect_price_move via W3 wrapper.
+    if pct_fn is None:
+        _log_watch_fn_missing(kind)
+        return []
+    key = f"symbol:{symbol}:watch:{uid}:{alert_id}"
+    prev = store.get(key)
+    detector_prev = None if _watch_fingerprint_mismatch(prev, fingerprint) else prev
+    new_state, found = pct_fn(detector_prev, row, rule, now_ist)
+    if not isinstance(new_state, Mapping) or not new_state:
+        return []
+    found_list = [found] if isinstance(found, Mapping) else list(found or [])
+    threshold_pct = float(entry["params"]["threshold_pct"])
+    direction_param = entry["params"].get("direction", "any")
+    expected_trigger = "5m" if kind == "pct_move_5m" else "day"
+    global_threshold = PRICE_MOVE_5M_PCT if kind == "pct_move_5m" else PRICE_MOVE_DAY_PCT
+    out = []
+    for cand in found_list:
+        if not isinstance(cand, Mapping):
+            continue
+        cand_payload = cand.get("payload") if isinstance(cand.get("payload"), Mapping) else {}
+        trigger = cand_payload.get("trigger_kind") if cand_payload else None
+        if trigger is not None and trigger != expected_trigger:
+            continue  # belt-and-braces: wrong leg for this alert
+        cand_direction = str(cand.get("direction") or "")
+        if direction_param == "up" and cand_direction != "bullish":
+            continue
+        if direction_param == "down" and cand_direction != "bearish":
+            continue
+        if _below_watch_floor(cand.get("severity"), floor):
+            continue
+        provisional = str(cand.get("dedupe_key") or "")
+        tail = provisional.rsplit(":", 1)[-1]
+        bucket = int(tail) if tail.isdigit() else int(now_ist.timestamp()) // 300
+        clone = _stamp_watch_candidate(
+            cand,
+            entry,
+            f"watch:{uid}:move:{symbol}:{cand_direction}:{bucket}",
+            now_ist,
+        )
+        clone["payload"]["threshold"] = threshold_pct
+        clone["payload"]["threshold_pct"] = threshold_pct
+        clone["payload"]["global_threshold_pct"] = global_threshold
+        out.append(clone)
+    if prev is not None or found_list or _near_watch_price_move(row, kind, threshold_pct):
+        state_to_put = dict(new_state)
+        state_to_put["watch_fingerprint"] = fingerprint
+        store.put(key, state_to_put, expires_at=expires)
+    return out
 
 
 # --- S/R (#9/#10) level books: session-scoped cache, week52 idiom above ------
@@ -921,10 +1687,14 @@ def tick_snapshot_detectors(
     sr_level_fn: Optional[Callable[[str, str], Any]] = None,
     sr_max_symbols: Optional[int] = None,
     sr_allowlist: Optional[Iterable[str]] = None,
+    watch_items: Optional[Any] = None,
+    watch_load_fn: Optional[Callable[..., Any]] = None,
+    watch_price_fn: Optional[Callable[..., Any]] = None,
+    watch_pct_fn: Optional[Callable[..., Any]] = None,
+    watch_sma_fn: Optional[Callable[..., Any]] = None,
+    watch_max_evaluated: Optional[int] = None,
 ) -> dict:
-    """One 30 s snapshot tick: sector turn (#1), sector velocity (#2, when
-    ``VELOCITY_ENABLED``), price move (#5), 52W (#3), volume spike (#4, India
-    universes only), S/R (#9/#10).
+    """One 30 s snapshot tick: sector turn (#1), price move (#5), 52W (#3), volume spike (#4, India universes only), S/R (#9/#10), watchlist rules (per-user, per-row after the globals; watch candidates emit first under the shared breaker).
 
     Sector samples are collected every tick (velocity baselines, PLAN §5.1);
     velocity candidates emit only when ``VELOCITY_ENABLED`` is on. The returned
@@ -950,6 +1720,11 @@ def tick_snapshot_detectors(
         "sr_near": 0,
         "sr_candidates": 0,
         "sr_missing_books": 0,
+        "watch_candidates": 0,
+        "watch_emitted": 0,
+        "watch_suppressed": 0,
+        "watch_evaluated": 0,
+        "watch_load_failed": False,
     }
     # Resolve (and validate) the tick's universe parameters once. An unknown
     # universe is a clean skip here — never a per-sector detector exception
@@ -1033,6 +1808,26 @@ def tick_snapshot_detectors(
     sr_near_count = 0
     sr_candidate_count = 0
     sr_missing_count = 0
+
+    # Watchlist limb (BACKEND §2.1/§2.2): india ticks only; a loader failure
+    # skips the limb (log-once inside the loader) and never the globals.
+    watch_grouped: dict[str, list[dict]] = {}
+    watch_load_failed = False
+    if params.key == "india":
+        watch_grouped, watch_load_failed = _resolve_watch_grouped(
+            db, now_ist, watch_items, watch_load_fn
+        )
+    watch_cap = watch_max_evaluated if (
+        isinstance(watch_max_evaluated, int)
+        and not isinstance(watch_max_evaluated, bool)
+        and watch_max_evaluated > 0
+    ) else WATCH_MAX_EVALUATED_PER_TICK
+    watch_price_fn = watch_price_fn or globals().get("detect_watch_price")
+    watch_pct_fn = watch_pct_fn or globals().get("detect_watch_pct_move")
+    watch_sma_fn = watch_sma_fn or globals().get("detect_watch_sma_daily")
+    watch_candidates: list[dict] = []
+    watch_evaluated = 0
+    watch_cap_logged = False
 
     candidates: list[dict] = []
     for sector_row in sector_flow:
@@ -1138,10 +1933,117 @@ def tick_snapshot_detectors(
                         sr_candidate_count += len(sr_found)
             except Exception:
                 logger.warning("notifier S/R detector failed symbol=%s", symbol, exc_info=True)
+        # --- Watchlist limb: per-row, AFTER this row's global detectors ---
+        # (BACKEND §2.2 placement; own try/except per alert so one bad rule
+        # never blocks the row or other rules. Candidates collect separately
+        # and emit FIRST under the shared breaker, §2.5.)
+        watch_entries = watch_grouped.get(symbol) if params.key == "india" else None
+        if watch_entries:
+            for watch_entry in watch_entries:
+                if watch_evaluated >= watch_cap:
+                    if not watch_cap_logged:
+                        watch_cap_logged = True
+                        logger.warning(
+                            "notifier watchlist evaluated cap reached evaluated=%d cap=%d universe=%s",
+                            watch_evaluated,
+                            watch_cap,
+                            universe,
+                        )
+                    break
+                watch_evaluated += 1
+                try:
+                    watch_candidates.extend(
+                        _evaluate_watch_alert(
+                            store,
+                            watch_entry,
+                            row,
+                            symbol,
+                            now_ist,
+                            expires,
+                            universe_key=params.key,
+                            price_fn=watch_price_fn,
+                            pct_fn=watch_pct_fn,
+                            sma_fn=watch_sma_fn,
+                        )
+                    )
+                except Exception:
+                    logger.warning(
+                        "notifier watch detector failed symbol=%s user_id=%s alert_id=%s",
+                        symbol,
+                        watch_entry.get("user_id"),
+                        watch_entry.get("alert_id"),
+                        exc_info=True,
+                    )
 
+    emit_candidates = watch_candidates + candidates
+    # Watch emit/suppress accounting mirrors _emit_candidates' breaker walk
+    # (watch-first order) so the summary can attribute both counts exactly.
+    watch_emitted = 0
+    watch_suppressed = 0
+    _watch_sim_ok = False
+    if watch_candidates and NotifierEvent is not None:
+        try:
+            _cutoff = now_ist - timedelta(minutes=1)
+            _recent = (
+                db.query(NotifierEvent)
+                .filter(NotifierEvent.occurred_at >= _cutoff)
+                .count()
+            )
+            _watch_keys = [
+                _bounded_dedupe_key(str(c.get("dedupe_key")))
+                for c in watch_candidates
+            ]
+            _existing_keys = {
+                str(k)
+                for (k,) in db.query(NotifierEvent.dedupe_key)
+                .filter(NotifierEvent.dedupe_key.in_(_watch_keys))
+                .all()
+            }
+            _seen = set(_existing_keys)
+            _created_sim = 0
+            for _idx, _cand in enumerate(emit_candidates):
+                if _recent + _created_sim >= MAX_EVENTS_PER_MINUTE:
+                    if _idx < len(watch_candidates):
+                        watch_suppressed += 1
+                    continue
+                _dk = _bounded_dedupe_key(str(_cand.get("dedupe_key")))
+                if _dk in _seen:
+                    continue
+                _seen.add(_dk)
+                _created_sim += 1
+                if _idx < len(watch_candidates):
+                    watch_emitted += 1
+            _watch_sim_ok = True
+        except Exception:  # noqa: BLE001 - accounting must never fail a tick
+            watch_emitted = 0
+            watch_suppressed = 0
     created, duplicates, suppressed, created_events = _emit_candidates(
-        db, candidates, now_ist
+        db, emit_candidates, now_ist
     )
+    if watch_candidates and not _watch_sim_ok:
+        # Mirror the primary sim walk over this tick's actual outcomes, in
+        # emit order (watch first, breaker before dedupe): _emit_candidates
+        # suppresses a suffix once the breaker trips, so breaker-dropped
+        # watch candidates are the watch prefix inside that suffix. Own
+        # duplicates drop silently -- never counted as watch_suppressed,
+        # and globals' duplicates never enter the arithmetic.
+        _created_keys = {
+            _bounded_dedupe_key(str(getattr(e, "dedupe_key", ""))) for e in created_events
+        }
+        _suppressed_start = len(emit_candidates) - suppressed
+        _seen_created: set[str] = set()
+        watch_emitted = 0
+        watch_suppressed = 0
+        for _idx, _cand in enumerate(emit_candidates):
+            if _idx >= _suppressed_start:
+                if _idx < len(watch_candidates):
+                    watch_suppressed += 1
+                continue
+            _dk = _bounded_dedupe_key(str(_cand.get("dedupe_key")))
+            if _dk in _created_keys and _dk not in _seen_created:
+                _seen_created.add(_dk)
+                if _idx < len(watch_candidates):
+                    watch_emitted += 1
     try:
         db.commit()
     except Exception:
@@ -1150,12 +2052,12 @@ def tick_snapshot_detectors(
     _fanout_telegram_after_commit(db, created_events)
     _publish_sse_after_commit(created_events)
     by_type: dict[str, int] = {}
-    for cand in candidates:
+    for cand in emit_candidates:
         by_type[str(cand.get("event_type"))] = by_type.get(str(cand.get("event_type")), 0) + 1
     summary.update(
         {
             "rows": len(rows),
-            "candidates": len(candidates),
+            "candidates": len(emit_candidates),
             "emitted": created,
             "duplicates": duplicates,
             "suppressed": suppressed,
@@ -1166,6 +2068,11 @@ def tick_snapshot_detectors(
             "sr_near": sr_near_count,
             "sr_candidates": sr_candidate_count,
             "sr_missing_books": sr_missing_count,
+            "watch_candidates": len(watch_candidates),
+            "watch_emitted": watch_emitted,
+            "watch_suppressed": watch_suppressed,
+            "watch_evaluated": watch_evaluated,
+            "watch_load_failed": watch_load_failed,
         }
     )
     return summary
@@ -1493,6 +2400,12 @@ def run_notifier_tick(
     sr_level_fn: Optional[Callable[[str, str], Any]] = None,
     sr_max_symbols: Optional[int] = None,
     sr_allowlist: Optional[Iterable[str]] = None,
+    watch_items: Optional[Any] = None,
+    watch_load_fn: Optional[Callable[..., Any]] = None,
+    watch_price_fn: Optional[Callable[..., Any]] = None,
+    watch_pct_fn: Optional[Callable[..., Any]] = None,
+    watch_sma_fn: Optional[Callable[..., Any]] = None,
+    watch_max_evaluated: Optional[int] = None,
 ) -> dict:
     """All detectors once, each isolated (PLAN §2.6 failure isolation)."""
     now_ist = _now_ist(now)
@@ -1512,6 +2425,12 @@ def run_notifier_tick(
             sr_level_fn=sr_level_fn,
             sr_max_symbols=sr_max_symbols,
             sr_allowlist=sr_allowlist,
+            watch_items=watch_items,
+            watch_load_fn=watch_load_fn,
+            watch_price_fn=watch_price_fn,
+            watch_pct_fn=watch_pct_fn,
+            watch_sma_fn=watch_sma_fn,
+            watch_max_evaluated=watch_max_evaluated,
         )
     except Exception:
         db.rollback()
@@ -1607,8 +2526,7 @@ async def notifier_loop(
     tick on the same cadence (one awaited ``get_all_tickers()`` mapped to
     whitelisted rows, then the sync tick in its own session), pattern
     poll every 60 s, EOD reconcile poll every 1800 s (gated to after 16:00
-    IST and once/day inside ``tick_eod_reconcile``), whose EOD slot also
-    runs the retention prune in its own session. Skipped entirely when
+    IST and once/day inside ``tick_eod_reconcile``). Skipped entirely when
     ``NOTIFIER_ENABLED=0``. V500 spawns this from the lifespan; a failed
     spawn must never block startup (the ``_spawn_task`` precedent).
     """

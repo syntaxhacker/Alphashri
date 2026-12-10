@@ -2096,3 +2096,729 @@ def test_tick_snapshot_sr_failure_isolated_per_symbol(session, monkeypatch, capl
     assert store.get("symbol:AAA:sr") is None
     assert store.get("symbol:BBB:sr") is not None
     assert event_types(session) == ["sr_level_touch"]
+
+
+# --------------------------------------------------------------------------- #
+# W4 watchlist tick limb (BACKEND §2.1-§2.6): loader, per-row clone layer,
+# dedupe rewrite, breaker priority, Telegram watch branch
+# --------------------------------------------------------------------------- #
+@pytest.fixture(autouse=True)
+def _watch_cache_isolation():
+    notifier_service.bust_watch_cache()
+    yield
+    notifier_service.bust_watch_cache()
+
+
+def _watch_user(session, email):
+    user = User(email=email, hashed_password="x")
+    session.add(user)
+    session.commit()
+    return user.id
+
+
+def _seed_watch_user_prefs(session, uid, *, type_pref, chat_ref=FAKE_CHAT_REF):
+    session.add(
+        UserSavedConfig(
+            user_id=uid,
+            scope="notifier.prefs",
+            name="",
+            version=1,
+            config={
+                "types": {"price_move_spike": type_pref},
+                "cooldown_scale": 1.0,
+                "telegram_chat_ref": chat_ref,
+            },
+        )
+    )
+    session.commit()
+
+
+def _seed_watchlist(session, uid, items):
+    session.add(
+        UserSavedConfig(
+            user_id=uid,
+            scope="notifier.watchlist",
+            name="",
+            version=1,
+            config={"items": items},
+        )
+    )
+    session.commit()
+
+
+def _watch_alert(alert_id, kind, params, **overrides):
+    alert = {
+        "id": alert_id,
+        "kind": kind,
+        "enabled": True,
+        "cooldown_sec": 60,
+        "severity_floor": None,
+        "telegram": False,
+        "params": params,
+    }
+    alert.update(overrides)
+    return alert
+
+
+def _watch_items(item_id, symbol, alerts):
+    return [{"id": item_id, "symbol": symbol, "market": "india", "alerts": alerts}]
+
+
+def _watch_row(close, **overrides):
+    # change fields zeroed: every global detector stays silent on this row.
+    row = reliance_row(
+        change=0.0, change_5m=0.0, close=close, high=close, low=close
+    )
+    row.update(overrides)
+    return row
+
+
+def _watch_tick(session, store, when, rows, **overrides):
+    notifier_service.bust_watch_cache()
+    kwargs = {
+        "now": when,
+        "snapshot_fn": lambda _u, _l: snapshot_envelope(rows),
+        "week52_refs": {},
+        "session_open": True,
+    }
+    kwargs.update(overrides)
+    return tick_snapshot_detectors(session, store, **kwargs)
+
+
+def _watch_events(session, uid=None):
+    query = session.query(NotifierEvent).order_by(NotifierEvent.id)
+    if uid is not None:
+        query = query.filter(NotifierEvent.user_id == uid)
+    return query.all()
+
+
+def test_watch_price_cross_emits_once_with_counter_dedupe(session):
+    uid = _watch_user(session, "watch-a@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [_watch_alert("a1", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    seeded = _watch_tick(session, store, t0, [_watch_row(2400.0)])
+    assert seeded["watch_candidates"] == 0 and seeded["watch_emitted"] == 0
+    assert _watch_events(session) == []
+
+    crossed = _watch_tick(session, store, t0 + timedelta(seconds=30), [_watch_row(2600.0)])
+    assert crossed["watch_candidates"] == 1 and crossed["watch_emitted"] == 1
+    rows = _watch_events(session, uid)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.event_type == "watch_price_cross"
+    assert row.dedupe_key == f"watch:{uid}:a1:pcross:1"
+    payload = json.loads(row.payload_json)
+    assert payload["watch"] is True
+    assert payload["watch_rule_id"] == "a1"
+    assert payload["kind"] == "price_above"
+    assert payload["telegram"] is False
+    assert payload["severity_floor"] is None
+    assert payload["threshold"] == 2500.0
+
+    _watch_tick(session, store, t0 + timedelta(seconds=60), [_watch_row(2600.0)])
+    assert len(_watch_events(session, uid)) == 1  # still above: no flip, no row
+
+
+def test_watch_price_cross_cooldown_consumes_then_recross_increments(session):
+    uid = _watch_user(session, "watch-b@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "a1",
+                    "price_above",
+                    {"threshold": 2500.0, "hysteresis_pct": 0.0},
+                    cooldown_sec=120,
+                )
+            ],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])  # seed below
+    _watch_tick(session, store, t0 + timedelta(seconds=30), [_watch_row(2600.0)])  # emit 1
+    assert len(_watch_events(session, uid)) == 1
+    _watch_tick(session, store, t0 + timedelta(seconds=60), [_watch_row(2400.0)])  # dip
+    inside = _watch_tick(
+        session, store, t0 + timedelta(seconds=90), [_watch_row(2600.0)]
+    )  # re-cross inside cooldown: consumed, not deferred
+    assert inside["watch_candidates"] == 0
+    assert len(_watch_events(session, uid)) == 1
+    state = store.get(f"watch:{uid}:a1:price_cross")
+    assert state is not None and state["side"] == "above"  # side still advanced
+    _watch_tick(session, store, t0 + timedelta(seconds=120), [_watch_row(2400.0)])
+    _watch_tick(session, store, t0 + timedelta(seconds=240), [_watch_row(2600.0)])
+    rows = _watch_events(session, uid)
+    assert [r.dedupe_key for r in rows] == [
+        f"watch:{uid}:a1:pcross:1",
+        f"watch:{uid}:a1:pcross:2",
+    ]
+
+
+def test_watch_fingerprint_edit_reseeds_no_instant_emit(session):
+    uid = _watch_user(session, "watch-c@test.com")
+    item = _watch_items(
+        "item-1",
+        "RELIANCE",
+        [_watch_alert("a1", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+    )
+    _seed_watchlist(session, uid, item)
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])
+    _watch_tick(session, store, t0 + timedelta(seconds=30), [_watch_row(2600.0)])
+    assert len(_watch_events(session, uid)) == 1
+    before = store.get(f"watch:{uid}:a1:price_cross")["watch_fingerprint"]
+
+    item[0]["alerts"][0]["params"]["threshold"] = 2700.0
+    row = (
+        session.query(UserSavedConfig)
+        .filter_by(user_id=uid, scope="notifier.watchlist")
+        .one()
+    )
+    row.config = {"items": item}
+    session.commit()
+
+    edited = _watch_tick(
+        session, store, t0 + timedelta(seconds=60), [_watch_row(2800.0)]
+    )  # above the NEW threshold, but the edit tick only reseeds
+    assert edited["watch_emitted"] == 0
+    assert len(_watch_events(session, uid)) == 1
+    after = store.get(f"watch:{uid}:a1:price_cross")
+    assert after["watch_fingerprint"] != before
+    assert after["emit_count"] == 1  # counter preserved across the reseed
+
+    _watch_tick(session, store, t0 + timedelta(seconds=90), [_watch_row(2600.0)])
+    _watch_tick(session, store, t0 + timedelta(seconds=120), [_watch_row(2800.0)])
+    rows = _watch_events(session, uid)
+    assert [r.dedupe_key for r in rows] == [
+        f"watch:{uid}:a1:pcross:1",
+        f"watch:{uid}:a1:pcross:2",
+    ]
+
+
+def test_watch_pct_other_user_isolation_diff_thresholds(session):
+    uid_a = _watch_user(session, "watch-pa@test.com")
+    uid_b = _watch_user(session, "watch-pb@test.com")
+    _seed_watchlist(
+        session,
+        uid_a,
+        _watch_items(
+            "item-a",
+            "RELIANCE",
+            [_watch_alert("pa", "pct_move_5m", {"threshold_pct": 2.0, "direction": "any"})],
+        ),
+    )
+    _seed_watchlist(
+        session,
+        uid_b,
+        _watch_items(
+            "item-b",
+            "RELIANCE",
+            [_watch_alert("pb", "pct_move_5m", {"threshold_pct": 4.0, "direction": "any"})],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+
+    def pct_row(change_5m):
+        return _watch_row(2500.0, change_5m=change_5m)
+
+    _watch_tick(session, store, t0, [pct_row(1.5)])  # seeds inside A's retreat band
+    second = _watch_tick(session, store, t0 + timedelta(seconds=30), [pct_row(2.5)])
+    assert second["watch_emitted"] == 1  # only A crosses its 2.0 rule
+    a_rows = _watch_events(session, uid_a)
+    assert len(a_rows) == 1 and a_rows[0].event_type == "price_move_spike"
+    bucket = int((t0 + timedelta(seconds=30)).timestamp()) // 300
+    assert a_rows[0].dedupe_key == f"watch:{uid_a}:move:RELIANCE:bullish:{bucket}"
+    assert json.loads(a_rows[0].payload_json)["watch_rule_id"] == "pa"
+    assert _watch_events(session, uid_b) == []
+    assert store.get(f"symbol:RELIANCE:watch:{uid_a}:pa") is not None
+    assert store.get(f"symbol:RELIANCE:watch:{uid_b}:pb") is not None
+
+    _watch_tick(session, store, t0 + timedelta(seconds=60), [pct_row(4.5)])
+    b_rows = _watch_events(session, uid_b)
+    assert len(b_rows) == 1  # B crosses its own 4.0 rule; A is in cooldown
+    assert b_rows[0].dedupe_key.startswith(f"watch:{uid_b}:move:RELIANCE:bullish:")
+    assert len(_watch_events(session, uid_a)) == 1
+
+
+def test_watch_global_breaker_priority_watch_first(session):
+    uid = _watch_user(session, "watch-d@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [_watch_alert("a1", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])
+    flood = [
+        {
+            "symbol": f"SYM{i:03d}",
+            "sector": "MISC",
+            "change": 0.0,
+            "change_5m": 0.0,
+            "close": 2000.0,
+            "high": 2100.0,
+            "low": 1900.0,
+        }
+        for i in range(65)
+    ]
+    refs = {r["symbol"]: {"high": 2000.0, "low": 1000.0} for r in flood}
+    summary = _watch_tick(
+        session,
+        store,
+        t0 + timedelta(seconds=30),
+        [_watch_row(2600.0)] + flood,
+        week52_refs=refs,
+    )
+    assert summary["watch_emitted"] == 1
+    assert summary["watch_suppressed"] == 0
+    assert summary["emitted"] == 60
+    assert summary["suppressed"] == 6  # 66 candidates, shared 60/min breaker
+    assert db_count(session) == 60
+    assert len(_watch_events(session, uid)) == 1  # watch survived the flood
+    globals_only = [e for e in _watch_events(session) if e.user_id is None]
+    assert len(globals_only) == 59
+
+
+def test_watch_sma_daily_cross_emits_once(session):
+    uid = _watch_user(session, "watch-sma@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "sma1",
+                    "sma_cross",
+                    {
+                        "period": 20,
+                        "timeframe": "1D",
+                        "direction": "above",
+                        "hysteresis_pct": 0.1,
+                    },
+                )
+            ],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(
+        session, store, t0, [_watch_row(2400.0, sma20=2500.0, above_sma20=False)]
+    )
+    crossed = _watch_tick(
+        session,
+        store,
+        t0 + timedelta(seconds=30),
+        [_watch_row(2600.0, sma20=2500.0, above_sma20=True)],
+    )
+    assert crossed["watch_emitted"] == 1
+    rows = _watch_events(session, uid)
+    assert len(rows) == 1
+    assert rows[0].event_type == "watch_sma_cross"
+    assert rows[0].dedupe_key == f"watch:{uid}:sma1:smacross:1"
+    _watch_tick(
+        session,
+        store,
+        t0 + timedelta(seconds=60),
+        [_watch_row(2600.0, sma20=2500.0, above_sma20=True)],
+    )
+    assert len(_watch_events(session, uid)) == 1
+
+
+def test_watch_loader_failure_skips_limb_globals_still_emit(session, caplog):
+    uid = _watch_user(session, "watch-e@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [_watch_alert("a1", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+
+    def broken_load(_db, _now):
+        raise RuntimeError("watchlist store down")
+
+    refs = {"RELIANCE": {"high": 2500.0, "low": 2000.0, "close": 2400.0}}
+    with caplog.at_level(logging.WARNING, logger="api.notifier.service"):
+        summary = _watch_tick(
+            session,
+            InMemoryDetectorStateStore(),
+            at(9, 10, 0),
+            [reliance_row()],
+            week52_refs=refs,
+            watch_load_fn=broken_load,
+        )
+    assert summary["watch_load_failed"] is True
+    assert summary["watch_emitted"] == 0
+    assert summary["emitted"] == 1
+    assert event_types(session) == ["stock_52w_high_touch"]
+    assert "watchlist load failed" in caplog.text
+
+
+def test_watch_severity_floor_drops_clone_and_consumes(session):
+    uid = _watch_user(session, "watch-f@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "a1",
+                    "price_above",
+                    {"threshold": 2500.0, "hysteresis_pct": 0.0},
+                    severity_floor="critical",
+                )
+            ],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])
+    crossed = _watch_tick(session, store, t0 + timedelta(seconds=30), [_watch_row(2600.0)])
+    assert crossed["watch_candidates"] == 0  # warning < critical floor
+    assert _watch_events(session) == []
+    state = store.get(f"watch:{uid}:a1:price_cross")
+    assert state is not None and state["side"] == "above"  # cross consumed
+
+
+def test_watch_loader_drops_disabled_and_unknown_alerts(session):
+    uid = _watch_user(session, "watch-g@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "off",
+                    "price_above",
+                    {"threshold": 2500.0, "hysteresis_pct": 0.0},
+                    enabled=False,
+                ),
+                _watch_alert("bogus", "not_a_kind", {"threshold": 1.0}),
+                _watch_alert(
+                    "live", "pct_move_5m", {"threshold_pct": 2.0, "direction": "any"}
+                ),
+            ],
+        ),
+    )
+    summary = _watch_tick(
+        session,
+        InMemoryDetectorStateStore(),
+        at(9, 10, 0),
+        [_watch_row(2600.0, change_5m=1.5)],
+    )
+    assert summary["watch_evaluated"] == 1  # only the live pct alert survives
+    assert _watch_events(session) == []
+
+
+def test_watch_evaluated_cap_truncates_and_logs(session, caplog):
+    uid_a = _watch_user(session, "watch-ha@test.com")
+    uid_b = _watch_user(session, "watch-hb@test.com")
+    for uid, alert_id, threshold in ((uid_a, "aa", 2500.0), (uid_b, "ab", 2700.0)):
+        _seed_watchlist(
+            session,
+            uid,
+            _watch_items(
+                f"item-{alert_id}",
+                "RELIANCE",
+                [
+                    _watch_alert(
+                        alert_id,
+                        "price_above",
+                        {"threshold": threshold, "hysteresis_pct": 0.0},
+                    )
+                ],
+            ),
+        )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])  # both seed
+    with caplog.at_level(logging.WARNING, logger="api.notifier.service"):
+        capped = _watch_tick(
+            session,
+            store,
+            t0 + timedelta(seconds=30),
+            [_watch_row(2800.0)],
+            watch_max_evaluated=1,
+        )
+    assert capped["watch_evaluated"] == 1
+    assert "watchlist evaluated cap reached" in caplog.text
+    assert len(_watch_events(session, uid_a)) == 1  # deterministic first user
+    assert _watch_events(session, uid_b) == []
+
+
+def test_watch_telegram_opted_in_sends_despite_prefs_type_disabled(session, monkeypatch):
+    reset_rate_limiter()
+    uid = _watch_user(session, "watch-tg1@test.com")
+    _seed_watch_user_prefs(
+        session,
+        uid,
+        type_pref={"enabled": False, "telegram": False, "min_severity": "info"},
+    )
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "tg1",
+                    "pct_move_5m",
+                    {"threshold_pct": 2.0, "direction": "any"},
+                    telegram=True,
+                )
+            ],
+        ),
+    )
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2500.0, change_5m=1.5)])
+    summary = _watch_tick(
+        session, store, t0 + timedelta(seconds=30), [_watch_row(2500.0, change_5m=4.0)]
+    )  # 2x threshold -> high severity clears the kept channel floor
+    assert summary["watch_emitted"] == 1
+    assert len(sent) == 1
+    assert sent[0]["chat_id"] == FAKE_CHAT_REF
+    assert sent[0]["cooldown_key"] == f"notif:{uid}:price_move_spike:RELIANCE"
+
+
+def test_watch_telegram_flag_false_sends_nothing(session, monkeypatch):
+    reset_rate_limiter()
+    uid = _watch_user(session, "watch-tg2@test.com")
+    _seed_watch_user_prefs(
+        session,
+        uid,
+        type_pref={"enabled": True, "telegram": True, "min_severity": "info"},
+    )
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "tg2",
+                    "pct_move_5m",
+                    {"threshold_pct": 2.0, "direction": "any"},
+                    telegram=False,
+                )
+            ],
+        ),
+    )
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2500.0, change_5m=1.5)])
+    summary = _watch_tick(
+        session, store, t0 + timedelta(seconds=30), [_watch_row(2500.0, change_5m=4.0)]
+    )
+    assert summary["watch_emitted"] == 1  # in-app row still created
+    assert len(_watch_events(session, uid)) == 1
+    assert sent == []  # payload-snapshotted rule flag gates Telegram only
+
+
+def test_watch_telegram_below_high_floor_sends_nothing(session, monkeypatch):
+    reset_rate_limiter()
+    uid = _watch_user(session, "watch-tg3@test.com")
+    _seed_watch_user_prefs(
+        session,
+        uid,
+        type_pref={"enabled": True, "telegram": True, "min_severity": "info"},
+    )
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "tg3",
+                    "pct_move_5m",
+                    {"threshold_pct": 2.0, "direction": "any"},
+                    telegram=True,
+                )
+            ],
+        ),
+    )
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2500.0, change_5m=1.5)])
+    summary = _watch_tick(
+        session, store, t0 + timedelta(seconds=30), [_watch_row(2500.0, change_5m=2.5)]
+    )  # warning severity: below the kept high channel floor
+    assert summary["watch_emitted"] == 1
+    assert sent == []
+
+
+def test_watch_prod_loader_db_failure_sets_watch_load_failed(session, monkeypatch, caplog):
+    # PROD path (no watch_load_fn/watch_items injection): the user_configs
+    # query itself raises inside load_watch_items, whose internal catch
+    # must still surface watch_load_failed=True on the tick summary.
+    uid = _watch_user(session, "watch-prod-fail@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [_watch_alert("a1", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+    orig_query = session.query
+
+    def failing_user_configs_query(*args, **kwargs):
+        if args and args[0] is UserSavedConfig:
+            raise RuntimeError("user_configs store down")
+        return orig_query(*args, **kwargs)
+
+    monkeypatch.setattr(session, "query", failing_user_configs_query)
+    refs = {"RELIANCE": {"high": 2500.0, "low": 2000.0, "close": 2400.0}}
+    with caplog.at_level(logging.WARNING, logger="api.notifier.service"):
+        summary = _watch_tick(
+            session,
+            InMemoryDetectorStateStore(),
+            at(9, 10, 0),
+            [reliance_row()],
+            week52_refs=refs,
+        )
+    assert summary["watch_load_failed"] is True
+    assert summary["watch_emitted"] == 0
+    assert summary["emitted"] == 1  # globals still emit despite the loader failure
+    assert event_types(session) == ["stock_52w_high_touch"]
+    assert "watchlist load failed" in caplog.text
+
+
+def test_watch_sim_failure_fallback_counts_only_watch_breaker_drops(session, monkeypatch):
+    # Sim-failure fallback (first NotifierEvent count query raises, so the
+    # pre-emit sim aborts before its dedupe-column query): watch_suppressed
+    # must count only watch candidates dropped by the breaker in emit
+    # order -- a2 (own duplicate) is not suppressed. Known mix at tick2:
+    # recent=58 (57 fillers + a2's pre-existing row), a1+a3 emit (cap 60),
+    # a2 duplicates, a4 + both globals breaker-suppressed.
+    uid = _watch_user(session, "watch-sim-fail@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    f"a{i}",
+                    "price_above",
+                    {"threshold": 2500.0 + 10 * (i - 1), "hysteresis_pct": 0.0},
+                )
+                for i in range(1, 5)
+            ],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])
+    tick2 = t0 + timedelta(seconds=30)
+    seeded_at = tick2 - timedelta(seconds=20)
+
+    def _seed_event(dedupe_key, user_id=None):
+        session.add(
+            NotifierEvent(
+                event_type="watch_price_cross",
+                entity_kind="symbol",
+                entity_id="RELIANCE",
+                symbol="RELIANCE",
+                severity="warning",
+                title="seeded",
+                payload_json="{}",
+                dedupe_key=dedupe_key,
+                user_id=user_id,
+                occurred_at=seeded_at,
+            )
+        )
+
+    for i in range(57):
+        _seed_event(f"filler:{i}")
+    _seed_event(f"watch:{uid}:a2:pcross:1", user_id=uid)
+    session.commit()
+
+    orig_query = session.query
+    state = {"class_calls": 0, "column_seen": False}
+
+    def flaky_query(*args, **kwargs):
+        if args:
+            first = args[0]
+            if first is NotifierEvent:
+                state["class_calls"] += 1
+                if state["class_calls"] == 1:
+                    raise RuntimeError("watch sim query down")
+            elif str(first).startswith("notifier_events."):
+                state["column_seen"] = True
+        return orig_query(*args, **kwargs)
+
+    monkeypatch.setattr(session, "query", flaky_query)
+    flood = [
+        {
+            "symbol": f"SYM{i:03d}",
+            "sector": "MISC",
+            "change": 0.0,
+            "change_5m": 0.0,
+            "close": 2000.0,
+            "high": 2100.0,
+            "low": 1900.0,
+        }
+        for i in range(2)
+    ]
+    refs = {r["symbol"]: {"high": 2000.0, "low": 1000.0} for r in flood}
+    summary = _watch_tick(
+        session,
+        store,
+        tick2,
+        [_watch_row(2600.0)] + flood,
+        week52_refs=refs,
+    )
+    assert state["column_seen"] is False  # sim aborted -> fallback path taken
+    assert summary["watch_candidates"] == 4
+    assert summary["watch_emitted"] == 2  # a1, a3
+    assert summary["watch_suppressed"] == 1  # a4 only; a2 is a duplicate
+    assert summary["emitted"] == 2
+    assert summary["duplicates"] == 1
+    assert summary["suppressed"] == 3  # a4 + both globals
+    assert [r.dedupe_key for r in _watch_events(session, uid)] == [
+        f"watch:{uid}:a2:pcross:1",
+        f"watch:{uid}:a1:pcross:1",
+        f"watch:{uid}:a3:pcross:1",
+    ]
