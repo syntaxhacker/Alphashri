@@ -1,0 +1,122 @@
+
+=== (a) TF sweep (J base: mid, g0.35, both, with-EMA50, 2R) ===
+                             TF=3m | IN  n= 2380 5.17/d win 46.5% avgR= 0.2635 PF 1.44 Rm  28.63 t 8.58
+                                   | OOS n= 3374 5.25/d win 47.7% avgR= 0.2663 PF 1.44 Rm  29.39 t10.34  BOTH+
+                             TF=5m | IN  n= 1308 2.84/d win 46.1% avgR= 0.2754 PF 1.46 Rm  16.44 t 6.67
+                                   | OOS n= 1954 3.04/d win 46.0% avgR= 0.2474 PF 1.41 Rm  15.82 t 7.33  BOTH+
+                            TF=10m | IN  n=  619 1.35/d win 45.1% avgR= 0.2659 PF 1.45 Rm   7.51 t 4.45
+                                   | OOS n=  983 1.53/d win 47.0% avgR= 0.3039 PF 1.52 Rm   9.77 t 6.38  BOTH+
+                            TF=15m | IN  n=  379 0.82/d win 50.9% avgR= 0.4439 PF 1.85 Rm   7.68 t 5.79
+                                   | OOS n=  614 0.96/d win 49.0% avgR= 0.3703 PF 1.67 Rm   7.44 t 6.14  BOTH+
+                            TF=30m | IN  n=  132 0.29/d win 47.7% avgR= 0.3435 PF 1.62 Rm   2.07 t 2.65
+                                   | OOS n=  258 0.40/d win 51.6% avgR= 0.4651 PF 1.90 Rm   3.93 t 5.01  BOTH+
+
+=== (b-h) single levers (on 15m and on 5m) ===
+                      15m vol_gate | IN  n=  303 0.66/d win 50.8% avgR= 0.4444 PF 1.86 Rm   6.15 t 5.19
+                                   | OOS n=  543 0.85/d win 49.4% avgR= 0.3817 PF 1.70 Rm   6.78 t 5.95  BOTH+
+                 15m mid_1030-1400 | IN  n=  223 0.48/d win 50.7% avgR= 0.4490 PF 1.85 Rm   4.57 t 4.47
+                                   | OOS n=  392 0.61/d win 51.5% avgR= 0.4565 PF 1.87 Rm   5.85 t 6.04  BOTH+
+                  15m disp_body0.5 | IN  n=  377 0.82/d win 50.9% avgR= 0.4439 PF 1.85 Rm   7.64 t 5.78
+                                   | OOS n=  609 0.95/d win 49.1% avgR= 0.3727 PF 1.67 Rm   7.42 t 6.16  BOTH+
+                       15m gap0.20 | IN  n=  536 1.17/d win 45.0% avgR= 0.2511 PF 1.42 Rm   6.14 t 3.89
+                                   | OOS n=  886 1.38/d win 45.5% avgR= 0.2343 PF 1.38 Rm   6.79 t 4.66  BOTH+
+                       15m gap0.50 | IN  n=  250 0.54/d win 50.0% avgR= 0.4202 PF 1.80 Rm   4.80 t 4.47
+                                   | OOS n=  447 0.70/d win 50.1% avgR= 0.4152 PF 1.78 Rm   6.07 t 5.89  BOTH+
+                     15m long_only | IN  n=  194 0.42/d win 50.5% avgR= 0.4310 PF 1.81 Rm   3.82 t 4.01
+                                   | OOS n=  325 0.51/d win 48.6% avgR= 0.3602 PF 1.64 Rm   3.83 t 4.33  BOTH+
+                15m entry_proximal | IN  n=  445 0.97/d win 41.6% avgR= 0.1635 PF 1.29 Rm   3.32 t 2.48
+                                   | OOS n=  753 1.17/d win 45.0% avgR= 0.2191 PF 1.40 Rm   5.40 t 4.28  BOTH+
+                 15m entry_OTE0.62 | IN  n=  362 0.79/d win 46.1% avgR= 0.2964 PF 1.51 Rm   4.90 t 3.76
+                                   | OOS n=  578 0.90/d win 45.3% avgR= 0.2459 PF 1.40 Rm   4.65 t 3.95  BOTH+
+                 15m entry_OTE0.79 | IN  n=  335 0.73/d win 34.6% avgR=-0.1025 PF 0.86 Rm  -1.57 t-1.30
+                                   | OOS n=  539 0.84/d win 32.1% avgR=-0.2244 PF 0.72 Rm  -3.96 t-3.69       
+                        15m TP1.5R | IN  n=  379 0.82/d win 54.6% avgR= 0.3025 PF 1.63 Rm   5.23 t 4.72
+                                   | OOS n=  615 0.96/d win 55.1% avgR= 0.2867 PF 1.59 Rm   5.77 t 5.70  BOTH+
+                        15m TP2.5R | IN  n=  378 0.82/d win 44.4% avgR= 0.4486 PF 1.76 Rm   7.74 t 5.09
+                                   | OOS n=  614 0.96/d win 43.2% avgR= 0.3989 PF 1.65 Rm   8.01 t 5.75  BOTH+
+                  15m trail_locked | IN  n=  379 0.82/d win 50.9% avgR= 0.4439 PF 1.85 Rm   7.68 t 5.79
+                                   | OOS n=  614 0.96/d win 49.0% avgR= 0.3703 PF 1.67 Rm   7.44 t 6.14  BOTH+
+                  15m time_exit_6b | IN  n=  380 0.83/d win 51.6% avgR= 0.4423 PF 1.86 Rm   7.67 t 5.81
+                                   | OOS n=  614 0.96/d win 49.2% avgR= 0.3778 PF 1.69 Rm   7.59 t 6.28  BOTH+
+                       5m vol_gate | IN  n= 1129 2.45/d win 46.3% avgR= 0.2906 PF 1.49 Rm  14.98 t 6.53
+                                   | OOS n= 1858 2.89/d win 46.2% avgR= 0.2565 PF 1.42 Rm  15.59 t 7.40  BOTH+
+                  5m mid_1030-1400 | IN  n=  707 1.54/d win 47.2% avgR= 0.3165 PF 1.55 Rm  10.22 t 5.62
+                                   | OOS n= 1067 1.66/d win 47.9% avgR= 0.3033 PF 1.52 Rm  10.59 t 6.62  BOTH+
+                   5m disp_body0.5 | IN  n= 1296 2.82/d win 45.6% avgR= 0.2608 PF 1.44 Rm  15.43 t 6.29
+                                   | OOS n= 1939 3.02/d win 45.9% avgR= 0.2446 PF 1.40 Rm  15.51 t 7.22  BOTH+
+                        5m gap0.20 | IN  n= 1855 4.03/d win 43.1% avgR= 0.1513 PF 1.23 Rm  12.81 t 4.38
+                                   | OOS n= 2691 4.19/d win 43.6% avgR= 0.1312 PF 1.20 Rm  11.55 t 4.55  BOTH+
+                        5m gap0.50 | IN  n=  880 1.91/d win 46.6% avgR= 0.3096 PF 1.54 Rm  12.44 t 6.15
+                                   | OOS n= 1381 2.15/d win 45.1% avgR= 0.2460 PF 1.41 Rm  11.11 t 6.14  BOTH+
+                      5m long_only | IN  n=  680 1.48/d win 43.7% avgR= 0.1953 PF 1.31 Rm   6.06 t 3.42
+                                   | OOS n= 1012 1.58/d win 46.0% avgR= 0.2455 PF 1.40 Rm   8.13 t 5.23  BOTH+
+                 5m entry_proximal | IN  n= 1413 3.07/d win 39.2% avgR= 0.1125 PF 1.18 Rm   7.26 t 2.92
+                                   | OOS n= 2126 3.31/d win 39.3% avgR= 0.0877 PF 1.14 Rm   6.10 t 2.81  BOTH+
+                  5m entry_OTE0.62 | IN  n= 1272 2.77/d win 44.0% avgR= 0.1891 PF 1.30 Rm  10.98 t 4.52
+                                   | OOS n= 1895 2.95/d win 45.7% avgR= 0.2016 PF 1.32 Rm  12.50 t 5.86  BOTH+
+                  5m entry_OTE0.79 | IN  n= 1222 2.66/d win 35.4% avgR=-0.1475 PF 0.81 Rm  -8.23 t-3.57
+                                   | OOS n= 1817 2.83/d win 36.2% avgR=-0.1757 PF 0.78 Rm -10.44 t-5.15       
+                         5m TP1.5R | IN  n= 1312 2.85/d win 52.0% avgR= 0.1952 PF 1.37 Rm  11.69 t 5.65
+                                   | OOS n= 1971 3.07/d win 53.3% avgR= 0.2010 PF 1.38 Rm  12.96 t 7.15  BOTH+
+                         5m TP2.5R | IN  n= 1301 2.83/d win 39.0% avgR= 0.2564 PF 1.38 Rm  15.23 t 5.43
+                                   | OOS n= 1945 3.03/d win 37.3% avgR= 0.1661 PF 1.24 Rm  10.56 t 4.35  BOTH+
+                   5m trail_locked | IN  n= 1308 2.84/d win 46.1% avgR= 0.2754 PF 1.46 Rm  16.44 t 6.67
+                                   | OOS n= 1954 3.04/d win 46.0% avgR= 0.2474 PF 1.41 Rm  15.82 t 7.33  BOTH+
+                   5m time_exit_6b | IN  n= 1310 2.85/d win 46.2% avgR= 0.2712 PF 1.46 Rm  16.22 t 6.61
+                                   | OOS n= 1960 3.05/d win 46.3% avgR= 0.2480 PF 1.41 Rm  15.90 t 7.39  BOTH+
+
+=== (i) combos of the strongest levers ===
+                       15m vol+mid | IN  n=  186 0.40/d win 49.5% avgR= 0.4174 PF 1.78 Rm   3.54 t 3.79
+                                   | OOS n=  354 0.55/d win 52.3% avgR= 0.4788 PF 1.92 Rm   5.54 t 6.01  BOTH+
+                      15m vol+disp | IN  n=  301 0.65/d win 50.8% avgR= 0.4444 PF 1.86 Rm   6.11 t 5.17
+                                   | OOS n=  538 0.84/d win 49.4% avgR= 0.3845 PF 1.70 Rm   6.77 t 5.97  BOTH+
+                      15m mid+disp | IN  n=  223 0.48/d win 50.7% avgR= 0.4490 PF 1.85 Rm   4.57 t 4.47
+                                   | OOS n=  388 0.60/d win 51.5% avgR= 0.4572 PF 1.87 Rm   5.80 t 6.01  BOTH+
+                  15m vol+mid+disp | IN  n=  186 0.40/d win 49.5% avgR= 0.4174 PF 1.78 Rm   3.54 t 3.79
+                                   | OOS n=  350 0.55/d win 52.3% avgR= 0.4799 PF 1.93 Rm   5.49 t 5.99  BOTH+
+             15m vol+mid+disp+g0.5 | IN  n=  120 0.26/d win 46.7% avgR= 0.3444 PF 1.62 Rm   1.89 t 2.52
+                                   | OOS n=  253 0.39/d win 53.4% avgR= 0.5272 PF 2.06 Rm   4.36 t 5.60  BOTH+
+            15m vol+mid+disp+TP2.5 | IN  n=  186 0.40/d win 43.5% avgR= 0.4428 PF 1.74 Rm   3.76 t 3.50
+                                   | OOS n=  349 0.54/d win 44.7% avgR= 0.4745 PF 1.79 Rm   5.42 t 5.10  BOTH+
+            15m vol+mid+disp+trail | IN  n=  186 0.40/d win 49.5% avgR= 0.4174 PF 1.78 Rm   3.54 t 3.79
+                                   | OOS n=  350 0.55/d win 52.3% avgR= 0.4799 PF 1.93 Rm   5.49 t 5.99  BOTH+
+                 15m vol+disp+g0.5 | IN  n=  200 0.43/d win 48.5% avgR= 0.3767 PF 1.70 Rm   3.44 t 3.59
+                                   | OOS n=  393 0.61/d win 51.1% avgR= 0.4458 PF 1.86 Rm   5.73 t 5.93  BOTH+
+                   15m vol+OTE0.62 | IN  n=  288 0.63/d win 46.9% avgR= 0.3239 PF 1.56 Rm   4.26 t 3.67
+                                   | OOS n=  511 0.80/d win 45.0% avgR= 0.2423 PF 1.40 Rm   4.05 t 3.66  BOTH+
+                   15m mid+OTE0.62 | IN  n=  216 0.47/d win 48.6% avgR= 0.3643 PF 1.65 Rm   3.59 t 3.56
+                                   | OOS n=  373 0.58/d win 48.5% avgR= 0.3431 PF 1.60 Rm   4.19 t 4.41  BOTH+
+               15m vol+mid+OTE0.62 | IN  n=  180 0.39/d win 48.3% avgR= 0.3615 PF 1.64 Rm   2.97 t 3.23
+                                   | OOS n=  337 0.53/d win 48.1% avgR= 0.3336 PF 1.58 Rm   3.68 t 4.08  BOTH+
+                        5m vol+mid | IN  n=  655 1.42/d win 47.5% avgR= 0.3290 PF 1.57 Rm   9.84 t 5.62
+                                   | OOS n= 1018 1.59/d win 48.2% avgR= 0.3181 PF 1.55 Rm  10.59 t 6.78  BOTH+
+                       5m vol+disp | IN  n= 1119 2.43/d win 45.8% avgR= 0.2765 PF 1.47 Rm  14.13 t 6.20
+                                   | OOS n= 1843 2.87/d win 46.1% avgR= 0.2552 PF 1.42 Rm  15.39 t 7.34  BOTH+
+                       5m mid+disp | IN  n=  701 1.52/d win 46.5% avgR= 0.2950 PF 1.50 Rm   9.44 t 5.22
+                                   | OOS n= 1060 1.65/d win 47.5% avgR= 0.2935 PF 1.50 Rm  10.18 t 6.39  BOTH+
+                   5m vol+mid+disp | IN  n=  649 1.41/d win 46.8% avgR= 0.3104 PF 1.53 Rm   9.20 t 5.28
+                                   | OOS n= 1011 1.57/d win 48.0% avgR= 0.3108 PF 1.53 Rm  10.28 t 6.60  BOTH+
+              5m vol+mid+disp+g0.5 | IN  n=  428 0.93/d win 45.6% avgR= 0.2929 PF 1.50 Rm   5.72 t 4.06
+                                   | OOS n=  676 1.05/d win 45.1% avgR= 0.2519 PF 1.42 Rm   5.57 t 4.38  BOTH+
+             5m vol+mid+disp+TP2.5 | IN  n=  646 1.40/d win 40.2% avgR= 0.3124 PF 1.48 Rm   9.21 t 4.63
+                                   | OOS n= 1007 1.57/d win 37.9% avgR= 0.1992 PF 1.29 Rm   6.56 t 3.73  BOTH+
+             5m vol+mid+disp+trail | IN  n=  649 1.41/d win 46.8% avgR= 0.3104 PF 1.53 Rm   9.20 t 5.28
+                                   | OOS n= 1011 1.57/d win 48.0% avgR= 0.3108 PF 1.53 Rm  10.28 t 6.60  BOTH+
+                  5m vol+disp+g0.5 | IN  n=  774 1.68/d win 46.9% avgR= 0.3240 PF 1.57 Rm  11.45 t 6.04
+                                   | OOS n= 1309 2.04/d win 45.5% avgR= 0.2597 PF 1.43 Rm  11.12 t 6.31  BOTH+
+                    5m vol+OTE0.62 | IN  n= 1097 2.38/d win 44.2% avgR= 0.2053 PF 1.33 Rm  10.28 t 4.55
+                                   | OOS n= 1802 2.81/d win 45.6% avgR= 0.2045 PF 1.32 Rm  12.06 t 5.80  BOTH+
+                    5m mid+OTE0.62 | IN  n=  688 1.50/d win 45.2% avgR= 0.2288 PF 1.37 Rm   7.19 t 4.01
+                                   | OOS n= 1031 1.61/d win 48.5% avgR= 0.2843 PF 1.47 Rm   9.59 t 6.09  BOTH+
+                5m vol+mid+OTE0.62 | IN  n=  636 1.38/d win 45.0% avgR= 0.2277 PF 1.37 Rm   6.61 t 3.84
+                                   | OOS n=  984 1.53/d win 48.4% avgR= 0.2871 PF 1.48 Rm   9.24 t 6.01  BOTH+
+
+=== (j) random-entry placebo (same frequency) ===
+                  15m placebo base | IN  n=  376 0.82/d win 36.7% avgR=-0.0639 PF 0.89 Rm  -1.10 t-1.00
+                                   | OOS n=  458 0.71/d win 37.8% avgR= 0.0383 PF 1.07 Rm   0.57 t 0.62       
+     15m placebo base+vol+mid+disp | IN  n=  191 0.41/d win 42.4% avgR= 0.0229 PF 1.04 Rm   0.20 t 0.26
+                                   | OOS n=  238 0.37/d win 33.6% avgR=-0.0761 PF 0.88 Rm  -0.59 t-0.90       
+                   5m placebo base | IN  n= 1281 2.79/d win 32.8% avgR=-0.0897 PF 0.87 Rm  -5.25 t-2.38
+                                   | OOS n= 1737 2.71/d win 32.6% avgR=-0.1099 PF 0.84 Rm  -6.24 t-3.38       
+      5m placebo base+vol+mid+disp | IN  n=  630 1.37/d win 33.5% avgR=-0.0673 PF 0.90 Rm  -1.94 t-1.24
+                                   | OOS n=  840 1.31/d win 34.3% avgR=-0.0394 PF 0.94 Rm  -1.08 t-0.82       

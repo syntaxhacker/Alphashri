@@ -1,0 +1,56 @@
+{
+ "item": "B10",
+ "status": "ok",
+ "n_variants_tried": 2024,
+ "headline": "The squeeze straddle pass is a MODEST, REAL tilt that is mis-reported as a profitable trade. Scale-free it is genuine: the squeeze group's mean realised/implied ratio is 1.087 against 0.993 elsewhere, and after the real half-spread, slippage and NSE fees it still clears break-even 51.0% of the time against 45.6% unconditionally - and it improves every one of the six maturity buckets. But in POINTS the trade is still a loser at every maturity a buyer would actually choose: restricted to dte<=90 the squeeze group averages -134 pts per cycle (median -103). The headline +247 pts comes from the >90-DTE bucket, where the flag averages +865 pts against +693 pts for all cycles - i.e. the long-dated point scale plus the sample's rising market, which B8 already identified. That >90-DTE cell is also the most pseudo-replicated object in the whole panel: its 972 'cycles' are only 14 distinct contracts, entered over 198 overlapping dates, and it contains 0 cycles from 2024-2025 (the rest of the >90-DTE sample has 546) - so the cell is a handful of 2020-2023 long-dated trades, not a testable edge. After removing maturity and era composition the uplift is still positive (+105 pts, winning 7/12 cells), so the tilt is not an artefact of mix - it is simply too small to pay for a short-dated straddle, and the date-level permutation puts the ratio tilt at p=0.000 (break-even metric p=0.000) on only 199 distinct squeeze dates.",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "squeeze",
+   "n": 2549,
+   "mean": 246.65142336145803,
+   "median": 16.884456181740873,
+   "win": 0.5100039231071009,
+   "regimes": {
+    "2020-2021": 284.00206433064693,
+    "2022-2023": 227.31821745146175,
+    "2024-2025": 108.18303697464899
+   },
+   "cost3x_mean": 105.10085841622848
+  },
+  {
+   "name": "trend_up",
+   "n": 2334,
+   "mean": 162.3944067064815,
+   "median": 7.633508813358333,
+   "win": 0.506426735218509,
+   "regimes": {
+    "2020-2021": 311.9730616545394,
+    "2022-2023": 66.1015980692718,
+    "2024-2025": 67.2819923431581
+   },
+   "cost3x_mean": 57.12334116055172
+  },
+  {
+   "name": "trend_cheap_up",
+   "n": 304,
+   "mean": 303.34730091785167,
+   "median": 58.324790477516444,
+   "win": 0.5526315789473685,
+   "regimes": {
+    "2020-2021": 603.6442469474525,
+    "2022-2023": 299.48401725475605,
+    "2024-2025": 102.3004429119407
+   },
+   "cost3x_mean": 291.53977657564985
+  }
+ ],
+ "notes": "PURPOSE: B4 reported the wave's only volatility-trade gate passers (squeeze / trend_up long straddles). Three stages, each able to kill it. STAGE 1 (mix): flag-minus-rest INSIDE each of six maturity buckets, then the flag's per-bucket means reweighted to the unconditional maturity mix, then the same over (maturity x regime) cells. RESULT: the squeeze uplift survives - unconditional mean +109 pts, maturity-standardised +188 (uplift +79), joint-standardised +214 (uplift +105, won 7/12 cells) - and it beats the rest in all six buckets, so it is NOT a maturity-mix artefact. STAGE 2 (scale-free): after the real half-spread, slippage and NSE fees the squeeze group clears break-even 51.0% of the time against 45.6% unconditionally, and the gross ratio is 1.087 against 0.993. THAT is a real long-vol tilt and it is the buy-side mirror of the documented variance-risk-premium: buy volatility when realised volatility has been depressed and implied has followed it down. STAGE 3 (clustering): cycles are NOT independent - mean 12.1 expiries per entry date, and the squeeze flag covers only 199 distinct entry dates out of 1245. The date-level permutation (equal weight per date, 2000 redraws) gives p=0.000 on the gross ratio and p=0.000 on the after-cost break-even ratio - a real but not overwhelming separation. THE DECISIVE NUMBER IS IN POINTS: at every maturity a buyer would actually pick, the tilt is too small. Restricted to dte<=90 the squeeze straddle still loses -134 pts per cycle (median -103); the profitable-looking mean is the >90-DTE bucket (+865 pts against +693 for all cycles). AND that >90-DTE cell is the most pseudo-replicated object in the panel: its 972 cycles are only 14 distinct contracts (198 overlapping entry dates), and 0 of them fall in 2024-2025 against 546 for the rest of the long-dated sample - it is a handful of 2020-2023 long-dated trades, so it cannot be re-tested out of sample. Short-maturity after-cost break-even rates in the squeeze group: 1-3 n=112 P(be)=40.2%; 4-7 n=81 P(be)=45.7%; 8-14 n=194 P(be)=39.7%; 15-30 n=466 P(be)=37.8%; >90 DTE P(be)=70.5%, n>853 short-dated cycles in total. CAVEAT: the flags are re-derived by calling B4's own flag_filters(), so this tests B4's claims on B4's definitions; the panel is B0's corrected engine-consistent per-cycle table. A ~10% ratio tilt is economically sensible and matches the vol-mean-reversion story, but it does not survive the conversion into a short-dated rupee P&L, and the sample starts after March 2020.",
+ "files": [
+  "B10_confound.py",
+  "out/B10_confound.csv",
+  "out/B10_buckets.csv",
+  "figures/B10_confound.png",
+  "out/B10_result.json"
+ ]
+}

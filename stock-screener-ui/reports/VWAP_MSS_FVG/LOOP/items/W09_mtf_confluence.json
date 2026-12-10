@@ -1,0 +1,98 @@
+[
+  {
+    "id": "W09",
+    "topic": "mtf_confluence",
+    "variant": "no_confluence",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 132,
+      "train_mean_R": -0.077561,
+      "holdout_n": 69,
+      "holdout_mean_R": -0.296763,
+      "holdout_ci_low": -0.524713,
+      "placebo_p": 0.90041,
+      "same_bar_target_share": 0.0,
+      "skipped_no_confluence": 0,
+      "cost_sweep": {
+        "0.5": -0.263061,
+        "1.0": -0.296763,
+        "2.0": -0.364168
+      },
+      "delta_vs_baseline_R": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/mtf_confluence.py",
+    "note": "W09 no_confluence: one of 4 variants of the frozen mss5 + next_open rule (swing-5 5m MSS usable only at HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 RR, market entry at the open of the bar after the 1m FVG, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread). HTF FVGs are detected by ict_pine.imbalance.fvg(strict=True) on resampled 5m/15m frames, usable only after the HTF bar closes (fvg_breaks decides 'unfilled' as of the 1m FVG decision bar); the overlap tolerance is 0.1 * ATR14. All four variants are reported; no winner was cherry-picked. All four: no_confluence: hold n=69 mean=-0.296763 skipped=0; fvg5_and_1m: hold n=1 mean=-1.170129 skipped=204; fvg15_and_1m: hold n=2 mean=-1.107629 skipped=204; fvg5_prior_bias: hold n=48 mean=-0.293139 skipped=81. skipped_no_confluence counts decision-time rejects of would-be entries (0 for the baseline). Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. Gate (a) holdout n>=30, (b) boot95 CI lower>0, (c) p<0.05, (e) same-bar target share<=0.05 and (f) 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here (same v1 parquet and 2026-07-14 split), so even a computational PASS is not a validated promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.mtf_confluence"
+  },
+  {
+    "id": "W09",
+    "topic": "mtf_confluence",
+    "variant": "fvg5_and_1m",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 3,
+      "train_mean_R": 0.905556,
+      "holdout_n": 1,
+      "holdout_mean_R": -1.170129,
+      "holdout_ci_low": -1.170129,
+      "placebo_p": 0.656234,
+      "same_bar_target_share": 0.0,
+      "skipped_no_confluence": 204,
+      "cost_sweep": {
+        "0.5": -1.085065,
+        "1.0": -1.170129,
+        "2.0": -1.340259
+      },
+      "delta_vs_baseline_R": -0.873366
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/mtf_confluence.py",
+    "note": "W09 fvg5_and_1m: one of 4 variants of the frozen mss5 + next_open rule (swing-5 5m MSS usable only at HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 RR, market entry at the open of the bar after the 1m FVG, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread). HTF FVGs are detected by ict_pine.imbalance.fvg(strict=True) on resampled 5m/15m frames, usable only after the HTF bar closes (fvg_breaks decides 'unfilled' as of the 1m FVG decision bar); the overlap tolerance is 0.1 * ATR14. All four variants are reported; no winner was cherry-picked. All four: no_confluence: hold n=69 mean=-0.296763 skipped=0; fvg5_and_1m: hold n=1 mean=-1.170129 skipped=204; fvg15_and_1m: hold n=2 mean=-1.107629 skipped=204; fvg5_prior_bias: hold n=48 mean=-0.293139 skipped=81. skipped_no_confluence counts decision-time rejects of would-be entries (0 for the baseline). Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. Gate (a) holdout n>=30, (b) boot95 CI lower>0, (c) p<0.05, (e) same-bar target share<=0.05 and (f) 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here (same v1 parquet and 2026-07-14 split), so even a computational PASS is not a validated promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.mtf_confluence"
+  },
+  {
+    "id": "W09",
+    "topic": "mtf_confluence",
+    "variant": "fvg15_and_1m",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 2,
+      "train_mean_R": -0.037416,
+      "holdout_n": 2,
+      "holdout_mean_R": -1.107629,
+      "holdout_ci_low": -1.170129,
+      "placebo_p": 0.793621,
+      "same_bar_target_share": 0.0,
+      "skipped_no_confluence": 204,
+      "cost_sweep": {
+        "0.5": -1.053815,
+        "1.0": -1.107629,
+        "2.0": -1.215258
+      },
+      "delta_vs_baseline_R": -0.810866
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/mtf_confluence.py",
+    "note": "W09 fvg15_and_1m: one of 4 variants of the frozen mss5 + next_open rule (swing-5 5m MSS usable only at HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 RR, market entry at the open of the bar after the 1m FVG, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread). HTF FVGs are detected by ict_pine.imbalance.fvg(strict=True) on resampled 5m/15m frames, usable only after the HTF bar closes (fvg_breaks decides 'unfilled' as of the 1m FVG decision bar); the overlap tolerance is 0.1 * ATR14. All four variants are reported; no winner was cherry-picked. All four: no_confluence: hold n=69 mean=-0.296763 skipped=0; fvg5_and_1m: hold n=1 mean=-1.170129 skipped=204; fvg15_and_1m: hold n=2 mean=-1.107629 skipped=204; fvg5_prior_bias: hold n=48 mean=-0.293139 skipped=81. skipped_no_confluence counts decision-time rejects of would-be entries (0 for the baseline). Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. Gate (a) holdout n>=30, (b) boot95 CI lower>0, (c) p<0.05, (e) same-bar target share<=0.05 and (f) 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here (same v1 parquet and 2026-07-14 split), so even a computational PASS is not a validated promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.mtf_confluence"
+  },
+  {
+    "id": "W09",
+    "topic": "mtf_confluence",
+    "variant": "fvg5_prior_bias",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 76,
+      "train_mean_R": -0.145205,
+      "holdout_n": 48,
+      "holdout_mean_R": -0.293139,
+      "holdout_ci_low": -0.577209,
+      "placebo_p": 0.853615,
+      "same_bar_target_share": 0.0,
+      "skipped_no_confluence": 81,
+      "cost_sweep": {
+        "0.5": -0.259337,
+        "1.0": -0.293139,
+        "2.0": -0.360741
+      },
+      "delta_vs_baseline_R": 0.003625
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/mtf_confluence.py",
+    "note": "W09 fvg5_prior_bias: one of 4 variants of the frozen mss5 + next_open rule (swing-5 5m MSS usable only at HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 RR, market entry at the open of the bar after the 1m FVG, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread). HTF FVGs are detected by ict_pine.imbalance.fvg(strict=True) on resampled 5m/15m frames, usable only after the HTF bar closes (fvg_breaks decides 'unfilled' as of the 1m FVG decision bar); the overlap tolerance is 0.1 * ATR14. All four variants are reported; no winner was cherry-picked. All four: no_confluence: hold n=69 mean=-0.296763 skipped=0; fvg5_and_1m: hold n=1 mean=-1.170129 skipped=204; fvg15_and_1m: hold n=2 mean=-1.107629 skipped=204; fvg5_prior_bias: hold n=48 mean=-0.293139 skipped=81. skipped_no_confluence counts decision-time rejects of would-be entries (0 for the baseline). Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. Gate (a) holdout n>=30, (b) boot95 CI lower>0, (c) p<0.05, (e) same-bar target share<=0.05 and (f) 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here (same v1 parquet and 2026-07-14 split), so even a computational PASS is not a validated promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.mtf_confluence"
+  }
+]

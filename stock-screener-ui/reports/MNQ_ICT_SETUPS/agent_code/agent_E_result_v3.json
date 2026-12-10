@@ -1,0 +1,2617 @@
+{
+  "agent": "E",
+  "concept": "Asia range sweep",
+  "set": "v3",
+  "best": "R3_0006_ny_cont_pct40",
+  "risk_levels": [
+    0.0025,
+    0.005,
+    0.0075
+  ],
+  "cost_R": 0.03,
+  "prop_params": {
+    "target": 3000.0,
+    "trailing_dd": 2000.0,
+    "daily_breaker": -1000.0,
+    "account": 50000.0,
+    "max_days": 60
+  },
+  "results": {
+    "R3_2002_london_reject_buf3": {
+      "config": {
+        "name": "R3_2002_london_reject_buf3",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "london",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 3.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 496,
+            "trades_per_day": 1.642,
+            "win_pct": 30.44,
+            "avgR": -0.1167,
+            "pf": 0.837,
+            "R_per_month": -2.63,
+            "days": 302,
+            "totalR": -57.9,
+            "stop_rate": 69.6,
+            "target_rate": 30.4,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 6.0,
+              "fail_dd_rate": 72.5,
+              "timeout_rate": 21.5,
+              "median_days": 20,
+              "n_starts": 302
+            },
+            "0.005": {
+              "pass_rate": 22.5,
+              "fail_dd_rate": 75.2,
+              "timeout_rate": 2.3,
+              "median_days": 14,
+              "n_starts": 302
+            },
+            "0.0075": {
+              "pass_rate": 29.1,
+              "fail_dd_rate": 69.5,
+              "timeout_rate": 1.3,
+              "median_days": 10,
+              "n_starts": 302
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 601,
+            "trades_per_day": 1.495,
+            "win_pct": 35.77,
+            "avgR": 0.0432,
+            "pf": 1.065,
+            "R_per_month": 0.87,
+            "days": 402,
+            "totalR": 26.0,
+            "stop_rate": 64.2,
+            "target_rate": 35.8,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 2.0,
+              "fail_dd_rate": 3.2,
+              "timeout_rate": 94.8,
+              "median_days": 55,
+              "n_starts": 402
+            },
+            "0.005": {
+              "pass_rate": 31.6,
+              "fail_dd_rate": 60.0,
+              "timeout_rate": 8.5,
+              "median_days": 29,
+              "n_starts": 402
+            },
+            "0.0075": {
+              "pass_rate": 32.1,
+              "fail_dd_rate": 62.4,
+              "timeout_rate": 5.5,
+              "median_days": 14,
+              "n_starts": 402
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_closeinside_buf3": {
+      "config": {
+        "name": "R3_2002_ny_closeinside_buf3",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 3.0,
+        "trigger": "close_inside",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 511,
+            "trades_per_day": 1.535,
+            "win_pct": 36.01,
+            "avgR": -0.0365,
+            "pf": 0.942,
+            "R_per_month": -0.85,
+            "days": 333,
+            "totalR": -18.6,
+            "stop_rate": 59.1,
+            "target_rate": 26.6,
+            "other_rate": 14.3
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 60.4,
+              "timeout_rate": 39.6,
+              "median_days": null,
+              "n_starts": 333
+            },
+            "0.005": {
+              "pass_rate": 25.2,
+              "fail_dd_rate": 69.7,
+              "timeout_rate": 5.1,
+              "median_days": 26,
+              "n_starts": 333
+            },
+            "0.0075": {
+              "pass_rate": 19.5,
+              "fail_dd_rate": 78.4,
+              "timeout_rate": 2.1,
+              "median_days": 10,
+              "n_starts": 333
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 714,
+            "trades_per_day": 1.559,
+            "win_pct": 33.61,
+            "avgR": -0.1145,
+            "pf": 0.824,
+            "R_per_month": -2.73,
+            "days": 458,
+            "totalR": -81.8,
+            "stop_rate": 61.3,
+            "target_rate": 23.7,
+            "other_rate": 15.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.2,
+              "fail_dd_rate": 66.2,
+              "timeout_rate": 33.6,
+              "median_days": 53,
+              "n_starts": 458
+            },
+            "0.005": {
+              "pass_rate": 9.6,
+              "fail_dd_rate": 84.7,
+              "timeout_rate": 5.7,
+              "median_days": 28,
+              "n_starts": 458
+            },
+            "0.0075": {
+              "pass_rate": 10.7,
+              "fail_dd_rate": 88.4,
+              "timeout_rate": 0.9,
+              "median_days": 11,
+              "n_starts": 458
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_london_reject_buf6": {
+      "config": {
+        "name": "R3_2002_london_reject_buf6",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "london",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 6.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 291,
+            "trades_per_day": 1.441,
+            "win_pct": 28.52,
+            "avgR": -0.1743,
+            "pf": 0.763,
+            "R_per_month": -2.31,
+            "days": 202,
+            "totalR": -50.7,
+            "stop_rate": 71.5,
+            "target_rate": 28.5,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 88.1,
+              "timeout_rate": 11.9,
+              "median_days": null,
+              "n_starts": 202
+            },
+            "0.005": {
+              "pass_rate": 3.5,
+              "fail_dd_rate": 92.6,
+              "timeout_rate": 4.0,
+              "median_days": 11,
+              "n_starts": 202
+            },
+            "0.0075": {
+              "pass_rate": 10.4,
+              "fail_dd_rate": 88.1,
+              "timeout_rate": 1.5,
+              "median_days": 9,
+              "n_starts": 202
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 201,
+            "trades_per_day": 1.305,
+            "win_pct": 39.3,
+            "avgR": 0.1491,
+            "pf": 1.239,
+            "R_per_month": 1.07,
+            "days": 154,
+            "totalR": 30.0,
+            "stop_rate": 60.7,
+            "target_rate": 39.3,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 7.8,
+              "fail_dd_rate": 0.0,
+              "timeout_rate": 92.2,
+              "median_days": 41,
+              "n_starts": 154
+            },
+            "0.005": {
+              "pass_rate": 37.7,
+              "fail_dd_rate": 46.8,
+              "timeout_rate": 15.6,
+              "median_days": 25,
+              "n_starts": 154
+            },
+            "0.0075": {
+              "pass_rate": 46.1,
+              "fail_dd_rate": 44.2,
+              "timeout_rate": 9.7,
+              "median_days": 13,
+              "n_starts": 154
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_closeinside_buf6": {
+      "config": {
+        "name": "R3_2002_ny_closeinside_buf6",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 6.0,
+        "trigger": "close_inside",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 490,
+            "trades_per_day": 1.517,
+            "win_pct": 36.73,
+            "avgR": -0.028,
+            "pf": 0.954,
+            "R_per_month": -0.62,
+            "days": 323,
+            "totalR": -13.7,
+            "stop_rate": 58.2,
+            "target_rate": 26.3,
+            "other_rate": 15.5
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 39.9,
+              "timeout_rate": 60.1,
+              "median_days": null,
+              "n_starts": 323
+            },
+            "0.005": {
+              "pass_rate": 7.4,
+              "fail_dd_rate": 81.1,
+              "timeout_rate": 11.5,
+              "median_days": 17,
+              "n_starts": 323
+            },
+            "0.0075": {
+              "pass_rate": 16.4,
+              "fail_dd_rate": 81.4,
+              "timeout_rate": 2.2,
+              "median_days": 10,
+              "n_starts": 323
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 681,
+            "trades_per_day": 1.51,
+            "win_pct": 34.95,
+            "avgR": -0.0803,
+            "pf": 0.873,
+            "R_per_month": -1.82,
+            "days": 451,
+            "totalR": -54.7,
+            "stop_rate": 59.5,
+            "target_rate": 24.2,
+            "other_rate": 16.3
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 48.3,
+              "timeout_rate": 51.7,
+              "median_days": null,
+              "n_starts": 451
+            },
+            "0.005": {
+              "pass_rate": 10.9,
+              "fail_dd_rate": 81.8,
+              "timeout_rate": 7.3,
+              "median_days": 32,
+              "n_starts": 451
+            },
+            "0.0075": {
+              "pass_rate": 11.8,
+              "fail_dd_rate": 87.1,
+              "timeout_rate": 1.1,
+              "median_days": 12,
+              "n_starts": 451
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_london_reject_buf10": {
+      "config": {
+        "name": "R3_2002_london_reject_buf10",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "london",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 10.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 121,
+            "trades_per_day": 1.222,
+            "win_pct": 32.23,
+            "avgR": -0.0631,
+            "pf": 0.91,
+            "R_per_month": -0.38,
+            "days": 99,
+            "totalR": -7.6,
+            "stop_rate": 67.8,
+            "target_rate": 32.2,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 36.4,
+              "timeout_rate": 63.6,
+              "median_days": null,
+              "n_starts": 99
+            },
+            "0.005": {
+              "pass_rate": 14.1,
+              "fail_dd_rate": 77.8,
+              "timeout_rate": 8.1,
+              "median_days": 13,
+              "n_starts": 99
+            },
+            "0.0075": {
+              "pass_rate": 17.2,
+              "fail_dd_rate": 75.8,
+              "timeout_rate": 7.1,
+              "median_days": 9,
+              "n_starts": 99
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 58,
+            "trades_per_day": 1.208,
+            "win_pct": 36.21,
+            "avgR": 0.0562,
+            "pf": 1.086,
+            "R_per_month": 0.19,
+            "days": 48,
+            "totalR": 3.3,
+            "stop_rate": 63.8,
+            "target_rate": 36.2,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 0.0,
+              "timeout_rate": 100.0,
+              "median_days": null,
+              "n_starts": 48
+            },
+            "0.005": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 72.9,
+              "timeout_rate": 27.1,
+              "median_days": null,
+              "n_starts": 48
+            },
+            "0.0075": {
+              "pass_rate": 16.7,
+              "fail_dd_rate": 60.4,
+              "timeout_rate": 22.9,
+              "median_days": 18,
+              "n_starts": 48
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_closeinside_buf10": {
+      "config": {
+        "name": "R3_2002_ny_closeinside_buf10",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 10.0,
+        "trigger": "close_inside",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 471,
+            "trades_per_day": 1.481,
+            "win_pct": 37.58,
+            "avgR": -0.0102,
+            "pf": 0.983,
+            "R_per_month": -0.22,
+            "days": 318,
+            "totalR": -4.8,
+            "stop_rate": 56.9,
+            "target_rate": 26.3,
+            "other_rate": 16.8
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.3,
+              "fail_dd_rate": 39.0,
+              "timeout_rate": 60.7,
+              "median_days": 32,
+              "n_starts": 318
+            },
+            "0.005": {
+              "pass_rate": 12.9,
+              "fail_dd_rate": 66.4,
+              "timeout_rate": 20.8,
+              "median_days": 19,
+              "n_starts": 318
+            },
+            "0.0075": {
+              "pass_rate": 18.6,
+              "fail_dd_rate": 79.2,
+              "timeout_rate": 2.2,
+              "median_days": 11,
+              "n_starts": 318
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 639,
+            "trades_per_day": 1.456,
+            "win_pct": 36.93,
+            "avgR": -0.0449,
+            "pf": 0.927,
+            "R_per_month": -0.96,
+            "days": 439,
+            "totalR": -28.7,
+            "stop_rate": 57.4,
+            "target_rate": 24.3,
+            "other_rate": 18.3
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 1.6,
+              "fail_dd_rate": 46.9,
+              "timeout_rate": 51.5,
+              "median_days": 41,
+              "n_starts": 439
+            },
+            "0.005": {
+              "pass_rate": 14.6,
+              "fail_dd_rate": 79.0,
+              "timeout_rate": 6.4,
+              "median_days": 25,
+              "n_starts": 439
+            },
+            "0.0075": {
+              "pass_rate": 19.1,
+              "fail_dd_rate": 79.7,
+              "timeout_rate": 1.1,
+              "median_days": 14,
+              "n_starts": 439
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_london_reject_buf15": {
+      "config": {
+        "name": "R3_2002_london_reject_buf15",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "london",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 15.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 45,
+            "trades_per_day": 1.098,
+            "win_pct": 35.56,
+            "avgR": 0.0367,
+            "pf": 1.055,
+            "R_per_month": 0.1,
+            "days": 41,
+            "totalR": 1.6,
+            "stop_rate": 64.4,
+            "target_rate": 35.6,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 0.0,
+              "timeout_rate": 100.0,
+              "median_days": null,
+              "n_starts": 41
+            },
+            "0.005": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 70.7,
+              "timeout_rate": 29.3,
+              "median_days": null,
+              "n_starts": 41
+            },
+            "0.0075": {
+              "pass_rate": 7.3,
+              "fail_dd_rate": 68.3,
+              "timeout_rate": 24.4,
+              "median_days": 12,
+              "n_starts": 41
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 13,
+            "trades_per_day": 1.182,
+            "win_pct": 23.08,
+            "avgR": -0.3377,
+            "pf": 0.574,
+            "R_per_month": -0.88,
+            "days": 11,
+            "totalR": -4.4,
+            "stop_rate": 76.9,
+            "target_rate": 23.1,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 0.0,
+              "timeout_rate": 100.0,
+              "median_days": null,
+              "n_starts": 11
+            },
+            "0.005": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 0.0,
+              "timeout_rate": 100.0,
+              "median_days": null,
+              "n_starts": 11
+            },
+            "0.0075": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 0.0,
+              "timeout_rate": 100.0,
+              "median_days": null,
+              "n_starts": 11
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_closeinside_buf15": {
+      "config": {
+        "name": "R3_2002_ny_closeinside_buf15",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 15.0,
+        "trigger": "close_inside",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 440,
+            "trades_per_day": 1.438,
+            "win_pct": 38.64,
+            "avgR": 0.0148,
+            "pf": 1.025,
+            "R_per_month": 0.3,
+            "days": 306,
+            "totalR": 6.5,
+            "stop_rate": 55.5,
+            "target_rate": 26.6,
+            "other_rate": 18.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 2.9,
+              "fail_dd_rate": 42.5,
+              "timeout_rate": 54.6,
+              "median_days": 23,
+              "n_starts": 306
+            },
+            "0.005": {
+              "pass_rate": 13.7,
+              "fail_dd_rate": 68.3,
+              "timeout_rate": 18.0,
+              "median_days": 14,
+              "n_starts": 306
+            },
+            "0.0075": {
+              "pass_rate": 18.3,
+              "fail_dd_rate": 79.7,
+              "timeout_rate": 2.0,
+              "median_days": 10,
+              "n_starts": 306
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 601,
+            "trades_per_day": 1.414,
+            "win_pct": 36.94,
+            "avgR": -0.055,
+            "pf": 0.909,
+            "R_per_month": -1.1,
+            "days": 425,
+            "totalR": -33.1,
+            "stop_rate": 56.9,
+            "target_rate": 23.1,
+            "other_rate": 20.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 1.9,
+              "fail_dd_rate": 46.1,
+              "timeout_rate": 52.0,
+              "median_days": 45,
+              "n_starts": 425
+            },
+            "0.005": {
+              "pass_rate": 18.1,
+              "fail_dd_rate": 74.6,
+              "timeout_rate": 7.3,
+              "median_days": 22,
+              "n_starts": 425
+            },
+            "0.0075": {
+              "pass_rate": 22.4,
+              "fail_dd_rate": 76.5,
+              "timeout_rate": 1.2,
+              "median_days": 14,
+              "n_starts": 425
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_london_reject_in5": {
+      "config": {
+        "name": "R3_2002_london_reject_in5",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "london",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 2.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 5.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 241,
+            "trades_per_day": 1.393,
+            "win_pct": 31.95,
+            "avgR": -0.0715,
+            "pf": 0.898,
+            "R_per_month": -0.78,
+            "days": 173,
+            "totalR": -17.2,
+            "stop_rate": 68.0,
+            "target_rate": 32.0,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 63.6,
+              "timeout_rate": 36.4,
+              "median_days": null,
+              "n_starts": 173
+            },
+            "0.005": {
+              "pass_rate": 16.2,
+              "fail_dd_rate": 78.6,
+              "timeout_rate": 5.2,
+              "median_days": 24,
+              "n_starts": 173
+            },
+            "0.0075": {
+              "pass_rate": 26.0,
+              "fail_dd_rate": 69.9,
+              "timeout_rate": 4.0,
+              "median_days": 19,
+              "n_starts": 173
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 177,
+            "trades_per_day": 1.238,
+            "win_pct": 31.07,
+            "avgR": -0.0978,
+            "pf": 0.862,
+            "R_per_month": -0.6,
+            "days": 143,
+            "totalR": -17.3,
+            "stop_rate": 68.9,
+            "target_rate": 31.1,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 48.3,
+              "timeout_rate": 51.7,
+              "median_days": null,
+              "n_starts": 143
+            },
+            "0.005": {
+              "pass_rate": 1.4,
+              "fail_dd_rate": 69.9,
+              "timeout_rate": 28.7,
+              "median_days": 19,
+              "n_starts": 143
+            },
+            "0.0075": {
+              "pass_rate": 11.2,
+              "fail_dd_rate": 83.2,
+              "timeout_rate": 5.6,
+              "median_days": 15,
+              "n_starts": 143
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_closeinside_in5": {
+      "config": {
+        "name": "R3_2002_ny_closeinside_in5",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 2.0,
+        "trigger": "close_inside",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 5.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 494,
+            "trades_per_day": 1.511,
+            "win_pct": 36.03,
+            "avgR": -0.044,
+            "pf": 0.93,
+            "R_per_month": -0.99,
+            "days": 327,
+            "totalR": -21.7,
+            "stop_rate": 59.3,
+            "target_rate": 26.3,
+            "other_rate": 14.4
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.3,
+              "fail_dd_rate": 41.0,
+              "timeout_rate": 58.7,
+              "median_days": 37,
+              "n_starts": 327
+            },
+            "0.005": {
+              "pass_rate": 7.6,
+              "fail_dd_rate": 89.0,
+              "timeout_rate": 3.4,
+              "median_days": 17,
+              "n_starts": 327
+            },
+            "0.0075": {
+              "pass_rate": 13.8,
+              "fail_dd_rate": 84.1,
+              "timeout_rate": 2.1,
+              "median_days": 10,
+              "n_starts": 327
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 681,
+            "trades_per_day": 1.548,
+            "win_pct": 34.07,
+            "avgR": -0.0996,
+            "pf": 0.844,
+            "R_per_month": -2.26,
+            "days": 440,
+            "totalR": -67.9,
+            "stop_rate": 60.4,
+            "target_rate": 23.8,
+            "other_rate": 15.9
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 60.0,
+              "timeout_rate": 40.0,
+              "median_days": null,
+              "n_starts": 440
+            },
+            "0.005": {
+              "pass_rate": 6.1,
+              "fail_dd_rate": 92.7,
+              "timeout_rate": 1.1,
+              "median_days": 19,
+              "n_starts": 440
+            },
+            "0.0075": {
+              "pass_rate": 12.3,
+              "fail_dd_rate": 87.0,
+              "timeout_rate": 0.7,
+              "median_days": 12,
+              "n_starts": 440
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_london_reject_in10": {
+      "config": {
+        "name": "R3_2002_london_reject_in10",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "london",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 2.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 10.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 81,
+            "trades_per_day": 1.266,
+            "win_pct": 23.46,
+            "avgR": -0.3263,
+            "pf": 0.586,
+            "R_per_month": -1.32,
+            "days": 64,
+            "totalR": -26.4,
+            "stop_rate": 76.5,
+            "target_rate": 23.5,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 40.6,
+              "timeout_rate": 59.4,
+              "median_days": null,
+              "n_starts": 64
+            },
+            "0.005": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 53.1,
+              "timeout_rate": 46.9,
+              "median_days": null,
+              "n_starts": 64
+            },
+            "0.0075": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 95.3,
+              "timeout_rate": 4.7,
+              "median_days": null,
+              "n_starts": 64
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 43,
+            "trades_per_day": 1.162,
+            "win_pct": 25.58,
+            "avgR": -0.2626,
+            "pf": 0.657,
+            "R_per_month": -0.81,
+            "days": 37,
+            "totalR": -11.3,
+            "stop_rate": 74.4,
+            "target_rate": 25.6,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 0.0,
+              "timeout_rate": 100.0,
+              "median_days": null,
+              "n_starts": 37
+            },
+            "0.005": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 48.6,
+              "timeout_rate": 51.4,
+              "median_days": null,
+              "n_starts": 37
+            },
+            "0.0075": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 70.3,
+              "timeout_rate": 29.7,
+              "median_days": null,
+              "n_starts": 37
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_closeinside_in10": {
+      "config": {
+        "name": "R3_2002_ny_closeinside_in10",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 2.0,
+        "trigger": "close_inside",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 10.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 477,
+            "trades_per_day": 1.481,
+            "win_pct": 36.48,
+            "avgR": -0.0395,
+            "pf": 0.936,
+            "R_per_month": -0.86,
+            "days": 322,
+            "totalR": -18.8,
+            "stop_rate": 58.7,
+            "target_rate": 26.2,
+            "other_rate": 15.1
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 28.3,
+              "timeout_rate": 71.7,
+              "median_days": null,
+              "n_starts": 322
+            },
+            "0.005": {
+              "pass_rate": 6.8,
+              "fail_dd_rate": 88.2,
+              "timeout_rate": 5.0,
+              "median_days": 17,
+              "n_starts": 322
+            },
+            "0.0075": {
+              "pass_rate": 12.4,
+              "fail_dd_rate": 85.4,
+              "timeout_rate": 2.2,
+              "median_days": 10,
+              "n_starts": 322
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 643,
+            "trades_per_day": 1.495,
+            "win_pct": 34.53,
+            "avgR": -0.0846,
+            "pf": 0.866,
+            "R_per_month": -1.81,
+            "days": 430,
+            "totalR": -54.4,
+            "stop_rate": 59.3,
+            "target_rate": 24.0,
+            "other_rate": 16.8
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 41.9,
+              "timeout_rate": 58.1,
+              "median_days": null,
+              "n_starts": 430
+            },
+            "0.005": {
+              "pass_rate": 7.7,
+              "fail_dd_rate": 89.8,
+              "timeout_rate": 2.6,
+              "median_days": 27,
+              "n_starts": 430
+            },
+            "0.0075": {
+              "pass_rate": 20.2,
+              "fail_dd_rate": 79.1,
+              "timeout_rate": 0.7,
+              "median_days": 19,
+              "n_starts": 430
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_london_reject_first": {
+      "config": {
+        "name": "R3_2002_london_reject_first",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "london",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 1.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": true
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 348,
+            "trades_per_day": 1.0,
+            "win_pct": 35.06,
+            "avgR": 0.0217,
+            "pf": 1.032,
+            "R_per_month": 0.34,
+            "days": 348,
+            "totalR": 7.6,
+            "stop_rate": 64.9,
+            "target_rate": 35.1,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 17.0,
+              "timeout_rate": 83.0,
+              "median_days": null,
+              "n_starts": 348
+            },
+            "0.005": {
+              "pass_rate": 19.8,
+              "fail_dd_rate": 47.4,
+              "timeout_rate": 32.8,
+              "median_days": 34,
+              "n_starts": 348
+            },
+            "0.0075": {
+              "pass_rate": 34.2,
+              "fail_dd_rate": 51.7,
+              "timeout_rate": 14.1,
+              "median_days": 20,
+              "n_starts": 348
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 526,
+            "trades_per_day": 1.0,
+            "win_pct": 36.5,
+            "avgR": 0.0651,
+            "pf": 1.099,
+            "R_per_month": 1.14,
+            "days": 526,
+            "totalR": 34.2,
+            "stop_rate": 63.5,
+            "target_rate": 36.5,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 6.1,
+              "timeout_rate": 93.9,
+              "median_days": null,
+              "n_starts": 526
+            },
+            "0.005": {
+              "pass_rate": 21.1,
+              "fail_dd_rate": 61.8,
+              "timeout_rate": 17.1,
+              "median_days": 37,
+              "n_starts": 526
+            },
+            "0.0075": {
+              "pass_rate": 29.7,
+              "fail_dd_rate": 68.4,
+              "timeout_rate": 1.9,
+              "median_days": 21,
+              "n_starts": 526
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_closeinside_first": {
+      "config": {
+        "name": "R3_2002_ny_closeinside_first",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 1.0,
+        "trigger": "close_inside",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": true
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 339,
+            "trades_per_day": 1.0,
+            "win_pct": 37.46,
+            "avgR": 0.0016,
+            "pf": 1.003,
+            "R_per_month": 0.02,
+            "days": 339,
+            "totalR": 0.5,
+            "stop_rate": 56.6,
+            "target_rate": 27.1,
+            "other_rate": 16.2
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 7.7,
+              "timeout_rate": 92.3,
+              "median_days": null,
+              "n_starts": 339
+            },
+            "0.005": {
+              "pass_rate": 7.1,
+              "fail_dd_rate": 76.4,
+              "timeout_rate": 16.5,
+              "median_days": 32,
+              "n_starts": 339
+            },
+            "0.0075": {
+              "pass_rate": 25.7,
+              "fail_dd_rate": 68.1,
+              "timeout_rate": 6.2,
+              "median_days": 20,
+              "n_starts": 339
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 460,
+            "trades_per_day": 1.0,
+            "win_pct": 35.65,
+            "avgR": -0.0664,
+            "pf": 0.895,
+            "R_per_month": -1.02,
+            "days": 460,
+            "totalR": -30.5,
+            "stop_rate": 60.2,
+            "target_rate": 25.7,
+            "other_rate": 14.1
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 14.8,
+              "timeout_rate": 85.2,
+              "median_days": null,
+              "n_starts": 460
+            },
+            "0.005": {
+              "pass_rate": 7.4,
+              "fail_dd_rate": 75.4,
+              "timeout_rate": 17.2,
+              "median_days": 43,
+              "n_starts": 460
+            },
+            "0.0075": {
+              "pass_rate": 11.3,
+              "fail_dd_rate": 87.4,
+              "timeout_rate": 1.3,
+              "median_days": 17,
+              "n_starts": 460
+            }
+          }
+        }
+      }
+    },
+    "R3_0006_ny_mss_first": {
+      "config": {
+        "name": "R3_0006_ny_mss_first",
+        "asia_start": [
+          0,
+          0
+        ],
+        "asia_end": [
+          6,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 1.0,
+        "trigger": "mss",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": true
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 442,
+            "trades_per_day": 1.0,
+            "win_pct": 32.58,
+            "avgR": -0.0542,
+            "pf": 0.922,
+            "R_per_month": -1.09,
+            "days": 442,
+            "totalR": -23.9,
+            "stop_rate": 67.2,
+            "target_rate": 32.4,
+            "other_rate": 0.5
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 11.8,
+              "timeout_rate": 88.2,
+              "median_days": null,
+              "n_starts": 442
+            },
+            "0.005": {
+              "pass_rate": 19.9,
+              "fail_dd_rate": 70.1,
+              "timeout_rate": 10.0,
+              "median_days": 39,
+              "n_starts": 442
+            },
+            "0.0075": {
+              "pass_rate": 23.3,
+              "fail_dd_rate": 75.6,
+              "timeout_rate": 1.1,
+              "median_days": 23,
+              "n_starts": 442
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 621,
+            "trades_per_day": 1.0,
+            "win_pct": 31.72,
+            "avgR": -0.0895,
+            "pf": 0.872,
+            "R_per_month": -1.85,
+            "days": 621,
+            "totalR": -55.6,
+            "stop_rate": 67.5,
+            "target_rate": 30.3,
+            "other_rate": 2.3
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 2.4,
+              "fail_dd_rate": 35.4,
+              "timeout_rate": 62.2,
+              "median_days": 39,
+              "n_starts": 621
+            },
+            "0.005": {
+              "pass_rate": 11.3,
+              "fail_dd_rate": 78.6,
+              "timeout_rate": 10.1,
+              "median_days": 21,
+              "n_starts": 621
+            },
+            "0.0075": {
+              "pass_rate": 14.2,
+              "fail_dd_rate": 81.0,
+              "timeout_rate": 4.8,
+              "median_days": 14,
+              "n_starts": 621
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_london_rejectopp_deep": {
+      "config": {
+        "name": "R3_2002_london_rejectopp_deep",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "london",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 10.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "opposite",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 121,
+            "trades_per_day": 1.222,
+            "win_pct": 11.57,
+            "avgR": -0.0175,
+            "pf": 0.981,
+            "R_per_month": -0.11,
+            "days": 99,
+            "totalR": -2.1,
+            "stop_rate": 88.4,
+            "target_rate": 10.7,
+            "other_rate": 0.8
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 5.1,
+              "fail_dd_rate": 79.8,
+              "timeout_rate": 15.2,
+              "median_days": 9,
+              "n_starts": 99
+            },
+            "0.005": {
+              "pass_rate": 13.1,
+              "fail_dd_rate": 81.8,
+              "timeout_rate": 5.1,
+              "median_days": 4,
+              "n_starts": 99
+            },
+            "0.0075": {
+              "pass_rate": 21.2,
+              "fail_dd_rate": 75.8,
+              "timeout_rate": 3.0,
+              "median_days": 3,
+              "n_starts": 99
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 58,
+            "trades_per_day": 1.208,
+            "win_pct": 20.69,
+            "avgR": 0.4333,
+            "pf": 1.53,
+            "R_per_month": 1.48,
+            "days": 48,
+            "totalR": 25.1,
+            "stop_rate": 79.3,
+            "target_rate": 20.7,
+            "other_rate": 0.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 27.1,
+              "fail_dd_rate": 0.0,
+              "timeout_rate": 72.9,
+              "median_days": 11,
+              "n_starts": 48
+            },
+            "0.005": {
+              "pass_rate": 31.2,
+              "fail_dd_rate": 41.7,
+              "timeout_rate": 27.1,
+              "median_days": 6,
+              "n_starts": 48
+            },
+            "0.0075": {
+              "pass_rate": 39.6,
+              "fail_dd_rate": 39.6,
+              "timeout_rate": 20.8,
+              "median_days": 5,
+              "n_starts": 48
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_rejectopp_deep": {
+      "config": {
+        "name": "R3_2002_ny_rejectopp_deep",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 10.0,
+        "trigger": "reject",
+        "sl_mode": "sweep_ext",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "opposite",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 424,
+            "trades_per_day": 1.6,
+            "win_pct": 23.58,
+            "avgR": -0.0169,
+            "pf": 0.978,
+            "R_per_month": -0.33,
+            "days": 265,
+            "totalR": -7.2,
+            "stop_rate": 76.2,
+            "target_rate": 22.4,
+            "other_rate": 1.4
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 12.8,
+              "fail_dd_rate": 47.9,
+              "timeout_rate": 39.2,
+              "median_days": 38,
+              "n_starts": 265
+            },
+            "0.005": {
+              "pass_rate": 15.5,
+              "fail_dd_rate": 82.6,
+              "timeout_rate": 1.9,
+              "median_days": 14,
+              "n_starts": 265
+            },
+            "0.0075": {
+              "pass_rate": 24.5,
+              "fail_dd_rate": 74.0,
+              "timeout_rate": 1.5,
+              "median_days": 7,
+              "n_starts": 265
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 505,
+            "trades_per_day": 1.512,
+            "win_pct": 32.08,
+            "avgR": -0.0274,
+            "pf": 0.96,
+            "R_per_month": -0.46,
+            "days": 334,
+            "totalR": -13.8,
+            "stop_rate": 67.1,
+            "target_rate": 31.5,
+            "other_rate": 1.4
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 18.3,
+              "fail_dd_rate": 47.9,
+              "timeout_rate": 33.8,
+              "median_days": 31,
+              "n_starts": 334
+            },
+            "0.005": {
+              "pass_rate": 27.8,
+              "fail_dd_rate": 68.6,
+              "timeout_rate": 3.6,
+              "median_days": 14,
+              "n_starts": 334
+            },
+            "0.0075": {
+              "pass_rate": 26.3,
+              "fail_dd_rate": 71.6,
+              "timeout_rate": 2.1,
+              "median_days": 7,
+              "n_starts": 334
+            }
+          }
+        }
+      }
+    },
+    "R3_0006_ny_cont_first": {
+      "config": {
+        "name": "R3_0006_ny_cont_first",
+        "asia_start": [
+          0,
+          0
+        ],
+        "asia_end": [
+          6,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 1.0,
+        "trigger": "continuation",
+        "sl_mode": "pct",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": true
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 438,
+            "trades_per_day": 1.0,
+            "win_pct": 36.3,
+            "avgR": 0.0331,
+            "pf": 1.051,
+            "R_per_month": 0.66,
+            "days": 438,
+            "totalR": 14.5,
+            "stop_rate": 62.3,
+            "target_rate": 34.0,
+            "other_rate": 3.7
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 9.6,
+              "timeout_rate": 90.4,
+              "median_days": null,
+              "n_starts": 438
+            },
+            "0.005": {
+              "pass_rate": 16.9,
+              "fail_dd_rate": 72.4,
+              "timeout_rate": 10.7,
+              "median_days": 28,
+              "n_starts": 438
+            },
+            "0.0075": {
+              "pass_rate": 28.1,
+              "fail_dd_rate": 67.8,
+              "timeout_rate": 4.1,
+              "median_days": 14,
+              "n_starts": 438
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 616,
+            "trades_per_day": 1.0,
+            "win_pct": 37.34,
+            "avgR": 0.0934,
+            "pf": 1.147,
+            "R_per_month": 1.92,
+            "days": 616,
+            "totalR": 57.5,
+            "stop_rate": 61.2,
+            "target_rate": 36.5,
+            "other_rate": 2.3
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 11.9,
+              "fail_dd_rate": 15.7,
+              "timeout_rate": 72.4,
+              "median_days": 51,
+              "n_starts": 616
+            },
+            "0.005": {
+              "pass_rate": 42.4,
+              "fail_dd_rate": 42.2,
+              "timeout_rate": 15.4,
+              "median_days": 32,
+              "n_starts": 616
+            },
+            "0.0075": {
+              "pass_rate": 40.4,
+              "fail_dd_rate": 58.0,
+              "timeout_rate": 1.6,
+              "median_days": 18,
+              "n_starts": 616
+            }
+          }
+        }
+      }
+    },
+    "R3_0006_ny_cont_tp3": {
+      "config": {
+        "name": "R3_0006_ny_cont_tp3",
+        "asia_start": [
+          0,
+          0
+        ],
+        "asia_end": [
+          6,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 1.0,
+        "trigger": "continuation",
+        "sl_mode": "pct",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 3.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 723,
+            "trades_per_day": 1.651,
+            "win_pct": 29.6,
+            "avgR": 0.0343,
+            "pf": 1.048,
+            "R_per_month": 1.13,
+            "days": 438,
+            "totalR": 24.8,
+            "stop_rate": 68.6,
+            "target_rate": 21.9,
+            "other_rate": 9.5
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 8.7,
+              "fail_dd_rate": 54.3,
+              "timeout_rate": 37.0,
+              "median_days": 33,
+              "n_starts": 438
+            },
+            "0.005": {
+              "pass_rate": 25.1,
+              "fail_dd_rate": 71.9,
+              "timeout_rate": 3.0,
+              "median_days": 11,
+              "n_starts": 438
+            },
+            "0.0075": {
+              "pass_rate": 29.7,
+              "fail_dd_rate": 67.8,
+              "timeout_rate": 2.5,
+              "median_days": 7,
+              "n_starts": 438
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 1095,
+            "trades_per_day": 1.778,
+            "win_pct": 26.58,
+            "avgR": -0.0139,
+            "pf": 0.981,
+            "R_per_month": -0.51,
+            "days": 616,
+            "totalR": -15.2,
+            "stop_rate": 72.3,
+            "target_rate": 23.5,
+            "other_rate": 4.2
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 19.5,
+              "fail_dd_rate": 46.9,
+              "timeout_rate": 33.6,
+              "median_days": 35,
+              "n_starts": 616
+            },
+            "0.005": {
+              "pass_rate": 18.3,
+              "fail_dd_rate": 78.1,
+              "timeout_rate": 3.6,
+              "median_days": 14,
+              "n_starts": 616
+            },
+            "0.0075": {
+              "pass_rate": 19.2,
+              "fail_dd_rate": 79.2,
+              "timeout_rate": 1.6,
+              "median_days": 7,
+              "n_starts": 616
+            }
+          }
+        }
+      }
+    },
+    "R3_0006_ny_cont_pct40": {
+      "config": {
+        "name": "R3_0006_ny_cont_pct40",
+        "asia_start": [
+          0,
+          0
+        ],
+        "asia_end": [
+          6,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 1.0,
+        "trigger": "continuation",
+        "sl_mode": "pct",
+        "sl_pct": 0.004,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 646,
+            "trades_per_day": 1.475,
+            "win_pct": 38.54,
+            "avgR": 0.0125,
+            "pf": 1.021,
+            "R_per_month": 0.37,
+            "days": 438,
+            "totalR": 8.1,
+            "stop_rate": 55.6,
+            "target_rate": 26.3,
+            "other_rate": 18.1
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 0.0,
+              "fail_dd_rate": 24.0,
+              "timeout_rate": 76.0,
+              "median_days": null,
+              "n_starts": 438
+            },
+            "0.005": {
+              "pass_rate": 21.9,
+              "fail_dd_rate": 69.9,
+              "timeout_rate": 8.2,
+              "median_days": 26,
+              "n_starts": 438
+            },
+            "0.0075": {
+              "pass_rate": 29.0,
+              "fail_dd_rate": 68.3,
+              "timeout_rate": 2.7,
+              "median_days": 10,
+              "n_starts": 438
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 991,
+            "trades_per_day": 1.609,
+            "win_pct": 37.44,
+            "avgR": 0.0318,
+            "pf": 1.051,
+            "R_per_month": 1.05,
+            "days": 616,
+            "totalR": 31.5,
+            "stop_rate": 59.2,
+            "target_rate": 30.7,
+            "other_rate": 10.1
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 2.3,
+              "fail_dd_rate": 11.4,
+              "timeout_rate": 86.4,
+              "median_days": 52,
+              "n_starts": 616
+            },
+            "0.005": {
+              "pass_rate": 26.0,
+              "fail_dd_rate": 64.0,
+              "timeout_rate": 10.1,
+              "median_days": 29,
+              "n_starts": 616
+            },
+            "0.0075": {
+              "pass_rate": 26.5,
+              "fail_dd_rate": 67.7,
+              "timeout_rate": 5.8,
+              "median_days": 12,
+              "n_starts": 616
+            }
+          }
+        }
+      }
+    },
+    "R3_2002_ny_cont": {
+      "config": {
+        "name": "R3_2002_ny_cont",
+        "asia_start": [
+          20,
+          0
+        ],
+        "asia_end": [
+          2,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 1.0,
+        "trigger": "continuation",
+        "sl_mode": "pct",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 796,
+            "trades_per_day": 1.789,
+            "win_pct": 35.18,
+            "avgR": -0.0039,
+            "pf": 0.994,
+            "R_per_month": -0.14,
+            "days": 445,
+            "totalR": -3.1,
+            "stop_rate": 63.2,
+            "target_rate": 32.0,
+            "other_rate": 4.8
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 7.4,
+              "fail_dd_rate": 47.9,
+              "timeout_rate": 44.7,
+              "median_days": 28,
+              "n_starts": 445
+            },
+            "0.005": {
+              "pass_rate": 21.6,
+              "fail_dd_rate": 71.2,
+              "timeout_rate": 7.2,
+              "median_days": 18,
+              "n_starts": 445
+            },
+            "0.0075": {
+              "pass_rate": 22.0,
+              "fail_dd_rate": 75.5,
+              "timeout_rate": 2.5,
+              "median_days": 8,
+              "n_starts": 445
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 1205,
+            "trades_per_day": 1.892,
+            "win_pct": 36.35,
+            "avgR": 0.0519,
+            "pf": 1.08,
+            "R_per_month": 2.08,
+            "days": 637,
+            "totalR": 62.5,
+            "stop_rate": 62.9,
+            "target_rate": 35.3,
+            "other_rate": 1.8
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 23.2,
+              "fail_dd_rate": 34.1,
+              "timeout_rate": 42.7,
+              "median_days": 46,
+              "n_starts": 637
+            },
+            "0.005": {
+              "pass_rate": 34.9,
+              "fail_dd_rate": 62.6,
+              "timeout_rate": 2.5,
+              "median_days": 18,
+              "n_starts": 637
+            },
+            "0.0075": {
+              "pass_rate": 37.2,
+              "fail_dd_rate": 61.1,
+              "timeout_rate": 1.7,
+              "median_days": 10,
+              "n_starts": 637
+            }
+          }
+        }
+      }
+    },
+    "R3_0006_ny_cont_buf5": {
+      "config": {
+        "name": "R3_0006_ny_cont_buf5",
+        "asia_start": [
+          0,
+          0
+        ],
+        "asia_end": [
+          6,
+          0
+        ],
+        "killzone": "ny",
+        "london": [
+          2,
+          0,
+          5,
+          0
+        ],
+        "ny": [
+          8,
+          30,
+          11,
+          0
+        ],
+        "sweep_buf_pts": 5.0,
+        "trigger": "continuation",
+        "sl_mode": "pct",
+        "sl_pct": 0.0025,
+        "sl_pad_pts": 2.0,
+        "tp_mode": "2R",
+        "tp_R": 2.0,
+        "max_trades": 2,
+        "cooldown_min": 0,
+        "min_range_pts": 0.0,
+        "max_range_pts": 0.0,
+        "require_sweep_after_kz_start": true,
+        "rev_inside_pts": 0.0,
+        "only_first": false
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 765,
+            "trades_per_day": 1.751,
+            "win_pct": 36.08,
+            "avgR": 0.0227,
+            "pf": 1.035,
+            "R_per_month": 0.79,
+            "days": 437,
+            "totalR": 17.3,
+            "stop_rate": 62.0,
+            "target_rate": 32.8,
+            "other_rate": 5.2
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 1.1,
+              "fail_dd_rate": 38.9,
+              "timeout_rate": 60.0,
+              "median_days": 57,
+              "n_starts": 437
+            },
+            "0.005": {
+              "pass_rate": 20.4,
+              "fail_dd_rate": 73.7,
+              "timeout_rate": 5.9,
+              "median_days": 13,
+              "n_starts": 437
+            },
+            "0.0075": {
+              "pass_rate": 31.1,
+              "fail_dd_rate": 65.4,
+              "timeout_rate": 3.4,
+              "median_days": 8,
+              "n_starts": 437
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 1137,
+            "trades_per_day": 1.852,
+            "win_pct": 35.71,
+            "avgR": 0.0361,
+            "pf": 1.055,
+            "R_per_month": 1.37,
+            "days": 614,
+            "totalR": 41.1,
+            "stop_rate": 63.3,
+            "target_rate": 34.6,
+            "other_rate": 2.1
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 21.5,
+              "fail_dd_rate": 31.9,
+              "timeout_rate": 46.6,
+              "median_days": 41,
+              "n_starts": 614
+            },
+            "0.005": {
+              "pass_rate": 26.1,
+              "fail_dd_rate": 72.0,
+              "timeout_rate": 2.0,
+              "median_days": 16,
+              "n_starts": 614
+            },
+            "0.0075": {
+              "pass_rate": 27.7,
+              "fail_dd_rate": 70.8,
+              "timeout_rate": 1.5,
+              "median_days": 9,
+              "n_starts": 614
+            }
+          }
+        }
+      }
+    }
+  }
+}

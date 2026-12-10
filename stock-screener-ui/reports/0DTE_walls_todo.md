@@ -1,0 +1,21 @@
+# 0-DTE walls / replay / OI-strength todo
+
+- [x] Backend: `at` replay cutoff on `/walls`; session-open OI + new-OI fields per wall
+- [x] Frontend: walls fetch follows the replay frame (`at`), not the full-day tape
+- [x] Card: 6-column options table (OI · NEW · 5m · 30m · DIST) with new-OI tint/strength
+- [x] Card: intuitive FIRST BREAK / RE-BROKE block and TOUCH/BREAK sequence row
+- [x] Expanded: 7-column table with OLD/NEW OI + denser colour treatment
+- [x] Tests: replay 09:16 has no break; 14:25 break appears only from 14:25; OI strength
+- [x] Build, lint, targeted tests, devtools screenshots
+- [x] SENSEX/NIFTY EOD replay chart: merge the REST snapshot's 1m series into chain-only replay frames (fixes "No intraday candles")
+- [x] Chart chrome: symbol-aware title / depth / PATTERNS tooltip / scanning / fullscreen (SENSEX no longer says "NIFTY CHART")
+- [x] Walls visualization: ladder (calls above spot / puts below), old-vs-new OI bars, 180-280ms transitions, sparkline draw-in, reduced-motion fallback
+- [x] Expanded walls fits the viewport: `dist` column had no width (6 `<col>` for 7 columns) → horizontal scroll; ladder is strike-sorted; regression test asserts 7 cols/headers + ladder order
+- [x] Max visual: backend `wall_map` (strike × minute OI-change grid, 60-column fixed time axis) + `WallsMap` (calls/puts heatmaps, spot/max-pain/flip paths, touch/break markers, current-OI bars, CW/PW/MP tags) with MAP/DATA tabs
+- [x] Wall-map contrast: saturate at 35% move, alpha 0.20→0.90 (was 50% / 0.10→0.65); ordinary 10-20% erosion is now visible
+- [x] P0 scrubber: hover/pin crosshair, active-minute OI bars/spot/MP/flip, arrow keys, Esc/LIVE reset; exact `call_oi`/`put_oi` matrices
+- [x] P1 story: backend `read` + `regime`, max-pain pin band, `SHORT Γ`/`LONG Γ` chip
+- [x] Guard SENSEX/report optional walls (`sensex.walls?.calls`, `report.walls?.calls`) so a pre-tape replay cannot crash the panel
+- [x] P2 horizons/size: `60m / SESSION` color toggle, `% / OI` size-aware scale, old/new split on the current bars (`call_delta_open`/`put_delta_open`, `call_open`/`put_open`)
+- [x] P3 migration: top call/put step lines + legend, `BREAK` labels on the map, `REPLAY BREAK` jump to the first break
+- [x] P4 perf: `wall_map` opt-in via `map=1`; only the expanded fetch requests it; re-fetch on open, MAP view when it arrives; tests

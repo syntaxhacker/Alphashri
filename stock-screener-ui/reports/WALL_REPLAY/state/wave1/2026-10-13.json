@@ -1,0 +1,30 @@
+{
+  "date": "2026-10-13",
+  "realized": 0.0,
+  "trades": [],
+  "position": null,
+  "last_at": "2026-10-13T13:02:46.891430+05:30",
+  "last_index": 15,
+  "notes": [
+    {
+      "at": "2026-10-13T14:20:06.440660+05:30",
+      "text": "NO TRADE: call-wall touch 22600, spot 22597.3 still 3pts BELOW wall, no 1-min close through it. Rule 1 wants a close/decision at the wall, touch alone is not a signal. OI 5m +0k = flat, no read either way."
+    },
+    {
+      "at": "2026-10-13T14:21:07.150597+05:30",
+      "text": "NO TRADE: 1-min close 22601.3 is only +1.3pts above the 22600 call wall - inside the ~8pt touch band, i.e. noise not a break. Rule 3 needs a decisive close through + OI falling; OI 5m +0k. RSI 71 did NOT veto (rule 4)."
+    },
+    {
+      "at": "2026-10-13T14:22:07.763691+05:30",
+      "text": "NO TRADE: close back to 22598.2, below the wall. Fade (short CE) rejected because call-wall OI FELL 37.2M -> 35.0M over 2 min = writers covering, not defending; rule 2 requires stable/rising OI at a fade."
+    },
+    {
+      "at": "2026-10-13T14:30:12.948960+05:30",
+      "text": "NO TRADE at the card itself: touch 22600 from below, spot 22597.1, but max pain flipped to 22600 and call-wall OI ROSE 35.0M -> 38.3M (writers adding). That is a fade setup forming, not a break - wait for the 1-min close."
+    },
+    {
+      "at": "2026-10-13T14:32:14.249080+05:30",
+      "text": "MISSED (honest): 1-min close 22614.1 = decisive break of the 22600 call wall, 14pts through. OI built 35.0->38.3M at the wall then fell 38.3->36.8M on the break = trapped writers covering. That is textbook rule 3, RSI 72.5 does not veto (rule 4). Long CE 22600/22650 was the trade. I was flat because I had batched 6 next calls in one command and consumed this decision point before acting - process error, not a signal error. No chase now: tape is past 15:00."
+    }
+  ]
+}

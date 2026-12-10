@@ -1,0 +1,141 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<title>SNDK pre-range fade — gallery + exit study</title><style>body{background:#0D1117;color:#E6EDF3;font-family:system-ui,sans-serif;max-width:1180px;margin:0 auto;padding:24px;line-height:1.55}h1,h2{border-bottom:1px solid #30363D;padding-bottom:6px}h2{border-left:4px solid #1F6FEB;padding-left:10px}table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}th,td{border:1px solid #30363D;padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}th{background:#161B22}img{max-width:100%;background:#0D1117;border:1px solid #30363D;border-radius:6px;margin:10px 0}.up{color:#3FB950}.dn{color:#F85149}.dim{color:#8B949E}.warn{background:#161B22;border-left:3px solid #D29922;padding:8px 12px;margin:12px 0}.good{background:#161B22;border-left:3px solid #3FB950;padding:8px 12px;margin:12px 0}td.pos{color:#3FB950;font-weight:600}td.neg{color:#F85149;font-weight:600}</style></head><body>
+<h1>SNDK pre-range fade — gallery + exit study</h1>
+<p class="dim">Entry: RED pre → LONG if open &gt; pre_low · GREEN pre → SHORT if open &lt; pre_high ·
+hard stop at the pre range level. Entry filter: |premarket move| 1–5%. Charts: 5m (last 60d).</p>
+
+<h2>Today — 2026-10-15 SNDK (LONG) · live/partial</h2>
+<div class="warn"><b>Skipped by the filter</b> — premarket move -6.27% is &gt;5% ("moved too much"). The trade below is what <i>would</i> have happened, not a live position. Session still in progress (last bar 10:35 ET).</div>
+<table><tr><th>Item</th><th>Price</th><th>Detail</th></tr>
+<tr><td>Prev close</td><td>1403.34</td><td>—</td></tr>
+<tr><td>Premarket</td><td>1305.25 – 1358.00</td>
+<td class="neg">-6.27%</td></tr>
+<tr><td>Entry (open)</td><td>1312.97</td><td>stop 1305.25 (pre-low)</td></tr>
+<tr><td>Naive target</td><td>—</td><td class="dim">not hit yet</td></tr>
+<tr><td>Recommended EMA9 exit</td><td>—</td><td class="dim">still open (partial session)</td></tr>
+<tr><td>Last bar</td><td>1316.29</td><td>10:35 ET (+0.25% vs entry)</td></tr>
+</table>
+<img src="figures/SNDK_2026-10-15_LONG_playbook.png"/>
+
+<h2>Yesterday — 2026-10-14 SNDK (LONG)</h2>
+<div class="good"><b>Signal taken</b> — premarket move -3.87% is inside the 1–5% filter.</div>
+<table><tr><th>Item</th><th>Price</th><th>Detail</th></tr>
+<tr><td>Prev close</td><td>1482.33</td><td>—</td></tr>
+<tr><td>Premarket</td><td>1418.77 – 1473.40</td>
+<td class="neg">-3.87%</td></tr>
+<tr><td>Entry (open)</td><td>1427.38</td><td>stop 1418.77 (pre-low)</td></tr>
+<tr><td>Naive target</td><td>—</td><td class="dim">not hit (1473.40)</td></tr>
+<tr><td>Recommended EMA9 exit 1433.68</td><td>09:55:00</td><td class="pos">+0.44%</td></tr>
+<tr><td>Last bar</td><td>1403.00</td><td>15:55 ET (faded after exit)</td></tr>
+</table>
+<img src="figures/SNDK_2026-10-14_LONG_playbook.png"/>
+
+<h2>2026-10-13 SNDK (LONG)</h2>
+<div class="warn"><b>Skipped by the filter</b> — premarket move -5.38% is &gt;5% ("moved too much"). The trade below is what <i>would</i> have happened, not a live position.</div>
+<table><tr><th>Item</th><th>Price</th><th>Detail</th></tr>
+<tr><td>Prev close</td><td>1487.33</td><td>—</td></tr>
+<tr><td>Premarket</td><td>1403.00 – 1449.50</td>
+<td class="neg">-5.38%</td></tr>
+<tr><td>Entry (open)</td><td>1405.75</td><td>stop 1403.00 (pre-low)</td></tr>
+<tr><td>Naive target 1449.50</td><td>10:05:00</td><td class="pos">+3.11%</td></tr>
+<tr><td>Recommended EMA9 exit 1426.33</td><td>09:55:00</td><td class="pos">+1.46%</td></tr>
+<tr><td>Last bar</td><td>1451.04</td><td>10:45 ET</td></tr>
+</table>
+<img src="figures/SNDK_2026-10-13_LONG_playbook.png"/>
+
+
+<h2>Where to exit — EMA / VWAP / time study</h2>
+<table><tr><th>Exit rule</th><th colspan="3">6mo (1h)</th><th colspan="3">60d (5m)</th></tr>
+<tr><th></th><th>n</th><th>win</th><th>PF</th><th>tot</th><th>n</th><th>PF</th><th>tot</th></tr>
+<tr><td>Baseline: target = pre range</td><td>76</td><td>47.4%</td><td class="">3.03</td><td class="pos">+78.0%</td><td>29</td><td class="pos">3.59</td><td class="pos">+35.5%</td></tr><tr><td>Exit on EMA9 cross</td><td>76</td><td>46.1%</td><td class="pos">3.71</td><td class="pos">+106.2%</td><td>29</td><td class="pos">4.23</td><td class="pos">+43.5%</td></tr><tr><td>Exit on EMA20 cross</td><td>76</td><td>46.1%</td><td class="pos">3.71</td><td class="pos">+106.2%</td><td>29</td><td class="pos">4.05</td><td class="pos">+41.1%</td></tr><tr><td>Exit on VWAP cross</td><td>76</td><td>46.1%</td><td class="pos">3.61</td><td class="pos">+102.1%</td><td>29</td><td class="pos">4.05</td><td class="pos">+40.5%</td></tr><tr><td>Exit on VWAP or EMA9</td><td>76</td><td>46.1%</td><td class="pos">3.61</td><td class="pos">+102.1%</td><td>29</td><td class="pos">4.05</td><td class="pos">+40.5%</td></tr><tr><td>Time exit 12:30</td><td>76</td><td>46.1%</td><td class="pos">4.38</td><td class="pos">+132.1%</td><td>29</td><td class="pos">4.83</td><td class="pos">+57.9%</td></tr><tr><td>Time exit 13:00</td><td>76</td><td>46.1%</td><td class="pos">4.17</td><td class="pos">+126.6%</td><td>29</td><td class="pos">5.05</td><td class="pos">+58.3%</td></tr><tr><td>EMA9 or 12:30</td><td>76</td><td>46.1%</td><td class="pos">3.88</td><td class="pos">+112.9%</td><td>29</td><td class="pos">4.23</td><td class="pos">+43.5%</td></tr><tr><td>VWAP or 12:30</td><td>76</td><td>46.1%</td><td class="pos">4.07</td><td class="pos">+120.3%</td><td>29</td><td class="pos">4.12</td><td class="pos">+41.4%</td></tr></table>
+<div class="good"><b>Answer: drop the fixed target and exit on EMA9 / by 12:30.</b>
+Baseline (target = pre range) PF <b>3.03</b> → recommended (EMA9 cross or 12:30, no target)
+PF <b>3.88</b> on 6mo (+112.9%) and PF <b>4.23</b> on 5m.
+The pre-range target caps winners — most of the edge is the first ~3 hours of drift.</div>
+<div class="warn">Pure <b>time exit 12:30</b> is marginally best (PF 4.38 / 4.92) and needs no indicators;
+<b>EMA9 cross</b> is the best rule you can trade dynamically (PF 3.71 / 4.16). Combining both
+(EMA9 <i>or</i> 12:30) ≈ 3.88 / 4.23. <b>VWAP alone is weaker</b> than EMA9 —
+it's a slower line on this name.</div>
+
+<h2>Summary — recommended strategy (6mo, 1h)</h2>
+<table><tr><th>Metric</th><th>Baseline (target=pre)</th><th>Recommended exit</th></tr>
+<tr><td>Trades</td><td>76</td><td>76</td></tr>
+<tr><td>Win rate</td><td>47.4%</td><td>46.1%</td></tr>
+<tr><td>Profit factor</td><td>3.03</td><td class="pos">3.88</td></tr>
+<tr><td>Avg / trade</td><td class="pos">+1.03%</td><td class="pos">+1.49%</td></tr>
+<tr><td>Total PnL (sum %)</td><td class="pos">+78.0%</td><td class="pos">+112.9%</td></tr></table>
+
+<h2>Does moving too much matter? — edge by premarket move size</h2>
+<table><tr><th>|premarket move|</th><th>Trades</th><th>Win rate</th><th>PF</th><th>Avg</th><th>Total</th></tr>
+<tr><td>0.2-1%</td><td>19</td><td>26.3%</td><td>2.55</td><td class="pos">+1.27%</td><td class="pos">+24.2%</td></tr><tr><td>1-2%</td><td>29</td><td>48.3%</td><td>3.99</td><td class="pos">+1.69%</td><td class="pos">+49.1%</td></tr><tr><td>2-3%</td><td>19</td><td>31.6%</td><td>1.89</td><td class="pos">+0.59%</td><td class="pos">+11.2%</td></tr><tr><td>3-5%</td><td>28</td><td>53.6%</td><td>6.18</td><td class="pos">+1.88%</td><td class="pos">+52.6%</td></tr><tr><td>>5%</td><td>24</td><td>8.3%</td><td>0.33</td><td class="neg">-0.45%</td><td class="neg">-10.8%</td></tr></table>
+<div class="good"><b>Sweet spot 1–5%:</b> 76 trades, win 46.1%, PF <b>3.88</b>,
+total <b>+112.9%</b>.</div>
+<div class="warn"><b>Moved too much (&gt;5%):</b> 24 trades, win 8.3%, PF <b>0.33</b>,
+total <b>-10.8%</b> — gap/trend days, the range breaks, don't fade.</div>
+
+<h2>Recent trades (last 29, recommended exit)</h2>
+<table><tr><th>Date</th><th>Side</th><th>Pre chg</th><th>Range</th><th>Entry</th><th>Exit</th><th>Why</th><th>PnL</th></tr>
+<tr><td>2026-07-22</td><td>LONG</td><td>-4.00%</td><td>6.1%</td><td>1526.57</td><td>1589.91</td><td>EMA9</td><td class="pos">+4.15%</td></tr><tr><td>2026-07-23</td><td>LONG</td><td>-1.96%</td><td>5.7%</td><td>1565.68</td><td>1605.26</td><td>EMA9</td><td class="pos">+2.53%</td></tr><tr><td>2026-07-27</td><td>SHORT</td><td>+1.76%</td><td>5.4%</td><td>1453.79</td><td>1272.45</td><td>EMA9</td><td class="pos">+12.47%</td></tr><tr><td>2026-07-29</td><td>SHORT</td><td>+2.28%</td><td>12.3%</td><td>1119.33</td><td>1025.86</td><td>EMA9</td><td class="pos">+8.35%</td></tr><tr><td>2026-08-05</td><td>LONG</td><td>-1.89%</td><td>6.9%</td><td>1399.94</td><td>1382.00</td><td>STOP</td><td class="neg">-1.28%</td></tr><tr><td>2026-08-07</td><td>SHORT</td><td>+4.09%</td><td>5.8%</td><td>1288.00</td><td>1210.67</td><td>EMA9</td><td class="pos">+6.00%</td></tr><tr><td>2026-08-11</td><td>SHORT</td><td>+1.78%</td><td>2.8%</td><td>1259.99</td><td>1264.99</td><td>STOP</td><td class="neg">-0.40%</td></tr><tr><td>2026-08-17</td><td>SHORT</td><td>+3.62%</td><td>6.6%</td><td>1700.00</td><td>1736.65</td><td>EMA9</td><td class="neg">-2.16%</td></tr><tr><td>2026-08-19</td><td>SHORT</td><td>+3.52%</td><td>8.9%</td><td>1682.41</td><td>1579.00</td><td>EMA9</td><td class="pos">+6.15%</td></tr><tr><td>2026-08-25</td><td>SHORT</td><td>+2.74%</td><td>4.9%</td><td>1533.69</td><td>1507.37</td><td>EMA9</td><td class="pos">+1.72%</td></tr><tr><td>2026-08-26</td><td>LONG</td><td>-1.67%</td><td>3.4%</td><td>1454.44</td><td>1473.35</td><td>EMA9</td><td class="pos">+1.30%</td></tr><tr><td>2026-08-27</td><td>SHORT</td><td>+3.31%</td><td>5.7%</td><td>1548.49</td><td>1488.35</td><td>EMA9</td><td class="pos">+3.88%</td></tr><tr><td>2026-08-28</td><td>LONG</td><td>-2.58%</td><td>2.0%</td><td>1445.54</td><td>1494.99</td><td>EMA9</td><td class="pos">+3.42%</td></tr><tr><td>2026-09-01</td><td>LONG</td><td>-2.57%</td><td>3.6%</td><td>1526.53</td><td>1540.91</td><td>EMA9</td><td class="pos">+0.94%</td></tr><tr><td>2026-09-04</td><td>SHORT</td><td>+1.93%</td><td>3.0%</td><td>1585.59</td><td>1607.99</td><td>STOP</td><td class="neg">-1.41%</td></tr><tr><td>2026-09-08</td><td>SHORT</td><td>+1.61%</td><td>4.7%</td><td>1769.43</td><td>1783.00</td><td>EMA9</td><td class="neg">-0.77%</td></tr><tr><td>2026-09-10</td><td>LONG</td><td>-2.16%</td><td>3.7%</td><td>1724.60</td><td>1707.08</td><td>STOP</td><td class="neg">-1.02%</td></tr><tr><td>2026-09-11</td><td>SHORT</td><td>+1.22%</td><td>4.0%</td><td>1713.00</td><td>1645.71</td><td>EMA9</td><td class="pos">+3.93%</td></tr><tr><td>2026-09-15</td><td>SHORT</td><td>+1.07%</td><td>1.8%</td><td>1569.71</td><td>1574.21</td><td>STOP</td><td class="neg">-0.29%</td></tr><tr><td>2026-09-16</td><td>SHORT</td><td>+1.22%</td><td>6.9%</td><td>1546.62</td><td>1535.79</td><td>EMA9</td><td class="pos">+0.70%</td></tr><tr><td>2026-09-17</td><td>SHORT</td><td>+2.96%</td><td>3.7%</td><td>1575.00</td><td>1576.00</td><td>STOP</td><td class="neg">-0.06%</td></tr><tr><td>2026-09-21</td><td>SHORT</td><td>+1.89%</td><td>3.1%</td><td>1826.66</td><td>1834.00</td><td>STOP</td><td class="neg">-0.40%</td></tr><tr><td>2026-09-24</td><td>LONG</td><td>-1.71%</td><td>3.6%</td><td>1784.00</td><td>1751.31</td><td>STOP</td><td class="neg">-1.83%</td></tr><tr><td>2026-09-25</td><td>SHORT</td><td>+2.21%</td><td>3.4%</td><td>1786.82</td><td>1813.75</td><td>STOP</td><td class="neg">-1.51%</td></tr><tr><td>2026-09-28</td><td>LONG</td><td>-2.34%</td><td>4.2%</td><td>1735.14</td><td>1708.34</td><td>EMA9</td><td class="neg">-1.54%</td></tr><tr><td>2026-09-29</td><td>SHORT</td><td>+1.83%</td><td>5.9%</td><td>1744.41</td><td>1745.97</td><td>STOP</td><td class="neg">-0.09%</td></tr><tr><td>2026-10-07</td><td>LONG</td><td>-2.52%</td><td>1.9%</td><td>1619.50</td><td>1627.33</td><td>EMA9</td><td class="pos">+0.48%</td></tr><tr><td>2026-10-08</td><td>LONG</td><td>-1.31%</td><td>2.7%</td><td>1669.49</td><td>1657.32</td><td>STOP</td><td class="neg">-0.73%</td></tr><tr><td>2026-10-09</td><td>SHORT</td><td>+1.40%</td><td>0.9%</td><td>1633.25</td><td>1617.37</td><td>EMA9</td><td class="pos">+0.97%</td></tr></table>
+
+<h2>Charts (all visible)</h2>
+<p class="dim">Purple = EMA9, teal = VWAP (both reset per session). Yellow dotted = the other side of
+the pre range (old fixed target). Exits happen on EMA9 cross / 12:30, not on the target.</p>
+<h3 class="up">2026-07-22 LONG (+4.15%)</h3>
+<img src="figures/SNDK_2026-07-22_LONG.png"/>
+<h3 class="up">2026-07-23 LONG (+2.53%)</h3>
+<img src="figures/SNDK_2026-07-23_LONG.png"/>
+<h3 class="up">2026-07-27 SHORT (+12.47%)</h3>
+<img src="figures/SNDK_2026-07-27_SHORT.png"/>
+<h3 class="up">2026-07-29 SHORT (+8.35%)</h3>
+<img src="figures/SNDK_2026-07-29_SHORT.png"/>
+<h3 class="dn">2026-08-05 LONG (-1.28%)</h3>
+<img src="figures/SNDK_2026-08-05_LONG.png"/>
+<h3 class="up">2026-08-07 SHORT (+6.00%)</h3>
+<img src="figures/SNDK_2026-08-07_SHORT.png"/>
+<h3 class="dn">2026-08-11 SHORT (-0.40%)</h3>
+<img src="figures/SNDK_2026-08-11_SHORT.png"/>
+<h3 class="dn">2026-08-17 SHORT (-2.16%)</h3>
+<img src="figures/SNDK_2026-08-17_SHORT.png"/>
+<h3 class="up">2026-08-19 SHORT (+6.15%)</h3>
+<img src="figures/SNDK_2026-08-19_SHORT.png"/>
+<h3 class="up">2026-08-25 SHORT (+1.72%)</h3>
+<img src="figures/SNDK_2026-08-25_SHORT.png"/>
+<h3 class="up">2026-08-26 LONG (+1.30%)</h3>
+<img src="figures/SNDK_2026-08-26_LONG.png"/>
+<h3 class="up">2026-08-27 SHORT (+3.88%)</h3>
+<img src="figures/SNDK_2026-08-27_SHORT.png"/>
+<h3 class="up">2026-08-28 LONG (+3.42%)</h3>
+<img src="figures/SNDK_2026-08-28_LONG.png"/>
+<h3 class="up">2026-09-01 LONG (+0.94%)</h3>
+<img src="figures/SNDK_2026-09-01_LONG.png"/>
+<h3 class="dn">2026-09-04 SHORT (-1.41%)</h3>
+<img src="figures/SNDK_2026-09-04_SHORT.png"/>
+<h3 class="dn">2026-09-08 SHORT (-0.77%)</h3>
+<img src="figures/SNDK_2026-09-08_SHORT.png"/>
+<h3 class="dn">2026-09-10 LONG (-1.02%)</h3>
+<img src="figures/SNDK_2026-09-10_LONG.png"/>
+<h3 class="up">2026-09-11 SHORT (+3.93%)</h3>
+<img src="figures/SNDK_2026-09-11_SHORT.png"/>
+<h3 class="dn">2026-09-15 SHORT (-0.29%)</h3>
+<img src="figures/SNDK_2026-09-15_SHORT.png"/>
+<h3 class="up">2026-09-16 SHORT (+0.70%)</h3>
+<img src="figures/SNDK_2026-09-16_SHORT.png"/>
+<h3 class="dn">2026-09-17 SHORT (-0.06%)</h3>
+<img src="figures/SNDK_2026-09-17_SHORT.png"/>
+<h3 class="dn">2026-09-21 SHORT (-0.40%)</h3>
+<img src="figures/SNDK_2026-09-21_SHORT.png"/>
+<h3 class="dn">2026-09-24 LONG (-1.83%)</h3>
+<img src="figures/SNDK_2026-09-24_LONG.png"/>
+<h3 class="dn">2026-09-25 SHORT (-1.51%)</h3>
+<img src="figures/SNDK_2026-09-25_SHORT.png"/>
+<h3 class="dn">2026-09-28 LONG (-1.54%)</h3>
+<img src="figures/SNDK_2026-09-28_LONG.png"/>
+<h3 class="dn">2026-09-29 SHORT (-0.09%)</h3>
+<img src="figures/SNDK_2026-09-29_SHORT.png"/>
+<h3 class="up">2026-10-07 LONG (+0.48%)</h3>
+<img src="figures/SNDK_2026-10-07_LONG.png"/>
+<h3 class="dn">2026-10-08 LONG (-0.73%)</h3>
+<img src="figures/SNDK_2026-10-08_LONG.png"/>
+<h3 class="up">2026-10-09 SHORT (+0.97%)</h3>
+<img src="figures/SNDK_2026-10-09_SHORT.png"/>
+</body></html>

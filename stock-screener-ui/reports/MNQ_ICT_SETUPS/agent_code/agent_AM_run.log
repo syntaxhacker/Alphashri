@@ -1,0 +1,80 @@
+loaded NQ_IS: 610285 bars 2025-01-01..2026-10-14
+loaded NQ_OOS: 853329 bars 2022-01-02..2024-06-30
+loaded ES_IS: 608514 bars 2025-01-01..2026-10-14
+loaded ES_OOS: 838212 bars 2022-01-02..2024-06-30
+loaded XAU_IS: 633582 bars 2025-01-01..2026-10-14
+
+================ PER-INSTRUMENT x PER-SLEEVE MATRIX ================
+J_FVG   NQ   IS  | base  n= 379 0.82/d win=50.9% avgR=+0.4439 PF=1.85 Rm= +7.68 t=+5.79 | scaled avgR=+0.4547 PF=1.88 n=379
+J_FVG   NQ   OOS | base  n= 614 0.96/d win=49.0% avgR=+0.3703 PF=1.67 Rm= +7.44 t=+6.14 | scaled avgR=+0.3576 PF=1.64 n=614
+J_FVG   ES   IS  | base  n= 415 0.90/d win=47.5% avgR=+0.3438 PF=1.62 Rm= +6.51 t=+4.73 | scaled avgR=+0.3125 PF=1.54 n=417
+J_FVG   ES   OOS | base  n= 632 0.98/d win=45.4% avgR=+0.2719 PF=1.47 Rm= +5.62 t=+4.61 | scaled avgR=+0.2787 PF=1.47 n=636
+J_FVG   XAU  IS  | base  n= 264 0.57/d win=47.3% avgR=+0.3386 PF=1.68 Rm= +4.07 t=+3.90 | scaled avgR=+0.3986 PF=1.79 n=266
+X_OB    NQ   IS  | base  n= 516 1.12/d win=42.2% avgR=+0.1912 PF=1.31 Rm= +4.51 t=+2.94 | scaled avgR=+0.1166 PF=1.18 n=512
+X_OB    NQ   OOS | base  n= 782 1.22/d win=44.2% avgR=+0.2308 PF=1.38 Rm= +5.90 t=+4.34 | scaled avgR=+0.0927 PF=1.14 n=776
+X_OB    ES   IS  | base  n= 569 1.24/d win=39.9% avgR=+0.1177 PF=1.18 Rm= +3.06 t=+1.93 | scaled avgR=+0.0971 PF=1.15 n=571
+X_OB    ES   OOS | base  n= 791 1.23/d win=40.1% avgR=+0.1105 PF=1.17 Rm= +2.86 t=+2.13 | scaled avgR=+0.1284 PF=1.20 n=796
+X_OB    XAU  IS  | base  n= 414 0.90/d win=39.9% avgR=+0.1023 PF=1.17 Rm= +1.93 t=+1.47 | scaled avgR=+0.1608 PF=1.26 n=418
+K_iFVG  NQ   IS  | base  n=1196 2.60/d win=48.8% avgR=+0.1462 PF=1.27 Rm= +7.98 t=+4.04 | scaled avgR=+0.1462 PF=1.27 n=1196
+K_iFVG  NQ   OOS | base  n=1749 2.72/d win=47.6% avgR=+0.0584 PF=1.10 Rm= +3.34 t=+1.95 | scaled avgR=+0.0584 PF=1.10 n=1749
+K_iFVG  ES   IS  | base  n= 869 1.89/d win=45.6% avgR=+0.0614 PF=1.10 Rm= +2.44 t=+1.43 | scaled avgR=+0.0614 PF=1.10 n=869
+K_iFVG  ES   OOS | base  n=1436 2.24/d win=46.5% avgR=+0.0538 PF=1.09 Rm= +2.53 t=+1.63 | scaled avgR=+0.0538 PF=1.09 n=1436
+K_iFVG  XAU  IS  | base  n=1223 2.65/d win=50.2% avgR=+0.2096 PF=1.40 Rm=+11.68 t=+5.87 | scaled avgR=+0.2096 PF=1.40 n=1223
+
+================ COST SENSITIVITY ================
+J_FVG   NQ   IS  cost 0/0.5/1.0 -> +0.509/+0.477/+0.444
+J_FVG   NQ   OOS cost 0/0.5/1.0 -> +0.459/+0.415/+0.370
+J_FVG   ES   IS  cost 0/0.5/1.0 -> +0.408/+0.279/+0.150
+J_FVG   ES   OOS cost 0/0.5/1.0 -> +0.345/+0.199/+0.052
+J_FVG   XAU  IS  cost 0/0.5/1.0 -> +0.368/+0.219/+0.069
+X_OB    NQ   IS  cost 0/0.5/1.0 -> +0.262/+0.227/+0.191
+X_OB    NQ   OOS cost 0/0.5/1.0 -> +0.327/+0.279/+0.231
+X_OB    ES   IS  cost 0/0.5/1.0 -> +0.187/+0.049/-0.089
+X_OB    ES   OOS cost 0/0.5/1.0 -> +0.191/+0.030/-0.131
+X_OB    XAU  IS  cost 0/0.5/1.0 -> +0.137/-0.038/-0.213
+K_iFVG  NQ   IS  cost 0/0.5/1.0 -> +0.221/+0.183/+0.146
+K_iFVG  NQ   OOS cost 0/0.5/1.0 -> +0.189/+0.124/+0.058
+K_iFVG  ES   IS  cost 0/0.5/1.0 -> +0.140/-0.017/-0.175
+K_iFVG  ES   OOS cost 0/0.5/1.0 -> +0.163/-0.055/-0.274
+K_iFVG  XAU  IS  cost 0/0.5/1.0 -> +0.255/+0.028/-0.200
+
+================ BOTH-REGIME GATE (base) ================
+J_FVG   NQ:PASS | ES:PASS | XAU:IS_ONLY(flag)
+X_OB    NQ:PASS | ES:PASS | XAU:IS_ONLY(flag)
+K_iFVG  NQ:PASS | ES:PASS | XAU:IS_ONLY(flag)
+
+================ PARAMETER STABILITY SWEEPS ================
+J            min_gap_atr=0.2        NQ_IS:+0.251 NQ_OOS:+0.234 ES_IS:+0.281 ES_OOS:+0.261 XAU_IS:+0.358
+J            min_gap_atr=0.35       NQ_IS:+0.444 NQ_OOS:+0.370 ES_IS:+0.344 ES_OOS:+0.272 XAU_IS:+0.339
+J            min_gap_atr=0.5        NQ_IS:+0.420 NQ_OOS:+0.415 ES_IS:+0.248 ES_OOS:+0.289 XAU_IS:+0.268
+J            min_gap_atr=0.7        NQ_IS:+0.475 NQ_OOS:+0.436 ES_IS:+0.226 ES_OOS:+0.296 XAU_IS:+0.135
+J            entry_lvl=proximal   NQ_IS:+0.164 NQ_OOS:+0.219 ES_IS:+0.121 ES_OOS:+0.085 XAU_IS:+0.156
+J            entry_lvl=mid        NQ_IS:+0.444 NQ_OOS:+0.370 ES_IS:+0.344 ES_OOS:+0.272 XAU_IS:+0.339
+J            entry_lvl=distal     NQ_IS:-1.853 NQ_OOS:-1.816 ES_IS:-0.550 ES_OOS:-0.549 XAU_IS:-0.033
+J            tpR=1.5        NQ_IS:+0.302 NQ_OOS:+0.287 ES_IS:+0.320 ES_OOS:+0.291 XAU_IS:+0.368
+J            tpR=2.0        NQ_IS:+0.444 NQ_OOS:+0.370 ES_IS:+0.344 ES_OOS:+0.272 XAU_IS:+0.339
+J            tpR=3.0        NQ_IS:+0.453 NQ_OOS:+0.343 ES_IS:+0.225 ES_OOS:+0.171 XAU_IS:+0.267
+X            entry_frac=0.0        NQ_IS:+0.010 NQ_OOS:-0.042 ES_IS:-0.011 ES_OOS:-0.018 XAU_IS:+0.052
+X            entry_frac=0.25       NQ_IS:+0.066 NQ_OOS:-0.035 ES_IS:-0.089 ES_OOS:+0.008 XAU_IS:+0.114
+X            entry_frac=0.5        NQ_IS:+0.191 NQ_OOS:+0.231 ES_IS:+0.118 ES_OOS:+0.111 XAU_IS:+0.102
+X            entry_frac=0.75       NQ_IS:+0.421 NQ_OOS:+0.189 ES_IS:+0.431 ES_OOS:+0.280 XAU_IS:+0.410
+X            ob_body_atr=0.1        NQ_IS:+0.208 NQ_OOS:+0.258 ES_IS:+0.166 ES_OOS:+0.095 XAU_IS:+0.130
+X            ob_body_atr=0.2        NQ_IS:+0.191 NQ_OOS:+0.231 ES_IS:+0.118 ES_OOS:+0.111 XAU_IS:+0.102
+X            ob_body_atr=0.35       NQ_IS:+0.110 NQ_OOS:+0.216 ES_IS:+0.066 ES_OOS:+0.149 XAU_IS:+0.046
+X            tpR=1.5        NQ_IS:+0.296 NQ_OOS:+0.306 ES_IS:+0.186 ES_OOS:+0.196 XAU_IS:+0.246
+X            tpR=2.0        NQ_IS:+0.191 NQ_OOS:+0.231 ES_IS:+0.118 ES_OOS:+0.111 XAU_IS:+0.102
+X            tpR=3.0        NQ_IS:+0.019 NQ_OOS:+0.031 ES_IS:-0.043 ES_OOS:+0.029 XAU_IS:+0.101
+K            disp_mult=1.2        NQ_IS:+0.109 NQ_OOS:+0.025 ES_IS:+0.052 ES_OOS:+0.039 XAU_IS:+0.141
+K            disp_mult=1.5        NQ_IS:+0.128 NQ_OOS:+0.046 ES_IS:+0.094 ES_OOS:+0.037 XAU_IS:+0.190
+K            disp_mult=1.7        NQ_IS:+0.146 NQ_OOS:+0.058 ES_IS:+0.061 ES_OOS:+0.054 XAU_IS:+0.210
+K            disp_mult=2.0        NQ_IS:+0.175 NQ_OOS:+0.083 ES_IS:+0.143 ES_OOS:+0.043 XAU_IS:+0.215
+K            tpR=1.0        NQ_IS:+0.118 NQ_OOS:+0.029 ES_IS:+0.144 ES_OOS:+0.052 XAU_IS:+0.249
+K            tpR=1.5        NQ_IS:+0.146 NQ_OOS:+0.058 ES_IS:+0.061 ES_OOS:+0.054 XAU_IS:+0.210
+K            tpR=2.0        NQ_IS:+0.153 NQ_OOS:+0.065 ES_IS:+0.026 ES_OOS:+0.012 XAU_IS:+0.149
+K            gap_frac=0.0001     NQ_IS:+0.073 NQ_OOS:-0.009 ES_IS:+0.055 ES_OOS:+0.085 XAU_IS:+0.223
+K            gap_frac=0.0002     NQ_IS:+0.146 NQ_OOS:+0.058 ES_IS:+0.061 ES_OOS:+0.054 XAU_IS:+0.210
+K            gap_frac=0.0004     NQ_IS:+0.236 NQ_OOS:+0.065 ES_IS:-0.000 ES_OOS:+0.002 XAU_IS:+0.152
+
+================ ATTRIBUTION ================
+
+wrote agent_AM_result.json (295.7s)

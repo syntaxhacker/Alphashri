@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIFTY tape review · 2026-11-18</title>
+<style>
+:root{
+  --tr-bg:#000000;--tr-panel:#13161C;--tr-raised:#1F242D;--tr-border:#2C313B;
+  --tr-text:#E8E8E8;--tr-muted:#9B9B9B;--tr-amber:#D9902A;--tr-green:#2FA36B;
+  --tr-red:#E5606A;--tr-blue:#4A8FD8;--tr-yellow:#C9912F;
+  --tr-mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--tr-bg);color:var(--tr-text);
+  font:14px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  font-variant-numeric:tabular-nums}
+a{color:var(--tr-blue)}
+.tr-shell{max-width:1600px;margin:0 auto;padding:28px 32px 54px}
+.tr-kicker{font:600 10px/1.2 var(--tr-mono);letter-spacing:.15em;text-transform:uppercase;color:var(--tr-amber)}
+h1{font-size:clamp(27px,4vw,46px);line-height:1.05;letter-spacing:-.025em;margin:12px 0 14px;max-width:1120px}
+h2{font-size:19px;letter-spacing:-.01em;margin:0 0 4px;font-weight:650}
+h3{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--tr-amber);
+  margin:26px 0 10px;font-weight:600}
+p{margin:0 0 10px}
+.tr-dek{color:var(--tr-muted);font-size:15px;max-width:980px;margin:0 0 14px}
+.tr-meta{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--tr-muted);font:11px/1.4 var(--tr-mono)}
+.tr-meta b{color:var(--tr-text);font-weight:500}
+.tr-badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--tr-border);
+  background:var(--tr-panel);border-radius:999px;padding:3px 9px;font:10px/1.4 var(--tr-mono);color:var(--tr-muted)}
+.tr-dot{width:6px;height:6px;border-radius:50%;background:var(--tr-green);display:inline-block}
+.tr-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(142px,1fr));gap:8px;margin-top:18px}
+.tr-kpi{background:var(--tr-panel);border:1px solid var(--tr-border);border-radius:8px;padding:10px 12px;min-width:0}
+.tr-kpi .l{font:9px/1.3 var(--tr-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--tr-muted);
+  display:block;margin-bottom:4px;white-space:nowrap}
+.tr-kpi .v{display:block;font:600 19px/1.2 var(--tr-mono);letter-spacing:-.02em;white-space:nowrap}
+.tr-kpi .s{display:block;font:9.5px/1.3 var(--tr-mono);color:var(--tr-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr-neg{color:var(--tr-red)}.tr-pos{color:var(--tr-green)}.tr-amber{color:var(--tr-amber)}
+.tr-section{margin-top:34px;padding-top:18px;border-top:1px solid var(--tr-border)}
+.tr-read{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.tr-lead{grid-column:span 2;background:linear-gradient(180deg,var(--tr-raised),var(--tr-panel));
+  border:1px solid var(--tr-border);border-left:3px solid var(--tr-amber);border-radius:8px;padding:16px 18px}
+.tr-lead-body{columns:2;column-gap:30px}
+.tr-lead-body p{break-inside:avoid}
+.tr-lead p{font-size:16px;line-height:1.6;margin:0 0 10px}
+.tr-lead p:last-child{margin:0}
+.tr-bullets{grid-column:span 2;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tr-bullets li{background:var(--tr-panel);border:1px solid var(--tr-border);border-radius:8px;
+  padding:9px 12px;font-size:13.2px;line-height:1.55}
+.tr-bullets b{color:var(--tr-text);font-weight:650}
+.tr-bullets li:last-child{grid-column:span 2}
+.tr-bullets .tag{font:9px/1.3 var(--tr-mono);letter-spacing:.1em;text-transform:uppercase;
+  color:var(--tr-muted);display:block;margin-bottom:2px}
+.tr-note{color:var(--tr-muted);font-size:11px;line-height:1.5;margin:8px 2px 0}
+.tr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.tr-span2{grid-column:span 2}
+.tr-panel{background:var(--tr-panel);border:1px solid var(--tr-border);border-radius:10px;
+  padding:12px 14px 10px;min-width:0;overflow:hidden;margin:0}
+.tr-panel figcaption{display:flex;justify-content:space-between;gap:10px;align-items:baseline;
+  margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:.01em}
+.tr-panel figcaption span{font:10px/1.3 var(--tr-mono);color:var(--tr-muted);font-weight:400;text-align:right}
+.tr-chart{width:100%;height:330px;min-width:0}
+.tr-chart-sm{height:260px}
+.tr-chart-lg{height:360px}
+.tr-table-wrap{background:var(--tr-panel);border:1px solid var(--tr-border);border-radius:8px;
+  overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:12px}
+caption{text-align:left;padding:10px 12px 8px;color:var(--tr-muted);font:10px/1.4 var(--tr-mono);
+  letter-spacing:.04em;text-transform:uppercase}
+th{font:9px/1.3 var(--tr-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--tr-muted);
+  text-align:left;padding:8px 12px;border-bottom:1px solid var(--tr-border);background:var(--tr-raised);white-space:nowrap}
+td{padding:7px 12px;border-bottom:1px solid rgba(44,49,59,.55);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td.n,th.n{text-align:right;font-family:var(--tr-mono);white-space:nowrap}
+td.c,th.c{text-align:center}
+tbody tr:hover td{background:rgba(31,36,45,.55)}
+.tr-sub{color:var(--tr-muted);font-size:10.5px}
+.tr-hide-sm{display:table-cell}
+@media(max-width:600px){
+  .tr-hide-sm{display:none}
+  table.tr-compact{min-width:0}
+}
+.tr-chip{display:inline-block;border-radius:999px;padding:1px 7px;font:9px/1.5 var(--tr-mono);
+  border:1px solid transparent;white-space:nowrap}
+.tr-chip-ok{color:var(--tr-green);border-color:rgba(47,163,107,.35);background:rgba(47,163,107,.1)}
+.tr-chip-warn{color:var(--tr-yellow);border-color:rgba(201,145,47,.35);background:rgba(201,145,47,.1)}
+.tr-chip-bad{color:var(--tr-red);border-color:rgba(229,96,106,.35);background:rgba(229,96,106,.1)}
+.tr-chip-neutral{color:var(--tr-muted);border-color:var(--tr-border);background:var(--tr-raised)}
+.tr-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.tr-card{background:var(--tr-panel);border:1px solid var(--tr-border);border-radius:8px;padding:12px 14px}
+.tr-card h4{margin:0 0 6px;font:10px/1.3 var(--tr-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--tr-amber)}
+.tr-card p{margin:0;color:var(--tr-muted);font-size:12px;line-height:1.55}
+.tr-card p b{color:var(--tr-text)}
+.tr-crosscheck{background:var(--tr-panel);border:1px solid var(--tr-border);border-radius:10px;padding:14px 16px;margin-top:12px}
+.tr-crosscheck h4{margin:0 0 3px;font-size:13px;font-weight:650}
+.tr-crosscheck .sub{color:var(--tr-muted);font-size:10.5px;margin-bottom:10px}
+.tr-xgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:10px}
+.tr-xcell{background:var(--tr-raised);border:1px solid var(--tr-border);border-radius:6px;padding:8px 10px;min-width:0}
+.tr-xcell .k{font:9px/1.3 var(--tr-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--tr-muted)}
+.tr-xcell .a{font:600 14px/1.35 var(--tr-mono);margin-top:2px}
+.tr-xcell .b{font:10px/1.4 var(--tr-mono);color:var(--tr-muted)}
+.tr-xlist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tr-xlist li{font-size:11.5px;line-height:1.5;color:var(--tr-muted);padding-left:10px;border-left:2px solid var(--tr-border)}
+.tr-xlist b{color:var(--tr-text);font-weight:600}
+.tr-explain{display:flex;flex-direction:column;align-self:stretch}
+.tr-explain-read{margin:11px 0 0;font-size:11.5px;line-height:1.5;color:var(--tr-muted)}
+.tr-explain-read b{color:var(--tr-text);font-weight:600}
+.tr-explain-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--tr-border);
+  border:1px solid var(--tr-border);border-radius:6px;overflow:hidden;margin-top:12px}
+.tr-explain-stats div{background:var(--tr-raised);padding:7px 8px;min-width:0}
+.tr-explain-stats span{display:block;font:8.5px/1.3 var(--tr-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--tr-muted)}
+.tr-explain-stats b{display:block;font:600 13px/1.35 var(--tr-mono);margin-top:2px}
+.tr-explain-foot{margin:auto 0 0;padding-top:10px;border-top:1px solid var(--tr-border);
+  color:var(--tr-muted);font-size:10.5px;line-height:1.5}
+.tr-explain ul{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:9px}
+.tr-explain li{font-size:11.5px;line-height:1.5;color:var(--tr-muted);padding-left:11px;border-left:2px solid var(--tr-border)}
+.tr-explain li:first-child{border-left-color:var(--tr-green)}
+.tr-explain li:nth-child(2){border-left-color:var(--tr-amber)}
+.tr-explain li:nth-child(3){border-left-color:var(--tr-red)}
+.tr-explain b{color:var(--tr-text);font-weight:600}
+.tr-quality-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:8px}
+.tr-qcard{background:var(--tr-panel);border:1px solid var(--tr-border);border-radius:8px;padding:10px 12px;min-width:0}
+.tr-qcard .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px}
+.tr-qcard h4{margin:0;font:9px/1.3 var(--tr-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--tr-muted)}
+.tr-qcard .res{font:600 13px/1.35 var(--tr-mono);margin-bottom:3px}
+.tr-qcard .nt{font-size:10.5px;line-height:1.45;color:var(--tr-muted)}
+.tr-quality td:first-child{white-space:nowrap}
+.tr-foot{margin-top:34px;padding-top:14px;border-top:1px solid var(--tr-border);
+  color:var(--tr-muted);font-size:10.5px;line-height:1.6}
+.tr-foot b{color:var(--tr-text)}
+.tr-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:8px 0 0;color:var(--tr-muted);font:10px/1.4 var(--tr-mono)}
+.tr-legend i{display:inline-block;width:9px;height:2px;margin-right:5px;vertical-align:middle}
+@media(max-width:980px){
+  .tr-shell{padding:18px 14px 40px}
+  .tr-read{grid-template-columns:1fr}
+  .tr-lead{grid-column:auto}
+  .tr-lead-body{columns:1}
+  .tr-bullets{grid-column:auto;grid-template-columns:1fr}
+  .tr-bullets li:last-child{grid-column:auto}
+  .tr-grid{grid-template-columns:1fr}
+  .tr-span2{grid-column:auto}
+  h1{font-size:28px}
+  .tr-chart{height:280px}
+  .tr-chart-sm{height:240px}
+  .tr-chart-lg{height:360px}
+}
+@media(max-width:600px){
+  .tr-shell{padding:14px 10px 34px}
+  .tr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tr-kpi .v{font-size:16px}
+  h1{font-size:25px}
+  .tr-chart{height:270px}
+  .tr-chart-sm{height:230px}
+  .tr-chart-lg{height:360px}
+  table{min-width:520px}
+  table.tr-compact{min-width:0}
+  th,td{padding:6px 8px}
+  table.tr-compact th,table.tr-compact td{padding:6px 5px}
+  .tr-panel{padding:10px 8px 8px}
+  .tr-panel figcaption{font-size:11px;flex-direction:column;gap:2px;align-items:flex-start}
+}
+</style>
+</head>
+<body>
+<div class="tr-shell">
+
+<header>
+  <div class="tr-kicker">Alphashri · NIFTY tape review · 2026-11-18</div>
+  <h1>Sellers owned the session. Calls carried the supply.</h1>
+  <p class="tr-dek">A supply-heavy, range-down day: NIFTY opened near 25,363, slid to 25,149 at the S2 pivot,
+  bounced, and still closed -0.63% lower. Call open interest grew almost three times as much as
+  put open interest, and the put-call ratio fell from 1.08 to 0.85.</p>
+  <div class="tr-meta">
+    <span><span class="tr-dot"></span> Session closed</span>
+    <span>Data to <b>15:39:50 IST</b></span>
+    <span>385 tape minutes</span>
+    <span>380 snapshots</span>
+    <span>3,262 chain prints</span>
+    <span>Futures expiry <b>2026-11-23</b></span>
+  </div>
+  <div class="tr-kpis"><div class="tr-kpi"><span class="l">Close</span><span class="v tr-neg">25,227.95</span><span class="s">-159.45 · -0.63%</span></div><div class="tr-kpi"><span class="l">Open</span><span class="v ">25,362.75</span><span class="s">prior 25,387.40</span></div><div class="tr-kpi"><span class="l">High</span><span class="v ">25,382.95</span><span class="s">09:17</span></div><div class="tr-kpi"><span class="l">Low</span><span class="v ">25,148.65</span><span class="s">13:39</span></div><div class="tr-kpi"><span class="l">Range</span><span class="v ">234.30</span><span class="s">0.92% of prior</span></div><div class="tr-kpi"><span class="l">Futures</span><span class="v ">25,234.30</span><span class="s">basis +6.35</span></div><div class="tr-kpi"><span class="l">PCR (OI)</span><span class="v tr-neg">0.85</span><span class="s">from 1.08</span></div><div class="tr-kpi"><span class="l">CE OI</span><span class="v tr-neg">186.5M</span><span class="s">+57.1M</span></div><div class="tr-kpi"><span class="l">PE OI</span><span class="v tr-pos">159.4M</span><span class="s">+19.7M</span></div><div class="tr-kpi"><span class="l">Max pain</span><span class="v ">25,050</span><span class="s">close +178 away</span></div></div>
+</header>
+
+<section class="tr-section">
+  <h2>01 · The simple read</h2>
+  <p class="tr-note" style="margin:2px 0 12px">Plain English first — terms are explained as they appear. The tables and charts below carry the exact numbers.</p>
+  <div class="tr-read">
+    <article class="tr-lead"><div class="tr-lead-body"><p><b>NIFTY sold off all day, then bounced, and still closed lower.</b> The tape opened at 25,362.75, printed its high at 25,382.95 in the first two minutes, and then stayed under the opening price for 98.7% of the session.</p><p>The tape low was 25,148.65 at 13:39 — within 2.65 points of the classic S2 pivot — and the afternoon bounce carried it back to 25,227.95. That is -159.45 points (-0.63%) from the prior close of 25,387.40.</p></div>
+      <p style="color:var(--tr-muted);font-size:12px;margin-top:12px">Plain-English summary · tape-LTP basis; the snapshot 1-minute bars differ at the open (see §03).</p>
+    </article>
+    <ul class="tr-bullets"><li><span class="tag">What happened</span><b>One-way morning, grind into midday, late bounce.</b> The opening fade took 152 points in 30 minutes; the midday slide took another 126; the 13:39 low was followed by a +109-point recovery into 14:19.</li><li><span class="tag">Who seemed to be selling</span><b>Call sellers were the visible supply.</b> The number of open call contracts rose 57.1M (129.4M → 186.5M), while open put contracts rose only 19.7M. The put-to-call ratio fell from 1.08 to 0.85. Most of the new calls sat at 25,250–25,500, above the market.</li><li><span class="tag">Who seemed to be buying</span><b>Put buyers added protection, mostly lower.</b> Open put contracts built at 24,000–25,200, including deep-tail positions at 24,000–24,600 and near-money puts at 25,200. That is hedging and positioning, not evidence that those buyers were right.</li><li><span class="tag">The futures tell</span><b>No persistent futures discount.</b> Futures closed at 25,234.30, +6.35 points above spot. The gap between futures and spot ranged from -34.45 to +38.80 and ended near the middle of that range, so futures did not lead cash into a deeper sell-off.</li><li><span class="tag">What it means</span><b>A supply-heavy, range-down session where option sellers were paid.</b> The day's back-and-forth travel (0.72%) came in below the market's implied move (ratio 0.85); the at-the-money call-plus-put pair lost 8.8% of its value. Price closed between the biggest put strike (25,000) and biggest call strike (25,500), near the max-pain level (25,050), where the most option value would expire worthless.</li><li><span class="tag">What it does not mean</span><b>It is not proof of manipulation, and not a forecast.</b> Open interest shows contracts added, not who initiated them. The 7.24M print is a deep out-of-the-money tail put; the 6.07M print is an in-the-money put at the low. Both are positioning footprints, not signals.</li><li><span class="tag">What to watch next</span><b>Whether the 25,000 put strike and the 25,500 call strike keep holding.</b> A close outside that band, or the put-to-call ratio breaking below 0.76 / above 1.08, would say the positioning map changed. Until then the tape describes a balance, not a trend.</li></ul>
+  </div>
+</section>
+
+<section class="tr-section">
+  <h2>02 · Quant detail</h2>
+  <p class="tr-note" style="margin:2px 0 12px">All times IST. OI = contracts outstanding. PCR = put OI ÷ call OI.
+  Positive basis = futures above spot. Confidence intervals are 95%.</p>
+  <div class="tr-grid">
+<figure class="tr-panel tr-span2">
+  <figcaption>Spot and futures · the whole session
+    <span>prior 25,387.40 · S1 25,269.35 · S2 25,151.30</span>
+  </figcaption>
+  <div id="tr-chart-spot" class="tr-chart" role="img"
+       aria-label="NIFTY spot and futures lines through the session with prior close, S1 and S2 levels"></div>
+  <p class="tr-note">Cash stayed below the open after 09:17 and tested S2 at the low. The futures line is aligned to the
+  same minute buckets. Dotted lines are the prior close, S1 and S2; they are reference levels, not predictions.</p>
+</figure>
+
+<figure class="tr-panel">
+  <figcaption>Futures basis · spot-to-futures spread
+    <span>-34.45 to +38.80 pts · close +6.35</span>
+  </figcaption>
+  <div id="tr-chart-basis" class="tr-chart tr-chart-sm" role="img"
+       aria-label="NIFTY futures basis in points through the session"></div>
+  <p class="tr-note">Positive = futures above spot. The basis crossed zero repeatedly; the close was a small premium,
+  not a widening discount.</p>
+</figure>
+
+<figure class="tr-panel">
+  <figcaption>Open interest and PCR
+    <span>CE 129.4M → 186.5M · PE 139.7M → 159.4M</span>
+  </figcaption>
+  <div id="tr-chart-oi" class="tr-chart tr-chart-sm" role="img"
+       aria-label="Call and put open interest in millions with put-call ratio on a second axis"></div>
+  <p class="tr-note">Call OI added 57.1M while put OI added 19.7M; PCR fell
+  from 1.08 to 0.85. The 09:16 jump is the first full chain, not a one-minute build.</p>
+</figure>
+
+<figure class="tr-panel">
+  <figcaption>Volume by half-hour · where the activity was
+    <span>CE 1,783.1M · PE 1,852.0M day total</span>
+  </figcaption>
+  <div id="tr-chart-volume" class="tr-chart tr-chart-sm" role="img"
+       aria-label="Grouped bars of call and put volume by half-hour bucket"></div>
+  <p class="tr-note">Volume is the change in cumulative day volume inside each bucket. The 09:17 open and the
+  13:07–13:08 low test carry the loudest prints.</p>
+</figure>
+
+<figure class="tr-panel">
+  <figcaption>Max pain and walls · the positioning map
+    <span>call wall 25,500 (mode) · put wall 25,000</span>
+  </figcaption>
+  <div id="tr-chart-walls" class="tr-chart tr-chart-sm" role="img"
+       aria-label="Max pain, call wall and put wall step lines with spot"></div>
+  <p class="tr-note">Max pain changed 24 times and ended at 25,050, below the close.
+  Walls are the largest near-money OI strikes, re-computed each minute.</p>
+</figure>
+
+<figure class="tr-panel">
+  <figcaption>3D PE open interest · time × strike × contracts
+    <span>10-minute samples · 24 strikes · values in millions</span>
+  </figcaption>
+  <div id="tr-chart-3d" class="tr-chart tr-chart-lg" role="img"
+       aria-label="Three dimensional surface of put open interest by time and strike"></div>
+  <p class="tr-note">The ridge at 25,000–25,300 is the put wall; the deep shelf at 24,500 is the hedge cluster.
+  Drag to rotate. The 10s chain covers only the near-money window, so the surface is not the full book.</p>
+</figure>
+
+<article class="tr-panel tr-explain">
+  <figcaption>What the surface says <span>read the ridges, not the noise</span></figcaption>
+  <ul>
+    <li><b>25,000–25,300 put ridge.</b> It thickens through the midday slide, then holds into the close. That is the
+    put wall doing its job as the downside reference.</li>
+    <li><b>24,500 shelf.</b> A deep, persistent put book from the morning onward — a tail hedge or a carry position,
+    not a same-minute trade signal. It sits ~700 points below spot.</li>
+    <li><b>26,000 call ridge.</b> Call OI builds above the market all session; that is the overhead supply visible in
+    the OI-change chart.</li>
+    <li><b>Edges are truncated.</b> The 10-second chain records ~30 strikes, so the surface stops near ±750 points
+    from spot. Do not read the outer edge as zero.</li>
+  </ul>
+  <p class="tr-explain-read"><b>Practical read:</b> the put ridge at 25,000–25,300 is the downside reference;
+  the call ridge at 25,500–26,000 is the overhead supply. Price closed between them.</p>
+  <div class="tr-explain-stats">
+    <div><span>Surface peak</span><b>12.5M</b></div>
+    <div><span>Put wall</span><b>25,000</b></div>
+    <div><span>Call wall</span><b>25,500</b></div>
+  </div>
+  <p class="tr-explain-foot">A thick ridge is contracts <i>outstanding</i>, not fresh buying. The OI-change chart is
+  the flow proxy; the surface is the stock of positioning.</p>
+</article>
+
+<figure class="tr-panel">
+  <figcaption>Largest strikes at the close
+    <span>total OI · millions</span>
+  </figcaption>
+  <div id="tr-chart-strikes" class="tr-chart tr-chart-sm" role="img"
+       aria-label="Horizontal grouped bars of call and put open interest for the largest strikes"></div>
+  <p class="tr-note">The 25,500 call and 25,000 put dominate the near-money book; deep strikes hold older positions
+  that are not necessarily today's flow.</p>
+</figure>
+
+<figure class="tr-panel">
+  <figcaption>Open-interest change by strike
+    <span>09:16 → 15:39 · millions</span>
+  </figcaption>
+  <div id="tr-chart-changes" class="tr-chart tr-chart-sm" role="img"
+       aria-label="Horizontal bars of call and put open interest change by strike"></div>
+  <p class="tr-note">Calls were added at 25,250–25,500 (overhead supply); puts were added lower, with deep hedges at
+  24,000–24,600 and near-money builds at 25,200.</p>
+</figure>
+
+<figure class="tr-panel tr-span2">
+  <figcaption>Event timeline · the session in legs
+    <span>bar length = duration · label = net point change</span>
+  </figcaption>
+  <div id="tr-chart-timeline" class="tr-chart" role="img"
+       aria-label="Horizontal event timeline of session legs with point changes"></div>
+  <p class="tr-note">The two down legs (opening fade, midday slide) did the damage; the afternoon bounce recovered
+  about half of the midday leg. The CAS freeze is a flat-price window, not a flat market.</p>
+</figure>
+</div>
+
+  <h3>Session path</h3>
+  <div class="tr-table-wrap"><table class="tr-compact"><caption>Session legs · all times IST · volume is cumulative-volume change inside the leg</caption><thead><tr><th class="">Leg</th><th class="">Window</th><th class="n">Spot path</th><th class="n">Change</th><th class="n tr-hide-sm">%</th><th class="n tr-hide-sm">CE volume</th><th class="n tr-hide-sm">PE volume</th></tr></thead><tbody><tr><td class=""><b>Opening pop</b></td><td class="">09:15–09:17</td><td class="n">25,362.75 → 25,382.95</td><td class="n"><span class="tr-pos">+20.20</span></td><td class="n tr-hide-sm">+0.08%</td><td class="n tr-hide-sm">38.9M</td><td class="n tr-hide-sm">34.3M</td></tr><tr><td class=""><b>Opening fade</b></td><td class="">09:17–09:47</td><td class="n">25,382.95 → 25,231.10</td><td class="n"><span class="tr-neg">-151.85</span></td><td class="n tr-hide-sm">-0.60%</td><td class="n tr-hide-sm">278.3M</td><td class="n tr-hide-sm">332.6M</td></tr><tr><td class=""><b>Morning base</b></td><td class="">09:47–11:30</td><td class="n">25,231.10 → 25,279.35</td><td class="n"><span class="tr-pos">+48.25</span></td><td class="n tr-hide-sm">+0.19%</td><td class="n tr-hide-sm">473.6M</td><td class="n tr-hide-sm">474.2M</td></tr><tr><td class=""><b>Midday slide</b></td><td class="">11:30–13:08</td><td class="n">25,279.35 → 25,153.40</td><td class="n"><span class="tr-neg">-125.95</span></td><td class="n tr-hide-sm">-0.50%</td><td class="n tr-hide-sm">320.9M</td><td class="n tr-hide-sm">403.3M</td></tr><tr><td class=""><b>Low test</b></td><td class="">13:08–13:39</td><td class="n">25,153.40 → 25,148.65</td><td class="n"><span class="tr-neg">-4.75</span></td><td class="n tr-hide-sm">-0.02%</td><td class="n tr-hide-sm">106.5M</td><td class="n tr-hide-sm">132.4M</td></tr><tr><td class=""><b>Afternoon bounce</b></td><td class="">13:39–14:19</td><td class="n">25,148.65 → 25,258.05</td><td class="n"><span class="tr-pos">+109.40</span></td><td class="n tr-hide-sm">+0.44%</td><td class="n tr-hide-sm">217.6M</td><td class="n tr-hide-sm">182.4M</td></tr><tr><td class=""><b>Late drift</b></td><td class="">14:19–15:30</td><td class="n">25,258.05 → 25,227.95</td><td class="n"><span class="tr-neg">-30.10</span></td><td class="n tr-hide-sm">-0.12%</td><td class="n tr-hide-sm">296.9M</td><td class="n tr-hide-sm">245.9M</td></tr><tr><td class=""><b>CAS freeze</b></td><td class="">15:30–15:39</td><td class="n">25,227.95 → 25,227.95</td><td class="n"><span class="tr-pos">+0.00</span></td><td class="n tr-hide-sm">+0.00%</td><td class="n tr-hide-sm">32.3M</td><td class="n tr-hide-sm">32.0M</td></tr></tbody></table></div>
+
+  <h3>Open interest</h3>
+  <div class="tr-table-wrap"><table class="tr-compact"><caption>Open interest · baseline is the first full chain (09:16), not the partial 09:15 backfill · PCR range 0.76–1.08</caption><thead><tr><th class="">Metric</th><th class="n">09:16 baseline</th><th class="n">15:39 close</th><th class="n">Change</th><th class="n tr-hide-sm">Detail</th></tr></thead><tbody><tr><td class="">Call OI</td><td class="n">129.4M</td><td class="n">186.5M</td><td class="n"><span class="tr-neg">+57.1M</span></td><td class="n tr-hide-sm"><span class="tr-neg">+44.12%</span></td></tr><tr><td class="">Put OI</td><td class="n">139.7M</td><td class="n">159.4M</td><td class="n"><span class="tr-pos">+19.7M</span></td><td class="n tr-hide-sm"><span class="tr-pos">+14.14%</span></td></tr><tr><td class="">PCR (OI)</td><td class="n">1.08</td><td class="n">0.85</td><td class="n"><span class="tr-neg">-0.23</span></td><td class="n tr-hide-sm">range 0.76–1.08</td></tr><tr><td class="">Call volume</td><td class="n">—</td><td class="n">1,783.1M</td><td class="n">—</td><td class="n tr-hide-sm">day total</td></tr><tr><td class="">Put volume</td><td class="n">—</td><td class="n">1,852.0M</td><td class="n">—</td><td class="n tr-hide-sm">day total</td></tr></tbody></table></div>
+
+  <h3>Largest strikes</h3>
+  <div class="tr-table-wrap"><table class="tr-compact"><caption>Largest strikes by total open interest at the close</caption><thead><tr><th class="n">Strike</th><th class="n">CE OI</th><th class="n">PE OI</th><th class="n">CE Δ</th><th class="n">PE Δ</th></tr></thead><tbody><tr><td class="n">25,500</td><td class="n">13.0M</td><td class="n">4.1M</td><td class="n">+4.82M</td><td class="n">-1.15M</td></tr><tr><td class="n">26,000</td><td class="n">14.9M</td><td class="n">1.6M</td><td class="n">+1.42M</td><td class="n">-0.24M</td></tr><tr><td class="n">25,000</td><td class="n">3.4M</td><td class="n">10.7M</td><td class="n">+0.09M</td><td class="n">+1.13M</td></tr><tr><td class="n">24,000</td><td class="n">2.6M</td><td class="n">11.4M</td><td class="n">-0.32M</td><td class="n">+2.35M</td></tr><tr><td class="n">25,200</td><td class="n">5.8M</td><td class="n">6.3M</td><td class="n">+3.58M</td><td class="n">+2.04M</td></tr><tr><td class="n">25,300</td><td class="n">7.1M</td><td class="n">4.4M</td><td class="n">+4.20M</td><td class="n">+0.01M</td></tr><tr><td class="n">25,400</td><td class="n">8.1M</td><td class="n">3.0M</td><td class="n">+3.33M</td><td class="n">-1.31M</td></tr><tr><td class="n">26,500</td><td class="n">10.3M</td><td class="n">0.2M</td><td class="n">+2.67M</td><td class="n">-0.01M</td></tr><tr><td class="n">24,500</td><td class="n">2.2M</td><td class="n">8.2M</td><td class="n">-0.17M</td><td class="n">+1.55M</td></tr><tr><td class="n">25,250</td><td class="n">3.6M</td><td class="n">2.7M</td><td class="n">+3.17M</td><td class="n">+1.60M</td></tr><tr><td class="n">25,600</td><td class="n">5.5M</td><td class="n">0.7M</td><td class="n">+2.53M</td><td class="n">-0.10M</td></tr><tr><td class="n">24,200</td><td class="n">1.6M</td><td class="n">4.0M</td><td class="n">-0.08M</td><td class="n">-0.66M</td></tr></tbody></table></div>
+
+  <h3>ITM put clusters</h3>
+  <div class="tr-table-wrap"><table class="tr-compact"><caption>Large put OI clusters · single-strike values from the 10-second chain</caption><thead><tr><th class="n">Time</th><th class="n">Strike</th><th class="n tr-hide-sm">Spot</th><th class="n">Strike − spot</th><th class="c">Moneyness</th><th class="n">PE OI</th><th class="">Read</th></tr></thead><tbody><tr><td class="n">09:42</td><td class="n">24,500</td><td class="n tr-hide-sm">25,249.60</td><td class="n">-750</td><td class="c"><span class="tr-amber">OTM</span></td><td class="n">7.129M</td><td class="">First 24,500 print</td></tr><tr><td class="n">09:46</td><td class="n">24,500</td><td class="n tr-hide-sm">25,217.00</td><td class="n">-717</td><td class="c"><span class="tr-amber">OTM</span></td><td class="n">7.249M</td><td class="">Peak: 7.24M</td></tr><tr><td class="n">10:18</td><td class="n">25,300</td><td class="n tr-hide-sm">25,270.35</td><td class="n">+30</td><td class="c"><span class="tr-pos">ITM</span></td><td class="n">9.680M</td><td class="">Largest ITM book</td></tr><tr><td class="n">13:08</td><td class="n">25,300</td><td class="n tr-hide-sm">25,156.85</td><td class="n">+143</td><td class="c"><span class="tr-pos">ITM</span></td><td class="n">6.074M</td><td class="">Low-test put build</td></tr></tbody></table></div>
+  <p class="tr-note">The 7.24M print is the 24,500 put cluster: 7.09M at 09:42, peaking at 7.249M at 09:46.
+  That strike is ~727 points <b>below</b> spot, so it is a deep out-of-the-money tail hedge, not an ITM position.
+  The 13:08 print is the 25,300 put at 6.07M — 147 points <b>above</b> spot, so that one is genuinely ITM.
+  10:18 carries the session's largest single-strike ITM put book (9.68M). These are OI levels, not one-minute
+  flow: the chain has no trade-level aggressor flag.</p>
+
+  <h3>Largest five-minute moves</h3>
+  <div class="tr-table-wrap"><table class="tr-compact"><caption>Largest 5-minute moves · 5 consecutive tape minutes; clock-aligned bars in the research lane differ slightly</caption><thead><tr><th class="">5-minute window</th><th class="n">Move</th><th class="n">%</th><th class="n">CE+PE volume</th></tr></thead><tbody><tr><td class="">09:25 → 09:30</td><td class="n"><span class="tr-neg">-67.05</span></td><td class="n">-0.26%</td><td class="n">113.3M</td></tr><tr><td class="">09:23 → 09:28</td><td class="n"><span class="tr-neg">-63.15</span></td><td class="n">-0.25%</td><td class="n">95.0M</td></tr><tr><td class="">09:39 → 09:44</td><td class="n"><span class="tr-neg">-59.85</span></td><td class="n">-0.24%</td><td class="n">124.8M</td></tr><tr><td class="">09:51 → 09:56</td><td class="n"><span class="tr-pos">+57.15</span></td><td class="n">+0.23%</td><td class="n">86.4M</td></tr><tr><td class="">13:50 → 13:55</td><td class="n"><span class="tr-pos">+55.15</span></td><td class="n">+0.22%</td><td class="n">76.6M</td></tr><tr><td class="">09:49 → 09:54</td><td class="n"><span class="tr-pos">+54.65</span></td><td class="n">+0.22%</td><td class="n">75.6M</td></tr></tbody></table></div>
+
+  <h3>Quant read and caveats</h3>
+  <div class="tr-table-wrap"><table class=""><caption>Quant read · associations are contemporaneous, not causal</caption><thead><tr><th class="">Statistic</th><th class="n">Value</th><th class="n">Uncertainty</th><th class="">Read</th></tr></thead><tbody><tr><td class="">1-minute mean return</td><td class="n">-0.14 bps</td><td class="n">95% CI -0.51 to +0.22 bps</td><td class="">indistinguishable from zero</td></tr><tr><td class="">1-minute volatility</td><td class="n">3.66 bps</td><td class="n">383 observations</td><td class="">down minutes 48.6%</td></tr><tr><td class="">Below the open</td><td class="n">98.7%</td><td class="n">Wilson 95% CI 97.0–99.4%</td><td class="">385 prints</td></tr><tr><td class="">Realised travel</td><td class="n">181.0 pts</td><td class="n">0.717% of spot</td><td class="">close-to-close moves, not high-low</td></tr><tr><td class="">1-min autocorrelation</td><td class="n">-0.091</td><td class="n">lag-1 Pearson</td><td class="">no usable short-horizon memory</td></tr><tr><td class="">Return vs ΔCE OI</td><td class="n">+0.019</td><td class="n">95% CI -0.081 to +0.119</td><td class="">n=383</td></tr><tr><td class="">Return vs ΔPE OI</td><td class="n">+0.002</td><td class="n">95% CI -0.098 to +0.102</td><td class="">n=383</td></tr><tr><td class="">Return vs ΔPCR</td><td class="n">+0.024</td><td class="n">95% CI -0.076 to +0.124</td><td class="">n=383</td></tr></tbody></table></div>
+  <div class="tr-crosscheck">
+  <h4>Cross-check · the research lane's snapshot bars</h4>
+  <div class="sub">quant_tape.json (generated 2026-11-18T16:25:22+05:30) reads the same recorder with snapshot 1-minute bars and a 15:14 cutoff.
+  The tape below uses LTP prints through 15:39. Both are correct for their clock; the brief's key numbers are the tape-LTP column.</div>
+  <div class="tr-xgrid"><div class="tr-xcell"><div class="k">Open</div><div class="a">25,323.15</div><div class="b">tape 25,362.75</div></div><div class="tr-xcell"><div class="k">High</div><div class="a">25,390.80</div><div class="b">tape 25,382.95</div></div><div class="tr-xcell"><div class="k">Low</div><div class="a">25,141.80 @ 13:08</div><div class="b">tape 25,148.65 @ 13:39</div></div><div class="tr-xcell"><div class="k">Last live</div><div class="a">25,220.90 @ 15:14</div><div class="b">CAS print 25,227.95</div></div><div class="tr-xcell"><div class="k">CE / PE OI @ 15:14</div><div class="a">195.9M / 167.0M</div><div class="b">15:39 tape 186.5M / 159.4M</div></div><div class="tr-xcell"><div class="k">Basis</div><div class="a">avg +11.28 · 84% positive</div><div class="b">last +23.55 @ 15:14; 15:39 +6.35</div></div></div>
+  <ul class="tr-xlist">
+    <li><b>The ITM put flow burst was an opening event, not a late hedge.</b> The largest non-overlapping 5-minute build was
+    09:19–09:24 (19,570 lots); 5-minute buckets were net negative on average.
+    The 13:08 6.07M figure in the ITM table above is a single-strike level, not a 5-minute flow bucket.</li>
+    <li><b>No follow-through.</b> Across 18 prior sessions, ITM put bursts (106 buckets) had a +0.021% forward 15-minute mean
+    versus +0.009% unconditional — CI -0.005 to +0.063%, permutation p=0.210. That agrees with the near-zero OI/return
+    correlations in the table above: positioning is not a timing signal.</li>
+    <li><b>One sharp leg, not an unusual day.</b> The research lane's clock-aligned 5-minute maximum (71.65 pts) is top-1% against pooled windows, but only
+    the 63rd percentile against the prior 19 session maxima. Overlapping windows inflate the pooled percentile.</li>
+    <li><b>No wall test.</b> Max pain was 25,100 into the close (spot 25,221) and the 25,500 call wall stayed 279 points overhead;
+    the tape was flow-driven, not pin-driven. At 15:39 max pain had drifted to 25,050.</li>
+  </ul>
+</div>
+  <p class="tr-note">The minute-level OI/return correlations are essentially zero and their intervals cross zero.
+  That is the honest result: OI is a map of where contracts sit, not a timing signal. The day-level sample is n=1;
+  treat every "tomorrow" implication as a hypothesis. The 30-strike chain truncates sums of ITM OI at the window
+  edge, so single-strike values are shown instead of a total.</p>
+</section>
+
+<section class="tr-section">
+  <h2>03 · Data quality</h2>
+  <div class="tr-cards">
+    <div class="tr-card"><h4>Tape</h4><p><b>385 minute prints</b> from 09:15:54 to
+    15:39:50, no missing minutes. One 09:15:54 backfill row was out of order and is sorted at read time.</p></div>
+    <div class="tr-card"><h4>Snapshots</h4><p><b>380 reports</b>, 5 minutes missing
+    (09:15, 14:06, 14:11, 14:54, 15:07). Median cadence 60s, worst gap
+    158s.</p></div>
+    <div class="tr-card"><h4>Chain</h4><p><b>3,262 ten-second prints</b>, median
+    10.1s, worst 40s. Each row carries
+    30 near-money strikes, not the full book.</p></div>
+    <div class="tr-card"><h4>Close window</h4><p><b>Spot went flat at 15:15</b> — 25 prints
+    through 15:39. It held 25,220.45 to 15:27, then reprinted 25,227.95 from 15:28. Treat the window as
+    auction/settlement, not continuous price discovery.</p></div>
+  </div>
+  <div class="tr-quality-grid" style="margin-top:12px"><div class="tr-qcard"><div class="top"><h4>Tape minutes</h4><span class="tr-chip tr-chip-ok">complete</span></div><div class="res">385/385</div><div class="nt">09:15:54–15:39:50; every minute covered, max gap 110s</div></div><div class="tr-qcard"><div class="top"><h4>Tape ordering</h4><span class="tr-chip tr-chip-warn">sorted at read</span></div><div class="res">1 row out of order</div><div class="nt">09:15:54 backfill was appended inside the 14:52 block</div></div><div class="tr-qcard"><div class="top"><h4>09:15 backfill</h4><span class="tr-chip tr-chip-warn">partial chain</span></div><div class="res">61.6M CE / 55.5M PE</div><div class="nt">09:16 full chain is 129.4M / 139.7M; used for open price only</div></div><div class="tr-qcard"><div class="top"><h4>Futures minutes</h4><span class="tr-chip tr-chip-ok">complete</span></div><div class="res">385</div><div class="nt">60s cadence; max gap 60s</div></div><div class="tr-qcard"><div class="top"><h4>Tape vs snapshot</h4><span class="tr-chip tr-chip-warn">source gap</span></div><div class="res">two clocks</div><div class="nt">tape open 25,362.75 vs snapshot bar 25,323.15; high 25,382.95 vs 25,390.80; low 25,148.65 vs 25,141.80; median gap 5.5 pts</div></div><div class="tr-qcard"><div class="top"><h4>OI endpoint clock</h4><span class="tr-chip tr-chip-warn">15:39 vs 15:14</span></div><div class="res">186.5M / 159.4M</div><div class="nt">research lane at 15:14: 195.9M CE / 167.0M PE; the last 25 minutes unwound ~9.5M calls and ~7.6M puts</div></div><div class="tr-qcard"><div class="top"><h4>Snapshot minutes</h4><span class="tr-chip tr-chip-warn">5 missing</span></div><div class="res">380</div><div class="nt">missing 09:15, 14:06, 14:11, 14:54, 15:07; max gap 158s</div></div><div class="tr-qcard"><div class="top"><h4>10s chain</h4><span class="tr-chip tr-chip-ok">dense</span></div><div class="res">3,262 snapshots</div><div class="nt">median 10.1s, max 40s</div></div><div class="tr-qcard"><div class="top"><h4>Chain depth</h4><span class="tr-chip tr-chip-warn">near-money only</span></div><div class="res">30 strikes</div><div class="nt">30 strikes per row (three rows carry 31); not the 158-strike full book</div></div><div class="tr-qcard"><div class="top"><h4>Close / CAS</h4><span class="tr-chip tr-chip-warn">frozen spot</span></div><div class="res">25 prints flat</div><div class="nt">flat 15:15–15:39: 25,220.45 (15:15–15:27), then 25,227.95 (15:28–15:39); OI/volume still printed</div></div><div class="tr-qcard"><div class="top"><h4>Causal claims</h4><span class="tr-chip tr-chip-neutral">by design</span></div><div class="res">none</div><div class="nt">OI, PCR and walls are positioning descriptions, not forecasts</div></div></div>
+  <p class="tr-note">No causal claims: the report describes co-movement between price, OI and volume. It does not
+  identify the buyer or seller behind a print, and it does not forecast the next session.</p>
+</section>
+
+<footer class="tr-foot">
+  <p><b>Sources.</b> experiments/data/nifty_tape/2026-11-18.jsonl · experiments/data/nifty_futures/2026-11-18.jsonl ·
+  experiments/data/nifty_snapshots/2026-11-18.jsonl · experiments/data/nifty_chain10s/2026-11-18.jsonl. External
+  <b>quant_tape.json</b> was present and is cross-checked in §02.</p>
+  <p><b>Method.</b> Tape sorted by timestamp. OI baseline is the first full chain at 09:16; the 09:15:54 row is
+  price-only. Returns are 1-minute simple percentage changes; realised range is the root sum of squared point
+  changes. ITM means strike above spot for puts. Max pain and walls are the recorder's own minute calculations.</p>
+  <p>Generated 2026-11-18T17:06:42+05:30 · Alphashri research artifact · not investment advice.</p>
+</footer>
+
+</div>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script id="tr-data" type="application/json">{"colors":{"amber":"#D9902A","green":"#2FA36B","red":"#E5606A","text":"#E8E8E8","muted":"#9B9B9B","bg":"#000000","panel":"#13161C","raised":"#1F242D","border":"#2C313B","blue":"#4A8FD8","yellow":"#C9912F","teal":"#337D88","cyan":"#337D92"},"spot":{"t":["09:15","09:16","09:17","09:18","09:19","09:20","09:21","09:22","09:23","09:24","09:25","09:26","09:27","09:28","09:29","09:30","09:31","09:32","09:33","09:34","09:35","09:36","09:37","09:38","09:39","09:40","09:41","09:42","09:43","09:44","09:45","09:46","09:47","09:48","09:49","09:50","09:51","09:52","09:53","09:54","09:55","09:56","09:57","09:58","09:59","10:00","10:01","10:02","10:03","10:04","10:05","10:06","10:07","10:08","10:09","10:10","10:11","10:12","10:13","10:14","10:15","10:16","10:17","10:18","10:19","10:20","10:21","10:22","10:23","10:24","10:25","10:26","10:27","10:28","10:29","10:30","10:31","10:32","10:33","10:34","10:35","10:36","10:37","10:38","10:39","10:40","10:41","10:42","10:43","10:44","10:45","10:46","10:47","10:48","10:49","10:50","10:51","10:52","10:53","10:54","10:55","10:56","10:57","10:58","10:59","11:00","11:01","11:02","11:03","11:04","11:05","11:06","11:07","11:08","11:09","11:10","11:11","11:12","11:13","11:14","11:15","11:16","11:17","11:18","11:19","11:20","11:21","11:22","11:23","11:24","11:25","11:26","11:27","11:28","11:29","11:30","11:31","11:32","11:33","11:34","11:35","11:36","11:37","11:38","11:39","11:40","11:41","11:42","11:43","11:44","11:45","11:46","11:47","11:48","11:49","11:50","11:51","11:52","11:53","11:54","11:55","11:56","11:57","11:58","11:59","12:00","12:01","12:02","12:03","12:04","12:05","12:06","12:07","12:08","12:09","12:10","12:11","12:12","12:13","12:14","12:15","12:16","12:17","12:18","12:19","12:20","12:21","12:22","12:23","12:24","12:25","12:26","12:27","12:28","12:29","12:30","12:31","12:32","12:33","12:34","12:35","12:36","12:37","12:38","12:39","12:40","12:41","12:42","12:43","12:44","12:45","12:46","12:47","12:48","12:49","12:50","12:51","12:52","12:53","12:54","12:55","12:56","12:57","12:58","12:59","13:00","13:01","13:02","13:03","13:04","13:05","13:06","13:07","13:08","13:09","13:10","13:11","13:12","13:13","13:14","13:15","13:16","13:17","13:18","13:19","13:20","13:21","13:22","13:23","13:24","13:25","13:26","13:27","13:28","13:29","13:30","13:31","13:32","13:33","13:34","13:35","13:36","13:37","13:38","13:39","13:40","13:41","13:42","13:43","13:44","13:45","13:46","13:47","13:48","13:49","13:50","13:51","13:52","13:53","13:54","13:55","13:56","13:57","13:58","13:59","14:00","14:01","14:02","14:03","14:04","14:05","14:06","14:07","14:08","14:09","14:10","14:11","14:12","14:13","14:14","14:15","14:16","14:17","14:18","14:19","14:20","14:21","14:22","14:23","14:24","14:25","14:26","14:27","14:28","14:29","14:30","14:31","14:32","14:33","14:34","14:35","14:36","14:37","14:38","14:39","14:40","14:41","14:42","14:43","14:44","14:45","14:46","14:47","14:48","14:49","14:50","14:51","14:52","14:53","14:54","14:55","14:56","14:57","14:58","14:59","15:00","15:01","15:02","15:03","15:04","15:05","15:06","15:07","15:08","15:09","15:10","15:11","15:12","15:13","15:14","15:15","15:16","15:17","15:18","15:19","15:20","15:21","15:22","15:23","15:24","15:25","15:26","15:27","15:28","15:29","15:30","15:31","15:32","15:33","15:34","15:35","15:36","15:37","15:38","15:39"],"spot":[25362.75,25366.35,25382.95,25352.5,25336.4,25359.0,25343.6,25353.55,25363.2,25349.65,25364.1,25337.85,25317.35,25300.05,25303.05,25297.05,25313.5,25330.35,25326.55,25308.6,25296.0,25304.15,25282.6,25299.8,25295.2,25264.0,25271.55,25248.65,25247.85,25235.35,25228.5,25217.45,25231.1,25250.15,25240.8,25247.55,25234.8,25256.8,25279.2,25295.45,25275.9,25291.95,25271.1,25304.85,25308.0,25290.6,25296.35,25308.5,25306.9,25314.65,25299.95,25284.65,25287.3,25298.6,25288.3,25303.5,25306.1,25295.6,25311.4,25290.5,25282.75,25279.45,25282.45,25279.85,25268.35,25268.9,25261.5,25260.7,25251.1,25258.95,25245.1,25263.6,25258.7,25274.75,25266.1,25261.0,25257.0,25252.5,25242.4,25259.0,25247.8,25245.25,25238.55,25239.3,25250.25,25246.55,25250.85,25233.0,25231.65,25225.85,25220.05,25229.25,25242.25,25247.95,25234.8,25237.4,25233.5,25235.4,25237.45,25240.3,25249.35,25237.3,25248.05,25236.15,25222.4,25227.8,25235.65,25228.6,25230.35,25229.55,25220.55,25222.15,25217.65,25221.15,25237.7,25244.7,25238.6,25238.1,25249.9,25249.6,25239.5,25243.95,25253.45,25256.0,25260.2,25266.45,25285.0,25284.95,25269.75,25262.4,25266.45,25257.35,25266.7,25274.9,25278.3,25279.35,25266.05,25262.6,25252.75,25265.5,25272.1,25263.35,25263.85,25261.0,25257.25,25259.05,25250.9,25256.7,25259.85,25264.15,25257.3,25235.55,25236.65,25251.05,25259.25,25261.5,25255.6,25258.0,25253.65,25248.65,25233.35,25227.05,25246.35,25249.5,25247.85,25250.0,25251.55,25242.2,25233.05,25226.3,25231.45,25234.85,25229.25,25244.5,25241.95,25245.25,25246.95,25240.8,25240.65,25237.45,25246.95,25256.15,25265.95,25262.85,25255.9,25241.9,25238.6,25232.65,25223.85,25226.3,25235.3,25241.05,25232.85,25229.15,25221.2,25201.1,25208.0,25201.35,25202.15,25207.9,25198.6,25190.5,25196.35,25203.9,25196.05,25195.25,25193.75,25196.25,25186.7,25179.65,25183.0,25175.65,25174.0,25178.3,25179.8,25173.05,25177.3,25173.1,25180.5,25183.55,25197.0,25192.4,25190.2,25200.6,25196.8,25187.75,25185.85,25188.85,25172.35,25177.0,25180.15,25178.75,25151.85,25153.4,25156.3,25162.15,25168.65,25161.5,25152.25,25157.85,25171.95,25174.7,25177.75,25184.0,25194.55,25185.05,25184.1,25179.45,25179.15,25183.7,25177.05,25183.3,25169.85,25168.1,25174.65,25173.7,25179.8,25173.95,25171.65,25165.65,25158.15,25156.2,25157.75,25151.65,25148.65,25150.85,25149.05,25154.65,25152.4,25164.6,25169.55,25166.65,25159.15,25162.65,25169.1,25178.0,25190.3,25202.6,25206.35,25221.45,25233.15,25222.95,25225.2,25240.25,25234.55,25241.6,25231.3,25222.9,25225.55,25225.3,25222.0,25228.05,25227.0,25220.3,25211.75,25224.05,25220.8,25228.05,25235.35,25246.2,25246.85,25237.25,25227.75,25235.55,25258.05,25259.1,25256.65,25264.7,25263.0,25259.7,25253.45,25246.4,25245.7,25257.8,25249.5,25242.4,25239.05,25241.1,25239.6,25248.85,25251.9,25244.1,25238.6,25234.45,25226.25,25234.05,25237.45,25235.65,25238.7,25233.45,25238.35,25237.5,25238.1,25236.6,25227.4,25230.75,25231.95,25232.45,25236.85,25235.25,25233.9,25222.35,25220.85,25215.6,25219.4,25215.9,25216.25,25212.25,25213.5,25201.3,25200.4,25202.75,25205.0,25208.55,25203.9,25221.35,25217.6,25211.8,25216.1,25216.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95],"fut":[25345.0,25370.0,25348.5,25325.6,25350.0,25349.9,25344.7,25363.3,25366.0,25375.0,25340.0,25319.9,25305.0,25294.9,25298.2,25319.6,25329.0,25331.0,25318.3,25300.0,25310.5,25290.0,25302.9,25296.0,25272.8,25279.9,25257.2,25251.6,25245.0,25242.8,25230.0,25235.0,25245.0,25238.0,25242.5,25237.1,25237.0,25267.8,25285.0,25271.3,25290.9,25275.2,25305.0,25311.3,25294.9,25295.0,25310.0,25303.6,25315.0,25301.0,25280.0,25287.1,25289.0,25283.0,25294.2,25294.6,25295.0,25301.8,25295.3,25280.0,25270.9,25269.6,25270.0,25273.3,25259.4,25268.2,25260.2,25251.0,25247.2,25245.0,25265.9,25256.2,25277.0,25260.1,25250.3,25260.0,25242.0,25250.0,25268.0,25251.7,25251.6,25241.0,25243.0,25255.0,25258.4,25254.0,25250.0,25243.5,25230.0,25223.0,25234.0,25243.0,25251.0,25249.4,25245.0,25245.9,25242.3,25244.8,25245.0,25250.0,25245.0,25255.0,25246.4,25230.0,25231.0,25240.0,25235.0,25240.0,25236.0,25230.1,25230.0,25226.0,25233.3,25235.1,25256.0,25250.0,25245.0,25260.3,25261.6,25250.1,25245.6,25255.0,25265.0,25272.7,25278.0,25290.0,25297.0,25290.5,25280.0,25273.6,25260.1,25276.0,25280.1,25290.8,25290.0,25280.0,25278.9,25269.6,25274.0,25277.2,25275.0,25267.0,25270.0,25272.9,25265.5,25262.0,25275.9,25275.0,25280.0,25265.2,25250.0,25243.6,25252.9,25270.0,25269.4,25264.4,25263.9,25259.7,25251.9,25245.0,25240.0,25253.1,25254.1,25265.0,25257.0,25264.7,25260.7,25244.0,25242.2,25234.9,25245.0,25235.0,25244.3,25251.7,25252.0,25249.5,25247.0,25252.0,25242.0,25255.0,25265.2,25275.0,25282.6,25273.4,25260.0,25253.0,25242.5,25239.5,25237.1,25241.5,25255.0,25242.0,25244.6,25238.8,25231.0,25232.8,25220.0,25209.9,25210.0,25215.0,25201.0,25208.0,25218.0,25206.8,25202.3,25205.0,25210.0,25209.0,25185.1,25199.9,25196.2,25190.0,25194.2,25201.0,25185.1,25197.9,25189.3,25191.0,25205.0,25203.1,25208.9,25210.0,25215.7,25220.0,25208.0,25205.5,25207.7,25190.0,25195.8,25198.0,25197.1,25175.0,25161.4,25165.0,25175.1,25190.0,25173.6,25170.0,25174.5,25178.0,25184.0,25192.0,25194.0,25207.0,25210.7,25213.3,25199.0,25204.0,25206.0,25200.1,25211.5,25195.1,25186.0,25200.0,25197.7,25200.0,25203.2,25199.1,25189.9,25181.0,25171.6,25178.8,25164.9,25161.6,25174.0,25155.2,25168.8,25167.3,25172.1,25193.0,25177.4,25172.0,25175.4,25177.9,25185.0,25195.0,25213.0,25220.0,25238.0,25242.0,25236.0,25247.8,25254.8,25250.0,25265.0,25252.0,25245.0,25247.8,25250.0,25237.4,25250.0,25253.9,25240.0,25237.0,25245.0,25240.5,25248.0,25254.0,25258.2,25268.0,25260.0,25251.0,25255.0,25274.0,25287.1,25281.7,25289.0,25290.0,25288.0,25278.7,25266.5,25268.0,25279.0,25268.0,25275.0,25255.0,25260.0,25252.1,25266.1,25275.0,25275.0,25259.4,25250.2,25245.0,25246.0,25250.9,25253.0,25249.5,25246.0,25253.7,25249.5,25259.3,25253.9,25241.0,25245.8,25251.4,25244.0,25254.7,25259.0,25257.4,25255.0,25250.9,25249.9,25242.0,25254.4,25248.0,25240.0,25240.9,25240.6,25230.0,25228.0,25232.5,25240.0,25234.0,25240.8,25248.7,25243.8,25250.6,25245.5,25240.0,25240.0,25242.6,25241.0,25241.8,25248.0,25245.8,25249.8,25245.8,25247.0,25249.0,25249.8,25244.0,25240.6,25248.9,25240.0,25239.9,25237.9,25235.6,25236.7,25231.1,25233.0,25228.8,25226.0,25235.0,25234.3],"basis":[null,3.65,-34.45,-26.9,13.6,-9.1,1.1,9.75,2.8,25.35,-24.1,-17.95,-12.35,-5.15,-4.85,22.55,15.5,0.65,-8.25,-8.6,14.5,-14.15,20.3,-3.8,-22.4,15.9,-14.35,2.95,-2.85,7.45,1.5,17.55,13.9,-12.15,1.7,-10.45,2.2,11.0,5.8,-24.15,15.0,-16.75,33.9,6.45,-13.1,4.4,13.65,-4.9,8.1,-13.65,-19.95,2.45,1.7,-15.6,5.9,-8.9,-11.1,6.2,-16.1,-10.5,-11.85,-9.85,-12.45,-6.55,-8.95,-0.7,-1.3,-9.7,-3.9,-13.95,20.8,-7.4,18.3,-14.65,-15.8,-1.0,-15.0,-2.5,25.6,-7.3,3.8,-4.25,4.45,15.7,8.15,7.45,-0.85,10.5,-1.65,-2.85,13.95,13.75,8.75,1.45,10.2,8.5,8.8,9.4,7.55,9.7,-4.35,17.7,-1.65,-6.15,8.6,12.2,-0.65,11.4,5.65,0.55,9.45,3.85,15.65,13.95,18.3,5.3,6.4,22.2,11.7,0.5,6.1,11.05,11.55,16.7,17.8,23.55,12.0,5.55,10.25,11.2,-6.35,18.65,13.4,15.9,11.7,0.65,12.85,7.0,21.25,11.7,2.9,3.65,6.15,11.9,8.25,2.95,25.0,18.3,20.15,1.05,-7.3,8.05,16.25,18.95,10.15,2.9,8.3,1.7,-1.75,-3.65,6.65,26.05,7.75,15.5,9.15,14.7,9.15,1.8,9.15,8.6,13.55,0.15,15.05,7.2,10.05,4.25,0.05,11.2,1.35,17.55,18.25,18.85,16.65,10.55,4.1,11.1,3.9,6.85,13.25,15.2,19.7,0.95,11.75,9.65,9.8,31.7,12.0,8.55,7.85,7.1,2.4,17.5,21.65,2.9,6.25,9.75,16.25,12.75,-1.6,20.25,13.2,14.35,20.2,22.7,5.3,24.85,12.0,17.9,24.5,19.55,11.9,17.6,25.5,19.4,11.2,17.75,21.85,1.15,23.45,21.0,16.95,-3.75,9.55,11.6,18.8,27.85,4.95,8.5,22.25,20.15,12.05,17.3,16.25,23.0,16.15,28.25,14.9,24.55,26.85,16.4,34.45,11.8,16.15,31.9,23.05,26.3,23.4,25.15,18.25,15.35,13.45,22.6,7.15,9.95,25.35,4.35,19.75,12.65,19.7,28.4,7.85,5.35,16.25,15.25,15.9,17.0,22.7,17.4,31.65,20.55,2.85,24.85,29.6,9.75,30.45,10.4,13.7,24.9,24.45,12.1,28.0,25.85,13.0,16.7,33.25,16.45,27.2,25.95,22.85,21.8,13.15,13.75,27.25,38.45,29.05,22.6,32.35,25.3,25.0,19.0,13.05,21.6,33.3,10.2,25.5,12.6,20.95,11.0,26.5,26.15,23.1,15.3,11.6,10.55,19.75,16.85,15.55,13.85,7.3,20.25,11.15,21.8,15.8,4.4,18.4,20.65,12.05,22.25,22.15,22.15,21.1,28.55,29.05,26.4,35.0,32.1,23.75,28.65,27.1,28.7,27.6,29.75,35.0,25.45,36.9,27.35,26.2,38.8,29.4,23.55,19.55,22.15,20.55,21.35,27.55,25.35,29.35,25.35,26.55,28.55,29.35,23.55,20.15,20.95,12.05,11.95,9.95,7.65,8.75,3.15,5.05,0.85,-1.95,7.05,6.35],"high_t":"09:17","high":25382.95,"low_t":"13:39","low":25148.65},"levels":{"pp":25385.35,"r1":25503.4,"r2":25619.4,"s1":25269.35,"s2":25151.3,"s3":25035.3,"prior":25387.4,"open":25362.75},"oi":{"t":["09:16","09:17","09:18","09:19","09:20","09:21","09:22","09:23","09:24","09:25","09:26","09:27","09:28","09:29","09:30","09:31","09:32","09:33","09:34","09:35","09:36","09:37","09:38","09:39","09:40","09:41","09:42","09:43","09:44","09:45","09:46","09:47","09:48","09:49","09:50","09:51","09:52","09:53","09:54","09:55","09:56","09:57","09:58","09:59","10:00","10:01","10:02","10:03","10:04","10:05","10:06","10:07","10:08","10:09","10:10","10:11","10:12","10:13","10:14","10:15","10:16","10:17","10:18","10:19","10:20","10:21","10:22","10:23","10:24","10:25","10:26","10:27","10:28","10:29","10:30","10:31","10:32","10:33","10:34","10:35","10:36","10:37","10:38","10:39","10:40","10:41","10:42","10:43","10:44","10:45","10:46","10:47","10:48","10:49","10:50","10:51","10:52","10:53","10:54","10:55","10:56","10:57","10:58","10:59","11:00","11:01","11:02","11:03","11:04","11:05","11:06","11:07","11:08","11:09","11:10","11:11","11:12","11:13","11:14","11:15","11:16","11:17","11:18","11:19","11:20","11:21","11:22","11:23","11:24","11:25","11:26","11:27","11:28","11:29","11:30","11:31","11:32","11:33","11:34","11:35","11:36","11:37","11:38","11:39","11:40","11:41","11:42","11:43","11:44","11:45","11:46","11:47","11:48","11:49","11:50","11:51","11:52","11:53","11:54","11:55","11:56","11:57","11:58","11:59","12:00","12:01","12:02","12:03","12:04","12:05","12:06","12:07","12:08","12:09","12:10","12:11","12:12","12:13","12:14","12:15","12:16","12:17","12:18","12:19","12:20","12:21","12:22","12:23","12:24","12:25","12:26","12:27","12:28","12:29","12:30","12:31","12:32","12:33","12:34","12:35","12:36","12:37","12:38","12:39","12:40","12:41","12:42","12:43","12:44","12:45","12:46","12:47","12:48","12:49","12:50","12:51","12:52","12:53","12:54","12:55","12:56","12:57","12:58","12:59","13:00","13:01","13:02","13:03","13:04","13:05","13:06","13:07","13:08","13:09","13:10","13:11","13:12","13:13","13:14","13:15","13:16","13:17","13:18","13:19","13:20","13:21","13:22","13:23","13:24","13:25","13:26","13:27","13:28","13:29","13:30","13:31","13:32","13:33","13:34","13:35","13:36","13:37","13:38","13:39","13:40","13:41","13:42","13:43","13:44","13:45","13:46","13:47","13:48","13:49","13:50","13:51","13:52","13:53","13:54","13:55","13:56","13:57","13:58","13:59","14:00","14:01","14:02","14:03","14:04","14:05","14:06","14:07","14:08","14:09","14:10","14:11","14:12","14:13","14:14","14:15","14:16","14:17","14:18","14:19","14:20","14:21","14:22","14:23","14:24","14:25","14:26","14:27","14:28","14:29","14:30","14:31","14:32","14:33","14:34","14:35","14:36","14:37","14:38","14:39","14:40","14:41","14:42","14:43","14:44","14:45","14:46","14:47","14:48","14:49","14:50","14:51","14:52","14:53","14:54","14:55","14:56","14:57","14:58","14:59","15:00","15:01","15:02","15:03","15:04","15:05","15:06","15:07","15:08","15:09","15:10","15:11","15:12","15:13","15:14","15:15","15:16","15:17","15:18","15:19","15:20","15:21","15:22","15:23","15:24","15:25","15:26","15:27","15:28","15:29","15:30","15:31","15:32","15:33","15:34","15:35","15:36","15:37","15:38","15:39"],"ce":[129.38471,138.7139,141.11513,143.740415,146.14886,148.063825,149.591065,150.885995,152.128925,153.3831,153.4884,154.985545,156.10608,157.606215,159.057665,160.7164,162.065215,162.92263,163.20057,164.05636,164.556145,165.979905,166.46409,167.096215,168.168715,168.96542,170.650805,171.777775,172.71488,174.55295,175.859125,177.556015,178.69592,180.430445,181.367355,182.54951,183.13477,183.11644,183.39282,182.655265,182.16783,182.557505,182.5421,182.051935,181.373855,181.67331,181.97478,182.578175,182.54626,182.21502,181.993175,181.36768,181.44711,182.140725,182.48659,182.801255,182.976625,183.390545,183.57755,183.585415,183.35915,183.050595,183.423435,183.746095,183.503515,183.49591,184.834455,185.09803,185.28393,185.701945,186.19224,186.389125,186.67428,186.805775,187.20312,187.521815,188.055075,188.42031,188.990295,189.01103,189.41169,189.90426,190.318765,190.1809,190.39865,190.730865,191.03604,191.256715,191.596015,192.064925,192.65441,193.140415,193.312925,193.369345,193.536005,193.935105,194.09754,194.34948,194.852125,195.098995,195.548795,195.73138,196.05196,196.367405,196.90528,196.978145,197.408575,197.405455,197.579655,197.76614,197.97206,198.4398,198.696355,198.806205,198.49622,198.636815,198.786185,199.06198,199.083495,199.463745,199.488445,199.802395,200.02632,200.02606,199.81416,199.22955,199.2341,197.644655,197.398565,197.16476,197.171585,197.1775,197.497235,198.00456,198.02588,197.87443,198.04759,197.611245,197.615925,197.48196,198.04408,198.048305,198.47867,198.395795,198.431285,198.645265,198.65469,198.65001,198.72099,198.678805,198.678935,197.95984,197.879435,197.89419,198.451565,198.572205,198.597945,198.71904,198.717155,198.5698,198.578965,199.02389,199.10943,199.27427,199.43456,199.50411,199.76593,199.79804,199.80129,199.80155,200.621135,200.6316,201.19762,201.473155,201.648265,201.619795,201.641505,201.83657,201.823895,201.857825,201.86218,202.104435,201.631885,201.622655,201.141655,200.943535,200.921045,201.608615,202.078175,202.46889,202.472595,202.417865,202.42716,202.6713,203.102965,203.421855,204.044815,204.0363,205.139805,205.646545,205.77245,205.76582,206.337885,206.326185,207.412985,207.61013,207.98817,208.039325,208.40235,208.03445,208.129935,208.871,209.293045,210.343185,210.47988,210.80904,210.96166,211.36011,211.46398,212.02545,212.076215,212.711265,213.146635,212.8165,212.83197,212.55754,212.22136,212.633005,212.81481,213.080855,213.493345,213.76069,213.443685,213.62965,213.95348,214.52652,214.63338,214.921135,215.042035,215.407985,215.697885,215.90062,216.29387,216.41516,216.20144,216.25045,216.371675,216.29673,216.472815,216.773245,216.943805,216.911305,216.63122,216.946925,217.014005,217.14667,217.083945,217.19659,217.28343,217.056515,216.9804,217.038445,217.55305,217.781915,217.9671,218.31537,218.644335,218.87138,219.038235,218.933,218.92468,218.798645,218.730785,219.000535,219.17662,219.23954,219.380265,218.92962,218.505105,216.9726,215.073625,213.7265,213.27865,211.89181,211.182205,210.79656,209.97808,209.400555,209.337505,209.001,208.874185,208.81276,208.99853,208.859235,208.21827,208.355615,208.141635,208.112645,208.20111,208.062855,207.602655,207.225395,206.708385,206.68713,206.68661,204.195745,204.262955,203.48731,203.17843,202.410325,202.440095,202.04704,202.074015,202.24594,202.46577,201.923995,202.085325,202.22163,202.11867,202.168135,202.04184,201.838325,201.48492,201.98633,201.50364,201.47231,201.72321,201.684925,201.600165,201.75454,201.65665,201.76325,201.749275,201.645795,201.03187,201.1217,201.041815,200.58519,200.316675,199.73967,199.671095,199.132765,199.117295,199.146545,199.107285,199.107285,199.189055,198.88427,198.8064,198.73243,198.2461,198.325465,198.070925,197.925,197.42112,197.212925,196.589185,196.324245,195.937885,195.42523,195.57681,195.463125,195.65195,195.686465,195.432965,195.000845,194.42904,193.608805,193.27282,192.8641,192.282025,191.76989,191.12847,190.75524,190.46066,189.87644,189.50971,189.03612,188.68928,188.0567,187.51811,187.21339,186.93909,186.4629],"pe":[139.67668,145.05387,146.04187,148.66891,150.64712,152.459905,153.976745,155.349285,155.857325,157.83469,157.8421,158.33116,158.387125,157.741935,157.105455,158.235285,158.92916,159.62492,161.298215,162.77599,163.345325,163.514325,164.12708,164.215675,165.11157,164.75732,164.516885,163.73968,161.4392,162.097975,162.477315,161.440825,161.032365,161.039255,162.036875,162.46516,162.71424,162.87349,162.45229,162.71229,163.41364,163.554495,164.550815,164.20495,164.39111,165.06386,165.77535,165.83658,166.23243,165.955205,166.599355,167.646245,168.11288,168.01928,168.343045,168.449515,168.46674,168.62378,168.7933,168.88196,169.338455,170.25216,170.620385,170.758965,170.44846,170.76111,170.96339,171.17165,170.636505,170.159405,170.157715,169.935935,170.159015,169.351325,169.689975,170.234155,170.478035,170.837875,170.60966,170.4209,170.59549,170.519245,170.31755,170.09824,170.12086,170.353365,170.49903,170.514435,170.416415,170.26503,169.764075,169.64636,169.57811,169.76063,169.948025,170.094665,170.13477,170.0959,169.999765,169.805155,169.45968,169.711685,169.81536,169.25766,169.13897,169.07748,169.16497,169.61347,169.811655,169.801905,169.82511,169.779805,169.824265,169.76115,169.320645,169.49543,169.933985,170.19886,169.559975,169.75179,169.78377,169.88062,169.7748,169.76882,169.35698,169.12077,169.094835,169.15223,169.389545,169.50271,170.02401,170.026935,170.503255,170.25164,170.269385,170.394445,170.4781,170.872845,170.873235,171.10613,171.346175,171.383875,171.738515,171.943785,171.959125,172.138265,172.239145,172.240185,172.114475,172.047265,172.04694,172.22868,172.168035,171.85532,171.361255,171.446665,171.587455,171.635165,171.63198,171.68476,171.68827,170.60745,170.62695,170.584765,170.87486,171.303275,171.08949,171.089035,171.17646,170.825525,170.40738,170.38996,170.20653,170.19288,170.385995,170.37085,170.32769,170.51034,170.564225,170.449695,170.443195,169.98241,169.438815,169.454545,169.98813,170.24345,170.682005,170.5665,170.47472,170.29649,170.282515,170.55077,170.551225,170.806545,170.859325,170.467245,170.20276,170.210365,169.78546,169.762905,169.94705,169.89128,169.26533,169.354445,169.101075,169.10673,169.28938,169.38207,169.204815,168.421175,168.310285,168.340705,168.055485,167.184745,167.247405,167.275875,167.23915,167.273405,167.171485,166.381475,166.38999,166.340005,166.49529,166.09814,165.9151,165.95826,166.355085,166.109385,166.129275,166.383685,166.454795,166.567895,164.439405,163.955675,164.033545,164.36602,164.91735,165.534915,165.743565,165.880455,165.98036,165.78315,165.7201,165.9164,165.522175,165.981855,166.17198,166.787205,167.08601,167.209055,167.37214,167.60263,167.90644,168.18763,168.30125,168.51315,168.542855,168.72622,168.75118,168.57438,168.137775,168.1446,167.411595,167.13879,166.856495,166.862605,166.65428,166.473645,166.54391,166.08787,166.22879,166.44277,166.777455,166.77219,166.57992,166.634585,167.260405,167.13125,167.21575,167.279515,167.480105,168.198095,168.34467,167.991915,168.34896,168.45101,169.029185,169.53261,169.72436,170.01296,170.373255,170.33614,170.501825,170.499485,170.84561,170.768325,170.81168,170.750515,169.81614,169.43225,169.895375,170.1206,170.308645,170.23032,170.219205,170.054105,170.75617,171.122705,171.31244,171.272205,171.325375,171.766595,171.96933,171.709915,171.754505,171.494895,171.61599,171.498535,171.546635,171.243085,171.36873,171.6988,171.649465,171.665195,171.315105,171.16853,171.369445,171.354625,171.25836,171.03619,170.58041,170.488045,169.97266,169.85878,169.68133,169.58344,169.61607,169.395005,169.176735,168.90328,169.09282,169.142285,169.264615,169.32214,169.248885,169.24622,169.259545,169.10894,169.10062,168.922325,168.62261,168.47441,168.33427,168.025715,167.896885,166.98461,166.99553,167.05429,166.97382,166.65948,166.68067,166.402535,166.16652,166.496265,166.320115,166.18914,165.95332,165.469915,165.181705,165.0194,164.64812,164.00956,163.55339,163.397195,162.922695,162.510465,162.14679,161.516225,161.2286,160.71289,160.37827,159.981315,159.95252,159.42108],"pcr":[1.08,1.05,1.03,1.03,1.03,1.03,1.03,1.03,1.02,1.03,1.03,1.02,1.01,1.0,0.99,0.98,0.98,0.98,0.99,0.99,0.99,0.99,0.99,0.98,0.98,0.98,0.96,0.95,0.93,0.93,0.92,0.91,0.9,0.89,0.89,0.89,0.89,0.89,0.89,0.89,0.9,0.9,0.9,0.9,0.91,0.91,0.91,0.91,0.91,0.91,0.92,0.92,0.93,0.92,0.92,0.92,0.92,0.92,0.92,0.92,0.92,0.93,0.93,0.93,0.93,0.93,0.92,0.92,0.92,0.92,0.91,0.91,0.91,0.91,0.91,0.91,0.91,0.91,0.9,0.9,0.9,0.9,0.89,0.89,0.89,0.89,0.89,0.89,0.89,0.89,0.88,0.88,0.88,0.88,0.88,0.88,0.88,0.88,0.87,0.87,0.87,0.87,0.87,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.85,0.85,0.85,0.85,0.85,0.86,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.87,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.85,0.85,0.85,0.85,0.84,0.84,0.85,0.84,0.84,0.85,0.84,0.84,0.84,0.84,0.84,0.85,0.85,0.85,0.85,0.84,0.84,0.84,0.84,0.84,0.84,0.84,0.84,0.83,0.83,0.83,0.83,0.83,0.83,0.82,0.82,0.82,0.81,0.81,0.81,0.81,0.81,0.81,0.81,0.8,0.79,0.79,0.79,0.79,0.79,0.79,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.77,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.78,0.77,0.77,0.77,0.77,0.77,0.76,0.76,0.76,0.76,0.76,0.76,0.76,0.76,0.76,0.76,0.76,0.76,0.76,0.77,0.77,0.78,0.79,0.79,0.79,0.8,0.8,0.8,0.81,0.81,0.81,0.82,0.82,0.82,0.82,0.82,0.82,0.82,0.82,0.82,0.81,0.82,0.82,0.82,0.82,0.82,0.83,0.84,0.84,0.84,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.84,0.84,0.84,0.84,0.84,0.84,0.84,0.84,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.85,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.86,0.85,0.85,0.85,0.86,0.85,0.86,0.85]},"volume":{"labels":["09:15\u201309:30","09:30\u201310:00","10:00\u201310:30","10:30\u201311:00","11:00\u201311:30","11:30\u201312:00","12:00\u201312:30","12:30\u201313:00","13:00\u201313:30","13:30\u201314:00","14:00\u201314:30","14:30\u201315:00","15:00\u201315:30","15:30\u201315:39"],"ce":[179.286835,249.964195,143.565565,100.242545,117.81146,82.49111,79.009515,124.45186,117.91663,148.07949,163.02221,107.27067,119.583945,32.300515],"pe":[179.736765,284.34562,152.599265,117.26559,107.146585,87.4172,95.108975,173.535765,143.58422,141.950445,116.729015,105.714765,99.928725,31.987735]},"walls":{"t":["09:15","09:16","09:17","09:18","09:19","09:20","09:21","09:22","09:23","09:24","09:25","09:26","09:27","09:28","09:29","09:30","09:31","09:32","09:33","09:34","09:35","09:36","09:37","09:38","09:39","09:40","09:41","09:42","09:43","09:44","09:45","09:46","09:47","09:48","09:49","09:50","09:51","09:52","09:53","09:54","09:55","09:56","09:57","09:58","09:59","10:00","10:01","10:02","10:03","10:04","10:05","10:06","10:07","10:08","10:09","10:10","10:11","10:12","10:13","10:14","10:15","10:16","10:17","10:18","10:19","10:20","10:21","10:22","10:23","10:24","10:25","10:26","10:27","10:28","10:29","10:30","10:31","10:32","10:33","10:34","10:35","10:36","10:37","10:38","10:39","10:40","10:41","10:42","10:43","10:44","10:45","10:46","10:47","10:48","10:49","10:50","10:51","10:52","10:53","10:54","10:55","10:56","10:57","10:58","10:59","11:00","11:01","11:02","11:03","11:04","11:05","11:06","11:07","11:08","11:09","11:10","11:11","11:12","11:13","11:14","11:15","11:16","11:17","11:18","11:19","11:20","11:21","11:22","11:23","11:24","11:25","11:26","11:27","11:28","11:29","11:30","11:31","11:32","11:33","11:34","11:35","11:36","11:37","11:38","11:39","11:40","11:41","11:42","11:43","11:44","11:45","11:46","11:47","11:48","11:49","11:50","11:51","11:52","11:53","11:54","11:55","11:56","11:57","11:58","11:59","12:00","12:01","12:02","12:03","12:04","12:05","12:06","12:07","12:08","12:09","12:10","12:11","12:12","12:13","12:14","12:15","12:16","12:17","12:18","12:19","12:20","12:21","12:22","12:23","12:24","12:25","12:26","12:27","12:28","12:29","12:30","12:31","12:32","12:33","12:34","12:35","12:36","12:37","12:38","12:39","12:40","12:41","12:42","12:43","12:44","12:45","12:46","12:47","12:48","12:49","12:50","12:51","12:52","12:53","12:54","12:55","12:56","12:57","12:58","12:59","13:00","13:01","13:02","13:03","13:04","13:05","13:06","13:07","13:08","13:09","13:10","13:11","13:12","13:13","13:14","13:15","13:16","13:17","13:18","13:19","13:20","13:21","13:22","13:23","13:24","13:25","13:26","13:27","13:28","13:29","13:30","13:31","13:32","13:33","13:34","13:35","13:36","13:37","13:38","13:39","13:40","13:41","13:42","13:43","13:44","13:45","13:46","13:47","13:48","13:49","13:50","13:51","13:52","13:53","13:54","13:55","13:56","13:57","13:58","13:59","14:00","14:01","14:02","14:03","14:04","14:05","14:06","14:07","14:08","14:09","14:10","14:11","14:12","14:13","14:14","14:15","14:16","14:17","14:18","14:19","14:20","14:21","14:22","14:23","14:24","14:25","14:26","14:27","14:28","14:29","14:30","14:31","14:32","14:33","14:34","14:35","14:36","14:37","14:38","14:39","14:40","14:41","14:42","14:43","14:44","14:45","14:46","14:47","14:48","14:49","14:50","14:51","14:52","14:53","14:54","14:55","14:56","14:57","14:58","14:59","15:00","15:01","15:02","15:03","15:04","15:05","15:06","15:07","15:08","15:09","15:10","15:11","15:12","15:13","15:14","15:15","15:16","15:17","15:18","15:19","15:20","15:21","15:22","15:23","15:24","15:25","15:26","15:27","15:28","15:29","15:30","15:31","15:32","15:33","15:34","15:35","15:36","15:37","15:38","15:39"],"spot":[25362.75,25366.35,25382.95,25352.5,25336.4,25359.0,25343.6,25353.55,25363.2,25349.65,25364.1,25337.85,25317.35,25300.05,25303.05,25297.05,25313.5,25330.35,25326.55,25308.6,25296.0,25304.15,25282.6,25299.8,25295.2,25264.0,25271.55,25248.65,25247.85,25235.35,25228.5,25217.45,25231.1,25250.15,25240.8,25247.55,25234.8,25256.8,25279.2,25295.45,25275.9,25291.95,25271.1,25304.85,25308.0,25290.6,25296.35,25308.5,25306.9,25314.65,25299.95,25284.65,25287.3,25298.6,25288.3,25303.5,25306.1,25295.6,25311.4,25290.5,25282.75,25279.45,25282.45,25279.85,25268.35,25268.9,25261.5,25260.7,25251.1,25258.95,25245.1,25263.6,25258.7,25274.75,25266.1,25261.0,25257.0,25252.5,25242.4,25259.0,25247.8,25245.25,25238.55,25239.3,25250.25,25246.55,25250.85,25233.0,25231.65,25225.85,25220.05,25229.25,25242.25,25247.95,25234.8,25237.4,25233.5,25235.4,25237.45,25240.3,25249.35,25237.3,25248.05,25236.15,25222.4,25227.8,25235.65,25228.6,25230.35,25229.55,25220.55,25222.15,25217.65,25221.15,25237.7,25244.7,25238.6,25238.1,25249.9,25249.6,25239.5,25243.95,25253.45,25256.0,25260.2,25266.45,25285.0,25284.95,25269.75,25262.4,25266.45,25257.35,25266.7,25274.9,25278.3,25279.35,25266.05,25262.6,25252.75,25265.5,25272.1,25263.35,25263.85,25261.0,25257.25,25259.05,25250.9,25256.7,25259.85,25264.15,25257.3,25235.55,25236.65,25251.05,25259.25,25261.5,25255.6,25258.0,25253.65,25248.65,25233.35,25227.05,25246.35,25249.5,25247.85,25250.0,25251.55,25242.2,25233.05,25226.3,25231.45,25234.85,25229.25,25244.5,25241.95,25245.25,25246.95,25240.8,25240.65,25237.45,25246.95,25256.15,25265.95,25262.85,25255.9,25241.9,25238.6,25232.65,25223.85,25226.3,25235.3,25241.05,25232.85,25229.15,25221.2,25201.1,25208.0,25201.35,25202.15,25207.9,25198.6,25190.5,25196.35,25203.9,25196.05,25195.25,25193.75,25196.25,25186.7,25179.65,25183.0,25175.65,25174.0,25178.3,25179.8,25173.05,25177.3,25173.1,25180.5,25183.55,25197.0,25192.4,25190.2,25200.6,25196.8,25187.75,25185.85,25188.85,25172.35,25177.0,25180.15,25178.75,25151.85,25153.4,25156.3,25162.15,25168.65,25161.5,25152.25,25157.85,25171.95,25174.7,25177.75,25184.0,25194.55,25185.05,25184.1,25179.45,25179.15,25183.7,25177.05,25183.3,25169.85,25168.1,25174.65,25173.7,25179.8,25173.95,25171.65,25165.65,25158.15,25156.2,25157.75,25151.65,25148.65,25150.85,25149.05,25154.65,25152.4,25164.6,25169.55,25166.65,25159.15,25162.65,25169.1,25178.0,25190.3,25202.6,25206.35,25221.45,25233.15,25222.95,25225.2,25240.25,25234.55,25241.6,25231.3,25222.9,25225.55,25225.3,25222.0,25228.05,25227.0,25220.3,25211.75,25224.05,25220.8,25228.05,25235.35,25246.2,25246.85,25237.25,25227.75,25235.55,25258.05,25259.1,25256.65,25264.7,25263.0,25259.7,25253.45,25246.4,25245.7,25257.8,25249.5,25242.4,25239.05,25241.1,25239.6,25248.85,25251.9,25244.1,25238.6,25234.45,25226.25,25234.05,25237.45,25235.65,25238.7,25233.45,25238.35,25237.5,25238.1,25236.6,25227.4,25230.75,25231.95,25232.45,25236.85,25235.25,25233.9,25222.35,25220.85,25215.6,25219.4,25215.9,25216.25,25212.25,25213.5,25201.3,25200.4,25202.75,25205.0,25208.55,25203.9,25221.35,25217.6,25211.8,25216.1,25216.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25220.45,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95,25227.95],"max_pain":[null,25000.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25150.0,25150.0,25150.0,25150.0,25200.0,25200.0,25150.0,25150.0,25150.0,25150.0,25150.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25150.0,25150.0,25150.0,25150.0,25100.0,25100.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25200.0,25200.0,25200.0,25150.0,25150.0,25150.0,25200.0,25200.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25150.0,25150.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25150.0,25150.0,25150.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25200.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25150.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25100.0,25050.0,25050.0,25050.0,25050.0,25050.0],"call_wall":[null,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25300.0,25300.0,25300.0,25500.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25500.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25400.0,25300.0,25300.0,25300.0,25300.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25400.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0,25500.0],"put_wall":[null,25500.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25300.0,25000.0,25300.0,25300.0,25300.0,25300.0,25000.0,25300.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25300.0,25300.0,25000.0,25000.0,25300.0,25300.0,25300.0,25000.0,25000.0,25000.0,25000.0,25000.0,25300.0,25300.0,25000.0,25300.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0,25000.0]},"surface":{"x":[0,10,20,30,40,50,60,70,80,90,100,110,120,130,140,150,160,170,180,190,200,210,220,230,240,250,260,270,280,290,300,310,320,330,340,350,361,370,380,383],"xlabels":["09:16","09:26","09:36","09:46","09:56","10:06","10:16","10:26","10:36","10:46","10:56","11:06","11:16","11:26","11:36","11:46","11:56","12:06","12:16","12:26","12:36","12:46","12:56","13:06","13:16","13:26","13:36","13:46","13:56","14:06","14:16","14:26","14:36","14:46","14:56","15:06","15:16","15:26","15:36","15:39"],"y":[24800,24850,24900,24950,25000,25050,25100,25150,25200,25250,25300,25350,25400,25450,25500,25550,25600,25650,25700,25750,25800,25850,25900,25950,26000],"z":[[4.46524,4.77698,5.337085,5.148715,4.6384,4.689295,4.644835,4.76892,4.78777,4.78361,4.740515,4.771585,4.718155,4.74851,4.769765,4.781985,4.754425,4.720885,4.783415,4.765215,4.71757,4.562415,4.56209,4.523415,4.46329,4.555785,4.45913,4.47382,4.488315,4.557475,4.435145,4.59771,4.571905,4.54337,4.551365,4.50346,4.30651,4.24658,4.098835,4.04287],[0.937625,1.125995,1.13854,1.259765,1.265875,1.29935,1.302795,1.408875,1.435915,1.59354,1.599195,1.58925,1.56936,1.484535,1.490255,1.501825,1.48993,1.485965,1.49474,1.476865,1.505335,1.50371,1.43923,1.469195,1.48551,1.54882,1.53192,1.58587,1.59562,1.54167,1.490125,1.485575,1.45301,1.44898,1.42103,1.391715,1.3546,1.409525,1.366755,1.341015],[2.69737,3.24376,3.57045,3.55056,3.71592,3.893305,4.004585,4.11775,4.123665,4.025645,3.932955,3.98788,3.94407,4.10917,4.187885,4.191655,4.19679,4.12009,4.130035,4.08278,4.189185,4.182425,4.19926,4.3251,4.40011,4.42286,4.438655,4.27492,4.310995,4.401475,4.635085,4.46602,4.452435,4.466735,4.422665,4.42182,4.309565,4.24892,4.336995,4.210895],[0.690625,1.06886,1.18352,1.24241,1.31209,1.409655,1.47472,1.544595,1.54167,1.484925,1.52724,1.5028,1.49279,1.502995,1.531855,1.556035,1.577225,1.497925,1.503905,1.495195,1.535105,1.51645,1.52685,1.52152,1.58678,1.596465,1.59796,1.575275,1.572155,1.630135,1.663155,1.742325,1.761175,1.736345,1.672385,1.62071,1.5678,1.49396,1.36448,1.339065],[9.54824,10.64921,10.849345,10.936705,11.620895,12.09741,12.20765,12.27603,12.461735,12.397385,12.43606,12.33284,12.28357,12.31269,12.36027,12.3916,12.40447,12.422345,12.41253,12.49274,12.258675,12.120485,11.97209,12.043395,11.76552,11.894935,11.986195,11.47744,11.35836,11.615045,11.53425,11.553555,11.551605,11.53412,11.43376,11.331255,11.231545,10.999235,10.65246,10.674755],[0.774345,1.16389,1.40452,1.5626,1.597375,1.705795,1.80193,1.8746,1.887795,1.800695,1.85055,1.90047,1.95442,2.020525,2.061345,2.09027,2.065115,2.01838,2.02215,2.015975,1.919385,1.871675,1.83521,1.842815,1.69,1.70248,1.71184,1.616355,1.64099,1.7693,1.783015,1.92959,1.904435,1.810185,1.7706,1.70716,1.608555,1.485705,1.345175,1.307215],[4.316975,4.895735,5.304,5.415085,4.770545,4.956575,5.081375,5.03347,4.96626,4.82781,4.75202,4.80779,4.80675,4.91036,5.05778,5.12772,5.04803,4.830475,4.83561,4.77646,4.64997,4.53284,4.340115,4.432415,4.51282,4.576845,4.653545,4.539665,4.269135,4.53284,4.62774,4.663815,4.84627,4.751435,4.686175,4.598685,4.319055,4.0508,3.916185,3.81992],[0.875095,1.497535,1.689155,1.72926,1.76163,1.952665,2.070185,2.0917,2.03385,2.14604,2.142465,2.18582,2.11549,2.019875,2.0787,2.123745,2.169635,2.12381,2.101905,2.137785,2.38732,2.52057,2.53643,2.79266,2.949505,3.17044,3.252665,2.99052,2.66513,3.06618,2.77771,2.75392,2.75587,2.66929,2.58635,2.580435,2.404415,2.14851,1.838265,1.771575],[4.305405,5.40865,6.02823,5.997615,6.394765,6.677385,6.955715,6.934525,6.86998,6.917625,7.012395,7.184775,7.325175,7.126405,7.35618,7.44224,7.59395,7.39518,7.538115,7.379255,7.506915,7.4126,7.04639,7.27168,7.17223,7.744165,7.82912,7.34578,7.57601,8.34847,8.07131,8.10277,8.125,7.89438,7.93767,7.92779,7.51114,7.10931,6.483555,6.346535],[1.062555,1.896765,2.54202,3.00287,3.064295,3.19475,3.632395,3.939715,4.004715,3.891225,3.82317,3.85372,3.859505,4.041115,4.33485,4.4642,4.51191,4.270825,4.29806,4.367675,4.286815,3.78014,3.45605,3.32709,3.05565,3.105245,3.172325,2.862015,2.803385,3.24181,3.333005,3.655535,3.908385,4.043,3.968965,3.89311,3.61127,3.36908,2.72298,2.65837],[4.34707,7.63789,8.6567,7.736495,7.903025,8.75537,9.52536,9.03071,8.962005,8.45078,8.24616,8.16751,8.04414,8.183695,8.313045,8.385585,8.15191,7.840885,7.76477,7.69418,7.402395,6.834425,6.561555,6.28563,5.853575,5.863585,5.726565,5.531435,5.185635,5.49796,5.48509,5.726695,5.626465,5.57726,5.492955,5.50433,5.01254,4.79128,4.416295,4.358705],[1.200485,3.45059,3.428165,2.574975,2.300155,2.50393,2.673255,2.5194,2.48326,2.4531,2.446795,2.382185,2.38173,2.38498,2.360605,2.37679,2.325765,2.23574,2.2191,2.19882,2.09768,2.000895,1.8629,1.72848,1.619215,1.590875,1.58717,1.569425,1.561495,1.58834,1.575405,1.60134,1.612845,1.588925,1.580345,1.517425,1.397955,1.265485,1.15141,1.12957],[4.34876,5.816005,5.6121,5.1051,4.832295,4.928235,4.94949,4.874675,4.84861,4.586725,4.45952,4.412265,4.362735,4.38711,4.39582,4.41207,4.34174,4.3017,4.297995,4.27843,4.139135,4.005105,3.848585,3.765385,3.645915,3.66249,3.62518,3.529305,3.422705,3.49037,3.41874,3.498235,3.44474,3.40431,3.36713,3.296345,3.21854,3.17031,3.055455,3.03758],[2.016495,2.214485,2.17633,2.21806,2.08793,2.11848,2.120625,2.155465,2.17139,2.14045,2.139475,2.16372,2.16021,2.184455,2.194465,2.19687,2.19128,2.173405,2.1723,2.188745,2.179775,2.165735,2.15761,2.16476,2.14591,2.15618,2.15852,2.163395,2.157155,2.150005,2.1385,2.13694,2.12797,2.13629,1.66517,1.596075,1.536405,1.489865,1.466725,1.443455],[5.22717,5.481645,5.28827,5.028985,4.98576,5.042375,5.015465,4.92687,4.88306,4.982835,4.76645,4.79635,4.69469,4.703075,4.671615,4.65699,4.670315,4.68793,4.693065,4.712045,4.62891,4.59693,4.545645,4.48734,4.418635,4.44717,4.432545,4.38698,4.36566,4.367155,4.34707,4.353505,4.3277,4.30443,4.301895,4.23254,4.186,4.133025,4.09175,4.07706],[0.179855,0.23543,0.22789,0.22815,0.222235,0.22269,0.22178,0.218465,0.219505,0.21398,0.21203,0.210275,0.21138,0.22373,0.225615,0.227045,0.224185,0.221,0.22204,0.217035,0.220155,0.21528,0.218725,0.2106,0.210145,0.21801,0.21333,0.21164,0.201305,0.19695,0.19968,0.20501,0.20449,0.205855,0.204555,0.199225,0.196105,0.18681,0.18226,0.18083],[0.76102,0.769665,0.76193,0.74009,0.731315,0.75478,0.750425,0.731965,0.73424,0.719355,0.717405,0.717535,0.718185,0.72657,0.7215,0.72111,0.71825,0.715065,0.715585,0.71838,0.71994,0.70941,0.70616,0.704145,0.69641,0.70395,0.69797,0.695695,0.69056,0.683475,0.68679,0.69888,0.710125,0.70226,0.696605,0.679315,0.67925,0.67327,0.66183,0.656045],[0.04602,0.06526,0.065845,0.065455,0.06955,0.07865,0.079495,0.07865,0.082485,0.08112,0.0806,0.080535,0.078195,0.07969,0.080665,0.08086,0.080925,0.080275,0.080535,0.078975,0.077675,0.07748,0.074945,0.075075,0.07449,0.074815,0.07436,0.073255,0.07332,0.07241,0.072735,0.075465,0.075595,0.073125,0.07098,0.069615,0.074295,0.066365,0.06448,0.063765],[0.28496,0.342745,0.342745,0.32201,0.31694,0.31382,0.330525,0.328445,0.322465,0.31993,0.312065,0.31122,0.310115,0.311545,0.327275,0.32929,0.329485,0.329745,0.328445,0.328185,0.31668,0.31629,0.3159,0.31564,0.31044,0.30797,0.30745,0.30433,0.30212,0.30173,0.29913,0.297245,0.29822,0.29861,0.29341,0.29042,0.28587,0.28132,0.280605,0.281385],[0.07059,0.0754,0.07423,0.073385,0.07293,0.072995,0.073385,0.07358,0.073515,0.073515,0.072995,0.07254,0.07267,0.07254,0.072605,0.07332,0.073255,0.07332,0.073255,0.07397,0.073905,0.073125,0.072735,0.072475,0.071565,0.0715,0.0715,0.071565,0.07137,0.07111,0.071435,0.07059,0.070655,0.071565,0.071695,0.071435,0.072475,0.07124,0.07033,0.07124],[0.247195,0.24921,0.246805,0.2444,0.246155,0.24583,0.24583,0.233935,0.23426,0.23335,0.23309,0.23257,0.23231,0.23322,0.233805,0.232115,0.232635,0.23127,0.231985,0.23322,0.23257,0.22516,0.21983,0.217685,0.217165,0.216515,0.216645,0.215215,0.230945,0.2366,0.236015,0.23608,0.234845,0.23257,0.232765,0.232375,0.233025,0.231075,0.228345,0.22854],[0.0208,0.022035,0.021775,0.02275,0.02158,0.021645,0.02171,0.02171,0.02132,0.021515,0.021515,0.02132,0.02132,0.02132,0.021255,0.021255,0.02119,0.02119,0.02119,0.021385,0.02171,0.02197,0.022035,0.022035,0.022165,0.022165,0.02197,0.021905,0.020995,0.02054,0.02054,0.02054,0.02054,0.020735,0.0208,0.020735,0.020605,0.019695,0.01924,0.019045],[0.04615,0.045825,0.0481,0.04823,0.05044,0.05083,0.04992,0.047775,0.04784,0.047905,0.04784,0.047905,0.0481,0.04849,0.04836,0.04862,0.048555,0.04849,0.04823,0.04823,0.04797,0.04823,0.04797,0.049335,0.056485,0.05629,0.056225,0.056095,0.055705,0.055705,0.05629,0.05811,0.057915,0.05785,0.057785,0.058435,0.05863,0.058175,0.05798,0.05798],[0.005655,0.006175,0.006695,0.00637,0.00585,0.00572,0.00572,0.005785,0.005785,0.005785,0.00624,0.005655,0.006045,0.0065,0.006435,0.0065,0.00663,0.00663,0.006565,0.006565,0.006175,0.00611,0.00611,0.00611,0.00624,0.00637,0.006435,0.006435,0.006435,0.006435,0.006435,0.006435,0.006435,0.006955,0.006955,0.006955,0.00702,0.00702,0.00702,0.00702],[1.8161,1.700595,1.689545,1.67791,1.676675,1.67687,1.678105,1.673295,1.669525,1.66738,1.66374,1.66075,1.660945,1.659775,1.6575,1.65724,1.655485,1.65152,1.64905,1.64749,1.64879,1.64333,1.641965,1.63878,1.62825,1.62487,1.61746,1.604265,1.60251,1.59939,1.59796,1.59406,1.59276,1.58717,1.588795,1.58821,1.582685,1.58184,1.578265,1.575795]]},"strikes":{"labels":["24,200","25,600","25,250","24,500","26,500","25,400","25,300","25,200","24,000","25,000","26,000","25,500"],"ce":[1.56416,5.46585,3.630315,2.21806,10.31186,8.06598,7.103135,5.79475,2.611895,3.42511,14.91308,12.964965],"pe":[4.00049,0.656045,2.65837,8.17492,0.192465,3.03758,4.358705,6.346535,11.362325,10.674755,1.575795,4.07706]},"changes":{"labels":["24,000","24,600","25,200","25,250","25,300","25,350","25,400","25,500","25,600","26,500"],"ce":[-0.32006,-0.03536,3.575585,3.17343,4.19965,2.728895,3.331965,4.82144,2.53201,2.672605],"pe":[2.346435,1.82806,2.04113,1.595815,0.011635,-0.070915,-1.31118,-1.15011,-0.104975,-0.00923]},"timeline":[{"label":"Opening pop","start":0,"dur":2,"change":20.200000000000728},{"label":"Opening fade","start":2,"dur":30,"change":-151.85000000000218},{"label":"Morning base","start":32,"dur":103,"change":48.25},{"label":"Midday slide","start":135,"dur":98,"change":-125.94999999999709},{"label":"Low test","start":233,"dur":31,"change":-4.75},{"label":"Afternoon bounce","start":264,"dur":40,"change":109.39999999999782},{"label":"Late drift","start":304,"dur":71,"change":-30.099999999998545},{"label":"CAS freeze","start":375,"dur":9,"change":0.0}]}</script>
+<script>
+const D = JSON.parse(document.getElementById('tr-data').textContent);
+const C = D.colors;
+const narrow = window.innerWidth < 700;
+const AX = {
+  gridcolor: 'rgba(155,155,155,0.13)',
+  zerolinecolor: 'rgba(155,155,155,0.22)',
+  linecolor: C.border,
+  tickfont: {size: 9, color: C.muted},
+  titlefont: {size: 9, color: C.muted},
+  automargin: true
+};
+const BASE = {
+  paper_bgcolor: C.panel,
+  plot_bgcolor: C.panel,
+  font: {family: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif', size: 10, color: C.text},
+  margin: {l: narrow ? 40 : 54, r: narrow ? 30 : 24, t: 26, b: 34},
+  hovermode: 'x unified',
+  hoverlabel: {bgcolor: C.raised, bordercolor: C.border, font: {color: C.text, size: 10}},
+  legend: {orientation: 'h', x: 0, y: 1.12, font: {size: 9, color: C.muted}, bgcolor: 'rgba(0,0,0,0)'},
+  xaxis: Object.assign({}, AX, {type: 'category', nticks: narrow ? 5 : 9}),
+  yaxis: Object.assign({}, AX, {side: 'right'})
+};
+
+function layout(extra) { return Object.assign({}, BASE, extra || {}); }
+function draw(id, traces, extra) {
+  const el = document.getElementById(id);
+  const lay = layout(extra || {});
+  lay.height = el.clientHeight;
+  Plotly.newPlot(el, traces, lay, {responsive: true, displayModeBar: false, displaylogo: false, scrollZoom: false});
+}
+const pick = (arr, n) => {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(arr[Math.round(i * (arr.length - 1) / (n - 1))]);
+  return out;
+};
+const clockTicks = (labels) => {
+  const wanted = narrow
+    ? ['09:15', '10:30', '12:00', '13:30', '15:00']
+    : ['09:15', '09:45', '10:30', '11:15', '12:00', '12:45', '13:30', '14:15', '15:00', '15:39'];
+  return wanted.filter(t => labels.includes(t));
+};
+const line = (x, y, color, name, width, dash) => ({
+  x, y, type: 'scatter', mode: 'lines', name,
+  line: {color, width: width || 1.4, dash: dash || 'solid'},
+  hovertemplate: '%{x} · %{y:,.2f}<extra></extra>'
+});
+
+/* 1. spot + futures */
+const spotTraces = [
+  line(D.spot.t, D.spot.spot, C.text, 'NIFTY spot', 1.5),
+  line(D.spot.t, D.spot.fut, C.blue, 'NIFTY futures', 1.1, 'dot'),
+  {x: [D.spot.high_t], y: [D.spot.high], mode: 'markers+text', name: 'High',
+   marker: {color: C.red, size: 6}, text: ['HIGH'], textposition: 'top center', showlegend: false,
+   textfont: {size: 8, color: C.muted}, hovertemplate: 'HIGH %{y:,.2f}<extra></extra>'},
+  {x: [D.spot.low_t], y: [D.spot.low], mode: 'markers+text', name: 'Low',
+   marker: {color: C.green, size: 6}, text: ['LOW'], textposition: 'bottom center', showlegend: false,
+   textfont: {size: 8, color: C.muted}, hovertemplate: 'LOW %{y:,.2f}<extra></extra>'}
+];
+const levels = [
+  ['Prior close ' + D.levels.prior.toLocaleString('en-IN'), D.levels.prior, C.muted, 'dash'],
+  ['S1 ' + D.levels.s1.toLocaleString('en-IN'), D.levels.s1, C.amber, 'dot'],
+  ['S2 ' + D.levels.s2.toLocaleString('en-IN'), D.levels.s2, C.yellow, 'dot']
+];
+draw('tr-chart-spot', spotTraces, {
+  shapes: levels.map(l => ({type: 'line', xref: 'paper', x0: 0, x1: 1, y0: l[1], y1: l[1],
+    line: {color: l[2], width: 1, dash: l[3]}})),
+  annotations: narrow ? [] : levels.map((l, i) => ({xref: 'paper', x: 1, y: l[1], xanchor: 'right', yanchor: 'bottom',
+    text: l[0], showarrow: false, font: {size: 8, color: C.muted}, bgcolor: C.panel, borderpad: 1})),
+  xaxis: Object.assign({}, AX, {type: 'category', tickvals: clockTicks(D.spot.t), ticktext: clockTicks(D.spot.t)}),
+  yaxis: Object.assign({}, AX, {side: 'right', range: [D.spot.low - 45, D.spot.high + 45],
+    title: {text: 'index points', font: {size: 9, color: C.muted}}}),
+  legend: {orientation: 'h', x: 0, y: 1.12, font: {size: 9, color: C.muted}},
+  margin: {l: narrow ? 40 : 54, r: narrow ? 30 : 24, t: 36, b: 34}
+});
+
+/* 2. basis */
+const basisY = D.spot.basis;
+draw('tr-chart-basis', [{
+  x: D.spot.t, y: basisY, type: 'scatter', mode: 'lines', name: 'Futures − spot',
+  line: {color: C.amber, width: 1.3}, fill: 'tozeroy', fillcolor: 'rgba(217,144,42,0.13)',
+  connectgaps: false, hovertemplate: '%{x} · %{y:+.2f} pts<extra></extra>'
+}], {
+  showlegend: false,
+  xaxis: Object.assign({}, AX, {type: 'category', tickvals: clockTicks(D.spot.t), ticktext: clockTicks(D.spot.t)}),
+  yaxis: Object.assign({}, AX, {side: 'right', title: {text: 'basis (pts)', font: {size: 9, color: C.muted}}}),
+  shapes: [{type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 0, y1: 0,
+    line: {color: C.muted, width: 1, dash: 'dot'}}]
+});
+
+/* 3. open interest + PCR */
+draw('tr-chart-oi', [
+  {x: D.oi.t, y: D.oi.ce, type: 'scatter', mode: 'lines', name: 'CE OI',
+   line: {color: C.red, width: 1.5}, hovertemplate: 'CE OI %{y:,.1f}M<extra></extra>'},
+  {x: D.oi.t, y: D.oi.pe, type: 'scatter', mode: 'lines', name: 'PE OI',
+   line: {color: C.green, width: 1.5}, hovertemplate: 'PE OI %{y:,.1f}M<extra></extra>'},
+  {x: D.oi.t, y: D.oi.pcr, type: 'scatter', mode: 'lines', name: 'PCR (OI)',
+   yaxis: 'y2', line: {color: C.text, width: 1, dash: 'dot'},
+   hovertemplate: 'PCR %{y:.2f}<extra></extra>'}
+], {
+  xaxis: Object.assign({}, AX, {type: 'category', tickvals: clockTicks(D.oi.t), ticktext: clockTicks(D.oi.t)}),
+  yaxis: Object.assign({}, AX, {side: 'left', title: {text: 'OI (M contracts)', font: {size: 9, color: C.muted}}}),
+  yaxis2: Object.assign({}, AX, {overlaying: 'y', side: 'right', showgrid: false,
+    title: {text: 'PCR', font: {size: 9, color: C.muted}}, range: [0.6, 1.2]}),
+  legend: {orientation: 'h', x: 0, y: 1.14, font: {size: 9, color: C.muted}},
+  margin: {l: narrow ? 40 : 54, r: narrow ? 30 : 24, t: 36, b: 34}
+});
+
+/* 4. volume bars */
+draw('tr-chart-volume', [
+  {x: D.volume.labels, y: D.volume.ce, type: 'bar', name: 'CE volume',
+   marker: {color: C.red, opacity: 0.8}, hovertemplate: 'CE %{y:,.1f}M<extra></extra>'},
+  {x: D.volume.labels, y: D.volume.pe, type: 'bar', name: 'PE volume',
+   marker: {color: C.green, opacity: 0.8}, hovertemplate: 'PE %{y:,.1f}M<extra></extra>'}
+], {
+  barmode: 'group', bargap: 0.22,
+  legend: {orientation: 'h', x: 0, y: 1.13, font: {size: 9, color: C.muted}},
+  margin: {l: narrow ? 40 : 54, r: narrow ? 30 : 24, t: 34, b: 40},
+  xaxis: Object.assign({}, AX, {type: 'category', tickangle: narrow ? 0 : -45,
+    tickvals: (narrow ? [0, 3, 6, 9, 12] : D.volume.labels.map((_, i) => i)
+      .filter(i => i % 2 === 0 || i === D.volume.labels.length - 1)).map(i => D.volume.labels[i]),
+    ticktext: (narrow ? [0, 3, 6, 9, 12] : D.volume.labels.map((_, i) => i)
+      .filter(i => i % 2 === 0 || i === D.volume.labels.length - 1)).map(i =>
+        narrow ? D.volume.labels[i].split('–')[0] : D.volume.labels[i])}),
+  yaxis: Object.assign({}, AX, {side: 'right', title: {text: narrow ? 'M' : 'contracts (M)', font: {size: 9, color: C.muted}}})
+});
+
+/* 5. max pain + walls */
+draw('tr-chart-walls', [
+  line(D.walls.t, D.walls.spot, C.text, 'Spot', 1.1),
+  {x: D.walls.t, y: D.walls.call_wall, type: 'scatter', mode: 'lines', name: 'Call wall',
+   line: {color: C.red, width: 1.2, shape: 'hv'}, connectgaps: true, hovertemplate: 'call wall %{y:,.0f}<extra></extra>'},
+  {x: D.walls.t, y: D.walls.put_wall, type: 'scatter', mode: 'lines', name: 'Put wall',
+   line: {color: C.green, width: 1.2, shape: 'hv'}, connectgaps: true, hovertemplate: 'put wall %{y:,.0f}<extra></extra>'},
+  {x: D.walls.t, y: D.walls.max_pain, type: 'scatter', mode: 'lines', name: 'Max pain',
+   line: {color: C.amber, width: 1.4, shape: 'hv', dash: 'dash'}, connectgaps: true, hovertemplate: 'max pain %{y:,.0f}<extra></extra>'}
+], {
+  xaxis: Object.assign({}, AX, {type: 'category', tickvals: clockTicks(D.walls.t), ticktext: clockTicks(D.walls.t)}),
+  margin: {l: narrow ? 40 : 54, r: narrow ? 34 : 30, t: 46, b: 34},
+  legend: {orientation: 'h', x: 0, y: 1.2, font: {size: narrow ? 8.5 : 9, color: C.muted}},
+  yaxis: Object.assign({}, AX, {side: 'right', range: [24950, 25620],
+    title: {text: narrow ? '' : 'strike', font: {size: 9, color: C.muted}}})
+});
+
+/* 6. 3D surface */
+draw('tr-chart-3d', [{
+  type: 'surface', x: D.surface.x, y: D.surface.y, z: D.surface.z,
+  colorscale: [[0, C.panel], [0.25, C.teal], [0.55, C.amber], [0.8, '#E8E8E8'], [1, '#FFFFFF']],
+  showscale: true,
+  colorbar: {title: {text: 'PE OI (M)', side: 'top', font: {size: 9, color: C.muted}},
+    tickfont: {size: 8, color: C.muted}, thickness: 10, len: 0.65},
+  contours: {z: {show: false}},
+  hovertemplate: '%{y:,.0f} · %{z:,.1f}M<extra></extra>'
+}], {
+  margin: {l: 0, r: 0, t: 8, b: 0},
+  scene: {
+    bgcolor: C.panel,
+    xaxis: {title: {text: 'time', font: {size: narrow ? 9 : 11, color: C.muted}},
+      tickvals: D.surface.x.filter((_, i) => i % 13 === 0 || i === D.surface.x.length - 1),
+      ticktext: D.surface.xlabels.filter((_, i) => i % 13 === 0 || i === D.surface.xlabels.length - 1),
+      tickfont: {size: narrow ? 8 : 9, color: C.muted}, nticks: 5},
+    yaxis: {title: {text: 'strike', font: {size: narrow ? 9 : 11, color: C.muted}},
+      tickfont: {size: narrow ? 8 : 9, color: C.muted}, nticks: 5},
+    zaxis: {title: {text: narrow ? '' : 'PE OI (M)', font: {size: narrow ? 9 : 11, color: C.muted}},
+      tickfont: {size: narrow ? 8 : 9, color: C.muted}, nticks: 4},
+    aspectratio: {x: 1.55, y: 1, z: 0.85},
+    camera: {eye: {x: narrow ? 3.25 : 2.35, y: narrow ? 3.25 : 2.35, z: narrow ? 1.75 : 1.25}}
+  }
+});
+
+/* 7. top strikes */
+draw('tr-chart-strikes', [
+  {y: D.strikes.labels, x: D.strikes.ce, type: 'bar', orientation: 'h', name: 'CE OI',
+   marker: {color: C.red, opacity: 0.82}, hovertemplate: 'CE %{x:,.1f}M<extra></extra>'},
+  {y: D.strikes.labels, x: D.strikes.pe, type: 'bar', orientation: 'h', name: 'PE OI',
+   marker: {color: C.green, opacity: 0.82}, hovertemplate: 'PE %{x:,.1f}M<extra></extra>'}
+], {
+  barmode: 'group', bargap: 0.25,
+  legend: {orientation: 'h', x: 0, y: 1.14, font: {size: 9, color: C.muted}},
+  margin: {l: narrow ? 50 : 58, r: 12, t: 40, b: 30},
+  xaxis: Object.assign({}, AX, {title: {text: 'OI at 15:39 (M)', font: {size: 9, color: C.muted}}}),
+  yaxis: Object.assign({}, AX, {side: 'left', type: 'category', tickfont: {size: 9, color: C.muted}})
+});
+
+/* 8. OI change by strike */
+draw('tr-chart-changes', [
+  {y: D.changes.labels, x: D.changes.ce, type: 'bar', orientation: 'h', name: 'CE ΔOI',
+   marker: {color: C.red, opacity: 0.82}, hovertemplate: 'CE Δ %{x:+,.2f}M<extra></extra>'},
+  {y: D.changes.labels, x: D.changes.pe, type: 'bar', orientation: 'h', name: 'PE ΔOI',
+   marker: {color: C.green, opacity: 0.82}, hovertemplate: 'PE Δ %{x:+,.2f}M<extra></extra>'}
+], {
+  barmode: 'group', bargap: 0.25,
+  legend: {orientation: 'h', x: 0, y: 1.14, font: {size: 9, color: C.muted}},
+  margin: {l: narrow ? 50 : 58, r: 12, t: 40, b: 30},
+  xaxis: Object.assign({}, AX, {zeroline: true, zerolinecolor: C.muted,
+    title: {text: '09:16 → 15:39 change (M)', font: {size: 9, color: C.muted}}}),
+  yaxis: Object.assign({}, AX, {side: 'left', type: 'category', tickfont: {size: 9, color: C.muted}})
+});
+
+/* 9. event timeline */
+const ev = D.timeline;
+const evColor = ev.map(e => e.change < -1 ? C.red : (e.change > 1 ? C.green : C.muted));
+draw('tr-chart-timeline', [{
+  x: ev.map(e => e.dur), y: ev.map(e => e.label), base: ev.map(e => e.start),
+  type: 'bar', orientation: 'h', marker: {color: evColor, opacity: 0.85},
+  text: ev.map(e => (e.change >= 0 ? '+' : '') + e.change.toFixed(0) + ' pts'),
+  textposition: 'inside', insidetextanchor: 'middle',
+  textfont: {size: 9, color: '#000000'},
+  hovertemplate: '%{y} · %{text}<extra></extra>'
+}], {
+  margin: {l: narrow ? 96 : 110, r: 12, t: 22, b: 34},
+  xaxis: Object.assign({}, AX, {type: 'linear', range: [0, 385],
+    tickvals: [0, 60, 120, 180, 240, 300, 360],
+    ticktext: ['09:15', '10:15', '11:15', '12:15', '13:15', '14:15', '15:15'],
+    title: {text: 'session clock (IST)', font: {size: 9, color: C.muted}}}),
+  yaxis: Object.assign({}, AX, {side: 'left', autorange: 'reversed', tickfont: {size: 8.5, color: C.text}}),
+  showlegend: false
+});
+</script>
+</body>
+</html>

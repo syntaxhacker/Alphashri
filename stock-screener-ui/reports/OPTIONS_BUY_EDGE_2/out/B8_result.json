@@ -1,0 +1,53 @@
+{
+ "item": "B8",
+ "status": "ok",
+ "n_variants_tried": 3200,
+ "headline": "Few survivors and they are not independent. Across 8 dimensions the gate passes 4 cells while permuted labels pass 0.12 on average (p(total)=0.000), so the dimensions do separate cycles - but of the 4 distinct surviving buckets only 1 stay positive once the >90-DTE cycles are removed (month=Oct +11). The reason is the point scale: the unconditional straddle AVERAGES +109.1 pts/cycle while its MEDIAN is -59.7, because a >90-DTE contract costs ~3,200 pts against ~180 for a 3-day one and that slice averages +693. Any bucket that over-samples long-dated cycles shows a big positive mean and a negative median. Against the wave's 5,880 tried cells the count of INDEPENDENT confirmed buyer edges remains ZERO.",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "month=Oct  [>90 DTE removed: +11]",
+   "n": 1268,
+   "mean": 230.66943603250004,
+   "median": 85.17224043619996,
+   "win": 0.5496845425867508,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "rank_b=0-20  [>90 DTE removed: -52]",
+   "n": 4764,
+   "mean": 117.36975925063184,
+   "median": -10.89403598804617,
+   "win": 0.48425692695214106,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "month=Dec  [>90 DTE removed: -107]",
+   "n": 1382,
+   "mean": 85.55454401974875,
+   "median": -50.53449820046495,
+   "win": 0.4703328509406657,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "trend_b=4-8%  [>90 DTE removed: -143]",
+   "n": 1426,
+   "mean": 217.58125526032387,
+   "median": -11.22720742214176,
+   "win": 0.4901823281907433,
+   "regimes": {},
+   "cost3x_mean": null
+  }
+ ],
+ "notes": "PLACEBO: the real per-cycle P&L series is kept and only the DIMENSION LABELS are permuted, so bucket sizes, regime composition and the P&L distribution are unchanged; the permutation destroys exactly the information the dimension is supposed to carry. Gate counted: bucket n>=30 AND mean>0 AND mean>0 in all three regimes. THE STRESS TEST IS THE POINT: absolute P&L in points is DTE-dominated, so a survivor is only interesting if it survives removing the >90-DTE cycles. Survivors that do not: rank_b=0-20 +117 -> -52 (median -11); month=Dec +86 -> -107 (median -51); trend_b=4-8% +218 -> -143 (median -11). Survivors that DO stay positive: month=Oct +231 -> +11 (n_excl=871). Those are 1 of the 4 survivors and of the wave's 5,880 tried cells overall, and they were selected after the fact from a dimension sweep, so they are hypotheses for the wave-2 adversarial re-test, not findings. DTE profile of the unconditional straddle (mean pts per cycle): 1-3 -13 (n=734); 4-7 -8 (n=503); 8-14 -13 (n=1229); 15-30 -117 (n=2907); 31-90 -285 (n=4830); >90 +693 (n=4894). NOTE the divergence between the two honest summaries of the SAME cycles: the mean +109.1 pts against a median of -59.7 pts, and the scale-free after-cost break-even rate of 45.6% - the mean POINTS are positive only because the long-dated contracts carry a ~20x larger point scale, while the typical trade still loses. Use the ratio, not points. CAVEAT: this tests separation vs chance, not tradability; 2020-2021 is a large share of cycles and the sample starts after March 2020.",
+ "files": [
+  "B8_placebo.py",
+  "out/B8_placebo.csv",
+  "out/B8_survivors.csv",
+  "figures/B8_placebo.png",
+  "out/B8_result.json"
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "item": "C1",
+ "status": "ok",
+ "n_variants_tried": 96,
+ "headline": "The low-ATR squeeze cushion is NOT monetised by exiting before expiry: every tested horizon/band fails the gate on the nonoverlap rows - best squeeze cell 1-7 | H10 still averages +20.9 pts/cycle on n=52 (52 dates/52 expiries), win 50.0%, and it fails on: 2020-2021<0.",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "squeeze | H10 | dte 1-7 | non [52 dates / 52 expiries; regime n 16/35/1]",
+   "n": 52,
+   "mean": 20.86,
+   "median": 3.76,
+   "win": 0.5,
+   "regimes": {
+    "2020-2021": -36.96,
+    "2022-2023": 45.52,
+    "2024-2025": 82.94
+   },
+   "cost3x_mean": 18.91
+  },
+  {
+   "name": "squeeze | H21 | dte 1-7 | non [52 dates / 52 expiries; regime n 16/35/1]",
+   "n": 52,
+   "mean": 20.86,
+   "median": 3.76,
+   "win": 0.5,
+   "regimes": {
+    "2020-2021": -36.96,
+    "2022-2023": 45.52,
+    "2024-2025": 82.94
+   },
+   "cost3x_mean": 18.91
+  },
+  {
+   "name": "squeeze | EXP | dte 1-7 | non [52 dates / 52 expiries; regime n 16/35/1]",
+   "n": 52,
+   "mean": 20.86,
+   "median": 3.76,
+   "win": 0.5,
+   "regimes": {
+    "2020-2021": -36.96,
+    "2022-2023": 45.52,
+    "2024-2025": 82.94
+   },
+   "cost3x_mean": 18.91
+  }
+ ],
+ "notes": "GRID DISCLOSED: 4 arms (squeeze=atr_q<=0.20 verbatim from B4/B10, cheap_iv / high_iv = trailing-252 iv_rank <=/>= 0.20 with min 126 obs, unconditional) x 4 horizons (exit at +5/+10/+21 SESSIONS or hold to expiry) x 3 dte-bands (1-7, 8-30, 31-90) x {all, nonoverlap} = 96 cells; READY-MADE '1-30' aggregate rows (+32 of them in the CSV) feed the figure only and are NOT gate-tested. TRADE MECHANICS: entry at the EOD close via P.build (buyer pays ref*(1+0.0035+0.0015) + real NSE BUY fees at 75/lot); exit at H sessions later on the same expiry via P.pick + P.fill(ref,-1) + real SELL fees; drops: dropped_no_exit_quote H5=0, H10=0, H21=0 (0 total); exit scheduled past expiry fell back to the REAL settlement outcome (no sell fees - the engine's frozen convention) H5=1042, H10=2332, H21=5103 (8477 total, mostly dte<5 entries with H21); 79 exit-schedule lines ran past the tape end. INTEGRITY: the hold-to-expiry control reproduces P.settle_pnl to max |diff| = 2.86e-04 pts - the observed gap is the ENGINE's own float32 accumulation of (float32 settle - entry) on numpy 2.x/NEP50 (this item's accounting is exact float64 and bit-reproduces the engine's per-leg sum); the analytic 3x-cost sweep (HALF_SPREAD and SLIPPAGE tripled, SELL 0.05 floor mirrored, full NSE fee load at the worse fills) was verified against a REAL 3x-cost Panel on 482 checks, max |diff| = 1.929e-04 (150 settle checks carry the engine's float32 noise, 332 exit checks are exact float64). PSEUDO-REPLICATION (the point of the item): entries repeated every session nearly clone one underlying bet - the largest all-entries squeeze GATE-band cell is 'H5' | 31-90 with n=724 claimed cycles but only 76 distinct expiries (10% unique) - the nonoverlap split reports one entry per expiry series and ALL conclusions are drawn from those rows; the gate as stated applies ONLY to nonoverlap cells. REGIME COMPOSITION: each cell lists distinct dates/expiries and per-regime counts; the flag warm-up (126 trailing observations) keeps flags inactive before ~2020-10-02, so all-flag-arms start then; 'unconditional' includes everything. The sample is dte 1-90 only by design: the >90-DTE bucket whose 14 contracts carried the B10 headline is out of scope here. SURPRISES & CAVEATS: figures use the engine's frozen EOD-close fills - real-world exits intraday would differ; the settle-fallback rows make the short-band/H21 cells economically identical to hold-to-expiry (visible in their numbers); the vol-regime cushion lifts win rates slightly (squeeze > unconditional) but, as in B10, it does NOT convert into positive points per cycle at any dte a buyer would choose. Disclose: n_variants_tried = 96 grid cells (no search beyond the specified grid was performed).",
+ "files": [
+  "reports/OPTIONS_BUY_EDGE_2/C1_tilt.py",
+  "reports/OPTIONS_BUY_EDGE_2/out/C1_tilt.csv",
+  "reports/OPTIONS_BUY_EDGE_2/figures/C1_tilt.png",
+  "reports/OPTIONS_BUY_EDGE_2/out/C1_result.json"
+ ]
+}

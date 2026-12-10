@@ -1,0 +1,116 @@
+{
+  "item": "F3",
+  "status": "ok",
+  "n_variants_tried": 70,
+  "headline": "The intended 4x dte-4-7 sample DOES NOT EXIST. The dataset ends 2026-09-25, before the OCT/NOV/DEC expiries, so all four tags were truncated at the same date and their true dte spans roughly 4 to ~90 days - the item is a TENOR SWEEP on the same 2 sessions, not a dte-4-7 replication. Pooled (0/14 cells pass): CE mean +5.35, ci_lo +1.64, but -8.22 at 3x cost; PE mean -24.38. Per-tag, the nearest expiry (SEP, true dte ~6-7) CE flip cell DOES pass the single-sample letter gate (mean +8.72, ci_lo +3.12, +4.31 even at 3x cost, n=562, 2 sessions) - but it is a long-CE on a 2-session window whose PE twin is -25.8, so the CE-PE asymmetry is index DRIFT (delta), not a vol edge; and B14's flip cell was already killed at 167x density (T5) and 0/40 on the bhavcopy (D2). Conclusion: B14's flip remains UNCONFIRMED, and the larger sample it needed cannot be built from data that ends before the other expiries.",
+  "gate": "fail",
+  "best": [
+    {
+      "name": "pooled|CE | stop-30%/target+30%",
+      "n": 2248,
+      "mean": 5.347098624745435,
+      "median": 4.63194951483156,
+      "win": 0.7135231316725978,
+      "regimes": {},
+      "cost3x_mean": -8.21668050072057,
+      "ci_lo": 1.63683816634155
+    },
+    {
+      "name": "pooled|PE | stop-30%/target+30%",
+      "n": 2248,
+      "mean": -24.384057069574368,
+      "median": -23.357437460016712,
+      "win": 0.0044483985765124,
+      "regimes": {},
+      "cost3x_mean": -30.676266030388582,
+      "ci_lo": -26.9576918157263
+    },
+    {
+      "name": "SEP|CE | stop-30%/target+30%",
+      "n": 562,
+      "mean": 8.722356562973422,
+      "median": 6.976208431747501,
+      "win": 0.8256227758007118,
+      "regimes": {},
+      "cost3x_mean": 4.309890938910244,
+      "ci_lo": 3.121984473567054
+    },
+    {
+      "name": "SEP|PE | stop-30%/target+30%",
+      "n": 562,
+      "mean": -25.818397762057085,
+      "median": -25.174520462177988,
+      "win": 0.0053380782918149,
+      "regimes": {},
+      "cost3x_mean": -29.302552734349486,
+      "ci_lo": -29.3086135205215
+    },
+    {
+      "name": "OCT|CE | stop-30%/target+30%",
+      "n": 562,
+      "mean": 6.563674225897359,
+      "median": 6.15767418063676,
+      "win": 0.798932384341637,
+      "regimes": {},
+      "cost3x_mean": -3.53100050803154,
+      "ci_lo": 3.129348815037219
+    },
+    {
+      "name": "OCT|PE | stop-30%/target+30%",
+      "n": 562,
+      "mean": -25.80972141571296,
+      "median": -27.462467001030703,
+      "win": 0.0017793594306049,
+      "regimes": {},
+      "cost3x_mean": -32.3297432993938,
+      "ci_lo": -26.27800713406501
+    },
+    {
+      "name": "NOV|CE | stop-30%/target+30%",
+      "n": 562,
+      "mean": 3.3552943468817884,
+      "median": 3.627077246037075,
+      "win": 0.6708185053380783,
+      "regimes": {},
+      "cost3x_mean": -10.912197448330582,
+      "ci_lo": 2.015443154798094
+    },
+    {
+      "name": "NOV|PE | stop-30%/target+30%",
+      "n": 562,
+      "mean": -27.530959926560413,
+      "median": -28.98908124758323,
+      "win": 0.0035587188612099,
+      "regimes": {},
+      "cost3x_mean": -35.67363973634509,
+      "ci_lo": -30.51500050988975
+    },
+    {
+      "name": "DEC|CE | stop-30%/target+30%",
+      "n": 562,
+      "mean": 2.7470693632291665,
+      "median": 0.7840329686453384,
+      "win": 0.5587188612099644,
+      "regimes": {},
+      "cost3x_mean": -22.7334149854304,
+      "ci_lo": -1.719423778036167
+    },
+    {
+      "name": "DEC|PE | stop-30%/target+30%",
+      "n": 562,
+      "mean": -18.377149173967016,
+      "median": -18.13947122954923,
+      "win": 0.0071174377224199,
+      "regimes": {},
+      "cost3x_mean": -25.399128351465965,
+      "ci_lo": -21.729146098428927
+    }
+  ],
+  "notes": "Expiry dates DERIVED from last quoted session in each tag's own candles: {'SEP': '2026-09-25', 'OCT': '2026-09-25', 'NOV': '2026-09-25', 'DEC': '2026-09-25'}. All four tags' last session = 2026-09-25, so dte computed against that. Pooled n per cell ~4496 (CE+PE combined across tags). Entry grid: every 1-min bar 09:20-14:00 (no thinning applied). Signal at close of completed bar; fill at next bar open x 1.005. Brackets on premium; stop live on fill bar; target not taken on fill bar; gap-through stop fills at bar open; stop wins within-bar tie; else exit at last bar <=15:10. Costs: wedge 1.005/0.995 + leg_costs fees; 0x/1x/3x columns. Bootstrap: session-resample, 2000 draws, seed 12345. Single-sample gate (2026 only, one regime) -> candidate not confirmed edge. Flip cell details: ['CE: mean +5.35 n=2248 ci_lo +1.64 cost3 -8.22 gate=fail', 'PE: mean -24.38 n=2248 ci_lo -26.96 cost3 -30.68 gate=fail']. Per-tag flip means: {'SEP': {'CE': 8.722356562973422, 'PE': -25.818397762057085}, 'OCT': {'CE': 6.563674225897359, 'PE': -25.80972141571296}, 'NOV': {'CE': 3.3552943468817884, 'PE': -27.530959926560413}, 'DEC': {'CE': 2.7470693632291665, 'PE': -18.377149173967016}}. Positive flip tags: ['SEP', 'OCT', 'NOV', 'DEC']. MAIN-AGENT CORRECTION (verified against out/F3_pooled.csv): (1) the expiry derivation is DEFECTIVE - F3_pooled.py sets tag_expiry[tag] = the last quoted session in that tag's candles, which is the dataset END DATE 2026-09-25 for all four tags, so the 'dte 4-7' filter selected sessions ~4-7 sessions before the dataset end, not before each contract's real expiry. The expiry_date column in the CSV therefore reads 'pooled(ALL tags expire 2026-09-25)', which is FALSE and is disclosed here rather than edited. (2) the agent's '0/14 cells pass' gates only the 14 POOLED cells; the per-tag cells were not gated. Re-gating them, the SEP CE flip cell passes the letter (n=562>=30, mean>0, ci_lo>0, 3x>0). Per-tag CE flip means decay monotonically with tenor: SEP +8.72 (3x +4.31), OCT +6.56 (3x -3.53), NOV +3.36 (3x -10.91), DEC +2.75 (3x -22.73); PE is -18.4 to -27.5 in every tag. (3) brackets are INERT: frac_close ~0.97-1.00, frac_stop 0-0.03, frac_same_bar_target 0 - so this measures an intraday ATM hold-to-15:10, and the stop=-30% vs -50% rows are near-duplicates that inflate the 70-row cell count.",
+  "files": [
+    "F3_pooled.py",
+    "out/F3_pooled.csv",
+    "figures/F3_pooled.png",
+    "out/F3_result.json"
+  ]
+}

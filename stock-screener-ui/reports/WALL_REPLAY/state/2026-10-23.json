@@ -1,0 +1,46 @@
+{
+  "date": "2026-10-23",
+  "realized": 0.0,
+  "trades": [],
+  "position": null,
+  "last_at": "2026-10-23T10:31:48.593088+05:30",
+  "last_index": 59,
+  "notes": [
+    {
+      "at": "2026-10-23T09:33:47.438431+05:30",
+      "text": "NO TRADE: first close 16 pts below put wall 22700 but wall OI only +225k in 5m (<500k trigger). Rule 2/12 break not qualified; no fade (price is beyond wall, not rejecting)."
+    },
+    {
+      "at": "2026-10-23T09:40:51.832469+05:30",
+      "text": "NO TRADE: price reclaimed put wall 22700 after a 30-pt dip - under the 40-pt rejection needed for failed-break fade, and no call wall within 50 pts to break. Chop around 22700, default flat."
+    },
+    {
+      "at": "2026-10-23T09:41:50.673765+05:30",
+      "text": "NO TRADE: spot pinned on put wall 22700 (22,702.5). No close through any wall, so neither break nor fade. Call writing is building at 23000 (+982k) but 300 pts away."
+    },
+    {
+      "at": "2026-10-23T09:43:47.436053+05:30",
+      "text": "NO TRADE: still oscillating 22700-22714 above the put wall, no close beyond any wall. EMA9/20/50 clustered at 22697-22701 = pin, not trend."
+    },
+    {
+      "at": "2026-10-23T09:44:47.683274+05:30",
+      "text": "NO TRADE: close 22,691.3 only 9 pts (<1 ATR) below put wall 22700, wall OI +344k <500k. First close beyond, not a confirmed break; prior dip already bounced = chop."
+    },
+    {
+      "at": "2026-10-23T10:14:47.665642+05:30",
+      "text": "NO TRADE: 220-pt flush landed on 14.4M put wall 22500; close only 3.5 pts below it with OI +339k <500k, RSI 15.9. No wall below to target and entering a flush at oversold into the biggest put wall is the v1 loss pattern."
+    },
+    {
+      "at": "2026-10-23T10:19:49.139790+05:30",
+      "text": "NO TRADE: 22500 holding (low 22,466, close back to 22,493 = higher low). Fade setup brewing but wall is top-OI only 2 cards, price has not closed back inside 22500, and RSI 22 counter-trend. Watching for a 3rd card + reclaim."
+    },
+    {
+      "at": "2026-10-23T10:21:48.034475+05:30",
+      "text": "NO TRADE: 22500 is top-OI 3 cards now, but price still closes BELOW it (22,497.9) with put OI rising = trapped writers, rule 10 bearish. No qualifying fade (needs a close back inside 22500), no break trigger (+147k). Waiting for reclaim or decisive break."
+    },
+    {
+      "at": "2026-10-23T10:22:49.653738+05:30",
+      "text": "NO TRADE: reclaimed 22500 (close 22,525) after a 34-pt failed break, but rule 5 needs a 40-pt rejection and top-OI has shifted to 22800 calls (15.9M, +560k). Want a second close above 22500 before going long into 22,700 max pain."
+    }
+  ]
+}

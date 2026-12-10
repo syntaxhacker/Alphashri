@@ -1,0 +1,328 @@
+{
+  "concept": "London range sweep",
+  "verdict": "FAILED_PROP_VIABILITY",
+  "both_periods_positive": true,
+  "best_config": {
+    "lon_start": 120,
+    "lon_end": 300,
+    "kz_start": 510,
+    "kz_end": 690,
+    "sess_end": 960,
+    "buf_pts": 1.0,
+    "buf_frac": 0.0,
+    "reclaim_pts": 0.0,
+    "reclaim_frac": 0.0,
+    "entry_trigger": "close_inside",
+    "mss_lookback": 20,
+    "sl_buf_pts": 1.0,
+    "sl_buf_frac": 0.0,
+    "target_mode": "range",
+    "rr": 2.0,
+    "max_trades": 1,
+    "direction": "both",
+    "min_risk_pts": 2.0,
+    "cost_pts": 0.5,
+    "disp_body_frac": 0.5
+  },
+  "note": "Small positive expectancy in both periods (~+0.06 to +0.07R, PF ~1.1) BUT out-of-sample t-stat < 1 (not significant) and ~1 trade/day is far too low frequency to pass a $50k prop eval (needs ~0.5R/day, delivers ~0.06R/day). 5-minute confirmation variants went negative out-of-regime.",
+  "periods": {
+    "IS_2025_2026": {
+      "stats": {
+        "n": 364,
+        "trades_per_day": 1.0,
+        "days": 364,
+        "win_pct": 35.2,
+        "avgR": 0.073,
+        "medR": -1.008,
+        "PF": 1.114,
+        "total_R": 26.7,
+        "tstat": 0.72,
+        "R_per_month": 1.2
+      },
+      "exits": {
+        "count": {
+          "eod": 18,
+          "stop": 224,
+          "target": 122
+        },
+        "mean": {
+          "eod": 0.201,
+          "stop": -1.022,
+          "target": 2.065
+        }
+      },
+      "prop": {
+        "intraday_H20_0.25%": {
+          "starts": 364,
+          "pass_n": 11,
+          "dd_n": 4,
+          "timeout_n": 349,
+          "daily_n": 0,
+          "pass_rate": 3.0,
+          "dd_rate": 1.1,
+          "median_days": 15.0
+        },
+        "intraday_H40_0.25%": {
+          "starts": 364,
+          "pass_n": 39,
+          "dd_n": 36,
+          "timeout_n": 289,
+          "daily_n": 0,
+          "pass_rate": 10.7,
+          "dd_rate": 9.9,
+          "median_days": 27.0
+        },
+        "intraday_H20_0.50%": {
+          "starts": 364,
+          "pass_n": 61,
+          "dd_n": 116,
+          "timeout_n": 187,
+          "daily_n": 0,
+          "pass_rate": 16.8,
+          "dd_rate": 31.9,
+          "median_days": 11.0
+        },
+        "intraday_H40_0.50%": {
+          "starts": 364,
+          "pass_n": 112,
+          "dd_n": 168,
+          "timeout_n": 84,
+          "daily_n": 0,
+          "pass_rate": 30.8,
+          "dd_rate": 46.2,
+          "median_days": 19.0
+        },
+        "intraday_H20_0.75%": {
+          "starts": 364,
+          "pass_n": 93,
+          "dd_n": 223,
+          "timeout_n": 48,
+          "daily_n": 0,
+          "pass_rate": 25.5,
+          "dd_rate": 61.3,
+          "median_days": 9.0
+        },
+        "intraday_H40_0.75%": {
+          "starts": 364,
+          "pass_n": 105,
+          "dd_n": 246,
+          "timeout_n": 13,
+          "daily_n": 0,
+          "pass_rate": 28.8,
+          "dd_rate": 67.6,
+          "median_days": 10.0
+        },
+        "eod_H20_0.25%": {
+          "starts": 364,
+          "pass_n": 11,
+          "dd_n": 4,
+          "timeout_n": 349,
+          "daily_n": 0,
+          "pass_rate": 3.0,
+          "dd_rate": 1.1,
+          "median_days": 15.0
+        },
+        "eod_H40_0.25%": {
+          "starts": 364,
+          "pass_n": 39,
+          "dd_n": 36,
+          "timeout_n": 289,
+          "daily_n": 0,
+          "pass_rate": 10.7,
+          "dd_rate": 9.9,
+          "median_days": 27.0
+        },
+        "eod_H20_0.50%": {
+          "starts": 364,
+          "pass_n": 61,
+          "dd_n": 116,
+          "timeout_n": 187,
+          "daily_n": 0,
+          "pass_rate": 16.8,
+          "dd_rate": 31.9,
+          "median_days": 11.0
+        },
+        "eod_H40_0.50%": {
+          "starts": 364,
+          "pass_n": 112,
+          "dd_n": 168,
+          "timeout_n": 84,
+          "daily_n": 0,
+          "pass_rate": 30.8,
+          "dd_rate": 46.2,
+          "median_days": 19.0
+        },
+        "eod_H20_0.75%": {
+          "starts": 364,
+          "pass_n": 93,
+          "dd_n": 223,
+          "timeout_n": 48,
+          "daily_n": 0,
+          "pass_rate": 25.5,
+          "dd_rate": 61.3,
+          "median_days": 9.0
+        },
+        "eod_H40_0.75%": {
+          "starts": 364,
+          "pass_n": 105,
+          "dd_n": 246,
+          "timeout_n": 13,
+          "daily_n": 0,
+          "pass_rate": 28.8,
+          "dd_rate": 67.6,
+          "median_days": 10.0
+        }
+      },
+      "months": 21.4
+    },
+    "OOS_2022_2024": {
+      "stats": {
+        "n": 516,
+        "trades_per_day": 1.0,
+        "days": 516,
+        "win_pct": 38.8,
+        "avgR": 0.062,
+        "medR": -1.007,
+        "PF": 1.101,
+        "total_R": 31.9,
+        "tstat": 0.75,
+        "R_per_month": 1.1
+      },
+      "exits": {
+        "count": {
+          "eod": 13,
+          "stop": 306,
+          "target": 197
+        },
+        "mean": {
+          "eod": 1.355,
+          "stop": -1.03,
+          "target": 1.672
+        }
+      },
+      "prop": {
+        "intraday_H20_0.25%": {
+          "starts": 516,
+          "pass_n": 18,
+          "dd_n": 17,
+          "timeout_n": 481,
+          "daily_n": 0,
+          "pass_rate": 3.5,
+          "dd_rate": 3.3,
+          "median_days": 17.5
+        },
+        "intraday_H40_0.25%": {
+          "starts": 516,
+          "pass_n": 69,
+          "dd_n": 93,
+          "timeout_n": 354,
+          "daily_n": 0,
+          "pass_rate": 13.4,
+          "dd_rate": 18.0,
+          "median_days": 26.0
+        },
+        "intraday_H20_0.50%": {
+          "starts": 516,
+          "pass_n": 105,
+          "dd_n": 175,
+          "timeout_n": 236,
+          "daily_n": 0,
+          "pass_rate": 20.3,
+          "dd_rate": 33.9,
+          "median_days": 11.0
+        },
+        "intraday_H40_0.50%": {
+          "starts": 516,
+          "pass_n": 153,
+          "dd_n": 267,
+          "timeout_n": 96,
+          "daily_n": 0,
+          "pass_rate": 29.7,
+          "dd_rate": 51.7,
+          "median_days": 15.0
+        },
+        "intraday_H20_0.75%": {
+          "starts": 516,
+          "pass_n": 144,
+          "dd_n": 284,
+          "timeout_n": 88,
+          "daily_n": 0,
+          "pass_rate": 27.9,
+          "dd_rate": 55.0,
+          "median_days": 8.0
+        },
+        "intraday_H40_0.75%": {
+          "starts": 516,
+          "pass_n": 158,
+          "dd_n": 337,
+          "timeout_n": 21,
+          "daily_n": 0,
+          "pass_rate": 30.6,
+          "dd_rate": 65.3,
+          "median_days": 9.0
+        },
+        "eod_H20_0.25%": {
+          "starts": 516,
+          "pass_n": 18,
+          "dd_n": 17,
+          "timeout_n": 481,
+          "daily_n": 0,
+          "pass_rate": 3.5,
+          "dd_rate": 3.3,
+          "median_days": 17.5
+        },
+        "eod_H40_0.25%": {
+          "starts": 516,
+          "pass_n": 69,
+          "dd_n": 93,
+          "timeout_n": 354,
+          "daily_n": 0,
+          "pass_rate": 13.4,
+          "dd_rate": 18.0,
+          "median_days": 26.0
+        },
+        "eod_H20_0.50%": {
+          "starts": 516,
+          "pass_n": 105,
+          "dd_n": 175,
+          "timeout_n": 236,
+          "daily_n": 0,
+          "pass_rate": 20.3,
+          "dd_rate": 33.9,
+          "median_days": 11.0
+        },
+        "eod_H40_0.50%": {
+          "starts": 516,
+          "pass_n": 153,
+          "dd_n": 267,
+          "timeout_n": 96,
+          "daily_n": 0,
+          "pass_rate": 29.7,
+          "dd_rate": 51.7,
+          "median_days": 15.0
+        },
+        "eod_H20_0.75%": {
+          "starts": 516,
+          "pass_n": 144,
+          "dd_n": 284,
+          "timeout_n": 88,
+          "daily_n": 0,
+          "pass_rate": 27.9,
+          "dd_rate": 55.0,
+          "median_days": 8.0
+        },
+        "eod_H40_0.75%": {
+          "starts": 516,
+          "pass_n": 158,
+          "dd_n": 337,
+          "timeout_n": 21,
+          "daily_n": 0,
+          "pass_rate": 30.6,
+          "dd_rate": 65.3,
+          "median_days": 9.0
+        }
+      },
+      "months": 29.9
+    }
+  }
+}

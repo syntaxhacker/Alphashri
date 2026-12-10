@@ -1,0 +1,44 @@
+{
+ "item": "B12",
+ "status": "ok",
+ "n_variants_tried": 37,
+ "headline": "On the unseen 2026 intraday tape there is no intraday entry that makes a buyer money. Across the 15 entry-time x structure cells every single date-level mean is negative and ZERO have a bootstrap CI above zero (best 11:00-12:00 | PE, -0.2 pts, -10.0 to +10.0); the worst is 09:20-10:00 | STRADDLE at -22.7 pts. The reason is measurable without any model: put-call parity recovers the forward from the call and put mids (F = K + C - P), and the realised move the straddle was betting on beat the premium it paid 0.0% of the time over 1,598 intraday cells in 96 sessions (mean premium 906.9 pts vs mean realised move 57.8 pts; median move/premium 0.05) - and it is 0% in EVERY maturity bucket: the move pays only 24% of the premium at 0-7 DTE and 5% at >90 DTE. Note the entry-time cells are NOT pure timing: the tape holds every trade to 15:10, so an earlier bucket is a longer hold (350m vs 130m) and time-of-day is confounded with holding horizon, and the 0-7-DTE bucket covers only 4 of the 96 sessions.",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "11:00-12:00 | PE",
+   "n": 2587,
+   "mean": -0.17206453345692965,
+   "median": -5.2718850260000005,
+   "win": 0.3950521839969076,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "12:00-13:00 | PE",
+   "n": 2600,
+   "mean": -1.2724002929278935,
+   "median": -4.691253635250014,
+   "win": 0.37346153846153846,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "10:00-11:00 | PE",
+   "n": 2551,
+   "mean": -1.9787907142636139,
+   "median": -3.8532146316999656,
+   "win": 0.4492355938847511,
+   "regimes": {},
+   "cost3x_mean": null
+  }
+ ],
+ "notes": "DATA: 2026 intraday option tape (96 sessions, 2026-05-12..2026-09-25), built by a different programme; we consume its mids, net_pts and win as published. Trade construction (from upstream source, disclosed for accuracy): a signal at bar i is filled at bar i+1's OPEN and the position is closed at the 15:10 IST close, with (0.35% + 0.15%) adverse move charged on BOTH the entry and the exit and real round-trip NSE fees. Therefore: (1) the entry bucket is a holding horizon (09:20 => 350 min, 13:00 => 130 min), so parts A/B/D/E are a joint timing-x-horizon map, not a clean time-of-day effect; (2) the strike is the nearest ATM at fill, so the 'straddle' is a real ATM straddle; (3) the F=C-P reconstruction uses MID prices, so it is spread-free and is a statement about the option market's own implied forward, not about executable prices. CELL COUNT: 15 entry cells x 3 structures = 15 rows (5 buckets x 3 sides) plus 9 dte-bucket rows; the premium test uses 1,698 pivots (complete CE+PE cells). This item is a NEGATIVE result and is reported as such: no intraday buy cell survives.",
+ "files": [
+  "B12_playbook.py",
+  "out/B12_playbook.csv",
+  "out/B12_premium_test.csv",
+  "figures/B12_playbook.png",
+  "out/B12_result.json"
+ ]
+}

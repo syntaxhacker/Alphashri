@@ -1,0 +1,108 @@
+[
+  {
+    "symbol": "CMLL",
+    "bars": 56,
+    "first": "2026-07-24",
+    "last": "2026-10-13",
+    "n": 0
+  },
+  {
+    "symbol": "AURUM",
+    "bars": 1185,
+    "first": "2022-01-03",
+    "last": "2026-10-13",
+    "n": 13,
+    "t1_gap": 0.95,
+    "short": 2.857,
+    "win": 84.6,
+    "short_c2c_gap": 1.946
+  },
+  {
+    "symbol": "SHRINGARMS",
+    "bars": 265,
+    "first": "2025-09-17",
+    "last": "2026-10-13",
+    "n": 1,
+    "t1_gap": 8.91,
+    "short": -7.561,
+    "win": 0.0,
+    "short_c2c_gap": -17.147
+  },
+  {
+    "symbol": "PNCINFRA",
+    "bars": 1185,
+    "first": "2022-01-03",
+    "last": "2026-10-13",
+    "n": 13,
+    "t1_gap": -1.09,
+    "short": -0.354,
+    "win": 38.5,
+    "short_c2c_gap": 0.745
+  },
+  {
+    "symbol": "ADVANCE",
+    "bars": 251,
+    "first": "2025-10-08",
+    "last": "2026-10-13",
+    "n": 4,
+    "t1_gap": 0.59,
+    "short": -2.321,
+    "win": 75.0,
+    "short_c2c_gap": -2.887
+  },
+  {
+    "symbol": "UDAYJEW",
+    "bars": 40,
+    "first": "2026-08-17",
+    "last": "2026-10-13",
+    "n": 3,
+    "t1_gap": 2.82,
+    "short": -5.428,
+    "win": 33.3,
+    "short_c2c_gap": -8.37
+  },
+  {
+    "symbol": "LAOPALA",
+    "bars": 1185,
+    "first": "2022-01-03",
+    "last": "2026-10-13",
+    "n": 3,
+    "t1_gap": -0.19,
+    "short": 0.344,
+    "win": 66.7,
+    "short_c2c_gap": 0.535
+  },
+  {
+    "symbol": "RBLBANK",
+    "bars": 1185,
+    "first": "2022-01-03",
+    "last": "2026-10-13",
+    "n": 3,
+    "t1_gap": 0.27,
+    "short": -1.312,
+    "win": 33.3,
+    "short_c2c_gap": -1.582
+  },
+  {
+    "symbol": "PIXTRANS",
+    "bars": 1107,
+    "first": "2022-04-28",
+    "last": "2026-10-13",
+    "n": 11,
+    "t1_gap": 0.46,
+    "short": 0.26,
+    "win": 54.5,
+    "short_c2c_gap": -0.181
+  },
+  {
+    "symbol": "INDIAGLYCO",
+    "bars": 1185,
+    "first": "2022-01-03",
+    "last": "2026-10-13",
+    "n": 6,
+    "t1_gap": 0.3,
+    "short": 1.382,
+    "win": 83.3,
+    "short_c2c_gap": 1.099
+  }
+]
