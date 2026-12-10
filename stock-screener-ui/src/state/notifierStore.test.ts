@@ -217,8 +217,8 @@ describe("pollNotifierOnce", () => {
 
     await pollNotifierOnce();
 
-    // Neither the events page nor the unread-count poll may fire
-    // unauthenticated (the CI a11y home shell mounts AppLayout logged-out).
+    // Neither the events page nor the unread-count poll may fire on a
+    // genuinely token-less mount (no access token in storage at all).
     expect(mockFetchWithAuth).not.toHaveBeenCalled();
     expect(notifierStore.events).toEqual([]);
     expect(notifierStore.unreadCount).toBe(0);
