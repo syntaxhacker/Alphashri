@@ -884,6 +884,30 @@ describe("pct_move_1m dialog mapping", () => {
     expect(upSeed.draft).toBeNull();
   });
 
+  it("treats the 1m threshold bounds 0.1 and 50 as inclusive and rejects just outside them", () => {
+    for (const threshold of [0.1, 50]) {
+      const seed = watchlistRuleToDialogDraft(
+        makeAlert({
+          kind: "pct_move_1m",
+          params: { threshold_pct: threshold, direction: "any" },
+        } as Partial<WatchlistAlert>),
+      );
+      expect(seed.excludedFromEdit).toBe(false);
+      expect(seed.draft).toMatchObject({ kind: "pct_move_1m", threshold });
+    }
+    for (const threshold of [0, 0.09, 50.1]) {
+      const seed = watchlistRuleToDialogDraft(
+        makeAlert({
+          kind: "pct_move_1m",
+          params: { threshold_pct: threshold, direction: "any" },
+        } as Partial<WatchlistAlert>),
+      );
+      expect(seed.excludedFromEdit).toBe(true);
+      expect(seed.draft).toBeNull();
+      expect(seed.excludedReason).toContain("0.1–50%");
+    }
+  });
+
   it("maps a dialog pct_move_1m draft onto store params", () => {
     const draft = alertRuleDraftToStoreDraft({
       kind: "pct_move_1m",
@@ -897,5 +921,43 @@ describe("pct_move_1m dialog mapping", () => {
       kind: "pct_move_1m",
       params: { threshold_pct: 0.5 },
     });
+  });
+});
+
+describe("WatchlistPanel partial hub frame (V879)", () => {
+  it("renders real quotes for hub-present symbols and dashes only for the missing one", async () => {
+    hubCtl.rows.all_equity = [makeRow({ symbol: "RELIANCE" })];
+    hubCtl.rows.us = [
+      makeRow({
+        symbol: "AAPL",
+        name: "Apple Inc",
+        exchange: "NASDAQ",
+        close: 231.4,
+        change: -0.82,
+        currency: "USD",
+        marketCapCr: null,
+        marketCapUsdB: 3400,
+      }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({ id: "item-reliance", symbol: "RELIANCE" }),
+        makeItem({ id: "item-tcs", symbol: "TCS" }),
+        makeItem({ id: "item-apple", symbol: "AAPL", market: "usa" }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-TCS")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-price-RELIANCE")).toHaveTextContent("₹2,431.55");
+    expect(screen.getByTestId("watchlist-price-AAPL")).toHaveTextContent("$231.40");
+    expect(screen.queryByTestId("watchlist-dash-RELIANCE-price")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-dash-AAPL-price")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-dash-TCS-price")).toHaveTextContent("–");
+    expect(screen.getByTestId("watchlist-dash-TCS-change")).toHaveTextContent("–");
+    expect(screen.getByTestId("watchlist-dash-TCS-vs-sma20")).toHaveTextContent("–");
+    expect(screen.getByTestId("watchlist-dash-TCS-week52")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-name-TCS")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-count")).toHaveTextContent("3 of 100 symbols");
   });
 });

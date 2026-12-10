@@ -960,23 +960,23 @@ def _india_universe_symbols() -> Optional[set[str]]:
         from api import symbols as _symbols
 
         instruments = _symbols._current_instruments()
+        if not instruments:
+            return None
+        cache = _india_universe_cache
+        if cache is not None and cache[0] is instruments and cache[1] == len(instruments):
+            return set(cache[2])
+        universe = {
+            str(inst.get("trading_symbol") or "").strip().upper()
+            for inst in instruments
+            if isinstance(inst, dict) and inst.get("segment") == "NSE_EQ"
+        }
+        universe.discard("")
+        if universe:
+            _india_universe_cache = (instruments, len(instruments), universe)
+            return set(universe)
+        return universe or None
     except Exception:
         return None
-    if not instruments:
-        return None
-    cache = _india_universe_cache
-    if cache is not None and cache[0] is instruments and cache[1] == len(instruments):
-        return set(cache[2])
-    universe = {
-        str(inst.get("trading_symbol") or "").strip().upper()
-        for inst in instruments
-        if isinstance(inst, dict) and inst.get("segment") == "NSE_EQ"
-    }
-    universe.discard("")
-    if universe:
-        _india_universe_cache = (instruments, len(instruments), universe)
-        return set(universe)
-    return universe or None
 
 
 def _usa_symbol_key(symbol: str) -> str:
@@ -1260,7 +1260,10 @@ def put_watchlist(
             return JSONResponse(status_code=422, content={"detail": "unknown_symbol", "symbol": symbol})
         if market == "india":
             if not universe_loaded:
-                universe = _india_universe_symbols()
+                try:
+                    universe = _india_universe_symbols()
+                except Exception:
+                    universe = None
                 universe_loaded = True
             if universe is None:
                 return JSONResponse(status_code=503, content={"detail": "instruments_unavailable"})

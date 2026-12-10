@@ -925,3 +925,66 @@ describe("reset during in-flight work (W7 port)", () => {
     expect(watchlistStore.saving).toBe(false);
   });
 });
+
+describe("bulkAdd/removeRules edges (V879)", () => {
+  it("bulkAdd with only duplicates/blank inputs makes no PUT and reports saved with all skipped", async () => {
+    server.items = [
+      makeItem(),
+      makeItem({ id: "item-tcs", symbol: "TCS" }),
+    ];
+    await loadWatchlist();
+
+    const result = await bulkAdd([
+      { symbol: "RELIANCE", market: "india" },
+      { symbol: "reliance", market: "india" },
+      { symbol: "  ", market: "india" },
+      { symbol: "TCS", market: "india" },
+    ]);
+
+    expect(result).toEqual({ added: 0, skipped: 4, saved: true, error: null });
+    expect(server.saveCalls).toHaveLength(0);
+    expect(mockSaveWatchlist).not.toHaveBeenCalled();
+    expect(symbols()).toEqual(["RELIANCE", "TCS"]);
+    expect(watchlistStore.error).toBeNull();
+    expect(watchlistStore.saving).toBe(false);
+  });
+
+  it("bulkAdd landing exactly on the 100-symbol cap saves in one PUT", async () => {
+    server.items = Array.from({ length: 98 }, (_, n) =>
+      makeItem({ id: `item-${n}`, symbol: `SYM${n}` }),
+    );
+    await loadWatchlist();
+
+    const result = await bulkAdd([
+      { symbol: "NEW1", market: "india" },
+      { symbol: "SYM0", market: "india" },
+      { symbol: "new2", market: "india" },
+    ]);
+
+    expect(result).toEqual({ added: 2, skipped: 1, saved: true, error: null });
+    expect(server.saveCalls).toHaveLength(1);
+    expect(watchlistStore.items).toHaveLength(100);
+    expect(symbols().slice(-2)).toEqual(["NEW1", "NEW2"]);
+  });
+
+  it("removeRules with only unknown ids is a no-PUT false; a partial match removes just the matched rule", async () => {
+    server.items = [
+      makeItem({
+        alerts: [
+          priceRule({ id: "rule-1" }),
+          priceRule({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+        ],
+      }),
+    ];
+    await loadWatchlist();
+
+    await expect(removeRules("item-reliance", ["missing-1", "missing-2"])).resolves.toBe(false);
+    await expect(removeRules("missing-item", ["rule-1"])).resolves.toBe(false);
+    expect(server.saveCalls).toHaveLength(0);
+    expect(watchlistStore.items[0].alerts.map((alert) => alert.id)).toEqual(["rule-1", "rule-2"]);
+
+    await expect(removeRules("item-reliance", ["rule-1", "missing-1"])).resolves.toBe(true);
+    expect(server.saveCalls).toHaveLength(1);
+    expect(watchlistStore.items[0].alerts.map((alert) => alert.id)).toEqual(["rule-2"]);
+  });
+});

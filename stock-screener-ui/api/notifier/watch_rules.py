@@ -144,6 +144,13 @@ class PriceCrossParams(BaseModel):
     threshold: float = Field(gt=0)
     hysteresis_pct: float = Field(default=0.0, ge=0, le=50)
 
+    @field_validator("threshold", "hysteresis_pct", mode="before")
+    @classmethod
+    def _numeric_not_bool(cls, value: Any, info: ValidationInfo) -> Any:
+        if isinstance(value, bool):
+            raise ValueError(f"{info.field_name} must be a finite number")
+        return value
+
     @model_validator(mode="after")
     def _finite(self) -> "PriceCrossParams":
         if not (math.isfinite(self.threshold) and math.isfinite(self.hysteresis_pct)):
@@ -158,6 +165,13 @@ class PctMoveParams(BaseModel):
 
     threshold_pct: Optional[float] = Field(default=None, ge=0.1, le=50)
     direction: Literal["any", "up", "down"] = "any"
+
+    @field_validator("threshold_pct", mode="before")
+    @classmethod
+    def _numeric_not_bool(cls, value: Any, info: ValidationInfo) -> Any:
+        if isinstance(value, bool):
+            raise ValueError(f"{info.field_name} must be a finite number")
+        return value
 
     @model_validator(mode="after")
     def _finite(self) -> "PctMoveParams":
@@ -183,6 +197,13 @@ class SmaCrossParams(BaseModel):
     timeframe: Literal["1m", "5m", "15m", "1D"]
     direction: Literal["above", "below"]
     hysteresis_pct: float = Field(default=0.1, ge=0, le=2)
+
+    @field_validator("period", "hysteresis_pct", mode="before")
+    @classmethod
+    def _numeric_not_bool(cls, value: Any, info: ValidationInfo) -> Any:
+        if isinstance(value, bool):
+            raise ValueError(f"{info.field_name} must be a finite number")
+        return value
 
     @model_validator(mode="after")
     def _finite(self) -> "SmaCrossParams":
