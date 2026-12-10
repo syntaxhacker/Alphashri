@@ -10,6 +10,7 @@ import {
   REQUEST_TIMEOUT_MS,
   fetchChain,
   fetchUnderlying,
+  fetchUnderlyings,
   normalizeChain,
   normalizeUnderlying,
 } from "./optionsDock";
@@ -247,6 +248,35 @@ describe("fetchUnderlying", () => {
     controller.abort();
     expect(attemptSignal!.aborted).toBe(true);
     await expect(pending).resolves.toBeNull();
+  });
+});
+
+describe("fetchUnderlyings", () => {
+  it("GETs the list endpoint and returns entries in backend order, normalized", async () => {
+    mockedFetch.mockResolvedValue(
+      okResponse({
+        underlyings: [
+          { symbol: "nifty", name: "Nifty 50", instrument_key: "NSE_INDEX|Nifty 50", lot_size: 75, tick_size: 0.05 },
+          { symbol: "SENSEX", name: "SENSEX", instrument_key: "BSE_INDEX|SENSEX", lot_size: 20, tick_size: 0.05 },
+          { name: "no symbol row", instrument_key: "NSE_INDEX|Ghost", lot_size: 1, tick_size: 0.05 },
+          "not-an-object",
+        ],
+      }),
+    );
+
+    const entries = await fetchUnderlyings();
+
+    expect(mockedFetch.mock.calls[0][0]).toContain("/api/options/underlyings");
+    expect(entries).toEqual([
+      { symbol: "NIFTY", name: "Nifty 50", instrumentKey: "NSE_INDEX|Nifty 50", lotSize: 75, tickSize: 0.05 },
+      { symbol: "SENSEX", name: "SENSEX", instrumentKey: "BSE_INDEX|SENSEX", lotSize: 20, tickSize: 0.05 },
+    ]);
+  });
+
+  it("returns an empty list for a body without an underlyings array", async () => {
+    mockedFetch.mockResolvedValue(okResponse({ status: "ok" }));
+
+    await expect(fetchUnderlyings()).resolves.toEqual([]);
   });
 });
 

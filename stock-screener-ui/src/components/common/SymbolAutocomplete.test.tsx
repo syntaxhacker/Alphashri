@@ -116,6 +116,23 @@ describe("SymbolAutocomplete", () => {
     expect(screen.getByTestId("compact-symbol")).toBeInTheDocument();
   });
 
+  test("defaults to the xs field height for existing consumers", () => {
+    render(() => (<SymbolAutocomplete value="" onChange={vi.fn()} compact testid="default-size" />),
+    );
+    // TextInput xs box is 24px; the default must stay byte-identical.
+    expect((screen.getByTestId("default-size") as HTMLElement).style.height).toBe("24px");
+  });
+
+  test('size="sm" renders the 30px field and composes with compact', () => {
+    render(() => (<SymbolAutocomplete value="" onChange={vi.fn()} compact size="sm" testid="sm-size" />),
+    );
+    const input = screen.getByTestId("sm-size") as HTMLElement;
+    expect(input.style.height).toBe("30px");
+    // compact still drops the label/placeholder contract at the larger size.
+    expect(screen.getByPlaceholderText("Index or F&O stock")).toBe(input);
+    expect(screen.queryByLabelText("Symbol")).not.toBeInTheDocument();
+  });
+
   test("selects a static extra option", async () => {
         const onChange = vi.fn();
     render(() => (<SymbolAutocomplete

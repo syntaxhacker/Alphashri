@@ -564,22 +564,11 @@ function buildOption(
         ? [
             {
               type: "text",
-              left: 48,
-              // Own row below the top:2 flat-vol row. top:16 is a +14 anchor
-              // delta vs the top:2 intermediate staging baseline (00e55d9f…;
-              // +22/+21 ink vs the pre-posfix backup 36cd91db… — see
-              // recapture-posfix2/CORRECTION.md), not glyph clearance: V286
-              // measured only 4 blank rows flat-vol->density and 6 rows
-              // σ->density. It does NOT clear guide row 0: density ink
-              // (canvas 17-28; main 17-27 + 1px descender row 28) shares
-              // row 0's ~13-23 band (insideEndTop bottom-aligns at dy
-              // -5+offset). No overprint in that capture only because guide
-              // labels sat at abs x911-1008 vs density abs x242-391 (canvas
-              // 48-197); latent risk if a row-0/1 label lands there — this
-              // graphic is outside placedLabels. The ₹6.0K tick is likewise
-              // adjacent (0 blank rows: tick ink abs 198-206 vs density main
-              // bottom 197) but x-disjoint (tick abs x243-273 vs descender
-              // x323).
+              // Top-right, not left:48: at left:48 the caption overlapped the
+              // top y tick (₹40.9K glyphs obscured, x≈265-440 y≈285 in
+              // /tmp/opencode/final-evidence8/1600-analytics-positioning.png).
+              right: 8,
+              // Own row below the top:2 flat-vol row (same right edge).
               top: 16,
               style: {
                 // A probability density shares the rupee axis, so it must be

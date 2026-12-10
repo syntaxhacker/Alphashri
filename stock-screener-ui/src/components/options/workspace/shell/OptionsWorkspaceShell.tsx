@@ -23,20 +23,23 @@ export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
   const scrollToChain = () => {
     document.getElementById("options-workspace-right-slot")?.scrollIntoView?.({ block: "start" });
   };
-  // A one-row grid gives the single non-build pane a definite height; the
-  // three-column build grid keeps its mobile floors and desktop chain widths.
+  // Centred 1440px container (8px gaps/padding) inside the definite-height
+  // app shell: the bottom strip stays pinned outside this scroller and the
+  // slot children keep the height contract they were built on. A one-row
+  // grid gives the single non-build pane a definite height; the three-column
+  // build grid keeps its mobile floors and desktop chain widths.
   const contentClass = () =>
     isBuild()
-      ? "grid min-h-0 min-w-0 w-full max-w-full flex-1 grid-cols-1 gap-2 overflow-y-auto p-2 lg:grid-cols-[220px_minmax(0,1fr)_560px] lg:overflow-hidden"
-      : "grid min-h-0 min-w-0 w-full max-w-full flex-1 grid-cols-1 grid-rows-1 gap-2 overflow-y-auto p-2 lg:overflow-hidden";
-  // At 390 the payoff surface needs a real plot box, not the 129px the old
-  // 260px floor left after tabs/toolbar/padding. The fixed bottom strip caps
-  // the content scroller at ~264px, so the build centre is 340px: enough for a
-  // 220px chart + controls while still letting the whole surface fit the
-  // scroll window. Non-build panes keep the taller 420px headroom for replay.
+      ? "grid min-h-0 min-w-0 mx-auto w-full max-w-[1440px] flex-1 grid-cols-1 gap-2 overflow-y-auto px-2 py-2 lg:grid-cols-[264px_minmax(0,1fr)_440px] lg:overflow-hidden"
+      : "grid min-h-0 min-w-0 mx-auto w-full max-w-[1440px] flex-1 grid-cols-1 grid-rows-1 gap-2 overflow-y-auto px-2 py-2 lg:overflow-hidden";
+  // No mobile min-height on the build centre: in this definite-height scroll
+  // grid, min-height:max-content collapses the auto row to ~0 and the legs
+  // row paints over the payoff chart. The automatic minimum sizes the row to
+  // the panel's content height (panel root: min-h-max/flex-none below lg).
+  // Non-build panes keep the 420px floor inside their definite one-row grid.
   const centerClass = () =>
     isBuild()
-      ? "order-1 flex min-h-[340px] min-w-0 flex-col lg:order-2 lg:min-h-0 lg:overflow-hidden"
+      ? "order-1 flex min-w-0 flex-col lg:order-2 lg:min-h-0 lg:overflow-hidden"
       : "order-1 flex h-full min-h-[420px] min-w-0 flex-col self-stretch lg:order-2 lg:min-h-0 lg:overflow-hidden";
 
   return (
@@ -53,7 +56,10 @@ export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
       >
         {props.toolbar}
       </Box>
-      <Box data-testid="options-workspace-tabs-slot" className="min-w-0 shrink-0 px-2">
+      <Box
+        data-testid="options-workspace-tabs-slot"
+        className="mx-auto w-full max-w-[1440px] min-w-0 shrink-0 px-2"
+      >
         <WorkspaceViewTabs value={props.view} onChange={props.onViewChange} />
       </Box>
       <Box
@@ -92,11 +98,11 @@ export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
         >
           {props.leftRail}
         </Box>
-        {/* Both breakpoints need a flex column: the row stretch supplies the
-            height, and the mobile floor keeps the payoff chart's flex-1 surface
-            from collapsing in an auto-sized grid row. At 390 the floor fits the
-            scroll viewport above the bottom strip, leaving ~160px for the chart.
-            Outside Build the one-row grid supplies the full pane height instead. */}
+        {/* Both breakpoints need a flex column: the desktop row stretch
+            supplies the height; below lg the automatic minimum lets the auto
+            row size to the panel's content height, so the payoff surface
+            cannot overflow into the legs row below. Outside Build the
+            one-row grid supplies the full pane height instead. */}
         <Box data-testid="options-workspace-center-slot" className={centerClass()}>
           {props.center}
         </Box>
@@ -114,13 +120,15 @@ export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
           {props.right}
         </Box>
       </Box>
-      <Box
-        data-testid="options-workspace-bottom-slot"
-        className="min-h-0 min-w-0 shrink-0 overflow-hidden border-t"
-        style={{ "border-color": OPTIONS_BORDER }}
-      >
-        {props.bottom}
-      </Box>
+      <Show when={props.bottom != null}>
+        <Box
+          data-testid="options-workspace-bottom-slot"
+          className="min-h-0 min-w-0 shrink-0 overflow-hidden border-t"
+          style={{ "border-color": OPTIONS_BORDER }}
+        >
+          {props.bottom}
+        </Box>
+      </Show>
     </Box>
   );
 }

@@ -143,13 +143,16 @@ describe("PayoffWorkbench credit/debit label", () => {
     expect(value).toContain("₹");
   });
 
-  test("a bought straddle keeps the NET DEBIT label", async () => {
+  test("a bought straddle keeps the NET DEBIT label with an unsigned value", async () => {
     renderWorkbench({ legs: straddle("BUY") });
     await screen.findByTestId("replay-matrix-kpi-debit-label");
 
     expect(screen.getByTestId("replay-matrix-kpi-debit-label")).toHaveTextContent("NET DEBIT");
-    // Sign first, then ₹: `-₹…`, never `₹-…`.
-    expect(screen.getByTestId("replay-matrix-kpi-debit")).toHaveTextContent("-₹");
+    // The label carries the direction: "NET DEBIT ₹16,500", never "-₹16,500".
+    const value = screen.getByTestId("replay-matrix-kpi-debit");
+    expect(value).toHaveTextContent(`₹${formatNumberIN(16500)}`);
+    expect(value.textContent).not.toContain("-₹");
+    expect(value.textContent).not.toContain("+₹");
   });
 });
 
@@ -178,7 +181,13 @@ describe("PayoffWorkbench KPI strip", () => {
       widthPct: 10,
     })!;
 
-    expect(screen.getByTestId("replay-matrix-kpi-debit")).toHaveTextContent(inr(expected.netPremium));
+    // Debit/credit value is unsigned — the label beside it carries the sign.
+    expect(screen.getByTestId("replay-matrix-kpi-debit")).toHaveTextContent(
+      `₹${formatNumberIN(Math.abs(expected.netPremium))}`,
+    );
+    expect(screen.getByTestId("replay-matrix-kpi-sigma")).toHaveTextContent(
+      formatNumberIN(Math.round(expected.sigma)),
+    );
     expect(screen.getByTestId("replay-matrix-kpi-max-profit")).toHaveTextContent(inr(expected.maxProfit));
     expect(screen.getByTestId("replay-matrix-kpi-max-loss")).toHaveTextContent(inr(expected.maxLoss));
     expect(screen.getByTestId("replay-matrix-kpi-pop")).toHaveTextContent(formatPop(expected.pop));
@@ -197,15 +206,18 @@ describe("PayoffWorkbench KPI strip", () => {
     expect(payoffCurveSpy).toHaveBeenCalledTimes(1);
   });
 
-  test("null IV shows an honest — POP with the intrinsic-only tooltip", async () => {
+  test("null IV omits the chance-of-profit, payoff-at-spot and sigma cells entirely", async () => {
     renderWorkbench({ ivVolPoints: null });
     await screen.findByTestId("replay-matrix-kpis");
 
-    expect(screen.getByTestId("replay-matrix-kpi-pop")).toHaveTextContent("—");
-    expect(screen.getByTestId("replay-matrix-kpi-pop-tooltip-wrapper")).toHaveAttribute(
-      "aria-label",
-      "IV unavailable — intrinsic only",
-    );
+    // No IV quote → no POP, no model payoff, no σ: the segments are omitted,
+    // never printed as bare "—" placeholders.
+    expect(screen.queryByTestId("replay-matrix-kpi-pop")).toBeNull();
+    expect(screen.queryByTestId("replay-matrix-kpi-pop-tooltip-wrapper")).toBeNull();
+    expect(screen.queryByTestId("replay-matrix-kpi-expected")).toBeNull();
+    expect(screen.queryByTestId("replay-matrix-kpi-sigma")).toBeNull();
+    expect(screen.getByTestId("replay-matrix-kpis").textContent).not.toContain("CHANCE OF PROFIT");
+    expect(screen.getByTestId("replay-matrix-kpis").textContent).not.toContain("PAYOFF AT SPOT");
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
   });
 
@@ -221,11 +233,15 @@ describe("PayoffWorkbench KPI strip", () => {
     // to the far right of a wide equal-width cell.
     const beValue = screen.getByTestId("replay-matrix-kpi-breakevens").parentElement;
     expect(beValue?.className).not.toContain("text-right");
+    // Values are prominent body-size tabular mono under micro labels.
+    expect(beValue?.className).toContain("text-ui-body");
+    expect(beValue?.className).toContain("tabular-nums");
+    expect(beValue?.parentElement?.className).toContain("py-1.5");
     const label = beValue?.previousElementSibling;
     expect(label?.textContent).toBe("BE");
   });
 
-  test("empty legs show placeholders rather than NaN or undefined", async () => {
+  test("empty legs omit POP/payoff/sigma and show placeholders for the rest, never NaN", async () => {
     renderWorkbench({ legs: [] });
     await screen.findByTestId("replay-matrix-kpis");
 
@@ -233,11 +249,13 @@ describe("PayoffWorkbench KPI strip", () => {
       "replay-matrix-kpi-debit",
       "replay-matrix-kpi-max-loss",
       "replay-matrix-kpi-max-profit",
-      "replay-matrix-kpi-pop",
       "replay-matrix-kpi-breakevens",
     ]) {
       expect(screen.getByTestId(id)).toHaveTextContent("—");
     }
+    expect(screen.queryByTestId("replay-matrix-kpi-pop")).toBeNull();
+    expect(screen.queryByTestId("replay-matrix-kpi-expected")).toBeNull();
+    expect(screen.queryByTestId("replay-matrix-kpi-sigma")).toBeNull();
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
   });
 

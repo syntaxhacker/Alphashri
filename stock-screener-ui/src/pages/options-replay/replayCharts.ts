@@ -225,7 +225,7 @@ export function pathChartOption(
     yAxis: {
       type: "value",
       scale: true,
-      axisLabel: { ...axisLabel, formatter: (value: number) => inr(value) },
+      axisLabel: { ...axisLabel, margin: 14, formatter: (value: number) => (Math.round(value * 100) === 0 ? "" : inr(value)) },
       axisLine: { lineStyle: { color: palette.AXIS_LINE } },
       splitLine: { lineStyle: { color: palette.AXIS_SPLIT } },
     },
@@ -264,7 +264,9 @@ export function pathChartOption(
                 itemStyle: { color: palette.PRIMARY, borderColor: palette.SURFACE, borderWidth: 2 },
                 label: {
                   ...markLabel,
-                  show: true,
+                  // A ₹0 value label renders on the dot itself at the origin;
+                  // the dot and zero splitLine carry the meaning there.
+                  show: Math.round(active[1] * 100) !== 0,
                   position: activeAtRightEdge ? "left" : "top",
                   color: palette.TEXT,
                   formatter: inr(active[1]),

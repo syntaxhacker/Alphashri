@@ -31,9 +31,9 @@ export function WorkspaceViewTabs(props: WorkspaceViewTabsProps) {
       data-testid={props["data-testid"] ?? "options-view-tabs"}
       className={props.className}
     >
-      <Tabs.List data-testid="options-view-tabs-list">
+      <Tabs.List data-testid="options-view-tabs-list" className="h-8">
         {OPTIONS_VIEWS.map((view) => (
-          <Tabs.Tab value={view} data-testid={`options-view-tab-${view}`}>
+          <Tabs.Tab value={view} data-testid={`options-view-tab-${view}`} className="h-8">
             {LABELS[view]}
           </Tabs.Tab>
         ))}

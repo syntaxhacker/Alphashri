@@ -158,6 +158,45 @@ function isoAt(day: string, clock: string): string {
   return `${day}T${clock}:00+05:30`;
 }
 
+/**
+ * Earliest usable snapshot timestamp for underlying+expiry on `day`, from
+ * the sessions payload (`firstTs` is the backend's first usable stamp).
+ * The recorder may start well after the 09:15 session open, so a preview
+ * seeded at 09:15 has no chain snapshot to price from (backend 400) even
+ * though the legs are fine — the entry must clamp up to this instant.
+ */
+export function earliestSnapshotTs(
+  sessions: readonly ReplaySession[],
+  underlying: string,
+  expiry: string,
+  day: string,
+): string | null {
+  let best: string | null = null;
+  for (const session of sessions) {
+    if (session.underlying?.toUpperCase() !== underlying.toUpperCase()) continue;
+    if (session.expiry?.slice(0, 10) !== expiry.slice(0, 10)) continue;
+    if (session.date?.slice(0, 10) !== day) continue;
+    const ts = session.firstTs;
+    if (ts && (best === null || ts < best)) best = ts;
+  }
+  return best;
+}
+
+/**
+ * Clamp a requested preview entry up to the earliest available snapshot
+ * when it precedes it (the next available snapshot ≥ requested, given the
+ * payload carries only the first stamp). A requested time at/after the
+ * first snapshot — or no session data at all — passes through unchanged,
+ * preserving the backend's own validation for every other case.
+ */
+export function clampEntryTs(requested: string, earliest: string | null): string {
+  if (!earliest) return requested;
+  const requestedMs = Date.parse(requested);
+  const earliestMs = Date.parse(earliest);
+  if (!Number.isFinite(requestedMs) || !Number.isFinite(earliestMs)) return requested;
+  return requestedMs < earliestMs ? earliest : requested;
+}
+
 /** ₹ with two decimals, sign first (`-₹90.00`, `₹0.00`) — never `₹-…`. */
 function money2(value: number): string {
   return value < 0 ? `-₹${Math.abs(value).toFixed(2)}` : `₹${value.toFixed(2)}`;
@@ -636,7 +675,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
     setLauncherError(null);
     setLauncherConfirm(null);
     try {
-      const snapshot = await fetchChainAt(session.underlying, session.date, REPLAY_ENTRY_CLOCK);
+      // Price the default call from the earliest recorded snapshot, not
+      // the 09:15 open: the recorder may have started later that morning.
+      const entryClock = clockOf(session.firstTs) ?? REPLAY_ENTRY_CLOCK;
+      const snapshot = await fetchChainAt(session.underlying, session.date, entryClock);
       // The recorded snapshot carries no lot size or instrument keys (wire
       // rows are strike/ceLtp/ceOi/ceVol/peLtp/peOi/peVol): the preset only
       // picks the ATM strike here, and the server resolves qty from
@@ -665,7 +707,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
           underlying: session.underlying,
           expiry: session.expiry || snapshot.expiry,
           source: "replay",
-          entryTs: isoAt(session.date, REPLAY_ENTRY_CLOCK),
+          entryTs: session.firstTs ?? isoAt(session.date, entryClock),
           legs: built.map((leg) => ({
             action: leg.side === "sell" ? "SELL" : "BUY",
             opt: leg.type,
@@ -1161,15 +1203,34 @@ export function ReplayPanel(props: ReplayPanelProps) {
     setCommitBlocked(null);
     const previewTs =
       id == null ? (pending!.entryTs ?? isoAt(entryDay() || istTodayKey(), REPLAY_ENTRY_CLOCK)) : null;
-    if (previewTs !== null) previewEntryTs = previewTs;
     const task = id != null
       ? fetchReplayFrames(id, undefined, endTsIso())
-      : previewOptionPaperOrder({
-          ...pending!,
-          source: "replay",
-          entryTs: previewTs!,
-          endTs: endTsIso(),
-        });
+      : (async () => {
+          // Clamp the entry up to the earliest recorded snapshot when the
+          // requested instant precedes it: the recorder may start well
+          // after the 09:15 open, and the backend 400s ("no chain
+          // snapshot") at instants with no snapshot. A sessions lookup
+          // failure leaves the request untouched — the backend decides.
+          // The clamped instant becomes previewEntryTs (commit reuses the
+          // exact entry the preview was priced at).
+          let entryTs = previewTs!;
+          try {
+            const sessions = await fetchReplaySessions();
+            entryTs = clampEntryTs(
+              entryTs,
+              earliestSnapshotTs(sessions, pending!.underlying, pending!.expiry, entryTs.slice(0, 10)),
+            );
+          } catch {
+            // fall through with the requested entryTs unchanged
+          }
+          if (seq === loadSeq) previewEntryTs = entryTs;
+          return previewOptionPaperOrder({
+            ...pending!,
+            source: "replay",
+            entryTs,
+            endTs: endTsIso(),
+          });
+        })();
     task
       .then((next) => {
         if (seq !== loadSeq) return;
@@ -2691,9 +2752,21 @@ export function ReplayPanel(props: ReplayPanelProps) {
             </div>
           </WorkstationPanel>
 
-          {/* Right column, bottom: one aligned row per leg, then the playhead
-              P&L strip under a single divider — no per-tile borders. */}
-          <WorkstationPanel title="Legs at replay time" titleTone="neutral" testId="replay-legs" className="shrink-0">
+          {/* Right column, bottom: one framed tile per leg, then the playhead
+              P&L strip under a single divider. The tiles list is flex-1 and
+              each tile flex-1, so the card's leftover rail height lands
+              inside the tiles (content centred) instead of as one void
+              block below top-clumped rows. */}
+          <WorkstationPanel
+            title="Legs at replay time"
+            titleTone="neutral"
+            testId="replay-legs"
+            className="flex-1 max-[1279px]:flex-none"
+          >
+            <div
+              className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 max-[1279px]:flex-none"
+              data-testid="replay-legs-list"
+            >
             <For each={result()!.legs}>
               {(leg) => {
                 const key = legKeyOf(leg);
@@ -2735,29 +2808,82 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   return base;
                 };
                 const toneValue = () => legNet() ?? legGross() ?? 0;
+                // Detail rows reuse only fields already in this frame state
+                // (the same sources the LEG CANDLES header reads): the leg's
+                // fill instant/qty and the raw playhead mark. A mark the
+                // payload did not carry is omitted, never backfilled with
+                // the entry premium the MTM line falls back to.
+                const rawMark = () =>
+                  view().current?.marks[key] ?? view().current?.marks[strikeOptKeyOf(leg)];
+                const fillText = (): string | null => {
+                  if (inactive()) return null;
+                  const parts: string[] = [];
+                  const at = fillClock();
+                  if (at) parts.push(`Entry fill ${at}`);
+                  if (Number.isFinite(leg.qty) && leg.qty > 0) {
+                    parts.push(`Qty ${Number(leg.qty).toLocaleString("en-IN")}`);
+                  }
+                  return parts.length > 0 ? parts.join(" · ") : null;
+                };
+                const nowText = (): string | null => {
+                  const value = rawMark();
+                  const at = clockOf(view().current?.t);
+                  if (inactive() || !at || typeof value !== "number" || !Number.isFinite(value)) {
+                    return null;
+                  }
+                  return `At ${at}: ₹${value.toFixed(2)}`;
+                };
                 return (
-                  // Desktop: one aligned row, but the value wraps within its
-                  // min-w-0 cell — in the ~356px rail the gross/charges/net
-                  // suffix drops to a second line instead of clipping.
-                  // Narrow: label above, value below.
                   <div
-                    className={`flex items-baseline justify-between gap-2 max-[639px]:flex-col max-[639px]:items-start max-[639px]:gap-1 ${tileMotion()}`}
+                    data-testid={`replay-leg-${key}`}
+                    className={`flex min-h-0 min-w-0 flex-1 flex-col justify-center gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2 max-[1279px]:flex-none ${tileMotion()}`}
                   >
-                    <Text size="xs" fw={700} className="shrink-0">
-                      {legCandleLabel(leg.strike, leg.opt, leg.action, leg.lots)}
-                    </Text>
-                    <Text
-                      size="xs"
-                      className="min-w-0 whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
-                      style={{ color: inactive() ? undefined : tone(toneValue()) }}
-                      title={valueText()}
+                    {/* Desktop: one aligned row, but the value wraps within its
+                        min-w-0 cell — in the ~356px rail the gross/charges/net
+                        suffix drops to a second line instead of clipping.
+                        Narrow: label above, value below. This row is also
+                        the per-leg MTM contribution. */}
+                    <div
+                      className="flex items-baseline justify-between gap-2 max-[639px]:flex-col max-[639px]:items-start max-[639px]:gap-1"
                     >
-                      {valueText()}
-                    </Text>
+                      <Text size="xs" fw={700} className="shrink-0">
+                        {legCandleLabel(leg.strike, leg.opt, leg.action, leg.lots)}
+                      </Text>
+                      <Text
+                        size="xs"
+                        data-testid={`replay-leg-mtm-${key}`}
+                        className="min-w-0 whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
+                        style={{ color: inactive() ? undefined : tone(toneValue()) }}
+                        title={valueText()}
+                      >
+                        {valueText()}
+                      </Text>
+                    </div>
+                    <Show when={fillText()}>
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        data-testid={`replay-leg-fill-${key}`}
+                        className="block whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
+                      >
+                        {fillText()}
+                      </Text>
+                    </Show>
+                    <Show when={nowText()}>
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        data-testid={`replay-leg-now-${key}`}
+                        className="block whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
+                      >
+                        {nowText()}
+                      </Text>
+                    </Show>
                   </div>
                 );
               }}
             </For>
+            </div>
             <Show when={reconcileText()}>
               <Text
                 size="xs"

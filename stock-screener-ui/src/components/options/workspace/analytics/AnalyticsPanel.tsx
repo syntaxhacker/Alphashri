@@ -179,14 +179,14 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
       >
         <Box
           data-testid="analytics-workspace-content-wrap"
-          className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2"
+          className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-1"
         >
           <Box
             role="tablist"
             aria-label="Options analytics"
             data-testid="analytics-workspace-tablist"
             onKeyDown={onKeyDown}
-            className="flex min-h-[30px] min-w-0 shrink-0 gap-2 overflow-x-auto border-b"
+            className="flex min-h-[30px] min-w-0 shrink-0 gap-1 overflow-x-auto border-b"
             style={{ "border-color": OPTIONS_BORDER }}
           >
             <ForTabs active={active()} select={select} />
@@ -227,14 +227,18 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
                   when={ready()}
                   fallback={<WorkspaceState kind="loading" message="Loading analytics" data-testid="analytics-workspace-loading" />}
                 >
-                  <Box className="flex min-h-0 min-w-0 w-full flex-col gap-2 overflow-y-auto">
-                    {/* A shrink-0 wrapper with no height used to hand the chart
-                        a 0px box → ECharts "Can't get DOM width or height". */}
-                    <Box className="flex min-h-[220px] min-w-0 w-full shrink-0 flex-col">
+                  <Box className="flex h-full min-h-0 min-w-0 w-full flex-col gap-1 overflow-hidden">
+                    {/* No scroll region in the IV stack (M1): wrappers share
+                        the stack height (flex-1 min-h-0, no px floors) and
+                        clip internally, so each panel's chart area shrinks
+                        (min-h-0) while its shrink-0 footer stays pinned as a
+                        sibling above the panel bottom — never scroll content
+                        below the fold. Below lg the tabpanel itself scrolls. */}
+                    <Box className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden">
                       <Text component="span" size="xs" c={OPTIONS_MUTED} className="uppercase">By expiry</Text>
                       <TermPanel data={data()!} selectedExpiry={expiry()} />
                     </Box>
-                    <Box className="flex min-h-[260px] min-w-0 w-full shrink-0 flex-col border-t" style={{ "border-color": OPTIONS_BORDER }}>
+                    <Box className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden border-t" style={{ "border-color": OPTIONS_BORDER }}>
                       <Text component="span" size="xs" c={OPTIONS_MUTED} className="uppercase">By strike × expiry</Text>
                       <SurfacePanel data={data()!} selectedExpiry={expiry()} />
                     </Box>
@@ -242,8 +246,16 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
                 </Show>
               </Match>
               <Match when={active() === "positioning"}>
+                {/* h-full is load-bearing: the tabpanel is a block box, so
+                    flex-1 alone is inert and the wrapper collapsed to its
+                    260px floor, voiding the rest of tall panels. The host
+                    owns the fill because develop ProbPanel's root is only
+                    `flex-1 min-h-0` (no h-full, no className prop): this
+                    definite-height column stretches it, its flex-1 chart
+                    grows/shrinks inside, and the shrink-0 scenario/footer
+                    rows stay pinned at the wrapper bottom. */}
                 <Box
-                  className="flex min-h-[260px] min-w-0 w-full flex-1 flex-col"
+                  className="flex h-full min-h-[260px] min-w-0 w-full flex-1 flex-col overflow-hidden"
                   role="group"
                   aria-label="Probability of profit analysis"
                 >
@@ -290,7 +302,7 @@ function ForTabs(props: {
           aria-selected={props.active === tab.id}
           tabIndex={props.active === tab.id ? 0 : -1}
           onClick={() => props.select(tab.id)}
-          className="inline-flex shrink-0 items-center border-b-2 px-2 py-1 font-mono text-ui-micro uppercase outline-none focus-visible:ring-1"
+          className="inline-flex shrink-0 items-center border-b-2 px-1.5 py-1 font-mono text-ui-micro uppercase outline-none focus-visible:ring-1"
           style={{
             "border-color": props.active === tab.id ? OPTIONS_ACCENT : "transparent",
             color: props.active === tab.id ? OPTIONS_TEXT : OPTIONS_MUTED,
