@@ -29,6 +29,7 @@ from api.notifier.detectors import (  # noqa: E402
     detect_price_move,
     detect_watch_pct_move,
     detect_watch_price,
+    detect_watch_sma_completed,
     detect_watch_sma_daily,
     detect_sr_break,
     detect_sr_levels,
@@ -2287,3 +2288,166 @@ def test_watch_sma_daily_non_daily_timeframe_and_bad_direction_fail_closed():
     bad_dir = w_sma_rule(direction="sideways")
     new_state, events = detect_watch_sma_daily(state, w_sma_row(150.0), bad_dir, w_at(30))
     assert events == [] and new_state == state
+
+
+# --------------------------------------------------------------------------- #
+# Watchlist completed-candle SMA (V850 Phase B; scenarios ported from the
+# V737/V763 validate.py replay — fake bars only, never a live fetch)
+# --------------------------------------------------------------------------- #
+def _sma_completed_at(hour: int, minute: int) -> datetime:
+    return datetime(2026, 12, 9, hour, minute, tzinfo=IST)
+
+
+def _sma_completed_bars(closes, tf_min=5):
+    start = _sma_completed_at(9, 15)
+    return [
+        {"t": (start + timedelta(minutes=tf_min * i)).isoformat(), "c": float(c)}
+        for i, c in enumerate(closes)
+    ]
+
+
+def _sma_completed_rule(period=3, direction="above", cooldown_sec=900, hysteresis_pct=0.0):
+    return {
+        "id": "alert-sma-completed-1",
+        "kind": "sma_cross",
+        "symbol": "RELIANCE",
+        "market": "india",
+        "cooldown_sec": cooldown_sec,
+        "params": {
+            "period": period,
+            "timeframe": "5m",
+            "direction": direction,
+            "hysteresis_pct": hysteresis_pct,
+        },
+    }
+
+
+def test_watch_sma_completed_seed_then_cross_once_same_bar_idempotent():
+    rule = _sma_completed_rule()
+    state, events = detect_watch_sma_completed(
+        None, _sma_completed_bars([10, 10, 10]), rule, _sma_completed_at(9, 30)
+    )
+    assert events == [] and state["side"] == "inside"  # silent seed at SMA
+    assert state["sma_source"] == "completed_candles"
+    state, events = detect_watch_sma_completed(
+        state, _sma_completed_bars([10, 10, 10, 9]), rule, _sma_completed_at(9, 35)
+    )
+    assert events == [] and state["side"] == "below"
+    state2, events = detect_watch_sma_completed(
+        state, _sma_completed_bars([10, 10, 10, 9, 12]), rule, _sma_completed_at(9, 40)
+    )
+    assert len(events) == 1 and events[0]["direction"] == "bullish"
+    payload = events[0]["payload"]
+    assert payload["sma_source"] == "completed_candles"
+    assert payload["evaluation"] == "completed_bar"
+    assert payload["timeframe"] == "5m" and payload["close"] == 12.0
+    assert payload["bar_time"] == "2026-12-09T09:35:00+05:30"
+    assert abs(payload["sma"] - 31 / 3) < 1e-9
+    assert abs(payload["prev_sma"] - 29 / 3) < 1e-9
+    assert events[0]["dedupe_key"] == "smacross:RELIANCE:5m:bullish:1"
+    state3, events3 = detect_watch_sma_completed(
+        state2, _sma_completed_bars([10, 10, 10, 9, 12]), rule, _sma_completed_at(9, 40)
+    )
+    assert events3 == [] and state3 == state2  # same-bar re-evaluation is a no-op
+
+
+def test_watch_sma_completed_forming_and_partial_never_emit_or_consume():
+    rule = _sma_completed_rule()
+    state, _ = detect_watch_sma_completed(
+        None, _sma_completed_bars([10, 10, 9]), rule, _sma_completed_at(9, 30)
+    )
+    assert state["side"] == "below"
+    forming = _sma_completed_bars([10, 10, 9]) + [
+        {"t": _sma_completed_at(9, 30).isoformat(), "c": 999.0}
+    ]
+    state_b, events = detect_watch_sma_completed(state, forming, rule, _sma_completed_at(9, 32))
+    assert events == [] and state_b == state  # bar end > now: dropped, not consumed
+    partial = _sma_completed_bars([10, 10, 9]) + [
+        {"t": _sma_completed_at(9, 30).isoformat(), "c": 999.0, "is_partial": True}
+    ]
+    state_b, events = detect_watch_sma_completed(state, partial, rule, _sma_completed_at(9, 40))
+    assert events == [] and state_b == state  # partial flag wins over the clock
+    state_c, events = detect_watch_sma_completed(
+        state, _sma_completed_bars([10, 10, 9, 12]), rule, _sma_completed_at(9, 35)
+    )
+    assert len(events) == 1  # the completed version of the same bar fires
+
+
+def test_watch_sma_completed_insufficient_bars_fail_closed():
+    rule = _sma_completed_rule(period=20)
+    state, events = detect_watch_sma_completed(
+        None, _sma_completed_bars([100.0] * 19), rule, _sma_completed_at(11, 0)
+    )
+    assert events == [] and state == {}
+    prev = {"side": "below", "custom": 1}
+    state, events = detect_watch_sma_completed(
+        prev, _sma_completed_bars([100.0] * 19), rule, _sma_completed_at(11, 0)
+    )
+    assert events == [] and state == prev
+
+
+def test_watch_sma_completed_period_edit_reseed_preserves_emit_count():
+    # V763-D1: a fingerprint (period) edit reseeds silently but must keep
+    # emit_count so the service dedupe suffix stays monotonic (:1 -> :2).
+    closes = [100.0] * 20
+    rule20 = _sma_completed_rule(period=20)
+    state, events = detect_watch_sma_completed(
+        None, _sma_completed_bars(closes), rule20, _sma_completed_at(11, 0)
+    )
+    assert events == [] and state["emit_count"] == 0
+    state, _ = detect_watch_sma_completed(
+        state, _sma_completed_bars(closes + [99.0]), rule20, _sma_completed_at(11, 5)
+    )
+    assert state["side"] == "below"
+    state, events = detect_watch_sma_completed(
+        state, _sma_completed_bars(closes + [99.0, 110.0]), rule20, _sma_completed_at(11, 10)
+    )
+    assert len(events) == 1 and events[0]["dedupe_key"] == "smacross:RELIANCE:5m:bullish:1"
+    assert abs(events[0]["payload"]["sma20"] - 100.45) < 1e-9
+    rule21 = _sma_completed_rule(period=21)
+    state, events = detect_watch_sma_completed(
+        state, _sma_completed_bars(closes + [99.0, 110.0, 90.0]), rule21, _sma_completed_at(11, 15)
+    )
+    assert events == [] and state["period"] == 21 and state["side"] == "below"
+    assert state["emit_count"] == 1  # preserved across the reseed, not reset
+    state, events = detect_watch_sma_completed(
+        state,
+        _sma_completed_bars(closes + [99.0, 110.0, 90.0, 120.0]),
+        rule21,
+        _sma_completed_at(11, 20),
+    )
+    assert len(events) == 1
+    assert events[0]["payload"]["emit_count"] == 2
+    assert events[0]["dedupe_key"] == "smacross:RELIANCE:5m:bullish:2"
+
+
+def test_watch_sma_completed_cooldown_consumes_flip_then_recross_emits():
+    rule = _sma_completed_rule(period=2)  # cooldown 900s = 15 min
+    steps = [
+        ([10, 10], _sma_completed_at(9, 25), 0),
+        ([10, 10, 8], _sma_completed_at(9, 30), 0),
+        ([10, 10, 8, 12], _sma_completed_at(9, 35), 1),  # emit 1, cooldown to 09:50
+        ([10, 10, 8, 12, 8], _sma_completed_at(9, 40), 0),  # flip consumed
+        ([10, 10, 8, 12, 8, 12], _sma_completed_at(9, 45), 0),  # flip consumed
+        ([10, 10, 8, 12, 8, 12, 8], _sma_completed_at(9, 50), 0),  # at expiry, wrong dir
+        ([10, 10, 8, 12, 8, 12, 8, 12], _sma_completed_at(9, 55), 1),  # emit 2
+    ]
+    state = None
+    for closes, when, expect in steps:
+        state, events = detect_watch_sma_completed(
+            state, _sma_completed_bars(closes), rule, when
+        )
+        assert len(events) == expect, (when, events)
+    assert state["emit_count"] == 2
+
+
+def test_watch_sma_completed_below_direction_down_cross():
+    rule = _sma_completed_rule(direction="below")
+    state, _ = detect_watch_sma_completed(
+        None, _sma_completed_bars([10, 10, 11]), rule, _sma_completed_at(9, 30)
+    )
+    assert state["side"] == "above"
+    state, events = detect_watch_sma_completed(
+        state, _sma_completed_bars([10, 10, 11, 9]), rule, _sma_completed_at(9, 35)
+    )
+    assert len(events) == 1 and events[0]["direction"] == "bearish"
