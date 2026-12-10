@@ -1008,6 +1008,9 @@ export function buildSectorTreemapOption(
       // symbol-open behaviour without a zoom left behind the dock. The
       // flat builder's nodeClick:false/breadcrumb-off are overridden here.
       nodeClick: "link",
+      // Poll setOption + drill-root restore must snap in the same task; with
+      // animation on, tiles morph to the root then zoom back every poll.
+      animation: false,
       leafDepth: 2,
       breadcrumb: {
         show: true,

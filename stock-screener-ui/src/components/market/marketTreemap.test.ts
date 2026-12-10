@@ -698,6 +698,7 @@ describe("nested sector → stocks treemap", () => {
     // zoom/link branch, so "link" drills Other while leaf clicks keep
     // opening symbols with no zoom side effect.
     expect(series.nodeClick).toBe("link");
+    expect(series.animation).toBe(false);
     expect(series.leafDepth).toBe(2);
     expect(series.breadcrumb?.show).toBe(true);
     // Depth-3 tail stocks get the same stock level style as depth-2 leaves.
