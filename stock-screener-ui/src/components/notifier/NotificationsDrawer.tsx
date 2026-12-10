@@ -120,6 +120,7 @@ export const NOTIFIER_TYPE_LABELS: Record<string, string> = {
   price_move_spike: "Price move spike",
   watch_price_cross: "Watch price cross",
   index_move_spike: "Index move spike",
+  index_level_cross: "Index level cross",
   pattern_failed: "Pattern failed",
   pattern_breakout: "Pattern breakout",
   sr_level_touch: "S/R level touch",

@@ -154,6 +154,11 @@ __all__ = [
     "WATCH_SMA_TIMEFRAME_MINUTES",
     "watch_sma_completed_bars",
     "detect_watch_sma_completed",
+    "INDEX_LEVEL_COOLDOWN_SEC",
+    "INDEX_LEVEL_DEFAULT_COOLDOWN_SEC",
+    "INDEX_LEVEL_DEFAULT_SEVERITY",
+    "detect_index_level_cross",
+    "index_level_fingerprint",
 ]
 
 # --------------------------------------------------------------------------- #
@@ -3667,6 +3672,249 @@ def detect_watch_sma_completed(
                 ),
                 payload=payload,
                 dedupe_key=f"smacross:{symbol}:{timeframe}:{direction}:{emit_count}",
+            )
+        )
+    return state, candidates
+
+
+# --------------------------------------------------------------------------- #
+# Index level cross (V854; pure — service owns user scoping/dedupe rewrite)
+# Mirrors the watch-price side machine with no hysteresis: price > level is
+# "above", price < level is "below", price == level is "inside" (never flips).
+# --------------------------------------------------------------------------- #
+INDEX_LEVEL_COOLDOWN_SEC = 900
+INDEX_LEVEL_DEFAULT_COOLDOWN_SEC = INDEX_LEVEL_COOLDOWN_SEC
+INDEX_LEVEL_DEFAULT_SEVERITY = "warning"
+
+_INDEX_LEVEL_ALIASES = {"NSEI": "NIFTY", "NSEBANK": "BANKNIFTY"}
+_INDEX_LEVEL_DIR_MAP = {
+    "any": "any",
+    "both": "any",
+    "crosses": "any",
+    "above": "above",
+    "up": "above",
+    "bullish": "above",
+    "below": "below",
+    "down": "below",
+    "bearish": "below",
+}
+
+
+def _index_level_canonical(value: Any) -> str:
+    raw = str(value or "").strip().upper().lstrip("^")
+    return _INDEX_LEVEL_ALIASES.get(raw, raw)
+
+
+def index_level_fingerprint(index: Any, level: Any, direction: Any) -> str:
+    """sha256(index, level, direction)[:16] over a canonical JSON form."""
+    lvl = _finite(level)
+    canonical = json.dumps(
+        {
+            "index": _index_level_canonical(index),
+            "level": lvl,
+            "direction": str(direction or "any").strip().lower(),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def _index_level_side(price: float, level: float) -> str:
+    if price > level:
+        return "above"
+    if price < level:
+        return "below"
+    return "inside"
+
+
+def detect_index_level_cross(
+    prev_state: Optional[Mapping[str, Any]],
+    row: Any,
+    rule: Any = None,
+    now: Optional[datetime] = None,
+    *,
+    level: Optional[float] = None,
+    direction: Optional[str] = None,
+    index: Optional[str] = None,
+    alert_id: Optional[str] = None,
+    cooldown_sec: Optional[float] = None,
+    price: Optional[float] = None,
+) -> tuple[dict, list[dict]]:
+    """One index tick against a per-user level alert (V854).
+
+    Canonical call mirrors :func:`detect_watch_price`:
+    ``(prev_state, index_row, rule, now)`` where ``rule`` carries
+    ``{id/alert_id, index, level, direction: any|above|below,
+    cooldown_sec (null = 900), enabled, severity?}`` (flat or nested
+    ``params``). For convenience ``rule`` may be a bare numeric level and
+    ``row`` a bare numeric price, with ``level=``/``direction=``/
+    ``index=`` keyword overrides.
+
+    First sight — or a fingerprint (index/level/direction) change — seeds
+    the side silently and preserves ``emit_count``. A flip
+    (``_watch_flip``: both sides above/below; ``inside`` never flips)
+    matching the rule direction emits ``index_level_cross``; a flip during
+    cooldown advances the side but is consumed. ``emit_count`` increments
+    only on emitted flips. Stale/error rows and missing/non-finite/
+    non-positive prices/levels fail closed without advancing state.
+    """
+    now_ist = _ist_dt(now) if now is not None else _ist_dt(datetime.now(IST))
+    state = dict(prev_state) if isinstance(prev_state, Mapping) else {}
+
+    # --- resolve level / direction / index / cooldown / alert id ---
+    lvl = _finite(level)
+    if lvl is None and isinstance(rule, (int, float)) and not isinstance(rule, bool):
+        lvl = _finite(rule)
+    if lvl is None:
+        lvl = _finite(_rule_get(rule, "level"))
+    if lvl is None:
+        lvl = _finite(_rule_get(rule, "threshold"))
+    if lvl is None or lvl <= 0:
+        return state, []
+
+    dir_raw = direction if direction is not None else _rule_get(rule, "direction", "any")
+    dir_norm = _INDEX_LEVEL_DIR_MAP.get(str(dir_raw or "any").strip().lower())
+    if dir_norm is None:
+        return state, []
+
+    if not _watch_enabled(rule):
+        return state, []
+
+    idx = ""
+    if index:
+        idx = _index_level_canonical(index)
+    if not idx:
+        idx = _index_level_canonical(_rule_get(rule, "index") or _rule_get(rule, "symbol"))
+    if not idx and isinstance(row, Mapping):
+        idx = canonical_index_id(row) or ""
+    if not idx:
+        idx = "NIFTY"
+
+    aid = str(alert_id or _watch_alert_id(rule) or "").strip()
+    cd_value = cooldown_sec if cooldown_sec is not None else _rule_get(rule, "cooldown_sec")
+    cd = _finite(cd_value)
+    cooldown_eff = float(INDEX_LEVEL_COOLDOWN_SEC) if cd is None or cd < 0 else float(cd)
+
+    # --- resolve price ---
+    px = _finite(price)
+    if px is None and isinstance(row, (int, float)) and not isinstance(row, bool):
+        px = _finite(row)
+    if px is None and isinstance(row, Mapping):
+        if row.get("stale") or row.get("error"):
+            return state, []
+        for key in ("price", "close", "last", "last_price", "last_close"):
+            px = _finite(row.get(key))
+            if px is not None:
+                break
+    if px is None or px <= 0:
+        return state, []
+
+    fingerprint = index_level_fingerprint(idx, lvl, dir_norm)
+    prev_emit = _watch_emit_count(state)
+    prev_price = _finite(state.get("last_price"))
+    stored_fp = state.get("fingerprint") or state.get("index_fingerprint")
+    fp_ok = stored_fp is None or stored_fp == fingerprint
+    state_idx = _index_level_canonical(state.get("index")) if state.get("index") else ""
+    fields_ok = (
+        (not state_idx or state_idx == idx)
+        and (_finite(state.get("level")) is None or _finite(state.get("level")) == lvl)
+        and (not state.get("direction") or str(state.get("direction")).strip().lower() == dir_norm)
+    )
+    seeded = bool(
+        fp_ok
+        and fields_ok
+        and state.get("side") in ("above", "below", "inside")
+    )
+    if not seeded:
+        side = _index_level_side(px, lvl)
+        return (
+            {
+                "index": idx,
+                "level": lvl,
+                "direction": dir_norm,
+                "side": side,
+                "prev_side": None,
+                "prev_price": prev_price,
+                "last_price": px,
+                "alert_id": aid,
+                "fingerprint": fingerprint,
+                "index_fingerprint": fingerprint,
+                "armed": True,
+                "cooldown_until": None,
+                # Preserved across reseeds: dedupe suffixes stay monotonic.
+                "emit_count": prev_emit,
+                "seen": True,
+            },
+            [],
+        )
+
+    prev_side = state["side"]
+    side = _index_level_side(px, lvl)
+    in_cooldown, cooldown_until = _watch_cooldown_active(state, now_ist)
+    flip, up_flip = _watch_flip(prev_side, side)
+    matches = flip and (
+        dir_norm == "any"
+        or (dir_norm == "above" and up_flip)
+        or (dir_norm == "below" and not up_flip)
+    )
+    emit_count = prev_emit
+    state.update(
+        {
+            "index": idx,
+            "level": lvl,
+            "direction": dir_norm,
+            "side": side,
+            "prev_side": prev_side,
+            "prev_price": prev_price,
+            "last_price": px,
+            "alert_id": aid,
+            "fingerprint": fingerprint,
+            "index_fingerprint": fingerprint,
+            "armed": not in_cooldown,
+            "cooldown_until": _iso(cooldown_until) if cooldown_until else None,
+            "emit_count": emit_count,
+            "seen": True,
+        }
+    )
+
+    candidates: list[dict] = []
+    if matches and not in_cooldown:
+        emit_count += 1
+        state["emit_count"] = emit_count
+        state["armed"] = False
+        new_cooldown = now_ist + timedelta(seconds=cooldown_eff)
+        state["cooldown_until"] = _iso(new_cooldown)
+        crossing = "above" if up_flip else "below"
+        candidates.append(
+            _candidate(
+                now=now_ist,
+                event_type="index_level_cross",
+                entity_kind="symbol",
+                entity_id=idx,
+                symbol=idx,
+                direction="bullish" if up_flip else "bearish",
+                severity=_watch_severity(rule, INDEX_LEVEL_DEFAULT_SEVERITY),
+                title=f"{idx} crossed {crossing} {lvl:,.2f}",
+                body=(
+                    f"{idx} price {px:,.2f} crossed {crossing} the index level "
+                    f"{lvl:,.2f}."
+                ),
+                payload={
+                    "index": idx,
+                    "level": lvl,
+                    "direction": dir_norm,
+                    "price": px,
+                    "side": side,
+                    "prev_side": prev_side,
+                    "cross_direction": crossing,
+                    "alert_id": aid,
+                    "emit_count": emit_count,
+                    "cooldown_until": _iso(new_cooldown),
+                    "fingerprint": fingerprint,
+                },
+                dedupe_key=f"indexlevel:{aid or idx}:{emit_count}",
             )
         )
     return state, candidates

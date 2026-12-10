@@ -3381,3 +3381,140 @@ def test_run_notifier_tick_watch_sma_key_with_fake_candle_fn(session):
     )
     assert results["watch_sma"]["skipped"] is False  # limb absorbed the failure
     assert "snapshot" in results
+
+
+# --------------------------------------------------------------------------- #
+# V854 index level alerts: loader + evaluation inside tick_index_detectors
+# --------------------------------------------------------------------------- #
+def _seed_index_alerts(session, uid, items):
+    session.add(
+        UserSavedConfig(
+            user_id=uid,
+            scope="notifier.index_alerts",
+            name="",
+            version=1,
+            config={"items": items},
+        )
+    )
+    session.commit()
+
+
+def _index_alert(alert_id="idx-alert-1", index="NIFTY", level=25790.0, direction="any", **overrides):
+    item = {
+        "id": alert_id,
+        "index": index,
+        "level": level,
+        "direction": direction,
+        "enabled": True,
+        "cooldown_sec": 60,
+    }
+    item.update(overrides)
+    return item
+
+
+def _nifty_row(price, cp=0.0):
+    return {"symbol": "^NSEI", "price": price, "change_percent": cp, "prev_close": 25000.0}
+
+
+def test_tick_index_level_cross_emits_once_for_owner_only(session):
+    uid_a = _watch_user(session, "idxlevel-a@test.com")
+    uid_b = _watch_user(session, "idxlevel-b@test.com")
+    _seed_index_alerts(session, uid_a, [_index_alert(level=25790.0)])
+    # uid_b has no rules at all.
+    store = InMemoryDetectorStateStore()
+    summary = tick_index_detectors(
+        session, store, now=at(9, 10, 0), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)},
+    )
+    assert summary["emitted"] == 0 and db_count(session) == 0  # seeds above silently
+
+    summary = tick_index_detectors(
+        session, store, now=at(9, 10, 0, 30), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25785.0)},
+    )
+    rows = session.query(NotifierEvent).all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.event_type == "index_level_cross"
+    assert row.user_id == uid_a
+    assert row.dedupe_key == f"indexlevel:{uid_a}:idx-alert-1:1"
+    payload = json.loads(row.payload_json)
+    assert payload["index"] == "NIFTY"
+    assert payload["level"] == 25790.0
+    assert payload["direction"] == "any"
+    assert payload["price"] == 25785.0
+    assert payload["side"] == "below"
+    assert session.query(NotifierEvent).filter(NotifierEvent.user_id == uid_b).count() == 0
+    # Staying below emits nothing further.
+    tick_index_detectors(
+        session, store, now=at(9, 10, 1), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25780.0)},
+    )
+    assert db_count(session) == 1
+
+
+def test_tick_index_level_two_alerts_same_index_independent(session):
+    uid = _watch_user(session, "idxlevel-band@test.com")
+    _seed_index_alerts(
+        session, uid,
+        [
+            _index_alert(alert_id="nifty-25790", level=25790.0),
+            _index_alert(alert_id="nifty-25810", level=25810.0),
+        ],
+    )
+    store = InMemoryDetectorStateStore()
+    tick_index_detectors(
+        session, store, now=at(9, 10, 0), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)},
+    )
+    tick_index_detectors(
+        session, store, now=at(9, 10, 0, 30), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25785.0)},
+    )
+    rows = session.query(NotifierEvent).order_by(NotifierEvent.id).all()
+    assert [r.dedupe_key for r in rows] == [f"indexlevel:{uid}:nifty-25790:1"]
+    # Above both levels (after the 60s cooldown): low alert's up-flip was
+    # consumed on the way at 1:00? No -- tick at 1:30 is past cooldown for
+    # the 0:30 emit (until 1:30 boundary uses <, so 1:30 is free).
+    tick_index_detectors(
+        session, store, now=at(9, 10, 1, 30), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25815.0)},
+    )
+    rows = session.query(NotifierEvent).order_by(NotifierEvent.id).all()
+    assert [r.dedupe_key for r in rows] == [
+        f"indexlevel:{uid}:nifty-25790:1",
+        f"indexlevel:{uid}:nifty-25790:2",
+        f"indexlevel:{uid}:nifty-25810:1",
+    ]
+    assert all(r.user_id == uid for r in rows)
+    payloads = [json.loads(r.payload_json) for r in rows]
+    assert [p["level"] for p in payloads] == [25790.0, 25790.0, 25810.0]
+    assert [p["side"] for p in payloads] == ["below", "above", "above"]
+
+
+def test_tick_index_level_loader_failure_does_not_break_index_move(session, monkeypatch):
+    uid = _watch_user(session, "idxlevel-fail@test.com")
+    _seed_index_alerts(session, uid, [_index_alert(level=25790.0)])
+
+    def _boom(db, now=None):
+        raise RuntimeError("index alerts load down")
+
+    monkeypatch.setattr(notifier_service, "load_index_alerts", _boom)
+    store = InMemoryDetectorStateStore()
+    start = at(9, 10, 0)
+    summary = None
+    for i in range(10):
+        summary = tick_index_detectors(
+            session, store, now=start + timedelta(seconds=30 * i),
+            index_rows={"NIFTY": index_row(0.0)}, session_open=True,
+        )
+    for when, cp in ((at(9, 10, 5), 0.10), (at(9, 10, 5, 30), 0.45), (at(9, 10, 6), 0.50)):
+        summary = tick_index_detectors(
+            session, store, now=when,
+            index_rows={"NIFTY": index_row(cp)}, session_open=True,
+        )
+    assert summary["emitted"] == 1
+    assert event_types(session) == ["index_move_spike"]
+    assert session.query(NotifierEvent).filter(
+        NotifierEvent.event_type == "index_level_cross"
+    ).count() == 0
