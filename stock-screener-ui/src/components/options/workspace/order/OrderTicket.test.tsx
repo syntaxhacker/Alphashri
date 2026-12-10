@@ -8,6 +8,7 @@ import { formatCurrencyCompact } from "@/utils/ui-helpers";
 import type { PaperOrderRequest } from "@/components/options-paper/optionOrder.spec";
 import type { OptionLeg } from "@/types/optionsWorkspace";
 import { OrderTicket } from "./OrderTicket";
+import * as palette from "@/ui/palette";
 
 afterEach(cleanup);
 
@@ -189,6 +190,25 @@ describe("OrderTicket", () => {
     expect(screen.getByTestId("order-margin-warning")).toHaveTextContent("Margin required");
   });
 
+  it("paints NET CREDIT in the profit token and NET DEBIT in the accent token (mirrors LegEditor net)", () => {
+    // Credit spread: sold premium exceeds paid → negative debit → NET CREDIT.
+    // Same sign→colour mapping as LegEditor's inline net (credit green).
+    const credit = storeWithLegs("Bull put credit spread", [
+      ticketLeg({ id: "leg-sell", strike: 1450, right: "P", side: "sell", entryPrice: 6.2 }),
+      ticketLeg({ id: "leg-buy", strike: 1420, right: "P", side: "buy", entryPrice: 2.1 }),
+    ]);
+    renderWithProviders(() => <OrderTicket store={credit} onSubmit={vi.fn()} />);
+    const creditEstimate = screen.getByTestId("order-estimate");
+    expect(creditEstimate).toHaveTextContent("NET CREDIT");
+    expect(creditEstimate.getAttribute("style") ?? "").toContain(palette.OPTIONS_PROFIT);
+    cleanup();
+
+    renderTicket({ onSubmit: vi.fn() });
+    const debitEstimate = screen.getByTestId("order-estimate");
+    expect(debitEstimate).toHaveTextContent("NET DEBIT");
+    expect(debitEstimate.getAttribute("style") ?? "").toContain(palette.OPTIONS_ACCENT);
+  });
+
   it("shows no margin warning for a bull-put credit spread", () => {
     const credit = storeWithLegs("Bull put credit spread", [
       ticketLeg({ id: "leg-sell", strike: 1450, right: "P", side: "sell", entryPrice: 6.2 }),
@@ -303,6 +323,31 @@ describe("OrderTicket", () => {
     expect(screen.getByTestId("order-estimate")).toHaveTextContent(formatCurrencyCompact(3000));
     fireEvent.click(screen.getByTestId("order-submit"));
     expect(onSubmit.mock.calls[0][0].legs.map((leg: { lots: number }) => leg.lots)).toEqual([1, 2]);
+  });
+
+  it("keeps the rail rhythm: gap-2 sections, py-1 leg rows, pinned full-width md submit", () => {
+    renderTicket({ onSubmit: vi.fn() });
+
+    const controls = screen.getByTestId("order-ticket-controls");
+    expect(controls.parentElement?.className.split(/\s+/)).toContain("gap-2");
+    expect(controls.parentElement?.className.split(/\s+/)).toContain("h-full");
+    // Legs scroll internally; NET + submit stay pinned in the footer block.
+    expect(screen.getByTestId("order-ticket-legs-scroll").className.split(/\s+/)).toContain("overflow-y-auto");
+    expect(screen.getByTestId("order-ticket-legs-scroll").className.split(/\s+/)).toContain("flex-1");
+
+    const buyRow = screen.getByTestId("order-leg-leg-buy");
+    expect(buyRow.className.split(/\s+/)).toContain("py-1");
+    expect(buyRow.className.split(/\s+/)).not.toContain("py-2");
+    expect(buyRow).toHaveTextContent("BUY");
+    expect(screen.getByTestId("order-leg-leg-sell")).toHaveTextContent("SELL");
+
+    expect(screen.getByTestId("order-estimate").className.split(/\s+/)).toContain("text-ui-title");
+
+    const submit = screen.getByTestId("order-submit");
+    expect(submit.className.split(/\s+/)).toContain("w-full");
+    expect(submit.className.split(/\s+/)).toContain("h-[34px]");
+    expect(submit.parentElement?.className.split(/\s+/)).toContain("shrink-0");
+    expect(submit.parentElement?.className.split(/\s+/)).toContain("border-t");
   });
 
   it.each([1600, 390])("keeps a single no-overflow class contract at %ipx", (width) => {

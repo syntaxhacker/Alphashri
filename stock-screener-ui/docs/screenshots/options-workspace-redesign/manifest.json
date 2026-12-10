@@ -1,0 +1,95 @@
+{
+  "feature": "options-workspace-redesign",
+  "route": "/options",
+  "head": "390271c04608413d9bd400405cf87910228b1522",
+  "viewports": [1600],
+  "sha256": {
+    "options-redesign-loaded-1600.png": "c1c6256e5289e42e8297da0961fbc29a80142af294fc1e0d7c45d1c329f83178",
+    "options-redesign-payoff-1600.png": "194012821324ce1e064ca78ae37f33b57bcdf5d627b64dc7a266ec8b1e904169",
+    "options-redesign-heatmap-1600.png": "0af71f0832b69bc5311649bb83a0e158d3bfb1010a7c874c020013160c473b12",
+    "options-redesign-table-1600.png": "5be3ef9fad442e5dd70a2510e77c28b80d5e256c51b744786d02902973855431",
+    "options-redesign-positions-1600.png": "3f0a80faa51de9d57614dd66398e826283a0d679bd3f5fce8f596216184427dc",
+    "options-redesign-replay-seeded-1600.png": "d78229f200251261c39f4c369afd1c8d244400a4f29f2e98788629b545a9cf31",
+    "options-redesign-replay-fullpage-1600.png": "a7a94653855b7a38ad66b460d72c7c6ca1608f9272668bf5b379f89446c1df5d",
+    "options-redesign-analytics-skew-1600.png": "13fc79f53d1dfb33c29444f755145db148323c83e5527cdc74a7a270614c9b1b",
+    "options-redesign-analytics-iv-1600.png": "0659193612592cffcd0e63b34001d26677ef8f7881b3d9e9b565757eaa10a807",
+    "options-redesign-analytics-positioning-1600.png": "305635a199aa2d76cb1039ad65f8c5d7fbc57e77226a60f54eaa8be72c59b8e1",
+    "options-redesign-reliance-1600.png": "4d4c36e8b4838964344741b1711f538ceee2ef94a9077615a29aa42612e5c87b",
+    "options-redesign-sensex-hero-1600.png": "e73ddf86f9b73db636991b056a63b77849ffdd27177304bdf100b8ef29c67bfc",
+    "options-redesign-loading-1600.png": "d7b6285a1215bc8c4cd3c77760d8799f08198807d25ac046416250cc736e82d1",
+    "options-redesign-error-1600.png": "8bf25e7631ea5f797fca1c751c733ac2ad1e292b8f250fe050226686c0083b10"
+  },
+  "states": [
+    {
+      "id": "loaded",
+      "files": { "1600": "options-redesign-loaded-1600.png" },
+      "covers": "Build view loaded, empty legs (NIFTY): hero with spot + EXPIRY · DTE · IV · ±1σ, five index tabs + F&O search, payoff empty state, chain → legs → order rail."
+    },
+    {
+      "id": "payoff",
+      "files": { "1600": "options-redesign-payoff-1600.png" },
+      "covers": "Short straddle applied: multi-curve payoff (Today solid / Target dashed clamped / Expiry split), legend chips, footer risk grid, leg editor, order ticket in right rail."
+    },
+    {
+      "id": "heatmap",
+      "files": { "1600": "options-redesign-heatmap-1600.png" },
+      "covers": "Heatmap tab single-column (leg expiries only): readable cell values, spot guide, LOSS/PROFIT legend."
+    },
+    {
+      "id": "table",
+      "files": { "1600": "options-redesign-table-1600.png" },
+      "covers": "Table tab single-column with scroll affordance caption and footer stats."
+    },
+    {
+      "id": "positions",
+      "files": { "1600": "options-redesign-positions-1600.png" },
+      "covers": "Positions (Open): booked #id · date labels, stale caption single-line, STATUS/LEGS/NET PREM/P&L/ACTION columns, panel fills height with internal scroll."
+    },
+    {
+      "id": "replay-seeded",
+      "files": { "1600": "options-redesign-replay-seeded-1600.png" },
+      "covers": "Options replay tab seeded from the built structure via Replay CTA."
+    },
+    {
+      "id": "replay-fullpage",
+      "files": { "1600": "options-redesign-replay-fullpage-1600.png" },
+      "covers": "Full-page replay of saved SENSEX paper position: transport controls, expiry payoff chart filling height, leg candles + legs-at-replay-time rail, tab row fully visible."
+    },
+    {
+      "id": "analytics-skew",
+      "files": { "1600": "options-redesign-analytics-skew-1600.png" },
+      "covers": "Analytics SKEW: IV smile with spot/max-pain markers, footer stats with null segments omitted."
+    },
+    {
+      "id": "analytics-iv",
+      "files": { "1600": "options-redesign-analytics-iv-1600.png" },
+      "covers": "Analytics IV: term curve + strike×expiry IV grid, FRONT/BACK/SLOPE stats, panel fills height."
+    },
+    {
+      "id": "analytics-positioning",
+      "files": { "1600": "options-redesign-analytics-positioning-1600.png" },
+      "covers": "Analytics POSITIONING with legs: probability fan + payoff filling height, staggered BE/Spot/MP labels, stats pinned at bottom."
+    },
+    {
+      "id": "reliance",
+      "files": { "1600": "options-redesign-reliance-1600.png" },
+      "covers": "F&O stock underlying via search (RELIANCE): hero symbol/spot/meta, index tabs unpressed, search shows stock, chain loaded. Mobile waived by user for this task."
+    },
+    {
+      "id": "sensex-hero",
+      "files": { "1600": "options-redesign-sensex-hero-1600.png" },
+      "covers": "SENSEX tab active (one of five backend index tabs): hero meta legible with AS-OF truncated cleanly, no overlap."
+    },
+    {
+      "id": "loading",
+      "files": { "1600": "options-redesign-loading-1600.png" },
+      "covers": "Chain loading: shell chrome with Loading chain indicator (fetch delayed artificially for capture), empty legs/ticket disabled states."
+    },
+    {
+      "id": "error",
+      "files": { "1600": "options-redesign-error-1600.png" },
+      "covers": "Chain refresh failure (fetch overridden to reject, then Refresh): compact error banner with Retry over the retained last-good chain/hero frame (keep-frame on refresh failure), submit state per retained legs."
+    }
+  ],
+  "notes": "Captured via chrome-devtools (agent-created page, live dev server, 2026-12-10) at the working-tree head plus uncommitted /options redesign lanes 1–7a, QA-fix lanes V1–V4, density and polish follow-ups; transplanted onto origin/develop by plumbing for the PR (manifest head refreshed then). Mobile evidence waived by user for this task — desktop 1600×1000 only. Independent verifier grades this set before merge."
+}

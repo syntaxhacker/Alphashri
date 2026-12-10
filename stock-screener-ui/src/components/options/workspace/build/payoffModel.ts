@@ -15,7 +15,13 @@ import {
   probabilityOfProfit,
   type OptionLeg as MathLeg,
 } from "@/utils/optionsMath";
-import { buildPayoffMatrix, type MatrixLeg, type PayoffMatrix } from "@/utils/payoffMatrix";
+import {
+  buildPayoffMatrix,
+  markToModelSeries,
+  parseIsoDate,
+  type MatrixLeg,
+  type PayoffMatrix,
+} from "@/utils/payoffMatrix";
 
 export interface LegGreeks {
   delta?: number | null;
@@ -41,11 +47,25 @@ export interface PayoffModelInput {
   greeksByLeg?: (leg: WorkspaceLeg) => LegGreeks | null | undefined;
 }
 
+/** Mark-to-model repricings aligned by index to `curve.points[].spot`. */
+export interface PayoffModelCurves {
+  /** P&L today (T = actual DTE); null when IV/DTE/model inputs are unavailable. */
+  today: (number | null)[] | null;
+  /** P&L at the what-if DTE clamped to actual DTE; null under the same conditions. */
+  target: (number | null)[] | null;
+}
+
 export interface PayoffModel {
   curve: ReturnType<typeof payoffCurve>;
   probability: ReturnType<typeof probabilityOfProfit>;
   matrix: PayoffMatrix;
   greeks: ReturnType<typeof aggregateGreeks>;
+  /** Today/target repricing series over `curve.points[]`; expiry curve is unchanged. */
+  modelCurves: PayoffModelCurves;
+  /** Calendar days from asOf to the nearest leg expiry; null when either date is unusable. */
+  actualDteDays: number | null;
+  /** What-if DTE clamped to actual DTE (display value); null when no target series exists. */
+  targetDteDays: number | null;
   /** ±1σ in price points; NaN when vol or DTE is unavailable. */
   sigma: number;
   hasLegs: boolean;
@@ -109,12 +129,29 @@ export function toMatrixLegs(legs: readonly WorkspaceLeg[]): MatrixLeg[] {
   }));
 }
 
-/** Unique, valid, ascending ISO expiries — the heatmap/table columns. */
+/** Unique, valid, ascending ISO expiries carried by the legs. */
 export function legsToExpiries(legs: readonly WorkspaceLeg[]): string[] {
   const out = new Set<string>();
   for (let i = 0; i < legs.length; i++) {
     const date = legs[i]?.expiry;
     if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)) out.add(date);
+  }
+  return [...out].sort();
+}
+
+/**
+ * The single heatmap/table column derivation: distinct leg expiries ∪ the
+ * selected view expiry, valid ISO only, ascending. Never the full listing —
+ * that is ~40 weekly+monthly dates to 2030 and overprints every cell label.
+ * No legs yields just the selected expiry (one honest column).
+ */
+export function payoffColumnExpiries(
+  legs: readonly WorkspaceLeg[],
+  selectedExpiry?: string | null,
+): string[] {
+  const out = new Set<string>(legsToExpiries(legs));
+  if (typeof selectedExpiry === "string" && /^\d{4}-\d{2}-\d{2}$/.test(selectedExpiry)) {
+    out.add(selectedExpiry);
   }
   return [...out].sort();
 }
@@ -157,8 +194,9 @@ export function buildPayoffModel(input: PayoffModelInput): PayoffModel {
       ? probabilityOfProfit(mathLegs, spot, iv, dteYears)
       : unavailableProbability();
   const sigma = hasLegs && Number.isFinite(dteYears) ? expectedMove(spot, iv, dteYears) : Number.NaN;
+  const matrixLegs = toMatrixLegs(input.legs ?? []);
   const matrix = buildPayoffMatrix({
-    legs: toMatrixLegs(input.legs ?? []),
+    legs: matrixLegs,
     spot,
     expiries,
     iv: Number.isFinite(iv) ? iv : null,
@@ -168,6 +206,41 @@ export function buildPayoffModel(input: PayoffModelInput): PayoffModel {
     // silently fell back to "today", which mis-dated every cell's time value.
     asOf: input.asOf?.slice(0, 10),
   });
+
+  // Actual DTE is a raw calendar diff to the nearest leg expiry — unlike
+  // `dteYears` (the what-if horizon), it is not floored, so expiry day reads 0.
+  const asOfMs = parseIsoDate(input.asOf?.slice(0, 10));
+  const nearestExpiryMs = parseIsoDate(legsToExpiries(input.legs ?? [])[0]);
+  const actualDteDays =
+    asOfMs != null && nearestExpiryMs != null
+      ? Math.round((nearestExpiryMs - asOfMs) / 86400000)
+      : null;
+  const requestedTargetDteDays =
+    Number.isFinite(dteYears) && dteYears >= 0 ? dteYears * 365 : null;
+  const modelCurves: PayoffModelCurves = { today: null, target: null };
+  let targetDteDays: number | null = null;
+  if (
+    hasLegs &&
+    Number.isFinite(iv) &&
+    actualDteDays != null &&
+    actualDteDays > 0 &&
+    curve.points.length > 0
+  ) {
+    const modelSpots = curve.points.map((point) => point.spot);
+    modelCurves.today = markToModelSeries(matrixLegs, modelSpots, actualDteDays / 365, iv);
+    if (requestedTargetDteDays != null) {
+      const clampedTargetDteDays = Math.min(requestedTargetDteDays, actualDteDays);
+      modelCurves.target = markToModelSeries(
+        matrixLegs,
+        modelSpots,
+        clampedTargetDteDays / 365,
+        iv,
+      );
+      if (modelCurves.target != null) {
+        targetDteDays = Math.round(clampedTargetDteDays * 1e6) / 1e6;
+      }
+    }
+  }
   const greeks = hasLegs
     ? aggregateGreeks(mathLegs, (leg) => {
         const source = sourceByMath.get(leg);
@@ -180,6 +253,9 @@ export function buildPayoffModel(input: PayoffModelInput): PayoffModel {
     probability,
     matrix,
     greeks,
+    modelCurves,
+    actualDteDays,
+    targetDteDays,
     sigma,
     hasLegs,
     missingEntryPrice: (input.legs ?? []).some(

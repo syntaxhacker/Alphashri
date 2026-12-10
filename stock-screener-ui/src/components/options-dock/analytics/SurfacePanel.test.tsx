@@ -202,6 +202,37 @@ describe("surfaceChart option builder — legibility", () => {
 });
 
 describe("SurfacePanel", () => {
+  test("root flex-fills its wrapper like Term/Smile so the footer pins inside", async () => {
+    render(() => (
+      <UIProvider>
+        <SurfacePanel data={data()} selectedExpiry="2026-11-19" />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    // Without h-full the root height resolves from content and the footer
+    // lands after an auto-height box — sliced at the wrapper's bottom
+    // clip (M1). Term/Smile roots carry the same h-full chain.
+    const root = screen.getByTestId("analytics-surface");
+    expect(root.className).toContain("h-full");
+    expect(root.className).toContain("min-h-0");
+    expect(root.className).toContain("flex-1");
+    const footer = screen.getByTestId("surface-footer");
+    expect(footer.parentElement).toBe(root);
+    expect(footer.className).toContain("shrink-0");
+    // No fixed 24px box: cell content is ~28px (label+value lines), so a
+    // fixed height clips glyphs against the wrapper's overflow-hidden.
+    expect(footer.className).toContain("sm:min-h-[24px]");
+    expect(footer.className).not.toContain("sm:h-[24px]");
+    // ≥6px clearance below glyphs inside the panel (flush-to-edge read as
+    // sliced at the panel bottom in verifier frames).
+    expect(footer.className).toContain("pb-1.5");
+    for (let node: HTMLElement | null = screen.getByTestId("surface-chart"); node && node !== root; ) {
+      expect(node.style.height).not.toMatch(/^\d+px$/);
+      node = node.parentElement as HTMLElement | null;
+    }
+  });
+
   test("draws quoted cells on the IV ramp and hatched cells off-ramp", async () => {
     render(() => (
       <UIProvider>

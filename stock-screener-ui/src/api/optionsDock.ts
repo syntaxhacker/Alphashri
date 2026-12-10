@@ -35,6 +35,15 @@ export interface DockExpiry {
   tickSize: number;
 }
 
+/** One row of `GET /options/underlyings` — the picker catalogue, in backend order. */
+export interface DockUnderlyingEntry {
+  symbol: string;
+  name: string;
+  instrumentKey: string;
+  lotSize: number;
+  tickSize: number;
+}
+
 export interface UnderlyingInfo {
   symbol: string;
   exchange: string;
@@ -224,6 +233,10 @@ interface RawChainResponse {
   } | null;
 }
 
+interface RawUnderlyingsResponse {
+  underlyings?: unknown;
+}
+
 interface RawUnderlyingResponse {
   symbol?: unknown;
   exchange?: unknown;
@@ -276,6 +289,26 @@ function normalizeExpiry(raw: unknown): DockExpiry | null {
     lotSize: count(row.lot_size),
     tickSize: finiteNumber(row.tick_size) ?? 0.05,
   };
+}
+
+export function normalizeUnderlyingsList(raw: unknown): DockUnderlyingEntry[] {
+  const rows = (raw as RawUnderlyingsResponse | null | undefined)?.underlyings;
+  if (!Array.isArray(rows)) return [];
+  const out: DockUnderlyingEntry[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as Record<string, unknown>;
+    const symbol = String(record.symbol ?? "").trim().toUpperCase();
+    if (!symbol) continue;
+    out.push({
+      symbol,
+      name: String(record.name ?? ""),
+      instrumentKey: String(record.instrument_key ?? ""),
+      lotSize: count(record.lot_size),
+      tickSize: finiteNumber(record.tick_size) ?? 0.05,
+    });
+  }
+  return out;
 }
 
 export function normalizeUnderlying(raw: RawUnderlyingResponse | null | undefined): UnderlyingInfo {
@@ -562,6 +595,15 @@ export async function fetchUnderlying(
     "Could not load the option listing",
   );
   return body ? normalizeUnderlying(body) : null;
+}
+
+export async function fetchUnderlyings(signal?: AbortSignal): Promise<DockUnderlyingEntry[]> {
+  const body = await requestJson<RawUnderlyingsResponse>(
+    `${API_ENDPOINTS.OPTIONS}/underlyings`,
+    signal,
+    "Could not load the underlyings list",
+  );
+  return body ? normalizeUnderlyingsList(body) : [];
 }
 
 export async function fetchChain(

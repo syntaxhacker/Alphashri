@@ -242,7 +242,7 @@ describe("AnalyticsPanel", () => {
     expect(panel.contains(chartSlot)).toBe(true);
   });
 
-  it("keeps the smile footer reachable in the narrow scrollable tabpanel", () => {
+  it("keeps the smile footer reachable in the narrow scrollable tabpanel", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
     renderAnalytics();
 
@@ -256,17 +256,83 @@ describe("AnalyticsPanel", () => {
 
     const footer = screen.getByTestId("smile-footer");
     expect(panel.contains(footer)).toBe(true);
-    for (const metric of [
-      "smile-metric-atm",
-      "smile-metric-rr",
-      "smile-metric-wings",
-      "smile-metric-max-pain",
-    ]) {
-      expect(footer.contains(screen.getByTestId(metric))).toBe(true);
-    }
+    // This fixture's expiries carry bf25: null, so the wings segment is
+    // omitted entirely rather than rendered as a dash placeholder; with no
+    // chain rows the RR pair is absent too, so its segment is omitted.
+    expect(screen.queryByTestId("smile-metric-wings")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("smile-metric-rr")).not.toBeInTheDocument();
+    expect(footer.contains(screen.getByTestId("smile-metric-atm"))).toBe(true);
+    // Max pain arrives with the mocked analytics frame; absent stats are
+    // omitted meanwhile rather than dashed.
+    await waitFor(() =>
+      expect(footer.contains(screen.getByTestId("smile-metric-max-pain"))).toBe(true),
+    );
     for (const banned of ["w-screen", "min-w-screen", "100vw", "overflow-x-scroll"]) {
       expect(panel.className).not.toContain(banned);
     }
+  });
+
+  it("stretches the IV tab term/grid wrappers to fill the panel height", async () => {
+    renderAnalytics();
+    fireEvent.click(screen.getByTestId("analytics-workspace-tab-iv"));
+    await waitFor(() => expect(screen.getByTestId("analytics-term")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("analytics-surface")).toBeInTheDocument());
+
+    // Shrink-0 wrappers capped both charts at their min-height floors and
+    // left the rest of a tall panel as void below the stats strips.
+    for (const panelTestId of ["analytics-term", "analytics-surface"]) {
+      const wrap = screen.getByTestId(panelTestId).parentElement!;
+      expect(wrap.className).toContain("flex-1");
+      // No px floors: they pushed the second panel's footer below the fold
+      // on tall-but-finite panels; chart areas shrink (min-h-0) instead and
+      // each footer's shrink-0 pin keeps it inside its panel.
+      expect(wrap.className).toContain("min-h-0");
+      expect(wrap.className).not.toMatch(/min-h-\[\d+px\]/);
+      expect(wrap.className).not.toContain("shrink-0");
+      // Wrappers clip internally: nothing scrolls the footers below the fold.
+      expect(wrap.className).toContain("overflow-hidden");
+    }
+    const stack = screen.getByTestId("analytics-term").parentElement!.parentElement!;
+    expect(stack.className).toContain("h-full");
+    // No scroll region around the panels: footers are pinned siblings after
+    // the flex-1 chart areas, never scroll content (M1: sliced at bottom).
+    expect(stack.className).toContain("overflow-hidden");
+    expect(stack.className).not.toContain("overflow-y-auto");
+    expect(screen.getByTestId("term-footer").parentElement).toBe(
+      screen.getByTestId("analytics-term"),
+    );
+    expect(screen.getByTestId("surface-footer").parentElement).toBe(
+      screen.getByTestId("analytics-surface"),
+    );
+  });
+
+  it("stretches the positioning wrapper to fill the tabpanel height", () => {
+    renderAnalytics();
+    fireEvent.click(screen.getByTestId("analytics-workspace-tab-positioning"));
+
+    // The tabpanel is a block box, so the wrapper's flex-1 is inert there:
+    // without h-full its height collapsed to the 260px floor and the fan
+    // chart hugged the top of a tall panel (SmilePanel's root has h-full).
+    const root = screen.getByTestId("analytics-prob");
+    const wrap = root.parentElement!;
+    expect(wrap.className).toContain("h-full");
+    expect(wrap.className).toContain("flex-1");
+    expect(wrap.className).toContain("min-h-[260px]");
+    expect(root.className).toContain("h-full");
+    expect(root.className).toContain("min-h-0");
+    expect(root.className).toContain("flex-1");
+  });
+
+  it("keeps chrome gaps at the compact 4px step (one-screen density)", async () => {
+    renderAnalytics();
+    expect(screen.getByTestId("analytics-workspace-content-wrap").className).toContain("gap-1");
+    expect(screen.getByTestId("analytics-workspace-tablist").className).toContain("gap-1");
+    expect(screen.getByTestId("analytics-workspace-tab-skew").className).toContain("px-1.5");
+
+    fireEvent.click(screen.getByTestId("analytics-workspace-tab-iv"));
+    await waitFor(() => expect(screen.getByTestId("analytics-term")).toBeInTheDocument());
+    const stack = screen.getByTestId("analytics-term").parentElement!.parentElement!;
+    expect(stack.className).toContain("gap-1");
   });
 
   it.each([1600, 390])("keeps a single scrolling tab strip at %ipx", (width) => {

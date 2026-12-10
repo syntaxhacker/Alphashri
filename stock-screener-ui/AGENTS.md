@@ -874,7 +874,10 @@ Vitest spawns a worker per file and a worker pool can saturate the box; a strand
 
 ### Browser / screenshot policy (MANDATORY)
 - Never resize or emulate the user's live browser/page (`resize_page`, `emulate` viewport). Leave their viewport exactly as-is.
-- Viewport checks belong in Playwright's isolated browser; screenshots of the live browser are taken only at its current size.
+- **Local (non-Codespaces) manual captures and visual verification use the chrome-devtools MCP — not Playwright.** Playwright locally is only for the E2E suites themselves (CI/local test execution), never ad-hoc screenshot/verification sessions.
+- DevTools work happens on agent-created NEW pages; never resize/emulate/navigate-away the user's live tab/page. Viewport emulation (incl. evidence sizes) applies only to the agent's own new page; close agent pages when done.
+- **Never `bringToFront` (chrome-devtools `select_page` with `bringToFront: true`) — not on agent pages either.** Agent pages stay background; the user switches tabs themselves. (New pages: `background: true`; never focus-steal.)
+- **Codespaces unchanged:** Playwright's isolated browser + `/workspaces/test-rag/.agent-artifacts/<task>/` rules still apply there.
 
 ### Comment policy
 - Comments explain **why**, never **what**. No narration (`// set the value`), no docstrings that restate the signature, no changelog comments.

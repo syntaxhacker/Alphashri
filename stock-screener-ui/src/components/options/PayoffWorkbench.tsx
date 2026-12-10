@@ -1,4 +1,4 @@
-import { createMemo, createSignal, type JSX } from "solid-js";
+import { createMemo, createSignal, Show, type JSX } from "solid-js";
 import { Box, Text, Tooltip, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { formatNumberIN } from "@/utils/ui-helpers";
@@ -102,11 +102,12 @@ function KpiCell(props: { label: string; children: JSX.Element }) {
   // the chart instead of scattering each value to its cell's far edge. The
   // strip's single top rule is the only divider treatment.
   return (
-    <Box className="flex min-w-0 flex-col gap-1 px-2 py-2 first:pl-0">
+    <Box className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5 first:pl-0">
       <Text span className="uppercase tracking-[0.06em] text-fin-text-muted" style={{ "font-size": `${typeSize("micro")}px` }}>
         {props.label}
       </Text>
-      <Text span className="block w-full font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }}>
+      {/* Values at body size, prominent under micro labels (tabular mono). */}
+      <Text span className="block w-full font-mono text-ui-body tabular-nums">
         {props.children}
       </Text>
     </Box>
@@ -137,9 +138,14 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
 
   // `netPremium` is credit-positive (sold legs collect), so the label must
   // follow its sign: a sold straddle is a CREDIT, never a "NET DEBIT -₹…".
+  // The label carries the direction, so the value itself prints unsigned —
+  // "NET DEBIT ₹5,761", never "NET DEBIT -₹5,761".
   const isCredit = () => (snapshot()?.netPremium ?? 0) > 0;
   const debitLabel = () => (isCredit() ? "NET CREDIT" : "NET DEBIT");
-  const debit = () => signedInr(snapshot()?.netPremium ?? null);
+  const debit = () => {
+    const value = snapshot()?.netPremium;
+    return value == null || !Number.isFinite(value) ? "—" : `₹${formatNumberIN(Math.abs(value))}`;
+  };
   // Mirror RiskStrip's signed-infinity logic: with a snapshot present, an
   // unbounded side is `+∞`/`−∞`, never the missing-value `—` (that stays for
   // the no-snapshot/empty-legs case, where nothing was computed at all).
@@ -175,11 +181,25 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
   };
   const expectedTone = () =>
     expectedInBounds() ? tone(snapshot()?.expectedPnl ?? null) : palette.TEXT_MUTED;
+  // Unavailable stats are omitted, never printed as a bare "—": no finite POP
+  // (no IV quote), no finite in-bounds expected P&L, no finite σ.
+  const hasPop = () => {
+    const value = snapshot()?.pop;
+    return value != null && Number.isFinite(value);
+  };
+  const hasExpected = () => {
+    const value = snapshot()?.expectedPnl;
+    return value != null && Number.isFinite(value) && expectedInBounds();
+  };
+  const hasSigma = () => {
+    const value = snapshot()?.sigma;
+    return value != null && Number.isFinite(value);
+  };
 
   return (
     <Box
       data-testid={props.dataTestId ?? "replay-payoff-workbench"}
-      className="flex min-h-0 flex-1 flex-col gap-2"
+      className="flex min-h-0 flex-1 flex-col gap-1"
     >
       <Box className="flex shrink-0 items-baseline justify-between gap-2">
         <Box className="flex items-baseline gap-1.5">
@@ -196,20 +216,22 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
             {debit()}
           </Text>
         </Box>
-        <Tooltip
-          label={ivUnavailable() ? "IV unavailable — intrinsic only" : "Model POP at the supplied IV"}
-          data-testid="replay-matrix-kpi-pop-tooltip"
-          className="shrink-0"
-        >
-          <Box className="flex items-baseline gap-1.5">
-            <Text size="xs" c="dimmed" className="uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
-              {props.chanceLabel ?? "CHANCE OF PROFIT"}
-            </Text>
-            <Text size="xs" fw={700} className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="replay-matrix-kpi-pop">
-              {pop()}
-            </Text>
-          </Box>
-        </Tooltip>
+        <Show when={hasPop()}>
+          <Tooltip
+            label={ivUnavailable() ? "IV unavailable — intrinsic only" : "Model POP at the supplied IV"}
+            data-testid="replay-matrix-kpi-pop-tooltip"
+            className="shrink-0"
+          >
+            <Box className="flex items-baseline gap-1.5">
+              <Text size="xs" c="dimmed" className="uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
+                {props.chanceLabel ?? "CHANCE OF PROFIT"}
+              </Text>
+              <Text size="xs" fw={700} className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="replay-matrix-kpi-pop">
+                {pop()}
+              </Text>
+            </Box>
+          </Tooltip>
+        </Show>
       </Box>
 
       <Box className="flex min-h-0 flex-1 flex-col max-[1279px]:min-h-[240px]">
@@ -228,7 +250,7 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
 
       <Box
         data-testid="replay-matrix-kpis"
-        className="grid shrink-0 grid-cols-2 gap-x-2 border-t border-fin-border-subtle pt-2 min-[640px]:grid-cols-4 min-[640px]:gap-x-0"
+        className="grid shrink-0 grid-cols-2 gap-x-2 border-t border-fin-border-subtle pt-1 min-[640px]:grid-cols-4 min-[640px]:gap-x-0"
       >
         <KpiCell label="BE">
           <span data-testid="replay-matrix-kpi-breakevens">{be()}</span>
@@ -240,18 +262,22 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
           <span style={{ color: palette.TEXT_MUTED }}> / </span>
           <span className="whitespace-nowrap" data-testid="replay-matrix-kpi-max-loss" style={{ color: lossTone() }}>{maxLoss()}</span>
         </KpiCell>
-        <KpiCell label="PAYOFF AT SPOT">
-          <span
-            data-testid="replay-matrix-kpi-expected"
-            title={expectedInBounds() ? undefined : "Model estimate is outside the payoff bounds — withheld."}
-            style={{ color: expectedTone() }}
-          >
-            {expected()}
-          </span>
-        </KpiCell>
-        <KpiCell label="±1σ">
-          <span>{sigma()}</span>
-        </KpiCell>
+        <Show when={hasExpected()}>
+          <KpiCell label="PAYOFF AT SPOT">
+            <span
+              data-testid="replay-matrix-kpi-expected"
+              title={expectedInBounds() ? undefined : "Model estimate is outside the payoff bounds — withheld."}
+              style={{ color: expectedTone() }}
+            >
+              {expected()}
+            </span>
+          </KpiCell>
+        </Show>
+        <Show when={hasSigma()}>
+          <KpiCell label="±1σ">
+            <span data-testid="replay-matrix-kpi-sigma">{sigma()}</span>
+          </KpiCell>
+        </Show>
       </Box>
     </Box>
   );

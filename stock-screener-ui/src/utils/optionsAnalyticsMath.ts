@@ -153,7 +153,9 @@ export function termSlope(points: readonly TermPoint[]): number | null {
 
 export function formatVp(vp: number | null | undefined, digits = 1): string {
   if (vp == null || !Number.isFinite(vp)) return "—";
-  return `${vp < 0 ? "-" : "+"}${Math.abs(vp).toFixed(digits)} vp`;
+  const rounded = Math.abs(vp).toFixed(digits);
+  if (Number(rounded) === 0) return `${rounded} vp`;
+  return `${vp < 0 ? "-" : "+"}${rounded} vp`;
 }
 
 function tickOf(expiries: OptionsAnalytics["expiries"]): number | null {

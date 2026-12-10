@@ -66,6 +66,7 @@ type Series = {
   label?: {
     show?: boolean;
     position?: string;
+    offset?: number[];
     fontSize?: number;
     formatter?: string | ((param: { value?: unknown }) => string);
   };
@@ -161,7 +162,12 @@ describe("TermPanel", () => {
     // The point's own IV label owns the top slot; SEL sits beside the marker
     // so it never lands in the x-axis tick band on a short 390px plot.
     expect(selected.label?.position).toBe("right");
+    // Staggered down-right off the dot: at the front point the unoffset
+    // caption merged with the point's IV label into a "13.2·SEL" cluster.
+    expect(selected.label?.offset).toEqual([6, 12]);
     expect(selected.label?.fontSize).toBeGreaterThanOrEqual(10);
+    // The full-height selected band has a header legend entry.
+    expect(screen.getByTestId("term-selected-legend")).toHaveTextContent("Selected expiry");
 
     const area = selected.markArea!.data!;
     expect(area).toHaveLength(1);
@@ -194,7 +200,7 @@ describe("TermPanel", () => {
   });
 
   test("prints FRONT/BACK/SLOPE/SELECTED with date-qualified labels", async () => {
-    view(two(), "2026-11-19");
+    view(two(), "2026-11-26");
     await waitFor(() => expect(screen.getByTestId("term-metric-front-value")).toHaveTextContent("12.4"));
 
     expect(screen.getByTestId("term-metric-front")).toHaveTextContent("FRONT (19 NOV)");
@@ -203,21 +209,31 @@ describe("TermPanel", () => {
     expect(screen.getByTestId("term-metric-slope")).toHaveTextContent("vp per expiry");
     // −0.5 vol points per expiry across two points.
     expect(screen.getByTestId("term-metric-slope-value")).toHaveTextContent("-0.5 vp");
-    expect(screen.getByTestId("term-metric-selected")).toHaveTextContent("SELECTED (19 NOV)");
-    expect(screen.getByTestId("term-metric-selected-value")).toHaveTextContent("12.4");
+    expect(screen.getByTestId("term-metric-selected")).toHaveTextContent("SELECTED (26 NOV)");
+    expect(screen.getByTestId("term-metric-selected-value")).toHaveTextContent("11.9");
   });
 
-  test("shows — with a reason when the front expiry has no ATM IV", async () => {
+  test("omits SELECTED when it duplicates the FRONT expiry", async () => {
+    view(two(), "2026-11-19");
+    await waitFor(() => expect(screen.getByTestId("term-metric-front-value")).toHaveTextContent("12.4"));
+
+    expect(screen.queryByTestId("term-metric-selected")).not.toBeInTheDocument();
+    // The band/marker still draws at the front category, legend included.
+    expect(screen.getByTestId("term-selected-legend")).toBeInTheDocument();
+  });
+
+  test("omits FRONT with a reason note when the front expiry has no ATM IV", async () => {
     view(
       analytics([expiry("2026-11-23", 6, null), expiry("2026-12-29", 42, 58.4), FAR]),
     );
-    await waitFor(() => expect(screen.getByTestId("term-metric-front-value")).toHaveTextContent("—"));
+    await waitFor(() => expect(screen.getByTestId("term-front-reason")).toBeInTheDocument());
 
-    expect(screen.getByTestId("term-metric-front")).toHaveTextContent("FRONT (23 NOV)");
+    // No dash cell: the reason note above the strip carries the label.
+    expect(screen.queryByTestId("term-metric-front")).not.toBeInTheDocument();
     expect(screen.getByTestId("term-front-reason")).toHaveTextContent("no IV quotes");
     expect(screen.getByTestId("term-front-reason")).toHaveTextContent("FRONT (23 NOV)");
     // The second expiry's IV is not silently promoted to FRONT.
-    expect(screen.getByTestId("term-metric-front-value")).not.toHaveTextContent("58.4");
+    expect(screen.getByTestId("term-metric-back-value")).toHaveTextContent("35.6");
   });
 
   test("shows the selected-expiry explanation hint", async () => {
@@ -225,6 +241,11 @@ describe("TermPanel", () => {
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
     expect(screen.getByTestId("term-hint")).toHaveTextContent(
       "Curve = all expiries; the marker shows the selected expiry",
+    );
+    // One-line header: hint lives in the badge/legend row, not on its own
+    // bottom line above the footer.
+    expect(screen.getByTestId("term-hint").parentElement).toBe(
+      screen.getByTestId("term-header-row"),
     );
   });
 
@@ -236,8 +257,41 @@ describe("TermPanel", () => {
       ),
     );
     expect(screen.queryByTestId("term-badge")).not.toBeInTheDocument();
-    expect(screen.getByTestId("term-metric-slope-value")).toHaveTextContent("—");
-    expect(screen.getByTestId("term-metric-selected-value")).toHaveTextContent("—");
+    // One point: no slope and no selected segment — omitted, not dashed.
+    expect(screen.queryByTestId("term-metric-slope")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("term-metric-selected")).not.toBeInTheDocument();
+  });
+
+  test("omits the whole footer strip when no expiry has a usable IV", async () => {
+    view(analytics([expiry("2026-11-23", 6, null), expiry("2026-12-29", 42, null)]));
+    await waitFor(() => expect(screen.getByTestId("term-chart-empty")).toBeInTheDocument());
+
+    expect(screen.queryByTestId("term-footer")).not.toBeInTheDocument();
+  });
+
+  test("root flex-fills its slot like the smile panel (no void below stats)", async () => {
+    view(curve(79.7, 58.4, 35.6));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const root = screen.getByTestId("analytics-term");
+    expect(root.className).toContain("h-full");
+    expect(root.className).toContain("flex-1");
+    expect(root.className).toContain("min-h-0");
+    for (let node: HTMLElement | null = screen.getByTestId("term-chart"); node && node !== root; ) {
+      expect(node.style.height).not.toMatch(/^\d+px$/);
+      node = node.parentElement as HTMLElement | null;
+    }
+  });
+
+  test("omits SELECTED when the selected expiry is not in the IV curve", async () => {
+    view(curve(79.7, 58.4, 35.6), "2027-03-29");
+    await waitFor(() => expect(screen.getByTestId("term-metric-front")).toBeInTheDocument());
+
+    expect(screen.queryByTestId("term-metric-selected")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("term-selected-legend")).not.toBeInTheDocument();
+    expect(screen.getByTestId("term-footer")).not.toHaveTextContent("SELECTED");
+    expect(screen.getByTestId("term-metric-back")).toHaveTextContent("BACK (25 JAN)");
+    expect(screen.getByTestId("term-metric-slope-value")).toHaveTextContent(/^-22\.\d vp$/);
   });
 
   test("disposes the canvas when the panel leaves", async () => {
