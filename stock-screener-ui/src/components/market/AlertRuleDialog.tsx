@@ -26,6 +26,7 @@ export type AlertRuleKind =
   | "price_above"
   | "price_below"
   | "price_crosses"
+  | "pct_move_1m"
   | "pct_move_5m"
   | "pct_move_day"
   | "sma20_daily_cross";
@@ -58,6 +59,11 @@ export interface AlertRuleDialogProps {
   symbol: string;
   market: string;
   initialRule?: AlertRuleDraft | null;
+  /**
+   * Resolving closes the dialog; rejecting keeps it open with the error.
+   * The panel resolves at optimistic apply, so a later PUT failure
+   * surfaces via its banner after rollback, not here.
+   */
   onSave: (rule: AlertRuleDraft) => void | Promise<void>;
 }
 
@@ -65,6 +71,7 @@ const KIND_OPTIONS: Array<{ value: AlertRuleKind; label: string }> = [
   { value: "price_above", label: "Price above" },
   { value: "price_below", label: "Price below" },
   { value: "price_crosses", label: "Price crosses" },
+  { value: "pct_move_1m", label: "Move in 1m %" },
   { value: "pct_move_5m", label: "Move in 5m %" },
   { value: "pct_move_day", label: "Move in day %" },
   { value: "sma20_daily_cross", label: "SMA20 daily cross" },
@@ -92,7 +99,7 @@ const COOLDOWN_PRESETS: Array<{ value: string; label: string; seconds: number }>
 const DEFAULT_COOLDOWN_SEC = 300;
 const DEFAULT_SEVERITY: AlertRuleSeverity = "warning";
 
-const PCT_KINDS: ReadonlySet<AlertRuleKind> = new Set(["pct_move_5m", "pct_move_day"]);
+const PCT_KINDS: ReadonlySet<AlertRuleKind> = new Set(["pct_move_1m", "pct_move_5m", "pct_move_day"]);
 
 function isTelegramSeverity(severity: AlertRuleSeverity): boolean {
   return severity === "high" || severity === "critical";
@@ -271,6 +278,7 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
               clearSaveError();
               if (value && (KIND_VALUES as readonly string[]).includes(value)) {
                 setKind(value as AlertRuleKind);
+                if (value === "pct_move_1m") setThreshold(0.5);
               }
             }}
             data-testid="alert-rule-kind"
