@@ -21,13 +21,15 @@ import {
   Checkbox,
   Select,
   ActionIcon,
+  SegmentedControl,
 } from "@/ui";
 import { Portal } from "@/ui/layout/Portal";
 import * as palette from "@/ui/palette";
 import { containBackground } from "@/ui/overlay/backgroundContainment";
 import { IconSettings, IconX } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
-import { formatTimeAgo } from "../../utils/ui-helpers";
+import { TZ_IST } from "@/config/constants";
+import { formatCurrencyCompact, formatPercentage } from "../../utils/ui-helpers";
 import { ErrorAlert } from "../common/states";
 import {
   chartHrefForSymbol,
@@ -355,6 +357,358 @@ function entityLabel(event: NotifierEventItem): string {
   return event.entity_kind === "symbol" ? displaySymbol(fallback) : fallback;
 }
 
+export interface DrawerEventGroup {
+  kind: "group";
+  symbol: string;
+  events: NotifierEventItem[];
+  latest: NotifierEventItem;
+}
+
+export interface DrawerEventSingle {
+  kind: "event";
+  event: NotifierEventItem;
+}
+
+export type DrawerListItem = DrawerEventGroup | DrawerEventSingle;
+
+function eventTimeMs(event: NotifierEventItem): number {
+  const raw = event.occurred_at ?? event.created_at ?? "";
+  return raw ? Date.parse(raw) : Number.NaN;
+}
+
+/** Only repeated price-move spikes collapse; everything else stays a flat row. */
+export function groupDrawerEvents(events: readonly NotifierEventItem[]): DrawerListItem[] {
+  interface Slot {
+    item: DrawerListItem;
+    ms: number;
+    order: number;
+  }
+  const slots: Slot[] = [];
+  const groups = new Map<string, { slot: Slot; rows: Array<{ event: NotifierEventItem; index: number }> }>();
+  events.forEach((event, index) => {
+    const symbol =
+      notifierEventType(event) === "price_move_spike"
+        ? (eventSymbol(event)?.trim().toUpperCase() ?? "")
+        : "";
+    if (!symbol) {
+      slots.push({ item: { kind: "event", event }, ms: eventTimeMs(event), order: index });
+      return;
+    }
+    let group = groups.get(symbol);
+    if (!group) {
+      const slot: Slot = {
+        item: { kind: "group", symbol: eventSymbol(event) ?? symbol, events: [], latest: event },
+        ms: eventTimeMs(event),
+        order: index,
+      };
+      group = { slot, rows: [] };
+      groups.set(symbol, group);
+      slots.push(slot);
+    }
+    group.rows.push({ event, index });
+  });
+  for (const group of groups.values()) {
+    if (group.rows.length < 2) {
+      const only = group.rows[0]!;
+      const at = slots.indexOf(group.slot);
+      slots[at] = { item: { kind: "event", event: only.event }, ms: eventTimeMs(only.event), order: only.index };
+      continue;
+    }
+    const sorted = [...group.rows].sort((a, b) => {
+      const am = eventTimeMs(a.event);
+      const bm = eventTimeMs(b.event);
+      const aMs = Number.isFinite(am) ? am : -Infinity;
+      const bMs = Number.isFinite(bm) ? bm : -Infinity;
+      return aMs !== bMs ? bMs - aMs : a.index - b.index;
+    });
+    const groupEvents = sorted.map((row) => row.event);
+    const latest = groupEvents[0]!;
+    group.slot.item = {
+      kind: "group",
+      symbol: eventSymbol(latest) ?? latest.entity_id,
+      events: groupEvents,
+      latest,
+    };
+    group.slot.ms = eventTimeMs(latest);
+  }
+  return [...slots]
+    .sort((a, b) => {
+      const aMs = Number.isFinite(a.ms) ? a.ms : -Infinity;
+      const bMs = Number.isFinite(b.ms) ? b.ms : -Infinity;
+      return aMs !== bMs ? bMs - aMs : a.order - b.order;
+    })
+    .map((slot) => slot.item);
+}
+
+function payloadText(event: NotifierEventItem, ...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = payloadString(event, key);
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function payloadNumber(event: NotifierEventItem, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    const value = payloadString(event, key) ?? payloadObject(event)[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() !== "") {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return undefined;
+}
+
+function formatPriceValue(value: number): string {
+  return value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
+function moneyValue(event: NotifierEventItem, value: number, signed = false): string {
+  const currency = payloadString(event, "currency")?.toUpperCase() === "USD" ? "USD" : "INR";
+  const body = formatCurrencyCompact(Math.abs(value), currency);
+  return signed && value < 0 ? `-${body}` : body;
+}
+
+function clockLabel(event: NotifierEventItem, withSeconds = true): string {
+  const raw = event.occurred_at ?? event.created_at ?? "";
+  if (!raw) return "—";
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      ...(withSeconds ? { second: "2-digit" as const } : {}),
+      hourCycle: "h23",
+      timeZone: TZ_IST,
+    }).format(date);
+  } catch {
+    return "—";
+  }
+}
+
+const SEVERITY_RANK: Record<string, number> = { info: 0, warning: 1, high: 2, critical: 3 };
+
+function severityTextLabel(severity: string): string {
+  const key = severity.toLowerCase();
+  if (key === "warning") return "WARN";
+  if (key === "info" || key === "high" || key === "critical") return key.toUpperCase();
+  return severity.toUpperCase();
+}
+
+function severityTextTone(severity: string): "info" | "warning" | "error" | "secondary" {
+  const key = severity.toLowerCase();
+  if (key === "info") return "info";
+  if (key === "warning") return "warning";
+  if (key === "high" || key === "critical") return "error";
+  return "secondary";
+}
+
+function peakSeverity(events: readonly NotifierEventItem[]): string {
+  let peak = events[0]?.severity ?? "info";
+  for (const event of events) {
+    if ((SEVERITY_RANK[event.severity.toLowerCase()] ?? 0) > (SEVERITY_RANK[peak.toLowerCase()] ?? 0)) {
+      peak = event.severity;
+    }
+  }
+  return peak;
+}
+
+function triggerKindLabel(kind: string | undefined, fallback: string): string {
+  const key = (kind ?? "").toLowerCase();
+  if (key === "1m") return "1m move";
+  if (key === "5m") return "5m move";
+  if (key === "day") return "Day move";
+  return kind ? `${kind} move` : fallback;
+}
+
+function typeShortCode(event: NotifierEventItem): string {
+  const type = notifierEventType(event);
+  if (type === "price_move_spike" || type === "index_move_spike") {
+    const kind = payloadString(event, "trigger_kind")?.toLowerCase();
+    if (kind === "day") return "DAY";
+    if (kind === "1m") return "1M";
+    if (kind === "5m") return "5M";
+    return type === "price_move_spike" ? "MOVE" : "INDEX";
+  }
+  if (type === "sector_velocity_spike") return "VELOCITY";
+  if (type.startsWith("sector_")) return "TURN";
+  if (type.startsWith("stock_52w")) return "52W";
+  if (type === "volume_spike_symbol") return "VOLUME";
+  if (type === "watch_price_cross") return "PX";
+  if (type === "watch_sma_cross") return "SMA";
+  if (type.startsWith("watch_")) return "WATCH";
+  if (type === "index_level_cross") return "LEVEL";
+  if (type.startsWith("pattern_")) return "PATTERN";
+  if (type.startsWith("sr_")) return "LEVEL";
+  if (type === "price_surge_legacy") return "SURGE";
+  const head = type.split("_")[0]?.replace(/[^a-zA-Z0-9]/g, "").toUpperCase() ?? "";
+  return head ? head.slice(0, 10) : "EVENT";
+}
+
+function eventTag(event: NotifierEventItem): string | null {
+  const type = notifierEventType(event);
+  if (type.startsWith("watch_")) return "WATCH";
+  if (event.entity_kind === "sector" || type.startsWith("sector_")) return "SECTOR";
+  if (event.entity_kind === "index" || type.startsWith("index_")) return "INDEX";
+  const market = payloadString(event, "market")?.trim().toLowerCase();
+  if (market === "usa" || market === "us") return "US";
+  if (market === "india" || market === "nse") return "NSE";
+  if (market) return market.toUpperCase().slice(0, 6);
+  if (
+    event.entity_kind === "symbol" ||
+    event.entity_kind === "pattern" ||
+    event.entity_kind === "level" ||
+    event.symbol
+  ) {
+    return "NSE";
+  }
+  return null;
+}
+
+interface RowMove {
+  text: string;
+  tone?: "success" | "error";
+}
+
+function pctMove(value: number): RowMove {
+  return { text: formatPercentage(value, 1), tone: value < 0 ? "error" : "success" };
+}
+
+function eventMove(event: NotifierEventItem): RowMove | null {
+  const type = notifierEventType(event);
+  const trigger = payloadNumber(event, "trigger_move_pct");
+  if (trigger != null) return pctMove(trigger);
+  const movePct = payloadNumber(event, "move_pct");
+  if (movePct != null) return pctMove(movePct);
+  if (type === "sector_velocity_spike") {
+    const delta = payloadNumber(event, "delta_signed_5m");
+    if (delta != null) return { text: moneyValue(event, delta, true), tone: delta < 0 ? "error" : "success" };
+  }
+  if (type.startsWith("sector_turn")) {
+    const signed = payloadNumber(event, "signed_turnover");
+    if (signed != null) return { text: moneyValue(event, signed, true), tone: signed < 0 ? "error" : "success" };
+  }
+  if (type === "volume_spike_symbol") {
+    const relvol = payloadNumber(event, "relative_volume");
+    if (relvol != null) return { text: `${relvol.toFixed(1)}x` };
+  }
+  if (type.startsWith("pattern_")) return null;
+  if (type === "index_level_cross") {
+    const level = payloadNumber(event, "level", "price");
+    if (level != null) return { text: formatPriceValue(level) };
+  }
+  if (type.startsWith("watch_")) {
+    const threshold = payloadNumber(event, "threshold", "level", "price", "close");
+    if (threshold != null) return { text: formatPriceValue(threshold) };
+  }
+  if (type.startsWith("sr_")) {
+    const level = payloadNumber(event, "level_price", "close", "far_edge");
+    if (level != null) return { text: formatPriceValue(level) };
+  }
+  if (type.startsWith("stock_52w")) {
+    const ref = payloadNumber(event, type.includes("high") ? "reference_high" : "reference_low", "close");
+    if (ref != null) return { text: formatPriceValue(ref) };
+  }
+  if (type === "index_move_spike") {
+    const change = payloadNumber(event, "change_percent", "change");
+    if (change != null) return pctMove(change);
+  }
+  const pct = event.title.match(/[+-]?\d+(?:\.\d+)?%/)?.[0];
+  if (pct) {
+    return { text: pct, tone: pct.startsWith("-") ? "error" : pct.startsWith("+") ? "success" : undefined };
+  }
+  const relvol = event.title.match(/\d+(?:\.\d+)?x\b/)?.[0];
+  if (relvol) return { text: relvol };
+  const crossed = event.title.match(/crossed (?:above |below )?([\d,]+(?:\.\d+)?)/i)?.[1];
+  if (crossed) return { text: crossed };
+  return null;
+}
+
+function eventMetric(event: NotifierEventItem): string {
+  const type = notifierEventType(event);
+  const parts: string[] = [];
+  if (type === "price_move_spike" || type === "index_move_spike") {
+    parts.push(
+      triggerKindLabel(
+        payloadString(event, "trigger_kind"),
+        type === "price_move_spike" ? "Price move" : "Index move",
+      ),
+    );
+    const threshold = payloadNumber(event, "threshold_pct");
+    if (threshold != null) parts.push(`thr ${formatPercentage(threshold, 1, false)}`);
+    return parts.join(" · ");
+  }
+  if (type === "volume_spike_symbol") {
+    const traded = payloadNumber(event, "value_traded");
+    if (traded != null) parts.push(`${moneyValue(event, traded)} traded`);
+    const change = payloadNumber(event, "change");
+    if (change != null) parts.push(`${formatPercentage(change, 2)} today`);
+    if (parts.length) return parts.join(" · ");
+  }
+  if (type === "sector_velocity_spike") {
+    const relvol = payloadNumber(event, "turnover_relvol");
+    if (relvol != null) parts.push(`turnover relvol ${relvol.toFixed(1)}x`);
+    const mult = payloadNumber(event, "velocity_mult");
+    if (mult != null) parts.push(`${mult.toFixed(1)}x median`);
+    if (parts.length) return parts.join(" · ");
+  }
+  if (type.startsWith("sector_turn")) {
+    const turnover = payloadNumber(event, "turnover");
+    if (turnover != null) parts.push(`turnover ${moneyValue(event, turnover)}`);
+    if (parts.length) return parts.join(" · ");
+  }
+  if (type.startsWith("watch_")) {
+    const price = payloadNumber(event, "price", "close");
+    if (price != null) parts.push(`px ${formatPriceValue(price)}`);
+    const distance = payloadNumber(event, "distance_pct");
+    if (distance != null) parts.push(`dist ${formatPercentage(distance, 2)}`);
+    if (parts.length) return parts.join(" · ");
+  }
+  if (type === "index_level_cross") {
+    const price = payloadNumber(event, "price");
+    if (price != null) parts.push(`px ${formatPriceValue(price)}`);
+    const direction = payloadText(event, "cross_direction", "direction");
+    if (direction) parts.push(direction);
+    if (parts.length) return parts.join(" · ");
+  }
+  if (type.startsWith("sr_")) {
+    const timeframe = payloadText(event, "timeframe", "tf");
+    if (timeframe) parts.push(timeframe);
+    const close = payloadNumber(event, "close");
+    if (close != null) parts.push(`close ${formatPriceValue(close)}`);
+    const role = payloadText(event, "role", "kind");
+    if (role) parts.push(role);
+    if (parts.length) return parts.join(" · ");
+  }
+  if (type.startsWith("pattern_")) {
+    const name = payloadText(event, "pattern_name", "pattern");
+    if (name) parts.push(name);
+    const timeframe = payloadText(event, "timeframe", "tf");
+    if (timeframe) parts.push(timeframe);
+    const status = payloadString(event, "status");
+    if (status) parts.push(status);
+    if (parts.length) return parts.join(" · ");
+  }
+  if (type.startsWith("stock_52w")) {
+    const isHigh = type.includes("high");
+    const day = payloadNumber(event, isHigh ? "day_high" : "day_low", "close");
+    if (day != null) parts.push(`${isHigh ? "day high" : "day low"} ${formatPriceValue(day)}`);
+    if (parts.length) return parts.join(" · ");
+  }
+  return event.title;
+}
+
+// Body is kept only when it adds beyond the move/metric line (no restating the move twice).
+function bodyShows(event: NotifierEventItem, metric: string, move: RowMove | null): boolean {
+  const body = event.body?.trim() ?? "";
+  if (!body || body === event.title.trim()) return false;
+  if (metric === event.title || !move) return true;
+  const core = move.text.replace(/[^0-9.]/g, "");
+  return !(core && body.replaceAll(",", "").includes(core));
+}
+
 // Same tab-sequence rules as the Modal focus cycle: `tabindex="-1"`,
 // disabled and hidden controls are reachable programmatically, not by Tab.
 const DRAWER_FOCUSABLE_SELECTOR = [
@@ -405,6 +759,8 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   // store stays authoritative for the unread badge; this never fakes counts.
   const [dismissedIds, setDismissedIds] = createSignal<ReadonlySet<number | string>>(new Set());
   const [clearedWatermark, setClearedWatermark] = createSignal<number | null>(null);
+  const [groupMode, setGroupMode] = createSignal<"symbol" | "chronological">("symbol");
+  const [expandedGroups, setExpandedGroups] = createSignal<ReadonlySet<string>>(new Set());
 
   const allEvents = () => props.events ?? notifier.store.events;
   const isLoading = () => props.loading ?? (storeMode() ? notifier.store.loading : false);
@@ -497,6 +853,12 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     });
   });
 
+  const groupedItems = createMemo<DrawerListItem[]>(() =>
+    groupMode() === "symbol"
+      ? groupDrawerEvents(filteredEvents())
+      : filteredEvents().map((event) => ({ kind: "event" as const, event })),
+  );
+
   // Visible at a positive authoritative unread count; once a local clear has
   // happened, only while an unread row beyond the watermark remains (the
   // badge itself still comes from `unread()`/the store, never from this).
@@ -570,6 +932,37 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     } catch {
       setDismissedIds(new Set([...dismissedIds()].filter((candidate) => candidate !== id)));
     }
+  };
+  // Group ids need not be contiguous, so dismiss is one ack per id (Promise.all);
+  // any failure restores the whole group from the pre-dismiss snapshot.
+  const dismissGroupEvents = async (events: readonly NotifierEventItem[]) => {
+    const prevDismissed = dismissedIds();
+    const addedIds = new Set(
+      events.map((event) => event.id).filter((id) => !prevDismissed.has(id)),
+    );
+    setDismissedIds(new Set([...prevDismissed, ...events.map((event) => event.id)]));
+    try {
+      const results = await Promise.all(
+        events.map(async (event) => {
+          if (props.onClearEvent) return props.onClearEvent(event.id);
+          const numeric = numericEventId(event.id);
+          return numeric != null ? notifier.ackOne(numeric) : true;
+        }),
+      );
+      if (results.some((result) => ackFailed(result))) {
+        throw new Error("Failed to clear notification group");
+      }
+    } catch {
+      setDismissedIds(new Set([...dismissedIds()].filter((id) => !addedIds.has(id))));
+    }
+  };
+  const toggleGroup = (symbol: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(symbol)) next.delete(symbol);
+      else next.add(symbol);
+      return next;
+    });
   };
   const clearAllEvents = async () => {
     const current = allEvents();
@@ -702,56 +1095,279 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     return `${event.title}. ${notifierTypeLabel(notifierEventType(event))}. ${what}`;
   };
 
-  // Severity dot + label + time-ago share one baseline row (time right);
-  // the dot colour is decorative — the text label always carries meaning.
-  const SEVERITY_DOT: Record<string, string> = {
+  const SEVERITY_TICK: Record<string, string> = {
     info: "bg-fin-info",
     warning: "bg-fin-warning",
     high: "bg-fin-negative",
     critical: "bg-fin-negative",
   };
 
-  const rowBody = (event: NotifierEventItem) => (
-    <Stack gap="xs">
-      <Group justify="space-between" align="center" gap="sm">
-        <Group align="center" gap="xs" className="min-w-0">
-          <Text size="sm" fw={600} truncate title={entityLabel(event)} className="min-w-0">
-            {entityLabel(event)}
-          </Text>
-          <Badge size="xs" variant="light" color="secondary">
-            {notifierTypeLabel(notifierEventType(event))}
-          </Badge>
-        </Group>
-      </Group>
-      <Text size="sm" className="text-pretty">{event.title}</Text>
-      <Show when={event.body}>
-        <Text size="xs" c="dimmed" className="text-pretty">{event.body}</Text>
-      </Show>
-      <Group justify="space-between" align="center" gap="sm">
-        <Group align="center" gap="xs">
-          <span
-            aria-hidden="true"
-            data-testid={`notifier-row-dot-${event.id}`}
-            className={`inline-block size-2 shrink-0 rounded-full ${SEVERITY_DOT[event.severity] ?? "bg-fin-primary"}`}
-          />
-          <Text size="xs" c="dimmed" data-testid={`notifier-row-severity-${event.id}`}>
-            {event.severity}
-          </Text>
-          <Show when={!event.read}>
-            <Text size="xs" fw={600}>Unread</Text>
-          </Show>
-        </Group>
+  const rowBody = (event: NotifierEventItem) => {
+    const move = eventMove(event);
+    const metric = eventMetric(event);
+    const tag = eventTag(event);
+    const showBody = bodyShows(event, metric, move);
+    return (
+      <div className="flex items-stretch">
+        <span
+          aria-hidden="true"
+          data-testid={`notifier-row-dot-${event.id}`}
+          className={`w-[2px] shrink-0 ${event.read ? "bg-transparent" : (SEVERITY_TICK[event.severity.toLowerCase()] ?? "bg-fin-primary")}`}
+        />
+        <div className="min-w-0 flex-1 py-2 pl-2 pr-7">
+          <Group justify="space-between" align="center" gap="sm">
+            <Group align="center" gap="xs" className="min-w-0">
+              <Show when={!event.read}>
+                <span className="sr-only">Unread</span>
+              </Show>
+              <Text size="sm" fw={700} truncate title={entityLabel(event)} className="min-w-0 font-mono">
+                {entityLabel(event)}
+              </Text>
+              <Show when={tag}>
+                <span className="shrink-0 border border-fin-border px-1">
+                  <Text size="xs" c="secondary" className="font-mono">{tag}</Text>
+                </span>
+              </Show>
+            </Group>
+            <Group align="center" gap="sm" className="shrink-0">
+              <Text
+                size="lg"
+                fw={700}
+                c={move ? move.tone : "secondary"}
+                className="shrink-0 font-mono tabular-nums"
+                data-testid={`notifier-row-move-${event.id}`}
+              >
+                {move?.text ?? "—"}
+              </Text>
+              <Text
+                size="xs"
+                c="secondary"
+                className="shrink-0 font-mono tabular-nums"
+                data-testid={`notifier-row-time-${event.id}`}
+              >
+                {clockLabel(event)}
+              </Text>
+            </Group>
+          </Group>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="shrink-0 border border-fin-border bg-fin-surface-alt px-1">
+                <Text size="xs" c="secondary" className="font-mono" data-testid={`notifier-row-type-${event.id}`}>
+                  [{typeShortCode(event)}]
+                </Text>
+              </span>
+              <Text size="xs" c="secondary" truncate title={metric} className="min-w-0 font-mono tabular-nums">
+                {metric}
+              </Text>
+              <Show when={showBody}>
+                <Text size="xs" c="dimmed" truncate title={event.body ?? ""} className="min-w-0">
+                  • {event.body}
+                </Text>
+              </Show>
+            </div>
+            <Text
+              size="xs"
+              fw={600}
+              c={severityTextTone(event.severity)}
+              className="shrink-0 font-mono tabular-nums"
+              data-testid={`notifier-row-severity-${event.id}`}
+            >
+              {severityTextLabel(event.severity)}
+            </Text>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const eventRow = (event: NotifierEventItem) => {
+    const route = resolveNotifierRoute(event);
+    const body = rowBody(event);
+    return (
+      <li
+        data-testid={`notifier-row-${event.id}`}
+        data-unread={event.read ? "false" : "true"}
+        className={
+          event.read
+            ? "relative mb-1 overflow-hidden border border-fin-border bg-fin-surface rounded-fin"
+            : "relative mb-1 overflow-hidden border border-fin-border bg-fin-surface-alt rounded-fin"
+        }
+      >
+        <Show
+          when={route}
+          fallback={<div>{body}</div>}
+        >
+          {(activeRoute) => (
+            <button
+              type="button"
+              onClick={() => activate(event)}
+              aria-label={rowActionLabel(event, activeRoute())}
+              data-testid={`notifier-row-action-${event.id}`}
+              className="w-full cursor-pointer border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+            >
+              {body}
+            </button>
+          )}
+        </Show>
+        {/* Sibling of the row-action button (never nested in it): the ✕ keeps
+            its row padding clear via pr-7 in rowBody; stopPropagation keeps a
+            click here from activating the row. */}
+        <ActionIcon
+          variant="subtle"
+          size="xs"
+          aria-label="Clear notification"
+          onClick={(clickEvent) => {
+            clickEvent.stopPropagation();
+            void dismissEvent(event);
+          }}
+          data-testid={`notifier-clear-${event.id}`}
+          className="absolute right-1 top-1 z-10"
+        >
+          ✕
+        </ActionIcon>
+      </li>
+    );
+  };
+
+  const groupSymbolKeyOf = (event: NotifierEventItem): string =>
+    eventSymbol(event)?.trim().toUpperCase() ?? String(event.id);
+
+  const groupMiniRow = (event: NotifierEventItem) => {
+    const move = eventMove(event);
+    const label = triggerKindLabel(
+      payloadString(event, "trigger_kind"),
+      notifierTypeLabel(notifierEventType(event)),
+    );
+    const content = (
+      <>
+        <Text size="xs" c="secondary" className="w-10 shrink-0 font-mono tabular-nums">
+          {clockLabel(event, false)}
+        </Text>
+        <Text size="xs" c="secondary" truncate title={label} className="min-w-0 flex-1">
+          {label}
+        </Text>
         <Text
           size="xs"
-          c="dimmed"
-          className="font-mono tabular-nums"
-          data-testid={`notifier-row-time-${event.id}`}
+          fw={600}
+          c={move?.tone ?? "secondary"}
+          className="shrink-0 font-mono tabular-nums"
         >
-          {formatTimeAgo(event.occurred_at ?? event.created_at ?? "")}
+          {move?.text ?? "—"}
         </Text>
-      </Group>
-    </Stack>
-  );
+      </>
+    );
+    const route = resolveNotifierRoute(event);
+    return route ? (
+      <button
+        type="button"
+        onClick={() => activate(event)}
+        aria-label={rowActionLabel(event, route)}
+        data-testid={`notifier-group-row-${groupSymbolKeyOf(event)}-${event.id}`}
+        className="flex w-full items-center gap-1 border-0 bg-transparent px-1 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+      >
+        {content}
+      </button>
+    ) : (
+      <div
+        data-testid={`notifier-group-row-${groupSymbolKeyOf(event)}-${event.id}`}
+        className="flex items-center gap-1 px-1 py-1"
+      >
+        {content}
+      </div>
+    );
+  };
+
+  const groupBody = (group: DrawerEventGroup) => {
+    const peak = peakSeverity(group.events);
+    const latestMove = eventMove(group.latest);
+    const anyUnread = group.events.some((event) => !event.read);
+    const expanded = () => expandedGroups().has(group.symbol);
+    const visible = () => (expanded() ? group.events : group.events.slice(0, 3));
+    const hiddenCount = group.events.length - 3;
+    return (
+      <li
+        data-testid={`notifier-group-${group.symbol}`}
+        data-unread={anyUnread ? "true" : "false"}
+        className="relative mb-1 overflow-hidden border border-fin-border bg-fin-surface-alt rounded-fin"
+      >
+        <div className="flex items-stretch">
+          <span
+            aria-hidden="true"
+            className={`w-[2px] shrink-0 ${anyUnread ? (SEVERITY_TICK[peak.toLowerCase()] ?? "bg-fin-primary") : "bg-transparent"}`}
+          />
+          <div className="min-w-0 flex-1 py-2 pl-2 pr-7">
+            <Group justify="space-between" align="center" gap="sm">
+              <Group align="center" gap="xs" className="min-w-0">
+                <Text size="sm" fw={700} truncate title={entityLabel(group.latest)} className="min-w-0 font-mono">
+                  {entityLabel(group.latest)}
+                </Text>
+                <Badge size="xs" variant="light" color="secondary" data-testid={`notifier-group-count-${group.symbol}`}>
+                  {group.events.length} alerts
+                </Badge>
+                <Text
+                  size="xs"
+                  fw={600}
+                  c={severityTextTone(peak)}
+                  className="shrink-0 font-mono tabular-nums"
+                  data-testid={`notifier-group-severity-${group.symbol}`}
+                >
+                  {severityTextLabel(peak)}
+                </Text>
+              </Group>
+              <Group align="center" gap="sm" className="shrink-0">
+                <Text
+                  size="lg"
+                  fw={700}
+                  c={latestMove?.tone ?? "secondary"}
+                  className="shrink-0 font-mono tabular-nums"
+                  data-testid={`notifier-group-move-${group.symbol}`}
+                >
+                  {latestMove?.text ?? "—"}
+                </Text>
+                <Text
+                  size="xs"
+                  c="secondary"
+                  className="shrink-0 font-mono tabular-nums"
+                  data-testid={`notifier-group-time-${group.symbol}`}
+                >
+                  {clockLabel(group.latest)}
+                </Text>
+              </Group>
+            </Group>
+            <div className="mt-1 border-t border-fin-border">
+              <For each={visible()}>{(event) => groupMiniRow(event)}</For>
+            </div>
+            <Show when={hiddenCount > 0}>
+              <button
+                type="button"
+                aria-expanded={expanded()}
+                onClick={() => toggleGroup(group.symbol)}
+                data-testid={`notifier-group-toggle-${group.symbol}`}
+                className="mt-1 w-full cursor-pointer border-0 bg-transparent p-0 text-left text-fin-text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+              >
+                <Text size="xs" c="secondary">
+                  {expanded() ? "Show fewer" : `+${hiddenCount} earlier today`}
+                </Text>
+              </button>
+            </Show>
+          </div>
+        </div>
+        <ActionIcon
+          variant="subtle"
+          size="xs"
+          aria-label="Clear notification group"
+          onClick={(clickEvent) => {
+            clickEvent.stopPropagation();
+            void dismissGroupEvents(group.events);
+          }}
+          data-testid={`notifier-group-clear-${group.symbol}`}
+          className="absolute right-1 top-1 z-10"
+        >
+          ✕
+        </ActionIcon>
+      </li>
+    );
+  };
 
   const drawerTitle = () => `Notifications${unread() > 0 ? ` (${unread()})` : ""}`;
 
@@ -838,6 +1454,22 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
                   </ActionIcon>
                 </Show>
               </Group>
+              <div className="mt-2">
+                <SegmentedControl
+                  size="xs"
+                  fullWidth
+                  value={groupMode()}
+                  onChange={(value) =>
+                    setGroupMode(value === "chronological" ? "chronological" : "symbol")
+                  }
+                  aria-label="Group notifications"
+                  data-testid="notifier-group-mode"
+                  data={[
+                    { value: "symbol", label: "By symbol" },
+                    { value: "chronological", label: "Chronological" },
+                  ]}
+                />
+              </div>
             </div>
             <Stack gap="xs" className="min-h-0 flex-1 px-3 pb-3 pt-2">
 
@@ -1003,54 +1635,8 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
           data-testid="notifier-scroll"
         >
           <ul className="m-0 list-none p-0 pb-3">
-            <For each={filteredEvents()}>
-              {(event) => {
-                const route = () => resolveNotifierRoute(event);
-                return (
-                  <li
-                    data-testid={`notifier-row-${event.id}`}
-                    data-unread={event.read ? "false" : "true"}
-                    className={
-                      event.read
-                        ? "relative mb-1 border border-fin-border bg-fin-surface p-2 rounded-fin"
-                        : "relative mb-1 border border-fin-border bg-fin-surface-alt p-2 rounded-fin"
-                    }
-                  >
-                    <Show
-                      when={route()}
-                      fallback={<div>{rowBody(event)}</div>}
-                    >
-                      {(activeRoute) => (
-                        <button
-                          type="button"
-                          onClick={() => activate(event)}
-                          aria-label={rowActionLabel(event, activeRoute())}
-                          data-testid={`notifier-row-action-${event.id}`}
-                          className="w-full cursor-pointer border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
-                        >
-                          {rowBody(event)}
-                        </button>
-                      )}
-                    </Show>
-                    {/* Sibling of the row-action button (never nested in it):
-                        trailing-edge ghost dismiss; stopPropagation keeps a
-                        click here from activating the row. */}
-                    <ActionIcon
-                      variant="subtle"
-                      size="xs"
-                      aria-label="Clear notification"
-                      onClick={(clickEvent) => {
-                        clickEvent.stopPropagation();
-                        void dismissEvent(event);
-                      }}
-                      data-testid={`notifier-clear-${event.id}`}
-                      className="absolute right-1 top-1 z-10"
-                    >
-                      ✕
-                    </ActionIcon>
-                  </li>
-                );
-              }}
+            <For each={groupedItems()}>
+              {(item) => (item.kind === "group" ? groupBody(item) : eventRow(item.event))}
             </For>
           </ul>
 
