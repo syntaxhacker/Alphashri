@@ -45,6 +45,14 @@ def anon_client(db):
 
 def _seed_event(db, n: int, minutes_ago: int, **overrides) -> NotifierEvent:
     now_utc_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    # today_count counts created_at from IST midnight (router); a seed
+    # minutes_ago crossing that midnight counts as yesterday, so clamp
+    # base seeds into today (explicit overrides below still win).
+    ist_now = datetime.now(config.IST)
+    ist_midnight = ist_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    created_floor = ist_midnight.astimezone(timezone.utc).replace(tzinfo=None)
+    created_at = max(now_utc_naive - timedelta(minutes=minutes_ago), created_floor)
+    occurred_at = max(ist_now - timedelta(minutes=minutes_ago), ist_midnight)
     fields = {
         "event_type": "price_move_spike",
         "entity_kind": "symbol",
@@ -59,8 +67,8 @@ def _seed_event(db, n: int, minutes_ago: int, **overrides) -> NotifierEvent:
         "dedupe_key": f"test:{n}",
         "user_id": None,
         "source_job_id": None,
-        "occurred_at": datetime.now(config.IST) - timedelta(minutes=minutes_ago),
-        "created_at": now_utc_naive - timedelta(minutes=minutes_ago),
+        "occurred_at": occurred_at,
+        "created_at": created_at,
     }
     fields.update(overrides)
     event = NotifierEvent(**fields)
