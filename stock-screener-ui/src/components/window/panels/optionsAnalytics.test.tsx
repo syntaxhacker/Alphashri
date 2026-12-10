@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { BROKER_AUTH_ACTION } from "@/components/common/BrokerAuthNotice";
 import { fetchNiftyExpiries, fetchOptionsExpiries } from "@/api/reportNifty";
+import { ANALYTICS_DEFAULT_EXPIRIES } from "@/config/optionsAnalytics";
 import type { DockPanelContext } from "../../dock/types";
 import { WindowManager } from "../WindowManager";
 import { WINDOW_PANELS } from "../panelRegistry";
@@ -230,7 +231,12 @@ describe("options.analytics window panel — real analytics", () => {
     );
     expect(screen.getByTestId("term-metric-front")).toHaveTextContent("FRONT (19 NOV)");
     expect(screen.getByTestId("term-metric-back-value")).toHaveTextContent("11.9");
-    expect(fetchAnalytics).toHaveBeenCalledWith("NIFTY", expect.any(AbortSignal));
+    expect(fetchAnalytics).toHaveBeenCalledWith(
+      "NIFTY",
+      undefined,
+      expect.any(AbortSignal),
+      ANALYTICS_DEFAULT_EXPIRIES,
+    );
     expect(fetchChain).toHaveBeenCalledWith(
       "NIFTY",
       "2026-11-26",
