@@ -147,11 +147,11 @@ describe("chain columns — type scale and touch targets", () => {
     expect(iv).toHaveAttribute("aria-label", "unpriced");
   });
 
-  it("gives the chart button a 20px target while keeping the 12px icon", () => {
+  it("gives the chart button a 24px target while keeping the 12px icon", () => {
     renderTable({ onChart: vi.fn() });
     const ce = screen.getByTestId("options-ce-24000-chart");
-    expect(ce.className).toContain("h-5");
-    expect(ce.className).toContain("w-5");
+    expect(ce.className).toContain("h-6");
+    expect(ce.className).toContain("w-6");
     expect(ce.className).not.toContain("h-[14px]");
     expect(ce.querySelector("svg")?.getAttribute("width")).toBe("12");
   });
