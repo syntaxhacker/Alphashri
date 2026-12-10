@@ -69,6 +69,7 @@ export const VIS_MODES: VisModeSpec[] = [
   { mode: "relvol", label: "Relative volume", slug: "relvol", rootTestId: "relvol-view", primaryTestId: "relvol-list", legendTestId: "relvol-legend", expectCount: true },
   { mode: "sectorperiod", label: "Sector × period", slug: "sector-period", rootTestId: "sector-period-view", primaryTestId: "sector-period-grid", legendTestId: "sector-period-legend", expectCount: false },
   { mode: "corrmatrix", label: "Correlation", slug: "corrmatrix", rootTestId: "correlation-matrix-view", primaryTestId: "correlation-scroll", legendTestId: "correlation-legend", expectCount: false },
+  { mode: "connections", label: "Connections", slug: "connections", rootTestId: "connections-view", primaryTestId: "connections-sankey", legendTestId: "connections-kind-legend", expectCount: false },
 ];
 
 export interface MockedState {
