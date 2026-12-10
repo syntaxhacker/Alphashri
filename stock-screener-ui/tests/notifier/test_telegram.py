@@ -4,6 +4,7 @@ The fake transports record their arguments so the chat id, formatted text and
 cooldown key are asserted, not merely that *something* was called.
 """
 
+import logging
 import sys
 import types
 from datetime import datetime, timezone
@@ -356,3 +357,59 @@ def test_fanout_returns_one_result_per_recipient():
     ]
     assert len(transport.calls) == 1
     assert transport.calls[0]["chat_id"] == CHAT_REF
+
+
+# --------------------------------------------------------------------------- #
+# Sent-log honesty: token-less transports never log "sent" (merged #608).
+# NOTE (watchlist port): the two explicit-False tests that lived here from
+# the main-tree V794 fix are superseded on this base by merged #608
+# semantics (see test_telegram_silent_false_logging.py): a token-less
+# transport logs the deduped unavailable warning and returns
+# skipped/transport_unavailable (never "sent"); an available transport
+# returning False keeps the legacy accepted-for-dispatch sent path.
+# The True-control test below remains valid under both semantics.
+# --------------------------------------------------------------------------- #
+class ReturningTransport:
+    """Fake transport returning a configured bool, per chat_id or by default."""
+
+    def __init__(self, *, default=True, by_chat=None):
+        self.calls = []
+        self._default = default
+        self._by_chat = by_chat or {}
+
+    def send_notifier_alert(self, chat_id, text, *, cooldown_key=None):
+        self.calls.append({"chat_id": chat_id, "text": text, "cooldown_key": cooldown_key})
+        return self._by_chat.get(chat_id, self._default)
+
+
+def _telegram_log(caplog):
+    return [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == "api.notifier.telegram"
+    ]
+
+
+
+def test_transport_true_logs_sent_info(caplog):
+    transport = ReturningTransport(default=True)
+    with caplog.at_level(logging.INFO, logger="api.notifier.telegram"):
+        result = send(transport=transport)
+
+    assert result.status == "sent" and result.reason is None
+    assert len(transport.calls) == 1
+
+    records = _telegram_log(caplog)
+    assert any(
+        level == logging.INFO
+        and "notifier telegram sent" in message
+        and "user_id=7" in message
+        and "event_type=price_move_spike" in message
+        for level, message in records
+    )
+    assert not any(
+        level == logging.WARNING and "not sent" in message
+        for level, message in records
+    )
+
+
