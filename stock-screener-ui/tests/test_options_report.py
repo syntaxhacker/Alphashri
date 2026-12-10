@@ -702,8 +702,11 @@ def test_lot_size_resolves_from_the_chain_contract_instrument_key():
     if not path.exists():
         pytest.skip("nse_instruments.json is absent — no chain contract fixture")
 
-    with open(path) as fh:
-        instruments = json.load(fh)
+    try:
+        with open(path) as fh:
+            instruments = json.load(fh)
+    except (json.JSONDecodeError, OSError, MemoryError):
+        pytest.skip("nse_instruments.json unreadable/truncated — no chain contract fixture")
 
     # Mirror _fo_lots' coercion/last-wins so the picked key+lot match production.
     by_key: dict[str, int] = {}
