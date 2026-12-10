@@ -23,7 +23,7 @@
     "watchlist-alert-sma-daily-1600.png": "95cf54b57ee563f8089ef39546cb80988a807598eda9795495725940f33d9d9f",
     "watchlist-alert-dialog-save-error-1600.png": "45b2891419acfd13d70246793f9aee994fcf5bc2d01f7bf9999d23a4c7ccdb97",
     "watchlist-edit-excluded-1600.png": "67f3cd5af9c49b38e7793ee0d777c8cfc235957e70adeff870fad06bd69d2035",
-    "watchlist-drawer-watch-1600.png": "9f1a35ddec6338fa5e5c3f2836b0e0e9b0b9432848c0932ed9a2e8b4ea6a93b9"
+    "watchlist-drawer-watch-1600.png": "d6f65952bc8bc64c34e6ccf6b634810693ff8ffb72790cd6442ecc600c59afe1"
   },
   "states": [
     {
@@ -155,7 +155,7 @@
       "files": {
         "1600": "watchlist-drawer-watch-1600.png"
       },
-      "covers": "Route-mocked pose (ack-on-view held: read-all and single-read POSTs held unresolved until after the shot, stream held): Notifications drawer over the watchlist tab shows Notifications (1) with the watch_sma_cross row labelled 'Watch SMA cross', detector title 'RELIANCE crossed above SMA20', warning severity, Unread label, and 10m time-ago. Drawer is the V852 right slide-over (420px panel docked at x1180-1600, full height, backdrop dimming the watchlist grid to its left; V862 recapture, panel geometry asserted pre-shoot).",
+      "covers": "Route-mocked pose (ack-on-view held: read-all and single-read POSTs held unresolved until after the shot, stream held; seeded QA watchlist over a real QA login, baseline restored after capture): Notifications drawer over the watchlist tab shows Notifications (1) with Mark all read/Clear all enabled and the By symbol segmented control active; the single watch_sma_cross row renders flat (no by-symbol group) with RELIANCE + WATCH tag on line 1, the close price 1,412.5 in the mono move slot with an HH:MM:SS clock, and a single-span line 2 '[SMA] px 1,412.5 · dist +2.35%' beside the fully visible pinned WARN severity (the detector title 'RELIANCE crossed above SMA20' is carried as hover title text, not row text); the unread state shows the severity tick and raised surface with a screen-reader-only 'Unread'. The seeded event payload carries the real detector fields (close/sma20/distance_pct). Drawer is the 420px right slide-over docked at x1180-1600 (panel geometry asserted pre-shoot).",
       "mock": true
     }
   ],
