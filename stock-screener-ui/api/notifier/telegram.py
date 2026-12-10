@@ -161,10 +161,64 @@ class TelegramRateLimiter:
 
 _DEFAULT_LIMITER = TelegramRateLimiter()
 
+# V705: warn once per (user, event_type) per process when an opted-in
+# send was attempted but the transport proves unavailable (token/enabled
+# unset). Bounded FIFO: eviction only re-arms a warning, never grows.
+_UNAVAILABLE_WARNED_MAX = 512
+_unavailable_warned: dict[tuple[str, str], None] = {}
+_unavailable_warned_lock = threading.Lock()
+
+
+def _warn_transport_unavailable_once(user_id: Any, event_type: str) -> None:
+    key = (str(user_id), event_type)
+    with _unavailable_warned_lock:
+        if key in _unavailable_warned:
+            logger.debug(
+                "notifier telegram transport_unavailable deduped user_id=%s event_type=%s",
+                user_id, event_type,
+            )
+            return
+        if len(_unavailable_warned) >= _UNAVAILABLE_WARNED_MAX:
+            _unavailable_warned.pop(next(iter(_unavailable_warned)), None)
+        _unavailable_warned[key] = None
+    logger.warning(
+        "notifier telegram transport_unavailable user_id=%s event_type=%s "
+        "(transport returned False; TELEGRAM_BOT_TOKEN/TELEGRAM_ENABLED may be unset)",
+        user_id, event_type,
+    )
+
+
+def _transport_unavailable(transport: Any, chat_ref: str) -> bool:
+    """Probe ``transport._is_available`` without hard-coupling to it.
+
+    True only when an ``_is_available`` callable exists and reports False
+    (with the per-user chat, or zero-arg for legacy doubles). Any probe
+    failure is "not proven unavailable", so legacy transports without the
+    probe keep their existing path. Never logs chat_ref/token.
+    """
+    mod = transport
+    if mod is None:
+        try:
+            import trading.telegram_notifier as mod
+        except Exception:  # noqa: BLE001 - probe must never crash a tick
+            return False
+    fn = getattr(mod, "_is_available", None)
+    if not callable(fn):
+        return False
+    try:
+        try:
+            return not fn(chat_ref)
+        except TypeError:
+            return not fn()
+    except Exception:  # noqa: BLE001 - probe must never crash a tick
+        return False
+
 
 def reset_rate_limiter() -> None:
     """Clear the process-wide default limiter (tests / ops hooks)."""
     _DEFAULT_LIMITER.reset()
+    with _unavailable_warned_lock:
+        _unavailable_warned.clear()
 
 
 # --------------------------------------------------------------------------- #
@@ -337,7 +391,8 @@ def maybe_send_telegram(
 
     Gate order: invalid_event -> prefs_unavailable -> type_disabled ->
     telegram_disabled -> below_min_severity -> missing_chat_ref ->
-    transport_* -> rate_limited -> sent/transport_error.
+    transport_* -> rate_limited -> sent/transport_error/
+    transport_unavailable (explicit False + transport unavailable, V705).
     """
     try:
         return _maybe_send_telegram(event, prefs, user_id=user_id, db=db,
@@ -413,7 +468,7 @@ def _maybe_send_telegram(event, prefs, *, user_id, db, transport, rate_limiter, 
 
     text = format_telegram_message(event, now=now)
     try:
-        sender(chat_ref, text, cooldown_key, event)
+        delivered = sender(chat_ref, text, cooldown_key, event)
     except Exception as exc:  # noqa: BLE001 - transport failures never crash callers
         logger.warning(
             "notifier telegram transport_error (%s) user_id=%s event_type=%s",
@@ -423,6 +478,16 @@ def _maybe_send_telegram(event, prefs, *, user_id, db, transport, rate_limiter, 
                               event_type=event_type, user_id=user_id,
                               cooldown_key=cooldown_key, text=text,
                               error_type=type(exc).__name__)
+    # V705: the trading transport returns an explicit bool, legacy doubles
+    # return None on success, so only an explicit False is a rejection.
+    # Proven unavailable (token/enabled unset) warns once per (user, type)
+    # instead of the misleading "sent" below; any other outcome keeps the
+    # existing path (no behaviour change when the token is present).
+    if delivered is False and _transport_unavailable(transport, chat_ref):
+        _warn_transport_unavailable_once(user_id, event_type)
+        return TelegramResult(status="skipped", reason="transport_unavailable",
+                              event_type=event_type, user_id=user_id,
+                              cooldown_key=cooldown_key, text=text)
     logger.info(
         "notifier telegram sent user_id=%s event_type=%s severity=%s",
         user_id, event_type, severity,
