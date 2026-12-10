@@ -2,9 +2,9 @@
 
 One TradingView scan (``api.tv.scan_frame``) per universe. Shaped rows are
 cached per ``(universe, scan_window)`` -- the *scan* window, not the requested
-response cap -- with a read-time TTL: 5s while the universe's cash session is
-live, 60s while it is closed. A live request past the TTL blocks on a fresh scan;
-only closed markets serve stale while a background refresh runs. Hygiene
+response cap -- with a read-time TTL: 30s while the universe's cash session is
+live, 60s while it is closed. An expired memory frame serves stale while a
+background refresh runs; a live cold miss (no memory frame) blocks on a scan. Hygiene
 universes (US) scan one full frame so
 local filters can drop OTC/preferred rows before the frame is sliced to the
 requested ``limit`` per request. Universes without local hygiene (India)
@@ -62,10 +62,8 @@ from .fields import EXTRA_FIELDS
 
 log = logging.getLogger("market_screen.snapshot")
 
-#: Live-market TTL. The dashboard polls this endpoint, so a live universe is
-#: re-scanned every few seconds. Clamped at 3s: a misconfigured env var must not
-#: turn every poll into a TradingView scan.
-LIVE_TTL_SECONDS = max(3.0, float(os.getenv("MARKET_SCREEN_LIVE_TTL_SEC", "5")))
+#: Live TTL 30s aligns with the 30s tick cadence (frames are <=30s old by construction) so filter clicks serve the cached frame instead of blocking on a scan; clamped at 3s.
+LIVE_TTL_SECONDS = max(3.0, float(os.getenv("MARKET_SCREEN_LIVE_TTL_SEC", "30")))
 #: Closed-market TTL. Prices do not move between sessions, so reuse is free.
 OFF_TTL_SECONDS = 60.0
 #: India and USA TV scans both cap at 4000 rows, so the request cap and the
@@ -194,7 +192,7 @@ def _is_fresh(entry: dict[str, Any], universe: str, now: float) -> bool:
 
     The stored ``expires_at`` is diagnostic only. An entry cached shortly
     before the open carries a ~60s ``expires_at``; once the session is live it
-    must expire on the 5s window instead of staying fresh for that whole
+    must expire on the 30s window instead of staying fresh for that whole
     minute.
     """
     return now < entry["stored_at"] + _ttl_seconds(universe)
@@ -1681,13 +1679,13 @@ def build_snapshot(
     """Assemble the full snapshot response for one universe.
 
     A fresh in-memory entry (within the live/closed TTL) returns the shaped
-    rows directly. A closed market serves an expired frame stale while one
-    background refresh runs; a live market blocks on a real scan so the UI never
-    shows a frame that is already past its TTL. ``force`` also scans. A cold miss
+    rows directly. An expired memory frame (live or closed) is served stale
+    while one background refresh runs. ``force`` also scans. A cold miss
     follows the same split -- disk-stale serve when closed, a blocking scan when
-    live. On upstream failure both paths fall back to whatever memory/disk frame
-    exists. Active ``filters`` are applied to the shaped pre-gate frame in
-    ``_envelope`` (pct ranks stay pre-gate) and force a full-frame scan.
+    live (no memory frame to serve). On upstream failure both paths fall back
+    to whatever memory/disk frame exists. Active ``filters`` are applied to
+    the shaped pre-gate frame in ``_envelope`` (pct ranks stay pre-gate) and
+    force a full-frame scan.
     """
     t0 = time.perf_counter()
     universe = (universe or "all_equity").strip().lower()
@@ -1729,10 +1727,9 @@ def build_snapshot(
         _log(t0, universe, limit, min(len(entry["rows"]), limit), cache="hit", stale=False)
         return _envelope(entry, universe, limit=limit, cached=True, stale=False, filters=filters)
 
-    # 2. Expired memory entry on a closed market: serve stale immediately and
-    #    refresh in the background. Live markets skip this so a poll never
-    #    receives a frame older than the live TTL.
-    if entry is not None and not force and not live:
+    # 2. Expired memory entry: serve stale immediately and refresh in the
+    #    background (live included -- frames are <=30s tick-old by construction).
+    if entry is not None and not force:
         _maybe_start_background_refresh(key, universe, fetch_limit)
         _log(t0, universe, limit, min(len(entry["rows"]), limit), cache="hit", stale=True)
         return _envelope(entry, universe, limit=limit, cached=True, stale=True, filters=filters)
@@ -1747,8 +1744,8 @@ def build_snapshot(
             _log(t0, universe, limit, min(len(disk["rows"]), limit), cache="miss", stale=True)
             return _envelope(disk, universe, limit=limit, cached=False, stale=True, filters=filters)
 
-    # 4. Live request past the TTL, force, or no disk snapshot: singleflight TV
-    #    scan (blocks this request, but N concurrent requests collapse to one).
+    # 4. Force, live cold miss, or no disk snapshot: singleflight TV scan
+    #    (blocks this request, but N concurrent requests collapse to one).
     try:
         result = _run_singleflight(key, universe, fetch_limit)
     except Exception:
