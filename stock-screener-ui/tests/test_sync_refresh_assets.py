@@ -861,3 +861,154 @@ class TestMainAgriError:
             ["--latest", "--assets-dir", str(tmp_path), "--state-file", str(tmp_path / "s.json")]
         )
         assert code == 0
+
+
+class TestWeek52Quarantine:
+    """ACE regression: one invalid 52W row must not abort the whole sync leg.
+
+    The live failure was a stale legacy asset row (ACE high 1268 < close 1295)
+    raising ValueError out of the bulk upsert and rolling back the chunk.
+    """
+
+    # high < close: what _checked_range rejects for a same-session row.
+    ACE_INVALID = {"high": 1268.0, "low": 1000.0, "close": 1295.0, "days_ago": 3}
+    VALID = {"high": 110.0, "low": 80.0, "close": 100.0, "days_ago": 3}
+
+    @staticmethod
+    def _engine_and_session(tmp_path, rows):
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'app.db'}",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        _create_levelbook(engine)
+        Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        _seed_levelbook(Session, rows)
+        return engine, Session
+
+    @staticmethod
+    def _snapshot(Session):
+        session = Session()
+        try:
+            return {
+                row.symbol: (row.high_52w, row.low_52w, row.close_52w)
+                for row in session.query(StockLevelBook)
+                .filter(StockLevelBook.timeframe == "1D")
+                .all()
+            }
+        finally:
+            session.close()
+
+    def test_same_session_invalid_row_is_quarantined_valid_row_applied(self, tmp_path):
+        engine, Session = self._engine_and_session(
+            tmp_path,
+            [
+                # Seeded rows carry as_of=AS_OF, the payload session: the ACE
+                # row is same-session invalid data, not a stale payload row.
+                {"symbol": "ACE", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+                {"symbol": "AAA", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+            ],
+        )
+        try:
+            report: dict = {}
+            result = sync.apply_52w_data(
+                Session,
+                {
+                    "symbols": {"ACE": self.ACE_INVALID, "AAA": self.VALID},
+                    "as_of": AS_OF,
+                },
+                quarantine_report=report,
+            )
+
+            assert result == (1, 0)
+            snapshot = self._snapshot(Session)
+            assert snapshot["AAA"] == (110.0, 80.0, 100.0)
+            assert snapshot["ACE"] == (1.0, 1.0, 1.0)  # invalid row untouched
+            assert report["week52_rows_quarantined"] == 1
+            assert report["week52_quarantined_symbols"] == ["ACE"]
+            assert "ACE" in report["week52_quarantine_errors"][0]
+            assert "high_52w 1268.0 < close_52w 1295.0" in report["week52_quarantine_errors"][0]
+        finally:
+            engine.dispose()
+
+    def test_stale_invalid_row_for_newer_db_row_is_skipped_without_raising(self, tmp_path):
+        engine, Session = self._engine_and_session(
+            tmp_path,
+            [
+                {
+                    "symbol": "ACE",
+                    "as_of": "2026-11-22",  # newer than the payload below
+                    "high_52w": 1368.0,
+                    "low_52w": 1000.0,
+                    "close_52w": 1337.9,
+                },
+            ],
+        )
+        try:
+            stale = {"symbols": {"ACE": self.ACE_INVALID}, "as_of": SECOND_AS_OF}
+            # Both entry points skip the stale row before validation.
+            assert sync.apply_52w_data(Session, stale) == (0, 0)
+            assert upsert_52w_ranges(Session, stale["symbols"], as_of=SECOND_AS_OF) == (0, 0)
+            assert self._snapshot(Session)["ACE"] == (1368.0, 1000.0, 1337.9)
+        finally:
+            engine.dispose()
+
+    def test_upsert_still_fails_loudly_on_same_session_invalid_row(self, tmp_path):
+        engine, Session = self._engine_and_session(
+            tmp_path,
+            [{"symbol": "ACE", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0}],
+        )
+        try:
+            with pytest.raises(ValueError, match="ACE: high_52w 1268.0 < close_52w 1295.0"):
+                upsert_52w_ranges(Session, {"ACE": self.ACE_INVALID}, as_of=AS_OF)
+            with pytest.raises(ValueError, match="ACE"):
+                upsert_52w_ranges(Session, {"ACE": self.ACE_INVALID})
+        finally:
+            engine.dispose()
+
+    def test_run_sync_quarantines_and_records_errors_without_aborting(self, tmp_path):
+        assets = tmp_path / "assets"
+        write_agri_fixture(assets)
+        write_52w_fixture(
+            assets,
+            symbols={"ACE": self.ACE_INVALID, "AAA": self.VALID},
+        )
+        engine, Session = self._engine_and_session(
+            tmp_path,
+            [
+                {"symbol": "ACE", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+                {"symbol": "AAA", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+            ],
+        )
+        state = tmp_path / "state.json"
+        try:
+            summary = sync.run_sync(
+                mode="range",
+                from_date=AS_OF,
+                to_date=AS_OF,
+                assets_dir=assets,
+                cache_dir=tmp_path / "cache",
+                agri_db_path=tmp_path / "agri.db",
+                session_factory=Session,
+                state_file=state,
+                use_redis=False,
+            )
+
+            assert summary.week52_rows_quarantined == 1
+            assert summary.week52_quarantined_symbols == ["ACE"]
+            assert summary.week52_added == 1
+            assert self._snapshot(Session)["AAA"] == (110.0, 80.0, 100.0)
+
+            record = json.loads(state.read_text(encoding="utf-8"))[-1]
+            assert record["status"] == "partial"
+            assert record["week52_rows_quarantined"] == 1
+            assert record["week52_quarantined_symbols"] == ["ACE"]
+            assert any("ACE" in error for error in record["errors"])
+
+            status = sync.read_release_sync_status(state)
+            assert any("ACE" in error for error in status["errors"])
+            # Valid rows applied, so the 52W fingerprint still advances.
+            assert summary.week52_fingerprint is not None
+            assert record["week52_fingerprint"] == summary.week52_fingerprint
+        finally:
+            engine.dispose()

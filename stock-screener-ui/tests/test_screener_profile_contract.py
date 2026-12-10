@@ -140,8 +140,8 @@ def _assert_columns_contract(tv, ui, required):
 
 
 def test_static_parsers_find_both_tables_and_bucket_set():
-    assert len(TV_PROFILES) == 17
-    assert len(PROFILE_META) == 18
+    assert len(TV_PROFILES) == 18
+    assert len(PROFILE_META) == 19
     assert len(PROFILES_WITH_52W_BUCKETS) == 4
     assert set(TV_PROFILES) == set(PROFILE_META) - UI_ONLY_PROFILES
     assert not UI_ONLY_PROFILES & set(TV_PROFILES)
