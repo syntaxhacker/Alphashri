@@ -1,0 +1,2600 @@
+{
+  "generated": "2026-10-16T19:07:15.898117+00:00",
+  "bug_rule": "stop fills at OPEN when the bar gaps through the stop level; no profit exit on the entry-fill bar",
+  "configs": {
+    "AG": {
+      "name": "C_pr1tr1_1000_1400",
+      "cfg": {
+        "name": "C_pr1tr1_1000_1400",
+        "tf": 1,
+        "gap_frac": 0.0002,
+        "inv_mode": "close",
+        "inv_pad_frac": 0.0002,
+        "disp_mult": 1.7,
+        "entry": "limit",
+        "retest_wait": 30,
+        "inv_wait": 180,
+        "sl_mode": "zone",
+        "sl_pad_frac": 0.0002,
+        "sl_pct": 0.002,
+        "tp_R": 1.5,
+        "direction": "both",
+        "kz": "custom",
+        "kz_custom": [
+          600,
+          840
+        ],
+        "trend": "none",
+        "max_hold": 240,
+        "max_trades_day": 5,
+        "cooldown_min": 0,
+        "vol_gate": 0.0,
+        "vol_at_entry": false,
+        "daily_bias": "none",
+        "be_R": 0.0,
+        "partial_R": 1.0,
+        "partial_frac": 0.5,
+        "trail_R": 1.0
+      },
+      "claimed": {
+        "IS": "+0.215 t9.1 prop92%",
+        "OOS": "+0.231 t11.5 prop88%"
+      }
+    },
+    "v3": {
+      "name": "AJ.sleeve_v3",
+      "claimed": {
+        "IS": "+0.849",
+        "OOS": "+0.310",
+        "HOLDOUT": "+0.139"
+      }
+    },
+    "v1": {
+      "name": "mff_eval.V1 (LRL sweep->FVG limit, 60m time exit)",
+      "claimed": {
+        "note": "control/no trail"
+      }
+    },
+    "AH": {
+      "name": "3m both-sides with-trend FVG-continuation, LIMIT at fresh FVG midpoint, gap>=0.35*ATR, VOL-REGIME gate (ATR pct>0.66), daily-loss brake at -2.5R, SL=far edge-1pt, TP=2R, RTH flat, cost 1pt",
+      "cfg": {
+        "tf": "3m",
+        "ema_span": 50,
+        "entry_frac": 0.5,
+        "min_gap_atr": 0.35,
+        "max_gap_atr": 100.0,
+        "sl_buf": 1.0,
+        "tpR": 2.0,
+        "max_wait": 9999,
+        "sides": "both",
+        "context": "with",
+        "ctx_src": "ema",
+        "cost_points": 1.0,
+        "min_bars_left": 2,
+        "vol_gate": true,
+        "mid_session": null,
+        "disp_body": 0.0,
+        "exit_mode": "fixed",
+        "trail_trigger_R": 2.0,
+        "trail_lock_R": 1.5,
+        "time_exit_bars": 12,
+        "max_trades_day": 999,
+        "vol_win_sessions": 10.0,
+        "random_entry": false,
+        "rand_tpd": 1.0,
+        "daily_stop_R": 2.5,
+        "consec_loss_stop": 999,
+        "vol_q": 0.66
+      },
+      "claimed": {
+        "IS": "+0.289",
+        "OOS": "+0.286",
+        "HOLDOUT": "+0.306"
+      }
+    }
+  },
+  "AG": {
+    "orig": {
+      "IS": {
+        "n": 1368,
+        "tpd": 2.974,
+        "win": 51.2,
+        "avgR": 0.215,
+        "PF": 1.77,
+        "Rm": 13.43,
+        "Rsum": 294.2,
+        "t": 9.14,
+        "daily_t": 8.81,
+        "stop_or_trail_exits": 965,
+        "stop_or_trail_share_pct": 70.5,
+        "gap_through_exits": 279,
+        "gap_through_share_all_pct": 20.4,
+        "gap_through_share_of_stops_pct": 28.9,
+        "mean_gap_overcredit_R": 0.3531,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 242,
+        "fillbar_profit_share_pct": 17.7,
+        "fillbar_profit_meanR": 1.421,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "stop": 663,
+          "trail": 302,
+          "target": 402,
+          "session_end": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 82.8,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 17.2,
+            "med_days": 29,
+            "n_starts": 401
+          },
+          "0.50%": {
+            "pass_pct": 91.8,
+            "dd_fail_pct": 4.0,
+            "timeout_pct": 4.2,
+            "med_days": 15,
+            "n_starts": 401
+          }
+        }
+      },
+      "OOS": {
+        "n": 1989,
+        "tpd": 3.098,
+        "win": 55.0,
+        "avgR": 0.231,
+        "PF": 1.79,
+        "Rm": 15.03,
+        "Rsum": 459.4,
+        "t": 11.51,
+        "daily_t": 10.98,
+        "stop_or_trail_exits": 1332,
+        "stop_or_trail_share_pct": 67.0,
+        "gap_through_exits": 368,
+        "gap_through_share_all_pct": 18.5,
+        "gap_through_share_of_stops_pct": 27.6,
+        "mean_gap_overcredit_R": 0.3051,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 406,
+        "fillbar_profit_share_pct": 20.4,
+        "fillbar_profit_meanR": 1.363,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "target": 654,
+          "stop": 887,
+          "trail": 445,
+          "time_exit": 1,
+          "session_end": 2
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 85.4,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 14.6,
+            "med_days": 28,
+            "n_starts": 569
+          },
+          "0.50%": {
+            "pass_pct": 91.7,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 8.3,
+            "med_days": 15,
+            "n_starts": 569
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 397,
+        "tpd": 3.031,
+        "win": 50.6,
+        "avgR": 0.1916,
+        "PF": 1.63,
+        "Rm": 12.19,
+        "Rsum": 76.1,
+        "t": 4.27,
+        "daily_t": 4.29,
+        "stop_or_trail_exits": 275,
+        "stop_or_trail_share_pct": 69.3,
+        "gap_through_exits": 71,
+        "gap_through_share_all_pct": 17.9,
+        "gap_through_share_of_stops_pct": 25.8,
+        "mean_gap_overcredit_R": 0.3134,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 71,
+        "fillbar_profit_share_pct": 17.9,
+        "fillbar_profit_meanR": 1.403,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "stop": 195,
+          "target": 122,
+          "trail": 80
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 59.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 41.0,
+            "med_days": 29,
+            "n_starts": 117
+          },
+          "0.50%": {
+            "pass_pct": 69.2,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 30.8,
+            "med_days": 14,
+            "n_starts": 117
+          }
+        }
+      }
+    },
+    "trail": {
+      "IS": {
+        "n": 1368,
+        "tpd": 2.974,
+        "win": 51.2,
+        "avgR": 0.215,
+        "PF": 1.77,
+        "Rm": 13.43,
+        "Rsum": 294.2,
+        "t": 9.14,
+        "daily_t": 8.81,
+        "stop_or_trail_exits": 965,
+        "stop_or_trail_share_pct": 70.5,
+        "gap_through_exits": 279,
+        "gap_through_share_all_pct": 20.4,
+        "gap_through_share_of_stops_pct": 28.9,
+        "mean_gap_overcredit_R": 0.3531,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 242,
+        "fillbar_profit_share_pct": 17.7,
+        "fillbar_profit_meanR": 1.421,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "stop": 663,
+          "trail": 302,
+          "target": 402,
+          "session_end": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 82.8,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 17.2,
+            "med_days": 29,
+            "n_starts": 401
+          },
+          "0.50%": {
+            "pass_pct": 91.8,
+            "dd_fail_pct": 4.0,
+            "timeout_pct": 4.2,
+            "med_days": 15,
+            "n_starts": 401
+          }
+        }
+      },
+      "OOS": {
+        "n": 1989,
+        "tpd": 3.098,
+        "win": 55.0,
+        "avgR": 0.231,
+        "PF": 1.79,
+        "Rm": 15.03,
+        "Rsum": 459.4,
+        "t": 11.51,
+        "daily_t": 10.98,
+        "stop_or_trail_exits": 1332,
+        "stop_or_trail_share_pct": 67.0,
+        "gap_through_exits": 368,
+        "gap_through_share_all_pct": 18.5,
+        "gap_through_share_of_stops_pct": 27.6,
+        "mean_gap_overcredit_R": 0.3051,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 406,
+        "fillbar_profit_share_pct": 20.4,
+        "fillbar_profit_meanR": 1.363,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "target": 654,
+          "stop": 887,
+          "trail": 445,
+          "time_exit": 1,
+          "session_end": 2
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 85.4,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 14.6,
+            "med_days": 28,
+            "n_starts": 569
+          },
+          "0.50%": {
+            "pass_pct": 91.7,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 8.3,
+            "med_days": 15,
+            "n_starts": 569
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 397,
+        "tpd": 3.031,
+        "win": 50.6,
+        "avgR": 0.1916,
+        "PF": 1.63,
+        "Rm": 12.19,
+        "Rsum": 76.1,
+        "t": 4.27,
+        "daily_t": 4.29,
+        "stop_or_trail_exits": 275,
+        "stop_or_trail_share_pct": 69.3,
+        "gap_through_exits": 71,
+        "gap_through_share_all_pct": 17.9,
+        "gap_through_share_of_stops_pct": 25.8,
+        "mean_gap_overcredit_R": 0.3134,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 71,
+        "fillbar_profit_share_pct": 17.9,
+        "fillbar_profit_meanR": 1.403,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "stop": 195,
+          "target": 122,
+          "trail": 80
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 59.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 41.0,
+            "med_days": 29,
+            "n_starts": 117
+          },
+          "0.50%": {
+            "pass_pct": 69.2,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 30.8,
+            "med_days": 14,
+            "n_starts": 117
+          }
+        }
+      }
+    },
+    "fillbar": {
+      "IS": {
+        "n": 1359,
+        "tpd": 2.954,
+        "win": 33.1,
+        "avgR": -0.058,
+        "PF": 0.83,
+        "Rm": -3.6,
+        "Rsum": -78.9,
+        "t": -2.74,
+        "daily_t": -3.02,
+        "stop_or_trail_exits": 1180,
+        "stop_or_trail_share_pct": 86.8,
+        "gap_through_exits": 465,
+        "gap_through_share_all_pct": 34.2,
+        "gap_through_share_of_stops_pct": 39.4,
+        "mean_gap_overcredit_R": 0.7051,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1100,
+          "target": 178,
+          "trail": 80,
+          "session_end": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 46.6,
+            "timeout_pct": 53.4,
+            "med_days": null,
+            "n_starts": 401
+          },
+          "0.50%": {
+            "pass_pct": 1.0,
+            "dd_fail_pct": 91.8,
+            "timeout_pct": 7.2,
+            "med_days": 39,
+            "n_starts": 401
+          }
+        }
+      },
+      "OOS": {
+        "n": 1961,
+        "tpd": 3.055,
+        "win": 35.5,
+        "avgR": -0.067,
+        "PF": 0.81,
+        "Rm": -4.3,
+        "Rsum": -131.4,
+        "t": -3.82,
+        "daily_t": -3.76,
+        "stop_or_trail_exits": 1689,
+        "stop_or_trail_share_pct": 86.1,
+        "gap_through_exits": 680,
+        "gap_through_share_all_pct": 34.7,
+        "gap_through_share_of_stops_pct": 40.3,
+        "mean_gap_overcredit_R": 0.7322,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1581,
+          "target": 269,
+          "trail": 108,
+          "time_exit": 1,
+          "session_end": 2
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 58.0,
+            "timeout_pct": 42.0,
+            "med_days": null,
+            "n_starts": 569
+          },
+          "0.50%": {
+            "pass_pct": 1.2,
+            "dd_fail_pct": 87.7,
+            "timeout_pct": 11.1,
+            "med_days": 14,
+            "n_starts": 569
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 389,
+        "tpd": 2.969,
+        "win": 35.5,
+        "avgR": -0.0756,
+        "PF": 0.78,
+        "Rm": -4.71,
+        "Rsum": -29.4,
+        "t": -1.82,
+        "daily_t": -1.66,
+        "stop_or_trail_exits": 332,
+        "stop_or_trail_share_pct": 85.3,
+        "gap_through_exits": 127,
+        "gap_through_share_all_pct": 32.6,
+        "gap_through_share_of_stops_pct": 38.3,
+        "mean_gap_overcredit_R": 0.7489,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 305,
+          "trail": 27,
+          "target": 57
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 59.0,
+            "timeout_pct": 41.0,
+            "med_days": null,
+            "n_starts": 117
+          },
+          "0.50%": {
+            "pass_pct": 13.7,
+            "dd_fail_pct": 81.2,
+            "timeout_pct": 5.1,
+            "med_days": 21,
+            "n_starts": 117
+          }
+        }
+      }
+    },
+    "fixed": {
+      "IS": {
+        "n": 1359,
+        "tpd": 2.954,
+        "win": 33.1,
+        "avgR": -0.058,
+        "PF": 0.83,
+        "Rm": -3.6,
+        "Rsum": -78.9,
+        "t": -2.74,
+        "daily_t": -3.02,
+        "stop_or_trail_exits": 1180,
+        "stop_or_trail_share_pct": 86.8,
+        "gap_through_exits": 465,
+        "gap_through_share_all_pct": 34.2,
+        "gap_through_share_of_stops_pct": 39.4,
+        "mean_gap_overcredit_R": 0.7051,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1100,
+          "target": 178,
+          "trail": 80,
+          "session_end": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 46.6,
+            "timeout_pct": 53.4,
+            "med_days": null,
+            "n_starts": 401
+          },
+          "0.50%": {
+            "pass_pct": 1.0,
+            "dd_fail_pct": 91.8,
+            "timeout_pct": 7.2,
+            "med_days": 39,
+            "n_starts": 401
+          }
+        }
+      },
+      "OOS": {
+        "n": 1961,
+        "tpd": 3.055,
+        "win": 35.5,
+        "avgR": -0.067,
+        "PF": 0.81,
+        "Rm": -4.3,
+        "Rsum": -131.4,
+        "t": -3.82,
+        "daily_t": -3.76,
+        "stop_or_trail_exits": 1689,
+        "stop_or_trail_share_pct": 86.1,
+        "gap_through_exits": 680,
+        "gap_through_share_all_pct": 34.7,
+        "gap_through_share_of_stops_pct": 40.3,
+        "mean_gap_overcredit_R": 0.7322,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1581,
+          "target": 269,
+          "trail": 108,
+          "time_exit": 1,
+          "session_end": 2
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 58.0,
+            "timeout_pct": 42.0,
+            "med_days": null,
+            "n_starts": 569
+          },
+          "0.50%": {
+            "pass_pct": 1.2,
+            "dd_fail_pct": 87.7,
+            "timeout_pct": 11.1,
+            "med_days": 14,
+            "n_starts": 569
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 389,
+        "tpd": 2.969,
+        "win": 35.5,
+        "avgR": -0.0756,
+        "PF": 0.78,
+        "Rm": -4.71,
+        "Rsum": -29.4,
+        "t": -1.82,
+        "daily_t": -1.66,
+        "stop_or_trail_exits": 332,
+        "stop_or_trail_share_pct": 85.3,
+        "gap_through_exits": 127,
+        "gap_through_share_all_pct": 32.6,
+        "gap_through_share_of_stops_pct": 38.3,
+        "mean_gap_overcredit_R": 0.7489,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 305,
+          "trail": 27,
+          "target": 57
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 59.0,
+            "timeout_pct": 41.0,
+            "med_days": null,
+            "n_starts": 117
+          },
+          "0.50%": {
+            "pass_pct": 13.7,
+            "dd_fail_pct": 81.2,
+            "timeout_pct": 5.1,
+            "med_days": 21,
+            "n_starts": 117
+          }
+        }
+      }
+    },
+    "fixed_len": {
+      "IS": {
+        "n": 1359,
+        "tpd": 2.954,
+        "win": 33.1,
+        "avgR": -0.058,
+        "PF": 0.83,
+        "Rm": -3.6,
+        "Rsum": -78.9,
+        "t": -2.74,
+        "daily_t": -3.02,
+        "stop_or_trail_exits": 1180,
+        "stop_or_trail_share_pct": 86.8,
+        "gap_through_exits": 465,
+        "gap_through_share_all_pct": 34.2,
+        "gap_through_share_of_stops_pct": 39.4,
+        "mean_gap_overcredit_R": 0.7051,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1100,
+          "target": 178,
+          "trail": 80,
+          "session_end": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 46.6,
+            "timeout_pct": 53.4,
+            "med_days": null,
+            "n_starts": 401
+          },
+          "0.50%": {
+            "pass_pct": 1.0,
+            "dd_fail_pct": 91.8,
+            "timeout_pct": 7.2,
+            "med_days": 39,
+            "n_starts": 401
+          }
+        }
+      },
+      "OOS": {
+        "n": 1961,
+        "tpd": 3.055,
+        "win": 35.5,
+        "avgR": -0.067,
+        "PF": 0.81,
+        "Rm": -4.3,
+        "Rsum": -131.4,
+        "t": -3.82,
+        "daily_t": -3.76,
+        "stop_or_trail_exits": 1689,
+        "stop_or_trail_share_pct": 86.1,
+        "gap_through_exits": 680,
+        "gap_through_share_all_pct": 34.7,
+        "gap_through_share_of_stops_pct": 40.3,
+        "mean_gap_overcredit_R": 0.7322,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1581,
+          "target": 269,
+          "trail": 108,
+          "time_exit": 1,
+          "session_end": 2
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 58.0,
+            "timeout_pct": 42.0,
+            "med_days": null,
+            "n_starts": 569
+          },
+          "0.50%": {
+            "pass_pct": 1.2,
+            "dd_fail_pct": 87.7,
+            "timeout_pct": 11.1,
+            "med_days": 14,
+            "n_starts": 569
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 389,
+        "tpd": 2.969,
+        "win": 35.5,
+        "avgR": -0.0756,
+        "PF": 0.78,
+        "Rm": -4.71,
+        "Rsum": -29.4,
+        "t": -1.82,
+        "daily_t": -1.66,
+        "stop_or_trail_exits": 332,
+        "stop_or_trail_share_pct": 85.3,
+        "gap_through_exits": 127,
+        "gap_through_share_all_pct": 32.6,
+        "gap_through_share_of_stops_pct": 38.3,
+        "mean_gap_overcredit_R": 0.7489,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 305,
+          "trail": 27,
+          "target": 57
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 59.0,
+            "timeout_pct": 41.0,
+            "med_days": null,
+            "n_starts": 117
+          },
+          "0.50%": {
+            "pass_pct": 13.7,
+            "dd_fail_pct": 81.2,
+            "timeout_pct": 5.1,
+            "med_days": 21,
+            "n_starts": 117
+          }
+        }
+      }
+    },
+    "buggy": {
+      "IS": {
+        "n": 1368,
+        "tpd": 2.974,
+        "win": 51.5,
+        "avgR": 0.261,
+        "PF": 2.01,
+        "Rm": 16.3,
+        "Rsum": 357.0,
+        "t": 11.31,
+        "daily_t": 10.71,
+        "stop_or_trail_exits": 965,
+        "stop_or_trail_share_pct": 70.5,
+        "gap_through_exits": 279,
+        "gap_through_share_all_pct": 20.4,
+        "gap_through_share_of_stops_pct": 28.9,
+        "mean_gap_overcredit_R": 0.3531,
+        "mean_orig_overcredit_R": 0.1021,
+        "fillbar_profit_exits": 242,
+        "fillbar_profit_share_pct": 17.7,
+        "fillbar_profit_meanR": 1.421,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "stop": 663,
+          "trail": 302,
+          "target": 402,
+          "session_end": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 90.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 10.0,
+            "med_days": 26,
+            "n_starts": 401
+          },
+          "0.50%": {
+            "pass_pct": 97.3,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 2.7,
+            "med_days": 14,
+            "n_starts": 401
+          }
+        }
+      },
+      "OOS": {
+        "n": 1989,
+        "tpd": 3.098,
+        "win": 55.4,
+        "avgR": 0.2666,
+        "PF": 1.96,
+        "Rm": 17.35,
+        "Rsum": 530.3,
+        "t": 13.42,
+        "daily_t": 12.76,
+        "stop_or_trail_exits": 1332,
+        "stop_or_trail_share_pct": 67.0,
+        "gap_through_exits": 368,
+        "gap_through_share_all_pct": 18.5,
+        "gap_through_share_of_stops_pct": 27.6,
+        "mean_gap_overcredit_R": 0.3051,
+        "mean_orig_overcredit_R": 0.0843,
+        "fillbar_profit_exits": 406,
+        "fillbar_profit_share_pct": 20.4,
+        "fillbar_profit_meanR": 1.363,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "target": 654,
+          "stop": 887,
+          "trail": 445,
+          "time_exit": 1,
+          "session_end": 2
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 91.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 9.0,
+            "med_days": 25,
+            "n_starts": 569
+          },
+          "0.50%": {
+            "pass_pct": 92.4,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 7.6,
+            "med_days": 13,
+            "n_starts": 569
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 397,
+        "tpd": 3.031,
+        "win": 50.9,
+        "avgR": 0.2318,
+        "PF": 1.83,
+        "Rm": 14.75,
+        "Rsum": 92.0,
+        "t": 5.26,
+        "daily_t": 5.25,
+        "stop_or_trail_exits": 275,
+        "stop_or_trail_share_pct": 69.3,
+        "gap_through_exits": 71,
+        "gap_through_share_all_pct": 17.9,
+        "gap_through_share_of_stops_pct": 25.8,
+        "mean_gap_overcredit_R": 0.3134,
+        "mean_orig_overcredit_R": 0.0809,
+        "fillbar_profit_exits": 71,
+        "fillbar_profit_share_pct": 17.9,
+        "fillbar_profit_meanR": 1.403,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "stop": 195,
+          "target": 122,
+          "trail": 80
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 62.4,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 37.6,
+            "med_days": 26,
+            "n_starts": 117
+          },
+          "0.50%": {
+            "pass_pct": 77.8,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 22.2,
+            "med_days": 14,
+            "n_starts": 117
+          }
+        }
+      }
+    }
+  },
+  "v3": {
+    "orig": {
+      "IS": {
+        "n": 162,
+        "tpd": 0.352,
+        "win": 49.4,
+        "avgR": 0.8491,
+        "PF": 2.67,
+        "Rm": 6.28,
+        "Rsum": 137.6,
+        "t": 3.63,
+        "daily_t": 2.03,
+        "stop_or_trail_exits": 154,
+        "stop_or_trail_share_pct": 95.1,
+        "gap_through_exits": 26,
+        "gap_through_share_all_pct": 16.0,
+        "gap_through_share_of_stops_pct": 16.9,
+        "mean_gap_overcredit_R": 1.2134,
+        "mean_orig_overcredit_R": 0.2049,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 154,
+          "time": 8
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 92.4,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 7.6,
+            "med_days": 15,
+            "n_starts": 79
+          },
+          "0.50%": {
+            "pass_pct": 97.5,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 2.5,
+            "med_days": 11,
+            "n_starts": 79
+          }
+        }
+      },
+      "OOS": {
+        "n": 229,
+        "tpd": 0.357,
+        "win": 44.1,
+        "avgR": 0.3104,
+        "PF": 1.55,
+        "Rm": 2.33,
+        "Rsum": 71.1,
+        "t": 2.51,
+        "daily_t": 1.83,
+        "stop_or_trail_exits": 212,
+        "stop_or_trail_share_pct": 92.6,
+        "gap_through_exits": 44,
+        "gap_through_share_all_pct": 19.2,
+        "gap_through_share_of_stops_pct": 20.8,
+        "mean_gap_overcredit_R": 1.0895,
+        "mean_orig_overcredit_R": 0.2261,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 212,
+          "time": 17
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 56.0,
+            "dd_fail_pct": 19.8,
+            "timeout_pct": 24.1,
+            "med_days": 17,
+            "n_starts": 116
+          },
+          "0.50%": {
+            "pass_pct": 42.2,
+            "dd_fail_pct": 53.4,
+            "timeout_pct": 4.3,
+            "med_days": 8,
+            "n_starts": 116
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 54,
+        "tpd": 0.412,
+        "win": 40.7,
+        "avgR": 0.1385,
+        "PF": 1.23,
+        "Rm": 1.2,
+        "Rsum": 7.5,
+        "t": 0.57,
+        "daily_t": 0.43,
+        "stop_or_trail_exits": 48,
+        "stop_or_trail_share_pct": 88.9,
+        "gap_through_exits": 11,
+        "gap_through_share_all_pct": 20.4,
+        "gap_through_share_of_stops_pct": 22.9,
+        "mean_gap_overcredit_R": 0.6569,
+        "mean_orig_overcredit_R": 0.1505,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 48,
+          "time": 6
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 100.0,
+            "med_days": null,
+            "n_starts": 23
+          },
+          "0.50%": {
+            "pass_pct": 69.6,
+            "dd_fail_pct": 21.7,
+            "timeout_pct": 8.7,
+            "med_days": 8,
+            "n_starts": 23
+          }
+        }
+      }
+    },
+    "trail": {
+      "IS": {
+        "n": 162,
+        "tpd": 0.352,
+        "win": 48.1,
+        "avgR": 0.6544,
+        "PF": 1.98,
+        "Rm": 4.84,
+        "Rsum": 106.0,
+        "t": 2.69,
+        "daily_t": 1.53,
+        "stop_or_trail_exits": 154,
+        "stop_or_trail_share_pct": 95.1,
+        "gap_through_exits": 26,
+        "gap_through_share_all_pct": 16.0,
+        "gap_through_share_of_stops_pct": 16.9,
+        "mean_gap_overcredit_R": 1.2134,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 154,
+          "time": 8
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 81.0,
+            "dd_fail_pct": 11.4,
+            "timeout_pct": 7.6,
+            "med_days": 23,
+            "n_starts": 79
+          },
+          "0.50%": {
+            "pass_pct": 45.6,
+            "dd_fail_pct": 51.9,
+            "timeout_pct": 2.5,
+            "med_days": 5,
+            "n_starts": 79
+          }
+        }
+      },
+      "OOS": {
+        "n": 229,
+        "tpd": 0.357,
+        "win": 41.5,
+        "avgR": 0.1011,
+        "PF": 1.14,
+        "Rm": 0.76,
+        "Rsum": 23.1,
+        "t": 0.77,
+        "daily_t": 0.58,
+        "stop_or_trail_exits": 212,
+        "stop_or_trail_share_pct": 92.6,
+        "gap_through_exits": 44,
+        "gap_through_share_all_pct": 19.2,
+        "gap_through_share_of_stops_pct": 20.8,
+        "mean_gap_overcredit_R": 1.0895,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 212,
+          "time": 17
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 39.7,
+            "dd_fail_pct": 35.3,
+            "timeout_pct": 25.0,
+            "med_days": 18,
+            "n_starts": 116
+          },
+          "0.50%": {
+            "pass_pct": 40.5,
+            "dd_fail_pct": 56.0,
+            "timeout_pct": 3.4,
+            "med_days": 8,
+            "n_starts": 116
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 54,
+        "tpd": 0.412,
+        "win": 40.7,
+        "avgR": 0.0047,
+        "PF": 1.01,
+        "Rm": 0.04,
+        "Rsum": 0.3,
+        "t": 0.02,
+        "daily_t": 0.01,
+        "stop_or_trail_exits": 48,
+        "stop_or_trail_share_pct": 88.9,
+        "gap_through_exits": 11,
+        "gap_through_share_all_pct": 20.4,
+        "gap_through_share_of_stops_pct": 22.9,
+        "mean_gap_overcredit_R": 0.6569,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 48,
+          "time": 6
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 100.0,
+            "med_days": null,
+            "n_starts": 23
+          },
+          "0.50%": {
+            "pass_pct": 60.9,
+            "dd_fail_pct": 30.4,
+            "timeout_pct": 8.7,
+            "med_days": 10,
+            "n_starts": 23
+          }
+        }
+      }
+    },
+    "fixed": {
+      "IS": {
+        "n": 162,
+        "tpd": 0.352,
+        "win": 48.1,
+        "avgR": 0.6544,
+        "PF": 1.98,
+        "Rm": 4.84,
+        "Rsum": 106.0,
+        "t": 2.69,
+        "daily_t": 1.53,
+        "stop_or_trail_exits": 154,
+        "stop_or_trail_share_pct": 95.1,
+        "gap_through_exits": 26,
+        "gap_through_share_all_pct": 16.0,
+        "gap_through_share_of_stops_pct": 16.9,
+        "mean_gap_overcredit_R": 1.2134,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 154,
+          "time": 8
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 81.0,
+            "dd_fail_pct": 11.4,
+            "timeout_pct": 7.6,
+            "med_days": 23,
+            "n_starts": 79
+          },
+          "0.50%": {
+            "pass_pct": 45.6,
+            "dd_fail_pct": 51.9,
+            "timeout_pct": 2.5,
+            "med_days": 5,
+            "n_starts": 79
+          }
+        }
+      },
+      "OOS": {
+        "n": 229,
+        "tpd": 0.357,
+        "win": 41.5,
+        "avgR": 0.1011,
+        "PF": 1.14,
+        "Rm": 0.76,
+        "Rsum": 23.1,
+        "t": 0.77,
+        "daily_t": 0.58,
+        "stop_or_trail_exits": 212,
+        "stop_or_trail_share_pct": 92.6,
+        "gap_through_exits": 44,
+        "gap_through_share_all_pct": 19.2,
+        "gap_through_share_of_stops_pct": 20.8,
+        "mean_gap_overcredit_R": 1.0895,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 212,
+          "time": 17
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 39.7,
+            "dd_fail_pct": 35.3,
+            "timeout_pct": 25.0,
+            "med_days": 18,
+            "n_starts": 116
+          },
+          "0.50%": {
+            "pass_pct": 40.5,
+            "dd_fail_pct": 56.0,
+            "timeout_pct": 3.4,
+            "med_days": 8,
+            "n_starts": 116
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 54,
+        "tpd": 0.412,
+        "win": 40.7,
+        "avgR": 0.0047,
+        "PF": 1.01,
+        "Rm": 0.04,
+        "Rsum": 0.3,
+        "t": 0.02,
+        "daily_t": 0.01,
+        "stop_or_trail_exits": 48,
+        "stop_or_trail_share_pct": 88.9,
+        "gap_through_exits": 11,
+        "gap_through_share_all_pct": 20.4,
+        "gap_through_share_of_stops_pct": 22.9,
+        "mean_gap_overcredit_R": 0.6569,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 48,
+          "time": 6
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 100.0,
+            "med_days": null,
+            "n_starts": 23
+          },
+          "0.50%": {
+            "pass_pct": 60.9,
+            "dd_fail_pct": 30.4,
+            "timeout_pct": 8.7,
+            "med_days": 10,
+            "n_starts": 23
+          }
+        }
+      }
+    }
+  },
+  "v1": {
+    "orig": {
+      "IS": {
+        "n": 84,
+        "tpd": 0.183,
+        "win": 27.4,
+        "avgR": 0.4643,
+        "PF": 1.62,
+        "Rm": 1.78,
+        "Rsum": 39.0,
+        "t": 1.35,
+        "daily_t": 1.36,
+        "stop_or_trail_exits": 57,
+        "stop_or_trail_share_pct": 67.9,
+        "gap_through_exits": 5,
+        "gap_through_share_all_pct": 6.0,
+        "gap_through_share_of_stops_pct": 8.8,
+        "mean_gap_overcredit_R": 0.88,
+        "mean_orig_overcredit_R": 0.0772,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 57,
+          "time": 27
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 71.4,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 28.6,
+            "med_days": 30,
+            "n_starts": 77
+          },
+          "0.50%": {
+            "pass_pct": 39.0,
+            "dd_fail_pct": 53.2,
+            "timeout_pct": 7.8,
+            "med_days": 6,
+            "n_starts": 77
+          }
+        }
+      },
+      "OOS": {
+        "n": 89,
+        "tpd": 0.139,
+        "win": 20.2,
+        "avgR": -0.2916,
+        "PF": 0.66,
+        "Rm": -0.85,
+        "Rsum": -26.0,
+        "t": -1.32,
+        "daily_t": -1.31,
+        "stop_or_trail_exits": 70,
+        "stop_or_trail_share_pct": 78.7,
+        "gap_through_exits": 3,
+        "gap_through_share_all_pct": 3.4,
+        "gap_through_share_of_stops_pct": 4.3,
+        "mean_gap_overcredit_R": 0.2549,
+        "mean_orig_overcredit_R": 0.0109,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 70,
+          "time": 19
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 68.6,
+            "timeout_pct": 31.4,
+            "med_days": null,
+            "n_starts": 86
+          },
+          "0.50%": {
+            "pass_pct": 1.2,
+            "dd_fail_pct": 87.2,
+            "timeout_pct": 11.6,
+            "med_days": 1,
+            "n_starts": 86
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 26,
+        "tpd": 0.198,
+        "win": 26.9,
+        "avgR": 0.3416,
+        "PF": 1.44,
+        "Rm": 1.42,
+        "Rsum": 8.9,
+        "t": 0.62,
+        "daily_t": 0.61,
+        "stop_or_trail_exits": 19,
+        "stop_or_trail_share_pct": 73.1,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "time": 7,
+          "stop": 19
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 100.0,
+            "med_days": null,
+            "n_starts": 22
+          },
+          "0.50%": {
+            "pass_pct": 13.6,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 86.4,
+            "med_days": 3,
+            "n_starts": 22
+          }
+        }
+      }
+    },
+    "trail": {
+      "IS": {
+        "n": 84,
+        "tpd": 0.183,
+        "win": 27.4,
+        "avgR": 0.4119,
+        "PF": 1.51,
+        "Rm": 1.58,
+        "Rsum": 34.6,
+        "t": 1.18,
+        "daily_t": 1.19,
+        "stop_or_trail_exits": 57,
+        "stop_or_trail_share_pct": 67.9,
+        "gap_through_exits": 5,
+        "gap_through_share_all_pct": 6.0,
+        "gap_through_share_of_stops_pct": 8.8,
+        "mean_gap_overcredit_R": 0.88,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 57,
+          "time": 27
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 68.8,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 31.2,
+            "med_days": 30,
+            "n_starts": 77
+          },
+          "0.50%": {
+            "pass_pct": 36.4,
+            "dd_fail_pct": 55.8,
+            "timeout_pct": 7.8,
+            "med_days": 6,
+            "n_starts": 77
+          }
+        }
+      },
+      "OOS": {
+        "n": 89,
+        "tpd": 0.139,
+        "win": 20.2,
+        "avgR": -0.3002,
+        "PF": 0.65,
+        "Rm": -0.87,
+        "Rsum": -26.7,
+        "t": -1.35,
+        "daily_t": -1.35,
+        "stop_or_trail_exits": 70,
+        "stop_or_trail_share_pct": 78.7,
+        "gap_through_exits": 3,
+        "gap_through_share_all_pct": 3.4,
+        "gap_through_share_of_stops_pct": 4.3,
+        "mean_gap_overcredit_R": 0.2549,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 70,
+          "time": 19
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 80.2,
+            "timeout_pct": 19.8,
+            "med_days": null,
+            "n_starts": 86
+          },
+          "0.50%": {
+            "pass_pct": 1.2,
+            "dd_fail_pct": 88.4,
+            "timeout_pct": 10.5,
+            "med_days": 1,
+            "n_starts": 86
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 26,
+        "tpd": 0.198,
+        "win": 26.9,
+        "avgR": 0.3416,
+        "PF": 1.44,
+        "Rm": 1.42,
+        "Rsum": 8.9,
+        "t": 0.62,
+        "daily_t": 0.61,
+        "stop_or_trail_exits": 19,
+        "stop_or_trail_share_pct": 73.1,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "time": 7,
+          "stop": 19
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 100.0,
+            "med_days": null,
+            "n_starts": 22
+          },
+          "0.50%": {
+            "pass_pct": 13.6,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 86.4,
+            "med_days": 3,
+            "n_starts": 22
+          }
+        }
+      }
+    },
+    "fixed": {
+      "IS": {
+        "n": 84,
+        "tpd": 0.183,
+        "win": 27.4,
+        "avgR": 0.4119,
+        "PF": 1.51,
+        "Rm": 1.58,
+        "Rsum": 34.6,
+        "t": 1.18,
+        "daily_t": 1.19,
+        "stop_or_trail_exits": 57,
+        "stop_or_trail_share_pct": 67.9,
+        "gap_through_exits": 5,
+        "gap_through_share_all_pct": 6.0,
+        "gap_through_share_of_stops_pct": 8.8,
+        "mean_gap_overcredit_R": 0.88,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 57,
+          "time": 27
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 68.8,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 31.2,
+            "med_days": 30,
+            "n_starts": 77
+          },
+          "0.50%": {
+            "pass_pct": 36.4,
+            "dd_fail_pct": 55.8,
+            "timeout_pct": 7.8,
+            "med_days": 6,
+            "n_starts": 77
+          }
+        }
+      },
+      "OOS": {
+        "n": 89,
+        "tpd": 0.139,
+        "win": 20.2,
+        "avgR": -0.3002,
+        "PF": 0.65,
+        "Rm": -0.87,
+        "Rsum": -26.7,
+        "t": -1.35,
+        "daily_t": -1.35,
+        "stop_or_trail_exits": 70,
+        "stop_or_trail_share_pct": 78.7,
+        "gap_through_exits": 3,
+        "gap_through_share_all_pct": 3.4,
+        "gap_through_share_of_stops_pct": 4.3,
+        "mean_gap_overcredit_R": 0.2549,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 70,
+          "time": 19
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 80.2,
+            "timeout_pct": 19.8,
+            "med_days": null,
+            "n_starts": 86
+          },
+          "0.50%": {
+            "pass_pct": 1.2,
+            "dd_fail_pct": 88.4,
+            "timeout_pct": 10.5,
+            "med_days": 1,
+            "n_starts": 86
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 26,
+        "tpd": 0.198,
+        "win": 26.9,
+        "avgR": 0.3416,
+        "PF": 1.44,
+        "Rm": 1.42,
+        "Rsum": 8.9,
+        "t": 0.62,
+        "daily_t": 0.61,
+        "stop_or_trail_exits": 19,
+        "stop_or_trail_share_pct": 73.1,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "time": 7,
+          "stop": 19
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 100.0,
+            "med_days": null,
+            "n_starts": 22
+          },
+          "0.50%": {
+            "pass_pct": 13.6,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 86.4,
+            "med_days": 3,
+            "n_starts": 22
+          }
+        }
+      }
+    }
+  },
+  "AH": {
+    "orig": {
+      "IS": {
+        "n": 1900,
+        "tpd": 4.13,
+        "win": 46.8,
+        "avgR": 0.2892,
+        "PF": 1.49,
+        "Rm": 25.09,
+        "Rsum": 549.5,
+        "t": 8.4,
+        "daily_t": 8.5,
+        "stop_or_trail_exits": 1010,
+        "stop_or_trail_share_pct": 53.2,
+        "gap_through_exits": 1,
+        "gap_through_share_all_pct": 0.1,
+        "gap_through_share_of_stops_pct": 0.1,
+        "mean_gap_overcredit_R": 3.6618,
+        "mean_orig_overcredit_R": 0.0036,
+        "fillbar_profit_exits": 705,
+        "fillbar_profit_share_pct": 37.1,
+        "fillbar_profit_meanR": 1.882,
+        "fillbar_profit_spurious_pct": 99.7,
+        "reason_mix": {
+          "stop": 1010,
+          "target": 889,
+          "eod": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 92.3,
+            "dd_fail_pct": 2.5,
+            "timeout_pct": 5.2,
+            "med_days": 18,
+            "n_starts": 444
+          },
+          "0.50%": {
+            "pass_pct": 82.2,
+            "dd_fail_pct": 14.4,
+            "timeout_pct": 3.4,
+            "med_days": 8,
+            "n_starts": 444
+          }
+        }
+      },
+      "OOS": {
+        "n": 2901,
+        "tpd": 4.519,
+        "win": 48.2,
+        "avgR": 0.2861,
+        "PF": 1.48,
+        "Rm": 27.15,
+        "Rsum": 830.1,
+        "t": 10.3,
+        "daily_t": 9.63,
+        "stop_or_trail_exits": 1502,
+        "stop_or_trail_share_pct": 51.8,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 1055,
+        "fillbar_profit_share_pct": 36.4,
+        "fillbar_profit_meanR": 1.828,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "target": 1394,
+          "stop": 1502,
+          "eod": 5
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 86.0,
+            "dd_fail_pct": 10.1,
+            "timeout_pct": 3.9,
+            "med_days": 15,
+            "n_starts": 622
+          },
+          "0.50%": {
+            "pass_pct": 76.7,
+            "dd_fail_pct": 21.7,
+            "timeout_pct": 1.6,
+            "med_days": 6,
+            "n_starts": 622
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 538,
+        "tpd": 4.107,
+        "win": 48.1,
+        "avgR": 0.3056,
+        "PF": 1.52,
+        "Rm": 26.36,
+        "Rsum": 164.4,
+        "t": 4.72,
+        "daily_t": 4.34,
+        "stop_or_trail_exits": 279,
+        "stop_or_trail_share_pct": 51.9,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 211,
+        "fillbar_profit_share_pct": 39.2,
+        "fillbar_profit_meanR": 1.853,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "stop": 279,
+          "target": 259
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 79.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 21.0,
+            "med_days": 16,
+            "n_starts": 124
+          },
+          "0.50%": {
+            "pass_pct": 76.6,
+            "dd_fail_pct": 18.5,
+            "timeout_pct": 4.8,
+            "med_days": 7,
+            "n_starts": 124
+          }
+        }
+      }
+    },
+    "trail": {
+      "IS": {
+        "n": 1898,
+        "tpd": 4.126,
+        "win": 46.8,
+        "avgR": 0.2872,
+        "PF": 1.48,
+        "Rm": 24.89,
+        "Rsum": 545.2,
+        "t": 8.32,
+        "daily_t": 8.41,
+        "stop_or_trail_exits": 1009,
+        "stop_or_trail_share_pct": 53.2,
+        "gap_through_exits": 1,
+        "gap_through_share_all_pct": 0.1,
+        "gap_through_share_of_stops_pct": 0.1,
+        "mean_gap_overcredit_R": 3.6618,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 704,
+        "fillbar_profit_share_pct": 37.1,
+        "fillbar_profit_meanR": 1.882,
+        "fillbar_profit_spurious_pct": 99.7,
+        "reason_mix": {
+          "stop": 1009,
+          "target": 888,
+          "eod": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 92.3,
+            "dd_fail_pct": 2.5,
+            "timeout_pct": 5.2,
+            "med_days": 18,
+            "n_starts": 444
+          },
+          "0.50%": {
+            "pass_pct": 82.2,
+            "dd_fail_pct": 14.4,
+            "timeout_pct": 3.4,
+            "med_days": 8,
+            "n_starts": 444
+          }
+        }
+      },
+      "OOS": {
+        "n": 2901,
+        "tpd": 4.519,
+        "win": 48.2,
+        "avgR": 0.2861,
+        "PF": 1.48,
+        "Rm": 27.15,
+        "Rsum": 830.1,
+        "t": 10.3,
+        "daily_t": 9.63,
+        "stop_or_trail_exits": 1502,
+        "stop_or_trail_share_pct": 51.8,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 1055,
+        "fillbar_profit_share_pct": 36.4,
+        "fillbar_profit_meanR": 1.828,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "target": 1394,
+          "stop": 1502,
+          "eod": 5
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 86.0,
+            "dd_fail_pct": 10.1,
+            "timeout_pct": 3.9,
+            "med_days": 15,
+            "n_starts": 622
+          },
+          "0.50%": {
+            "pass_pct": 76.7,
+            "dd_fail_pct": 21.7,
+            "timeout_pct": 1.6,
+            "med_days": 6,
+            "n_starts": 622
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 538,
+        "tpd": 4.107,
+        "win": 48.1,
+        "avgR": 0.3056,
+        "PF": 1.52,
+        "Rm": 26.36,
+        "Rsum": 164.4,
+        "t": 4.72,
+        "daily_t": 4.34,
+        "stop_or_trail_exits": 279,
+        "stop_or_trail_share_pct": 51.9,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 211,
+        "fillbar_profit_share_pct": 39.2,
+        "fillbar_profit_meanR": 1.853,
+        "fillbar_profit_spurious_pct": 100.0,
+        "reason_mix": {
+          "stop": 279,
+          "target": 259
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 79.0,
+            "dd_fail_pct": 0.0,
+            "timeout_pct": 21.0,
+            "med_days": 16,
+            "n_starts": 124
+          },
+          "0.50%": {
+            "pass_pct": 76.6,
+            "dd_fail_pct": 18.5,
+            "timeout_pct": 4.8,
+            "med_days": 7,
+            "n_starts": 124
+          }
+        }
+      }
+    },
+    "fillbar": {
+      "IS": {
+        "n": 1700,
+        "tpd": 3.696,
+        "win": 30.2,
+        "avgR": -0.2147,
+        "PF": 0.73,
+        "Rm": -16.66,
+        "Rsum": -365.0,
+        "t": -6.38,
+        "daily_t": -6.96,
+        "stop_or_trail_exits": 1186,
+        "stop_or_trail_share_pct": 69.8,
+        "gap_through_exits": 2,
+        "gap_through_share_all_pct": 0.1,
+        "gap_through_share_of_stops_pct": 0.2,
+        "mean_gap_overcredit_R": 3.0583,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1186,
+          "target": 510,
+          "eod": 4
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 93.7,
+            "timeout_pct": 6.3,
+            "med_days": null,
+            "n_starts": 444
+          },
+          "0.50%": {
+            "pass_pct": 3.6,
+            "dd_fail_pct": 93.2,
+            "timeout_pct": 3.2,
+            "med_days": 6,
+            "n_starts": 444
+          }
+        }
+      },
+      "OOS": {
+        "n": 2575,
+        "tpd": 4.011,
+        "win": 31.0,
+        "avgR": -0.2303,
+        "PF": 0.71,
+        "Rm": -19.4,
+        "Rsum": -593.1,
+        "t": -8.42,
+        "daily_t": -8.8,
+        "stop_or_trail_exits": 1777,
+        "stop_or_trail_share_pct": 69.0,
+        "gap_through_exits": 1,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.1,
+        "mean_gap_overcredit_R": 0.1146,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1777,
+          "target": 785,
+          "eod": 13
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.3,
+            "dd_fail_pct": 97.1,
+            "timeout_pct": 2.6,
+            "med_days": 30,
+            "n_starts": 622
+          },
+          "0.50%": {
+            "pass_pct": 3.4,
+            "dd_fail_pct": 95.8,
+            "timeout_pct": 0.8,
+            "med_days": 8,
+            "n_starts": 622
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 488,
+        "tpd": 3.725,
+        "win": 31.4,
+        "avgR": -0.1962,
+        "PF": 0.75,
+        "Rm": -15.35,
+        "Rsum": -95.7,
+        "t": -3.1,
+        "daily_t": -3.13,
+        "stop_or_trail_exits": 334,
+        "stop_or_trail_share_pct": 68.4,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 334,
+          "target": 153,
+          "eod": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 87.1,
+            "timeout_pct": 12.9,
+            "med_days": null,
+            "n_starts": 124
+          },
+          "0.50%": {
+            "pass_pct": 2.4,
+            "dd_fail_pct": 87.1,
+            "timeout_pct": 10.5,
+            "med_days": 10,
+            "n_starts": 124
+          }
+        }
+      }
+    },
+    "fixed": {
+      "IS": {
+        "n": 1700,
+        "tpd": 3.696,
+        "win": 30.2,
+        "avgR": -0.2147,
+        "PF": 0.73,
+        "Rm": -16.66,
+        "Rsum": -365.0,
+        "t": -6.38,
+        "daily_t": -6.96,
+        "stop_or_trail_exits": 1186,
+        "stop_or_trail_share_pct": 69.8,
+        "gap_through_exits": 2,
+        "gap_through_share_all_pct": 0.1,
+        "gap_through_share_of_stops_pct": 0.2,
+        "mean_gap_overcredit_R": 3.0583,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1186,
+          "target": 510,
+          "eod": 4
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 93.7,
+            "timeout_pct": 6.3,
+            "med_days": null,
+            "n_starts": 444
+          },
+          "0.50%": {
+            "pass_pct": 3.6,
+            "dd_fail_pct": 93.2,
+            "timeout_pct": 3.2,
+            "med_days": 6,
+            "n_starts": 444
+          }
+        }
+      },
+      "OOS": {
+        "n": 2575,
+        "tpd": 4.011,
+        "win": 31.0,
+        "avgR": -0.2303,
+        "PF": 0.71,
+        "Rm": -19.4,
+        "Rsum": -593.1,
+        "t": -8.42,
+        "daily_t": -8.8,
+        "stop_or_trail_exits": 1777,
+        "stop_or_trail_share_pct": 69.0,
+        "gap_through_exits": 1,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.1,
+        "mean_gap_overcredit_R": 0.1146,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1777,
+          "target": 785,
+          "eod": 13
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.3,
+            "dd_fail_pct": 97.1,
+            "timeout_pct": 2.6,
+            "med_days": 30,
+            "n_starts": 622
+          },
+          "0.50%": {
+            "pass_pct": 3.4,
+            "dd_fail_pct": 95.8,
+            "timeout_pct": 0.8,
+            "med_days": 8,
+            "n_starts": 622
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 488,
+        "tpd": 3.725,
+        "win": 31.4,
+        "avgR": -0.1962,
+        "PF": 0.75,
+        "Rm": -15.35,
+        "Rsum": -95.7,
+        "t": -3.1,
+        "daily_t": -3.13,
+        "stop_or_trail_exits": 334,
+        "stop_or_trail_share_pct": 68.4,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 334,
+          "target": 153,
+          "eod": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 87.1,
+            "timeout_pct": 12.9,
+            "med_days": null,
+            "n_starts": 124
+          },
+          "0.50%": {
+            "pass_pct": 2.4,
+            "dd_fail_pct": 87.1,
+            "timeout_pct": 10.5,
+            "med_days": 10,
+            "n_starts": 124
+          }
+        }
+      }
+    },
+    "fixed_len": {
+      "IS": {
+        "n": 1700,
+        "tpd": 3.696,
+        "win": 30.2,
+        "avgR": -0.2147,
+        "PF": 0.73,
+        "Rm": -16.66,
+        "Rsum": -365.0,
+        "t": -6.38,
+        "daily_t": -6.96,
+        "stop_or_trail_exits": 1186,
+        "stop_or_trail_share_pct": 69.8,
+        "gap_through_exits": 2,
+        "gap_through_share_all_pct": 0.1,
+        "gap_through_share_of_stops_pct": 0.2,
+        "mean_gap_overcredit_R": 3.0583,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 2,
+        "fillbar_profit_share_pct": 0.1,
+        "fillbar_profit_meanR": 1.929,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1186,
+          "target": 510,
+          "eod": 4
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 93.7,
+            "timeout_pct": 6.3,
+            "med_days": null,
+            "n_starts": 444
+          },
+          "0.50%": {
+            "pass_pct": 3.6,
+            "dd_fail_pct": 93.2,
+            "timeout_pct": 3.2,
+            "med_days": 6,
+            "n_starts": 444
+          }
+        }
+      },
+      "OOS": {
+        "n": 2575,
+        "tpd": 4.011,
+        "win": 31.0,
+        "avgR": -0.2303,
+        "PF": 0.71,
+        "Rm": -19.4,
+        "Rsum": -593.1,
+        "t": -8.42,
+        "daily_t": -8.8,
+        "stop_or_trail_exits": 1777,
+        "stop_or_trail_share_pct": 69.0,
+        "gap_through_exits": 1,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.1,
+        "mean_gap_overcredit_R": 0.1146,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 1777,
+          "target": 785,
+          "eod": 13
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.3,
+            "dd_fail_pct": 97.1,
+            "timeout_pct": 2.6,
+            "med_days": 30,
+            "n_starts": 622
+          },
+          "0.50%": {
+            "pass_pct": 3.4,
+            "dd_fail_pct": 95.8,
+            "timeout_pct": 0.8,
+            "med_days": 8,
+            "n_starts": 622
+          }
+        }
+      },
+      "HOLDOUT": {
+        "n": 488,
+        "tpd": 3.725,
+        "win": 31.4,
+        "avgR": -0.1962,
+        "PF": 0.75,
+        "Rm": -15.35,
+        "Rsum": -95.7,
+        "t": -3.1,
+        "daily_t": -3.13,
+        "stop_or_trail_exits": 334,
+        "stop_or_trail_share_pct": 68.4,
+        "gap_through_exits": 0,
+        "gap_through_share_all_pct": 0.0,
+        "gap_through_share_of_stops_pct": 0.0,
+        "mean_gap_overcredit_R": 0.0,
+        "mean_orig_overcredit_R": 0.0,
+        "fillbar_profit_exits": 0,
+        "fillbar_profit_share_pct": 0.0,
+        "fillbar_profit_meanR": 0.0,
+        "fillbar_profit_spurious_pct": 0.0,
+        "reason_mix": {
+          "stop": 334,
+          "target": 153,
+          "eod": 1
+        },
+        "prop": {
+          "0.25%": {
+            "pass_pct": 0.0,
+            "dd_fail_pct": 87.1,
+            "timeout_pct": 12.9,
+            "med_days": null,
+            "n_starts": 124
+          },
+          "0.50%": {
+            "pass_pct": 2.4,
+            "dd_fail_pct": 87.1,
+            "timeout_pct": 10.5,
+            "med_days": 10,
+            "n_starts": 124
+          }
+        }
+      }
+    }
+  },
+  "n_rth_days": {
+    "IS": 460,
+    "OOS": 642,
+    "HOLDOUT": 131
+  },
+  "verdicts": {
+    "AG": {
+      "orig": {
+        "IS": 0.215,
+        "OOS": 0.231,
+        "HOLDOUT": 0.1916
+      },
+      "fixed": {
+        "IS": -0.058,
+        "OOS": -0.067,
+        "HOLDOUT": -0.0756
+      },
+      "fixed_t": {
+        "IS": -2.74,
+        "OOS": -3.82,
+        "HOLDOUT": -1.82
+      },
+      "both_regime_orig": true,
+      "both_regime_fixed": false,
+      "verdict": "BROKEN"
+    },
+    "v3": {
+      "orig": {
+        "IS": 0.8491,
+        "OOS": 0.3104,
+        "HOLDOUT": 0.1385
+      },
+      "fixed": {
+        "IS": 0.6544,
+        "OOS": 0.1011,
+        "HOLDOUT": 0.0047
+      },
+      "fixed_t": {
+        "IS": 2.69,
+        "OOS": 0.77,
+        "HOLDOUT": 0.02
+      },
+      "both_regime_orig": true,
+      "both_regime_fixed": true,
+      "verdict": "DEGRADED"
+    },
+    "v1": {
+      "orig": {
+        "IS": 0.4643,
+        "OOS": -0.2916,
+        "HOLDOUT": 0.3416
+      },
+      "fixed": {
+        "IS": 0.4119,
+        "OOS": -0.3002,
+        "HOLDOUT": 0.3416
+      },
+      "fixed_t": {
+        "IS": 1.18,
+        "OOS": -1.35,
+        "HOLDOUT": 0.62
+      },
+      "both_regime_orig": false,
+      "both_regime_fixed": false,
+      "verdict": "BROKEN"
+    },
+    "AH": {
+      "orig": {
+        "IS": 0.2892,
+        "OOS": 0.2861,
+        "HOLDOUT": 0.3056
+      },
+      "fixed": {
+        "IS": -0.2147,
+        "OOS": -0.2303,
+        "HOLDOUT": -0.1962
+      },
+      "fixed_t": {
+        "IS": -6.38,
+        "OOS": -8.42,
+        "HOLDOUT": -3.1
+      },
+      "both_regime_orig": true,
+      "both_regime_fixed": false,
+      "verdict": "BROKEN"
+    }
+  },
+  "corrected_headline": {
+    "AG": {
+      "verdict": "BROKEN",
+      "orig_avgR": {
+        "IS": 0.215,
+        "OOS": 0.231,
+        "HOLDOUT": 0.1916
+      },
+      "fixed_avgR": {
+        "IS": -0.058,
+        "OOS": -0.067,
+        "HOLDOUT": -0.0756
+      },
+      "fixed_t": {
+        "IS": -2.74,
+        "OOS": -3.82,
+        "HOLDOUT": -1.82
+      },
+      "fixed_PF": {
+        "IS": 0.83,
+        "OOS": 0.81,
+        "HOLDOUT": 0.78
+      },
+      "prop_pass_pct": {
+        "orig": {
+          "0.25%": 82.8,
+          "0.50%": 91.8
+        },
+        "fixed": {
+          "0.25%": 0.0,
+          "0.50%": 1.0
+        }
+      },
+      "trail_or_gap": {
+        "stop_or_trail_share_pct": 70.5,
+        "gap_through_share_all_pct": 20.4,
+        "gap_through_share_of_stops_pct": 28.9,
+        "mean_gap_overcredit_R": 0.3531,
+        "mean_orig_overcredit_R": 0.0
+      },
+      "fillbar_profit": {
+        "share_pct": 17.7,
+        "mean_R": 1.421,
+        "spurious_pct": 100.0
+      }
+    },
+    "v3": {
+      "verdict": "DEGRADED",
+      "orig_avgR": {
+        "IS": 0.8491,
+        "OOS": 0.3104,
+        "HOLDOUT": 0.1385
+      },
+      "fixed_avgR": {
+        "IS": 0.6544,
+        "OOS": 0.1011,
+        "HOLDOUT": 0.0047
+      },
+      "fixed_t": {
+        "IS": 2.69,
+        "OOS": 0.77,
+        "HOLDOUT": 0.02
+      },
+      "fixed_PF": {
+        "IS": 1.98,
+        "OOS": 1.14,
+        "HOLDOUT": 1.01
+      },
+      "prop_pass_pct": {
+        "orig": {
+          "0.25%": 92.4,
+          "0.50%": 97.5
+        },
+        "fixed": {
+          "0.25%": 81.0,
+          "0.50%": 45.6
+        }
+      },
+      "trail_or_gap": {
+        "stop_or_trail_share_pct": 95.1,
+        "gap_through_share_all_pct": 16.0,
+        "gap_through_share_of_stops_pct": 16.9,
+        "mean_gap_overcredit_R": 1.2134,
+        "mean_orig_overcredit_R": 0.2049
+      },
+      "fillbar_profit": {
+        "share_pct": 0.0,
+        "mean_R": 0.0,
+        "spurious_pct": 0.0
+      }
+    },
+    "v1": {
+      "verdict": "BROKEN",
+      "orig_avgR": {
+        "IS": 0.4643,
+        "OOS": -0.2916,
+        "HOLDOUT": 0.3416
+      },
+      "fixed_avgR": {
+        "IS": 0.4119,
+        "OOS": -0.3002,
+        "HOLDOUT": 0.3416
+      },
+      "fixed_t": {
+        "IS": 1.18,
+        "OOS": -1.35,
+        "HOLDOUT": 0.62
+      },
+      "fixed_PF": {
+        "IS": 1.51,
+        "OOS": 0.65,
+        "HOLDOUT": 1.44
+      },
+      "prop_pass_pct": {
+        "orig": {
+          "0.25%": 71.4,
+          "0.50%": 39.0
+        },
+        "fixed": {
+          "0.25%": 68.8,
+          "0.50%": 36.4
+        }
+      },
+      "trail_or_gap": {
+        "stop_or_trail_share_pct": 67.9,
+        "gap_through_share_all_pct": 6.0,
+        "gap_through_share_of_stops_pct": 8.8,
+        "mean_gap_overcredit_R": 0.88,
+        "mean_orig_overcredit_R": 0.0772
+      },
+      "fillbar_profit": {
+        "share_pct": 0.0,
+        "mean_R": 0.0,
+        "spurious_pct": 0.0
+      }
+    },
+    "AH": {
+      "verdict": "BROKEN",
+      "orig_avgR": {
+        "IS": 0.2892,
+        "OOS": 0.2861,
+        "HOLDOUT": 0.3056
+      },
+      "fixed_avgR": {
+        "IS": -0.2147,
+        "OOS": -0.2303,
+        "HOLDOUT": -0.1962
+      },
+      "fixed_t": {
+        "IS": -6.38,
+        "OOS": -8.42,
+        "HOLDOUT": -3.1
+      },
+      "fixed_PF": {
+        "IS": 0.73,
+        "OOS": 0.71,
+        "HOLDOUT": 0.75
+      },
+      "prop_pass_pct": {
+        "orig": {
+          "0.25%": 92.3,
+          "0.50%": 82.2
+        },
+        "fixed": {
+          "0.25%": 0.0,
+          "0.50%": 3.6
+        }
+      },
+      "trail_or_gap": {
+        "stop_or_trail_share_pct": 53.2,
+        "gap_through_share_all_pct": 0.1,
+        "gap_through_share_of_stops_pct": 0.1,
+        "mean_gap_overcredit_R": 3.6618,
+        "mean_orig_overcredit_R": 0.0036
+      },
+      "fillbar_profit": {
+        "share_pct": 37.1,
+        "mean_R": 1.882,
+        "spurious_pct": 99.7
+      }
+    }
+  },
+  "final_verdict": "The PROVEN bug is two-fold: (1) stop fills at the stop level when the bar gaps through it, and (2) profit exits credited on the entry-fill bar. AG's stops were ALREADY honest (mean orig trail over-credit 0.00R) so the trail fix is a no-op for AG; but 17.7% of AG exits are SAME-BAR targets (mean +1.42R; 100% 'spurious' = price opened on the far side of the fill) and removing them flips AG from +0.215/+0.231/+0.192 to -0.058/-0.067/-0.076 -> AG is BROKEN. v3 is hit by the stop bug (16% of stops gap through, mean 1.21R over-credit; 0.205R/trade avg): fixing it drops v3 +0.849/+0.310/+0.139 -> +0.654/+0.101/+0.005 (OOS t0.77, holdout ~0) -> DEGRADED (effectively not tradeable). v1 (no trail) is a true control: trail fix shifts IS +0.464->+0.412 only, but v1 was ALREADY OOS-negative (-0.29) -> BROKEN. AH (no trail) is likewise unaffected by the trail fill (+0.289->+0.287, 0.1% gaps) BUT 37% of its exits are same-bar targets (mean +1.88R, 99.7% spurious): under the honest rule AH flips to -0.215/-0.230/-0.196 -> BROKEN. Prop pass at 0.5% collapses to ~0-4% for AG/AH and 41-46% for v3 after the fix.",
+  "elapsed_s": 62.4
+}

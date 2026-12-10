@@ -1,0 +1,25 @@
+{
+ "days_compared": 150,
+ "mean_abs_all": 0.0001,
+ "max_abs_all": 11.739,
+ "n_anomalous_bars": 2,
+ "anomalies": [
+  {
+   "day": "2026-03-20",
+   "ts": "2026-03-20 10:30:00-04:00",
+   "col": "open",
+   "diff": 11.739,
+   "s1": 24056.881,
+   "m1": 24068.62
+  },
+  {
+   "day": "2026-03-20",
+   "ts": "2026-03-20 10:30:00-04:00",
+   "col": "low",
+   "diff": 6.641,
+   "s1": 24056.881,
+   "m1": 24063.522
+  }
+ ],
+ "sampled_trades_touching_anomalies": 0
+}

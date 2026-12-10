@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup, For, Show } from "solid-js";
-import { alpha, Box, Button, Text, ToolbarRow } from "@/ui";
+import { alpha, Box, Button, Skeleton, Text, ToolbarRow } from "@/ui";
 import {
   OPTIONS_ACCENT,
   OPTIONS_BORDER,
@@ -37,6 +37,13 @@ export interface ChainGridRow {
 export interface OptionChainGridProps {
   rows: readonly ChainGridRow[];
   spot: number;
+  /**
+   * Initial-load/switch state with no frame to paint: the ready header and
+   * column headers stay mounted and skeleton rows reserve the body, so the
+   * panel box never collapses between switches. Rows are not painted while
+   * loading; callers keep a retained frame by leaving this unset.
+   */
+  loading?: boolean;
   onPick?: (strike: number, right: ChainRight) => void;
   selectedStrike?: number;
   "data-testid"?: string;
@@ -52,6 +59,9 @@ const QUOTE_FIELDS = [
 ] as const;
 
 const WINDOW = 11;
+// Reserved body rows while loading — enough to fill the ready scrollport
+// without pretending a full ladder exists.
+const SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 // The 12px type floor is explicit: the wide ladder has up to 11 columns and
 // an inherited 14px body font used to ellipsize every strike and quote at 1600.
 // whitespace-nowrap keeps the full value; colgroups below give it the room.
@@ -86,8 +96,9 @@ function quoteAriaLabel(strikeText: string, side: ChainSide, fieldLabel: string,
  */
 const STRIKE_COL = "14%";
 const QUOTE_COL = "8.6%";
-const COMPACT_STRIKE_COL = "16%";
-const COMPACT_QUOTE_COL = "14%";
+// Compact ladder sizing lives in the comment above COMPACT_FIELDS below.
+const COMPACT_STRIKE_COL = "13.6%";
+const COMPACT_QUOTE_COL = "14.4%";
 
 type QuoteField = (typeof QUOTE_FIELDS)[number];
 const COMPACT_FIELDS: readonly QuoteField[] = QUOTE_FIELDS.filter(
@@ -95,14 +106,22 @@ const COMPACT_FIELDS: readonly QuoteField[] = QUOTE_FIELDS.filter(
 );
 
 // The default wide view is compact (Bid/Ask/Last on both sides, 7 columns)
-// so the whole two-sided ladder fits the ~543px panel with no sideways
-// scroll: a 14% quote column is ~76px there (enough for an 8-character last
-// price at the 12px mono floor) and the 16% strike column is ~87px
-// ("25,450 ATM"). The OI/IV toggle swaps in the full 11-column table at a
-// 960px floor — 8.6% is ~83px, ~75px after cell padding, enough for a
-// 10-character OI such as 1,72,963 — which scrolls sideways in the panel.
-// The narrow ladder mirrors this: compact Strike + Bid/Ask/Last by default,
-// a 560px floor (15.6% is ~87px per quote column) in OI/IV mode.
+// so the whole two-sided ladder fits the panel with no sideways scroll. The
+// binding width is the shell's fixed 440px right rail (~438px table) at
+// >=1024px viewports. At the 12px mono floor a tabular glyph is ~0.6em
+// (~7.2px), so an 8-character premium such as SENSEX "1,043.05" is ~57.6px
+// wide, and neighbouring right-aligned numerals sit (column − glyph run)
+// apart — symmetric cell padding cancels. Quote columns therefore take
+// 14.4% (~63px at the rail: a ~5px visible gutter; the old 13% was ~57px,
+// the glyph width itself, so Bid/Ask/Last touched). The strike column only
+// needs its 6-char number (43.2px + pl-1/pr-2 = ~55px), so it drops to
+// 13.6% (~60px) and the ATM badge takes its own centred line under the
+// number; inline it would need ~92px and starve the quotes back to touching.
+// The narrow ladder keeps strike 26% / quotes 24.6% (~93px/~88px at 358px
+// content). The OI/IV toggle swaps in the full 11-column table at a 960px
+// floor — 8.6% is ~83px, ~75px after cell padding, enough for a 10-character
+// OI such as 1,72,963 — which scrolls sideways in the panel; narrow OI/IV
+// floors at 560px (15.6% per quote column).
 
 /**
  * Overflow state for a scrollport whose content has a fixed minimum width.
@@ -175,6 +194,9 @@ export function OptionChainGrid(props: OptionChainGridProps) {
     return rows.slice(start, start + WINDOW);
   });
 
+  // While loading, skeleton rows replace the ladder body entirely.
+  const shownRows = createMemo(() => (props.loading ? [] : visible()));
+
   const activeFields = createMemo<readonly QuoteField[]>(() =>
     showOiIv() ? QUOTE_FIELDS : COMPACT_FIELDS,
   );
@@ -188,10 +210,11 @@ export function OptionChainGrid(props: OptionChainGridProps) {
   const narrowCols = createMemo(() =>
     showOiIv()
       ? ["22%", "15.6%", "15.6%", "15.6%", "15.6%", "15.6%"]
-      : ["22%", "26%", "26%", "26%"],
+      : ["26%", "24.6%", "24.6%", "24.6%"],
   );
 
   const summary = () => {
+    if (props.loading) return "Option chain: loading.";
     const rows = sorted();
     if (rows.length === 0) return "Option chain: no strikes loaded.";
     const atm = atmStrike();
@@ -224,8 +247,10 @@ export function OptionChainGrid(props: OptionChainGridProps) {
     return row.strike.toLocaleString("en-IN");
   }
 
+  // The strike cell/button clip (overflow-hidden): centered nowrap content
+  // wider than the cell would otherwise paint into the neighbouring quote.
   const atmBadge = () => (
-    <Text component="span" size="xs" c={OPTIONS_MUTED} className="ml-1 whitespace-nowrap text-ui-micro">
+    <Text component="span" size="xs" c={OPTIONS_MUTED} className="whitespace-nowrap text-ui-micro">
       {" ATM"}
     </Text>
   );
@@ -235,6 +260,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
       data-testid={testId()}
       role="group"
       aria-label="Option chain"
+      aria-busy={props.loading ? true : undefined}
       aria-describedby="option-chain-grid-summary"
       tabIndex={0}
       bg={OPTIONS_SURFACE}
@@ -246,9 +272,14 @@ export function OptionChainGrid(props: OptionChainGridProps) {
       </span>
       <ToolbarRow className="min-h-[30px] shrink-0 px-2" gap={8}>
         <WorkspaceKicker>Chain</WorkspaceKicker>
-        <Text component="span" size="xs" c={OPTIONS_MUTED} className={NUM}>
-          {props.spot.toLocaleString("en-IN")}
-        </Text>
+        <Show
+          when={!props.loading || props.spot > 0}
+          fallback={<Skeleton h={12} w={64} data-testid="chain-skeleton-spot" />}
+        >
+          <Text component="span" size="xs" c={OPTIONS_MUTED} className={NUM}>
+            {props.spot.toLocaleString("en-IN")}
+          </Text>
+        </Show>
         <Button
           size="xs"
           variant={showOiIv() ? "light" : "subtle"}
@@ -271,8 +302,19 @@ export function OptionChainGrid(props: OptionChainGridProps) {
         </Button>
       </ToolbarRow>
 
-      <Show when={sorted().length === 0}>
-        <WorkspaceState kind="empty" message="No chain" data-testid="chain-empty" />
+      <Show when={sorted().length === 0 && !props.loading}>
+        <Box className="flex min-w-0 flex-col">
+          <WorkspaceState kind="empty" message="No chain" data-testid="chain-empty" />
+          <Text
+            component="span"
+            size="xs"
+            c={OPTIONS_MUTED}
+            className="px-2 pb-1"
+            data-testid="chain-empty-guidance"
+          >
+            No strikes for this expiry — pick another expiry or underlying.
+          </Text>
+        </Box>
       </Show>
 
       <Box
@@ -295,7 +337,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
           data-testid="chain-wide-scroll"
           role="group"
           aria-label="CE and PE ladder by strike"
-          className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto"
+          className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto pb-2"
         >
           <table data-testid="chain-wide-table" class={`w-full ${showOiIv() ? "min-w-[960px]" : ""} table-fixed border-collapse text-ui-micro`}>
           <colgroup>
@@ -334,7 +376,36 @@ export function OptionChainGrid(props: OptionChainGridProps) {
             </tr>
           </thead>
           <tbody>
-            <For each={visible()}>
+            <Show when={props.loading}>
+              <For each={SKELETON_ROWS}>
+                {(slot) => (
+                  <tr
+                    data-testid={`chain-skeleton-row-${slot}`}
+                    aria-hidden="true"
+                    style={{ "border-bottom": `1px solid ${OPTIONS_BORDER}` }}
+                  >
+                    <For each={activeFields()}>
+                      {() => (
+                        <td class="min-w-0 px-1 py-1 text-right">
+                          <Skeleton h={12} w="72%" className="my-[2px] ml-auto" />
+                        </td>
+                      )}
+                    </For>
+                    <td class="min-w-0 overflow-hidden pl-1 pr-2 py-1 text-center">
+                      <Skeleton h={12} w="62%" className="mx-auto my-[2px]" />
+                    </td>
+                    <For each={activeFields()}>
+                      {(_field, index) => (
+                        <td class={`min-w-0 ${index() === 0 ? "pl-2 pr-1" : "px-1"} py-1 text-right`}>
+                          <Skeleton h={12} w="72%" className="my-[2px] ml-auto" />
+                        </td>
+                      )}
+                    </For>
+                  </tr>
+                )}
+              </For>
+            </Show>
+            <For each={shownRows()}>
               {(row) => (
                 <tr data-testid={`chain-row-${row.strike}`} data-atm={row.strike === atmStrike()} data-selected={props.selectedStrike === row.strike} style={rowStyle(row)}>
                   <For each={activeFields()}>
@@ -353,12 +424,12 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                       </td>
                     )}
                   </For>
-                  <td class="min-w-0 px-1 py-1 text-center">
+                  <td class="min-w-0 overflow-hidden pl-1 pr-2 py-1 text-center">
                     <button
                       type="button"
                       data-testid={`chain-strike-${row.strike}`}
                       onClick={() => pick(row)}
-                      class={`w-full min-w-0 whitespace-nowrap text-center ${NUM}`}
+                      class={`flex w-full min-w-0 flex-col items-center justify-center overflow-hidden whitespace-nowrap text-center ${NUM}`}
                       style={{ color: OPTIONS_ACCENT }}
                     >
                       {strikeLabel(row)}
@@ -366,8 +437,8 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                     </button>
                   </td>
                   <For each={activeFields()}>
-                    {(field) => (
-                      <td class="min-w-0 px-1 py-1 text-right">
+                    {(field, index) => (
+                      <td class={`min-w-0 ${index() === 0 ? "pl-2 pr-1" : "px-1"} py-1 text-right`}>
                         <button
                           type="button"
                           data-testid={`chain-${row.strike}-PE-${field.key}`}
@@ -432,7 +503,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
           data-testid="chain-narrow-scroll"
           role="group"
           aria-label={`${side()} ladder by strike`}
-          className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto"
+          className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto pb-2"
         >
           <table data-testid="chain-narrow-table" class={`w-full ${showOiIv() ? "min-w-[560px]" : ""} table-fixed border-collapse text-ui-micro`}>
           <colgroup>
@@ -453,15 +524,37 @@ export function OptionChainGrid(props: OptionChainGridProps) {
             </tr>
           </thead>
           <tbody>
-            <For each={visible()}>
+            <Show when={props.loading}>
+              <For each={SKELETON_ROWS}>
+                {(slot) => (
+                  <tr
+                    data-testid={`chain-narrow-skeleton-row-${slot}`}
+                    aria-hidden="true"
+                    style={{ "border-bottom": `1px solid ${OPTIONS_BORDER}` }}
+                  >
+                    <td class="min-w-0 overflow-hidden pl-1 pr-2 py-1 text-center">
+                      <Skeleton h={12} w="62%" className="mx-auto my-[2px]" />
+                    </td>
+                    <For each={activeFields()}>
+                      {(_field, index) => (
+                        <td class={`min-w-0 ${index() === 0 ? "pl-2 pr-1" : "px-1"} py-1 text-right`}>
+                          <Skeleton h={12} w="72%" className="my-[2px] ml-auto" />
+                        </td>
+                      )}
+                    </For>
+                  </tr>
+                )}
+              </For>
+            </Show>
+            <For each={shownRows()}>
               {(row) => (
                 <tr data-testid={`chain-narrow-row-${row.strike}`} data-atm={row.strike === atmStrike()} data-selected={props.selectedStrike === row.strike} style={rowStyle(row)}>
-                  <td class="min-w-0 px-1 py-1 text-center">
+                  <td class="min-w-0 overflow-hidden pl-1 pr-2 py-1 text-center">
                     <button
                       type="button"
                       data-testid={`chain-narrow-strike-${row.strike}`}
                       onClick={() => pick(row)}
-                      class={`w-full min-w-0 whitespace-nowrap text-center ${NUM}`}
+                      class={`flex w-full min-w-0 flex-col items-center justify-center overflow-hidden whitespace-nowrap text-center ${NUM}`}
                       style={{ color: OPTIONS_ACCENT }}
                     >
                       {strikeLabel(row)}
@@ -469,8 +562,8 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                     </button>
                   </td>
                   <For each={activeFields()}>
-                    {(field) => (
-                      <td class="min-w-0 px-1 py-1 text-right">
+                    {(field, index) => (
+                      <td class={`min-w-0 ${index() === 0 ? "pl-2 pr-1" : "px-1"} py-1 text-right`}>
                         <button
                           type="button"
                           data-testid={`chain-narrow-${row.strike}-${field.key}`}

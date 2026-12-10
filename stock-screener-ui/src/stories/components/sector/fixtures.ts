@@ -2,6 +2,9 @@ import type { HeatmapStock } from "@/api/heatmap";
 import type { RotationRow } from "@/types/rotation";
 import type { SectorCorrelationSector, SectorItem } from "@/types/sector";
 import type {
+  SectorHistoryPersistence,
+  SectorHistoryPersistenceBand,
+  SectorHistoryPersistenceBandTransition,
   SectorHistoryRisk,
   SectorHistorySeasonality,
   SectorHistorySeries,
@@ -416,6 +419,10 @@ const BENCHMARK_RANKS: (number | null)[] = Array.from({ length: 18 }, () => null
  * Monthly index history: Technology ends latest-rank #1 (the lab's default
  * sector), carries one missing return month, and every sector keeps both
  * gains and losses so drawdown, RS and sankey surfaces all paint.
+ * `compounded_index` is the backend base-100 compounding of `monthly_returns`
+ * (factor starts at 100, each return clamped at -100, a null month emits null
+ * and pauses the factor, values rounded to 2dp) — drawdown/RS consumers read
+ * it directly and never recompute it.
  */
 export const HISTORY_SERIES: SectorHistorySeries[] = [
   {
@@ -423,6 +430,10 @@ export const HISTORY_SERIES: SectorHistorySeries[] = [
     is_benchmark: true,
     monthly_returns: [
       1.1, -0.5, 0.8, 0.2, 1.4, 0.7, -0.3, 0.9, 1.2, 0.4, -0.6, 1, 0.8, -0.4, 1.3, 0.6, -0.2, 0.9,
+    ],
+    compounded_index: [
+      101.1, 100.59, 101.4, 101.6, 103.02, 103.75, 103.43, 104.37, 105.62, 106.04, 105.4, 106.46,
+      107.31, 106.88, 108.27, 108.92, 108.7, 109.68,
     ],
     ranks: BENCHMARK_RANKS,
   },
@@ -449,6 +460,26 @@ export const HISTORY_SERIES: SectorHistorySeries[] = [
       0.7,
       1.9,
     ],
+    compounded_index: [
+      102.1,
+      100.87,
+      101.68,
+      103.31,
+      105.79,
+      null,
+      108.96,
+      110.16,
+      109.72,
+      112.13,
+      114.15,
+      114.72,
+      117.71,
+      116.65,
+      118.28,
+      120.64,
+      121.49,
+      123.8,
+    ],
     ranks: [2, 1, 2, 3, 1, 2, 1, 2, 3, 2, 1, 2, 1, 2, 1, 2, 2, 1],
   },
   {
@@ -456,6 +487,10 @@ export const HISTORY_SERIES: SectorHistorySeries[] = [
     is_benchmark: false,
     monthly_returns: [
       -0.8, 1.9, 2.6, 0.4, -1.1, 2.2, 1.7, 2.9, -0.6, 0.8, 2.4, 1.2, -1.4, 2, 0.9, 2.8, 1.5, -0.5,
+    ],
+    compounded_index: [
+      99.2, 101.08, 103.71, 104.13, 102.98, 105.25, 107.04, 110.14, 109.48, 110.36, 113, 114.36,
+      112.76, 115.02, 116.05, 119.3, 121.09, 120.48,
     ],
     ranks: [1, 2, 1, 2, 2, 1, 2, 1, 1, 3, 2, 1, 2, 1, 3, 1, 1, 2],
   },
@@ -466,6 +501,10 @@ export const HISTORY_SERIES: SectorHistorySeries[] = [
       0.6, -2.1, 1.2, -0.7, 2.8, -1.6, 0.9, -2.4, 3.1, 0.4, -1.2, 0.7, -0.9, 1.8, -2, 0.5, -1.1,
       0.3,
     ],
+    compounded_index: [
+      100.6, 98.49, 99.67, 98.97, 101.74, 100.11, 101.02, 98.59, 101.65, 102.05, 100.83, 101.54,
+      100.62, 102.43, 100.38, 100.89, 99.78, 100.08,
+    ],
     ranks: [3, 4, 3, 4, 4, 3, 3, 4, 2, 1, 3, 4, 3, 3, 2, 3, 3, 4],
   },
   {
@@ -475,13 +514,18 @@ export const HISTORY_SERIES: SectorHistorySeries[] = [
       -1.4, 0.7, -0.9, 2.2, 0.5, -0.8, 1.9, 0.3, -1.7, 1.1, 2.6, -0.4, 0.9, -1.2, 1.6, 0.2, -0.6,
       1.4,
     ],
+    compounded_index: [
+      98.6, 99.29, 98.4, 100.56, 101.06, 100.26, 102.16, 102.47, 100.73, 101.83, 104.48, 104.06,
+      105, 103.74, 105.4, 105.61, 104.98, 106.45,
+    ],
     ranks: [4, 3, 4, 1, 3, 4, 4, 3, 4, 4, 4, 3, 4, 4, 4, 4, 4, 3],
   },
 ];
 
 /**
- * Calendar-month seasonality for the four-sector universe. One Pharma cell is
- * explicitly missing (null average and hit rate) so the no-data cell paints.
+ * Calendar-month seasonality for the four-sector universe. `hit_rate` is
+ * backend percent (35–75 here). One Pharma cell is explicitly missing
+ * (null average and hit rate) so the no-data cell paints.
  */
 export const HISTORY_SEASONALITY: SectorHistorySeasonality[] = HISTORY_UNIVERSE.flatMap(
   (name, sectorIndex) =>
@@ -492,22 +536,81 @@ export const HISTORY_SEASONALITY: SectorHistorySeasonality[] = HISTORY_UNIVERSE.
         name,
         month,
         avg_return: missing ? null : (((month * 7 + sectorIndex * 3) % 11) - 5) / 2,
-        hit_rate: missing ? null : 0.35 + ((month + sectorIndex) % 5) * 0.1,
+        hit_rate: missing ? null : 35 + ((month + sectorIndex) % 5) * 10,
         n: 3 + ((month + sectorIndex) % 3),
       };
     }),
 );
 
-/** Rank-band transition shares (fractions); each row sums to 1. */
+/** Rank-band transition shares (backend percent 0–100); each row sums to 100. */
 export const HISTORY_PERSISTENCE_MATRIX: (number | null)[][] = [
-  [0.55, 0.25, 0.12, 0.08],
-  [0.2, 0.5, 0.2, 0.1],
-  [0.1, 0.2, 0.45, 0.25],
-  [0.08, 0.12, 0.3, 0.5],
+  [55, 25, 12, 8],
+  [20, 50, 20, 10],
+  [10, 20, 45, 25],
+  [8, 12, 30, 50],
 ];
 
 /** 4 sectors × 17 adjacent month pairs in the fixture series. */
 export const HISTORY_TRANSITION_N = 68;
+
+/** Backend `_persistence_bands(4)`: top ranks 1–3 plus the lone rank-4 mid band. */
+export const HISTORY_PERSISTENCE_BANDS: SectorHistoryPersistenceBand[] = [
+  { id: "top", label: "Top 3", min_rank: 1, max_rank: 3 },
+  { id: "mid", label: "Mid 4", min_rank: 4, max_rank: 4 },
+];
+
+/**
+ * Band-to-band counts over the fixture ranks' 68 adjacent pairs (backend
+ * source-then-target order), so the counts sum to `HISTORY_TRANSITION_N`.
+ */
+export const HISTORY_PERSISTENCE_BAND_TRANSITIONS: SectorHistoryPersistenceBandTransition[] = [
+  { source_band: "top", target_band: "top", count: 42 },
+  { source_band: "top", target_band: "mid", count: 9 },
+  { source_band: "mid", target_band: "top", count: 9 },
+  { source_band: "mid", target_band: "mid", count: 8 },
+];
+
+/**
+ * Backend-shaped `persistence` payload for the fixture universe. `by_sector`
+ * follows the backend formulae over the fixture ranks; the matrix keeps its
+ * illustrative shares, now in backend percent.
+ */
+export const HISTORY_PERSISTENCE: SectorHistoryPersistence = {
+  by_sector: [
+    {
+      name: "Technology",
+      top3_months: 18,
+      top3_stayed: 17,
+      top3_persistence_pct: 100,
+      avg_next_rank: 1.71,
+    },
+    {
+      name: "Banking",
+      top3_months: 18,
+      top3_stayed: 17,
+      top3_persistence_pct: 100,
+      avg_next_rank: 1.65,
+    },
+    {
+      name: "Energy",
+      top3_months: 12,
+      top3_stayed: 7,
+      top3_persistence_pct: 58.33,
+      avg_next_rank: 3.12,
+    },
+    {
+      name: "Pharma",
+      top3_months: 6,
+      top3_stayed: 1,
+      top3_persistence_pct: 20,
+      avg_next_rank: 3.53,
+    },
+  ],
+  transition_matrix: HISTORY_PERSISTENCE_MATRIX,
+  transition_n: HISTORY_TRANSITION_N,
+  bands: HISTORY_PERSISTENCE_BANDS,
+  band_transitions: HISTORY_PERSISTENCE_BAND_TRANSITIONS,
+};
 
 /** Risk rows covering a null drawdown and a true zero volatility. */
 export const HISTORY_RISK: SectorHistoryRisk[] = [
@@ -559,4 +662,13 @@ export const SPARK_VALUES: (number | null)[] = [
   0.4,
   1.1,
   0.7,
+];
+
+/**
+ * Precomputed cumulative percent for `SPARK_VALUES` (backend compounded index
+ * minus 100, same base-100/clamp/gap semantics; null gap breaks the line).
+ * MiniSparkline plots this as-is and never compounds returns itself.
+ */
+export const SPARK_CUMULATIVE_VALUES: (number | null)[] = [
+  -3.2, -4.17, -2.16, null, 1.17, 0.67, 2.48, 4.73, 3.79, 4.2, 5.35, 6.09,
 ];

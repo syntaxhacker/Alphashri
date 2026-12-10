@@ -1,7 +1,9 @@
 """Unit tests for telegram_notifier module."""
+import inspect
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from collections import deque
@@ -12,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import trading.telegram_notifier as tgn
 from config import IST
+
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(autouse=True)
@@ -421,3 +425,262 @@ class TestPublicSendFunctions:
         tgn.send_positions_snapshot("TestBot", [], {})
         msg = mock_send.call_args[0][0]
         assert "No open positions." in msg
+
+
+def _run_pool_inline(monkeypatch):
+    mock_pool = MagicMock()
+    submitted = []
+
+    def capture_submit(func):
+        submitted.append(func)
+        func()
+        return MagicMock()
+
+    mock_pool.submit.side_effect = capture_submit
+    monkeypatch.setattr(tgn, "_THREAD_POOL", mock_pool)
+    return submitted
+
+
+def _configure_global(monkeypatch, chat_id="global-chat-1"):
+    monkeypatch.setattr(tgn, "_ENABLED", True)
+    monkeypatch.setattr(tgn, "_BOT_TOKEN", "test-token")
+    monkeypatch.setattr(tgn, "_CHAT_ID", chat_id)
+
+
+def _ok_resp(mock_requests):
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_requests.post.return_value = mock_resp
+
+
+class TestPerUserChatParameterisation:
+    """PLAN §3.3: optional chat_id on _send_message; global default unchanged."""
+
+    @patch('trading.telegram_notifier.requests')
+    def test_global_default_path_unchanged(self, mock_requests, monkeypatch):
+        _configure_global(monkeypatch)
+        submitted = _run_pool_inline(monkeypatch)
+        _ok_resp(mock_requests)
+
+        assert tgn._send_message("hello", cooldown_key="entry:RELIANCE") is True
+
+        assert len(submitted) == 1
+        args, kwargs = mock_requests.post.call_args
+        assert args[0] == tgn._API_URL
+        assert kwargs['json'] == {
+            "chat_id": "global-chat-1",
+            "text": f"hello\n\n{tgn._ORIGIN_TAG}",
+            "parse_mode": "Markdown",
+        }
+        assert kwargs['timeout'] == 10
+        # Global callers keep the historic unprefixed cooldown key.
+        assert list(tgn._cooldown_keys) == ["entry:RELIANCE"]
+
+    @patch('trading.telegram_notifier.requests')
+    def test_explicit_chat_id_used_and_global_not_required(self, mock_requests, monkeypatch):
+        _configure_global(monkeypatch, chat_id="")
+        _run_pool_inline(monkeypatch)
+        _ok_resp(mock_requests)
+
+        assert tgn._send_message("hi", chat_id="user-chat-9") is True
+
+        assert mock_requests.post.call_args[1]['json']['chat_id'] == "user-chat-9"
+
+    @patch('trading.telegram_notifier.requests')
+    def test_explicit_chat_id_overrides_global(self, mock_requests, monkeypatch):
+        _configure_global(monkeypatch, chat_id="global-chat-1")
+        _run_pool_inline(monkeypatch)
+        _ok_resp(mock_requests)
+
+        assert tgn._send_message("hi", chat_id="user-chat-9") is True
+        assert mock_requests.post.call_args[1]['json']['chat_id'] == "user-chat-9"
+
+    @patch('trading.telegram_notifier.requests')
+    def test_cooldown_isolation_per_chat(self, mock_requests, monkeypatch):
+        _configure_global(monkeypatch)
+        _run_pool_inline(monkeypatch)
+        _ok_resp(mock_requests)
+
+        first = tgn._send_message("a", cooldown_key="same", chat_id="chat-A")
+        second = tgn._send_message("b", cooldown_key="same", chat_id="chat-B")
+        repeat = tgn._send_message("c", cooldown_key="same", chat_id="chat-A")
+
+        assert (first, second, repeat) == (True, True, False)
+        assert mock_requests.post.call_count == 2
+        posted_chats = [
+            call[1]['json']['chat_id'] for call in mock_requests.post.call_args_list
+        ]
+        assert posted_chats == ["chat-A", "chat-B"]
+        assert set(tgn._cooldown_keys) == {"chat-A:same", "chat-B:same"}
+
+    @patch('trading.telegram_notifier.requests')
+    def test_rate_limit_still_applies_to_explicit_chat(self, mock_requests, monkeypatch):
+        _configure_global(monkeypatch)
+        _run_pool_inline(monkeypatch)
+        _ok_resp(mock_requests)
+        monkeypatch.setattr(tgn, "_send_times", deque([time.time()] * 25))
+
+        assert tgn._send_message("hi", chat_id="user-chat-9") is False
+        mock_requests.post.assert_not_called()
+
+    @pytest.mark.parametrize("empty_chat", ["", "   "])
+    @patch('trading.telegram_notifier.requests')
+    def test_empty_explicit_chat_id_skips_without_http(
+        self, mock_requests, monkeypatch, empty_chat
+    ):
+        _configure_global(monkeypatch)
+        submitted = _run_pool_inline(monkeypatch)
+        _ok_resp(mock_requests)
+
+        assert tgn._send_message("hi", chat_id=empty_chat) is False
+        mock_requests.post.assert_not_called()
+        assert submitted == []
+
+    @patch.object(tgn, "_send_message")
+    def test_trade_entry_still_uses_global_path(self, mock_send):
+        tgn.send_trade_entry(
+            bot_name="TestBot", strategy_name="ORB", symbol="RELIANCE",
+            side="BUY", price=2500.0, quantity=10, sl=2450.0, tp=2550.0,
+        )
+        # No chat_id kwarg is introduced for existing bot callers.
+        assert mock_send.call_args[1] == {'cooldown_key': "entry:RELIANCE"}
+
+
+class TestSendNotifierAlert:
+    """PLAN §3.3 send_notifier_alert: text form plus event form, no real sends."""
+
+    def test_signature(self):
+        sig = inspect.signature(tgn.send_notifier_alert)
+        params = list(sig.parameters.values())
+        assert [p.name for p in params[:3]] == ["chat_id", "text", "cooldown_key"]
+        assert params[2].kind is inspect.Parameter.KEYWORD_ONLY
+        assert params[2].default is None
+
+    @patch.object(tgn, "_send_message", return_value=True)
+    def test_text_form_forwards_chat_and_key(self, mock_send):
+        assert tgn.send_notifier_alert(
+            "chat-42", "plain alert", cooldown_key="notif:7:x:Y"
+        ) is True
+        mock_send.assert_called_once_with(
+            "plain alert", cooldown_key="notif:7:x:Y", chat_id="chat-42"
+        )
+
+    @patch.object(tgn, "_send_message", return_value=False)
+    def test_transport_rejection_returns_false(self, mock_send):
+        assert tgn.send_notifier_alert("chat-42", "plain alert") is False
+        mock_send.assert_called_once()
+
+    @patch.object(tgn, "_send_message", return_value=True)
+    def test_event_object_positional_form(self, mock_send):
+        event = SimpleNamespace(
+            title="RELIANCE moved +3.5%",
+            body="5m change crossed threshold",
+            entity_id="RELIANCE",
+            severity="high",
+            occurred_at=datetime(2026, 12, 9, 10, 30, 0, tzinfo=IST),
+        )
+        assert tgn.send_notifier_alert("chat-1", event, cooldown_key="k1") is True
+        text = mock_send.call_args[0][0]
+        assert "RELIANCE moved +3.5%" in text
+        assert "5m change crossed threshold" in text
+        assert "Entity: RELIANCE" in text
+        assert "Severity: high" in text
+        assert "09 Dec 2026 10:30:00 IST" in text
+        assert mock_send.call_args[1] == {'cooldown_key': "k1", 'chat_id': "chat-1"}
+
+    @patch.object(tgn, "_send_message", return_value=True)
+    def test_event_kwarg_dict_form(self, mock_send):
+        event = {
+            "title": "TCS spike",
+            "body": "volume burst",
+            "entity_id": "TCS",
+            "severity": "critical",
+            "occurred_at": datetime(2026, 12, 9, 11, 0, 0, tzinfo=IST),
+        }
+        assert tgn.send_notifier_alert("chat-2", event=event) is True
+        text = mock_send.call_args[0][0]
+        assert "TCS spike" in text
+        assert "Severity: critical" in text
+        assert "09 Dec 2026 11:00:00 IST" in text
+
+    @patch.object(tgn, "_send_message", return_value=True)
+    def test_event_naive_occurred_anchored_ist_not_utc(self, mock_send):
+        # V620 B3: a DB-reloaded occurred_at is naive IST wallclock (SQLite
+        # strips the IST-aware value). Anchoring naive->UTC shifts the
+        # displayed time +5:30 (10:02:17 -> 15:32:17); anchor naive->IST.
+        event = SimpleNamespace(
+            title="RELIANCE moved +3.5%",
+            severity="high",
+            occurred_at=datetime(2026, 12, 9, 10, 2, 17),
+        )
+        assert tgn.send_notifier_alert("chat-3", event) is True
+        text = mock_send.call_args[0][0]
+        assert "09 Dec 2026 10:02:17 IST" in text
+        assert "15:32:17" not in text
+
+    @pytest.mark.parametrize("empty_chat", ["", "   ", None])
+    @patch.object(tgn, "_send_message", return_value=True)
+    def test_empty_chat_id_skips_without_transport(self, mock_send, empty_chat):
+        assert tgn.send_notifier_alert(empty_chat, "hi") is False
+        mock_send.assert_not_called()
+
+    @patch.object(tgn, "_send_message", return_value=True)
+    def test_send_alert_forwards_chat_id_and_global_default(self, mock_send):
+        assert tgn.send_alert("x", cooldown_key="k") is True
+        assert mock_send.call_args[1] == {'cooldown_key': "k", 'chat_id': None}
+        mock_send.reset_mock()
+        assert tgn.send_alert("y", cooldown_key="k2", chat_id="chat-9") is True
+        assert mock_send.call_args[1] == {'cooldown_key': "k2", 'chat_id': "chat-9"}
+
+
+class TestNotifierTelegramIntegration:
+    """Real api.notifier.telegram fan-out over the real trading transport."""
+
+    def test_maybe_send_telegram_sends_to_per_user_chat(self, monkeypatch):
+        from api.notifier.telegram import TelegramRateLimiter, maybe_send_telegram
+
+        sent = []
+
+        def fake_send_message(text, cooldown_key=None, chat_id=None):
+            sent.append({"text": text, "cooldown_key": cooldown_key, "chat_id": chat_id})
+            return True
+
+        # Mock at the _send_message level: no HTTP, no real Telegram send.
+        monkeypatch.setattr(tgn, "_send_message", fake_send_message)
+
+        event = SimpleNamespace(
+            event_type="price_move_spike",
+            entity_kind="symbol",
+            entity_id="RELIANCE",
+            symbol="RELIANCE",
+            direction="up",
+            severity="high",
+            title="RELIANCE moved +3.5%",
+            body="5m change +3.5% crossed the spike threshold",
+            occurred_at=datetime(2026, 12, 9, 10, 30, 0, tzinfo=IST),
+            user_id=7,
+        )
+        prefs = {
+            "types": {
+                "price_move_spike": {
+                    "enabled": True,
+                    "min_severity": "high",
+                    "toast": False,
+                    "telegram": True,
+                }
+            },
+            "cooldown_scale": 1.0,
+            "telegram_chat_ref": "per-user-chat-777",
+        }
+
+        result = maybe_send_telegram(
+            event, prefs, user_id=7, rate_limiter=TelegramRateLimiter()
+        )
+
+        assert result.status == "sent" and result.reason is None
+        assert len(sent) == 1
+        assert sent[0]["chat_id"] == "per-user-chat-777"
+        assert sent[0]["chat_id"] != tgn._CHAT_ID
+        assert sent[0]["cooldown_key"] == "notif:7:price_move_spike:RELIANCE"
+        assert "RELIANCE moved +3.5%" in sent[0]["text"]
+        assert result.text == sent[0]["text"]

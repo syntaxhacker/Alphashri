@@ -1,0 +1,74 @@
+[
+  {
+    "id": "W15",
+    "topic": "mnq_ny_session",
+    "variant": "mnq_mss5_next_open",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "sessions": 15,
+      "n": 14,
+      "wr": 50.0,
+      "mean_R": -0.028559,
+      "ci_low": -0.599143,
+      "placebo_p": 0.521948,
+      "same_bar_target_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.01428,
+        "1.0": -0.028559,
+        "2.0": -0.057118
+      },
+      "nq_corr": null,
+      "identical_close_frac": null,
+      "independent": null
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/mnq_ny_session.py",
+    "note": "W15 mnq_mss5_next_open: MNQ=F NY RTH. fill-honest baseline mss5 + next_open (swing 5, 5m MSS at HTF close, strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET). No v2 filter applied. 15 sessions; unfiltered baseline n=14; n after v2 filter=5. Same-bar target share 0.0 disclosed; gap-stop share 0.0. Independence: corr=0.999779, identical-close=0.237213, independent=True. Cost is ASSUMED, not observed: Yahoo MNQ=F publishes no bid/ask, so spread_pts is the FROZEN median of Dukascopy RTH train spreads (1.1223217391305957, cut 2026-07-14), the same assumption as oos_yf.py. ticks=1 per bar (unused). Yahoo futures (MNQ=F, NQ=F) versus the Dukascopy NQ CFD used for derivation is a WEAKER evidence source: different feed, different cost source. MNQ=F is the MICRO Nasdaq-100 futures contract; NQ=F is the same index at 10x the contract size. The independence_check compares their aligned 1m closes; a 1m-return correlation > 0.99 ALONE marks MNQ as NOT independent evidence of a second market, regardless of any variant's mean R. The identical-close fraction is a descriptive diagnostic, NOT a veto: Yahoo's two contracts have slightly different last prices/timestamps, so identical closes are uncommon even when both track the very same index tick-for-tick in returns. New York session: UTC contract frame converted to America/New_York, RTH 09:30\u201315:59 ET only, no entry at/after 15:30 ET. HTF 5m MSS events are usable only at/after the HTF bar close mapped forward to 1m; strict 1m FVG and NY VWAP filter are unchanged. Fill honesty: stop before target, no profit exit on the entry-fill bar, gap-through stops fill at the open, same-bar target share disclosed, one position per event. Bootstrap 5000 resamples and matched placebo 10000 seeded permutations (seed 20261129); cost sweep keys are 0.5, 1.0, 2.0. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Fail-closed verdict: n<30 => INSUFFICIENT; otherwise PASS needs CI lower > 0, p < 0.05, fill honesty, a positive 0.5x/1x/2x sweep and independence. No promotion of an unvalidated variant. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.mnq_ny_session"
+  },
+  {
+    "id": "W15",
+    "topic": "mnq_ny_session",
+    "variant": "mnq_frozen_v2",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "sessions": 15,
+      "n": 5,
+      "wr": 20.0,
+      "mean_R": -0.624183,
+      "ci_low": -1.028448,
+      "placebo_p": 0.960104,
+      "same_bar_target_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.612091,
+        "1.0": -0.624183,
+        "2.0": -0.648365
+      },
+      "nq_corr": null,
+      "identical_close_frac": null,
+      "independent": null
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/mnq_ny_session.py",
+    "note": "W15 mnq_frozen_v2: MNQ=F NY RTH. fill-honest baseline mss5 + next_open (swing 5, 5m MSS at HTF close, strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET). v2 train-frozen filter applied verbatim from v2.json. 15 sessions; unfiltered baseline n=14; n after v2 filter=5. Same-bar target share 0.0 disclosed; gap-stop share 0.0. Independence: corr=0.999779, identical-close=0.237213, independent=True. Cost is ASSUMED, not observed: Yahoo MNQ=F publishes no bid/ask, so spread_pts is the FROZEN median of Dukascopy RTH train spreads (1.1223217391305957, cut 2026-07-14), the same assumption as oos_yf.py. ticks=1 per bar (unused). Yahoo futures (MNQ=F, NQ=F) versus the Dukascopy NQ CFD used for derivation is a WEAKER evidence source: different feed, different cost source. MNQ=F is the MICRO Nasdaq-100 futures contract; NQ=F is the same index at 10x the contract size. The independence_check compares their aligned 1m closes; a 1m-return correlation > 0.99 ALONE marks MNQ as NOT independent evidence of a second market, regardless of any variant's mean R. The identical-close fraction is a descriptive diagnostic, NOT a veto: Yahoo's two contracts have slightly different last prices/timestamps, so identical closes are uncommon even when both track the very same index tick-for-tick in returns. New York session: UTC contract frame converted to America/New_York, RTH 09:30\u201315:59 ET only, no entry at/after 15:30 ET. HTF 5m MSS events are usable only at/after the HTF bar close mapped forward to 1m; strict 1m FVG and NY VWAP filter are unchanged. Fill honesty: stop before target, no profit exit on the entry-fill bar, gap-through stops fill at the open, same-bar target share disclosed, one position per event. Bootstrap 5000 resamples and matched placebo 10000 seeded permutations (seed 20261129); cost sweep keys are 0.5, 1.0, 2.0. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Fail-closed verdict: n<30 => INSUFFICIENT; otherwise PASS needs CI lower > 0, p < 0.05, fill honesty, a positive 0.5x/1x/2x sweep and independence. No promotion of an unvalidated variant. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.mnq_ny_session"
+  },
+  {
+    "id": "W15",
+    "topic": "mnq_ny_session",
+    "variant": "independence_check",
+    "gate_result": "PASS",
+    "numbers": {
+      "sessions": 15,
+      "n": null,
+      "wr": null,
+      "mean_R": null,
+      "ci_low": null,
+      "placebo_p": null,
+      "same_bar_target_share": null,
+      "cost_sweep": null,
+      "nq_corr": 0.999779,
+      "identical_close_frac": 0.237213,
+      "independent": false,
+      "independence_basis": "corr>0.99 same underlying index; identical-close fraction is descriptive only"
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/mnq_ny_session.py",
+    "note": "W15 independence_check: Aligned 5670 common NY-RTH timestamps for MNQ=F and NQ=F. Pearson corr of 1m returns = 0.999779; exact-identical-close fraction = 0.237213. Independence rule (corrected): corr > 0.99 ALONE => NOT independent evidence (same underlying index). Basis: corr>0.99 same underlying index; identical-close fraction is descriptive only. Verdict: NOT independent — same underlying Nasdaq-100 index; no variant may be promoted as second-instrument evidence, gate (d) not satisfied in substance. Cost is ASSUMED, not observed: Yahoo MNQ=F publishes no bid/ask, so spread_pts is the FROZEN median of Dukascopy RTH train spreads (1.1223217391305957, cut 2026-07-14), the same assumption as oos_yf.py. ticks=1 per bar (unused). Yahoo futures (MNQ=F, NQ=F) versus the Dukascopy NQ CFD used for derivation is a WEAKER evidence source: different feed, different cost source. MNQ=F is the MICRO Nasdaq-100 futures contract; NQ=F is the same index at 10x the contract size. The independence_check compares their aligned 1m closes; a 1m-return correlation > 0.99 ALONE marks MNQ as NOT independent evidence of a second market, regardless of any variant's mean R. The identical-close fraction is a descriptive diagnostic, NOT a veto: Yahoo's two contracts have slightly different last prices/timestamps, so identical closes are uncommon even when both track the very same index tick-for-tick in returns. New York session: UTC contract frame converted to America/New_York, RTH 09:30\u201315:59 ET only, no entry at/after 15:30 ET. HTF 5m MSS events are usable only at/after the HTF bar close mapped forward to 1m; strict 1m FVG and NY VWAP filter are unchanged. Fill honesty: stop before target, no profit exit on the entry-fill bar, gap-through stops fill at the open, same-bar target share disclosed, one position per event. Bootstrap 5000 resamples and matched placebo 10000 seeded permutations (seed 20261129); cost sweep keys are 0.5, 1.0, 2.0. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Fail-closed verdict: n<30 => INSUFFICIENT; otherwise PASS needs CI lower > 0, p < 0.05, fill honesty, a positive 0.5x/1x/2x sweep and independence. No promotion of an unvalidated variant. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.mnq_ny_session"
+  }
+]

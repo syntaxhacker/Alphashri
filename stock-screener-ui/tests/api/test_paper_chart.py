@@ -111,6 +111,9 @@ class TestChartEndpoint:
         assert "low_52w" in wl
         assert wl["high_52w"] > 0
         assert wl["low_52w"] > 0
+        assert "distance_from_low_pct" in wl
+        assert "distance_to_low_pct" not in wl
+        assert isinstance(wl["distance_from_low_pct"], (int, float))
 
     def test_chart_52w_levels_error_graceful(self, client, auth_headers, sample_1min_df, mock_trading_deps):
         mock_trader, mock_journal = mock_trading_deps

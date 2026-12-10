@@ -1,0 +1,39 @@
+model,n,r2,spec,note
+y1|A,18895,0.8554,"tenor=sqrt_T (spec-literal), full panel",stable terms 17/28
+y1|A|R:2020-2021,6952,0.8189,regime refit,stability check
+y1|A|R:2022-2023,7833,0.8892,regime refit,stability check
+y1|A|R:2024-2025,4110,0.8979,regime refit,stability check
+y2|A,18895,0.4207,"tenor=sqrt_T (spec-literal), full panel",stable terms 17/28
+y2|A|R:2020-2021,6952,0.2563,regime refit,stability check
+y2|A|R:2022-2023,7833,0.5026,regime refit,stability check
+y2|A|R:2024-2025,4110,0.2567,regime refit,stability check
+y3|A,18895,0.061,"tenor=sqrt_T (spec-literal), full panel",stable terms 12/28
+y3|A|R:2020-2021,6952,0.0735,regime refit,stability check
+y3|A|R:2022-2023,7833,0.1246,regime refit,stability check
+y3|A|R:2024-2025,4110,0.0865,regime refit,stability check
+y1|B,18895,0.9153,"tenor=log_dte, full panel",stable terms 19/28
+y1|B|R:2020-2021,6952,0.8847,regime refit,stability check
+y1|B|R:2022-2023,7833,0.9411,regime refit,stability check
+y1|B|R:2024-2025,4110,0.9664,regime refit,stability check
+y2|B,18895,0.4205,"tenor=log_dte, full panel",stable terms 19/28
+y2|B|R:2020-2021,6952,0.2604,regime refit,stability check
+y2|B|R:2022-2023,7833,0.4935,regime refit,stability check
+y2|B|R:2024-2025,4110,0.2483,regime refit,stability check
+y3|B,18895,0.0675,"tenor=log_dte, full panel",stable terms 13/28
+y3|B|R:2020-2021,6952,0.0732,regime refit,stability check
+y3|B|R:2022-2023,7833,0.1327,regime refit,stability check
+y3|B|R:2024-2025,4110,0.1265,regime refit,stability check
+y1|C,10224,0.8341,"tenor=log_dte, rows dte<=90",stable terms 21/28
+y1|C|R:2020-2021,3956,0.7844,regime refit,stability check
+y1|C|R:2022-2023,4072,0.8852,regime refit,stability check
+y1|C|R:2024-2025,2196,0.9467,regime refit,stability check
+y2|C,10224,0.5527,"tenor=log_dte, rows dte<=90",stable terms 20/28
+y2|C|R:2020-2021,3956,0.4318,regime refit,stability check
+y2|C|R:2022-2023,4072,0.6206,regime refit,stability check
+y2|C|R:2024-2025,2196,0.5317,regime refit,stability check
+y3|C,10224,0.1554,"tenor=log_dte, rows dte<=90",stable terms 10/28
+y3|C|R:2020-2021,3956,0.2334,regime refit,stability check
+y3|C|R:2022-2023,4072,0.143,regime refit,stability check
+y3|C|R:2024-2025,2196,0.4535,regime refit,stability check
+y1|A|sens:huber,18895,,Huber-IRLS (k=1.345*MAD),robustness
+y1|A|sens:ivrank252,15374,0.8744,strict 252-session iv_rank,robustness

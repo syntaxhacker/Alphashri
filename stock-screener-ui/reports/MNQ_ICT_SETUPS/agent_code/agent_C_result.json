@@ -1,0 +1,2152 @@
+{
+  "duka_nq_1m.pkl": {
+    "data": "duka_nq_1m.pkl",
+    "results": [
+      {
+        "name": "F01_vwap_resume_2R",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "resume",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 2546,
+          "per_day": 5.53,
+          "win": 34.3,
+          "avgR": -0.0205,
+          "PF": 0.97,
+          "Rmonth": -2.38
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 17.0,
+            "median_days": 19.0,
+            "fail_dd": 359,
+            "fail_daily": 0,
+            "starts": 459
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 15.9,
+            "median_days": 6.0,
+            "fail_dd": 121,
+            "fail_daily": 264,
+            "starts": 459
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 16.8,
+            "median_days": 2.0,
+            "fail_dd": 83,
+            "fail_daily": 298,
+            "starts": 459
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F02_vwap_touch_2R",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 2555,
+          "per_day": 5.55,
+          "win": 34.1,
+          "avgR": -0.0288,
+          "PF": 0.958,
+          "Rmonth": -3.36
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 19.8,
+            "median_days": 20.0,
+            "fail_dd": 345,
+            "fail_daily": 0,
+            "starts": 459
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 14.4,
+            "median_days": 5.0,
+            "fail_dd": 114,
+            "fail_daily": 278,
+            "starts": 459
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 16.1,
+            "median_days": 2.0,
+            "fail_dd": 78,
+            "fail_daily": 306,
+            "starts": 459
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F03_vwap_touch_1.5R",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 1.5,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 2604,
+          "per_day": 5.66,
+          "win": 40.6,
+          "avgR": -0.0365,
+          "PF": 0.942,
+          "Rmonth": -4.34
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 11.3,
+            "median_days": 24.0,
+            "fail_dd": 384,
+            "fail_daily": 0,
+            "starts": 459
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 14.8,
+            "median_days": 7.0,
+            "fail_dd": 175,
+            "fail_daily": 203,
+            "starts": 459
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 17.9,
+            "median_days": 2.0,
+            "fail_dd": 129,
+            "fail_daily": 247,
+            "starts": 459
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F04_vwap_touch_1R",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 1.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 2662,
+          "per_day": 5.79,
+          "win": 50.0,
+          "avgR": -0.0509,
+          "PF": 0.903,
+          "Rmonth": -6.19
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 10.7,
+            "median_days": 39.0,
+            "fail_dd": 359,
+            "fail_daily": 0,
+            "starts": 459
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 16.6,
+            "median_days": 12.5,
+            "fail_dd": 204,
+            "fail_daily": 177,
+            "starts": 459
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 11.8,
+            "median_days": 3.0,
+            "fail_dd": 65,
+            "fail_daily": 340,
+            "starts": 459
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F05_ema_touch_2R",
+        "cfg": {
+          "pull_level": "ema",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 2756,
+          "per_day": 5.99,
+          "win": 33.9,
+          "avgR": -0.0381,
+          "PF": 0.946,
+          "Rmonth": -4.79
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 6.5,
+            "median_days": 11.0,
+            "fail_dd": 415,
+            "fail_daily": 4,
+            "starts": 460
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 12.4,
+            "median_days": 4.0,
+            "fail_dd": 159,
+            "fail_daily": 241,
+            "starts": 460
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 15.9,
+            "median_days": 2.0,
+            "fail_dd": 103,
+            "fail_daily": 283,
+            "starts": 460
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F06_touch_2R_dailybias",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": true,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 2430,
+          "per_day": 5.28,
+          "win": 33.1,
+          "avgR": -0.0565,
+          "PF": 0.92,
+          "Rmonth": -6.27
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 8.9,
+            "median_days": 18.0,
+            "fail_dd": 394,
+            "fail_daily": 0,
+            "starts": 459
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 10.7,
+            "median_days": 6.0,
+            "fail_dd": 97,
+            "fail_daily": 312,
+            "starts": 459
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 14.4,
+            "median_days": 2.0,
+            "fail_dd": 86,
+            "fail_daily": 306,
+            "starts": 459
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F07_touch_2R_midday",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": [
+            [
+              "11:00",
+              "14:00"
+            ]
+          ],
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 1546,
+          "per_day": 3.36,
+          "win": 34.2,
+          "avgR": -0.0236,
+          "PF": 0.966,
+          "Rmonth": -1.67
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 18.2,
+            "median_days": 32.0,
+            "fail_dd": 261,
+            "fail_daily": 5,
+            "starts": 363
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 11.8,
+            "median_days": 8.0,
+            "fail_dd": 89,
+            "fail_daily": 222,
+            "starts": 363
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 13.5,
+            "median_days": 2.0,
+            "fail_dd": 53,
+            "fail_daily": 260,
+            "starts": 363
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F08_touch_2R_trend15",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 2061,
+          "per_day": 4.48,
+          "win": 34.9,
+          "avgR": -0.002,
+          "PF": 0.997,
+          "Rmonth": -0.18
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 17.0,
+            "median_days": 25.5,
+            "fail_dd": 347,
+            "fail_daily": 0,
+            "starts": 446
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 19.7,
+            "median_days": 6.0,
+            "fail_dd": 90,
+            "fail_daily": 261,
+            "starts": 446
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 18.4,
+            "median_days": 2.0,
+            "fail_dd": 65,
+            "fail_daily": 298,
+            "starts": 446
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F09_touch_2R_trend15_open",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": [
+            [
+              "09:35",
+              "11:00"
+            ]
+          ],
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 1171,
+          "per_day": 2.55,
+          "win": 36.0,
+          "avgR": 0.0311,
+          "PF": 1.046,
+          "Rmonth": 1.66
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 32.2,
+            "median_days": 36.0,
+            "fail_dd": 209,
+            "fail_daily": 0,
+            "starts": 422
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 20.9,
+            "median_days": 11.0,
+            "fail_dd": 92,
+            "fail_daily": 227,
+            "starts": 422
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 15.4,
+            "median_days": 3.0,
+            "fail_dd": 40,
+            "fail_daily": 316,
+            "starts": 422
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F10_ema_touch_2R_trend15",
+        "cfg": {
+          "pull_level": "ema",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 2707,
+          "per_day": 5.88,
+          "win": 35.4,
+          "avgR": 0.0106,
+          "PF": 1.016,
+          "Rmonth": 1.31
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 26.8,
+            "median_days": 27.0,
+            "fail_dd": 301,
+            "fail_daily": 0,
+            "starts": 455
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 19.6,
+            "median_days": 6.0,
+            "fail_dd": 105,
+            "fail_daily": 261,
+            "starts": 455
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 18.9,
+            "median_days": 2.0,
+            "fail_dd": 91,
+            "fail_daily": 278,
+            "starts": 455
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F11_touch_2R_trend15_nocost",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.0,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 2061,
+          "per_day": 4.48,
+          "win": 34.9,
+          "avgR": 0.048,
+          "PF": 1.074,
+          "Rmonth": 4.52
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 27.4,
+            "median_days": 22.0,
+            "fail_dd": 309,
+            "fail_daily": 0,
+            "starts": 446
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 23.3,
+            "median_days": 6.0,
+            "fail_dd": 80,
+            "fail_daily": 255,
+            "starts": 446
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 22.9,
+            "median_days": 2.0,
+            "fail_dd": 57,
+            "fail_daily": 286,
+            "starts": 446
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F12_touch_2R_swingstop",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "swing",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 1267,
+          "per_day": 2.75,
+          "win": 34.9,
+          "avgR": -0.0922,
+          "PF": 0.857,
+          "Rmonth": -5.34
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 393,
+            "fail_daily": 0,
+            "starts": 459
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 5.7,
+            "median_days": 13.5,
+            "fail_dd": 83,
+            "fail_daily": 320,
+            "starts": 459
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 8.1,
+            "median_days": 3.0,
+            "fail_dd": 49,
+            "fail_daily": 368,
+            "starts": 459
+          }
+        ],
+        "n_days": 460
+      },
+      {
+        "name": "F13_touch_2R_trend15_midday",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": [
+            [
+              "11:00",
+              "14:00"
+            ]
+          ],
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 983,
+          "per_day": 2.14,
+          "win": 35.0,
+          "avgR": -0.0469,
+          "PF": 0.936,
+          "Rmonth": -2.11
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 16.4,
+            "median_days": 41.5,
+            "fail_dd": 219,
+            "fail_daily": 0,
+            "starts": 304
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 14.8,
+            "median_days": 10.0,
+            "fail_dd": 97,
+            "fail_daily": 155,
+            "starts": 304
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 14.8,
+            "median_days": 3.0,
+            "fail_dd": 41,
+            "fail_daily": 218,
+            "starts": 304
+          }
+        ],
+        "n_days": 460
+      }
+    ]
+  },
+  "duka_nq_2022_2024.pkl": {
+    "data": "duka_nq_2022_2024.pkl",
+    "results": [
+      {
+        "name": "F01_vwap_resume_2R",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "resume",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 3571,
+          "per_day": 5.56,
+          "win": 33.5,
+          "avgR": -0.0547,
+          "PF": 0.923,
+          "Rmonth": -6.38
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 5.8,
+            "median_days": 21.0,
+            "fail_dd": 581,
+            "fail_daily": 9,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 13.2,
+            "median_days": 6.0,
+            "fail_dd": 160,
+            "fail_daily": 390,
+            "starts": 642
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 15.7,
+            "median_days": 2.0,
+            "fail_dd": 137,
+            "fail_daily": 402,
+            "starts": 642
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F02_vwap_touch_2R",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 3576,
+          "per_day": 5.57,
+          "win": 33.7,
+          "avgR": -0.0491,
+          "PF": 0.931,
+          "Rmonth": -5.74
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 7.6,
+            "median_days": 20.0,
+            "fail_dd": 559,
+            "fail_daily": 23,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 13.7,
+            "median_days": 5.0,
+            "fail_dd": 188,
+            "fail_daily": 361,
+            "starts": 642
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 15.9,
+            "median_days": 2.0,
+            "fail_dd": 134,
+            "fail_daily": 404,
+            "starts": 642
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F03_vwap_touch_1.5R",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 1.5,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 3636,
+          "per_day": 5.66,
+          "win": 40.5,
+          "avgR": -0.0449,
+          "PF": 0.929,
+          "Rmonth": -5.34
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 3.7,
+            "median_days": 24.0,
+            "fail_dd": 604,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 11.8,
+            "median_days": 7.0,
+            "fail_dd": 245,
+            "fail_daily": 315,
+            "starts": 642
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 15.6,
+            "median_days": 2.0,
+            "fail_dd": 219,
+            "fail_daily": 320,
+            "starts": 642
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F04_vwap_touch_1R",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 1.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 3710,
+          "per_day": 5.78,
+          "win": 50.2,
+          "avgR": -0.0539,
+          "PF": 0.898,
+          "Rmonth": -6.54
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 1.1,
+            "median_days": 23.0,
+            "fail_dd": 599,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 9.3,
+            "median_days": 9.5,
+            "fail_dd": 373,
+            "fail_daily": 195,
+            "starts": 642
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 9.8,
+            "median_days": 3.0,
+            "fail_dd": 86,
+            "fail_daily": 492,
+            "starts": 642
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F05_ema_touch_2R",
+        "cfg": {
+          "pull_level": "ema",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 3842,
+          "per_day": 5.98,
+          "win": 33.3,
+          "avgR": -0.0514,
+          "PF": 0.927,
+          "Rmonth": -6.46
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 11.5,
+            "median_days": 17.0,
+            "fail_dd": 558,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 10.7,
+            "median_days": 4.0,
+            "fail_dd": 153,
+            "fail_daily": 413,
+            "starts": 642
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 16.5,
+            "median_days": 2.0,
+            "fail_dd": 141,
+            "fail_daily": 393,
+            "starts": 642
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F06_touch_2R_dailybias",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": true,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 3407,
+          "per_day": 5.31,
+          "win": 34.2,
+          "avgR": -0.042,
+          "PF": 0.941,
+          "Rmonth": -4.68
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 10.6,
+            "median_days": 22.5,
+            "fail_dd": 553,
+            "fail_daily": 9,
+            "starts": 641
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 11.7,
+            "median_days": 4.0,
+            "fail_dd": 164,
+            "fail_daily": 398,
+            "starts": 641
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 13.9,
+            "median_days": 2.0,
+            "fail_dd": 120,
+            "fail_daily": 430,
+            "starts": 641
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F07_touch_2R_midday",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": [
+            [
+              "11:00",
+              "14:00"
+            ]
+          ],
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 2216,
+          "per_day": 3.45,
+          "win": 33.9,
+          "avgR": -0.0517,
+          "PF": 0.929,
+          "Rmonth": -3.75
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 8.3,
+            "median_days": 23.0,
+            "fail_dd": 438,
+            "fail_daily": 0,
+            "starts": 518
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 8.5,
+            "median_days": 6.5,
+            "fail_dd": 118,
+            "fail_daily": 351,
+            "starts": 518
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 11.4,
+            "median_days": 2.0,
+            "fail_dd": 86,
+            "fail_daily": 373,
+            "starts": 518
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F08_touch_2R_trend15",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 2982,
+          "per_day": 4.64,
+          "win": 33.9,
+          "avgR": -0.0339,
+          "PF": 0.951,
+          "Rmonth": -3.31
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 10.4,
+            "median_days": 20.0,
+            "fail_dd": 525,
+            "fail_daily": 0,
+            "starts": 628
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 8.9,
+            "median_days": 5.0,
+            "fail_dd": 149,
+            "fail_daily": 419,
+            "starts": 628
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 12.7,
+            "median_days": 2.0,
+            "fail_dd": 128,
+            "fail_daily": 417,
+            "starts": 628
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F09_touch_2R_trend15_open",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": [
+            [
+              "09:35",
+              "11:00"
+            ]
+          ],
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 1832,
+          "per_day": 2.85,
+          "win": 33.9,
+          "avgR": -0.0331,
+          "PF": 0.952,
+          "Rmonth": -1.98
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 9.3,
+            "median_days": 28.0,
+            "fail_dd": 474,
+            "fail_daily": 0,
+            "starts": 615
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 11.5,
+            "median_days": 9.0,
+            "fail_dd": 169,
+            "fail_daily": 351,
+            "starts": 615
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 9.8,
+            "median_days": 3.0,
+            "fail_dd": 84,
+            "fail_daily": 468,
+            "starts": 615
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F10_ema_touch_2R_trend15",
+        "cfg": {
+          "pull_level": "ema",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 3809,
+          "per_day": 5.93,
+          "win": 34.5,
+          "avgR": -0.0143,
+          "PF": 0.979,
+          "Rmonth": -1.78
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 20.8,
+            "median_days": 19.0,
+            "fail_dd": 495,
+            "fail_daily": 0,
+            "starts": 636
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 16.4,
+            "median_days": 5.0,
+            "fail_dd": 168,
+            "fail_daily": 360,
+            "starts": 636
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 14.9,
+            "median_days": 2.0,
+            "fail_dd": 139,
+            "fail_daily": 398,
+            "starts": 636
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F11_touch_2R_trend15_nocost",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.0,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 2982,
+          "per_day": 4.64,
+          "win": 33.9,
+          "avgR": 0.0161,
+          "PF": 1.024,
+          "Rmonth": 1.57
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 19.9,
+            "median_days": 21.0,
+            "fail_dd": 474,
+            "fail_daily": 0,
+            "starts": 628
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 12.3,
+            "median_days": 5.0,
+            "fail_dd": 133,
+            "fail_daily": 414,
+            "starts": 628
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 17.5,
+            "median_days": 2.0,
+            "fail_dd": 118,
+            "fail_daily": 397,
+            "starts": 628
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F12_touch_2R_swingstop",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "swing",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": null,
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0
+        },
+        "metrics": {
+          "n": 1895,
+          "per_day": 2.95,
+          "win": 35.3,
+          "avgR": -0.0643,
+          "PF": 0.902,
+          "Rmonth": -3.99
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 4.2,
+            "median_days": 35.0,
+            "fail_dd": 583,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 7.6,
+            "median_days": 8.0,
+            "fail_dd": 126,
+            "fail_daily": 459,
+            "starts": 642
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 12.9,
+            "median_days": 4.0,
+            "fail_dd": 74,
+            "fail_daily": 485,
+            "starts": 642
+          }
+        ],
+        "n_days": 642
+      },
+      {
+        "name": "F13_touch_2R_trend15_midday",
+        "cfg": {
+          "pull_level": "vwap",
+          "bias_on": "both",
+          "stop_basis": "atr",
+          "atr_mult": 1.0,
+          "swing_lookback": 5,
+          "target_R": 2.0,
+          "max_per_day": 6,
+          "touch_expire": 5,
+          "session_start": "09:30",
+          "session_end": "16:00",
+          "entry_cutoff": "15:45",
+          "eod_exit": "15:55",
+          "require_resume": true,
+          "slope_bars": 0,
+          "resume_atr": 0.0,
+          "atr_pct_floor": 0.0,
+          "atr_pct_cap": 1000000000.0,
+          "tod_windows": [
+            [
+              "11:00",
+              "14:00"
+            ]
+          ],
+          "cost_r": 0.05,
+          "daily_bias": false,
+          "entry_mode": "touch",
+          "day_trend_min": 0.0015
+        },
+        "metrics": {
+          "n": 1407,
+          "per_day": 2.19,
+          "win": 34.8,
+          "avgR": -0.0074,
+          "PF": 0.989,
+          "Rmonth": -0.34
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 12.2,
+            "median_days": 25.0,
+            "fail_dd": 334,
+            "fail_daily": 0,
+            "starts": 436
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 14.2,
+            "median_days": 9.5,
+            "fail_dd": 104,
+            "fail_daily": 260,
+            "starts": 436
+          },
+          {
+            "risk": 1.0,
+            "pass_rate": 17.9,
+            "median_days": 3.0,
+            "fail_dd": 55,
+            "fail_daily": 302,
+            "starts": 436
+          }
+        ],
+        "n_days": 642
+      }
+    ]
+  },
+  "SUMMARY": {
+    "idea": "1-minute session-VWAP / EMA9 pullback continuation (NQ/MNQ), long-only above VWAP+EMA9, short-only below; entry on pullback touch then resume; stop ~1R (ATR or micro-swing); fixed 2R target; conservative sim (stop assumed before target); many trades/day.",
+    "data": {
+      "in_sample": "duka_nq_1m.pkl (2025-01 -> 2026-10, 460 RTH days)",
+      "out_of_regime": "duka_nq_2022_2024.pkl (2022-01 -> 2024-07, 641 RTH days)"
+    },
+    "prop": {
+      "size": 50000,
+      "target": 3000,
+      "trailing_dd": 2000,
+      "daily_loss": 1000,
+      "daily_breaker": 800,
+      "risk_levels_pct": [
+        0.25,
+        0.5,
+        1.0
+      ]
+    },
+    "cost_model": "round-turn cost = 0.05R per trade (\u2248$9 on NQ / \u2248$1.5 on MNQ vs a ~10-pt 1R stop)",
+    "champion_net_of_cost": "F10_ema_touch_2R_trend15",
+    "champion_config": {
+      "pull_level": "ema",
+      "bias_on": "both",
+      "stop_basis": "atr",
+      "atr_mult": 1.0,
+      "swing_lookback": 5,
+      "target_R": 2.0,
+      "max_per_day": 6,
+      "touch_expire": 5,
+      "session_start": "09:30",
+      "session_end": "16:00",
+      "entry_cutoff": "15:45",
+      "eod_exit": "15:55",
+      "require_resume": true,
+      "slope_bars": 0,
+      "resume_atr": 0.0,
+      "atr_pct_floor": 0.0,
+      "atr_pct_cap": 1000000000.0,
+      "tod_windows": null,
+      "cost_r": 0.05,
+      "daily_bias": false,
+      "entry_mode": "touch",
+      "day_trend_min": 0.0015
+    },
+    "champion_IS": {
+      "n": 2707,
+      "per_day": 5.88,
+      "win": 35.4,
+      "avgR": 0.0106,
+      "PF": 1.016,
+      "Rmonth": 1.31
+    },
+    "champion_OOR": {
+      "n": 3809,
+      "per_day": 5.93,
+      "win": 34.5,
+      "avgR": -0.0143,
+      "PF": 0.979,
+      "Rmonth": -1.78
+    },
+    "champion_prop_IS": [
+      {
+        "risk": 0.25,
+        "pass_rate": 26.8,
+        "median_days": 27.0,
+        "fail_dd": 301,
+        "fail_daily": 0,
+        "starts": 455
+      },
+      {
+        "risk": 0.5,
+        "pass_rate": 19.6,
+        "median_days": 6.0,
+        "fail_dd": 105,
+        "fail_daily": 261,
+        "starts": 455
+      },
+      {
+        "risk": 1.0,
+        "pass_rate": 18.9,
+        "median_days": 2.0,
+        "fail_dd": 91,
+        "fail_daily": 278,
+        "starts": 455
+      }
+    ],
+    "champion_prop_OOR": [
+      {
+        "risk": 0.25,
+        "pass_rate": 20.8,
+        "median_days": 19.0,
+        "fail_dd": 495,
+        "fail_daily": 0,
+        "starts": 636
+      },
+      {
+        "risk": 0.5,
+        "pass_rate": 16.4,
+        "median_days": 5.0,
+        "fail_dd": 168,
+        "fail_daily": 360,
+        "starts": 636
+      },
+      {
+        "risk": 1.0,
+        "pass_rate": 14.9,
+        "median_days": 2.0,
+        "fail_dd": 139,
+        "fail_daily": 398,
+        "starts": 636
+      }
+    ],
+    "best_gross_variant": "F11_touch_2R_trend15_nocost",
+    "best_gross_IS": {
+      "n": 2061,
+      "per_day": 4.48,
+      "win": 34.9,
+      "avgR": 0.048,
+      "PF": 1.074,
+      "Rmonth": 4.52
+    },
+    "best_gross_OOR": {
+      "n": 2982,
+      "per_day": 4.64,
+      "win": 33.9,
+      "avgR": 0.0161,
+      "PF": 1.024,
+      "Rmonth": 1.57
+    },
+    "verdict": "NO EXPLOITABLE EDGE. Gross expectancy of the raw signal is ~0 (win% tracks the RR break-even almost exactly: 50.0% at 1R, 40.5% at 1.5R, 33.9% at 2R -> a martingale). Conditioning (time-of-day, volatility, trend-day gates, prev-day bias) shifts things by only a few hundredths of R and does NOT generalise: the in-sample 'best' (open-window trend filter F09, +0.031R) turns negative out-of-regime (-0.033R). After a realistic 0.05R round-turn cost every costed variant is negative in at least one period. Best net-of-cost variant still loses ~0.014R/trade in its worst period.",
+    "prop_conclusion": "Pass rate is only ~16-21% at 0.5% risk (median ~5-6 days) and is driven by variance/luck, not edge -- with negative expectancy the majority of starts fail the trailing-drawdown before reaching +$3,000. NOT viable for passing a $50k eval in a few days.",
+    "caveats": [
+      "Data volume field is normalised (not real contracts) -> usable for VWAP weighting only; absolute liquidity/spread assumptions are estimates.",
+      "Costs modelled flat (0.05R). Real NQ/MNQ commissions+slippage vary; MNQ at a tight stop could be worse (0.07-0.10R), which only strengthens the negative verdict.",
+      "Conservative fill assumption: stop checked before target within the same bar (else 2R wins would be inflated).",
+      "EOD flat at 15:55; entries cut off 15:45; RTH only.",
+      "No overnight/gap handling needed (flat intraday).",
+      "Out-of-regime file is an earlier, higher-volatility regime; the absence of edge there indicates the weak in-sample 'edge' is noise/fit."
+    ],
+    "files": {
+      "script": "/tmp/opencode/agent_C_vwap1m.py",
+      "explorer": "/tmp/opencode/agent_C_explore.py",
+      "this": "agent_C_result.json"
+    },
+    "variants_table": [
+      {
+        "variant": "F11_touch_2R_trend15_nocost",
+        "IS": {
+          "n": 2061,
+          "per_day": 4.48,
+          "win": 34.9,
+          "avgR": 0.048,
+          "PF": 1.074,
+          "Rmonth": 4.52,
+          "prop_pass_025": 27.4,
+          "prop_pass_05": 23.3,
+          "prop_pass_10": 22.9,
+          "prop_median_days_05": 6.0
+        },
+        "OOR": {
+          "n": 2982,
+          "per_day": 4.64,
+          "win": 33.9,
+          "avgR": 0.0161,
+          "PF": 1.024,
+          "Rmonth": 1.57,
+          "prop_pass_025": 19.9,
+          "prop_pass_05": 12.3,
+          "prop_pass_10": 17.5,
+          "prop_median_days_05": 5.0
+        }
+      },
+      {
+        "variant": "F10_ema_touch_2R_trend15",
+        "IS": {
+          "n": 2707,
+          "per_day": 5.88,
+          "win": 35.4,
+          "avgR": 0.0106,
+          "PF": 1.016,
+          "Rmonth": 1.31,
+          "prop_pass_025": 26.8,
+          "prop_pass_05": 19.6,
+          "prop_pass_10": 18.9,
+          "prop_median_days_05": 6.0
+        },
+        "OOR": {
+          "n": 3809,
+          "per_day": 5.93,
+          "win": 34.5,
+          "avgR": -0.0143,
+          "PF": 0.979,
+          "Rmonth": -1.78,
+          "prop_pass_025": 20.8,
+          "prop_pass_05": 16.4,
+          "prop_pass_10": 14.9,
+          "prop_median_days_05": 5.0
+        }
+      },
+      {
+        "variant": "F09_touch_2R_trend15_open",
+        "IS": {
+          "n": 1171,
+          "per_day": 2.55,
+          "win": 36.0,
+          "avgR": 0.0311,
+          "PF": 1.046,
+          "Rmonth": 1.66,
+          "prop_pass_025": 32.2,
+          "prop_pass_05": 20.9,
+          "prop_pass_10": 15.4,
+          "prop_median_days_05": 11.0
+        },
+        "OOR": {
+          "n": 1832,
+          "per_day": 2.85,
+          "win": 33.9,
+          "avgR": -0.0331,
+          "PF": 0.952,
+          "Rmonth": -1.98,
+          "prop_pass_025": 9.3,
+          "prop_pass_05": 11.5,
+          "prop_pass_10": 9.8,
+          "prop_median_days_05": 9.0
+        }
+      },
+      {
+        "variant": "F08_touch_2R_trend15",
+        "IS": {
+          "n": 2061,
+          "per_day": 4.48,
+          "win": 34.9,
+          "avgR": -0.002,
+          "PF": 0.997,
+          "Rmonth": -0.18,
+          "prop_pass_025": 17.0,
+          "prop_pass_05": 19.7,
+          "prop_pass_10": 18.4,
+          "prop_median_days_05": 6.0
+        },
+        "OOR": {
+          "n": 2982,
+          "per_day": 4.64,
+          "win": 33.9,
+          "avgR": -0.0339,
+          "PF": 0.951,
+          "Rmonth": -3.31,
+          "prop_pass_025": 10.4,
+          "prop_pass_05": 8.9,
+          "prop_pass_10": 12.7,
+          "prop_median_days_05": 5.0
+        }
+      },
+      {
+        "variant": "F03_vwap_touch_1.5R",
+        "IS": {
+          "n": 2604,
+          "per_day": 5.66,
+          "win": 40.6,
+          "avgR": -0.0365,
+          "PF": 0.942,
+          "Rmonth": -4.34,
+          "prop_pass_025": 11.3,
+          "prop_pass_05": 14.8,
+          "prop_pass_10": 17.9,
+          "prop_median_days_05": 7.0
+        },
+        "OOR": {
+          "n": 3636,
+          "per_day": 5.66,
+          "win": 40.5,
+          "avgR": -0.0449,
+          "PF": 0.929,
+          "Rmonth": -5.34,
+          "prop_pass_025": 3.7,
+          "prop_pass_05": 11.8,
+          "prop_pass_10": 15.6,
+          "prop_median_days_05": 7.0
+        }
+      },
+      {
+        "variant": "F13_touch_2R_trend15_midday",
+        "IS": {
+          "n": 983,
+          "per_day": 2.14,
+          "win": 35.0,
+          "avgR": -0.0469,
+          "PF": 0.936,
+          "Rmonth": -2.11,
+          "prop_pass_025": 16.4,
+          "prop_pass_05": 14.8,
+          "prop_pass_10": 14.8,
+          "prop_median_days_05": 10.0
+        },
+        "OOR": {
+          "n": 1407,
+          "per_day": 2.19,
+          "win": 34.8,
+          "avgR": -0.0074,
+          "PF": 0.989,
+          "Rmonth": -0.34,
+          "prop_pass_025": 12.2,
+          "prop_pass_05": 14.2,
+          "prop_pass_10": 17.9,
+          "prop_median_days_05": 9.5
+        }
+      },
+      {
+        "variant": "F02_vwap_touch_2R",
+        "IS": {
+          "n": 2555,
+          "per_day": 5.55,
+          "win": 34.1,
+          "avgR": -0.0288,
+          "PF": 0.958,
+          "Rmonth": -3.36,
+          "prop_pass_025": 19.8,
+          "prop_pass_05": 14.4,
+          "prop_pass_10": 16.1,
+          "prop_median_days_05": 5.0
+        },
+        "OOR": {
+          "n": 3576,
+          "per_day": 5.57,
+          "win": 33.7,
+          "avgR": -0.0491,
+          "PF": 0.931,
+          "Rmonth": -5.74,
+          "prop_pass_025": 7.6,
+          "prop_pass_05": 13.7,
+          "prop_pass_10": 15.9,
+          "prop_median_days_05": 5.0
+        }
+      },
+      {
+        "variant": "F05_ema_touch_2R",
+        "IS": {
+          "n": 2756,
+          "per_day": 5.99,
+          "win": 33.9,
+          "avgR": -0.0381,
+          "PF": 0.946,
+          "Rmonth": -4.79,
+          "prop_pass_025": 6.5,
+          "prop_pass_05": 12.4,
+          "prop_pass_10": 15.9,
+          "prop_median_days_05": 4.0
+        },
+        "OOR": {
+          "n": 3842,
+          "per_day": 5.98,
+          "win": 33.3,
+          "avgR": -0.0514,
+          "PF": 0.927,
+          "Rmonth": -6.46,
+          "prop_pass_025": 11.5,
+          "prop_pass_05": 10.7,
+          "prop_pass_10": 16.5,
+          "prop_median_days_05": 4.0
+        }
+      },
+      {
+        "variant": "F07_touch_2R_midday",
+        "IS": {
+          "n": 1546,
+          "per_day": 3.36,
+          "win": 34.2,
+          "avgR": -0.0236,
+          "PF": 0.966,
+          "Rmonth": -1.67,
+          "prop_pass_025": 18.2,
+          "prop_pass_05": 11.8,
+          "prop_pass_10": 13.5,
+          "prop_median_days_05": 8.0
+        },
+        "OOR": {
+          "n": 2216,
+          "per_day": 3.45,
+          "win": 33.9,
+          "avgR": -0.0517,
+          "PF": 0.929,
+          "Rmonth": -3.75,
+          "prop_pass_025": 8.3,
+          "prop_pass_05": 8.5,
+          "prop_pass_10": 11.4,
+          "prop_median_days_05": 6.5
+        }
+      },
+      {
+        "variant": "F04_vwap_touch_1R",
+        "IS": {
+          "n": 2662,
+          "per_day": 5.79,
+          "win": 50.0,
+          "avgR": -0.0509,
+          "PF": 0.903,
+          "Rmonth": -6.19,
+          "prop_pass_025": 10.7,
+          "prop_pass_05": 16.6,
+          "prop_pass_10": 11.8,
+          "prop_median_days_05": 12.5
+        },
+        "OOR": {
+          "n": 3710,
+          "per_day": 5.78,
+          "win": 50.2,
+          "avgR": -0.0539,
+          "PF": 0.898,
+          "Rmonth": -6.54,
+          "prop_pass_025": 1.1,
+          "prop_pass_05": 9.3,
+          "prop_pass_10": 9.8,
+          "prop_median_days_05": 9.5
+        }
+      },
+      {
+        "variant": "F01_vwap_resume_2R",
+        "IS": {
+          "n": 2546,
+          "per_day": 5.53,
+          "win": 34.3,
+          "avgR": -0.0205,
+          "PF": 0.97,
+          "Rmonth": -2.38,
+          "prop_pass_025": 17.0,
+          "prop_pass_05": 15.9,
+          "prop_pass_10": 16.8,
+          "prop_median_days_05": 6.0
+        },
+        "OOR": {
+          "n": 3571,
+          "per_day": 5.56,
+          "win": 33.5,
+          "avgR": -0.0547,
+          "PF": 0.923,
+          "Rmonth": -6.38,
+          "prop_pass_025": 5.8,
+          "prop_pass_05": 13.2,
+          "prop_pass_10": 15.7,
+          "prop_median_days_05": 6.0
+        }
+      },
+      {
+        "variant": "F06_touch_2R_dailybias",
+        "IS": {
+          "n": 2430,
+          "per_day": 5.28,
+          "win": 33.1,
+          "avgR": -0.0565,
+          "PF": 0.92,
+          "Rmonth": -6.27,
+          "prop_pass_025": 8.9,
+          "prop_pass_05": 10.7,
+          "prop_pass_10": 14.4,
+          "prop_median_days_05": 6.0
+        },
+        "OOR": {
+          "n": 3407,
+          "per_day": 5.31,
+          "win": 34.2,
+          "avgR": -0.042,
+          "PF": 0.941,
+          "Rmonth": -4.68,
+          "prop_pass_025": 10.6,
+          "prop_pass_05": 11.7,
+          "prop_pass_10": 13.9,
+          "prop_median_days_05": 4.0
+        }
+      },
+      {
+        "variant": "F12_touch_2R_swingstop",
+        "IS": {
+          "n": 1267,
+          "per_day": 2.75,
+          "win": 34.9,
+          "avgR": -0.0922,
+          "PF": 0.857,
+          "Rmonth": -5.34,
+          "prop_pass_025": 0.0,
+          "prop_pass_05": 5.7,
+          "prop_pass_10": 8.1,
+          "prop_median_days_05": 13.5
+        },
+        "OOR": {
+          "n": 1895,
+          "per_day": 2.95,
+          "win": 35.3,
+          "avgR": -0.0643,
+          "PF": 0.902,
+          "Rmonth": -3.99,
+          "prop_pass_025": 4.2,
+          "prop_pass_05": 7.6,
+          "prop_pass_10": 12.9,
+          "prop_median_days_05": 8.0
+        }
+      }
+    ]
+  }
+}

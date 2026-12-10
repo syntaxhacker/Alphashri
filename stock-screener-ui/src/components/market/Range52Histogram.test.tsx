@@ -295,4 +295,13 @@ describe("Range52Histogram", () => {
     expect(empty).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByTestId("range52-histogram-clear")).not.toBeInTheDocument();
   });
+
+  // Aggregate bins only: a per-symbol logo/request here would multiply with
+  // bin size (thousands of rows); per-symbol identity lives in the list rows
+  // the pinned bin filters to, not in the histogram itself.
+  test("renders no per-symbol avatar or logo image in the aggregate bins", () => {
+    const { container } = renderWithProviders(() => <Range52Histogram rows={ROWS} />);
+    expect(container.querySelector('[data-testid="symbol-avatar"]')).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+  });
 });

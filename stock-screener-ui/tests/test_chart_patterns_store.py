@@ -12,6 +12,8 @@ from sqlalchemy.orm import sessionmaker
 
 from chart_patterns import store
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def cp_store(test_db_engine):
@@ -965,3 +967,176 @@ def test_min_breakout_score_filter_uses_rounded_score(cp_store):
         {"job_id": "cpj_score", "min_breakout_score": 50.0}
     )
     assert total == 1
+
+
+# --- Read-time derived fields (lane13): key_points / trigger / pct / status -
+
+_HS_PIVOTS = [
+    {"t": "2026-05-04", "price": 234.4, "kind": "high"},
+    {"t": "2026-05-11", "price": 208.03, "kind": "low"},
+    {"t": "2026-05-14", "price": 229.0, "kind": "high"},
+    {"t": "2026-05-19", "price": 216.19, "kind": "low"},
+    {"t": "2026-05-28", "price": 254.2, "kind": "high"},
+    {"t": "2026-06-01", "price": 227.41, "kind": "low"},
+    {"t": "2026-06-10", "price": 214.8, "kind": "low"},
+    {"t": "2026-06-14", "price": 227.0, "kind": "high"},
+    {"t": "2026-06-22", "price": 235.5, "kind": "high"},
+]
+
+
+def _derived_hit(**overrides):
+    hit = {
+        "pattern_id": "consolidation",
+        "base_days": 80,
+        "trendlines": [
+            [{"t": "2026-01-01", "price": 130.0}],
+            [{"t": "2026-01-01", "price": 100.0}],
+        ],
+        "pivots": [],
+        "end_price": 115.0,
+    }
+    hit.update(overrides)
+    return hit
+
+
+def test_query_results_attaches_head_shoulders_key_points(cp_store):
+    store.save_job({"job_id": "cpj_kp", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_kp", [
+        _hit("AAA", pattern_id="head_shoulders", pattern_name="Head & Shoulders",
+             pivots=_HS_PIVOTS, trendlines=[]),
+    ])
+
+    items, total, _ = store.query_results({"job_id": "cpj_kp"})
+
+    assert total == 1
+    points = items[0]["key_points"]
+    by_label = {p["label"]: p for p in points}
+    assert by_label["LS"]["price"] == 234.4
+    assert by_label["H"]["price"] == 254.2
+    assert by_label["RS"]["price"] == 235.5
+    assert by_label["N1"]["price"] == 208.03
+    assert by_label["N2"]["price"] == 214.8
+    # FE tone/kind mapping: shoulders+head bearish highs, necklines neutral lows.
+    assert by_label["H"]["tone"] == "bear" and by_label["H"]["kind"] == "high"
+    assert by_label["LS"]["tone"] == "bear" and by_label["RS"]["tone"] == "bear"
+    assert by_label["N1"]["tone"] == "neutral" and by_label["N1"]["kind"] == "low"
+    assert by_label["N2"]["tone"] == "neutral" and by_label["N2"]["kind"] == "low"
+    # Time-ordered, exactly as the FE emitted them.
+    assert [p["label"] for p in points] == ["LS", "N1", "H", "N2", "RS"]
+
+
+def test_build_key_points_cup_handle_and_generic_labels():
+    cup = store.build_key_points({
+        "pattern_id": "cup_handle",
+        "pivots": [
+            {"t": "2026-01-02", "price": 110, "kind": "high"},
+            {"t": "2026-01-10", "price": 90, "kind": "low"},
+            {"t": "2026-01-20", "price": 108, "kind": "high"},
+            {"t": "2026-01-25", "price": 96, "kind": "low"},
+        ],
+    })
+    assert {p["label"]: p["price"] for p in cup} == {
+        "C": 90.0, "R1": 110.0, "R2": 108.0, "H": 96.0,
+    }
+    generic = store.build_key_points({
+        "pattern_id": "falling_wedge",
+        "pivots": [
+            {"t": "2026-01-02", "price": 120, "kind": "high"},
+            {"t": "2026-01-05", "price": 95, "kind": "low"},
+            {"t": "2026-01-10", "price": 115, "kind": "high"},
+            {"t": "2026-01-15", "price": 90, "kind": "low"},
+        ],
+    })
+    assert [p["label"] for p in generic] == ["H1", "L1", "H2", "L2"]
+    assert store.build_key_points({"pattern_id": "head_shoulders", "pivots": []}) == []
+    assert store.build_key_points({}) == []
+
+
+def test_trigger_levels_fall_back_to_pivot_extremes(cp_store):
+    store.save_job({"job_id": "cpj_trg", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_trg", [
+        _hit("AAA", trendlines=[], pivots=[
+            {"t": "2026-01-01", "price": 130, "kind": "high"},
+            {"t": "2026-01-02", "price": 120, "kind": "high"},
+            {"t": "2026-01-03", "price": 110, "kind": "low"},
+            {"t": "2026-01-04", "price": 100, "kind": "low"},
+        ]),
+    ])
+
+    items, total, _ = store.query_results({"job_id": "cpj_trg"})
+
+    assert total == 1
+    # No trendlines: box falls back to pivot extremes (FE triggerLevels port).
+    assert items[0]["trigger_upper"] == 130.0
+    assert items[0]["trigger_lower"] == 100.0
+    # Trendline first-points win when present.
+    upper, lower = store.trigger_levels(_derived_hit())
+    assert (upper, lower) == (130.0, 100.0)
+
+
+def test_pct_to_trigger_null_without_last_close_no_end_price_fallback(cp_store):
+    # Pure helper: end_price alone must never produce a distance.
+    assert store.pct_to_trigger(_derived_hit(last_close=None)) is None
+    assert store.pct_to_trigger(_derived_hit()) is None  # no last_close key at all
+    assert store.pct_to_trigger(_derived_hit(last_close=115.0)) == pytest.approx(
+        ((115.0 - 130.0) / 130.0) * 100.0
+    )
+    # Store read (pre-enrichment) therefore carries pct/display as None while
+    # trigger geometry is already derived.
+    store.save_job({"job_id": "cpj_pct", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_pct", [
+        _hit("AAA", pattern_id="consolidation", base_days=80, end_price=115.0,
+             trendlines=[
+                 [{"t": "2026-01-01", "price": 130.0}],
+                 [{"t": "2026-01-01", "price": 100.0}],
+             ], pivots=[]),
+    ])
+    items, _, _ = store.query_results({"job_id": "cpj_pct"})
+    assert items[0]["trigger_upper"] == 130.0
+    assert items[0]["pct_to_trigger"] is None
+    assert items[0]["display_status"] is None
+
+
+@pytest.mark.parametrize(
+    "last_close,expected",
+    [
+        (90.0, "invalid"),     # below the box bottom (100)
+        (100.0, "armed"),      # at the lower edge
+        (120.0, "armed"),      # inside the box, below the trigger
+        (130.0, "breakout"),   # exactly on the trigger
+        (136.5, "breakout"),   # exactly +5% is not "extended"
+        (140.0, "extended"),   # > +5% above the trigger
+    ],
+)
+def test_display_status_transitions_for_base_hit(last_close, expected):
+    dto = store.attach_derived_fields(_derived_hit(last_close=last_close))
+    assert dto["display_status"] == expected
+
+
+def test_display_status_none_for_non_base_and_missing_close():
+    # Non-base hits never get a setup state, even with a live close.
+    wedge = _derived_hit(
+        pattern_id="falling_wedge", base_days=None, last_close=120.0,
+    )
+    assert store.attach_derived_fields(dict(wedge))["display_status"] is None
+    # Base hits without a positive enrichment close stay None (no end_price).
+    assert store.display_status_for_hit(_derived_hit(last_close=None)) is None
+    assert store.display_status_for_hit(_derived_hit(last_close=0.0)) is None
+    # base_days>0 also qualifies as a base (FE isBaseHit), not just consolidation.
+    rectangle = _derived_hit(pattern_id="rectangle", base_days=45, last_close=120.0)
+    assert store.display_status_for_hit(rectangle) == "armed"
+
+
+def test_symbol_detail_attaches_derived_fields(cp_store):
+    store.save_job({"job_id": "cpj_sd_derived", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_sd_derived", [
+        _hit("AAA", pattern_id="head_shoulders", pivots=_HS_PIVOTS, trendlines=[]),
+    ])
+
+    detail = store.get_symbol_detail("AAA", "1D")
+
+    pattern = detail["patterns"][0]
+    assert pattern["key_points"][1]["label"] == "N1"
+    assert pattern["trigger_upper"] == 254.2  # pivot fallback: highest high
+    assert pattern["pct_to_trigger"] is None
+    assert pattern["display_status"] is None

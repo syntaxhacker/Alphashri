@@ -8,7 +8,7 @@ import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { formatChartPrice } from "./chartFormat";
-import { patternDisplayStatus } from "./patternDisplayStatus";
+import { displayStatusForHit } from "./patternDisplayStatus";
 import {
   formatOneDecimal,
   formatRangePos,
@@ -24,7 +24,6 @@ import {
 import { changeTextTone, directionGlyph } from "./patternTone";
 import { QualityBadge } from "./QualityBadge";
 import { StatusBadge } from "./StatusBadge";
-import { triggerLevels } from "./triggerDistance";
 import { hasTag } from "./rowBadges";
 import { PatternMiniChart } from "./PatternMiniChart";
 import { ChartDataBadge } from "./ChartDataBadge";
@@ -35,8 +34,6 @@ export interface PatternCardProps {
   onClick?: (hit: PatternHitDTO) => void;
   onExpand?: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -69,25 +66,20 @@ export function PatternCard(props: PatternCardProps) {
   const changePct = createMemo(() => hitChangePct(hit()));
   const direction = createMemo(() => directionGlyph(hit().direction));
   const baseDays = createMemo(() => hit().base_days ?? 0);
+  // Trigger levels and % to trigger are backend-computed (`trigger_upper` /
+  // `trigger_lower` / `pct_to_trigger`); the card only formats them.
   const bounds = createMemo(() => {
-    if (!isBaseHit(hit())) return null;
-    const { upper, lower } = triggerLevels(hit());
-    return { lo: lower, hi: upper };
+    const level = (v: number | null | undefined) =>
+      v != null && Number.isFinite(v) ? v : null;
+    const hi = level(hit().trigger_upper);
+    const lo = level(hit().trigger_lower);
+    return hi != null || lo != null ? { lo, hi } : null;
   });
-  const triggerDistance = createMemo(() => {
-    const last = lastPrice();
-    if (!isBaseHit(hit()) || bounds()?.hi == null || last == null || last <= 0) return null;
-    return ((last - bounds()!.hi!) / bounds()!.hi!) * 100;
+  const pctToTrigger = createMemo(() => {
+    const v = hit().pct_to_trigger;
+    return v != null && Number.isFinite(v) ? v : null;
   });
-  const display = createMemo(() =>
-    patternDisplayStatus({
-      rawStatus: hit().status,
-      isBase: isBaseHit(hit()),
-      lastClose: hit().last_close ?? null,
-      upper: bounds()?.hi ?? null,
-      lower: bounds()?.lo ?? null,
-    }),
-  );
+  const display = createMemo(() => displayStatusForHit(hit()));
   const canShowMembers = () => Boolean(props.onShowMembers && hasIndexMembers(hit().symbol));
 
   return (
@@ -138,8 +130,6 @@ export function PatternCard(props: PatternCardProps) {
               showOptions={hasTag(hit(), "F&O")}
               onOpen={props.onSymbolOpen}
               onChartPrefetch={props.onChartPrefetch}
-              onPreview={props.onSymbolPreview}
-              onPreviewEnd={props.onSymbolPreviewEnd}
               size="xs"
               weight={700}
               className="max-w-full"
@@ -217,19 +207,19 @@ export function PatternCard(props: PatternCardProps) {
           >
             {formatPercentage(changePct(), 2)}
           </Text>
-          <Show when={triggerDistance() != null}>
+          <Show when={pctToTrigger() != null}>
             <Text
               data-testid={`patterns-card-to-trigger-${hit().symbol}`}
               size="xs"
-              c={(triggerDistance() ?? 0) >= 0 ? "success" : "dimmed"}
-              className="font-mono tabular-nums"
+              title={`${formatSignedPct1(pctToTrigger()!)} to trigger`}
+              c={(pctToTrigger() ?? 0) >= 0 ? "success" : "dimmed"}
+              className="font-mono tabular-nums min-w-0 whitespace-normal break-words"
               style={{
                 "font-size": `${typeSize("micro")}px`,
                 "line-height": 1.1,
-                "white-space": "nowrap",
               }}
             >
-              {`${formatSignedPct1(triggerDistance()!)} to trigger`}
+              {`${formatSignedPct1(pctToTrigger()!)} to trigger`}
             </Text>
           </Show>
           <Show when={hitMissingCandles(hit())}>
@@ -265,7 +255,7 @@ export function PatternCard(props: PatternCardProps) {
           </Box>
         </Box>
 
-        <Show when={isBaseHit(hit()) && bounds()}>
+        <Show when={bounds()}>
           <Box className="flex h-5 min-w-0 items-center gap-2 px-1.5">
             <Box
               data-testid={`patterns-card-range-${hit().symbol}`}

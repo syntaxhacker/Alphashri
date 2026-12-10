@@ -1,0 +1,9 @@
+dim,n_buckets,real_passers,passing_buckets,null_mean,null_p95,null_max,p_exceed
+dte_b,6,0,,0.0775,1.0,2,1.0
+iv_b,6,0,,0.0,0.0,0,1.0
+rank_b,5,1,0-20,0.005,0.0,1,0.005
+ivchg_b,6,0,,0.0,0.0,0,1.0
+trend_b,6,1,4-8%,0.0,0.0,0,0.0
+gap_b,5,0,,0.0,0.0,0,1.0
+weekday,6,0,,0.0,0.0,0,1.0
+month,12,2,"Dec, Oct",0.0325,0.0,1,0.0

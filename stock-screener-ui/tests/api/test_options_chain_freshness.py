@@ -19,6 +19,8 @@ if str(ROOT) not in sys.path:
 from api import options as op  # noqa: E402
 from api import options_underlying as ou  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 EXPIRY = "2026-03-17"
 CE_OI = [1000, 2000, 4000, 8000, 16000, 12000, 9000, 6000, 3000, 1500, 500]
 PE_OI = [500, 1500, 3000, 6000, 9000, 12000, 16000, 8000, 4000, 2000, 1000]
@@ -180,7 +182,12 @@ class TestLevelsNullRules:
         assert levels["gex"]["regime"] == "flat"
         for key in ("support", "resistance", "fuel_down", "fuel_up", "flip"):
             assert levels["gex"][key] is None
-        assert body["summary"]["max_pain"] == 0
+        # Null-not-0 summary sentinels: no CE OI -> no PCR, no OI -> no
+        # max pain, no usable IV -> no ATM IV / expected move.
+        assert body["summary"]["max_pain"] is None
+        assert body["summary"]["pcr"] is None
+        assert body["summary"]["atm_iv"] is None
+        assert body["summary"]["expected_move"] is None
 
     def test_thin_chain_is_flagged(self, client, upstream):
         payload = _payload()

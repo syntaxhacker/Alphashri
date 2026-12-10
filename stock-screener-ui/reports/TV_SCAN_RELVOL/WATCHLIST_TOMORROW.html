@@ -1,0 +1,271 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<title>Watchlist — corrected rules, long/short, levels</title><style>body{background:#0D1117;color:#E6EDF3;font-family:system-ui,sans-serif;max-width:1180px;margin:0 auto;padding:24px;line-height:1.6}h1{border-bottom:1px solid #30363D;padding-bottom:8px}h2{border-left:4px solid #1F6FEB;padding-left:10px;margin-top:32px;font-size:20px}h3{font-size:16px}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}th,td{border:1px solid #30363D;padding:6px 9px;text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}th{background:#161B22}.card{background:#161B22;border:1px solid #30363D;border-radius:8px;padding:14px}.chead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.sym{font-size:18px;font-weight:700}.badge{font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid #30363D;background:#0b0f14;white-space:nowrap}.badge.pos{color:#3FB950;border-color:#238636}.badge.neg{color:#F85149;border-color:#8b2c2c}.badge.dim,.badge:not(.pos):not(.neg){color:#8B949E}.kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dotted #262e38;font-size:13.5px}.kv:last-of-type{border-bottom:none}.kv b{font-variant-numeric:tabular-nums}.why{margin:10px 0 0;font-size:13px;color:#B9C3CE}.pos{color:#3FB950;font-weight:600}.neg{color:#F85149;font-weight:600}.dim{color:#8B949E}.warn{background:#161B22;border-left:3px solid #D29922;padding:12px 14px;margin:14px 0;border-radius:6px}.good{background:#161B22;border-left:3px solid #3FB950;padding:12px 14px;margin:14px 0;border-radius:6px}.bad{background:#1a1013;border-left:3px solid #F85149;padding:12px 14px;margin:14px 0;border-radius:6px}.lvl{margin-top:10px;background:#0b0f14;border:1px solid #30363D;border-radius:6px;padding:8px 10px}.lvlhead{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:#D29922;font-weight:700;margin-bottom:6px}ol li,ul li{margin:6px 0;font-size:14px}</style></head><body>
+<h1>Watchlist — <span class="dim">what to short, when, and at what levels</span></h1>
+<div class="warn"><b>Dates.</b> The volume spike was in the <b>Tue 13 Oct 2026</b> session. The "next day"
+is <b>today, Wed 14 Oct 2026</b> — market opens 09:15 IST. If you are reading this later, the levels are stale.</div>
+
+<h2>1 · Your question: "why can't it open lower? would shorts not work?"</h2>
+<div class="bad"><b>You were right and I was wrong.</b> My "short only above the last close" rule was
+an over-simplification, and it is not what the data says. Over <b>1,939</b> historical volume spikes,
+shorting the next day worked <b>whether it opened higher or lower</b>:</div>
+<table><tr><th>How the next day opened</th><th>Times</th><th>Short: average</th><th>Worked</th></tr>
+<tr><td>Opened <b>higher</b></td><td>1,181</td><td class="pos">+0.393%</td><td>62.5%</td></tr>
+<tr><td>Opened <b>lower</b></td><td>727</td><td class="pos">+0.344%</td><td>59.7%</td></tr>
+<tr><td>Opened flat</td><td>31</td><td class="neg">−0.349%</td><td>48.4%</td></tr></table>
+<p style="font-size:13.5px">So <b>you do not need it to gap up</b>. The only bad case is a perfectly
+flat open — and even that is just 31 cases. <b>Short either way.</b></p>
+<div class="warn"><b>But there is a conflict.</b> A smaller, more precise 5-minute study (158 events,
+2026 only) disagrees: it found gap-<b>up</b> days fade (+0.51%, PF 1.93) while gap-<b>down</b> days
+<i>rose</i> (−0.49%). That sample has only 52 gap-down cases versus the 727 above. I trust the bigger
+sample — but size gap-down shorts smaller until it is settled.</div>
+
+<h2>2 · Can we go LONG instead? — No.</h2>
+<div class="bad"><b>There is no tradeable long setup.</b> A dedicated hunt tested <b>45 different
+buy conditions</b> (after a gap down, after a red day, after closing on the low, extreme volume ≥100×,
+2-day holds, 5/10/20-day holds, and more). <b>Not one</b> had a confidence interval fully above zero.
+At 5% significance you would expect ~2 false winners from 45 tests by pure chance — and we found
+<b>0</b>. Buying after a volume spike loses: the plain baseline is <b>−0.30%</b> with a confidence
+range entirely below zero.</div>
+<div class="good"><b>The spike day marks distribution, not accumulation.</b> Heavily-traded spikes are
+where holders <i>sell</i> to latecomers, so the next day tends to drift down. <b>Short, never long.</b></div>
+
+<h2>3 · When to enter — the fade is over in minutes</h2>
+<p class="dim">Short-side returns (enter → exit), from the 5-minute study, 158 events. Entry at the
+open captures the whole move; waiting destroys it.</p>
+<table><tr><th>Enter at</th><th>Exit 11:00</th><th>Exit 13:00</th><th>Exit 15:15</th><th>Exit 15:29</th></tr>
+<tr><td>09:15</td><td>+0.40% <span class='dim'>(65%)</span></td><td>+0.50% <span class='dim'>(67%)</span></td><td>+0.45% <span class='dim'>(66%)</span></td><td>+0.51% <span class='dim'>(63%)</span></td></tr><tr><td>09:30</td><td>+0.07% <span class='dim'>(56%)</span></td><td>+0.18% <span class='dim'>(53%)</span></td><td>+0.12% <span class='dim'>(52%)</span></td><td>+0.18% <span class='dim'>(53%)</span></td></tr><tr><td>10:00</td><td>+0.04% <span class='dim'>(54%)</span></td><td>+0.15% <span class='dim'>(54%)</span></td><td>+0.09% <span class='dim'>(54%)</span></td><td>+0.15% <span class='dim'>(55%)</span></td></tr><tr><td>10:15</td><td>+0.08% <span class='dim'>(57%)</span></td><td>+0.18% <span class='dim'>(58%)</span></td><td>+0.12% <span class='dim'>(56%)</span></td><td>+0.18% <span class='dim'>(58%)</span></td></tr><tr><td>11:00</td><td>—</td><td>+0.10% <span class='dim'>(55%)</span></td><td>+0.04% <span class='dim'>(54%)</span></td><td>+0.10% <span class='dim'>(56%)</span></td></tr></table>
+<div class="good"><b>Enter at the open (09:15), not at 10:15.</b> The 09:15 row is green against every
+exit time (+0.37% to +0.51%). Every row after 09:30 collapses to roughly zero. The study found
+<b>most of the fade is done within the first 5 minutes</b> — this is an opening-gap fade, not a slow
+all-day bleed. So my earlier "wait until 10:15" advice was also wrong for this universe.</div>
+
+<h2>4 · Do stops help? — No.</h2>
+<table><tr><th>Stop above entry</th><th>Stopped out</th><th>Average</th><th>Worked</th><th>PF</th></tr>
+<tr><td>+0.5% stop</td><td>74.0%</td><td>+0.103%</td><td>25.9%</td><td>1.28</td></tr><tr><td>+1.0% stop</td><td>53.2%</td><td>+0.214%</td><td>43.7%</td><td>1.40</td></tr><tr><td>+1.5% stop</td><td>41.1%</td><td>+0.191%</td><td>49.4%</td><td>1.29</td></tr><tr><td>+2.0% stop</td><td>32.9%</td><td>+0.163%</td><td>52.5%</td><td>1.22</td></tr><tr><td>no stop</td><td>0.0%</td><td>+0.182%</td><td>57.6%</td><td>1.23</td></tr></table>
+<div class="warn"><b>A tight stop makes it worse, not better.</b> A +0.5% stop knocks you out of
+<b>74%</b> of trades and turns a 57% win rate into 26%. The best stop (+1.0%) is statistically
+indistinguishable from using no stop at all. <b>If you must have one, use +2%</b> (stops out ~33%).
+The typical worst moment against a short from 10:15 is about <b>1.1%</b> (median), 2.5% at the
+75th percentile, 4.2% at the 90th — size so a 2.5% adverse move does not hurt.</div>
+
+<h2>5 · Each stock — sell, buy, or leave alone?</h2>
+<p class="dim">Per-symbol verdicts using the long Upstox history. The <b>90% confidence range</b> is the
+key column: if it contains 0, the result is not distinguishable from luck.</p>
+<div class="grid">
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">AURUM</span> <span class="dim">Tech services</span></div>
+    <div class="badge pos">SHORT — had proof</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹236.43</b></div><div class="kv"><span>Volume vs normal</span><b>31.8× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+3.64%</b></div><div class="kv"><span>History available</span><b>1185 days (since 2022-01-03)</b></div><div class="kv"><span>Times this happened before</span><b>13</b></div><div class="kv"><span>Sell at open → buy at close</span><b>+2.86% on average</b></div><div class="kv"><span>That worked</span><b>84.6% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>3.406% <span class="dim">(n=10)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>1.024% <span class="dim">(n=3)</span></b></div><div class="kv"><span>90% confidence range</span><b>[+1.68%, +4.00%]</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹236.43</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹249.90</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹241.14</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹227.05</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹227.01</b></div>
+          <div class="kv"><span>Last session range</span><b>₹227.05 – ₹249.90</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹9.42</b></div>
+        </div>
+  <p class="why">90% CI [1.682, 4.001] excludes 0 on short side (n=13)</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">INDIAGLYCO</span> <span class="dim">Industrial</span></div>
+    <div class="badge dim">SKIP — no proof</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹352.40</b></div><div class="kv"><span>Volume vs normal</span><b>10.0× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+10.19%</b></div><div class="kv"><span>History available</span><b>1185 days (since 2022-01-03)</b></div><div class="kv"><span>Times this happened before</span><b>6</b></div><div class="kv"><span>Sell at open → buy at close</span><b>+1.38% on average</b></div><div class="kv"><span>That worked</span><b>83.3% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>2.619% <span class="dim">(n=4)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>-1.092% <span class="dim">(n=2)</span></b></div><div class="kv"><span>90% confidence range</span><b>[-0.30%, +3.02%]</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹352.40</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹364.00</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹364.00</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹310.75</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹327.14</b></div>
+          <div class="kv"><span>Last session range</span><b>₹310.75 – ₹364.00</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹25.26</b></div>
+        </div>
+  <p class="why">90% CI [-0.303, 3.015] spans 0, leans SHORT (raw 1.382%, shrunk 0.598%); n<10 so CI is wide/not meaningful</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">PIXTRANS</span> <span class="dim">Manufacturing</span></div>
+    <div class="badge dim">SKIP — no proof</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹1,888.70</b></div><div class="kv"><span>Volume vs normal</span><b>10.3× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+7.94%</b></div><div class="kv"><span>History available</span><b>1107 days (since 2022-04-28)</b></div><div class="kv"><span>Times this happened before</span><b>11</b></div><div class="kv"><span>Sell at open → buy at close</span><b>+0.26% on average</b></div><div class="kv"><span>That worked</span><b>54.5% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>0.913% <span class="dim">(n=6)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>-0.523% <span class="dim">(n=5)</span></b></div><div class="kv"><span>90% confidence range</span><b>[-1.33%, +1.96%]</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹1,888.70</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹2,020.00</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹1,925.41</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹1,734.00</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹1,815.28</b></div>
+          <div class="kv"><span>Last session range</span><b>₹1,734.00 – ₹2,020.00</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹73.42</b></div>
+        </div>
+  <p class="why">90% CI [-1.328, 1.961] spans 0, leans SHORT (raw 0.26%, shrunk 0.326%)</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">LAOPALA</span> <span class="dim">Consumer goods</span></div>
+    <div class="badge dim">SKIP — too few examples</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹155.85</b></div><div class="kv"><span>Volume vs normal</span><b>15.0× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+2.60%</b></div><div class="kv"><span>History available</span><b>1185 days (since 2022-01-03)</b></div><div class="kv"><span>Times this happened before</span><b>3</b></div><div class="kv"><span>Sell at open → buy at close</span><b>+0.34% on average</b></div><div class="kv"><span>That worked</span><b>66.7% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>0.01% <span class="dim">(n=2)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>1.012% <span class="dim">(n=1)</span></b></div><div class="kv"><span>90% confidence range</span><b>too few examples to compute</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹155.85</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹165.93</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹158.61</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹151.28</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹150.52</b></div>
+          <div class="kv"><span>Last session range</span><b>₹151.28 – ₹165.93</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹5.52</b></div>
+        </div>
+  <p class="why">n=3 far too small; CI not computable; shrunk est 0.361% leans on prior</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">PNCINFRA</span> <span class="dim">Infrastructure</span></div>
+    <div class="badge dim">SKIP — no proof</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹155.44</b></div><div class="kv"><span>Volume vs normal</span><b>30.6× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+12.43%</b></div><div class="kv"><span>History available</span><b>1185 days (since 2022-01-03)</b></div><div class="kv"><span>Times this happened before</span><b>13</b></div><div class="kv"><span>Sell at open → buy at close</span><b>-0.35% on average</b></div><div class="kv"><span>That worked</span><b>38.5% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>0.109% <span class="dim">(n=5)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>-0.644% <span class="dim">(n=8)</span></b></div><div class="kv"><span>90% confidence range</span><b>[-1.60%, +0.74%]</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹155.44</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹159.26</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹159.20</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹137.03</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹147.92</b></div>
+          <div class="kv"><span>Last session range</span><b>₹137.03 – ₹159.26</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹7.52</b></div>
+        </div>
+  <p class="why">90% CI [-1.602, 0.742] spans 0, leans LONG (raw -0.354%, shrunk 0.081%)</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">RBLBANK</span> <span class="dim">Banking</span></div>
+    <div class="badge dim">SKIP — too few examples</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹388.05</b></div><div class="kv"><span>Volume vs normal</span><b>11.7× normal</b></div><div class="kv"><span>Moved</span><b class="neg">-7.10%</b></div><div class="kv"><span>History available</span><b>1185 days (since 2022-01-03)</b></div><div class="kv"><span>Times this happened before</span><b>3</b></div><div class="kv"><span>Sell at open → buy at close</span><b>-1.31% on average</b></div><div class="kv"><span>That worked</span><b>33.3% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>-1.709% <span class="dim">(n=2)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>-0.517% <span class="dim">(n=1)</span></b></div><div class="kv"><span>90% confidence range</span><b>too few examples to compute</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹388.05</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹401.85</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹394.38</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹381.40</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹379.49</b></div>
+          <div class="kv"><span>Last session range</span><b>₹381.40 – ₹401.85</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹12.66</b></div>
+        </div>
+  <p class="why">n=3 far too small; CI not computable; shrunk est 0.145% leans on prior</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">ADVANCE</span> <span class="dim">Industrial</span></div>
+    <div class="badge dim">SKIP — too few examples</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹143.97</b></div><div class="kv"><span>Volume vs normal</span><b>30.4× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+13.79%</b></div><div class="kv"><span>History available</span><b>251 days (since 2025-10-08)</b></div><div class="kv"><span>Times this happened before</span><b>4</b></div><div class="kv"><span>Sell at open → buy at close</span><b>-2.32% on average</b></div><div class="kv"><span>That worked</span><b>75.0% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>1.104% <span class="dim">(n=2)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>-5.746% <span class="dim">(n=2)</span></b></div><div class="kv"><span>90% confidence range</span><b>too few examples to compute</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹143.97</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹151.82</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹147.79</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹125.10</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹136.34</b></div>
+          <div class="kv"><span>Last session range</span><b>₹125.10 – ₹151.82</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹7.63</b></div>
+        </div>
+  <p class="why">n=4 far too small; CI not computable; shrunk est -0.084% leans on prior</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">SHRINGARMS</span> <span class="dim">Consumer goods</span></div>
+    <div class="badge dim">SKIP — too few examples</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹310.85</b></div><div class="kv"><span>Volume vs normal</span><b>31.1× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+17.15%</b></div><div class="kv"><span>History available</span><b>265 days (since 2025-09-17)</b></div><div class="kv"><span>Times this happened before</span><b>1</b></div><div class="kv"><span>Sell at open → buy at close</span><b>-7.56% on average</b></div><div class="kv"><span>That worked</span><b>0.0% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>-7.561% <span class="dim">(n=1)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>— <span class="dim">(n=0)</span></b></div><div class="kv"><span>90% confidence range</span><b>too few examples to compute</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹310.85</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹317.99</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹317.24</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹276.75</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹298.06</b></div>
+          <div class="kv"><span>Last session range</span><b>₹276.75 – ₹317.99</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹12.79</b></div>
+        </div>
+  <p class="why">n=1 far too small; CI not computable; shrunk est -0.014% leans on prior</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">UDAYJEW</span> <span class="dim">Consumer goods</span></div>
+    <div class="badge dim">SKIP — too few examples</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹229.79</b></div><div class="kv"><span>Volume vs normal</span><b>15.1× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+5.36%</b></div><div class="kv"><span>History available</span><b>40 days (since 2026-08-17)</b></div><div class="kv"><span>Times this happened before</span><b>3</b></div><div class="kv"><span>Sell at open → buy at close</span><b>-5.43% on average</b></div><div class="kv"><span>That worked</span><b>33.3% of the time</b></div><div class="kv"><span>If it opened HIGHER</span><b>-5.428% <span class="dim">(n=3)</span></b></div><div class="kv"><span>If it opened LOWER</span><b>— <span class="dim">(n=0)</span></b></div><div class="kv"><span>90% confidence range</span><b>too few examples to compute</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹229.79</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹252.25</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹237.28</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹219.36</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹218.26</b></div>
+          <div class="kv"><span>Last session range</span><b>₹219.36 – ₹252.25</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹14.98</b></div>
+        </div>
+  <p class="why">n=3 far too small; CI not computable; shrunk est -0.392% leans on prior</p>
+</div>
+<div class="card">
+  <div class="chead">
+    <div><span class="sym">CMLL</span> <span class="dim">Energy</span></div>
+    <div class="badge dim">SKIP — no history</div>
+  </div>
+  <div class="kv"><span>Price (last close)</span><b>₹622.95</b></div><div class="kv"><span>Volume vs normal</span><b>70.6× normal</b></div><div class="kv"><span>Moved</span><b class="pos">+10.61%</b></div><div class="kv"><span>History available</span><b>56 days (since 2026-07-24)</b></div><div class="kv"><span>Times this happened before</span><b>0</b></div>
+        <div class="lvl">
+          <div class="lvlhead">LEVELS for today, Wed 14 Oct 2026</div>
+          <div class="kv"><span>Sell zone from</span><b>₹622.95</b></div>
+          <div class="kv"><span>Stop loss (last high)</span><b class="neg">₹653.00</b></div>
+          <div class="kv"><span>Tighter stop (½ ATR)</span><b class="neg">₹637.95</b></div>
+          <div class="kv"><span>Target 1 (last low)</span><b class="pos">₹558.00</b></div>
+          <div class="kv"><span>Target 2 (close − 1 ATR)</span><b class="pos">₹592.96</b></div>
+          <div class="kv"><span>Last session range</span><b>₹558.00 – ₹653.00</b></div>
+          <div class="kv"><span>ATR (normal daily move)</span><b>₹29.99</b></div>
+        </div>
+  <p class="why">zero signal days in history</p>
+</div></div>
+
+<h2>6 · The honest summary</h2>
+<div class="good">
+<ul>
+<li><b>Short only: AURUM.</b> The one name whose confidence range excludes zero
+(13 past events, +2.86% average, 85% win rate). It faded whether it gapped up or down.</li>
+<li><b>Watch, don't trade: INDIAGLYCO.</b> +1.38% over 6 events, 83% win — promising but the
+confidence range just touches zero.</li>
+<li><b>Skip the rest.</b> <b>PNCINFRA</b> has 13 events and they say the fade does <i>not</i> happen
+(−0.35%). <b>PIXTRANS</b> is a coin flip. <b>ADVANCE, UDAYJEW, RBLBANK, SHRINGARMS, LAOPALA</b> have
+too few events to judge.</li>
+<li><b>CMLL cannot be judged.</b> Listed 24 Jul 2026 — it has never had a volume spike before, so
+there is no history to learn from. That is a data limit, not a signal.</li>
+<li><b>No longs anywhere.</b></li>
+</ul>
+</div>
+
+<h2>7 · Something to be careful about</h2>
+<div class="warn">
+<ul>
+<li><b>The two studies disagree on entry time and on gap direction.</b> The large hourly sample
+(1,939 events) says short works either way and prefers a slightly later entry; the smaller 5-minute
+sample (158 events) says enter at the open and that gap-downs rise. Different universes, different
+periods. Where they conflict I have gone with the larger sample — but that means neither is settled.</li>
+<li><b>Every number above is before costs.</b> Round-trip intraday costs on NSE are about 0.08–0.20%.
+A +0.4% edge becomes roughly +0.25%. On a bad fill on a ₹150 stock you can lose the whole edge.</li>
+<li><b>Shorting needs MIS</b> and some of these may be under exchange restrictions (ASM/GSM) —
+I did not check.</li>
+<li><b>The universe is today's listed names</b>, so companies that failed or were delisted are
+missing. That flatters the results slightly.</li>
+<li><b>This is not advice.</b> SEBI's own study found 9 out of 10 retail F&amp;O traders lose money.</li>
+</ul>
+</div>
+<p class="dim">Sources: reports/TV_SCAN_RELVOL/muse_symbols/ · muse_timing/ · muse_long_hunt/ ·
+upstox_watchlist.py · nextday_study.py. Deep-dive by 3 muse agents on Upstox V3 data
+(daily 2022→2026, 5-minute 2026).</p>
+</body></html>

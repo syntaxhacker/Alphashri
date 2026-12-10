@@ -4,6 +4,8 @@ import {
   loginAsTestUser,
   setupUserConfigMocks,
   setupValueScanMocks,
+  mockMarketSnapshotResponse,
+  setupMarketSnapshotMocks,
   type UserConfigMockHandle,
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
@@ -24,17 +26,8 @@ import { collectConsoleErrors } from "./helpers/flowsB";
  */
 const SNAPSHOT_PATH = "/?tab=market";
 
-const MOCK_ROWS = [
-  { symbol: "RELIANCE", name: "Reliance Industries", sector: "Energy", close: 1412.5, change: 1.2, relative_volume: 1.8, market_cap_cr: 1900000, cap_tier: "large", rsi: 62, adx: 28, pos_52w: 0.82, fno: true, etf: false },
-  { symbol: "TCS", name: "Tata Consultancy Services", sector: "IT", close: 3288.0, change: -0.4, relative_volume: 1.1, market_cap_cr: 1200000, cap_tier: "large", rsi: 45, adx: 22, pos_52w: 0.61, fno: true, etf: false },
-  { symbol: "HDFCBANK", name: "HDFC Bank", sector: "Banks", close: 1712.3, change: 0.6, relative_volume: 0.9, market_cap_cr: 1300000, cap_tier: "large", rsi: 55, adx: 25, pos_52w: 0.74, fno: false, etf: false },
-  { symbol: "PERSISTENT", name: "Persistent Systems", sector: "IT", close: 5120.0, change: 2.1, relative_volume: 2.4, market_cap_cr: 78000, cap_tier: "mid", rsi: 71, adx: 31, pos_52w: 0.88, fno: true, etf: false },
-  { symbol: "COFORGE", name: "Coforge", sector: "IT", close: 6890.5, change: -1.3, relative_volume: 1.5, market_cap_cr: 41000, cap_tier: "mid", rsi: 38, adx: 19, pos_52w: 0.42, fno: false, etf: false },
-  { symbol: "KPITTECH", name: "KPIT Technologies", sector: "IT", close: 1834.75, change: 0.9, relative_volume: 1.3, market_cap_cr: 32000, cap_tier: "small", rsi: 52, adx: 24, pos_52w: 0.66, fno: false, etf: false },
-  { symbol: "NIFTYBEES", name: "Nippon India ETF Nifty BeES", sector: "ETF", close: 264.1, change: 0.5, relative_volume: 0.7, market_cap_cr: null, cap_tier: "etf", rsi: 48, adx: 18, pos_52w: 0.57, fno: false, etf: true },
-  { symbol: "MICROCO", name: "Micro Co", sector: "Services", close: 87.6, change: -2.2, relative_volume: 3.1, market_cap_cr: 900, cap_tier: "micro", rsi: 22, adx: 33, pos_52w: 0.18, fno: false, etf: false },
-  { symbol: "LIQUIDBEES", name: "Nippon India ETF Liquid BeES", sector: "ETF", close: 1130.2, change: 0.01, relative_volume: 0.3, market_cap_cr: null, cap_tier: "etf", rsi: 50, adx: 12, pos_52w: 0.51, fno: false, etf: true },
-];
+// Canonical 9-row universe is the shared fixture (same symbols/core values
+// listed above); served via setupMarketSnapshotMocks in beforeEach.
 
 /** IT rows in the panel's default `mcap_desc` order — the sort must survive a reload. */
 const IT_ROW_IDS = ["TCS", "PERSISTENT", "COFORGE", "KPITTECH"].map((s) => `market-row-${s}`);
@@ -52,22 +45,6 @@ const GRID_HEADERS = '[data-testid="market-grid"] th';
 const SECTOR_CHIP_IT = '[data-testid="market-filter-chip-sector:IT"]';
 const UNIVERSE_COMBO = '[data-testid="market-universe-select"] select';
 const SECTOR_COMBO = '[data-testid="market-filter-sector"] [role="combobox"]';
-
-async function mockMarketSnapshot(page: Page) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: "all_equity",
-        total: MOCK_ROWS.length,
-        update_mode: "streaming",
-        rows: MOCK_ROWS,
-      }),
-    });
-  });
-}
 
 /** Row test ids in DOM order — the rendered set *and* the rendered sort. */
 async function renderedRowIds(page: Page): Promise<string[]> {
@@ -141,7 +118,7 @@ test.describe("Saved screen state — market.filters", () => {
     collectConsoleErrors(page);
     await setupApiMocks(page);
     await loginAsTestUser(page);
-    await mockMarketSnapshot(page);
+    await setupMarketSnapshotMocks(page);
   });
 
   test.afterEach(() => {
@@ -177,7 +154,7 @@ test.describe("Saved screen state — market.filters", () => {
     await expect(page.locator(GRID_HEADERS).filter({ hasText: "SECTOR" })).toHaveCount(0);
     await expect.poll(() => renderedRowIds(page)).toEqual(IT_ROW_IDS);
     await expect(page.locator('[data-testid="market-result-count"]')).toContainText(
-      `${IT_ROW_IDS.length} / ${MOCK_ROWS.length}`,
+      `${IT_ROW_IDS.length} / ${mockMarketSnapshotResponse.rows.length}`,
     );
   });
 
@@ -224,7 +201,7 @@ test.describe("Saved screen state — market.filters", () => {
     await expect(page.locator(GRID_HEADERS).filter({ hasText: "SECTOR" })).toHaveCount(1);
     await expect.poll(() => renderedRowIds(page)).toEqual(ALL_ROW_IDS);
     await expect(page.locator('[data-testid="market-result-count"]')).toContainText(
-      `${MOCK_ROWS.length} / ${MOCK_ROWS.length}`,
+      `${mockMarketSnapshotResponse.rows.length} / ${mockMarketSnapshotResponse.rows.length}`,
     );
   });
 
@@ -244,7 +221,7 @@ test.describe("Saved screen state — market.filters", () => {
     // Deliberate: a failed write does not yank the live controls back.
     await expect(page.locator('[data-testid="market-filter-chip-capTier:large"]')).toBeVisible();
     await expect(page.locator('[data-testid="market-result-count"]')).toContainText(
-      `3 / ${MOCK_ROWS.length}`,
+      `3 / ${mockMarketSnapshotResponse.rows.length}`,
     );
     await expect(page.locator('[data-testid="market-row-RELIANCE"]')).toBeVisible();
     const visiblyApplied = await renderedRowIds(page);

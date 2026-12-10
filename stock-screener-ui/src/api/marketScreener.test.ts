@@ -127,6 +127,27 @@ describe("buildMarketSnapshotUrl", () => {
     expect(buildMarketSnapshotUrl()).not.toContain("format=");
     expect(buildMarketSnapshotUrl({ format: "columns" })).toContain("format=columns");
   });
+
+  test("filter params are sent verbatim; empty values are dropped", () => {
+    const url = buildMarketSnapshotUrl({
+      filters: { price_min: "100", pe_pct_max: "0.35", above_sma200: "true", sectors: "IT,Pharma" },
+    });
+    expect(url).toContain("price_min=100");
+    expect(url).toContain("pe_pct_max=0.35");
+    expect(url).toContain("above_sma200=true");
+    expect(url).toContain("sectors=IT%2CPharma");
+    expect(buildMarketSnapshotUrl({ filters: { q: "", gap_min: "" } })).not.toContain("gap_min=");
+    expect(buildMarketSnapshotUrl()).not.toContain("price_min=");
+  });
+
+  test("q is trimmed; blank q is omitted and explicit q wins over filters.q", () => {
+    expect(buildMarketSnapshotUrl({ q: "  reliance " })).toContain("q=reliance");
+    expect(buildMarketSnapshotUrl({ q: "   " })).not.toContain("q=");
+    expect(buildMarketSnapshotUrl({ filters: { q: "from-filters" }, q: "explicit" })).toContain(
+      "q=explicit",
+    );
+    expect(buildMarketSnapshotUrl({ filters: { q: "from-filters" } })).toContain("q=from-filters");
+  });
 });
 
 describe("mapMarketSnapshot", () => {
@@ -302,6 +323,10 @@ describe("mapMarketSnapshot", () => {
       "sma20",
       "sma200",
       "sma50",
+      "aboveSma20",
+      "aboveSma50",
+      "aboveSma200",
+      "smaCount",
       "symbol",
     ].sort());
   });
@@ -344,6 +369,26 @@ describe("mapMarketSnapshot", () => {
     expect(row.etf).toBe(true);
   });
 
+  test("backend sector percentiles map to pct/pctAvail; legacy rows omit both", () => {
+    const row = mapMarketRow({
+      symbol: "ABC",
+      pct_pe: 0.25,
+      pct_roe: null,
+      pct_fcf_yield: "0.8" as never,
+      pct_off_52w_high: 0.5,
+      pct_avail_pe: true,
+      pct_avail_ps: false,
+      pct_avail_roe: "yes" as never,
+    });
+    expect(row.pct).toEqual({ pe: 0.25, fcfYield: 0.8, off52wHigh: 0.5 });
+    // Explicit false survives (gate-skipped signal); non-booleans are dropped.
+    expect(row.pctAvail).toEqual({ pe: true, ps: false });
+
+    const legacy = mapMarketRow({ symbol: "OLD" });
+    expect(legacy.pct).toBeUndefined();
+    expect(legacy.pctAvail).toBeUndefined();
+  });
+
   test("snapshot without rows yields an empty list and sane defaults", () => {
     const snapshot = mapMarketSnapshot({});
     expect(snapshot.rows).toEqual([]);
@@ -356,6 +401,67 @@ describe("mapMarketSnapshot", () => {
   test("total falls back to the row count when absent", () => {
     const snapshot = mapMarketSnapshot({ rows: [{ symbol: "A" }, { symbol: "B" }] });
     expect(snapshot.total).toBe(2);
+  });
+
+  test("backend above_sma*/sma_count map onto the row; absent stays null", () => {
+    const row = mapMarketRow({
+      symbol: "ABC",
+      above_sma20: true,
+      above_sma50: false,
+      above_sma200: 1 as never,
+      sma_count: 2,
+    });
+    expect(row.aboveSma20).toBe(true);
+    expect(row.aboveSma50).toBe(false);
+    expect(row.aboveSma200).toBe(true);
+    expect(row.smaCount).toBe(2);
+
+    const legacy = mapMarketRow({ symbol: "OLD" });
+    expect(legacy.aboveSma20).toBeNull();
+    expect(legacy.aboveSma50).toBeNull();
+    expect(legacy.aboveSma200).toBeNull();
+    expect(legacy.smaCount).toBeNull();
+
+    // Snake_case wins when present; camelCase is the fallback spelling.
+    expect(mapMarketRow({ aboveSma50: "false" as never }).aboveSma50).toBe(false);
+    expect(
+      mapMarketRow({ above_sma50: true, aboveSma50: false }).aboveSma50,
+    ).toBe(true);
+  });
+
+  test("envelope facets and aggregates map through; legacy payloads default empty", () => {
+    const snapshot = mapMarketSnapshot({
+      total: 1,
+      total_before_filter: 3593,
+      sectors: ["Energy", "IT"],
+      cap_tier_counts: { large: 100, mid: "25" as never, micro: 0 },
+      aggregates: { advancers: 1800, decliners: 1200 },
+      rows: [{ symbol: "A" }],
+    });
+    expect(snapshot.totalBeforeFilter).toBe(3593);
+    expect(snapshot.sectors).toEqual(["Energy", "IT"]);
+    expect(snapshot.capTierCounts).toEqual({ large: 100, mid: 25, micro: 0 });
+    expect(snapshot.aggregates).toEqual({ advancers: 1800, decliners: 1200 });
+
+    const legacy = mapMarketSnapshot({ rows: [] });
+    expect(legacy.totalBeforeFilter).toBeNull();
+    expect(legacy.sectors).toEqual([]);
+    expect(legacy.capTierCounts).toEqual({});
+    expect(legacy.aggregates).toBeNull();
+  });
+
+  test("garbage facets are dropped, never coerced into the snapshot", () => {
+    const snapshot = mapMarketSnapshot({
+      total_before_filter: "lots" as never,
+      sectors: ["IT", 42, "  ", null] as never,
+      cap_tier_counts: { large: "lots" as never, mid: 3 },
+      aggregates: "nope" as never,
+      rows: [],
+    });
+    expect(snapshot.totalBeforeFilter).toBeNull();
+    expect(snapshot.sectors).toEqual(["IT"]);
+    expect(snapshot.capTierCounts).toEqual({ mid: 3 });
+    expect(snapshot.aggregates).toBeNull();
   });
 });
 
@@ -442,6 +548,10 @@ describe("decodeColumnarSnapshot", () => {
       sma20: null,
       sma50: null,
       sma200: null,
+      aboveSma20: null,
+      aboveSma50: null,
+      aboveSma200: null,
+      smaCount: null,
       perfW: null,
       perf1m: null,
       high52w: null,

@@ -1,0 +1,167 @@
+<section style="background:#0B1220;color:#E2E8F0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding:32px 20px;line-height:1.7;font-size:16px;">
+<div style="max-width:860px;margin:0 auto;">
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:28px;margin-bottom:20px;">
+<div style="color:#94A3B8;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px;">Chapter 1 &bull; Options Foundations</div>
+<h1 style="margin:0 0 10px 0;font-size:32px;line-height:1.25;">What an option actually is</h1>
+<p style="color:#94A3B8;margin:0;font-size:17px;">An option is a ticket. You pay a small fee today. The ticket gives you the <strong style="color:#E2E8F0;">right</strong> to buy or sell something later at a fixed price. You are never forced to use it. If the deal is bad, you throw the ticket away. The most you lose is the fee you paid.</p>
+<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:18px;">
+<div style="flex:1;min-width:160px;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;text-align:center;"><div style="font-size:28px;font-weight:800;" data-count="2">2</div><div style="color:#94A3B8;font-size:13px;">types only: Call and Put</div></div>
+<div style="flex:1;min-width:160px;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;text-align:center;"><div style="font-size:28px;font-weight:800;" data-count="75">75</div><div style="color:#94A3B8;font-size:13px;">Nifty lot size (quantity)</div></div>
+<div style="flex:1;min-width:160px;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;text-align:center;"><div style="font-size:28px;font-weight:800;color:#DC2626;" data-count="6750">₹6,750</div><div style="color:#94A3B8;font-size:13px;">max loss in our example</div></div>
+</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">1. The one-sentence idea</h2>
+<p style="margin:0 0 10px 0;">You pay <strong>premium</strong>. You get a <strong>choice</strong>. That is the whole product.</p>
+<ul style="margin:0;padding-left:20px;color:#E2E8F0;">
+<li><strong>Call (CE)</strong> = the right to <strong>BUY</strong> at a fixed price. You want the market to go <strong style="color:#16A34A;">UP</strong>.</li>
+<li><strong>Put (PE)</strong> = the right to <strong>SELL</strong> at a fixed price. You want the market to go <strong style="color:#DC2626;">DOWN</strong>.</li>
+</ul>
+<p style="background:#0B1220;border-left:4px solid #16A34A;border-radius:0 8px 8px 0;padding:12px 14px;color:#94A3B8;margin:14px 0 0 0;">Think of a movie ticket booked for ₹90. If you go, good. If you skip the movie, you lose only ₹90. You never owe extra money. Options work exactly like that.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">2. Call example with real rupee math</h2>
+<p style="margin:0 0 12px 0;"><strong>Setup:</strong> Nifty is at <strong>22,800</strong>. You buy the <strong>22850CE</strong> at <strong>₹90</strong> premium. One lot = <strong>75 quantity</strong>. So you pay <strong>90 &times; 75 = ₹6,750</strong>.</p>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;margin-bottom:12px;">
+<div style="font-weight:700;margin-bottom:6px;">Case A: Nifty jumps to 23,000 on expiry day</div>
+<p style="margin:0;color:#94A3B8;">Your ticket lets you buy at 22,850 even though the market is at 23,000. Profit per share = 23,000 − 22,850 = <strong style="color:#E2E8F0;">150</strong>. You paid 90 premium. Net per share = 150 − 90 = <strong style="color:#16A34A;">+60</strong>.</p>
+<p style="margin:8px 0 0 0;">Total = 60 &times; 75 = <strong style="color:#16A34A;">+₹4,500 profit</strong>.</p>
+</div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;">
+<div style="font-weight:700;margin-bottom:6px;">Case B: Nifty falls to 22,700 on expiry day</div>
+<p style="margin:0;color:#94A3B8;">Your ticket lets you buy at 22,850. But the market sells cheaper at 22,700. Why use the ticket? You throw it away. Loss per share = premium paid = <strong style="color:#E2E8F0;">90</strong>.</p>
+<p style="margin:8px 0 0 0;">Total = 90 &times; 75 = <strong style="color:#DC2626;">−₹6,750 loss</strong>. That is the maximum. It cannot grow bigger.</p>
+</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">3. Put example with real rupee math</h2>
+<p style="margin:0 0 12px 0;"><strong>Setup:</strong> Nifty is at <strong>22,800</strong>. You buy the <strong>22850PE</strong> at <strong>₹90</strong> premium. You pay again <strong>90 &times; 75 = ₹6,750</strong>.</p>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;margin-bottom:12px;">
+<div style="font-weight:700;margin-bottom:6px;">Case A: Nifty crashes to 22,600</div>
+<p style="margin:0;color:#94A3B8;">Your ticket lets you sell at 22,850 even though the market is at 22,600. Profit per share = 22,850 − 22,600 = <strong style="color:#E2E8F0;">250</strong>. Minus 90 premium = <strong style="color:#16A34A;">+160</strong> net per share.</p>
+<p style="margin:8px 0 0 0;">Total = 160 &times; 75 = <strong style="color:#16A34A;">+₹12,000 profit</strong>.</p>
+</div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;">
+<div style="font-weight:700;margin-bottom:6px;">Case B: Nifty rises to 23,000</div>
+<p style="margin:0;color:#94A3B8;">Your ticket lets you sell at 22,850. But the market buys at 23,000. Your ticket is useless. You throw it away.</p>
+<p style="margin:8px 0 0 0;">Total = 90 &times; 75 = <strong style="color:#DC2626;">−₹6,750 loss</strong>. Same cap. Buyers never lose more than premium.</p>
+</div>
+<p style="color:#94A3B8;margin:12px 0 0 0;">Memory trick: <strong style="color:#E2E8F0;">Call = up. Put = down.</strong> Say it five times. Call-up. Put-down.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">4. Four words: strike, expiry, premium, lot</h2>
+<div style="display:grid;gap:10px;">
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Strike price.</strong> <span style="color:#94A3B8;">The fixed price written on your ticket. Example: 22,850. All profit math starts from here.</span></div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Expiry date.</strong> <span style="color:#94A3B8;">The last day the ticket is valid. Nifty options expire every Thursday. After expiry, the ticket value becomes zero or its final profit. No extra days.</span></div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Premium.</strong> <span style="color:#94A3B8;">The price of the ticket, quoted per share. Example: ₹90. This is both your cost and your maximum loss.</span></div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Lot size.</strong> <span style="color:#94A3B8;">How many shares one ticket covers. Nifty lot = </span><strong data-count="75">75</strong><span style="color:#94A3B8;">. You never buy 1 share. You buy 1 lot = 75 shares.</span><div style="margin-top:8px;background:#111C33;border:1px dashed #1E3A5F;border-radius:8px;padding:10px 12px;">₹90 premium &times; <span data-count="75">75</span> lot = <strong style="color:#DC2626;" data-count="6750">₹6,750</strong> <span style="color:#94A3B8;">per lot. ₹45 premium &times; 75 = ₹3,375. Always multiply before you trade.</span></div></div>
+</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">5. ITM vs ATM vs OTM (in the money, at the money, out of the money)</h2>
+<p style="margin:0 0 12px 0;color:#94A3B8;">These words only compare <strong style="color:#E2E8F0;">strike vs current Nifty level (spot)</strong>. Spot = 22,800 in our story.</p>
+<ul style="margin:0 0 14px 0;padding-left:20px;">
+<li><strong>Call (CE):</strong> strike <em>below</em> spot = ITM. Strike <em>equal</em> = ATM. Strike <em>above</em> = OTM.</li>
+<li><strong>Put (PE):</strong> opposite. Strike <em>above</em> spot = ITM. Strike <em>equal</em> = ATM. Strike <em>below</em> = OTM.</li>
+</ul>
+<svg viewBox="0 0 640 210" width="100%" role="img" aria-label="ITM ATM OTM number line for calls and puts" style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;">
+<line x1="40" y1="60" x2="600" y2="60" stroke="#1E3A5F" stroke-width="3" />
+<line x1="40" y1="150" x2="600" y2="150" stroke="#1E3A5F" stroke-width="3" />
+<text x="16" y="64" fill="#E2E8F0" font-size="13" font-weight="700">CE</text>
+<text x="16" y="154" fill="#E2E8F0" font-size="13" font-weight="700">PE</text>
+<circle cx="170" cy="60" r="7" fill="#16A34A" /><text x="138" y="42" fill="#16A34A" font-size="12" font-weight="700">22700 ITM</text><text x="150" y="82" fill="#94A3B8" font-size="11">strike below spot</text>
+<circle cx="320" cy="60" r="7" fill="#E2E8F0" /><text x="296" y="42" fill="#E2E8F0" font-size="12" font-weight="700">22800 ATM</text><text x="292" y="82" fill="#94A3B8" font-size="11">strike = spot</text>
+<circle cx="470" cy="60" r="7" fill="#DC2626" /><text x="438" y="42" fill="#DC2626" font-size="12" font-weight="700">22900 OTM</text><text x="434" y="82" fill="#94A3B8" font-size="11">strike above spot</text>
+<circle cx="170" cy="150" r="7" fill="#DC2626" /><text x="138" y="132" fill="#DC2626" font-size="12" font-weight="700">22700 OTM</text><text x="150" y="172" fill="#94A3B8" font-size="11">strike below spot</text>
+<circle cx="320" cy="150" r="7" fill="#E2E8F0" /><text x="296" y="132" fill="#E2E8F0" font-size="12" font-weight="700">22800 ATM</text><text x="292" y="172" fill="#94A3B8" font-size="11">strike = spot</text>
+<circle cx="470" cy="150" r="7" fill="#16A34A" /><text x="438" y="132" fill="#16A34A" font-size="12" font-weight="700">22900 ITM</text><text x="434" y="172" fill="#94A3B8" font-size="11">strike above spot</text>
+<line x1="320" y1="90" x2="320" y2="122" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4 3" />
+<text x="328" y="110" fill="#E2E8F0" font-size="11">spot 22800</text>
+</svg>
+<p style="color:#94A3B8;margin:12px 0 0 0;">Rule of thumb: <strong style="color:#E2E8F0;">ITM tickets cost more</strong> (they already have value). <strong style="color:#E2E8F0;">OTM tickets are cheap</strong> (they are lottery tickets). ATM sits in the middle.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">6. Intrinsic value vs time value</h2>
+<p style="margin:0 0 10px 0;">Premium = <strong>intrinsic value</strong> + <strong>time value</strong>. Two parts. One is real today. One is hope for tomorrow.</p>
+<ul style="margin:0 0 12px 0;padding-left:20px;color:#94A3B8;">
+<li><strong style="color:#E2E8F0;">Intrinsic</strong> = profit if you used the ticket right now. For a call: spot − strike (or zero if negative). For a put: strike − spot (or zero if negative).</li>
+<li><strong style="color:#E2E8F0;">Time value</strong> = the rest of the premium. It is the price of hope. It dies to <strong>0</strong> at expiry.</li>
+</ul>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:14px;">
+<div style="font-weight:700;margin-bottom:6px;">Worked example: 22800CE, spot 22,900, premium ₹150</div>
+<p style="margin:0;color:#94A3B8;">Intrinsic = 22,900 − 22,800 = <strong style="color:#16A34A;" data-count="100">100</strong>. Premium = 150. Time value = 150 − 100 = <strong style="color:#E2E8F0;" data-count="50">50</strong>.</p>
+<p style="margin:10px 0 0 0;color:#94A3B8;">Now hold till expiry. Spot stays at 22,900. Final ticket value = intrinsic only = 100. The 50 of time value melts to <strong data-count="0">0</strong>. If you paid 150 and got back 100, you lost <strong style="color:#DC2626;">50 per share &times; 75 = ₹3,750</strong> even though you were right about direction. This melting is called <strong>time decay</strong>.</p>
+</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">7. Breakeven: the line between win and loss</h2>
+<p style="margin:0 0 10px 0;">Breakeven = the spot price where profit is exactly zero. One step past it, you win.</p>
+<div style="display:grid;gap:10px;margin-bottom:12px;">
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Call breakeven = strike + premium.</strong> <span style="color:#94A3B8;">Example: 22850CE at ₹90 → 22,850 + 90 = </span><strong data-count="22940">22,940</strong><span style="color:#94A3B8;">. Nifty must cross 22,940 for profit.</span></div>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><strong>Put breakeven = strike − premium.</strong> <span style="color:#94A3B8;">Example: 22850PE at ₹90 → 22,850 − 90 = </span><strong data-count="22760">22,760</strong><span style="color:#94A3B8;">. Nifty must fall below 22,760 for profit.</span></div>
+</div>
+<p style="color:#94A3B8;margin:0;">Between strike and breakeven you get <em>some money back</em> but still a loss. Example: call with breakeven 22,940, Nifty expires at 22,900. Ticket pays 50 intrinsic. You paid 90. Loss = 40 per share &times; 75 = <strong style="color:#DC2626;">₹3,000</strong>. Small comfort. Still red.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">8. Payoff at expiry: the hockey sticks</h2>
+<p style="margin:0 0 12px 0;color:#94A3B8;">Flat while you lose premium. Sloping up once you cross breakeven. Loss is capped. Profit is open.</p>
+<svg viewBox="0 0 640 260" width="100%" role="img" aria-label="Long call payoff diagram" style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;margin-bottom:12px;">
+<text x="20" y="24" fill="#E2E8F0" font-size="14" font-weight="700">Long Call: buy 22850CE at ₹90</text>
+<line x1="60" y1="20" x2="60" y2="220" stroke="#1E3A5F" stroke-width="2" />
+<line x1="40" y1="200" x2="610" y2="200" stroke="#1E3A5F" stroke-width="2" />
+<text x="8" y="120" fill="#94A3B8" font-size="11">profit</text><text x="8" y="216" fill="#94A3B8" font-size="11">loss</text>
+<text x="520" y="236" fill="#94A3B8" font-size="11">Nifty at expiry →</text>
+<polyline points="60,160 330,160 600,40" fill="none" stroke="#16A34A" stroke-width="3" />
+<circle cx="330" cy="160" r="6" fill="#E2E8F0" /><text x="300" y="148" fill="#E2E8F0" font-size="11" font-weight="700">strike 22850</text>
+<circle cx="392" cy="132" r="6" fill="#E2E8F0" /><text x="400" y="124" fill="#E2E8F0" font-size="11" font-weight="700">breakeven 22940</text>
+<line x1="392" y1="132" x2="392" y2="200" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 3" />
+<text x="70" y="150" fill="#DC2626" font-size="11">max loss −₹6,750 flat</text>
+<text x="470" y="60" fill="#16A34A" font-size="11">profit grows →</text>
+</svg>
+<svg viewBox="0 0 640 260" width="100%" role="img" aria-label="Long put payoff diagram" style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;">
+<text x="20" y="24" fill="#E2E8F0" font-size="14" font-weight="700">Long Put: buy 22850PE at ₹90</text>
+<line x1="60" y1="20" x2="60" y2="220" stroke="#1E3A5F" stroke-width="2" />
+<line x1="40" y1="120" x2="610" y2="120" stroke="#1E3A5F" stroke-width="2" />
+<text x="8" y="60" fill="#94A3B8" font-size="11">profit</text><text x="8" y="180" fill="#94A3B8" font-size="11">loss</text>
+<text x="520" y="236" fill="#94A3B8" font-size="11">Nifty at expiry →</text>
+<polyline points="60,40 268,120 600,120" fill="none" stroke="#16A34A" stroke-width="3" />
+<circle cx="330" cy="120" r="6" fill="#E2E8F0" /><text x="300" y="108" fill="#E2E8F0" font-size="11" font-weight="700">strike 22850</text>
+<circle cx="262" cy="120" r="6" fill="#E2E8F0" /><text x="170" y="108" fill="#E2E8F0" font-size="11" font-weight="700">breakeven 22760</text>
+<line x1="262" y1="120" x2="262" y2="200" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 3" />
+<text x="420" y="110" fill="#DC2626" font-size="11">max loss −₹6,750 flat</text>
+<text x="70" y="60" fill="#16A34A" font-size="11">← profit grows</text>
+</svg>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:20px;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">9. Why buyers can never lose more than premium</h2>
+<p style="margin:0 0 10px 0;">You bought a <strong>right</strong>, not a duty. Rights can be ignored. Duties cannot.</p>
+<ul style="margin:0;padding-left:20px;color:#94A3B8;">
+<li>Worst day ever? Ticket expires worthless. You lose the <strong style="color:#E2E8F0;">₹6,750</strong> you paid. Nobody bills you extra.</li>
+<li>Compare with buying Nifty futures: losses keep growing as the market falls. No cap. That is why beginners start with <strong style="color:#E2E8F0;">buying options</strong>, never selling them.</li>
+<li>Sellers collect your premium. But their loss is <strong>uncapped</strong>. That chapter comes much later. Do not sell options yet.</li>
+</ul>
+<div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-top:12px;">Max profit for a call buyer = <strong style="color:#16A34A;">unlimited</strong> (market can rise forever). Max loss = <strong style="color:#DC2626;" data-count="6750">₹6,750</strong> (premium &times; lot). Same deal mirrored for put buyers.</div>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:0;">
+<h2 style="margin:0 0 8px 0;font-size:22px;">10. Self-quiz: 5 questions</h2>
+<p style="color:#94A3B8;margin:0 0 14px 0;">Try first. Then open the answer.</p>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;">Q1. Nifty at 22,800. You buy 22850CE at ₹90. Nifty expires at 23,000. Profit or loss per lot?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">Profit. 23,000 − 22,850 = 150 intrinsic. Minus 90 premium = +60 per share. 60 &times; 75 = <strong style="color:#16A34A;">+₹4,500</strong>.</p></details>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;">Q2. Same ticket (22850CE at ₹90). Nifty expires at 22,700. What do you lose?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">Full premium. Ticket is worthless (22,700 &lt; 22,850). Loss = 90 &times; 75 = <strong style="color:#DC2626;">−₹6,750</strong>. That is the max.</p></details>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;">Q3. Spot 22,800. Is the 22900CE ITM, ATM, or OTM? What about the 22900PE?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">22900CE: strike above spot → <strong>OTM</strong>. 22900PE: strike above spot → <strong>ITM</strong>. Same strike, opposite answer for calls vs puts.</p></details>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;">Q4. 22800CE, spot 22,900, premium ₹150. What is intrinsic value? What is time value?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">Intrinsic = 22,900 − 22,800 = <strong>100</strong>. Time value = 150 − 100 = <strong>50</strong>. At expiry, time value becomes 0.</p></details>
+<details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px 14px;"><summary style="cursor:pointer;font-weight:700;">Q5. You buy 22800PE at ₹120. What is your breakeven? What is your max loss per lot?</summary><p style="color:#94A3B8;margin:8px 0 0 0;">Put breakeven = strike − premium = 22,800 − 120 = <strong>22,680</strong>. Max loss = 120 &times; 75 = <strong>₹9,000</strong>.</p></details>
+</div>
+
+</div>
+</section>

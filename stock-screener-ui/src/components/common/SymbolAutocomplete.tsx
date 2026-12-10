@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, splitProps, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, splitProps, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { TextInput, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
@@ -11,6 +11,7 @@ const MENU_GAP = 4;
 const MENU_PAD = 8;
 const MENU_MAX_HEIGHT = 240;
 const MENU_MIN_HEIGHT = 80;
+const COMPACT_PLACEHOLDER = "Index or F&O stock";
 
 const labelOf = (option: Option | null): string =>
   option == null ? "" : typeof option === "string" ? option : option.symbol;
@@ -90,6 +91,8 @@ interface SymbolAutocompleteProps {
   extraOptions?: string[];
   /** Drop the floating label, keep the field short (used inside dense headers). */
   compact?: boolean;
+  /** Field height step passed to the inner TextInput; defaults to the legacy xs. */
+  size?: "xs" | "sm";
   /** Restrict API results to F&O-enabled symbols. */
   fnoOnly?: boolean;
   /**
@@ -101,11 +104,12 @@ interface SymbolAutocompleteProps {
 }
 
 export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
-  const [local] = splitProps(props, ["label", "width", "testid", "extraOptions", "compact", "fnoOnly", "withinPortal"]);
+  const [local] = splitProps(props, ["label", "width", "testid", "extraOptions", "compact", "size", "fnoOnly", "withinPortal"]);
   const label = () => local.label ?? "Symbol";
   const width = () => local.width ?? 220;
   const extraOptions = () => local.extraOptions ?? [];
   const compact = () => local.compact ?? false;
+  const size = () => local.size ?? "xs";
   const fnoOnly = () => local.fnoOnly ?? false;
   const portalMenu = () => local.withinPortal !== false;
 
@@ -113,6 +117,9 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
   const [input, setInput] = createSignal(props.value ?? "");
   const [open, setOpen] = createSignal(false);
   const [highlightedIndex, setHighlightedIndex] = createSignal(-1);
+  // Mirrors Select's `${inputId}-listbox` naming; TextInput owns the input id,
+  // so the listbox gets its own stable one.
+  const listboxId = `symbol-autocomplete-listbox-${createUniqueId()}`;
   let timer: number | undefined;
   let rootEl: HTMLDivElement | undefined;
   let listEl: HTMLDivElement | undefined;
@@ -133,6 +140,9 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
     // field blurs; those are not user edits and must not wipe the typed text.
     if (reason === "reset" || reason === "blur") return;
     setInput(v);
+    // A new query reshapes the list; a highlight from the old one would point
+    // past its end (or at the wrong row) once results land.
+    setHighlightedIndex(-1);
     setOpen(true);
     window.clearTimeout(timer);
     const q = v.trim();
@@ -184,21 +194,85 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
 
   const handleSelect = (option: Option) => {
     setInput(labelOf(option));
+    setHighlightedIndex(-1);
     setOpen(false);
     props.onChange(labelOf(option));
   };
 
+  /** The list is only rendered while open with choices, so that is "expanded". */
+  const expanded = () => open() && options().length > 0;
+
+  const activeDescendant = () =>
+    expanded() && highlightedIndex() >= 0 && highlightedIndex() < options().length
+      ? `${listboxId}-option-${highlightedIndex()}`
+      : undefined;
+
+  // TextInput types only `aria-label`; the rest travel as forwarded native
+  // attributes (see textControls.test.tsx). Getters keep them reactive.
+  const comboboxProps: Record<string, unknown> = {
+    get role() {
+      return "combobox";
+    },
+    get "aria-expanded"() {
+      return expanded();
+    },
+    get "aria-haspopup"() {
+      return "listbox";
+    },
+    get "aria-controls"() {
+      return listboxId;
+    },
+    get "aria-autocomplete"() {
+      return "list";
+    },
+    get "aria-activedescendant"() {
+      return activeDescendant();
+    },
+  };
+
+  // Keyboard behaviour mirrors Select (`src/ui/inputs/Select.tsx`): arrows
+  // clamp (no wrap), Home/End jump, a closed field reopens on arrow keys, and
+  // Enter on an open list picks the active row (first when none is active).
+  // With no list showing, Enter keeps its legacy typed-text commit.
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      if (open() && options()[highlightedIndex()] !== undefined) {
-        handleSelect(options()[highlightedIndex()]);
-      } else {
+    if (e.key === "Escape") {
+      setOpen(false);
+      return;
+    }
+    if (!expanded()) {
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && options().length > 0) setOpen(true);
+      if (e.key === "Enter") {
+        e.preventDefault();
         props.onChange(input());
         setOpen(false);
       }
-    } else if (e.key === "Escape") {
-      setOpen(false);
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlightedIndex((p) => Math.min(p + 1, Math.max(options().length - 1, 0)));
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlightedIndex((p) => Math.max(p - 1, 0));
+      return;
+    }
+    if (e.key === "Home") {
+      e.preventDefault();
+      setHighlightedIndex(0);
+      return;
+    }
+    if (e.key === "End") {
+      e.preventDefault();
+      setHighlightedIndex(Math.max(options().length - 1, 0));
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const opts = options();
+      const active = highlightedIndex();
+      handleSelect(opts[active >= 0 && active < opts.length ? active : 0]);
     }
   };
 
@@ -316,14 +390,18 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
       data-testid={local.testid ? `${local.testid}-wrap` : undefined}
     >
       <TextInput
-        size="xs"
+        size={size()}
         value={input()}
         onChange={(v) => handleInput(v)}
         onKeyDown={handleKeyDown}
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         label={compact() ? undefined : label()}
-        placeholder={compact() ? "Index or F&O stock" : undefined}
+        // Compact hides the <label>, so the placeholder text becomes the name
+        // (label-in-name); a visible label already names the field.
+        aria-label={compact() ? `${label()} — ${COMPACT_PLACEHOLDER}` : undefined}
+        placeholder={compact() ? COMPACT_PLACEHOLDER : undefined}
+        {...comboboxProps}
         data-testid={local.testid}
         style={{ width: "100%" }}
       />
@@ -339,6 +417,7 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
     return (
       <div
         ref={(el) => (listEl = el)}
+        id={listboxId}
         role="listbox"
         data-testid={local.testid ? `${local.testid}-list` : "symbol-autocomplete-list"}
         data-part="symbol-autocomplete-list"
@@ -346,6 +425,7 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
       >
         <For each={options()}>{(option, index) => (
           <div
+            id={`${listboxId}-option-${index()}`}
             data-testid={`${local.testid ?? "symbol-autocomplete"}-option-${labelOf(option).toUpperCase().replace(/[^A-Z0-9]+/g, "-")}`}
             role="option"
             aria-selected={highlightedIndex() === index()}

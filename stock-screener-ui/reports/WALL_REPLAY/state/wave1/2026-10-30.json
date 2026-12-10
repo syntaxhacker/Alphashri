@@ -1,0 +1,140 @@
+{
+  "date": "2026-10-30",
+  "realized": 349.33,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 23000.0,
+      "direction": "SHORT",
+      "entry_time": "2026-10-30T09:51:31.055296+05:30",
+      "exit_time": "2026-10-30T09:56:30.889160+05:30",
+      "entry_premium": 126.35,
+      "exit_premium": 123.85,
+      "qty": 65,
+      "gross": 162.5,
+      "costs": 90.29,
+      "net": 72.21,
+      "reason": "STOP",
+      "entry_reason": "Call-wall hold/fade: 23,000 wall 16.4M and rising (+234k), spot 22,999.8 touched and stalled after an 18-min grind, RSI 54 not extended, GEX +11.1 (dealers long gamma = pin), max pain 22,950. Short CE, stop on a clean break through the wall, target toward max pain"
+    },
+    {
+      "opt": "CE",
+      "strike": 23000.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-30T11:26:31.188008+05:30",
+      "exit_time": "2026-10-30T11:31:31.499801+05:30",
+      "entry_premium": 133.8,
+      "exit_premium": 138.0,
+      "qty": 65,
+      "gross": 273.0,
+      "costs": 92.05,
+      "net": 180.95,
+      "reason": "STOP",
+      "entry_reason": "Confirmed wall BREAK (rule 3): spot 23,022.8 closed through the 23,000 call wall with that wall's OI falling hard 19.3M->16.6M (-1.52M in 5m) = writers covering; RSI 62.8 is not the veto. Hit the pre-committed trigger (>23,020 and >500k OI drop). Stop back inside the wall"
+    },
+    {
+      "opt": "CE",
+      "strike": 23100.0,
+      "direction": "SHORT",
+      "entry_time": "2026-10-30T12:20:31.301549+05:30",
+      "exit_time": "2026-10-30T12:34:32.479413+05:30",
+      "entry_premium": 118.6,
+      "exit_premium": 115.75,
+      "qty": 65,
+      "gross": 185.25,
+      "costs": 89.08,
+      "net": 96.17,
+      "reason": "STOP",
+      "entry_reason": "Call-wall hold/fade (rule 2): a NEW 23,100 wall formed (10.7M) and is rising +744k while spot 23,094 stalled at the session high 23,101.4; RSI rolled 83.4->43.9 so the squeeze fuel is gone. Max pain 23,000 is a 94-pt downside magnet. Tight stop 134 = back above the wall"
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-30T14:27:30.840494+05:30",
+  "last_index": 306,
+  "notes": [
+    {
+      "at": "2026-10-30T09:30:31.852759+05:30",
+      "text": "NO TRADE: spot 22,960 is 40 pts under the 23,000 call wall \u2014 not at a wall, and the wall OI is rising (+1.74M) not breaking"
+    },
+    {
+      "at": "2026-10-30T09:32:31.168117+05:30",
+      "text": "NO TRADE: spot 22,976 is 24 pts from the 23,000 call wall \u2014 approaching but not at a wall; wall OI still building (+1.85M), so this is a fade candidate only on a touch/reject"
+    },
+    {
+      "at": "2026-10-30T10:11:31.302659+05:30",
+      "text": "NO TRADE: spot 22,935 is 35 pts above the rising 22,900 put wall \u2014 not at a wall; RSI 31 with GEX -15 (short-gamma) means a dip to 22,900 could accelerate, so no pre-emptive long"
+    },
+    {
+      "at": "2026-10-30T11:08:31.125920+05:30",
+      "text": "NO TRADE: neither rule fires. Break (long CE) needs the wall's OI falling \u2014 23,000 is at its day high 19.3M (5m only -197k = noise), writers are adding not covering. Fade (short CE) needs a 1-min close BELOW the wall \u2014 spot is 1.8 pts above at RSI 71.8. Pre-commit: I flip long only on a close >23,020 with 23,000 OI down >500k"
+    },
+    {
+      "at": "2026-10-30T11:51:31.344069+05:30",
+      "text": "NO TRADE (flat, +253 booked): spot 23,080 is 80 pts above the 23,000 wall and still 180 below any next strike \u2014 mid-range, not at a wall. Covering is still live (23,000 OI 12.9M, -834k 5m) but RSI 78 and I already banked this leg; no chase mid-range (rule 1 + rule 4's mid-range carve-out)"
+    },
+    {
+      "at": "2026-10-30T11:59:31.289682+05:30",
+      "text": "NO TRADE: price 23,100 is ABOVE the highest-OI call strike (23,000 has melted 19.3M->11.1M) so there is no wall ahead to trade against \u2014 open air, RSI 83.4, lunch. Rule 1 says a wall is the precondition; following covering with no wall left is the chase rule 4 does NOT license"
+    },
+    {
+      "at": "2026-10-30T12:41:31.541980+05:30",
+      "text": "NO TRADE: 3/3 trade budget used. For the record the fade thesis is still working (23,100 CE 114.70 vs my 115.75 exit) \u2014 the +2% trail, not the read, closed me out"
+    },
+    {
+      "at": "2026-10-30T12:43:31.478689+05:30",
+      "text": "NO TRADE: budget spent (3/3). Pin regime intact \u2014 23,100 call wall 11.7M still rising, 23,000 put wall 17.7M, max pain 23,000, price glued 23,093-23,097"
+    },
+    {
+      "at": "2026-10-30T12:44:31.198854+05:30",
+      "text": "NO TRADE: budget spent. 23,100 poked to 23,102.3 but that wall is BUILDING (+333k) \u2014 writers capping, so this is a poke not a rule-3 break; would have held the short"
+    },
+    {
+      "at": "2026-10-30T12:48:31.077982+05:30",
+      "text": "NO TRADE: budget spent. Whipsaw 23,104.7 then back to 23,095.8 with the 23,100 wall up to 12.3M (+601k) \u2014 confirms writer defence, not a break. 23,100 CE back to 114.30, below my 115.75 trail exit"
+    },
+    {
+      "at": "2026-10-30T12:53:31.028209+05:30",
+      "text": "NO TRADE: budget spent. 23,105 is 5 pts over the wall, OI only -56k (noise) \u2014 not the >500k covering the playbook needs for a rule-3 break; 23,100 CE 119.30 is back above my exit, so this short would have been stopped on the trail anyway"
+    },
+    {
+      "at": "2026-10-30T13:00:31.944191+05:30",
+      "text": "NO TRADE: budget spent. Pure pin \u2014 23,100 wall rebuilt to 12.7M (+423k) after the 23,115.3 probe, 23,000 put wall 18.1M, GEX +23, price snapped back to 23,103. Would fade again with budget"
+    },
+    {
+      "at": "2026-10-30T13:03:31.241555+05:30",
+      "text": "NO TRADE: budget spent. 23,108 hugging the 23,100 wall from above with OI flat (-26k) \u2014 no break fuel, no rejection signal; a 5th touch of the same level is chop"
+    },
+    {
+      "at": "2026-10-30T13:04:31.439731+05:30",
+      "text": "NO TRADE: budget spent. Failed poke back under the wall (23,097, CE 113.10) \u2014 same fade keeps re-paying and my 115.75 exit makes the point again; nothing new at a 6th touch"
+    },
+    {
+      "at": "2026-10-30T13:09:30.867685+05:30",
+      "text": "NO TRADE: budget spent, and neither rule fires anyway \u2014 the 23,100 wall is shedding OI (-1.08M, covering) but price is BELOW it (23,095.7), so no break-through signal; call covering below a wall is latent fuel, not an entry"
+    },
+    {
+      "at": "2026-10-30T13:12:31.367874+05:30",
+      "text": "NO TRADE: budget spent. Still range-bound 23,095-23,104 around a 11.5M wall; RSI 44 with EMAs flat \u2014 the pin has nothing left to give at this level"
+    },
+    {
+      "at": "2026-10-30T13:14:31.274615+05:30",
+      "text": "NO TRADE: budget spent. 23,100 wall back up to 11.8M (+434k) and CE 108.40 \u2014 the fade keeps paying after my exit; logging it as evidence the trail, not the thesis, is the constraint"
+    },
+    {
+      "at": "2026-10-30T13:17:31.241614+05:30",
+      "text": "NO TRADE: budget spent. Same 23,100 wall (+442k, now 11.9M), price 23,097, RSI 43 \u2014 a wall being defended all afternoon, nothing new"
+    },
+    {
+      "at": "2026-10-30T13:32:31.095779+05:30",
+      "text": "NO TRADE: budget spent (3/3). Notable though \u2014 the 23,000 put wall is shedding 1.91M in 5m while price slides to 23,058, GEX -20.8, RSI 32.7: support is being pulled. If I had a 4th ticket that is a watch, not yet an entry (price still 58 pts above the wall)"
+    },
+    {
+      "at": "2026-10-30T14:02:31.448599+05:30",
+      "text": "NO TRADE: budget spent (3/3). Price 23,010 is ON the 23,000 put wall but the wall is falling (-405k): that kills the rule-2 long-CE hold and leans toward a rule-3 put-wall break (long PE). Watching, not trading"
+    },
+    {
+      "at": "2026-10-30T14:03:31.696791+05:30",
+      "text": "NO TRADE: budget spent. Put-wall touch 23,000 from above, RSI 26.4, GEX -20, wall -510k \u2014 support looks genuinely weak, but max pain is exactly 23,000 so the magnet fights the break. Would want a close <22,995 with OI still bleeding before a long PE"
+    }
+  ]
+}

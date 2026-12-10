@@ -221,7 +221,7 @@ const quotedRows = () => [
   memberRow("CCC", 0.5, 200, 1.4),
 ];
 
-/** Snapshot row carrying 52W fields, for the fallback aggregation tests. */
+/** Snapshot row carrying 52W fields and a sector, for the no-fallback empty-state test. */
 function rangeRow(
   symbol: string,
   sector: string,
@@ -440,7 +440,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(aaaRow2!.textContent).toBe("+3.35%3.0×");
     const aaaAvatar = aaa.querySelector('[data-testid="symbol-avatar"]');
     expect(aaaAvatar).not.toBeNull();
-    expect(aaaAvatar!.getAttribute("title")).toBe("AAA Full Name");
+    expect(aaaAvatar!.getAttribute("title")).toBe("AAA");
     const aaaImg = aaa.querySelector("img");
     expect(aaaImg?.getAttribute("src")).toContain("/api/logos/symbol/AAA");
     const aaaSymbol = screen.getByTestId("theme-board-member-symbol-AAA");
@@ -631,9 +631,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const tile = await screen.findByTestId("theme-board-member-BBB");
     expect(tile.tagName).toBe("BUTTON");
     expect(tile.querySelector("img")?.getAttribute("src")).toContain("/api/logos/symbol/BBB");
-    expect(tile.querySelector('[data-testid="symbol-avatar"]')?.getAttribute("title")).toBe(
-      "BBB Full Name",
-    );
+    expect(tile.querySelector('[data-testid="symbol-avatar"]')?.getAttribute("title")).toBe("BBB");
     const symbolText = screen.getByTestId("theme-board-member-symbol-BBB");
     expect(symbolText.tagName).not.toBe("BUTTON");
     expect(symbolText).toHaveTextContent("BBB");
@@ -654,6 +652,28 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(onSymbolClick).toHaveBeenCalledWith("BBB");
   });
 
+  test("member logos prefer a stored logoid and fall back to the symbol endpoint; theme rows carry no avatar", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({ ...detailPayload("theme-1"), constituents: ["AAA", "BBB"] });
+    renderBoard(vi.fn(), [
+      { ...memberRow("AAA", 1, 100, 1), logoid: "aaa-co" },
+      { ...memberRow("BBB", 2, 100, 1), logoid: null },
+    ]);
+    await screen.findByTestId("theme-board");
+    // Board rows are theme aggregates with no single symbol: no fake logo.
+    expect(document.querySelector('[data-testid="symbol-avatar"]')).toBeNull();
+
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    const aaa = await screen.findByTestId("theme-board-member-AAA");
+    const aaaImg = aaa.querySelector("img");
+    expect(aaaImg?.getAttribute("src")).toContain("/api/logos/aaa-co.svg");
+    expect(aaaImg?.getAttribute("src")).not.toContain("/api/logos/symbol/");
+    expect(aaaImg?.getAttribute("width")).toBe("18");
+    expect(aaa.querySelector('[data-testid="symbol-avatar"]')?.getAttribute("title")).toBe("AAA");
+    const bbb = screen.getByTestId("theme-board-member-BBB");
+    expect(bbb.querySelector("img")?.getAttribute("src")).toContain("/api/logos/symbol/BBB.svg");
+  });
+
   test("a prefixed raw member symbol displays bare but reaches the click handler unchanged", async () => {
     state.detailHandler = () =>
       Promise.resolve({ ...detailPayload("theme-1"), constituents: ["NSE:RELIANCE"] });
@@ -669,6 +689,10 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.getByTestId("theme-board-member-symbol-NSE:RELIANCE")).toHaveTextContent(
       "RELIANCE",
     );
+    // The logo lookup strips the exchange prefix too, not just the label.
+    const img = tile.querySelector("img");
+    expect(img?.getAttribute("src")).toContain("/api/logos/symbol/RELIANCE.svg");
+    expect(img?.getAttribute("src")).not.toContain("NSE");
 
     fireEvent.click(screen.getByTestId("theme-board-member-symbol-NSE:RELIANCE"));
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
@@ -1096,6 +1120,12 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
 
     const noQuote = screen.getByTestId("theme-board-no-quote");
     expect(noQuote).toHaveTextContent("no quote: BBB, CCC");
+    // Each unquoted symbol still gets its own logo beside its name.
+    const noQuoteAvatars = noQuote.querySelectorAll('[data-testid="symbol-avatar"]');
+    expect(noQuoteAvatars).toHaveLength(2);
+    expect(noQuote.querySelectorAll("img")[0]?.getAttribute("src")).toContain(
+      "/api/logos/symbol/BBB.svg",
+    );
     expect(screen.queryByTestId("theme-board-member-BBB")).not.toBeInTheDocument();
     // The line is a flow sibling after the grid inside the one scroll surface,
     // so it can never paint over a tile row.
@@ -1300,52 +1330,21 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(document.activeElement).toBe(member);
   });
 
-  test("fallback groups compute 52W breadth from snapshot rows (backend bounds, invalid excluded)", async () => {
+  test("empty backend groups show the empty state — snapshot rows are never aggregated client-side", async () => {
     state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
-    const rows = [
-      // Alpha: 3 valid of 7 — boundary high (95 = 0.95·100), boundary low
-      // (55 = 1.10·50), one mid; the rest are invalid and leave the denominator.
+    // Rows carry sectors and 52W fields; a client fallback would happily
+    // fabricate Alpha/Beta rows from them. The board must stay empty.
+    renderBoard(vi.fn(), [
       rangeRow("A1", "Alpha", 95, 100, 50, 3),
       rangeRow("A2", "Alpha", 55, 100, 50, 2),
-      rangeRow("A3", "Alpha", 75, 100, 50, 1),
-      rangeRow("A4", "Alpha", null, 100, 50, 0),
-      rangeRow("A5", "Alpha", 100, null, 50, 0),
-      rangeRow("A6", "Alpha", 0, 100, 50, 0),
-      rangeRow("A7", "Alpha", 80, 50, 50, 0),
-      // Beta: 4 valid, positions 10/20/30/100 -> even-count median 25.
       rangeRow("B1", "Beta", 60, 150, 50, 1),
-      rangeRow("B2", "Beta", 70, 150, 50, 1),
-      rangeRow("B3", "Beta", 80, 150, 50, 1),
-      rangeRow("B4", "Beta", 150, 150, 50, 1),
-      // Gamma: no valid rows -> all three stats null.
-      rangeRow("G1", "Gamma", null, null, null, 1),
-      rangeRow("G2", "Gamma", 10, 10, 10, 1),
-    ];
-    renderBoard(vi.fn(), rows);
-    await screen.findByTestId("theme-board");
-
-    // Fallback rows are slug-less, ordered Beta/Gamma (both +1.00%) then Alpha.
-    expect(screen.getByTestId("theme-board-name-no-slug-0")).toHaveTextContent("Beta");
-    expect(screen.getByTestId("theme-board-name-no-slug-1")).toHaveTextContent("Gamma");
-    expect(screen.getByTestId("theme-board-name-no-slug-2")).toHaveTextContent("Alpha");
-
-    const alpha = screen.getByTestId("theme-board-breadth-no-slug-2");
-    expect(alpha).toHaveTextContent("H 33% · L 33%");
-    expect(alpha).toHaveAttribute("title", "median 50% of 52W range");
-    expect(screen.getByTestId("theme-board-row-no-slug-2").getAttribute("title")).toContain(
-      "33% near 52W high · 33% near 52W low",
-    );
-
-    const beta = screen.getByTestId("theme-board-breadth-no-slug-0");
-    expect(beta).toHaveTextContent("H 25% · L 0%");
-    expect(beta).toHaveAttribute("title", "median 25% of 52W range");
-
-    const gamma = screen.getByTestId("theme-board-breadth-no-slug-1");
-    expect(gamma).toHaveTextContent("52W n/a");
-    expect(gamma).not.toHaveTextContent("H —");
-    expect(screen.getByTestId("theme-board-row-no-slug-1").getAttribute("title")).toContain(
-      "52W n/a",
-    );
+      rangeRow("B2", "Beta", 150, 150, 50, 1),
+    ]);
+    expect(await screen.findByTestId("theme-board-empty")).toHaveTextContent("No themes");
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    expect(screen.queryByText("Beta")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-legend")).not.toBeInTheDocument();
   });
 
   test("a single null breadth side keeps its dash on the board, tooltip and detail", async () => {
@@ -1448,29 +1447,21 @@ describe("ThemeBoard — accessibility contract", () => {
     expect(avatar?.closest('[aria-hidden="true"]')).not.toBeNull();
   });
 
-  test("a poll keeps each theme's row node when the ranking reorders", async () => {
-    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
-    const [rows, setRows] = createSignal<MarketRow[]>([
-      rangeRow("A1", "Alpha", 100, 110, 90, 2),
-      rangeRow("B1", "Beta", 100, 110, 90, 1),
-    ]);
+  test("a poll keeps each theme's row node across fresh snapshot objects", async () => {
+    const [rows, setRows] = createSignal<MarketRow[]>(quotedRows());
     renderWithProviders(() => (
       <ThemeBoard rows={rows()} overallRows={rows()} onSymbolClick={vi.fn()} />
     ));
     await screen.findByTestId("theme-board");
-    const rowFor = (name: string) =>
-      screen.getByText(name).closest('[data-testid^="theme-board-row-"]') as HTMLElement;
-    const alpha = rowFor("Alpha");
+    const row = screen.getByTestId("theme-board-row-theme-1");
 
-    // A fresh snapshot: new objects, and Alpha drops below Beta in the ranking.
-    setRows([
-      rangeRow("A1", "Alpha", 100, 110, 90, -1),
-      rangeRow("B1", "Beta", 100, 110, 90, 5),
-    ]);
+    // A fresh snapshot is what the poll delivers: new objects, same symbols.
+    // Backend groups are not refetched, and the row DOM node must survive.
+    setRows(quotedRows());
     await flush();
 
-    expect(rowFor("Alpha")).toBe(alpha);
-    expect(alpha).toHaveAccessibleName(/-1\.00%/);
+    expect(screen.getByTestId("theme-board-row-theme-1")).toBe(row);
+    expect(row).toHaveAccessibleName(/AI Infrastructure/);
   });
 
   test("closing the detail returns focus to its row, and Escape closes it", async () => {

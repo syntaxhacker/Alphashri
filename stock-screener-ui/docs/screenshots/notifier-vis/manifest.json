@@ -1,0 +1,68 @@
+{
+  "feature": "notifier-vis",
+  "route": "/",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "bell-badge-1600.png": "2619b1a8110dade68d64164377d2b3acbdcc9c1dc55a0a9b9ece5e87895ed212",
+    "bell-collapsed-rail-1600.png": "84f1708242d2fbbf823ad7c844edaf4da53af60e23438adde498c062735dbdff",
+    "drawer-chronological-1600.png": "9843a13b56aa3d5cf816d92c6d4aeaee69f1b5a1a580adeed4efe389cf9e1e19",
+    "drawer-empty-1600.png": "b61611e5f397eb49b3db976d89195bb79433f56585bc3c3a3d5ed8ce5b35e519",
+    "drawer-prefs-1600.png": "6132ad138d0e2679304d77032d0c99b256b111016568dd67abf9da54fa6848cc",
+    "drawer-populated-1600.png": "df2eb44eec07334e6f62977db5ca57978130e6a71c8b8c44ad6bc24c93c4242c"
+  },
+  "states": [
+    {
+      "id": "bell-badge",
+      "files": {
+        "1600": "bell-badge-1600.png"
+      },
+      "covers": "Sidebar header bell with red unread badge '3' pinned to the bell's top-right corner, beside the Alphashri wordmark and news control; route-mocked notifier unread-count=3 with legacy surge mocked to 0.",
+      "mock": true
+    },
+    {
+      "id": "drawer-empty",
+      "files": {
+        "1600": "drawer-empty-1600.png"
+      },
+      "covers": "Notifications drawer empty state: exact 'No notifications yet — detectors run during market hours' copy, entity filter chips (All/Sectors/Stocks/Patterns/Levels/Index), disabled Mark all read, a 'Price surge alerts' bridge button in the header, and zero event rows; drawer is the V852 right slide-over (420px panel docked at x1180-1600, full height, backdrop dimming the page to its left; V862 recapture, panel geometry asserted pre-shoot).",
+      "mock": true
+    },
+    {
+      "id": "bell-collapsed-rail",
+      "files": {
+        "1600": "bell-collapsed-rail-1600.png"
+      },
+      "covers": "Collapsed rail: expand chevron above the bell with the red '3' unread badge pinned to the bell's top-right corner (PLAN §4.1 collapsed-rail bell).",
+      "mock": true
+    },
+    {
+      "id": "drawer-populated",
+      "files": {
+        "1600": "drawer-populated-1600.png"
+      },
+      "covers": "Populated notifications drawer in unread state under the final dense-row anatomy (route-mocked notifications over a real QA login session with the healthy real market snapshot behind; ack-on-view held until after capture): title reads 'Notifications (3)', Mark all read and Clear all enabled beside 'Price surge alerts', and the By symbol/Chronological segmented control shows By symbol active. In By symbol mode the KALYANIFRG group card heads the list (symbol, '3 alerts' count, peak severity WARN, latest move +5.3% and HH:MM:SS clock) with three mini rows (Day move +5.3%, 5m move +3.9%, 5m move +3.6%). Below it the dense flat rows render symbol + entity tag on line 1, the mono move slot filled (RELIANCE +3.4%, TCS 4,120, Banking ₹812.0Cr, Consumer Durables -₹304.0Cr, INFY watch 1,500; pattern rows show a dash), and a single-span line 2 (type chip + metric-or-body text, e.g. '[5M] 5m move · thr 3.0%') that truncates alone with the severity word (WARN/HIGH/INFO) fully visible pinned at the right in the 420px panel (panel geometry and line2-right at or before severity-x asserted pre-shoot). Unread rows carry the severity tick and raised surface with a screen-reader-only 'Unread' (no visible Unread label, no relative time-ago text; the clock is HH:MM:SS).",
+      "mock": true
+    },
+    {
+      "id": "drawer-chronological",
+      "files": {
+        "1600": "drawer-chronological-1600.png"
+      },
+      "covers": "Chronological pose of the same seeded drawer (same route-mocked seed and ack-hold over a real QA login session; segmented control settled on Chronological after switching from By symbol): the KALYANIFRG group card is gone and its three alerts render as flat dense rows in time order (KALYANIFRG +5.3% '[DAY] Day move · thr 5.0%' WARN at the top and +3.6% 5m move INFO at the bottom), interleaved chronologically with the RELIANCE, INFY, sector and TCS rows. Every row keeps the final anatomy (symbol + tag on line 1, filled mono move slot, single-span metric line 2 with the severity word pinned fully visible at the right, HH:MM:SS clock), and the title retains 'Notifications (3)' under the held ack.",
+      "mock": true
+    },
+    {
+      "id": "drawer-prefs",
+      "files": {
+        "1600": "drawer-prefs-1600.png"
+      },
+      "covers": "Prefs matrix over a healthy background (real QA login session: the live market snapshot table with 3,608 rows is loaded behind the drawer with no token/snapshot error, while /api/notifications/** is route-mocked with the populated seed): preference switches for the visible rows (Pattern failed and Pattern breakout Enabled, Index move spike / S/R level touch / S/R level break Disabled, Price surge Enabled at the scrollport bottom edge) with each switch's Enabled/Disabled label matching its checked state (asserted in the capture script), severity-select and Toast/Telegram controls per row, and Save preferences visible (disabled) below the scrollport. The prefs scrollport (13 rows) lands exactly on a row boundary — Pattern failed is the first visible row with its top at the scrollport top and no half-clipped row above it (scroll geometry asserted pre-shoot; aligning the next row would exceed the maximum scroll position), while Price surge is partially below the scrollport bottom. The event list below the prefs shows the KALYANIFRG group card and the RELIANCE/INFY/Consumer Durables rows.",
+      "mock": true
+    }
+  ],
+  "source": "route-mocks",
+  "withheld_states": []
+}

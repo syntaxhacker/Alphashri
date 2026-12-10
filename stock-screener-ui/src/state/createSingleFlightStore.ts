@@ -1,5 +1,6 @@
 /**
- * Generic single-flight + LRU cache store for one payload per key (a symbol).
+ * Generic single-flight + LRU cache store for one payload per key (a symbol,
+ * or a composite cache key over the same display symbol — see load opts).
  *
  * Every consumer (options analytics, options dashboard, …) shares the same
  * timing rules: a repeat open of the same key is a zero-request cache hit, two
@@ -42,6 +43,24 @@ interface CreateSingleFlightOptions<T> {
   mapError?: (error: unknown) => SingleFlightError;
 }
 
+export interface SingleFlightLoadOptions {
+  /**
+   * Cache/flight identity when it differs from the display key (e.g. a symbol
+   * plus a legs hash). `state.symbol` keeps the display key either way.
+   * Defaults to the normalized key, so existing consumers are unaffected.
+   */
+  cacheKey?: string;
+  /** Keep the painted frame visible while the flight resolves (same display key). */
+  keepFrame?: boolean;
+}
+
+export interface SingleFlightRefreshOptions<T> {
+  /** See `SingleFlightLoadOptions.cacheKey`; pass the last load's key to reuse it. */
+  cacheKey?: string;
+  /** Per-call fetcher; defaults to the store fetcher. */
+  fetcher?: SingleFlightFetcher<T>;
+}
+
 export interface SingleFlightStore<T> {
   /** Reactive store object (status / error / data / refreshing live here). */
   state: SingleFlightState<T>;
@@ -49,8 +68,12 @@ export interface SingleFlightStore<T> {
   setState: SetStoreFunction<SingleFlightState<T>>;
   /** Test/introspection hook — no UI reads this directly. */
   cache: Map<string, T>;
-  load: (key: string, fetcher?: SingleFlightFetcher<T>) => Promise<T | null>;
-  refresh: (key?: string) => Promise<T | null>;
+  load: (
+    key: string,
+    fetcher?: SingleFlightFetcher<T>,
+    opts?: SingleFlightLoadOptions,
+  ) => Promise<T | null>;
+  refresh: (key?: string, opts?: SingleFlightRefreshOptions<T>) => Promise<T | null>;
   abort: () => void;
   clear: () => void;
   /** Test-only alias of `clear`; preserves the `__resetX` convention. */
@@ -94,6 +117,7 @@ export function createSingleFlightStore<T>(
   interface Flight {
     controller: AbortController;
     symbol: string;
+    cacheKey: string;
     promise: Promise<T | null>;
   }
   let flight: Flight | null = null;
@@ -129,6 +153,7 @@ export function createSingleFlightStore<T>(
     symbol: string,
     keepData: boolean,
     fetcher: SingleFlightFetcher<T>,
+    cacheKey: string,
   ): Promise<T | null> {
     const token = ++generation;
     const controller = new AbortController();
@@ -162,7 +187,7 @@ export function createSingleFlightStore<T>(
           );
           return null;
         }
-        remember(symbol, data);
+        remember(cacheKey, data);
         setState({ status: "ready", error: null, data, refreshing: false });
         return data;
       } catch (error) {
@@ -181,7 +206,7 @@ export function createSingleFlightStore<T>(
       }
     })();
 
-    flight = { controller, symbol, promise };
+    flight = { controller, symbol, cacheKey, promise };
     return promise;
   }
 
@@ -192,28 +217,34 @@ export function createSingleFlightStore<T>(
     }
   }
 
-  function load(key: string, fetcher: SingleFlightFetcher<T> = defaultFetcher): Promise<T | null> {
+  function load(
+    key: string,
+    fetcher: SingleFlightFetcher<T> = defaultFetcher,
+    opts?: SingleFlightLoadOptions,
+  ): Promise<T | null> {
     const upper = normalizeKey(key);
     if (!upper) return Promise.resolve(null);
-    if (flight && flight.symbol === upper) return flight.promise;
+    const cacheKey = opts?.cacheKey ? normalizeKey(opts.cacheKey) : upper;
+    if (flight && flight.cacheKey === cacheKey) return flight.promise;
 
     generation += 1;
     cancelFlight();
 
-    const cached = cache.get(upper);
+    const cached = cache.get(cacheKey);
     if (cached) {
       setState({ symbol: upper, status: "ready", error: null, data: cached, refreshing: false });
       return Promise.resolve(cached);
     }
-    return startRequest(upper, false, fetcher);
+    return startRequest(upper, opts?.keepFrame ?? false, fetcher, cacheKey);
   }
 
-  function refresh(key?: string): Promise<T | null> {
+  function refresh(key?: string, opts?: SingleFlightRefreshOptions<T>): Promise<T | null> {
     const symbol = key === undefined ? state.symbol : normalizeKey(key);
     if (!symbol) return Promise.resolve(null);
     generation += 1;
     cancelFlight();
-    return startRequest(symbol, true, defaultFetcher);
+    const cacheKey = opts?.cacheKey ? normalizeKey(opts.cacheKey) : symbol;
+    return startRequest(symbol, true, opts?.fetcher ?? defaultFetcher, cacheKey);
   }
 
   function abort(): void {

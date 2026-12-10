@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import type { Accessor } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DockPanelContext } from "../../dock/types";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import type { ChartPatternsState } from "@/state/chartPatterns";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
@@ -12,6 +14,7 @@ const ctl = vi.hoisted(() => ({
   state: null as unknown as ChartPatternsState,
   dockOpen: vi.fn(),
   triggerScan: vi.fn(),
+  selectUniverse: vi.fn(),
 }));
 
 vi.mock("@/state/chartPatterns", () => ({
@@ -19,7 +22,7 @@ vi.mock("@/state/chartPatterns", () => ({
   subscribe: () => () => {},
   ensureCatalogLoaded: vi.fn(() => Promise.resolve()),
   selectTimeframe: vi.fn(),
-  selectUniverse: vi.fn(),
+  selectUniverse: ctl.selectUniverse,
   triggerScan: ctl.triggerScan,
   setTimeframe: vi.fn(),
   setFilter: vi.fn(),
@@ -123,9 +126,9 @@ function makeState(overrides: Partial<ChartPatternsState> = {}): ChartPatternsSt
   };
 }
 
-function renderPanel() {
+function renderPanel(ctx: Accessor<DockPanelContext> = () => ({})) {
   return renderWithProviders(() =>
-    PATTERN_RESULTS_PANEL.mount(() => ({}), { data: () => undefined, commands: {} }),
+    PATTERN_RESULTS_PANEL.mount(ctx, { data: () => undefined, commands: {} }),
   );
 }
 
@@ -212,5 +215,34 @@ describe("patterns.results window panel", () => {
   it("(g) is registered in the window registry and the home picker", () => {
     expect(WINDOW_PANEL_TYPES.has("patterns.results")).toBe(true);
     expect(HOME_PANELS.map((spec) => spec.id)).toContain("patterns.results");
+  });
+
+  it("(ctx-india) syncs the store universe to the pattern registry default and hides the universe selector", async () => {
+    // "all_equity" is the market-universe id for India, NOT a pattern scope:
+    // india must resolve to the pattern registry's default (nifty50), even
+    // though all_equity is registered and currently selected.
+    ctl.state = makeState({
+      universes: [
+        { id: "all_equity", label: "All NSE Equity", count: 2000 },
+        { id: "nifty50", label: "Nifty 50", count: 50 },
+      ],
+      defaultUniverse: "nifty50",
+      universe: "all_equity",
+    });
+    renderPanel(() => ({ market: "india" }));
+
+    await waitFor(() => expect(ctl.selectUniverse).toHaveBeenCalledWith("nifty50"));
+    expect(ctl.selectUniverse).not.toHaveBeenCalledWith("all_equity");
+    expect(screen.queryByTestId("patterns-results-universe")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-results-unavailable")).not.toBeInTheDocument();
+  });
+
+  it("(ctx-america) does not sync an unregistered US universe and reads as unavailable", () => {
+    renderPanel(() => ({ market: "america" }));
+
+    expect(screen.getByTestId("patterns-results-unavailable")).toHaveTextContent("USA");
+    expect(screen.queryByTestId("patterns-results-universe")).not.toBeInTheDocument();
+    expect(ctl.selectUniverse).not.toHaveBeenCalledWith("us");
+    expect(screen.getByTestId("patterns-results-scan")).toBeDisabled();
   });
 });

@@ -26,7 +26,10 @@ from market_levels import (
     level_id,
     list_specs,
     register,
+    service,
 )
+
+pytestmark = pytest.mark.unit
 
 SYMBOL = "NIFTY"
 TIMEFRAME = "1D"
@@ -154,9 +157,17 @@ def _isolated_registry():
         DETECTORS[:] = saved
 
 
+def _register_fake_trendline() -> None:
+    # The real trendline module registers itself at import (replace-by-id),
+    # so load adapters first; afterwards the fake registration wins and the
+    # import cache + id guard in _ensure_adapters keep it in place.
+    service._ensure_adapters()
+    register(TRENDLINE_SPEC, detect)
+
+
 @pytest.fixture
 def book(_isolated_registry):
-    register(TRENDLINE_SPEC, detect)
+    _register_fake_trendline()
     return _build()
 
 
@@ -181,7 +192,11 @@ def test_fusion_preserves_segment_fields_and_only_fills_side(book):
     raw = detect(_ctx())[0]
     fused = next(lv for lv in book.levels if lv.id == raw.id)
     assert raw.side is None
-    assert fused == replace(raw, side="inside")
+    assert raw.distance_pct is None
+    # Fusion fills side and stamps distance_pct: bounds midpoint
+    # (98+105)/2=101.5 vs spot 100 -> +1.5% (inside keeps its own sign).
+    assert fused == replace(raw, side="inside", distance_pct=1.5)
+    assert fused.distance_pct == 1.5
     assert (fused.start_price, fused.end_price) == (START_PRICE, END_PRICE)
     assert (fused.start_as_of, fused.end_as_of) == (START_AS_OF, END_AS_OF)
     assert fused.price is None and fused.bottom is None and fused.top is None
@@ -192,7 +207,7 @@ def test_fusion_preserves_segment_fields_and_only_fills_side(book):
 def test_segment_is_valid_input_and_does_not_change_zone_levels(_isolated_registry):
     candles = _candles()
     zones_only = build_level_book(SYMBOL, TIMEFRAME, AS_OF, candles=candles, spot=SPOT)
-    register(TRENDLINE_SPEC, detect)
+    _register_fake_trendline()
     with_segment = build_level_book(
         SYMBOL, TIMEFRAME, AS_OF, candles=candles, spot=SPOT
     )

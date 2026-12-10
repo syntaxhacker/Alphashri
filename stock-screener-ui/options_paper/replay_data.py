@@ -60,6 +60,27 @@ _FILE_ROWS_CACHE_MAX = 8
 _FILE_ROWS_CACHE: "OrderedDict[tuple[str, int, int], list[dict]]" = OrderedDict()
 _FILE_ROWS_CACHE_LOCK = threading.Lock()
 
+# Cheap session-summary scan patterns. A recorded chain line is one JSON
+# object ``{"t": ..., "spot": ..., "expiry": ..., "rows": [[strike, ce, ...,
+# pe, ...], ...]}``; the summary only needs ``t``, ``expiry`` and whether
+# any entry carries a priced CE (index 1) or PE (index 4) — extracting
+# those with anchored regexes avoids json-parsing every ladder (measured
+# ~6x faster over the real tape, identical summaries). Anything the scan
+# cannot recognise falls back to the JSON path in ``session_summary``.
+_CHAIN_T_RE = re.compile(r'"t"\s*:\s*"([^"]+)"')
+_CHAIN_EXPIRY_RE = re.compile(r'"expiry"\s*:\s*"([^"]*)"')
+_CHAIN_POS_NUM = (
+    r"(?:[1-9]\d*(?:\.\d*[1-9]\d*)?(?:\.\d+)?|\d*\.\d*[1-9]\d*)"
+    r"(?:[eE][+-]?\d+)?"
+)
+_CHAIN_ANY_NUM = r"(?:null|true|false|-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|\"[^\"]*\")"
+_CHAIN_PRICED_RE = re.compile(
+    r"\[\s*[^\s,\[\]]+\s*,\s*" + _CHAIN_POS_NUM + r"(?:\s*,|\s*\])"
+    r"|\[\s*[^\s,\[\]]+\s*,\s*" + _CHAIN_ANY_NUM + r"\s*,\s*"
+    + _CHAIN_ANY_NUM + r"\s*,\s*" + _CHAIN_ANY_NUM + r"\s*,\s*"
+    + _CHAIN_POS_NUM + r"(?:\s*,|\s*\])"
+)
+
 
 def _clear_file_rows_cache() -> None:
     """Drop every cached parsed chain file (test isolation hook)."""
@@ -456,6 +477,31 @@ class SnapshotChainProvider:
         gaps = sum(1 for r in rows if r.ltp is None or r.ltp <= 0)
         return _quote(latest, spot, expiry, ladder, premiums, self.source, gaps)
 
+    def spot_at(self, underlying: str, expiry: str,
+                ts: datetime) -> Optional[tuple[Optional[float], datetime]]:
+        """``(spot|None, t)`` of the latest snapshot timestamp ≤ ``ts``.
+
+        Same observation ``chain_at`` would quote (newest timestamp in the
+        lookback, first usable spot among its rows) without building the
+        ladder/premiums dict; ``None`` when no row exists in the lookback.
+        """
+        target = _ist(ts)
+        underlying = safe_underlying(underlying)
+        earliest = target - _SNAPSHOT_LOOKBACK
+        day = target.date()
+        while day >= earliest.date():
+            day_rows = self._day_rows(underlying, expiry, day)
+            start = bisect_left(day_rows, earliest, key=lambda r: r.ts)
+            stop = bisect_right(day_rows, target, key=lambda r: r.ts)
+            if stop > start:
+                latest = day_rows[stop - 1].ts
+                first = bisect_left(day_rows, latest, key=lambda r: r.ts)
+                spot = next((r.spot for r in day_rows[first:stop]
+                             if r.spot and r.spot > 0), None)
+                return (float(spot) if spot is not None else None, latest)
+            day -= timedelta(days=1)
+        return None
+
     def premium_series(self, underlying: str, expiry: str, strike: float,
                        opt: str, from_ts: datetime,
                        to_ts: datetime) -> list[tuple[datetime, float, bool]]:
@@ -520,6 +566,17 @@ class FileChainProvider:
     def __init__(self, root=None):
         self.root = Path(root) if root is not None else (
             Path(config.BASE_DIR) / "experiments" / "data")
+        # (file cache key, expiry) -> (times, spots) sorted spot series,
+        # built once per file version so per-frame ``spot_at`` is a bisect
+        # instead of a full-day rescan + ladder build.
+        self._spot_index: dict[tuple, tuple[list, list]] = {}
+        self._spot_index_lock = threading.Lock()
+        # Per-leg day observations shared by premium_series/premium_candles
+        # on this instance (see _day_leg_observations). Instance-scoped like
+        # the snapshot day cache: a fresh provider per request re-reads the
+        # (globally cached) parsed rows, so freshness is unchanged.
+        self._leg_day_cache: dict[tuple, list[tuple]] = {}
+        self._leg_day_cache_lock = threading.Lock()
 
     def _paths(self, underlying: str, day: date) -> list[Path]:
         symbol = safe_underlying(underlying)
@@ -539,29 +596,89 @@ class FileChainProvider:
     def _path(self, underlying: str, day: date) -> Path:
         return self._paths(underlying, day)[0]
 
-    def _read(self, underlying: str, day: date) -> list[dict]:
+    def _cached_rows(self, underlying: str, day: date):
+        """``(shared parsed rows, cache key)`` for one day file.
+
+        The rows list is the cache's own object: callers must treat it as
+        read-only (``_read`` hands out the shallow copy for everyone else).
+        The key is ``(resolved path, mtime_ns, size)`` or ``None`` when no
+        file exists, so an appending recorder always changes it.
+        """
         path = next(
             (p for p in self._paths(underlying, day) if p.is_file()), None
         )
         if path is None:
-            return []
+            return [], None
         try:
             stat = path.stat()
         except OSError:
-            return []
+            return [], None
         key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
         with _FILE_ROWS_CACHE_LOCK:
             cached = _FILE_ROWS_CACHE.get(key)
             if cached is not None:
                 _FILE_ROWS_CACHE.move_to_end(key)
-                return list(cached)
+                return cached, key
         rows = self._parse_rows(path)
         with _FILE_ROWS_CACHE_LOCK:
             _FILE_ROWS_CACHE[key] = rows
             _FILE_ROWS_CACHE.move_to_end(key)
             while len(_FILE_ROWS_CACHE) > _FILE_ROWS_CACHE_MAX:
                 _FILE_ROWS_CACHE.popitem(last=False)
+        return rows, key
+
+    def _read(self, underlying: str, day: date) -> list[dict]:
+        rows, _key = self._cached_rows(underlying, day)
         return list(rows)
+
+    def _spot_series(self, underlying: str, expiry: str, day: date):
+        """Sorted ``(times, spots)`` for one expiry in one day file."""
+        rows, key = self._cached_rows(underlying, day)
+        if key is None or not rows:
+            return [], []
+        cache_key = (key, str(expiry))
+        with self._spot_index_lock:
+            hit = self._spot_index.get(cache_key)
+            if hit is not None:
+                return hit
+        points = sorted(
+            ((row["t"], row["spot"]) for row in rows
+             if row["expiry"] == str(expiry)),
+            key=lambda point: point[0],
+        )
+        series = ([t for t, _s in points], [s for _t, s in points])
+        with self._spot_index_lock:
+            if len(self._spot_index) >= 16:
+                self._spot_index.clear()
+            self._spot_index[cache_key] = series
+        return series
+
+    def spot_at(self, underlying: str, expiry: str,
+                ts: datetime) -> Optional[tuple[Optional[float], datetime]]:
+        """``(spot|None, t)`` of the latest recorded frame ≤ ``ts``.
+
+        Picks the same day ``chain_at`` would (most recent day with any
+        rows, up to the lookback) and the newest frame for ``expiry`` at or
+        before ``ts`` in it; ``None`` when that day carries no such frame.
+        """
+        target = _ist(ts)
+        underlying = safe_underlying(underlying)
+        base_day = target.date()
+        chosen = None
+        for back in range(_FILE_LOOKBACK_DAYS):
+            day = base_day - timedelta(days=back)
+            rows, _key = self._cached_rows(underlying, day)
+            if rows:
+                chosen = day
+                break
+        if chosen is None:
+            return None
+        times, spots = self._spot_series(underlying, expiry, chosen)
+        index = bisect_right(times, target) - 1
+        if index < 0:
+            return None
+        spot = spots[index]
+        return (float(spot) if spot and spot > 0 else None, times[index])
 
     def _parse_rows(self, path: Path) -> list[dict]:
         out = []
@@ -591,6 +708,57 @@ class FileChainProvider:
                     return True
         return False
 
+    def _session_summary_cheap(
+        self, underlying: str, day: date
+    ) -> Optional[tuple[int, bool, dict[str, list[datetime]], set[str]]]:
+        """``session_summary`` by streaming the raw lines, or ``None``.
+
+        Mirrors the JSON path exactly (same ``MAX_ROWS`` line cap, same
+        priced rule at the default CE/PE indexes) without parsing ladders.
+        Any line whose ``t``/``expiry`` cannot be extracted — or a provider
+        subclass with non-default leg indexes — returns ``None`` so the
+        caller falls back to the parsed-rows path.
+        """
+        if (self.CE_LTP, self.PE_LTP) != (1, 4):
+            return None
+        path = next(
+            (p for p in self._paths(underlying, day) if p.is_file()), None
+        )
+        if path is None:
+            return 0, False, {}, set()
+        by_ts: dict[datetime, bool] = {}
+        by_expiry: dict[str, set[datetime]] = {}
+        expiries: set[str] = set()
+        try:
+            with path.open("r", encoding="utf-8") as fh:
+                for line in islice(fh, MAX_ROWS):
+                    t_match = _CHAIN_T_RE.search(line)
+                    if t_match is None:
+                        return None
+                    expiry_match = _CHAIN_EXPIRY_RE.search(line)
+                    if expiry_match is None:
+                        return None
+                    try:
+                        ts = _ist(datetime.fromisoformat(t_match.group(1)))
+                    except ValueError:
+                        return None
+                    expiry = expiry_match.group(1)
+                    priced = (
+                        '"rows"' in line
+                        and _CHAIN_PRICED_RE.search(line) is not None
+                    )
+                    by_ts[ts] = by_ts.get(ts, False) or priced
+                    if priced:
+                        by_expiry.setdefault(expiry, set()).add(ts)
+                    if expiry:
+                        expiries.add(expiry)
+        except OSError:
+            return None
+        usable = {
+            expiry: sorted(stamps) for expiry, stamps in by_expiry.items()
+        }
+        return len(by_ts), _replayable_marks(by_ts), usable, expiries
+
     def session_summary(
         self, underlying: str, day: date
     ) -> tuple[int, bool, dict[str, list[datetime]], set[str]]:
@@ -609,6 +777,9 @@ class FileChainProvider:
         ``expiries`` is every non-empty expiry recorded that day, priced or
         not — nothing inferred from today's chain.
         """
+        cheap = self._session_summary_cheap(underlying, day)
+        if cheap is not None:
+            return cheap
         by_ts: dict[datetime, bool] = {}
         by_expiry: dict[str, set[datetime]] = {}
         expiries: set[str] = set()
@@ -690,30 +861,66 @@ class FileChainProvider:
         return _quote(row["t"], row["spot"] or 0.0, expiry, ladder,
                       premiums, self.source, gaps)
 
+    def _day_leg_observations(self, underlying, expiry, strike, opt, day):
+        """``(t, px|None)`` for every frame of ``expiry`` on ``day``, once per leg.
+
+        ``premium_series`` and ``premium_candles`` scan the same day rows for
+        the same leg back-to-back (the engine asks for both, per leg); building
+        the per-leg observation list once halves those frames × ladder scans.
+        The list is window-independent (callers still filter ``[lo, hi]``) and
+        keeps the original first-matching-entry rule per frame. An empty
+        result is not cached, so a day file that appears mid-request is still
+        seen by the next call on this instance.
+        """
+        want = float(strike)
+        side = str(opt).upper()
+        idx = self.CE_LTP if side == "CE" else self.PE_LTP
+        key = (str(underlying).upper(), str(expiry), want, side, day)
+        cache = getattr(self, "_leg_day_cache", None)
+        lock = getattr(self, "_leg_day_cache_lock", None)
+        if cache is None or lock is None:
+            cache = self._leg_day_cache = {}
+            lock = self._leg_day_cache_lock = threading.Lock()
+        with lock:
+            hit = cache.get(key)
+            if hit is not None:
+                return list(hit)
+        observations = []
+        for row in self._read(underlying, day):
+            if row["expiry"] != str(expiry):
+                continue
+            px = None
+            for entry in row["rows"]:
+                if not isinstance(entry, (list, tuple)) or len(entry) <= idx:
+                    continue
+                entry_strike = _finite(entry[0])
+                if entry_strike is not None and abs(entry_strike - want) < 1e-6:
+                    px = _finite(entry[idx])
+                    break
+            observations.append((row["t"], px))
+        if observations:
+            with lock:
+                cache[key] = observations
+                while len(cache) > 512:
+                    cache.pop(next(iter(cache)))
+        return list(observations)
+
     def premium_series(self, underlying: str, expiry: str, strike: float,
                        opt: str, from_ts: datetime,
                        to_ts: datetime) -> list[tuple[datetime, float, bool]]:
         lo, hi = _clamp_window(from_ts, to_ts)
         underlying = safe_underlying(underlying)
-        idx = {"CE": self.CE_LTP, "PE": self.PE_LTP}.get(str(opt).upper())
-        if idx is None:
+        if str(opt).upper() not in ("CE", "PE"):
             return []
         observations = []
         day = _ist(lo).date()
         last_day = _ist(hi).date()
         count = 0
         while day <= last_day and count < _FILE_LOOKBACK_DAYS + MAX_WINDOW.days:
-            for row in self._read(underlying, day):
-                if not (lo <= row["t"] <= hi) or row["expiry"] != str(expiry):
-                    continue
-                px = None
-                for entry in row["rows"]:
-                    if (isinstance(entry, (list, tuple)) and len(entry) > idx
-                            and _finite(entry[0]) is not None
-                            and abs(float(entry[0]) - float(strike)) < 1e-6):
-                        px = _finite(entry[idx])
-                        break
-                observations.append((row["t"], px))
+            for ts, px in self._day_leg_observations(
+                    underlying, expiry, strike, opt, day):
+                if lo <= ts <= hi:
+                    observations.append((ts, px))
             day += timedelta(days=1)
             count += 1
         return _carry_series(observations)
@@ -728,27 +935,18 @@ class FileChainProvider:
         """
         lo, hi = _clamp_window(from_ts, to_ts)
         underlying = safe_underlying(underlying)
-        idx = {"CE": self.CE_LTP, "PE": self.PE_LTP}.get(str(opt).upper())
-        if idx is None:
+        if str(opt).upper() not in ("CE", "PE"):
             return []
         bars = []
         day = _ist(lo).date()
         last_day = _ist(hi).date()
         count = 0
         while day <= last_day and count < _FILE_LOOKBACK_DAYS + MAX_WINDOW.days:
-            for row in self._read(underlying, day):
-                if not (lo <= row["t"] <= hi) or row["expiry"] != str(expiry):
+            for ts, px in self._day_leg_observations(
+                    underlying, expiry, strike, opt, day):
+                if not (lo <= ts <= hi) or px is None or px <= 0:
                     continue
-                px = None
-                for entry in row["rows"]:
-                    if (isinstance(entry, (list, tuple)) and len(entry) > idx
-                            and _finite(entry[0]) is not None
-                            and abs(float(entry[0]) - float(strike)) < 1e-6):
-                        px = _finite(entry[idx])
-                        break
-                if px is None or px <= 0:
-                    continue
-                bars.append((_ist(row["t"]), float(px), float(px), float(px), float(px)))
+                bars.append((_ist(ts), float(px), float(px), float(px), float(px)))
             day += timedelta(days=1)
             count += 1
         return _bucket_bars(bars, interval_min)
@@ -974,6 +1172,13 @@ class UpstoxChainProvider:
             "ladder and this provider only for premium_series"
         )
 
+    def spot_at(self, underlying: str, expiry: str,
+                ts: datetime) -> Optional[tuple[Optional[float], datetime]]:
+        raise NotImplementedError(
+            "UpstoxChainProvider.spot_at: no historical chain endpoint; "
+            "use SnapshotChainProvider/FileChainProvider for the spot"
+        )
+
     def premium_series(self, underlying: str, expiry: str, strike: float,
                        opt: str, from_ts: datetime,
                        to_ts: datetime) -> list[tuple[datetime, float, bool]]:
@@ -1062,6 +1267,38 @@ class CompositeChainProvider:
                 self.last_sources["chain_at"] = quote.source
                 return quote
         self.last_sources["chain_at"] = ""
+        return None
+
+    def spot_at(self, underlying: str, expiry: str,
+                ts: datetime) -> Optional[tuple[Optional[float], datetime]]:
+        """Spot-only read with ``chain_at`` precedence.
+
+        The first provider that has an observation at/before ``ts`` wins —
+        even when its spot is unusable — exactly as a returned quote would.
+        Providers without ``spot_at`` fall back to their ``chain_at``.
+        """
+        for p in self.providers:
+            spot_fn = getattr(p, "spot_at", None)
+            if callable(spot_fn):
+                try:
+                    result = spot_fn(underlying, expiry, ts)
+                except NotImplementedError:
+                    continue
+                if result is not None:
+                    self.last_sources["spot_at"] = (
+                        getattr(p, "source", "") or type(p).__name__)
+                    return result
+                continue
+            try:
+                quote = p.chain_at(underlying, expiry, ts)
+            except NotImplementedError:
+                continue
+            if quote is not None:
+                self.last_sources["spot_at"] = (
+                    getattr(quote, "source", "") or type(p).__name__)
+                spot = float(quote.spot) if quote.spot and quote.spot > 0 else None
+                return (spot, _ist(quote.t))
+        self.last_sources["spot_at"] = ""
         return None
 
     def premium_series(self, underlying: str, expiry: str, strike: float,

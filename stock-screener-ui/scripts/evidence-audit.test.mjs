@@ -218,5 +218,7 @@ test("--fix refreshes stale manifests only and refuses a dirty src/api", (t) => 
   const dirty = run(["--fix"], { STUB_DIRTY: "1" });
   assert.equal(dirty.status, 1);
   assert.match(dirty.stderr, /uncommitted changes/);
+  const dirtyLines = dirty.stderr.split("\n").slice(0, -1);
+  assert.equal(dirtyLines.some((line) => line.trim() === ""), false);
   assert.equal(JSON.parse(readFileSync(manifestPath("stale"), "utf8")).head, OLD_HEAD);
 });

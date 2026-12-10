@@ -21,45 +21,10 @@ const SUBSCORE_LABELS = [
   { key: "health", label: "Health" },
 ] as const;
 
-const finite = (value: number | null | undefined): value is number =>
-  typeof value === "number" && Number.isFinite(value);
-
 function explainFlag(flag: string, row: ValueRow): string {
-  const pePeer =
-    finite(row.pe) && finite(row.peer.pe_median)
-      ? `P/E ${row.pe.toFixed(1)} vs sector median ${row.peer.pe_median.toFixed(1)}`
-      : null;
-  switch (flag) {
-    case "LOW_PE":
-      return pePeer ? `Cheap on earnings — ${pePeer}.` : "Cheap on earnings vs its sector.";
-    case "HIGH_FCF_YIELD":
-      return finite(row.fcf_yield)
-        ? `Strong cash generation — FCF yield ${row.fcf_yield.toFixed(1)}%.`
-        : "Strong free-cash-flow yield.";
-    case "HIGH_ROE":
-      return finite(row.roe)
-        ? `High return on equity — ROE ${row.roe.toFixed(1)}%.`
-        : "High return on equity.";
-    case "LOW_LEVERAGE":
-    case "NET_CASH":
-      return finite(row.debt_to_equity)
-        ? `Conservative balance sheet — D/E ${row.debt_to_equity.toFixed(2)}.`
-        : "Net cash / low leverage.";
-    case "OFF_52W_HIGH":
-      return finite(row.off_52w_high)
-        ? `Off its highs — ${row.off_52w_high.toFixed(1)}% below the 52-week high.`
-        : "Trading below its 52-week high.";
-    case "ABOVE_200DMA":
-      return "Holding above the 200-day average — basing, not broken.";
-    case "DISTORTED_PE":
-      return "P/E looks distorted (near-zero/negative earnings) — treat the multiple with caution.";
-    case "HIGH_YIELD":
-      return finite(row.div_yield)
-        ? `Pays a dividend — yield ${row.div_yield.toFixed(1)}%.`
-        : "Pays a dividend yield.";
-    default:
-      return `${flag.replace(/_/g, " ").toLowerCase()}.`;
-  }
+  const explanation = row.flag_explanations?.[flag];
+  if (explanation) return explanation;
+  return `${flag.replace(/[-_]/g, " ").toLowerCase()}.`;
 }
 
 export function ValueDetailDrawer(props: ValueDetailDrawerProps) {

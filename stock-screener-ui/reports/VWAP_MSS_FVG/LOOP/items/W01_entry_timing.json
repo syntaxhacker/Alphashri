@@ -1,0 +1,20 @@
+{
+  "id": "W01",
+  "topic": "entry_timing",
+  "variant": "A|B|C",
+  "gate_result": "INSUFFICIENT",
+  "numbers": {
+    "train_n": 64,
+    "train_wr": 50.0,
+    "train_mean_R": -0.05947,
+    "holdout_n": 22,
+    "holdout_wr": 59.091,
+    "holdout_mean_R": 0.14029,
+    "holdout_ci_low": -0.309512,
+    "placebo_p": 0.143928,
+    "same_bar_target_share": 0.069767,
+    "gap_stop_share": 0.0
+  },
+  "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W01_entry_timing.json",
+  "note": "3 variants tried (A edge, B next_open, C close_confirm), each run once on the frozen v1 cell sl5_htf15_strict_edge_vwapon with the v1 70/30 split (cut 2026-07-14); reported numbers are for the pre-declared best-holdout-mean variant B. Selection among 3 variants biases any positive result; this is NOT a fresh holdout and gates (d) second instrument and (f) cost sweep are not tested here. All variants: A:edge train n=60 mean=-0.0816 WR=51.667 holdout n=20 mean=0.1166 WR=60.0 CIlo=-0.2969 p=0.081 samebar=0.5625 gapstop=0.0; B:next_open train n=64 mean=-0.0595 WR=50.0 holdout n=22 mean=0.1403 WR=59.091 CIlo=-0.3095 p=0.1439 samebar=0.0698 gapstop=0.0; C:close_confirm train n=63 mean=-0.108 WR=49.206 holdout n=22 mean=-0.0794 WR=50.0 CIlo=-0.5234 p=0.5117 samebar=0.0706 gapstop=0.0588. bootstrap=5000 resamples seed=20261129; matched placebo=2000 permutations, same-session random bars, matched count/risk/fill-bar spread, one-sided p. Gate: n>=30, CIlo>0, p<0.05, same-bar target share<=0.05. Verdict INSUFFICIENT: insufficient support."
+}

@@ -226,6 +226,7 @@ class TestComputeOnlyJson:
             "failed": 1,
             "skipped": 1,
             "total": 3,
+            "by_source": {"historical": 1},
             "failed_symbols": ["BAD"],
             "failure_reasons": {"BAD": "boom"},
             "skipped_symbols": ["SKIP"],
@@ -315,6 +316,7 @@ class TestFreshnessGuard:
         assert summary["ok"] == 1
         assert summary["failed"] == 0
         assert payload["count"] == 1
+        assert summary["by_source"] == {"historical": 1}
 
     def _run_frames(self, monkeypatch, tmp_path, frames, expected):
         calls: list[dict] = []
@@ -400,7 +402,7 @@ class TestFreshnessGuard:
         # Duplicate bars keep the tail (the fresher computation).
         assert merged.loc[shared, "close"] == tail.loc[shared, "close"]
 
-    def test_never_fresh_frame_makes_at_most_three_calls_and_fails(
+    def test_never_fresh_frame_fails_even_after_the_live_edge_splice(
         self, monkeypatch, compute_only_env
     ):
         summary, payload, calls = self._run_frames(
@@ -413,10 +415,83 @@ class TestFreshnessGuard:
         assert (summary["ok"], summary["failed"]) == (0, 1)
         assert "stale_frame" in summary["failure_reasons"]["AAA"]
         assert payload["count"] == 0
-        assert len(calls) == 3
-        # The last resort is a recent-only window merged onto the long frame.
+        assert len(calls) == 4
+        # Third call is the recent-only tail window merged onto the long
+        # frame; the fourth is the live-edge splice (daily_only off) that
+        # synthesizes the missing session from the minute tape.
         assert calls[2]["to_date"] == "2026-12-08"
         assert calls[2]["from_date"] > calls[0]["from_date"]
+        assert calls[3]["daily_only"] is False
+        assert calls[3]["to_date"] == "2026-12-07"
+
+    def test_live_edge_splice_recovers_and_tags_intraday_agg(
+        self, monkeypatch, compute_only_env
+    ):
+        summary, payload, calls = self._run_frames(
+            monkeypatch,
+            compute_only_env,
+            [
+                _daily_frame_ending("2026-12-04"),
+                _daily_frame_ending("2026-12-04"),
+                _daily_frame_ending("2026-12-04"),
+                _daily_frame_ending("2026-12-07"),
+            ],
+            date(2026, 12, 7),
+        )
+
+        assert (summary["ok"], summary["failed"]) == (1, 0)
+        assert len(calls) == 4
+        assert calls[3]["daily_only"] is False
+        assert summary["by_source"] == {"intraday_agg": 1}
+        entry = payload["symbols"]["AAA"]
+        assert entry["session"] == "2026-12-07"
+        assert entry["session_source"] == "intraday_agg"
+
+    def test_intraday_tape_recovers_when_historical_tape_lags(
+        self, monkeypatch, compute_only_env
+    ):
+        tape_calls = []
+
+        def fake_tape(*args, **kwargs):
+            tape_calls.append(kwargs)
+            index = pd.date_range("2026-12-07T03:45:00Z", periods=375, freq="min")
+            x = pd.Series(range(375), dtype=float).to_numpy()
+            close = 200.0 + x
+            return pd.DataFrame(
+                {
+                    "open": close - 0.2,
+                    "high": close + 1.0,
+                    "low": close - 1.0,
+                    "close": close,
+                    "volume": 10.0 + x,
+                },
+                index=index,
+            )
+
+        class _TapeAPI:
+            auth_handler = SimpleNamespace(access_token=None)
+            fetch_intraday_data_v3 = staticmethod(fake_tape)
+
+        monkeypatch.setattr(
+            sys.modules[UPSTOX_MODULE], "UpstoxAPI", lambda *a, **k: _TapeAPI()
+        )
+        summary, payload, calls = self._run_frames(
+            monkeypatch,
+            compute_only_env,
+            [_daily_frame_ending("2026-12-04")],
+            date(2026, 12, 7),
+        )
+
+        assert (summary["ok"], summary["failed"]) == (1, 0)
+        # Historical x2 + tail + gateway splice via the feed; the intraday
+        # tape fetch is the separate last resort.
+        assert len(calls) == 4
+        assert len(tape_calls) == 1
+        assert summary["by_source"] == {"intraday_agg": 1}
+        entry = payload["symbols"]["AAA"]
+        assert entry["session"] == "2026-12-07"
+        assert entry["session_source"] == "intraday_agg"
+        assert entry["close"] == 200.0 + 374
 
 
 class _FreshRange:

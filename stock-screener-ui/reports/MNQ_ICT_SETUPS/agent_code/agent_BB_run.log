@@ -1,0 +1,181 @@
+loaded IS: 610285 bars 2025-01-01 18:00:00-05:00..2026-10-14 20:00:00-04:00
+loaded OOS: 853329 bars 2022-01-02 18:00:00-05:00..2024-06-30 20:00:00-04:00
+loaded HOLDOUT: 172636 bars 2024-06-30 19:00:00-04:00..2024-12-31 16:13:00-05:00
+[BB_tf1_noEQ_plain_rev_limit_rth       ] IS n= 2005 R-0.168 PF0.78 t-5.4 sbt7.9% | OOS n= 3002 R-0.137 PF0.82 t-5.2 sbt9.3% | HOLD n= 590 R-0.189 PF0.75 t-3.3
+[BB_tf1_noEQ_plain_rev_limit_all       ] IS n= 2238 R-0.183 PF0.76 t-6.3 sbt1.8% | OOS n= 3146 R-0.213 PF0.73 t-8.5 sbt2.6% | HOLD n= 634 R-0.099 PF0.86 t-1.8
+[BB_tf1_noEQ_plain_rev_market_rth      ] IS n= 1951 R-0.105 PF0.85 t-3.2 sbt7.1% | OOS n= 2883 R-0.143 PF0.81 t-5.4 sbt5.1% | HOLD n= 578 R-0.099 PF0.86 t-1.6
+[BB_tf1_noEQ_plain_rev_market_all      ] IS n= 2228 R-0.133 PF0.82 t-4.4 sbt3.4% | OOS n= 3114 R-0.136 PF0.82 t-4.8 sbt2.0% | HOLD n= 627 R-0.008 PF0.99 t-0.1
+[BB_tf1_noEQ_plain_cont_limit_rth      ] IS n= 2022 R-0.084 PF0.88 t-2.6 sbt7.7% | OOS n= 2988 R-0.155 PF0.80 t-6.0 sbt8.6% | HOLD n= 574 R-0.184 PF0.76 t-3.2
+[BB_tf1_noEQ_plain_cont_limit_all      ] IS n= 2244 R-0.102 PF0.86 t-3.4 sbt1.9% | OOS n= 3143 R-0.208 PF0.74 t-8.4 sbt2.1% | HOLD n= 628 R-0.232 PF0.70 t-4.3
+[BB_tf1_noEQ_plain_cont_market_rth     ] IS n= 1982 R-0.052 PF0.93 t-1.6 sbt7.9% | OOS n= 2879 R-0.124 PF0.83 t-4.6 sbt5.5% | HOLD n= 560 R-0.131 PF0.82 t-2.2
+[BB_tf1_noEQ_plain_cont_market_all     ] IS n= 2230 R-0.074 PF0.90 t-2.5 sbt3.2% | OOS n= 3107 R-0.169 PF0.78 t-6.5 sbt1.9% | HOLD n= 621 R-0.207 PF0.73 t-3.4
+[BB_tf1_noEQ_iFVG_rev_limit_rth        ] IS n= 1635 R-0.125 PF0.83 t-3.5 sbt7.9% | OOS n= 2612 R-0.105 PF0.86 t-3.7 sbt9.9% | HOLD n= 490 R-0.138 PF0.81 t-2.2
+[BB_tf1_noEQ_iFVG_rev_limit_all        ] IS n= 2080 R-0.136 PF0.82 t-4.3 sbt2.6% | OOS n= 2951 R-0.165 PF0.79 t-6.3 sbt4.2% | HOLD n= 579 R-0.181 PF0.76 t-3.1
+[BB_tf1_noEQ_iFVG_rev_market_rth       ] IS n= 1560 R-0.056 PF0.92 t-1.5 sbt9.6% | OOS n= 2415 R-0.082 PF0.88 t-2.8 sbt6.7% | HOLD n= 460 R-0.101 PF0.86 t-1.4
+[BB_tf1_noEQ_iFVG_rev_market_all       ] IS n= 2045 R-0.075 PF0.90 t-2.4 sbt4.0% | OOS n= 2849 R-0.119 PF0.84 t-4.4 sbt3.1% | HOLD n= 565 R-0.084 PF0.88 t-1.4
+[BB_tf1_noEQ_iFVG_cont_limit_rth       ] IS n= 1623 R-0.148 PF0.80 t-4.2 sbt7.5% | OOS n= 2590 R-0.177 PF0.77 t-6.3 sbt10.3% | HOLD n= 496 R-0.031 PF0.96 t-0.5
+[BB_tf1_noEQ_iFVG_cont_limit_all       ] IS n= 2086 R-0.082 PF0.89 t-2.6 sbt3.2% | OOS n= 2956 R-0.181 PF0.77 t-7.0 sbt4.3% | HOLD n= 593 R-0.124 PF0.83 t-2.1
+[BB_tf1_noEQ_iFVG_cont_market_rth      ] IS n= 1546 R-0.122 PF0.83 t-3.4 sbt8.5% | OOS n= 2403 R-0.140 PF0.81 t-4.9 sbt7.3% | HOLD n= 463 R-0.101 PF0.86 t-1.5
+[BB_tf1_noEQ_iFVG_cont_market_all      ] IS n= 2043 R-0.059 PF0.92 t-1.9 sbt3.8% | OOS n= 2844 R-0.131 PF0.82 t-4.9 sbt3.5% | HOLD n= 574 R-0.032 PF0.95 t-0.5
+[BB_tf1_EQ_plain_rev_limit_rth         ] IS n= 1117 R-0.108 PF0.85 t-2.5 sbt6.8% | OOS n= 1995 R-0.144 PF0.81 t-4.5 sbt8.8% | HOLD n= 362 R-0.164 PF0.78 t-2.2
+[BB_tf1_EQ_plain_rev_limit_all         ] IS n= 1775 R-0.121 PF0.83 t-3.6 sbt2.5% | OOS n= 2634 R-0.233 PF0.71 t-8.6 sbt4.6% | HOLD n= 520 R-0.082 PF0.89 t-1.3
+[BB_tf1_EQ_plain_rev_market_rth        ] IS n= 1044 R-0.039 PF0.94 t-0.9 sbt7.5% | OOS n= 1798 R-0.093 PF0.87 t-2.8 sbt6.0% | HOLD n= 332 R-0.086 PF0.88 t-1.1
+[BB_tf1_EQ_plain_rev_market_all        ] IS n= 1730 R-0.065 PF0.91 t-1.9 sbt3.9% | OOS n= 2488 R-0.154 PF0.80 t-4.8 sbt3.4% | HOLD n= 494 R+0.010 PF1.01 t+0.2
+[BB_tf1_EQ_plain_cont_limit_rth        ] IS n= 1100 R-0.138 PF0.82 t-3.0 sbt7.6% | OOS n= 1902 R-0.154 PF0.80 t-4.7 sbt9.1% | HOLD n= 350 R-0.149 PF0.80 t-2.0
+[BB_tf1_EQ_plain_cont_limit_all        ] IS n= 1763 R-0.074 PF0.90 t-2.2 sbt4.2% | OOS n= 2622 R-0.217 PF0.73 t-7.7 sbt5.2% | HOLD n= 496 R-0.139 PF0.81 t-2.2
+[BB_tf1_EQ_plain_cont_market_rth       ] IS n= 1038 R-0.143 PF0.80 t-3.0 sbt7.0% | OOS n= 1685 R-0.114 PF0.84 t-3.1 sbt4.6% | HOLD n= 319 R-0.131 PF0.82 t-1.6
+[BB_tf1_EQ_plain_cont_market_all       ] IS n= 1711 R-0.063 PF0.91 t-1.8 sbt4.4% | OOS n= 2434 R-0.173 PF0.77 t-5.9 sbt2.3% | HOLD n= 469 R-0.095 PF0.87 t-1.4
+[BB_tf1_EQ_iFVG_rev_limit_rth          ] IS n=  710 R-0.049 PF0.93 t-0.9 sbt9.2% | OOS n= 1280 R-0.127 PF0.83 t-3.2 sbt10.2% | HOLD n= 240 R-0.232 PF0.70 t-2.6
+[BB_tf1_EQ_iFVG_rev_limit_all          ] IS n= 1294 R-0.081 PF0.89 t-2.0 sbt5.3% | OOS n= 1992 R-0.173 PF0.78 t-5.4 sbt5.6% | HOLD n= 365 R-0.269 PF0.67 t-3.8
+[BB_tf1_EQ_iFVG_rev_market_rth         ] IS n=  661 R-0.092 PF0.87 t-1.7 sbt10.3% | OOS n= 1104 R-0.131 PF0.82 t-3.1 sbt6.2% | HOLD n= 217 R-0.070 PF0.90 t-0.7
+[BB_tf1_EQ_iFVG_rev_market_all         ] IS n= 1237 R-0.093 PF0.87 t-2.2 sbt6.3% | OOS n= 1763 R-0.144 PF0.80 t-4.3 sbt3.9% | HOLD n= 336 R-0.160 PF0.78 t-2.0
+[BB_tf1_EQ_iFVG_cont_limit_rth         ] IS n=  716 R-0.165 PF0.78 t-3.1 sbt8.5% | OOS n= 1355 R-0.208 PF0.74 t-5.4 sbt9.5% | HOLD n= 237 R-0.100 PF0.86 t-1.1
+[BB_tf1_EQ_iFVG_cont_limit_all         ] IS n= 1349 R-0.101 PF0.86 t-2.5 sbt5.0% | OOS n= 2085 R-0.221 PF0.72 t-7.1 sbt6.4% | HOLD n= 367 R-0.052 PF0.93 t-0.7
+[BB_tf1_EQ_iFVG_cont_market_rth        ] IS n=  665 R-0.129 PF0.82 t-2.4 sbt7.7% | OOS n= 1175 R-0.132 PF0.82 t-3.2 sbt5.8% | HOLD n= 216 R-0.110 PF0.84 t-1.2
+[BB_tf1_EQ_iFVG_cont_market_all        ] IS n= 1280 R-0.042 PF0.94 t-1.0 sbt5.2% | OOS n= 1870 R-0.136 PF0.82 t-4.2 sbt3.6% | HOLD n= 332 R-0.034 PF0.95 t-0.4
+[BB_tf3_noEQ_plain_rev_limit_rth       ] IS n= 1313 R-0.047 PF0.93 t-1.2 sbt3.9% | OOS n= 2056 R-0.122 PF0.83 t-3.9 sbt3.9% | HOLD n= 363 R-0.007 PF0.99 t-0.1
+[BB_tf3_noEQ_plain_rev_limit_all       ] IS n= 2096 R-0.117 PF0.84 t-3.8 sbt1.6% | OOS n= 3006 R-0.180 PF0.76 t-7.0 sbt1.7% | HOLD n= 577 R+0.005 PF1.01 t+0.1
+[BB_tf3_noEQ_plain_rev_market_rth      ] IS n= 1283 R-0.064 PF0.91 t-1.6 sbt3.8% | OOS n= 1974 R-0.101 PF0.86 t-3.2 sbt2.9% | HOLD n= 349 R-0.055 PF0.92 t-0.7
+[BB_tf3_noEQ_plain_rev_market_all      ] IS n= 2084 R-0.084 PF0.88 t-2.8 sbt1.4% | OOS n= 2970 R-0.147 PF0.80 t-5.7 sbt1.4% | HOLD n= 571 R+0.029 PF1.04 t+0.5
+[BB_tf3_noEQ_plain_cont_limit_rth      ] IS n= 1354 R-0.059 PF0.92 t-1.5 sbt4.0% | OOS n= 2150 R-0.128 PF0.82 t-4.3 sbt3.6% | HOLD n= 388 R-0.072 PF0.90 t-1.0
+[BB_tf3_noEQ_plain_cont_limit_all      ] IS n= 2120 R-0.112 PF0.84 t-3.6 sbt1.2% | OOS n= 3023 R-0.199 PF0.74 t-8.0 sbt1.4% | HOLD n= 603 R-0.012 PF0.98 t-0.2
+[BB_tf3_noEQ_plain_cont_market_rth     ] IS n= 1318 R-0.066 PF0.91 t-1.7 sbt4.0% | OOS n= 2048 R-0.100 PF0.86 t-3.2 sbt2.8% | HOLD n= 378 R-0.044 PF0.94 t-0.6
+[BB_tf3_noEQ_plain_cont_market_all     ] IS n= 2100 R-0.076 PF0.89 t-2.4 sbt1.9% | OOS n= 2999 R-0.165 PF0.78 t-6.6 sbt1.0% | HOLD n= 595 R+0.055 PF1.08 t+0.9
+[BB_tf3_noEQ_iFVG_rev_limit_rth        ] IS n=  930 R-0.033 PF0.95 t-0.7 sbt5.8% | OOS n= 1553 R-0.098 PF0.87 t-2.7 sbt6.1% | HOLD n= 276 R-0.183 PF0.76 t-2.2
+[BB_tf3_noEQ_iFVG_rev_limit_all        ] IS n= 1794 R-0.077 PF0.89 t-2.3 sbt2.7% | OOS n= 2602 R-0.107 PF0.85 t-3.8 sbt3.2% | HOLD n= 502 R-0.104 PF0.86 t-1.6
+[BB_tf3_noEQ_iFVG_rev_market_rth       ] IS n=  898 R+0.006 PF1.01 t+0.1 sbt4.2% | OOS n= 1445 R-0.098 PF0.86 t-2.6 sbt3.9% | HOLD n= 263 R-0.221 PF0.71 t-2.7
+[BB_tf3_noEQ_iFVG_rev_market_all       ] IS n= 1764 R-0.077 PF0.89 t-2.3 sbt1.8% | OOS n= 2507 R-0.101 PF0.86 t-3.4 sbt2.0% | HOLD n= 492 R-0.153 PF0.79 t-2.4
+[BB_tf3_noEQ_iFVG_cont_limit_rth       ] IS n=  903 R-0.117 PF0.84 t-2.5 sbt5.2% | OOS n= 1468 R-0.112 PF0.85 t-3.0 sbt5.5% | HOLD n= 265 R-0.028 PF0.96 t-0.3
+[BB_tf3_noEQ_iFVG_cont_limit_all       ] IS n= 1780 R-0.092 PF0.87 t-2.7 sbt2.6% | OOS n= 2537 R-0.150 PF0.80 t-5.4 sbt3.0% | HOLD n= 467 R-0.035 PF0.95 t-0.5
+[BB_tf3_noEQ_iFVG_cont_market_rth      ] IS n=  873 R-0.091 PF0.87 t-1.9 sbt4.2% | OOS n= 1390 R-0.107 PF0.85 t-2.9 sbt2.8% | HOLD n= 256 R-0.017 PF0.97 t-0.2
+[BB_tf3_noEQ_iFVG_cont_market_all      ] IS n= 1752 R-0.102 PF0.86 t-3.0 sbt1.7% | OOS n= 2440 R-0.110 PF0.85 t-3.6 sbt1.6% | HOLD n= 460 R-0.016 PF0.98 t-0.2
+[BB_tf3_EQ_plain_rev_limit_rth         ] IS n=  535 R-0.084 PF0.88 t-1.4 sbt3.9% | OOS n=  790 R-0.135 PF0.82 t-2.7 sbt4.2% | HOLD n= 160 R+0.113 PF1.18 t+1.0
+[BB_tf3_EQ_plain_rev_limit_all         ] IS n= 1311 R-0.127 PF0.82 t-3.3 sbt2.1% | OOS n= 1806 R-0.174 PF0.77 t-5.3 sbt2.3% | HOLD n= 338 R+0.010 PF1.01 t+0.1
+[BB_tf3_EQ_plain_rev_market_rth        ] IS n=  522 R-0.081 PF0.88 t-1.3 sbt4.6% | OOS n=  753 R-0.105 PF0.85 t-2.1 sbt4.2% | HOLD n= 157 R+0.068 PF1.10 t+0.6
+[BB_tf3_EQ_plain_rev_market_all        ] IS n= 1282 R-0.073 PF0.90 t-1.9 sbt2.7% | OOS n= 1708 R-0.123 PF0.83 t-3.6 sbt2.0% | HOLD n= 332 R+0.006 PF1.01 t+0.1
+[BB_tf3_EQ_plain_cont_limit_rth        ] IS n=  481 R-0.070 PF0.90 t-1.1 sbt2.3% | OOS n=  825 R-0.121 PF0.83 t-2.5 sbt3.9% | HOLD n= 150 R-0.162 PF0.78 t-1.4
+[BB_tf3_EQ_plain_cont_limit_all        ] IS n= 1209 R-0.131 PF0.82 t-3.2 sbt1.3% | OOS n= 1832 R-0.171 PF0.77 t-5.2 sbt2.1% | HOLD n= 324 R-0.164 PF0.78 t-2.2
+[BB_tf3_EQ_plain_cont_market_rth       ] IS n=  461 R-0.071 PF0.90 t-1.1 sbt2.6% | OOS n=  775 R-0.075 PF0.89 t-1.5 sbt2.3% | HOLD n= 144 R-0.185 PF0.75 t-1.6
+[BB_tf3_EQ_plain_cont_market_all       ] IS n= 1174 R-0.101 PF0.86 t-2.5 sbt1.6% | OOS n= 1725 R-0.134 PF0.82 t-3.9 sbt1.3% | HOLD n= 308 R-0.151 PF0.79 t-1.9
+[BB_tf3_EQ_iFVG_rev_limit_rth          ] IS n=  311 R-0.060 PF0.92 t-0.7 sbt5.1% | OOS n=  576 R-0.085 PF0.88 t-1.4 sbt5.7% | HOLD n=  94 R+0.061 PF1.09 t+0.4
+[BB_tf3_EQ_iFVG_rev_limit_all          ] IS n=  774 R-0.092 PF0.87 t-1.8 sbt2.5% | OOS n= 1220 R-0.134 PF0.82 t-3.3 sbt3.7% | HOLD n= 215 R+0.036 PF1.05 t+0.4
+[BB_tf3_EQ_iFVG_rev_market_rth         ] IS n=  298 R+0.023 PF1.03 t+0.3 sbt3.4% | OOS n=  535 R-0.109 PF0.85 t-1.8 sbt4.5% | HOLD n=  92 R-0.146 PF0.80 t-1.0
+[BB_tf3_EQ_iFVG_rev_market_all         ] IS n=  754 R-0.026 PF0.96 t-0.5 sbt2.1% | OOS n= 1128 R-0.127 PF0.83 t-3.0 sbt2.6% | HOLD n= 206 R-0.138 PF0.81 t-1.4
+[BB_tf3_EQ_iFVG_cont_limit_rth         ] IS n=  355 R-0.044 PF0.94 t-0.6 sbt4.8% | OOS n=  545 R-0.092 PF0.87 t-1.5 sbt6.1% | HOLD n=  96 R+0.035 PF1.05 t+0.2
+[BB_tf3_EQ_iFVG_cont_limit_all         ] IS n=  887 R-0.066 PF0.91 t-1.4 sbt3.2% | OOS n= 1194 R-0.115 PF0.84 t-2.8 sbt3.4% | HOLD n= 211 R-0.055 PF0.92 t-0.6
+[BB_tf3_EQ_iFVG_cont_market_rth        ] IS n=  344 R+0.003 PF1.00 t+0.0 sbt4.1% | OOS n=  520 R-0.100 PF0.86 t-1.6 sbt1.4% | HOLD n=  91 R+0.111 PF1.18 t+0.7
+[BB_tf3_EQ_iFVG_cont_market_all        ] IS n=  858 R-0.066 PF0.91 t-1.3 sbt2.3% | OOS n= 1116 R-0.072 PF0.90 t-1.7 sbt1.7% | HOLD n= 205 R-0.004 PF0.99 t-0.0
+[BB_tf5_noEQ_plain_rev_limit_rth       ] IS n=  950 R-0.104 PF0.86 t-2.2 sbt2.7% | OOS n= 1400 R-0.065 PF0.91 t-1.7 sbt2.6% | HOLD n= 246 R-0.060 PF0.91 t-0.7
+[BB_tf5_noEQ_plain_rev_limit_all       ] IS n= 1984 R-0.087 PF0.88 t-2.8 sbt0.9% | OOS n= 2737 R-0.104 PF0.85 t-3.8 sbt1.4% | HOLD n= 512 R-0.083 PF0.88 t-1.4
+[BB_tf5_noEQ_plain_rev_market_rth      ] IS n=  930 R-0.073 PF0.90 t-1.5 sbt2.0% | OOS n= 1355 R-0.051 PF0.93 t-1.4 sbt1.9% | HOLD n= 242 R-0.133 PF0.81 t-1.5
+[BB_tf5_noEQ_plain_rev_market_all      ] IS n= 1976 R-0.099 PF0.86 t-3.1 sbt0.9% | OOS n= 2690 R-0.078 PF0.89 t-2.9 sbt0.8% | HOLD n= 505 R-0.069 PF0.90 t-1.1
+[BB_tf5_noEQ_plain_cont_limit_rth      ] IS n=  909 R-0.065 PF0.91 t-1.4 sbt1.9% | OOS n= 1445 R-0.114 PF0.84 t-3.1 sbt2.1% | HOLD n= 272 R+0.027 PF1.04 t+0.3
+[BB_tf5_noEQ_plain_cont_limit_all      ] IS n= 1981 R-0.075 PF0.89 t-2.4 sbt0.7% | OOS n= 2754 R-0.126 PF0.82 t-4.7 sbt1.1% | HOLD n= 534 R-0.048 PF0.93 t-0.8
+[BB_tf5_noEQ_plain_cont_market_rth     ] IS n=  897 R-0.042 PF0.94 t-0.9 sbt2.9% | OOS n= 1398 R-0.082 PF0.88 t-2.2 sbt1.7% | HOLD n= 264 R+0.052 PF1.08 t+0.6
+[BB_tf5_noEQ_plain_cont_market_all     ] IS n= 1969 R-0.049 PF0.93 t-1.6 sbt1.3% | OOS n= 2711 R-0.089 PF0.87 t-3.3 sbt0.9% | HOLD n= 528 R-0.043 PF0.94 t-0.7
+[BB_tf5_noEQ_iFVG_rev_limit_rth        ] IS n=  634 R-0.054 PF0.92 t-1.0 sbt6.6% | OOS n= 1015 R-0.052 PF0.93 t-1.2 sbt4.9% | HOLD n= 187 R-0.028 PF0.96 t-0.3
+[BB_tf5_noEQ_iFVG_rev_limit_all        ] IS n= 1523 R-0.032 PF0.95 t-0.9 sbt3.1% | OOS n= 2143 R-0.101 PF0.86 t-3.3 sbt2.7% | HOLD n= 406 R-0.066 PF0.91 t-0.9
+[BB_tf5_noEQ_iFVG_rev_market_rth       ] IS n=  622 R-0.037 PF0.94 t-0.6 sbt5.3% | OOS n=  978 R-0.100 PF0.86 t-2.2 sbt3.4% | HOLD n= 181 R+0.062 PF1.10 t+0.6
+[BB_tf5_noEQ_iFVG_rev_market_all       ] IS n= 1502 R-0.017 PF0.97 t-0.4 sbt2.4% | OOS n= 2080 R-0.104 PF0.85 t-3.4 sbt1.8% | HOLD n= 392 R-0.011 PF0.98 t-0.1
+[BB_tf5_noEQ_iFVG_cont_limit_rth       ] IS n=  639 R-0.085 PF0.88 t-1.6 sbt7.2% | OOS n=  957 R-0.115 PF0.84 t-2.5 sbt4.7% | HOLD n= 163 R-0.232 PF0.69 t-2.1
+[BB_tf5_noEQ_iFVG_cont_limit_all       ] IS n= 1482 R-0.121 PF0.83 t-3.3 sbt2.9% | OOS n= 2063 R-0.146 PF0.80 t-4.8 sbt2.8% | HOLD n= 367 R-0.009 PF0.99 t-0.1
+[BB_tf5_noEQ_iFVG_cont_market_rth      ] IS n=  627 R+0.032 PF1.05 t+0.5 sbt6.7% | OOS n=  923 R-0.074 PF0.89 t-1.6 sbt2.2% | HOLD n= 160 R-0.210 PF0.71 t-2.0
+[BB_tf5_noEQ_iFVG_cont_market_all      ] IS n= 1461 R-0.037 PF0.95 t-1.0 sbt3.4% | OOS n= 1987 R-0.091 PF0.87 t-2.9 sbt1.6% | HOLD n= 363 R-0.132 PF0.81 t-1.9
+[BB_tf5_EQ_plain_rev_limit_rth         ] IS n=  403 R-0.115 PF0.84 t-1.6 sbt2.2% | OOS n=  503 R-0.035 PF0.95 t-0.6 sbt4.0% | HOLD n= 101 R-0.082 PF0.88 t-0.6
+[BB_tf5_EQ_plain_rev_limit_all         ] IS n= 1063 R-0.079 PF0.89 t-1.8 sbt1.0% | OOS n= 1316 R-0.061 PF0.91 t-1.5 sbt2.1% | HOLD n= 250 R-0.229 PF0.70 t-2.7
+[BB_tf5_EQ_plain_rev_market_rth        ] IS n=  394 R-0.088 PF0.88 t-1.2 sbt2.3% | OOS n=  484 R-0.003 PF1.00 t-0.0 sbt1.4% | HOLD n=  98 R-0.194 PF0.74 t-1.4
+[BB_tf5_EQ_plain_rev_market_all        ] IS n= 1046 R-0.058 PF0.92 t-1.3 sbt1.6% | OOS n= 1264 R-0.012 PF0.98 t-0.3 sbt1.0% | HOLD n= 244 R-0.256 PF0.67 t-3.0
+[BB_tf5_EQ_plain_cont_limit_rth        ] IS n=  335 R-0.097 PF0.86 t-1.3 sbt2.7% | OOS n=  511 R-0.064 PF0.91 t-1.0 sbt2.5% | HOLD n= 100 R-0.083 PF0.88 t-0.6
+[BB_tf5_EQ_plain_cont_limit_all        ] IS n=  924 R-0.115 PF0.84 t-2.4 sbt1.2% | OOS n= 1260 R-0.103 PF0.86 t-2.5 sbt1.4% | HOLD n= 244 R-0.045 PF0.94 t-0.5
+[BB_tf5_EQ_plain_cont_market_rth       ] IS n=  331 R-0.073 PF0.89 t-1.0 sbt3.0% | OOS n=  496 R-0.048 PF0.93 t-0.8 sbt3.0% | HOLD n=  98 R-0.052 PF0.93 t-0.3
+[BB_tf5_EQ_plain_cont_market_all       ] IS n=  906 R-0.087 PF0.88 t-1.8 sbt1.8% | OOS n= 1220 R-0.086 PF0.88 t-2.1 sbt1.5% | HOLD n= 240 R-0.094 PF0.87 t-1.0
+[BB_tf5_EQ_iFVG_rev_limit_rth          ] IS n=  229 R-0.134 PF0.81 t-1.5 sbt4.8% | OOS n=  358 R-0.030 PF0.96 t-0.4 sbt5.0% | HOLD n=  56 R-0.086 PF0.88 t-0.5
+[BB_tf5_EQ_iFVG_rev_limit_all          ] IS n=  602 R-0.066 PF0.91 t-1.1 sbt1.8% | OOS n=  810 R-0.048 PF0.93 t-1.0 sbt3.3% | HOLD n= 148 R-0.033 PF0.95 t-0.3
+[BB_tf5_EQ_iFVG_rev_market_rth         ] IS n=  226 R-0.116 PF0.83 t-1.3 sbt4.0% | OOS n=  342 R+0.003 PF1.00 t+0.0 sbt2.9% | HOLD n=  54 R-0.023 PF0.97 t-0.1
+[BB_tf5_EQ_iFVG_rev_market_all         ] IS n=  586 R-0.035 PF0.95 t-0.6 sbt2.4% | OOS n=  771 R+0.001 PF1.00 t+0.0 sbt1.8% | HOLD n= 141 R+0.041 PF1.06 t+0.3
+[BB_tf5_EQ_iFVG_cont_limit_rth         ] IS n=  267 R+0.042 PF1.06 t+0.5 sbt9.0% | OOS n=  360 R-0.108 PF0.85 t-1.5 sbt3.3% | HOLD n=  64 R-0.244 PF0.67 t-1.5
+[BB_tf5_EQ_iFVG_cont_limit_all         ] IS n=  657 R-0.038 PF0.95 t-0.7 sbt3.8% | OOS n=  853 R-0.134 PF0.82 t-2.8 sbt2.2% | HOLD n= 157 R+0.133 PF1.22 t+1.1
+[BB_tf5_EQ_iFVG_cont_market_rth        ] IS n=  262 R+0.188 PF1.31 t+1.8 sbt6.5% | OOS n=  348 R-0.057 PF0.92 t-0.8 sbt2.6% | HOLD n=  62 R-0.219 PF0.71 t-1.3
+[BB_tf5_EQ_iFVG_cont_market_all        ] IS n=  645 R-0.002 PF1.00 t-0.0 sbt3.6% | OOS n=  818 R-0.117 PF0.83 t-2.4 sbt1.7% | HOLD n= 152 R-0.043 PF0.94 t-0.4
+[BB_tf15_noEQ_plain_rev_limit_rth      ] IS n=  369 R-0.182 PF0.75 t-2.4 sbt3.5% | OOS n=  617 R-0.159 PF0.77 t-3.1 sbt3.1% | HOLD n= 132 R-0.105 PF0.85 t-0.8
+[BB_tf15_noEQ_plain_rev_limit_all      ] IS n= 1027 R-0.154 PF0.78 t-3.5 sbt1.5% | OOS n= 1619 R-0.108 PF0.84 t-3.3 sbt1.8% | HOLD n= 320 R-0.032 PF0.95 t-0.4
+[BB_tf15_noEQ_plain_rev_market_rth     ] IS n=  370 R-0.089 PF0.87 t-1.1 sbt2.7% | OOS n=  619 R-0.097 PF0.85 t-1.8 sbt1.1% | HOLD n= 129 R-0.082 PF0.88 t-0.7
+[BB_tf15_noEQ_plain_rev_market_all     ] IS n= 1021 R-0.090 PF0.86 t-1.9 sbt1.4% | OOS n= 1609 R-0.085 PF0.87 t-2.6 sbt0.4% | HOLD n= 318 R-0.043 PF0.93 t-0.6
+[BB_tf15_noEQ_plain_cont_limit_rth     ] IS n=  392 R-0.049 PF0.92 t-0.7 sbt2.5% | OOS n=  641 R-0.111 PF0.83 t-2.1 sbt2.3% | HOLD n= 132 R-0.141 PF0.80 t-1.2
+[BB_tf15_noEQ_plain_cont_limit_all     ] IS n= 1155 R-0.077 PF0.88 t-2.0 sbt1.3% | OOS n= 1691 R-0.059 PF0.91 t-1.8 sbt1.3% | HOLD n= 329 R-0.074 PF0.89 t-1.0
+[BB_tf15_noEQ_plain_cont_market_rth    ] IS n=  395 R-0.030 PF0.95 t-0.4 sbt2.0% | OOS n=  637 R-0.108 PF0.84 t-2.0 sbt0.8% | HOLD n= 130 R-0.006 PF0.99 t-0.1
+[BB_tf15_noEQ_plain_cont_market_all    ] IS n= 1151 R-0.052 PF0.92 t-1.3 sbt1.0% | OOS n= 1673 R-0.055 PF0.91 t-1.7 sbt0.3% | HOLD n= 327 R+0.006 PF1.01 t+0.1
+[BB_tf15_noEQ_iFVG_rev_limit_rth       ] IS n=  271 R-0.029 PF0.96 t-0.3 sbt4.8% | OOS n=  445 R-0.041 PF0.94 t-0.6 sbt6.1% | HOLD n=  75 R+0.204 PF1.33 t+1.0
+[BB_tf15_noEQ_iFVG_rev_limit_all       ] IS n=  768 R-0.014 PF0.98 t-0.3 sbt2.2% | OOS n= 1089 R-0.071 PF0.89 t-1.7 sbt2.9% | HOLD n= 192 R-0.026 PF0.96 t-0.2
+[BB_tf15_noEQ_iFVG_rev_market_rth      ] IS n=  265 R-0.008 PF0.99 t-0.1 sbt5.3% | OOS n=  431 R+0.003 PF1.00 t+0.1 sbt3.0% | HOLD n=  74 R+0.032 PF1.05 t+0.2
+[BB_tf15_noEQ_iFVG_rev_market_all      ] IS n=  760 R+0.031 PF1.05 t+0.6 sbt2.2% | OOS n= 1057 R-0.062 PF0.91 t-1.5 sbt1.3% | HOLD n= 188 R-0.093 PF0.86 t-0.9
+[BB_tf15_noEQ_iFVG_cont_limit_rth      ] IS n=  248 R-0.026 PF0.96 t-0.3 sbt6.5% | OOS n=  451 R-0.038 PF0.94 t-0.6 sbt8.0% | HOLD n=  82 R-0.022 PF0.97 t-0.1
+[BB_tf15_noEQ_iFVG_cont_limit_all      ] IS n=  663 R-0.050 PF0.92 t-0.9 sbt2.7% | OOS n= 1073 R-0.053 PF0.92 t-1.3 sbt3.9% | HOLD n= 202 R-0.105 PF0.85 t-1.1
+[BB_tf15_noEQ_iFVG_cont_market_rth     ] IS n=  242 R-0.035 PF0.95 t-0.4 sbt3.7% | OOS n=  433 R-0.015 PF0.98 t-0.2 sbt1.9% | HOLD n=  81 R-0.175 PF0.74 t-1.2
+[BB_tf15_noEQ_iFVG_cont_market_all     ] IS n=  654 R+0.021 PF1.03 t+0.4 sbt2.0% | OOS n= 1040 R-0.043 PF0.93 t-1.1 sbt1.0% | HOLD n= 198 R-0.208 PF0.70 t-2.3
+[BB_tf15_EQ_plain_rev_limit_rth        ] IS n=  147 R-0.056 PF0.92 t-0.4 sbt3.4% | OOS n=  239 R-0.188 PF0.73 t-2.3 sbt2.9% | HOLD n=  53 R-0.057 PF0.92 t-0.2
+[BB_tf15_EQ_plain_rev_limit_all        ] IS n=  392 R-0.025 PF0.96 t-0.3 sbt1.0% | OOS n=  638 R-0.146 PF0.78 t-2.9 sbt2.2% | HOLD n= 124 R+0.019 PF1.03 t+0.1
+[BB_tf15_EQ_plain_rev_market_rth       ] IS n=  149 R+0.021 PF1.03 t+0.2 sbt2.7% | OOS n=  240 R-0.101 PF0.85 t-1.2 sbt1.2% | HOLD n=  51 R-0.056 PF0.91 t-0.3
+[BB_tf15_EQ_plain_rev_market_all       ] IS n=  391 R-0.027 PF0.96 t-0.4 sbt1.8% | OOS n=  633 R-0.129 PF0.80 t-2.5 sbt0.3% | HOLD n= 122 R-0.019 PF0.97 t-0.1
+[BB_tf15_EQ_plain_cont_limit_rth       ] IS n=  138 R+0.065 PF1.11 t+0.6 sbt2.9% | OOS n=  230 R-0.142 PF0.79 t-1.6 sbt3.9% | HOLD n=  43 R-0.243 PF0.66 t-1.2
+[BB_tf15_EQ_plain_cont_limit_all       ] IS n=  424 R-0.000 PF1.00 t-0.0 sbt1.9% | OOS n=  601 R-0.086 PF0.87 t-1.6 sbt1.8% | HOLD n= 114 R-0.218 PF0.67 t-1.9
+[BB_tf15_EQ_plain_cont_market_rth      ] IS n=  135 R+0.165 PF1.31 t+1.4 sbt1.5% | OOS n=  229 R-0.119 PF0.83 t-1.3 sbt0.9% | HOLD n=  43 R-0.077 PF0.89 t-0.4
+[BB_tf15_EQ_plain_cont_market_all      ] IS n=  419 R+0.050 PF1.08 t+0.8 sbt1.4% | OOS n=  591 R-0.082 PF0.88 t-1.5 sbt0.3% | HOLD n= 112 R-0.103 PF0.84 t-0.8
+[BB_tf15_EQ_iFVG_rev_limit_rth         ] IS n=   90 R-0.104 PF0.85 t-0.7 sbt3.3% | OOS n=  169 R-0.158 PF0.78 t-1.5 sbt10.1% | HOLD n=  30 R+0.156 PF1.22 t+0.4
+[BB_tf15_EQ_iFVG_rev_limit_all         ] IS n=  268 R-0.106 PF0.84 t-1.3 sbt1.1% | OOS n=  390 R-0.140 PF0.80 t-2.1 sbt4.6% | HOLD n=  66 R+0.121 PF1.18 t+0.5
+[BB_tf15_EQ_iFVG_rev_market_rth        ] IS n=   85 R-0.018 PF0.97 t-0.1 sbt3.5% | OOS n=  162 R-0.183 PF0.74 t-1.8 sbt7.4% | HOLD n=  29 R-0.084 PF0.88 t-0.3
+[BB_tf15_EQ_iFVG_rev_market_all        ] IS n=  262 R+0.038 PF1.06 t+0.4 sbt1.9% | OOS n=  374 R-0.157 PF0.77 t-2.3 sbt3.2% | HOLD n=  66 R+0.049 PF1.08 t+0.3
+[BB_tf15_EQ_iFVG_cont_limit_rth        ] IS n=   89 R-0.109 PF0.85 t-0.7 sbt7.9% | OOS n=  184 R-0.014 PF0.98 t-0.1 sbt6.5% | HOLD n=  33 R+0.109 PF1.18 t+0.4
+[BB_tf15_EQ_iFVG_cont_limit_all        ] IS n=  230 R+0.001 PF1.00 t+0.0 sbt3.0% | OOS n=  418 R-0.077 PF0.89 t-1.1 sbt3.6% | HOLD n=  75 R-0.054 PF0.92 t-0.3
+[BB_tf15_EQ_iFVG_cont_market_rth       ] IS n=   86 R-0.072 PF0.90 t-0.4 sbt4.7% | OOS n=  178 R+0.036 PF1.06 t+0.3 sbt0.6% | HOLD n=  32 R-0.032 PF0.95 t-0.1
+[BB_tf15_EQ_iFVG_cont_market_all       ] IS n=  226 R+0.091 PF1.15 t+0.9 sbt2.2% | OOS n=  406 R-0.024 PF0.96 t-0.4 sbt0.2% | HOLD n=  73 R-0.086 PF0.87 t-0.5
+[BB_tf60_noEQ_plain_rev_limit_rth      ] IS n=  112 R-0.184 PF0.72 t-1.5 sbt1.8% | OOS n=  201 R-0.107 PF0.83 t-1.2 sbt1.0% | HOLD n=  34 R+0.158 PF1.32 t+0.7
+[BB_tf60_noEQ_plain_rev_limit_all      ] IS n=  365 R+0.054 PF1.09 t+0.8 sbt1.1% | OOS n=  514 R-0.090 PF0.86 t-1.6 sbt0.6% | HOLD n=  87 R+0.028 PF1.05 t+0.2
+[BB_tf60_noEQ_plain_rev_market_rth     ] IS n=  108 R-0.102 PF0.84 t-0.8 sbt0.9% | OOS n=  198 R-0.091 PF0.85 t-1.0 sbt2.5% | HOLD n=  34 R+0.111 PF1.22 t+0.5
+[BB_tf60_noEQ_plain_rev_market_all     ] IS n=  364 R+0.123 PF1.22 t+1.7 sbt0.8% | OOS n=  510 R-0.070 PF0.89 t-1.2 sbt1.2% | HOLD n=  87 R+0.047 PF1.09 t+0.3
+[BB_tf60_noEQ_plain_cont_limit_rth     ] IS n=  131 R-0.057 PF0.91 t-0.5 sbt0.8% | OOS n=  217 R-0.026 PF0.96 t-0.3 sbt0.5% | HOLD n=  34 R+0.140 PF1.31 t+0.7
+[BB_tf60_noEQ_plain_cont_limit_all     ] IS n=  410 R+0.006 PF1.01 t+0.1 sbt1.0% | OOS n=  560 R-0.033 PF0.95 t-0.6 sbt0.9% | HOLD n= 100 R-0.070 PF0.88 t-0.6
+[BB_tf60_noEQ_plain_cont_market_rth    ] IS n=  129 R-0.092 PF0.85 t-0.8 sbt0.8% | OOS n=  213 R-0.005 PF0.99 t-0.1 sbt1.9% | HOLD n=  32 R+0.202 PF1.51 t+1.0
+[BB_tf60_noEQ_plain_cont_market_all    ] IS n=  407 R+0.014 PF1.02 t+0.2 sbt0.7% | OOS n=  558 R-0.001 PF1.00 t-0.0 sbt1.1% | HOLD n=  99 R-0.062 PF0.89 t-0.5
+[BB_tf60_noEQ_iFVG_rev_limit_rth       ] IS n=  127 R-0.162 PF0.77 t-1.4 sbt0.0% | OOS n=  192 R-0.003 PF0.99 t-0.0 sbt2.1% | HOLD n=  37 R+0.166 PF1.29 t+0.7
+[BB_tf60_noEQ_iFVG_rev_limit_all       ] IS n=  237 R-0.062 PF0.91 t-0.7 sbt2.1% | OOS n=  363 R+0.081 PF1.13 t+1.1 sbt1.6% | HOLD n=  70 R+0.032 PF1.05 t+0.2
+[BB_tf60_noEQ_iFVG_rev_market_rth      ] IS n=  126 R-0.111 PF0.83 t-0.9 sbt2.4% | OOS n=  191 R-0.069 PF0.89 t-0.7 sbt1.1% | HOLD n=  37 R+0.218 PF1.40 t+0.9
+[BB_tf60_noEQ_iFVG_rev_market_all      ] IS n=  236 R-0.066 PF0.90 t-0.7 sbt1.3% | OOS n=  362 R+0.016 PF1.02 t+0.2 sbt0.6% | HOLD n=  70 R+0.054 PF1.09 t+0.3
+[BB_tf60_noEQ_iFVG_cont_limit_rth      ] IS n=  115 R-0.165 PF0.76 t-1.4 sbt0.0% | OOS n=  197 R-0.026 PF0.96 t-0.3 sbt3.0% | HOLD n=  30 R+0.125 PF1.21 t+0.5
+[BB_tf60_noEQ_iFVG_cont_limit_all      ] IS n=  222 R-0.118 PF0.82 t-1.3 sbt0.9% | OOS n=  328 R-0.011 PF0.98 t-0.1 sbt2.4% | HOLD n=  59 R-0.008 PF0.99 t-0.1
+[BB_tf60_noEQ_iFVG_cont_market_rth     ] IS n=  114 R-0.054 PF0.91 t-0.4 sbt0.9% | OOS n=  196 R-0.039 PF0.94 t-0.4 sbt2.0% | HOLD n=  29 R+0.131 PF1.23 t+0.5
+[BB_tf60_noEQ_iFVG_cont_market_all     ] IS n=  220 R-0.081 PF0.87 t-0.9 sbt0.5% | OOS n=  325 R-0.029 PF0.95 t-0.4 sbt1.2% | HOLD n=  58 R-0.030 PF0.95 t-0.2
+[BB_tf60_EQ_plain_rev_limit_rth        ] IS n=   50 R-0.070 PF0.90 t-0.3 sbt2.0% | OOS n=   85 R+0.020 PF1.03 t+0.1 sbt1.2% | HOLD n=  13 R+0.323 PF1.74 t+0.8
+[BB_tf60_EQ_plain_rev_limit_all        ] IS n=  145 R+0.051 PF1.09 t+0.5 sbt1.4% | OOS n=  214 R+0.118 PF1.22 t+1.3 sbt0.5% | HOLD n=  36 R-0.079 PF0.87 t-0.4
+[BB_tf60_EQ_plain_rev_market_rth       ] IS n=   47 R+0.052 PF1.08 t+0.2 sbt0.0% | OOS n=   85 R-0.013 PF0.98 t-0.1 sbt1.2% | HOLD n=  13 R+0.149 PF1.32 t+0.4
+[BB_tf60_EQ_plain_rev_market_all       ] IS n=  144 R+0.134 PF1.24 t+1.1 sbt0.7% | OOS n=  215 R+0.058 PF1.10 t+0.7 sbt0.5% | HOLD n=  36 R-0.068 PF0.88 t-0.3
+[BB_tf60_EQ_plain_cont_limit_rth       ] IS n=   46 R-0.044 PF0.92 t-0.2 sbt0.0% | OOS n=   83 R-0.086 PF0.86 t-0.6 sbt0.0% | HOLD n=   9 R+0.144 PF1.25 t+0.3
+[BB_tf60_EQ_plain_cont_limit_all       ] IS n=  143 R+0.098 PF1.18 t+0.9 sbt0.7% | OOS n=  204 R-0.157 PF0.75 t-1.8 sbt0.5% | HOLD n=  29 R+0.012 PF1.02 t+0.1
+[BB_tf60_EQ_plain_cont_market_rth      ] IS n=   45 R-0.154 PF0.76 t-0.8 sbt0.0% | OOS n=   83 R-0.088 PF0.86 t-0.6 sbt2.4% | HOLD n=   9 R+0.296 PF1.63 t+0.6
+[BB_tf60_EQ_plain_cont_market_all      ] IS n=  141 R+0.141 PF1.26 t+1.1 sbt0.7% | OOS n=  204 R-0.120 PF0.81 t-1.4 sbt1.5% | HOLD n=  29 R+0.046 PF1.08 t+0.2
+[BB_tf60_EQ_iFVG_rev_limit_rth         ] IS n=   49 R-0.298 PF0.58 t-1.8 sbt0.0% | OOS n=   65 R-0.024 PF0.96 t-0.1 sbt3.1% | HOLD n=  13 R+0.305 PF1.55 t+0.7
+[BB_tf60_EQ_iFVG_rev_limit_all         ] IS n=   88 R-0.176 PF0.75 t-1.2 sbt1.1% | OOS n=  134 R+0.032 PF1.05 t+0.3 sbt1.5% | HOLD n=  21 R+0.344 PF1.70 t+1.1
+[BB_tf60_EQ_iFVG_rev_market_rth        ] IS n=   49 R-0.242 PF0.65 t-1.3 sbt4.1% | OOS n=   65 R+0.036 PF1.06 t+0.2 sbt3.1% | HOLD n=  13 R+0.442 PF1.93 t+1.1
+[BB_tf60_EQ_iFVG_rev_market_all        ] IS n=   88 R-0.254 PF0.64 t-1.8 sbt2.3% | OOS n=  134 R+0.040 PF1.06 t+0.3 sbt1.5% | HOLD n=  21 R+0.417 PF1.93 t+1.4
+[BB_tf60_EQ_iFVG_cont_limit_rth        ] IS n=   50 R-0.252 PF0.65 t-1.4 sbt0.0% | OOS n=   67 R+0.133 PF1.23 t+0.8 sbt6.0% | HOLD n=  13 R-0.193 PF0.70 t-0.6
+[BB_tf60_EQ_iFVG_cont_limit_all        ] IS n=   92 R-0.158 PF0.77 t-1.1 sbt0.0% | OOS n=  127 R-0.014 PF0.98 t-0.1 sbt4.7% | HOLD n=  21 R-0.129 PF0.79 t-0.5
+[BB_tf60_EQ_iFVG_cont_market_rth       ] IS n=   49 R-0.084 PF0.87 t-0.4 sbt2.0% | OOS n=   66 R+0.082 PF1.14 t+0.5 sbt3.0% | HOLD n=  13 R+0.043 PF1.08 t+0.1
+[BB_tf60_EQ_iFVG_cont_market_all       ] IS n=   91 R-0.072 PF0.89 t-0.5 sbt1.1% | OOS n=  126 R-0.086 PF0.87 t-0.7 sbt1.6% | HOLD n=  21 R+0.056 PF1.11 t+0.2
+base grid: 160 configs in 694s
+base grid: 160 configs in 694s
+BEST tf=1: BB_tf1_EQ_plain_rev_market_rth minR=-0.093 IS n=1044 R=-0.039 PF=0.943 t=-0.9 sbt=7.47% OOS n=1798 R=-0.093 PF=0.87 t=-2.8 sbt=6.01% HOLDOUT n=332 R=-0.086 PF=0.879 t=-1.1 sbt=6.33%
+BEST tf=3: BB_tf3_EQ_iFVG_cont_market_all minR=-0.072 IS n=858 R=-0.066 PF=0.906 t=-1.3 sbt=2.33% OOS n=1116 R=-0.072 PF=0.899 t=-1.7 sbt=1.7% HOLDOUT n=205 R=-0.004 PF=0.994 t=-0.0 sbt=2.44%
+BEST tf=5: BB_tf5_EQ_iFVG_rev_market_all minR=-0.035 IS n=586 R=-0.035 PF=0.949 t=-0.6 sbt=2.39% OOS n=771 R=+0.001 PF=1.002 t=+0.0 sbt=1.82% HOLDOUT n=141 R=+0.041 PF=1.062 t=+0.3 sbt=0.71%
+BEST tf=15: BB_tf15_noEQ_iFVG_rev_market_rth minR=-0.008 IS n=265 R=-0.008 PF=0.988 t=-0.1 sbt=5.28% OOS n=431 R=+0.003 PF=1.005 t=+0.1 sbt=3.02% HOLDOUT n=74 R=+0.032 PF=1.049 t=+0.2 sbt=5.41%
+BEST tf=60: BB_tf60_noEQ_iFVG_cont_market_rth minR=-0.054 IS n=114 R=-0.054 PF=0.914 t=-0.4 sbt=0.88% OOS n=196 R=-0.039 PF=0.938 t=-0.4 sbt=2.04% HOLDOUT n=29 R=+0.131 PF=1.229 t=+0.5 sbt=0.0%
+PSENS BB_tf1_EQ_plain_rev_market_rth: 0/6 param-steps both-positive
+PSENS BB_tf3_EQ_iFVG_cont_market_all: 0/6 param-steps both-positive
+PSENS BB_tf5_EQ_iFVG_rev_market_all: 0/6 param-steps both-positive
+PSENS BB_tf15_noEQ_iFVG_rev_market_rth: 0/6 param-steps both-positive
+PSENS BB_tf60_noEQ_iFVG_cont_market_rth: 0/6 param-steps both-positive
+PLACEBO BB_tf1_EQ_plain_rev_market_rth: IS real=-0.039 rand=-0.052+-0.053 OOS real=-0.093 rand=-0.066+-0.044 HOLDOUT real=-0.086 rand=-0.094+-0.084
+PLACEBO BB_tf3_EQ_iFVG_cont_market_all: IS real=-0.066 rand=-0.044+-0.059 OOS real=-0.072 rand=-0.083+-0.042 HOLDOUT real=-0.004 rand=-0.089+-0.070
+PLACEBO BB_tf5_EQ_iFVG_rev_market_all: IS real=-0.035 rand=-0.036+-0.055 OOS real=+0.001 rand=-0.081+-0.057 HOLDOUT real=+0.041 rand=-0.111+-0.100
+PLACEBO BB_tf15_noEQ_iFVG_rev_market_rth: IS real=-0.008 rand=-0.044+-0.107 OOS real=+0.003 rand=-0.050+-0.060 HOLDOUT real=+0.032 rand=-0.026+-0.157
+PLACEBO BB_tf60_noEQ_iFVG_cont_market_rth: IS real=-0.054 rand=-0.034+-0.102 OOS real=-0.039 rand=-0.032+-0.073 HOLDOUT real=+0.131 rand=-0.082+-0.216
+wrote /tmp/opencode/agent_BB_result.json (1442.0s)

@@ -1,4 +1,12 @@
-import { createMemo, createSignal, onCleanup, onMount, Show, type Accessor } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+  Show,
+  type Accessor,
+} from "solid-js";
 import { Box, Loader, Select, Text, ToolbarRow } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { numColumn, symbolColumn } from "@/components/table/columns";
@@ -8,8 +16,10 @@ import { loadSectorData } from "@/state/sector";
 import {
   attachSectorPanel,
   detachSectorPanel,
+  switchSectorMarket,
   useSectorPanelState,
 } from "./sectorTable";
+import { sectorMarketFromContext } from "./sectorPanelStore";
 
 export interface SectorConstituent {
   symbol: string;
@@ -31,7 +41,7 @@ export function parseSectorMovers(raw: string | undefined | null): SectorConstit
   return out;
 }
 
-function SectorDetailPanel() {
+function SectorDetailPanel(props: { ctx: Accessor<DockPanelContext> }) {
   const state = useSectorPanelState();
   const dock = useSymbolDock();
   const [selected, setSelected] = createSignal<string | null>(null);
@@ -45,6 +55,12 @@ function SectorDetailPanel() {
   });
   const activeSector = createMemo(() => sectors().find((s) => s.sector === activeName()) ?? null);
   const members = createMemo(() => parseSectorMovers(activeSector()?.top_movers));
+
+  // Before onMount(attach) for the same single-flight reason as the table panel.
+  createEffect(() => {
+    const market = sectorMarketFromContext(props.ctx().market);
+    if (market !== undefined) switchSectorMarket(market);
+  });
 
   onMount(attachSectorPanel);
   onCleanup(detachSectorPanel);
@@ -63,7 +79,9 @@ function SectorDetailPanel() {
           data={sectors().map((sector) => ({ value: sector.sector, label: sector.sector }))}
         />
         <Text size="xs" c="dimmed" className="min-w-0 truncate">
-          {activeSector() ? `${activeSector()!.stock_count} stocks · ${members().length} in feed` : "—"}
+          {activeSector()
+            ? `${activeSector()!.stock_count} ${activeSector()!.stock_count === 1 ? "stock" : "stocks"} · ${members().length} in feed`
+            : "—"}
         </Text>
       </ToolbarRow>
 
@@ -158,5 +176,5 @@ export const SECTOR_DETAIL_PANEL: DockPanelSpec = {
   minWidth: 260,
   singleton: false,
   requires: [],
-  mount: (_ctx: Accessor<DockPanelContext>) => <SectorDetailPanel />,
+  mount: (ctx: Accessor<DockPanelContext>) => <SectorDetailPanel ctx={ctx} />,
 };

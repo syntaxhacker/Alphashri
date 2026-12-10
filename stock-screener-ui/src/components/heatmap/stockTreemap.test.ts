@@ -16,6 +16,7 @@ import {
   getStockMetricRange,
   resolveStockMetric,
   safeFmt,
+  treemapSizeWeight,
   type MetricConfig,
   type StockTreemapStyle,
 } from "./stockTreemap";
@@ -210,6 +211,26 @@ describe("buildStockTreemapOption", () => {
     expect(html).not.toContain("undefined");
   });
 
+  it("falls back to name when a datum has no nameFull (Other rollup tooltip)", () => {
+    const option = buildStockTreemapOption(
+      [stock],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      true,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+    };
+    // The marketTreemap Other datum carries name/metricLabel/metricValue but
+    // no nameFull; the formatter must not render the literal "undefined".
+    const html = option.tooltip.formatter({
+      data: { name: "Other (256)", isOther: true, metricLabel: "Aggregate", metricValue: "256 stocks" },
+    });
+    expect(html).toContain("Other (256)");
+    expect(html).toContain("Aggregate");
+    expect(html).not.toContain("undefined");
+  });
+
   it("keeps metric values on stock child tooltips", () => {
     const option = buildStockTreemapOption(
       [stock],
@@ -234,6 +255,7 @@ describe("buildStockTreemapOption", () => {
 const SIZING_METRICS: MetricConfig[] = [
   ...SECTOR_STOCK_METRICS,
   { value: "rsi", label: "RSI", fmt: (v) => v.toFixed(1) },
+  { value: "relative_volume", label: "Rel Volume", fmt: (v) => `${v.toFixed(1)}x` },
 ];
 
 const tilesOf = (
@@ -373,6 +395,70 @@ describe("metric-driven tile sizing", () => {
   });
 });
 
+describe("relative_volume sqrt sizing (V455 Option A)", () => {
+  const relRows: HeatmapStock[] = [
+    { ...stock, symbol: "BIG", relative_volume: 100 },
+    { ...stock, symbol: "ONE", relative_volume: 1 },
+    { ...stock, symbol: "QUARTER", relative_volume: 0.25 },
+    { ...stock, symbol: "FLAT", relative_volume: 0 },
+    { ...stock, symbol: "MISSING", relative_volume: null },
+  ] as HeatmapStock[];
+
+  test("treemapSizeWeight is sqrt(|x|) for relative_volume and |x| for other metrics", () => {
+    expect(treemapSizeWeight("relative_volume", 100)).toBe(10);
+    expect(treemapSizeWeight("relative_volume", 1)).toBe(1);
+    expect(treemapSizeWeight("relative_volume", 100) / treemapSizeWeight("relative_volume", 1)).toBe(10);
+    // Live skew: max/median 162.14/0.7143 ≈ 227 linear, ≈15.1 under sqrt.
+    expect(
+      treemapSizeWeight("relative_volume", 162.14) / treemapSizeWeight("relative_volume", 0.7143),
+    ).toBeCloseTo(Math.sqrt(227), 1);
+    expect(treemapSizeWeight("relative_volume", -4)).toBe(2);
+    expect(treemapSizeWeight("relative_volume", 0)).toBe(0);
+    expect(treemapSizeWeight("change_pct", -3.25)).toBe(3.25);
+    expect(treemapSizeWeight("change_pct", 100)).toBe(100);
+    expect(treemapSizeWeight("rsi", 70)).toBe(70);
+  });
+
+  test("builder weights for relative_volume are sqrt-transformed; zero floors at 1% of smallest transformed; null dropped", () => {
+    const data = tilesOf(relRows, "relative_volume");
+    expect(data.map((d) => d.name)).toEqual(["BIG", "ONE", "QUARTER", "FLAT"]);
+    expect(data.map((d) => d.value)).toEqual([10, 1, 0.5, 0.005]);
+  });
+
+  test("other metrics keep linear weights at the same numeric input", () => {
+    const rows: HeatmapStock[] = [
+      { ...stock, symbol: "A", change_pct: 100 },
+      { ...stock, symbol: "B", change_pct: 1 },
+    ] as HeatmapStock[];
+    expect(tilesOf(rows, "change_pct").map((d) => d.value)).toEqual([100, 1]);
+  });
+
+  test("sqrt transform does not leak into uniform or market_cap sizing modes", () => {
+    expect(tilesOf(relRows, "relative_volume", "uniform").map((d) => d.value)).toEqual([1, 1, 1, 1, 1]);
+    const caps = tilesOf(relRows, "relative_volume", "market_cap");
+    expect(caps.every((d) => d.value === stock.market_cap)).toBe(true);
+    expect(caps.map((d) => d.name)).toEqual(["BIG", "ONE", "QUARTER", "FLAT", "MISSING"]);
+  });
+
+  test("relvol tooltip does not claim linear tile size", () => {
+    const built = buildStockTreemapOption(
+      [{ ...stock, symbol: "BIG", relative_volume: 100 } as HeatmapStock],
+      "relative_volume",
+      SIZING_METRICS,
+      false,
+      STYLE,
+      "metric",
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Tile }) => string };
+      series: Array<{ data: Tile[] }>;
+    };
+    const html = built.tooltip.formatter({ data: built.series[0]!.data[0]! });
+    expect(html).toContain("Tile size");
+    expect(html).toContain("√");
+    expect(html).not.toContain("<b>|Rel Volume|</b>");
+  });
+});
+
 describe("descending tile order (market map only)", () => {
   const ordered: HeatmapStock[] = [
     { ...stock, symbol: "SMALL", change_pct: 2, market_cap: 10_000_000_000 },
@@ -424,9 +510,9 @@ describe("shared builder regression guard — NSE and sector callers are byte-id
   // by a stable marker). Neither caller sets the flag, so their output must
   // stay exactly this — including the incoming ZZZ, AAA tile order.
   const NSE_BEFORE =
-    '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","font-size":"12px","font-weight":"bold","line-height":14,"textBorderColor":"#000000","textBorderWidth":0.5},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#13161C","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#13161C","borderWidth":0,"gapWidth":0}},{"colorSaturation":[0.35,0.5],"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"ZZZ","value":1,"path":"ZZZ","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":-2.5,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"-2.50%","metricNumeric":-2.5,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(168,41,50)"}},{"name":"AAA","value":1,"path":"AAA","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":1.25,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"+1.25%","metricNumeric":1.25,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(24,155,95)"}}]}]}';
+    '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","font-size":"12px","font-weight":"bold","line-height":14,"textBorderColor":"#000000","textBorderWidth":0.5},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#13161C","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#13161C","borderWidth":0,"gapWidth":0}},{"colorSaturation":[0.35,0.5],"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"ZZZ","value":1,"path":"ZZZ","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":-2.5,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"-2.50%","metricNumeric":-2.5,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(168,41,50)"},"logoUrl":"/api/logos/symbol/ZZZ.svg?v=2"},{"name":"AAA","value":1,"path":"AAA","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":1.25,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"+1.25%","metricNumeric":1.25,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(24,155,95)"},"logoUrl":"/api/logos/symbol/AAA.svg?v=2"}]}]}';
   const SECTOR_BEFORE =
-    '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":13,"textShadowColor":"rgba(0, 0, 0, 0.45)","textShadowBlur":2},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#F0F6FC","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#F0F6FC","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"ZZZ","value":1,"path":"ZZZ","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":-2.5,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"-2.50%","metricNumeric":-2.5,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(168,41,50)"}},{"name":"AAA","value":1,"path":"AAA","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":1.25,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"+1.25%","metricNumeric":1.25,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(24,155,95)"}}]}]}';
+    '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":13,"textShadowColor":"rgba(0, 0, 0, 0.45)","textShadowBlur":2},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#F0F6FC","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#F0F6FC","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"ZZZ","value":1,"path":"ZZZ","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":-2.5,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"-2.50%","metricNumeric":-2.5,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(168,41,50)"},"logoUrl":"/api/logos/symbol/ZZZ.svg?v=2"},{"name":"AAA","value":1,"path":"AAA","nameFull":"Reliance Industries","sector":"Energy","price":2850,"change":1.25,"mcap":15000000000000,"pe":22.5,"metricLabel":"Day Change %","metricValue":"+1.25%","metricNumeric":1.25,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(24,155,95)"},"logoUrl":"/api/logos/symbol/AAA.svg?v=2"}]}]}';
 
   // The exact style objects used by HeatmapTreemap.tsx and SectorHeatmapView.tsx.
   const nseStyle: StockTreemapStyle = {

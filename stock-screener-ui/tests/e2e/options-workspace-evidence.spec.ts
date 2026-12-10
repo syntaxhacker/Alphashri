@@ -25,8 +25,8 @@
  * Upstox chain cannot produce the frozen as-of/statuses this evidence needs):
  *   - GET /api/options/underlying/NIFTY — setupOptionsMocks covers only the
  *     plural /underlyings and /expiries routes, which this container never calls.
- *     Local fulfilment supplies spot 24,150, expiry 2026-11-26, lot 75, tick 0.05.
- *   - GET /api/options/chain/NIFTY?expiry=2026-11-26 — locally overridden with a
+ *     Local fulfilment supplies spot 24,150, expiry 2026-12-03, lot 75, tick 0.05.
+ *   - GET /api/options/chain/NIFTY?expiry=2026-12-03 — locally overridden with a
  *     frozen NIFTY chain so loaded/loading/error/empty are deterministic.
  *   - GET /api/options/analytics/NIFTY?expiries=… — not in setupOptionsMocks;
  *     the Analytics tab calls it on first show.
@@ -34,7 +34,7 @@
  *     tab fetches the open book on mount.
  *   - GET /api/options-paper/replay/sessions — the replay tab now resolves its
  *     entry time only from a recorded session; a deterministic chain10s session
- *     on 2026-11-26 is supplied. The no-session state returns [].
+ *     on 2026-12-03 is supplied. The no-session state returns [].
  *   - POST /api/options-paper/orders — answered only for `dryRun: true`; the
  *     preview is built from the parsed request body (underlying, expiry, legs,
  *     entryTs), never from a fixed sample. A non-dry-run body is a spec failure
@@ -50,7 +50,7 @@
  * clicked from. A request-supplied premium always wins.
  *
  * Deterministic as-of: 2026-11-26T11:20:00+05:30, spot 24,150 index points,
- * expiry 2026-11-26 (0 DTE), 50-point strike ladder, premiums in ₹/unit,
+ * expiry 2026-12-03 (7 DTE — the hero Today/Target curves need actual DTE > 0), 50-point strike ladder, premiums in ₹/unit,
  * open interest in contracts, IV in vol points (%), greeks per unit, P&L in ₹,
  * lot size 75. No live prices and no broker token are used.
  *
@@ -75,9 +75,22 @@ const EVIDENCE_DIR = process.env.OPTIONS_WORKSPACE_EVIDENCE_DIR
   ? path.resolve(process.env.OPTIONS_WORKSPACE_EVIDENCE_DIR)
   : path.join(REPO_ROOT, "docs", "screenshots", "options-workspace");
 
-const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
+const VIEWPORTS = [
+  { width: 1600, height: 1000 },
+  { width: 390, height: 844 },
+] as const;
 
-const EXPIRY = "2026-11-26";
+const EXPIRY = "2026-12-03";
+/** Mirrors dataRead.expiryLabel(iso, null) — unpadded day, e.g. `3 DEC` for EXPIRY. */
+function expiryShortLabel(iso: string): string {
+  const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  const [, month, day] = iso.split("-");
+  return `${Number(day)} ${months[Number(month) - 1] ?? month}`;
+}
+const EXPIRY_SHORT = expiryShortLabel(EXPIRY);
+/** `03 Dec` segment of the replay chip's fmtDay text (ICU comma placement varies by host). */
+const EXPIRY_MONTH = EXPIRY_SHORT.split(" ")[1];
+const EXPIRY_DAY_MONTH = `${EXPIRY.slice(8, 10)} ${EXPIRY_MONTH.charAt(0)}${EXPIRY_MONTH.slice(1).toLowerCase()}`;
 const AS_OF = "2026-11-26T11:20:00+05:30";
 const SPOT = 24_150;
 const LOT_SIZE = 75;
@@ -159,6 +172,9 @@ function chainBody() {
     underlying: "NIFTY",
     expiry: EXPIRY,
     spot: SPOT,
+    // Hero day-change segment (toolbar `options-toolbar-spot-change`); the
+    // chain normalizer reads the top-level snake_case field.
+    spot_change_pct: 0.42,
     timestamp: AS_OF,
     summary: {
       pcr: Number((totalPeOi / totalCeOi).toFixed(3)),
@@ -207,9 +223,9 @@ function analyticsBody() {
   /** Three real expiries: a term structure needs >=2 points and the surface
    *  heatmap needs more than one row to be more than a single stripe. */
   const ladder = [
-    { date: EXPIRY, dte: 0, shift: 0 },
-    { date: "2026-12-03", dte: 7, shift: 0.6 },
-    { date: "2026-12-10", dte: 14, shift: 1.2 },
+    { date: EXPIRY, dte: 7, shift: 0 },
+    { date: "2026-12-10", dte: 14, shift: 0.6 },
+    { date: "2026-12-17", dte: 21, shift: 1.2 },
   ];
   const ivFor = (shift: number) =>
     strikes.map((strike, index) => {
@@ -631,10 +647,82 @@ async function setupWorkspaceMocks(page: Page, control: WorkspaceControl): Promi
   });
 }
 
+const REPORTED_OUTSIDE_SCROLLERS = new Set<string>();
+
+/** Page-level overflow guard for 390: document must not scroll sideways and
+ * the options workspace must own exactly one top-level vertical scroller. The
+ * app shell's own scrollers live outside the route and are reported, not gated. */
+async function assertNarrowLayout(page: Page): Promise<void> {
+  const layout = await page.evaluate(() => {
+    const describe = (element: Element) => {
+      const testId = element.getAttribute("data-testid");
+      const tag = element.tagName.toLowerCase();
+      const id = element.id ? `#${element.id}` : "";
+      const classes = (element.getAttribute("class") ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
+      const className = classes.length ? `.${classes.join(".")}` : "";
+      return {
+        tag,
+        id: id || null,
+        class: className || null,
+        label: testId ?? `${tag}${id}${className}`,
+      };
+    };
+    const doc = document.documentElement;
+    const topLevelScrollers = Array.from(document.querySelectorAll("body *")).filter((element) => {
+      const style = getComputedStyle(element);
+      if (style.overflowY !== "auto" && style.overflowY !== "scroll") return false;
+      for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        const parentStyle = getComputedStyle(parent);
+        if (parentStyle.overflowY === "auto" || parentStyle.overflowY === "scroll") return false;
+      }
+      return true;
+    });
+    const pageScrollers: ReturnType<typeof describe>[] = [];
+    const outsideScrollers: ReturnType<typeof describe>[] = [];
+    for (const element of topLevelScrollers) {
+      // The route root is `display: contents`, but closest() still scopes it.
+      if (element.closest('[data-testid="options-workspace-page"]')) {
+        pageScrollers.push(describe(element));
+      } else {
+        outsideScrollers.push(describe(element));
+      }
+    }
+    const content = document.querySelector('[data-testid="options-workspace-content"]');
+    return {
+      viewportWidth: window.innerWidth,
+      docScrollWidth: doc.scrollWidth,
+      bodyScrollWidth: document.body.scrollWidth,
+      pageScrollers,
+      outsideScrollers,
+      contentOverflowY: content ? getComputedStyle(content).overflowY : "missing",
+    };
+  });
+
+  for (const scroller of layout.outsideScrollers) {
+    const key = JSON.stringify(scroller);
+    if (!REPORTED_OUTSIDE_SCROLLERS.has(key)) {
+      REPORTED_OUTSIDE_SCROLLERS.add(key);
+      console.info(`[options-workspace-evidence] outside-route scroll container (ignored): ${key}`);
+    }
+  }
+
+  expect(layout.docScrollWidth, "document must not overflow horizontally at 390").toBeLessThanOrEqual(layout.viewportWidth + 1);
+  expect(layout.bodyScrollWidth, "body must not overflow horizontally at 390").toBeLessThanOrEqual(layout.viewportWidth + 1);
+  expect(layout.contentOverflowY, "shell content is the page scroll container").toBe("auto");
+  expect(
+    layout.pageScrollers.map((scroller) => scroller.label),
+    "exactly one vertical scroll container inside the options workspace; extra ones are real nesting bugs",
+  ).toEqual(["options-workspace-content"]);
+}
+
 async function assertShell(page: Page): Promise<void> {
   await expect(page.locator('[data-testid="options-workspace-page"]')).toHaveCount(1);
   await expect(page.getByTestId("options-workspace-shell")).toBeVisible();
   await expect(page.getByTestId("options-view-tabs")).toBeVisible();
+  // Segmented underlying tabs + expiry select live in the hero toolbar on
+  // every view (the old underlying Select is gone).
+  await expect(page.getByTestId("workspace-underlying-tab-NIFTY")).toBeVisible();
+  await expect(page.getByTestId("workspace-expiry-select")).toBeVisible();
 }
 
 interface ChartPaintState {
@@ -870,9 +958,35 @@ evidenceTest("build-loaded", async (page) => {
     view: "build",
     ready: '[data-testid="option-chain-grid"]',
     verify: async (activePage, width) => {
+      // Segmented underlying tabs replace the old underlying Select: switch
+      // away and back before picking legs, so the captured frame is NIFTY.
+      const niftyTab = activePage.getByTestId("workspace-underlying-tab-NIFTY");
+      const bankTab = activePage.getByTestId("workspace-underlying-tab-BANKNIFTY");
+      await expect(niftyTab).toHaveAttribute("aria-pressed", "true");
+      await expect(bankTab).toHaveAttribute("aria-pressed", "false");
+      await bankTab.click();
+      await expect(bankTab).toHaveAttribute("aria-pressed", "true");
+      await expect(activePage).toHaveURL(/underlying=BANKNIFTY&/);
+      await niftyTab.click();
+      await expect(niftyTab).toHaveAttribute("aria-pressed", "true");
+      await expect(activePage).toHaveURL(/underlying=NIFTY&/);
+      await expect(activePage.getByTestId("option-chain-grid")).toBeVisible();
+
+      // Hero toolbar segments from the loaded chain frame.
+      await expect(activePage.getByTestId("options-toolbar-spot")).toBeVisible();
+      await expect(activePage.getByTestId("options-toolbar-spot-change")).toContainText("+0.42%");
+      await expect(activePage.getByTestId("options-toolbar-expiry")).toContainText(EXPIRY_SHORT);
+      await expect(activePage.getByTestId("options-toolbar-dte")).toContainText("7d");
+      await expect(activePage.getByTestId("options-toolbar-iv")).toContainText("18.6%");
+
       await pickSpread(activePage, width);
 
       await expect(activePage.getByTestId("payoff-graph")).toBeVisible();
+      // Multi-curve hero legend (Today / Target / Expiry) — needs IV + DTE > 0.
+      await expect(activePage.getByTestId("payoff-legend")).toBeVisible();
+      await expect(activePage.getByTestId("payoff-legend-today")).toBeVisible();
+      await expect(activePage.getByTestId("payoff-legend-target")).toBeVisible();
+      await expect(activePage.getByTestId("payoff-legend-expiry")).toBeVisible();
       await activePage.getByTestId("payoff-toggle-heatmap").click();
       await expect(activePage.getByTestId("payoff-heatmap-grid")).toBeVisible();
       await activePage.getByTestId("payoff-toggle-table").click();
@@ -886,13 +1000,32 @@ evidenceTest("build-loaded", async (page) => {
       await expect(activePage.getByTestId("risk-max-profit-value")).not.toHaveText("—");
       await expect(activePage.getByTestId("risk-breakevens-value")).toContainText("₹");
       await expect(activePage.getByTestId("risk-delta-value")).not.toHaveText("—");
-      await expect(activePage.getByTestId("risk-strip")).toBeVisible();
+      // Risk stats live in the payoff footer grid now — the standalone bottom
+      // RiskStrip (and its bottom slot) is gone.
+      await expect(activePage.getByTestId("payoff-risk-strip")).toBeVisible();
+      await expect(
+        activePage.getByTestId("payoff-risk-footer").getByTestId("payoff-risk-strip"),
+      ).toBeVisible();
+      await expect(activePage.getByTestId("risk-strip")).toHaveCount(0);
+      await expect(activePage.getByTestId("options-workspace-bottom-slot")).toHaveCount(0);
 
       // Leave the default payoff chart in the captured frame.
       await activePage.getByTestId("payoff-toggle-payoff").click();
       await expect(activePage.getByTestId("payoff-graph")).toBeVisible();
       await expectChartPainted(activePage, "payoff-graph");
       await waitForSettled(activePage, '[data-testid="payoff-panel"]');
+      // The 390 frame that proves the loaded chain is the chain itself: the
+      // panel is taller than the 390 content window, so align its top (header
+      // + strikes) rather than centring a single cell.
+      if (width === 390) {
+        await activePage.getByTestId("option-chain-grid").evaluate((el) => {
+          const scroller = el.closest<HTMLElement>('[data-testid="options-workspace-content"]');
+          if (!scroller) return;
+          scroller.scrollTop +=
+            el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+        });
+        await expect(activePage.getByTestId("chain-side-CE")).toBeVisible();
+      }
     },
   });
 });
@@ -957,6 +1090,8 @@ evidenceTest("positions", async (page) => {
       await expect(activePage.getByTestId("positions-table")).toBeVisible();
       await expect(activePage.getByTestId("positions-row-1")).toBeVisible();
       await expect(activePage.getByTestId("positions-row-1")).toContainText("NIFTY");
+      // "#id · booked-date" identity line under the underlying/expiry.
+      await expect(activePage.getByTestId("positions-booked-1")).toContainText("#1 · 2026-11-26");
       await expect(activePage.getByTestId("positions-empty")).toHaveCount(0);
       await waitForSettled(activePage, '[data-testid="positions-table"]');
     },
@@ -981,10 +1116,13 @@ evidenceTest("replay", async (page, control) => {
       await expect(activePage.getByTestId("options-replay-panel")).toBeVisible({ timeout: 20_000 });
 
       await expect(activePage.getByTestId("replay-symbol-chip")).toContainText("NIFTY");
-      await expect(activePage.getByTestId("replay-expiry-chip")).toContainText(EXPIRY);
+      await expect(activePage.getByTestId("replay-expiry-chip")).toContainText(EXPIRY_DAY_MONTH);
       await expect(activePage.getByTestId("replay-commit-badge")).toContainText("PREVIEW");
-      await expect(activePage.getByTestId("replay-workspace-greeks")).toBeVisible();
-      await expect(activePage.getByTestId("risk-strip")).toBeVisible();
+      // No static greeks strip and no risk strip in replay: the playhead-driven
+      // KPIs below are the source of truth (payoff footer is build-only).
+      await expect(activePage.getByTestId("replay-workspace-greeks")).toHaveCount(0);
+      await expect(activePage.getByTestId("risk-strip")).toHaveCount(0);
+      await expect(activePage.getByTestId("payoff-risk-strip")).toHaveCount(0);
 
       await expect(activePage.getByTestId("replay-playback")).toBeVisible();
       await expect(activePage.getByTestId("replay-play")).toBeVisible();
@@ -1076,9 +1214,31 @@ evidenceTest("loading", async (page, control) => {
       control.hold = null;
       control.release = null;
     },
-    verify: async (activePage) => {
+    verify: async (activePage, width) => {
+      const grid = activePage.getByTestId("option-chain-grid");
+      await expect(activePage.getByTestId("workspace-chain-box")).toBeVisible();
+      await expect(activePage.getByTestId("workspace-chain-loading")).toBeVisible();
       await expect(activePage.getByTestId("workspace-chain-loading")).toContainText("Loading chain");
-      await expect(activePage.getByTestId("option-chain-grid")).toHaveCount(0);
+      // Loading keeps the ready box mounted: the grid paints 8 skeleton rows
+      // (wide ladder at desktop width, narrow ladder at 390) instead of
+      // unmounting, so legs/ticket never jump when the frame arrives.
+      const skeletonPrefix = width === 390 ? "chain-narrow-skeleton-row-" : "chain-skeleton-row-";
+      const skeletons = activePage.locator(`[data-testid^="${skeletonPrefix}"]`);
+      await expect(skeletons).toHaveCount(8);
+      await expect(skeletons.first()).toBeVisible();
+      await expect(grid).toHaveAttribute("aria-busy", "true");
+      // No data rows yet, so no quote button can add a leg while loading.
+      await expect(activePage.locator('[data-testid^="chain-row-"]')).toHaveCount(0);
+      await expect(activePage.locator('[data-testid^="chain-narrow-row-"]')).toHaveCount(0);
+      const enabledLegAddButtons = await grid
+        .locator('button[data-testid^="chain-"]')
+        .evaluateAll((buttons) =>
+          buttons.filter((button) => {
+            const testId = button.getAttribute("data-testid") ?? "";
+            return /^chain-(?:narrow-)?(?:strike-)?\d/.test(testId) && !button.hasAttribute("disabled");
+          }).length,
+        );
+      expect(enabledLegAddButtons, "loading grid must expose no enabled leg-add quote buttons").toBe(0);
       await expect(activePage.getByTestId("workspace-chain-error")).toHaveCount(0);
     },
   });
@@ -1186,7 +1346,10 @@ evidenceTest("replay-path", async (page, control) => {
       await expect(activePage.getByTestId("replay-path-chart")).toBeVisible();
       await expectChartPainted(activePage, "replay-path-chart");
       // Compact range readout and full playback controls are in the frame.
-      await expect(activePage.getByTestId("replay-range-label")).toBeVisible();
+      // replay-range-label was removed in 86ce9b39: the SPOT RANGE slider
+      // header is now the single ±% readout (`${testId}-readout`, default ±8%).
+      await expect(activePage.getByTestId("replay-range-slider")).toBeVisible();
+      await expect(activePage.getByTestId("replay-range-slider-readout")).toContainText("±8%");
       await expect(activePage.getByTestId("replay-play")).toBeVisible();
       await waitForSettled(activePage, '[data-testid="options-replay-panel"]');
     },
@@ -1210,7 +1373,9 @@ evidenceTest("replay-controls", async (page, control) => {
       await expect(activePage.getByTestId("replay-range-controls")).toBeVisible();
       await expect(activePage.getByTestId("replay-scrubber")).toBeVisible();
       await expect(activePage.getByTestId("replay-clock")).toBeVisible();
-      await expect(activePage.getByTestId("replay-range-label")).toBeVisible();
+      // replay-range-label removed in 86ce9b39; slider header is the readout.
+      await expect(activePage.getByTestId("replay-range-slider")).toBeVisible();
+      await expect(activePage.getByTestId("replay-range-slider-readout")).toContainText("±8%");
       await expect(activePage.getByTestId("replay-iv-readout")).toBeVisible();
       // Exercise a real control so this state is not a byte-identical copy of
       // the default replay frame (the audit rejects duplicate hashes).

@@ -51,15 +51,9 @@ export function frameAnyActive(frame: ReplayFrame | null | undefined): boolean |
   return values.some((value) => value === true);
 }
 
-function drawdown(frames: readonly ReplayFrame[]): number {
-  let peak = 0;
-  let worst = 0;
-  for (const frame of frames) {
-    const pnl = finite(frame.equity);
-    peak = Math.max(peak, pnl);
-    worst = Math.max(worst, peak - pnl);
-  }
-  return worst;
+/** Running drawdown is the backend's per-frame field; legacy frames report 0. */
+function frameDrawdown(frame: ReplayFrame | null): number {
+  return frame?.maxDrawdown != null && Number.isFinite(frame.maxDrawdown) ? frame.maxDrawdown : 0;
 }
 
 /**
@@ -98,7 +92,7 @@ export function optionsReplayViewAt(
     // the playhead is unrealized. Realized P&L only exists after an exit.
     realized: 0,
     unrealized: anyActive ? finite(current?.netPnl) : 0,
-    maxDrawdown: drawdown(frames),
+    maxDrawdown: frameDrawdown(current),
     priced: current?.priced ?? false,
     coverageFrames: frames.length,
     anyActive,

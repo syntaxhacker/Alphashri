@@ -1,0 +1,81 @@
+{
+ "item": "B2",
+ "status": "ok",
+ "n_variants_tried": 172,
+ "headline": "Best gate-passing cell: buy_call_atm | weekday=Tuesday mean +68.3 pts (n=51)",
+ "gate": "pass",
+ "best": [
+  {
+   "name": "buy_call_atm | weekday=Tuesday",
+   "n": 51,
+   "mean": 68.26,
+   "median": -7.25,
+   "win": 0.49,
+   "regimes": {
+    "2020-2021": 109.03,
+    "2022-2023": 47.87,
+    "2024-2025": 61.77
+   },
+   "cost3x_mean": 67.1
+  },
+  {
+   "name": "buy_call_atm | breakout=break_down",
+   "n": 104,
+   "mean": 51.61,
+   "median": -51.75,
+   "win": 0.433,
+   "regimes": {
+    "2020-2021": 187.68,
+    "2022-2023": 26.36,
+    "2024-2025": 9.2
+   },
+   "cost3x_mean": 49.45
+  },
+  {
+   "name": "buy_call_atm | skew=q5_high",
+   "n": 153,
+   "mean": 39.4,
+   "median": -17.03,
+   "win": 0.444,
+   "regimes": {
+    "2020-2021": 47.66,
+    "2022-2023": 24.51,
+    "2024-2025": 45.88
+   },
+   "cost3x_mean": 37.9
+  },
+  {
+   "name": "buy_call_atm | vrp_vp=q4",
+   "n": 217,
+   "mean": 25.36,
+   "median": -31.25,
+   "win": 0.429,
+   "regimes": {
+    "2020-2021": 36.35,
+    "2022-2023": 26.23,
+    "2024-2025": 7.24
+   },
+   "cost3x_mean": 23.78
+  },
+  {
+   "name": "buy_call_atm | vrp_vp=q1_low",
+   "n": 256,
+   "mean": 25.1,
+   "median": -39.57,
+   "win": 0.445,
+   "regimes": {
+    "2020-2021": 23.78,
+    "2022-2023": 7.81,
+    "2024-2025": 45.28
+   },
+   "cost3x_mean": 23.26
+  }
+ ],
+ "notes": "NEW dims only (old 6 not re-tested). Entry grid: nearest quoted session to dte target in [20,10,5,3,1] per expiry (the 20/10 targets give expiry_week variation); entries filtered by n_strikes>=10, |fwd-spot|/spot<=1.5% (kills stale long-dated quotes), IV in [0.02,2.0]. Quintile dims bucketed CAUSALLY: expanding percentile vs strictly-earlier cycles (min 60 past), so the first ~60 cycles are unbucketed. vrp_vp/iv_chg5 in vol pts, iv from the frozen engine (fwd-nearest ATM straddle); rv20/SMA20/ATR20 from nifty_daily as of the entry close; gap buckets at -1%/-0.3%/+0.3%/+1%; term_structure = iv5 - iv(20-45dte nearest 30, fwd-sane) per brief sources. cost3x_mean = mean P&L re-priced with total per-leg cost (fill impact + NSE fees) TRIPLED: pnl3x = pnl1x - 2x cost1x. Dims with NOTHING positive in any cell: none. Buckets whose mean sign flips between regimes: vrp_vp=q1_low; vrp_vp=q2; weekday=Thursday; weekday=Wednesday; iv_chg5=q2; iv_chg5=q3; trend_strength=q1_low; trend_strength=q2; trend_strength=q5_high; breakout=break_down; gap=flat; term_structure=q2. Per-dim best bucket (by mean): vrp_vp: q5_high mean +31.5 (n=174, gate=fail) | weekday: Tuesday mean +68.3 (n=51, gate=PASS) | iv_chg5: q5_high mean +27.4 (n=220, gate=fail) | trend_strength: q5_high mean +36.8 (n=234, gate=fail) | breakout: break_down mean +51.6 (n=104, gate=PASS) | gap: up_hard mean +35.1 (n=174, gate=fail) | term_structure: q2 mean +21.2 (n=205, gate=PASS) | skew: q5_high mean +39.4 (n=153, gate=PASS) | month_end: last3 mean +34.0 (n=180, gate=fail) | expiry_week: dte_gt5 mean +24.1 (n=744, gate=fail). skew dim computed from ~25d real closes (strikes +/-2.5% vs fwd, premium>=1pt inverted Black-76).",
+ "files": [
+  "reports/OPTIONS_BUY_EDGE_2/B2.py",
+  "reports/OPTIONS_BUY_EDGE_2/out/B2_conds.csv",
+  "reports/OPTIONS_BUY_EDGE_2/figures/B2_conds.png",
+  "reports/OPTIONS_BUY_EDGE_2/out/B2_conds_result.json"
+ ]
+}

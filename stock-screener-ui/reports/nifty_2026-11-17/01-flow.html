@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIFTY 2026-11-17 — Flow / where volume moved</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<style>
+:root {
+  --bg: #000000; --surface: #13161C; --raised: #1F242D; --border: #2C313B;
+  --text: #E8E8E8; --muted: #9B9B9B; --amber: #D9902A; --green: #2FA36B;
+  --red: #E5606A; --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font: 13px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 1560px; margin: 0 auto; padding: 28px 20px 56px; }
+h1 { font-size: 26px; line-height: 1.25; margin: 6px 0 6px; letter-spacing: -0.01em; font-weight: 650; }
+h2 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: 0.01em; }
+.eyebrow { font: 600 11px/1 var(--mono); color: var(--amber); letter-spacing: 0.14em; text-transform: uppercase; }
+.sub { color: var(--muted); font-size: 12.5px; max-width: 92ch; }
+.sub b { color: var(--text); font-weight: 600; }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--border);
+  border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 18px 0 16px; }
+.kpi { background: var(--surface); padding: 12px 14px 13px; }
+.kpi .k { font: 600 10px/1.2 var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.kpi .v { font: 600 21px/1.15 var(--mono); margin-top: 6px; letter-spacing: -0.01em; }
+.kpi .n { color: var(--muted); font-size: 11px; margin-top: 3px; font-family: var(--mono); }
+.kpi .v.amber { color: var(--amber); }
+.kpi .v.red { color: var(--red); }
+.kpi .v.green { color: var(--green); }
+.bullets { border: 1px solid var(--border); border-left: 3px solid var(--amber); border-radius: 6px;
+  background: var(--surface); padding: 14px 18px; margin: 0 0 20px; }
+.bullets ol { margin: 0; padding-left: 18px; }
+.bullets li { margin: 0 0 9px; max-width: 150ch; }
+.bullets li:last-child { margin-bottom: 0; }
+.bullets b { color: var(--amber); font-weight: 600; }
+.panel { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin: 0 0 16px; }
+.panel > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 12px 16px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.panel > header .hint { color: var(--muted); font-size: 11px; font-family: var(--mono); }
+.panel .body { padding: 12px 12px 4px; }
+.panel .read { color: var(--muted); font-size: 11.5px; padding: 2px 16px 12px; max-width: 150ch; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 16px 8px; font-size: 11px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+.axis text { fill: var(--muted); font: 10px var(--mono); }
+.axis line { stroke: var(--border); }
+.gridline { stroke: var(--border); stroke-width: 1; }
+.anno { fill: var(--amber); font: 600 10px var(--mono); }
+.muted { fill: var(--muted); }
+.mono9 { font: 9px var(--mono); }
+.mono10 { font: 600 10px var(--mono); }
+#tip { position: fixed; pointer-events: none; z-index: 30; opacity: 0; transition: opacity .08s linear;
+  background: var(--raised); border: 1px solid var(--border); border-radius: 5px; padding: 8px 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.55); font: 11px/1.5 var(--mono); min-width: 150px; }
+#tip .t { color: var(--amber); font-weight: 600; margin-bottom: 3px; }
+#tip .r { display: flex; justify-content: space-between; gap: 16px; }
+#tip .r b { color: var(--text); font-weight: 500; }
+#readout { font: 11px var(--mono); color: var(--muted); padding: 0 16px 10px; min-height: 16px; }
+#readout b { color: var(--amber); }
+.cell { cursor: crosshair; }
+.rowlabel { font: 600 10.5px var(--mono); fill: var(--muted); cursor: pointer; }
+.rowlabel.on { fill: var(--amber); }
+.rowtot { font: 10px var(--mono); fill: var(--muted); }
+.hbar { cursor: pointer; }
+footer { color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--border); margin-top: 24px; padding-top: 14px; }
+footer code { color: var(--text); font-family: var(--mono); font-size: 11px; }
+footer p { margin: 0 0 6px; max-width: 150ch; }
+@media (max-width: 1080px) {
+  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  main { padding: 18px 12px 40px; }
+  h1 { font-size: 21px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi .v { font-size: 18px; }
+  .panel .body { padding: 8px 6px 2px; }
+  .panel > header, .legend, .panel .read, #readout { padding-left: 10px; padding-right: 10px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">NIFTY · 0DTE · 2026-11-17 · flow anatomy</div>
+  <h1>Flow / where volume moved</h1>
+  <p class="sub">Per-strike option volume from the 10-second chain log, bucketed to 5 minutes.
+  Session <b>09:15–14:07 IST</b>, spot <b>25,302.2 – 25,498.6</b>, expiry <b>2026-11-17</b>.
+  4,454 chain snapshots → <b>59</b> buckets. Everything stops at the last tape print
+  (14:07:49 IST); nothing after it is inferred.</p>
+
+  <section class="kpis">
+    <div class="kpi"><div class="k">CE volume</div><div class="v green">8.37B</div><div class="n">units, session</div></div>
+    <div class="kpi"><div class="k">PE volume</div><div class="v red">7.75B</div><div class="n">units, session</div></div>
+    <div class="kpi"><div class="k">ITM PE share</div><div class="v amber">21.9%</div><div class="n">1.70B ITM units</div></div>
+    <div class="kpi"><div class="k">11:55 ITM PE</div><div class="v">33.6M</div><div class="n">16.6% of bucket PE · 9.6M at 11:50</div></div>
+    <div class="kpi"><div class="k">Peak 1-min ITM PE</div><div class="v">38.7M</div><div class="n">13:09 · 33.4% of that minute's PE</div></div>
+    <div class="kpi"><div class="k">Futures 11:45→12:00</div><div class="v green">+50.5 pts</div><div class="n">OI +96,915 · 350,220 lots</div></div>
+  </section>
+
+  <section class="bullets"><ol>
+    <li><b>Baseline.</b> Through 09:45–11:10 in-the-money puts were <b>20.6%</b> of PE volume — 19.2M units per 5-minute bucket against 93.7M of total PE. The tape is bursty, not trending: an earlier ITM push at 10:30 printed 36.0M (32.2% of that bucket), then 10:50–11:50 went quiet at 14.0M per bucket.</li>
+    <li><b>11:55 spike, 12:00 futures long buildup.</b> 11:55 printed <b>33.6M</b> ITM PE units — 3.5× the 11:50 bucket (9.6M) and 16.6% of that bucket's PE volume. 12:00 and 12:05 held 31.0M and 30.6M. Over 11:45→12:00 futures rose <b>+50.5 pts</b> with OI <b>+96,915</b> on 350,220 contracts — long buildup, so the put buying was protection into strength, not a put bid.</li>
+    <li><b>Caveat.</b> ITM PE stayed a minority of the PE tape: 15–23% of total PE in <b>29 of 59</b> buckets (median 21.6%, session 21.9%, p25–p75 16.6–26.0%), and 11:55 is the morning peak, not the session's: the biggest 5-minute bucket (13:05) carried 132.0M — 26.4M per minute, busiest single minute 38.7M at 13:09 — sustained flow, not one print. The 12:35 wave (41.4M, 27.3%) arrived as futures OI rolled off its 12:28 peak (11,664,185 → 11,557,065), so that flow reads as hedge unwind rather than fresh downside positioning.</li>
+  </ol></section>
+
+  <section class="panel">
+    <header>
+      <h2>1 · CE vs PE volume increments, 5-minute stream</h2>
+      <div class="hint">band thickness = volume · thin line = NIFTY spot (right)</div>
+    </header>
+    <div class="legend" id="legend-stream"></div>
+    <div class="body"><div id="stream"></div></div>
+    <div class="read">CE volume (8.37B units) ran ahead of PE (7.75B), but PE carries the late weight: its biggest bucket is 13:10 (529.6M) against CE's 09:15 (358.9M). The 12:35→14:05 tail holds 45% of PE volume in 32% of the buckets, so the afternoon, not the open, is where the tape got heavy.</div>
+  </section>
+
+  <section class="panel">
+    <header>
+      <h2>2 · ITM PE share of PE volume</h2>
+      <div class="hint">itm_pe_vol ÷ total_pe_vol per bucket</div>
+    </header>
+    <div class="body"><div id="share"></div></div>
+    <div class="read">ITM share is noisy because it is a ratio of two moving volumes: the median bucket is 21.6%, yet the print swings 10.0–38.0%. Read the four marks as events, not as a trend line. The busiest single minute of ITM put flow is 13:09 at 38.7M (33.4% of that minute's PE).</div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <header>
+        <h2>3 · PE volume by strike × time</h2>
+        <div class="hint">click a strike to isolate it</div>
+      </header>
+      <div class="body"><div id="heat"></div></div>
+      <div id="readout">—</div>
+      <div class="read">25500 PE is 29.9% of all ITM put volume (507.9M units). The hottest 5-minute column is 13:10 (430.0M across these 12 strikes); 11:55 lifts 12 of 12 rows above their own median (178.6M, 3.5× the 11:50 column) — a hedge program, not a single-strike bet.</div>
+    </section>
+    <section class="panel">
+      <header>
+        <h2>4 · Top ITM PE strikes</h2>
+        <div class="hint">incremental volume, session</div>
+      </header>
+      <div class="body"><div id="bars"></div></div>
+      <div class="read">The top five are the strikes that were actually in the money while they traded. Size and purity diverge: 25550 PE printed 100% of its volume ITM, while 25350 PE — a top-five name by size — printed only 12% ITM, so its total volume flatters it.</div>
+    </section>
+  </div>
+
+  <footer>
+    <p><b>Method.</b> per-strike cumulative chain volume differenced first, then classified by the spot at the previous snapshot (moneyness the interval opened with); stale lower re-reads hold the high-water mark instead of subtracting; 5-minute buckets are asserted to equal the sum of their one-minute children; window trimmed to spot ±500 pts by the recorder; no data after the last tape row.</p>
+    <p>Sources: <code>experiments/data/nifty_chain10s/2026-11-17.jsonl</code> · <code>experiments/data/nifty_tape/2026-11-17.jsonl</code> · <code>reports/nifty_2026-11-17/data/futures_1m.json</code>.
+    Generated 2026-11-17 21:56 by <code>scripts/market/nifty_report_flow.py</code>; summary numbers in
+    <code>data/flow.json</code>.</p>
+    <p>Chain rows are trimmed by the recorder to spot ±500 points, so far-wing volume is out of scope —
+    percentages are shares of the captured tape, not of the exchange total. The last bucket (14:05)
+    is partial: the tape stops at 14:07:49 IST.</p>
+  </footer>
+</main>
+<div id="tip" role="status" aria-live="polite"></div>
+<script id="flow-data" type="application/json">{"meta":{"date":"2026-11-17","underlying":"NIFTY","expiry":"2026-11-17","window":"09:15\u201314:07 IST","tape_last":"2026-11-17T14:07:49.851148+05:30","chain_snapshots_used":4454,"chain_snapshots_total":4456,"bucket_minutes":5,"strikes_seen":34,"sources":{"chain10s":"experiments/data/nifty_chain10s/2026-11-17.jsonl","tape":"experiments/data/nifty_tape/2026-11-17.jsonl","futures":"reports/nifty_2026-11-17/data/futures_1m.json"},"method":"per-strike cumulative chain volume differenced first, then classified by the spot at the previous snapshot (moneyness the interval opened with); stale lower re-reads hold the high-water mark instead of subtracting; 5-minute buckets are asserted to equal the sum of their one-minute children; window trimmed to spot \u00b1500 pts by the recorder; no data after the last tape row"},"buckets":[{"t":"09:15","ce":358.9,"ce_itm":90.4,"pe":306.5,"pe_itm":30.6,"pe_otm":275.8,"share":10.0,"spot":25348.3,"fut":25380.0,"fut_oi":11.52},{"t":"09:20","ce":217.1,"ce_itm":47.2,"pe":195.1,"pe_itm":37.3,"pe_otm":157.9,"share":19.1,"spot":25327.0,"fut":25359.5,"fut_oi":11.52},{"t":"09:25","ce":140.4,"ce_itm":33.1,"pe":160.8,"pe_itm":35.8,"pe_otm":125.0,"share":22.3,"spot":25321.4,"fut":25364.5,"fut_oi":11.51},{"t":"09:30","ce":129.1,"ce_itm":32.2,"pe":149.3,"pe_itm":32.1,"pe_otm":117.2,"share":21.5,"spot":25302.2,"fut":25338.0,"fut_oi":11.52},{"t":"09:35","ce":127.0,"ce_itm":33.4,"pe":179.1,"pe_itm":46.5,"pe_otm":132.6,"share":26.0,"spot":25318.6,"fut":25366.0,"fut_oi":11.48},{"t":"09:40","ce":188.8,"ce_itm":54.4,"pe":160.8,"pe_itm":34.8,"pe_otm":126.0,"share":21.6,"spot":25342.8,"fut":25386.5,"fut_oi":11.5},{"t":"09:45","ce":204.2,"ce_itm":74.4,"pe":146.8,"pe_itm":24.2,"pe_otm":122.6,"share":16.5,"spot":25363.3,"fut":25400.6,"fut_oi":11.51},{"t":"09:50","ce":158.4,"ce_itm":57.5,"pe":110.2,"pe_itm":17.7,"pe_otm":92.5,"share":16.0,"spot":25372.6,"fut":25413.4,"fut_oi":11.52},{"t":"09:55","ce":131.3,"ce_itm":44.0,"pe":95.8,"pe_itm":18.0,"pe_otm":77.8,"share":18.8,"spot":25374.5,"fut":25405.1,"fut_oi":11.54},{"t":"10:00","ce":85.5,"ce_itm":26.7,"pe":80.8,"pe_itm":17.1,"pe_otm":63.7,"share":21.1,"spot":25366.6,"fut":25400.0,"fut_oi":11.56},{"t":"10:05","ce":105.4,"ce_itm":36.2,"pe":101.6,"pe_itm":21.9,"pe_otm":79.7,"share":21.6,"spot":25367.7,"fut":25398.9,"fut_oi":11.48},{"t":"10:10","ce":100.9,"ce_itm":33.2,"pe":92.6,"pe_itm":21.1,"pe_otm":71.6,"share":22.8,"spot":25383.7,"fut":25414.4,"fut_oi":11.48},{"t":"10:15","ce":266.3,"ce_itm":82.3,"pe":171.8,"pe_itm":28.9,"pe_otm":142.8,"share":16.8,"spot":25408.5,"fut":25441.4,"fut_oi":11.48},{"t":"10:20","ce":174.3,"ce_itm":54.0,"pe":111.8,"pe_itm":17.6,"pe_otm":94.1,"share":15.8,"spot":25406.2,"fut":25440.0,"fut_oi":11.5},{"t":"10:25","ce":94.2,"ce_itm":27.6,"pe":76.4,"pe_itm":17.1,"pe_otm":59.3,"share":22.3,"spot":25406.0,"fut":25439.5,"fut_oi":11.51},{"t":"10:30","ce":119.4,"ce_itm":25.7,"pe":111.7,"pe_itm":36.0,"pe_otm":75.8,"share":32.2,"spot":25380.3,"fut":25423.6,"fut_oi":11.5},{"t":"10:35","ce":86.7,"ce_itm":18.6,"pe":76.0,"pe_itm":24.6,"pe_otm":51.5,"share":32.3,"spot":25383.3,"fut":25429.0,"fut_oi":11.51},{"t":"10:40","ce":81.7,"ce_itm":17.7,"pe":71.7,"pe_itm":23.8,"pe_otm":47.9,"share":33.1,"spot":25387.3,"fut":25435.3,"fut_oi":11.53},{"t":"10:45","ce":95.4,"ce_itm":28.7,"pe":76.8,"pe_itm":19.7,"pe_otm":57.2,"share":25.6,"spot":25400.1,"fut":25448.1,"fut_oi":11.54},{"t":"10:50","ce":61.6,"ce_itm":26.0,"pe":47.3,"pe_itm":5.6,"pe_otm":41.7,"share":11.9,"spot":25401.1,"fut":25450.0,"fut_oi":11.46},{"t":"10:55","ce":111.1,"ce_itm":44.2,"pe":84.3,"pe_itm":12.5,"pe_otm":71.8,"share":14.8,"spot":25408.0,"fut":25451.0,"fut_oi":11.48},{"t":"11:00","ce":74.8,"ce_itm":29.0,"pe":62.1,"pe_itm":8.1,"pe_otm":54.0,"share":13.0,"spot":25412.3,"fut":25457.9,"fut_oi":11.48},{"t":"11:05","ce":99.3,"ce_itm":39.0,"pe":75.6,"pe_itm":11.9,"pe_otm":63.7,"share":15.8,"spot":25425.1,"fut":25464.0,"fut_oi":11.48},{"t":"11:10","ce":126.2,"ce_itm":42.9,"pe":86.8,"pe_itm":17.2,"pe_otm":69.6,"share":19.8,"spot":25422.5,"fut":25463.0,"fut_oi":11.49},{"t":"11:15","ce":213.1,"ce_itm":57.2,"pe":152.2,"pe_itm":28.2,"pe_otm":124.0,"share":18.5,"spot":25449.2,"fut":25490.3,"fut_oi":11.48},{"t":"11:20","ce":149.8,"ce_itm":36.6,"pe":96.2,"pe_itm":19.4,"pe_otm":76.8,"share":20.1,"spot":25446.2,"fut":25485.8,"fut_oi":11.49},{"t":"11:25","ce":70.3,"ce_itm":14.7,"pe":54.3,"pe_itm":13.6,"pe_otm":40.7,"share":25.1,"spot":25441.3,"fut":25480.0,"fut_oi":11.49},{"t":"11:30","ce":84.3,"ce_itm":19.9,"pe":69.2,"pe_itm":20.5,"pe_otm":48.7,"share":29.6,"spot":25440.0,"fut":25484.0,"fut_oi":11.47},{"t":"11:35","ce":52.8,"ce_itm":13.0,"pe":49.1,"pe_itm":11.5,"pe_otm":37.6,"share":23.5,"spot":25447.0,"fut":25480.0,"fut_oi":11.47},{"t":"11:40","ce":56.5,"ce_itm":16.0,"pe":50.0,"pe_itm":10.7,"pe_otm":39.2,"share":21.5,"spot":25451.5,"fut":25486.9,"fut_oi":11.47},{"t":"11:45","ce":109.7,"ce_itm":41.4,"pe":94.7,"pe_itm":13.5,"pe_otm":81.2,"share":14.2,"spot":25452.9,"fut":25485.9,"fut_oi":11.48},{"t":"11:50","ce":63.3,"ce_itm":22.1,"pe":58.5,"pe_itm":9.6,"pe_otm":48.8,"share":16.5,"spot":25452.8,"fut":25492.0,"fut_oi":11.49},{"t":"11:55","ce":259.7,"ce_itm":68.3,"pe":202.8,"pe_itm":33.6,"pe_otm":169.2,"share":16.6,"spot":25483.8,"fut":25527.0,"fut_oi":11.57},{"t":"12:00","ce":206.6,"ce_itm":37.6,"pe":141.3,"pe_itm":31.0,"pe_otm":110.3,"share":21.9,"spot":25488.8,"fut":25532.1,"fut_oi":11.62},{"t":"12:05","ce":140.4,"ce_itm":30.5,"pe":119.7,"pe_itm":30.6,"pe_otm":89.1,"share":25.6,"spot":25484.8,"fut":25534.9,"fut_oi":11.63},{"t":"12:10","ce":107.0,"ce_itm":21.5,"pe":80.3,"pe_itm":18.9,"pe_otm":61.4,"share":23.5,"spot":25498.6,"fut":25541.5,"fut_oi":11.64},{"t":"12:15","ce":84.8,"ce_itm":15.7,"pe":68.0,"pe_itm":21.4,"pe_otm":46.7,"share":31.4,"spot":25490.2,"fut":25543.6,"fut_oi":11.66},{"t":"12:20","ce":76.6,"ce_itm":14.7,"pe":67.6,"pe_itm":21.1,"pe_otm":46.4,"share":31.3,"spot":25485.6,"fut":25528.0,"fut_oi":11.66},{"t":"12:25","ce":56.0,"ce_itm":11.7,"pe":50.9,"pe_itm":15.7,"pe_otm":35.2,"share":30.8,"spot":25490.2,"fut":25527.0,"fut_oi":11.55},{"t":"12:30","ce":100.1,"ce_itm":20.8,"pe":83.7,"pe_itm":28.3,"pe_otm":55.4,"share":33.8,"spot":25476.2,"fut":25518.2,"fut_oi":11.56},{"t":"12:35","ce":135.2,"ce_itm":30.6,"pe":151.5,"pe_itm":41.4,"pe_otm":110.1,"share":27.3,"spot":25469.4,"fut":25511.0,"fut_oi":11.56},{"t":"12:40","ce":106.2,"ce_itm":26.3,"pe":117.4,"pe_itm":29.3,"pe_otm":88.1,"share":24.9,"spot":25463.1,"fut":25503.0,"fut_oi":11.51},{"t":"12:45","ce":95.4,"ce_itm":26.8,"pe":142.5,"pe_itm":32.7,"pe_otm":109.8,"share":22.9,"spot":25458.6,"fut":25505.1,"fut_oi":11.51},{"t":"12:50","ce":84.5,"ce_itm":27.8,"pe":103.8,"pe_itm":19.8,"pe_otm":84.1,"share":19.0,"spot":25456.8,"fut":25502.0,"fut_oi":11.53},{"t":"12:55","ce":68.0,"ce_itm":19.8,"pe":80.0,"pe_itm":15.5,"pe_otm":64.5,"share":19.3,"spot":25455.9,"fut":25495.8,"fut_oi":11.53},{"t":"13:00","ce":152.1,"ce_itm":25.4,"pe":173.3,"pe_itm":65.9,"pe_otm":107.5,"share":38.0,"spot":25433.0,"fut":25462.0,"fut_oi":11.53},{"t":"13:05","ce":329.8,"ce_itm":57.2,"pe":465.3,"pe_itm":132.0,"pe_otm":333.3,"share":28.4,"spot":25380.0,"fut":25405.3,"fut_oi":11.52},{"t":"13:10","ce":308.3,"ce_itm":60.3,"pe":529.6,"pe_itm":120.5,"pe_otm":409.1,"share":22.8,"spot":25383.5,"fut":25425.0,"fut_oi":11.51},{"t":"13:15","ce":208.5,"ce_itm":42.6,"pe":228.4,"pe_itm":61.0,"pe_otm":167.4,"share":26.7,"spot":25379.8,"fut":25410.0,"fut_oi":11.51},{"t":"13:20","ce":120.6,"ce_itm":19.1,"pe":150.9,"pe_itm":37.5,"pe_otm":113.4,"share":24.8,"spot":25377.5,"fut":25415.1,"fut_oi":11.51},{"t":"13:25","ce":122.4,"ce_itm":23.8,"pe":156.8,"pe_itm":40.9,"pe_otm":115.9,"share":26.1,"spot":25387.1,"fut":25425.0,"fut_oi":11.52},{"t":"13:30","ce":144.8,"ce_itm":29.9,"pe":154.2,"pe_itm":43.3,"pe_otm":110.9,"share":28.1,"spot":25389.0,"fut":25418.3,"fut_oi":11.53},{"t":"13:35","ce":206.8,"ce_itm":70.8,"pe":186.0,"pe_itm":35.5,"pe_otm":150.5,"share":19.1,"spot":25413.2,"fut":25445.0,"fut_oi":11.55},{"t":"13:40","ce":185.2,"ce_itm":63.5,"pe":134.1,"pe_itm":19.4,"pe_otm":114.7,"share":14.5,"spot":25420.9,"fut":25455.0,"fut_oi":11.57},{"t":"13:45","ce":123.0,"ce_itm":40.4,"pe":97.0,"pe_itm":16.6,"pe_otm":80.4,"share":17.1,"spot":25427.0,"fut":25450.0,"fut_oi":11.58},{"t":"13:50","ce":300.6,"ce_itm":80.1,"pe":219.2,"pe_itm":45.0,"pe_otm":174.2,"share":20.5,"spot":25449.8,"fut":25484.0,"fut_oi":11.59},{"t":"13:55","ce":275.3,"ce_itm":100.6,"pe":187.2,"pe_itm":25.5,"pe_otm":161.7,"share":13.6,"spot":25450.9,"fut":25490.2,"fut_oi":11.6},{"t":"14:00","ce":125.9,"ce_itm":43.6,"pe":109.4,"pe_itm":15.7,"pe_otm":93.6,"share":14.4,"spot":25453.5,"fut":25474.0,"fut_oi":11.6},{"t":"14:05","ce":112.4,"ce_itm":43.4,"pe":93.4,"pe_itm":14.3,"pe_otm":79.2,"share":15.3,"spot":25466.4,"fut":25493.0,"fut_oi":11.61}],"strikes":[{"strike":24550.0,"pe":0.2,"pe_itm":0.0,"ce":0.0,"itm_share":0.0,"itm_buckets":0},{"strike":24600.0,"pe":71.4,"pe_itm":0.0,"ce":0.2,"itm_share":0.0,"itm_buckets":0},{"strike":24650.0,"pe":51.6,"pe_itm":0.0,"ce":0.0,"itm_share":0.0,"itm_buckets":0},{"strike":24700.0,"pe":105.2,"pe_itm":0.0,"ce":0.3,"itm_share":0.0,"itm_buckets":0},{"strike":24750.0,"pe":81.6,"pe_itm":0.0,"ce":0.1,"itm_share":0.0,"itm_buckets":0},{"strike":24800.0,"pe":139.6,"pe_itm":0.0,"ce":0.6,"itm_share":0.0,"itm_buckets":0},{"strike":24850.0,"pe":89.6,"pe_itm":0.0,"ce":0.1,"itm_share":0.0,"itm_buckets":0},{"strike":24900.0,"pe":155.1,"pe_itm":0.0,"ce":0.6,"itm_share":0.0,"itm_buckets":0},{"strike":24950.0,"pe":119.2,"pe_itm":0.0,"ce":0.5,"itm_share":0.0,"itm_buckets":0},{"strike":25000.0,"pe":251.3,"pe_itm":0.0,"ce":8.1,"itm_share":0.0,"itm_buckets":0},{"strike":25050.0,"pe":155.5,"pe_itm":0.0,"ce":2.6,"itm_share":0.0,"itm_buckets":0},{"strike":25100.0,"pe":294.6,"pe_itm":0.0,"ce":17.7,"itm_share":0.0,"itm_buckets":0},{"strike":25150.0,"pe":308.1,"pe_itm":0.0,"ce":23.1,"itm_share":0.0,"itm_buckets":0},{"strike":25200.0,"pe":578.0,"pe_itm":0.0,"ce":116.4,"itm_share":0.0,"itm_buckets":0},{"strike":25250.0,"pe":570.4,"pe_itm":0.0,"ce":148.5,"itm_share":0.0,"itm_buckets":0},{"strike":25300.0,"pe":1105.8,"pe_itm":13.0,"ce":503.9,"itm_share":1.2,"itm_buckets":1},{"strike":25350.0,"pe":1002.2,"pe_itm":115.6,"ce":675.9,"itm_share":11.5,"itm_buckets":8},{"strike":25400.0,"pe":1195.5,"pe_itm":443.2,"ce":1249.1,"itm_share":37.1,"itm_buckets":27},{"strike":25450.0,"pe":724.5,"pe_itm":376.5,"ce":1141.1,"itm_share":52.0,"itm_buckets":43},{"strike":25500.0,"pe":507.9,"pe_itm":507.9,"ce":1349.0,"itm_share":100.0,"itm_buckets":59},{"strike":25550.0,"pe":119.0,"pe_itm":119.0,"ce":773.9,"itm_share":100.0,"itm_buckets":59},{"strike":25600.0,"pe":86.2,"pe_itm":86.2,"ce":786.6,"itm_share":100.0,"itm_buckets":59},{"strike":25650.0,"pe":16.0,"pe_itm":16.0,"ce":483.6,"itm_share":100.0,"itm_buckets":59},{"strike":25700.0,"pe":16.1,"pe_itm":16.1,"ce":316.7,"itm_share":100.0,"itm_buckets":59},{"strike":25750.0,"pe":2.0,"pe_itm":2.0,"ce":152.5,"itm_share":100.0,"itm_buckets":59},{"strike":25800.0,"pe":2.1,"pe_itm":2.1,"ce":145.7,"itm_share":100.0,"itm_buckets":59},{"strike":25850.0,"pe":0.3,"pe_itm":0.3,"ce":58.3,"itm_share":100.0,"itm_buckets":59},{"strike":25900.0,"pe":0.3,"pe_itm":0.3,"ce":83.7,"itm_share":100.0,"itm_buckets":59},{"strike":25950.0,"pe":0.0,"pe_itm":0.0,"ce":51.1,"itm_share":100.0,"itm_buckets":59},{"strike":26000.0,"pe":0.7,"pe_itm":0.7,"ce":155.5,"itm_share":100.0,"itm_buckets":59},{"strike":26050.0,"pe":0.0,"pe_itm":0.0,"ce":23.1,"itm_share":100.0,"itm_buckets":26},{"strike":26100.0,"pe":0.0,"pe_itm":0.0,"ce":59.1,"itm_share":100.0,"itm_buckets":55},{"strike":26150.0,"pe":0.0,"pe_itm":0.0,"ce":21.3,"itm_share":100.0,"itm_buckets":41},{"strike":26200.0,"pe":0.0,"pe_itm":0.0,"ce":25.2,"itm_share":100.0,"itm_buckets":22}],"heatmap":{"strikes":[25600.0,25550.0,25500.0,25450.0,25400.0,25350.0,25300.0,25250.0,25200.0,25150.0,25100.0,25000.0],"labels":["09:15","09:20","09:25","09:30","09:35","09:40","09:45","09:50","09:55","10:00","10:05","10:10","10:15","10:20","10:25","10:30","10:35","10:40","10:45","10:50","10:55","11:00","11:05","11:10","11:15","11:20","11:25","11:30","11:35","11:40","11:45","11:50","11:55","12:00","12:05","12:10","12:15","12:20","12:25","12:30","12:35","12:40","12:45","12:50","12:55","13:00","13:05","13:10","13:15","13:20","13:25","13:30","13:35","13:40","13:45","13:50","13:55","14:00","14:05"],"matrix":[[0.5,0.5,0.3,0.3,0.3,0.4,0.5,0.4,0.6,0.3,0.4,0.4,1.0,0.8,0.5,1.1,0.5,0.7,0.6,0.3,1.4,0.6,0.6,1.5,1.6,1.6,0.7,1.4,0.6,0.7,1.5,1.1,3.7,3.6,3.4,2.0,2.5,2.3,1.6,3.2,4.3,3.2,3.1,2.1,1.6,4.0,4.8,3.0,1.5,0.8,0.8,0.9,1.2,0.8,0.6,2.0,2.5,1.6,1.2],[0.5,0.5,0.4,0.3,0.3,0.4,0.4,0.4,0.4,0.4,0.5,0.6,1.1,0.9,0.7,1.3,0.7,0.7,0.6,0.4,1.2,0.6,0.7,1.6,1.9,1.6,1.2,1.5,1.0,1.0,2.1,1.4,5.3,5.3,4.7,3.5,3.9,3.5,2.6,4.7,7.0,4.9,4.6,3.4,2.7,5.6,6.9,3.5,1.6,0.9,1.0,1.0,1.3,1.1,1.0,2.7,4.2,2.4,2.4],[2.4,3.1,2.5,2.3,2.0,2.2,2.7,2.4,2.5,2.4,3.2,3.1,5.3,4.6,3.2,5.5,3.4,3.6,3.1,2.0,4.0,2.5,3.8,4.8,8.9,6.5,4.1,5.4,3.4,4.0,8.8,5.9,22.8,20.4,20.5,12.4,13.8,14.4,10.7,18.8,28.1,19.9,18.3,13.2,10.5,23.4,30.5,15.3,8.4,4.6,5.0,5.2,6.7,5.9,4.6,12.0,17.7,11.2,10.2],[2.0,3.0,4.4,3.8,3.8,3.3,3.5,3.1,3.7,3.2,4.0,3.8,7.2,6.4,4.7,7.4,4.7,4.5,4.1,2.7,5.7,4.2,6.4,8.7,14.6,11.9,7.3,11.6,6.3,8.0,15.2,9.9,28.3,18.9,19.6,12.1,11.9,12.8,8.9,15.8,30.0,23.0,25.5,18.4,14.8,34.3,54.0,25.3,13.1,7.4,8.6,8.5,11.3,11.2,10.1,27.4,38.4,22.5,19.4],[9.2,11.7,10.4,8.7,9.3,10.0,11.8,11.1,10.7,10.6,13.6,13.0,24.3,19.0,15.3,24.0,15.1,14.1,13.9,8.7,17.0,11.9,15.3,15.7,24.3,14.9,10.1,15.0,9.2,11.0,17.7,10.4,31.6,19.1,19.4,12.1,9.8,10.5,7.9,13.3,26.1,20.0,23.8,18.3,14.6,36.7,91.8,65.8,38.0,23.4,25.2,27.4,34.8,29.9,24.1,49.4,41.5,23.2,20.6],[18.6,21.9,17.7,16.5,17.6,18.4,20.2,16.1,14.7,14.8,17.1,17.1,24.6,13.8,10.6,18.4,13.1,13.6,13.1,7.1,11.7,8.2,10.7,10.0,17.4,9.1,4.8,8.0,4.2,6.0,11.3,5.4,20.5,11.7,10.0,6.4,4.4,5.4,4.1,6.6,13.0,10.4,13.9,10.0,8.1,17.4,65.1,76.1,40.7,28.2,31.0,29.3,34.4,22.1,15.1,37.5,25.4,12.1,11.5],[38.8,31.6,31.4,29.9,38.4,32.7,26.2,19.7,15.1,13.4,18.1,16.4,25.5,15.3,10.9,16.7,13.4,13.2,12.1,7.7,13.4,8.0,10.7,10.8,21.8,11.8,6.8,9.4,5.1,6.3,12.6,6.6,23.8,12.6,9.4,7.3,4.5,5.5,3.4,6.0,10.9,10.0,11.6,12.1,7.6,14.7,59.2,77.6,40.4,27.2,29.3,26.7,33.0,22.1,16.7,33.8,21.9,14.2,14.6],[24.1,16.5,15.6,15.2,20.1,16.2,12.8,8.9,6.0,5.8,8.6,7.1,13.1,7.4,4.7,7.1,5.3,5.6,5.9,3.6,6.8,4.7,4.9,4.7,11.0,7.5,2.9,3.8,2.3,2.5,6.5,3.1,13.1,7.2,5.7,4.0,2.6,2.7,2.2,3.3,6.8,5.4,5.5,5.4,5.2,6.5,28.1,48.9,23.3,16.1,17.7,17.7,19.9,12.4,7.9,16.6,7.7,4.8,3.1],[33.7,20.5,16.4,16.3,20.5,20.0,15.5,11.6,9.1,7.1,11.0,10.0,15.8,9.7,5.2,7.9,6.0,5.5,7.1,4.5,7.6,6.5,6.4,6.6,12.9,6.5,3.3,3.2,3.3,2.8,5.6,2.7,9.8,7.1,4.6,3.9,2.0,2.3,2.1,2.6,7.1,5.2,6.0,5.2,5.4,8.3,25.5,44.7,17.6,11.3,12.4,10.1,17.7,11.5,7.2,13.3,7.6,4.7,2.0],[15.8,9.5,8.7,6.9,10.0,9.2,7.8,5.7,4.6,4.2,5.5,4.3,8.4,5.3,2.4,3.7,3.1,2.6,3.6,2.1,3.5,3.1,3.4,2.6,4.6,2.9,1.4,1.3,1.5,1.3,2.6,1.3,5.7,4.5,3.0,2.6,0.9,1.3,0.7,1.2,3.3,3.3,3.1,2.6,3.0,3.3,22.0,27.4,15.4,8.0,9.8,8.7,7.3,5.6,2.0,2.6,3.5,2.9,1.4],[23.6,13.4,8.2,7.7,10.3,9.1,9.2,6.4,6.1,4.6,5.6,4.3,8.7,5.0,3.3,3.9,3.1,2.5,3.6,1.5,2.9,3.4,2.3,3.9,5.9,3.3,1.7,1.2,1.0,0.8,2.1,1.5,7.0,4.2,2.7,1.9,1.6,1.1,0.9,1.2,3.2,2.5,4.0,1.8,1.6,2.1,12.6,26.6,9.7,10.8,4.0,4.9,4.7,1.9,1.9,3.3,3.2,2.6,2.6],[29.2,12.0,8.8,7.8,9.4,9.2,7.9,6.1,5.1,3.6,3.4,2.9,9.1,4.7,3.0,3.5,1.6,1.4,3.0,1.7,1.4,2.0,2.8,3.0,6.8,4.0,1.7,1.1,2.6,1.0,2.3,1.9,7.0,6.5,4.2,2.7,2.0,1.5,1.1,1.4,2.7,2.9,2.3,2.1,0.8,2.7,7.7,15.8,3.9,1.8,2.3,1.5,2.4,1.3,1.2,3.8,2.6,2.1,0.8]],"emphasis":25500.0,"selection":"ITM-active strikes (\u22652% of ITM volume), then the ATM ladder by total PE volume"},"top_itm":[{"strike":25500.0,"pe_itm":507.9,"share_of_itm":29.9,"itm_share":100.0,"pe":507.9},{"strike":25400.0,"pe_itm":443.2,"share_of_itm":26.1,"itm_share":37.1,"pe":1195.5},{"strike":25450.0,"pe_itm":376.5,"share_of_itm":22.2,"itm_share":52.0,"pe":724.5},{"strike":25550.0,"pe_itm":119.0,"share_of_itm":7.0,"itm_share":100.0,"pe":119.0},{"strike":25350.0,"pe_itm":115.6,"share_of_itm":6.8,"itm_share":11.5,"pe":1002.2}],"summary":{"total_ce":8374.0,"total_pe":7750.0,"total_itm_pe":1699.0,"session_itm_share":21.9,"baseline_window":"09:45\u201311:10","baseline_share":20.6,"baseline_itm_per_bucket":19.2,"baseline_pe_per_bucket":93.7,"pre_1110_share":20.5,"pre_1110_itm_per_bucket":23.6,"run_up_window":"10:50\u201311:50","run_up_itm_per_bucket":14.0,"share_median":21.6,"share_p25":16.6,"share_p75":26.0,"share_min":10.0,"share_max":38.0,"buckets_in_15_23":29,"bucket_count":59,"at_1110":{"share":19.8,"itm":17.2,"pe":86.8},"at_1030":{"share":32.2,"itm":36.0,"pe":111.7},"peak_min":{"t":"13:09","itm":38.7,"pe":116.1,"share":33.4},"peak_bucket":{"t":"13:05","itm":132.0,"pe":465.3,"share":28.4,"avg_per_min":26.4,"minutes":[{"t":"13:05","itm":26.9},{"t":"13:06","itm":16.7},{"t":"13:07","itm":14.1},{"t":"13:08","itm":35.5},{"t":"13:09","itm":38.7}]},"at_1150":{"share":16.5,"itm":9.6,"pe":58.5},"at_1155":{"share":16.6,"itm":33.6,"pe":202.8},"at_1200":{"share":21.9,"itm":31.0,"pe":141.3},"at_1205":{"share":25.6,"itm":30.6,"pe":119.7},"at_1235":{"share":27.3,"itm":41.4,"pe":151.5},"fut_leg":{"from":"11:45","to":"12:00","close_from":25495.0,"close_to":25545.5,"delta_pts":50.5,"oi_from":11479520,"oi_to":11576435,"oi_delta":96915,"volume":350220},"fut_oi_peak":{"t":"12:28","oi":11664185},"fut_oi_at_1235":11557065,"spot_first":25348.3,"spot_last":25466.4,"spot_min":25302.2,"spot_max":25498.6},"theme":{"amber":"#D9902A","green":"#2FA36B","red":"#E5606A","text":"#E8E8E8","muted":"#9B9B9B","bg":"#000000","surface":"#13161C","raised":"#1F242D","border":"#2C313B"}}</script>
+<script>
+(function () {
+  "use strict";
+  const DATA = JSON.parse(document.getElementById("flow-data").textContent);
+  const P = DATA.theme, B = DATA.buckets, HM = DATA.heatmap, TOP = DATA.top_itm;
+  const S = new Map(DATA.strikes.map((s) => [s.strike, s]));
+  const M = (v) => v.toFixed(1) + "M";
+  const pct = (v) => v.toFixed(1) + "%";
+  const labels = HM.labels;
+  let selected = null;
+
+  const tip = d3.select("#tip");
+  function showTip(html, ev) {
+    tip.html(html).style("opacity", 1);
+    const pad = 14, box = tip.node().getBoundingClientRect();
+    let x = ev.clientX + pad, y = ev.clientY + pad;
+    if (x + box.width > window.innerWidth - 8) x = ev.clientX - box.width - pad;
+    if (y + box.height > window.innerHeight - 8) y = ev.clientY - box.height - pad;
+    tip.style("left", Math.max(8, x) + "px").style("top", Math.max(8, y) + "px");
+  }
+  function hideTip() { tip.style("opacity", 0); }
+  const row = (k, v) => '<div class="r"><span>' + k + '</span><b>' + v + '</b></div>';
+
+  function frame(el, height, wide) {
+    const w = Math.max(300, el.clientWidth || 900);
+    d3.select(el).selectAll("*").remove();
+    const svg = d3.select(el).append("svg")
+      .attr("viewBox", "0 0 " + w + " " + height)
+      .attr("width", w).attr("height", height)
+      .attr("preserveAspectRatio", "xMinYMin meet")
+      .attr("role", "img");
+    return { w: w, svg: svg };
+  }
+
+  // ---- 1. streamgraph ----------------------------------------------------
+  function drawStream() {
+    const el = document.getElementById("stream");
+    const wide = el.clientWidth >= 720;
+    const f = frame(el, wide ? 320 : 250, wide);
+    const m = { t: 14, r: wide ? 62 : 44, b: 26, l: wide ? 12 : 8 };
+    const iw = f.w - m.l - m.r, ih = (wide ? 320 : 250) - m.t - m.b;
+    const g = f.svg.append("g").attr("transform", "translate(" + m.l + "," + m.t + ")");
+
+    const keys = ["pe_otm", "pe_itm", "ce_otm", "ce_itm"];
+    const rows = B.map((b) => Object.assign({}, b, { ce_otm: +(b.ce - b.ce_itm).toFixed(1) }));
+    const stack = d3.stack().keys(keys).offset(d3.stackOffsetWiggle).order(d3.stackOrderNone);
+    const series = stack(rows);
+    const x = d3.scalePoint().domain(labels).range([0, iw]);
+    const y = d3.scaleLinear()
+      .domain([d3.min(series, (s) => d3.min(s, (d) => d[0])), d3.max(series, (s) => d3.max(s, (d) => d[1]))])
+      .range([ih, 0]);
+    const color = { pe_itm: P.red, pe_otm: P.red, ce_itm: P.green, ce_otm: P.green };
+    const opac = { pe_itm: 0.92, pe_otm: 0.30, ce_itm: 0.80, ce_otm: 0.26 };
+
+    const area = d3.area().x((d) => x(d.data.t)).y0((d) => y(d[0])).y1((d) => y(d[1])).curve(d3.curveBasis);
+    g.selectAll("path.band").data(series).join("path").attr("class", "band")
+      .attr("d", area).attr("fill", (d) => color[d.key]).attr("opacity", (d) => opac[d.key]);
+
+    // futures long-buildup window
+    const band0 = labels.indexOf("11:45"), band1 = labels.indexOf("12:00");
+    if (band0 >= 0 && band1 >= 0) {
+      const step = iw / (labels.length - 1);
+      g.append("rect").attr("x", x(labels[band0]) - step / 2).attr("y", -8)
+        .attr("width", x(labels[band1]) - x(labels[band0]) + step).attr("height", ih + 8)
+        .attr("fill", P.amber).attr("opacity", 0.07).attr("pointer-events", "none");
+      g.append("line").attr("x1", x(labels[band0])).attr("x2", x(labels[band0]))
+        .attr("y1", -4).attr("y2", ih).attr("stroke", P.amber).attr("stroke-dasharray", "2 3")
+        .attr("opacity", 0.55);
+      g.append("text").attr("class", "anno").attr("x", x(labels[band0]) + 4).attr("y", -8)
+        .text(wide ? "11:45→12:00 futures long buildup" : "long buildup");
+    }
+
+    const spotVals = B.map((b) => b.spot).filter((v) => v > 0);
+    const y2 = d3.scaleLinear()
+      .domain([d3.min(spotVals) - 12, d3.max(spotVals) + 12]).range([ih, 0]);
+    const line = d3.line().x((d) => x(d.t)).y((d) => y2(d.spot)).curve(d3.curveBasis);
+    g.append("path").datum(B).attr("fill", "none").attr("stroke", P.bg).attr("stroke-width", 4)
+      .attr("opacity", 0.55).attr("d", line);
+    g.append("path").datum(B).attr("fill", "none").attr("stroke", P.amber).attr("stroke-width", 1.4)
+      .attr("opacity", 0.95).attr("d", line);
+
+    const ticks = labels.filter((l) => {
+      const mm = +l.slice(3, 5);
+      return wide ? mm % 30 === 0 : mm === 0;
+    });
+    const axis = g.append("g").attr("class", "axis").attr("transform", "translate(0," + (ih + 6) + ")");
+    axis.selectAll("text").data(ticks).join("text").attr("x", (d) => x(d)).attr("text-anchor", "middle")
+      .attr("dy", "0.85em").text((d) => d);
+    const y2axis = g.append("g").attr("class", "axis").attr("transform", "translate(" + (iw + 6) + ",0)");
+    y2axis.selectAll("text").data(y2.ticks(wide ? 4 : 3)).join("text")
+      .attr("x", 0).attr("y", (d) => y2(d)).attr("dy", "0.32em")
+      .text((d) => d3.format(",")(Math.round(d)));
+    y2axis.append("text").attr("class", "muted mono9").attr("x", 0).attr("y", -10)
+      .text("spot");
+
+    const focus = g.append("line").attr("stroke", P.text).attr("opacity", 0.45)
+      .attr("stroke-dasharray", "2 3").attr("y1", 0).attr("y2", ih).style("display", "none");
+    const dot = g.append("circle").attr("r", 2.6).attr("fill", P.amber).style("display", "none");
+    const hit = g.append("rect").attr("width", iw).attr("height", ih).attr("fill", "transparent");
+    hit.on("mousemove", function (ev) {
+      const px = d3.pointer(ev, this)[0];
+      let i = 0, best = Infinity;
+      labels.forEach((l, j) => { const d = Math.abs(x(l) - px); if (d < best) { best = d; i = j; } });
+      const b = B[i];
+      focus.style("display", null).attr("x1", x(b.t)).attr("x2", x(b.t));
+      dot.style("display", null).attr("cx", x(b.t)).attr("cy", y2(b.spot));
+      showTip('<div class="t">' + b.t + "</div>" +
+        row("CE", M(b.ce)) + row("PE", M(b.pe)) +
+        row("ITM PE", M(b.pe_itm) + " · " + pct(b.share)) +
+        row("spot", d3.format(",.1f")(b.spot)) +
+        (b.fut ? row("futures", d3.format(",.1f")(b.fut)) : ""), ev);
+    }).on("mouseleave", () => { focus.style("display", "none"); dot.style("display", "none"); hideTip(); });
+
+    document.getElementById("legend-stream").innerHTML = [
+      ["PE ITM", P.red, 0.92], ["PE OTM", P.red, 0.38],
+      ["CE ITM", P.green, 0.80], ["CE OTM", P.green, 0.34],
+      ["NIFTY spot", P.amber, 1],
+    ].map(([n, c, o]) => '<span><i style="background:' + c + ';opacity:' + o + '"></i>' + n + "</span>").join("");
+  }
+
+  // ---- 2. ITM share line -------------------------------------------------
+  const MARKS = [
+    { t: "11:10", n: "1", txt: "ITM expansion starts" },
+    { t: "11:55", n: "2", txt: "morning ITM burst" },
+    { t: "12:00", n: "3", txt: "futures long buildup completes" },
+    { t: "12:35", n: "4", txt: "second wave as futures OI rolls over" },
+  ];
+
+  function drawShare() {
+    const el = document.getElementById("share");
+    const wide = el.clientWidth >= 720;
+    const H = wide ? 250 : 210;
+    const f = frame(el, H, wide);
+    const m = { t: 26, r: wide ? 48 : 34, b: 26, l: wide ? 38 : 30 };
+    const iw = f.w - m.l - m.r, ih = H - m.t - m.b;
+    const g = f.svg.append("g").attr("transform", "translate(" + m.l + "," + m.t + ")");
+    const x = d3.scalePoint().domain(labels).range([0, iw]);
+    const ymax = Math.max(40, Math.ceil(d3.max(B, (b) => b.share) / 5) * 5);
+    const y = d3.scaleLinear().domain([0, ymax]).range([ih, 0]);
+    const byT = new Map(B.map((b) => [b.t, b]));
+
+    g.append("g").attr("class", "axis")
+      .call(d3.axisLeft(y).ticks(wide ? 4 : 3).tickFormat((d) => d + "%").tickSize(-iw))
+      .call((s) => s.selectAll(".tick line").attr("stroke", P.border).attr("opacity", 0.55))
+      .call((s) => s.select(".domain").remove());
+
+    const area = d3.area().x((d) => x(d.t)).y0(ih).y1((d) => y(d.share)).curve(d3.curveMonotoneX);
+    g.append("path").datum(B).attr("d", area).attr("fill", P.red).attr("opacity", 0.14);
+    const line = d3.line().x((d) => x(d.t)).y((d) => y(d.share)).curve(d3.curveMonotoneX);
+    g.append("path").datum(B).attr("d", line).attr("fill", "none").attr("stroke", P.red)
+      .attr("stroke-width", 1.6);
+
+    // median reference
+    const med = DATA.summary.share_median;
+    g.append("line").attr("x1", 0).attr("x2", iw).attr("y1", y(med)).attr("y2", y(med))
+      .attr("stroke", P.muted).attr("stroke-dasharray", "4 4").attr("opacity", 0.6);
+    g.append("text").attr("x", iw - 2).attr("y", y(med) - 5).attr("text-anchor", "end")
+      .attr("class", "muted mono9").attr("paint-order", "stroke")
+      .attr("stroke", P.surface).attr("stroke-width", 3)
+      .text("median " + med.toFixed(1) + "%");
+
+    MARKS.forEach((mk, i) => {
+      const b = byT.get(mk.t);
+      if (!b) return;
+      const cx = x(mk.t), cy = y(b.share);
+      g.append("line").attr("x1", cx).attr("x2", cx).attr("y1", 0).attr("y2", ih)
+        .attr("stroke", P.amber).attr("opacity", 0.28).attr("stroke-dasharray", "2 3");
+      g.append("circle").attr("cx", cx).attr("cy", cy).attr("r", 3.4)
+        .attr("fill", P.amber).attr("stroke", P.bg).attr("stroke-width", 1.2);
+      const by = i % 2 === 0 ? 10 : 24;
+      g.append("rect").attr("x", cx - 7).attr("y", by - 8).attr("width", 14).attr("height", 13)
+        .attr("rx", 2).attr("fill", P.raised).attr("stroke", P.amber).attr("stroke-width", 0.8);
+      g.append("text").attr("x", cx).attr("y", by + 1.6).attr("text-anchor", "middle")
+        .attr("class", "mono10").attr("fill", P.amber).text(mk.n);
+    });
+
+    const ticks = labels.filter((l) => { const mm = +l.slice(3, 5); return wide ? mm % 60 === 0 : mm === 0; });
+    g.append("g").attr("class", "axis").attr("transform", "translate(0," + (ih + 6) + ")")
+      .selectAll("text").data(ticks).join("text").attr("x", (d) => x(d))
+      .attr("text-anchor", "middle").attr("dy", "0.85em").text((d) => d);
+
+    const hit = g.append("rect").attr("width", iw).attr("height", ih).attr("fill", "transparent");
+    hit.on("mousemove", function (ev) {
+      const px = d3.pointer(ev, this)[0];
+      let i = 0, best = Infinity;
+      labels.forEach((l, j) => { const d = Math.abs(x(l) - px); if (d < best) { best = d; i = j; } });
+      const b = B[i];
+      showTip('<div class="t">' + b.t + "</div>" + row("ITM PE", M(b.pe_itm)) +
+        row("total PE", M(b.pe)) + row("share", pct(b.share)) +
+        row("spot", d3.format(",.1f")(b.spot)), ev);
+    }).on("mouseleave", hideTip);
+
+    const legend = document.createElement("div");
+    legend.className = "legend";
+    legend.style.padding = "6px 0 0";
+    legend.innerHTML = MARKS.map((mk) => {
+      const b = byT.get(mk.t);
+      return '<span style="color:' + P.muted + '"><i style="background:' + P.amber + ';border-radius:50%;width:7px;height:7px"></i>'
+        + mk.n + " " + mk.t + " · " + (b ? b.share.toFixed(1) + "%" : "—") + " · " + mk.txt + "</span>";
+    }).join("");
+    el.appendChild(legend);
+  }
+
+  // ---- 3. heatmap --------------------------------------------------------
+  function drawHeat() {
+    const el = document.getElementById("heat");
+    const wide = el.clientWidth >= 620;
+    const merge = wide ? 1 : 3; // 5-min cells on desktop, 15-min on phones
+    const cols = [];
+    for (let i = 0; i < labels.length; i += merge) cols.push(i);
+    const heights = wide ? 22 : 18;
+    const H = HM.strikes.length * heights + (wide ? 100 : 86);
+    const f = frame(el, H, wide);
+    const m = { t: 22, r: wide ? 58 : 46, b: 34, l: wide ? 58 : 50 };
+    const iw = f.w - m.l - m.r, ih = HM.strikes.length * heights;
+    const g = f.svg.append("g").attr("transform", "translate(" + m.l + "," + m.t + ")");
+    const xs = d3.scaleBand().domain(cols.map(String)).range([0, iw]).paddingInner(0.12);
+    const ys = d3.scaleBand().domain(HM.strikes.map(String)).range([0, ih]).paddingInner(0.1);
+    const cellW = xs.bandwidth();
+
+    const flat = HM.matrix.reduce((a, r) => a.concat(r), []);
+    const maxV = d3.max(flat) || 1;
+    const amber = d3.color(P.amber);
+    const ramp = d3.scaleSequential((t) => d3.interpolateRgbBasis(
+      [P.surface, amber.darker(3.2).formatHex(), amber.darker(1.5).formatHex(),
+        P.amber, amber.brighter(1.3).formatHex()])(Math.pow(t, 0.62)))
+      .domain([0, maxV]).clamp(true);
+
+    const gcols = g.append("g");
+    cols.forEach((ci) => {
+      const c = gcols.append("g").attr("transform", "translate(" + xs(String(ci)) + ",0)");
+      HM.strikes.forEach((strike, ri) => {
+        const v = merge === 1
+          ? HM.matrix[ri][ci]
+          : d3.sum(HM.matrix[ri].slice(ci, ci + merge));
+        c.append("rect").attr("class", "cell").attr("y", ys(String(strike)))
+          .attr("width", cellW).attr("height", ys.bandwidth()).attr("rx", 1)
+          .attr("fill", v > 0 ? ramp(v) : P.surface)
+          .attr("stroke", v > 0 ? "none" : P.border).attr("stroke-width", v > 0 ? 0 : 0.5)
+          .attr("opacity", selected && strike !== selected ? 0.3 : 1)
+          .attr("data-strike", strike).attr("data-v", v)
+          .on("click", () => selectStrike(strike))
+          .on("mousemove", (ev) => {
+            const b = B[ci];
+            const span = merge > 1
+              ? labels[ci] + "–" + labels[Math.min(ci + merge - 1, labels.length - 1)]
+              : b.t;
+            showTip('<div class="t">' + span + " · " + strike + " PE</div>" +
+              row("increment", M(v)) +
+              row("bucket PE", M(merge === 1 ? b.pe : d3.sum(B.slice(ci, ci + merge), (z) => z.pe))) +
+              row("strike total", M((S.get(strike) || { pe: 0 }).pe)), ev);
+          }).on("mouseleave", hideTip);
+      });
+    });
+
+    HM.strikes.forEach((strike) => {
+      const meta = S.get(strike) || { itm_share: 0, pe: 0 };
+      const on = selected === strike;
+      const yy = ys(String(strike)) + ys.bandwidth() / 2;
+      g.append("rect").attr("x", -m.l).attr("y", ys(String(strike)) - 1)
+        .attr("width", iw + m.l + m.r).attr("height", ys.bandwidth() + 2)
+        .attr("fill", on ? P.amber : "transparent").attr("opacity", on ? 0.07 : 0)
+        .attr("pointer-events", "none");
+      if (strike === HM.emphasis || on) {
+        g.append("rect").attr("x", -4).attr("y", ys(String(strike)) - 1)
+          .attr("width", iw + 4).attr("height", ys.bandwidth() + 2)
+          .attr("fill", "none").attr("stroke", P.amber)
+          .attr("stroke-opacity", on ? 0.9 : 0.45).attr("pointer-events", "none");
+        g.append("rect").attr("x", -m.l).attr("y", ys(String(strike)) - 1)
+          .attr("width", 2.5).attr("height", ys.bandwidth() + 2).attr("fill", P.amber)
+          .attr("pointer-events", "none");
+      }
+      const label = g.append("text").attr("class", "rowlabel" + (strike === HM.emphasis || on ? " on" : ""))
+        .attr("x", -8).attr("y", yy).attr("text-anchor", "end").attr("dy", "0.34em")
+        .attr("tabindex", 0).attr("role", "button")
+        .attr("aria-label", strike + " PE, " + meta.pe.toFixed(1) + " million units")
+        .text(d3.format("d")(strike) + (meta.itm_share > 0 ? " ⋆" : ""));
+      label.on("click", () => selectStrike(strike)).on("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectStrike(strike); }
+      });
+      g.append("text").attr("class", "rowtot").attr("x", iw + 8).attr("y", yy).attr("dy", "0.34em")
+        .text(meta.pe.toFixed(0));
+    });
+
+    // x ticks: every 30 min (wide) / 60 min (narrow)
+    const tickCols = cols.filter((ci) => {
+      const mm = +labels[ci].slice(3, 5);
+      return wide ? mm % 30 === 0 : mm === 0;
+    });
+    g.append("g").attr("class", "axis").attr("transform", "translate(0," + (ih + 6) + ")")
+      .selectAll("text").data(tickCols).join("text")
+      .attr("x", (ci) => xs(String(ci)) + cellW / 2).attr("text-anchor", "middle")
+      .attr("dy", "0.85em").text((ci) => labels[ci]);
+
+    // colour key
+    const keyW = Math.min(150, iw * 0.42), keyH = 6;
+    const keyG = f.svg.append("g").attr("transform", "translate(" + m.l + "," + (m.t + ih + (wide ? 42 : 36)) + ")");
+    const grad = keyG.append("defs").append("linearGradient").attr("id", "heatkey");
+    d3.range(0, 1.01, 0.1).forEach((t) => {
+      grad.append("stop").attr("offset", (t * 100) + "%").attr("stop-color", ramp(t * maxV));
+    });
+    keyG.append("rect").attr("width", keyW).attr("height", keyH).attr("rx", 1)
+      .attr("fill", "url(#heatkey)");
+    keyG.append("text").attr("class", "muted mono9").attr("y", keyH + 10)
+      .text("0");
+    keyG.append("text").attr("class", "muted mono9").attr("x", keyW).attr("y", keyH + 10)
+      .attr("text-anchor", "end").text(M(maxV));
+    keyG.append("text").attr("class", "muted mono9").attr("x", keyW + 14).attr("y", keyH + 3)
+      .text(wide ? "units per 5 min · ⋆ = traded ITM" : "units / 15 min");
+
+    g.append("g").attr("class", "axis").attr("transform", "translate(" + (iw + 6) + ",0)")
+      .append("text").attr("class", "muted mono9").attr("y", -6)
+      .text("PE M");
+  }
+
+  // ---- 4. top-5 bars -----------------------------------------------------
+  function drawBars() {
+    const el = document.getElementById("bars");
+    const wide = el.clientWidth >= 400;
+    const rowH = wide ? 34 : 30;
+    const H = TOP.length * rowH + 34;
+    const f = frame(el, H, wide);
+    const m = { t: 8, r: wide ? 18 : 14, b: 22, l: 56 };
+    const iw = f.w - m.l - m.r;
+    const g = f.svg.append("g").attr("transform", "translate(" + m.l + "," + m.t + ")");
+    const x = d3.scaleLinear().domain([0, d3.max(TOP, (d) => d.pe_itm)])
+      .range([0, iw - (wide ? 96 : 46)]);
+
+    TOP.forEach((d, i) => {
+      const y = i * rowH, on = selected === d.strike;
+      const emph = d.strike === HM.emphasis || on;
+      g.append("text").attr("x", -8).attr("y", y + rowH / 2).attr("dy", "0.34em")
+        .attr("text-anchor", "end").attr("class", "rowlabel" + (emph ? " on" : ""))
+        .text(d3.format("d")(d.strike));
+      const bar = g.append("g").attr("class", "hbar").attr("tabindex", 0)
+        .attr("role", "button")
+        .attr("aria-label", d.strike + " PE " + M(d.pe_itm) + " ITM");
+      bar.append("rect").attr("x", 0).attr("y", y + 5).attr("height", rowH - 10)
+        .attr("width", Math.max(1, x(d.pe_itm))).attr("rx", 2)
+        .attr("fill", emph ? P.amber : P.red).attr("opacity", emph ? 0.95 : 0.55);
+      bar.append("text").attr("x", x(d.pe_itm) + 6).attr("y", y + rowH / 2).attr("dy", "0.34em")
+        .attr("class", "mono10").attr("fill", emph ? P.amber : P.text)
+        .text(M(d.pe_itm));
+      if (wide) {
+        bar.append("text").attr("x", iw).attr("y", y + rowH / 2).attr("dy", "0.34em")
+          .attr("text-anchor", "end").attr("class", "muted mono9")
+          .text(d.share_of_itm.toFixed(1) + "%");
+      }
+      bar.on("click", () => selectStrike(d.strike)).on("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectStrike(d.strike); }
+      }).on("mousemove", (ev) => {
+        showTip('<div class="t">' + d3.format("d")(d.strike) + " PE</div>" +
+          row("ITM volume", M(d.pe_itm)) + row("total volume", M(d.pe)) +
+          row("share of ITM", pct(d.share_of_itm)), ev);
+      }).on("mouseleave", hideTip);
+    });
+    g.append("text").attr("y", TOP.length * rowH + 14).attr("class", "muted mono9")
+      .text(wide ? "ITM units · % of all ITM PE volume" : "ITM units");
+  }
+
+  // ---- shared selection --------------------------------------------------
+  function selectStrike(strike) {
+    selected = selected === strike ? null : strike;
+    const meta = S.get(strike);
+    const out = document.getElementById("readout");
+    if (!selected) {
+      out.innerHTML = "—";
+    } else {
+      const itmPct = (meta.pe_itm / DATA.summary.total_itm_pe * 100).toFixed(1);
+      out.innerHTML = "Selected <b>" + d3.format("d")(strike) + " PE</b> · " + M(meta.pe_itm) +
+        " ITM units (" + itmPct + "% of all ITM PE) · " + M(meta.pe) + " total · " +
+        meta.itm_share.toFixed(1) + "% of its volume printed ITM · click again to clear";
+    }
+    drawHeat(); drawBars();
+  }
+
+  function render() {
+    drawStream(); drawShare(); drawHeat(); drawBars();
+  }
+  render();
+  let rid = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(rid);
+    rid = setTimeout(render, 160);
+  });
+})();
+</script>
+</body>
+</html>

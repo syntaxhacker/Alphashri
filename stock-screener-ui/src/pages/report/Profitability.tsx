@@ -77,7 +77,7 @@ function StrategyCard(props: { row: StrategyProfitRow }) {
       </div>
       <div class="grid grid-cols-2 gap-x-3 gap-y-1">
         <Field label="Trades" value={<NumCell value={row().trades} />} />
-        <Field label="Win%" value={<NumCell value={(row().win_rate ?? 0) * 100} format={(v) => formatPercentage(v, 1, false)} />} />
+        <Field label="Win%" value={<NumCell value={row().win_rate ?? 0} format={(v) => formatPercentage(v, 1, false)} />} />
         <Field label="Exp/trade" value={<Money value={row().expectancy ?? 0} />} />
         <Field label="PF" value={<NumCell value={row().profit_factor ?? 0} format={(v) => v.toFixed(2)} />} />
         <Field label="MaxDD" value={<Money value={-(row().max_dd ?? 0)} />} />
@@ -162,7 +162,7 @@ const STRATEGY_COLUMNS: TableColumnDef<StrategyProfitRow>[] = [
     meta: { align: "right" },
     cell: (ctx) => (
       <NumCell
-        value={(ctx.row.original.win_rate ?? 0) * 100}
+        value={ctx.row.original.win_rate ?? 0}
         format={(v) => formatPercentage(v, 1, false)}
       />
     ),

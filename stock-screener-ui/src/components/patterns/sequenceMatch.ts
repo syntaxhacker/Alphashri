@@ -35,8 +35,15 @@ export function matchSequence(
     .sort((a, b) => String(a.end_date ?? "").localeCompare(String(b.end_date ?? "")));
   if (ordered.length === 0) return [];
 
-  const latest = ordered[ordered.length - 1];
-  if (latest.pattern_id !== clean[clean.length - 1]) return [];
+  // End-date tie pool (backend sequence.py:57-66): several hits may share the
+  // max end_date; any tied hit matching the last step may be the current step,
+  // so ordered[-1] alone must not decide it.
+  const maxEnd = String(ordered[ordered.length - 1]!.end_date ?? "");
+  const tiePool = ordered.filter((h) => String(h.end_date ?? "") === maxEnd);
+  const lastStep = clean[clean.length - 1]!;
+  const currentPool = tiePool.filter((h) => h.pattern_id === lastStep);
+  if (currentPool.length === 0) return [];
+  const latest = currentPool[currentPool.length - 1]!;
   if (maxBarsAgo != null && (latest.bars_ago ?? Number.POSITIVE_INFINITY) > maxBarsAgo) return [];
 
   const allowed = new Set(stepStatuses);

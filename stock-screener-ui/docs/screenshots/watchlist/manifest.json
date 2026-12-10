@@ -1,0 +1,164 @@
+{
+  "feature": "watchlist",
+  "route": "/screener/watchlist",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "watchlist-empty-1600.png": "4454dc0dd62cb7879a3d59cffd8326b0e9f899892c78d1632a6d2b5b00ec84f5",
+    "watchlist-loaded-1600.png": "780af6caeb6b589ad35014b0341d4e4e603a7ab588d7b63a83eb5d20cef1f21f",
+    "watchlist-loading-1600.png": "a8c9df07765960229fdbad928fdb06226cdac1d5058c50f3a9a5d93aa8aabc1b",
+    "watchlist-error-1600.png": "38c4bce29e7b90c3363baa3a7af3ceb374edfdd8d2cb16253fc919102ec6727f",
+    "watchlist-conflict-1600.png": "556aa6b15e6bcc7e6fe37f56ca9a7e5e08a98fcb6d8af0ae332527497ad0e19f",
+    "watchlist-save-error-1600.png": "520d5b25ca7db75fa20e19fab4e3c1850d07db294782be766326c979ba9e4971",
+    "watchlist-add-duplicate-1600.png": "9e5f86d5ea768ba3cf9b3d3260a9f1387d46a005f1d057239fae7a4edab76d86",
+    "watchlist-add-usa-1600.png": "aef767282d24cd48b24bcf00c82d0b1ad4afb642ca3a237a7dae3c64a1d8d2d4",
+    "watchlist-at-cap-1600.png": "0b42f3beddcaa43b1531d30d9171dd1c28bb6fc4863346632437cba85fe5591e",
+    "watchlist-alert-price-1600.png": "0ca487b995689e94b38462fab213ba31e284e3d58c626561dcefeca139b6437b",
+    "watchlist-alert-price-below-1600.png": "22d6219b24e5f608d141eff324c6d5f972ba579cc239032c656cc52e76ae5544",
+    "watchlist-alert-price-crosses-1600.png": "03263a31d700090b35eb4ab56ec1286aacfbbd7b78590337b0816b8a5efeeda7",
+    "watchlist-alert-pct-5m-1600.png": "74a1ca62f476a11ab3ca7bc18ffbd41389e8d9165c99fdc55f93270e7291e1d3",
+    "watchlist-alert-pct-day-1600.png": "d464c7f9845adfd7ae945235f05d4f773b3363b60973b23261720c4b4444ff71",
+    "watchlist-alert-sma-daily-1600.png": "95cf54b57ee563f8089ef39546cb80988a807598eda9795495725940f33d9d9f",
+    "watchlist-alert-dialog-save-error-1600.png": "45b2891419acfd13d70246793f9aee994fcf5bc2d01f7bf9999d23a4c7ccdb97",
+    "watchlist-edit-excluded-1600.png": "67f3cd5af9c49b38e7793ee0d777c8cfc235957e70adeff870fad06bd69d2035",
+    "watchlist-drawer-watch-1600.png": "d6f65952bc8bc64c34e6ccf6b634810693ff8ffb72790cd6442ecc600c59afe1"
+  },
+  "states": [
+    {
+      "id": "empty",
+      "files": {
+        "1600": "watchlist-empty-1600.png"
+      },
+      "covers": "Watchlist tab with QA watchlist seeded empty over the real API: 'No symbols yet \u2014 add one above', toolbar count '0 of 100 symbols', Add disabled with no draft."
+    },
+    {
+      "id": "loaded",
+      "files": {
+        "1600": "watchlist-loaded-1600.png"
+      },
+      "covers": "Seeded mixed watchlist over the real API with live snapshot quotes: RELIANCE (INDIA, Alerts \u00b7 2, \u20b9 price, signed change, VS SMA20, 52W bar), INFY (no alerts, dash), AAPL (USA, Alerts \u00b7 1, $ price); DELAYED badge reflects the genuinely delayed hub frame."
+    },
+    {
+      "id": "loading",
+      "files": {
+        "1600": "watchlist-loading-1600.png"
+      },
+      "covers": "Route-mocked pose: GET /api/notifications/watchlist held unresolved after real QA login, showing the 5-row watchlist-loading skeleton with no empty text, error, or grid.",
+      "mock": true
+    },
+    {
+      "id": "error",
+      "files": {
+        "1600": "watchlist-error-1600.png"
+      },
+      "covers": "Route-mocked pose: GET watchlist returns 503 instruments_unavailable, rendered as the 'Watchlist unavailable' ErrorAlert with the exact client message (no trailing period) and a Retry button; no grid or empty text.",
+      "mock": true
+    },
+    {
+      "id": "conflict",
+      "files": {
+        "1600": "watchlist-conflict-1600.png"
+      },
+      "covers": "Route-mocked pose: loaded list, remove-save PUT returns 409 watchlist_conflict and the GET handler keeps serving the rev2 list after the rollback/refetch, showing the 'Watchlist changed in another tab.' banner with Reload over the retained pre-save grid and no save-error banner.",
+      "mock": true
+    },
+    {
+      "id": "save-error",
+      "files": {
+        "1600": "watchlist-save-error-1600.png"
+      },
+      "covers": "Route-mocked pose: loaded list, remove-save PUT returns 422 invalid_alert_params, showing the watchlist-save-error banner with the joined client message over the retained grid and no conflict banner.",
+      "mock": true
+    },
+    {
+      "id": "add-duplicate",
+      "files": {
+        "1600": "watchlist-add-duplicate-1600.png"
+      },
+      "covers": "Real seeded list containing RELIANCE: picking RELIANCE in the India add bar and clicking Add surfaces the client-side duplicate message 'RELIANCE already in your watchlist' (role=status) with the grid unchanged and no PUT fired."
+    },
+    {
+      "id": "add-usa-open",
+      "files": {
+        "1600": "watchlist-add-usa-1600.png"
+      },
+      "covers": "USA segment with the pick-then-refocus pose over the live us hub frame: prefix AA typed, AA picked (draft retained, Add enabled), input refocused so the listbox (AAPL/AA/AAL/AAON/AAOI/AAUC, symbol + name + exchange) reopens in the same frame."
+    },
+    {
+      "id": "at-cap",
+      "files": {
+        "1600": "watchlist-at-cap-1600.png"
+      },
+      "covers": "Exactly 100 India symbols seeded via one real PUT (first 100 live all_equity snapshot symbols): count reads '100 of 100 symbols' and Add stays disabled despite the picked RELIANCE draft, with live \u20b9 quotes in the first grid rows."
+    },
+    {
+      "id": "alert-price",
+      "files": {
+        "1600": "watchlist-alert-price-1600.png"
+      },
+      "covers": "Create dialog from the RELIANCE bell (real seeded row): title 'New alert \u2014 RELIANCE', Condition 'Price above', \u20b9-prefixed threshold with entry error, Cooldown/Severity selects, Telegram switch disabled with its severity hint at default Warning, Create alert disabled until threshold > 0."
+    },
+    {
+      "id": "alert-price-below",
+      "files": {
+        "1600": "watchlist-alert-price-below-1600.png"
+      },
+      "covers": "Create dialog with Condition switched to 'Price below' (\u20b9 threshold, same footer gating as alert-price)."
+    },
+    {
+      "id": "alert-price-crosses",
+      "files": {
+        "1600": "watchlist-alert-price-crosses-1600.png"
+      },
+      "covers": "Create dialog with Condition switched to 'Price crosses' (\u20b9 threshold, same footer gating as alert-price)."
+    },
+    {
+      "id": "alert-pct-5m",
+      "files": {
+        "1600": "watchlist-alert-pct-5m-1600.png"
+      },
+      "covers": "Create dialog with Condition 'Move in 5m %' (pct_move_5m): threshold carries the % suffix instead of \u20b9, same footer gating."
+    },
+    {
+      "id": "alert-pct-day",
+      "files": {
+        "1600": "watchlist-alert-pct-day-1600.png"
+      },
+      "covers": "Create dialog with Condition 'Move in day %' (pct_move_day): threshold carries the % suffix instead of \u20b9, same footer gating; captured separately from pct-5m as its own selector option."
+    },
+    {
+      "id": "alert-sma-daily",
+      "files": {
+        "1600": "watchlist-alert-sma-daily-1600.png"
+      },
+      "covers": "Pencil-edit path (mandatory) on the seeded representable sma_cross rule: title 'Edit alert \u2014 RELIANCE', no Threshold field, Direction preselected 'Crosses above', Period disabled at 20 with 'SMA20 daily cross is fixed at period 20' description, footer 'Save changes'."
+    },
+    {
+      "id": "alert-dialog-save-error",
+      "files": {
+        "1600": "watchlist-alert-dialog-save-error-1600.png"
+      },
+      "covers": "Route-mocked pose: create dialog with a valid \u20b91500 threshold retained, PUT returns 422, dialog stays open showing alert-rule-save-error 'Could not save the alert.' with Create alert re-enabled; the panel save-error banner from the same failed store save is also visible above the grid.",
+      "mock": true
+    },
+    {
+      "id": "alert-edit-excluded",
+      "files": {
+        "1600": "watchlist-edit-excluded-1600.png"
+      },
+      "covers": "Real seeded rows: INFY carries a disabled price rule whose pencil renders disabled (dimmed; title/aria-label carry the excluded reason, DOM-verified at capture) while RELIANCE's representable rule pencil stays enabled; Alerts \u00b7 1 badges still count the excluded rule."
+    },
+    {
+      "id": "drawer-watch-event",
+      "files": {
+        "1600": "watchlist-drawer-watch-1600.png"
+      },
+      "covers": "Route-mocked pose (ack-on-view held: read-all and single-read POSTs held unresolved until after the shot, stream held; seeded QA watchlist over a real QA login, baseline restored after capture): Notifications drawer over the watchlist tab shows Notifications (1) with Mark all read/Clear all enabled and the By symbol segmented control active; the single watch_sma_cross row renders flat (no by-symbol group) with RELIANCE + WATCH tag on line 1, the close price 1,412.5 in the mono move slot with an HH:MM:SS clock, and a single-span line 2 '[SMA] px 1,412.5 · dist +2.35%' beside the fully visible pinned WARN severity (the detector title 'RELIANCE crossed above SMA20' is carried as hover title text, not row text); the unread state shows the severity tick and raised surface with a screen-reader-only 'Unread'. The seeded event payload carries the real detector fields (close/sma20/distance_pct). Drawer is the 420px right slide-over docked at x1180-1600 (panel geometry asserted pre-shoot).",
+      "mock": true
+    }
+  ],
+  "source": "real-app (real QA backend seeded via API + live market snapshot hub) for real states; Playwright route-mocks after real QA login for the loading/error/conflict/save-error/dialog-save-error/drawer-watch poses (each marked mock:true, see covers)",
+  "withheld_states": []
+}

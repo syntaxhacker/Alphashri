@@ -425,6 +425,7 @@ def run_single_stock_week52_target(args):
         stats = summarize_trades(trades, include_costs)
 
         # use shared metrics (it will emit the keys target expects + some extras harmlessly)
+        # Canonical PF is None (not inf) when there are profits but no losses; keep None rather than round(None).
         metrics = compute_52w_result_metrics(trades, include_costs=include_costs, strategy_kind='target')
         result = {
             'symbol': symbol,
@@ -435,7 +436,7 @@ def run_single_stock_week52_target(args):
             'gross_pnl': round(stats['gross_pnl'], 2),
             'total_costs': round(stats['total_costs'], 2),
             'net_pnl': round(stats['net_pnl'], 2),
-            'pf': round(stats['profit_factor'], 2),
+            'pf': round(stats['profit_factor'], 2) if stats['profit_factor'] is not None else None,
             'trailing_exits': metrics.get('trailing_exits', 0),
             'sl_exits': metrics.get('sl_exits', 0),
             'max_hold_exits': metrics.get('max_hold_exits', 0),

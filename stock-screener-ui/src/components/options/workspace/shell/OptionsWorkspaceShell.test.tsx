@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
-import { OPTIONS_BG, OPTIONS_TEXT } from "@/ui/palette";
+import { OPTIONS_BG, OPTIONS_BORDER, OPTIONS_TEXT } from "@/ui/palette";
 import { OptionsWorkspaceShell, type OptionsView } from "./OptionsWorkspaceShell";
 
 afterEach(cleanup);
@@ -60,9 +60,24 @@ describe("OptionsWorkspaceShell", () => {
     expect(root.className).toContain("overflow-hidden");
     expect(root).toHaveStyle({ "background-color": OPTIONS_BG, color: OPTIONS_TEXT });
     expect(content.className).toContain("grid-cols-1");
-    expect(content.className).toContain("lg:grid-cols-[220px_minmax(0,1fr)_560px]");
+    expect(content.className).toContain("lg:grid-cols-[264px_minmax(0,1fr)_440px]");
+    expect(content.className).toContain("mx-auto");
+    expect(content.className).toContain("max-w-[1440px]");
+    expect(content.className).toContain("px-2");
+    expect(content.className).toContain("py-2");
+    expect(content.className.split(/\s+/)).toContain("gap-2");
+    expect(content.className.split(/\s+/)).not.toContain("gap-4");
     expect(content.className).toContain("overflow-y-auto");
     expect(content.className).toContain("lg:overflow-hidden");
+
+    const toolbarSlot = screen.getByTestId("options-workspace-toolbar-slot");
+    expect(toolbarSlot.className.split(/\s+/)).toContain("sticky");
+    expect(toolbarSlot.className.split(/\s+/)).toContain("top-0");
+    const tabsSlot = screen.getByTestId("options-workspace-tabs-slot");
+    expect(tabsSlot.className).toContain("mx-auto");
+    expect(tabsSlot.className).toContain("max-w-[1440px]");
+    expect(tabsSlot.className.split(/\s+/)).toContain("px-2");
+    expect(tabsSlot.className.split(/\s+/)).not.toContain("px-4");
 
     for (const node of Array.from(container.querySelectorAll("*"))) {
       const cls = node.getAttribute("class") ?? "";
@@ -72,7 +87,7 @@ describe("OptionsWorkspaceShell", () => {
     }
   });
 
-  it("fits the center slot above the 390 bottom strip and keeps the desktop row contract", () => {
+  it("sizes the build center to content via automatic minimum on mobile and keeps the desktop row contract", () => {
     renderShell();
     const center = screen.getByTestId("options-workspace-center-slot");
     const classes = center.className.split(/\s+/);
@@ -80,10 +95,15 @@ describe("OptionsWorkspaceShell", () => {
     expect(classes).toContain("order-1");
     expect(classes).toContain("flex");
     expect(classes).toContain("flex-col");
-    // 340px floor gives the 390 payoff surface a real ~220px plot box while
-    // still fitting the ~264px content window above the fixed bottom strip.
-    expect(classes).toContain("min-h-[340px]");
+    // No mobile min-height: min-h-max collapsed the auto row to ~0 in the
+    // definite-height scroll grid (legs painted over the chart); the
+    // automatic minimum sizes the row to the panel's content height. The old
+    // 340px floor also sat below that content height.
+    expect(classes).not.toContain("min-h-max");
+    expect(classes).not.toContain("min-h-[340px]");
     expect(classes).not.toContain("min-h-[260px]");
+    // Every min-h-* token is lg:-prefixed, so mobile uses the automatic minimum.
+    expect(classes.filter((name) => name.includes("min-h-"))).toEqual(["lg:min-h-0"]);
     expect(classes).toContain("lg:order-2");
     expect(classes).toContain("lg:min-h-0");
     expect(classes).toContain("lg:overflow-hidden");
@@ -179,6 +199,41 @@ describe("OptionsWorkspaceShell", () => {
     expect(bottom.parentElement).toBe(root);
     expect(content).not.toContainElement(bottom);
     expect(bottom).toContainElement(screen.getByTestId("slot-bottom"));
+    // With bottom content passed the wrapper is byte-identical to before.
+    expect(bottom.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["min-h-0", "min-w-0", "shrink-0", "overflow-hidden", "border-t"]),
+    );
+    expect(bottom).toHaveStyle({ "border-color": OPTIONS_BORDER });
+  });
+
+  it("renders no bottom wrapper at all when bottom is not passed", () => {
+    renderWithProviders(() => (
+      <OptionsWorkspaceShell
+        toolbar={<div data-testid="slot-toolbar">Toolbar</div>}
+        center={<div data-testid="slot-center">Center</div>}
+        view="build"
+        onViewChange={vi.fn()}
+      />
+    ));
+
+    expect(screen.queryByTestId("options-workspace-bottom-slot")).not.toBeInTheDocument();
+    expect(screen.getByTestId("options-workspace-center-slot")).toContainElement(
+      screen.getByTestId("slot-center"),
+    );
+  });
+
+  it("renders no bottom wrapper when bottom is null", () => {
+    renderWithProviders(() => (
+      <OptionsWorkspaceShell
+        toolbar={<div data-testid="slot-toolbar">Toolbar</div>}
+        center={<div data-testid="slot-center">Center</div>}
+        bottom={null}
+        view="build"
+        onViewChange={vi.fn()}
+      />
+    ));
+
+    expect(screen.queryByTestId("options-workspace-bottom-slot")).not.toBeInTheDocument();
   });
 
   it.each([390, 1600])(
@@ -192,15 +247,54 @@ describe("OptionsWorkspaceShell", () => {
 
         expect(classes).toContain("grid-cols-1");
         expect(classes).toContain("grid-rows-1");
-        expect(classes).not.toContain("lg:grid-cols-[220px_minmax(0,1fr)_560px]");
+        expect(classes).toContain("max-w-[1440px]");
+        expect(classes).not.toContain("lg:grid-cols-[264px_minmax(0,1fr)_440px]");
         expect(classes).toContain("min-h-0");
         expect(classes).toContain("flex-1");
+        expect(classes).toContain("px-2");
+        expect(classes).toContain("py-2");
+        expect(classes).toContain("gap-2");
+        expect(classes).not.toContain("gap-4");
+        // One scroll owner below xl: the content grid scrolls (base +
+        // lg:overflow-y-auto) and only ≥1280px hides overflow, matching
+        // ReplayPanel's own min-[1280px] definite-height switch.
+        expect(classes).toContain("overflow-y-auto");
+        expect(classes).toContain("lg:overflow-y-auto");
+        expect(classes).toContain("xl:overflow-hidden");
+        expect(classes).not.toContain("lg:overflow-hidden");
 
         const center = screen.getByTestId("options-workspace-center-slot");
         const centerClasses = center.className.split(/\s+/);
-        expect(centerClasses).toContain("h-full");
-        expect(centerClasses).toContain("self-stretch");
-        expect(centerClasses).toContain("min-h-[420px]");
+        // Replay is content-height below 1280px (ReplayPanel h-auto +
+        // max-[1279px] floors), so its centre must not stretch to a definite
+        // track height or the panel clips inside its overflow-hidden frame:
+        // h-auto + self-start sizes to content and the grid scroller above
+        // owns the scroll. xl: restores the definite contract exactly.
+        // Positions/Analytics keep the definite h-full centre: their own
+        // internal scrollers (positions table, analytics tabpanel) own the
+        // scroll and their flex-1 min-h-0 charts need a definite height.
+        if (view === "replay") {
+          expect(centerClasses).toContain("h-auto");
+          expect(centerClasses).not.toContain("h-full");
+          expect(centerClasses).toContain("self-start");
+          expect(centerClasses).not.toContain("self-stretch");
+          expect(centerClasses).toContain("min-h-[420px]");
+          expect(centerClasses).not.toContain("lg:min-h-0");
+          expect(centerClasses).toContain("lg:overflow-visible");
+          expect(centerClasses).not.toContain("lg:overflow-hidden");
+          expect(centerClasses).toContain("xl:h-full");
+          expect(centerClasses).toContain("xl:min-h-0");
+          expect(centerClasses).toContain("xl:overflow-hidden");
+        } else {
+          expect(centerClasses).toContain("h-full");
+          expect(centerClasses).toContain("self-stretch");
+          expect(centerClasses).toContain("min-h-[420px]");
+          expect(centerClasses).toContain("lg:min-h-0");
+          expect(centerClasses).toContain("lg:overflow-hidden");
+          expect(centerClasses).not.toContain("h-auto");
+          expect(centerClasses).not.toContain("lg:overflow-visible");
+          expect(centerClasses).not.toContain("xl:h-full");
+        }
         expect(center).toContainElement(screen.getByTestId("slot-center"));
 
         for (const id of ["options-workspace-left-slot", "options-workspace-right-slot"]) {
@@ -210,6 +304,16 @@ describe("OptionsWorkspaceShell", () => {
       }
     },
   );
+
+  it("keeps the build content on its lg:overflow-hidden contract at every width", () => {
+    renderShell();
+    const classes = screen.getByTestId("options-workspace-content").className.split(/\s+/);
+
+    expect(classes).toContain("overflow-y-auto");
+    expect(classes).toContain("lg:overflow-hidden");
+    expect(classes).not.toContain("lg:overflow-y-auto");
+    expect(classes).not.toContain("xl:overflow-hidden");
+  });
 
   it("switches between the three-column grid and the single pane with the controlled view", () => {
     let setView: (view: OptionsView) => void = () => undefined;
@@ -231,17 +335,17 @@ describe("OptionsWorkspaceShell", () => {
     const content = screen.getByTestId("options-workspace-content");
     const left = screen.getByTestId("options-workspace-left-slot");
 
-    expect(content.className).toContain("lg:grid-cols-[220px_minmax(0,1fr)_560px]");
+    expect(content.className).toContain("lg:grid-cols-[264px_minmax(0,1fr)_440px]");
     expect(content.className).not.toContain("grid-rows-1");
     expect(left.className.split(/\s+/)).not.toContain("hidden");
 
     setView("analytics");
     expect(content.className).toContain("grid-rows-1");
-    expect(content.className).not.toContain("lg:grid-cols-[220px_minmax(0,1fr)_560px]");
+    expect(content.className).not.toContain("lg:grid-cols-[264px_minmax(0,1fr)_440px]");
     expect(left.className.split(/\s+/)).toContain("hidden");
 
     setView("build");
-    expect(content.className).toContain("lg:grid-cols-[220px_minmax(0,1fr)_560px]");
+    expect(content.className).toContain("lg:grid-cols-[264px_minmax(0,1fr)_440px]");
     expect(content.className).not.toContain("grid-rows-1");
     expect(left.className.split(/\s+/)).not.toContain("hidden");
   });

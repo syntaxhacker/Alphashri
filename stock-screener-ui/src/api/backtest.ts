@@ -4,10 +4,8 @@ import type {
   BacktestResponse,
   SymbolChartData,
   BacktestProgress,
-  CostBreakdown,
   BacktestHistoryItem,
   BacktestHistoryDetails,
-  BacktestResult,
   BacktestTotals,
 } from "../types/backtest";
 import {
@@ -20,7 +18,6 @@ import {
   setError,
   setChartData,
   setChartLoading,
-  setCostBreakdown,
   getBacktestState,
 } from "../state/backtest";
 import { buildChartData } from "./chartBuilder";
@@ -32,21 +29,19 @@ function showBacktestError(message: string) {
   showError("Backtest Error", message);
 }
 
-export function calculateTotals(results: BacktestResult[]): BacktestTotals {
-  const totalTrades = results.reduce((sum, r) => sum + (r.trades || 0), 0);
-  const totalWins = results.reduce((sum, r) => sum + (r.wins || 0), 0);
-  const totalGrossPnl = results.reduce((sum, r) => sum + (r.gross_pnl || 0), 0);
-  const totalCosts = results.reduce((sum, r) => sum + (r.total_costs || 0), 0);
-  const winRate = totalTrades > 0 ? (totalWins / totalTrades) * 100 : 0;
-
-  return {
-    trades: totalTrades,
-    gross_pnl: totalGrossPnl,
-    total_costs: totalCosts,
-    net_pnl: totalGrossPnl - totalCosts,
-    win_rate: winRate,
-  };
-}
+/** Shown when the backend omits totals — totals are canonical backend stats, never recomputed client-side.
+ *  pf is 0.0 (canonical no-profits PF per stats.py), not null — null means infinite PF. */
+const EMPTY_TOTALS: BacktestTotals = {
+  trades: 0,
+  gross_pnl: 0,
+  total_costs: 0,
+  net_pnl: 0,
+  win_rate: 0,
+  pf: 0,
+  expectancy: null,
+  max_drawdown: null,
+  sharpe_ratio: null,
+};
 
 export async function fetchStrategies(): Promise<Strategy[]> {
   setStrategiesLoading(true);
@@ -80,22 +75,6 @@ export async function fetchVariations(): Promise<StrategyVariation[]> {
   } catch (error) {
     console.error("Failed to fetch variations:", error);
     return [];
-  }
-}
-
-export async function fetchCosts(): Promise<CostBreakdown | null> {
-  try {
-    const response = await fetchWithAuth(`${API_BASE}/api/backtest/costs`);
-    const data = await response.json();
-
-    if (data.costs) {
-      setCostBreakdown(data.costs);
-      return data.costs;
-    }
-    return null;
-  } catch (error) {
-    console.error("Failed to fetch costs:", error);
-    return null;
   }
 }
 
@@ -144,8 +123,7 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
     }
 
     if (data.results) {
-      // Calculate totals if not provided (single stock backtest)
-      const totals = data.totals || calculateTotals(data.results);
+      const totals = data.totals ?? { ...EMPTY_TOTALS };
       setResults(data.results, totals);
 
       if (data.chart_data) {
@@ -160,14 +138,12 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
             setChartData(symbol, symbolChartData);
           } else if (data.candles && symbolChartData.trades) {
             // Legacy: API returned raw trades, build chart data on frontend.
-            // `params` is an untyped bucket, so narrow before use.
-            const orMinutes =
-              typeof state.params.or_minutes === "number" ? state.params.or_minutes : 45;
+            // ORB zones come from the backend payload only — never recomputed here.
             const chartData = buildChartData(
               symbol,
               data.candles[symbol],
               symbolChartData.trades,
-              orMinutes,
+              symbolChartData.orb_zones ?? undefined,
             );
             setChartData(symbol, chartData);
           }

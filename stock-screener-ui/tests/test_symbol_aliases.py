@@ -13,6 +13,8 @@ import pytest
 
 import trading.symbol_aliases as sa
 
+pytestmark = pytest.mark.unit
+
 # Fixture-only copy of the curated map; the loader is exercised on this file
 # rather than on the developer's data/symbol_aliases.json.
 ALIASES = {
@@ -41,6 +43,7 @@ ALIASES = {
     "BPI02": "BERGEPAINT",
     "LFH": "LTF",
     "HFC": "HFCL",
+    "LTIM": "LTM",
     "Motherson Sumi Wiring India": "MSUMI",
     "Sterlite Technologies": "STLTECH",
 }
@@ -52,7 +55,7 @@ NSE_EQ_SYMBOLS = frozenset({
     "INDIGO", "PAYTM", "JSWINFRA", "COFORGE", "POLICYBZR", "MTARTECH",
     "STLTECH", "CROMPTON", "MEDANTA", "MANKIND", "MSUMI", "HCG",
     "YATHARTH", "SWSOLAR", "RAJESHEXPO", "ABFRL", "BERGEPAINT", "LTF",
-    "HFCL", "TMPV", "TMCV",
+    "HFCL", "TMPV", "TMCV", "LTM",
 })
 
 
@@ -132,6 +135,8 @@ def no_instruments(monkeypatch):
     ("BPI02", "BERGEPAINT"),
     ("LFH", "LTF"),
     ("HFC", "HFCL"),
+    ("LTIM", "LTM"),
+    ("ltim", "LTM"),        # case-insensitive
     ("Motherson Sumi Wiring India", "MSUMI"),
     ("Sterlite Technologies", "STLTECH"),
 ])

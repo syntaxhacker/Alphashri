@@ -12,6 +12,7 @@ import { PremiumTrackerPanel } from "./PremiumTracker/PremiumTrackerPanel";
 import { PositioningPanel } from "./Positioning/PositioningPanel";
 import { SimulatorPanel } from "./Simulator/SimulatorPanel";
 import { OptionsNav } from "./OptionsNav";
+import type { OptionChainLevels } from "@/api/upstoxOptions";
 
 interface OptionsPageProps {
   activeTab: string;
@@ -20,6 +21,7 @@ interface OptionsPageProps {
   selectedExpiry: string;
   loading: boolean;
   error: string | null;
+  positionsError?: string | null;
   filters: any;
   spotPrice: number | null;
   setUnderlying: (u: string) => void;
@@ -32,6 +34,7 @@ interface OptionsPageProps {
   positions?: any[];
   timestamp?: string;
   summary?: any;
+  levels?: OptionChainLevels | null;
 }
 
 export function OptionsPage(props: OptionsPageProps) {
@@ -150,6 +153,7 @@ export function OptionsPage(props: OptionsPageProps) {
               strikeMatrix={props.strikeMatrix}
               timestamp={props.timestamp}
               summary={props.summary}
+              levels={props.levels}
             />
           )}
 
@@ -159,7 +163,7 @@ export function OptionsPage(props: OptionsPageProps) {
                 className="options-tab-content flex flex-col w-full min-h-0"
                 data-testid="options-positions-tab"
               >
-                <PositionsPanel positions={props.positions || []} />
+                <PositionsPanel positions={props.positions || []} error={props.positionsError ?? null} />
               </div>
             )}
 

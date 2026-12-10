@@ -1,7 +1,7 @@
 {
   "feature": "oi-alert-labels",
   "route": "/report/index",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390
@@ -13,11 +13,11 @@
     "oi-coil-390.png": "45d8c575d4e18d6aebc0f8a94e353718fd34c57dcdcd27ef511c35c78493568d",
     "oi-genuine-unconfirmed-1600.png": "da642cf466e5fbc5a1480c960b00a6124194b5125cc533cedcd3cce9d8fae9da",
     "oi-genuine-unconfirmed-390.png": "2d3084cdccc2030baca3f19fb0401a9dd3eaebf720e0d1f8635e21689d1422c1",
-    "oi-empty-1600.png": "b1735832890e831efeec3663508314285881ed703bc373b383abe045934642b3",
+    "oi-empty-1600.png": "135a76d8ef46ec3d73aea8d622d634a0e37a5aebef49d3000f96d2186271da06",
     "oi-empty-390.png": "8fb84a84324c9c0819b89dacb216d4dc2c27ca75e346e900f52b2b03f85db1c1",
-    "oi-loading-1600.png": "445adb0263552119081510cf5e0ef3e0a30c6818678aa32c0620e2a682f2e3b0",
+    "oi-loading-1600.png": "52dbfe1648393746c878240f337b3c5ae919fd26fbd562d147322afb45395cbe",
     "oi-loading-390.png": "8ea2c5cf93a98b89267473a495f1b5ff186465a02902a306ef2a09ac8851b294",
-    "oi-error-1600.png": "ae97568db39790efc67df11fccee9941ae81dd97d5b439d9366a93f1a4bf6992",
+    "oi-error-1600.png": "c59296a61ff618e6eeeca1ba952334396c9d5943eddf2e86e969e79841d96ec9",
     "oi-error-390.png": "51332fbc9527129c9f6ef18a5725932b2346126278e8101eafa6620a2a0365af"
   },
   "states": [
@@ -51,7 +51,8 @@
         "1600": "oi-empty-1600.png",
         "390": "oi-empty-390.png"
       },
-      "covers": "MOCKED: burst feed fulfilled with {count:0, bursts:[]}; the OI bursts panel is not mounted and no alert row renders."
+      "covers": "MOCKED: burst feed fulfilled with {count:0, bursts:[]}; the OI bursts panel is not mounted and no alert row renders.",
+      "mock": true
     },
     {
       "id": "loading",
@@ -59,7 +60,8 @@
         "1600": "oi-loading-1600.png",
         "390": "oi-loading-390.png"
       },
-      "covers": "MOCKED: burst route holds its response for 30s, so the real report shell stays on nifty-report-loading ('Loading index report')."
+      "covers": "MOCKED: burst route holds its response for 30s, so the real report shell stays on nifty-report-loading ('Loading index report').",
+      "mock": true
     },
     {
       "id": "error",
@@ -67,7 +69,8 @@
         "1600": "oi-error-1600.png",
         "390": "oi-error-390.png"
       },
-      "covers": "MOCKED: burst route returns HTTP 500 and the report envelope HTTP 503, both carrying the production-shaped detail 'report temporarily unavailable'; the app renders its real red Error banner + Retry and 'No report for this selection'."
+      "covers": "MOCKED: burst route returns HTTP 500 and the report envelope HTTP 503; at HEAD the app renders its real red Error banner — ‘Error / The report could not be loaded. Try again.’ — with a Retry button (the envelope detail ‘report temporarily unavailable’ is console-only and ‘No report for this selection’ is not rendered).",
+      "mock": true
     }
   ],
   "notes": [
@@ -76,7 +79,7 @@
     "All six states are deliberately mocked with page.route on GET /api/reports/nifty/bursts; auxiliary feeds (breadth, chain10s, blasts, sensex, NIFTY walls) are also mocked so the real app renders a complete report. A no-op page.routeWebSocket mock prevents live burst frames from perturbing the single mocked row. Loading/error are network states the live app cannot produce on demand.",
     "Strict web-first assertions passed for all 12 captures: no \u0394OI +0, +NaN, NaN, undefined, NSE: or .NS in alert surfaces or visible report text; WATCH severity for wall/coil, CRITICAL plus CRITICAL 1 badge for the genuine row; wall headline FROM/TO with no '?'; coil shows no FUEL metric and no buyer/writer claim; genuine keeps \u0394OI -1.13M.",
     "390 geometry: the narrow log layout renders the HEADLINE column at non-zero width (79.875px, x=157, right=236.9 inside the 390px viewport) with SEV 64px, SYMBOL 70px, HEADLINE 60px, FACTS 96px and IST 34px columns in order and non-overlapping; no SCROLL cue is needed. At 1600 the headline is 939.875px wide. document.documentElement.scrollWidth equals window.innerWidth (1600 and 390) in every capture.",
-    "Every one of the 12 PNGs was read back after the final run: wall/coil rows read honestly with FROM/TO and COILING labels and no fake delta; genuine reads OI SHIFT - unconfirmed with \u0394OI -1.13M; empty has no OI panel; loading shows the spinner; error shows 'report temporarily unavailable'. No blank canvas, clipped columns, -0.0% or NaN was observed."
+    "Every one of the 12 PNGs was read back after the final run: wall/coil rows read honestly with FROM/TO and COILING labels and no fake delta; genuine reads OI SHIFT - unconfirmed with \u0394OI -1.13M; empty has no OI panel; loading shows the spinner; error shows ‘The report could not be loaded. Try again.’ + Retry. No blank canvas, clipped columns, -0.0% or NaN was observed."
   ],
   "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

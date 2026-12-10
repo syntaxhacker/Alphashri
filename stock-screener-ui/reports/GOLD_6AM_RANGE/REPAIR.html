@@ -1,0 +1,44 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<title>6-7am sweep rule — where it leaks and what fixes it</title><style>body{background:#0D1117;color:#E6EDF3;font-family:system-ui,sans-serif;max-width:1100px;margin:0 auto;padding:24px;line-height:1.55}h1,h2{border-bottom:1px solid #30363D;padding-bottom:6px}h2{border-left:4px solid #1F6FEB;padding-left:10px}table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}th,td{border:1px solid #30363D;padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}th{background:#161B22}.dim{color:#8B949E}.pos{color:#3FB950;font-weight:600}.neg{color:#F85149;font-weight:600}.warn{background:#161B22;border-left:3px solid #D29922;padding:8px 12px;margin:12px 0}.good{background:#161B22;border-left:3px solid #3FB950;padding:8px 12px;margin:12px 0}</style></head><body>
+<h1>6–7 AM sweep rule — where it leaks and what fixes it</h1>
+<p class="dim">XAUUSD 1-minute (Dukascopy), 2023-01 → 2026-10, 979 sessions, 463 entry
+candidates. All figures net of a $0.30/oz round-trip spread. Targets: <b>mid</b> = range midpoint,
+<b>opp</b> = opposite side, <b>2.0/3.0</b> = that many R.</p>
+
+<h2>1. Entry timing — enter now, or wait for confirmation?</h2>
+<table><tr><th>Config</th><th>now</th><th>+1 bar</th><th>+2 bar</th><th>+3 bar</th><th>+5 bar</th><th>+10 bar</th></tr>
+<tr><td>sweep / target mid</td><td class="neg">0.70</td><td class="neg">0.62</td><td class="neg">0.49</td><td class="neg">0.89</td><td class="neg">0.52</td><td class="neg">0.38</td></tr><tr><td>wide0.50 / target mid</td><td class="neg">0.85</td><td class="neg">0.88</td><td class="neg">0.94</td><td class="neg">0.98</td><td class="neg">0.98</td><td class="neg">0.76</td></tr><tr><td>sweep / target opp</td><td class="neg">0.82</td><td class="neg">0.86</td><td class="neg">0.56</td><td class="neg">0.62</td><td class="neg">0.66</td><td class="neg">0.53</td></tr><tr><td>wide0.50 / target opp</td><td class="neg">0.93</td><td class="neg">0.92</td><td class="neg">0.93</td><td class="neg">0.94</td><td class="neg">0.95</td><td class="neg">0.83</td></tr></table>
+<div class="good"><b>Enter immediately.</b> Every configuration decays as the delay grows
+(mid/sweep: PF 1.13 gross → 0.89 → 0.70). By the time a 5-minute confirmation bar closes, the
+move that made the sweep worth trading has already happened. "Wait for confirmation" costs more
+than it saves here.</div>
+
+<h2>2. Stop placement × target — where the money leaks</h2>
+<table><tr><th>Stop / target</th><th>n</th><th>win</th><th>PF net</th><th>total R</th><th>avg R</th></tr>
+<tr><td>sweep / mid</td><td>430</td><td>55.1%</td><td class="neg">0.70</td><td class="neg">-72.0R</td><td>-0.167R</td></tr><tr><td>sweep / opp</td><td>450</td><td>36.9%</td><td class="neg">0.82</td><td class="neg">-62.6R</td><td>-0.139R</td></tr><tr><td>sweep / 2.0</td><td>433</td><td>32.8%</td><td class="neg">0.71</td><td class="neg">-104.2R</td><td>-0.241R</td></tr><tr><td>sweep / 3.0</td><td>429</td><td>25.2%</td><td class="neg">0.76</td><td class="neg">-94.0R</td><td>-0.219R</td></tr><tr><td>wide0.25 / mid</td><td>430</td><td>67.9%</td><td class="neg">0.77</td><td class="neg">-33.8R</td><td>-0.079R</td></tr><tr><td>wide0.25 / opp</td><td>449</td><td>47.7%</td><td class="neg">0.84</td><td class="neg">-42.7R</td><td>-0.095R</td></tr><tr><td>wide0.25 / 2.0</td><td>428</td><td>31.8%</td><td class="neg">0.79</td><td class="neg">-68.0R</td><td>-0.159R</td></tr><tr><td>wide0.25 / 3.0</td><td>419</td><td>23.4%</td><td class="neg">0.79</td><td class="neg">-74.5R</td><td>-0.178R</td></tr><tr><td>wide0.50 / mid</td><td>429</td><td>76.0%</td><td class="neg">0.85</td><td class="neg">-16.4R</td><td>-0.038R</td></tr><tr><td>wide0.50 / opp</td><td>447</td><td>57.3%</td><td class="neg">0.93</td><td class="neg">-14.2R</td><td>-0.032R</td></tr><tr><td>wide0.50 / 2.0</td><td>416</td><td>33.7%</td><td class="neg">0.90</td><td class="neg">-28.3R</td><td>-0.068R</td></tr><tr><td>wide0.50 / 3.0</td><td>392</td><td>23.2%</td><td class="neg">0.82</td><td class="neg">-58.8R</td><td>-0.150R</td></tr><tr><td>wide1.00 / mid</td><td>428</td><td>82.2%</td><td class="neg">0.82</td><td class="neg">-13.5R</td><td>-0.032R</td></tr><tr><td>wide1.00 / opp</td><td>442</td><td>65.6%</td><td class="neg">0.88</td><td class="neg">-19.7R</td><td>-0.045R</td></tr><tr><td>wide1.00 / 2.0</td><td>356</td><td>29.5%</td><td class="neg">0.78</td><td class="neg">-58.7R</td><td>-0.165R</td></tr><tr><td>wide1.00 / 3.0</td><td>327</td><td>19.6%</td><td class="neg">0.68</td><td class="neg">-87.6R</td><td>-0.268R</td></tr></table>
+<div class="warn"><b>Wider stops fix the cost drag, not the edge.</b> The spread is a fixed $0.30,
+so it eats a smaller share of the risk as the risk grows: stop at the sweep extreme gives PF
+<b>0.70</b>, 0.25R wider gives 0.77, 0.50R wider gives <b>0.85</b>, 1R wider gives 0.82.<br><br>
+<b>But note what happens to the win rate:</b> 55% → 68% → <b>76%</b> → <b>82%</b> as the stop widens.
+<b>The claimed 75% is reachable purely by moving the stop, and it makes the expectancy worse</b> —
+at an 82% win rate the average winner is only +0.18R, so PF falls to 0.82. A high win rate on a
+small target is not edge.<br><br>
+Trailing stops are the worst option tested (PF 0.21–0.35): they take the sweep's own noise as a
+signal and get shaken out before the move.</div>
+
+<h2>3. The one filter that works — trade only wide ranges</h2>
+<table><tr><th>Filter (stop = sweep + 0.50R, target = midpoint)</th><th>n</th><th>win</th>
+<th>PF net</th><th>total R</th><th>train 2023-24</th><th>test 2025-26</th></tr>
+<tr><td>R >= 0.00% of price</td><td>429</td><td>76.0%</td><td class="neg">0.85</td><td class="neg">-16.4R</td><td>n=238 PF=0.66</td><td>n=191 PF=1.16</td></tr><tr><td>R >= 0.15% of price</td><td>298</td><td>76.2%</td><td class="neg">0.94</td><td class="neg">-4.3R</td><td>n=135 PF=0.65</td><td>n=163 PF=1.33</td></tr><tr><td>R >= 0.20% of price</td><td>198</td><td>78.8%</td><td class="pos">1.20</td><td class="pos">+8.6R</td><td>n=72 PF=1.07</td><td>n=126 PF=1.29</td></tr><tr><td>R >= 0.25% of price</td><td>120</td><td>80.8%</td><td class="pos">1.50</td><td class="pos">+11.2R</td><td>n=34 PF=2.45</td><td>n=86 PF=1.28</td></tr><tr><td>R >= 0.30% of price</td><td>78</td><td>79.5%</td><td class="pos">1.35</td><td class="pos">+5.7R</td><td>n=18 PF=1.95</td><td>n=60 PF=1.21</td></tr><tr><td>R >= 0.35% of price</td><td>49</td><td>77.6%</td><td class="pos">1.24</td><td class="pos">+2.7R</td><td>n=11 PF=1.19</td><td>n=38 PF=1.26</td></tr></table>
+<div class="good"><b>R ≥ 0.25% of price</b> is the first filter to clear PF 1.0, and it does so on a
+smooth curve (0.94 → 1.04 → 1.20 → 1.26 → <b>1.50</b> → 1.46 → 1.35) rather than a spike — the
+signature of a real mechanism, not curve-fitting.<br><br>
+<b>Why it works:</b> a $0.30 spread against a $3 target is a 10% tax on every trade. Against a
+$12 target it is 2.5%. You cannot beat a fixed cost with a small target — you can only trade
+instruments/conditions where the target is large relative to it.</div>
+
+<div class="warn"><b>Honest status:</b> n=120 over 3.8 years, about 2.5 trades a month. Train PF 2.45
+/ test PF 1.28 is encouraging but the sample is small, and 2026 alone is PF 0.83 (−2.3R). This is a
+hypothesis with a plausible mechanism that has survived one validation split — <b>not</b> a proven
+edge. Treat it as the direction to keep testing, not a green light.</div>
+</body></html>

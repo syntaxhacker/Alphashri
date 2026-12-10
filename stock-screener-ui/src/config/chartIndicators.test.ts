@@ -146,13 +146,21 @@ describe("chart indicator specs", () => {
   });
 
   test("active specs keep only enabled + drawable rows in tag priority order", () => {
-    const active = activeChartIndicatorSpecs(DEFAULT_CHART_INDICATOR_PREFS, {
+    const ctx = {
       timeframe: "5m",
       candleCount: 250,
       indicators: indicators(),
       srZoneCount: 1,
+    };
+    // Candles alone do not activate PDH/PDL: no LevelBook level was supplied.
+    expect(activeChartIndicatorSpecs(DEFAULT_CHART_INDICATOR_PREFS, ctx).map((spec) => spec.id)).toEqual([
+      "sma20",
+    ]);
+    // LevelBook present (signalled via presentIndicatorIds): default-on pdh/pdl join.
+    const active = activeChartIndicatorSpecs(DEFAULT_CHART_INDICATOR_PREFS, {
+      ...ctx,
+      presentIndicatorIds: new Set<ChartIndicatorId>(["sma20", "pdh", "pdl"]),
     });
-    // Default enabled: sma20, pdh, pdl
     expect(active.map((spec) => spec.id)).toEqual(["sma20", "pdh", "pdl"]);
     expect(
       activeChartIndicatorSpecs(
@@ -162,43 +170,50 @@ describe("chart indicator specs", () => {
     ).toEqual(["srZones"]);
   });
 
-  test("PDH and PDL are available when candles exist and disabled without candles", () => {
+  test("PDH and PDL require a LevelBook level, not just candles", () => {
+    // Candles alone never enable them: PDH/PDL are LevelBook session levels.
     expect(chartIndicatorAvailability("pdh", { candleCount: 100 })).toEqual({
-      enabled: true,
-      reason: null,
+      enabled: false,
+      reason: "No levels",
     });
     expect(chartIndicatorAvailability("pdl", { candleCount: 100 })).toEqual({
-      enabled: true,
-      reason: null,
+      enabled: false,
+      reason: "No levels",
     });
     expect(chartIndicatorAvailability("pdh", { candleCount: 0 })).toEqual({
       enabled: false,
-      reason: "No candles",
+      reason: "No levels",
     });
     expect(chartIndicatorAvailability("pdl", { candleCount: 0 })).toEqual({
       enabled: false,
-      reason: "No candles",
+      reason: "No levels",
     });
-    // presentIndicatorIds overrides
-    expect(
-      chartIndicatorAvailability("pdh", {
-        candleCount: 0,
-        presentIndicatorIds: new Set(["pdh"]),
-      }).enabled,
-    ).toBe(true);
-    // false present + candles = enabled (server doesn't know about pdh/pdl)
+    // LevelBook absent/empty (empty drawable set) blocks even with candles.
     expect(
       chartIndicatorAvailability("pdh", {
         candleCount: 100,
-        presentIndicatorIds: new Set<ChartIndicatorId>(), // empty set → present === false
-      }).enabled,
-    ).toBe(true);
+        presentIndicatorIds: new Set<ChartIndicatorId>(),
+      }),
+    ).toEqual({ enabled: false, reason: "No levels" });
     expect(
       chartIndicatorAvailability("pdl", {
         candleCount: 100,
-        presentIndicatorIds: new Set<ChartIndicatorId>(),
-      }).enabled,
-    ).toBe(true);
+        presentIndicatorIds: new Set<ChartIndicatorId>(["pdh"]),
+      }),
+    ).toEqual({ enabled: false, reason: "No levels" });
+    // LevelBook present: the caller signals it via presentIndicatorIds membership.
+    expect(
+      chartIndicatorAvailability("pdh", {
+        candleCount: 100,
+        presentIndicatorIds: new Set<ChartIndicatorId>(["pdh"]),
+      }),
+    ).toEqual({ enabled: true, reason: null });
+    expect(
+      chartIndicatorAvailability("pdl", {
+        candleCount: 100,
+        presentIndicatorIds: new Set<ChartIndicatorId>(["pdl"]),
+      }),
+    ).toEqual({ enabled: true, reason: null });
   });
 
   test("SR zone fixture stays typed against the transport contract", () => {

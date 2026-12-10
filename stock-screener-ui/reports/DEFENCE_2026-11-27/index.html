@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Indian defence stocks — 27 Nov 2026 (sector divergence, no fresh news trigger)</title>
+<style>
+:root{
+  --bg:#0D1117;--panel:#161B22;--text:#E6EDF3;--dim:#8B949E;
+  --up:#3FB950;--down:#F85149;--border:#30363D;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{background:var(--bg);color-scheme:dark}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{width:100%;max-width:1180px;margin:0 auto;padding:24px}
+header.masthead{border-top:2px solid var(--up);padding-top:18px}
+.eyebrow{
+  margin:0 0 6px;color:var(--up);font:600 10px/1.4 var(--mono);
+  letter-spacing:.16em;text-transform:uppercase;
+}
+h1{margin:0;font-size:clamp(23px,3vw,36px);line-height:1.1;letter-spacing:-.02em}
+h2{font-size:17px;margin:0 0 10px;padding-bottom:7px;border-bottom:1px solid var(--border)}
+.verdict{max-width:82ch;margin:12px 0 0;color:var(--text);font-size:15px}
+.verdict strong{color:var(--up)}
+.dim{color:var(--dim)}
+.small{font-size:12px}
+.kpis{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  gap:1px;margin:20px 0 0;background:var(--border);border:1px solid var(--border);border-radius:6px;overflow:hidden;
+}
+.kpi{background:var(--panel);padding:11px 13px;min-width:0}
+.kpi span{display:block;color:var(--dim);font:600 9px/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.kpi b{display:block;margin-top:3px;font:600 17px/1.2 var(--mono);color:var(--text)}
+.panel{
+  margin-top:22px;padding:16px;background:var(--panel);
+  border:1px solid var(--border);border-radius:8px;
+}
+.caption{margin:10px 0 0;color:var(--dim);font-size:12.5px;max-width:84ch}
+.chart-fallback{margin:0;padding:24px;color:var(--dim);font-size:13px;text-align:center}
+#chart{width:100%;height:520px}
+.table-wrap{width:100%;max-width:100%;overflow-x:auto;border:1px solid var(--border);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:980px;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 9px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap}
+thead th{background:#1C2128;color:var(--dim);font:600 10px/1.4 var(--mono);letter-spacing:.05em;text-transform:uppercase;border-bottom:1px solid var(--border)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:nth-child(even){background:rgba(255,255,255,.018)}
+th:first-child,td.sym{text-align:left}
+td.sym{font:600 12px/1.4 var(--mono);color:var(--text)}
+.up{color:var(--up)!important;font-weight:600}
+.dn{color:var(--down)!important;font-weight:600}
+.hal-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));
+  gap:1px;background:var(--border);border:1px solid var(--border);border-radius:6px;overflow:hidden;
+}
+.hal-grid .kpi b{font-size:16px}
+.callout{
+  margin:12px 0 0;padding:10px 12px;background:rgba(63,185,80,.07);
+  border-left:3px solid var(--up);border-radius:0 4px 4px 0;font-size:13px;
+}
+.callout b{color:var(--up)}
+.timeline td:first-child{font:600 11.5px/1.5 var(--mono);color:var(--text)}
+.timeline td:nth-child(2){text-align:left;font-weight:600;white-space:nowrap}
+.timeline td:nth-child(3){text-align:left;white-space:normal;min-width:420px}
+.timeline tr.older td{color:var(--dim)}
+.timeline tr.older td:nth-child(2),.timeline tr.first td:nth-child(2){color:var(--text)}
+.timeline tr.first td{background:rgba(63,185,80,.06)}
+.pill{
+  display:inline-block;margin-left:6px;padding:0 5px;border-radius:3px;
+  font:600 9px/1.6 var(--mono);letter-spacing:.06em;
+  border:1px solid var(--border);color:var(--dim);white-space:nowrap;
+}
+.pill.first{color:var(--up);border-color:rgba(63,185,80,.45);background:rgba(63,185,80,.10)}
+.timeline q{quotes:"“" "”" "‘" "’"}
+td.sym a{color:var(--text);text-decoration:none;border-bottom:1px dotted var(--dim)}
+td.sym a:hover{color:var(--up);border-color:var(--up)}
+.ict-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));
+  gap:16px;margin-top:14px;
+}
+.ict-figure{
+  margin:0;padding:10px;min-width:0;background:var(--bg);
+  border:1px solid var(--border);border-radius:6px;
+}
+.ict-figure figcaption{margin:0 0 8px;color:var(--dim);font-size:12px;line-height:1.45}
+.ict-figure .ict-sym{font:600 12px/1.4 var(--mono);color:var(--text)}
+.ict-figure img{
+  display:block;width:100%;height:auto;background:var(--bg);
+  border:1px solid var(--border);border-radius:4px;
+}
+footer{
+  margin-top:28px;padding-top:14px;border-top:1px solid var(--border);
+  color:var(--dim);font-size:12px;overflow-wrap:anywhere;
+}
+footer p{margin:0 0 6px}
+@media (max-width:560px){
+  .wrap{padding:12px}
+  #chart{height:470px}
+  .verdict{font-size:14px}
+  .kpis,.hal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ict-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="masthead">
+  <p class="eyebrow">Alphashri · sector event study</p>
+  <h1>Indian defence stocks — Friday, 27 November 2026</h1>
+  <p class="verdict">
+    <strong>No fresh news triggered the move.</strong> Benchmarks fell (Sensex −989 points, Nifty ~25,607)
+    while all 16 names in this defence basket rose — a clean sector divergence. The earliest published
+    item today was Livemint at 11:54 IST, more than two hours after the 09:15 open, so this was a
+    recovery/continuation rather than a same-morning catalyst: bottom fishing after the recent sell-off,
+    renewed FPI inflows, strong order books and FY27 capex/AoN expectations. <strong>BEML led at +14.99%</strong>
+    to an official close of 2,346.10, with the 15:25 5m print at 2,319.80 and a 5m high of 2,380.80 at 14:20
+    (daily high 2,383.30) on 22.3× average volume; <strong>HAL closed +3.35% at 5,074.00</strong> after a daily
+    high of 5,148.00 (5m high 5,147.30 at 10:45).
+  </p>
+  <div class="kpis">
+    <div class="kpi"><span>Basket breadth</span><b class="up">16 / 16 green</b></div>
+    <div class="kpi"><span>Leader</span><b class="up">BEML +14.99%</b></div>
+    <div class="kpi"><span>Sensex</span><b class="dn">−989 pts</b></div>
+    <div class="kpi"><span>Nifty</span><b class="dn">~25,607</b></div>
+    <div class="kpi"><span>First item today</span><b>11:54 IST</b></div>
+  </div>
+</header>
+
+<section class="panel" aria-labelledby="chart-h">
+  <h2 id="chart-h">Daily change by name, %</h2>
+  <div id="chart" role="img" aria-label="Horizontal bar chart of percentage change for 16 Indian defence stocks on 27 November 2026, led by BEML at plus 14.99 percent"></div>
+  <p class="chart-fallback" id="chart-fallback">Chart could not load — every value is in the table below.</p>
+  <p class="caption">
+    All 16 bars are green, and they are green against a falling tape: Sensex closed 989 points lower and
+    Nifty around 25,607 on 27 November 2026. That divergence is the story — the bid was sector-specific,
+    not a market-wide risk-on day. Bars show official daily close-to-close % change (yfinance 1d) versus the
+    prior session's close, not the 15:25 last 5-minute print.
+  </p>
+</section>
+
+<section class="panel" aria-labelledby="table-h">
+  <h2 id="table-h">Full tape — all 16 names</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Symbol</th>
+          <th scope="col">Close</th>
+          <th scope="col">% chg</th>
+          <th scope="col">Gap %</th>
+          <th scope="col">Range %</th>
+          <th scope="col">Close in range %</th>
+          <th scope="col">Volume &times;</th>
+          <th scope="col">Day above VWAP %</th>
+          <th scope="col">High time (5m)</th>
+          <th scope="col">Low time (5m)</th>
+        </tr>
+      </thead>
+      <tbody>
+<tr><td class="sym"><a href="#ict-chart-BEML">BEML</a></td><td>2,346.10</td><td class="up">+14.99%</td><td class="up">+0.09%</td><td>16.83%</td><td>89.2%</td><td>22.3&times;</td><td>77.3%</td><td>14:20</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-IDEAFORGE">IDEAFORGE</a></td><td>789.20</td><td class="up">+7.94%</td><td class="up">+1.84%</td><td>7.24%</td><td>88.0%</td><td>3.4&times;</td><td>21.3%</td><td>15:10</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-KRISHNADEF">KRISHNADEF</a></td><td>1,284.60</td><td class="up">+7.16%</td><td class="up">+0.50%</td><td>7.11%</td><td>93.7%</td><td>1.0&times;</td><td>68.0%</td><td>14:15</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-SOLARINDS">SOLARINDS</a></td><td>19,450.00</td><td class="up">+6.58%</td><td class="up">+0.00%</td><td>6.96%</td><td>94.5%</td><td>2.7&times;</td><td>78.4%</td><td>10:40</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-PARAS">PARAS</a></td><td>1,302.60</td><td class="up">+5.04%</td><td class="up">+0.15%</td><td>6.93%</td><td>70.5%</td><td>2.2&times;</td><td>66.7%</td><td>10:35</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-DYNAMATECH">DYNAMATECH</a></td><td>13,877.00</td><td class="up">+4.94%</td><td class="up">+0.00%</td><td>5.87%</td><td>84.1%</td><td>1.3&times;</td><td>78.7%</td><td>15:20</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-GRSE">GRSE</a></td><td>2,144.00</td><td class="up">+4.46%</td><td class="dn">-0.48%</td><td>6.13%</td><td>80.9%</td><td>1.3&times;</td><td>76.0%</td><td>10:10</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-DATAPATTNS">DATAPATTNS</a></td><td>4,336.90</td><td class="up">+4.39%</td><td class="up">+0.61%</td><td>5.83%</td><td>64.9%</td><td>2.6&times;</td><td>73.0%</td><td>10:50</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-BDL">BDL</a></td><td>1,077.50</td><td class="up">+4.13%</td><td class="up">+0.00%</td><td>5.78%</td><td>72.7%</td><td>2.6&times;</td><td>68.9%</td><td>12:55</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-MAZDOCK">MAZDOCK</a></td><td>1,890.00</td><td class="up">+4.02%</td><td class="up">+0.06%</td><td>5.39%</td><td>73.5%</td><td>2.9&times;</td><td>47.3%</td><td>10:30</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-HAL">HAL</a></td><td>5,074.00</td><td class="up">+3.35%</td><td class="up">+0.00%</td><td>4.95%</td><td>69.5%</td><td>3.0&times;</td><td>70.3%</td><td>10:45</td><td>09:20</td></tr>
+<tr><td class="sym"><a href="#ict-chart-ASTRAMICRO">ASTRAMICRO</a></td><td>1,666.90</td><td class="up">+2.86%</td><td class="up">+0.09%</td><td>3.68%</td><td>84.9%</td><td>0.7&times;</td><td>26.7%</td><td>14:15</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-MIDHANI">MIDHANI</a></td><td>376.85</td><td class="up">+2.13%</td><td class="up">+0.14%</td><td>3.60%</td><td>58.3%</td><td>0.7&times;</td><td>68.0%</td><td>11:55</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-COCHINSHIP">COCHINSHIP</a></td><td>1,126.00</td><td class="up">+2.09%</td><td class="up">+0.00%</td><td>3.76%</td><td>55.4%</td><td>1.4&times;</td><td>20.3%</td><td>10:50</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-BEL">BEL</a></td><td>411.45</td><td class="up">+1.72%</td><td class="dn">-0.49%</td><td>2.97%</td><td>74.6%</td><td>1.5&times;</td><td>45.9%</td><td>10:35</td><td>09:15</td></tr>
+<tr><td class="sym"><a href="#ict-chart-ZENTEC">ZENTEC</a></td><td>1,793.20</td><td class="up">+1.42%</td><td class="up">+0.16%</td><td>2.38%</td><td>55.2%</td><td>0.9&times;</td><td>29.3%</td><td>09:50</td><td>09:20</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="caption dim small">
+    Close, % chg, gap %, range % and close-in-range % use the official daily OHLC (yfinance 1d, last row),
+    including the 15:30 close. VWAP, day-above-VWAP %, volume multiple and the high/low <em>times</em> come from
+    the 5m series; where the daily high/low differs from the 5m extreme, the daily price is kept and the time
+    is labelled (5m timing). Gap % = open vs prior close; range % = daily high–low vs prior close; close in
+    range % = where the close sits in the daily high–low band. Times are IST.
+  </p>
+  <p class="callout">
+    <b>Official close vs 15:25 last print:</b> BEML is the one material case — the official daily close is
+    <b>2,346.10 (+14.99%)</b> versus the 15:25 5m print of 2,319.80 (+13.70%), a +1.13% gap. Every other name
+    differs by less than 0.3% (IDEAFORGE −0.23%, GRSE −0.23%, MIDHANI −0.17% are the next largest).
+  </p>
+</section>
+
+<section class="panel" id="ict-charts" aria-labelledby="ict-charts-h">
+  <h2 id="ict-charts-h">5m ICT charts — all 16 names</h2>
+  <p class="caption">
+    One 5-minute session chart per name (27 Nov 2026, 09:15–15:30 IST), built from yfinance <code>TICKER.NS</code> bars. Candles, session VWAP, the 09:15–09:45 opening range (yellow dotted high/low), fair value gaps (green/red; dashed = first wick through), MSS/BOS breaks (blue/purple dashed with level labels), displacement triangles and order-block bands are computed by <code>ict_pine.compute_ict</code> (swing_length=5, ob_length=10, <code>strict_fvg=False</code>) — the pure three-bar imbalance, because Pine’s strict displacement gate hides the opening FVGs on bars 0–4. FVG labels are deliberately omitted: the opening cluster overlaps, so only the counted rectangles are drawn. <b>IFVG*</b> is derived here (a gap whose break bar also closed past the opposite edge); Pine’s IFVG mode is not ported by <code>ict_pine</code>. “no MSS/BOS” means the engine found neither event.
+  </p>
+  <div class="ict-grid">
+    <figure class="ict-figure" id="ict-chart-HAL">
+      <figcaption><span class="ict-sym">HAL</span> +3.35% — FVG 23 · IFVG* 7 · MSS 1 · BOS 1 · OB 1 — first MSS 12:20 at 5105.00</figcaption>
+      <img src="figures/ict_5m_HAL.png" width="1320" height="704" loading="lazy" alt="HAL 5m ICT chart, 27 November 2026, +3.35 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-BEL">
+      <figcaption><span class="ict-sym">BEL</span> +1.72% — FVG 22 · IFVG* 9 · MSS 1 · BOS 0 · OB 0 — first MSS 14:40 at 410.40</figcaption>
+      <img src="figures/ict_5m_BEL.png" width="1320" height="704" loading="lazy" alt="BEL 5m ICT chart, 27 November 2026, +1.72 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-BDL">
+      <figcaption><span class="ict-sym">BDL</span> +4.13% — FVG 19 · IFVG* 7 · MSS 2 · BOS 0 · OB 2 — first MSS 12:45 at 1092.75</figcaption>
+      <img src="figures/ict_5m_BDL.png" width="1320" height="704" loading="lazy" alt="BDL 5m ICT chart, 27 November 2026, +4.13 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-BEML">
+      <figcaption><span class="ict-sym">BEML</span> +14.99% — FVG 11 · IFVG* 0 · MSS 1 · BOS 1 · OB 0 — first MSS 14:50 at 2354.10</figcaption>
+      <img src="figures/ict_5m_BEML.png" width="1320" height="704" loading="lazy" alt="BEML 5m ICT chart, 27 November 2026, +14.99 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-MAZDOCK">
+      <figcaption><span class="ict-sym">MAZDOCK</span> +4.02% — FVG 15 · IFVG* 4 · MSS 0 · BOS 0 · OB 0 — no MSS/BOS</figcaption>
+      <img src="figures/ict_5m_MAZDOCK.png" width="1320" height="704" loading="lazy" alt="MAZDOCK 5m ICT chart, 27 November 2026, +4.02 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-GRSE">
+      <figcaption><span class="ict-sym">GRSE</span> +4.46% — FVG 17 · IFVG* 7 · MSS 2 · BOS 0 · OB 0 — first MSS 12:40 at 2155.00</figcaption>
+      <img src="figures/ict_5m_GRSE.png" width="1320" height="704" loading="lazy" alt="GRSE 5m ICT chart, 27 November 2026, +4.46 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-COCHINSHIP">
+      <figcaption><span class="ict-sym">COCHINSHIP</span> +2.09% — FVG 21 · IFVG* 10 · MSS 2 · BOS 0 · OB 1 — first MSS 14:05 at 1120.60</figcaption>
+      <img src="figures/ict_5m_COCHINSHIP.png" width="1320" height="704" loading="lazy" alt="COCHINSHIP 5m ICT chart, 27 November 2026, +2.09 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-SOLARINDS">
+      <figcaption><span class="ict-sym">SOLARINDS</span> +6.58% — FVG 19 · IFVG* 9 · MSS 2 · BOS 0 · OB 1 — first MSS 13:30 at 19450.00</figcaption>
+      <img src="figures/ict_5m_SOLARINDS.png" width="1320" height="704" loading="lazy" alt="SOLARINDS 5m ICT chart, 27 November 2026, +6.58 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-DATAPATTNS">
+      <figcaption><span class="ict-sym">DATAPATTNS</span> +4.39% — FVG 11 · IFVG* 1 · MSS 1 · BOS 0 · OB 1 — first MSS 14:40 at 4341.50</figcaption>
+      <img src="figures/ict_5m_DATAPATTNS.png" width="1320" height="704" loading="lazy" alt="DATAPATTNS 5m ICT chart, 27 November 2026, +4.39 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-ASTRAMICRO">
+      <figcaption><span class="ict-sym">ASTRAMICRO</span> +2.86% — FVG 13 · IFVG* 3 · MSS 1 · BOS 1 · OB 2 — first MSS 12:55 at 1656.90</figcaption>
+      <img src="figures/ict_5m_ASTRAMICRO.png" width="1320" height="704" loading="lazy" alt="ASTRAMICRO 5m ICT chart, 27 November 2026, +2.86 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-PARAS">
+      <figcaption><span class="ict-sym">PARAS</span> +5.04% — FVG 16 · IFVG* 7 · MSS 1 · BOS 0 · OB 1 — first MSS 15:05 at 1298.70</figcaption>
+      <img src="figures/ict_5m_PARAS.png" width="1320" height="704" loading="lazy" alt="PARAS 5m ICT chart, 27 November 2026, +5.04 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-MIDHANI">
+      <figcaption><span class="ict-sym">MIDHANI</span> +2.13% — FVG 16 · IFVG* 8 · MSS 1 · BOS 0 · OB 0 — first MSS 15:20 at 377.00</figcaption>
+      <img src="figures/ict_5m_MIDHANI.png" width="1320" height="704" loading="lazy" alt="MIDHANI 5m ICT chart, 27 November 2026, +2.13 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-DYNAMATECH">
+      <figcaption><span class="ict-sym">DYNAMATECH</span> +4.94% — FVG 26 · IFVG* 11 · MSS 3 · BOS 0 · OB 2 — first MSS 11:35 at 13880.00</figcaption>
+      <img src="figures/ict_5m_DYNAMATECH.png" width="1320" height="704" loading="lazy" alt="DYNAMATECH 5m ICT chart, 27 November 2026, +4.94 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-IDEAFORGE">
+      <figcaption><span class="ict-sym">IDEAFORGE</span> +7.94% — FVG 15 · IFVG* 8 · MSS 1 · BOS 1 · OB 2 — first MSS 13:10 at 777.00</figcaption>
+      <img src="figures/ict_5m_IDEAFORGE.png" width="1320" height="704" loading="lazy" alt="IDEAFORGE 5m ICT chart, 27 November 2026, +7.94 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-ZENTEC">
+      <figcaption><span class="ict-sym">ZENTEC</span> +1.42% — FVG 11 · IFVG* 4 · MSS 1 · BOS 0 · OB 0 — first MSS 12:40 at 1785.70</figcaption>
+      <img src="figures/ict_5m_ZENTEC.png" width="1320" height="704" loading="lazy" alt="ZENTEC 5m ICT chart, 27 November 2026, +1.42 percent">
+    </figure>
+    <figure class="ict-figure" id="ict-chart-KRISHNADEF">
+      <figcaption><span class="ict-sym">KRISHNADEF</span> +7.16% — FVG 16 · IFVG* 9 · MSS 1 · BOS 0 · OB 2 — first MSS 11:30 at 1274.90</figcaption>
+      <img src="figures/ict_5m_KRISHNADEF.png" width="1320" height="704" loading="lazy" alt="KRISHNADEF 5m ICT chart, 27 November 2026, +7.16 percent">
+    </figure>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="hal-h">
+  <h2 id="hal-h">HAL audit — the session, bar by bar</h2>
+  <div class="hal-grid">
+    <div class="kpi"><span>Open</span><b>₹4,909.60</b><small class="dim">= prior close · gap 0.00%</small></div>
+    <div class="kpi"><span>Low (daily)</span><b class="dn">₹4,905.00</b><small class="dim">5m low 4,907.00 at 09:20 IST</small></div>
+    <div class="kpi"><span>High (daily)</span><b class="up">₹5,148.00</b><small class="dim">5m high 5,147.30 at 10:45 IST</small></div>
+    <div class="kpi"><span>Close</span><b class="up">₹5,074.00</b><small class="dim">+3.35% on the day</small></div>
+    <div class="kpi"><span>VWAP (5m)</span><b>₹5,085.08</b><small class="dim">close just under VWAP</small></div>
+    <div class="kpi"><span>Volume</span><b>3.0&times;</b><small class="dim">vs 20-day average</small></div>
+    <div class="kpi"><span>Above VWAP</span><b>≈70%</b><small class="dim">70.3% of 5m bars</small></div>
+    <div class="kpi"><span>Close in range</span><b>69.5%</b><small class="dim">of the day's band</small></div>
+  </div>
+  <p class="callout">
+    <b>HAL-specific line (CNBC-TV18, 13:18 IST):</b> higher scheduled Tejas Mk1A deliveries in H2 accelerate
+    revenue recognition.
+  </p>
+  <p class="caption dim small">
+    Sequence: flat open at the prior close, a dip into the 4,905–4,907 area by 09:20, a thrust to the
+    5,147–5,148 area by 10:45, then some give-back into a 5,074.00 official close — roughly 70% of the
+    session above VWAP, but finishing marginally below it and at 69.5% of the daily high–low range.
+    High/low prices are official daily OHLC; the 5m series supplies only their timing.
+  </p>
+</section>
+
+<section class="panel" aria-labelledby="news-h">
+  <h2 id="news-h">News timeline — what was actually published, and when</h2>
+  <div class="table-wrap">
+    <table class="timeline">
+      <thead>
+        <tr>
+          <th scope="col">Date / time (IST)</th>
+          <th scope="col">Source</th>
+          <th scope="col">What it said</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="older">
+          <td>26 Oct 2026 <span class="pill">earlier</span></td>
+          <td>DAC</td>
+          <td>₹2.12 lakh crore approval, 82% domestic. Structural catalyst — <em>not today</em>.</td>
+        </tr>
+        <tr class="older">
+          <td>2 Nov 2026 <span class="pill">earlier</span></td>
+          <td>MoD / GRSE &amp; GSL</td>
+          <td>₹53,866 crore contract for 8 Next-Gen Corvettes. Structural catalyst — <em>not today</em>.</td>
+        </tr>
+        <tr class="older">
+          <td>17 Nov 2026 <span class="pill">earlier</span></td>
+          <td>Defence Secretary</td>
+          <td>Remarks on the sector. Structural catalyst — <em>not today</em>.</td>
+        </tr>
+        <tr class="first">
+          <td>27 Nov 2026 · 11:54 <span class="pill first">FIRST TODAY</span></td>
+          <td>Livemint</td>
+          <td>Three reasons: bottom fishing after the recent sell-off; renewed FPI inflows; strong order-book
+          fundamentals. ₹7.85 lakh crore MoD allocation for FY27 (~+15% YoY).</td>
+        </tr>
+        <tr>
+          <td>27 Nov 2026 · 12:49</td>
+          <td>Moneycontrol</td>
+          <td>Nifty India Defence +5% in a 3-day rally.</td>
+        </tr>
+        <tr>
+          <td>27 Nov 2026 · 13:18</td>
+          <td>CNBC-TV18</td>
+          <td><q>no fresh company-specific news triggers behind Friday's upmove</q>. Drivers: Q3/H2 FY27
+          execution pickup, ₹3.7 lakh crore of AoN approvals in FY27, MoD seeking +20% capex next year,
+          strong order books. HAL-specific: higher scheduled Tejas Mk1A deliveries in H2 accelerate revenue
+          recognition.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="callout">
+    <b>Earliest published item today: 11:54 IST (Livemint)</b> — 2h 39m after the 09:15 open. There was
+    <b>no same-morning news trigger</b>; the upmove was a continuation/recovery, explained after the fact
+    by order-book and capex expectations plus FPI flows. The 26 Oct, 2 Nov and 17 Nov items are older
+    structural catalysts and cannot explain the 27 Nov open.
+  </p>
+</section>
+
+<footer>
+  <p><strong>Data source:</strong> Yahoo Finance NSE. Close, open, high, low, % change, gap, range and
+  close-in-range use the official daily OHLC (yfinance <code>interval="1d"</code>, last row), which includes
+  the 15:30 close. The 5m series (which ends at 15:25) is used only for VWAP, % of the day above VWAP,
+  volume multiple and the time of the 5m high/low. Volume multiples are versus a 20-day average; this and
+  VWAP are 5m-derived. Intraday VWAP is computed from 5-minute bars, so “day above VWAP” is the share of 5m
+  bars closing above that session VWAP, not a tick-level measure.</p>
+  <p><strong>Caveat:</strong> This is a research/evidence write-up, not investment advice. News items are
+  attributed to the named outlets and times; the pre-dated catalysts are explicitly labelled as not being
+  today's trigger. All times IST.</p>
+</footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var rows = [
+    {sym:"BEML",chg:14.99},
+    {sym:"IDEAFORGE",chg:7.94},
+    {sym:"KRISHNADEF",chg:7.16},
+    {sym:"SOLARINDS",chg:6.58},
+    {sym:"PARAS",chg:5.04},
+    {sym:"DYNAMATECH",chg:4.94},
+    {sym:"GRSE",chg:4.46},
+    {sym:"DATAPATTNS",chg:4.39},
+    {sym:"BDL",chg:4.13},
+    {sym:"MAZDOCK",chg:4.02},
+    {sym:"HAL",chg:3.35},
+    {sym:"ASTRAMICRO",chg:2.86},
+    {sym:"MIDHANI",chg:2.13},
+    {sym:"COCHINSHIP",chg:2.09},
+    {sym:"BEL",chg:1.72},
+    {sym:"ZENTEC",chg:1.42}
+  ];
+  var el = document.getElementById("chart");
+  if (typeof echarts === "undefined" || !el) { return; }
+  document.getElementById("chart-fallback").style.display = "none";
+  var chart = echarts.init(el, null, {renderer: "canvas"});
+  var cats = rows.map(function (d) { return d.sym; }).reverse();
+  var vals = rows.map(function (d) { return d.chg; }).reverse();
+  chart.setOption({
+    backgroundColor: "transparent",
+    animationDuration: 500,
+    grid: {left: 108, right: 56, top: 10, bottom: 30, containLabel: false},
+    tooltip: {
+      trigger: "item",
+      backgroundColor: "#161B22",
+      borderColor: "#30363D",
+      textStyle: {color: "#E6EDF3", fontSize: 12},
+      formatter: function (p) { return p.name + ": +" + p.value.toFixed(2) + "%"; }
+    },
+    xAxis: {
+      type: "value", min: 0, max: 16,
+      axisLabel: {color: "#8B949E", fontSize: 10, formatter: "{value}%"},
+      axisLine: {show: true, lineStyle: {color: "#30363D"}},
+      axisTick: {show: false},
+      splitLine: {lineStyle: {color: "#30363D", type: "dashed", opacity: 0.55}}
+    },
+    yAxis: {
+      type: "category", data: cats,
+      axisLabel: {color: "#E6EDF3", fontSize: 11, fontFamily: "monospace"},
+      axisLine: {lineStyle: {color: "#30363D"}},
+      axisTick: {show: false}
+    },
+    series: [{
+      type: "bar",
+      data: vals,
+      barWidth: "62%",
+      itemStyle: {color: "#3FB950", borderRadius: [0, 3, 3, 0]},
+      label: {
+        show: true, position: "right", color: "#E6EDF3",
+        fontSize: 11, fontFamily: "monospace",
+        formatter: function (p) { return "+" + p.value.toFixed(2) + "%"; }
+      }
+    }]
+  });
+  window.addEventListener("resize", function () { chart.resize(); });
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () { chart.resize(); }).observe(el);
+  }
+})();
+</script>
+</body>
+</html>

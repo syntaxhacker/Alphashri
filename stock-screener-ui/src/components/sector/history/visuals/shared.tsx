@@ -102,8 +102,3 @@ const SERIES_ACCENTS = [
 export function seriesAccent(index: number): string {
   return SERIES_ACCENTS[index % SERIES_ACCENTS.length];
 }
-
-export function hitRatePercent(hitRate: number): number {
-  if (!finite(hitRate)) return 0;
-  return hitRate <= 1 ? hitRate * 100 : hitRate;
-}

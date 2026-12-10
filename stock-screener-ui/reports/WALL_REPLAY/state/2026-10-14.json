@@ -1,0 +1,62 @@
+{
+  "date": "2026-10-14",
+  "realized": -1727.58,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 22700.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-14T09:43:27.729619+05:30",
+      "exit_time": "2026-10-14T10:10:06.368184+05:30",
+      "entry_premium": 162.6,
+      "exit_premium": 137.45,
+      "qty": 65,
+      "gross": -1634.75,
+      "costs": 92.83,
+      "net": -1727.58,
+      "reason": "Rule 7 exit symmetry: opposite break confirmed \u2014 1-min closes 22703.2/22691.3/22683.8 back BELOW the 22700 put wall (bearish per rule 10) with 22700 OI rising +330k (trapped writers). Break thesis is dead; exit on the confirmation instead of waiting for the 138.21 stop.",
+      "entry_reason": "BREAK/reclaim: 1-min close 22704.3 back above the top-OI 22700 put wall with OI rising +642k in 5m (10.8M, from 9.7M) = writers defending support; last 3 closes 22685.5/22696.5/22704.3 rising lows, RSI 56.9, EMA9>EMA20>EMA50. Next wall up 23000 = 296 pts (not <50), so ladder target 22700CE ~300. Stop back inside the wall (15% = ~22700 on spot)."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-14T10:18:11.970149+05:30",
+  "last_index": 49,
+  "notes": [
+    {
+      "at": "2026-10-14T09:27:19.764096+05:30",
+      "text": "NO TRADE: price 22701 sits just above the 22700 put wall = mid-corridor (22700-23000). No close beyond a call wall (23000) or below the put wall; 5m OI delta +0k so no OI trigger at all. Rule 1/2: only at a wall, break is primary \u2014 nothing to break here."
+    },
+    {
+      "at": "2026-10-14T09:28:20.379411+05:30",
+      "text": "NO TRADE: first close below the 22700 put wall (22685) is bearish per rule 10, but 22700 OI only +405k in 5m (9.7M->10.1M) vs the 500k trigger, and max pain 22700 == the strike, so rule 12 applies: at the pin only a break with OI moving >=500k qualifies. No entry until the trigger fires."
+    },
+    {
+      "at": "2026-10-14T09:29:13.646800+05:30",
+      "text": "NO TRADE: price back at 22696.5 after the 22685 close = failed break, but the rejection was only 15 pts (< 40) so rule 5 failed-break fade does not qualify, and we are sitting on max pain 22700 with OI +405k. Chop on the pin, no edge."
+    },
+    {
+      "at": "2026-10-14T09:35:22.593452+05:30",
+      "text": "NO TRADE: pinned at 22700 (max pain) again, session low 22672 = 28 pt rejection, still under the 40 pt failed-break threshold. Call wall 23000 OI +567k is rising but price is 300 pts below it, no close beyond. Corridor unchanged; no trigger."
+    },
+    {
+      "at": "2026-10-14T09:36:23.460995+05:30",
+      "text": "NO TRADE: bullish reclaim of the 22700 put wall (close 22719.5) with OI falling -349k in 5m (-400k cumulative off the 10.4M peak). Below the 500k trigger, and spot is only 19 pts off max pain 22700 so rule 12's pin clause is active (break needs >=500k). Same as 09:28 \u2014 the structure is right but the OI leg is not there."
+    },
+    {
+      "at": "2026-10-14T09:38:24.561022+05:30",
+      "text": "NO TRADE: upside break failed back inside (22719.5 -> 22697) and 22700 OI re-added +283k = writers defending. Rejection only 22.5 pts (<40), max pain == strike. Rule 4/5 both block a fade; rule 12 pin. Still chop inside 22700."
+    },
+    {
+      "at": "2026-10-14T09:41:26.598528+05:30",
+      "text": "NO TRADE: 22700 put OI +883k in 5m but OI is RISING while price sits AT the wall (22696.5), not through it \u2014 that is writers adding support, not a break. Last 3 closes 22687/22685.5/22696.5 are rising lows = rejection, not breakdown. No close beyond; 4 pts off max pain."
+    },
+    {
+      "at": "2026-10-14T10:14:09.197298+05:30",
+      "text": "NO TRADE: price 22694 is back AT the 22700 wall (6 pts inside = noise, not a close beyond), ATR collapsed 9.3->6.7 = coil. 22700 OI -871k is a real covering leg but with price still hugging the wall it is a squeeze back into the pin (rising closes 22684/22688/22694), not a break. Also just exited at 10:09; waiting for a decisive 2nd look."
+    },
+    {
+      "at": "2026-10-14T10:18:11.970149+05:30",
+      "text": "NO TRADE: textbook pin. Spot 22699.3 vs max pain 22700 (+1 pt), ATR 5.4 and falling, 22700 OI +77k = nothing moving. No close beyond either wall, no OI leg. Rule 12 explicitly forbids any trade here except a >=500k break."
+    }
+  ]
+}

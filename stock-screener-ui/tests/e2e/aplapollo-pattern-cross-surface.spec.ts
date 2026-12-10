@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setupApiMocks, loginAsTestUser } from "../mocks/apiResponses";
+import { setupApiMocks, setupMarketSnapshotMocks, loginAsTestUser } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
 /**
@@ -174,34 +174,25 @@ test.describe("APLAPOLLO pattern cross-surface agreement", () => {
     });
 
     // Market snapshot containing only APLAPOLLO, so the table is unambiguous.
-    await page.route(apiRoute("market/snapshot"), async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          as_of: new Date().toISOString(),
-          universe: "all_equity",
-          total: 1,
-          update_mode: "streaming",
-          rows: [
-            {
-              symbol: SYMBOL,
-              name: "Apollo Pipes",
-              sector: "Capital Goods",
-              close: 204,
-              change: 1.2,
-              relative_volume: 1.4,
-              market_cap_cr: 12000,
-              cap_tier: "mid",
-              rsi: 58,
-              adx: 24,
-              pos_52w: 0.7,
-              fno: false,
-              etf: false,
-            },
-          ],
-        }),
-      });
+    await setupMarketSnapshotMocks(page, {
+      rows: [
+        {
+          symbol: SYMBOL,
+          name: "Apollo Pipes",
+          sector: "Capital Goods",
+          close: 204,
+          change: 1.2,
+          relative_volume: 1.4,
+          market_cap_cr: 12000,
+          cap_tier: "mid",
+          rsi: 58,
+          adx: 24,
+          pos_52w: 0.7,
+          fno: false,
+          etf: false,
+        },
+      ],
+      recomputeFacets: true,
     });
   });
 

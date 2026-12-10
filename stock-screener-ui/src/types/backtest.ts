@@ -45,6 +45,30 @@ export interface BacktestConfig {
   include_costs: boolean;
 }
 
+/** Backend edge buckets (B6 `stats.edge`) — loose shape, normalised in edgeAnalytics. */
+export interface BackendEdgeBucket {
+  key: string;
+  label?: string;
+  count: number;
+  wins: number;
+  losses?: number;
+  netPnl?: number;
+  net_pnl?: number;
+  [key: string]: unknown;
+}
+
+export interface BacktestStats {
+  edge?: unknown;
+  [key: string]: unknown;
+}
+
+/** Backend canonical max drawdown (`backtest/stats.py`): object over the cumulative net curve. */
+export interface BacktestMaxDrawdown {
+  abs_inr: number;
+  pct: number | null;
+  peak_inr: number;
+}
+
 // Backtest results
 export interface BacktestResult {
   symbol: string;
@@ -55,10 +79,15 @@ export interface BacktestResult {
   gross_pnl: number;
   total_costs: number;
   net_pnl: number;
-  pf: number; // Profit factor
+  /** Profit factor; `null` = infinite (no losing trades), `0` = no profits (stats.py). */
+  pf: number | null;
+  expectancy?: number | null;
+  max_drawdown?: BacktestMaxDrawdown | null;
+  sharpe_ratio?: number | null;
   tp_exits: number;
   sl_exits: number;
   eod_exits: number;
+  stats?: BacktestStats;
 }
 
 export interface BacktestTotals {
@@ -67,6 +96,11 @@ export interface BacktestTotals {
   net_pnl: number;
   trades: number;
   win_rate: number;
+  pf?: number | null;
+  expectancy?: number | null;
+  max_drawdown?: BacktestMaxDrawdown | null;
+  /** Backend emits `sharpe_ratio` only (no bare `sharpe`) — base.py totals / stats.py. */
+  sharpe_ratio?: number | null;
 }
 
 export interface BacktestResponse {
@@ -76,6 +110,7 @@ export interface BacktestResponse {
   totals: BacktestTotals;
   run_time: string;
   error?: string;
+  stats?: BacktestStats;
 }
 
 // Chart data types — canonical shapes in ./shared (re-exported above);
@@ -169,6 +204,9 @@ export interface Trade {
   trailing_active?: boolean;
   /** Trade direction — "LONG" | "SHORT" (absent on legacy payloads → treated as LONG). */
   side?: string;
+  /** Backend per-trade stop-loss / take-profit prices; absent on legacy payloads. */
+  sl_price?: number | null;
+  tp_price?: number | null;
 }
 
 // Chart options

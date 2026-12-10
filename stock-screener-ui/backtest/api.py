@@ -31,14 +31,25 @@ def _get_journal():
 
 
 def build_backtest_cache_key(user_id: int, strategy_id: str, symbols: List[str],
-                             params: Dict, days: int, variation_id: Optional[str] = None) -> str:
-    """Build a deterministic cache key for a backtest run."""
+                             params: Dict, days: int, variation_id: Optional[str] = None,
+                             include_costs: Optional[bool] = None) -> str:
+    """Build a deterministic cache key for a backtest run.
+
+    ``include_costs`` is the top-level request flag (authoritative over a
+    stale ``params['include_costs']``, which handle_run_backtest overwrites).
+    It is normalised into the hashed params so runs differing only by that
+    flag cannot collide.
+    """
+    params_for_key = dict(params or {})
+    effective_include_costs = bool(include_costs) if include_costs is not None else bool(params_for_key.get('include_costs', True))
+    params_for_key['include_costs'] = effective_include_costs
     canonical = json.dumps({
         'strategy': strategy_id,
         'symbols': sorted(symbols),
-        'params': params,
+        'params': params_for_key,
         'days': days,
         'variation_id': variation_id,
+        'include_costs': effective_include_costs,
     }, sort_keys=True, default=str)
     hash_hex = hashlib.md5(canonical.encode()).hexdigest()[:16]
     return f"backtest:{user_id}:{strategy_id}:{hash_hex}"
@@ -96,6 +107,57 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
         strategies = list_strategies()
         strategy_name = next((s['name'] for s in strategies if s['id'] == strategy_id), strategy_id)
 
+        # Real persistence values: prefer totals computed by canonical stats;
+        # fall back to recomputing pooled trade-level stats from chart_data.
+        import math as _math
+        from .stats import compute_stats
+
+        def _finite(value):
+            if value is None:
+                return None
+            try:
+                out = float(value)
+            except (TypeError, ValueError):
+                return None
+            return out if _math.isfinite(out) else None
+
+        totals_eff = dict(totals) if isinstance(totals, dict) else {}
+        _params = config.get('params', {}) if isinstance(config, dict) else {}
+        _include_costs = bool((_params or {}).get('include_costs', result.get('include_costs', True)))
+        _pooled: List[Dict] = []
+        if isinstance(chart_data, dict):
+            for _data in chart_data.values():
+                if isinstance(_data, dict):
+                    _pooled.extend(_data.get('trades') or [])
+        _stats = compute_stats(_pooled, include_costs=_include_costs) if _pooled else None
+
+        _net_pnl_pct = _finite(totals_eff.get('net_pnl_pct', totals_eff.get('total_pnl_pct')))
+        if _net_pnl_pct is None and _stats is not None:
+            _net_pnl_pct = _finite(_stats.get('net_pnl_pct'))
+        if _net_pnl_pct is None:
+            _net_pnl_pct = 0.0
+
+        _sharpe = _finite(totals_eff.get('sharpe_ratio'))
+        if _sharpe is None and _stats is not None:
+            _sharpe = _finite(_stats.get('sharpe_ratio'))
+
+        _maxdd_pct = _finite(totals_eff.get('max_drawdown_pct'))
+        if _maxdd_pct is None and isinstance(totals_eff.get('max_drawdown'), dict):
+            _maxdd_pct = _finite(totals_eff['max_drawdown'].get('pct'))
+        if _maxdd_pct is None and _stats is not None:
+            _maxdd_pct = _finite(_stats['max_drawdown'].get('pct'))
+
+        if _stats is not None:
+            totals_eff.setdefault('net_pnl_pct', _net_pnl_pct)
+            if totals_eff.get('net_pnl_pct') is None:
+                totals_eff['net_pnl_pct'] = _net_pnl_pct
+            if totals_eff.get('sharpe_ratio') is None and _sharpe is not None:
+                totals_eff['sharpe_ratio'] = _sharpe
+            if totals_eff.get('max_drawdown_pct') is None and _maxdd_pct is not None:
+                totals_eff['max_drawdown_pct'] = _maxdd_pct
+            if 'max_drawdown' not in totals_eff:
+                totals_eff['max_drawdown'] = _stats['max_drawdown']
+
         backtest = BacktestResult(
             user_id=user_id,
             strategy_id=strategy_id,
@@ -103,14 +165,14 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
             variation_id=variation_id,
             parameters=json.dumps({**config.get('params', {}), 'days': config.get('days', 90)}),
             symbols=json.dumps(config.get('symbols', [])),
-            total_pnl=totals.get('net_pnl', 0.0),
-            total_pnl_pct=totals.get('net_pnl_pct', 0.0),
-            win_rate=totals.get('win_rate', 0.0),
-            total_trades=totals.get('trades', 0),
-            sharpe_ratio=totals.get('sharpe_ratio'),
-            max_drawdown_pct=totals.get('max_drawdown_pct'),
+            total_pnl=totals_eff.get('net_pnl', totals.get('net_pnl', 0.0) if isinstance(totals, dict) else 0.0),
+            total_pnl_pct=_net_pnl_pct,
+            win_rate=totals_eff.get('win_rate', 0.0),
+            total_trades=totals_eff.get('trades', 0),
+            sharpe_ratio=_sharpe,
+            max_drawdown_pct=_maxdd_pct,
             results_json=json.dumps(results),
-            totals_json=json.dumps(totals),
+            totals_json=json.dumps(totals_eff),
             chart_data_json=json.dumps(chart_data)
         )
         db.add(backtest)
@@ -231,6 +293,11 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         finally:
             PROCESS_POOL_ENABLED.reset(token)
         result['variation_id'] = variation_id
+        # Promote canonical stats (incl. edge) to top-level for legacy-path
+        # callers; FastAPI routes' _base_backtest_response does the same and
+        # strips the embedded totals copy there. Totals keep their stats too.
+        if 'stats' not in result and isinstance(result.get('totals'), dict) and isinstance(result['totals'].get('stats'), dict):
+            result['stats'] = result['totals']['stats']
 
         # Optionally log trades to journal
         if log_to_journal and result.get('chart_data'):
@@ -283,9 +350,13 @@ def handle_get_chart_data(symbol: str, backtest_cache: Dict) -> Dict:
     try:
         candles_df = backtest_cache['candles'][symbol]
         trades = backtest_cache['chart_data'][symbol]['trades']
-        or_minutes = backtest_cache.get('config', {}).get('params', {}).get('or_minutes', 45)
-
-        chart_data = build_chart_data_for_symbol(symbol, candles_df, trades, or_minutes)
+        _cfg_params = backtest_cache.get('config', {}).get('params', {}) or {}
+        or_minutes = _cfg_params.get('or_minutes', 45)
+        _tf = _cfg_params.get('timeframe')
+        if _tf is not None:
+            chart_data = build_chart_data_for_symbol(symbol, candles_df, trades, or_minutes, timeframe=_tf)
+        else:
+            chart_data = build_chart_data_for_symbol(symbol, candles_df, trades, or_minutes)
         return _sanitize_for_json(chart_data)
     except Exception as e:
         return {'error': str(e)}

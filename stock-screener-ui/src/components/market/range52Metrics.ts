@@ -2,7 +2,7 @@ import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } fr
 import { typeSize } from "@/ui/typography";
 import { descriptorForCurrency } from "@/config/marketUniverses";
 import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
-import { hasLogo, logoUrl } from "@/config/logos";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
 import { formatSignedPct, isFiniteNumber as finite, medianFinite } from "./vis/visScale";
@@ -58,6 +58,18 @@ export interface Range52Row extends MarketRow {
   lowTouches: number | null;
   highLastTouch: string | null;
   lowLastTouch: string | null;
+  /**
+   * Raw bulk distances exactly as shipped by B12, when the bulk merge ran:
+   * `distance_to_high_pct` is the positive-below distance to the high
+   * ((high − close) / high, the paper-endpoint convention for the same
+   * field name) and `distance_from_low_pct` the signed distance above the
+   * low. The merge also normalises them into `to52wHighPct` /
+   * `from52wLowPct` (signed) so every distance consumer reads one shape.
+   */
+  distanceToHighPct?: number | null;
+  distanceFromLowPct?: number | null;
+  /** Raw bulk `pos_pct` (0–100) when merged; bulk wins over `pos52w`. */
+  posPct?: number | null;
 }
 
 type RangedRow = MarketRow & { close: number; high52w: number; low52w: number };
@@ -81,7 +93,11 @@ const pickLevel = (bulk: Week52BulkRow | undefined, key: "high" | "low" | "close
 /**
  * Merge the bulk LevelBook rows into the screener rows by bare symbol. The bulk
  * values win when present; a symbol missing from the bulk endpoint keeps the
- * MarketRow high/low/close so the list never blanks out.
+ * MarketRow high/low/close so the list never blanks out. This merge is a
+ * presentation join over two backend payloads, not a recompute: when B12
+ * ships distances they are normalised into the signed `to52wHighPct` /
+ * `from52wLowPct` / `pos52w` fields (bulk wins over the snapshot's shipped
+ * fields), and the raw bulk distances ride along on the row.
  */
 export function mergeRange52Rows(
   rows: MarketRow[],
@@ -93,11 +109,22 @@ export function mergeRange52Rows(
   }
   return (rows ?? EMPTY_ROWS).map((row) => {
     const entry = bySymbol.get(normalizeSymbol(row.symbol));
+    const bulkToHigh = finite(entry?.distance_to_high_pct) ? entry.distance_to_high_pct : null;
+    const bulkFromLow = finite(entry?.distance_from_low_pct) ? entry.distance_from_low_pct : null;
+    const bulkPos = finite(entry?.pos_pct) ? entry.pos_pct : null;
     return {
       ...row,
       high52w: pickLevel(entry, "high", row.high52w),
       low52w: pickLevel(entry, "low", row.low52w),
       close: pickLevel(entry, "close", row.close),
+      // Signed to match MarketRow: at/below the high is ≤ 0, so the bulk's
+      // positive-below distance maps to its negation.
+      to52wHighPct: bulkToHigh !== null ? -bulkToHigh : row.to52wHighPct,
+      from52wLowPct: bulkFromLow !== null ? bulkFromLow : row.from52wLowPct,
+      pos52w: bulkPos !== null ? bulkPos : row.pos52w,
+      distanceToHighPct: bulkToHigh,
+      distanceFromLowPct: bulkFromLow,
+      posPct: bulkPos,
       highDaysAgo: toNonNegativeInt(entry?.days_ago),
       lowDaysAgo: toNonNegativeInt(entry?.low_days_ago),
       highTouches: toNonNegativeInt(entry?.high_touches),
@@ -122,16 +149,51 @@ export function hasRange(row: MarketRow): row is RangedRow {
 }
 
 /**
- * Signed: at the high is 0, below it is negative, above it is positive. The
- * distance is always recomputed from the merged range; the percent fields on
- * MarketRow can outlive a missing close, and an unknown level must stay unknown.
+ * Shipped signed distance to the high when the row carries one, else null:
+ * bulk `distance_to_high_pct` first (bulk wins; positive-below raw, so the
+ * signed form is its negation), then the snapshot's `to52wHighPct`. Both
+ * camel (`distanceToHighPct`, set by the merge) and raw snake spellings are
+ * read so an unmerged row carrying bulk fields still resolves.
+ */
+function shippedToHighPct(row: MarketRow): number | null {
+  const record = row as MarketRow & {
+    distanceToHighPct?: number | null;
+    distance_to_high_pct?: number | null;
+  };
+  const bulk = record.distanceToHighPct ?? record.distance_to_high_pct;
+  if (finite(bulk)) return -bulk;
+  return finite(row.to52wHighPct) ? row.to52wHighPct : null;
+}
+
+/** Shipped signed distance above the low (bulk `distance_from_low_pct` first). */
+function shippedToLowPct(row: MarketRow): number | null {
+  const record = row as MarketRow & {
+    distanceFromLowPct?: number | null;
+    distance_from_low_pct?: number | null;
+  };
+  const bulk = record.distanceFromLowPct ?? record.distance_from_low_pct;
+  if (finite(bulk)) return bulk;
+  return finite(row.from52wLowPct) ? row.from52wLowPct : null;
+}
+
+/**
+ * Signed: at the high is 0, below it is negative, above it is positive.
+ * Backend-shipped distances (bulk B12, then the snapshot's `to52wHighPct`)
+ * win whenever present — including when levels are missing, since the
+ * backend computed the distance before the levels were dropped. The
+ * ((close − high) / high) recompute is the documented fallback ONLY for
+ * legacy rows carrying no shipped field.
  */
 export function toHighPct(row: MarketRow): number | null {
+  const shipped = shippedToHighPct(row);
+  if (shipped !== null) return shipped;
   return hasRange(row) ? ((row.close - row.high52w) / row.high52w) * 100 : null;
 }
 
-/** Signed distance above the low: at the low is 0, above it is positive. */
+/** Signed distance above the low: at the low is 0, above it is positive. Shipped-first, legacy fallback as `toHighPct`. */
 export function toLowPct(row: MarketRow): number | null {
+  const shipped = shippedToLowPct(row);
+  if (shipped !== null) return shipped;
   return hasRange(row) ? ((row.close - row.low52w) / row.low52w) * 100 : null;
 }
 
@@ -146,13 +208,21 @@ export function distanceAbsPct(row: MarketRow, side: Range52Side = "high"): numb
   return value === null ? null : Math.abs(value);
 }
 
-/** Raw percentage along the track; the renderer clamps it to the rail. */
+/**
+ * Raw percentage along the track; the renderer clamps it to the rail. This
+ * one stays geometric on purpose: it is the unclamped rail overshoot (a
+ * close above the high reads >100), which the shipped clamped position
+ * (0–100) cannot represent. `positionPct` below is the shipped-first one.
+ */
 export function dotOffsetPct(row: MarketRow): number | null {
   if (!hasRange(row)) return null;
   return ((row.close - row.low52w) / (row.high52w - row.low52w)) * 100;
 }
 
 export function positionPct(row: MarketRow): number | null {
+  const record = row as MarketRow & { posPct?: number | null; pos_pct?: number | null };
+  const bulkPos = record.posPct ?? record.pos_pct;
+  if (finite(bulkPos)) return Math.min(100, Math.max(0, bulkPos));
   if (finite(row.pos52w)) return Math.min(100, Math.max(0, row.pos52w));
   if (!hasRange(row)) return null;
   return Math.min(100, Math.max(0, dotOffsetPct(row) ?? 0));
@@ -234,6 +304,7 @@ export function filterByPosBin<T extends MarketRow>(rows: readonly T[], binIndex
   return [...rows].filter((row) => posBinIndex(positionPct(row)) === binIndex);
 }
 
+/** Presentation binning over `positionPct` (shipped-first); the median is `medianFinite` over those shipped positions — B8 ships no range52 median. */
 export function posHistogram(rows: MarketRow[]): PosHistogram {
   const values = rows
     .map(positionPct)
@@ -970,11 +1041,17 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
     const distance = distancePct(row, side) ?? 0;
     const days = sideDaysAgo(row, side) ?? 0;
     const cap = finite(row.marketCapCr) && row.marketCapCr > 0 ? row.marketCapCr : null;
-    const isImagePoint = top40Symbols.has(row.symbol) && hasLogo(row.logoid);
+    const bareSymbol = displaySymbol(row.symbol);
+    const isImagePoint =
+      top40Symbols.has(row.symbol) &&
+      (hasLogo(row.logoid) || /^[A-Za-z0-9-]+$/.test(bareSymbol));
+    const logoPath = hasLogo(row.logoid)
+      ? logoUrl(row.logoid as string)
+      : symbolLogoUrl(bareSymbol);
     const logoHref = isImagePoint
       ? (typeof window !== "undefined"
-          ? new URL(logoUrl(row.logoid as string), window.location.origin).href
-          : logoUrl(row.logoid as string))
+          ? new URL(logoPath, window.location.origin).href
+          : logoPath)
       : "";
     return {
       name: row.symbol,
@@ -1633,7 +1710,9 @@ export function buildRange52QuadrantOption(
         if (!point) return "";
         const logoImg = hasLogo(point.logoid)
           ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:4px" />`
-          : "";
+          : /^[A-Za-z0-9-]+$/.test(displaySymbol(point.sym))
+            ? `<img src="${symbolLogoUrl(displaySymbol(point.sym))}" width="16" height="16" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:4px" />`
+            : "";
         return (
           `${logoImg}<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
           `<br/>H ${level(point.high)} · L ${level(point.low)} · C ${level(point.close)}` +

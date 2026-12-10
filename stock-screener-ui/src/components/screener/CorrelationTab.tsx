@@ -14,6 +14,9 @@ import { IconAlertCircle, IconChartLine } from "./icons";
 import {
   subscribe,
   symbols,
+  requestedSymbols,
+  droppedSymbols,
+  warning,
   timeframe,
   period,
   matrix,
@@ -35,7 +38,7 @@ import { CorrelationChart } from "./CorrelationChart";
 import { CompactPanel, CompactStat, CompactStatGrid } from "../common/compact";
 import { periodsFor, resolvePeriodOption, type PeriodOption, type Timeframe } from "./correlationPeriods";
 
-function formatDateRange(iso: string): string {
+function formatDateRange(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
   return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
@@ -47,14 +50,17 @@ function firstParam(value: string | string[] | undefined): string | null {
 }
 
 export function CorrelationTab() {
-  const store = useStoreSnapshot(subscribe, () => ({ symbols, timeframe, period, matrix, normalized, meta, isLoading, error }));
+  const store = useStoreSnapshot(subscribe, () => ({ symbols, requestedSymbols, droppedSymbols, warning, timeframe, period, matrix, normalized, meta, isLoading, error }));
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [searchData, setSearchData] = createSignal<SymbolResult[]>([]);
   const [searchText, setSearchText] = createSignal("");
   const [debouncedSearch] = useDebouncedValue(searchText, 250);
+  // Chips hold the requested list, not the response axis, so a symbol the
+  // backend dropped stays visible and retryable after a partial response.
   const [localSymbols, setLocalSymbols] = createSignal<string[]>(
-    firstParam(searchParams.symbols)?.split(",").filter(Boolean) || symbols,
+    firstParam(searchParams.symbols)?.split(",").filter(Boolean) ??
+      (requestedSymbols?.length ? requestedSymbols : symbols),
   );
 
   const applyPeriodOption = (option: PeriodOption) => {
@@ -181,6 +187,18 @@ export function CorrelationTab() {
         <Show when={store().error}>
           <Alert icon={<IconAlertCircle size={16} />} color="error">
             {store().error}
+          </Alert>
+        </Show>
+
+        <Show when={store().droppedSymbols?.length}>
+          <Alert color="warning" data-testid="correlation-dropped-symbols">
+            Dropped symbols: {store().droppedSymbols.join(", ")}
+          </Alert>
+        </Show>
+
+        <Show when={store().warning}>
+          <Alert color="warning" data-testid="correlation-warning">
+            {store().warning}
           </Alert>
         </Show>
 

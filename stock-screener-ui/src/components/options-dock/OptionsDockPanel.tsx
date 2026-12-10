@@ -91,6 +91,36 @@ export function bandHeight(tab: AnalyticsTab): string {
   return tab === "payoff" ? PAYOFF_BAND_HEIGHT : CHART_BAND_HEIGHT;
 }
 
+// Tabbable-only set for the maximized trap, mirroring Modal's selector/filter:
+// `tabindex="-1"`, disabled and hidden controls are reachable programmatically,
+// not by Tab, and must not become cycle edges.
+const DOCK_FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "area[href]",
+  "button:not([disabled])",
+  "input:not([disabled]):not([type='hidden'])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "iframe",
+  "object",
+  "embed",
+  "audio[controls]",
+  "video[controls]",
+  "summary",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+function dockFocusables(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(DOCK_FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.getAttribute("tabindex") === "-1" || el.hasAttribute("disabled")) return false;
+    if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
+    if (el.closest("[inert]")) return false;
+    const computed = window.getComputedStyle(el);
+    return computed.display !== "none" && computed.visibility !== "hidden";
+  });
+}
+
 // The analytics bundle is fetched on the first non-payoff tab, never on open.
 const AnalyticsPanel = lazy(() =>
   import("./analytics/AnalyticsPanel").then((module) => ({ default: module.AnalyticsPanel })),
@@ -315,6 +345,51 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
   let previousOverflow = "";
   let previousMainOverflow = "";
   let wasMaximized = false;
+  let trapKeyDown: ((event: KeyboardEvent) => void) | null = null;
+
+  const detachFocusTrap = () => {
+    if (trapKeyDown) document.removeEventListener("keydown", trapKeyDown, true);
+    trapKeyDown = null;
+  };
+
+  // Modal-pattern trap: capture-phase Tab cycling confined to the maximized
+  // dock. Mid-cycle Tab is left to the browser; only the edges (and focus
+  // sitting outside/on the dialog itself) are redirected.
+  const attachFocusTrap = () => {
+    detachFocusTrap();
+    trapKeyDown = (event) => {
+      if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+      const root = document.querySelector<HTMLElement>('[data-testid="options-dock"]');
+      if (!root?.isConnected) return;
+      // A nested dialog (positions Modal) owns the keyboard while it is open;
+      // pulling Tab back to the dock would escape its own trap. Scan the whole
+      // document, not just the dock root: overlays may portal outside it.
+      const nestedDialog = Array.from(
+        document.querySelectorAll('[role="dialog"][aria-modal="true"]'),
+      ).some((el) => el !== root);
+      if (positionsOpen() || nestedDialog) return;
+      const focusables = dockFocusables(root);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        root.focus({ preventScroll: true });
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (active === last && !event.shiftKey) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      } else if (active === first && event.shiftKey) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (active == null || !focusables.includes(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("keydown", trapKeyDown, true);
+  };
 
   /**
    * The page has two scrollers: `<body>` and the layout's `#app-main`. Locking
@@ -408,6 +483,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
       }
       const root = document.querySelector<HTMLElement>('[data-testid="options-dock"]');
       if (root) root.setAttribute("aria-modal", "true");
+      attachFocusTrap();
       setScrollLock(true);
       const restoreButton = document.querySelector<HTMLElement>('[data-testid="options-maximize"]');
       if (!viaOverlay && restoreButton) restoreButton.focus({ preventScroll: true });
@@ -415,6 +491,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
     } else if (!m && wasMaximized) {
       const root = document.querySelector<HTMLElement>('[data-testid="options-dock"]');
       if (root) root.removeAttribute("aria-modal");
+      detachFocusTrap();
       setScrollLock(false);
       restoreTarget?.focus?.({ preventScroll: true });
       restoreTarget = null;
@@ -423,6 +500,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
   });
 
   onCleanup(() => {
+    detachFocusTrap();
     if (wasMaximized) {
       const root = document.querySelector<HTMLElement>('[data-testid="options-dock"]');
       if (root) root.removeAttribute("aria-modal");
@@ -628,6 +706,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
             iv={chain()!.atmIv}
             dteYears={dteYears()}
             showHeader={false}
+            expectedMove={chain()!.expectedMove?.range ?? null}
           />
         </Show>
       </DockSection>
@@ -643,9 +722,9 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
     // scroll owner: a short sheet scrolls instead of clipping LEGS/PAYOFF.
     <Box
       data-testid="options-dock"
-      // A maximized dock is a real dialog, not a plain div with aria-modal set
-      // imperatively. The focus trap is deliberately deferred: the dock's own
-      // controls stay tabbable and Escape/Back are the documented exits.
+      // A maximized dock is a real dialog: aria-modal is set imperatively by
+      // the maximize effect, which also attaches the Tab trap (nested dialogs
+      // defer to their own trap) while Escape/Back remain the exits.
       role={maximized() ? "dialog" : undefined}
       aria-label={maximized() ? "Options dock" : undefined}
       tabIndex={maximized() ? -1 : undefined}
@@ -693,7 +772,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
               data-testid="options-expiry-select"
               value={optionsDockState.expiry ?? ""}
               onChange={(event) => setExpiry(event.currentTarget.value)}
-              className="h-8 min-w-0 cursor-pointer rounded-fin border border-fin-border-default bg-fin-surface px-2 font-mono tabular-nums text-ui-micro leading-[14px] text-fin-text"
+              className="h-[30px] min-w-0 cursor-pointer rounded-fin border border-fin-border-default bg-fin-surface px-2 font-mono tabular-nums text-ui-micro leading-[14px] text-fin-text"
             >
               <For each={optionsDockState.expiries}>
                 {(entry) => <option value={entry.date}>{expiryLabel(entry, now())}</option>}
@@ -753,7 +832,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                 aria-label="Open option paper positions"
                 data-testid="options-positions-chip"
                 onClick={() => setPositionsOpen(true)}
-                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-fin border border-fin-border-default bg-transparent px-2 font-mono text-ui-micro leading-[14px] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+                className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-fin border border-fin-border-default bg-transparent px-2 font-mono text-ui-micro leading-[14px] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
               >
                 POSITIONS {openPaperPositions().length} · {formatSignedPnl(paperPnl())}
               </Box>
@@ -765,7 +844,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                 aria-label="Refresh option chain"
                 data-testid="options-refresh"
                 onClick={() => void refresh()}
-                className="inline-flex h-8 w-8 items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary"
+                className="inline-flex h-[30px] w-[30px] items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary"
               >
                 <IconRefresh size={12} />
               </Box>
@@ -788,7 +867,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                 // un-maximizing here would shrink the chart. Back is the exit.
                 disabled={pillarsOpen() || contractChart() !== null}
                 onClick={() => setMaximized((v) => !v)}
-                className="inline-flex h-8 w-8 items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-[30px] w-[30px] items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {maximized() ? <IconArrowsMinimize size={12} /> : <IconArrowsMaximize size={12} />}
               </Box>
@@ -806,7 +885,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                   abortAnalytics();
                   props.onClose?.();
                 }}
-                className="inline-flex h-8 w-8 items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-negative"
+                className="inline-flex h-[30px] w-[30px] items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-negative"
               >
                 <IconX size={12} />
               </Box>
@@ -936,7 +1015,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                         aria-label="Reset to strike order"
                         data-testid="options-chain-reset-sort"
                         onClick={() => setChainSorting([...DEFAULT_CHAIN_SORTING])}
-                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-fin border border-fin-border-default bg-transparent px-2 font-mono text-ui-micro leading-[14px] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+                        className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-fin border border-fin-border-default bg-transparent px-2 font-mono text-ui-micro leading-[14px] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
                       >
                         <IconRotate size={12} />
                         <span className="hidden sm:inline">Strike</span>
@@ -965,6 +1044,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                 atmIv={chain()!.atmIv}
                 dteDays={selectedExpiry()?.dteDays ?? 0}
                 dteYears={dteYears()}
+                expectedMove={chain()!.expectedMove?.range ?? null}
               />
               <Show when={optionsDockState.error && optionsDockState.status !== "error"}>
                 <Box

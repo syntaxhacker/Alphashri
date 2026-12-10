@@ -113,6 +113,43 @@ PatternHit(
 - `quality` from pivot touch-count + trendline R² + volume confirmation.
 - `volume_confirmed` = end swing volume > `1.2 ×` mean of prior 20 bars.
 
+### Read-time derived fields (lane13 — computed, never stored)
+
+`chart_patterns/store.py:attach_derived_fields` derives the following from the
+hit's stored `pivots`/`trendlines` **on read** (the `breakout_score`
+precedent): attached in `query_results`/`get_symbol_detail`, refreshed by the
+API once candle enrichment attaches `last_close`, and attached identically to
+live hits (`_live_hit_to_dict`, `/detect`). They are **not** detector output,
+not written to `payload_json`, and need no migration.
+
+- `key_points: [{t, price, label, tone, kind}]` — exact port of the former FE
+  `patternKeyPoints` derivation: `head_shoulders`/`inverse_head_shoulders` →
+  `LS`/`H`/`RS` (tone `bear`/`bull`) + `N1`/`N2` neckline points (neutral);
+  `double_*`/`triple_*` tops/bottoms → `T1..`/`B1..` + `N1..` necklines;
+  `cup_handle` → `C`/`R1`/`R2`/`H`; flags/pennant/consolidation/rectangle →
+  generic `H1..`/`L1..` (last 2 per side); everything else generic (last 3
+  per side). `kind` is `high`/`low` from the source pivot; `tone` is
+  `bull`/`bear`/`neutral`. Label *meanings* stay frontend-only
+  (KeyPointLegend). `[]` when the hit has no usable pivots. The matrix slim
+  payload excludes `key_points` (payload size).
+- `trigger_upper` / `trigger_lower` — port of FE `triggerLevels()`: the first
+  point of each non-empty trendline is an edge level (upper = highest, lower =
+  lowest below the upper); with no trendline prices, fall back to pivot
+  extremes (highest non-`low` pivot / lowest non-`high` pivot below the
+  upper). `null` when neither exists.
+- `pct_to_trigger` — `((last_close - trigger_upper) / trigger_upper * 100)`,
+  where `last_close` is the **server enrichment close only**. `null` when no
+  enrichment close is available or `trigger_upper` is missing/zero — there is
+  deliberately **no `end_price` fallback** (a stale stored price must never
+  read as distance to a live trigger). Positive = price above the trigger.
+- `display_status` — base hits only (`pattern_id == "consolidation"` or
+  `base_days > 0`, the FE `isBaseHit` port): `"armed"` (below the trigger,
+  inside the box: `>= trigger_lower`, or no lower edge), `"breakout"` (`>=`
+  trigger and `<= +5%` above it), `"extended"` (`> +5%` above it), `"invalid"`
+  (below `trigger_lower`). `null` for non-base hits and whenever a positive
+  `last_close`/`trigger_upper` is unavailable. The frontend formats
+  label/tone only — it never re-derives the value.
+
 ---
 
 ## 3. Compute queue (bounded, per-job state)
@@ -229,9 +266,33 @@ in lifespan (prompt initial run during market hours, then interval
  "pattern_id":"falling_wedge","pattern_name":"Falling Wedge","family":"reversal",
  "direction":"bullish","status":"confirmed","quality":"strong","confidence":78.4,
  "start_date":"2026-04-26","end_date":"2026-09-26","start_price":129.8,"end_price":112.6,
- "breakout_level":112.6,"target":129.6,"stop":102.5,"rr":1.7,"bars_ago":1,
- "volume_confirmed":true,"trendlines":[[{"t":"...","price":...}]],"notes":"..."}
+ "bars_ago":1,"volume_confirmed":true,
+ "trendlines":[[{"t":"...","price":...}]],"notes":"...","pivots":[{"t":"...","price":...,"kind":"high"}],
+ "breakout_score":49.6,
+ "key_points":[{"t":"...","price":129.8,"label":"H1","tone":"bear","kind":"high"}],
+ "trigger_upper":129.8,"trigger_lower":112.6,"pct_to_trigger":-3.24,"display_status":null}
 ```
+
+Derived-field & risk-strip policy (lane13):
+
+- `key_points`, `trigger_upper`, `trigger_lower`, `pct_to_trigger`,
+  `display_status` are the read-time derived fields of §2 — present on stored
+  **and** live hits alike. The matrix slim payload **includes** the four
+  trigger scalars (`trigger_upper`/`trigger_lower`/`pct_to_trigger`/
+  `display_status`, which the frontend's distance sort and display-status
+  filtering read) but excludes `key_points` (payload size, by its key
+  whitelist). `pct_to_trigger`/`display_status` are `null` until/unless the
+  server `last_close` enrichment ran for that hit — in matrix payloads they
+  stay `null` (the matrix store path attaches no close) until close splicing
+  exists there.
+- Stored hits on the `/results` family (`/results`, `/results/stream`,
+  `/symbol` patterns, stored chart hits) **strip** `breakout_level`,
+  `target`, `stop` and `rr` (`_RISK_FIELDS` in `api/chart_patterns.py`): the
+  DB keeps those columns for the watch trigger, but risk sizing is the
+  trader's job. `breakout_level` stays stripped even though the derived
+  trigger geometry above is allowed — trigger levels are geometry (the same
+  levels `/watch` exposes), not risk sizing. `breakout_score` (a ranking
+  signal, not a level) is retained.
 
 ### Chart extras (optional, backend-owned)
 

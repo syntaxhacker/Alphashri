@@ -1,0 +1,62 @@
+loaded IS: 610285 bars  2025-01-01 18:00:00-05:00 .. 2026-10-14 20:00:00-04:00
+loaded OOS: 853329 bars  2022-01-02 18:00:00-05:00 .. 2024-06-30 20:00:00-04:00
+[R1_brk_tf1                          ] IS   n= 1378 3.00/d win= 35.9% avgR=-0.0031 PF=0.995 Rm=-0.20 t=-0.08 hold=2m
+[R1_brk_tf1                          ] OOS  n= 1926 3.00/d win= 39.2% avgR=+0.0706 PF=1.106 Rm=+4.53 t=+2.12 hold=2m
+[R1_mit_tf1                          ] IS   n= 1380 3.00/d win= 41.2% avgR=+0.1497 PF=1.234 Rm=+9.39 t=+3.76 hold=1m
+[R1_mit_tf1                          ] OOS  n= 1926 3.00/d win= 39.6% avgR=+0.0677 PF=1.100 Rm=+4.35 t=+2.03 hold=1m
+[R1_mit_tf1_cont                     ] IS   n= 1380 3.00/d win= 41.2% avgR=+0.1497 PF=1.234 Rm=+9.39 t=+3.76 hold=1m
+[R1_mit_tf1_cont                     ] OOS  n= 1926 3.00/d win= 39.6% avgR=+0.0677 PF=1.100 Rm=+4.35 t=+2.03 hold=1m
+[R1_brk_tf5                          ] IS   n= 1173 2.58/d win= 37.9% avgR=+0.0496 PF=1.077 Rm=+2.64 t=+1.20 hold=8m
+[R1_brk_tf5                          ] OOS  n= 1655 2.63/d win= 36.9% avgR=+0.0160 PF=1.024 Rm=+0.88 t=+0.46 hold=9m
+[R1_mit_tf5                          ] IS   n= 1374 2.99/d win= 39.6% avgR=+0.1224 PF=1.194 Rm=+7.64 t=+3.12 hold=3m
+[R1_mit_tf5                          ] OOS  n= 1923 3.00/d win= 38.7% avgR=+0.0822 PF=1.126 Rm=+5.27 t=+2.49 hold=4m
+[R1_mit_tf5_cont                     ] IS   n= 1374 2.99/d win= 39.6% avgR=+0.1224 PF=1.194 Rm=+7.64 t=+3.12 hold=3m
+[R1_mit_tf5_cont                     ] OOS  n= 1923 3.00/d win= 38.7% avgR=+0.0822 PF=1.126 Rm=+5.27 t=+2.49 hold=4m
+[R1_brk_tf15                         ] IS   n=  549 1.67/d win= 36.1% avgR=-0.0530 PF=0.916 Rm=-1.32 t=-0.95 hold=14m
+[R1_brk_tf15                         ] OOS  n=  803 1.69/d win= 35.1% avgR=-0.0668 PF=0.897 Rm=-1.79 t=-1.43 hold=15m
+[R1_mit_tf15                         ] IS   n= 1293 2.81/d win= 38.2% avgR=+0.0542 PF=1.087 Rm=+3.19 t=+1.41 hold=10m
+[R1_mit_tf15                         ] OOS  n= 1834 2.86/d win= 37.6% avgR=+0.0359 PF=1.056 Rm=+2.19 t=+1.10 hold=11m
+[R1_mit_tf15_cont                    ] IS   n= 1293 2.81/d win= 38.2% avgR=+0.0542 PF=1.087 Rm=+3.19 t=+1.41 hold=10m
+[R1_mit_tf15_cont                    ] OOS  n= 1834 2.86/d win= 37.6% avgR=+0.0359 PF=1.056 Rm=+2.19 t=+1.10 hold=11m
+[R1_brk_long                         ] IS   n=  796 1.91/d win= 37.4% avgR=+0.0008 PF=1.001 Rm=+0.03 t=+0.02 hold=8m
+[R1_brk_long                         ] OOS  n= 1152 1.99/d win= 38.5% avgR=+0.0521 PF=1.081 Rm=+2.00 t=+1.25 hold=11m
+[R1_brk_short                        ] IS   n=  752 1.88/d win= 36.7% avgR=+0.0267 PF=1.041 Rm=+0.91 t=+0.52 hold=9m
+[R1_brk_short                        ] OOS  n= 1106 1.94/d win= 35.8% avgR=-0.0155 PF=0.977 Rm=-0.57 t=-0.37 hold=10m
+[R1_mit_long                         ] IS   n= 1362 2.96/d win= 39.5% avgR=+0.1129 PF=1.180 Rm=+6.99 t=+2.89 hold=7m
+[R1_mit_long                         ] OOS  n= 1904 2.97/d win= 37.7% avgR=+0.0507 PF=1.077 Rm=+3.22 t=+1.54 hold=6m
+[R1_mit_short                        ] IS   n= 1364 2.96/d win= 37.7% avgR=+0.0756 PF=1.117 Rm=+4.69 t=+1.93 hold=5m
+[R1_mit_short                        ] OOS  n= 1909 2.97/d win= 36.8% avgR=+0.0228 PF=1.034 Rm=+1.45 t=+0.70 hold=6m
+[R1_none                             ] IS   n= 1374 2.99/d win= 39.6% avgR=+0.1224 PF=1.194 Rm=+7.64 t=+3.12 hold=3m
+[R1_none                             ] OOS  n= 1923 3.00/d win= 38.7% avgR=+0.0822 PF=1.126 Rm=+5.27 t=+2.49 hold=4m
+[R2_fail_wick                        ] IS   n=  709 1.79/d win= 38.6% avgR=+0.0710 PF=1.113 Rm=+2.29 t=+1.34 hold=9m
+[R2_fail_wick                        ] OOS  n=  998 1.84/d win= 35.3% avgR=-0.0348 PF=0.948 Rm=-1.16 t=-0.79 hold=12m
+[R2_fail_close                       ] IS   n= 1173 2.58/d win= 37.9% avgR=+0.0496 PF=1.077 Rm=+2.64 t=+1.20 hold=8m
+[R2_fail_close                       ] OOS  n= 1655 2.63/d win= 36.9% avgR=+0.0160 PF=1.024 Rm=+0.88 t=+0.46 hold=9m
+[R2_lvl_prox                         ] IS   n= 1173 2.58/d win= 37.9% avgR=+0.0496 PF=1.077 Rm=+2.64 t=+1.20 hold=8m
+[R2_lvl_prox                         ] OOS  n= 1655 2.63/d win= 36.9% avgR=+0.0160 PF=1.024 Rm=+0.88 t=+0.46 hold=9m
+[R2_lvl_ce                           ] IS   n= 1151 2.58/d win= 43.8% avgR=+0.2191 PF=1.358 Rm=+11.46 t=+5.01 hold=1m
+[R2_lvl_ce                           ] OOS  n= 1631 2.63/d win= 42.9% avgR=+0.1566 PF=1.246 Rm=+8.51 t=+4.29 hold=2m
+[R2_lvl_distal                       ] IS   n=    0 0.00/d win=  0.0% avgR=+0.0000 PF=0.000 Rm=+0.00 t=+0.00 hold=0m
+[R2_lvl_distal                       ] OOS  n=    0 0.00/d win=  0.0% avgR=+0.0000 PF=0.000 Rm=+0.00 t=+0.00 hold=0m
+[R2_stop_zone                        ] IS   n= 1173 2.58/d win= 37.9% avgR=+0.0496 PF=1.077 Rm=+2.64 t=+1.20 hold=8m
+[R2_stop_zone                        ] OOS  n= 1655 2.63/d win= 36.9% avgR=+0.0160 PF=1.024 Rm=+0.88 t=+0.46 hold=9m
+
+----- ranked (both_positive first, by worst-period avgR) -----
+PASS R2_lvl_ce                            IS avgR=+0.2191 PF=1.36 t=+5.01 n=1151 | OOS avgR=+0.1566 PF=1.25 t=+4.29 n=1631
+PASS R1_mit_tf5                           IS avgR=+0.1224 PF=1.19 t=+3.12 n=1374 | OOS avgR=+0.0822 PF=1.13 t=+2.49 n=1923
+PASS R1_mit_tf5_cont                      IS avgR=+0.1224 PF=1.19 t=+3.12 n=1374 | OOS avgR=+0.0822 PF=1.13 t=+2.49 n=1923
+PASS R1_none                              IS avgR=+0.1224 PF=1.19 t=+3.12 n=1374 | OOS avgR=+0.0822 PF=1.13 t=+2.49 n=1923
+PASS R1_mit_tf1                           IS avgR=+0.1497 PF=1.23 t=+3.76 n=1380 | OOS avgR=+0.0677 PF=1.10 t=+2.03 n=1926
+PASS R1_mit_tf1_cont                      IS avgR=+0.1497 PF=1.23 t=+3.76 n=1380 | OOS avgR=+0.0677 PF=1.10 t=+2.03 n=1926
+PASS R1_mit_long                          IS avgR=+0.1129 PF=1.18 t=+2.89 n=1362 | OOS avgR=+0.0507 PF=1.08 t=+1.54 n=1904
+PASS R1_mit_tf15                          IS avgR=+0.0542 PF=1.09 t=+1.41 n=1293 | OOS avgR=+0.0359 PF=1.06 t=+1.10 n=1834
+PASS R1_mit_tf15_cont                     IS avgR=+0.0542 PF=1.09 t=+1.41 n=1293 | OOS avgR=+0.0359 PF=1.06 t=+1.10 n=1834
+PASS R1_mit_short                         IS avgR=+0.0756 PF=1.12 t=+1.93 n=1364 | OOS avgR=+0.0228 PF=1.03 t=+0.70 n=1909
+PASS R1_brk_tf5                           IS avgR=+0.0496 PF=1.08 t=+1.20 n=1173 | OOS avgR=+0.0160 PF=1.02 t=+0.46 n=1655
+PASS R2_fail_close                        IS avgR=+0.0496 PF=1.08 t=+1.20 n=1173 | OOS avgR=+0.0160 PF=1.02 t=+0.46 n=1655
+PASS R2_lvl_prox                          IS avgR=+0.0496 PF=1.08 t=+1.20 n=1173 | OOS avgR=+0.0160 PF=1.02 t=+0.46 n=1655
+PASS R2_stop_zone                         IS avgR=+0.0496 PF=1.08 t=+1.20 n=1173 | OOS avgR=+0.0160 PF=1.02 t=+0.46 n=1655
+PASS R1_brk_long                          IS avgR=+0.0008 PF=1.00 t=+0.02 n= 796 | OOS avgR=+0.0521 PF=1.08 t=+1.25 n=1152
+
+15/20 variants positive in BOTH regimes
+wrote scratch (61s)

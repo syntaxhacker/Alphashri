@@ -86,11 +86,7 @@ vi.mock("@/components/patterns/PatternListView", () => ({
             >
               {hit.symbol} {hit.pattern_name}
             </button>
-            <span
-              data-testid={`patterns-list-tv-${hit.symbol}-wrap`}
-              onMouseEnter={() => props.onSymbolPreview?.(hit.symbol)}
-              onMouseLeave={() => props.onSymbolPreviewEnd?.(hit.symbol)}
-            >
+            <span data-testid={`patterns-list-tv-${hit.symbol}-wrap`}>
               {hit.symbol}
             </span>
             <button
@@ -362,7 +358,7 @@ describe("PatternsPage fullscreen state wiring", () => {
     }
   });
 
-  test("a pending hover preview cannot replace a chart pinned by the dock", async () => {
+  test("hovering another symbol does not replace a chart opened by click", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("matchMedia", desktopMatchMedia);
     try {
@@ -383,15 +379,15 @@ describe("PatternsPage fullscreen state wiring", () => {
 
       r(() => <PatternsPage {...makeProps({ results: [first, second], total: 2 })} />);
 
-      fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-IRCON-wrap/));
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
       await vi.advanceTimersByTimeAsync(300);
       expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
 
       const before = fetchSymbolChart.mock.calls.length;
       fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-RELIANCE-wrap/));
-      fireEvent.mouseDown(screen.getByTestId("patterns-chart-dock-shell"));
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(400);
 
+      expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
       expect(fetchSymbolChart.mock.calls.length).toBe(before);
     } finally {
       vi.useRealTimers();
@@ -453,7 +449,7 @@ describe("PatternsPage fullscreen state wiring", () => {
     }
   });
 
-  test("stepping pins the chart and drops a pending hover preview", async () => {
+  test("stepping moves to the next hit from a click-opened chart", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("matchMedia", desktopMatchMedia);
     try {
@@ -474,11 +470,10 @@ describe("PatternsPage fullscreen state wiring", () => {
 
       r(() => <PatternsPage {...makeProps({ results: [first, second], total: 2 })} />);
 
-      fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-IRCON-wrap/));
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
       await vi.advanceTimersByTimeAsync(300);
       expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
 
-      fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-RELIANCE-wrap/));
       fireEvent.click(screen.getByTestId("patterns-chart-next"));
       const stepCalls = fetchSymbolChart.mock.calls.filter(([symbol, , opts]) => {
         const options = opts as { detectPatterns?: boolean } | undefined;
@@ -487,13 +482,178 @@ describe("PatternsPage fullscreen state wiring", () => {
       expect(stepCalls.length).toBeGreaterThan(0);
       await vi.advanceTimersByTimeAsync(300);
 
-      const previewCalls = fetchSymbolChart.mock.calls.filter(([symbol, , opts]) => {
+      const liveDetectCalls = fetchSymbolChart.mock.calls.filter(([symbol, , opts]) => {
         const options = opts as { detectPatterns?: boolean } | undefined;
         return symbol === "RELIANCE" && options?.detectPatterns === true;
       });
-      expect(previewCalls).toHaveLength(0);
+      expect(liveDetectCalls).toHaveLength(0);
     } finally {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("maximizing and escaping while the chart fetch is pending keeps the selection for the dock", async () => {
+    vi.stubGlobal("matchMedia", desktopMatchMedia);
+    let resolveCandles!: (value: unknown) => void;
+    fetchSymbolChart.mockImplementation((_symbol: string, _tf: string, opts?: unknown) => {
+      if ((opts as { detectPatterns?: boolean } | undefined)?.detectPatterns) {
+        return Promise.resolve({
+          symbol: "IRCON",
+          timeframe: "1D",
+          candles: [CANDLE],
+          overlays: [],
+          hits: [makeHit()],
+        });
+      }
+      return new Promise((resolve) => {
+        resolveCandles = resolve;
+      });
+    });
+    try {
+      r(() => <PatternsPage {...makeProps()} />);
+
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
+      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
+      expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
+
+      // Maximize mid-flight: the modal takes over the same pending selection
+      // instead of cancelling it or dropping back to the page skeleton.
+      fireEvent.click(screen.getByTestId("patterns-chart-expand"));
+      expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+      expect(screen.queryByTestId("patterns-chart-dock")).not.toBeInTheDocument();
+      expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
+
+      // Escape before the fetch lands un-maximizes back to the still-pending
+      // dock; the in-flight request survives both transitions.
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      await waitFor(() =>
+        expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument(),
+      );
+      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+
+      resolveCandles({
+        symbol: "IRCON",
+        timeframe: "1D",
+        candles: [CANDLE],
+        overlays: [],
+        hits: [],
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-tv-chart")).toHaveAttribute("data-candle-count", "1"),
+      );
+      expect(screen.queryByTestId("dock-chart-skeleton")).not.toBeInTheDocument();
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a chart fetch failure after selection surfaces the dock error state and Retry recovers", async () => {
+    vi.stubGlobal("matchMedia", desktopMatchMedia);
+    fetchSymbolChart.mockRejectedValueOnce(new Error("candles down"));
+    try {
+      r(() => <PatternsPage {...makeProps()} />);
+
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
+      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+
+      // The failure is confined to the dock's empty state: no skeleton either
+      // at chart level or page level, and the results list stays mounted.
+      await waitFor(() =>
+        expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("request_failed"),
+      );
+      expect(screen.getByTestId("chart-empty-note")).toHaveTextContent(
+        "Could not load candles for IRCON 1D.",
+      );
+      expect(screen.queryByTestId("dock-chart-skeleton")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("patterns-skeleton")).not.toBeInTheDocument();
+      expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("chart-empty-retry"));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-tv-chart")).toHaveAttribute("data-candle-count", "1"),
+      );
+      expect(screen.queryByTestId("chart-empty-reason")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("dock-chart-skeleton")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("stepping past the last hit wraps to the first, and past the first wraps to the last", async () => {
+    vi.stubGlobal("matchMedia", desktopMatchMedia);
+    try {
+      const first = makeHit({ id: 11, symbol: "IRCON", pattern_id: "falling_wedge" });
+      const second = makeHit({
+        id: 22,
+        symbol: "RELIANCE",
+        pattern_id: "rising_wedge",
+        pattern_name: "Rising Wedge",
+        start_date: "2026-07-01",
+      });
+      fetchSymbolChart.mockImplementation(async (symbol: string) => ({
+        symbol,
+        timeframe: "1D",
+        candles: [CANDLE],
+        overlays: [],
+        hits: symbol === "IRCON" ? [first] : [second],
+      }));
+
+      r(() => <PatternsPage {...makeProps({ results: [first, second], total: 2 })} />);
+
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("1 / 2"),
+      );
+
+      fireEvent.click(screen.getByTestId("patterns-chart-next"));
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("2 / 2"),
+      );
+
+      // Past the end: wraps (stepIndex contract) instead of sticking or closing.
+      fireEvent.click(screen.getByTestId("patterns-chart-next"));
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("1 / 2"),
+      );
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("Falling Wedge");
+
+      fireEvent.click(screen.getByTestId("patterns-chart-prev"));
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("2 / 2"),
+      );
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("Rising Wedge");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a completed scan re-resolution keeps the open selection and updates its hit fields", async () => {
+    vi.stubGlobal("matchMedia", desktopMatchMedia);
+    try {
+      fetchPatternHit.mockResolvedValue(makeHit({ confidence: 55.5 }) as never);
+      r(() => <SummaryHost />);
+
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
+      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-confidence-value")).toHaveTextContent("78.4%"),
+      );
+
+      // The scan completes (`last_scan_at` moves): the stored hit is
+      // re-fetched and the chart stays open on the same selection.
+      bumpSummary?.();
+      await waitFor(() => expect(fetchPatternHit).toHaveBeenCalledWith(1));
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-confidence-value")).toHaveTextContent("55.5%"),
+      );
+      expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON");
+    } finally {
       vi.unstubAllGlobals();
     }
   });

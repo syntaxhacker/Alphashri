@@ -372,42 +372,34 @@ function FullscreenPanel(props: {
     return `${isPrev ? "PREV CLOSE" : "CLOSE"} · ${barDateLabel(barDate, props.timeZone)}`;
   };
   const activeKey = () => fullscreenHitKey(props.hit);
-  // A closed session has a last traded price, not a live one; label it Close.
-  const quoteLabel = () => ((props.marketOpen ?? isMarketOpenNow()) ? "LTP" : "Close");
+  // Only an open session has a quote distinct from the dated close. A closed
+  // session's last quote IS that close, so rendering it again duplicated the
+  // price row — the LTP line is suppressed unless the session is open.
+  const showLiveQuote = () =>
+    props.livePrice != null && (props.marketOpen ?? isMarketOpenNow());
 
   return (
     <Box
       data-testid="patterns-fullscreen-panel"
       className="flex h-full min-w-0 flex-col overflow-y-auto"
     >
-      <Box className="flex flex-col gap-3 px-3 py-3">
-        <Box className="flex flex-col gap-1">
-          <Box data-testid="patterns-panel-identity" className="flex items-baseline gap-2">
+      <Box className="flex flex-col gap-3 px-4 py-4">
+        <Box className="flex flex-col gap-2">
+          <Box data-testid="patterns-panel-identity" className="flex min-w-0 items-center gap-2">
             <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
             <SymbolTvLink
               symbol={props.hit.symbol}
               testId="patterns-chart-symbol-link"
               className="min-w-0 flex-1"
             >
-              <Text fw={700} className="truncate text-ui-body leading-none">
+              <Text fw={600} className="truncate text-ui-label leading-none">
                 {props.hit.symbol}
               </Text>
             </SymbolTvLink>
-            {/* The date anchor + relative age must stay whole; it used to sit
-                in the same row as two shrink-0 badges and got pushed under
-                them, collapsing the symbol to zero width. */}
-            <Text
-              size="xs"
-              c="dimmed"
-              className="shrink-0 whitespace-nowrap text-ui-micro"
-              data-testid="patterns-panel-age"
-            >
-              {props.hit.timeframe} · {patternAgeLabel(props.hit)}
-            </Text>
           </Box>
           <Box
             data-testid="patterns-panel-meta"
-            className="flex min-w-0 items-center justify-between gap-1"
+            className="flex min-w-0 items-center justify-between gap-2"
           >
             <Text
               size="xs"
@@ -417,18 +409,29 @@ function FullscreenPanel(props: {
             >
               {props.hit.pattern_name}
             </Text>
-            <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-1">
+            <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-2">
               <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
               <QualityBadge quality={props.hit.quality} />
             </Box>
           </Box>
+          {/* The date anchor + relative age get their own stacked line: in
+              the symbol row a shrink-0 age squeezed long symbols (RELIANCE)
+              to a truncated stub at rail width. */}
+          <Text
+            size="xs"
+            c="dimmed"
+            className="min-w-0 truncate font-mono tabular-nums text-ui-micro"
+            data-testid="patterns-panel-age"
+          >
+            {props.hit.timeframe} · {patternAgeLabel(props.hit)}
+          </Text>
         </Box>
 
         <Box
-          className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2"
+          className="flex flex-col gap-3"
           data-testid="patterns-panel-quote-row"
         >
-          <Box className="flex min-w-0 flex-1 basis-44 flex-col gap-1">
+          <Box className="flex min-w-0 flex-col gap-2">
             <Text
               size="xs"
               c="dimmed"
@@ -446,7 +449,7 @@ function FullscreenPanel(props: {
                 </span>
               </Show>
             </Text>
-            <Box className="flex min-w-0 items-baseline gap-2">
+            <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-close-price-row">
               <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
                 {formatChartPrice(series().close, props.market)}
               </Text>
@@ -459,10 +462,10 @@ function FullscreenPanel(props: {
                 {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
               </Text>
             </Box>
-            <Show when={props.livePrice != null}>
+            <Show when={showLiveQuote()}>
               <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-ltp-line">
                 <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
-                  {quoteLabel()}
+                  LTP
                 </Text>
                 <Text fw={600} className="font-mono tabular-nums text-ui-label leading-none">
                   {formatChartPrice(props.livePrice!, props.market)}
@@ -481,43 +484,55 @@ function FullscreenPanel(props: {
           </Box>
           <Show when={props.hit.confidence != null}>
             <Box
-              className="flex min-w-0 shrink-0 flex-col items-end gap-1"
+              className="flex w-full min-w-0 flex-col gap-2"
               data-testid="patterns-confidence"
             >
-              <Text size="xs" c="dimmed" className="whitespace-nowrap text-ui-micro uppercase tracking-[0.4px]">
-                Confidence{" "}
-                <span className="font-mono tabular-nums text-fin-text">
+              <Box className="flex items-baseline justify-between gap-2">
+                <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
+                  Confidence
+                </Text>
+                <Text
+                  size="xs"
+                  fw={600}
+                  className="shrink-0 font-mono tabular-nums text-ui-micro"
+                  data-testid="patterns-confidence-value"
+                >
                   {formatScore(props.hit.confidence)}%
-                </span>
-              </Text>
+                </Text>
+              </Box>
               <Box
-                className="h-[3px] w-full rounded-full overflow-hidden"
-                style={{
-                  width: `${Math.max(0, Math.min(100, props.hit.confidence ?? 0))}%`,
-                  "background-color": PRIMARY,
-                }}
-              />
+                className="h-1 w-full overflow-hidden rounded-full bg-fin-surface-alt"
+                data-testid="patterns-confidence-bar"
+              >
+                <Box
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, props.hit.confidence ?? 0))}%`,
+                    "background-color": PRIMARY,
+                  }}
+                />
+              </Box>
             </Box>
           </Show>
         </Box>
+        <Show when={props.impliedMoveReadout}>
+          <Box data-testid="patterns-implied-move" className="min-w-0">
+            <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
+              {props.impliedMoveReadout}
+            </Text>
+          </Box>
+        </Show>
+        <Show when={props.oiLevelsReadout}>
+          <Box data-testid="patterns-oi-levels" className="min-w-0">
+            <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
+              {props.oiLevelsReadout}
+            </Text>
+          </Box>
+        </Show>
       </Box>
-      <Show when={props.impliedMoveReadout}>
-        <Box data-testid="patterns-implied-move" className="min-w-0 px-3 py-1">
-          <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
-            {props.impliedMoveReadout}
-          </Text>
-        </Box>
-      </Show>
-      <Show when={props.oiLevelsReadout}>
-        <Box data-testid="patterns-oi-levels" className="min-w-0 px-3 py-1">
-          <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
-            {props.oiLevelsReadout}
-          </Text>
-        </Box>
-      </Show>
 
       <Show when={!props.docked && props.hits && props.onSelectHit}>
-        <Box className="border-t border-fin-border px-3 py-2">
+        <Box className="border-t border-fin-border px-4 py-3">
           <FullscreenPatternList
             hits={props.hits!}
             activeKey={activeKey()}
@@ -527,13 +542,13 @@ function FullscreenPanel(props: {
       </Show>
 
       <Show when={props.hit.notes}>
-        <Box className="flex flex-col gap-1 border-t border-fin-border px-3 py-2">
+        <Box className="flex flex-col gap-2 border-t border-fin-border px-4 py-3">
           <SectionLabel>Notes</SectionLabel>
           <Text
             size="xs"
             c="dimmed"
-            className="text-ui-micro"
-            style={{ "overflow-wrap": "anywhere" }}
+            className="text-ui-micro leading-relaxed [text-wrap:pretty] [overflow-wrap:anywhere]"
+            data-testid="patterns-notes-text"
           >
             {props.hit.notes}
           </Text>
@@ -688,6 +703,28 @@ function FullscreenTV(props: {
     }
     if (built.markers.some((marker) => marker.group === "crosses")) present.add("crosses");
     if (built.zones.length > 0) present.add("srZones");
+    // PDH/PDL drawable presence mirrors patternTVData's selection on the
+    // SOURCE LevelBook levels only: horizontal + session + role (top-level,
+    // evidence fallback) + usable numeric price. Built-level titles are NOT
+    // consulted — they are label-derived (a week52 level labelled "PDH" or a
+    // session PDL labelled "PDH" would false-positive the wrong chip), and
+    // built levels carry no source to narrow them by. Accepted tradeoff:
+    // untyped numeric-string prices (outside the `price?: number | null`
+    // contract, coerced by patternTVData's addLevel) miss here.
+    for (const level of props.levelBook?.levels ?? []) {
+      if (level.geometry !== "horizontal" || level.source !== "session") continue;
+      const role =
+        (typeof level.role === "string" && level.role) ||
+        (typeof level.evidence?.role === "string" ? level.evidence.role : "");
+      if (
+        (role === "PDH" || role === "PDL") &&
+        typeof level.price === "number" &&
+        Number.isFinite(level.price) &&
+        level.price > 0
+      ) {
+        present.add(role === "PDH" ? "pdh" : "pdl");
+      }
+    }
     return present;
   });
   // Before the chart has candles there is no drawable data yet: fall back to
@@ -707,8 +744,36 @@ function FullscreenTV(props: {
     const next = new Set(hidden());
     const prefs = chartIndicatorPrefs();
     const ctx = drawableCtx();
+    // PDH/PDL canvas visibility is role-based, not title-based: patternTVData
+    // titles session lines `label ?? role`, so a custom label ("Prev High")
+    // never matches the static "PDH" name and a PDL mislabelled "PDH" is
+    // hidden by the pdh spec. Derive each spec's hidden names from the SOURCE
+    // levels patternTVData draws (horizontal + session + role PDH/PDL +
+    // usable price, top-level role with evidence fallback), using that
+    // level's TV title. Canonical levels (no label) derive "PDH"/"PDL", so
+    // the static names are preserved through the derivation. Collision limit:
+    // the TV chart hides by title only, so two drawn lines sharing one title
+    // (a canonical PDH plus a PDL labelled "PDH") cannot be hidden
+    // individually — hiding either role hides both.
+    const sessionTitles: Record<"pdh" | "pdl", string[]> = { pdh: [], pdl: [] };
+    for (const level of props.levelBook?.levels ?? []) {
+      if (level.geometry !== "horizontal" || level.source !== "session") continue;
+      const role =
+        (typeof level.role === "string" ? level.role : "") ||
+        (typeof level.evidence?.role === "string" ? level.evidence.role : "");
+      if (role !== "PDH" && role !== "PDL") continue;
+      const price = Number(level.price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const label =
+        typeof level.label === "string" && level.label ? level.label : null;
+      sessionTitles[role === "PDH" ? "pdh" : "pdl"].push(label ?? role);
+    }
     for (const spec of CHART_INDICATOR_SPECS) {
       if (prefs[spec.id] && chartIndicatorAvailability(spec.id, ctx).enabled) continue;
+      if (spec.id === "pdh" || spec.id === "pdl") {
+        for (const name of sessionTitles[spec.id]) next.add(name);
+        continue;
+      }
       for (const name of spec.visibilityNames) next.add(name);
     }
     return next;
@@ -1137,7 +1202,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
             data-testid="dock-panel-identity"
             role="status"
             aria-live="polite"
-            className={`flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-3 py-3 ${
+            className={`flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-4 py-4 ${
               docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
           >
@@ -1150,7 +1215,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                     logo={symbolLogoUrl(symbol())}
                     size={16}
                   />
-                  <Text fw={700} className="min-w-0 truncate text-ui-body leading-none">
+                  <Text fw={600} className="min-w-0 truncate text-ui-label leading-none">
                     {symbol()}
                   </Text>
                 </Box>

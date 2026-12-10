@@ -1,0 +1,52 @@
+
+=== mit1_prox ===
+ IS   n= 1378 3.00/d win= 35.9% avgR=-0.0031 gross=+0.0744 PF=0.995 t=-0.08 | risk_med=16.0pt | exit tgt=35.7% stop=64.1% oth=0.2%
+ OOS  n= 1926 3.00/d win= 39.2% avgR=+0.0706 gross=+0.1776 PF=1.106 t=+2.12 | risk_med=11.2pt | exit tgt=39.3% stop=60.7% oth=0.0%
+
+=== mit1_prox_limitfill ===
+ IS   n= 1378 3.00/d win= 35.9% avgR=-0.0030 gross=+0.0744 PF=0.996 t=-0.08 | risk_med=16.0pt | exit tgt=35.7% stop=64.1% oth=0.2%
+ OOS  n= 1926 3.00/d win= 39.2% avgR=+0.0707 gross=+0.1776 PF=1.106 t=+2.13 | risk_med=11.2pt | exit tgt=39.3% stop=60.7% oth=0.0%
+
+=== mit1_prox_placebo ===
+ IS   n= 1378 3.00/d win= 35.9% avgR=-0.0031 gross=+0.0744 PF=0.995 t=-0.08 | risk_med=16.0pt | exit tgt=35.7% stop=64.1% oth=0.2%
+      placebo avgR=-0.1445 [-0.2022,-0.0975]
+ OOS  n= 1926 3.00/d win= 39.2% avgR=+0.0706 gross=+0.1776 PF=1.106 t=+2.12 | risk_med=11.2pt | exit tgt=39.3% stop=60.7% oth=0.0%
+      placebo avgR=-0.1408 [-0.1801,-0.1045]
+
+=== brk1_prox ===
+ IS   n= 1378 3.00/d win= 35.9% avgR=-0.0031 gross=+0.0744 PF=0.995 t=-0.08 | risk_med=16.0pt | exit tgt=35.7% stop=64.1% oth=0.2%
+ OOS  n= 1926 3.00/d win= 39.2% avgR=+0.0706 gross=+0.1776 PF=1.106 t=+2.12 | risk_med=11.2pt | exit tgt=39.3% stop=60.7% oth=0.0%
+
+=== mit5_prox ===
+ IS   n= 1173 2.58/d win= 37.9% avgR=+0.0496 gross=+0.0957 PF=1.077 t=+1.20 | risk_med=25.9pt | exit tgt=34.0% stop=61.1% oth=4.9%
+ OOS  n= 1655 2.63/d win= 36.9% avgR=+0.0160 gross=+0.0774 PF=1.024 t=+0.46 | risk_med=18.5pt | exit tgt=34.1% stop=62.0% oth=3.9%
+
+=== mit5_prox_limitfill ===
+ IS   n= 1173 2.58/d win= 37.9% avgR=+0.0496 gross=+0.0957 PF=1.077 t=+1.20 | risk_med=25.9pt | exit tgt=34.0% stop=61.1% oth=4.9%
+ OOS  n= 1655 2.63/d win= 36.9% avgR=+0.0160 gross=+0.0774 PF=1.024 t=+0.46 | risk_med=18.5pt | exit tgt=34.1% stop=62.0% oth=3.9%
+
+=== mit5_prox_placebo ===
+ IS   n= 1173 2.58/d win= 37.9% avgR=+0.0496 gross=+0.0957 PF=1.077 t=+1.20 | risk_med=25.9pt | exit tgt=34.0% stop=61.1% oth=4.9%
+      placebo avgR=-0.0573 [-0.1051,-0.0022]
+ OOS  n= 1655 2.63/d win= 36.9% avgR=+0.0160 gross=+0.0774 PF=1.024 t=+0.46 | risk_med=18.5pt | exit tgt=34.1% stop=62.0% oth=3.9%
+      placebo avgR=-0.0619 [-0.1203,-0.0091]
+
+=== brk5_ce ===
+ IS   n= 1151 2.58/d win= 43.8% avgR=+0.2191 gross=+0.3135 PF=1.358 t=+5.01 | risk_med=12.1pt | exit tgt=43.6% stop=56.0% oth=0.3%
+ OOS  n= 1631 2.63/d win= 42.9% avgR=+0.1566 gross=+0.2801 PF=1.246 t=+4.29 | risk_med=8.9pt | exit tgt=42.2% stop=56.8% oth=0.9%
+
+=== mit5_ce ===
+ IS   n= 1151 2.58/d win= 43.8% avgR=+0.2191 gross=+0.3135 PF=1.358 t=+5.01 | risk_med=12.1pt | exit tgt=43.6% stop=56.0% oth=0.3%
+ OOS  n= 1631 2.63/d win= 42.9% avgR=+0.1566 gross=+0.2801 PF=1.246 t=+4.29 | risk_med=8.9pt | exit tgt=42.2% stop=56.8% oth=0.9%
+
+=== mit5_ce_limitfill ===
+ IS   n= 1152 2.58/d win= 43.7% avgR=+0.2154 gross=+0.3097 PF=1.351 t=+4.93 | risk_med=12.1pt | exit tgt=43.5% stop=56.2% oth=0.3%
+ OOS  n= 1631 2.63/d win= 42.9% avgR=+0.1566 gross=+0.2801 PF=1.246 t=+4.29 | risk_med=8.9pt | exit tgt=42.2% stop=56.8% oth=0.9%
+
+=== FVG baseline (15m with-trend, mid entry, 2R) ===
+ IS   n= 1167 2.59/d win=37.8% avgR=-0.0164 PF=0.972 Rm=-0.87 t=-0.43
+ OOS  n= 1686 2.68/d win=37.5% avgR=-0.0570 PF=0.911 Rm=-3.20 t=-1.76
+
+=== FVG baseline (5m) ===
+ IS   n= 1382 3.00/d win=40.7% avgR=-0.1136 PF=0.773 Rm=-7.14 t=-4.01
+ OOS  n= 1929 3.00/d win=34.9% avgR=-0.2521 PF=0.529 Rm=-16.21 t=-11.46

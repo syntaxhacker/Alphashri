@@ -41,6 +41,32 @@ export const ATM_WINDOW_OPTIONS = [
   { value: "10", label: "ATM ±10" },
 ] as Array<{ value: AtmWindow; label: string }>;
 
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+// Backend oi_change is preferred when the leg carries it (null = unknown);
+// oi-prevOi arithmetic is the legacy-payload fallback only.
+function resolveOiChange(contract: OptionContract | null | undefined): {
+  change: number | null;
+  changePct: number | null;
+} {
+  const md = contract?.market_data;
+  const rawChange = contract?.oi_change !== undefined ? contract.oi_change : md?.oi_change;
+  const rawPct = contract?.oi_change_pct !== undefined ? contract.oi_change_pct : md?.oi_change_pct;
+  if (rawChange !== undefined || rawPct !== undefined) {
+    return { change: finiteOrNull(rawChange), changePct: finiteOrNull(rawPct) };
+  }
+  const oi = md?.oi ?? 0;
+  const prevOi = md?.prev_oi ?? 0;
+  const change = oi - prevOi;
+  return { change, changePct: prevOi > 0 ? (change / prevOi) * 100 : null };
+}
+
+const formatGreek = (value: unknown, digits: number): string => {
+  const n = finiteOrNull(value);
+  return n != null ? n.toFixed(digits) : "—";
+};
+
 /** Index of the strike closest to spot (the ATM row). -1 when unknown. */
 export function findAtmIndex(strikes: number[], spotPrice: number | null): number {
   if (spotPrice === null || spotPrice === undefined || strikes.length === 0) return -1;
@@ -142,15 +168,21 @@ function OptionColumn(props: {
       : 0;
 
     const oi = md?.oi ?? 0;
-    const prevOi = md?.prev_oi ?? 0;
-    const oiChange = oi - prevOi;
-    const oiChangePct = prevOi > 0 ? (oiChange / prevOi) * 100 : 0;
+    const { change: oiChange, changePct: oiChangePct } = resolveOiChange(c);
     // Direction glyph for at-a-glance scanning (value uses abs to avoid "--" double signs).
-    const oiChangeText = `${oiChange > 0 ? "▲ " : oiChange < 0 ? "▼ " : ""}${formatNumber(Math.abs(oiChange))}`;
+    const oiChangeText =
+      oiChange == null
+        ? "—"
+        : `${oiChange > 0 ? "▲ " : oiChange < 0 ? "▼ " : ""}${formatNumber(Math.abs(oiChange))}`;
+    const oiChangeTitle =
+      oiChange == null
+        ? "OI change —"
+        : `OI change ${formatNumberIN(oiChange)} (${oiChangePct != null ? `${oiChangePct.toFixed(2)}%` : "—"})`;
     const volume = md?.volume ?? 0;
     const ltp = md?.ltp ?? 0;
-    const iv = gr?.iv ?? 0;
-    const delta = gr?.delta ?? 0;
+    // Missing greeks stay missing ("—"), never a ?? 0 zero-fill that reads as a real print.
+    const iv = finiteOrNull(gr?.iv);
+    const delta = finiteOrNull(gr?.delta);
 
     const sentiment = c.sentiment || { type: "Neutral", color: "gray", label: "Neutral" };
     const cellMeta = (
@@ -160,13 +192,13 @@ function OptionColumn(props: {
             {
               value: oiChangeText,
               kind: "change",
-              c: getPnLTextColor(oiChange),
+              c: oiChange == null ? "dimmed" : getPnLTextColor(oiChange),
               badge: sentiment.label !== "Neutral" ? sentiment : undefined,
-              positive: oiChange >= 0,
-              title: `OI change ${formatNumberIN(oiChange)} (${oiChangePct.toFixed(2)}%)`,
+              positive: oiChange != null && oiChange >= 0,
+              title: oiChangeTitle,
             },
             { value: formatNumber(volume), kind: "volume", isVol: true, title: `Volume ${formatNumberIN(volume)}` },
-            { value: iv.toFixed(1), kind: "iv", c: "dimmed", title: `IV ${iv.toFixed(2)}%` },
+            { value: iv != null ? iv.toFixed(1) : "—", kind: "iv", c: "dimmed", title: iv != null ? `IV ${iv.toFixed(2)}%` : "IV —" },
             {
               value: ltp.toFixed(2),
               kind: "ltp",
@@ -185,15 +217,15 @@ function OptionColumn(props: {
               isLTP: true,
               title: `LTP ₹${ltp.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
             },
-            { value: iv.toFixed(1), kind: "iv", c: "dimmed", title: `IV ${iv.toFixed(2)}%` },
+            { value: iv != null ? iv.toFixed(1) : "—", kind: "iv", c: "dimmed", title: iv != null ? `IV ${iv.toFixed(2)}%` : "IV —" },
             { value: formatNumber(volume), kind: "volume", isVol: true, title: `Volume ${formatNumberIN(volume)}` },
             {
               value: oiChangeText,
               kind: "change",
-              c: getPnLTextColor(oiChange),
+              c: oiChange == null ? "dimmed" : getPnLTextColor(oiChange),
               badge: sentiment.label !== "Neutral" ? sentiment : undefined,
-              positive: oiChange >= 0,
-              title: `OI change ${formatNumberIN(oiChange)} (${oiChangePct.toFixed(2)}%)`,
+              positive: oiChange != null && oiChange >= 0,
+              title: oiChangeTitle,
             },
             { value: formatNumber(oi), kind: "oi", isOI: true, title: `OI ${formatNumberIN(oi)}` },
           ]
@@ -240,18 +272,18 @@ function OptionColumn(props: {
           </Badge>
         </Group>
         <Text size="sm">
-          OI: {d.oi.toLocaleString()} ({d.oiChange >= 0 ? "+" : ""}
-          {d.oiChange.toLocaleString()})
+          OI: {d.oi.toLocaleString()} (
+          {d.oiChange == null ? "—" : `${d.oiChange >= 0 ? "+" : ""}${d.oiChange.toLocaleString()}`})
         </Text>
-        <Text size="sm" c={getPnLTextColor(d.oiChange)}>
-          OI Change %: {d.oiChangePct.toFixed(2)}%
+        <Text size="sm" c={d.oiChange == null ? "dimmed" : getPnLTextColor(d.oiChange)}>
+          OI Change %: {d.oiChangePct != null ? `${d.oiChangePct.toFixed(2)}%` : "—"}
         </Text>
         <Box style={{ "margin-top": "8px", "padding-top": "8px" }}>
-          <Text size="sm">Delta: {d.delta.toFixed(3)}</Text>
-          <Text size="sm">Theta: {(d.gr?.theta ?? 0).toFixed(2)}</Text>
-          <Text size="sm">Gamma: {(d.gr?.gamma ?? 0).toFixed(5)}</Text>
-          <Text size="sm">Vega: {(d.gr?.vega ?? 0).toFixed(2)}</Text>
-          <Text size="sm">IV: {d.iv.toFixed(2)}%</Text>
+          <Text size="sm">Delta: {formatGreek(d.delta, 3)}</Text>
+          <Text size="sm">Theta: {formatGreek(d.gr?.theta, 2)}</Text>
+          <Text size="sm">Gamma: {formatGreek(d.gr?.gamma, 5)}</Text>
+          <Text size="sm">Vega: {formatGreek(d.gr?.vega, 2)}</Text>
+          <Text size="sm">IV: {d.iv != null ? `${d.iv.toFixed(2)}%` : "—"}</Text>
         </Box>
         <Box style={{ "margin-top": "8px", "padding-top": "8px" }}>
           <Text size="sm">
@@ -274,16 +306,27 @@ function OptionColumn(props: {
         <>
           <For each={props.compact ? d().cellMeta.filter((cell) => cell.isLTP || cell.isOI) : d().cellMeta}>
             {(cell) => {
+              const oiChangePctNow = d().oiChangePct;
+              const ivNow = d().iv;
+              const deltaNow = d().delta;
               const kindIntensity = (
                 cell.kind === "oi"
                   ? clamp((d().oi / Math.max(props.maxOI, 1)) * 1.1 + d().sideIntensity, 0.12, 1)
                   : cell.kind === "change"
-                    ? clamp(Math.abs(d().oiChangePct) / 35 + d().sideIntensity * 0.7, 0.12, 1)
+                    ? // Missing change is no signal: base floor only, no intensity from a zero-fill.
+                      oiChangePctNow == null
+                      ? 0.12
+                      : clamp(Math.abs(oiChangePctNow) / 35 + d().sideIntensity * 0.7, 0.12, 1)
                     : cell.kind === "volume"
                       ? clamp(d().volumeIntensity * 0.9 + 0.12, 0.1, 1)
                       : cell.kind === "iv"
-                        ? clamp((d().iv / 100) * 0.9 + 0.14, 0.1, 1)
-                        : clamp(Math.abs(d().delta) * 0.9 + 0.16, 0.1, 1)
+                        ? ivNow == null
+                          ? 0.1
+                          : clamp((ivNow / 100) * 0.9 + 0.14, 0.1, 1)
+                        : // LTP cell intensity rides on delta; missing delta = no signal.
+                          deltaNow == null
+                          ? 0.1
+                          : clamp(Math.abs(deltaNow) * 0.9 + 0.16, 0.1, 1)
               );
               const cellPalette = getCellPalette(
                 props.theme,
@@ -402,10 +445,10 @@ function OptionColumn(props: {
                         </Show>
                       </Group>
 
-                      <Show when={cell.isLTP}>
+                      <Show when={cell.isLTP && d().delta != null}>
                         <Box style={{ width: "72%", "margin-top": "4px" }}>
                           <Progress
-                            value={clamp(Math.abs(d().delta) * 100, 0, 100)}
+                            value={clamp(Math.abs(d().delta ?? 0) * 100, 0, 100)}
                             size={3}
                             color={cellPalette.accent}
                             radius="xl"

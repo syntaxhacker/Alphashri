@@ -3,7 +3,6 @@ import { Box, Loader, Paper, Text } from "@/ui";
 import { alpha, SURFACE } from "@/ui/palette";
 import { IconChevronRight } from "@/components/common/Icons";
 import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
-import type { MarketRow } from "../../types/marketScreener";
 import {
   BREADTH_MIN_COVERAGE,
   computeMarketBreadth,
@@ -123,8 +122,12 @@ function BreadthStat(props: {
 }
 
 export interface MarketBreadthStripProps {
-  /** Full snapshot rows, never the filtered/sorted table view. */
-  rows: MarketRow[];
+  /**
+   * Backend aggregates breadth payload (`snapshot.aggregates.breadth`),
+   * computed server-side over the full pre-filter snapshot. Absent renders
+   * the honest empty state — rows are never recomputed client-side.
+   */
+  breadth?: unknown;
   /** Snapshot timestamp from `useMarketSnapshotSolid`. */
   asOf?: string | null;
   /** A cached snapshot stays visible while refreshing; only a bare load shows the skeleton. */
@@ -145,8 +148,8 @@ export interface MarketBreadthStripProps {
  * 390 — the panel's flex column must never become page-wide scrollable.
  */
 export function MarketBreadthStrip(props: MarketBreadthStripProps) {
-  const breadth = createMemo(() => computeMarketBreadth(props.rows ?? []));
-  const empty = () => (props.rows?.length ?? 0) === 0;
+  const breadth = createMemo(() => computeMarketBreadth(props.breadth));
+  const empty = () => breadth().loadedRows === 0;
   const loading = () => props.isLoading === true && empty();
   const asOfText = () => (props.asOf ? `as of ${formatTimeOnlyIst(props.asOf)}` : `as of ${DASH}`);
 
@@ -200,7 +203,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
   });
 
   createEffect(() => {
-    // The memo tracks the snapshot rows: a load mounts a brand-new scroller
+    // The memo tracks the aggregates payload: a load mounts a brand-new scroller
     // that the mount-time measurement could never see.
     void breadth();
     watchScroller();
@@ -229,7 +232,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
       <Box
         data-testid="market-breadth"
         role="region"
-        aria-label="Market breadth from loaded rows"
+        aria-label="Market breadth from snapshot aggregates"
         title={breadthTitleSentence(breadth(), props.asOf)}
         className="flex items-center min-w-0 whitespace-nowrap"
       >
@@ -270,7 +273,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
       elevation={0}
       data-testid="market-breadth"
       role="region"
-      aria-label="Market breadth from loaded rows"
+      aria-label="Market breadth from snapshot aggregates"
       className="flex items-center gap-2 px-2 py-1 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 min-w-0 overflow-hidden"
     >
       <Show when={loading()} fallback={

@@ -6,7 +6,7 @@ from typing import Optional, Dict, Any, List
 import asyncio
 
 from fastapi import APIRouter, Query, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.screener import _sanitize_for_json
 from api.auth import get_current_user
@@ -28,20 +28,38 @@ def _base_backtest_response(data: dict) -> dict:
 
     Eliminates the 9-line duplicated literal for strategy/variation/config/results/totals/etc.
     between the cache-save path and the final response construction.
+
+    Canonical stats (incl. ``edge`` buckets) travel inside ``totals['stats']``
+    from run_backtests-based producers; promote them to the response
+    top-level ``stats`` key (FE ``BacktestResponse.stats``) and strip the
+    embedded copy from totals. The promoted stats also carry a ``totals``
+    alias holding the same canonical dict. Works on cache payloads too
+    (top-level ``stats`` already present there).
     """
+    totals = dict(data.get('totals') or {})
+    stats = data.get('stats')
+    if stats is None:
+        stats = totals.pop('stats', None)
+    else:
+        totals.pop('stats', None)
+    if isinstance(stats, dict) and stats:
+        stats = {**stats, 'totals': {k: v for k, v in stats.items() if k not in ('totals', 'stats')}}
+    elif not isinstance(stats, dict):
+        stats = None
     return {
         'strategy': data.get('strategy'),
         'variation_id': data.get('variation_id'),
         'config': data.get('config'),
         'results': data.get('results'),
-        'totals': data.get('totals'),
+        'totals': totals,
+        'stats': stats,
         'skipped_stocks': data.get('skipped_stocks', []),
         'run_time': data.get('run_time'),
         'saved_uuid': data.get('saved_uuid'),
     }
 
 
-def _build_full_chart_data(candles: dict, chart_data_raw: dict, or_minutes: int, include_52w_line: bool) -> dict:
+def _build_full_chart_data(candles: dict, chart_data_raw: dict, or_minutes: int, include_52w_line: bool, timeframe=None) -> dict:
     """Enrich per-symbol raw trades into the full chart payload the UI expects.
 
     Used by both the fresh and cached response paths so a cache hit returns the
@@ -57,6 +75,7 @@ def _build_full_chart_data(candles: dict, chart_data_raw: dict, or_minutes: int,
                 symbol, candles[symbol], trades_data['trades'], or_minutes,
                 include_52w_line=include_52w_line,
                 visuals=(trades_data or {}).get('visuals'),
+                timeframe=timeframe,
             )
     return full
 
@@ -66,7 +85,7 @@ class BacktestRunRequest(BaseModel):
     variation_id: Optional[str] = None
     symbols: List[str]
     params: Dict[str, Any] = {}
-    days: int = 90
+    days: int = Field(default=90, ge=1, le=365)
     include_costs: bool = True
     save_to_history: bool = False
 
@@ -111,6 +130,7 @@ async def run_backtest(
         params=body.get('params', {}),
         days=body.get('days', 90),
         variation_id=body.get('variation_id'),
+        include_costs=body.get('include_costs', True),
     )
 
     cached = cache_get(cache_key) if is_cache_available() else None
@@ -126,7 +146,8 @@ async def run_backtest(
             or_minutes = (cfg.get('params') or {}).get('or_minutes', 45)
             response['candles'] = candles
             response['chart_data'] = _build_full_chart_data(
-                candles, chart_data_raw, or_minutes, cached.get('strategy') == '52w_chaser'
+                candles, chart_data_raw, or_minutes, cached.get('strategy') == '52w_chaser',
+                timeframe=(cfg.get('params') or {}).get('timeframe'),
             )
         return _sanitize_for_json(response)
 
@@ -171,7 +192,10 @@ async def run_backtest(
         include_52w_line = result.get('strategy', '') == '52w_chaser'
 
         response['candles'] = candles
-        response['chart_data'] = _build_full_chart_data(candles, chart_data_raw, or_minutes, include_52w_line)
+        response['chart_data'] = _build_full_chart_data(
+            candles, chart_data_raw, or_minutes, include_52w_line,
+            timeframe=(result.get('config', {}).get('params', {}) or {}).get('timeframe'),
+        )
 
     return _sanitize_for_json(response)
 
@@ -266,7 +290,8 @@ async def get_chart_data(
         chart_data = build_chart_data_for_symbol(
             symbol, candles_df, trades, or_minutes,
             include_52w_line=include_52w_line,
-            visuals=cached_visuals
+            visuals=cached_visuals,
+            timeframe=(int(tf) if tf is not None else (bt_config.get('params', {}) or {}).get('timeframe')),
         )
         return _sanitize_for_json(chart_data)
     except Exception as e:

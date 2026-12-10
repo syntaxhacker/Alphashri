@@ -164,6 +164,15 @@ export interface SRZone {
   end_time?: string;
 }
 
+/** One backend-computed key point on a pattern hit (`key_points[]`). */
+export interface PatternKeyPoint {
+  t: string;
+  price: number;
+  label: string;
+  tone: "bull" | "bear" | "neutral";
+  kind: "high" | "low";
+}
+
 /** Pattern hit row (`PatternHitDTO`, `GET /results`). */
 export interface PatternHitDTO {
   id: number;
@@ -184,10 +193,35 @@ export interface PatternHitDTO {
   /** Null when the stored row has no start price (nullable DB columns). */
   start_price: number | null;
   end_price: number | null;
-  breakout_level: number;
-  target: number;
-  stop: number;
-  rr: number;
+  /**
+   * Risk price levels. The wire strips these on stored hits — absent (or null)
+   * on most rows; never assume a number is present.
+   */
+  breakout_level?: number | null;
+  target?: number | null;
+  stop?: number | null;
+  rr?: number | null;
+  /**
+   * Backend-computed key points defining the pattern (LS/H/RS, B1.., rim..).
+   * Absent/empty on rows scanned before the backend shipped them — the UI
+   * renders the legend from this field only, never from pivots.
+   */
+  key_points?: PatternKeyPoint[];
+  /** Backend trigger (box top) level; null/absent when the hit has no trigger. */
+  trigger_upper?: number | null;
+  /** Backend trigger (box bottom) level; null/absent when unavailable. */
+  trigger_lower?: number | null;
+  /**
+   * Signed % from the last close to `trigger_upper`, computed by the backend
+   * (negative = below the trigger). Rendered verbatim; null/absent = unknown.
+   */
+  pct_to_trigger?: number | null;
+  /**
+   * Backend display status for the setup pill: `armed|breakout|extended|invalid`
+   * or null (non-base / no close). Rendered verbatim (formatted only); the FE
+   * falls back to the raw `status` label/tone when null/absent.
+   */
+  display_status?: string | null;
   /** Bars between the pattern's last bar and the latest scanned bar. */
   bars_ago: number | null;
   volume_confirmed: boolean;
@@ -388,9 +422,9 @@ export interface PatternFilters {
   direction: string[];
   status: string[];
   /**
-   * Derived card-pill setup state (`armed|breakout|extended|invalid`, empty =
-   * any). RESULT-LEVEL, CLIENT-ONLY: applied in `passesResultFilters`, never
-   * sent to `/results`/`/summary`. Matches `displayStatusForHit` exactly.
+   * Card-pill setup state (`armed|breakout|extended|invalid`, empty = any).
+   * RESULT-LEVEL, CLIENT-ONLY: applied in `passesResultFilters` against the
+   * backend `display_status` field, never sent to `/results`/`/summary`.
    */
   display_statuses?: string[];
   quality: string | null;
@@ -468,9 +502,10 @@ export interface PatternFilters {
   to_date: string | null;
   /**
    * Result ordering: `"confidence"` (default), `"newest"`, `"range_pos"`,
-   * `"breakout"`, or `"distance"`. `"distance"` is client-only: it is honoured
-   * in `sortStreamedHits` but coerced to `"confidence"` before any request, so
-   * `sort=distance` is never sent to `/results` or `/results/stream`.
+   * `"breakout"`, or `"distance"`. `"distance"` is client-only: it sorts by the
+   * backend `pct_to_trigger` field in `sortStreamedHits` but is coerced to
+   * `"confidence"` before any request, so `sort=distance` is never sent to
+   * `/results` or `/results/stream`.
    */
   sort: "confidence" | "newest" | "range_pos" | "breakout" | "distance";
 }

@@ -4,9 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { Delta, KeyValue, KeyValueGrid, KeyValuePair, type KeyValueTone } from "./KeyValue";
-import { Grid, Playground } from "../../stories/components/app/KeyValue.stories";
-import { disposeSolidStories } from "../../stories/solidStory";
-
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();

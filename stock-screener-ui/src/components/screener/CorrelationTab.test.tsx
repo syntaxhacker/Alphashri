@@ -23,6 +23,9 @@ const mockSetPeriodUnit = vi.fn();
 const mockFetchCorrelationData = vi.fn();
 
 let mockSymbols: string[] = [];
+let mockRequestedSymbols: string[] = [];
+let mockDroppedSymbols: string[] = [];
+let mockWarning: string | null = null;
 let mockTimeframe = "daily";
 let mockPeriod = 90;
 let mockMatrix: number[][] | null = null;
@@ -34,6 +37,9 @@ let mockError: string | null = null;
 vi.mock("../../state/correlation", () => ({
   subscribe: vi.fn(() => vi.fn()),
   get symbols() { return mockSymbols; },
+  get requestedSymbols() { return mockRequestedSymbols; },
+  get droppedSymbols() { return mockDroppedSymbols; },
+  get warning() { return mockWarning; },
   get timeframe() { return mockTimeframe; },
   get period() { return mockPeriod; },
   get matrix() { return mockMatrix; },
@@ -108,6 +114,9 @@ describe("CorrelationTab", () => {
     vi.clearAllMocks();
     mockSearchParams = {};
     mockSymbols = [];
+    mockRequestedSymbols = [];
+    mockDroppedSymbols = [];
+    mockWarning = null;
     mockTimeframe = "daily";
     mockPeriod = 90;
     mockMatrix = null;
@@ -207,6 +216,14 @@ describe("CorrelationTab", () => {
     mockError = "Failed to fetch data";
     renderWithProvider(<CorrelationTab />);
     expect(screen.getByText("Failed to fetch data")).toBeInTheDocument();
+  });
+
+  it("shows dropped-symbols alert when droppedSymbols is non-empty", () => {
+    mockDroppedSymbols = ["UNKNOWN1", "UNKNOWN2"];
+    renderWithProvider(<CorrelationTab />);
+    const alert = screen.getByTestId("correlation-dropped-symbols");
+    expect(alert).toBeInTheDocument();
+    expect(alert).toHaveTextContent("Dropped symbols: UNKNOWN1, UNKNOWN2");
   });
 
   it("shows meta stats when meta exists", () => {

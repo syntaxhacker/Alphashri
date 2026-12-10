@@ -541,7 +541,7 @@ export function RsiAdxScatterView(props: VisRenderProps) {
 
       <Show
         when={selection().plotted.length > 0}
-        fallback={<VisEmpty message="No RSI/ADX data in the current filter." testId="rsi-adx-empty" />}
+        fallback={<VisEmpty fill message="No RSI/ADX data in the current filter." testId="rsi-adx-empty" />}
       >
         <>
           <Show when={narrow()}>

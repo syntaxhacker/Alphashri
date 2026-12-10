@@ -1,0 +1,547 @@
+{
+  "timeframe": "4h",
+  "window": {
+    "start": "2026-03-02 04:00:00+00:00",
+    "end": "2026-09-15 00:00:00+00:00",
+    "bars": 663,
+    "sessions": 155
+  },
+  "sections": [
+    {
+      "id": "open_to_close",
+      "title": "Open-to-close: body, direction and gap",
+      "insight": "Across all 663 bars the median absolute body is 27.78 bp (mean 38.95 bp) and 53.5% closed up, but the mix differs by slot: up-rate runs 59.4% / 51.4% / 50.0% / 57.1% / 47.4% for the 04/08/12/16/00 UTC slots, while mean |body| peaks at 56.6 bp in the 12:00 bar. Gaps have a median of 0.04 bp but a mean of 2.2 bp with heavy outliers (min -79.95 bp, max 279.33 bp, 107 bars beyond +/-5 bp), so the quintile medians in the table are the honest summary. Gap size does not predict body size (r=-0.04) - mean |body| stays in a narrow 35.98 to 46.51 bp band across quintiles - and tracks next-bar return only weakly (r=0.09, p=0.16, n=261).",
+      "table": {
+        "columns": [
+          "Cohort",
+          "n",
+          "% up",
+          "Mean |body| bp",
+          "Median |body| bp",
+          "Median gap bp"
+        ],
+        "rows": [
+          [
+            "All 4h bars",
+            663,
+            53.5,
+            38.95,
+            27.78,
+            0.04
+          ],
+          [
+            "04:00 UTC (slot 0)",
+            155,
+            59.4,
+            29.74,
+            22.91,
+            null
+          ],
+          [
+            "08:00 UTC (slot 1)",
+            140,
+            51.4,
+            31.87,
+            20.0,
+            0.06
+          ],
+          [
+            "12:00 UTC (slot 2)",
+            138,
+            50.0,
+            56.6,
+            45.08,
+            0.03
+          ],
+          [
+            "16:00 UTC (slot 3)",
+            133,
+            57.1,
+            43.62,
+            34.42,
+            -0.01
+          ],
+          [
+            "00:00 UTC (slot 4)",
+            97,
+            47.4,
+            32.34,
+            23.54,
+            0.72
+          ],
+          [
+            "Gap Q1 (n=102)",
+            102,
+            52.9,
+            43.17,
+            33.23,
+            -4.14
+          ],
+          [
+            "Gap Q2 (n=101)",
+            101,
+            53.5,
+            38.97,
+            25.55,
+            -0.1
+          ],
+          [
+            "Gap Q3 (n=102)",
+            102,
+            50.0,
+            44.17,
+            31.09,
+            0.04
+          ],
+          [
+            "Gap Q4 (n=101)",
+            101,
+            50.5,
+            46.51,
+            34.95,
+            0.17
+          ],
+          [
+            "Gap Q5 (n=102)",
+            102,
+            52.0,
+            35.98,
+            21.85,
+            8.15
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Current-bar body size across gap quintiles",
+        "x_label": "Gap quintile (open vs prior close)",
+        "y_label": "Mean |body| (bp)",
+        "labels": [
+          "Q1 most -",
+          "Q2",
+          "Q3",
+          "Q4",
+          "Q5 most +"
+        ],
+        "series": [
+          {
+            "name": "Mean |body| bp",
+            "values": [
+              43.17,
+              38.97,
+              44.17,
+              46.51,
+              35.98
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "next_bar",
+      "title": "The next 4-hour bar: continuation, breaks and reversals",
+      "insight": "Next-bar statistics use only the 396 of 663 rows with has_next=1 (the other 267 end a session or touch the missing 20:00 slot). The base rate is a +1.34 bp mean next return (p=0.67, 53.0% up next) and continuation in 212/396 = 53.5% (p=0.17). After up bars (n=212) the next mean is +3.91 bp vs -1.62 bp after down bars (n=184), a gap that is not significant (p=0.39). Size carries more signal than direction: quintile next returns (n=79-80 each) are -4.46, +9.68, -13.11, +0.81 and +13.86 bp. The next bar breaks the prior high 56.8%, the prior low 49.0%, both 18.2% and stays inside 12.4% (all n=396).",
+      "table": {
+        "columns": [
+          "Body quintile",
+          "n",
+          "Up: n",
+          "Up: next ret bp",
+          "Up: cont %",
+          "Down: n",
+          "Down: next ret bp",
+          "Down: cont %"
+        ],
+        "rows": [
+          [
+            "Q1",
+            80,
+            33,
+            10.75,
+            60.6,
+            47,
+            -15.14,
+            57.4
+          ],
+          [
+            "Q2",
+            79,
+            50,
+            12.51,
+            64.0,
+            29,
+            4.8,
+            37.9
+          ],
+          [
+            "Q3",
+            79,
+            45,
+            -9.6,
+            46.7,
+            34,
+            -17.75,
+            67.6
+          ],
+          [
+            "Q4",
+            79,
+            45,
+            -2.18,
+            48.9,
+            34,
+            4.77,
+            50.0
+          ],
+          [
+            "Q5",
+            79,
+            39,
+            9.72,
+            61.5,
+            40,
+            17.9,
+            37.5
+          ],
+          [
+            "All has_next rows",
+            396,
+            212,
+            3.91,
+            56.1,
+            184,
+            -1.62,
+            50.5
+          ],
+          [
+            "Big bars (>= 62.8 bp)",
+            80,
+            40,
+            10.0,
+            62.5,
+            40,
+            17.9,
+            37.5
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Next-bar return conditioned on current body size and direction (n=396)",
+        "x_label": "Current |body| quintile",
+        "y_label": "Mean next-bar return (bp)",
+        "labels": [
+          "Q1 smallest",
+          "Q2",
+          "Q3",
+          "Q4",
+          "Q5 largest"
+        ],
+        "series": [
+          {
+            "name": "After up bars",
+            "values": [
+              10.75,
+              12.51,
+              -9.6,
+              -2.18,
+              9.72
+            ]
+          },
+          {
+            "name": "After down bars",
+            "values": [
+              -15.14,
+              4.8,
+              -17.75,
+              4.77,
+              17.9
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "high_low_timing",
+      "title": "When the 4-hour high and low are made",
+      "insight": "Extremes cluster late for highs and early for lows: 243/663 highs (36.7%) are made in hour 3 of the bar while 230 (34.7%) lows are made in hour 0, and mean phase is 1.57 vs 1.39 (paired p=0.043). The high precedes the low in 43.0% of bars vs the low preceding the high in 50.4% (same hour 6.6%); exact minute stamps put low-before-high at 52.0%. Lower wicks exceed upper wicks (21.16 vs 17.36 bp, paired p=0.0005) in both up bars (19.61 vs 16.29, n=355) and down bars (22.95 vs 18.59, n=308). Only 18.5% of a bar's range comes in its first 5 minutes and 29.2% in the first 15, yet the first hour holds at least one extreme in 64.0% of bars.",
+      "table": {
+        "columns": [
+          "Hour within 4h bar",
+          "Highs: n",
+          "Highs: %",
+          "Lows: n",
+          "Lows: %"
+        ],
+        "rows": [
+          [
+            "Hour 0",
+            208,
+            31.4,
+            230,
+            34.7
+          ],
+          [
+            "Hour 1",
+            115,
+            17.3,
+            131,
+            19.8
+          ],
+          [
+            "Hour 2",
+            97,
+            14.6,
+            113,
+            17.0
+          ],
+          [
+            "Hour 3",
+            243,
+            36.7,
+            189,
+            28.5
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Where the 4h high and low are made (hour within the bar)",
+        "x_label": "Hour within 4h bar (0-3)",
+        "y_label": "Count of bars (n=663)",
+        "labels": [
+          "Hour 0",
+          "Hour 1",
+          "Hour 2",
+          "Hour 3"
+        ],
+        "series": [
+          {
+            "name": "High",
+            "values": [
+              208,
+              115,
+              97,
+              243
+            ]
+          },
+          {
+            "name": "Low",
+            "values": [
+              230,
+              131,
+              113,
+              189
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "intraday_structure",
+      "title": "Intraday structure across the session slots",
+      "insight": "The corrected file has five 4h slots per Globex session - roughly 04/08/12/16/00 UTC; the 20:00 UTC slot is absent because the Dukascopy feed has a daily gap from 20:00 to about 21:59 UTC (minute bars resume near 22:00, but no 4h bar is built for that window). Mean range by slot is 56.28 -> 65.55 -> 116.72 -> 84.58 -> 62.92 bp: the 13:30 UTC US cash open inside the 12:00 bar drives the peak (2.07x the 04:00 bar), and the restored 16:00 US-afternoon bar is second at 84.58 bp with 89.0k mean ticks. Next-bar fields now point to a real following row for slot 2 (the 16:00 bar), verified by matching opens. Volatility persists modestly: corr(current range, next range) = 0.25 with slope 0.26 on n=396, while |return| autocorrelation is 0.06.",
+      "table": {
+        "columns": [
+          "Slot (UTC)",
+          "n",
+          "Mean range bp",
+          "Mean |body| bp",
+          "Mean upper wick",
+          "Mean lower wick",
+          "Mean body frac",
+          "Mean ticks"
+        ],
+        "rows": [
+          [
+            "04:00 UTC (slot 0)",
+            155,
+            56.28,
+            29.74,
+            11.22,
+            15.32,
+            0.49,
+            56187.0
+          ],
+          [
+            "08:00 UTC (slot 1)",
+            140,
+            65.55,
+            31.87,
+            15.59,
+            18.1,
+            0.45,
+            60358.0
+          ],
+          [
+            "12:00 UTC (slot 2)",
+            138,
+            116.72,
+            56.6,
+            26.88,
+            33.24,
+            0.45,
+            93971.0
+          ],
+          [
+            "16:00 UTC (slot 3)",
+            133,
+            84.58,
+            43.62,
+            18.77,
+            22.19,
+            0.47,
+            88995.0
+          ],
+          [
+            "00:00 UTC (slot 4)",
+            97,
+            62.92,
+            32.34,
+            14.25,
+            16.32,
+            0.47,
+            63585.0
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Range and body by 4h slot (20:00 UTC slot missing)",
+        "x_label": "4h slot (UTC)",
+        "y_label": "bp",
+        "labels": [
+          "04:00",
+          "08:00",
+          "12:00 (US cash open)",
+          "16:00 (US afternoon)",
+          "00:00"
+        ],
+        "series": [
+          {
+            "name": "Mean range bp",
+            "values": [
+              56.28,
+              65.55,
+              116.72,
+              84.58,
+              62.92
+            ]
+          },
+          {
+            "name": "Mean |body| bp",
+            "values": [
+              29.74,
+              31.87,
+              56.6,
+              43.62,
+              32.34
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "patterns",
+      "title": "Conditional setups and recurring configurations",
+      "insight": "On the 396 has_next rows, only 49 next bars (12.4%) stayed inside the prior bar's high-low, while 72 (18.2%) broke both extremes, 153 (38.6%) broke only the high and 122 (30.8%) only the low. Large-body bars (>= 62.8 bp, top quintile, n=80) reverse 50.0% (40/80) against a base reversal rate of 46.5% (184/396); the split is sharp - big down bars reverse 62.5% (25/40) vs 37.5% (15/40) for big up bars, though each is only ~p=0.15 against 50%. Contiguous runs of 3+ same-direction closes occurred 63 times across 155 sessions (29 of 3, 26 of 4, 8 of 5 bars; 36 up, 27 down). The most common current-to-next configuration is up->up (119, 30.1%), then down->down (93) and up->down (93).",
+      "table": {
+        "columns": [
+          "Pattern",
+          "Count",
+          "Rate %",
+          "Notes"
+        ],
+        "rows": [
+          [
+            "Next bar inside current range",
+            49,
+            12.4,
+            "49/396 has_next rows"
+          ],
+          [
+            "Next breaks both prior high and low",
+            72,
+            18.2,
+            "72/396"
+          ],
+          [
+            "Next breaks prior high only",
+            153,
+            38.6,
+            "153/396"
+          ],
+          [
+            "Next breaks prior low only",
+            122,
+            30.8,
+            "122/396"
+          ],
+          [
+            "Base rate: any-bar reversal",
+            184,
+            46.5,
+            "184/396"
+          ],
+          [
+            "Large body then reversal",
+            40,
+            50.0,
+            "40/80 bars >= 62.8 bp"
+          ],
+          [
+            "Large up bar then reversal",
+            15,
+            37.5,
+            "15/40 big up bars"
+          ],
+          [
+            "Large down bar then reversal",
+            25,
+            62.5,
+            "25/40 big down bars"
+          ],
+          [
+            "3+ contiguous same-direction runs",
+            63,
+            40.6,
+            "63 runs in 155 sessions; lengths {3: 29, 4: 26, 5: 8}"
+          ]
+        ]
+      },
+      "chart": {
+        "type": "bar",
+        "title": "Current to next direction configurations (n=396)",
+        "x_label": "Current -> next direction",
+        "y_label": "Count of bars",
+        "labels": [
+          "up -> up",
+          "up -> down",
+          "down -> down",
+          "down -> up"
+        ],
+        "series": [
+          {
+            "name": "Bars",
+            "values": [
+              119,
+              93,
+              93,
+              91
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "key_findings": [
+    "Corrected file has 663 4h bars over 155 sessions (2026-03-02 to 2026-09-14), up from 368; slots 0-4 map to about 04/08/12/16/00 UTC and the restored 16:00 US-afternoon bar is included.",
+    "The 20:00 UTC 4h slot is still absent because the Dukascopy feed has a daily ~20:00-21:59 UTC gap; bar_in_session is a session-sequence index, so a few holiday sessions start at 00:00 or 08:00 instead of 04:00.",
+    "Only 396/663 rows (59.7%) have has_next=1; the other 267 end a session or precede the missing slot, so every next-bar statistic uses n=396.",
+    "53.5% of bars closed up; mean |body| 38.95 bp, median 27.78 bp; up-rate by slot is 59.4% / 51.4% / 50.0% / 57.1% / 47.4%.",
+    "The 12:00 bar (US cash open at 13:30 UTC) peaks at 116.72 bp mean range and 56.6 bp |body|; the 16:00 bar is second at 84.58 bp and 89.0k mean ticks.",
+    "Gap median 0.04 bp but mean 2.2 bp with 107 bars beyond +/-5 bp (max 279.33 bp); corr(gap, |body|) = -0.04, so gaps do not predict body size.",
+    "Next-bar base rate (n=396): +1.34 bp mean return (p=0.67), 53.5% continuation (p=0.17); after up bars (n=212) +3.91 bp vs after down bars (n=184) -1.62 bp, p=0.39.",
+    "Break rates (n=396): high 56.8%, low 49.0%, both 18.2%, inside 12.4%. Big bars (n=80) reverse 50.0% vs base 46.5%; big-down 62.5% vs big-up 37.5%. 63 runs of 3+ closes (29/26/8 of length 3/4/5)."
+  ]
+}

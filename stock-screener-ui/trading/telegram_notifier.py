@@ -9,7 +9,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import requests
@@ -42,12 +42,12 @@ _cooldown_lock = threading.Lock()
 _THREAD_POOL = ThreadPoolExecutor(max_workers=3)
 
 
-def _is_available() -> bool:
+def _is_available(chat_id=None) -> bool:
     if not _ENABLED:
         return False
-    if not _BOT_TOKEN or not _CHAT_ID:
+    if not _BOT_TOKEN:
         return False
-    return True
+    return bool(_CHAT_ID if chat_id is None else chat_id)
 
 
 def _check_rate_limit() -> bool:
@@ -71,24 +71,56 @@ def _check_cooldown(key: str) -> bool:
         return True
 
 
-def _send_message(text: str, cooldown_key: Optional[str] = None) -> None:
-    if not _is_available():
-        return
+def _send_message(
+    text: str,
+    cooldown_key: Optional[str] = None,
+    chat_id: Optional[str] = None,
+) -> bool:
+    # chat_id=None keeps the historic global-chat path byte-identical; an
+    # explicitly empty chat_id never falls back to the global chat.
+    if chat_id is None:
+        target_chat_id = _CHAT_ID
+    elif isinstance(chat_id, bool):
+        return False
+    elif isinstance(chat_id, int):
+        target_chat_id = str(chat_id)
+    elif isinstance(chat_id, str):
+        target_chat_id = chat_id.strip()
+        if not target_chat_id:
+            return False
+    else:
+        target_chat_id = str(chat_id).strip()
+        if not target_chat_id:
+            return False
 
-    if cooldown_key and not _check_cooldown(cooldown_key):
-        console.print("[dim]Telegram: skipped (cooldown)[/dim]")
-        return
+    try:
+        available = _is_available(target_chat_id)
+    except TypeError:
+        # Legacy doubles patch _is_available with a zero-arg callable.
+        available = _is_available()
+    if not available:
+        return False
+
+    if cooldown_key:
+        # Prefix only an explicit chat so the same key cannot collide
+        # across chats; global callers keep their historic keys unchanged.
+        effective_key = (
+            f"{target_chat_id}:{cooldown_key}" if chat_id is not None else cooldown_key
+        )
+        if not _check_cooldown(effective_key):
+            console.print("[dim]Telegram: skipped (cooldown)[/dim]")
+            return False
 
     if not _check_rate_limit():
         console.print("[dim]Telegram: skipped (rate limit)[/dim]")
-        return
+        return False
 
     def _do_send():
         try:
             text_with_origin = f"{text}\n\n{_ORIGIN_TAG}"
             resp = requests.post(
                 _API_URL,
-                json={"chat_id": _CHAT_ID, "text": text_with_origin, "parse_mode": "Markdown"},
+                json={"chat_id": target_chat_id, "text": text_with_origin, "parse_mode": "Markdown"},
                 timeout=10,
             )
             if resp.status_code == 200:
@@ -101,12 +133,109 @@ def _send_message(text: str, cooldown_key: Optional[str] = None) -> None:
     try:
         _THREAD_POOL.submit(_do_send)
     except Exception:
-        pass
+        return False
+    return True
 
 
-def send_alert(text: str, cooldown_key: Optional[str] = None) -> None:
+def send_alert(
+    text: str,
+    cooldown_key: Optional[str] = None,
+    chat_id: Optional[str] = None,
+) -> bool:
     """Generic alert sender for non-trading surfaces (e.g. the UW dashboard)."""
-    _send_message(text, cooldown_key=cooldown_key)
+    return _send_message(text, cooldown_key=cooldown_key, chat_id=chat_id)
+
+
+def _event_field(event: Any, name: str) -> Any:
+    if isinstance(event, dict):
+        return event.get(name)
+    return getattr(event, name, None)
+
+
+def _format_notifier_event(event: Any) -> str:
+    title = (
+        _event_field(event, "title")
+        or _event_field(event, "event_type")
+        or _event_field(event, "type")
+        or "Notifier alert"
+    )
+    body = _event_field(event, "body")
+    entity = (
+        _event_field(event, "entity_id")
+        or _event_field(event, "symbol")
+        or _event_field(event, "sector")
+    )
+    severity = _event_field(event, "severity") or "info"
+    occurred = _event_field(event, "occurred_at")
+    occurred_dt = None
+    if isinstance(occurred, datetime):
+        occurred_dt = occurred
+    elif isinstance(occurred, str) and occurred:
+        try:
+            occurred_dt = datetime.fromisoformat(occurred)
+        except ValueError:
+            occurred_dt = None
+    if occurred_dt is None:
+        occurred_ist = datetime.now(config.IST)
+    elif occurred_dt.tzinfo is None or occurred_dt.utcoffset() is None:
+        # DB-reloaded occurred_at is naive IST wallclock (SQLite strips the
+        # IST-aware value written by detectors/service); anchoring naive to
+        # UTC would shift the displayed time +5:30.
+        occurred_ist = occurred_dt.replace(tzinfo=config.IST)
+    else:
+        occurred_ist = occurred_dt.astimezone(config.IST)
+
+    lines = [f"[{str(severity).upper()}] {title}"]
+    if body:
+        lines.append(str(body))
+    if entity:
+        lines.append(f"Entity: {entity}")
+    lines.append(f"Severity: {severity}")
+    lines.append(f"Time: {occurred_ist.strftime('%d %b %Y %H:%M:%S IST')}")
+    return "\n".join(lines)
+
+
+def send_notifier_alert(
+    chat_id,
+    text=None,
+    *,
+    cooldown_key=None,
+    event=None,
+) -> bool:
+    """Send one notifier alert to an explicit per-user chat (PLAN §3.3).
+
+    ``text`` is the primary form (formatted by ``api.notifier.telegram``);
+    an event object/dict passed positionally or as ``event=`` (the PLAN
+    ``(chat_id, event)`` form) is formatted locally, with no top-level
+    import of the notifier fan-out module. Returns True only when the
+    transport accepted the message for dispatch.
+    """
+    if chat_id is None or isinstance(chat_id, bool):
+        return False
+    if isinstance(chat_id, str):
+        if not chat_id.strip():
+            return False
+    elif isinstance(chat_id, int):
+        chat_id = str(chat_id)
+    else:
+        chat_id = str(chat_id).strip()
+        if not chat_id:
+            return False
+
+    if text is None and event is not None:
+        resolved_text = _format_notifier_event(event)
+    elif text is None:
+        return False
+    elif isinstance(text, str):
+        resolved_text = text
+    elif event is not None:
+        resolved_text = _format_notifier_event(event)
+    else:
+        resolved_text = _format_notifier_event(text)
+
+    if not resolved_text or not str(resolved_text).strip():
+        return False
+    return bool(_send_message(resolved_text, cooldown_key=cooldown_key, chat_id=chat_id))
 
 
 def send_trade_entry(

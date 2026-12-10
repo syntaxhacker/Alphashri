@@ -148,7 +148,7 @@ function ProbMetric(props: {
 function ProbFooter(props: { metrics: AnalyticsMetricVM[]; testId?: string }) {
   return (
     <Box
-      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border sm:min-h-[28px] sm:flex-nowrap"
+      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border pb-1.5 sm:min-h-[24px] sm:flex-nowrap"
       data-testid={props.testId ?? "prob-footer"}
     >
       <For each={props.metrics}>
@@ -180,6 +180,12 @@ export function ProbPanel(props: {
   /** ATM IV in vol points (13.8 = 13.8 %). */
   iv: number | null;
   dteYears: number;
+  /**
+   * Selected expiry date. When set, POP/σ/E[P&L] read that expiry's backend
+   * probability block — never the top-level mirror. Hosts without a
+   * selection (workspace what-if) keep the legacy top-level read.
+   */
+  expiry?: string | null;
   data: OptionsAnalytics | null;
 }) {
   const [snapshot, setSnapshot] = createSignal<PayoffSnapshot | null>(null);
@@ -188,9 +194,20 @@ export function ProbPanel(props: {
 
   const prob = createMemo(() => readProb(props.legs, props.spot));
 
+  const probability = createMemo(() => {
+    const data = props.data;
+    if (!data) return null;
+    if (props.expiry != null) {
+      return data.expiries.find((entry) => entry.date === props.expiry)?.probability ?? null;
+    }
+    return data.probability ?? null;
+  });
+
   const sigma = createMemo(() => {
-    const probability = props.data?.probability;
-    if (finite(probability?.sigma)) return probability!.sigma!;
+    // Backend-wins: the selected expiry's probability.sigma (the ported
+    // logModel in api/options_analytics), else the local flat-vol σ.
+    const block = probability();
+    if (finite(block?.sigma)) return block!.sigma!;
     return Number.isFinite(ivDecimal())
       ? expectedMove(props.spot, ivDecimal(), props.dteYears)
       : null;
@@ -212,18 +229,22 @@ export function ProbPanel(props: {
 
   const metrics = (): AnalyticsMetricVM[] => {
     const snap = snapshot();
-    const probability = props.data?.probability;
-    const flatPop = finite(probability?.flatPop)
-      ? formatPop(probability!.flatPop!)
+    const block = probability();
+    // Backend-wins: finite per-expiry flatPop/skewPop/expectedPnl override
+    // the local snapshot. The snapshot is the fallback only when the backend
+    // block is absent or null (leg-free payloads) — same algorithm the
+    // backend port is parity-tested against, labelled by the flat-vol hint.
+    const flatPop = finite(block?.flatPop)
+      ? formatPop(block!.flatPop!)
       : snap
         ? formatPop(snap.pop)
         : "—";
-    const skewAvailable = finite(probability?.skewPop);
+    const skewAvailable = finite(block?.skewPop);
     const popValue = skewAvailable
-      ? `${flatPop} / ${formatPop(probability!.skewPop!)}`
-      : `${flatPop} · skew POP unavailable for stocks`;
-    const pnl = finite(probability?.expectedPnl)
-      ? probability!.expectedPnl!
+      ? `${flatPop} / ${formatPop(block!.skewPop!)}`
+      : `${flatPop} · Skew POP unavailable`;
+    const pnl = finite(block?.expectedPnl)
+      ? block!.expectedPnl!
       : (snap?.expectedPnl ?? null);
     const pnlText = finite(pnl)
       ? `${pnl! > 0 ? "+" : pnl! < 0 ? "−" : ""}₹${formatNumber(Math.abs(pnl!))}`
@@ -233,7 +254,7 @@ export function ProbPanel(props: {
     return [
       {
         label: "MODEL",
-        value: modelLabel(probability?.model),
+        value: modelLabel(block?.model),
         testId: "prob-metric-density",
       },
       {

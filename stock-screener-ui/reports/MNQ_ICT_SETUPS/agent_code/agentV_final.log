@@ -1,0 +1,64 @@
+/tmp/opencode/agent_V_swing_fvg.py:122: RuntimeWarning: The 'origin' keyword does not take effect when resampling with a 'freq' that is not Tick-like (h, m, s, ms, us, ns)
+  agg = df.resample(rule, origin=origin).agg(
+/tmp/opencode/agent_V_swing_fvg.py:122: RuntimeWarning: The 'origin' keyword does not take effect when resampling with a 'freq' that is not Tick-like (h, m, s, ms, us, ns)
+  agg = df.resample(rule, origin=origin).agg(
+====================================================================================================
+Agent V — FINAL: 1W liquidity DRAW (prior-week high/low) + 4h FVG entry + trend, swing
+{
+ "htfs": [
+  "4h"
+ ],
+ "bias": "week_open",
+ "confirm": "none",
+ "trend": "with",
+ "ema_len": 150,
+ "sl_mode": "fvg",
+ "min_gap_atr": 0.25,
+ "target_mode": "draw",
+ "draw_src": "pw",
+ "min_rr": 2.0,
+ "max_rr": 12.0,
+ "max_age_days": 5.0,
+ "max_hold_days": 15,
+ "cost_pts": 1.0
+}
+====================================================================================================
+  IS_2025_2026: n= 41 0.44/wk  win=31.7%  avgR=+0.849 (med -1.01)  t=+1.77  PF=2.22  R/mo=+1.63  hold_med=4.9h (0.21d)
+        stop%=68 tgt%=32 time%=0  L_avgR=+0.88 S_avgR=+0.77
+        prop: 0.25% pass  32.5% (dd 0%, md 24.0)   0.50% pass  75.0% (dd 0%, md 11.5)   0.75% pass  77.5% (dd 0%, md 7.0)
+        halves: {'h1': {'n': 20, 'avgR': 0.807}, 'h2': {'n': 21, 'avgR': 0.89}}  years: {2025: {'n': 28, 'avgR': 0.78, 'sumR': 21.83}, 2026: {'n': 13, 'avgR': 1.0, 'sumR': 13.0}}
+  OOS_2022_2024: n= 63 0.49/wk  win=27.0%  avgR=+0.390 (med -1.02)  t=+1.26  PF=1.52  R/mo=+0.82  hold_med=4.2h (0.18d)
+        stop%=73 tgt%=27 time%=0  L_avgR=+0.42 S_avgR=+0.34
+        prop: 0.25% pass   0.0% (dd 0%, md None)   0.50% pass  46.7% (dd 32%, md 12.5)   0.75% pass  51.7% (dd 28%, md 8.0)
+        halves: {'h1': {'n': 31, 'avgR': 0.48}, 'h2': {'n': 32, 'avgR': 0.302}}  years: {2022: {'n': 19, 'avgR': 0.753, 'sumR': 14.31}, 2023: {'n': 28, 'avgR': 0.024, 'sumR': 0.68}, 2024: {'n': 16, 'avgR': 0.598, 'sumR': 9.57}}
+
+====================================================================================================
+SENSITIVITY (both-period avgR and R/mo; robustness = all halves>0)
+====================================================================================================
+  base           avgR[+0.849,+0.390] Rm[+1.63,+0.82] n[41,63] both+=True robust(all halves)=True
+  cost0.5        avgR[+0.859,+0.401] Rm[+1.65,+0.85] n[41,63] both+=True robust(all halves)=True
+  cost2.0        avgR[+0.831,+0.367] Rm[+1.59,+0.77] n[41,63] both+=True robust(all halves)=True
+  gap0.20        avgR[+0.836,+0.256] Rm[+1.99,+0.66] n[51,77] both+=True robust(all halves)=True
+  gap0.35        avgR[+0.745,+0.406] Rm[+0.94,+0.69] n[27,51] both+=True robust(all halves)=True
+  gap0.50        avgR[+1.655,+1.485] Rm[+1.01,+1.14] n[13,23] both+=True robust(all halves)=True
+  ema100         avgR[+0.781,+0.095] Rm[+1.68,+0.21] n[46,66] both+=True robust(all halves)=False
+  ema200         avgR[+0.945,+0.346] Rm[+1.72,+0.75] n[39,65] both+=True robust(all halves)=True
+  ema_more_freq  avgR[+0.836,+0.256] Rm[+1.99,+0.66] n[51,77] both+=True robust(all halves)=True
+  bias_none      avgR[+0.455,+0.121] Rm[+1.11,+0.37] n[52,91] both+=True robust(all halves)=True
+  draw_nearest   avgR[+0.806,+0.399] Rm[+1.39,+0.73] n[37,55] both+=True robust(all halves)=True
+  draw_pd        avgR[+0.430,+0.216] Rm[+0.89,+0.45] n[44,62] both+=True robust(all halves)=True
+  target_rr4     avgR[+0.198,+0.056] Rm[+1.03,+0.35] n[111,186] both+=True robust(all halves)=False
+  sl_fvg_swing   avgR[+0.849,+0.390] Rm[+1.63,+0.82] n[41,63] both+=True robust(all halves)=True
+  confirm_cb     avgR[+0.836,+0.228] Rm[+1.37,+0.43] n[35,56] both+=True robust(all halves)=True
+  long_only      avgR[+0.881,+0.417] Rm[+1.19,+0.59] n[29,42] both+=True robust(all halves)=True
+  short_only     avgR[+0.774,+0.336] Rm[+0.43,+0.24] n[12,21] both+=True robust(all halves)=True
+  hold10         avgR[+0.849,+0.390] Rm[+1.63,+0.82] n[41,63] both+=True robust(all halves)=True
+  hold30         avgR[+0.849,+0.390] Rm[+1.63,+0.82] n[41,63] both+=True robust(all halves)=True
+  age10          avgR[+0.544,+0.328] Rm[+1.25,+0.77] n[49,70] both+=True robust(all halves)=True
+  htf_4h_1D      avgR[+0.763,+0.335] Rm[+1.53,+0.73] n[43,65] both+=True robust(all halves)=True
+  no_trend_ctrl  avgR[+0.742,-0.004] Rm[+2.85,-0.02] n[82,134] both+=False robust(all halves)=False
+
+  21/22 sensitivity variants positive in BOTH periods; 19/22 positive in ALL 4 half-periods
+
+Wrote /tmp/opencode/agent_V_result.json
+Appended to /tmp/opencode/MUSE_LOG.md

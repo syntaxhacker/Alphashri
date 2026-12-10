@@ -175,8 +175,28 @@ def test_w12_baseline_check_is_honest_when_artifact_is_absent(tmp_path):
     assert "W12" in text and ("absent" in text.lower() or "not" in text.lower())
 
 
-def test_run_all_reports_all_four_variants_offline(monkeypatch):
+def test_w12_baseline_check_skips_none_numbers(tmp_path):
+    # A landed W12 artifact plus a zero-trade holdout (NaN -> None via _num)
+    # must degrade to "no comparable numbers", never float(None).
+    artifact = {
+        "variant": "mss5_next_open",
+        "numbers": {"holdout_mean_R": -0.2, "holdout_ci_low": -0.41},
+    }
+    (tmp_path / "W12_nifty_baseline.json").write_text(json.dumps(artifact))
+    m = _metrics()
+    m["holdout_mean_R"] = float("nan")
+    m["holdout_ci_low"] = float("nan")
+    ours = NS.result_for("next_open", m)
+    assert ours["numbers"]["holdout_mean_R"] is None
+    text = NS.w12_baseline_check([ours], items_dir=str(tmp_path))
+    assert "W12" in text and "no comparable" in text.lower()
+
+
+def test_run_all_reports_all_four_variants_offline(monkeypatch, tmp_path):
     frame = _frame()
+    # Hermetic: never read a landed W12 artifact (or its cut/spread) from the
+    # repo tree — the checkout may or may not carry one (tracked reports/).
+    monkeypatch.setattr(NS, "ITEMS_DIR", str(tmp_path))
     monkeypatch.setattr(NS, "load_nifty_frame", lambda *_a, **_kw: frame)
     monkeypatch.setattr(NS, "collect", lambda *_a, **_kw: {"trades": [], "skipped_risk": 0})
     monkeypatch.setattr(NS, "matched_placebo_p", lambda *_a, **_kw: 0.5)

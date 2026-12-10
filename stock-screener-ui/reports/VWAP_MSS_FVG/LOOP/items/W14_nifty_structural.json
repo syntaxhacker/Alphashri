@@ -1,0 +1,98 @@
+[
+  {
+    "id": "W14",
+    "topic": "nifty_structural",
+    "variant": "edge_fill",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 154,
+      "train_mean_R": -0.299892,
+      "holdout_n": 56,
+      "holdout_mean_R": -0.487014,
+      "holdout_ci_low": -0.754238,
+      "placebo_p": 0.817018,
+      "same_bar_target_share": 0.625,
+      "gap_stop_share": 0.017857,
+      "cost_sweep": {
+        "0.25": -0.310742,
+        "0.5": -0.369499,
+        "1.0": -0.487014
+      },
+      "delta_vs_baseline_R": -0.150249
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nifty_structural.py",
+    "note": "W14 edge_fill: one of 4 pre-registered structural variants (edge_fill, next_open, swing_buffer, atr_high) tested ONCE EACH on the NIFTY 1m cache \u2014 all reported, no winner selected, no threshold tuned on NIFTY. Frozen: swing-5 5m MSS usable only at the HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 R:R, Asia/Kolkata wall clock, no entry at/after 15:15 IST, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open. swing_buffer uses W08's MSS-swing stop with a 0.1x ATR14 causal buffer and the pre-declared risk bound spread < risk <= 3x ATR14; atr_high uses W05's fill-bar ATR14/close >= trailing 60-session median of completed-session medians. Thresholds were frozen on NQ (W05/W08) and applied unchanged here; NIFTY is a genuinely sealed SECOND instrument/context (different instrument, exchange, session and dates from the NQ derivation and the Yahoo Nov sample). Sessions: 182 total, 127 train / 55 holdout (cut 2026-07-10); train trades 154. skipped_risk=0. Settings source: W11-derived pre-registered fallback. COST/VOLUME ASSUMPTIONS: NIFTY index bars have no quoted bid/ask, so spread_pts=0.9678199401576876 is a PROXY: the W10 frozen NQ spread rescaled by the train-median close ratio, not an observed quote. Volume is the index-level aggregate on 2026 bars (provenance unverified) and is used unchanged, so VWAP is a volume-weighted typical-price proxy, not a traded VWAP. same_bar_target_share is the W01/W05 would-be target TOUCH on the fill bar (disclosed, never taken); actual target exits on the fill bar are structurally zero under strategy.simulate. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}. bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129 with the 15:15 cutoff. Result cost sweep (0.25x/0.5x/1x): 0.25x=-0.310742; 0.5x=-0.369499; 1.0x=-0.487014; verbatim STATE.md gate (f) sweep (0.5x/1x/2x): 0.5x=-0.369499; 1.0x=-0.487014; 2.0x=-0.722044. Four variants -> multiple comparisons; no promotion from selection. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: holdout n<30 or too few sessions => INSUFFICIENT; otherwise PASS only with CI lower>0, p<0.05, same-bar share<=5%, fill honesty and a positive 0.5x/1x/2x sweep; a computational PASS here is still not an A+ claim. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nifty_structural"
+  },
+  {
+    "id": "W14",
+    "topic": "nifty_structural",
+    "variant": "next_open",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 176,
+      "train_mean_R": -0.101217,
+      "holdout_n": 61,
+      "holdout_mean_R": -0.336765,
+      "holdout_ci_low": -0.58028,
+      "placebo_p": 0.921708,
+      "same_bar_target_share": 0.147541,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.25": -0.244027,
+        "0.5": -0.27494,
+        "1.0": -0.336765
+      },
+      "delta_vs_baseline_R": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nifty_structural.py",
+    "note": "W14 next_open: one of 4 pre-registered structural variants (edge_fill, next_open, swing_buffer, atr_high) tested ONCE EACH on the NIFTY 1m cache \u2014 all reported, no winner selected, no threshold tuned on NIFTY. Frozen: swing-5 5m MSS usable only at the HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 R:R, Asia/Kolkata wall clock, no entry at/after 15:15 IST, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open. swing_buffer uses W08's MSS-swing stop with a 0.1x ATR14 causal buffer and the pre-declared risk bound spread < risk <= 3x ATR14; atr_high uses W05's fill-bar ATR14/close >= trailing 60-session median of completed-session medians. Thresholds were frozen on NQ (W05/W08) and applied unchanged here; NIFTY is a genuinely sealed SECOND instrument/context (different instrument, exchange, session and dates from the NQ derivation and the Yahoo Nov sample). Sessions: 182 total, 127 train / 55 holdout (cut 2026-07-10); train trades 176. skipped_risk=0. Settings source: W11-derived pre-registered fallback. COST/VOLUME ASSUMPTIONS: NIFTY index bars have no quoted bid/ask, so spread_pts=0.9678199401576876 is a PROXY: the W10 frozen NQ spread rescaled by the train-median close ratio, not an observed quote. Volume is the index-level aggregate on 2026 bars (provenance unverified) and is used unchanged, so VWAP is a volume-weighted typical-price proxy, not a traded VWAP. same_bar_target_share is the W01/W05 would-be target TOUCH on the fill bar (disclosed, never taken); actual target exits on the fill bar are structurally zero under strategy.simulate. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}. bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129 with the 15:15 cutoff. Result cost sweep (0.25x/0.5x/1x): 0.25x=-0.244027; 0.5x=-0.27494; 1.0x=-0.336765; verbatim STATE.md gate (f) sweep (0.5x/1x/2x): 0.5x=-0.27494; 1.0x=-0.336765; 2.0x=-0.460415. Four variants -> multiple comparisons; no promotion from selection. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: holdout n<30 or too few sessions => INSUFFICIENT; otherwise PASS only with CI lower>0, p<0.05, same-bar share<=5%, fill honesty and a positive 0.5x/1x/2x sweep; a computational PASS here is still not an A+ claim. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nifty_structural"
+  },
+  {
+    "id": "W14",
+    "topic": "nifty_structural",
+    "variant": "swing_buffer",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 78,
+      "train_mean_R": -0.107007,
+      "holdout_n": 24,
+      "holdout_mean_R": -0.214015,
+      "holdout_ci_low": -0.619124,
+      "placebo_p": 0.581042,
+      "same_bar_target_share": 0.125,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.25": -0.116004,
+        "0.5": -0.148674,
+        "1.0": -0.214015
+      },
+      "delta_vs_baseline_R": 0.12275
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nifty_structural.py",
+    "note": "W14 swing_buffer: one of 4 pre-registered structural variants (edge_fill, next_open, swing_buffer, atr_high) tested ONCE EACH on the NIFTY 1m cache \u2014 all reported, no winner selected, no threshold tuned on NIFTY. Frozen: swing-5 5m MSS usable only at the HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 R:R, Asia/Kolkata wall clock, no entry at/after 15:15 IST, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open. swing_buffer uses W08's MSS-swing stop with a 0.1x ATR14 causal buffer and the pre-declared risk bound spread < risk <= 3x ATR14; atr_high uses W05's fill-bar ATR14/close >= trailing 60-session median of completed-session medians. Thresholds were frozen on NQ (W05/W08) and applied unchanged here; NIFTY is a genuinely sealed SECOND instrument/context (different instrument, exchange, session and dates from the NQ derivation and the Yahoo Nov sample). Sessions: 182 total, 127 train / 55 holdout (cut 2026-07-10); train trades 78. skipped_risk=102. Settings source: W11-derived pre-registered fallback. COST/VOLUME ASSUMPTIONS: NIFTY index bars have no quoted bid/ask, so spread_pts=0.9678199401576876 is a PROXY: the W10 frozen NQ spread rescaled by the train-median close ratio, not an observed quote. Volume is the index-level aggregate on 2026 bars (provenance unverified) and is used unchanged, so VWAP is a volume-weighted typical-price proxy, not a traded VWAP. same_bar_target_share is the W01/W05 would-be target TOUCH on the fill bar (disclosed, never taken); actual target exits on the fill bar are structurally zero under strategy.simulate. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}. bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129 with the 15:15 cutoff. Result cost sweep (0.25x/0.5x/1x): 0.25x=-0.116004; 0.5x=-0.148674; 1.0x=-0.214015; verbatim STATE.md gate (f) sweep (0.5x/1x/2x): 0.5x=-0.148674; 1.0x=-0.214015; 2.0x=-0.344697. Four variants -> multiple comparisons; no promotion from selection. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: holdout n<30 or too few sessions => INSUFFICIENT; otherwise PASS only with CI lower>0, p<0.05, same-bar share<=5%, fill honesty and a positive 0.5x/1x/2x sweep; a computational PASS here is still not an A+ claim. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nifty_structural"
+  },
+  {
+    "id": "W14",
+    "topic": "nifty_structural",
+    "variant": "atr_high",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 47,
+      "train_mean_R": -0.011133,
+      "holdout_n": 33,
+      "holdout_mean_R": -0.493169,
+      "holdout_ci_low": -0.802789,
+      "placebo_p": 0.986001,
+      "same_bar_target_share": 0.090909,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.25": -0.418747,
+        "0.5": -0.443554,
+        "1.0": -0.493169
+      },
+      "delta_vs_baseline_R": -0.156403
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nifty_structural.py",
+    "note": "W14 atr_high: one of 4 pre-registered structural variants (edge_fill, next_open, swing_buffer, atr_high) tested ONCE EACH on the NIFTY 1m cache \u2014 all reported, no winner selected, no threshold tuned on NIFTY. Frozen: swing-5 5m MSS usable only at the HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 R:R, Asia/Kolkata wall clock, no entry at/after 15:15 IST, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open. swing_buffer uses W08's MSS-swing stop with a 0.1x ATR14 causal buffer and the pre-declared risk bound spread < risk <= 3x ATR14; atr_high uses W05's fill-bar ATR14/close >= trailing 60-session median of completed-session medians. Thresholds were frozen on NQ (W05/W08) and applied unchanged here; NIFTY is a genuinely sealed SECOND instrument/context (different instrument, exchange, session and dates from the NQ derivation and the Yahoo Nov sample). Sessions: 182 total, 127 train / 55 holdout (cut 2026-07-10); train trades 47. skipped_risk=0. Settings source: W11-derived pre-registered fallback. COST/VOLUME ASSUMPTIONS: NIFTY index bars have no quoted bid/ask, so spread_pts=0.9678199401576876 is a PROXY: the W10 frozen NQ spread rescaled by the train-median close ratio, not an observed quote. Volume is the index-level aggregate on 2026 bars (provenance unverified) and is used unchanged, so VWAP is a volume-weighted typical-price proxy, not a traded VWAP. same_bar_target_share is the W01/W05 would-be target TOUCH on the fill bar (disclosed, never taken); actual target exits on the fill bar are structurally zero under strategy.simulate. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}. bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129 with the 15:15 cutoff. Result cost sweep (0.25x/0.5x/1x): 0.25x=-0.418747; 0.5x=-0.443554; 1.0x=-0.493169; verbatim STATE.md gate (f) sweep (0.5x/1x/2x): 0.5x=-0.443554; 1.0x=-0.493169; 2.0x=-0.592398. Four variants -> multiple comparisons; no promotion from selection. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: holdout n<30 or too few sessions => INSUFFICIENT; otherwise PASS only with CI lower>0, p<0.05, same-bar share<=5%, fill honesty and a positive 0.5x/1x/2x sweep; a computational PASS here is still not an A+ claim. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nifty_structural"
+  }
+]

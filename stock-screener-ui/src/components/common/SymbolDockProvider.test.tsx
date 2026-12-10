@@ -56,6 +56,7 @@ vi.mock("@/components/patterns/PatternFullscreenView", async () => {
       opened: boolean;
       symbol: string | null;
       loading?: boolean;
+      market?: string;
       onMaximize?: () => void;
       onClose?: () => void;
       onRefresh?: () => void;
@@ -75,7 +76,7 @@ vi.mock("@/components/patterns/PatternFullscreenView", async () => {
 
       if (!props.docked) {
         return (
-          <div data-testid="patterns-fullscreen-modal">
+          <div data-testid="patterns-fullscreen-modal" data-market={props.market ?? ""}>
             {props.symbol}
             {props.symbol && !props.docked ? (
               <a
@@ -102,6 +103,7 @@ vi.mock("@/components/patterns/PatternFullscreenView", async () => {
         <div
           data-testid="patterns-chart-dock"
           data-loading={String(Boolean(props.loading))}
+          data-market={props.market ?? ""}
           data-indicators={String(Boolean(props.indicators))}
           data-sr-zones={String(props.srZones?.length ?? 0)}
         >
@@ -1310,5 +1312,49 @@ describe("shared exchange classification (symbolDockContext)", () => {
       expect(chartHrefForSymbol(symbol)).not.toContain("/chart/NSE:");
       expect(chartHrefForSymbol(symbol)).not.toContain("/chart/BSE:");
     }
+  });
+});
+
+describe("dock market forwarding to the chart view (V469 seam)", () => {
+  beforeEach(() => {
+    __resetFullscreen();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("an India dock open forwards no market (undefined default preserved)", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    expect(screen.getByTestId("patterns-chart-dock")).toHaveAttribute("data-market", "");
+  });
+
+  // The usa value itself is proven at the state machine (patternsFullscreen
+  // market threading) and the sink (PatternFullscreenView dockTvUrl); this
+  // host seam is the forwarding line both feed through.
+  test("ChartPanel forwards state.market into PatternFullscreenView", () => {
+    const source = readFileSync(
+      resolve(process.cwd(), "src/components/common/SymbolDockProvider.tsx"),
+      "utf8",
+    );
+    expect(source).toContain("market={props.state.market}");
   });
 });

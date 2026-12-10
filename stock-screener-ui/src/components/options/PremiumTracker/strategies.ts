@@ -37,7 +37,7 @@ export const BUY_STRATEGIES: StrategyTemplate[] = [
   },
   {
     id: "long-strangle",
-    name: "Long Strangle",
+    name: "Long strangle",
     side: "BUY",
     blurb: "BUY 1 OTM PE + BUY 1 OTM CE. Profits from a big move either way.",
     build: (atm: number, step: number) => [

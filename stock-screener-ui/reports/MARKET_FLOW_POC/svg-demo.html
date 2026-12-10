@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVG sector flow ring — proof of concept</title>
+<!--
+  Independent auditor's prototype. Zero JavaScript: the arcs, rails, arrows and
+  labels are static SVG generated offline from the POC's embedded sector frame.
+  Flow is CSS stroke-dashoffset animation; direction is also encoded by a static
+  arrowhead so reduced-motion users keep the information.
+-->
+<style>
+  :root {
+    --bg: #06090e; --panel: #0d1219; --line: #1d2733;
+    --text: #e7eef7; --muted: #a9b8ca;
+    --pos: #26d08a; --neg: #ff5666;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 12px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  header, main, footer { max-width: 1180px; margin: 0 auto; padding: 12px 16px; }
+  header { border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 14px; letter-spacing: .12em; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr); gap: 16px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  svg { display: block; width: 100%; height: auto; }
+  .lbl { fill: var(--muted); font: 9px ui-sans-serif, system-ui, sans-serif; pointer-events: none; }
+  .arc { stroke: var(--bg); stroke-width: 1.5; transition: fill-opacity .15s, stroke .15s; }
+  .rail {
+    fill: none; stroke-linecap: round; stroke-dasharray: 2 9;
+    animation-name: dash; animation-timing-function: linear; animation-iteration-count: infinite;
+  }
+  .rail.in  { animation-direction: normal; }
+  .rail.out { animation-direction: reverse; }
+  @keyframes dash { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
+  .sector { cursor: pointer; outline: none; }
+  .sector:hover .arc, .sector:focus-visible .arc { stroke: #fff; stroke-width: 2.5; fill-opacity: 1 !important; }
+  .sector:focus-visible .lbl { fill: #fff; font-weight: 700; }
+  .sector:focus-visible .rail { stroke-width: 7 !important; }
+  .centre { font: 700 11px ui-sans-serif, system-ui, sans-serif; fill: var(--text); text-anchor: middle; }
+  .centre.sub { font-size: 10px; font-weight: 600; fill: var(--pos); }
+  .hm-sub { color: var(--muted); font-size: 11px; margin: 0 0 8px; }
+  .heat {
+    list-style: none; margin: 0; padding: 0;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px;
+  }
+  .tile {
+    min-width: 0; border-radius: 4px; padding: 6px 7px 7px;
+    display: flex; flex-direction: column; gap: 2px; line-height: 1.2;
+  }
+  .tile .nm { font-size: 11px; font-weight: 600; overflow-wrap: break-word; }
+  .tile .chg { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tile .st  { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tile .tv  { font-size: 10px; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 11px; }
+  .note b { color: var(--text); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 11px; margin-top: 6px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  @media (prefers-reduced-motion: reduce) {
+    .rail { animation: none !important; }
+    .arc { transition: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>SECTOR FLOW RING · SVG PROTOTYPE</h1>
+  <p>Auditor proof-of-concept — same embedded sector frame as <code>index.html</code>, rendered as inspectable SVG. No JavaScript.</p>
+</header>
+
+<main class="grid">
+  <section class="card" aria-labelledby="ring-h">
+    <h2 id="ring-h" style="font-size:10px;letter-spacing:.14em;margin:0 0 4px">RADIAL SECTOR ARCS + ANIMATED FLOW DASHES</h2>
+    <svg viewBox="-40 0 600 520" role="img" aria-labelledby="svg-title svg-desc">
+      <title id="svg-title">India sector signed turnover, session snapshot</title>
+      <desc id="svg-desc">Twenty-one radial arcs arranged around a market centre. Arc radius encodes sector turnover; arc fill encodes session change; the dashed rail encodes the direction and magnitude of signed turnover. Each sector is keyboard focusable and exposes its numbers via a title element and the heatmap beside this graphic.</desc>
+      <g class="sector" tabindex="0" role="img" aria-label="Finance | turnover Rs 27,644 cr | session signed turnover -9,631 cr (outflow) | session change -0.19%">
+        <title>Finance | turnover Rs 27,644 cr | session signed turnover -9,631 cr (outflow) | session change -0.19%</title>
+        <path class="arc" d="M262.7,110.0 A150.0,150.0 0 0 1 301.6,115.9 L311.1,83.2 A184.0,184.0 0 0 0 263.3,76.0 Z" fill="#ff5666" fill-opacity="0.39"/>
+        <path class="rail out" d="M282.1,113.7 Q287.4,203.3 266.9,214.5" stroke="#ff5666" stroke-width="6.00" style="animation-duration:0.45s"/>
+        <path class="arrow" d="M281.2,182.6 L283.0,193.8 L275.4,192.3 Z" fill="#ff5666"/>
+        <text class="lbl" x="289.1" y="67.2" text-anchor="middle">Finance</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Producer Manufacturing | turnover Rs 13,338 cr | session signed turnover +5,829 cr (inflow) | session change +3.27%">
+        <title>Producer Manufacturing | turnover Rs 13,338 cr | session signed turnover +5,829 cr (inflow) | session change +3.27%</title>
+        <path class="arc" d="M306.8,117.5 A150.0,150.0 0 0 1 342.3,134.6 L356.7,112.5 A176.4,176.4 0 0 0 315.0,92.4 Z" fill="#26d08a" fill-opacity="0.90"/>
+        <path class="rail in" d="M324.2,126.7 Q302.9,213.9 280.0,218.6" stroke="#26d08a" stroke-width="4.18" style="animation-duration:1.30s"/>
+        <path class="arrow" d="M297.5,202.9 L299.0,191.7 L305.8,195.4 Z" fill="#26d08a"/>
+        <text class="lbl" x="344.3" y="91.2" text-anchor="start">Producer Mfg</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Technology Services | turnover Rs 8,162 cr | session signed turnover -941 cr (outflow) | session change -0.14%">
+        <title>Technology Services | turnover Rs 8,162 cr | session signed turnover -941 cr (outflow) | session change -0.14%</title>
+        <path class="arc" d="M346.7,137.6 A150.0,150.0 0 0 1 375.6,164.4 L393.0,150.0 A172.6,172.6 0 0 0 359.8,119.2 Z" fill="#ff5666" fill-opacity="0.38"/>
+        <path class="rail out" d="M360.7,151.5 Q314.6,228.5 291.3,226.3" stroke="#ff5666" stroke-width="1.85" style="animation-duration:2.39s"/>
+        <path class="arrow" d="M321.1,208.0 L316.3,218.2 L310.9,212.8 Z" fill="#ff5666"/>
+        <text class="lbl" x="387.9" y="125.4" text-anchor="start">Tech Services</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Non-Energy Minerals | turnover Rs 7,394 cr | session signed turnover +5,080 cr (inflow) | session change +1.45%">
+        <title>Non-Energy Minerals | turnover Rs 7,394 cr | session signed turnover +5,080 cr (inflow) | session change +1.45%</title>
+        <path class="arc" d="M378.9,168.6 A150.0,150.0 0 0 1 398.6,202.7 L418.9,194.3 A171.9,171.9 0 0 0 396.3,155.2 Z" fill="#26d08a" fill-opacity="0.67"/>
+        <path class="rail in" d="M388.2,186.0 Q321.4,246.0 299.8,237.0" stroke="#26d08a" stroke-width="3.83" style="animation-duration:1.47s"/>
+        <path class="arrow" d="M323.1,233.9 L330.7,225.6 L334.3,232.4 Z" fill="#26d08a"/>
+        <text class="lbl" x="421.4" y="168.5" text-anchor="start">Non-Energy Min</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Electronic Technology | turnover Rs 6,724 cr | session signed turnover +5,684 cr (inflow) | session change +2.56%">
+        <title>Electronic Technology | turnover Rs 6,724 cr | session signed turnover +5,684 cr (inflow) | session change +2.56%</title>
+        <path class="arc" d="M400.6,207.7 A150.0,150.0 0 0 1 409.4,246.1 L430.6,244.1 A171.3,171.3 0 0 0 420.6,200.3 Z" fill="#26d08a" fill-opacity="0.90"/>
+        <path class="rail in" d="M404.3,227.1 Q322.8,264.8 304.8,249.8" stroke="#26d08a" stroke-width="4.11" style="animation-duration:1.33s"/>
+        <path class="arrow" d="M328.0,253.7 L337.7,248.0 L339.1,255.5 Z" fill="#26d08a"/>
+        <text class="lbl" x="440.8" y="219.4" text-anchor="start">Electronic Tech</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Consumer Durables | turnover Rs 5,992 cr | session signed turnover -2,503 cr (outflow) | session change -1.02%">
+        <title>Consumer Durables | turnover Rs 5,992 cr | session signed turnover -2,503 cr (outflow) | session change -1.02%</title>
+        <path class="arc" d="M409.8,251.5 A150.0,150.0 0 0 1 406.8,290.7 L427.0,295.0 A170.6,170.6 0 0 0 430.4,250.3 Z" fill="#ff5666" fill-opacity="0.57"/>
+        <path class="rail out" d="M407.6,271.1 Q318.6,283.1 305.9,263.4" stroke="#ff5666" stroke-width="2.60" style="animation-duration:2.04s"/>
+        <path class="arrow" d="M338.7,275.4 L327.8,278.0 L328.7,270.3 Z" fill="#ff5666"/>
+        <text class="lbl" x="444.1" y="273.6" text-anchor="start">Cons Durables</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Health Technology | turnover Rs 5,553 cr | session signed turnover -1,311 cr (outflow) | session change +0.01%">
+        <title>Health Technology | turnover Rs 5,553 cr | session signed turnover -1,311 cr (outflow) | session change +0.01%</title>
+        <path class="arc" d="M405.6,296.0 A150.0,150.0 0 0 1 391.2,332.6 L408.9,342.4 A170.2,170.2 0 0 0 425.2,300.9 Z" fill="#26d08a" fill-opacity="0.35"/>
+        <path class="rail out" d="M397.8,314.1 Q309.2,299.3 302.8,276.8" stroke="#ff5666" stroke-width="2.03" style="animation-duration:2.31s"/>
+        <path class="arrow" d="M330.7,297.9 L319.5,297.2 L322.6,290.1 Z" fill="#ff5666"/>
+        <text class="lbl" x="431.7" y="326.2" text-anchor="start">Health Tech</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Utilities | turnover Rs 5,138 cr | session signed turnover +1,963 cr (inflow) | session change +7.61%">
+        <title>Utilities | turnover Rs 5,138 cr | session signed turnover +1,963 cr (inflow) | session change +7.61%</title>
+        <path class="arc" d="M388.5,337.3 A150.0,150.0 0 0 1 364.0,368.1 L377.7,382.4 A169.8,169.8 0 0 0 405.5,347.5 Z" fill="#26d08a" fill-opacity="0.90"/>
+        <path class="rail in" d="M375.7,352.3 Q295.4,312.1 296.0,288.7" stroke="#26d08a" stroke-width="2.34" style="animation-duration:2.16s"/>
+        <path class="arrow" d="M307.3,309.2 L317.9,313.2 L312.8,319.1 Z" fill="#26d08a"/>
+        <text class="lbl" x="404.3" y="372.7" text-anchor="start">Utilities</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Miscellaneous | turnover Rs 4,919 cr | session signed turnover +2,998 cr (inflow) | session change +1.86%">
+        <title>Miscellaneous | turnover Rs 4,919 cr | session signed turnover +2,998 cr (inflow) | session change +1.86%</title>
+        <path class="arc" d="M360.0,371.8 A150.0,150.0 0 0 1 327.5,394.0 L336.3,411.4 A169.5,169.5 0 0 0 373.1,386.3 Z" fill="#26d08a" fill-opacity="0.76"/>
+        <path class="rail in" d="M343.4,382.3 Q278.5,320.2 285.9,298.0" stroke="#26d08a" stroke-width="2.83" style="animation-duration:1.93s"/>
+        <path class="arrow" d="M290.7,321.0 L299.6,327.9 L293.1,332.0 Z" fill="#26d08a"/>
+        <text class="lbl" x="364.7" y="409.2" text-anchor="start">Misc</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Energy Minerals | turnover Rs 4,718 cr | session signed turnover -1,592 cr (outflow) | session change -0.31%">
+        <title>Energy Minerals | turnover Rs 4,718 cr | session signed turnover -1,592 cr (outflow) | session change -0.31%</title>
+        <path class="arc" d="M322.6,396.3 A150.0,150.0 0 0 1 285.0,407.9 L288.2,427.0 A169.3,169.3 0 0 0 330.7,413.9 Z" fill="#ff5666" fill-opacity="0.42"/>
+        <path class="rail out" d="M303.6,401.4 Q259.9,323.0 273.6,304.0" stroke="#ff5666" stroke-width="2.16" style="animation-duration:2.24s"/>
+        <path class="arrow" d="M274.5,338.9 L268.0,329.7 L275.5,327.7 Z" fill="#ff5666"/>
+        <text class="lbl" x="316.2" y="432.3" text-anchor="start">Energy</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Process Industries | turnover Rs 4,435 cr | session signed turnover +2,627 cr (inflow) | session change +3.17%">
+        <title>Process Industries | turnover Rs 4,435 cr | session signed turnover +2,627 cr (inflow) | session change +3.17%</title>
+        <path class="arc" d="M279.7,408.7 A150.0,150.0 0 0 1 240.3,408.7 L237.8,427.6 A169.0,169.0 0 0 0 282.2,427.6 Z" fill="#26d08a" fill-opacity="0.90"/>
+        <path class="rail in" d="M260.0,408.0 Q241.4,320.2 260.0,306.0" stroke="#26d08a" stroke-width="2.65" style="animation-duration:2.01s"/>
+        <path class="arrow" d="M251.0,327.7 L254.5,338.4 L246.7,338.1 Z" fill="#26d08a"/>
+        <text class="lbl" x="260.0" y="440.0" text-anchor="middle">Process Ind</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Consumer Non-Durables | turnover Rs 4,205 cr | session signed turnover +172 cr (inflow) | session change +1.78%">
+        <title>Consumer Non-Durables | turnover Rs 4,205 cr | session signed turnover +172 cr (inflow) | session change +1.78%</title>
+        <path class="arc" d="M235.0,407.9 A150.0,150.0 0 0 1 197.4,396.3 L189.5,413.3 A168.8,168.8 0 0 0 231.8,426.4 Z" fill="#26d08a" fill-opacity="0.74"/>
+        <path class="rail in" d="M216.4,401.4 Q224.5,312.0 246.4,304.0" stroke="#26d08a" stroke-width="1.48" style="animation-duration:2.56s"/>
+        <path class="arrow" d="M231.5,322.0 L231.6,333.3 L224.3,330.7 Z" fill="#26d08a"/>
+        <text class="lbl" x="204.0" y="431.8" text-anchor="end">Cons Non-Dur</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Transportation | turnover Rs 3,496 cr | session signed turnover -2,028 cr (outflow) | session change -0.87%">
+        <title>Transportation | turnover Rs 3,496 cr | session signed turnover -2,028 cr (outflow) | session change -0.87%</title>
+        <path class="arc" d="M192.5,394.0 A150.0,150.0 0 0 1 160.0,371.8 L148.0,385.1 A167.9,167.9 0 0 0 184.4,409.9 Z" fill="#ff5666" fill-opacity="0.54"/>
+        <path class="rail out" d="M176.6,382.3 Q210.7,299.2 234.1,298.0" stroke="#ff5666" stroke-width="2.37" style="animation-duration:2.15s"/>
+        <path class="arrow" d="M207.3,320.5 L210.5,309.7 L216.7,314.3 Z" fill="#ff5666"/>
+        <text class="lbl" x="156.2" y="407.8" text-anchor="end">Transport</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Industrial Services | turnover Rs 2,952 cr | session signed turnover +1,360 cr (inflow) | session change +6.97%">
+        <title>Industrial Services | turnover Rs 2,952 cr | session signed turnover +1,360 cr (inflow) | session change +6.97%</title>
+        <path class="arc" d="M156.0,368.1 A150.0,150.0 0 0 1 131.5,337.3 L116.8,346.2 A167.2,167.2 0 0 0 144.1,380.5 Z" fill="#26d08a" fill-opacity="0.90"/>
+        <path class="rail in" d="M144.3,352.3 Q201.3,283.0 224.0,288.7" stroke="#26d08a" stroke-width="2.05" style="animation-duration:2.30s"/>
+        <path class="arrow" d="M201.5,295.2 L195.2,304.6 L190.7,298.3 Z" fill="#26d08a"/>
+        <text class="lbl" x="117.7" y="371.1" text-anchor="end">Ind Services</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Communications | turnover Rs 2,749 cr | session signed turnover -2,035 cr (outflow) | session change -0.51%">
+        <title>Communications | turnover Rs 2,749 cr | session signed turnover -2,035 cr (outflow) | session change -0.51%</title>
+        <path class="arc" d="M128.8,332.6 A150.0,150.0 0 0 1 114.4,296.0 L98.0,300.1 A166.9,166.9 0 0 0 114.0,340.8 Z" fill="#ff5666" fill-opacity="0.46"/>
+        <path class="rail out" d="M122.2,314.1 Q197.2,264.7 217.2,276.8" stroke="#ff5666" stroke-width="2.37" style="animation-duration:2.15s"/>
+        <path class="arrow" d="M182.4,280.3 L191.1,273.2 L193.7,280.5 Z" fill="#ff5666"/>
+        <text class="lbl" x="91.4" y="325.0" text-anchor="end">Comms</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Retail Trade | turnover Rs 2,404 cr | session signed turnover +1,633 cr (inflow) | session change +1.93%">
+        <title>Retail Trade | turnover Rs 2,404 cr | session signed turnover +1,633 cr (inflow) | session change +1.93%</title>
+        <path class="arc" d="M113.2,290.7 A150.0,150.0 0 0 1 110.2,251.5 L93.9,250.6 A166.4,166.4 0 0 0 97.2,294.1 Z" fill="#26d08a" fill-opacity="0.78"/>
+        <path class="rail in" d="M112.4,271.1 Q198.6,245.9 214.1,263.4" stroke="#26d08a" stroke-width="2.18" style="animation-duration:2.24s"/>
+        <path class="arrow" d="M191.8,256.1 L181.4,260.3 L181.1,252.6 Z" fill="#26d08a"/>
+        <text class="lbl" x="80.1" y="273.3" text-anchor="end">Retail</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Consumer Services | turnover Rs 1,457 cr | session signed turnover +264 cr (inflow) | session change +2.80%">
+        <title>Consumer Services | turnover Rs 1,457 cr | session signed turnover +264 cr (inflow) | session change +2.80%</title>
+        <path class="arc" d="M110.6,246.1 A150.0,150.0 0 0 1 119.4,207.7 L105.6,202.6 A164.7,164.7 0 0 0 96.0,244.7 Z" fill="#26d08a" fill-opacity="0.90"/>
+        <path class="rail in" d="M115.7,227.1 Q205.5,228.5 215.2,249.8" stroke="#26d08a" stroke-width="1.53" style="animation-duration:2.54s"/>
+        <path class="arrow" d="M196.0,236.2 L184.8,237.1 L186.8,229.7 Z" fill="#26d08a"/>
+        <text class="lbl" x="85.7" y="220.9" text-anchor="end">Cons Services</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Distribution Services | turnover Rs 1,323 cr | session signed turnover -291 cr (outflow) | session change -0.49%">
+        <title>Distribution Services | turnover Rs 1,323 cr | session signed turnover -291 cr (outflow) | session change -0.49%</title>
+        <path class="arc" d="M121.4,202.7 A150.0,150.0 0 0 1 141.1,168.6 L129.6,159.8 A164.5,164.5 0 0 0 108.0,197.2 Z" fill="#ff5666" fill-opacity="0.46"/>
+        <path class="rail out" d="M131.8,186.0 Q217.2,213.8 220.2,237.0" stroke="#ff5666" stroke-width="1.54" style="animation-duration:2.54s"/>
+        <path class="arrow" d="M195.7,212.0 L206.7,214.4 L202.6,220.9 Z" fill="#ff5666"/>
+        <text class="lbl" x="105.0" y="172.3" text-anchor="end">Distribution</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Health Services | turnover Rs 1,171 cr | session signed turnover -18 cr (outflow) | session change +3.70%">
+        <title>Health Services | turnover Rs 1,171 cr | session signed turnover -18 cr (outflow) | session change +3.70%</title>
+        <path class="arc" d="M144.4,164.4 A150.0,150.0 0 0 1 173.3,137.6 L165.1,126.1 A164.1,164.1 0 0 0 133.5,155.4 Z" fill="#26d08a" fill-opacity="0.90"/>
+        <path class="rail out" d="M159.3,151.5 Q232.7,203.2 228.7,226.3" stroke="#ff5666" stroke-width="1.41" style="animation-duration:2.60s"/>
+        <path class="arrow" d="M212.7,195.2 L222.6,200.7 L216.7,205.7 Z" fill="#ff5666"/>
+        <text class="lbl" x="137.9" y="131.6" text-anchor="end">Health Services</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Commercial Services | turnover Rs 874 cr | session signed turnover +360 cr (inflow) | session change +0.74%">
+        <title>Commercial Services | turnover Rs 874 cr | session signed turnover +360 cr (inflow) | session change +0.74%</title>
+        <path class="arc" d="M177.7,134.6 A150.0,150.0 0 0 1 213.2,117.5 L209.0,104.7 A163.4,163.4 0 0 0 170.4,123.3 Z" fill="#26d08a" fill-opacity="0.51"/>
+        <path class="rail in" d="M195.8,126.7 Q250.7,197.7 240.0,218.6" stroke="#26d08a" stroke-width="1.57" style="animation-duration:2.52s"/>
+        <path class="arrow" d="M238.7,195.1 L231.0,186.9 L238.0,183.9 Z" fill="#26d08a"/>
+        <text class="lbl" x="181.3" y="102.8" text-anchor="end">Comm Services</text>
+      </g>
+      <g class="sector" tabindex="0" role="img" aria-label="Unclassified | turnover Rs 38 cr | session signed turnover +23 cr (inflow) | session change -0.12%">
+        <title>Unclassified | turnover Rs 38 cr | session signed turnover +23 cr (inflow) | session change -0.12%</title>
+        <path class="arc" d="M218.4,115.9 A150.0,150.0 0 0 1 257.3,110.0 L257.1,100.1 A159.9,159.9 0 0 0 215.6,106.4 Z" fill="#ff5666" fill-opacity="0.38"/>
+        <path class="rail in" d="M237.9,113.7 Q269.4,197.7 253.1,214.5" stroke="#26d08a" stroke-width="1.41" style="animation-duration:2.59s"/>
+        <path class="arrow" d="M258.8,191.7 L253.8,181.6 L261.5,180.8 Z" fill="#26d08a"/>
+        <text class="lbl" x="234.5" y="91.0" text-anchor="middle">Unclassified</text>
+      </g>
+      <circle cx="260" cy="260" r="42" fill="#0b1118" stroke="#2a4a44" stroke-width="1.5"/>
+      <text class="centre" x="260" y="253">MARKET</text>
+      <text class="centre sub" x="260" y="270">Rs 1,14,686 cr</text>
+    </svg>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--pos)"></i>inflow</span>
+      <span><i class="dot" style="background:var(--neg)"></i>outflow</span>
+      <span>arc radius ∝ turnover · dash width + speed ∝ |signed turnover| · arrow = direction</span>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="heat-h">
+    <h2 id="heat-h" style="font-size:10px;letter-spacing:.14em;margin:0 0 4px">SECTOR HEATMAP · SESSION CHANGE</h2>
+    <p class="hm-sub">21 sectors · fill = session change · same order as the ring (turnover desc)</p>
+    <ul class="heat">
+        <li class="tile" style="background:rgba(255,86,102,0.195);color:#e7eef7" title="Finance | turnover Rs 27,644 cr | signed turnover -9,631 cr (outflow) | session change -0.19%" aria-label="Finance | turnover Rs 27,644 cr | signed turnover -9,631 cr (outflow) | session change -0.19%">
+          <span class="nm">Finance</span>
+          <span class="chg">-0.19%</span>
+          <span class="st">-9,631</span>
+          <span class="tv">tv 27,644</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.493);color:#e7eef7" title="Producer Manufacturing | turnover Rs 13,338 cr | signed turnover +5,829 cr (inflow) | session change +3.27%" aria-label="Producer Manufacturing | turnover Rs 13,338 cr | signed turnover +5,829 cr (inflow) | session change +3.27%">
+          <span class="nm">Producer Manufacturing</span>
+          <span class="chg">+3.27%</span>
+          <span class="st">+5,829</span>
+          <span class="tv">tv 13,338</span>
+        </li>
+        <li class="tile" style="background:rgba(255,86,102,0.181);color:#e7eef7" title="Technology Services | turnover Rs 8,162 cr | signed turnover -941 cr (outflow) | session change -0.14%" aria-label="Technology Services | turnover Rs 8,162 cr | signed turnover -941 cr (outflow) | session change -0.14%">
+          <span class="nm">Technology Services</span>
+          <span class="chg">-0.14%</span>
+          <span class="st">-941</span>
+          <span class="tv">tv 8,162</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.362);color:#e7eef7" title="Non-Energy Minerals | turnover Rs 7,394 cr | signed turnover +5,080 cr (inflow) | session change +1.45%" aria-label="Non-Energy Minerals | turnover Rs 7,394 cr | signed turnover +5,080 cr (inflow) | session change +1.45%">
+          <span class="nm">Non-Energy Minerals</span>
+          <span class="chg">+1.45%</span>
+          <span class="st">+5,080</span>
+          <span class="tv">tv 7,394</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.448);color:#e7eef7" title="Electronic Technology | turnover Rs 6,724 cr | signed turnover +5,684 cr (inflow) | session change +2.56%" aria-label="Electronic Technology | turnover Rs 6,724 cr | signed turnover +5,684 cr (inflow) | session change +2.56%">
+          <span class="nm">Electronic Technology</span>
+          <span class="chg">+2.56%</span>
+          <span class="st">+5,684</span>
+          <span class="tv">tv 6,724</span>
+        </li>
+        <li class="tile" style="background:rgba(255,86,102,0.32);color:#e7eef7" title="Consumer Durables | turnover Rs 5,992 cr | signed turnover -2,503 cr (outflow) | session change -1.02%" aria-label="Consumer Durables | turnover Rs 5,992 cr | signed turnover -2,503 cr (outflow) | session change -1.02%">
+          <span class="nm">Consumer Durables</span>
+          <span class="chg">-1.02%</span>
+          <span class="st">-2,503</span>
+          <span class="tv">tv 5,992</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.122);color:#e7eef7" title="Health Technology | turnover Rs 5,553 cr | signed turnover -1,311 cr (outflow) | session change +0.01%" aria-label="Health Technology | turnover Rs 5,553 cr | signed turnover -1,311 cr (outflow) | session change +0.01%">
+          <span class="nm">Health Technology</span>
+          <span class="chg">+0.01%</span>
+          <span class="st">-1,311</span>
+          <span class="tv">tv 5,553</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.7);color:#08110d" title="Utilities | turnover Rs 5,138 cr | signed turnover +1,963 cr (inflow) | session change +7.61%" aria-label="Utilities | turnover Rs 5,138 cr | signed turnover +1,963 cr (inflow) | session change +7.61%">
+          <span class="nm">Utilities</span>
+          <span class="chg">+7.61%</span>
+          <span class="st">+1,963</span>
+          <span class="tv">tv 5,138</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.397);color:#e7eef7" title="Miscellaneous | turnover Rs 4,919 cr | signed turnover +2,998 cr (inflow) | session change +1.86%" aria-label="Miscellaneous | turnover Rs 4,919 cr | signed turnover +2,998 cr (inflow) | session change +1.86%">
+          <span class="nm">Miscellaneous</span>
+          <span class="chg">+1.86%</span>
+          <span class="st">+2,998</span>
+          <span class="tv">tv 4,919</span>
+        </li>
+        <li class="tile" style="background:rgba(255,86,102,0.221);color:#e7eef7" title="Energy Minerals | turnover Rs 4,718 cr | signed turnover -1,592 cr (outflow) | session change -0.31%" aria-label="Energy Minerals | turnover Rs 4,718 cr | signed turnover -1,592 cr (outflow) | session change -0.31%">
+          <span class="nm">Energy Minerals</span>
+          <span class="chg">-0.31%</span>
+          <span class="st">-1,592</span>
+          <span class="tv">tv 4,718</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.487);color:#e7eef7" title="Process Industries | turnover Rs 4,435 cr | signed turnover +2,627 cr (inflow) | session change +3.17%" aria-label="Process Industries | turnover Rs 4,435 cr | signed turnover +2,627 cr (inflow) | session change +3.17%">
+          <span class="nm">Process Industries</span>
+          <span class="chg">+3.17%</span>
+          <span class="st">+2,627</span>
+          <span class="tv">tv 4,435</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.39);color:#e7eef7" title="Consumer Non-Durables | turnover Rs 4,205 cr | signed turnover +172 cr (inflow) | session change +1.78%" aria-label="Consumer Non-Durables | turnover Rs 4,205 cr | signed turnover +172 cr (inflow) | session change +1.78%">
+          <span class="nm">Consumer Non-Durables</span>
+          <span class="chg">+1.78%</span>
+          <span class="st">+172</span>
+          <span class="tv">tv 4,205</span>
+        </li>
+        <li class="tile" style="background:rgba(255,86,102,0.303);color:#e7eef7" title="Transportation | turnover Rs 3,496 cr | signed turnover -2,028 cr (outflow) | session change -0.87%" aria-label="Transportation | turnover Rs 3,496 cr | signed turnover -2,028 cr (outflow) | session change -0.87%">
+          <span class="nm">Transportation</span>
+          <span class="chg">-0.87%</span>
+          <span class="st">-2,028</span>
+          <span class="tv">tv 3,496</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.674);color:#08110d" title="Industrial Services | turnover Rs 2,952 cr | signed turnover +1,360 cr (inflow) | session change +6.97%" aria-label="Industrial Services | turnover Rs 2,952 cr | signed turnover +1,360 cr (inflow) | session change +6.97%">
+          <span class="nm">Industrial Services</span>
+          <span class="chg">+6.97%</span>
+          <span class="st">+1,360</span>
+          <span class="tv">tv 2,952</span>
+        </li>
+        <li class="tile" style="background:rgba(255,86,102,0.255);color:#e7eef7" title="Communications | turnover Rs 2,749 cr | signed turnover -2,035 cr (outflow) | session change -0.51%" aria-label="Communications | turnover Rs 2,749 cr | signed turnover -2,035 cr (outflow) | session change -0.51%">
+          <span class="nm">Communications</span>
+          <span class="chg">-0.51%</span>
+          <span class="st">-2,035</span>
+          <span class="tv">tv 2,749</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.402);color:#e7eef7" title="Retail Trade | turnover Rs 2,404 cr | signed turnover +1,633 cr (inflow) | session change +1.93%" aria-label="Retail Trade | turnover Rs 2,404 cr | signed turnover +1,633 cr (inflow) | session change +1.93%">
+          <span class="nm">Retail Trade</span>
+          <span class="chg">+1.93%</span>
+          <span class="st">+1,633</span>
+          <span class="tv">tv 2,404</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.464);color:#e7eef7" title="Consumer Services | turnover Rs 1,457 cr | signed turnover +264 cr (inflow) | session change +2.80%" aria-label="Consumer Services | turnover Rs 1,457 cr | signed turnover +264 cr (inflow) | session change +2.80%">
+          <span class="nm">Consumer Services</span>
+          <span class="chg">+2.80%</span>
+          <span class="st">+264</span>
+          <span class="tv">tv 1,457</span>
+        </li>
+        <li class="tile" style="background:rgba(255,86,102,0.252);color:#e7eef7" title="Distribution Services | turnover Rs 1,323 cr | signed turnover -291 cr (outflow) | session change -0.49%" aria-label="Distribution Services | turnover Rs 1,323 cr | signed turnover -291 cr (outflow) | session change -0.49%">
+          <span class="nm">Distribution Services</span>
+          <span class="chg">-0.49%</span>
+          <span class="st">-291</span>
+          <span class="tv">tv 1,323</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.518);color:#e7eef7" title="Health Services | turnover Rs 1,171 cr | signed turnover -18 cr (outflow) | session change +3.70%" aria-label="Health Services | turnover Rs 1,171 cr | signed turnover -18 cr (outflow) | session change +3.70%">
+          <span class="nm">Health Services</span>
+          <span class="chg">+3.70%</span>
+          <span class="st">-18</span>
+          <span class="tv">tv 1,171</span>
+        </li>
+        <li class="tile" style="background:rgba(38,208,138,0.287);color:#e7eef7" title="Commercial Services | turnover Rs 874 cr | signed turnover +360 cr (inflow) | session change +0.74%" aria-label="Commercial Services | turnover Rs 874 cr | signed turnover +360 cr (inflow) | session change +0.74%">
+          <span class="nm">Commercial Services</span>
+          <span class="chg">+0.74%</span>
+          <span class="st">+360</span>
+          <span class="tv">tv 874</span>
+        </li>
+        <li class="tile" style="background:rgba(255,86,102,0.175);color:#e7eef7" title="Unclassified | turnover Rs 38 cr | signed turnover +23 cr (inflow) | session change -0.12%" aria-label="Unclassified | turnover Rs 38 cr | signed turnover +23 cr (inflow) | session change -0.12%">
+          <span class="nm">Unclassified</span>
+          <span class="chg">-0.12%</span>
+          <span class="st">+23</span>
+          <span class="tv">tv 38</span>
+        </li>
+    </ul>
+    <div class="legend" style="margin-top:8px">
+      <span><i class="dot" style="background:var(--neg)"></i>loss</span>
+      <span>← 0 →</span>
+      <span><i class="dot" style="background:var(--pos)"></i>gain</span>
+      <span>fill = session change · numbers = signed turnover (proxy) · ₹ cr</span>
+    </div>
+    <p class="note" style="margin:10px 0 0"><b>Honesty note.</b> "Signed turnover" here is Σ(value traded × sign(change)) — a directional-turnover proxy, not measured buy/sell flow. The snapshot is a Saturday cache, so "session" means the last completed trading session. The original POC blends this with the 5-minute proxy over a 10-second loop and still labels the KPI "signed by session change"; this prototype pins session mode so the label matches the number.</p>
+  </section>
+</main>
+
+<footer>
+  <p class="note">Source frame: <code>reports/MARKET_FLOW_POC/payload.json</code> (as_of 2026-11-28T07:53:09+05:30, 21 sectors, 3,602 rows). See <code>AUDIT.md</code> for the medium split. References: <a href="https://observablehq.com/@d3/gallery">D3 gallery</a> (Radial Area / Arc diagram) · <a href="https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion">prefers-reduced-motion</a>.</p>
+</footer>
+</body>
+</html>

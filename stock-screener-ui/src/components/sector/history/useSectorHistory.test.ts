@@ -40,8 +40,20 @@ function response(market: SectorHistoryMarket, asOf: string): SectorHistoryRespo
     disclaimer: "",
     universe: ["Technology"],
     series: [
-      { name: "Technology", is_benchmark: false, monthly_returns: [1, 2], ranks: [1, 1] },
-      { name: "Benchmark", is_benchmark: true, monthly_returns: [0, 0], ranks: [null, null] },
+      {
+        name: "Technology",
+        is_benchmark: false,
+        monthly_returns: [1, 2],
+        compounded_index: [101, 103.02],
+        ranks: [1, 1],
+      },
+      {
+        name: "Benchmark",
+        is_benchmark: true,
+        monthly_returns: [0, 0],
+        compounded_index: [100, 100],
+        ranks: [null, null],
+      },
     ],
     risk: [
       {
@@ -53,8 +65,34 @@ function response(market: SectorHistoryMarket, asOf: string): SectorHistoryRespo
         volatility: 12,
       },
     ],
-    seasonality: [{ name: "Technology", month: 1, avg_return: 1, hit_rate: 0.5, n: 2 }],
-    persistence: { by_sector: [], transition_matrix: [[0.6, 0.4]] },
+    // hit_rate is a percent (0–100), not a 0–1 fraction.
+    seasonality: [{ name: "Technology", month: 1, avg_return: 1, hit_rate: 50, n: 2 }],
+    persistence: {
+      by_sector: [],
+      transition_matrix: [[0.6, 0.4]],
+      transition_n: 3,
+      bands: [
+        { id: "top", label: "Top 3", min_rank: 1, max_rank: 3 },
+        { id: "rest", label: "Rest", min_rank: 4, max_rank: 10 },
+      ],
+      band_transitions: [
+        { source_band: "top", target_band: "rest", count: 2 },
+        { source_band: "rest", target_band: "top", count: 1 },
+      ],
+    },
+  };
+}
+
+/** Old-cache shape: no compounded_index, bands, band_transitions or transition_n. */
+function legacyResponse(market: SectorHistoryMarket, asOf: string): SectorHistoryResponse {
+  const fresh = response(market, asOf);
+  return {
+    ...fresh,
+    series: fresh.series.map(({ compounded_index: _omitted, ...rest }) => rest),
+    persistence: {
+      by_sector: [],
+      transition_matrix: [[0.6, 0.4]],
+    } as SectorHistoryResponse["persistence"],
   };
 }
 
@@ -65,23 +103,47 @@ vi.mock("../../../api/sectorHistory", () => ({
 }));
 
 function Probe(props: { market: () => SectorHistoryMarket; years: () => number }) {
-  const { data, loading, error } = useSectorHistory(props.market, props.years);
+  const { data, loading, error, transitionN, bands, bandTransitions } = useSectorHistory(
+    props.market,
+    props.years,
+  );
   const root = document.createElement("div");
   const market = document.createElement("span");
   const asOf = document.createElement("span");
   const loadingEl = document.createElement("span");
   const errorEl = document.createElement("span");
+  const transitionNEl = document.createElement("span");
+  const bandsEl = document.createElement("span");
+  const bandTransitionsEl = document.createElement("span");
+  const compoundedEl = document.createElement("span");
   market.dataset.testid = "market";
   asOf.dataset.testid = "as-of";
   loadingEl.dataset.testid = "loading";
   errorEl.dataset.testid = "error";
+  transitionNEl.dataset.testid = "transition-n";
+  bandsEl.dataset.testid = "bands";
+  bandTransitionsEl.dataset.testid = "band-transitions";
+  compoundedEl.dataset.testid = "compounded";
   createEffect(() => {
     market.textContent = data()?.market ?? "none";
     asOf.textContent = data()?.as_of ?? "none";
     loadingEl.textContent = loading() ? "yes" : "no";
     errorEl.textContent = error() ?? "";
+    transitionNEl.textContent = String(transitionN());
+    bandsEl.textContent = JSON.stringify(bands());
+    bandTransitionsEl.textContent = JSON.stringify(bandTransitions());
+    compoundedEl.textContent = JSON.stringify(data()?.series?.[0]?.compounded_index ?? null);
   });
-  root.append(market, asOf, loadingEl, errorEl);
+  root.append(
+    market,
+    asOf,
+    loadingEl,
+    errorEl,
+    transitionNEl,
+    bandsEl,
+    bandTransitionsEl,
+    compoundedEl,
+  );
   return root;
 }
 
@@ -156,5 +218,41 @@ describe("useSectorHistory stale responses", () => {
 
     requests[0].deferred.resolve(response("india", "1999-01-01"));
     await flush();
+  });
+
+  test("passes bands, band transitions, transition_n and compounded_index through unchanged", async () => {
+    const requests = trackRequests();
+    render(() => Probe({ market: () => "india", years: () => 5 }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    requests[0].deferred.resolve(response("india", "2026-03-31"));
+
+    await waitFor(() => expect(screen.getByTestId("as-of")).toHaveTextContent("2026-03-31"));
+    expect(screen.getByTestId("transition-n")).toHaveTextContent("3");
+    expect(JSON.parse(screen.getByTestId("bands").textContent ?? "")).toEqual([
+      { id: "top", label: "Top 3", min_rank: 1, max_rank: 3 },
+      { id: "rest", label: "Rest", min_rank: 4, max_rank: 10 },
+    ]);
+    expect(JSON.parse(screen.getByTestId("band-transitions").textContent ?? "")).toEqual([
+      { source_band: "top", target_band: "rest", count: 2 },
+      { source_band: "rest", target_band: "top", count: 1 },
+    ]);
+    // No client-side compounding: the backend array arrives exactly as sent.
+    expect(JSON.parse(screen.getByTestId("compounded").textContent ?? "")).toEqual([101, 103.02]);
+  });
+
+  test("returns empty bands/transitions and no transition_n for an old-cache payload", async () => {
+    const requests = trackRequests();
+    render(() => Probe({ market: () => "india", years: () => 5 }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    requests[0].deferred.resolve(legacyResponse("india", "2026-03-31"));
+
+    await waitFor(() => expect(screen.getByTestId("as-of")).toHaveTextContent("2026-03-31"));
+    expect(screen.getByTestId("transition-n")).toHaveTextContent("undefined");
+    expect(screen.getByTestId("bands")).toHaveTextContent("[]");
+    expect(screen.getByTestId("band-transitions")).toHaveTextContent("[]");
+    expect(screen.getByTestId("compounded")).toHaveTextContent("null");
+    expect(screen.getByTestId("error")).toBeEmptyDOMElement();
   });
 });

@@ -30,6 +30,26 @@ describe("SymbolTvLink", () => {
     expect(link).toHaveTextContent("IRCON");
   });
 
+  test("forwards tvSymbol as a bare-ticker override (US listing resolves server-side)", () => {
+    render(() => <SymbolTvLink symbol="AAPL" tvSymbol="AAPL" testId="tv-usa">AAPL</SymbolTvLink>);
+
+    const link = screen.getByTestId("tv-usa");
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.tradingview.com/chart/?symbol=AAPL",
+    );
+  });
+
+  test("forwards market hint to the TradingView symbol", () => {
+    render(() => <SymbolTvLink symbol="AAPL" market="NASDAQ" testId="tv-nasdaq">AAPL</SymbolTvLink>);
+
+    const link = screen.getByTestId("tv-nasdaq");
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.tradingview.com/chart/?symbol=NASDAQ%3AAAPL",
+    );
+  });
+
   test("maps Indian index symbols to their exchange (SENSEX → BSE)", () => {
     render(() => <SymbolTvLink symbol="SENSEX" testId="tv-sensex">SENSEX</SymbolTvLink>);
 

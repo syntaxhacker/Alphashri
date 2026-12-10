@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createSignal, untrack } from "solid-js";
 import { formatTimeOnly } from "@/utils/ui-helpers";
 import { useMediaQuery } from "@/ui";
-import * as palette from "@/ui/palette";
 import { useFyersTickStream, type FyersTick } from "@/hooks/useFyersTickStream";
 import { LocalCompactPanel } from "./reportBits";
 import { readChartSource, persistChartSource, type ChartSource } from "./niftyReportStore";
@@ -14,14 +13,15 @@ import {
   effectiveSessionDate,
   isOnSession,
   pickFreshestCandles,
+  servedGridCandles,
+  servedReportTimeframe,
   tapePointsSig,
 } from "./niftyChartData";
 import {
   buildMarkLines,
-  emaSeries,
   labelGapPctFor,
   mergeCollidingLabels,
-  resampleCandles,
+  pickBackendEmas,
 } from "./niftyChartMath";
 import { verdictMarkLines } from "./niftyVerdictLevels";
 import {
@@ -37,7 +37,6 @@ import { ChartControls, ChartTitle } from "./NiftyChartPanel.controls";
 import { ChartBody, DepthView, PatternStrip } from "./NiftyChartPanel.body";
 import {
   CHART_HEIGHTS,
-  CHART_TF_MINUTES,
   FILL_LABEL_HEIGHT,
   isFyersUnderlying,
   overlayFyersTick,
@@ -55,12 +54,11 @@ import {
 export {
   buildMarkLines,
   candlePriceRange,
-  emaSeries,
   labelGapPctFor,
   levelBelongsToScale,
   levelsWithinScale,
   mergeCollidingLabels,
-  resampleCandles,
+  pickBackendEmas,
   type WallsSource,
 } from "./niftyChartMath";
 export {
@@ -122,7 +120,7 @@ export function NiftyChartPanel(props: NiftyChartPanelProps) {
     setChartSize(next);
     props.onSizeChange?.(next);
   };
-  /** Chart bar timeframe: 1m native; 5m/15m resampled client-side. */
+  /** Chart bar timeframe: the grid is backend-owned (`?tf=`); the panel never resamples. */
   const [internalTf, setInternalTf] = createSignal<ChartTimeframe>("1m");
   const chartTf = () => props.timeframe ?? internalTf();
 
@@ -259,6 +257,7 @@ export function NiftyChartPanel(props: NiftyChartPanelProps) {
       // clip even when every other input is byte-identical.
       String(chartSource()),
       String(chartTf()),
+      servedReportTimeframe(candleFeed().report) ?? "",
       tickSig(),
       candleSeriesSig(candleFeed().report.intraday ?? []),
       candleSeriesSig(candleFeed().report.candles ?? []),
@@ -267,10 +266,10 @@ export function NiftyChartPanel(props: NiftyChartPanelProps) {
     ].join("~"),
   );
 
-  let chartCache: { sig: string; data: ReturnType<typeof resampleCandles> } | null = null;
+  let chartCache: { sig: string; data: ReturnType<typeof servedGridCandles> } | null = null;
 
-  /** 1-minute intraday candles when present, else the 15-min EOD candles —
-   *  each resampled to the selected timeframe (1m passes through). */
+  /** Displayed candles: backend `timeframe`-echo payloads verbatim, else the
+   *  canonical 1m synthesis path (merged, clipped, gap-filled). Never resampled. */
   const chartCandles = createMemo(() => {
     // OFFLINE with no replay frame has no recorded series to draw.
     if (offlineUnavailable()) return [];
@@ -279,24 +278,26 @@ export function NiftyChartPanel(props: NiftyChartPanelProps) {
 
     const data = untrack(() => {
       const feed = candleFeed();
+      // Backend-served grid: verbatim bars — no synthesis, fill, or resample.
+      if (servedReportTimeframe(feed.report)) {
+        return overlayFyersTick(
+          servedGridCandles(feed.report, sessionDate(), effectiveAsOf()),
+          chartTick(),
+        );
+      }
       const spot = candlesFromSpotPoints(feed.spot ?? [], sessionDate());
       const tapeBars = candlesFromTape(feed.tape?.rows ?? [], sessionDate());
       const base = pickFreshestCandles(feed.report, spot, tapeBars, sessionDate());
-      // The REST snapshot carries the whole day. Any poll replaying history
-      // (including one arriving while LIVE/PATTERNS is selected) is cut here,
-      // before gap-filling/resampling can turn it into post-playhead bars.
+      // Cut at the playhead before gap-filling can invent post-playhead bars.
       const clipped = clipToAsOf(base, effectiveAsOf());
-      // Repair poisoned bars and re-fill dropped minutes from the tape BEFORE
-      // resampling: a 0.00 close or a five-minute hole otherwise blows up the
-      // price scale / prints a fake jump. The tape is session-scoped too, so a
-      // previous day's tape can never be appended to today's base.
+      // Repair poisoned bars / re-fill dropped minutes from session-scoped
+      // tape: a 0.00 close or a hole otherwise blows up the price scale.
       const filled = fillCandleGaps(clipped, {
         tape: (feed.tape?.rows ?? []).filter((row) => isOnSession(row.t, sessionDate())),
       });
-      const bars = resampleCandles(filled, CHART_TF_MINUTES[chartTf()]);
-      // Overlay the live price on the final bar of the *displayed* timeframe.
-      // Same array length in, same array length out: no per-tick bar.
-      return overlayFyersTick(bars, chartTick());
+      // Overlay the live price on the final bar. Same array length in, same
+      // array length out: no per-tick bar.
+      return overlayFyersTick(filled, chartTick());
     });
 
     chartCache = { sig, data };
@@ -326,16 +327,13 @@ export function NiftyChartPanel(props: NiftyChartPanelProps) {
    *  explicit empty state instead of a blank chart. */
   const offlineEmpty = () => isOffline() && (!asOf() || chartCandles().length === 0);
 
-  /** EMA9 (warning) + EMA20 (primary), recomputed on the displayed candles so
-   *  the overlays always match the selected timeframe. The backend `emas`
-   *  block is intentionally ignored here (it is fixed to the 1-minute grid). */
-  const emaData = createMemo(() => {
-    const closes = chartCandles().map((c) => c.close);
-    return [
-      { label: "EMA9", color: palette.WARNING, data: emaSeries(closes, 9) },
-      { label: "EMA20", color: palette.PRIMARY, data: emaSeries(closes, 20) },
-    ];
-  });
+  /** Backend EMA overlays, passthrough only (length mismatch hides, never recomputes). */
+  const emaData = createMemo(() =>
+    pickBackendEmas(
+      (candleFeed().report as { emas?: { period: number; data: (number | null)[] }[] }).emas,
+      chartCandles().length,
+    ),
+  );
 
   const patterns = createChartPatterns({ chartSource, chartTf, chartCandles, emaData });
 

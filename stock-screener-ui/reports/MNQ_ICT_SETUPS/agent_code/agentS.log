@@ -1,0 +1,122 @@
+
+[IN] n=1024 win=42.77% avgR=+0.139 PF=1.264
+    g     n=  56 win= 37.5% avgR=+0.418 PF=1.635
+    orb   n= 876 win= 43.4% avgR=+0.089 PF=1.174
+    v3    n=  92 win= 40.2% avgR=+0.444 PF=1.761
+
+[OOS] n=1620 win=40.37% avgR=+0.108 PF=1.189
+    g     n=  66 win= 33.3% avgR=+0.263 PF=1.369
+    orb   n=1413 win= 40.6% avgR=+0.077 PF=1.138
+    v3    n= 141 win= 41.8% avgR=+0.342 PF=1.587
+
+================ CONTINUOUS RANK (both-period consistent) ================
+feature               t_IN   t_OOS   d_IN  d_OOS   win-IN   los-IN  win-OOS  los-OOS sign
+day_type             11.49   14.99  11.49  14.99    0.592    0.418    0.631    0.446 Y
+day_range_atr         4.42    8.66   4.42   8.66    1.040    0.908    1.042    0.890 Y
+d_slope_align         1.56    4.31   1.56   4.31    0.112    0.034    0.138   -0.026 Y
+entry_loc_dev         1.38    3.52   1.38   3.52    0.541    0.506    0.553    0.484 Y
+open_loc_pd           0.61    2.78   0.61   2.78    0.572    0.542    0.580    0.480 Y
+dist_opp_atr         -0.50   -0.56  -0.50  -0.56    0.068    0.072    0.062    0.065 Y
+minute                0.41    2.96   0.41   2.96  666.733  664.497  682.249  668.719 Y
+vol_pct               0.28    1.18   0.28   1.18    0.537    0.531    0.525    0.503 Y
+fvg_size_atr         -0.45   -0.10  -0.45  -0.10    0.089    0.095    0.083    0.084 Y
+dist_open_atr         0.03    2.03   0.03   2.03    0.328    0.328    0.334    0.306 Y
+risk_atr             -0.23    1.98  -0.23   1.98    0.231    0.233    0.212    0.201 n
+dist_vwap_atr        -0.26    0.73  -0.26   0.73    0.200    0.203    0.205    0.199 n
+disp_align            2.35   -0.01   2.35  -0.01    0.135    0.114    0.115    0.115 n
+dist_behind_atr      -0.44    1.54  -0.44   1.54    0.846    0.864    0.890    0.845 n
+dev_range_atr        -0.16    1.52  -0.16   1.52    0.587    0.591    0.578    0.559 n
+gap_atr              -0.24    2.59  -0.24   2.59    0.017    0.025    0.030   -0.026 n
+
+================ EV BY CONTEXT (top/bottom consistent) ================
+feature              bucket  nIN  avgR_IN  nOOS  avgR_OOS
+day_type_bucket          Q4  224    0.814   436     0.700
+day_range_atr_bucket         Q4  272    0.499   387     0.635
+trend_day               1.0  515    0.527   906     0.477
+narrative_align         1.0  785    0.395  1247     0.348
+day_type_bucket          Q3  253    0.344   407     0.291
+day_range_atr_bucket         Q3  212    0.254   449     0.286
+vwap_align                0   48    0.255    83     0.182
+dist_open_atr_bucket         Q4  267    0.182   394     0.245
+sweep_align               0  697    0.184  1126     0.176
+entry_loc_dev_bucket         Q4  271    0.194   390     0.173
+htf_align                 1  487    0.211   807     0.168
+gap_atr_bucket           Q3  265    0.199   396     0.168
+dev_range_atr_bucket         Q4  274    0.155   386     0.176
+sess                    mid  170    0.269   286     0.154
+dist_opp_atr_bucket         Q4  250    0.165   394     0.154
+  --- worst ---
+narrative_align        -1.0  239   -0.700   373    -0.694
+day_type_bucket          Q1  279   -0.432   384    -0.501
+day_range_atr_bucket         Q1  302   -0.199   359    -0.390
+trend_day               0.0  509   -0.253   714    -0.360
+day_type_bucket          Q2  268   -0.023   393    -0.144
+sweep_align              -1  226   -0.062   372    -0.086
+
+================ CATEGORICAL (chi2 p) ================
+side             IN p=0.325 chi2=1.0 | OOS p=0.001 chi2=10.5
+dow              IN p=0.270 chi2=5.2 | OOS p=0.059 chi2=9.1
+sess             IN p=0.011 chi2=11.2 | OOS p=0.009 chi2=11.6
+sweep_align      IN p=0.026 chi2=7.3 | OOS p=0.001 chi2=14.3
+in_fvg           IN p=0.657 chi2=0.2 | OOS p=0.773 chi2=0.1
+fvg_align        IN p=0.974 chi2=0.0 | OOS p=0.648 chi2=0.2
+vwap_align       IN p=0.993 chi2=0.0 | OOS p=0.817 chi2=0.1
+htf_align        IN p=0.596 chi2=0.3 | OOS p=0.112 chi2=2.5
+pd_bias_align    IN p=0.412 chi2=0.7 | OOS p=0.857 chi2=0.0
+trend_day        IN p=0.000 chi2=85.6 | OOS p=0.000 chi2=144.2
+narrative_align  IN p=0.000 chi2=148.9 | OOS p=0.000 chi2=198.3
+
+================ PER-STRATEGY SEPARATION (sign-consistent) ================
+[g]
+    disp_align       IN={'t': -0.03, 'd': -0.03}  OOS={'t': 0.14, 'd': 0.14}
+    risk_atr         IN={'t': 0.97, 'd': 0.97}  OOS={'t': 0.21, 'd': 0.21}
+    dist_open_atr    IN={'t': -0.12, 'd': -0.12}  OOS={'t': 0.32, 'd': 0.32}
+    entry_loc_dev    IN={'t': 1.01, 'd': 1.01}  OOS={'t': -1.21, 'd': -1.21}
+    dev_range_atr    IN={'t': 0.91, 'd': 0.91}  OOS={'t': 0.63, 'd': 0.63}
+    dist_opp_atr     IN={'t': 0.2, 'd': 0.2}  OOS={'t': -0.22, 'd': -0.22}
+    vol_pct          IN={'t': 0.63, 'd': 0.63}  OOS={'t': -0.18, 'd': -0.18}
+    d_slope_align    IN={'t': -0.52, 'd': -0.52}  OOS={'t': 0.79, 'd': 0.79}
+    sweep_align      IN={'chi2': 0.0, 'p': 1.0}  OOS={'chi2': 0.0, 'p': 1.0}
+    pd_bias_align    IN={'chi2': None, 'p': None}  OOS={'chi2': None, 'p': None}
+    vwap_align       IN={'chi2': 0.0, 'p': 1.0}  OOS={'chi2': 0.0, 'p': 1.0}
+    htf_align        IN={'chi2': 0.08, 'p': 0.78}  OOS={'chi2': 0.2, 'p': 0.656}
+[orb]
+    disp_align       IN={'t': 2.88, 'd': 2.88}  OOS={'t': -0.23, 'd': -0.23}
+    risk_atr         IN={'t': 0.71, 'd': 0.71}  OOS={'t': 1.65, 'd': 1.65}
+    dist_open_atr    IN={'t': -0.13, 'd': -0.13}  OOS={'t': 2.04, 'd': 2.04}
+    entry_loc_dev    IN={'t': 0.92, 'd': 0.92}  OOS={'t': 3.35, 'd': 3.35}
+    dev_range_atr    IN={'t': -0.35, 'd': -0.35}  OOS={'t': 1.32, 'd': 1.32}
+    dist_opp_atr     IN={'t': -0.1, 'd': -0.1}  OOS={'t': 0.05, 'd': 0.05}
+    vol_pct          IN={'t': 0.15, 'd': 0.15}  OOS={'t': 1.23, 'd': 1.23}
+    d_slope_align    IN={'t': 2.0, 'd': 2.0}  OOS={'t': 4.32, 'd': 4.32}
+    sweep_align      IN={'chi2': 8.35, 'p': 0.015}  OOS={'chi2': 12.48, 'p': 0.002}
+    pd_bias_align    IN={'chi2': 0.0, 'p': 0.986}  OOS={'chi2': 0.03, 'p': 0.86}
+    vwap_align       IN={'chi2': 0.14, 'p': 0.707}  OOS={'chi2': 0.04, 'p': 0.838}
+    htf_align        IN={'chi2': 0.01, 'p': 0.93}  OOS={'chi2': 1.04, 'p': 0.309}
+[v3]
+    disp_align       IN={'t': -1.59, 'd': -1.59}  OOS={'t': -0.4, 'd': -0.4}
+    risk_atr         IN={'t': -1.31, 'd': -1.31}  OOS={'t': 0.99, 'd': 0.99}
+    dist_open_atr    IN={'t': 0.02, 'd': 0.02}  OOS={'t': -0.38, 'd': -0.38}
+    entry_loc_dev    IN={'t': 1.06, 'd': 1.06}  OOS={'t': 1.75, 'd': 1.75}
+    dev_range_atr    IN={'t': -0.33, 'd': -0.33}  OOS={'t': 0.15, 'd': 0.15}
+    dist_opp_atr     IN={'t': -0.35, 'd': -0.35}  OOS={'t': 1.08, 'd': 1.08}
+    vol_pct          IN={'t': -0.14, 'd': -0.14}  OOS={'t': 0.19, 'd': 0.19}
+    d_slope_align    IN={'t': -0.09, 'd': -0.09}  OOS={'t': 0.34, 'd': 0.34}
+    sweep_align      IN={'chi2': 0.12, 'p': 0.943}  OOS={'chi2': 1.6, 'p': 0.448}
+    pd_bias_align    IN={'chi2': 5.64, 'p': 0.018}  OOS={'chi2': 0.31, 'p': 0.58}
+    vwap_align       IN={'chi2': None, 'p': None}  OOS={'chi2': None, 'p': None}
+    htf_align        IN={'chi2': 1.04, 'p': 0.307}  OOS={'chi2': 1.82, 'p': 0.177}
+
+================ BY SIDE / COMPOSITE SCORE ================
+[IN] side: [{'bucket': 'long', 'n': 509, 'win': np.float64(44.4), 'avgR': 0.137, 'pf': 1.27}, {'bucket': 'short', 'n': 515, 'win': np.float64(41.2), 'avgR': 0.141, 'pf': 1.26}]
+[IN] ctx_score: [{'bucket': '1', 'n': 109, 'win': np.float64(42.2), 'avgR': 0.072, 'pf': 1.14}, {'bucket': '2', 'n': 356, 'win': np.float64(43.5), 'avgR': 0.187, 'pf': 1.37}, {'bucket': '3', 'n': 400, 'win': np.float64(42.2), 'avgR': 0.063, 'pf': 1.12}, {'bucket': '4', 'n': 147, 'win': np.float64(43.5), 'avgR': 0.3, 'pf': 1.57}]
+[IN] core_score: [{'bucket': '0', 'n': 32, 'win': np.float64(15.6), 'avgR': -0.547, 'pf': 0.25}, {'bucket': '1', 'n': 267, 'win': np.float64(35.6), 'avgR': 0.02, 'pf': 1.03}, {'bucket': '2', 'n': 502, 'win': np.float64(46.0), 'avgR': 0.203, 'pf': 1.41}, {'bucket': '3', 'n': 176, 'win': np.float64(46.0), 'avgR': 0.184, 'pf': 1.38}, {'bucket': '4', 'n': 47, 'win': np.float64(55.3), 'avgR': 0.432, 'pf': 2.12}]
+[IN] sess: [{'bucket': 'am', 'n': 292, 'win': np.float64(45.2), 'avgR': 0.17, 'pf': 1.34}, {'bucket': 'mid', 'n': 170, 'win': np.float64(50.6), 'avgR': 0.269, 'pf': 1.64}, {'bucket': 'open', 'n': 499, 'win': np.float64(40.5), 'avgR': 0.11, 'pf': 1.19}, {'bucket': 'pm', 'n': 63, 'win': np.float64(28.6), 'avgR': -0.12, 'pf': 0.81}]
+[IN] dow: [{'bucket': '0', 'n': 179, 'win': np.float64(50.3), 'avgR': 0.403, 'pf': 1.93}, {'bucket': '1', 'n': 201, 'win': np.float64(40.3), 'avgR': 0.05, 'pf': 1.09}, {'bucket': '2', 'n': 208, 'win': np.float64(40.9), 'avgR': 0.038, 'pf': 1.07}, {'bucket': '3', 'n': 216, 'win': np.float64(41.2), 'avgR': 0.112, 'pf': 1.2}, {'bucket': '4', 'n': 220, 'win': np.float64(42.3), 'avgR': 0.128, 'pf': 1.25}]
+[IN] narr_forecast: {'proxy_trend_day': 1.099, 'proxy_range_day': 0.939, 'corr_ctx_vs_realized_narr': -0.004}
+[OOS] side: [{'bucket': 'long', 'n': 836, 'win': np.float64(44.3), 'avgR': 0.181, 'pf': 1.33}, {'bucket': 'short', 'n': 784, 'win': np.float64(36.2), 'avgR': 0.03, 'pf': 1.05}]
+[OOS] ctx_score: [{'bucket': '1', 'n': 195, 'win': np.float64(32.3), 'avgR': -0.051, 'pf': 0.92}, {'bucket': '2', 'n': 509, 'win': np.float64(37.9), 'avgR': 0.02, 'pf': 1.03}, {'bucket': '3', 'n': 632, 'win': np.float64(44.0), 'avgR': 0.173, 'pf': 1.32}, {'bucket': '4', 'n': 262, 'win': np.float64(42.7), 'avgR': 0.229, 'pf': 1.42}]
+[OOS] core_score: [{'bucket': '0', 'n': 56, 'win': np.float64(19.6), 'avgR': -0.46, 'pf': 0.4}, {'bucket': '1', 'n': 404, 'win': np.float64(32.9), 'avgR': -0.037, 'pf': 0.94}, {'bucket': '2', 'n': 686, 'win': np.float64(40.1), 'avgR': 0.1, 'pf': 1.17}, {'bucket': '3', 'n': 381, 'win': np.float64(46.5), 'avgR': 0.245, 'pf': 1.47}, {'bucket': '4', 'n': 93, 'win': np.float64(62.4), 'avgR': 0.572, 'pf': 2.67}]
+[OOS] sess: [{'bucket': 'am', 'n': 510, 'win': np.float64(42.5), 'avgR': 0.138, 'pf': 1.25}, {'bucket': 'mid', 'n': 286, 'win': np.float64(46.2), 'avgR': 0.154, 'pf': 1.32}, {'bucket': 'open', 'n': 698, 'win': np.float64(35.8), 'avgR': 0.048, 'pf': 1.08}, {'bucket': 'pm', 'n': 126, 'win': np.float64(43.7), 'avgR': 0.215, 'pf': 1.42}]
+[OOS] dow: [{'bucket': '0', 'n': 294, 'win': np.float64(36.4), 'avgR': -0.044, 'pf': 0.93}, {'bucket': '1', 'n': 308, 'win': np.float64(43.2), 'avgR': 0.209, 'pf': 1.39}, {'bucket': '2', 'n': 338, 'win': np.float64(35.5), 'avgR': -0.064, 'pf': 0.9}, {'bucket': '3', 'n': 348, 'win': np.float64(44.5), 'avgR': 0.261, 'pf': 1.49}, {'bucket': '4', 'n': 332, 'win': np.float64(41.9), 'avgR': 0.164, 'pf': 1.29}]
+[OOS] narr_forecast: {'proxy_trend_day': 1.084, 'proxy_range_day': 0.969, 'corr_ctx_vs_realized_narr': 0.037}

@@ -9,8 +9,6 @@ export interface PatternGridProps {
   onExpand?: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
   activeHit?: PatternHitDTO | null;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -61,8 +59,6 @@ export function PatternGrid(props: PatternGridProps) {
             onClick={props.onSelect}
             onExpand={props.onExpand}
             onShowMembers={props.onShowMembers}
-            onSymbolPreview={props.onSymbolPreview}
-            onSymbolPreviewEnd={props.onSymbolPreviewEnd}
             onSymbolOpen={props.onSymbolOpen}
             onChartPrefetch={props.onChartPrefetch}
           />

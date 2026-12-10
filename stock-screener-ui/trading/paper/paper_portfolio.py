@@ -371,6 +371,46 @@ class PaperTrader:
             if symbol in prices:
                 self.close_position(symbol, prices[symbol], exit_reason)
 
+    def _entry_costs_est(self, entry_price: float, quantity: int, side) -> float:
+        """Entry-leg cost estimate via the existing calculate_costs (amounts unchanged)."""
+        try:
+            entry_side = side
+            if isinstance(side, str):
+                entry_side = OrderSide(side)
+            return float(self.calculate_costs(entry_price, quantity, entry_side)['total'])
+        except Exception:
+            return 0.0
+
+    @staticmethod
+    def _ist_session_date(dt) -> Optional[object]:
+        if dt is None:
+            return None
+        try:
+            if getattr(dt, 'tzinfo', None) is not None:
+                return dt.astimezone(app_config.IST).date()
+            return dt.date()
+        except Exception:
+            return None
+
+    def _position_pnl_fields(self, pos) -> dict:
+        gross = pos.unrealized_pnl
+        costs_est_entry = self._entry_costs_est(pos.entry_price, pos.quantity, pos.side)
+        metadata = getattr(pos, 'metadata', None) or {}
+        lot_size = getattr(pos, 'lot_size', None)
+        if lot_size is None and isinstance(metadata, dict):
+            lot_size = metadata.get('lot_size')
+        return {
+            'unrealized_pnl': gross,
+            'unrealized_pnl_pct': pos.unrealized_pnl_pct,
+            'pnl': gross,
+            'pnl_pct': pos.unrealized_pnl_pct,
+            'pnl_gross': gross,
+            'costs_est_entry': round(costs_est_entry, 2),
+            'pnl_net_unrealized': round(gross - costs_est_entry, 2),
+            'lot_size': lot_size,
+            'qty_units': pos.quantity,
+        }
+
     def get_portfolio_status(self) -> dict:
         total_position_value = sum(
             pos.current_price * pos.quantity
@@ -381,10 +421,32 @@ class PaperTrader:
             pos.unrealized_pnl
             for pos in self.positions.values()
         )
+        unrealized_pnl_net = sum(
+            self._position_pnl_fields(pos)['pnl_net_unrealized']
+            for pos in self.positions.values()
+        )
 
         total_value = self.cash + total_position_value
 
         realized_pnl = sum(t.net_pnl for t in self.trades)
+
+        # Canonical daily definition: realized today (IST session, net) +
+        # unrealized net of open positions. day_start_total_value is the
+        # start-of-day capital base (initial + realized before today).
+        # total_pnl/total_pnl_pct remain vs initial_capital (all-time).
+        today = datetime.now(app_config.IST).date()
+        realized_today_net = 0.0
+        realized_before_today_net = 0.0
+        for t in self.trades:
+            exit_date = self._ist_session_date(getattr(t, 'exit_time', None))
+            if exit_date is None:
+                continue
+            if exit_date == today:
+                realized_today_net += float(t.net_pnl or 0)
+            elif exit_date < today:
+                realized_before_today_net += float(t.net_pnl or 0)
+        day_start_total_value = self.initial_capital + realized_before_today_net
+        daily_pnl = realized_today_net + unrealized_pnl_net
 
         return {
             'initial_capital': self.initial_capital,
@@ -392,37 +454,44 @@ class PaperTrader:
             'margin_used': round(self.margin_used, 2),
             'position_value': round(total_position_value, 2),
             'unrealized_pnl': round(total_unrealized_pnl, 2),
+            'unrealized_pnl_net': round(unrealized_pnl_net, 2),
             'realized_pnl': round(realized_pnl, 2),
+            'realized_pnl_today_net': round(realized_today_net, 2),
+            'realized_pnl_today': round(realized_today_net, 2),
             'total_value': round(total_value, 2),
             'total_pnl': round(total_value - self.initial_capital, 2),
-            'total_pnl_pct': round((total_value - self.initial_capital) / self.initial_capital * 100, 2),
+            'total_pnl_pct': round((total_value - self.initial_capital) / self.initial_capital * 100, 2) if self.initial_capital else 0.0,
             'positions': len(self.positions),
             'trades': len(self.trades),
-            'daily_pnl': round(self.daily_pnl, 2),
+            'daily_pnl': round(daily_pnl, 2),
+            'day_start_total_value': round(day_start_total_value, 2),
+            'daily_pnl_pct': round(daily_pnl / day_start_total_value * 100, 2) if day_start_total_value else 0.0,
             'daily_trades': self.daily_trades,
         }
 
     def get_positions(self) -> List[dict]:
-        return [
-            {
+        positions = []
+        for pos in self.positions.values():
+            metadata = getattr(pos, 'metadata', None) or {}
+            entry_reason = metadata.get('entry_reason', '') if isinstance(metadata, dict) else ''
+            side_value = pos.side.value if hasattr(pos.side, 'value') else str(pos.side)
+            positions.append({
                 'symbol': pos.symbol,
-                'side': pos.side.value,
+                'side': side_value,
                 'quantity': pos.quantity,
                 'entry_price': pos.entry_price,
                 'current_price': pos.current_price,
                 'stop_loss': pos.stop_loss,
                 'take_profit': pos.take_profit,
-                'unrealized_pnl': pos.unrealized_pnl,
-                'unrealized_pnl_pct': pos.unrealized_pnl_pct,
+                **self._position_pnl_fields(pos),
                 'entry_time': pos.entry_time.isoformat(),
                 'strategy_id': pos.strategy_id,
                 'strategy_name': pos.strategy_name,
                 'strategy_type': pos.strategy_type,
-                'entry_reason': getattr(pos, 'metadata', {}).get('entry_reason', ''),
+                'entry_reason': entry_reason,
                 'order_id': pos.order_id,
-            }
-            for pos in self.positions.values()
-        ]
+            })
+        return positions
 
     def get_trades(self, limit: int = 50) -> List[dict]:
         return [

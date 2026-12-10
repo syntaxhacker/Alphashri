@@ -98,6 +98,21 @@ def resolve_cooldown_bars(params: Dict, timeframe: int) -> int:
     return 3
 
 
+def resolve_take_profit_pct(params: Dict) -> float:
+    """Resolve ORB take-profit % from a raw params dict.
+
+    Canonical ``take_profit_pct`` (the key declared in ``get_params``,
+    default 1.2) wins; legacy ``tp_pct`` is the fallback for older saved
+    configs. Pure helper mirroring ``resolve_cooldown_bars`` so the run
+    and validation paths share one resolution.
+    """
+    if params.get('take_profit_pct') is not None:
+        return float(params['take_profit_pct'])
+    if params.get('tp_pct') is not None:
+        return float(params['tp_pct'])
+    return 1.2
+
+
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
@@ -110,7 +125,7 @@ def run_single_stock_backtest(args):
 
         or_minutes = int(params.get('or_minutes', 45))
         sl_pct = float(params.get('sl_pct', 1.0))
-        tp_pct = float(params.get('tp_pct', 1.5))
+        tp_pct = resolve_take_profit_pct(params)
         trade_size = int(params.get('trade_size', 100))
         timeframe = int(params.get('timeframe', '5'))
         include_costs = bool(params.get('include_costs', True))
@@ -235,7 +250,7 @@ def run_single_stock_backtest(args):
 
         gross_profits = sum(t['net_pnl'] for t in trades if t['net_pnl'] > 0)
         gross_losses = abs(sum(t['net_pnl'] for t in trades if t['net_pnl'] < 0))
-        profit_factor = gross_profits / gross_losses if gross_losses > 0 else float('inf') if gross_profits > 0 else 0
+        profit_factor = gross_profits / gross_losses if gross_losses > 0 else (None if gross_profits > 0 else 0.0)
 
         tp_exits = sum(1 for t in trades if t['exit_reason'] == 'TP')
         sl_exits = sum(1 for t in trades if t['exit_reason'] == 'SL')
@@ -250,7 +265,8 @@ def run_single_stock_backtest(args):
             'gross_pnl': round(gross_pnl, 2),
             'total_costs': round(total_costs, 2),
             'net_pnl': round(net_pnl, 2),
-            'pf': round(profit_factor, 2),
+            'pf': round(profit_factor, 2) if profit_factor is not None else None,
+            'profit_factor': round(profit_factor, 2) if profit_factor is not None else None,
             'tp_exits': tp_exits,
             'sl_exits': sl_exits,
             'eod_exits': eod_exits,
@@ -378,6 +394,8 @@ if _NAUTILUS_AVAILABLE:
                 self._submit_market_entry(is_long=False)
                 self._position_side = "SHORT"
                 self._entry_price = close_f
+                self._sl_price = close_f * (1 + self._sl_pct / 100)
+                self._tp_price = close_f * (1 - self._tp_pct / 100)
                 self._current_entry_time = bar_time_ist
                 self._position_peak = close_f
                 self._position_low = close_f
@@ -385,6 +403,8 @@ if _NAUTILUS_AVAILABLE:
                 self._submit_market_entry(is_long=True)
                 self._position_side = "LONG"
                 self._entry_price = close_f
+                self._sl_price = close_f * (1 - self._sl_pct / 100)
+                self._tp_price = close_f * (1 + self._tp_pct / 100)
                 self._current_entry_time = bar_time_ist
                 self._position_peak = close_f
                 self._position_low = close_f
@@ -414,6 +434,16 @@ if _NAUTILUS_AVAILABLE:
             # Use mixin helpers for duplicated side pnl/costs/hold (preserves raw values and behavior)
             pnl = self._calc_pnl_and_costs(self._entry_price, cur_price, pos_qty, self._position_side or "LONG")
             hold_minutes = self._calc_hold_minutes(self._current_entry_time, bar_time_ist)
+            _sl_price = getattr(self, '_sl_price', None)
+            _tp_price = getattr(self, '_tp_price', None)
+            if (_sl_price is None or _tp_price is None) and self._entry_price:
+                _ep = float(self._entry_price)
+                if self._position_side == "SHORT":
+                    _sl_price = _ep * (1 + self._sl_pct / 100) if _sl_price is None else _sl_price
+                    _tp_price = _ep * (1 - self._tp_pct / 100) if _tp_price is None else _tp_price
+                else:
+                    _sl_price = _ep * (1 - self._sl_pct / 100) if _sl_price is None else _sl_price
+                    _tp_price = _ep * (1 + self._tp_pct / 100) if _tp_price is None else _tp_price
 
             self.trades.append({
                 'entry_price': self._entry_price,
@@ -434,11 +464,15 @@ if _NAUTILUS_AVAILABLE:
                 'side': self._position_side,
                 'peak_price': round(self._position_peak, 2) if self._position_peak else cur_price,
                 'low_price': round(self._position_low, 2) if self._position_low else cur_price,
+                'sl_price': round(_sl_price, 2) if isinstance(_sl_price, (int, float)) else None,
+                'tp_price': round(_tp_price, 2) if isinstance(_tp_price, (int, float)) else None,
             })
 
             self.close_all_positions(self._instrument_id)
             self._position_side = None
             self._entry_price = None
+            self._sl_price = None
+            self._tp_price = None
             self._current_entry_time = None
             self._last_exit_bar = self._bar_number
             self._position_peak = None
@@ -464,7 +498,7 @@ if _NAUTILUS_AVAILABLE:
         bar_type: BarType
         or_minutes: int = 45
         sl_pct: float = 1.0
-        tp_pct: float = 1.5
+        tp_pct: float = 1.2
         trade_size: int = 100
         enable_shorts: bool = False
         cooldown_bars: int = 3
@@ -564,7 +598,7 @@ class ORBStrategy(BaseStrategy):
 
         if int(params.get('or_minutes', 45)) < 15:
             errors.append("OR Period must be at least 15 minutes")
-        if float(params.get('sl_pct', 1.0)) >= float(params.get('tp_pct', 1.5)):
+        if float(params.get('sl_pct', 1.0)) >= resolve_take_profit_pct(params):
             errors.append("Stop Loss must be less than Take Profit")
         if str(params.get('timeframe', '5')) not in {'1', '5', '15'}:
             errors.append("Timeframe must be one of 1, 5, 15")

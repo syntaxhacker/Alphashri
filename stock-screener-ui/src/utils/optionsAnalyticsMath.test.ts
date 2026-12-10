@@ -8,15 +8,19 @@ import type {
 import {
   formatVp,
   ivSignature,
-  riskReversal,
   smilePoints,
   surfaceGrid,
   termPoints,
   termSlope,
 } from "./optionsAnalyticsMath";
 
-function p(strike: number, iv: number | null, delta: number | null): AnalyticsIvPoint {
-  return { strike, iv, delta, moneyness: null, oi: null };
+function p(
+  strike: number,
+  iv: number | null,
+  delta: number | null,
+  ltp: number | null = null,
+): AnalyticsIvPoint & { ltp?: number | null } {
+  return { strike, iv, delta, moneyness: null, oi: null, ltp };
 }
 
 function expiry(
@@ -68,30 +72,42 @@ function analytics(overrides: Partial<OptionsAnalytics> = {}): OptionsAnalytics 
 }
 
 describe("smilePoints", () => {
-  it("keeps OTM legs per side with log-moneyness and preserves a missing delta as null", () => {
+  // Mirrors backend `otm_points`/`valid_leg` (api/options_iv.py): strict OTM
+  // (ATM excluded both sides), IV in (0, 100], finite delta required.
+  it("keeps strictly-OTM legs per side with log-moneyness; ATM, missing-delta and dead IVs drop", () => {
     const rows = [
       p(90, 14, -0.2),
       p(95, 13, -0.35),
-      p(100, 12.5, null),
+      p(100, 12.5, 0.5),
       p(105, 12.8, 0.3),
       p(110, 13.5, null),
       p(115, null, 0.1),
       p(120, 0, 0.1),
+      p(125, 281.25, 0.4),
       p(85, 20, 0.4),
     ];
 
     const ce = smilePoints(rows, 100, "CE");
     const pe = smilePoints(rows, 100, "PE");
 
-    expect(ce.map((point) => point.strike)).toEqual([100, 105, 110]);
-    expect(ce[1].moneyness).toBeCloseTo(Math.log(1.05), 10);
-    expect(ce[2].delta).toBeNull();
-    expect(pe.map((point) => point.strike)).toEqual([90, 95, 100]);
+    expect(ce.map((point) => point.strike)).toEqual([105]);
+    expect(ce[0].moneyness).toBeCloseTo(Math.log(1.05), 10);
+    expect(pe.map((point) => point.strike)).toEqual([90, 95]);
     expect(pe[0].moneyness).toBeCloseTo(Math.log(0.9), 10);
   });
 
+  it("keeps the IV_MAX=100 boundary and drops a carried ltp of 0 (valid_leg)", () => {
+    const rows = [
+      p(105, 100, 0.3, 10),
+      p(110, 100.01, 0.3, 10),
+      p(115, 12, 0.3, 0),
+      p(120, 12, 0.3, null),
+    ];
+    expect(smilePoints(rows, 100, "CE").map((point) => point.strike)).toEqual([105, 120]);
+  });
+
   it("returns nothing for a non-positive spot and never zero-fills an iv", () => {
-    const rows = [p(100, 12, 0.5)];
+    const rows = [p(105, 12, 0.5)];
     expect(smilePoints(rows, 0, "CE")).toEqual([]);
     expect(smilePoints([p(105, Number.NaN, 0.3)], 100, "CE")).toEqual([]);
   });
@@ -162,6 +178,22 @@ describe("termSlope / formatVp", () => {
     expect(formatVp(null)).toBe("—");
     expect(formatVp(Number.NaN)).toBe("—");
   });
+
+  it("renders a value that rounds to zero unsigned, from either side", () => {
+    expect(formatVp(-0.04)).toBe("0.0 vp");
+    expect(formatVp(0.04)).toBe("0.0 vp");
+    expect(formatVp(0)).toBe("0.0 vp");
+    expect(formatVp(-0)).toBe("0.0 vp");
+    expect(formatVp(undefined)).toBe("—");
+  });
+
+  it("keeps the sign when the rounded value is non-zero (parity with the smile reads)", () => {
+    expect(formatVp(-0.06)).toBe("-0.1 vp");
+    expect(formatVp(0.06)).toBe("+0.1 vp");
+    expect(formatVp(-0.004, 2)).toBe("0.00 vp");
+    expect(formatVp(-0.04, 2)).toBe("-0.04 vp");
+    expect(formatVp(0.04, 2)).toBe("+0.04 vp");
+  });
 });
 
 describe("surfaceGrid", () => {
@@ -206,18 +238,8 @@ describe("surfaceGrid", () => {
   });
 });
 
-describe("riskReversal", () => {
-  it("is 25-delta call IV minus put IV (positive = calls rich)", () => {
-    expect(riskReversal([p(105, 14, 0.25), p(95, 11, -0.25)])).toBe(3);
-    expect(riskReversal([p(105, 11, 0.25), p(95, 14, -0.25)])).toBe(-3);
-  });
-
-  it("is null when either wing or its delta is missing", () => {
-    expect(riskReversal([p(105, 11, 0.25)])).toBeNull();
-    expect(riskReversal([p(105, 11, 0.05), p(95, 14, -0.05)])).toBeNull();
-    expect(riskReversal([p(105, 11, 0.25), p(95, null, -0.25)])).toBeNull();
-  });
-});
+// 25Δ RR is backend-owned (`metrics.rr25`, api/options_iv.rr25): the frontend
+// must not recompute it from legs. Passthrough is asserted in SmilePanel.test.
 
 describe("ivSignature", () => {
   it("is a stable strike|IV string regardless of row order", () => {

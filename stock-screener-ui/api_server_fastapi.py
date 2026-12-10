@@ -609,6 +609,7 @@ async def lifespan(app: FastAPI):
     _orderflow_auto_task = None
     _fyers_refresh_task = None
     _resource_task = None
+    _notifier_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -680,6 +681,13 @@ async def lifespan(app: FastAPI):
 
             if os.getenv("RELEASE_SYNC_ENABLED", "1").strip().lower() not in ("0", "false", "no"):
                 _release_sync_task = _spawn_task("52W Release Sync", release_sync_watcher.release_sync_task, started="📦 52W release sync task started", failed="⚠️ 52W release sync failed: {e}")
+
+            if os.getenv("NOTIFIER_ENABLED", "1").strip().lower() not in ("0", "false", "no"):
+                try:
+                    from api.notifier.service import notifier_task
+                    _notifier_task = _spawn_task("Global notifier", notifier_task, started="🔔 Global notifier task started", failed="⚠️ Global notifier task failed: {e}")
+                except Exception as e:
+                    print(f"⚠️ Global notifier task failed: {e}")
 
             _recovery_task = _spawn_task("Bot auto-recovery", bot_auto_recovery_task, started="🔄 Bot auto-recovery task started", failed="⚠️ Bot auto-recovery task failed: {e}")
 
@@ -817,6 +825,8 @@ async def lifespan(app: FastAPI):
         prewarm.cancel()
     if _release_sync_task:
         _release_sync_task.cancel()
+    if _notifier_task:
+        _notifier_task.cancel()
     if news_poller:
         news_poller.cancel()
     if _prefetch_task:
@@ -1315,6 +1325,16 @@ async def get_screener_data(
     min_interest_score: float = Query(default=None),
     min_impact: float = Query(default=None),
     min_cap_b: float = Query(default=None),
+    min_surge_pct: float = Query(default=None),
+    min_move_pct: float = Query(default=None),
+    max_pe: float = Query(default=None),
+    min_roe: float = Query(default=None),
+    rsi_range_min: float = Query(default=None),
+    rsi_range_max: float = Query(default=None),
+    wick_pct_range_min: float = Query(default=None),
+    wick_pct_range_max: float = Query(default=None),
+    score_range_min: float = Query(default=None),
+    score_range_max: float = Query(default=None),
 ):
     profile_filters = {}
     if trend is not None:
@@ -1349,6 +1369,29 @@ async def get_screener_data(
         profile_filters['min_impact'] = min_impact
     if min_cap_b is not None:
         profile_filters['min_cap_b'] = min_cap_b
+    if min_surge_pct is not None:
+        profile_filters['min_surge_pct'] = min_surge_pct
+    if min_move_pct is not None:
+        profile_filters['min_move_pct'] = min_move_pct
+    if max_pe is not None:
+        profile_filters['max_pe'] = max_pe
+    if min_roe is not None:
+        profile_filters['min_roe'] = min_roe
+    # Config UI splits range filters into <key>_min/<key>_max; map onto the
+    # scalar keys _passes_profile_filters reads (range wins over a scalar
+    # sent alongside it, matching the UI's single source for the pair).
+    if rsi_range_min is not None:
+        profile_filters['min_rsi'] = rsi_range_min
+    if rsi_range_max is not None:
+        profile_filters['max_rsi'] = rsi_range_max
+    if wick_pct_range_min is not None:
+        profile_filters['min_wick_pct'] = wick_pct_range_min
+    if wick_pct_range_max is not None:
+        profile_filters['max_wick_pct'] = wick_pct_range_max
+    if score_range_min is not None:
+        profile_filters['min_score'] = score_range_min
+    if score_range_max is not None:
+        profile_filters['max_score'] = score_range_max
 
     from cache.redis_client import (
         CacheWarming,
@@ -1545,6 +1588,13 @@ try:
     print("✅ Admin API loaded at /api/admin")
 except Exception as e:
     print(f"⚠️ Could not load admin API: {e}")
+
+try:
+    from api.notifier.router import router as notifier_router
+    app.include_router(notifier_router)
+    print("✅ Notifier API loaded at /api/notifications")
+except Exception as e:
+    print(f"⚠️ Could not load notifier API: {e}")
 
 _include_api("api.replay_api", "router", "replay", msg="✅ Replay API loaded at /api/replay")
 

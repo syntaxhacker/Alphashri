@@ -14,12 +14,11 @@ Tests end-to-end trading scenarios:
 import os
 import sys
 import json
-import tempfile
 import uuid
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Generator, Dict, List
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -448,8 +447,8 @@ class TestOrderPlacementFlow:
                 "side": "SELL",
                 "quantity": 10,
                 "price": 105.0,
-                "stop_loss": 0.0,
-                "take_profit": 0.0,
+                "stop_loss": 110.0,
+                "take_profit": 95.0,
             })
 
             assert sell_response.status_code == 200
@@ -524,7 +523,7 @@ class TestPnLCalculationFlow:
         Test strategy performance aggregation:
         1. Create user and strategies
         2. Create bot with strategies
-        3. Seed journal with trades
+        3. Seed DB with trades
         4. Verify strategy performance endpoint returns correct aggregations
         """
         import importlib.util
@@ -571,85 +570,83 @@ class TestPnLCalculationFlow:
         assert bot_response.status_code == 200
         bot = bot_response.json()
         
-        temp_dir = tempfile.mkdtemp()
-        from unittest.mock import MagicMock
-        journal = MagicMock()
-        journal.journal_dir = temp_dir
-        journal.user_id = test_user.id
-        journal.trades = []
-        
-        base_time = datetime.now()
+        from db.models import Trade
+        import config
+        IST = config.IST
+
+        base_time = datetime.now(IST)
         trades = []
-        
+
+        # Exit 2h after entry so seeded trades are chronological.
         for i in range(2):
-            trade = {
-                'trade_id': f'TRADE-{i+1:03d}',
-                'symbol': 'RELIANCE',
-                'side': 'BUY',
-                'quantity': 100,
-                'entry_price': 2500.0,
-                'exit_price': 2560.0,
-                'entry_time': (base_time - timedelta(days=2-i, hours=i)).isoformat(),
-                'exit_time': (base_time - timedelta(days=2-i, hours=i+2)).isoformat(),
-                'pnl': 6000.0,
-                'pnl_pct': 2.4,
-                'exit_reason': 'TP',
-                'costs': 10.0,
-                'net_pnl': 600.0,
-                'strategy_id': strategy1.id,
-                'strategy_name': strategy1.name,
-            }
-            trades.append(trade)
-        
+            trades.append(Trade(
+                user_id=test_user.id,
+                strategy_id=strategy1.id,
+                strategy_name=strategy1.name,
+                symbol='RELIANCE',
+                side='BUY',
+                quantity=100,
+                entry_price=2500.0,
+                exit_price=2560.0,
+                entry_time=base_time - timedelta(days=2-i, hours=i+2),
+                exit_time=base_time - timedelta(days=2-i, hours=i),
+                pnl=6000.0,
+                pnl_pct=2.4,
+                exit_reason='TP',
+                costs=10.0,
+                net_pnl=600.0,
+                is_test=False,
+                source='live',
+            ))
+
         for i in range(2):
-            trade = {
-                'trade_id': f'TRADE-{i+3:03d}',
-                'symbol': 'TCS',
-                'side': 'BUY',
-                'quantity': 50,
-                'entry_price': 3800.0,
-                'exit_price': 3812.0,
-                'entry_time': (base_time - timedelta(days=1-i, hours=i)).isoformat(),
-                'exit_time': (base_time - timedelta(days=1-i, hours=i+2)).isoformat(),
-                'pnl': 1200.0,
-                'pnl_pct': 1.58,
-                'exit_reason': 'TP',
-                'costs': 0.0,
-                'net_pnl': 600.0,
-                'strategy_id': strategy2.id,
-                'strategy_name': strategy2.name,
-            }
-            trades.append(trade)
-        
+            trades.append(Trade(
+                user_id=test_user.id,
+                strategy_id=strategy2.id,
+                strategy_name=strategy2.name,
+                symbol='TCS',
+                side='BUY',
+                quantity=50,
+                entry_price=3800.0,
+                exit_price=3812.0,
+                entry_time=base_time - timedelta(days=1-i, hours=i+2),
+                exit_time=base_time - timedelta(days=1-i, hours=i),
+                pnl=1200.0,
+                pnl_pct=1.58,
+                exit_reason='TP',
+                costs=0.0,
+                net_pnl=600.0,
+                is_test=False,
+                source='live',
+            ))
+
         for trade in trades:
-            journal.log_trade(trade)
+            db.add(trade)
+        db.commit()
         
-        journal.save_journal()
-        
-        with patch('tests.integration.test_trading_flow.get_journal', return_value=journal, create=True):
-            response = client.get(
-                f"/api/bots/{bot['uuid']}/strategy-performance",
-                params={"user_id_query": test_user.id}
-            )
-            
-            assert response.status_code == 200
-            data = response.json()
-            
-            assert "by_strategy" in data
-            by_strategy = data["by_strategy"]
-            
-            assert len(by_strategy) >= 2
-            
-            total_net_pnl = sum(s['net_pnl'] for s in by_strategy.values())
-            total_trades = sum(s['trades'] for s in by_strategy.values())
-            
-            assert total_net_pnl == 2400.0
-            assert total_trades == 4
-            
-            # Optionally assert each strategy with 2 trades has net_pnl ≈ 1200.0
-            for strategy_perf in by_strategy.values():
-                if strategy_perf['trades'] == 2:
-                    assert strategy_perf['net_pnl'] == 1200.0
+        response = client.get(
+            f"/api/bots/{bot['uuid']}/strategy-performance",
+            params={"user_id_query": test_user.id}
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+
+        assert "by_strategy" in data
+        by_strategy = data["by_strategy"]
+
+        assert len(by_strategy) >= 2
+
+        total_net_pnl = sum(s['net_pnl'] for s in by_strategy.values())
+        total_trades = sum(s['trades'] for s in by_strategy.values())
+
+        assert total_net_pnl == 2400.0
+        assert total_trades == 4
+
+        # Optionally assert each strategy with 2 trades has net_pnl ≈ 1200.0
+        for strategy_perf in by_strategy.values():
+            if strategy_perf['trades'] == 2:
+                assert strategy_perf['net_pnl'] == 1200.0
 
 
 class TestBotLifecycleFlow:
@@ -831,6 +828,7 @@ class TestErrorRecoveryInTrading:
             }
             success_trader.get_portfolio_summary = Mock(return_value=portfolio_data)
             success_trader.get_portfolio_status = Mock(return_value=portfolio_data)
+            success_trader.get_positions = Mock(return_value=[])
             success_trader.positions = {}
 
             # First call fails, second succeeds

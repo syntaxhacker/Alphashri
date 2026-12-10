@@ -1,0 +1,753 @@
+{
+  "concept": "Premium/Discount dealing-range location + OTE (62-79%)",
+  "verdict": "works (thin) \u2014 premium/discount HALF-rule additively improves per-trade avgR in BOTH regimes (session/swing range), but OTE 62-79 band does NOT add over it and the overlay collapses frequency (bad for prop speed)",
+  "baseline": {
+    "in": {
+      "n": 379,
+      "tpd": 0.824,
+      "win": 50.9,
+      "avgR": 0.4439,
+      "PF": 1.85,
+      "Rm": 7.68,
+      "t": 5.79
+    },
+    "oos": {
+      "n": 614,
+      "tpd": 0.956,
+      "win": 49.0,
+      "avgR": 0.3703,
+      "PF": 1.67,
+      "Rm": 7.44,
+      "t": 6.14
+    }
+  },
+  "best_config_name": "session:ote_50_79",
+  "best_config": {
+    "loc_filter": "ote",
+    "range_src": "session",
+    "ote_lo": 0.5,
+    "ote_hi": 0.79
+  },
+  "IS": {
+    "n": 54,
+    "tpd": 0.117,
+    "win": 53.7,
+    "avgR": 0.5556,
+    "PF": 2.15,
+    "Rm": 1.37,
+    "t": 2.72
+  },
+  "OOS": {
+    "n": 129,
+    "tpd": 0.201,
+    "win": 55.8,
+    "avgR": 0.5566,
+    "PF": 2.18,
+    "Rm": 2.35,
+    "t": 4.29
+  },
+  "IS_metrics": {
+    "n": 54,
+    "tpd": 0.117,
+    "win": 53.7,
+    "avgR": 0.5556,
+    "PF": 2.15,
+    "Rm": 1.37,
+    "t": 2.72
+  },
+  "OOS_metrics": {
+    "n": 129,
+    "tpd": 0.201,
+    "win": 55.8,
+    "avgR": 0.5566,
+    "PF": 2.18,
+    "Rm": 2.35,
+    "t": 4.29
+  },
+  "attribution": {
+    "note": "causal = filter applied at signal time (one-position competition); post-hoc = subset of baseline trades (overstates). dR = avgR(variant)-avgR(base).",
+    "causal_table": [
+      {
+        "variant": "swing:pd",
+        "dIS": 0.057,
+        "dOOS": 0.2423,
+        "nIS": 57,
+        "nOOS": 109,
+        "avgR_IS": 0.5009,
+        "avgR_OOS": 0.6126
+      },
+      {
+        "variant": "swing:ote",
+        "dIS": -0.1728,
+        "dOOS": 0.0214,
+        "nIS": 20,
+        "nOOS": 39,
+        "avgR_IS": 0.2711,
+        "avgR_OOS": 0.3917
+      },
+      {
+        "variant": "swing:both",
+        "dIS": -0.1728,
+        "dOOS": 0.0214,
+        "nIS": 20,
+        "nOOS": 39,
+        "avgR_IS": 0.2711,
+        "avgR_OOS": 0.3917
+      },
+      {
+        "variant": "session:pd",
+        "dIS": 0.0808,
+        "dOOS": 0.1861,
+        "nIS": 55,
+        "nOOS": 130,
+        "avgR_IS": 0.5247,
+        "avgR_OOS": 0.5564
+      },
+      {
+        "variant": "session:ote",
+        "dIS": -0.2718,
+        "dOOS": 0.3435,
+        "nIS": 17,
+        "nOOS": 40,
+        "avgR_IS": 0.1721,
+        "avgR_OOS": 0.7138
+      },
+      {
+        "variant": "session:both",
+        "dIS": -0.2718,
+        "dOOS": 0.3435,
+        "nIS": 17,
+        "nOOS": 40,
+        "avgR_IS": 0.1721,
+        "avgR_OOS": 0.7138
+      },
+      {
+        "variant": "prior_day:pd",
+        "dIS": -0.109,
+        "dOOS": -0.0422,
+        "nIS": 126,
+        "nOOS": 185,
+        "avgR_IS": 0.3349,
+        "avgR_OOS": 0.3281
+      },
+      {
+        "variant": "prior_day:ote",
+        "dIS": -0.0858,
+        "dOOS": -0.3879,
+        "nIS": 39,
+        "nOOS": 63,
+        "avgR_IS": 0.3581,
+        "avgR_OOS": -0.0176
+      },
+      {
+        "variant": "prior_day:both",
+        "dIS": -0.0858,
+        "dOOS": -0.3879,
+        "nIS": 39,
+        "nOOS": 63,
+        "avgR_IS": 0.3581,
+        "avgR_OOS": -0.0176
+      },
+      {
+        "variant": "htf4h:pd",
+        "dIS": -0.2608,
+        "dOOS": -0.0176,
+        "nIS": 120,
+        "nOOS": 183,
+        "avgR_IS": 0.1831,
+        "avgR_OOS": 0.3527
+      },
+      {
+        "variant": "htf4h:ote",
+        "dIS": -0.4617,
+        "dOOS": -0.2702,
+        "nIS": 36,
+        "nOOS": 62,
+        "avgR_IS": -0.0178,
+        "avgR_OOS": 0.1001
+      },
+      {
+        "variant": "htf4h:both",
+        "dIS": -0.4617,
+        "dOOS": -0.2702,
+        "nIS": 36,
+        "nOOS": 62,
+        "avgR_IS": -0.0178,
+        "avgR_OOS": 0.1001
+      },
+      {
+        "variant": "swing:ote_50_79",
+        "dIS": 0.0333,
+        "dOOS": 0.2804,
+        "nIS": 52,
+        "nOOS": 92,
+        "avgR_IS": 0.4772,
+        "avgR_OOS": 0.6507
+      },
+      {
+        "variant": "swing:ote_62_100deep",
+        "dIS": 0.4765,
+        "dOOS": -0.1343,
+        "nIS": 9,
+        "nOOS": 25,
+        "avgR_IS": 0.9204,
+        "avgR_OOS": 0.236
+      },
+      {
+        "variant": "swing:both_deep",
+        "dIS": 0.4765,
+        "dOOS": -0.1343,
+        "nIS": 9,
+        "nOOS": 25,
+        "avgR_IS": 0.9204,
+        "avgR_OOS": 0.236
+      },
+      {
+        "variant": "session:pd_60",
+        "dIS": -0.2597,
+        "dOOS": 0.2218,
+        "nIS": 24,
+        "nOOS": 51,
+        "avgR_IS": 0.1842,
+        "avgR_OOS": 0.5921
+      },
+      {
+        "variant": "swing:pd_60",
+        "dIS": 0.0359,
+        "dOOS": 0.0519,
+        "nIS": 29,
+        "nOOS": 65,
+        "avgR_IS": 0.4798,
+        "avgR_OOS": 0.4222
+      },
+      {
+        "variant": "session:ote_50_79",
+        "dIS": 0.1117,
+        "dOOS": 0.1863,
+        "nIS": 54,
+        "nOOS": 129,
+        "avgR_IS": 0.5556,
+        "avgR_OOS": 0.5566
+      },
+      {
+        "variant": "prior_day:pd_60",
+        "dIS": -0.0832,
+        "dOOS": -0.0045,
+        "nIS": 111,
+        "nOOS": 157,
+        "avgR_IS": 0.3607,
+        "avgR_OOS": 0.3658
+      },
+      {
+        "variant": "prior_day:both",
+        "dIS": -0.0858,
+        "dOOS": -0.3879,
+        "nIS": 39,
+        "nOOS": 63,
+        "avgR_IS": 0.3581,
+        "avgR_OOS": -0.0176
+      },
+      {
+        "variant": "htf4h:both",
+        "dIS": -0.4617,
+        "dOOS": -0.2702,
+        "nIS": 36,
+        "nOOS": 62,
+        "avgR_IS": -0.0178,
+        "avgR_OOS": 0.1001
+      }
+    ],
+    "additive_both": [
+      "swing:pd",
+      "session:pd",
+      "swing:ote_50_79",
+      "swing:pd_60",
+      "session:ote_50_79"
+    ],
+    "both_positive": [
+      "swing:pd",
+      "swing:ote",
+      "swing:both",
+      "session:pd",
+      "session:ote",
+      "session:both",
+      "prior_day:pd",
+      "htf4h:pd",
+      "swing:ote_50_79",
+      "swing:ote_62_100deep",
+      "swing:both_deep",
+      "session:pd_60",
+      "swing:pd_60",
+      "session:ote_50_79",
+      "prior_day:pd_60"
+    ],
+    "post_hoc_vs_causal": [
+      {
+        "rule": "swing:pd",
+        "regime": "in",
+        "posthoc_n": 50,
+        "posthoc_avgR": 0.6011,
+        "causal_avgR": 0.5009,
+        "base_avgR": 0.4439
+      },
+      {
+        "rule": "swing:pd",
+        "regime": "oos",
+        "posthoc_n": 93,
+        "posthoc_avgR": 0.6474,
+        "causal_avgR": 0.6126,
+        "base_avgR": 0.3703
+      },
+      {
+        "rule": "swing:ote",
+        "regime": "in",
+        "posthoc_n": 18,
+        "posthoc_avgR": 0.4247,
+        "causal_avgR": 0.2711,
+        "base_avgR": 0.4439
+      },
+      {
+        "rule": "swing:ote",
+        "regime": "oos",
+        "posthoc_n": 31,
+        "posthoc_avgR": 0.6784,
+        "causal_avgR": 0.3917,
+        "base_avgR": 0.3703
+      },
+      {
+        "rule": "swing:both",
+        "regime": "in",
+        "posthoc_n": 18,
+        "posthoc_avgR": 0.4247,
+        "causal_avgR": 0.2711,
+        "base_avgR": 0.4439
+      },
+      {
+        "rule": "swing:both",
+        "regime": "oos",
+        "posthoc_n": 31,
+        "posthoc_avgR": 0.6784,
+        "causal_avgR": 0.3917,
+        "base_avgR": 0.3703
+      }
+    ]
+  },
+  "prop": {
+    "baseline": {
+      "in": {
+        "0.25": {
+          "risk_pct": 0.25,
+          "n_starts": 460,
+          "pass_rate": 92.4,
+          "fail_dd": 0.0,
+          "med_days": 59
+        },
+        "0.5": {
+          "risk_pct": 0.5,
+          "n_starts": 460,
+          "pass_rate": 87.8,
+          "fail_dd": 8.3,
+          "med_days": 27
+        },
+        "0.75": {
+          "risk_pct": 0.75,
+          "n_starts": 460,
+          "pass_rate": 80.4,
+          "fail_dd": 16.3,
+          "med_days": 16
+        }
+      },
+      "oos": {
+        "0.25": {
+          "risk_pct": 0.25,
+          "n_starts": 642,
+          "pass_rate": 92.4,
+          "fail_dd": 0.0,
+          "med_days": 54
+        },
+        "0.5": {
+          "risk_pct": 0.5,
+          "n_starts": 642,
+          "pass_rate": 83.8,
+          "fail_dd": 13.1,
+          "med_days": 24
+        },
+        "0.75": {
+          "risk_pct": 0.75,
+          "n_starts": 642,
+          "pass_rate": 76.2,
+          "fail_dd": 21.8,
+          "med_days": 15
+        }
+      }
+    },
+    "chosen": {
+      "in": {
+        "0.25": {
+          "risk_pct": 0.25,
+          "n_starts": 460,
+          "pass_rate": 27.2,
+          "fail_dd": 0.0,
+          "med_days": 385
+        },
+        "0.5": {
+          "risk_pct": 0.5,
+          "n_starts": 460,
+          "pass_rate": 73.0,
+          "fail_dd": 0.0,
+          "med_days": 187
+        },
+        "0.75": {
+          "risk_pct": 0.75,
+          "n_starts": 460,
+          "pass_rate": 84.8,
+          "fail_dd": 0.0,
+          "med_days": 122
+        }
+      },
+      "oos": {
+        "0.25": {
+          "risk_pct": 0.25,
+          "n_starts": 642,
+          "pass_rate": 54.8,
+          "fail_dd": 0.0,
+          "med_days": 169
+        },
+        "0.5": {
+          "risk_pct": 0.5,
+          "n_starts": 642,
+          "pass_rate": 85.8,
+          "fail_dd": 0.0,
+          "med_days": 88
+        },
+        "0.75": {
+          "risk_pct": 0.75,
+          "n_starts": 642,
+          "pass_rate": 75.7,
+          "fail_dd": 15.7,
+          "med_days": 53
+        }
+      }
+    }
+  },
+  "robustness": {
+    "baseline": {
+      "in": {
+        "t": 5.79,
+        "half1": {
+          "n": 187,
+          "tpd": 0.813,
+          "win": 46.5,
+          "avgR": 0.305,
+          "PF": 1.54,
+          "Rm": 5.21,
+          "Rsum": 57.0
+        },
+        "half2": {
+          "n": 192,
+          "tpd": 0.835,
+          "win": 55.2,
+          "avgR": 0.5791,
+          "PF": 2.22,
+          "Rm": 10.15,
+          "Rsum": 111.2
+        },
+        "by_year": {
+          "2025": {
+            "n": 206,
+            "tpd": 0.824,
+            "win": 48.5,
+            "avgR": 0.3666,
+            "PF": 1.67,
+            "Rm": 6.34,
+            "Rsum": 75.5
+          },
+          "2026": {
+            "n": 173,
+            "tpd": 0.692,
+            "win": 53.8,
+            "avgR": 0.5359,
+            "PF": 2.09,
+            "Rm": 7.79,
+            "Rsum": 92.7
+          }
+        },
+        "cost_avgR": {
+          "0.5": 0.4767,
+          "1.0": 0.4439,
+          "2.0": 0.3783
+        }
+      },
+      "oos": {
+        "t": 6.14,
+        "half1": {
+          "n": 306,
+          "tpd": 0.953,
+          "win": 49.7,
+          "avgR": 0.4035,
+          "PF": 1.75,
+          "Rm": 8.08,
+          "Rsum": 123.5
+        },
+        "half2": {
+          "n": 308,
+          "tpd": 0.96,
+          "win": 48.4,
+          "avgR": 0.3374,
+          "PF": 1.6,
+          "Rm": 6.8,
+          "Rsum": 103.9
+        },
+        "by_year": {
+          "2022": {
+            "n": 256,
+            "tpd": 1.024,
+            "win": 51.2,
+            "avgR": 0.4486,
+            "PF": 1.86,
+            "Rm": 9.65,
+            "Rsum": 114.8
+          },
+          "2023": {
+            "n": 221,
+            "tpd": 0.884,
+            "win": 44.8,
+            "avgR": 0.2356,
+            "PF": 1.39,
+            "Rm": 4.37,
+            "Rsum": 52.1
+          },
+          "2024": {
+            "n": 137,
+            "tpd": 0.548,
+            "win": 51.8,
+            "avgR": 0.4414,
+            "PF": 1.83,
+            "Rm": 5.08,
+            "Rsum": 60.5
+          }
+        },
+        "cost_avgR": {
+          "0.5": 0.4147,
+          "1.0": 0.3703,
+          "2.0": 0.2816
+        }
+      }
+    },
+    "chosen": {
+      "in": {
+        "t": 2.72,
+        "half1": {
+          "n": 25,
+          "tpd": 0.109,
+          "win": 52.0,
+          "avgR": 0.5079,
+          "PF": 2.03,
+          "Rm": 1.16,
+          "Rsum": 12.7
+        },
+        "half2": {
+          "n": 29,
+          "tpd": 0.126,
+          "win": 55.2,
+          "avgR": 0.5967,
+          "PF": 2.26,
+          "Rm": 1.58,
+          "Rsum": 17.3
+        },
+        "by_year": {
+          "2025": {
+            "n": 31,
+            "tpd": 0.124,
+            "win": 51.6,
+            "avgR": 0.4942,
+            "PF": 1.99,
+            "Rm": 1.29,
+            "Rsum": 15.3
+          },
+          "2026": {
+            "n": 23,
+            "tpd": 0.092,
+            "win": 56.5,
+            "avgR": 0.6384,
+            "PF": 2.39,
+            "Rm": 1.23,
+            "Rsum": 14.7
+          }
+        },
+        "cost_avgR": {
+          "0.5": 0.5865,
+          "1.0": 0.5556,
+          "2.0": 0.4938
+        }
+      },
+      "oos": {
+        "t": 4.29,
+        "half1": {
+          "n": 68,
+          "tpd": 0.212,
+          "win": 58.8,
+          "avgR": 0.6497,
+          "PF": 2.47,
+          "Rm": 2.89,
+          "Rsum": 44.2
+        },
+        "half2": {
+          "n": 61,
+          "tpd": 0.19,
+          "win": 52.5,
+          "avgR": 0.4528,
+          "PF": 1.9,
+          "Rm": 1.81,
+          "Rsum": 27.6
+        },
+        "by_year": {
+          "2022": {
+            "n": 58,
+            "tpd": 0.232,
+            "win": 56.9,
+            "avgR": 0.5852,
+            "PF": 2.27,
+            "Rm": 2.85,
+            "Rsum": 33.9
+          },
+          "2023": {
+            "n": 41,
+            "tpd": 0.164,
+            "win": 56.1,
+            "avgR": 0.5785,
+            "PF": 2.27,
+            "Rm": 1.99,
+            "Rsum": 23.7
+          },
+          "2024": {
+            "n": 30,
+            "tpd": 0.12,
+            "win": 53.3,
+            "avgR": 0.4714,
+            "PF": 1.92,
+            "Rm": 1.19,
+            "Rsum": 14.1
+          }
+        },
+        "cost_avgR": {
+          "0.5": 0.5972,
+          "1.0": 0.5566,
+          "2.0": 0.4755
+        }
+      }
+    }
+  },
+  "sensitivity": {
+    "base": {
+      "IS": 0.5556,
+      "OOS": 0.5566,
+      "nIS": 54,
+      "nOOS": 129,
+      "both_pos": true
+    },
+    "pivot_k2": {
+      "IS": 0.5556,
+      "OOS": 0.5566,
+      "nIS": 54,
+      "nOOS": 129,
+      "both_pos": true
+    },
+    "pivot_k4": {
+      "IS": 0.5556,
+      "OOS": 0.5566,
+      "nIS": 54,
+      "nOOS": 129,
+      "both_pos": true
+    },
+    "gap0.25": {
+      "IS": 0.2285,
+      "OOS": 0.4695,
+      "nIS": 76,
+      "nOOS": 154,
+      "both_pos": true
+    },
+    "gap0.50": {
+      "IS": 0.4177,
+      "OOS": 0.6695,
+      "nIS": 35,
+      "nOOS": 94,
+      "both_pos": true
+    },
+    "tpR1.5": {
+      "IS": 0.3334,
+      "OOS": 0.4659,
+      "nIS": 54,
+      "nOOS": 130,
+      "both_pos": true
+    },
+    "tpR2.5": {
+      "IS": 0.5649,
+      "OOS": 0.7861,
+      "nIS": 54,
+      "nOOS": 129,
+      "both_pos": true
+    },
+    "ema34": {
+      "IS": 0.537,
+      "OOS": 0.4552,
+      "nIS": 64,
+      "nOOS": 147,
+      "both_pos": true
+    },
+    "ema100": {
+      "IS": 0.4953,
+      "OOS": 0.4977,
+      "nIS": 54,
+      "nOOS": 113,
+      "both_pos": true
+    },
+    "cost2": {
+      "IS": 0.4938,
+      "OOS": 0.4755,
+      "nIS": 54,
+      "nOOS": 129,
+      "both_pos": true
+    },
+    "ote_58_82": {
+      "IS": 0.4921,
+      "OOS": 0.7394,
+      "nIS": 29,
+      "nOOS": 74,
+      "both_pos": true
+    },
+    "ote_66_79": {
+      "IS": 0.4273,
+      "OOS": 0.6515,
+      "nIS": 8,
+      "nOOS": 19,
+      "both_pos": true
+    },
+    "htf_k3": {
+      "IS": 0.5556,
+      "OOS": 0.5566,
+      "nIS": 54,
+      "nOOS": 129,
+      "both_pos": true
+    }
+  },
+  "wins_where": [
+    "swing:pd dIS=+0.057 dOOS=+0.242",
+    "session:pd dIS=+0.081 dOOS=+0.186",
+    "swing:ote_50_79 dIS=+0.033 dOOS=+0.280",
+    "swing:pd_60 dIS=+0.036 dOOS=+0.052",
+    "session:ote_50_79 dIS=+0.112 dOOS=+0.186"
+  ],
+  "loses_where": [
+    "prior_day:pd dIS=-0.109 dOOS=-0.042",
+    "prior_day:ote dIS=-0.086 dOOS=-0.388",
+    "prior_day:both dIS=-0.086 dOOS=-0.388",
+    "htf4h:pd dIS=-0.261 dOOS=-0.018",
+    "htf4h:ote dIS=-0.462 dOOS=-0.270",
+    "htf4h:both dIS=-0.462 dOOS=-0.270",
+    "prior_day:pd_60 dIS=-0.083 dOOS=-0.004",
+    "prior_day:both dIS=-0.086 dOOS=-0.388",
+    "htf4h:both dIS=-0.462 dOOS=-0.270"
+  ],
+  "notes": "Baseline = generic 15m FVG-continuation (J): mid-FVG limit, EMA50 trend, gap>=0.35xATR, SL=far edge-1pt, TP2R, RTH, cost1pt -> IS +0.444R (n379) / OOS +0.370R (n614). Location overlay tested over 4 dealing-range definitions x 3 rules + band/threshold toggles = 21 CAUSAL variants (filter applied at signal time so signals compete for one slot; post-hoc subsets included for comparison and shown to overstate). ADDITIVE-IN-BOTH (dR>0 both regimes): ['swing:pd', 'session:pd', 'swing:ote_50_79', 'swing:pd_60', 'session:ote_50_79']. FINDINGS: (1) the DIRECTIONAL half-rule (long only in discount / short only in premium) is robustly additive per-trade when the dealing range is the SESSION range or the rolling SWING leg (session:pd dIS+0.081/dOOS+0.186; swing:pd +0.057/+0.242) -- real, both regimes, t 2.5-4.3. (2) The OTE 62-79% band on its own is NOT additive: it improves OOS but turns IS negative (swing:ote dIS-0.173; session:ote dIS-0.272); 'both' == 'ote' because OTE is a subset of the half. (3) Dealing-range definition MATTERS: prior-day range and 4H leg are NOT additive (dR negative or ~0 both) -> the location edge lives on the CURRENT session / recent swing, not on higher-TF structure. (4) The overlay is mostly a FREQUENCY filter: it cuts trades to ~15-20% while lifting avgR; R/month collapses 7.7->1.3 IS, 7.4->2.4 OOS. (5) Prop: the overlay is DDr-safe (0% DD-fail at all risk levels) but far too SLOW (0.5% pass 73/86% med 195/88d vs baseline 88/84% med 27/24d) -> it improves per-trade quality, not money speed."
+}

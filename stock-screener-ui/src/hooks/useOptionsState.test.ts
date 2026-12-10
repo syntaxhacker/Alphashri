@@ -1,6 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { applyChainFilters, buildStrikeMatrix } from "./useOptionsState";
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyChainFilters, buildStrikeMatrix, useOptionsState } from "./useOptionsState";
 import type { OptionContract, OptionsFilters } from "./useOptionsState";
+import { renderSolidHook } from "../test-utils/solidRenderHook";
+import { __resetOptionsStore, getOptionsState } from "../state/optionsStore";
+import type { OptionChainLevels } from "../api/upstoxOptions";
+
+vi.mock("../api/upstoxOptions", () => ({
+  getOptionChain: vi.fn(async () => ({ chain: [], spot: 0, timestamp: "t", summary: undefined })),
+  getUnderlyings: vi.fn(async () => []),
+  getExpiries: vi.fn(async () => []),
+  getSpotPrice: vi.fn(async () => ({ spot: 0 })),
+  getPositions: vi.fn(async () => ({ positions: [] })),
+}));
 
 function makeContract(overrides: Partial<OptionContract> = {}): OptionContract {
   return {
@@ -187,5 +199,39 @@ describe("buildStrikeMatrix", () => {
     expect(matrix[1].pe).not.toBeNull();
     expect(matrix[2].ce).not.toBeNull();
     expect(matrix[2].pe).not.toBeNull();
+  });
+});
+
+describe("useOptionsState levels getter", () => {
+  afterEach(() => {
+    __resetOptionsStore();
+  });
+
+  it("tracks store levels live and clears on underlying change", async () => {
+    const { result, unmount } = renderSolidHook(() => useOptionsState());
+    try {
+      // Flush onMount's init/fetchPositions (mocked api) before asserting.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(result.current.levels).toBeUndefined();
+
+      const levels: OptionChainLevels = {
+        spot: 24500,
+        call_wall: { strike: 25000 },
+        put_wall: { strike: 24000 },
+        max_pain: { strike: 24500 },
+      };
+      getOptionsState().levels = levels;
+      expect(result.current.levels).toBe(levels);
+
+      result.current.setUnderlying("BANKNIFTY");
+      expect(result.current.levels).toBeNull();
+
+      // Mocked expiries/spot fetches from the underlying change settle
+      // without resurrecting stale levels.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(result.current.levels).toBeNull();
+    } finally {
+      unmount();
+    }
   });
 });

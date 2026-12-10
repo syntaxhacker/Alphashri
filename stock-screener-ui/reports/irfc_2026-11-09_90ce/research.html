@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>IRFC 90 CE — research · 09 Nov 2026</title>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<style>
+:root{--bg:#000;--panel:#13161C;--alt:#1F242D;--border:#2C313B;--text:#E9EDF3;--muted:#9AA4B2;--amber:#E0A040;--pos:#3DDC84;--neg:#FF6B6B;--blue:#5B9BE0;--violet:#A78BFA}
+*{box-sizing:border-box}
+html,body{max-width:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1520px;margin:0 auto;padding:28px 24px 56px}
+.kicker{font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.17em;color:var(--amber);text-transform:uppercase}
+h1{font-size:clamp(20px,2.2vw,27px);line-height:1.22;margin:10px 0 8px;letter-spacing:-.01em}
+h2{font-size:14px;line-height:1.3;margin:0 0 4px;letter-spacing:.01em}
+h3{font-size:11px;margin:14px 0 6px;color:var(--amber);font:700 10px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase}
+p{margin:0 0 9px}.sub{color:var(--muted);max-width:96ch;margin:0 0 14px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 18px}
+.chip{border:1px solid var(--border);background:var(--panel);border-radius:4px;padding:4px 8px;font:600 10px/1.2 ui-monospace,Menlo,monospace;color:#C7D0DC;white-space:nowrap}
+.chip b{color:var(--text);font-weight:700}.chip.amber{border-color:#5A4320;color:var(--amber)}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px;margin-top:10px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px 15px;min-width:0}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:12px}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:10px 11px;min-width:0}
+.k{font:700 9px/1.2 ui-monospace,Menlo,monospace;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v{font:700 18px/1.2 ui-monospace,Menlo,monospace;margin-top:5px;white-space:nowrap}
+.v small{font:500 10px/1 ui-monospace,Menlo,monospace;color:var(--muted);margin-left:3px}
+.s{font-size:10px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.span3{grid-column:span 3}.span4{grid-column:span 4}.span5{grid-column:span 5}.span6{grid-column:span 6}.span7{grid-column:span 7}.span8{grid-column:span 8}.span12{grid-column:span 12}
+.sec{margin-top:26px}
+.sec-head{display:flex;align-items:baseline;gap:9px;border-bottom:1px solid var(--border);padding-bottom:7px;margin-bottom:2px}
+.num{font:700 10px/1 ui-monospace,Menlo,monospace;color:var(--bg);background:var(--amber);border-radius:3px;padding:3px 5px}
+.sec-head .hint{margin-left:auto;color:var(--muted);font:500 10px/1 ui-monospace,Menlo,monospace}
+.chart{width:100%;height:320px;min-width:0}.chart.tall{height:360px}.chart.short{height:270px}.chart.x3d{height:420px}
+.note{color:var(--muted);font-size:10.5px;line-height:1.5;margin:7px 0 0}
+.tw{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font:12px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+th,td{padding:6px 7px;border-bottom:1px solid #232832;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600;font-size:9px;letter-spacing:.07em;text-transform:uppercase}
+tbody tr:last-child td{border-bottom:0}
+tr.hot td{background:#2A2113;color:#FFE2B0}
+tr.hot td:first-child{border-left:2px solid var(--amber)}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.amber{color:var(--amber)}.muted{color:var(--muted)}
+.big{font:700 18px/1.2 ui-monospace,Menlo,monospace}
+.bullets{margin:6px 0 0;padding-left:16px;color:#CFD6E0;font-size:12px}
+.bullets li{margin:5px 0}.bullets li::marker{color:#5C6675}
+.bullets b{color:var(--text)}
+.callout{border-left:2px solid var(--amber);background:#17140E;padding:9px 12px;border-radius:0 5px 5px 0;color:#DDD4C4;font-size:11.5px;margin:10px 0 0}
+.callout.blue{border-left-color:var(--blue);background:#0F141C;color:#C9D6E6}
+.callout.red{border-left-color:var(--neg);background:#1A1012;color:#E8CFD0}
+.legendline{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 0;font:500 10px/1.2 ui-monospace,Menlo,monospace;color:var(--muted)}
+.legendline i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:4px}
+.statrow{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px}
+.stat{background:var(--alt);border:1px solid var(--border);border-radius:5px;padding:8px 9px;min-width:0}
+.stat .k{font-size:9px}.stat .v{font-size:14px;margin-top:3px}
+footer{border-top:1px solid var(--border);margin-top:23px;padding-top:12px;color:var(--muted);font-size:10.5px}
+footer code{color:#C7D0DC;background:var(--alt);border:1px solid var(--border);border-radius:3px;padding:1px 4px;font-size:10px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+@media(max-width:1100px){
+ .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .span3,.span4,.span5,.span7,.span8{grid-column:span 6}
+}
+@media(max-width:720px){
+ .wrap{padding:18px 12px 40px}
+ .grid{gap:8px}
+ .card{padding:12px}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .span3,.span4,.span5,.span6,.span7,.span8,.span12{grid-column:span 12}
+ .chart{height:280px}.chart.tall{height:300px}.chart.short{height:250px}.chart.x3d{height:340px}
+ .v{font-size:16px}
+ h1{font-size:20px}
+ .sec-head .hint{display:none}
+ table{font-size:11px}th,td{padding:5px 6px}
+ #irfc-anatomy{font-size:10px}
+ #irfc-anatomy th,#irfc-anatomy td{padding:5px 3px}
+ .statrow{grid-template-columns:1fr 1fr}
+}
+</style></head>
+<body><div class="wrap">
+
+<div class="kicker">IRFC · NSE F&amp;O · 23 Nov 2026 expiry · research note</div>
+<h1>IRFC 90 CE — a 23-minute convexity trade, read against the chain</h1>
+<p class="sub">On 09 Nov a 5,425-lot 90 CE went ₹0.47 → ₹0.72 while IRFC rose 1.20 points. Nine days later the same contract is <b id="irfc-sub-ce">—</b>. This page separates what the tape proves from what the chain only suggests.</p>
+<div class="meta">
+  <span class="chip">frozen <b id="irfc-stamp">—</b> IST</span>
+  <span class="chip">spot <b id="irfc-chip-spot">—</b></span>
+  <span class="chip">futures <b id="irfc-chip-fut">—</b></span>
+  <span class="chip">basis <b id="irfc-chip-basis">—</b></span>
+  <span class="chip amber">90 CE <b id="irfc-chip-ce">—</b></span>
+  <span class="chip">expiry <b>23 Nov 2026</b></span>
+</div>
+
+<div class="kpis" id="irfc-kpis"></div>
+
+<!-- 1 -->
+<div class="sec">
+  <div class="sec-head"><span class="num">01</span><h2>Overview — what was traded, and what it is worth now</h2><span class="hint">all prices ₹ · gross of costs</span></div>
+  <div class="grid">
+    <div class="card span7">
+      <h3>The trade in one paragraph</h3>
+      <p>IRFC's 23 Nov <b>90 CE</b> was bought at <b>14:47</b> on 09 Nov for <b>₹0.47</b> and sold 23 minutes later at <b>₹0.72</b> — <b class="pos">+53.2%</b>, <b class="pos">₹1,356 gross</b> on 5,425 units. The underlying did less work than the option: spot <b>82.68 → 83.88</b> (+1.20, +1.45%) and the future <b>83.00 → 84.15</b>.</p>
+      <p>The contract never held intrinsic value. At exit, spot was <b>6.12 points below the strike</b>; the entire ₹0.72 was time value. The gain was convexity plus a late-session demand bid — not a move through ₹90.</p>
+      <p>Nine days later, with <b>5 calendar days / 3 sessions</b> left, the same contract prints <b id="irfc-now-ce">—</b>. Holding from entry would now be <b class="neg" id="irfc-overview-hold">—</b>; holding instead of exiting would have given back <b class="neg" id="irfc-overview-giveback">—</b> of realised proceeds.</p>
+      <div class="callout">The trade was a convexity bet that paid. The residual position is a decay bet that did not. Those are different decisions and should not be judged by the same P&amp;L.</div>
+    </div>
+    <div class="card span5">
+      <h3>Snapshot — entry, exit, now</h3>
+      <div class="tw"><table id="irfc-snapshot"></table></div>
+      <p class="note">Basis = future − spot. The “now” pair uses the futures last completed bar and the chain’s underlying spot, which can be a minute apart. The 09 Nov series uses same-minute prints only.</p>
+      <div class="statrow" id="irfc-overview-stats"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="sec">
+  <div class="sec-head"><span class="num">02</span><h2>Futures &amp; basis — the last leg was covering, not new length</h2><span class="hint">09 Nov 1m · 18 Nov intraday</span></div>
+  <div class="grid">
+    <div class="card span12">
+      <h3>09 Nov — futures close vs open interest (dual axis)</h3>
+      <div id="irfc-fut9" class="chart tall"></div>
+      <p class="note">Futures <b id="irfc-fut9-line">—</b>. Open interest <b id="irfc-oi9-line">—</b>. OI built into the afternoon (peak <b id="irfc-oimax">—</b> at <b id="irfc-oimaxt">—</b>), then fell from <b id="irfc-oi1500">—</b> at 15:00 to <b id="irfc-oiend">—</b> at 15:39 while price kept rising: the close was short covering, not fresh longs. Entry and exit minutes are marked.</p>
+    </div>
+    <div class="card span6">
+      <h3>Basis — future minus spot</h3>
+      <div id="irfc-basis9" class="chart"></div>
+      <p class="note">Positive basis is normal carry into expiry. The 09 Nov mean was <b id="irfc-basis-mean">—</b>, range <b id="irfc-basis-range">—</b>. Equity prints stop at 15:29 while the future trades to 15:39, so the tail has no basis observation.</p>
+    </div>
+    <div class="card span6">
+      <h3>What the basis says</h3>
+      <ul class="bullets">
+        <li><b>Entry/exit:</b> basis <b id="irfc-basis-entry">—</b> at 14:47 and <b id="irfc-basis-exit">—</b> at 15:10. The future led spot by roughly a quarter-rupee through the trade.</li>
+        <li><b>Convergence:</b> 09 Nov (14 days out) averaged <b id="irfc-basis-mean2">—</b>; 18 Nov (5 days out) averages <b id="irfc-basis18-mean">—</b>. That is carry rolling off, not a directional signal.</li>
+        <li><b>No stress marker:</b> the basis never went persistently negative and never blew out. A squeeze would have shown futures at a large premium or a violent flip; neither happened.</li>
+        <li><b>Clock caveat:</b> basis is only computed on minutes where both legs printed. It is an intraday proxy, not a cost-of-carry model.</li>
+      </ul>
+      <div class="statrow" id="irfc-basis-stats"></div>
+    </div>
+    <div class="card span6">
+      <h3>18 Nov — current futures path</h3>
+      <div id="irfc-fut18" class="chart"></div>
+      <p class="note">Close and OI on the left/right axes; spot is the dotted line. The session so far: futures <b id="irfc-f18-chg">—</b>, OI <b id="irfc-f18-oi">—</b>.</p>
+    </div>
+    <div class="card span6">
+      <h3>Interpretation — price down, OI down</h3>
+      <p>Futures fell from <b id="irfc-f18-open">—</b> to <b id="irfc-f18-last">—</b> while open interest dropped from <b id="irfc-f18-oistart">—</b> to <b id="irfc-f18-oiend">—</b> (<b id="irfc-f18-oichg">—</b>).</p>
+      <p>Price down with OI down is <b>long liquidation</b>: existing longs are leaving, not new shorts being added. If fresh shorts were driving it, OI would rise with price falling. This matters for the 90 CE because a covering-led decline is usually less persistent than a new-short trend.</p>
+      <p>The options chain tells a different story: 90 CE OI is still <b id="irfc-quote-oi">—</b>, the largest call position in the expiry (rank <b id="irfc-rank">—</b>). Futures length is leaving; the far-OTM call wall is not.</p>
+      <div class="callout blue">Inference from price + OI, not participant data. NSE does not publish client-level long/short in the Upstox feed used here.</div>
+    </div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="sec">
+  <div class="sec-head"><span class="num">03</span><h2>Option chain — one strike holds a quarter of the call OI</h2><span class="hint">23 Nov expiry · chain snapshot <span id="irfc-chain-stamp">—</span> IST</span></div>
+  <div class="grid">
+    <div class="card span7">
+      <h3>Strikes 70–100 — premium bars, OI line</h3>
+      <div id="irfc-chain" class="chart tall"></div>
+      <p class="note">LTP on the left axis, call OI on the right. 90 CE is highlighted. Illiquid strikes can print stale or zero LTP — the table keeps them so the gaps are visible instead of hidden.</p>
+    </div>
+    <div class="card span5">
+      <h3>90 CE in the chain</h3>
+      <div class="statrow" id="irfc-chain-stats"></div>
+      <ul class="bullets">
+        <li><b>Largest call:</b> 90 CE holds <b id="irfc-share">—</b> of all call OI in this expiry, <b id="irfc-multiple">—</b> the second-largest strike (<b id="irfc-next-strike">—</b> CE).</li>
+        <li><b>Still being added:</b> OI is <b id="irfc-doi">—</b> versus the prior session even as premium decays. It was <b id="irfc-oi-then">—</b> at the 09 Nov exit and is <b id="irfc-oi-now">—</b> now (<b id="irfc-oi-since">—</b>) with spot <b id="irfc-spot-drop">—</b> lower. The wall grew as the strike went further out of the money — consistent with writers, not hedging demand.</li>
+        <li><b>Priced as a lottery ticket:</b> ₹<b id="irfc-ltp-chain">—</b> with spot at <b id="irfc-spot-chain">—</b> is <b id="irfc-dist-chain">—</b> (<b id="irfc-dist-chain-pct">—</b>) out of the money and <b id="irfc-dte-chain">—</b> days from expiry. The chain’s IV is <b id="irfc-iv">—</b>, delta <b id="irfc-delta">—</b>.</li>
+      </ul>
+      <p class="note">A large OI strike is a positioning fact, not a forecast. It can act as a magnet, a wall, or simply a hedge leg — the chain alone cannot distinguish them.</p>
+    </div>
+    <div class="card span7">
+      <h3>90 CE premium — 09 Nov vs 18 Nov</h3>
+      <div id="irfc-prem" class="chart"></div>
+      <p class="note">Same contract, same expiry, different day; x-axis is time of day. On 09 Nov the premium opened ₹0.18, printed a ₹0.16 low, then ran to ₹0.76. On 18 Nov it opened ₹0.13 and has bled to <b id="irfc-prem-now">—</b>.</p>
+    </div>
+    <div class="card span5">
+      <h3>Chain snapshot — 23 Nov calls</h3>
+      <div class="tw" style="max-height:392px;overflow-y:auto"><table id="irfc-chain-table"></table></div>
+      <p class="note">Δ is the chain delta; IV is the vendor’s annualised implied vol. Rows with zero OI and zero LTP are untraded, not cheap. IV above 100% is a vendor artefact on illiquid deep-ITM strikes.</p>
+    </div>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="sec">
+  <div class="sec-head"><span class="num">04</span><h2>Trade anatomy — why 23 minutes paid 53%</h2><span class="hint">14:47 → 15:10 · 09 Nov 2026</span></div>
+  <div class="grid">
+    <div class="card span7">
+      <h3>14:35–15:25 — the actual squeeze</h3>
+      <div id="irfc-zoom" class="chart"></div>
+      <p class="note">Premium on the right, spot on the left; markers are the fills. The premium went ₹0.56 at 15:00 to ₹0.72 at the 15:10 exit (+29%) while spot added 0.80 — that is the convex part.</p>
+    </div>
+    <div class="card span5">
+      <h3>Ticket anatomy</h3>
+      <div class="tw"><table id="irfc-anatomy"></table></div>
+      <p class="note">Model-implied: entry <b id="irfc-iv-entry">—</b> IV / <b id="irfc-mdl-delta-entry">—</b> Δ; exit <b id="irfc-iv-exit">—</b> / <b id="irfc-mdl-delta-exit">—</b> Δ. Solved from the traded premium at the entry/exit spot, not recorded greeks. Assumes 6.5% carry and 14 calendar days to expiry at entry.</p>
+      <div class="statrow" id="irfc-anatomy-stats"></div>
+    </div>
+    <div class="card span5">
+      <h3>Why it worked</h3>
+      <ul class="bullets">
+        <li><b>Spot did the trigger:</b> +1.20 points (+1.45%) in 23 minutes, with the future confirming (1.15 points).</li>
+        <li><b>Convexity did the rest:</b> model delta at entry was only <b id="irfc-delta-entry">—</b>, so delta explains roughly <b id="irfc-delta-cash">—</b> of the <b id="irfc-gross">—</b> gross gain. The residual is gamma, a richer vol mark and demand.</li>
+        <li><b>Flow confirmed it:</b> 90 CE volume at the exit minute was <b id="irfc-exit-vol">—</b> versus <b id="irfc-entry-vol">—</b> at entry; OI rose <b id="irfc-oi-step">—</b>.</li>
+        <li><b>It stayed OTM:</b> ₹83.88 versus a ₹90 strike. No intrinsic value was ever involved, so the exit had to be driven by price/vol, not by exercise.</li>
+        <li><b>Exit discipline:</b> the 15:10 bar printed a ₹0.76 high, then faded to ₹0.61 by 15:30. Selling into the volume spike captured the convex move before decay resumed.</li>
+      </ul>
+    </div>
+    <div class="card span7">
+      <h3>P&amp;L decomposition — model, not attribution</h3>
+      <div id="irfc-decomp" class="chart short"></div>
+      <p class="note">Delta component = model delta × spot move. Residual = actual premium change − delta component. This is a diagnostic, not a trade record: the model cannot separate gamma from IV without historical greeks.</p>
+    </div>
+    <div class="card span7">
+      <h3>The day in three dimensions — time × spot × premium</h3>
+      <div id="irfc-3d" class="chart x3d"></div>
+      <p class="note">Each vertex is a 1-minute close; the grey drop-lines are guides down to zero premium. The path ends at 15:29, where the equity feed stops.</p>
+    </div>
+    <div class="card span5">
+      <h3>What the 3D adds</h3>
+      <div class="statrow" id="irfc-3d-stats"></div>
+      <ul class="bullets">
+        <li><b>Two causes, one surface:</b> spot is the horizontal driver, premium is the vertical response. The path is nearly flat while spot sits below ~82.5, then bends upward as spot pushes into the 83s.</li>
+        <li><b>The last hour is the trade:</b> premium was <b id="irfc-p-1445">—</b> at 14:45 and <b id="irfc-p-exit">—</b> at the exit; the 23-minute trade captured <b id="irfc-share-day">—</b> of the day’s net premium gain. The morning had spot movement with little premium response.</li>
+        <li><b>Why not just 2D:</b> a premium chart shows the result; this view separates the underlying move from the repricing. The vertical gap between the path and the floor is time value, and it is the part that decays.</li>
+      </ul>
+      <p class="note">Spot range <b id="irfc-spotrange">—</b>; premium range <b id="irfc-premrange">—</b>; last premium print <b id="irfc-plast">—</b>.</p>
+    </div>
+  </div>
+</div>
+
+<!-- 5 -->
+<div class="sec">
+  <div class="sec-head"><span class="num">05</span><h2>Current status — hold, exit, or expiry</h2><span class="hint">chain snapshot <span id="irfc-now-stamp">—</span> IST</span></div>
+  <div class="grid">
+    <div class="card span5">
+      <h3>Realised vs marked</h3>
+      <div class="tw"><table id="irfc-hold"></table></div>
+      <div class="callout red">The exit was worth <b id="irfc-exit-value">—</b> in hand. The same position is marked at <b id="irfc-current-value">—</b> — a <b id="irfc-gap">—</b> change versus the exit, before costs.</div>
+    </div>
+    <div class="card span7">
+      <h3>Expiry payoff — long 90 CE from ₹0.47</h3>
+      <div id="irfc-payoff" class="chart"></div>
+      <p class="note">Intrinsic value at expiry only. Breakeven is <b>₹90.47</b>; the current premium implies a <b id="irfc-be-now">—</b> breakeven from here. The line ignores costs and the possibility of exiting before expiry.</p>
+    </div>
+    <div class="card span6">
+      <h3>Expiry scenarios — 23 Nov</h3>
+      <div class="tw"><table id="irfc-scenarios"></table></div>
+      <p class="note">P&amp;L is gross, versus the ₹0.47 entry. The “move needed” column is measured from the current spot.</p>
+    </div>
+    <div class="card span6">
+      <h3>Delta and decay caveat</h3>
+      <ul class="bullets">
+        <li><b>Delta is tiny:</b> <b id="irfc-delta-now">—</b>. A ₹1 spot move is worth about <b id="irfc-delta-rupee">—</b> per unit (<b id="irfc-delta-lot">—</b> per lot) before theta.</li>
+        <li><b>Theta dominates:</b> <b id="irfc-theta">—</b> per day per unit (<b id="irfc-theta-lot">—</b> per lot). At a <b id="irfc-prem-c1">—</b> premium, one day of decay is a large share of the mark.</li>
+        <li><b>Distance to strike:</b> spot must gain <b id="irfc-distance">—</b> (<b id="irfc-distance-pct">—</b>) just to reach ₹90; the original ₹0.47 entry needs a further ₹0.47 (breakeven ₹90.47).</li>
+        <li><b>Liquidity:</b> bid/ask is <b id="irfc-spread">—</b>. A wide spread can consume a large fraction of a <b id="irfc-prem-c2">—</b> premium on exit.</li>
+        <li><b>Vol is not a floor:</b> IV can fall further. A higher IV helps the mark, but with 5 days left, theta usually wins the race.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- 6 -->
+<div class="sec">
+  <div class="sec-head"><span class="num">06</span><h2>Data, windows, and what this cannot tell you</h2><span class="hint">reproducible, frozen</span></div>
+  <div class="grid">
+    <div class="card span7">
+      <h3>Sources &amp; windows</h3>
+      <ul class="bullets">
+        <li><b>09 Nov futures:</b> Upstox V3 1-minute candles, <code>NSE_FO|61614</code> — <b id="irfc-c-f9">—</b> bars, 09:15–15:39.</li>
+        <li><b>09 Nov spot:</b> <code>NSE_EQ|INE053F01010</code> — <b id="irfc-c-e9">—</b> bars, 09:15–15:29 (the equity feed stops earlier than the future).</li>
+        <li><b>09 Nov 90 CE:</b> <code>NSE_FO|106407</code> — <b id="irfc-c-c9">—</b> bars. Entry/exit are the 14:47 close and the 15:10 open, matching ₹0.47/₹0.72.</li>
+        <li><b>18 Nov:</b> intraday 1-minute futures/spot/CE through <b id="irfc-c-last">—</b>, plus one option-chain snapshot for the 23 Nov expiry.</li>
+        <li><b>Continuity:</b> <code>61614</code> is the current IRFC future (23 Nov expiry, lot 5,425). Rolls would break the series; none occurred inside this window.</li>
+      </ul>
+      <div class="callout blue">Reproduce: <code>.venv/bin/python scripts/market/irfc_90ce_research.py</code>. The script re-fetches, re-checks the 385-bar count and the two fills, then rewrites both files.</div>
+    </div>
+    <div class="card span5">
+      <h3>Limitations — read before quoting</h3>
+      <ul class="bullets">
+        <li><b>No historical option-chain snapshots.</b> There are no recorded IV/delta/OI snapshots for 09 Nov beyond the candle OI. Entry/exit greeks are model-implied.</li>
+        <li><b>The current chain is one snapshot, not a time series.</b> It cannot show whether the 90 CE OI wall was built today or earlier.</li>
+        <li><b>Clocks differ.</b> Futures and the chain are near-real-time; equity 1-minute data ends at 15:29. Basis after that is unobserved.</li>
+        <li><b>No participant identity.</b> “Covering”, “writers”, “demand” are price/OI inferences. NSE participant-wise OI is not in this feed.</li>
+        <li><b>Costs are excluded.</b> ₹1,356 is gross; brokerage, STT, exchange charges, GST and slippage reduce it. The 0.47/0.72 prints are taken as fills.</li>
+        <li><b>Model assumptions:</b> Black–Scholes, 6.5% carry, no dividend, 14 days at entry. Real IV/delta can differ, especially for a deep-OTM strike.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <p><b>IRFC 90 CE research</b> · 23 Nov 2026 expiry · generated <span id="irfc-foot-stamp">—</span> IST. Prices in ₹. Gross P&amp;L before costs. Not investment advice; a frozen research artifact, not a live feed.</p>
+  <p>Files: <code>reports/irfc_2026-11-09_90ce/research.html</code> · <code>data_research.json</code> · generator <code>scripts/market/irfc_90ce_research.py</code>.</p>
+</footer>
+</div>
+
+<script>
+const D={"generated_utc":"2026-11-18T07:41:58+00:00","generated_ist":"2026-11-18T13:11:56+05:30","contract":{"symbol":"IRFC","future_key":"NSE_FO|61614","future_name":"IRFC FUT 23 NOV 26","lot":5425,"expiry":"2026-11-23","equity_key":"NSE_EQ|INE053F01010","ce_key":"NSE_FO|106407","strike":90},"trade":{"entry_time":"14:47","exit_time":"15:10","minutes":23,"qty":5425,"entry":0.47,"exit":0.72,"entry_value":2549.75,"exit_value":3906.0,"gross_pnl":1356.25,"return_pct":53.191489361702125,"entry_spot":82.68,"exit_spot":83.88,"entry_fut":83.0,"exit_fut":84.15,"entry_basis":0.32,"exit_basis":0.27,"spot_move":1.1999999999999886,"spot_move_pct":1.4513788098693636,"fut_move_pct":1.3855421686747027,"entry_oi":6092275,"exit_oi":6981975,"entry_volume":32550,"exit_volume":417725,"exit_high":0.76,"exit_close":0.74,"ce_day_gain":0.49000000000000005,"trade_share_of_day":51.020408163265294,"strike_distance_at_exit":6.1200000000000045},"day09":{"fut_open":80.37,"fut_close":84.24,"fut_high":84.26,"fut_low":79.57,"fut_chg_pct":4.815229563269874,"fut_volume":17799425,"oi_start":84044100,"oi_end":84000700,"oi_chg":-43400,"oi_chg_pct":-0.05163955589981839,"oi_max":84901250,"oi_max_t":"13:27","oi_min":83979000,"oi_min_t":"15:38","oi_1500":84499800,"spot_low":79.55,"spot_high":83.99,"ce_open":0.18,"ce_close":0.67,"ce_high":0.76,"ce_high_t":"15:10","ce_low":0.16,"ce_low_t":"09:16","ce_volume":17593275},"basis09":{"rows":[["09:15",0.13],["09:16",0.3],["09:17",0.15],["09:18",-0.01],["09:19",0.08],["09:20",-0.04],["09:21",-0.01],["09:22",-0.04],["09:23",0.02],["09:24",0.13],["09:25",0.05],["09:26",-0.06],["09:27",0.07],["09:28",0.01],["09:29",-0.05],["09:30",0.05],["09:31",0.08],["09:32",0.01],["09:33",0.01],["09:34",0.04],["09:35",0.07],["09:36",0.06],["09:37",0.07],["09:38",0.21],["09:39",0.26],["09:40",0.14],["09:41",0.13],["09:42",0.11],["09:43",0.09],["09:44",0.17],["09:45",0.16],["09:46",0.25],["09:47",0.15],["09:48",-0.01],["09:49",0.06],["09:50",0.15],["09:51",0.09],["09:52",0.09],["09:53",0.13],["09:54",0.11],["09:55",0.09],["09:56",0.18],["09:57",0.13],["09:58",0.13],["09:59",0.18],["10:00",0.21],["10:01",0.18],["10:02",0.11],["10:03",0.22],["10:04",0.19],["10:05",0.24],["10:06",0.14],["10:07",0.22],["10:08",0.23],["10:09",0.18],["10:10",0.22],["10:11",0.12],["10:12",0.14],["10:13",0.11],["10:14",0.14],["10:15",0.16],["10:16",0.2],["10:17",0.23],["10:18",0.15],["10:19",0.1],["10:20",0.2],["10:21",0.18],["10:22",0.23],["10:23",0.27],["10:24",0.27],["10:25",0.23],["10:26",0.19],["10:27",0.27],["10:28",0.28],["10:29",0.19],["10:30",0.23],["10:31",0.27],["10:32",0.19],["10:33",0.25],["10:34",0.29],["10:35",0.26],["10:36",0.26],["10:37",0.25],["10:38",0.21],["10:39",0.19],["10:40",0.23],["10:41",0.26],["10:42",0.3],["10:43",0.3],["10:44",0.35],["10:45",0.32],["10:46",-0.03],["10:47",0.13],["10:48",0.11],["10:49",0.05],["10:50",0.08],["10:51",0.2],["10:52",0.18],["10:53",0.25],["10:54",0.18],["10:55",0.23],["10:56",0.16],["10:57",0.21],["10:58",0.2],["10:59",0.19],["11:00",0.15],["11:01",0.15],["11:02",0.12],["11:03",0.11],["11:04",0.1],["11:05",0.23],["11:06",0.22],["11:07",0.14],["11:08",0.19],["11:09",0.24],["11:10",0.23],["11:11",0.23],["11:12",0.26],["11:13",0.27],["11:14",0.07],["11:15",0.17],["11:16",0.14],["11:17",0.15],["11:18",0.16],["11:19",0.14],["11:20",0.22],["11:21",0.22],["11:22",0.17],["11:23",0.2],["11:24",0.18],["11:25",0.2],["11:26",0.19],["11:27",0.14],["11:28",0.22],["11:29",0.27],["11:30",0.26],["11:31",0.21],["11:32",0.26],["11:33",0.18],["11:34",0.29],["11:35",0.24],["11:36",0.22],["11:37",0.14],["11:38",0.19],["11:39",0.22],["11:40",0.3],["11:41",0.16],["11:42",0.2],["11:43",0.21],["11:44",0.3],["11:45",0.21],["11:46",0.23],["11:47",0.26],["11:48",0.22],["11:49",0.26],["11:50",0.25],["11:51",0.24],["11:52",0.24],["11:53",0.27],["11:54",0.2],["11:55",0.28],["11:56",0.29],["11:57",0.32],["11:58",0.25],["11:59",0.28],["12:00",0.28],["12:01",0.31],["12:02",0.32],["12:03",0.36],["12:04",0.33],["12:05",0.38],["12:06",0.34],["12:07",0.32],["12:08",0.35],["12:09",0.37],["12:10",0.27],["12:11",0.24],["12:12",0.33],["12:13",0.27],["12:14",0.27],["12:15",0.25],["12:16",0.24],["12:17",0.2],["12:18",0.23],["12:19",0.23],["12:20",0.24],["12:21",0.16],["12:22",0.14],["12:23",0.1],["12:24",0.05],["12:25",0.2],["12:26",0.14],["12:27",0.16],["12:28",0.14],["12:29",0.15],["12:30",0.19],["12:31",0.15],["12:32",0.1],["12:33",0.23],["12:34",0.1],["12:35",0.19],["12:36",0.17],["12:37",0.18],["12:38",0.2],["12:39",0.18],["12:40",0.14],["12:41",0.18],["12:42",0.17],["12:43",0.09],["12:44",0.1],["12:45",0.15],["12:46",0.19],["12:47",0.21],["12:48",0.2],["12:49",0.19],["12:50",0.21],["12:51",0.23],["12:52",0.25],["12:53",0.25],["12:54",0.26],["12:55",0.26],["12:56",0.23],["12:57",0.23],["12:58",0.28],["12:59",0.29],["13:00",0.23],["13:01",0.2],["13:02",0.33],["13:03",0.36],["13:04",0.3],["13:05",0.37],["13:06",0.34],["13:07",0.28],["13:08",0.33],["13:09",0.27],["13:10",0.35],["13:11",0.34],["13:12",0.24],["13:13",0.27],["13:14",0.28],["13:15",0.32],["13:16",0.4],["13:17",0.25],["13:18",0.28],["13:19",0.24],["13:20",0.33],["13:21",0.3],["13:22",0.35],["13:23",0.32],["13:24",0.26],["13:25",0.25],["13:26",0.25],["13:27",0.25],["13:28",0.24],["13:29",0.2],["13:30",0.24],["13:31",0.24],["13:32",0.22],["13:33",0.2],["13:34",0.25],["13:35",0.18],["13:36",0.17],["13:37",0.28],["13:38",0.18],["13:39",0.24],["13:40",0.25],["13:41",0.25],["13:42",0.3],["13:43",0.26],["13:44",0.3],["13:45",0.21],["13:46",0.34],["13:47",0.27],["13:48",0.21],["13:49",0.33],["13:50",0.32],["13:51",0.31],["13:52",0.31],["13:53",0.29],["13:54",0.34],["13:55",0.26],["13:56",0.31],["13:57",0.32],["13:58",0.37],["13:59",0.33],["14:00",0.38],["14:01",0.41],["14:02",0.45],["14:03",0.34],["14:04",0.35],["14:05",0.25],["14:06",0.3],["14:07",0.3],["14:08",0.29],["14:09",0.28],["14:10",0.33],["14:11",0.29],["14:12",0.2],["14:13",0.32],["14:14",0.22],["14:15",0.32],["14:16",0.29],["14:17",0.28],["14:18",0.21],["14:19",0.22],["14:20",0.32],["14:21",0.29],["14:22",0.29],["14:23",0.3],["14:24",0.33],["14:25",0.24],["14:26",0.27],["14:27",0.28],["14:28",0.25],["14:29",0.28],["14:30",0.27],["14:31",0.21],["14:32",0.3],["14:33",0.29],["14:34",0.3],["14:35",0.31],["14:36",0.33],["14:37",0.28],["14:38",0.31],["14:39",0.32],["14:40",0.28],["14:41",0.31],["14:42",0.31],["14:43",0.29],["14:44",0.29],["14:45",0.33],["14:46",0.35],["14:47",0.32],["14:48",0.31],["14:49",0.32],["14:50",0.36],["14:51",0.36],["14:52",0.32],["14:53",0.29],["14:54",0.29],["14:55",0.35],["14:56",0.34],["14:57",0.36],["14:58",0.33],["14:59",0.33],["15:00",0.3],["15:01",0.34],["15:02",0.33],["15:03",0.34],["15:04",0.33],["15:05",0.3],["15:06",0.27],["15:07",0.33],["15:08",0.29],["15:09",0.23],["15:10",0.27],["15:11",0.14],["15:12",0.09],["15:13",0.1],["15:14",0.12],["15:15",0.1],["15:16",0.03],["15:17",0.27],["15:18",0.11],["15:19",0.12],["15:20",0.05],["15:21",0.04],["15:22",0.2],["15:23",0.11],["15:24",0.14],["15:25",0.14],["15:26",0.17],["15:27",0.17],["15:28",0.19],["15:29",0.22]],"mean":0.22117333333333333,"min":-0.06,"max":0.45,"entry":0.32,"exit":0.27},"now18":{"stamp":"13:11","last_bar":"13:10","last_ce_bar":"13:10","spot":81.03,"fut":81.0,"basis":-0.03,"equity_last":81.0,"fut_open":81.97,"fut_high":82.58,"fut_low":80.81,"fut_chg_pct":-1.1833597657679662,"spot_open":82.2,"spot_chg_pct":-1.4598540145985384,"oi_start":89306350,"oi_end":79459975,"oi_chg":-9846375,"oi_chg_pct":-11.02539181144454,"oi_max":89393150,"oi_min":79459975,"ce_open":0.13,"ce_last":0.08},"quote":{"strike":90.0,"ltp":0.08,"close":0.15,"oi":18439575.0,"prev_oi":17609550.0,"volume":12705350.0,"bid":0.07,"ask":0.08,"iv":46.88,"delta":0.0306,"gamma":0.0154,"theta":-0.0304,"spot":81.03,"oi_chg":830025,"oi_chg_pct":4.71349353049908},"model":{"iv_entry":38.96508416855462,"delta_entry":0.14897986438221678,"iv_exit":39.90252363290134,"delta_exit":0.2032227108012224,"delta_pnl":0.17877583725865845,"residual_pnl":0.07122416274134155,"delta_cash":969.8589171282221,"residual_cash":386.39108287177794,"risk_free":0.065},"pnl":{"current_value":434.0,"from_entry":-2115.75,"from_entry_pct":-82.97872340425532,"from_exit":-3472.0,"from_exit_pct":-88.88888888888889,"breakeven":90.47,"breakeven_now":90.08},"expiry":{"date":"2026-11-23","days_calendar":5,"sessions":3},"chain":{"spot":81.03,"expiry":"2026-11-23","rows":[{"strike":70,"ltp":13.73,"oi":157325,"doi":0,"volume":0,"iv":195.31,"delta":0.7729},{"strike":71,"ltp":0.0,"oi":0,"doi":0,"volume":0,"iv":0.0,"delta":1.0},{"strike":72,"ltp":9.86,"oi":151900,"doi":0,"volume":0,"iv":105.47,"delta":0.8434},{"strike":73,"ltp":7.33,"oi":542500,"doi":0,"volume":0,"iv":0.0,"delta":1.0},{"strike":74,"ltp":9.45,"oi":1556975,"doi":21700,"volume":0,"iv":142.58,"delta":0.7329},{"strike":75,"ltp":6.3,"oi":4307450,"doi":-5425,"volume":32550,"iv":54.69,"delta":0.8894},{"strike":76,"ltp":6.4,"oi":1481025,"doi":5425,"volume":0,"iv":89.84,"delta":0.7436},{"strike":77,"ltp":4.05,"oi":775775,"doi":0,"volume":5425,"iv":15.63,"delta":0.997},{"strike":78,"ltp":3.25,"oi":895125,"doi":-16275,"volume":75950,"iv":31.25,"delta":0.8517},{"strike":79,"ltp":2.5,"oi":526225,"doi":-21700,"volume":27125,"iv":33.2,"delta":0.7444},{"strike":80,"ltp":1.65,"oi":2956625,"doi":-81375,"volume":705250,"iv":29.3,"delta":0.6479},{"strike":81,"ltp":1.14,"oi":672700,"doi":54250,"volume":770350,"iv":29.3,"delta":0.5069},{"strike":82,"ltp":0.75,"oi":4166400,"doi":65100,"volume":4540725,"iv":31.25,"delta":0.3781},{"strike":83,"ltp":0.52,"oi":2490075,"doi":531650,"volume":7833700,"iv":33.2,"delta":0.2736},{"strike":84,"ltp":0.35,"oi":2788450,"doi":-726950,"volume":4915050,"iv":35.16,"delta":0.1972},{"strike":85,"ltp":0.25,"oi":4426800,"doi":-748650,"volume":4833675,"iv":39.06,"delta":0.1536},{"strike":86,"ltp":0.18,"oi":2294775,"doi":-184450,"volume":4714325,"iv":39.06,"delta":0.1017},{"strike":87,"ltp":0.16,"oi":1638350,"doi":-320075,"volume":2967475,"iv":42.97,"delta":0.0835},{"strike":88,"ltp":0.12,"oi":3602200,"doi":-406875,"volume":3043425,"iv":46.88,"delta":0.0712},{"strike":89,"ltp":0.08,"oi":2555175,"doi":-168175,"volume":1546125,"iv":46.88,"delta":0.0474},{"strike":90,"ltp":0.08,"oi":18439575,"doi":830025,"volume":12705350,"iv":46.88,"delta":0.0306},{"strike":91,"ltp":0.07,"oi":1481025,"doi":-520800,"volume":2332750,"iv":46.88,"delta":0.019},{"strike":92,"ltp":0.06,"oi":2278500,"doi":-325500,"volume":1768550,"iv":46.88,"delta":0.0116},{"strike":93,"ltp":0.05,"oi":726950,"doi":59675,"volume":309225,"iv":62.5,"delta":0.0333},{"strike":94,"ltp":0.05,"oi":1063300,"doi":-37975,"volume":455700,"iv":62.5,"delta":0.024},{"strike":95,"ltp":0.04,"oi":1942150,"doi":-97650,"volume":558775,"iv":62.5,"delta":0.0169},{"strike":96,"ltp":0.04,"oi":1150100,"doi":-27125,"volume":244125,"iv":62.5,"delta":0.0118},{"strike":97,"ltp":0.03,"oi":716100,"doi":-5425,"volume":70525,"iv":62.5,"delta":0.0081},{"strike":98,"ltp":0.03,"oi":173600,"doi":-5425,"volume":113925,"iv":62.5,"delta":0.0055},{"strike":99,"ltp":0.03,"oi":16275,"doi":-5425,"volume":37975,"iv":62.5,"delta":0.0037},{"strike":100,"ltp":0.02,"oi":8804775,"doi":-461125,"volume":1247750,"iv":62.5,"delta":0.0024}],"total_ce_oi":74832450,"share90":24.641148325358852,"rank90":1,"next_oi":8804775,"next_strike":100,"multiple_vs_next":2.0942698706099816,"count":38},"series":{"f9":[["09:15",79.99,84044100,43400],["09:16",80.14,84054950,119350],["09:17",79.85,84065800,65100],["09:18",79.61,84065800,10850],["09:19",79.77,84065800,27125],["09:20",79.68,84076650,48825],["09:21",79.71,84076650,16275],["09:22",79.71,84076650,0],["09:23",79.85,84044100,27125],["09:24",79.99,84065800,65100],["09:25",79.88,84065800,32550],["09:26",79.74,84082075,16275],["09:27",79.9,84092925,16275],["09:28",79.75,84087500,21700],["09:29",79.75,84087500,0],["09:30",79.85,84071225,32550],["09:31",79.75,84092925,32550],["09:32",79.75,84092925,0],["09:33",79.79,84103775,5425],["09:34",79.79,84103775,21700],["09:35",79.79,84103775,0],["09:36",79.82,84109200,10850],["09:37",79.9,84109200,10850],["09:38",80.02,84109200,5425],["09:39",80.02,84109200,0],["09:40",79.9,84109200,21700],["09:41",79.87,84109200,10850],["09:42",79.89,84109200,5425],["09:43",79.89,84109200,0],["09:44",80.12,84103775,43400],["09:45",80.18,84098350,5425],["09:46",80.22,84103775,16275],["09:47",80.04,84103775,10850],["09:48",80.04,84103775,0],["09:49",80.04,84103775,0],["09:50",80.18,84103775,5425],["09:51",80.18,84103775,0],["09:52",80.17,84103775,5425],["09:53",80.15,84103775,10850],["09:54",80.16,84109200,21700],["09:55",80.21,84109200,10850],["09:56",80.36,84109200,59675],["09:57",80.35,84125475,21700],["09:58",80.45,84136325,65100],["09:59",80.64,84136325,32550],["10:00",80.8,84125475,54250],["10:01",80.6,84141750,32550],["10:02",80.52,84136325,48825],["10:03",80.67,84136325,48825],["10:04",80.64,84163450,5425],["10:05",80.63,84163450,16275],["10:06",80.56,84163450,5425],["10:07",80.57,84163450,10850],["10:08",80.56,84163450,21700],["10:09",80.53,84163450,5425],["10:10",80.65,84158025,10850],["10:11",80.51,84158025,21700],["10:12",80.56,84158025,16275],["10:13",80.56,84163450,10850],["10:14",80.56,84163450,0],["10:15",80.65,84163450,10850],["10:16",80.64,84168875,10850],["10:17",80.63,84174300,21700],["10:18",80.55,84185150,16275],["10:19",80.55,84185150,0],["10:20",80.8,84179725,21700],["10:21",80.83,84185150,5425],["10:22",80.83,84185150,0],["10:23",80.83,84185150,0],["10:24",80.82,84179725,21700],["10:25",80.85,84179725,10850],["10:26",80.7,84185150,21700],["10:27",80.75,84196000,10850],["10:28",80.74,84190575,5425],["10:29",80.69,84190575,10850],["10:30",80.69,84190575,0],["10:31",80.69,84190575,0],["10:32",80.6,84196000,10850],["10:33",80.73,84185150,21700],["10:34",80.75,84190575,5425],["10:35",80.74,84196000,10850],["10:36",80.74,84196000,0],["10:37",80.69,84196000,16275],["10:38",80.67,84201425,27125],["10:39",80.64,84223125,5425],["10:40",80.56,84223125,5425],["10:41",80.56,84223125,0],["10:42",80.56,84223125,0],["10:43",80.56,84223125,0],["10:44",80.56,84223125,0],["10:45",80.56,84223125,0],["10:46",80.29,84217700,10850],["10:47",80.42,84206850,10850],["10:48",80.45,84196000,5425],["10:49",80.5,84201425,5425],["10:50",80.5,84201425,0],["10:51",80.75,84196000,27125],["10:52",80.71,84190575,16275],["10:53",80.85,84185150,65100],["10:54",80.83,84196000,10850],["10:55",80.84,84201425,5425],["10:56",80.85,84201425,16275],["10:57",80.87,84190575,5425],["10:58",80.87,84190575,0],["10:59",80.82,84185150,5425],["11:00",80.82,84185150,5425],["11:01",80.83,84185150,5425],["11:02",80.75,84185150,10850],["11:03",80.75,84185150,0],["11:04",80.75,84185150,0],["11:05",81.08,84168875,184450],["11:06",81.0,84022400,48825],["11:07",80.94,84060375,16275],["11:08",80.81,84049525,27125],["11:09",80.99,84065800,5425],["11:10",80.83,84065800,16275],["11:11",80.75,84065800,10850],["11:12",80.79,84076650,37975],["11:13",80.79,84076650,0],["11:14",80.69,84071225,10850],["11:15",80.86,84065800,5425],["11:16",80.69,84060375,103075],["11:17",80.73,84136325,10850],["11:18",80.78,84130900,5425],["11:19",81.0,84130900,21700],["11:20",81.07,84141750,37975],["11:21",81.06,84141750,27125],["11:22",81.0,84158025,5425],["11:23",81.1,84147175,59675],["11:24",81.06,84141750,16275],["11:25",81.24,84136325,86800],["11:26",81.4,84130900,130200],["11:27",81.42,84130900,303800],["11:28",81.79,84168875,195300],["11:29",81.9,84163450,406875],["11:30",81.7,84201425,260400],["11:31",81.8,84413000,70525],["11:32",82.36,84445550,439425],["11:33",82.19,84385875,347200],["11:34",82.19,84396725,113925],["11:35",82.15,84402150,32550],["11:36",82.24,84402150,59675],["11:37",82.14,84407575,54250],["11:38",82.13,84407575,43400],["11:39",82.22,84554050,461125],["11:40",82.21,84570325,27125],["11:41",81.92,84575750,48825],["11:42",81.97,84559475,10850],["11:43",82.0,84554050,37975],["11:44",82.23,84554050,124775],["11:45",82.15,84586600,27125],["11:46",82.23,84597450,92225],["11:47",82.36,84597450,59675],["11:48",82.34,84581175,43400],["11:49",82.36,84570325,21700],["11:50",82.36,84581175,65100],["11:51",82.26,84586600,37975],["11:52",82.24,84564900,43400],["11:53",82.22,84532350,54250],["11:54",82.2,84554050,32550],["11:55",82.31,84554050,48825],["11:56",82.28,84581175,43400],["11:57",82.28,84602875,48825],["11:58",82.3,84597450,37975],["11:59",82.28,84597450,32550],["12:00",82.46,84559475,103075],["12:01",82.42,84575750,75950],["12:02",82.31,84564900,108500],["12:03",82.29,84564900,21700],["12:04",82.38,84554050,32550],["12:05",82.36,84559475,32550],["12:06",82.39,84559475,59675],["12:07",82.47,84564900,65100],["12:08",82.45,84559475,21700],["12:09",82.47,84592025,48825],["12:10",82.38,84602875,75950],["12:11",82.36,84597450,32550],["12:12",82.62,84554050,119350],["12:13",82.53,84570325,70525],["12:14",82.63,84581175,65100],["12:15",82.11,84651700,168175],["12:16",82.18,84711375,37975],["12:17",82.0,84711375,54250],["12:18",82.03,84738500,37975],["12:19",82.03,84738500,0],["12:20",82.03,84738500,0],["12:21",81.82,84765625,59675],["12:22",81.83,84760200,32550],["12:23",81.82,84754775,10850],["12:24",81.82,84754775,0],["12:25",81.88,84754775,5425],["12:26",81.89,84754775,10850],["12:27",81.89,84771050,5425],["12:28",81.85,84792750,21700],["12:29",81.84,84733075,5425],["12:30",81.86,84733075,10850],["12:31",81.74,84733075,21700],["12:32",81.77,84754775,10850],["12:33",81.85,84765625,5425],["12:34",81.67,84765625,48825],["12:35",81.7,84787325,32550],["12:36",81.68,84803600,5425],["12:37",81.67,84803600,5425],["12:38",81.65,84803600,5425],["12:39",81.67,84819875,10850],["12:40",81.73,84830725,37975],["12:41",81.73,84830725,43400],["12:42",81.75,84868700,5425],["12:43",81.77,84868700,16275],["12:44",81.82,84874125,5425],["12:45",81.9,84868700,5425],["12:46",81.9,84868700,0],["12:47",81.97,84847000,10850],["12:48",81.97,84847000,0],["12:49",81.97,84847000,5425],["12:50",81.95,84847000,10850],["12:51",82.18,84841575,59675],["12:52",82.15,84841575,16275],["12:53",82.15,84841575,0],["12:54",82.12,84847000,21700],["12:55",82.12,84847000,0],["12:56",82.15,84857850,16275],["12:57",82.15,84857850,0],["12:58",82.15,84857850,0],["12:59",82.18,84841575,10850],["13:00",82.1,84841575,54250],["13:01",82.15,84841575,5425],["13:02",82.4,84798175,59675],["13:03",82.45,84798175,16275],["13:04",82.41,84814450,5425],["13:05",82.62,84814450,92225],["13:06",82.55,84814450,21700],["13:07",82.45,84819875,21700],["13:08",82.5,84814450,48825],["13:09",82.54,84868700,48825],["13:10",82.58,84852425,32550],["13:11",82.5,84852425,27125],["13:12",82.43,84868700,5425],["13:13",82.45,84863275,5425],["13:14",82.3,84863275,16275],["13:15",82.3,84841575,32550],["13:16",82.3,84841575,0],["13:17",82.1,84836150,37975],["13:18",82.08,84836150,16275],["13:19",82.1,84841575,16275],["13:20",82.22,84841575,16275],["13:21",82.15,84841575,5425],["13:22",82.22,84847000,10850],["13:23",82.21,84857850,27125],["13:24",82.15,84868700,16275],["13:25",82.15,84868700,10850],["13:26",82.14,84884975,16275],["13:27",82.12,84901250,10850],["13:28",82.04,84895825,16275],["13:29",82.02,84895825,21700],["13:30",82.05,84895825,5425],["13:31",82.05,84895825,0],["13:32",82.02,84890400,5425],["13:33",82.02,84890400,0],["13:34",82.04,84884975,5425],["13:35",82.04,84884975,0],["13:36",82.04,84884975,0],["13:37",82.06,84879550,21700],["13:38",82.02,84901250,10850],["13:39",82.14,84895825,10850],["13:40",82.14,84895825,0],["13:41",82.12,84890400,5425],["13:42",82.19,84895825,10850],["13:43",82.14,84895825,5425],["13:44",82.3,84890400,32550],["13:45",82.3,84879550,16275],["13:46",82.44,84884975,16275],["13:47",82.44,84884975,0],["13:48",82.45,84884975,27125],["13:49",82.55,84884975,21700],["13:50",82.55,84884975,0],["13:51",82.53,84895825,27125],["13:52",82.55,84879550,10850],["13:53",82.6,84879550,43400],["13:54",82.66,84847000,16275],["13:55",82.6,84852425,10850],["13:56",82.55,84841575,21700],["13:57",82.55,84841575,0],["13:58",82.6,84847000,27125],["13:59",82.6,84847000,0],["14:00",82.55,84836150,5425],["14:01",82.54,84836150,10850],["14:02",82.54,84836150,0],["14:03",82.49,84830725,5425],["14:04",82.47,84819875,16275],["14:05",82.4,84814450,43400],["14:06",82.41,84803600,16275],["14:07",82.41,84803600,0],["14:08",82.44,84798175,5425],["14:09",82.37,84792750,16275],["14:10",82.36,84787325,59675],["14:11",82.33,84803600,16275],["14:12",82.39,84809025,10850],["14:13",82.49,84809025,5425],["14:14",82.37,84792750,10850],["14:15",82.38,84792750,10850],["14:16",82.44,84787325,10850],["14:17",82.53,84781900,27125],["14:18",82.33,84809025,59675],["14:19",82.42,84798175,10850],["14:20",82.49,84760200,10850],["14:21",82.45,84760200,5425],["14:22",82.51,84771050,16275],["14:23",82.49,84776475,5425],["14:24",82.52,84765625,43400],["14:25",82.4,84765625,27125],["14:26",82.43,84776475,5425],["14:27",82.49,84781900,16275],["14:28",82.5,84776475,21700],["14:29",82.54,84776475,10850],["14:30",82.46,84776475,92225],["14:31",82.46,84776475,0],["14:32",82.55,84716800,10850],["14:33",82.54,84716800,5425],["14:34",82.52,84716800,59675],["14:35",82.53,84749350,37975],["14:36",82.54,84749350,10850],["14:37",82.56,84743925,16275],["14:38",82.64,84738500,32550],["14:39",82.67,84754775,130200],["14:40",82.65,84711375,124775],["14:41",82.72,84689675,70525],["14:42",82.72,84695100,59675],["14:43",82.79,84711375,65100],["14:44",82.83,84678825,75950],["14:45",82.95,84619150,173600],["14:46",82.99,84711375,70525],["14:47",83.0,84733075,70525],["14:48",83.08,84738500,151900],["14:49",83.05,84586600,97650],["14:50",83.24,84543200,434000],["14:51",83.13,84684250,135625],["14:52",83.24,84678825,124775],["14:53",83.15,84667975,59675],["14:54",83.18,84646275,54250],["14:55",83.23,84554050,48825],["14:56",83.21,84581175,75950],["14:57",83.17,84554050,48825],["14:58",83.26,84543200,141050],["14:59",83.27,84505225,70525],["15:00",83.38,84499800,179025],["15:01",83.36,84315350,103075],["15:02",83.4,84347900,103075],["15:03",83.44,84347900,48825],["15:04",83.68,84239400,287525],["15:05",83.64,84299075,189875],["15:06",83.62,84326200,179025],["15:07",83.7,84282800,135625],["15:08",84.03,84261100,580475],["15:09",84.05,84445550,515375],["15:10",84.15,84375025,298375],["15:11",84.01,84385875,238700],["15:12",83.88,84456400,526225],["15:13",83.9,84570325,227850],["15:14",83.72,84657125,249550],["15:15",83.7,84423850,97650],["15:16",83.63,84423850,124775],["15:17",83.87,84418425,179025],["15:18",83.71,84499800,54250],["15:19",83.72,84320775,27125],["15:20",83.65,84212275,43400],["15:21",83.64,84212275,27125],["15:22",83.8,84212275,130200],["15:23",83.71,84271950,37975],["15:24",83.74,84299075,75950],["15:25",83.74,84293650,70525],["15:26",83.77,84293650,37975],["15:27",83.77,84114625,54250],["15:28",83.69,84147175,48825],["15:29",83.72,84141750,27125],["15:30",83.74,84141750,21700],["15:31",83.74,84065800,16275],["15:32",83.75,84065800,10850],["15:33",83.72,84044100,27125],["15:34",83.78,84044100,21700],["15:35",83.78,84060375,70525],["15:36",83.87,84044100,21700],["15:37",83.75,84006125,65100],["15:38",83.74,83979000,65100],["15:39",84.24,84000700,292950]],"e9":[["09:15",79.86],["09:16",79.84],["09:17",79.7],["09:18",79.62],["09:19",79.69],["09:20",79.72],["09:21",79.72],["09:22",79.75],["09:23",79.83],["09:24",79.86],["09:25",79.83],["09:26",79.8],["09:27",79.83],["09:28",79.74],["09:29",79.8],["09:30",79.8],["09:31",79.67],["09:32",79.74],["09:33",79.78],["09:34",79.75],["09:35",79.72],["09:36",79.76],["09:37",79.83],["09:38",79.81],["09:39",79.76],["09:40",79.76],["09:41",79.74],["09:42",79.78],["09:43",79.8],["09:44",79.95],["09:45",80.02],["09:46",79.97],["09:47",79.89],["09:48",80.05],["09:49",79.98],["09:50",80.03],["09:51",80.09],["09:52",80.08],["09:53",80.02],["09:54",80.05],["09:55",80.12],["09:56",80.18],["09:57",80.22],["09:58",80.32],["09:59",80.46],["10:00",80.59],["10:01",80.42],["10:02",80.41],["10:03",80.45],["10:04",80.45],["10:05",80.39],["10:06",80.42],["10:07",80.35],["10:08",80.33],["10:09",80.35],["10:10",80.43],["10:11",80.39],["10:12",80.42],["10:13",80.45],["10:14",80.42],["10:15",80.49],["10:16",80.44],["10:17",80.4],["10:18",80.4],["10:19",80.45],["10:20",80.6],["10:21",80.65],["10:22",80.6],["10:23",80.56],["10:24",80.55],["10:25",80.62],["10:26",80.51],["10:27",80.48],["10:28",80.46],["10:29",80.5],["10:30",80.46],["10:31",80.42],["10:32",80.41],["10:33",80.48],["10:34",80.46],["10:35",80.48],["10:36",80.48],["10:37",80.44],["10:38",80.46],["10:39",80.45],["10:40",80.33],["10:41",80.3],["10:42",80.26],["10:43",80.26],["10:44",80.21],["10:45",80.24],["10:46",80.32],["10:47",80.29],["10:48",80.34],["10:49",80.45],["10:50",80.42],["10:51",80.55],["10:52",80.53],["10:53",80.6],["10:54",80.65],["10:55",80.61],["10:56",80.69],["10:57",80.66],["10:58",80.67],["10:59",80.63],["11:00",80.67],["11:01",80.68],["11:02",80.63],["11:03",80.64],["11:04",80.65],["11:05",80.85],["11:06",80.78],["11:07",80.8],["11:08",80.62],["11:09",80.75],["11:10",80.6],["11:11",80.52],["11:12",80.53],["11:13",80.52],["11:14",80.62],["11:15",80.69],["11:16",80.55],["11:17",80.58],["11:18",80.62],["11:19",80.86],["11:20",80.85],["11:21",80.84],["11:22",80.83],["11:23",80.9],["11:24",80.88],["11:25",81.04],["11:26",81.21],["11:27",81.28],["11:28",81.57],["11:29",81.63],["11:30",81.44],["11:31",81.59],["11:32",82.1],["11:33",82.01],["11:34",81.9],["11:35",81.91],["11:36",82.02],["11:37",82.0],["11:38",81.94],["11:39",82.0],["11:40",81.91],["11:41",81.76],["11:42",81.77],["11:43",81.79],["11:44",81.93],["11:45",81.94],["11:46",82.0],["11:47",82.1],["11:48",82.12],["11:49",82.1],["11:50",82.11],["11:51",82.02],["11:52",82.0],["11:53",81.95],["11:54",82.0],["11:55",82.03],["11:56",81.99],["11:57",81.96],["11:58",82.05],["11:59",82.0],["12:00",82.18],["12:01",82.11],["12:02",81.99],["12:03",81.93],["12:04",82.05],["12:05",81.98],["12:06",82.05],["12:07",82.15],["12:08",82.1],["12:09",82.1],["12:10",82.11],["12:11",82.12],["12:12",82.29],["12:13",82.26],["12:14",82.36],["12:15",81.86],["12:16",81.94],["12:17",81.8],["12:18",81.8],["12:19",81.8],["12:20",81.79],["12:21",81.66],["12:22",81.69],["12:23",81.72],["12:24",81.77],["12:25",81.68],["12:26",81.75],["12:27",81.73],["12:28",81.71],["12:29",81.69],["12:30",81.67],["12:31",81.59],["12:32",81.67],["12:33",81.62],["12:34",81.57],["12:35",81.51],["12:36",81.51],["12:37",81.49],["12:38",81.45],["12:39",81.49],["12:40",81.59],["12:41",81.55],["12:42",81.58],["12:43",81.68],["12:44",81.72],["12:45",81.75],["12:46",81.71],["12:47",81.76],["12:48",81.77],["12:49",81.78],["12:50",81.74],["12:51",81.95],["12:52",81.9],["12:53",81.9],["12:54",81.86],["12:55",81.86],["12:56",81.92],["12:57",81.92],["12:58",81.87],["12:59",81.89],["13:00",81.87],["13:01",81.95],["13:02",82.07],["13:03",82.09],["13:04",82.11],["13:05",82.25],["13:06",82.21],["13:07",82.17],["13:08",82.17],["13:09",82.27],["13:10",82.23],["13:11",82.16],["13:12",82.19],["13:13",82.18],["13:14",82.02],["13:15",81.98],["13:16",81.9],["13:17",81.85],["13:18",81.8],["13:19",81.86],["13:20",81.89],["13:21",81.85],["13:22",81.87],["13:23",81.89],["13:24",81.89],["13:25",81.9],["13:26",81.89],["13:27",81.87],["13:28",81.8],["13:29",81.82],["13:30",81.81],["13:31",81.81],["13:32",81.8],["13:33",81.82],["13:34",81.79],["13:35",81.86],["13:36",81.87],["13:37",81.78],["13:38",81.84],["13:39",81.9],["13:40",81.89],["13:41",81.87],["13:42",81.89],["13:43",81.88],["13:44",82.0],["13:45",82.09],["13:46",82.1],["13:47",82.17],["13:48",82.24],["13:49",82.22],["13:50",82.23],["13:51",82.22],["13:52",82.24],["13:53",82.31],["13:54",82.32],["13:55",82.34],["13:56",82.24],["13:57",82.23],["13:58",82.23],["13:59",82.27],["14:00",82.17],["14:01",82.13],["14:02",82.09],["14:03",82.15],["14:04",82.12],["14:05",82.15],["14:06",82.11],["14:07",82.11],["14:08",82.15],["14:09",82.09],["14:10",82.03],["14:11",82.04],["14:12",82.19],["14:13",82.17],["14:14",82.15],["14:15",82.06],["14:16",82.15],["14:17",82.25],["14:18",82.12],["14:19",82.2],["14:20",82.17],["14:21",82.16],["14:22",82.22],["14:23",82.19],["14:24",82.19],["14:25",82.16],["14:26",82.16],["14:27",82.21],["14:28",82.25],["14:29",82.26],["14:30",82.19],["14:31",82.25],["14:32",82.25],["14:33",82.25],["14:34",82.22],["14:35",82.22],["14:36",82.21],["14:37",82.28],["14:38",82.33],["14:39",82.35],["14:40",82.37],["14:41",82.41],["14:42",82.41],["14:43",82.5],["14:44",82.54],["14:45",82.62],["14:46",82.64],["14:47",82.68],["14:48",82.77],["14:49",82.73],["14:50",82.88],["14:51",82.77],["14:52",82.92],["14:53",82.86],["14:54",82.89],["14:55",82.88],["14:56",82.87],["14:57",82.81],["14:58",82.93],["14:59",82.94],["15:00",83.08],["15:01",83.02],["15:02",83.07],["15:03",83.1],["15:04",83.35],["15:05",83.34],["15:06",83.35],["15:07",83.37],["15:08",83.74],["15:09",83.82],["15:10",83.88],["15:11",83.87],["15:12",83.79],["15:13",83.8],["15:14",83.6],["15:15",83.6],["15:16",83.6],["15:17",83.6],["15:18",83.6],["15:19",83.6],["15:20",83.6],["15:21",83.6],["15:22",83.6],["15:23",83.6],["15:24",83.6],["15:25",83.6],["15:26",83.6],["15:27",83.6],["15:28",83.5],["15:29",83.5]],"c9":[["09:15",0.18,4160975,10850],["09:16",0.16,4166400,10850],["09:17",0.18,4166400,5425],["09:18",0.18,4166400,5425],["09:19",0.18,4166400,0],["09:20",0.18,4166400,0],["09:21",0.18,4166400,0],["09:22",0.18,4166400,0],["09:23",0.18,4166400,0],["09:24",0.18,4166400,0],["09:25",0.18,4177250,16275],["09:26",0.18,4177250,0],["09:27",0.18,4188100,5425],["09:28",0.18,4188100,0],["09:29",0.18,4188100,0],["09:30",0.18,4188100,0],["09:31",0.18,4188100,0],["09:32",0.18,4188100,0],["09:33",0.18,4188100,0],["09:34",0.18,4188100,0],["09:35",0.18,4188100,0],["09:36",0.18,4188100,0],["09:37",0.18,4188100,0],["09:38",0.18,4188100,0],["09:39",0.18,4188100,0],["09:40",0.18,4188100,0],["09:41",0.18,4188100,0],["09:42",0.18,4188100,0],["09:43",0.18,4188100,0],["09:44",0.18,4188100,0],["09:45",0.18,4182675,5425],["09:46",0.18,4188100,10850],["09:47",0.18,4188100,0],["09:48",0.18,4188100,0],["09:49",0.18,4188100,0],["09:50",0.18,4188100,0],["09:51",0.18,4188100,0],["09:52",0.18,4188100,0],["09:53",0.18,4188100,5425],["09:54",0.18,4182675,5425],["09:55",0.18,4182675,0],["09:56",0.18,4182675,0],["09:57",0.2,4177250,5425],["09:58",0.2,4177250,0],["09:59",0.2,4182675,16275],["10:00",0.23,4188100,10850],["10:01",0.23,4188100,0],["10:02",0.22,4188100,16275],["10:03",0.21,4204375,10850],["10:04",0.21,4204375,0],["10:05",0.21,4204375,0],["10:06",0.22,4204375,81375],["10:07",0.22,4204375,0],["10:08",0.22,4204375,0],["10:09",0.22,4204375,0],["10:10",0.22,4204375,0],["10:11",0.22,4285750,10850],["10:12",0.23,4296600,5425],["10:13",0.23,4296600,0],["10:14",0.23,4302025,16275],["10:15",0.22,4302025,10850],["10:16",0.22,4307450,5425],["10:17",0.22,4307450,0],["10:18",0.22,4307450,0],["10:19",0.22,4302025,5425],["10:20",0.22,4302025,0],["10:21",0.22,4302025,0],["10:22",0.23,4302025,5425],["10:23",0.23,4307450,32550],["10:24",0.23,4329150,5425],["10:25",0.23,4323725,5425],["10:26",0.23,4323725,0],["10:27",0.23,4318300,48825],["10:28",0.23,4318300,0],["10:29",0.22,4280325,124775],["10:30",0.22,4280325,0],["10:31",0.22,4302025,5425],["10:32",0.22,4302025,5425],["10:33",0.22,4302025,0],["10:34",0.22,4302025,0],["10:35",0.22,4302025,0],["10:36",0.22,4302025,0],["10:37",0.22,4302025,0],["10:38",0.22,4302025,0],["10:39",0.23,4302025,75950],["10:40",0.23,4302025,0],["10:41",0.23,4302025,0],["10:42",0.23,4302025,0],["10:43",0.23,4302025,0],["10:44",0.23,4302025,0],["10:45",0.21,4318300,5425],["10:46",0.21,4318300,0],["10:47",0.21,4318300,0],["10:48",0.22,4323725,16275],["10:49",0.22,4323725,0],["10:50",0.22,4329150,5425],["10:51",0.22,4329150,10850],["10:52",0.22,4329150,0],["10:53",0.23,4329150,54250],["10:54",0.23,4329150,0],["10:55",0.23,4329150,0],["10:56",0.23,4377975,5425],["10:57",0.24,4377975,10850],["10:58",0.24,4377975,0],["10:59",0.23,4388825,10850],["11:00",0.23,4388825,0],["11:01",0.23,4388825,0],["11:02",0.23,4388825,0],["11:03",0.24,4377975,10850],["11:04",0.24,4377975,0],["11:05",0.24,4388825,27125],["11:06",0.24,4388825,0],["11:07",0.24,4388825,0],["11:08",0.23,4377975,5425],["11:09",0.23,4377975,0],["11:10",0.23,4377975,0],["11:11",0.23,4377975,0],["11:12",0.21,4372550,5425],["11:13",0.21,4372550,0],["11:14",0.21,4372550,0],["11:15",0.21,4372550,0],["11:16",0.23,4367125,5425],["11:17",0.23,4367125,0],["11:18",0.23,4377975,10850],["11:19",0.23,4377975,0],["11:20",0.23,4377975,0],["11:21",0.23,4377975,0],["11:22",0.24,4383400,10850],["11:23",0.24,4383400,10850],["11:24",0.25,4405100,16275],["11:25",0.25,4437650,75950],["11:26",0.26,4475625,92225],["11:27",0.28,4464775,135625],["11:28",0.32,4443075,179025],["11:29",0.33,4519025,146475],["11:30",0.32,4502750,32550],["11:31",0.34,4513600,65100],["11:32",0.38,4557000,276675],["11:33",0.4,4681775,531650],["11:34",0.39,4953025,54250],["11:35",0.39,5012700,265825],["11:36",0.39,5159175,113925],["11:37",0.38,5278525,81375],["11:38",0.37,5316500,43400],["11:39",0.38,5300225,482825],["11:40",0.37,5066950,75950],["11:41",0.34,5056100,65100],["11:42",0.35,5007275,54250],["11:43",0.34,5018125,75950],["11:44",0.36,4947600,43400],["11:45",0.36,4953025,43400],["11:46",0.37,4958450,48825],["11:47",0.39,4985575,130200],["11:48",0.39,4985575,0],["11:49",0.38,5083225,75950],["11:50",0.39,5088650,130200],["11:51",0.39,5094075,97650],["11:52",0.37,5132050,5425],["11:53",0.35,5137475,10850],["11:54",0.37,5126625,54250],["11:55",0.37,5365325,200725],["11:56",0.37,5734225,526225],["11:57",0.37,5821025,244125],["11:58",0.38,6048875,5425],["11:59",0.37,6054300,168175],["12:00",0.4,6130250,92225],["12:01",0.41,6130250,37975],["12:02",0.38,6135675,10850],["12:03",0.36,6108550,162750],["12:04",0.36,6108550,16275],["12:05",0.37,6097700,16275],["12:06",0.38,6113975,10850],["12:07",0.39,6135675,27125],["12:08",0.4,6135675,16275],["12:09",0.4,6151950,16275],["12:10",0.4,6162800,10850],["12:11",0.4,6162800,0],["12:12",0.42,6103125,157325],["12:13",0.41,6065150,54250],["12:14",0.43,6086850,21700],["12:15",0.41,6086850,141050],["12:16",0.37,6130250,21700],["12:17",0.36,6157375,81375],["12:18",0.35,6157375,5425],["12:19",0.35,6157375,113925],["12:20",0.35,6157375,0],["12:21",0.34,6314700,179025],["12:22",0.34,6314700,5425],["12:23",0.33,6320125,5425],["12:24",0.34,6309275,21700],["12:25",0.34,6309275,0],["12:26",0.35,6309275,16275],["12:27",0.33,6336400,16275],["12:28",0.33,6336400,0],["12:29",0.33,6330975,130200],["12:30",0.33,6330975,0],["12:31",0.33,6330975,0],["12:32",0.32,6249600,32550],["12:33",0.32,6249600,16275],["12:34",0.31,6244175,5425],["12:35",0.3,6238750,43400],["12:36",0.31,6244175,21700],["12:37",0.3,6249600,21700],["12:38",0.3,6249600,0],["12:39",0.3,6249600,5425],["12:40",0.3,6249600,0],["12:41",0.3,6249600,0],["12:42",0.3,6249600,0],["12:43",0.3,6249600,0],["12:44",0.33,6249600,37975],["12:45",0.34,6244175,5425],["12:46",0.34,6249600,54250],["12:47",0.35,6352675,59675],["12:48",0.35,6352675,10850],["12:49",0.35,6352675,0],["12:50",0.35,6352675,0],["12:51",0.37,6368950,5425],["12:52",0.37,6368950,0],["12:53",0.37,6368950,0],["12:54",0.37,6379800,48825],["12:55",0.37,6379800,5425],["12:56",0.37,6358100,16275],["12:57",0.37,6341825,54250],["12:58",0.37,6341825,10850],["12:59",0.37,6341825,0],["13:00",0.37,6352675,5425],["13:01",0.37,6352675,32550],["13:02",0.39,6358100,10850],["13:03",0.39,6320125,54250],["13:04",0.39,6189925,103075],["13:05",0.42,6097700,103075],["13:06",0.42,6103125,10850],["13:07",0.42,6103125,5425],["13:08",0.41,6108550,5425],["13:09",0.41,6119400,27125],["13:10",0.41,6130250,54250],["13:11",0.4,6130250,16275],["13:12",0.42,6119400,5425],["13:13",0.41,6119400,5425],["13:14",0.38,6124825,10850],["13:15",0.38,6124825,5425],["13:16",0.38,6124825,0],["13:17",0.38,6124825,0],["13:18",0.36,6124825,16275],["13:19",0.37,6130250,54250],["13:20",0.37,6130250,0],["13:21",0.37,6184500,5425],["13:22",0.37,6184500,0],["13:23",0.37,6184500,0],["13:24",0.37,6189925,27125],["13:25",0.36,6189925,59675],["13:26",0.36,6189925,0],["13:27",0.36,6189925,5425],["13:28",0.35,6189925,5425],["13:29",0.35,6184500,5425],["13:30",0.35,6184500,0],["13:31",0.35,6184500,0],["13:32",0.35,6189925,43400],["13:33",0.35,6189925,0],["13:34",0.36,6189925,10850],["13:35",0.36,6189925,0],["13:36",0.36,6189925,0],["13:37",0.34,6189925,10850],["13:38",0.34,6189925,0],["13:39",0.37,6189925,27125],["13:40",0.37,6189925,0],["13:41",0.37,6173650,10850],["13:42",0.37,6173650,0],["13:43",0.37,6173650,0],["13:44",0.37,6173650,0],["13:45",0.38,6184500,282100],["13:46",0.38,6184500,0],["13:47",0.4,6244175,5425],["13:48",0.4,6249600,54250],["13:49",0.4,6206200,21700],["13:50",0.39,6195350,16275],["13:51",0.39,6195350,5425],["13:52",0.41,6195350,21700],["13:53",0.41,6200775,16275],["13:54",0.41,6184500,5425],["13:55",0.41,6184500,5425],["13:56",0.41,6184500,0],["13:57",0.4,6184500,5425],["13:58",0.4,6179075,48825],["13:59",0.4,6179075,0],["14:00",0.39,6130250,43400],["14:01",0.39,6146525,21700],["14:02",0.38,6168225,86800],["14:03",0.4,6113975,5425],["14:04",0.4,6113975,0],["14:05",0.39,6113975,5425],["14:06",0.39,6113975,0],["14:07",0.39,6113975,0],["14:08",0.39,6113975,0],["14:09",0.39,6113975,0],["14:10",0.39,6113975,0],["14:11",0.39,6113975,0],["14:12",0.39,6113975,0],["14:13",0.39,6113975,0],["14:14",0.39,6113975,5425],["14:15",0.39,6113975,0],["14:16",0.39,6113975,5425],["14:17",0.39,6113975,16275],["14:18",0.39,6113975,0],["14:19",0.39,6113975,0],["14:20",0.4,6097700,32550],["14:21",0.39,6130250,27125],["14:22",0.38,6146525,5425],["14:23",0.38,6146525,0],["14:24",0.38,6146525,0],["14:25",0.38,6146525,0],["14:26",0.38,6141100,10850],["14:27",0.38,6141100,0],["14:28",0.4,6151950,21700],["14:29",0.4,6151950,5425],["14:30",0.4,6173650,10850],["14:31",0.4,6173650,0],["14:32",0.4,6184500,5425],["14:33",0.4,6184500,0],["14:34",0.4,6184500,0],["14:35",0.4,6184500,5425],["14:36",0.4,6184500,0],["14:37",0.4,6184500,141050],["14:38",0.42,6043450,5425],["14:39",0.42,6048875,54250],["14:40",0.41,6043450,141050],["14:41",0.41,6043450,103075],["14:42",0.41,6043450,0],["14:43",0.41,6043450,0],["14:44",0.44,6124825,113925],["14:45",0.46,6081425,108500],["14:46",0.46,6103125,27125],["14:47",0.47,6092275,32550],["14:48",0.48,6113975,124775],["14:49",0.5,6157375,168175],["14:50",0.51,6211625,368900],["14:51",0.5,6141100,75950],["14:52",0.51,6151950,526225],["14:53",0.52,6076000,352625],["14:54",0.52,6092275,157325],["14:55",0.53,6092275,16275],["14:56",0.51,6141100,81375],["14:57",0.51,6070575,92225],["14:58",0.53,6086850,168175],["14:59",0.52,6119400,37975],["15:00",0.56,6222475,211575],["15:01",0.55,6151950,59675],["15:02",0.56,6260450,401450],["15:03",0.56,6526275,157325],["15:04",0.62,6607650,401450],["15:05",0.62,6656475,103075],["15:06",0.62,6721575,347200],["15:07",0.63,6727000,70525],["15:08",0.7,6770400,347200],["15:09",0.71,6884325,477400],["15:10",0.74,6981975,417725],["15:11",0.68,6808375,412300],["15:12",0.65,6770400,200725],["15:13",0.67,6699875,54250],["15:14",0.64,6797525,146475],["15:15",0.62,6808375,108500],["15:16",0.62,6835500,81375],["15:17",0.67,6813800,130200],["15:18",0.64,6824650,92225],["15:19",0.64,6857200,21700],["15:20",0.6,6868050,54250],["15:21",0.63,6884325,43400],["15:22",0.63,6906025,32550],["15:23",0.62,6927725,32550],["15:24",0.59,6906025,526225],["15:25",0.61,6694450,21700],["15:26",0.62,6721575,54250],["15:27",0.63,6721575,43400],["15:28",0.62,6699875,59675],["15:29",0.63,6710725,37975],["15:30",0.61,6623925,238700],["15:31",0.62,6526275,5425],["15:32",0.62,6526275,37975],["15:33",0.61,6558825,16275],["15:34",0.61,6526275,54250],["15:35",0.62,6526275,27125],["15:36",0.64,6515425,10850],["15:37",0.64,6515425,16275],["15:38",0.65,6531700,113925],["15:39",0.67,6547975,200725]],"f18":[["09:15",81.97,89306350,59675],["09:16",82.03,89306350,10850],["09:17",82.1,89306350,92225],["09:18",81.92,89355175,10850],["09:19",81.91,89382300,59675],["09:20",82.0,89393150,5425],["09:21",82.02,89371450,5425],["09:22",82.48,89376875,70525],["09:23",82.2,89366025,27125],["09:24",81.91,89366025,27125],["09:25",81.91,89376875,5425],["09:26",81.73,89382300,65100],["09:27",81.66,89311775,27125],["09:28",81.74,89262950,21700],["09:29",81.64,89279225,21700],["09:30",81.75,89219550,10850],["09:31",81.7,89040525,5425],["09:32",81.63,88872350,5425],["09:33",81.47,88866925,43400],["09:34",81.46,88828950,27125],["09:35",81.68,88785550,43400],["09:36",81.65,88758425,10850],["09:37",81.5,88709600,37975],["09:38",81.45,88628225,21700],["09:39",81.45,88427500,0],["09:40",81.3,88411225,37975],["09:41",81.3,88389525,0],["09:42",81.15,88253900,21700],["09:43",81.3,88253900,10850],["09:44",81.3,88253900,0],["09:45",81.2,88253900,10850],["09:46",81.2,88226775,5425],["09:47",81.28,88221350,27125],["09:48",81.44,88221350,16275],["09:49",81.38,88031475,5425],["09:50",81.27,88026050,5425],["09:51",81.19,87993500,16275],["09:52",81.58,87922975,86800],["09:53",81.66,87825325,16275],["09:54",81.5,87852450,27125],["09:55",81.63,87874150,16275],["09:56",81.64,87885000,37975],["09:57",81.61,87847025,5425],["09:58",81.7,87814475,5425],["09:59",81.69,87738525,5425],["10:00",81.61,87733100,21700],["10:01",81.82,87619175,32550],["10:02",81.82,87619175,0],["10:03",82.0,87608325,5425],["10:04",82.1,87575775,32550],["10:05",82.0,87581200,5425],["10:06",82.0,87575775,0],["10:07",82.0,87543225,5425],["10:08",82.07,87516100,5425],["10:09",82.03,87494400,21700],["10:10",82.07,87483550,16275],["10:11",82.04,87472700,10850],["10:12",82.07,87347925,16275],["10:13",82.1,87337075,5425],["10:14",82.03,87320800,27125],["10:15",82.03,87147200,0],["10:16",81.73,87130925,16275],["10:17",81.78,86648100,5425],["10:18",81.7,86512475,10850],["10:19",81.68,86512475,5425],["10:20",81.57,86420250,5425],["10:21",81.63,86371425,21700],["10:22",81.63,86284625,0],["10:23",81.78,86149000,21700],["10:24",81.73,86159850,10850],["10:25",81.66,86127300,5425],["10:26",81.76,86083900,5425],["10:27",81.8,86062200,10850],["10:28",81.8,85969975,0],["10:29",81.8,85910300,0],["10:30",81.67,85926575,5425],["10:31",81.52,85888600,16275],["10:32",81.55,85693300,5425],["10:33",81.62,85492575,37975],["10:34",81.5,85460025,48825],["10:35",81.52,85443750,5425],["10:36",81.52,85432900,0],["10:37",81.51,85275575,10850],["10:38",81.52,85297275,10850],["10:39",81.52,85194200,5425],["10:40",81.5,85156225,16275],["10:41",81.57,85139950,5425],["10:42",81.48,85161650,32550],["10:43",81.41,85156225,5425],["10:44",81.38,85129100,10850],["10:45",81.38,85096550,0],["10:46",81.5,85020600,16275],["10:47",81.57,85015175,5425],["10:48",81.57,84950075,0],["10:49",81.52,84933800,5425],["10:50",81.52,84939225,0],["10:51",81.38,84792750,59675],["10:52",81.49,84749350,43400],["10:53",81.54,84738500,5425],["10:54",81.62,84657125,5425],["10:55",81.63,84657125,32550],["10:56",81.67,84592025,10850],["10:57",81.63,84570325,10850],["10:58",81.48,84543200,5425],["10:59",81.49,84554050,10850],["11:00",81.44,84516075,5425],["11:01",81.4,84478100,10850],["11:02",81.32,84364175,10850],["11:03",81.36,84358750,10850],["11:04",81.33,84364175,10850],["11:05",81.22,84331625,48825],["11:06",81.33,84239400,5425],["11:07",81.38,84179725,43400],["11:08",81.5,84179725,5425],["11:09",81.6,84027825,27125],["11:10",81.6,84027825,0],["11:11",81.39,83989850,10850],["11:12",81.29,83930175,5425],["11:13",81.29,83924750,0],["11:14",81.45,83892200,5425],["11:15",81.43,83865075,16275],["11:16",81.42,83854225,10850],["11:17",81.47,83805400,16275],["11:18",81.5,83805400,16275],["11:19",81.5,83713175,21700],["11:20",81.62,83713175,5425],["11:21",81.58,83653500,21700],["11:22",81.61,83653500,10850],["11:23",81.49,83528725,16275],["11:24",81.3,83528725,151900],["11:25",81.31,83365975,32550],["11:26",81.4,83365975,16275],["11:27",81.43,83365975,21700],["11:28",81.43,83262900,5425],["11:29",81.46,83262900,16275],["11:30",81.28,83203225,37975],["11:31",81.2,83203225,16275],["11:32",81.11,83094725,54250],["11:33",81.29,83062175,21700],["11:34",81.34,83035050,5425],["11:35",81.27,82866875,10850],["11:36",81.33,82839750,5425],["11:37",81.29,82839750,5425],["11:38",81.28,82774650,10850],["11:39",81.25,82747525,16275],["11:40",81.25,82731250,0],["11:41",81.22,82714975,10850],["11:42",81.22,82622750,16275],["11:43",81.28,82519675,27125],["11:44",81.35,82519675,5425],["11:45",81.28,82460000,10850],["11:46",81.13,82356925,21700],["11:47",81.26,82340650,10850],["11:48",81.26,82221300,0],["11:49",81.32,82221300,16275],["11:50",81.32,82205025,0],["11:51",81.3,82177900,5425],["11:52",81.3,82167050,0],["11:53",81.3,82091100,10850],["11:54",81.13,82080250,27125],["11:55",81.13,82036850,0],["11:56",81.23,82015150,27125],["11:57",81.28,81993450,10850],["11:58",81.32,81939200,59675],["11:59",81.3,81971750,5425],["12:00",81.22,81928350,5425],["12:01",81.27,81933775,16275],["12:02",81.21,81912075,21700],["12:03",81.21,81906650,0],["12:04",81.24,81846975,10850],["12:05",81.28,81836125,10850],["12:06",81.26,81760175,10850],["12:07",81.26,81765600,0],["12:08",81.29,81705925,21700],["12:09",81.33,81646250,5425],["12:10",81.33,81613700,37975],["12:11",81.37,81570300,5425],["12:12",81.3,81554025,21700],["12:13",81.27,81483500,10850],["12:14",81.36,81483500,21700],["12:15",81.35,81440100,5425],["12:16",81.35,81412975,21700],["12:17",81.39,81375000,37975],["12:18",81.41,81364150,10850],["12:19",81.4,81261075,5425],["12:20",81.4,81244800,0],["12:21",81.23,81195975,5425],["12:22",81.26,81147150,37975],["12:23",81.26,81147150,0],["12:24",81.3,81087475,5425],["12:25",81.32,80989825,10850],["12:26",81.36,80973550,10850],["12:27",81.36,80957275,0],["12:28",81.34,80941000,10850],["12:29",81.34,80935575,5425],["12:30",81.3,80930150,5425],["12:31",81.21,80870475,32550],["12:32",81.21,80848775,16275],["12:33",81.22,80783675,16275],["12:34",81.22,80751125,0],["12:35",81.14,80696875,27125],["12:36",81.14,80686025,0],["12:37",81.11,80648050,21700],["12:38",81.09,80637200,16275],["12:39",81.09,80485300,0],["12:40",81.18,80485300,16275],["12:41",81.18,80512425,10850],["12:42",81.14,80485300,10850],["12:43",81.1,80436475,10850],["12:44",81.13,80420200,43400],["12:45",81.05,80393075,10850],["12:46",80.94,80387650,10850],["12:47",80.89,80252025,16275],["12:48",80.85,80197775,59675],["12:49",80.85,80154375,0],["12:50",80.85,80159800,27125],["12:51",80.9,80094700,5425],["12:52",81.0,80100125,21700],["12:53",81.05,79959075,43400],["12:54",81.05,79926525,0],["12:55",81.05,79915675,0],["12:56",81.05,79888550,0],["12:57",81.05,79872275,0],["12:58",81.05,79877700,0],["12:59",81.11,79872275,10850],["13:00",81.11,79866850,0],["13:01",81.11,79780050,0],["13:02",81.11,79780050,0],["13:03",81.11,79725800,0],["13:04",81.11,79725800,0],["13:05",81.1,79698675,27125],["13:06",81.1,79671550,0],["13:07",80.92,79628150,5425],["13:08",80.92,79622725,0],["13:09",81.0,79459975,10850],["13:10",81.0,79459975,0]],"e18":[["09:15",82.2],["09:16",82.16],["09:17",82.04],["09:18",81.98],["09:19",82.0],["09:20",82.08],["09:21",82.04],["09:22",82.41],["09:23",82.18],["09:24",81.98],["09:25",81.83],["09:26",81.74],["09:27",81.7],["09:28",81.65],["09:29",81.72],["09:30",81.85],["09:31",81.78],["09:32",81.64],["09:33",81.43],["09:34",81.45],["09:35",81.66],["09:36",81.49],["09:37",81.59],["09:38",81.53],["09:39",81.39],["09:40",81.4],["09:41",81.3],["09:42",81.23],["09:43",81.36],["09:44",81.3],["09:45",81.26],["09:46",81.26],["09:47",81.4],["09:48",81.38],["09:49",81.25],["09:50",81.26],["09:51",81.3],["09:52",81.59],["09:53",81.7],["09:54",81.53],["09:55",81.63],["09:56",81.55],["09:57",81.72],["09:58",81.71],["09:59",81.73],["10:00",81.7],["10:01",81.95],["10:02",81.97],["10:03",82.05],["10:04",82.04],["10:05",81.84],["10:06",81.93],["10:07",81.96],["10:08",81.91],["10:09",81.93],["10:10",82.06],["10:11",82.0],["10:12",82.04],["10:13",82.0],["10:14",81.91],["10:15",81.79],["10:16",81.7],["10:17",81.68],["10:18",81.66],["10:19",81.59],["10:20",81.58],["10:21",81.67],["10:22",81.6],["10:23",81.65],["10:24",81.65],["10:25",81.65],["10:26",81.69],["10:27",81.75],["10:28",81.75],["10:29",81.7],["10:30",81.6],["10:31",81.55],["10:32",81.49],["10:33",81.59],["10:34",81.49],["10:35",81.51],["10:36",81.48],["10:37",81.42],["10:38",81.53],["10:39",81.48],["10:40",81.51],["10:41",81.53],["10:42",81.54],["10:43",81.45],["10:44",81.42],["10:45",81.45],["10:46",81.5],["10:47",81.55],["10:48",81.52],["10:49",81.46],["10:50",81.48],["10:51",81.44],["10:52",81.46],["10:53",81.5],["10:54",81.58],["10:55",81.61],["10:56",81.68],["10:57",81.51],["10:58",81.46],["10:59",81.48],["11:00",81.5],["11:01",81.41],["11:02",81.35],["11:03",81.41],["11:04",81.34],["11:05",81.35],["11:06",81.34],["11:07",81.35],["11:08",81.48],["11:09",81.56],["11:10",81.43],["11:11",81.35],["11:12",81.33],["11:13",81.36],["11:14",81.34],["11:15",81.38],["11:16",81.39],["11:17",81.43],["11:18",81.39],["11:19",81.49],["11:20",81.52],["11:21",81.55],["11:22",81.5],["11:23",81.45],["11:24",81.33],["11:25",81.38],["11:26",81.42],["11:27",81.41],["11:28",81.4],["11:29",81.42],["11:30",81.28],["11:31",81.24],["11:32",81.17],["11:33",81.3],["11:34",81.29],["11:35",81.24],["11:36",81.28],["11:37",81.28],["11:38",81.28],["11:39",81.28],["11:40",81.26],["11:41",81.26],["11:42",81.25],["11:43",81.32],["11:44",81.3],["11:45",81.21],["11:46",81.24],["11:47",81.27],["11:48",81.34],["11:49",81.3],["11:50",81.28],["11:51",81.21],["11:52",81.21],["11:53",81.23],["11:54",81.17],["11:55",81.12],["11:56",81.19],["11:57",81.24],["11:58",81.26],["11:59",81.19],["12:00",81.26],["12:01",81.25],["12:02",81.2],["12:03",81.15],["12:04",81.25],["12:05",81.23],["12:06",81.16],["12:07",81.27],["12:08",81.26],["12:09",81.28],["12:10",81.3],["12:11",81.3],["12:12",81.26],["12:13",81.25],["12:14",81.32],["12:15",81.26],["12:16",81.35],["12:17",81.35],["12:18",81.33],["12:19",81.28],["12:20",81.25],["12:21",81.21],["12:22",81.24],["12:23",81.24],["12:24",81.24],["12:25",81.35],["12:26",81.32],["12:27",81.32],["12:28",81.3],["12:29",81.25],["12:30",81.28],["12:31",81.21],["12:32",81.19],["12:33",81.2],["12:34",81.17],["12:35",81.12],["12:36",81.1],["12:37",81.15],["12:38",81.13],["12:39",81.09],["12:40",81.12],["12:41",81.09],["12:42",81.07],["12:43",81.08],["12:44",81.08],["12:45",81.03],["12:46",80.96],["12:47",80.95],["12:48",80.95],["12:49",80.93],["12:50",80.92],["12:51",80.94],["12:52",81.05],["12:53",81.1],["12:54",81.11],["12:55",81.11],["12:56",81.15],["12:57",81.11],["12:58",81.11],["12:59",81.1],["13:00",81.06],["13:01",81.11],["13:02",81.08],["13:03",81.06],["13:04",81.05],["13:05",81.08],["13:06",81.01],["13:07",81.0],["13:08",81.0],["13:09",81.01],["13:10",81.0]],"c18":[["09:15",0.13,17614975,59675],["09:16",0.12,17604125,37975],["09:17",0.13,17593275,5425],["09:18",0.12,17473925,298375],["09:19",0.13,17484775,5425],["09:20",0.14,17463075,37975],["09:21",0.13,17446800,5425],["09:22",0.15,17435950,661850],["09:23",0.15,16882600,70525],["09:24",0.14,16844625,59675],["09:25",0.13,16855475,81375],["09:26",0.13,16888025,27125],["09:27",0.12,16888025,16275],["09:28",0.12,16888025,16275],["09:29",0.13,16877175,32550],["09:30",0.12,16882600,16275],["09:31",0.13,16871750,10850],["09:32",0.13,16871750,271250],["09:33",0.12,16855475,37975],["09:34",0.11,16871750,146475],["09:35",0.12,16850050,16275],["09:36",0.12,16850050,0],["09:37",0.11,16833775,21700],["09:38",0.11,16812075,48825],["09:39",0.11,16833775,10850],["09:40",0.11,16828350,173600],["09:41",0.1,16839200,10850],["09:42",0.1,16828350,43400],["09:43",0.1,16850050,37975],["09:44",0.1,16850050,217000],["09:45",0.1,16730700,238700],["09:46",0.11,16687300,70525],["09:47",0.11,16687300,0],["09:48",0.11,16687300,0],["09:49",0.11,16687300,0],["09:50",0.11,16687300,0],["09:51",0.11,16687300,0],["09:52",0.1,16687300,227850],["09:53",0.11,16687300,97650],["09:54",0.12,16638475,5425],["09:55",0.12,16633050,108500],["09:56",0.12,16595075,10850],["09:57",0.13,16589650,10850],["09:58",0.13,16589650,0],["09:59",0.13,16589650,0],["10:00",0.12,16584225,10850],["10:01",0.13,16584225,48825],["10:02",0.14,16540825,5425],["10:03",0.14,16562525,21700],["10:04",0.14,16567950,21700],["10:05",0.14,16567950,0],["10:06",0.14,16551675,5425],["10:07",0.14,16551675,0],["10:08",0.14,16719850,260400],["10:09",0.14,16719850,0],["10:10",0.14,16725275,70525],["10:11",0.14,16725275,59675],["10:12",0.14,16660175,10850],["10:13",0.14,16660175,16275],["10:14",0.14,16638475,5425],["10:15",0.14,16638475,0],["10:16",0.12,16600500,70525],["10:17",0.12,16600500,0],["10:18",0.12,16595075,16275],["10:19",0.12,16595075,0],["10:20",0.12,16595075,0],["10:21",0.12,16589650,103075],["10:22",0.12,16589650,0],["10:23",0.12,16486575,146475],["10:24",0.13,16383500,75950],["10:25",0.12,16383500,27125],["10:26",0.12,16383500,0],["10:27",0.12,16410625,5425],["10:28",0.13,16405200,37975],["10:29",0.13,16405200,0],["10:30",0.13,16405200,0],["10:31",0.12,16437750,27125],["10:32",0.12,16437750,5425],["10:33",0.12,16448600,86800],["10:34",0.12,16448600,5425],["10:35",0.12,16448600,0],["10:36",0.12,16448600,0],["10:37",0.12,16475725,37975],["10:38",0.12,16475725,0],["10:39",0.12,16475725,0],["10:40",0.12,16475725,0],["10:41",0.11,16459450,16275],["10:42",0.12,16448600,32550],["10:43",0.11,16448600,54250],["10:44",0.11,16448600,0],["10:45",0.11,16454025,43400],["10:46",0.12,16454025,5425],["10:47",0.12,16481150,27125],["10:48",0.11,16481150,27125],["10:49",0.12,16508275,254975],["10:50",0.12,16508275,0],["10:51",0.12,16508275,0],["10:52",0.11,16481150,16275],["10:53",0.11,16481150,0],["10:54",0.11,16481150,0],["10:55",0.11,16481150,0],["10:56",0.11,16481150,0],["10:57",0.11,16481150,5425],["10:58",0.11,16481150,211575],["10:59",0.11,16481150,0],["11:00",0.1,17067050,1459325],["11:01",0.1,17067050,428575],["11:02",0.09,17495625,43400],["11:03",0.09,17528175,108500],["11:04",0.09,17528175,618450],["11:05",0.08,18070675,851725],["11:06",0.09,18070675,282100],["11:07",0.09,18076100,59675],["11:08",0.1,18070675,661850],["11:09",0.1,18070675,0],["11:10",0.09,18070675,222425],["11:11",0.09,18081525,54250],["11:12",0.09,18081525,21700],["11:13",0.09,18086950,162750],["11:14",0.09,18086950,0],["11:15",0.09,18065250,5425],["11:16",0.09,18065250,43400],["11:17",0.1,18032700,5425],["11:18",0.1,18032700,0],["11:19",0.1,18032700,0],["11:20",0.1,18038125,16275],["11:21",0.1,18038125,0],["11:22",0.1,18038125,0],["11:23",0.1,18038125,0],["11:24",0.1,18038125,16275],["11:25",0.1,18038125,0],["11:26",0.09,18038125,10850],["11:27",0.09,18038125,0],["11:28",0.09,18038125,0],["11:29",0.09,18038125,27125],["11:30",0.09,18038125,233275],["11:31",0.09,18038125,0],["11:32",0.09,18038125,0],["11:33",0.09,18043550,70525],["11:34",0.09,18043550,5425],["11:35",0.09,18043550,43400],["11:36",0.09,18043550,195300],["11:37",0.09,18043550,0],["11:38",0.09,18043550,0],["11:39",0.09,18043550,0],["11:40",0.09,18043550,0],["11:41",0.08,18238850,16275],["11:42",0.08,18238850,0],["11:43",0.08,18238850,0],["11:44",0.09,18222575,10850],["11:45",0.09,18222575,0],["11:46",0.08,18222575,5425],["11:47",0.08,18222575,0],["11:48",0.08,18222575,0],["11:49",0.08,18222575,0],["11:50",0.08,18222575,0],["11:51",0.08,18222575,0],["11:52",0.08,18222575,0],["11:53",0.08,18222575,0],["11:54",0.09,18217150,5425],["11:55",0.09,18217150,0],["11:56",0.09,18217150,0],["11:57",0.09,18217150,0],["11:58",0.09,18217150,0],["11:59",0.09,18217150,0],["12:00",0.09,18217150,0],["12:01",0.09,18217150,0],["12:02",0.09,18217150,0],["12:03",0.08,18222575,5425],["12:04",0.08,18222575,16275],["12:05",0.08,18222575,0],["12:06",0.09,18200875,5425],["12:07",0.09,18200875,0],["12:08",0.09,18200875,0],["12:09",0.09,18200875,0],["12:10",0.09,18200875,0],["12:11",0.09,18200875,0],["12:12",0.09,18200875,0],["12:13",0.09,18200875,0],["12:14",0.09,18200875,0],["12:15",0.09,18200875,0],["12:16",0.09,18206300,5425],["12:17",0.09,18206300,16275],["12:18",0.09,18206300,0],["12:19",0.09,18206300,0],["12:20",0.09,18206300,0],["12:21",0.08,18206300,5425],["12:22",0.08,18206300,0],["12:23",0.08,18206300,0],["12:24",0.08,18206300,5425],["12:25",0.08,18206300,0],["12:26",0.08,18200875,16275],["12:27",0.08,18200875,0],["12:28",0.09,18184600,211575],["12:29",0.09,18184600,0],["12:30",0.09,18184600,0],["12:31",0.09,18141200,27125],["12:32",0.09,18141200,0],["12:33",0.09,18141200,10850],["12:34",0.09,18141200,0],["12:35",0.08,18141200,5425],["12:36",0.09,18135775,81375],["12:37",0.09,18135775,0],["12:38",0.08,18135775,5425],["12:39",0.08,18135775,0],["12:40",0.08,18135775,0],["12:41",0.08,18130350,21700],["12:42",0.08,18130350,0],["12:43",0.08,18108650,27125],["12:44",0.08,18108650,0],["12:45",0.08,18108650,0],["12:46",0.08,18081525,320075],["12:47",0.08,18260550,254975],["12:48",0.08,18260550,162750],["12:49",0.08,18260550,0],["12:50",0.07,18482975,5425],["12:51",0.08,18482975,5425],["12:52",0.08,18482975,179025],["12:53",0.08,18439575,75950],["12:54",0.08,18428725,113925],["12:55",0.08,18445000,48825],["12:56",0.08,18445000,48825],["12:57",0.08,18445000,0],["12:58",0.08,18417875,81375],["12:59",0.08,18417875,0],["13:00",0.08,18401600,5425],["13:01",0.08,18401600,0],["13:02",0.08,18401600,0],["13:03",0.08,18401600,0],["13:04",0.08,18401600,0],["13:05",0.08,18401600,0],["13:06",0.08,18401600,0],["13:07",0.08,18434150,92225],["13:08",0.08,18434150,0],["13:09",0.08,18434150,27125],["13:10",0.08,18434150,0]],"basis18":[["09:15",-0.23],["09:16",-0.13],["09:17",0.06],["09:18",-0.06],["09:19",-0.09],["09:20",-0.08],["09:21",-0.02],["09:22",0.07],["09:23",0.02],["09:24",-0.07],["09:25",0.08],["09:26",-0.01],["09:27",-0.04],["09:28",0.09],["09:29",-0.08],["09:30",-0.1],["09:31",-0.08],["09:32",-0.01],["09:33",0.04],["09:34",0.01],["09:35",0.02],["09:36",0.16],["09:37",-0.09],["09:38",-0.08],["09:39",0.06],["09:40",-0.1],["09:41",0.0],["09:42",-0.08],["09:43",-0.06],["09:44",0.0],["09:45",-0.06],["09:46",-0.06],["09:47",-0.12],["09:48",0.06],["09:49",0.13],["09:50",0.01],["09:51",-0.11],["09:52",-0.01],["09:53",-0.04],["09:54",-0.03],["09:55",0.0],["09:56",0.09],["09:57",-0.11],["09:58",-0.01],["09:59",-0.04],["10:00",-0.09],["10:01",-0.13],["10:02",-0.15],["10:03",-0.05],["10:04",0.06],["10:05",0.16],["10:06",0.07],["10:07",0.04],["10:08",0.16],["10:09",0.1],["10:10",0.01],["10:11",0.04],["10:12",0.03],["10:13",0.1],["10:14",0.12],["10:15",0.24],["10:16",0.03],["10:17",0.1],["10:18",0.04],["10:19",0.09],["10:20",-0.01],["10:21",-0.04],["10:22",0.03],["10:23",0.13],["10:24",0.08],["10:25",0.01],["10:26",0.07],["10:27",0.05],["10:28",0.05],["10:29",0.1],["10:30",0.07],["10:31",-0.03],["10:32",0.06],["10:33",0.03],["10:34",0.01],["10:35",0.01],["10:36",0.04],["10:37",0.09],["10:38",-0.01],["10:39",0.04],["10:40",-0.01],["10:41",0.04],["10:42",-0.06],["10:43",-0.04],["10:44",-0.04],["10:45",-0.07],["10:46",0.0],["10:47",0.02],["10:48",0.05],["10:49",0.06],["10:50",0.04],["10:51",-0.06],["10:52",0.03],["10:53",0.04],["10:54",0.04],["10:55",0.02],["10:56",-0.01],["10:57",0.12],["10:58",0.02],["10:59",0.01],["11:00",-0.06],["11:01",-0.01],["11:02",-0.03],["11:03",-0.05],["11:04",-0.01],["11:05",-0.13],["11:06",-0.01],["11:07",0.03],["11:08",0.02],["11:09",0.04],["11:10",0.17],["11:11",0.04],["11:12",-0.04],["11:13",-0.07],["11:14",0.11],["11:15",0.05],["11:16",0.03],["11:17",0.04],["11:18",0.11],["11:19",0.01],["11:20",0.1],["11:21",0.03],["11:22",0.11],["11:23",0.04],["11:24",-0.03],["11:25",-0.07],["11:26",-0.02],["11:27",0.02],["11:28",0.03],["11:29",0.04],["11:30",0.0],["11:31",-0.04],["11:32",-0.06],["11:33",-0.01],["11:34",0.05],["11:35",0.03],["11:36",0.05],["11:37",0.01],["11:38",0.0],["11:39",-0.03],["11:40",-0.01],["11:41",-0.04],["11:42",-0.03],["11:43",-0.04],["11:44",0.05],["11:45",0.07],["11:46",-0.11],["11:47",-0.01],["11:48",-0.08],["11:49",0.02],["11:50",0.04],["11:51",0.09],["11:52",0.09],["11:53",0.07],["11:54",-0.04],["11:55",0.01],["11:56",0.04],["11:57",0.04],["11:58",0.06],["11:59",0.11],["12:00",-0.04],["12:01",0.02],["12:02",0.01],["12:03",0.06],["12:04",-0.01],["12:05",0.05],["12:06",0.1],["12:07",-0.01],["12:08",0.03],["12:09",0.05],["12:10",0.03],["12:11",0.07],["12:12",0.04],["12:13",0.02],["12:14",0.04],["12:15",0.09],["12:16",0.0],["12:17",0.04],["12:18",0.08],["12:19",0.12],["12:20",0.15],["12:21",0.02],["12:22",0.02],["12:23",0.02],["12:24",0.06],["12:25",-0.03],["12:26",0.04],["12:27",0.04],["12:28",0.04],["12:29",0.09],["12:30",0.02],["12:31",0.0],["12:32",0.02],["12:33",0.02],["12:34",0.05],["12:35",0.02],["12:36",0.04],["12:37",-0.04],["12:38",-0.04],["12:39",0.0],["12:40",0.06],["12:41",0.09],["12:42",0.07],["12:43",0.02],["12:44",0.05],["12:45",0.02],["12:46",-0.02],["12:47",-0.06],["12:48",-0.1],["12:49",-0.08],["12:50",-0.07],["12:51",-0.04],["12:52",-0.05],["12:53",-0.05],["12:54",-0.06],["12:55",-0.06],["12:56",-0.1],["12:57",-0.06],["12:58",-0.06],["12:59",0.01],["13:00",0.05],["13:01",0.0],["13:02",0.03],["13:03",0.05],["13:04",0.06],["13:05",0.02],["13:06",0.09],["13:07",-0.08],["13:08",-0.08],["13:09",-0.01],["13:10",0.0]]},"counts":{"f9":385,"e9":375,"c9":385,"f18":236,"e18":236,"c18":236,"chain":38}};
+const $=id=>document.getElementById(id);
+const nf=(v,d=2)=>Number(v).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const clean=v=>Math.abs(Number(v))<1e-9?0:Number(v);
+const sgn=v=>clean(v)<0?'−':'';
+const sg=(v,d=2)=>(clean(v)>=0?'+':'−')+nf(Math.abs(clean(v)),d);
+const pc=(v,d=2)=>(clean(v)>=0?'+':'−')+Math.abs(clean(v)).toFixed(d)+'%';
+const cr=v=>sgn(v)+'₹'+nf(Math.abs(Math.round(clean(v))),0);
+const M=v=>nf(v/1e6,2)+'M';
+const ms=v=>Number(v).toFixed(2)+'M';
+const P={bg:'#000',panel:'#13161C',alt:'#1F242D',grid:'#232A34',axis:'#3A424F',text:'#E9EDF3',muted:'#9AA4B2',amber:'#E0A040',pos:'#3DDC84',neg:'#FF6B6B',blue:'#5B9BE0',violet:'#A78BFA'};
+const FONT='ui-monospace, SFMono-Regular, Menlo, monospace';
+const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
+const hhmm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+function timeTicks(n,step=60){const v=[],x=[];for(let m=555;m<=555+n;m+=step){v.push(m);x.push(hhmm(m))}return {tickvals:v,ticktext:x};}
+const base=(opts={})=>Object.assign({
+  paper_bgcolor:P.panel,plot_bgcolor:P.panel,
+  font:{color:P.text,size:10,family:FONT},
+  margin:{l:52,r:56,t:8,b:38},
+  showlegend:true,legend:{orientation:'h',x:0,y:1.14,font:{size:9,color:P.muted}},
+  hovermode:'x unified',hoverlabel:{bgcolor:P.alt,bordercolor:P.axis,font:{size:10,family:FONT}},
+  xaxis:{gridcolor:P.grid,zerolinecolor:P.axis,tickfont:{size:9,color:P.muted},linecolor:P.axis},
+  yaxis:{gridcolor:P.grid,zerolinecolor:P.axis,tickfont:{size:9,color:P.muted},linecolor:P.axis},
+},opts);
+const cfg={displayModeBar:false,responsive:true};
+const axisTitle=t=>({text:t,font:{size:9,color:P.muted}});
+const y2=(t)=>({overlaying:'y',side:'right',gridcolor:'transparent',zerolinecolor:P.axis,tickfont:{size:9,color:P.muted},linecolor:P.axis,title:axisTitle(t)});
+const line=(x,y,name,color,extra={})=>Object.assign({x,y,type:'scatter',mode:'lines',name,line:{color,width:1.6},hovertemplate:name+': %{y:,.2f}<extra></extra>'},extra);
+const mark=(x,y,name,color,symbol,size=10)=>[{x,y,type:'scatter',mode:'markers+text',text:name?[name]:[],textposition:'top center',textfont:{size:9,color},marker:{color,size,symbol,line:{color:P.panel,width:1}},name,showlegend:false,hovertemplate:name+': %{y:,.2f}<extra></extra>'}];
+
+// header + kpis
+$('irfc-stamp').textContent=D.generated_ist.slice(11,16);
+$('irfc-chip-spot').textContent='₹'+nf(D.now18.spot);
+$('irfc-chip-fut').textContent='₹'+nf(D.now18.fut);
+$('irfc-chip-basis').textContent=sg(D.now18.basis);
+$('irfc-chip-ce').textContent='₹'+nf(D.quote.ltp);
+$('irfc-sub-ce').textContent='₹'+nf(D.quote.ltp);
+$('irfc-now-ce').textContent='₹'+nf(D.quote.ltp);
+$('irfc-overview-hold').textContent=cr(D.pnl.from_entry)+' ('+pc(D.pnl.from_entry_pct,1)+')';
+$('irfc-overview-giveback').textContent=cr(Math.abs(D.pnl.from_exit));
+$('irfc-prem-now').textContent='₹'+nf(D.quote.ltp);
+$('irfc-be-now').textContent='₹'+nf(D.pnl.breakeven_now);
+$('irfc-prem-c1').textContent='₹'+nf(D.quote.ltp);
+$('irfc-prem-c2').textContent='₹'+nf(D.quote.ltp);
+$('irfc-chain-stamp').textContent=D.now18.stamp;
+$('irfc-now-stamp').textContent=D.now18.stamp;
+$('irfc-foot-stamp').textContent=D.generated_ist.replace('T',' ').slice(0,16);
+
+const kpi=(k,v,s,cls='')=>`<div class="kpi"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
+$('irfc-kpis').innerHTML=[
+ kpi('Spot','₹'+nf(D.now18.spot),'chain snapshot '.concat(D.now18.stamp),''),
+ kpi('Future','₹'+nf(D.now18.fut),'basis '.concat(sg(D.now18.basis)),''),
+ kpi('90 CE now','₹'+nf(D.quote.ltp),'Δ '.concat(D.quote.delta.toFixed(3),' · IV ',D.quote.iv.toFixed(1)),'neg'),
+ kpi('Trade gross','₹'+nf(D.trade.gross_pnl,0),pc(D.trade.return_pct)+' · 23 min','pos'),
+ kpi('If held',cr(D.pnl.from_entry),pc(D.pnl.from_entry_pct),'neg'),
+ kpi('To expiry',D.expiry.days_calendar+'d',D.expiry.sessions+' sessions left','amber'),
+].join('');
+
+// 1 snapshot
+const snap=[
+ ['Spot',D.trade.entry_spot,D.trade.exit_spot,D.now18.spot],
+ ['Future',D.trade.entry_fut,D.trade.exit_fut,D.now18.fut],
+ ['Basis',D.trade.entry_basis,D.trade.exit_basis,D.now18.basis],
+ ['90 CE',D.trade.entry,D.trade.exit,D.quote.ltp],
+];
+$('irfc-snapshot').innerHTML='<thead><tr><th>09 Nov</th><th>14:47</th><th>15:10</th><th>now</th></tr></thead><tbody>'+
+ snap.map(([k,a,b,c])=>{const f=v=>k==='90 CE'?'₹'+nf(v,2):sg(v,2);return `<tr><td>${k}</td><td>${f(a)}</td><td>${f(b)}</td><td>${f(c)}</td></tr>`}).join('')+
+ '</tbody>';
+$('irfc-overview-stats').innerHTML=[
+ ['Expiry',D.expiry.date+' · '+D.expiry.sessions+' sessions'],
+ ['Contract','90 CE · lot 5,425'],
+ ['Trade range','₹0.47 → ₹0.72'],
+ ['Current mark','₹'+nf(D.quote.ltp)+' · OI '+M(D.quote.oi)],
+].map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+// 2 futures 09
+const f9=D.series.f9.map(r=>({t:r[0],c:r[1],oi:r[2],v:r[3]})), e9=D.series.e9;
+const e9map=new Map(e9.map(r=>[r[0],r[1]]));
+const x9=f9.map(r=>mins(r.t));
+const entryX=mins(D.trade.entry_time), exitX=mins(D.trade.exit_time);
+$('irfc-fut9-line').textContent='opened ₹'+nf(D.day09.fut_open)+' → closed ₹'+nf(D.day09.fut_close)+' ('+pc(D.day09.fut_chg_pct)+')';
+$('irfc-oi9-line').textContent='ended '+M(D.day09.oi_start)+' → '+M(D.day09.oi_end)+' ('+pc(D.day09.oi_chg_pct)+') versus the open';
+$('irfc-oi1500').textContent=M(D.day09.oi_1500);
+$('irfc-oiend').textContent=M(D.day09.oi_end);
+$('irfc-oimax').textContent=M(D.day09.oi_max);
+$('irfc-oimaxt').textContent=D.day09.oi_max_t;
+Plotly.newPlot('irfc-fut9',[
+ line(x9,f9.map(r=>r.c),'future close',P.blue),
+ line(x9,f9.map(r=>e9map.get(r.t)??null),'spot',P.muted,{line:{color:P.muted,width:1,dash:'dot'},hovertemplate:'spot: %{y:,.2f}<extra></extra>'}),
+ Object.assign(line(x9,f9.map(r=>r.oi/1e6),'OI (M)',P.amber),{yaxis:'y2',line:{color:P.amber,width:1.4,dash:'dot'},hovertemplate:'OI: %{y:.2f}M<extra></extra>'}),
+],base({xaxis:Object.assign({},base().xaxis,timeTicks(385,60)),yaxis:Object.assign({},base().yaxis,{title:axisTitle('₹')}),yaxis2:y2('OI (M)'),
+ shapes:[{type:'line',x0:entryX,x1:entryX,y0:0,y1:1,yref:'paper',line:{color:P.pos,width:1,dash:'dash'}},{type:'line',x0:exitX,x1:exitX,y0:0,y1:1,yref:'paper',line:{color:P.amber,width:1,dash:'dash'}}],
+ annotations:[{x:entryX,y:1,yref:'paper',text:'entry',showarrow:false,font:{size:9,color:P.pos},yshift:4},{x:exitX,y:1,yref:'paper',text:'exit',showarrow:false,font:{size:9,color:P.amber},yshift:4}]}),cfg);
+
+// basis
+const b9=D.basis09.rows.map(r=>[mins(r[0]),r[1]]);
+$('irfc-basis-mean').textContent=sg(D.basis09.mean)+' pts';
+$('irfc-basis-range').textContent=sg(D.basis09.min)+' to '+sg(D.basis09.max);
+$('irfc-basis-entry').textContent=sg(D.basis09.entry);
+$('irfc-basis-exit').textContent=sg(D.basis09.exit);
+$('irfc-basis-mean2').textContent=sg(D.basis09.mean);
+const b18=D.series.basis18.map(r=>[mins(r[0]),r[1]]);
+$('irfc-basis18-mean').textContent=sg(b18.reduce((a,b)=>a+b[1],0)/(b18.length||1));
+$('irfc-basis-stats').innerHTML=[
+ ['09 Nov mean',sg(D.basis09.mean)+' pts'],
+ ['09 Nov range',sg(D.basis09.min)+' / '+sg(D.basis09.max)],
+ ['18 Nov mean',sg(b18.reduce((a,b)=>a+b[1],0)/(b18.length||1))],
+ ['Observations',D.basis09.rows.length+' min'],
+].map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+Plotly.newPlot('irfc-basis9',[
+ line(b9.map(r=>r[0]),b9.map(r=>r[1]),'basis 09 Nov',P.blue),
+ line(b18.map(r=>r[0]),b18.map(r=>r[1]),'basis 18 Nov',P.violet,{line:{color:P.violet,width:1.3,dash:'dot'}}),
+],base({xaxis:Object.assign({},base().xaxis,timeTicks(385,90)),yaxis:Object.assign({},base().yaxis,{title:axisTitle('future − spot (₹)'),zeroline:true,zerolinecolor:P.axis}),
+ shapes:[{type:'line',x0:555,x1:945,y0:0,y1:0,line:{color:P.axis,width:1}}]}),cfg);
+
+// 18 Nov futures
+const f18=D.series.f18.map(r=>({t:r[0],c:r[1],oi:r[2]})), e18map=new Map(D.series.e18.map(r=>[r[0],r[1]]));
+const x18=f18.map(r=>mins(r.t));
+$('irfc-f18-chg').textContent=pc(D.now18.fut_chg_pct);
+$('irfc-f18-oi').textContent=pc(D.now18.oi_chg_pct)+' ('+M(D.now18.oi_chg)+')';
+$('irfc-f18-open').textContent='₹'+nf(D.now18.fut_open);
+$('irfc-f18-last').textContent='₹'+nf(D.now18.fut);
+$('irfc-f18-oistart').textContent=M(D.now18.oi_start);
+$('irfc-f18-oiend').textContent=M(D.now18.oi_end);
+$('irfc-f18-oichg').textContent=M(D.now18.oi_chg)+' / '+pc(D.now18.oi_chg_pct);
+Plotly.newPlot('irfc-fut18',[
+ line(x18,f18.map(r=>r.c),'future',P.blue),
+ line(x18,f18.map(r=>e18map.get(r.t)??null),'spot',P.muted,{line:{color:P.muted,width:1,dash:'dot'},hovertemplate:'spot: %{y:,.2f}<extra></extra>'}),
+ Object.assign(line(x18,f18.map(r=>r.oi/1e6),'OI (M)',P.amber),{yaxis:'y2',line:{color:P.amber,width:1.3,dash:'dot'},hovertemplate:'OI: %{y:.2f}M<extra></extra>'}),
+],base({xaxis:Object.assign({},base().xaxis,timeTicks(f18.length,30)),yaxis:Object.assign({},base().yaxis,{title:axisTitle('₹')}),yaxis2:y2('OI (M)')}),cfg);
+
+// 3 chain
+$('irfc-quote-oi').textContent=M(D.quote.oi);
+$('irfc-rank').textContent='#'+D.chain.rank90;
+$('irfc-share').textContent=nf(D.chain.share90,1)+'%';
+$('irfc-multiple').textContent=nf(D.chain.multiple_vs_next,1)+'×';
+$('irfc-next-strike').textContent=D.chain.next_strike;
+$('irfc-doi').textContent=sg(D.quote.oi_chg/1e6,2)+'M ('+pc(D.quote.oi_chg_pct,1)+')';
+$('irfc-oi-then').textContent=M(D.trade.exit_oi);
+$('irfc-oi-now').textContent=M(D.quote.oi);
+$('irfc-oi-since').textContent=sg((D.quote.oi-D.trade.exit_oi)/1e6,2)+'M';
+$('irfc-spot-drop').textContent=nf(D.trade.exit_spot-D.chain.spot,2)+' pts';
+$('irfc-spot-chain').textContent='₹'+nf(D.chain.spot);
+$('irfc-iv').textContent=nf(D.quote.iv,1)+'%';
+$('irfc-delta').textContent=D.quote.delta.toFixed(3);
+$('irfc-ltp-chain').textContent=nf(D.quote.ltp);
+$('irfc-dte-chain').textContent=D.expiry.days_calendar;
+$('irfc-dist-chain').textContent=nf(90-D.chain.spot,2)+' points';
+$('irfc-dist-chain-pct').textContent=pc((90/D.chain.spot-1)*100,1);
+const ch=D.chain.rows;
+$('irfc-chain-stats').innerHTML=[
+ ['LTP','₹'+nf(D.quote.ltp)],
+ ['OI',M(D.quote.oi)],
+ ['Volume',M(D.quote.volume)],
+ ['IV / Δ',nf(D.quote.iv,1)+'% / '+D.quote.delta.toFixed(3)],
+].map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+const hot=ch.map(r=>r.strike===90?P.amber:(r.ltp>0?P.blue:'#3A424F'));
+Plotly.newPlot('irfc-chain',[
+ {x:ch.map(r=>r.strike),y:ch.map(r=>r.ltp),type:'bar',name:'LTP (₹)',marker:{color:hot},hovertemplate:'%{x} CE: ₹%{y:.2f}<extra></extra>'},
+ Object.assign(line(ch.map(r=>r.strike),ch.map(r=>r.oi/1e6),'OI (M)',P.muted),{yaxis:'y2',mode:'lines+markers',line:{color:P.muted,width:1,dash:'dot'},marker:{size:3},hovertemplate:'%{x} OI: %{y:.2f}M<extra></extra>'}),
+ {x:[90],y:[D.quote.ltp],type:'scatter',mode:'markers+text',text:['90 CE'],textposition:'top center',textfont:{size:9,color:P.amber},marker:{color:P.amber,size:11,symbol:'diamond',line:{color:P.panel,width:1}},name:'90 CE',hovertemplate:'90 CE: ₹%{y:.2f}<extra></extra>'},
+],base({xaxis:Object.assign({},base().xaxis,{title:axisTitle('strike'),dtick:4,tickfont:{size:9,color:P.muted}}),yaxis:Object.assign({},base().yaxis,{title:axisTitle('LTP (₹)')}),yaxis2:y2('OI (M)'),bargap:0.25}),cfg);
+
+// chain table
+$('irfc-chain-table').innerHTML='<thead><tr><th>Strike</th><th>LTP</th><th>OI</th><th>Vol</th><th>IV</th><th>Δ</th></tr></thead><tbody>'+
+ ch.map(r=>{const dead=r.oi===0&&r.ltp===0;return `<tr class="${r.strike===90?'hot':''}"><td>${r.strike}</td><td>${r.ltp?nf(r.ltp,2):'—'}</td><td>${r.oi?(r.oi/1e6).toFixed(2):'—'}</td><td>${r.volume?(r.volume/1e6).toFixed(2):'—'}</td><td>${r.iv&&!dead?r.iv.toFixed(0):'—'}</td><td>${r.delta&&!dead?r.delta.toFixed(3):'—'}</td></tr>`}).join('')+
+ '</tbody>';
+
+// premium history
+const c9=D.series.c9.map(r=>({t:r[0],c:r[1],oi:r[2]})), c18=D.series.c18.map(r=>({t:r[0],c:r[1]}));
+$('irfc-prem').textContent='';
+Plotly.newPlot('irfc-prem',[
+ line(c9.map(r=>mins(r.t)),c9.map(r=>r.c),'09 Nov 90 CE',P.amber),
+ line(c18.map(r=>mins(r.t)),c18.map(r=>r.c),'18 Nov 90 CE',P.neg),
+ ...mark([entryX,exitX],[D.trade.entry,D.trade.exit],'','',P.pos,'diamond',9),
+],base({xaxis:Object.assign({},base().xaxis,timeTicks(385,60)),yaxis:Object.assign({},base().yaxis,{title:axisTitle('premium ₹')})}),cfg);
+
+// 4 zoom + anatomy
+const z=c9.filter(r=>mins(r.t)>=mins('14:35')&&mins(r.t)<=mins('15:25'));
+const zx=z.map(r=>mins(r.t));
+$('irfc-zoom').textContent='';
+Plotly.newPlot('irfc-zoom',[
+ line(zx,z.map(r=>e9map.get(r.t)??null),'spot',P.blue),
+ Object.assign(line(zx,z.map(r=>r.c),'90 CE',P.amber),{yaxis:'y2'}),
+ ...mark([entryX],[D.trade.entry],'entry',P.pos,'diamond',10).map(t=>({...t,yaxis:'y2'})),
+ ...mark([exitX],[D.trade.exit],'exit',P.amber,'diamond',10).map(t=>({...t,yaxis:'y2'})),
+],base({xaxis:Object.assign({},base().xaxis,timeTicks(385,10)),yaxis:Object.assign({},base().yaxis,{title:axisTitle('spot ₹')}),yaxis2:y2('premium ₹')}),cfg);
+$('irfc-delta-entry').textContent=D.model.delta_entry.toFixed(3);
+$('irfc-iv-entry').textContent=nf(D.model.iv_entry,1)+'%';
+$('irfc-mdl-delta-entry').textContent=D.model.delta_entry.toFixed(3);
+$('irfc-iv-exit').textContent=nf(D.model.iv_exit,1)+'%';
+$('irfc-mdl-delta-exit').textContent=D.model.delta_exit.toFixed(3);
+$('irfc-anatomy-stats').innerHTML=[
+ ['Elasticity',nf(D.trade.return_pct/D.trade.spot_move_pct,1)+'×'],
+ ['OTM at exit',nf(D.trade.strike_distance_at_exit,2)+' pts'],
+ ['Hold time','23 min'],
+ ['Day capture',nf(D.trade.trade_share_of_day,0)+'%'],
+].map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+$('irfc-delta-cash').textContent=cr(D.model.delta_cash);
+$('irfc-gross').textContent=cr(D.trade.gross_pnl);
+$('irfc-exit-vol').textContent=nf(D.trade.exit_volume,0);
+$('irfc-entry-vol').textContent=nf(D.trade.entry_volume,0);
+$('irfc-oi-step').textContent=M(D.trade.exit_oi-D.trade.entry_oi)+' ('+pc((D.trade.exit_oi/D.trade.entry_oi-1)*100,1)+')';
+const anat=[
+ ['Entry 14:47','₹'+nf(D.trade.entry),'₹'+nf(D.trade.entry_spot)+' / '+nf(D.trade.entry_fut),'₹'+nf(D.trade.entry_basis),'₹'+nf(D.trade.entry_value,0)],
+ ['Exit 15:10','₹'+nf(D.trade.exit),'₹'+nf(D.trade.exit_spot)+' / '+nf(D.trade.exit_fut),'₹'+nf(D.trade.exit_basis),'₹'+nf(D.trade.exit_value,0)],
+ ['Change','+₹0.25','+₹1.20 / +₹1.15','−₹0.05','+₹'+nf(D.trade.gross_pnl,0)],
+];
+$('irfc-anatomy').innerHTML='<thead><tr><th>Leg</th><th>CE</th><th>spot / fut</th><th>basis</th><th>value</th></tr></thead><tbody>'+
+ anat.map((r,i)=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td class="${i===2?'pos':''}">${r[4]}</td></tr>`).join('')+'</tbody>';
+
+Plotly.newPlot('irfc-decomp',[
+ {x:['delta','gamma/IV/flow','total'],y:[D.model.delta_pnl,D.model.residual_pnl,D.trade.exit-D.trade.entry],type:'bar',marker:{color:[P.blue,P.violet,P.amber]},text:['₹'+nf(D.model.delta_pnl,2),'₹'+nf(D.model.residual_pnl,2),'₹0.25'],textposition:'outside',textfont:{size:9,color:P.text},hovertemplate:'%{x}: ₹%{y:.3f} per unit<extra></extra>'},
+],base({showlegend:false,xaxis:Object.assign({},base().xaxis,{title:axisTitle('premium change per unit')}),yaxis:Object.assign({},base().yaxis,{title:axisTitle('₹ per unit'),range:[0,0.29]})}),cfg);
+
+// 3D
+const pts=[];const e9m=new Map(e9.map(r=>[r[0],r[1]]));
+c9.forEach(r=>{const s=e9m.get(r.t);if(s)pts.push({x:mins(r.t),y:s,z:r.c,t:r.t})});
+const fillPt=t=>{const p=pts.find(p=>p.t===t);return p?{x:[p.x],y:[p.y],z:[p.z]}:{x:[],y:[],z:[]}};
+const ep=fillPt(D.trade.entry_time), xp=fillPt(D.trade.exit_time);
+const curtain={x:[],y:[],z:[]};
+for(let i=0;i<pts.length;i+=8){curtain.x.push(pts[i].x,pts[i].x,null);curtain.y.push(pts[i].y,pts[i].y,null);curtain.z.push(0,pts[i].z,null)}
+Plotly.newPlot('irfc-3d',[
+ {type:'scatter3d',mode:'lines',x:curtain.x,y:curtain.y,z:curtain.z,line:{color:'#4A5568',width:1},opacity:0.32,hoverinfo:'skip',showlegend:false},
+ {type:'scatter3d',mode:'lines',x:pts.map(p=>p.x),y:pts.map(p=>p.y),z:pts.map(p=>p.z),line:{color:P.amber,width:4},name:'90 CE path',hovertemplate:'%{y:.2f} spot<br>₹%{z:.2f}<extra></extra>'},
+ {type:'scatter3d',mode:'markers+text',x:ep.x,y:ep.y,z:ep.z,text:['entry'],textposition:'top center',textfont:{size:10,color:P.pos},marker:{color:P.pos,size:5,symbol:'diamond'},name:'entry',hovertemplate:'entry ₹'+D.trade.entry+'<extra></extra>'},
+ {type:'scatter3d',mode:'markers+text',x:xp.x,y:xp.y,z:xp.z,text:['exit'],textposition:'top center',textfont:{size:10,color:P.amber},marker:{color:P.amber,size:5,symbol:'diamond'},name:'exit',hovertemplate:'exit ₹'+D.trade.exit+'<extra></extra>'},
+],{paper_bgcolor:P.panel,plot_bgcolor:P.panel,font:{color:P.text,size:9,family:FONT},margin:{l:0,r:0,t:0,b:0},showlegend:false,
+ scene:{xaxis:{title:'time',tickvals:[555,675,795,915],ticktext:['09:15','11:15','13:15','15:15'],gridcolor:P.grid,zerolinecolor:P.axis,tickfont:{size:8,color:P.muted},titlefont:{size:9,color:P.muted}},
+ yaxis:{title:'spot ₹',gridcolor:P.grid,zerolinecolor:P.axis,tickfont:{size:8,color:P.muted},titlefont:{size:9,color:P.muted}},
+ zaxis:{title:'premium ₹',gridcolor:P.grid,zerolinecolor:P.axis,tickfont:{size:8,color:P.muted},titlefont:{size:9,color:P.muted}},
+ camera:{eye:{x:1.0,y:1.0,z:0.72}},aspectmode:'manual',aspectratio:{x:1.35,y:1,z:0.8}}},cfg);
+
+const p1445=(c9.find(r=>r.t==='14:45')||{}).c;
+$('irfc-p-1445').textContent='₹'+nf(p1445);
+$('irfc-p-exit').textContent='₹'+nf(D.trade.exit);
+$('irfc-share-day').textContent=nf(D.trade.trade_share_of_day,0)+'%';
+$('irfc-spotrange').textContent='₹'+nf(D.day09.spot_low)+'–'+nf(D.day09.spot_high);
+$('irfc-premrange').textContent='₹'+nf(D.day09.ce_low)+'–'+nf(D.day09.ce_high);
+$('irfc-plast').textContent='₹'+nf(pts[pts.length-1].z)+' at '+pts[pts.length-1].t;
+$('irfc-3d-stats').innerHTML=[
+ ['Spot range','₹'+nf(D.day09.spot_low)+'–'+nf(D.day09.spot_high)],
+ ['Premium range','₹'+nf(D.day09.ce_low)+'–'+nf(D.day09.ce_high)],
+ ['Path ends',pts[pts.length-1].t],
+ ['Trade window','23 min'],
+].map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+// 5 hold + payoff + scenarios
+$('irfc-exit-value').textContent=cr(D.trade.exit_value);
+$('irfc-current-value').textContent=cr(D.pnl.current_value);
+$('irfc-gap').textContent=cr(D.pnl.from_exit);
+const hold=[
+ ['Exit value (₹0.72)',cr(D.trade.exit_value),''],
+ ['Current value (₹'+nf(D.quote.ltp)+')',cr(D.pnl.current_value),''],
+ ['Realised gross',cr(D.trade.gross_pnl),'pos'],
+ ['Held from entry',cr(D.pnl.from_entry)+' ('+pc(D.pnl.from_entry_pct,1)+')','neg'],
+ ['Held vs exit',cr(D.pnl.from_exit)+' ('+pc(D.pnl.from_exit_pct,1)+')','neg'],
+ ['Breakeven (entry)','₹'+nf(D.pnl.breakeven),''],
+ ['Breakeven (now)','₹'+nf(D.pnl.breakeven_now),''],
+];
+$('irfc-hold').innerHTML='<thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>'+
+ hold.map(([k,v,c])=>`<tr><td>${k}</td><td class="${c}">${v}</td></tr>`).join('')+'</tbody>';
+
+const spots=[];for(let s=78;s<=96;s+=1)spots.push(s);
+Plotly.newPlot('irfc-payoff',[
+ line(spots,spots.map(s=>Math.max(s-90,0)-D.trade.entry),'P&L from ₹0.47',P.amber),
+ {x:[78,90],y:[-D.trade.entry,-D.trade.entry],type:'scatter',mode:'lines',line:{color:P.neg,width:1,dash:'dot'},name:'max loss',showlegend:false,hovertemplate:'max loss ₹'+nf(-D.trade.entry)+'<extra></extra>'},
+ {x:[D.chain.spot],y:[Math.max(D.chain.spot-90,0)-D.trade.entry],type:'scatter',mode:'markers+text',text:['spot '+nf(D.chain.spot)],textposition:'top center',textfont:{size:9,color:P.blue},marker:{color:P.blue,size:7},name:'spot',hovertemplate:'spot ₹%{x:.2f}<extra></extra>'},
+],base({showlegend:false,xaxis:Object.assign({},base().xaxis,{title:axisTitle('spot at expiry ₹')}),yaxis:Object.assign({},base().yaxis,{title:axisTitle('P&L per unit ₹'),zeroline:true,zerolinecolor:P.axis,range:[-1,6.6]}),
+ shapes:[{type:'line',x0:78,x1:96,y0:0,y1:0,line:{color:P.axis,width:1}},
+         {type:'line',x0:D.pnl.breakeven,x1:D.pnl.breakeven,y0:0,y1:1,yref:'paper',line:{color:P.muted,width:1,dash:'dot'}}],
+ annotations:[{x:79.2,y:-D.trade.entry,text:'max loss −₹0.47',showarrow:false,font:{size:9,color:P.neg},xanchor:'left',yshift:-9},
+              {x:D.pnl.breakeven,y:1,yref:'paper',text:'BE 90.47',showarrow:false,font:{size:9,color:P.muted},yshift:4}]}),cfg);
+
+const sc=[84,86,88,90,90.47,92,94];
+$('irfc-scenarios').innerHTML='<thead><tr><th>Spot</th><th>Intrinsic</th><th>P&amp;L</th><th>Move needed</th></tr></thead><tbody>'+
+ sc.map(s=>{const intr=Math.max(s-90,0),pnl=(intr-D.trade.entry)*D.trade.qty;return `<tr class="${Math.abs(s-90.47)<0.01?'hot':''}"><td>₹${s.toFixed(2)}</td><td>₹${intr.toFixed(2)}</td><td class="${pnl>=0?'pos':'neg'}">${cr(pnl)}</td><td>${s>=D.chain.spot?pc((s/D.chain.spot-1)*100,1):'—'}</td></tr>`}).join('')+'</tbody>';
+
+$('irfc-delta-now').textContent=D.quote.delta.toFixed(3);
+$('irfc-delta-rupee').textContent='₹'+nf(D.quote.delta,3);
+$('irfc-delta-lot').textContent=cr(D.quote.delta*D.trade.qty);
+$('irfc-theta').textContent=sgn(D.quote.theta)+'₹'+nf(Math.abs(D.quote.theta),3);
+$('irfc-theta-lot').textContent=cr(D.quote.theta*D.trade.qty);
+$('irfc-distance').textContent=nf(90-D.chain.spot,2)+' pts';
+$('irfc-distance-pct').textContent=pc((90/D.chain.spot-1)*100,1);
+$('irfc-spread').textContent='₹'+nf(D.quote.bid,2)+' / ₹'+nf(D.quote.ask,2);
+
+// 6 counts
+$('irfc-c-f9').textContent=D.counts.f9;
+$('irfc-c-e9').textContent=D.counts.e9;
+$('irfc-c-c9').textContent=D.counts.c9;
+$('irfc-c-last').textContent=D.now18.last_bar;
+</script>
+</body></html>

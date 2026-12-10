@@ -1,0 +1,50 @@
+[
+  {
+    "id": "W10",
+    "topic": "india_context",
+    "variant": "sensex_1m",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "sessions": 24,
+      "train_n": 24,
+      "holdout_n": 6,
+      "holdout_mean_R": 0.601809,
+      "holdout_ci_low": -0.072759,
+      "placebo_p": 0.087956,
+      "same_bar_target_share": 0.333333,
+      "gap_stop_share": 0.0,
+      "spread_assumed": 1.122322,
+      "cost_sweep": {
+        "0.5": 0.634238,
+        "1.0": 0.601809,
+        "2.0": 0.536951
+      }
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/india_context.py",
+    "note": "W10 sensex_1m: cached Sensex 1m bars 09:15-15:29 IST, 24 sessions 2026-07-06->2026-08-06, 70/30 chronological split (24 train trades, 6 holdout trades on 7 holdout sessions). The fill-honest baseline mss5 + next_open (swing 5, 5m MSS usable only at the HTF close mapped forward to 1m, strict 1m FVG, VWAP on, 1.0:1 R:R, market entry at the open of the bar after FVG formation, no entry after 15:30 IST, gap stops at open, no entry-bar profit exit, full fill-bar spread) was run once; no threshold was tuned. The frame keeps an Asia/Kolkata tz-aware index and the helper's clock constants are read as IST wall clock (09:30-15:30 IST session). COST ASSUMPTION: spread_pts is ASSUMED, NOT OBSERVED - the frozen NQ train median 1.1223217391305957 pts used unchanged on a ~78,000 index, so it understates a proportional Sensex spread. The cache also has no volume: unit volume is substituted, so the shared VWAP primitive degrades to the cumulative typical-price mean, NOT a true volume-weighted VWAP. ticks=1 per bar is unused. This is a WEAKER context: different instrument, different session, assumed cost and a proxy VWAP - a positive result here is not confirmation of the original hypothesis. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}; same-bar target share 0.333333 disclosed (never exited on the fill bar); gap-stop share 0.0. Bootstrap 5000 resamples, seed 20261129; bootstrap 95% CI [-0.072759, 0.95202]; matched placebo 2000 permutations, one-sided p=0.087956. Pre-declared cost sweep: 0.5x: n=6 mean_R=0.634238; 1.0x: n=6 mean_R=0.601809; 2.0x: n=6 mean_R=0.536951; too-few-sessions floor is 10 total / 10 holdout. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: holdout n<30 or too few sessions => INSUFFICIENT; otherwise PASS only with CI lower > 0, p < 0.05, fill honesty and a positive 0.5x/1x/2x sweep. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.india_context"
+  },
+  {
+    "id": "W10",
+    "topic": "india_context",
+    "variant": "nifty_futures_1m",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "sessions": 0,
+      "train_n": 0,
+      "holdout_n": 0,
+      "holdout_mean_R": null,
+      "holdout_ci_low": null,
+      "placebo_p": null,
+      "same_bar_target_share": null,
+      "gap_stop_share": null,
+      "spread_assumed": 1.122322,
+      "cost_sweep": {
+        "0.5": null,
+        "1.0": null,
+        "2.0": null
+      }
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/india_context.py",
+    "note": "W10 nifty_futures_1m: inspected the on-disk 1m spot/ltp/OI jsonl feed. It carries close/ltp/spot/OI but NO o/h/l, so strict FVG zones and typical-price VWAP cannot be derived without fabricating wicks. The frozen baseline was therefore NOT run on this context; no bars were invented and no network call was made. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: no usable bars => INSUFFICIENT."
+  }
+]

@@ -93,7 +93,7 @@ export const PortfolioCardStates: Story = {
       <Frame width={880}>
         <Stack gap="sm">
           <PaperPortfolioCard
-            portfolio={{ total_value: 1042500, cash: 612500, margin_used: 330000, day_pnl: 3400, positions_count: 2, available_margin: 282500 }}
+            portfolio={{ total_value: 1042500, cash: 612500, margin_used: 330000, daily_pnl: 3400, positions_count: 2, available_margin: 282500 }}
           />
           <PaperPortfolioCard portfolio={null} />
         </Stack>

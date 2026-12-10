@@ -23,17 +23,21 @@ from fastapi.testclient import TestClient
 import config
 from api.reports_api import options_report
 
+pytestmark = pytest.mark.unit
+
 EXPIRY = "2026-11-26"
 
 
-def _live(symbol: str, expiry: str | None = EXPIRY, candles: bool = False) -> dict:
+def _live(symbol: str, expiry: str | None = EXPIRY, candles: bool = False,
+          tf: str = "1m") -> dict:
     """Call the handler directly with explicit params.
 
     FastAPI ``Query`` defaults are ``Param`` objects outside HTTP (and a
     ``Query(False)`` object is truthy), so every direct call must pass both.
     """
     return asyncio.run(
-        options_report.get_live_option_report(symbol, expiry=expiry, candles=candles)
+        options_report.get_live_option_report(
+            symbol, expiry=expiry, candles=candles, tf=tf)
     )
 
 
@@ -698,8 +702,11 @@ def test_lot_size_resolves_from_the_chain_contract_instrument_key():
     if not path.exists():
         pytest.skip("nse_instruments.json is absent — no chain contract fixture")
 
-    with open(path) as fh:
-        instruments = json.load(fh)
+    try:
+        with open(path) as fh:
+            instruments = json.load(fh)
+    except (json.JSONDecodeError, OSError, MemoryError):
+        pytest.skip("nse_instruments.json unreadable/truncated — no chain contract fixture")
 
     # Mirror _fo_lots' coercion/last-wins so the picked key+lot match production.
     by_key: dict[str, int] = {}
@@ -872,6 +879,37 @@ def test_emas_track_the_intraday_closes(mocked_upstream, monkeypatch):
     assert len(report["emas"][0]["data"]) == len(report["intraday"]) == n
     assert report["emas"][0]["data"] == ema_series(closes, 9)
     assert report["emas"][1]["data"][-1] is not None
+
+
+def test_emas_track_resampled_intraday_on_tf(mocked_upstream, monkeypatch):
+    """``?tf=5m``: served intraday + emas move to the 5m grid together,
+    while the strength scalars stay computed from the 1m closes."""
+    from api.reports_api.nifty_verdicts import ema_series
+
+    n = 45
+    closes = [1400.0 + i for i in range(n)]
+    idx = pd.date_range("2026-10-29 03:45", periods=n, freq="1min", tz="UTC")
+    df = pd.DataFrame(
+        {"open": closes, "high": [c + 1 for c in closes],
+         "low": [c - 1 for c in closes], "close": closes, "volume": [1] * n},
+        index=idx,
+    )
+    monkeypatch.setattr(options_report, "fetch_candles_for_timeframe",
+                        lambda symbol, timeframe="1m", **k: df if timeframe not in ("1d", "1D") else None)
+
+    report = _live("RELIANCE", expiry=EXPIRY, candles=True, tf="5m")
+
+    assert report["timeframe"] == "5m"
+    assert len(report["intraday"]) == 9
+    assert report["intraday"][0]["time"].startswith("2026-10-29T09:15")
+    assert [e["period"] for e in report["emas"]] == [9, 20]
+    assert len(report["emas"][0]["data"]) == 9
+    bin_closes = [closes[4 + 5 * k] for k in range(9)]
+    assert report["emas"][0]["data"][-1] == pytest.approx(
+        sum(bin_closes) / 9)
+    # Strength gate stays on the 1m grid (rounded to 2dp there).
+    assert report["strength"]["ema9"] == pytest.approx(
+        ema_series(closes, 9)[-1], abs=0.011)
 
 
 def test_market_block_carries_the_session_keys(mocked_upstream):

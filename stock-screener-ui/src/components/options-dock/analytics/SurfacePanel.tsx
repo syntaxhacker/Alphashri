@@ -96,7 +96,7 @@ export function SurfacePanel(props: { data: OptionsAnalytics; selectedExpiry: st
   };
 
   return (
-    <Box className="flex min-h-0 flex-1 flex-col" data-testid="analytics-surface">
+    <Box className="flex h-full min-h-0 flex-1 flex-col" data-testid="analytics-surface">
       <AnalyticsChartCore
         option={option()}
         optionKey={optionKey()}

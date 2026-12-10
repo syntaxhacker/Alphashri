@@ -5,9 +5,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { batch, createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import type { MarketRow } from "@/types/marketScreener";
+import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import {
   BarRaceView,
   buildBarRaceOption,
+  RACE_LOGO_SIZE_PX,
   rankOf,
   selectRaceFrame,
   type RaceFrame,
@@ -263,6 +265,40 @@ describe("buildBarRaceOption", () => {
     expect(option.series[0].label).toMatchObject({ valueAnimation: true, position: "right" });
   });
 
+  test("logo overlay badges resolve per symbol; pool, tiny and narrow bars stay clean", () => {
+    const rows = [
+      row("AAA", { relativeVolume: 5, logoid: "aaa-co" }),
+      row("BBB", { relativeVolume: 4 }),
+      row("NSE:CCC", { relativeVolume: 3 }),
+      row("TINY", { relativeVolume: 0.2 }),
+    ];
+    const frame = selectRaceFrame(rows, "relvol", 3); // TINY waits in the pool below the fold
+    const option: any = buildBarRaceOption(frame, { animate: false, reducedMotion: false });
+    const overlay = option.series[1];
+    expect(overlay).toMatchObject({ id: "race-logos", type: "bar", silent: true, realtimeSort: true, barGap: "-100%" });
+    expect(overlay.data.map((d: any) => d.symbol)).toEqual(frame.categories);
+    const bySymbol = new Map(overlay.data.map((d: any) => [d.symbol, d]));
+    // Stored logoid wins at the shared badge size; symbol endpoint otherwise,
+    // with the exchange prefix stripped before resolving.
+    expect(bySymbol.get("AAA")!.label).toEqual({
+      show: true,
+      position: "insideLeft",
+      padding: [0, 4, 0, 4],
+      formatter: "{logo|}",
+      rich: { logo: { backgroundColor: { image: logoUrl("aaa-co") }, width: RACE_LOGO_SIZE_PX, height: RACE_LOGO_SIZE_PX } },
+    });
+    expect(bySymbol.get("BBB")!.label.rich.logo.backgroundColor.image).toBe(symbolLogoUrl("BBB"));
+    expect(bySymbol.get("NSE:CCC")!.label.rich.logo.backgroundColor.image).toBe(symbolLogoUrl("CCC"));
+    expect(option.series[0].data.find((d: any) => d.symbol === "AAA").logoid).toBe("aaa-co");
+    // Below-fold pool entry gets no badge, and neither does a displayed bar
+    // too short to hold one (0.2 / 5 = 4% of the leader).
+    expect(bySymbol.get("TINY")!.label.show).toBe(false);
+    const wideOption: any = buildBarRaceOption(selectRaceFrame(rows, "relvol", 4), { animate: false, reducedMotion: false });
+    expect(wideOption.series[1].data.find((d: any) => d.symbol === "TINY").label.show).toBe(false);
+    const narrowOption: any = buildBarRaceOption(frame, { animate: false, reducedMotion: false, narrow: true });
+    expect(narrowOption.series[1].data.every((d: any) => d.label.show === false)).toBe(true);
+  });
+
   test("custom tweenMs shrinks both tweens; axis ticks are formatted, not raw floats", () => {
     const frame = selectRaceFrame(fixture(), "relvol", 20);
     const option: any = buildBarRaceOption(frame, { animate: true, reducedMotion: false, tweenMs: 800 });
@@ -331,6 +367,7 @@ describe("BarRaceView — composed render", () => {
     expect(screen.getByTestId("race-bar-AAA")).toHaveTextContent("5.0×");
     expect(screen.getByTestId("race-bar-EEE")).toBeInTheDocument();
     expect(captured.option.series[0].realtimeSort).toBe(true);
+    expect(captured.option.series[1].data[0].label.rich.logo.backgroundColor.image).toContain("/api/logos/");
   });
 
   test("empty rows show the empty state, not a canvas", async () => {

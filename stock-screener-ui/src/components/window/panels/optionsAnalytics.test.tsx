@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { BROKER_AUTH_ACTION } from "@/components/common/BrokerAuthNotice";
 import { fetchNiftyExpiries, fetchOptionsExpiries } from "@/api/reportNifty";
+import { ANALYTICS_DEFAULT_EXPIRIES } from "@/config/optionsAnalytics";
 import type { DockPanelContext } from "../../dock/types";
 import { WindowManager } from "../WindowManager";
 import { WINDOW_PANELS } from "../panelRegistry";
@@ -230,7 +231,12 @@ describe("options.analytics window panel — real analytics", () => {
     );
     expect(screen.getByTestId("term-metric-front")).toHaveTextContent("FRONT (19 NOV)");
     expect(screen.getByTestId("term-metric-back-value")).toHaveTextContent("11.9");
-    expect(fetchAnalytics).toHaveBeenCalledWith("NIFTY", expect.any(AbortSignal));
+    expect(fetchAnalytics).toHaveBeenCalledWith(
+      "NIFTY",
+      undefined,
+      expect.any(AbortSignal),
+      ANALYTICS_DEFAULT_EXPIRIES,
+    );
     expect(fetchChain).toHaveBeenCalledWith(
       "NIFTY",
       "2026-11-26",
@@ -480,5 +486,20 @@ describe("options.analytics — expiry picker", () => {
     expect(await screen.findByTestId("options-analytics-expiry-empty")).toHaveTextContent(
       /no expiries listed/i,
     );
+  });
+});
+
+describe("options.analytics — america market unavailable", () => {
+  it("renders the unavailable state and never fetches chain, analytics or expiries", () => {
+    renderWindow({ market: "america" });
+
+    expect(screen.getByTestId("options-analytics-unavailable")).toHaveTextContent(
+      "US options are not available yet. Switch to INDIA for NIFTY options.",
+    );
+    expect(screen.queryByTestId("options-analytics-window")).not.toBeInTheDocument();
+    expect(fetchChain).not.toHaveBeenCalled();
+    expect(fetchAnalytics).not.toHaveBeenCalled();
+    expect(fetchNiftyExpiriesMock).not.toHaveBeenCalled();
+    expect(fetchOptionsExpiriesMock).not.toHaveBeenCalled();
   });
 });

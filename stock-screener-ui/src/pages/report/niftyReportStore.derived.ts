@@ -194,6 +194,7 @@ export function createDerived(s: StoreState) {
       walls: current?.walls,
       strikes: current?.strikes,
       pressure: pressure(),
+      strength: current?.strength,
       gex: current?.gex,
       pivots: current?.pivots,
       prevDay: current?.pivots?.prev,

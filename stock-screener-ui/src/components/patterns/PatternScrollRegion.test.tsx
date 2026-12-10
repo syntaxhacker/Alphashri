@@ -57,6 +57,7 @@ describe("PatternScrollRegion", () => {
     for (const selector of [
       "[&_th:first-of-type]:sticky",
       "[&_th:first-of-type]:left-0",
+      "[&_th:first-of-type]:z-[3]!",
       "[&_td:first-of-type]:sticky",
       "[&_td:first-of-type]:left-0",
     ]) {

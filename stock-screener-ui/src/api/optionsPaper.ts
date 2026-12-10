@@ -183,6 +183,22 @@ function normalizeCoverage(raw: unknown): ReplayCoverage {
   };
 }
 
+function normalizeFrameLegs(raw: unknown): ReplayFrame["legs"] {
+  const row = asRecord(raw);
+  const keys = Object.keys(row);
+  if (keys.length === 0) return undefined;
+  const out: NonNullable<ReplayFrame["legs"]> = {};
+  for (const key of keys) {
+    const leg = asRecord(row[key]);
+    out[key] = {
+      grossPnl: nullableNum(pick(leg, "grossPnl", "gross_pnl")),
+      entryCostsBooked: nullableNum(pick(leg, "entryCostsBooked", "entry_costs_booked")),
+      netPnl: nullableNum(pick(leg, "netPnl", "net_pnl")),
+    };
+  }
+  return out;
+}
+
 function normalizeFrame(raw: unknown): ReplayFrame {
   const row = asRecord(raw);
   const marksRaw = asRecord(pick(row, "marks", "premiums"));
@@ -201,7 +217,58 @@ function normalizeFrame(raw: unknown): ReplayFrame {
     netPnl: num(pick(row, "netPnl", "net_pnl")),
     netDebit: num(pick(row, "netDebit", "net_debit")),
     equity: num(pick(row, "equity", "pnl")),
+    chargesBooked: nullableNum(pick(row, "chargesBooked", "charges_booked")),
+    maxDrawdown: nullableNum(pick(row, "maxDrawdown", "max_drawdown")),
+    legs: normalizeFrameLegs(pick(row, "legs")),
   };
+}
+
+function normalizeCostBreakdown(raw: unknown): Record<string, number> | undefined {
+  const row = asRecord(raw);
+  const out: Record<string, number> = {};
+  for (const key of Object.keys(row)) {
+    const value = nullableNum(row[key]);
+    if (value !== null) out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeNumByLeg(raw: unknown): Record<string, number | null> | undefined {
+  if (raw === null || raw === undefined || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const row = asRecord(raw);
+  const out: Record<string, number | null> = {};
+  for (const key of Object.keys(row)) out[key] = nullableNum(row[key]);
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeReplayLeg(raw: unknown): OptionReplayResult["legs"][number] {
+  const leg = asRecord(raw);
+  return {
+    key: nullableStr(pick(leg, "key", "legKey", "leg_key")),
+    action: action(pick(leg, "action", "side")),
+    opt: opt(pick(leg, "opt", "optType", "opt_type")),
+    strike: num(pick(leg, "strike")),
+    lots: num(leg.lots),
+    qty: num(pick(leg, "qty", "quantity")),
+    entryPremium: num(pick(leg, "entryPremium", "entry_premium")),
+    entryTime: nullableStr(pick(leg, "entryTime", "entry_time")),
+    fillTime: nullableStr(pick(leg, "fillTime", "fill_time")),
+    entryCosts: nullableNum(pick(leg, "entryCosts", "entry_costs")),
+    entryCostBreakdown: normalizeCostBreakdown(pick(leg, "entryCostBreakdown", "entry_cost_breakdown")),
+    costsVersion: nullableStr(pick(leg, "costsVersion", "costs_version")),
+  };
+}
+
+/** Explicit unbounded flag when the backend sent one; undefined when it sent none. */
+function unboundedFlag(row: Raw, ...keys: string[]): boolean | undefined {
+  const value = pick(row, ...keys);
+  if (value !== undefined) return bool(value);
+  for (const nestedKey of ["unbounded", "unboundedFlags"]) {
+    const nested = asRecord(row[nestedKey]);
+    const nestedValue = pick(nested, ...keys);
+    if (nestedValue !== undefined) return bool(nestedValue);
+  }
+  return undefined;
 }
 
 /**
@@ -240,6 +307,16 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
   // provider stays "live", and the raw provider string is kept beside it
   // instead of being remapped away.
   const rawSource = nullableStr(pick(row, "source", "provider"));
+  const payoffMaxProfit =
+    nullableNum(pick(payoff, "maxProfit", "max_profit")) ??
+    nullableNum(pick(row, "maxProfit", "max_profit"));
+  const payoffMaxLoss =
+    nullableNum(pick(payoff, "maxLoss", "max_loss")) ??
+    nullableNum(pick(row, "maxLoss", "max_loss"));
+  const hasMaxProfitKey =
+    "maxProfit" in payoff || "max_profit" in payoff || "maxProfit" in row || "max_profit" in row;
+  const hasMaxLossKey =
+    "maxLoss" in payoff || "max_loss" in payoff || "maxLoss" in row || "max_loss" in row;
   return {
     positionId: nullableStr(pick(row, "positionId", "position_id")) === null
       ? null
@@ -253,19 +330,7 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
     endTs: nullableStr(pick(row, "endTs", "end_ts")),
     legCandles: normalizeLegCandles(pick(row, "legCandles", "leg_candles")),
     frames: arr(pick(row, "frames", "timeline")).map(normalizeFrame),
-    legs: arr(row.legs).map((entry) => {
-      const leg = asRecord(entry);
-      return {
-        action: action(pick(leg, "action", "side")),
-        opt: opt(pick(leg, "opt", "optType", "opt_type")),
-        strike: num(pick(leg, "strike")),
-        lots: num(leg.lots),
-        qty: num(pick(leg, "qty", "quantity")),
-        entryPremium: num(pick(leg, "entryPremium", "entry_premium")),
-        entryTime: nullableStr(pick(leg, "entryTime", "entry_time")),
-        fillTime: nullableStr(pick(leg, "fillTime", "fill_time")),
-      };
-    }),
+    legs: arr(row.legs).map(normalizeReplayLeg),
     netDebit: num(pick(row, "netDebit", "net_debit")),
     summary: {
       realized: num(pick(summary, "realized")),
@@ -273,19 +338,82 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
       total: num(pick(summary, "total")),
       maxDrawdown: num(pick(summary, "maxDrawdown", "max_drawdown")),
       costs: num(pick(summary, "costs", "costTotal", "cost_total")),
+      // B5 field wins; the legacy aggregate is the only fallback (never derived).
+      entryCosts:
+        nullableNum(pick(summary, "entryCosts", "entry_costs")) ??
+        nullableNum(pick(summary, "costs", "costTotal", "cost_total")),
+      costsVersion: nullableStr(pick(summary, "costsVersion", "costs_version")),
       closedAt: nullableStr(pick(summary, "closedAt", "closed_at")),
       markAt: nullableStr(pick(summary, "markAt", "mark_at")),
       exitCosts: nullableNum(pick(summary, "exitCosts", "exit_costs")),
       netIfClosed: nullableNum(pick(summary, "netIfClosed", "net_if_closed")),
+      exitCostsByLeg: normalizeNumByLeg(pick(summary, "exitCostsByLeg", "exit_costs_by_leg")),
+      netIfClosedByLeg: normalizeNumByLeg(pick(summary, "netIfClosedByLeg", "net_if_closed_by_leg")),
     },
     coverage: normalizeCoverage(row.coverage),
     payoff: {
       spots: numArr(pick(payoff, "spots", "strikes")),
       expiry: numArr(pick(payoff, "expiry", "pnl", "values")),
+      // Null is meaningful (unbounded): nullableNum keeps it, never 0.
+      maxProfit: payoffMaxProfit,
+      maxLoss: payoffMaxLoss,
+      // The backend emits the unbounded flags top-level only (payoff carries
+      // spots/expiry), so payoff mirrors the top-level flag like the values
+      // above; an explicit nested flag still wins for legacy payloads. Last
+      // resort derives from a present-but-null bound.
+      maxProfitUnbounded:
+        unboundedFlag(
+          payoff,
+          "maxProfitUnbounded",
+          "max_profit_unbounded",
+          "unboundedProfit",
+          "unbounded_profit",
+        ) ??
+        unboundedFlag(
+          row,
+          "maxProfitUnbounded",
+          "max_profit_unbounded",
+          "unboundedProfit",
+          "unbounded_profit",
+        ) ??
+        (hasMaxProfitKey ? payoffMaxProfit === null : undefined),
+      maxLossUnbounded:
+        unboundedFlag(
+          payoff,
+          "maxLossUnbounded",
+          "max_loss_unbounded",
+          "unboundedLoss",
+          "unbounded_loss",
+        ) ??
+        unboundedFlag(
+          row,
+          "maxLossUnbounded",
+          "max_loss_unbounded",
+          "unboundedLoss",
+          "unbounded_loss",
+        ) ??
+        (hasMaxLossKey ? payoffMaxLoss === null : undefined),
     },
     breakevens: numArr(pick(row, "breakevens", "breakeven")),
-    maxProfit: num(pick(row, "maxProfit", "max_profit")),
-    maxLoss: num(pick(row, "maxLoss", "max_loss")),
+    maxProfit:
+      nullableNum(pick(row, "maxProfit", "max_profit")) ??
+      nullableNum(pick(payoff, "maxProfit", "max_profit")),
+    maxLoss:
+      nullableNum(pick(row, "maxLoss", "max_loss")) ?? nullableNum(pick(payoff, "maxLoss", "max_loss")),
+    maxProfitUnbounded: unboundedFlag(
+      row,
+      "maxProfitUnbounded",
+      "max_profit_unbounded",
+      "unboundedProfit",
+      "unbounded_profit",
+    ),
+    maxLossUnbounded: unboundedFlag(
+      row,
+      "maxLossUnbounded",
+      "max_loss_unbounded",
+      "unboundedLoss",
+      "unbounded_loss",
+    ),
     skipped: nullableStr(row.skipped),
     skippedCode: nullableStr(pick(row, "skippedCode", "skipped_code")),
   };
@@ -439,7 +567,8 @@ export async function fetchOptionPaperPositions(
   filterStatus?: OptionPaperStatus | "all",
   signal?: AbortSignal,
 ): Promise<OptionPaperPosition[]> {
-  const query = filterStatus && filterStatus !== "all" ? `?status=${filterStatus}` : "";
+  // "all" must be sent literally: the API defaults an absent status to open.
+  const query = filterStatus ? `?status=${filterStatus}` : "";
   return get(`/positions${query}`, "Failed to fetch option positions", normalizePositionList, signal);
 }
 
@@ -485,8 +614,63 @@ export async function closeOptionPaperPosition(
   );
 }
 
-export async function fetchReplaySessions(signal?: AbortSignal): Promise<ReplaySession[]> {
-  return get("/replay/sessions", "Failed to fetch replay sessions", normalizeSessionList, signal);
+const SESSIONS_TTL_MS = 30_000;
+
+let sessionsInFlight: Promise<ReplaySession[]> | null = null;
+let sessionsCache: { rows: ReplaySession[]; expiresAt: number } | null = null;
+
+/** Drops the memoized sessions list; the next call goes to the network. */
+export function resetReplaySessionsCache(): void {
+  sessionsCache = null;
+}
+
+/**
+ * An aborting caller races its own signal against a shared source and rejects
+ * alone, leaving the underlying work running for other waiters. With no
+ * signal the source passes through untouched.
+ */
+function withAbortRace<T>(source: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return source;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    source.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (failure: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(failure);
+      },
+    );
+  });
+}
+
+/**
+ * Single-flight plus a 30s TTL memo: concurrent callers (container seed +
+ * panel clamp load in the same mount cycle) share one request, and remounts
+ * or tab switches within the TTL reuse the settled list instead of
+ * refetching. The flight evicts on settle; failures are never memoized, so
+ * the next call retries. The shared request carries no caller's signal.
+ */
+export function fetchReplaySessions(signal?: AbortSignal): Promise<ReplaySession[]> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (sessionsCache && Date.now() < sessionsCache.expiresAt) {
+    return withAbortRace(Promise.resolve(sessionsCache.rows), signal);
+  }
+  sessionsCache = null;
+  sessionsInFlight ??= get("/replay/sessions", "Failed to fetch replay sessions", normalizeSessionList)
+    .then((rows) => {
+      sessionsCache = { rows, expiresAt: Date.now() + SESSIONS_TTL_MS };
+      return rows;
+    })
+    .finally(() => {
+      sessionsInFlight = null;
+    });
+  return withAbortRace(sessionsInFlight, signal);
 }
 
 export async function fetchReplayFrames(
@@ -505,12 +689,32 @@ export async function fetchReplayFrames(
   );
 }
 
-export async function fetchChainAt(
+const chainAtInFlight = new Map<string, Promise<ChainSnapshot>>();
+
+/**
+ * Single-flight per underlying|date|time: identical concurrent lookups (the
+ * launcher pricing one recorded session, however many legs the preset picks
+ * from it) share one request, which evicts on settle. An aborting caller
+ * races its own signal and rejects alone; the shared fetch carries no
+ * caller's signal.
+ */
+export function fetchChainAt(
   underlying: string,
   date: string,
   time: string,
   signal?: AbortSignal,
 ): Promise<ChainSnapshot> {
-  const query = new URLSearchParams({ underlying, date, time });
-  return get(`/chain-at?${query.toString()}`, "Failed to fetch chain snapshot", normalizeChainSnapshot, signal);
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  const key = `${underlying}|${date}|${time}`;
+  let flight = chainAtInFlight.get(key);
+  if (!flight) {
+    const query = new URLSearchParams({ underlying, date, time });
+    flight = get(`/chain-at?${query.toString()}`, "Failed to fetch chain snapshot", normalizeChainSnapshot).finally(
+      () => {
+        if (chainAtInFlight.get(key) === flight) chainAtInFlight.delete(key);
+      },
+    );
+    chainAtInFlight.set(key, flight);
+  }
+  return withAbortRace(flight, signal);
 }

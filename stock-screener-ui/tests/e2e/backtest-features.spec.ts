@@ -28,17 +28,34 @@ const tradeDetail = {
   hold_duration_minutes: 300,
   or_high: 2525,
   or_low: 2440,
+  // entry 2450 at the fixture strategy params below (sl_pct 0.4 / tp_pct 1.2)
+  sl_price: 2440.2,
+  tp_price: 2479.4,
 };
 
 const mockBacktestResults = {
   results: [
-    { symbol: "NETWEB", net_pnl: 5000, trades: 5, win_rate: 60, pf: 1.8, tp_exits: 3, sl_exits: 2 },
+    {
+      symbol: "NETWEB",
+      net_pnl: 5000,
+      trades: 5,
+      win_rate: 60,
+      pf: 1.8,
+      expectancy: 1000,
+      max_drawdown: { abs_inr: 1500, pct: 20, peak_inr: 7500 },
+      sharpe_ratio: 1.12,
+      tp_exits: 3,
+      sl_exits: 2,
+    },
     {
       symbol: "SBILIFE",
       net_pnl: 8200,
       trades: 7,
       win_rate: 71,
       pf: 2.2,
+      expectancy: 1171.43,
+      max_drawdown: { abs_inr: 1640, pct: 16, peak_inr: 10250 },
+      sharpe_ratio: 1.47,
       tp_exits: 5,
       sl_exits: 2,
     },
@@ -48,11 +65,23 @@ const mockBacktestResults = {
       trades: 12,
       win_rate: 66.67,
       pf: 2.5,
+      expectancy: 1250,
+      max_drawdown: { abs_inr: 3000, pct: 15, peak_inr: 20000 },
+      sharpe_ratio: 1.83,
       tp_exits: 8,
       sl_exits: 4,
     },
   ],
-  totals: { net_pnl: 28200, total_costs: 2500, win_rate: 65, trades: 24 },
+  totals: {
+    net_pnl: 28200,
+    total_costs: 2500,
+    win_rate: 65,
+    trades: 24,
+    pf: 2.22,
+    expectancy: 1175,
+    max_drawdown: { abs_inr: 4200, pct: 15, peak_inr: 28000 },
+    sharpe_ratio: 1.35,
+  },
 };
 
 const mockChartData = {

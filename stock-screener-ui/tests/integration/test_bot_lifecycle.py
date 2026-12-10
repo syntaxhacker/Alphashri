@@ -779,11 +779,20 @@ class TestResourceCleanup:
     def test_cleanup_on_failed_startup(self, client: TestClient, db: Session):
         """
         Test cleanup when bot startup fails:
-        1. Attempt to start bot with invalid configuration
-        2. Verify partial cleanup happens
-        3. Verify bot not marked as running
+        1. Create inactive bot (start auto-activates it before spawning)
+        2. Simulate runner spawn failure (start_bot_process raising)
+        3. Verify failure propagates and bot is not marked running
+        4. Verify startup can be retried (no stale running state)
+
+        start_bot auto-activates an inactive bot and commits before calling
+        start_bot_process, so inactivity alone cannot abort startup (no
+        "not active" 400 exists at HEAD or currently). The failure that does
+        abort startup is start_bot_process raising (e.g. subprocess.Popen /
+        runner bootstrap inside bots_router.start_bot_process propagates
+        uncaught through the handler). The handler registers no process and
+        does not roll back the committed activation, so cleanup here means
+        the bot is not left marked running.
         """
-        # Create inactive bot (cannot be started)
         strategy = StrategyConfig(
             name="inactive_strategy",
             strategy_type="ORB",
@@ -796,7 +805,7 @@ class TestResourceCleanup:
 
         bot_response = client.post("/api/bots", json={
             "name": "Failed Startup Bot",
-            "is_active": False,  # Inactive - cannot start
+            "is_active": False,
             "strategies": [
                 {
                     "strategy_id": strategy.uuid,
@@ -807,14 +816,50 @@ class TestResourceCleanup:
         })
 
         bot = bot_response.json()
+        assert bot["is_active"] is False
 
-        start_response = client.post(
-            f"/api/bots/{bot['id']}/start",
-            params={"test_mode": True}
-        )
+        with patch(
+            'api.bots_api.bot_operations.start_bot_process',
+            side_effect=RuntimeError("simulated runner spawn failure"),
+        ) as mock_start:
+            # TestClient re-raises unhandled server exceptions by default,
+            # mirroring the handler letting a spawn failure propagate (500 in prod).
+            with pytest.raises(RuntimeError, match="simulated runner spawn failure"):
+                client.post(
+                    f"/api/bots/{bot['id']}/start",
+                    params={"test_mode": True}
+                )
+            mock_start.assert_called_once()
 
-        assert start_response.status_code == 400
-        assert "not active" in start_response.json()["detail"].lower()
+        db.expire_all()
+        bot_db = db.query(BotConfig).filter(BotConfig.uuid == bot["uuid"]).first()
+        # Auto-activation was committed before the spawn attempt and is not
+        # rolled back on failure; "running" is process state, not is_active.
+        # Persisted is_active=True is the desired state bot_auto_recovery_task
+        # rescans every 60s during market hours to restart non-running bots,
+        # so a failed spawn self-heals there (and via the manual retry below)
+        # rather than being wedged inactive.
+        assert bot_db.is_active is True
+
+        status_response = client.get(f"/api/bots/{bot['id']}/status")
+        assert status_response.status_code == 200
+        status = status_response.json()
+        assert status["running"] is False
+        assert status["pid"] is None
+
+        # No stale running state wedges the bot: a retry can start it.
+        with patch('api.bots_api.bot_operations.start_bot_process') as mock_retry:
+            mock_process = Mock()
+            mock_process.pid = 54322
+            mock_retry.return_value = mock_process
+
+            retry_response = client.post(
+                f"/api/bots/{bot['id']}/start",
+                params={"test_mode": True}
+            )
+
+            assert retry_response.status_code == 200
+            mock_retry.assert_called_once()
 
 
 class TestBotConfigurationUpdates:

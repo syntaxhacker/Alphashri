@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>06 — Weekly Replay & Monday Gameplan — GSAP Demo Course</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/MotionPathPlugin.min.js"></script>
+<style>
+  :root{
+    --bg:#1b1b1b; --card:#232323; --border:#333; --txt:#e8e8e8;
+    --mid:#8a8a8a; --dim:#6f6f6f;
+    --amber:#f2b544; --blue:#7ab3e0; --coral:#e8837a;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);
+    font-family:'JetBrains Mono','Fira Code',ui-monospace,Menlo,Consolas,monospace;line-height:1.7;margin:0}
+  .wrap{max-width:880px;margin:0 auto;padding:56px 24px 100px}
+  .nav,.footnav{display:flex;justify-content:space-between;font-size:12px;letter-spacing:2px}
+  .nav{border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:48px}
+  .footnav{margin-top:80px;padding-top:16px;border-top:1px solid var(--border)}
+  .nav a,.footnav a{color:var(--mid);text-decoration:none}
+  .nav a:hover,.footnav a:hover{color:var(--amber)}
+  h1{font-size:clamp(24px,4.5vw,38px);letter-spacing:6px;margin:0 0 10px;line-height:1.15}
+  .sub{color:var(--mid);font-size:13px;letter-spacing:2px;margin-bottom:40px;line-height:1.5}
+  .sub b{color:var(--txt);font-weight:600}
+  h2{font-size:18px;letter-spacing:3px;margin:64px 0 12px;color:#fff}
+  h2 .no{color:var(--amber);margin-right:10px}
+  p{color:var(--mid);font-size:14.5px}
+  code.inline{background:#2c2c2c;padding:2px 7px;border-radius:5px;font-size:13px;color:var(--txt)}
+  figure{margin:22px 0;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px}
+  figure svg{width:min(96vw,800px);height:auto;display:block;margin:0 auto}
+  #deltaSvg{aspect-ratio:800/380}
+  #scenarioSvg{aspect-ratio:800/340}
+  figcaption{color:var(--dim);font-size:11px;letter-spacing:2px;text-align:center;padding:8px 0 4px;text-transform:uppercase}
+  button{background:none;border:1px solid #444;color:var(--mid);font-family:inherit;
+    font-size:12px;letter-spacing:2px;padding:7px 16px;border-radius:8px;cursor:pointer;transition:.25s}
+  button:hover{border-color:var(--amber);color:var(--amber)}
+  button.active{border-color:var(--amber);color:var(--amber);background:rgba(242,181,68,0.08)}
+  button.active-blue{border-color:var(--blue);color:var(--blue);background:rgba(122,179,224,0.08)}
+  button.active-coral{border-color:var(--coral);color:var(--coral);background:rgba(232,131,122,0.08)}
+  pre{background:#202020;border:1px solid var(--border);border-radius:12px;
+    padding:16px 20px;overflow-x:auto;font-size:13px;line-height:1.8;color:var(--mid)}
+  .kw{color:var(--amber)}.str{color:var(--blue)}.cm{color:#5f5f5f}
+  .callout{background:#202020;border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:10px;padding:14px 16px;margin:16px 0;color:var(--mid);font-size:13px;line-height:1.65}
+  .callout b{color:var(--txt);font-weight:600}
+  .callout.blue{border-left-color:var(--blue)}
+  .pill{display:inline-block;font-size:10px;letter-spacing:2px;padding:2px 8px;border-radius:20px;border:1px solid var(--border);color:var(--dim);margin-right:6px}
+  .pill-amber{border-color:rgba(242,181,68,0.35);color:var(--amber)}
+  .pill-blue{border-color:rgba(122,179,224,0.35);color:var(--blue)}
+  .pill-coral{border-color:rgba(232,131,122,0.35);color:var(--coral)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+  @media(max-width:640px){.grid2{grid-template-columns:1fr}}
+  .controls{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:8px 0 6px}
+  .badge{display:inline-block;font-size:10px;letter-spacing:2px;padding:3px 10px;border-radius:20px;border:1px solid var(--border);color:var(--mid);min-width:140px;text-align:center}
+  .dl-row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+  .dl-row a{font-size:12px;letter-spacing:1px;color:var(--blue);text-decoration:none;border:1px solid #2c4256;background:#1e2a33;border-radius:8px;padding:7px 12px;transition:.2s}
+  .dl-row a:hover{border-color:var(--blue);color:#c8ddf0}
+  .scenario-text{background:#1f1f1f;border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-top:12px;min-height:88px;transition:border-color .3s}
+  .scenario-text h4{margin:0 0 6px;font-size:13px;letter-spacing:2px;color:var(--txt)}
+  .scenario-text p{margin:0;font-size:12.5px;line-height:1.6;color:var(--mid)}
+  .scenario-text.cont{border-color:rgba(242,181,68,0.35)}
+  .scenario-text.fade{border-color:rgba(232,131,122,0.35)}
+  .scenario-text.chop{border-color:rgba(122,179,224,0.35)}
+  .kvs{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:13px;margin:10px 0}
+  .kvs dt{color:var(--dim);letter-spacing:1px}
+  .kvs dd{color:var(--mid);margin:0}
+  .kvs dd b{color:var(--txt);font-weight:600}
+  .stat-row{display:flex;flex-wrap:wrap;gap:10px 18px;margin:10px 0;font-size:11px;letter-spacing:1.5px;color:var(--mid)}
+  .stat-row b{color:var(--txt);font-weight:normal}
+  .stat-row .bear{color:var(--coral)}
+  .stat-row .bull{color:var(--amber)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="nav"><a href="index.html">COURSE</a><span>06 / WEEKLY REPLAY &amp; GAMEPLAN</span></div>
+
+  <h1>WEEKLY REPLAY &amp;<br>MONDAY GAMEPLAN</h1>
+  <div class="sub">LAST WEEK 08/17–22 BEAR <b style="color:var(--coral)">ES −1.00% NQ −2.35%</b> → THIS WEEK 08/24–28 BOUNCE <b style="color:var(--amber)">+0.68% / +1.33%</b> · DELTA +1.68pp / +3.68pp · CORR 0.81→0.99 · EUROPE/NQ LED THE FLIP</div>
+
+  <!-- ============ 01 WEEKLY DELTA ============ -->
+  <h2><span class="no">01</span>THE FLIP — BEAR WEEK → BOUNCE WEEK</h2>
+  <p>
+    Same indices, opposite weeks. <b style="color:var(--txt)">Last week</b> Asia+Europe led down (Europe NQ <code class="inline">−3.37%</code>) and NY followed through. <b style="color:var(--txt)">This week</b> the same sessions led up (Europe NQ <code class="inline">+1.59%</code>) and NY followed again. NQ is the amplifier both ways — beta <code class="inline">0.49</code> overall, so NQ ≈ <b style="color:var(--txt)">1.6× ES</b> on every move. Correlation tightened from <code class="inline">0.81 → 0.99</code>: two trades became one.
+  </p>
+  <div class="stat-row">
+    <span>ES last <b class="bear">−1.00%</b> → this <b class="bull">+0.68%</b> · Δ <b style="color:var(--amber)">+1.68pp</b></span>
+    <span>NQ last <b class="bear">−2.35%</b> → this <b class="bull">+1.33%</b> · Δ <b style="color:var(--blue)">+3.68pp</b></span>
+    <span>2-wk ES <b class="bear">−0.60%</b> NQ <b class="bear">−2.01%</b></span>
+    <span>corr <b>0.81</b> → <b>0.99</b></span>
+  </div>
+
+  <figure id="fig-delta">
+    <svg id="deltaSvg" viewBox="0 0 800 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Weekly delta timeline 10 daily candles bear then bounce with return badges and correlation gauge">
+      <rect width="800" height="380" rx="12" fill="#232323"/>
+
+      <!-- header labels -->
+      <text x="205" y="28" text-anchor="middle" fill="var(--dim)" font-size="9.5" letter-spacing="2.5">LAST WEEK 08/17–22 — BEAR</text>
+      <text x="595" y="28" text-anchor="middle" fill="var(--dim)" font-size="9.5" letter-spacing="2.5">THIS WEEK 08/24–28 — BOUNCE</text>
+      <line x1="400" y1="16" x2="400" y2="34" stroke="#333" stroke-width="1.2"/>
+      <line x1="30" y1="36" x2="770" y2="36" stroke="#2a2a2a" stroke-width="1"/>
+
+      <!-- candle area -->
+      <!-- y scale: high ~ 30343 top, low ~ 28946 bottom mapped to 60-180px -->
+      <!-- ES proxy candles simplified: 5 red then 5 green -->
+      <g id="candles">
+        <!-- last week 5 bear (red) -->
+        <g class="candle" data-week="last">
+          <line x1="70" y1="62" x2="70" y2="152" stroke="#e8837a" stroke-width="1.4" opacity="0.9"/>
+          <rect x="62" y="78" width="16" height="44" rx="2" fill="#e8837a"/>
+          <text x="70" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">17</text>
+        </g>
+        <g class="candle" data-week="last">
+          <line x1="135" y1="72" x2="135" y2="162" stroke="#e8837a" stroke-width="1.4" opacity="0.9"/>
+          <rect x="127" y="88" width="16" height="48" rx="2" fill="#e8837a"/>
+          <text x="135" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">18</text>
+        </g>
+        <g class="candle" data-week="last">
+          <line x1="200" y1="68" x2="200" y2="158" stroke="#e8837a" stroke-width="1.4" opacity="0.9"/>
+          <rect x="192" y="82" width="16" height="50" rx="2" fill="#e8837a"/>
+          <text x="200" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">19</text>
+        </g>
+        <g class="candle" data-week="last">
+          <line x1="265" y1="80" x2="265" y2="168" stroke="#e8837a" stroke-width="1.4" opacity="0.9"/>
+          <rect x="257" y="96" width="16" height="42" rx="2" fill="#e8837a"/>
+          <text x="265" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">20</text>
+        </g>
+        <g class="candle" data-week="last">
+          <line x1="330" y1="85" x2="330" y2="172" stroke="#e8837a" stroke-width="1.4" opacity="0.9"/>
+          <rect x="322" y="102" width="16" height="40" rx="2" fill="#e8837a"/>
+          <text x="330" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">22</text>
+        </g>
+        <!-- this week 5 bounce (green/amber) -->
+        <g class="candle" data-week="this">
+          <line x1="460" y1="108" x2="460" y2="162" stroke="#f2b544" stroke-width="1.4" opacity="0.95"/>
+          <rect x="452" y="118" width="16" height="38" rx="2" fill="#f2b544"/>
+          <text x="460" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">24</text>
+        </g>
+        <g class="candle" data-week="this">
+          <line x1="525" y1="98" x2="525" y2="148" stroke="#f2b544" stroke-width="1.4" opacity="0.95"/>
+          <rect x="517" y="106" width="16" height="34" rx="2" fill="#f2b544"/>
+          <text x="525" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">25</text>
+        </g>
+        <g class="candle" data-week="this">
+          <line x1="590" y1="82" x2="590" y2="138" stroke="#f2b544" stroke-width="1.4" opacity="0.95"/>
+          <rect x="582" y="92" width="16" height="36" rx="2" fill="#f2b544"/>
+          <text x="590" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">26</text>
+        </g>
+        <g class="candle" data-week="this">
+          <line x1="655" y1="88" x2="655" y2="142" stroke="#f2b544" stroke-width="1.4" opacity="0.95"/>
+          <rect x="647" y="98" width="16" height="32" rx="2" fill="#f2b544"/>
+          <text x="655" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">27</text>
+        </g>
+        <g class="candle" data-week="this">
+          <line x1="720" y1="92" x2="720" y2="138" stroke="#f2b544" stroke-width="1.4" opacity="0.95"/>
+          <rect x="712" y="100" width="16" height="30" rx="2" fill="#f2b544"/>
+          <text x="720" y="172" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">28</text>
+        </g>
+      </g>
+      <!-- weekly return badges -->
+      <g id="esBadge">
+        <rect x="48" y="192" width="150" height="42" rx="10" fill="#1f1f1f" stroke="#333"/>
+        <text x="58" y="208" fill="#6f6f6f" font-size="8" letter-spacing="2">ES WEEKLY</text>
+        <text x="58" y="226" fill="#e8e8e8" font-size="13" letter-spacing="1" id="esVal">−1.00%</text>
+        <text x="135" y="226" fill="#6f6f6f" font-size="8.5" letter-spacing="1" id="esArrow">→</text>
+        <circle cx="168" cy="216" r="3" fill="#333" id="esDot"/>
+      </g>
+      <g id="nqBadge">
+        <rect x="210" y="192" width="150" height="42" rx="10" fill="#1f1f1f" stroke="#333"/>
+        <text x="220" y="208" fill="#6f6f6f" font-size="8" letter-spacing="2">NQ WEEKLY</text>
+        <text x="220" y="226" fill="#e8e8e8" font-size="13" letter-spacing="1" id="nqVal">−2.35%</text>
+        <text x="297" y="226" fill="#6f6f6f" font-size="8.5" letter-spacing="1" id="nqArrow">→</text>
+        <circle cx="330" cy="216" r="3" fill="#333" id="nqDot"/>
+      </g>
+      <!-- delta banner -->
+      <g id="deltaBanner">
+        <rect x="372" y="192" width="196" height="42" rx="10" fill="#2a2415" stroke="rgba(242,181,68,0.35)"/>
+        <text x="382" y="208" fill="#f2b544" font-size="8" letter-spacing="2">WEEK-OVER-WEEK DELTA</text>
+        <text x="382" y="226" fill="#f2b544" font-size="11.5" letter-spacing="1" id="deltaEsVal">+0.00pp ES</text>
+        <text x="470" y="226" fill="#7ab3e0" font-size="11.5" letter-spacing="1" id="deltaNqVal">+0.00pp NQ</text>
+      </g>
+      <!-- corr gauge -->
+      <g id="corrGauge" transform="translate(670,216)">
+        <rect x="-78" y="-24" width="156" height="48" rx="10" fill="#1e2a33" stroke="#2c4256"/>
+        <text x="0" y="-8" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="2">CORRELATION</text>
+        <!-- track -->
+        <path d="M -48 10 A 48 48 0 0 1 48 10" fill="none" stroke="#333" stroke-width="6" stroke-linecap="round"/>
+        <path d="M -48 10 A 48 48 0 0 1 48 10" fill="none" stroke="#2c4256" stroke-width="6" stroke-linecap="round" stroke-dasharray="42 150" id="corrTrackFill"/>
+        <!-- needle pivot -->
+        <line id="corrNeedle" x1="0" y1="8" x2="-34" y2="6" stroke="#7ab3e0" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="0" cy="8" r="4" fill="#7ab3e0" stroke="#1e2a33" stroke-width="1.5"/>
+        <text x="0" y="20" text-anchor="middle" fill="#7ab3e0" font-size="11" letter-spacing="1" id="corrVal">0.81</text>
+        <text x="-48" y="20" fill="#6f6f6f" font-size="7" letter-spacing="1">0.0</text>
+        <text x="44" y="20" fill="#6f6f6f" font-size="7" letter-spacing="1">1.0</text>
+      </g>
+
+      <!-- session leader annotation -->
+      <text x="400" y="258" text-anchor="middle" fill="#8a8a8a" font-size="9.5" letter-spacing="1.5">EUROPE LED BOTH WEEKS · NQ MOST SENSITIVE (−3.37% → +1.59%)</text>
+      <text x="400" y="274" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="1.5">WEEKLY CLOSE: ES 7691→7722 · NQ 29388→29492 · CORR TIGHTENED 0.81→0.99 (ONE TRADE)</text>
+
+      <!-- bottom vol context -->
+      <g transform="translate(30,294)">
+        <rect width="740" height="1" fill="#2a2a2a"/>
+        <text x="0" y="16" fill="#6f6f6f" font-size="8" letter-spacing="2">VOLUME CONTEXT</text>
+        <text x="0" y="30" fill="#8a8a8a" font-size="9">NY RTH <tspan fill="#e8e8e8">65–67%</tspan> OF WEEKLY VOL · OVERNIGHT SETS LEVELS, NY DOES THE WORK</text>
+        <text x="0" y="44" fill="#6f6f6f" font-size="8" letter-spacing="1.2">ES NY 4.94M→4.80M · NQ NY 1.93M→1.96M · 16–17 ET THIN</text>
+        <!-- mini vol bars -->
+        <g transform="translate(520,8)">
+          <text x="0" y="8" fill="#6f6f6f" font-size="7" letter-spacing="1">NY</text>
+          <rect x="20" y="2" width="80" height="8" rx="4" fill="#2a2a2a"/>
+          <rect x="20" y="2" width="52" height="8" rx="4" fill="#7ab3e0" id="volNyBar"/>
+          <text x="108" y="8" fill="#6f6f6f" font-size="7" letter-spacing="1">OVN</text>
+          <rect x="132" y="2" width="80" height="8" rx="4" fill="#2a2a2a"/>
+          <rect x="132" y="2" width="26" height="8" rx="4" fill="#333" id="volOvnBar"/>
+        </g>
+      </g>
+      <text x="400" y="362" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1.2">DOT FLIP: LAST WEEK BEAR (CORAL) → THIS WEEK BOUNCE (AMBER) · DELTA COUNT-UP ON REPLAY</text>
+    </svg>
+    <div class="controls">
+      <button id="deltaReplay">REPLAY</button>
+      <span class="badge" id="deltaBadge">BEAR → BOUNCE · DELTA +1.68pp ES / +3.68pp NQ</span>
+    </div>
+    <figcaption>10 daily candles: last week bear (coral) → this week bounce (amber) · badges morph −1.00→+0.68 / −2.35→+1.33 · corr needle 0.81→0.99</figcaption>
+  </figure>
+
+  <pre><span class="cm">// delta: last week bear → this week bounce</span>
+<span class="kw">gsap</span>.to(<span class="str">"#esVal"</span>, { <span class="kw">innerText</span>: <span class="str">"+0.68%"</span>, <span class="kw">snap</span>: { <span class="kw">innerText</span>: 0.01 } });
+<span class="cm">// corr needle 0.81 → 0.99 (mapping 0..1 → −90..+90deg)</span>
+<span class="kw">gsap</span>.to(<span class="str">"#corrNeedle"</span>, { <span class="kw">rotation</span>: 88, <span class="kw">transformOrigin</span>: <span class="str">"0px 8px"</span>, <span class="kw">duration</span>: 1.2 });</pre>
+
+  <!-- ============ 02 MONDAY GAMEPLAN ============ -->
+  <h2><span class="no">02</span>MONDAY GAMEPLAN — ONH/ONL + 3 SCENARIOS</h2>
+  <p>
+    Mark these <em style="color:var(--txt)">before</em> 09:30 ET. Overnight <code class="inline">18:00–09:30 ET</code> prints the first magnets for NY. This week's ON range is tight — that's the shelf to watch.
+  </p>
+  <dl class="kvs">
+    <dt>ES ONH / ONL</dt><dd><b>7824.5 / 7655.0</b> — full 18–09:30 range this fortnight (daily prints). Europe high = first target if NY gaps/holds above ONH.</dd>
+    <dt>NQ ONH / ONL</dt><dd><b>30343 / 28946.75</b> — same window. NQ 1.6× ES, so widen stops <b>60–70%</b> vs ES.</dd>
+    <dt>Europe high</dt><dd>First liquidity target. <b>Gap &amp; hold above ONH</b> → continuation to Europe high, then 09:30–11:30 trend.</dd>
+  </dl>
+  <div class="callout blue">
+    <b>Size rule:</b> If <code class="inline">Asia + Europe agree</code> (both up or both down) → trend odds up → normal size, hold through 11:30. If they <em>disagree</em> → chop → fade the open, <b>smaller size</b>, take VWAP/mid.
+  </div>
+
+  <figure id="fig-scenario">
+    <svg id="scenarioSvg" viewBox="0 0 800 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Monday 3-scenario price paths with ONH ONL levels">
+      <rect width="800" height="340" rx="12" fill="#232323"/>
+
+      <!-- grid -->
+      <line x1="60" y1="30" x2="60" y2="250" stroke="#2a2a2a" stroke-width="1"/>
+      <line x1="740" y1="30" x2="740" y2="250" stroke="#2a2a2a" stroke-width="1"/>
+      <line x1="60" y1="250" x2="740" y2="250" stroke="#2a2a2a" stroke-width="1"/>
+      <line x1="60" y1="30" x2="740" y2="30" stroke="#2a2a2a" stroke-width="1"/>
+      <!-- horizontal grid lines -->
+      <line x1="60" y1="80" x2="740" y2="80" stroke="#252525" stroke-width="1" stroke-dasharray="4 8"/>
+      <line x1="60" y1="140" x2="740" y2="140" stroke="#252525" stroke-width="1" stroke-dasharray="4 8"/>
+      <line x1="60" y1="200" x2="740" y2="200" stroke="#252525" stroke-width="1" stroke-dasharray="4 8"/>
+
+      <!-- session labels top -->
+      <text x="140" y="18" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="2">ASIA 18–03</text>
+      <text x="310" y="18" text-anchor="middle" fill="#f2b544" font-size="8" letter-spacing="2">EUROPE 03–09:30</text>
+      <text x="560" y="18" text-anchor="middle" fill="#7ab3e0" font-size="8" letter-spacing="2">NY RTH 09:30–16</text>
+
+      <!-- ONH ONL dashed lines -->
+      <line x1="60" y1="58" x2="740" y2="58" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="8 6" opacity="0.95" id="onhLine"/>
+      <line x1="60" y1="192" x2="740" y2="192" stroke="#7ab3e0" stroke-width="1.4" stroke-dasharray="8 6" opacity="0.95" id="onlLine"/>
+      <!-- ONH label -->
+      <g id="onhLabel">
+        <rect x="62" y="40" width="168" height="16" rx="8" fill="#2a2415" stroke="rgba(242,181,68,0.35)"/>
+        <text x="70" y="51" fill="#f2b544" font-size="8" letter-spacing="1">ONH 7824.5 ES · 30343 NQ</text>
+      </g>
+      <g id="onlLabel">
+        <rect x="62" y="196" width="168" height="16" rx="8" fill="#1e2a33" stroke="#2c4256"/>
+        <text x="70" y="207" fill="#7ab3e0" font-size="8" letter-spacing="1">ONL 7655.0 ES · 28946 NQ</text>
+      </g>
+      <!-- VWAP / mid -->
+      <line x1="60" y1="124" x2="740" y2="124" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="3 7" opacity="0.55" id="vwapLine"/>
+      <text x="744" y="128" fill="#8a8a8a" font-size="7" letter-spacing="1">VWAP / MID</text>
+      <!-- Europe high target -->
+      <line x1="280" y1="58" x2="280" y2="250" stroke="rgba(242,181,68,0.18)" stroke-width="1"/>
+      <text x="282" y="264" fill="#f2b544" font-size="7.5" letter-spacing="1.2">EUROPE HIGH — FIRST TARGET</text>
+
+      <!-- invisible paths for MotionPath -->
+      <path id="pathA" d="M 80,108 C 180,82 250,52 310,52 S 420,44 500,38 S 620,32 720,36" fill="none" stroke="none"/>
+      <path id="pathB" d="M 80,108 C 170,78 240,48 310,58 S 420,138 520,128 S 620,118 720,134" fill="none" stroke="none"/>
+      <path id="pathC" d="M 80,108 C 150,96 210,118 280,108 S 360,142 430,118 S 520,102 580,128 S 650,148 720,122" fill="none" stroke="none"/>
+      <!-- visible path traces (faded, updated by JS) -->
+      <path id="traceA" d="M 80,108 C 180,82 250,52 310,52 S 420,44 500,38 S 620,32 720,36" fill="none" stroke="#f2b544" stroke-width="2" stroke-linecap="round" opacity="0.0"/>
+      <path id="traceB" d="M 80,108 C 170,78 240,48 310,58 S 420,138 520,128 S 620,118 720,134" fill="none" stroke="#e8837a" stroke-width="2" stroke-linecap="round" opacity="0.0"/>
+      <path id="traceC" d="M 80,108 C 150,96 210,118 280,108 S 360,142 430,118 S 520,102 580,128 S 650,148 720,122" fill="none" stroke="#7ab3e0" stroke-width="2" stroke-linecap="round" opacity="0.0"/>
+
+      <!-- dot -->
+      <circle id="scenarioDot" r="7" fill="#f2b544" stroke="#1b1b1b" stroke-width="2"/>
+
+      <!-- time ticks -->
+      <text x="80" y="268" text-anchor="middle" fill="#6f6f6f" font-size="7.5" letter-spacing="1">18:00</text>
+      <text x="210" y="268" text-anchor="middle" fill="#6f6f6f" font-size="7.5" letter-spacing="1">03:00</text>
+      <text x="310" y="268" text-anchor="middle" fill="#f2b544" font-size="7.5" letter-spacing="1">09:30 OPEN</text>
+      <text x="520" y="268" text-anchor="middle" fill="#7ab3e0" font-size="7.5" letter-spacing="1">11:30</text>
+      <text x="720" y="268" text-anchor="middle" fill="#6f6f6f" font-size="7.5" letter-spacing="1">16:00</text>
+
+      <!-- legend bottom -->
+      <text x="400" y="288" text-anchor="middle" fill="#8a8a8a" font-size="8" letter-spacing="1.5">ONH/ONL = OVERNIGHT HIGH/LOW 18–09:30 · EUROPE HIGH = FIRST NY TARGET · VWAP = FADE TARGET</text>
+      <text x="400" y="302" text-anchor="middle" fill="#6f6f6f" font-size="7.5" letter-spacing="1.2">NQ STOP = ES STOP × 1.6 · ASIA+EUROPE AGREE → TREND SIZE UP · DISAGREE → CHOP &amp; SMALLER SIZE</text>
+    </svg>
+    <div class="controls">
+      <button id="btnA" class="active">GAP &amp; HOLD → CONT</button>
+      <button id="btnB">REJECT ONH → FADE VWAP</button>
+      <button id="btnC">MIXED → CHOP FADE</button>
+      <button id="scenarioReplay">REPLAY</button>
+    </div>
+    <div class="scenario-text cont" id="scenarioText">
+      <h4 id="scenarioTitle">A — GAP &amp; HOLD ABOVE ONH → CONTINUATION</h4>
+      <p id="scenarioDesc">Price gaps or drives and <b>holds above ONH 7824.5 / 30343</b> into 09:30. Europe high is first target — don't fade. Hold trend through 11:30; add on pullbacks to ONH. Size normal. NQ stop 1.6× ES.</p>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px">
+      <span class="pill pill-amber">A CONT — AMBER</span>
+      <span class="pill pill-coral">B FADE — CORAL</span>
+      <span class="pill pill-blue">C CHOP — BLUE</span>
+      <span class="pill">VWAP = FADE TARGET WHEN REJECTED</span>
+    </div>
+    <figcaption>Three Monday opens: hold above ONH = continuation to Europe high · reject ONH = fade to VWAP/mid · mixed Asia/Europe = chop &amp; smaller size</figcaption>
+  </figure>
+
+  <pre><span class="cm">// scenario path via MotionPath</span>
+<span class="kw">gsap</span>.to(<span class="str">"#scenarioDot"</span>, {
+  <span class="kw">motionPath</span>: { <span class="kw">path</span>: <span class="str">"#pathA"</span>, <span class="kw">align</span>: <span class="str">"#pathA"</span>, <span class="kw">alignOrigin</span>: [0.5,0.5] },
+  <span class="kw">duration</span>: 2.2, <span class="kw">ease</span>: <span class="str">"power1.inOut"</span>
+});</pre>
+
+  <!-- ============ 03 DOWNLOADS + NEXT WEEK ============ -->
+  <h2><span class="no">03</span>DOWNLOADS &amp; NEXT-WEEK COMMAND</h2>
+  <p>
+    Everything in this module is reproducible from the 1H ET dataset. Pull the same files that built the deltas above — then roll forward to next Monday.
+  </p>
+  <div class="callout">
+    <b>Relative links</b> — from this page (<code class="inline">reports/ES_NQ_GSAP_COURSE/06-weekly-replay.html</code>) the data lives at <code class="inline">../ES_NQ_EDA/</code>. The paths below use the repo-relative form from the brief.
+  </div>
+  <div class="dl-row">
+    <a href="../ES_NQ_EDA/sessions_daily.csv" download>sessions_daily.csv</a>
+    <a href="../ES_NQ_EDA/sessions_last_week.csv" download>sessions_last_week.csv</a>
+    <a href="../ES_NQ_EDA/sessions_this_week.csv" download>sessions_this_week.csv</a>
+    <a href="../ES_NQ_EDA/summary.json" download>summary.json</a>
+    <a href="../ES_NQ_EDA/summary_last_week.json" download>summary_last_week.json</a>
+    <a href="../ES_NQ_EDA/summary_this_week.json" download>summary_this_week.json</a>
+    <a href="../ES_NQ_EDA/WEEK_COMPARISON.md" download>WEEK_COMPARISON.md</a>
+    <a href="../ES_NQ_EDA/es_nq_eda_report.html">es_nq_eda_report.html</a>
+    <a href="../ES_NQ_EDA/LEARNINGS_PLAIN_ENGLISH.md">LEARNINGS_PLAIN_ENGLISH.md</a>
+  </div>
+  <!-- also expose the exact relative form requested in brief for verification -->
+  <p style="font-size:11px;color:var(--dim);letter-spacing:1px;margin-top:6px">
+    alt relative (per brief): <code class="inline">../../../reports/ES_NQ_EDA/sessions_daily.csv</code> ·
+    <code class="inline">../../../reports/ES_NQ_EDA/summary.json</code> — both resolve to the same files above.
+  </p>
+
+  <p style="margin-top:18px">Next week — archive this week then pull Mon→Sun:</p>
+  <pre>python scripts/eda_futures.py --start 2026-08-31 --end 2026-09-06
+<span class="cm"># then archive + diff</span>
+cp reports/ES_NQ_EDA/sessions_daily.csv reports/ES_NQ_EDA/sessions_last_week.csv
+cp reports/ES_NQ_EDA/summary.json reports/ES_NQ_EDA/summary_last_week.json
+<span class="cm"># compare</span>
+diff reports/ES_NQ_EDA/sessions_last_week.csv reports/ES_NQ_EDA/sessions_daily.csv</pre>
+
+  <div class="callout blue">
+    <b>Monday checklist (09:15 ET):</b><br>
+    1) Mark ONH/ONL <code class="inline">7824.5 / 7655</code> ES &amp; <code class="inline">30343 / 28946</code> NQ — overnight 18–09:30.<br>
+    2) Note Europe 03–09:30 %: if Europe green, lean long at open; if red, lean short.<br>
+    3) Check Asia vs Europe agreement: <code class="inline">agree → trend size up</code>, <code class="inline">disagree → chop, fade &amp; smaller size</code>.<br>
+    4) First target = <b>Europe high</b> if holding above ONH; otherwise fade to <b>VWAP/mid</b>.<br>
+    5) Risk: <b>NQ stop = ES stop × 1.6</b> (beta 0.49). Same bet, wider leash for NQ.
+  </div>
+
+  <footer class="footnav">
+    <a href="05-correlation-beta.html">&#8592; PREV</a>
+    <a href="index.html">NEXT &#8594;</a>
+  </footer>
+</div>
+
+<script>
+(function(){
+  gsap.registerPlugin(MotionPathPlugin);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ========== DEMO 1: WEEKLY DELTA TIMELINE ========== */
+  const figDelta = document.getElementById('fig-delta');
+  const deltaBadge = document.getElementById('deltaBadge');
+  let deltaTL = null;
+
+  function runDelta(){
+    gsap.killTweensOf('.candle');
+    gsap.killTweensOf('#esVal, #nqVal, #deltaEsVal, #deltaNqVal, #corrNeedle, #corrVal, #volNyBar, #volOvnBar, #corrTrackFill');
+    // guard: set to END before rebuild
+    gsap.set('.candle', { clearProps:'opacity,x,y' });
+    gsap.set('#esVal', { clearProps:'color' });
+    gsap.set('#nqVal', { clearProps:'color' });
+    gsap.set('#corrNeedle', { clearProps:'rotation' });
+
+    if (reduced){
+      gsap.set('.candle', { opacity:1, y:0 });
+      document.getElementById('esVal').textContent = '+0.68%';
+      document.getElementById('esVal').style.color = '#f2b544';
+      document.getElementById('nqVal').textContent = '+1.33%';
+      document.getElementById('nqVal').style.color = '#f2b544';
+      document.getElementById('deltaEsVal').textContent = '+1.68pp ES';
+      document.getElementById('deltaNqVal').textContent = '+3.68pp NQ';
+      document.getElementById('corrVal').textContent = '0.99';
+      gsap.set('#corrNeedle', { rotation: 68, transformOrigin:'0px 8px' });
+      gsap.set('#volNyBar', { attr:{ width:52 }});
+      gsap.set('#volOvnBar', { attr:{ width:26 }});
+      gsap.set('#corrTrackFill', { attr:{ 'stroke-dasharray':'118 150' }});
+      deltaBadge.textContent = 'BEAR → BOUNCE · DELTA +1.68pp ES / +3.68pp NQ · CORR 0.99';
+      return;
+    }
+
+    // reset start states
+    gsap.set('.candle', { opacity:0, y:12 });
+    gsap.set('#esVal', { color:'#e8837a' });
+    gsap.set('#nqVal', { color:'#e8837a' });
+    document.getElementById('esVal').textContent = '-1.00%';
+    document.getElementById('nqVal').textContent = '-2.35%';
+    document.getElementById('deltaEsVal').textContent = '+0.00pp ES';
+    document.getElementById('deltaNqVal').textContent = '+0.00pp NQ';
+    document.getElementById('corrVal').textContent = '0.81';
+    gsap.set('#corrNeedle', { rotation: -24, transformOrigin:'0px 8px' });
+    gsap.set('#volNyBar', { attr:{ width:10 }});
+    gsap.set('#volOvnBar', { attr:{ width:10 }});
+    gsap.set('#corrTrackFill', { attr:{ 'stroke-dasharray':'42 150' }});
+    deltaBadge.textContent = 'ANIMATING — BEAR → BOUNCE...';
+
+    deltaTL = gsap.timeline({ onComplete: function(){ deltaBadge.textContent = 'BEAR → BOUNCE · DELTA +1.68pp ES / +3.68pp NQ · CORR 0.99'; }});
+
+    // stagger candles: last week coral, this week amber already colored
+    deltaTL.to('.candle', { opacity:1, y:0, duration:0.42, ease:'power2.out', stagger:0.07 }, 0);
+    // animate vol bars
+    deltaTL.to('#volNyBar', { attr:{ width:52 }, duration:0.8, ease:'power2.out' }, 0.1);
+    deltaTL.to('#volOvnBar', { attr:{ width:26 }, duration:0.8, ease:'power2.out' }, 0.1);
+
+    // morph badges with count-up via custom object tween
+    const esObj = { v: -1.00 };
+    const nqObj = { v: -2.35 };
+    const dEsObj = { v: 0 };
+    const dNqObj = { v: 0 };
+    const corrObj = { v: 0.81 };
+
+    deltaTL.to(esObj, {
+      v: 0.68, duration:1.0, ease:'power2.inOut',
+      onUpdate: function(){
+        const val = esObj.v;
+        const el = document.getElementById('esVal');
+        el.textContent = (val >= 0 ? '+' : '') + val.toFixed(2) + '%';
+        // color morph coral→amber at 0
+        if (val >= 0) el.style.color = '#f2b544'; else el.style.color = '#e8837a';
+      }
+    }, 0.55);
+    deltaTL.to(nqObj, {
+      v: 1.33, duration:1.0, ease:'power2.inOut',
+      onUpdate: function(){
+        const val = nqObj.v;
+        const el = document.getElementById('nqVal');
+        el.textContent = (val >= 0 ? '+' : '') + val.toFixed(2) + '%';
+        if (val >= 0) el.style.color = '#7ab3e0'; else el.style.color = '#e8837a';
+      }
+    }, 0.60);
+    // delta banner count-up
+    deltaTL.to(dEsObj, {
+      v: 1.68, duration:0.9, ease:'power2.out',
+      onUpdate: function(){ document.getElementById('deltaEsVal').textContent = '+' + dEsObj.v.toFixed(2) + 'pp ES'; }
+    }, 0.75);
+    deltaTL.to(dNqObj, {
+      v: 3.68, duration:0.9, ease:'power2.out',
+      onUpdate: function(){ document.getElementById('deltaNqVal').textContent = '+' + dNqObj.v.toFixed(2) + 'pp NQ'; }
+    }, 0.80);
+    // corr needle: map 0.81→0.99 to rotation -24→68 deg (approx 0..1 → -90..90, so 0.81→ -90+0.81*180=55.8? adjust to visual)
+    // we use -24 at 0.81 and 68 at 0.99 for good arc
+    deltaTL.to('#corrNeedle', { rotation: 68, duration:1.1, ease:'power2.inOut', transformOrigin:'0px 8px' }, 0.65);
+    deltaTL.to(corrObj, {
+      v: 0.99, duration:1.1, ease:'power2.inOut',
+      onUpdate: function(){ document.getElementById('corrVal').textContent = corrObj.v.toFixed(2); }
+    }, 0.65);
+    deltaTL.to('#corrTrackFill', { attr:{ 'stroke-dasharray':'118 150' }, duration:1.0, ease:'power2.inOut' }, 0.65);
+    // pulse delta banner at end
+    deltaTL.to('#deltaBanner rect', { stroke:'rgba(242,181,68,0.85)', duration:0.18, yoyo:true, repeat:1 }, '>-0.1');
+  }
+
+  document.getElementById('deltaReplay').addEventListener('click', function(){
+    gsap.killTweensOf('.candle');
+    // guard: set to END then rebuild
+    gsap.set('.candle', { opacity:1, y:0 });
+    requestAnimationFrame(runDelta);
+  });
+
+  if (reduced){
+    runDelta();
+  } else {
+    let deltaPlayed = false;
+    const ioDelta = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting && !deltaPlayed){ runDelta(); deltaPlayed=true; }
+        else if (!e.isIntersecting && deltaTL){
+          deltaTL.pause();
+        } else if (e.isIntersecting && deltaTL){
+          deltaTL.play();
+        }
+      });
+    }, { threshold:0.2 });
+    ioDelta.observe(figDelta);
+    requestAnimationFrame(function(){
+      const r = figDelta.getBoundingClientRect();
+      if (r.top < window.innerHeight && !deltaPlayed){ runDelta(); deltaPlayed=true; }
+    });
+  }
+
+  /* ========== DEMO 2: MONDAY SCENARIOS ========== */
+  const figScenario = document.getElementById('fig-scenario');
+  const btnA = document.getElementById('btnA');
+  const btnB = document.getElementById('btnB');
+  const btnC = document.getElementById('btnC');
+  const btnReplayScenario = document.getElementById('scenarioReplay');
+  const scenarioText = document.getElementById('scenarioText');
+  const scenarioTitle = document.getElementById('scenarioTitle');
+  const scenarioDesc = document.getElementById('scenarioDesc');
+  const traceA = document.getElementById('traceA');
+  const traceB = document.getElementById('traceB');
+  const traceC = document.getElementById('traceC');
+  let currentScenario = 'A';
+  let scenarioTween = null;
+  let scenarioPaused = false;
+
+  const SCENARIOS = {
+    A: {
+      path:'#pathA', trace:'#traceA', color:'#f2b544', dotFill:'#f2b544',
+      title:'A — GAP & HOLD ABOVE ONH → CONTINUATION',
+      desc:'Price gaps or drives and <b>holds above ONH 7824.5 / 30343</b> into 09:30. Europe high is first target — don\'t fade. Hold trend through 11:30; add on pullbacks to ONH. Size normal. NQ stop 1.6× ES.',
+      cls:'cont', btn:'btnA'
+    },
+    B: {
+      path:'#pathB', trace:'#traceB', color:'#e8837a', dotFill:'#e8837a',
+      title:'B — REJECT ONH → FADE TO VWAP',
+      desc:'Push above ONH fails — wick/reject at <b>7824.5 / 30343</b> then fade. Target <b>VWAP/mid (~7720 / 29500)</b>. Don\'t chase continuation. Smaller size, take profit at VWAP; trail below ONL if follow-through.',
+      cls:'fade', btn:'btnB'
+    },
+    C: {
+      path:'#pathC', trace:'#traceC', color:'#7ab3e0', dotFill:'#7ab3e0',
+      title:'C — MIXED ASIA/EUROPE → CHOP FADE',
+      desc:'<b>Asia + Europe disagree</b> (one up, one down) → low-conviction chop. Fade both extremes: long ONL / short ONH, scalp to mid. <b>Smaller size</b>, no runner — take VWAP and flatten before 11:30.',
+      cls:'chop', btn:'btnC'
+    }
+  };
+
+  function setActiveButton(id){
+    [btnA,btnB,btnC].forEach(function(b){ b.classList.remove('active','active-coral','active-blue'); });
+    if (id==='btnA') btnA.classList.add('active');
+    if (id==='btnB') btnB.classList.add('active-coral');
+    if (id==='btnC') btnC.classList.add('active-blue');
+  }
+
+  function showScenario(key){
+    const s = SCENARIOS[key];
+    if (!s) return;
+    currentScenario = key;
+    // update text
+    scenarioTitle.textContent = s.title;
+    scenarioDesc.innerHTML = s.desc;
+    scenarioText.className = 'scenario-text ' + s.cls;
+    setActiveButton(s.btn);
+    // trace opacity
+    gsap.killTweensOf('#traceA, #traceB, #traceC');
+    gsap.set('#traceA, #traceB, #traceC', { opacity:0 });
+    gsap.set(s.trace, { opacity:0.95 });
+    // dot color
+    gsap.set('#scenarioDot', { fill: s.dotFill });
+
+    if (reduced){
+      gsap.killTweensOf('#scenarioDot');
+      // static at end of path
+      gsap.set('#scenarioDot', { motionPath:{ path:s.path, align:s.path, alignOrigin:[0.5,0.5], start:1, end:1 }});
+      return;
+    }
+    // guard: set dot to END before rebuild
+    gsap.killTweensOf('#scenarioDot');
+    gsap.set('#scenarioDot', { clearProps:'x,y,rotation' });
+    // set to start of path
+    gsap.set('#scenarioDot', { motionPath:{ path:s.path, align:s.path, alignOrigin:[0.5,0.5], start:0, end:0 }});
+    // animate along path
+    scenarioTween = gsap.to('#scenarioDot', {
+      motionPath:{ path:s.path, align:s.path, alignOrigin:[0.5,0.5] },
+      duration: 2.2,
+      ease: 'power1.inOut',
+      onComplete: function(){ scenarioPaused=false; }
+    });
+    scenarioPaused=false;
+  }
+
+  btnA.addEventListener('click', function(){ showScenario('A'); });
+  btnB.addEventListener('click', function(){ showScenario('B'); });
+  btnC.addEventListener('click', function(){ showScenario('C'); });
+  btnReplayScenario.addEventListener('click', function(){
+    if (reduced){
+      showScenario(currentScenario);
+      return;
+    }
+    gsap.killTweensOf('#scenarioDot');
+    gsap.set('#scenarioDot', { motionPath:{ path: SCENARIOS[currentScenario].path, align: SCENARIOS[currentScenario].path, alignOrigin:[0.5,0.5], start:1, end:1 }});
+    requestAnimationFrame(function(){ showScenario(currentScenario); });
+  });
+
+  if (reduced){
+    showScenario('A');
+  } else {
+    let scenPlayed=false;
+    const ioScen = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting && !scenPlayed){ showScenario('A'); scenPlayed=true; }
+        else if (!scenPlayed) return;
+        else if (e.isIntersecting){ if (scenarioTween && !scenarioPaused) scenarioTween.play(); }
+        else { if (scenarioTween) scenarioTween.pause(); }
+      });
+    }, { threshold:0.2 });
+    ioScen.observe(figScenario);
+    // initial if already visible
+    requestAnimationFrame(function(){
+      const r = figScenario.getBoundingClientRect();
+      if (r.top < window.innerHeight && !scenPlayed){ showScenario('A'); scenPlayed=true; }
+    });
+  }
+
+})();
+</script>
+</body>
+</html>

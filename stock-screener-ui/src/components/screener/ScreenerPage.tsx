@@ -2,6 +2,7 @@ import { For, Match, Show, Suspense, Switch, createEffect, createMemo, createSig
 import { useParams, useNavigate, useSearchParams } from "@solidjs/router";
 import { Box, Stack, Paper, Tabs, Text, Select, Skeleton, useMediaQuery } from "@/ui";
 import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconWorld, type TablerIconProps } from "./icons";
+import { IconBookmarkPlus } from "@/ui/icons";
 import * as state from "../../state";
 import { ScreenerHeader } from "./ScreenerHeader";
 // ScreenerContent pulls the table + its whole module tree — heavy module
@@ -39,6 +40,9 @@ const CorrelationTab = lazy(() => import("./CorrelationTab").then((m) => ({ defa
 const ScreenerConfigView = lazy(() => import("./ScreenerConfigView").then((m) => ({ default: m.ScreenerConfigView })));
 const FnoScreenerTab = lazy(() =>
   import("./FnoScreenerTab").then((m) => ({ default: m.FnoScreenerTab })),
+);
+const WatchlistPanel = lazy(() =>
+  import("../market/WatchlistPanel").then((m) => ({ default: m.WatchlistPanel })),
 );
 /** Market view ids addressable as `?view=`, derived from the canonical registry. */
 export const MARKET_VIEW_IDS = MARKET_VIEW_OPTIONS.map((o) => o.value);
@@ -126,7 +130,8 @@ const SCREENER_TABS: ReadonlyArray<{
 }> = [
   { id: "screener", label: "Screener", shortLabel: "Screener", icon: IconTable, testId: "tab-screener", ownedParams: [] },
   { id: "fno", label: "F&O (India)", shortLabel: "F&O", icon: IconChartCandle, testId: "tab-fno", ownedParams: [] },
-  { id: "market", label: "Market", shortLabel: "Market", icon: IconWorld, testId: "tab-market", ownedParams: ["view", "vis"], prefetch: true },
+  { id: "watchlist", label: "Watchlist", shortLabel: "Watchlist", icon: IconBookmarkPlus, testId: "tab-watchlist", ownedParams: [] },
+  { id: "market", label: "Market", shortLabel: "Market", icon: IconWorld, testId: "tab-market", ownedParams: ["view", "vis", "sector"], prefetch: true },
   { id: "correlation", label: "Correlation", shortLabel: "Corr", icon: IconChartDots, testId: "tab-correlation", ownedParams: ["symbols", "timeframe", "period"] },
   { id: "config", label: "Config", shortLabel: "Config", icon: IconSettings, testId: "tab-config", ownedParams: [] },
 ];
@@ -191,6 +196,12 @@ export function ScreenerPage(props: ScreenerPageProps) {
   const activeTab = createMemo(() => pathTab() ?? legacyTab() ?? "market");
   const marketView = () => normalizeMarketView(firstParam(searchParams.view));
   const marketVis = () => normalizeVis(firstParam(searchParams.vis));
+  // Notification deep links (`?sector=`): live read like `?view=`/`?vis=`.
+  // The panel seeds once per mount from the prop it receives then, so a
+  // param present at mount drills, a dropped param (tab-leave strips it via
+  // ownedParams) cannot resurrect the drill on remount, and mid-mount URL
+  // writes never re-seed a panel the user has since navigated themselves.
+  const initialSector = () => firstParam(searchParams.sector)?.trim() || undefined;
   const isMarketTab = () => activeTab() === "market";
   const isFnoTab = () => activeTab() === "fno";
   // ≥1024px on the Market tab the sub-tabs render inside the panel's command
@@ -505,6 +516,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
               setSearchParams({ view: view === "table" ? null : view }, { replace: true });
             }}
             initialVis={marketVis()}
+            initialSector={initialSector()}
             onVisChange={(v) => {
               const vis = normalizeVis(v);
               setSearchParams({ vis: vis === DEFAULT_VIS_MODE ? null : vis }, { replace: true });
@@ -665,6 +677,19 @@ export function ScreenerPage(props: ScreenerPageProps) {
                 <Suspense fallback={<PanelFallback />}>
                   <ErrorBoundary label="F&O screener">
                     <FnoScreenerTab />
+                  </ErrorBoundary>
+                </Suspense>
+              </div>
+            </Match>
+            <Match when={activeTab() === "watchlist"}>
+              <div
+                data-testid="watchlist-tab-panel"
+                class="min-w-0 min-h-0 overflow-hidden"
+                style={{ display: "flex", flex: 1 }}
+              >
+                <Suspense fallback={<PanelFallback />}>
+                  <ErrorBoundary label="Watchlist">
+                    <WatchlistPanel />
                   </ErrorBoundary>
                 </Suspense>
               </div>

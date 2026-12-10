@@ -62,6 +62,29 @@ export function detectSectorAlerts(
 ): SectorAlert[] {
   const alerts: SectorAlert[] = [];
   sectors.forEach((item) => {
+    // Backend-stamped items (main /api/sector list) carry avg_change_delta/
+    // surging: the alert decision is the backend `surging` flag verbatim,
+    // with no local recompute. The backend thresholds the delta rounded to
+    // 2dp, so a raw 0.296 move alerts there but would not here if recomputed.
+    // Items without those fields (old payloads/caches, groups) fall back to
+    // the consecutive-poll prev-map, decided per item.
+    const hasBackendDelta = item.avg_change_delta !== undefined || item.surging !== undefined;
+    if (hasBackendDelta) {
+      if (item.surging !== true) return;
+      const prevChange = prevData[item.sector];
+      const fallbackDelta = prevChange !== undefined ? item.avg_change - prevChange : 0;
+      const delta =
+        typeof item.avg_change_delta === "number" && Number.isFinite(item.avg_change_delta)
+          ? item.avg_change_delta
+          : fallbackDelta;
+      alerts.push({
+        timestamp: new Date().toLocaleTimeString(),
+        sector: item.sector,
+        direction: delta < 0 ? "DROPPING" : "SURGING",
+        delta,
+      });
+      return;
+    }
     const prevChange = prevData[item.sector];
     if (prevChange !== undefined) {
       const delta = item.avg_change - prevChange;

@@ -4720,3 +4720,212 @@ def test_scan_from_date_after_as_of_date_422(cp_client):
         "from_date": "2026-02-01", "as_of_date": "2026-01-01",
     })
     assert resp.status_code == 422
+
+
+# --- Read-time derived fields (lane13): key_points/trigger/pct/display -----
+
+def _frame_with_last_close(last_close: float) -> pd.DataFrame:
+    df = _make_df(80)
+    closes = df["close"].to_numpy(dtype=float).copy()
+    closes[-1] = last_close
+    df = df.assign(close=closes)
+    return df
+
+
+def _hs_pivots():
+    return [
+        {"t": "2026-05-04", "price": 234.4, "kind": "high"},
+        {"t": "2026-05-11", "price": 208.03, "kind": "low"},
+        {"t": "2026-05-14", "price": 229.0, "kind": "high"},
+        {"t": "2026-05-19", "price": 216.19, "kind": "low"},
+        {"t": "2026-05-28", "price": 254.2, "kind": "high"},
+        {"t": "2026-06-01", "price": 227.41, "kind": "low"},
+        {"t": "2026-06-10", "price": 214.8, "kind": "low"},
+        {"t": "2026-06-14", "price": 227.0, "kind": "high"},
+        {"t": "2026-06-22", "price": 235.5, "kind": "high"},
+    ]
+
+
+def test_results_derived_fields_and_risk_strip(cp_client, monkeypatch):
+    store.save_job({
+        "job_id": "cpj_derived", "universe": "nifty500", "timeframe": "1D",
+        "status": "completed",
+    })
+    hs = _hit("AAA")
+    hs.update({
+        "pattern_id": "head_shoulders", "pattern_name": "Head & Shoulders",
+        "pivots": _hs_pivots(),
+        "trendlines": [
+            [{"t": "2026-05-04", "price": 250.0}],
+            [{"t": "2026-05-04", "price": 210.0}],
+        ],
+    })
+    box = _hit("BBB")
+    box.update({
+        "pattern_id": "consolidation", "pattern_name": "Consolidation",
+        "base_days": 80, "trendlines": [],
+        "pivots": [
+            {"t": "2026-01-01", "price": 130, "kind": "high"},
+            {"t": "2026-01-02", "price": 120, "kind": "high"},
+            {"t": "2026-01-03", "price": 110, "kind": "low"},
+            {"t": "2026-01-04", "price": 100, "kind": "low"},
+        ],
+    })
+    store.save_hits("cpj_derived", [hs, box])
+    monkeypatch.setattr(
+        cp_api.candles, "fetch_for_timeframe",
+        lambda *a, **k: _frame_with_last_close(260.0),
+    )
+
+    resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_derived"})
+
+    assert resp.status_code == 200
+    items = {item["symbol"]: item for item in resp.json()["items"]}
+    assert set(items) == {"AAA", "BBB"}
+    # Risk sizing stays stripped on stored hits; derived geometry survives.
+    for item in items.values():
+        for key in ("breakout_level", "target", "stop", "rr"):
+            assert key not in item
+    hs_item = items["AAA"]
+    by_label = {p["label"]: p for p in hs_item["key_points"]}
+    assert by_label["LS"]["price"] == 234.4
+    assert by_label["H"] == {
+        "t": "2026-05-28", "price": 254.2, "label": "H",
+        "tone": "bear", "kind": "high",
+    }
+    assert by_label["N1"]["price"] == 208.03
+    assert by_label["N2"]["price"] == 214.8
+    assert hs_item["trigger_upper"] == 250.0
+    assert hs_item["trigger_lower"] == 210.0
+    assert hs_item["pct_to_trigger"] == pytest.approx(((260.0 - 250.0) / 250.0) * 100.0)
+    # Non-base: no setup state even with a live close.
+    assert hs_item["display_status"] is None
+    box_item = items["BBB"]
+    # Trendline box absent -> pivot-extreme fallback.
+    assert box_item["trigger_upper"] == 130.0
+    assert box_item["trigger_lower"] == 100.0
+    assert box_item["pct_to_trigger"] == pytest.approx(((260.0 - 130.0) / 130.0) * 100.0)
+    assert box_item["display_status"] == "extended"
+
+
+def test_results_pct_and_display_null_without_enrichment_close(cp_client, monkeypatch):
+    store.save_job({
+        "job_id": "cpj_derived_null", "universe": "nifty500", "timeframe": "1D",
+        "status": "completed",
+    })
+    hit = _hit("AAA")
+    hit.update({
+        "pattern_id": "consolidation", "pattern_name": "Consolidation",
+        "base_days": 80, "end_price": 115.0,  # would-be fallback — must be ignored
+        "trendlines": [
+            [{"t": "2026-01-01", "price": 130.0}],
+            [{"t": "2026-01-01", "price": 100.0}],
+        ],
+        "pivots": [],
+    })
+    store.save_hits("cpj_derived_null", [hit])
+    monkeypatch.setattr(
+        cp_api.candles, "fetch_for_timeframe", lambda *a, **k: None,
+    )
+
+    resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_derived_null"})
+
+    assert resp.status_code == 200
+    item = resp.json()["items"][0]
+    assert item["last_close"] is None
+    assert item["trigger_upper"] == 130.0
+    assert item["pct_to_trigger"] is None
+    assert item["display_status"] is None
+
+
+@pytest.mark.parametrize(
+    "last_close,expected,gap",
+    [
+        (90.0, "invalid", -30.769231),
+        (120.0, "armed", -7.692308),
+        (130.0, "breakout", 0.0),
+        (140.0, "extended", 7.692308),
+    ],
+)
+def test_finalize_item_display_status_transitions(last_close, expected, gap):
+    cp_api._clear_chart_caches()
+    item = {
+        "symbol": "AAA", "timeframe": "1D", "pattern_id": "consolidation",
+        "base_days": 80, "status": "failed",
+        "trendlines": [
+            [{"t": "2026-01-01", "price": 130.0}],
+            [{"t": "2026-01-01", "price": 100.0}],
+        ],
+        "pivots": [], "end_price": 999.0,
+    }
+    out = cp_api._finalize_item(
+        item, _frame_with_last_close(last_close),
+        key=("AAA", "1D"), lookback_bars=None, max_bars=10,
+    )
+    assert out["last_close"] == pytest.approx(last_close)
+    assert out["display_status"] == expected
+    assert out["pct_to_trigger"] == pytest.approx(gap, abs=1e-5)
+
+
+def test_live_hit_to_dict_attaches_derived_fields_uniformly():
+    hit = {
+        "pattern_id": "consolidation", "pattern_name": "Consolidation",
+        "base_days": 80, "end_price": 115.0, "status": "forming",
+        "trendlines": [
+            [{"t": "2026-01-01", "price": 130.0}],
+            [{"t": "2026-01-01", "price": 100.0}],
+        ],
+        "pivots": [{"t": "2026-01-02", "price": 131.0, "kind": "high"}],
+    }
+    with_close = cp_api._live_hit_to_dict(
+        dict(hit), "AAA", "1D", last_close=120.0,
+    )
+    assert with_close["source"] == "live"
+    assert with_close["trigger_upper"] == 130.0
+    assert with_close["pct_to_trigger"] == pytest.approx(((120.0 - 130.0) / 130.0) * 100.0)
+    assert with_close["display_status"] == "armed"
+    assert [p["label"] for p in with_close["key_points"]] == ["H1"]
+
+    without_close = cp_api._live_hit_to_dict(dict(hit), "AAA", "1D")
+    assert without_close["pct_to_trigger"] is None
+    assert without_close["display_status"] is None
+    assert without_close["trigger_upper"] == 130.0
+
+
+def test_matrix_slim_excludes_key_points_carries_trigger_scalars():
+    # Matrix slim contract: key_points/trendlines/pivots stay out (payload
+    # size), the four trigger scalars travel. Matrix-path truth: hits come
+    # from store.query_results with no last_close enrichment, so trigger
+    # levels are populated but pct/display_status are null.
+    trendline_hit = store.attach_derived_fields({
+        "symbol": "AAA", "tags": ["FNO"],
+        "pattern_id": "consolidation", "base_days": 80, "end_price": 115.0,
+        "trendlines": [
+            [{"t": "2026-01-01", "price": 130.0}],
+            [{"t": "2026-01-01", "price": 100.0}],
+        ],
+        "pivots": [{"t": "2026-01-02", "price": 131.0, "kind": "high"}],
+    })
+    slim = cp_api._matrix_slim(trendline_hit)
+    for banned in ("key_points", "trendlines", "pivots"):
+        assert banned not in slim
+    assert slim["trigger_upper"] == 130.0
+    assert slim["trigger_lower"] == 100.0
+    assert slim["pct_to_trigger"] is None
+    assert slim["display_status"] is None
+    assert slim["tags"] == ["FNO"]
+
+    pivot_hit = store.attach_derived_fields({
+        "symbol": "BBB", "tags": [],
+        "pattern_id": "falling_wedge", "trendlines": [],
+        "pivots": [
+            {"t": "2026-01-01", "price": 130, "kind": "high"},
+            {"t": "2026-01-04", "price": 100, "kind": "low"},
+        ],
+    })
+    pivot_slim = cp_api._matrix_slim(pivot_hit)
+    assert "key_points" not in pivot_slim
+    assert pivot_slim["trigger_upper"] == 130.0
+    assert pivot_slim["trigger_lower"] == 100.0
+    assert pivot_slim["pct_to_trigger"] is None
+    assert pivot_slim["display_status"] is None
