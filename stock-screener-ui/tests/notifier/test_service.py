@@ -172,7 +172,8 @@ def test_detector_state_expiry_honours_logical_now_at_session_boundary(session):
     # V914: a Dec-9 logical tick seeds session state expiring 2026-12-11
     # 00:00 IST. Under that logical now the state lives even once wall
     # clock passes the boundary; at expiry (<=) it dies.
-    logical = at(9, 10, 0)
+    # Pinned, not at(): at() is absolute here but relative on develop (merge drift).
+    logical = datetime(2026, 12, 9, 10, 0, tzinfo=IST)
     expires = notifier_service._session_state_expires_at(logical)
     assert expires == datetime(2026, 12, 11, 0, 0, tzinfo=IST)
 
