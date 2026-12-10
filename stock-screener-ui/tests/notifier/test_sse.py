@@ -683,3 +683,75 @@ def test_drain_malformed_owner_skipped_no_crash_then_good_delivered():
     assert frames[0][0] == "connected"
     assert [data["id"] for name, _, data in frames if name == "notifier"] == [303]
     assert frames[-1] == ("resync", None, {"reason": "max_lifetime"})
+
+
+def test_event_stream_disconnect_aclose_unsubscribes():
+    async def _scenario():
+        sub = notifier_stream.subscribe(1, {})
+        assert notifier_stream.subscriber_count() == 1
+        gen = notifier_stream.event_stream(
+            sub, head_id=10, replay_events=[], cursor_id=10,
+            heartbeat_sec=5.0, max_sec=60.0,
+        )
+        first = await anext(gen)
+        assert _parse_frames(first)[0][0] == "connected"
+        await gen.aclose()  # client disconnect: generator finally runs
+        assert notifier_stream.subscriber_count() == 0
+        assert notifier_stream.publish_created([_ev(11)]) == 0
+
+    asyncio.run(_scenario())
+
+
+def test_event_stream_heartbeat_equal_to_max_lifetime_resyncs_without_heartbeat():
+    async def _scenario():
+        sub = notifier_stream.subscribe(1, {})
+        gen = notifier_stream.event_stream(
+            sub, head_id=None, replay_events=[], cursor_id=None,
+            heartbeat_sec=0.25, max_sec=0.25,
+        )
+        return [frame async for frame in gen]
+
+    frames = _parse_frames("".join(asyncio.run(_scenario())))
+    assert [name for name, _, _ in frames] == ["connected", "resync"]
+    assert frames[-1] == ("resync", None, {"reason": "max_lifetime"})
+    assert notifier_stream.subscriber_count() == 0
+
+
+def test_publish_created_to_closed_loop_subscriber_is_dropped():
+    async def _make():
+        return notifier_stream.subscribe(1, {})
+
+    sub = asyncio.run(_make())  # loop is closed once run() returns
+    try:
+        assert notifier_stream.subscriber_count() == 1
+        assert notifier_stream.publish_created([_ev(1)]) == 0  # never raises
+    finally:
+        notifier_stream.unsubscribe(sub)
+    assert notifier_stream.subscriber_count() == 0
+
+
+def test_cursor_codec_tolerant_forms_and_encode_bool_rejected():
+    padded = notifier_stream.encode_cursor_id(123)
+    assert padded.endswith("=")
+    assert notifier_stream.decode_cursor_id(padded.rstrip("=")) == 123
+    assert notifier_stream.decode_cursor_id(f"  {padded}  ") == 123
+    integral_float = base64.urlsafe_b64encode(json.dumps({"id": 42.0}).encode()).decode()
+    assert notifier_stream.decode_cursor_id(integral_float) == 42
+    legacy_null = base64.urlsafe_b64encode(
+        json.dumps({"created_at": None, "id": 9}).encode()
+    ).decode()
+    assert notifier_stream.decode_cursor_id(legacy_null) == 9
+    with pytest.raises(ValueError):
+        notifier_stream.encode_cursor_id(True)
+
+
+def test_float_integral_ids_rejected_but_signed_decimal_strings_accepted():
+    assert notifier_stream.passes_user_scope(_ev(1, user_id=5.0), 5) is False
+    assert notifier_stream.passes_user_scope(_ev(1, user_id=5), 5.0) is False
+    assert notifier_stream.passes_prefs_filter(_ev(1, user_id=5.0), _EXEMPT_PREFS, 5) is False
+    assert notifier_stream.passes_prefs_filter(_ev(1, user_id=5), _EXEMPT_PREFS, 5.0) is False
+    assert notifier_stream.passes_user_scope(_ev(1, user_id=" +5 "), 5) is True
+    assert notifier_stream.passes_user_scope(_ev(1, user_id=5), "05") is True
+    assert notifier_stream.passes_prefs_filter(
+        _ev(1, user_id="05"), _EXEMPT_PREFS, " +5 "
+    ) is True
