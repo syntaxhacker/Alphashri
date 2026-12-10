@@ -499,8 +499,13 @@ async function assertLoaded(page: Page, mode: ModeSpec, expectedRows?: number): 
   const rowCount = expectedRows ?? (mode.value === "sector52" ? 8 : 15);
   switch (mode.value) {
     case "flow": {
-      const bars = await page.locator('[data-testid="market-flow-bars"] [data-sector]').count();
+      // #598: the bars are an ECharts canvas inside the `market-flow-bars`
+      // host, so there are no `[data-sector]` descendants under it. The
+      // per-sector DOM bars (V490 contract: `market-flow-bar-<i>` items
+      // carrying `data-sector`) live in the sibling sr-only list.
+      const bars = await page.locator('[data-testid="market-flow-sr-list"] [data-sector]').count();
       expect(bars, `money flow rendered ${bars} sector bars`).toBeGreaterThan(0);
+      await expect(page.getByTestId("market-flow-bars").locator("canvas")).toBeVisible();
       await expect(page.getByTestId("market-flow-summary")).toBeVisible();
       await expect(page.getByTestId("market-flow-top-inflows")).toBeVisible();
       await expect(page.getByTestId("market-flow-top-outflows")).toBeVisible();
