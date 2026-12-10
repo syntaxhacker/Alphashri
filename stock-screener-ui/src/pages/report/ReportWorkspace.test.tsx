@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 
@@ -11,6 +11,7 @@ import { UIProvider } from "@/ui";
 const [report, setReport] = createSignal<any>(null);
 const [desk, setDesk] = createSignal(false);
 const [mode, setMode] = createSignal("live");
+const [tapeError, setTapeError] = createSignal<string | null>(null);
 
 const mockStore = {
   data: {
