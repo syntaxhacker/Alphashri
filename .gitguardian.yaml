@@ -11,6 +11,15 @@ secret:
     # literal was removed from the spec head in favour of the shared
     # QA_CREDENTIALS in tests/e2e/helpers/marketVisEvidence.ts.
     - "stock-screener-ui/tests/e2e/sector.spec.ts"
+    # PR #592 range: Generic Password flag on 0118162c, which introduced
+    # the seeded QA login literal (qa123) in this file's auth_headers
+    # fixture. The literal was removed from the head in dc78c72db in
+    # favour of the QA_TEST_PASSWORD env var; the account is a published
+    # local test fixture (AGENTS.md, scripts/seed_qa_data.py) already
+    # covered by the QA_TEST_PASSWORD ignored-match below. This path
+    # entry is belt-and-braces for the historical commit, following the
+    # sector.spec.ts precedent above.
+    - "stock-screener-ui/tests/contract/test_api_contract.py"
 
   ignored-matches:
     # Test tokens in E2E mocks
