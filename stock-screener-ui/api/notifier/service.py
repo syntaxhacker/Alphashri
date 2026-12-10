@@ -462,6 +462,38 @@ def _fanout_telegram_after_commit(db: Any, created_events: Any) -> None:
             logger.warning("notifier telegram fanout failed post-commit", exc_info=True)
 
 
+def _publish_sse_after_commit(created_events: Any) -> None:
+    """Push freshly committed events to live SSE connections; never raises.
+
+    Same post-commit rule as the Telegram fan-out: ``create_event`` only
+    flushes inside a savepoint, so publishing happens here, after each
+    tick's ``db.commit()``, for created rows only (never duplicates).
+    ``.stream.publish_created`` is a no-op when the SSE gate is off or
+    nobody is subscribed, and filters per connection by that
+    connection's prefs snapshot + user scope. The dict carries an
+    internal ``user_id`` for scoping (stripped from the wire frame);
+    building it reuses ``router._event_dict`` so the SSE payload can
+    never drift from the ``/events`` shape.
+    """
+    if not created_events:
+        return
+    try:
+        from api.notifier.router import _event_dict
+        from api.notifier.stream import publish_created
+
+        event_dicts: list[dict] = []
+        for event in created_events:
+            try:
+                data = _event_dict(event, None)
+                data["user_id"] = getattr(event, "user_id", None)
+                event_dicts.append(data)
+            except Exception:  # noqa: BLE001 - one bad row must not block the rest
+                logger.warning("notifier SSE publish skipped one event", exc_info=True)
+        publish_created(event_dicts)
+    except Exception:  # noqa: BLE001 - SSE must never fail a tick
+        logger.warning("notifier SSE publish failed post-commit", exc_info=True)
+
+
 # --------------------------------------------------------------------------- #
 # Input loaders (in-process; no HTTP self-calls)
 # --------------------------------------------------------------------------- #
@@ -1116,6 +1148,7 @@ def tick_snapshot_detectors(
         db.rollback()
         raise
     _fanout_telegram_after_commit(db, created_events)
+    _publish_sse_after_commit(created_events)
     by_type: dict[str, int] = {}
     for cand in candidates:
         by_type[str(cand.get("event_type"))] = by_type.get(str(cand.get("event_type")), 0) + 1
@@ -1216,6 +1249,7 @@ def tick_index_detectors(
         db.rollback()
         raise
     _fanout_telegram_after_commit(db, created_events)
+    _publish_sse_after_commit(created_events)
     by_type: dict[str, int] = {}
     for cand in candidates:
         by_type[str(cand.get("event_type"))] = by_type.get(str(cand.get("event_type")), 0) + 1
@@ -1336,6 +1370,7 @@ def tick_pattern_detectors(
     )
     db.commit()
     _fanout_telegram_after_commit(db, created_events)
+    _publish_sse_after_commit(created_events)
     summary.update(
         {
             "combos": processed,
@@ -1391,6 +1426,7 @@ def tick_eod_reconcile(
     )
     db.commit()
     _fanout_telegram_after_commit(db, created_events)
+    _publish_sse_after_commit(created_events)
     summary.update(
         {
             "candidates": len(candidates),
