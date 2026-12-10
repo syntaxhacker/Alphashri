@@ -1,6 +1,7 @@
 import { For, Show, type Accessor, type JSX } from "solid-js";
 import { Box, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
+import { FOCUS_RING_INSET } from "@/ui/selection";
 import { getColumnWidth, getColumnMeta } from "./columns";
 import type {
   ColumnView,
@@ -83,7 +84,7 @@ export function renderHeader<T>(col: TableColumnDef<T>, ctx: TableRenderContext<
   const content = typeof h === "function" ? h({ column: col }) : h != null ? <span>{h}</span> : <span>{col.id}</span>;
   return (
     <th
-      className="paper-tanstack-header-cell"
+      className={`paper-tanstack-header-cell ${FOCUS_RING_INSET}`}
       id={`paper-tanstack-header-${String(col.id)}`}
       style={headerStyle()}
       tabIndex={sortable() ? 0 : undefined}

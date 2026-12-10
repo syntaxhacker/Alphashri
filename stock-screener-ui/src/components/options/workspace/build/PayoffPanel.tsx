@@ -1,5 +1,5 @@
 import { createMemo, For, Show } from "solid-js";
-import { Box, Flex, NumberInput, Text } from "@/ui";
+import { Box, Button, Flex, NumberInput, Text } from "@/ui";
 import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 import {
@@ -23,6 +23,7 @@ import { splitPayoffSeries } from "@/components/options-dock/charts/payoffSeries
 import { payoffYDomain } from "@/components/options-dock/PayoffChartCore";
 import { buildPayoffModel, legsToExpiries, type LegGreeks, type PayoffModel } from "./payoffModel";
 import { RiskStrip } from "./RiskStrip";
+import { roundToStep, stepFor } from "../../PremiumTracker/strategies";
 
 export interface PayoffPanelProps {
   store: OptionsWorkspaceStore;
@@ -686,6 +687,33 @@ export function PayoffPanel(props: PayoffPanelProps) {
     props.store.setWhatIf({ [key]: clamp(Math.round(value * 10) / 10, lo, hi) } as Partial<OptionsWhatIf>);
   };
 
+  // Empty-state CTA mirrors LegEditor.addLeg: the buy-call default leg at the
+  // ATM step strike, gated on a real strike/expiry — never a fabricated leg.
+  // The container passes the selected expiry as the sole payoff column, so
+  // expiries()[0] is that expiry; without one (or a spot) the CTA disables.
+  const addLegExpiry = () => expiries()[0] ?? "";
+  const addLegStrike = () => {
+    const currentSpot = spot();
+    if (!Number.isFinite(currentSpot) || currentSpot <= 0) return 0;
+    const underlying = state().strategy.underlying;
+    return roundToStep(currentSpot, stepFor(underlying === "BANKNIFTY" ? "BANKNIFTY" : "NIFTY"));
+  };
+  const canAddLeg = () => Boolean(addLegExpiry()) && addLegStrike() > 0;
+  const addLegTitle = () =>
+    !addLegExpiry() ? "Select an expiry first" : addLegStrike() > 0 ? undefined : "Load a chain or spot first";
+  function addLeg() {
+    if (!canAddLeg()) return;
+    props.store.addLeg({
+      symbol: state().strategy.underlying,
+      expiry: addLegExpiry(),
+      strike: addLegStrike(),
+      right: "C",
+      side: "buy",
+      qty: 1,
+      multiplier: 1,
+    });
+  }
+
   return (
     <Box
       data-testid={testId()}
@@ -826,6 +854,16 @@ export function PayoffPanel(props: PayoffPanelProps) {
                 <Text size="xs" c={OPTIONS_MUTED} data-testid="payoff-empty-hint">
                   Pick a template on the left or add a leg
                 </Text>
+                <Button
+                  size="sm"
+                  variant="subtle"
+                  data-testid="payoff-empty-add-leg"
+                  disabled={!canAddLeg()}
+                  title={addLegTitle()}
+                  onClick={() => addLeg()}
+                >
+                  Add a leg
+                </Button>
                 <Show when={emptySpotStrip()}>
                   <Box
                     data-testid="payoff-empty-spot-strip"

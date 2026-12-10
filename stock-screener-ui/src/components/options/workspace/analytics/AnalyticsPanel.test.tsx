@@ -177,6 +177,96 @@ describe("AnalyticsPanel", () => {
     await waitFor(() => expect(screen.queryByTestId("analytics-workspace-error")).not.toBeInTheDocument());
   });
 
+  it("shows an IV error panel instead of a spinner forever when no data survives the failure", async () => {
+    storeMocks.loadAnalytics.mockImplementationOnce(async () => {
+      storeMocks.setState?.({
+        symbol: "NIFTY",
+        status: "error",
+        error: { kind: "unknown", message: "Analytics unavailable" },
+        data: null,
+        refreshing: false,
+      });
+      return null;
+    });
+    renderAnalytics();
+    fireEvent.click(screen.getByTestId("analytics-workspace-tab-iv"));
+    await waitFor(() =>
+      expect(screen.getByTestId("analytics-workspace-iv-error")).toHaveTextContent("Analytics unavailable"),
+    );
+    expect(screen.queryByTestId("analytics-workspace-loading")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("analytics-term")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("analytics-surface")).not.toBeInTheDocument();
+  });
+
+  it("labels the skew chain view stale on error and drops the retained backend wings", async () => {
+    const retained = payload();
+    retained.expiries = retained.expiries.map((entry) =>
+      entry.date === "2026-11-26" ? { ...entry, bf25: 4.2 } : entry,
+    );
+    makePayload = () => retained;
+    renderAnalytics();
+    await waitFor(() => expect(screen.getByTestId("smile-metric-wings-value")).toHaveTextContent("+4.2 vp"));
+
+    storeMocks.setState?.({
+      symbol: "NIFTY",
+      status: "error",
+      error: { kind: "unknown", message: "Analytics unavailable" },
+      data: retained,
+      refreshing: false,
+    });
+
+    const caption = await screen.findByTestId("analytics-workspace-stale-caption");
+    expect(caption).toHaveTextContent("Stale — refresh failed");
+    expect(caption).toHaveTextContent("Showing chain data — analytics unavailable");
+    expect(screen.queryByTestId("smile-metric-wings")).not.toBeInTheDocument();
+    expect(screen.getByTestId("analytics-smile")).toBeInTheDocument();
+  });
+
+  it("labels the positioning view stale on error refresh", async () => {
+    const retained = payload();
+    makePayload = () => retained;
+    renderAnalytics();
+    fireEvent.click(screen.getByTestId("analytics-workspace-tab-positioning"));
+    await waitFor(() => expect(screen.getByTestId("analytics-prob")).toBeInTheDocument());
+
+    storeMocks.setState?.({
+      symbol: "NIFTY",
+      status: "error",
+      error: { kind: "unknown", message: "Analytics unavailable" },
+      data: retained,
+      refreshing: false,
+    });
+
+    const caption = await screen.findByTestId("analytics-workspace-stale-caption");
+    expect(caption).toHaveTextContent("Stale — refresh failed");
+    expect(caption).toHaveTextContent("Showing chain data — analytics unavailable");
+    expect(screen.getByTestId("analytics-prob")).toBeInTheDocument();
+  });
+
+  it("keeps the retained IV panels under a stale caption on error instead of spinning", async () => {
+    const retained = payload();
+    makePayload = () => retained;
+    renderAnalytics();
+    fireEvent.click(screen.getByTestId("analytics-workspace-tab-iv"));
+    await waitFor(() => expect(screen.getByTestId("analytics-term")).toBeInTheDocument());
+
+    storeMocks.setState?.({
+      symbol: "NIFTY",
+      status: "error",
+      error: { kind: "unknown", message: "Analytics unavailable" },
+      data: retained,
+      refreshing: false,
+    });
+
+    const caption = await screen.findByTestId("analytics-workspace-stale-caption");
+    expect(caption).toHaveTextContent("Stale — refresh failed");
+    expect(caption).toHaveTextContent("Showing retained analytics");
+    expect(screen.getByTestId("analytics-term")).toBeInTheDocument();
+    expect(screen.getByTestId("analytics-surface")).toBeInTheDocument();
+    expect(screen.queryByTestId("analytics-workspace-loading")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("analytics-workspace-iv-error")).not.toBeInTheDocument();
+  });
+
   it.each([30, 7, 1])("names the what-if DTE horizon in days (%i)", (days) => {
     renderWithProviders(() => (
       <AnalyticsPanel symbol="NIFTY" dteYears={days / 365} />
@@ -272,32 +362,34 @@ describe("AnalyticsPanel", () => {
     }
   });
 
-  it("stretches the IV tab term/grid wrappers to fill the panel height", async () => {
+  it("gives the IV tab an explicit scroll owner with 240px panel floors", async () => {
     renderAnalytics();
     fireEvent.click(screen.getByTestId("analytics-workspace-tab-iv"));
     await waitFor(() => expect(screen.getByTestId("analytics-term")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByTestId("analytics-surface")).toBeInTheDocument());
 
-    // Shrink-0 wrappers capped both charts at their min-height floors and
-    // left the rest of a tall panel as void below the stats strips.
+    // Budget at a 420px tabpanel (fixed per wrapper: 16px host label + ~20px
+    // header/caption + ~35px footer; stack gap 4px): two 240px wrappers need
+    // 484px, so shrinking both charts to fit would leave ~137px charts and
+    // ~194px panels. The stack therefore owns the scroll and each wrapper
+    // keeps a 240px floor (panel ~224px, chart ~169px — above the smile
+    // panel's 160px chart floor). At >=484px the floors never bind: flex-1
+    // wrappers stretch to fill exactly as before, with no scrollbar.
     for (const panelTestId of ["analytics-term", "analytics-surface"]) {
       const wrap = screen.getByTestId(panelTestId).parentElement!;
       expect(wrap.className).toContain("flex-1");
-      // No px floors: they pushed the second panel's footer below the fold
-      // on tall-but-finite panels; chart areas shrink (min-h-0) instead and
-      // each footer's shrink-0 pin keeps it inside its panel.
-      expect(wrap.className).toContain("min-h-0");
-      expect(wrap.className).not.toMatch(/min-h-\[\d+px\]/);
+      expect(wrap.className).toContain("min-h-[240px]");
+      expect(wrap.className).not.toContain("min-h-0");
       expect(wrap.className).not.toContain("shrink-0");
-      // Wrappers clip internally: nothing scrolls the footers below the fold.
+      // Wrappers still clip internally: each footer stays pinned inside its
+      // panel; only the stack scrolls, so nothing is sliced at a bottom edge.
       expect(wrap.className).toContain("overflow-hidden");
     }
     const stack = screen.getByTestId("analytics-term").parentElement!.parentElement!;
     expect(stack.className).toContain("h-full");
-    // No scroll region around the panels: footers are pinned siblings after
-    // the flex-1 chart areas, never scroll content (M1: sliced at bottom).
-    expect(stack.className).toContain("overflow-hidden");
-    expect(stack.className).not.toContain("overflow-y-auto");
+    expect(stack.className).toContain("overflow-y-auto");
+    expect(stack.className).toContain("overflow-x-hidden");
+    expect(stack.className).not.toMatch(/(^|\s)overflow-hidden(\s|$)/);
     expect(screen.getByTestId("term-footer").parentElement).toBe(
       screen.getByTestId("analytics-term"),
     );
@@ -311,17 +403,23 @@ describe("AnalyticsPanel", () => {
     fireEvent.click(screen.getByTestId("analytics-workspace-tab-positioning"));
 
     // The tabpanel is a block box, so the wrapper's flex-1 is inert there:
-    // without h-full its height collapsed to the 260px floor and the fan
-    // chart hugged the top of a tall panel. Develop ProbPanel's root has
-    // no h-full (only flex-1 min-h-0, and it takes no className), so the
-    // host wrapper owns the fill: h-full gives it a definite height, the
+    // without h-full its height collapsed to its floor and the fan chart
+    // hugged the top of a tall panel. Develop ProbPanel's root has no
+    // h-full (only flex-1 min-h-0, and it takes no className), so the host
+    // wrapper owns the fill: h-full gives it a definite height, the
     // flex-col stretches the prob root, and its flex-1 chart area grows
     // while the shrink-0 scenario/footer rows stay pinned inside it.
+    // No host px floor: at a 420px tabpanel the fixed rows (24px DTE label +
+    // ~41px scenario + ~35px footer) leave a ~320px chart, and ProbPanel's
+    // own 96px canvas floor is the only internal minimum — a host floor
+    // would only force overflow past a shorter tabpanel and clip the footer
+    // under the tabpanel's lg:overflow-hidden.
     const root = screen.getByTestId("analytics-prob");
     const wrap = root.parentElement!;
     expect(wrap.className).toContain("h-full");
     expect(wrap.className).toContain("flex-1");
-    expect(wrap.className).toContain("min-h-[260px]");
+    expect(wrap.className).toContain("min-h-0");
+    expect(wrap.className).not.toMatch(/min-h-\[\d+px\]/);
     expect(wrap.className).toContain("min-w-0");
     expect(wrap.className).toContain("overflow-hidden");
     expect(wrap.className).toContain("flex-col");

@@ -512,7 +512,10 @@ def _index_row(cp, *, symbol="^NSEI"):
 
 
 def _at(hour, minute, second=0):
-    return datetime(2026, 12, 9, hour, minute, second, tzinfo=IST)
+    # Real IST today: a fixed past date expires index state against the
+    # real clock between ticks (see test_service.at).
+    date = datetime.now(IST).date()
+    return datetime(date.year, date.month, date.day, hour, minute, second, tzinfo=IST)
 
 
 def test_tick_index_post_commit_publishes_to_subscriber(session, monkeypatch):

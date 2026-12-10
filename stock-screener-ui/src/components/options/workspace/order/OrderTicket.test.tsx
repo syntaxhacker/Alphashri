@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { createOptionsWorkspace, type OptionsWorkspaceStore } from "@/state/optionsWorkspace";
 import { formatCurrencyCompact } from "@/utils/ui-helpers";
@@ -277,6 +277,22 @@ describe("OrderTicket", () => {
     const error = await screen.findByTestId("order-ticket-error");
     expect(error).toHaveTextContent("Order rejected");
     expect(screen.getByTestId("order-submit")).not.toBeDisabled();
+  });
+
+  it("retries a rejected submission from the error state's Retry action", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error("Order rejected")).mockResolvedValueOnce(undefined);
+    renderTicket({ onSubmit });
+
+    fireEvent.click(screen.getByTestId("order-submit"));
+    const error = await screen.findByTestId("order-ticket-error");
+    expect(error).toHaveTextContent("Order rejected");
+
+    const retry = within(error).getByTestId("workspace-state-action");
+    expect(retry).toHaveTextContent("Retry");
+    fireEvent.click(retry);
+
+    await waitFor(() => expect(screen.queryByTestId("order-ticket-error")).not.toBeInTheDocument());
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
   it("respects per-leg qty when estimating and submitting a ratio strategy", () => {

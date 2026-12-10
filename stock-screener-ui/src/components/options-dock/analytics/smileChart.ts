@@ -277,13 +277,48 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     if (group) group.push(seed);
     else byStrike.set(seed.x, [seed]);
   }
+  // Spot is a raw float, ATM the nearest strike and max pain its own strike,
+  // so a real frame rarely merges anything: three glyphs land within a few
+  // percent of the quoted span (≈25px between the ATM and max-pain guides),
+  // each with a centred "bottom" label on the same row. Those centred
+  // labels necessarily overlap — neighbour glyphs strike through the text
+  // and the long names garble into one band. For a tight cluster, fan the
+  // labels out by x-order: leftmost beside-left a tier up, rightmost
+  // beside-right a tier down, any middle label stays below on its own tier.
+  // Beside-positions clear every glyph by construction (the text box starts
+  // past the symbol edge), whatever the names' widths. Lines and glyphs
+  // never move; halos inherit from the series label.
+  const levelLabelFor = new Map<
+    number,
+    { position: "left" | "right" | "bottom"; offset: [number, number] }
+  >();
+  {
+    let cluster: number[] = [];
+    const flushCluster = (): void => {
+      if (cluster.length > 1) {
+        cluster.forEach((x, index) => {
+          if (index === 0) levelLabelFor.set(x, { position: "left", offset: [0, -4] });
+          else if (index === cluster.length - 1)
+            levelLabelFor.set(x, { position: "right", offset: [0, 10] });
+          else levelLabelFor.set(x, { position: "bottom", offset: [0, 8] });
+        });
+      }
+      cluster = [];
+    };
+    for (const x of [...byStrike.keys()].sort((a, b) => a - b)) {
+      const prev = cluster[cluster.length - 1];
+      if (prev !== undefined && strikeSpan > 0 && x - prev > strikeSpan * 0.06) flushCluster();
+      cluster.push(x);
+    }
+    flushCluster();
+  }
   const levelMarkers = [...byStrike.entries()].map(([x, group]) => ({
     name: group.map((seed) => seed.name).join(" · "),
     value: [x, levelY],
     symbol: group[0].symbol,
     symbolSize: group[0].symbolSize,
     itemStyle: { color: group[0].color },
-    label: { color: group[0].color },
+    label: { color: group[0].color, ...levelLabelFor.get(x) },
   }));
 
   // Axis names are not painted: `containLabel` does not reserve room for them,

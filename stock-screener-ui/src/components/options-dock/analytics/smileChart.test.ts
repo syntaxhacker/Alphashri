@@ -56,6 +56,102 @@ describe("smile mark annotations", () => {
     }
   });
 
+  type LevelItem = {
+    name?: string;
+    value?: [number, number];
+    label?: { color?: string; position?: string; offset?: [number, number] };
+  };
+  const levelsOf = (option: {
+    series: Array<{
+      name?: string;
+      label?: { backgroundColor?: string; padding?: [number, number] };
+      data?: LevelItem[];
+    }>;
+  }) => {
+    const levels = option.series.find((series) => series.name === "Levels")!;
+    return { series: levels, byName: new Map((levels.data ?? []).map((item) => [item.name, item])) };
+  };
+  // Quoted span 23500–24500 (1000) so strike gaps read as plain percentages.
+  const spanPoints = {
+    ce: [point(24050, 14, 0.5), point(24500, 16, 0.25)],
+    pe: [point(23500, 15, -0.25), point(23950, 14, -0.5)],
+  };
+
+  test("tight SPOT·ATM + MAX PAIN cluster fans labels off one row — glyphs and guides unmoved", () => {
+    const option = buildSmileOption({
+      ...spanPoints,
+      spot: 24000,
+      legStrikes: [],
+      pain: 24040,
+      callWing: null,
+      putWing: null,
+      ink: palette.TEXT,
+      atmStrike: 24000,
+    }) as Parameters<typeof levelsOf>[0] & {
+      series: Array<{ name?: string; markLine?: { data?: Array<{ xAxis: number }> } }>;
+    };
+    const { series, byName } = levelsOf(option);
+
+    // Merged SPOT·ATM sits 40 strikes (4% of span) left of max pain: centred
+    // "bottom" labels for both would stack into one band at the same row.
+    expect(series.data).toHaveLength(2);
+    expect(byName.get("SPOT · ATM")!.label).toMatchObject({ position: "left", offset: [0, -4] });
+    expect(byName.get("MAX PAIN")!.label).toMatchObject({ position: "right", offset: [0, 10] });
+    expect(byName.get("SPOT · ATM")!.label!.position).not.toBe(
+      byName.get("MAX PAIN")!.label!.position,
+    );
+    // Halos inherit from the series label; glyphs/lines keep their strikes.
+    expect(series.label).toMatchObject({ backgroundColor: palette.SURFACE, padding: [0, 1] });
+    expect(byName.get("SPOT · ATM")!.value).toEqual([24000, 14]);
+    expect(byName.get("MAX PAIN")!.value).toEqual([24040, 14]);
+    const marks = option.series.find((entry) => entry.name === "marks")!;
+    expect(marks.markLine!.data!.map((mark) => mark.xAxis)).toEqual([24000, 24040]);
+  });
+
+  test("three tight level markers (float spot, ATM strike, max pain) each get a distinct label placement", () => {
+    const option = buildSmileOption({
+      ...spanPoints,
+      spot: 24012,
+      legStrikes: [],
+      pain: 24030,
+      callWing: null,
+      putWing: null,
+      ink: palette.TEXT,
+      atmStrike: 24000,
+    }) as Parameters<typeof levelsOf>[0];
+    const { byName } = levelsOf(option);
+
+    // x-order ATM 24000 < SPOT 24012 < MAX PAIN 24030 — every gap ≤6% of span.
+    expect(byName.get("ATM")!.label).toMatchObject({ position: "left", offset: [0, -4] });
+    expect(byName.get("SPOT")!.label).toMatchObject({ position: "bottom", offset: [0, 8] });
+    expect(byName.get("MAX PAIN")!.label).toMatchObject({ position: "right", offset: [0, 10] });
+    const placements = ["ATM", "SPOT", "MAX PAIN"].map((name) =>
+      JSON.stringify(byName.get(name)!.label),
+    );
+    expect(new Set(placements).size).toBe(3);
+    // ATM text stays readable as its own named marker (never merged away).
+    expect(byName.get("ATM")!.value).toEqual([24000, 14]);
+  });
+
+  test("well-separated levels keep the centred bottom label (no per-point placement)", () => {
+    const option = buildSmileOption({
+      ...spanPoints,
+      spot: 24000,
+      legStrikes: [],
+      pain: 24400,
+      callWing: null,
+      putWing: null,
+      ink: palette.TEXT,
+      atmStrike: 24000,
+    }) as Parameters<typeof levelsOf>[0];
+    const { byName } = levelsOf(option);
+
+    for (const item of byName.values()) {
+      expect(item.label!.position).toBeUndefined();
+      expect(item.label!.offset).toBeUndefined();
+    }
+  });
+
   test("pads the IV domain and reserves a tick band so bottom labels never clip", () => {
     const option = buildSmileOption({
       ce: [point(24000, 18.3, 0.5), point(24500, 19, 0.25)],

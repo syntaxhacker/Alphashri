@@ -212,6 +212,19 @@ export interface PayoffVisuals {
   sigmaBand?: [number, number] | null;
 }
 
+/**
+ * Plot captions sit over stacked translucent fills (POS@0.22 + density
+ * INFO@0.10 + σ-band INFO@0.08 — the stacked POS/density/σ-band composite), where INFO/WARNING/
+ * PRIMARY/MUTED ink falls below 4.5:1. The smile/surface/replay markLabel
+ * pattern backs every caption with SURFACE so the ink reads on the panel;
+ * small padding keeps the guide line visible beside the box.
+ */
+const CAPTION_BACKING = {
+  backgroundColor: palette.SURFACE,
+  padding: [1, 3] as [number, number],
+  borderRadius: 4,
+};
+
 function buildOption(
   snapshot: PayoffSnapshot,
   spot: number,
@@ -283,6 +296,7 @@ function buildOption(
               color: mutedInk,
               fontSize: CHART_LABEL_FONT_SIZE,
               fontFamily: palette.MONO,
+              ...CAPTION_BACKING,
               // Inside the plot: `end` painted the caption above the canvas when
               // the guide sat near the top of a short payoff band. Horizontal:
               // ECharts rotates an x-markLine caption 90°, which printed it over
@@ -363,6 +377,7 @@ function buildOption(
       color,
       fontSize: CHART_LABEL_FONT_SIZE,
       fontFamily: palette.MONO,
+      ...CAPTION_BACKING,
       position: "insideEndTop" as const,
       rotate: 0,
       align: placed.align,
@@ -420,6 +435,7 @@ function buildOption(
           color: mutedInk,
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
+          ...CAPTION_BACKING,
           // A markArea with only x bounds spans the canvas including the grid
           // margin, so anchor below the top margin instead of at y=0 where the
           // caption was half-clipped at 1600.
@@ -558,6 +574,7 @@ function buildOption(
           fill: mutedInk,
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
+          ...CAPTION_BACKING,
         },
       },
       ...(showDensity
@@ -577,6 +594,7 @@ function buildOption(
                 fill: palette.INFO,
                 fontSize: CHART_LABEL_FONT_SIZE,
                 fontFamily: palette.MONO,
+                ...CAPTION_BACKING,
               },
             },
           ]
