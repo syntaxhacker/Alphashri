@@ -174,9 +174,10 @@ function mergePollPage(page: NotifierEvent[]): void {
 export function pollNotifierOnce(): Promise<void> {
   if (inFlightPoll !== null) return inFlightPoll;
   if (isHidden()) return Promise.resolve();
-  // Unauthenticated shells (logged-out preview/a11y mounts of AppLayout)
-  // must not spend notifications requests that can only 401: checked per
-  // attempt so the next tick after login polls normally, no re-arm needed.
+  // Token-less shells (preview/story/unit mounts of AppLayout with no
+  // access token in storage) must not spend notifications requests that
+  // can only 401: checked per attempt so the next tick after a token
+  // appears polls normally, no re-arm needed.
   if (!getAccessToken()) return Promise.resolve();
 
   const request = new AbortController();
