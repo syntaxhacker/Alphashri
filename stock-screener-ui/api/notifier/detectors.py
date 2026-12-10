@@ -67,9 +67,11 @@ __all__ = [
     "SECTOR_TURN_HIGH_TURNOVER_BY_UNIVERSE",
     "SECTOR_MEDIAN_STRONG_PCT",
     "SECTOR_SAMPLE_CAP",
+    "PRICE_MOVE_1M_PCT",
     "PRICE_MOVE_5M_PCT",
     "PRICE_MOVE_DAY_PCT",
     "PRICE_MOVE_RETREAT_FRACTION",
+    "PRICE_MOVE_1M_COOLDOWN_SEC",
     "PRICE_MOVE_COOLDOWN_SEC",
     "PRICE_MOVE_DAY_EXEMPT_MIN",
     "PRICE_MOVE_MIN_VALUE_TRADED_INR",
@@ -303,9 +305,11 @@ SECTOR_MEDIAN_STRONG_PCT = 0.15
 SECTOR_SAMPLE_CAP = 120  # ~60 min at a 30 s tick (PLAN §2.2)
 
 # --- #5 price move (PLAN §1 row 5) ------------------------------------------
+PRICE_MOVE_1M_PCT = 0.5  # watch-only leg (pct_move_1m); global detector stays 5m/day
 PRICE_MOVE_5M_PCT = 3.0
 PRICE_MOVE_DAY_PCT = 5.0
 PRICE_MOVE_RETREAT_FRACTION = 0.6  # re-arm below 1.8% (5m) / 3.0% (day)
+PRICE_MOVE_1M_COOLDOWN_SEC = 300  # 1m moves fast: 5 min, not the 5m/day 15 min
 PRICE_MOVE_COOLDOWN_SEC = 900  # 15 min
 PRICE_MOVE_DAY_EXEMPT_MIN = 30  # day-move threshold exempt in first 30 min
 PRICE_MOVE_MIN_VALUE_TRADED_INR = 1_00_00_000  # ₹1 cr (5m-leg liquidity floor, india)
@@ -886,6 +890,7 @@ def detect_price_move(
     now: datetime,
     *,
     universe: str = "india",
+    threshold_1m_pct: Optional[float] = None,
     threshold_5m_pct: Optional[float] = PRICE_MOVE_5M_PCT,
     threshold_day_pct: Optional[float] = PRICE_MOVE_DAY_PCT,
     cooldown_sec: Optional[float] = PRICE_MOVE_COOLDOWN_SEC,
@@ -900,10 +905,13 @@ def detect_price_move(
     15 min cooldown expiring; the per-5-min dedupe bucket is the service
     backstop.
 
-    Watch threading (V738 §2.3): the four keyword-only overrides default to
+    Watch threading (V738 §2.3): the keyword-only overrides default to
     the catalog constants, so existing callers are byte-identical. ``None``
     (or a non-finite/non-positive) threshold disables that leg; retreat
     bands and the 2x severity tier derive from the effective thresholds.
+    The 1m leg (``threshold_1m_pct``, watch-only ``pct_move_1m`` over the
+    snapshot ``change_1m`` field) defaults to disabled, so the global
+    ``price_move_spike`` emission is unchanged.
 
     Stale-close guard (V847): an emit records ``last_emit_close`` (finite
     close only). A later candidate at the identical close is suppressed
@@ -939,6 +947,7 @@ def detect_price_move(
         number = _finite(value)
         return number if number is not None and number > 0 else None
 
+    thr_1m = _leg_threshold(threshold_1m_pct)
     thr_5m = _leg_threshold(threshold_5m_pct)
     thr_day = _leg_threshold(threshold_day_pct)
     cooldown_eff = _finite(cooldown_sec)
@@ -950,11 +959,17 @@ def detect_price_move(
         exempt_eff = float(PRICE_MOVE_DAY_EXEMPT_MIN)
     exempt_eff = max(0.0, exempt_eff)
 
+    change_1m = _finite(row.get("change_1m"))
     change_5m = _finite(row.get("change_5m"))
     change = _finite(row.get("change"))
     close = _finite(row.get("close"))
     value_traded = _finite(row.get("value_traded"))
     retreat_conds = []
+    if thr_1m is not None:
+        retreat_conds.append(
+            change_1m is None
+            or abs(change_1m) < thr_1m * PRICE_MOVE_RETREAT_FRACTION
+        )
     if thr_5m is not None:
         retreat_conds.append(
             change_5m is None
@@ -993,6 +1008,13 @@ def detect_price_move(
     trigger_value = None
     threshold = None
     if (
+        thr_1m is not None
+        and change_1m is not None
+        and abs(change_1m) >= thr_1m
+        and liquidity_ok_5m
+    ):
+        trigger_kind, trigger_value, threshold = "1m", change_1m, thr_1m
+    elif (
         thr_5m is not None
         and change_5m is not None
         and abs(change_5m) >= thr_5m
@@ -1034,11 +1056,12 @@ def detect_price_move(
                 title=f"{symbol} {trigger_value:+.1f}% {trigger_kind} move",
                 body=(
                     f"{symbol} moved {trigger_value:+.2f}% "
-                    f"({'5m' if trigger_kind == '5m' else 'today'}, "
-                    f"threshold {threshold:.0f}%)."
+                    f"({'1m' if trigger_kind == '1m' else '5m' if trigger_kind == '5m' else 'today'}, "
+                    f"threshold {threshold:g}%)."
                 ),
                 payload={
                     "change": change,
+                    "change_1m": change_1m,
                     "change_5m": change_5m,
                     "trigger_kind": trigger_kind,
                     "trigger_move_pct": trigger_value,
@@ -1047,7 +1070,7 @@ def detect_price_move(
                     "value_traded": value_traded,
                     "min_value_traded_inr": (
                         PRICE_MOVE_MIN_VALUE_TRADED_INR
-                        if trigger_kind == "5m" and params.key == "india"
+                        if trigger_kind in ("1m", "5m") and params.key == "india"
                         else None
                     ),
                     "universe": params.key,
@@ -2598,7 +2621,17 @@ _WATCH_PRICE_KINDS = {
     "price_cross": "price_crosses",
     "crosses": "price_crosses",
 }
-_WATCH_PCT_KINDS = ("pct_move_5m", "pct_move_day")
+_WATCH_PCT_KINDS = ("pct_move_1m", "pct_move_5m", "pct_move_day")
+_WATCH_PCT_GLOBAL_THRESHOLD = {
+    "pct_move_1m": PRICE_MOVE_1M_PCT,
+    "pct_move_5m": PRICE_MOVE_5M_PCT,
+    "pct_move_day": PRICE_MOVE_DAY_PCT,
+}
+_WATCH_PCT_DEFAULT_COOLDOWN = {
+    "pct_move_1m": PRICE_MOVE_1M_COOLDOWN_SEC,
+    "pct_move_5m": PRICE_MOVE_COOLDOWN_SEC,
+    "pct_move_day": PRICE_MOVE_COOLDOWN_SEC,
+}
 _WATCH_SMA_KINDS = ("sma_cross", "sma_daily_cross", "watch_sma_cross")
 
 
@@ -2934,13 +2967,15 @@ def detect_watch_pct_move(
 ) -> tuple[dict, list[dict]]:
     """Per-rule pct-move watch rule over threaded :func:`detect_price_move`.
 
-    ``rule``: ``{id/alert_id, kind: pct_move_5m|pct_move_day,
+    ``rule``: ``{id/alert_id, kind: pct_move_1m|pct_move_5m|pct_move_day,
     threshold_pct (null/absent = catalog default for the leg),
     direction: any|up|down, cooldown_sec?, day_exempt_min?, severity?}``.
-    One call per alert with the other leg disabled (``None``); candidates
-    keep the global ``price_move_spike`` type and inner dedupe key — the
-    service clone layer rewrites the key and stamps ``user_id`` using the
-    ``alert_id`` carried in the payload. A direction mismatch drops the
+    The leg follows the kind: 1m reads ``change_1m``, 5m ``change_5m``,
+    day ``change``. One call per alert with the other legs disabled
+    (``None``); candidates keep the global ``price_move_spike`` type and
+    inner dedupe key (payload ``trigger_kind`` is ``1m``/``5m``/``day``) —
+    the service clone layer rewrites the key and stamps ``user_id`` using
+    the ``alert_id`` carried in the payload. A direction mismatch drops the
     candidate after state has advanced (consumed, V738 §2.3 clone parity).
     """
     kind = _watch_kind(rule)
@@ -2954,8 +2989,9 @@ def detect_watch_pct_move(
     symbol = _watch_symbol(row, rule)
     if not symbol:
         return state, []
+    is_1m = kind == "pct_move_1m"
     is_5m = kind == "pct_move_5m"
-    global_threshold = PRICE_MOVE_5M_PCT if is_5m else PRICE_MOVE_DAY_PCT
+    global_threshold = _WATCH_PCT_GLOBAL_THRESHOLD[kind]
     raw_threshold = _rule_get(rule, "threshold_pct")
     if raw_threshold is None:
         effective_threshold = global_threshold
@@ -2975,7 +3011,7 @@ def detect_watch_pct_move(
     dir_norm = dir_map.get(direction_raw)
     if dir_norm is None:
         return state, []
-    cooldown_sec = _watch_cooldown(rule, PRICE_MOVE_COOLDOWN_SEC)
+    cooldown_sec = _watch_cooldown(rule, _WATCH_PCT_DEFAULT_COOLDOWN[kind])
     exempt = _finite(_rule_get(rule, "day_exempt_min"))
     exempt_eff = float(PRICE_MOVE_DAY_EXEMPT_MIN) if exempt is None else max(0.0, exempt)
     universe_raw = _rule_get(rule, "universe")
@@ -2990,8 +3026,9 @@ def detect_watch_pct_move(
         row,
         now,
         universe=universe,
+        threshold_1m_pct=effective_threshold if is_1m else None,
         threshold_5m_pct=effective_threshold if is_5m else None,
-        threshold_day_pct=None if is_5m else effective_threshold,
+        threshold_day_pct=None if (is_1m or is_5m) else effective_threshold,
         cooldown_sec=cooldown_sec,
         day_exempt_min=exempt_eff,
     )

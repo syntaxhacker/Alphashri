@@ -2333,6 +2333,55 @@ def test_watch_pct_move_null_threshold_uses_catalog_default():
     assert len(events) == 1 and events[0]["payload"]["threshold_pct"] == 3.0
 
 
+def test_watch_pct_move_1m_fires_at_0_6_not_0_4_and_trigger_kind_1m():
+    rule = w_pct_rule(kind="pct_move_1m")
+    rule["params"] = {"threshold_pct": 0.5, "direction": "any"}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_1m": 0.0, "close": 100.0}, rule, w_at(0)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.4, "close": 100.4}, rule, w_at(30)
+    )
+    assert events == []
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.6, "close": 100.6}, rule, w_at(60)
+    )
+    assert len(events) == 1
+    p = events[0]["payload"]
+    assert events[0]["event_type"] == "price_move_spike"
+    assert p["trigger_kind"] == "1m" and p["kind"] == "pct_move_1m"
+    assert p["change_1m"] == 0.6 and p["threshold_pct"] == 0.5
+
+
+def test_watch_pct_move_1m_null_threshold_defaults_to_0_5():
+    rule = w_pct_rule(kind="pct_move_1m")
+    rule["params"] = {"threshold_pct": None, "direction": "any"}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_1m": 0.0}, rule, w_at(0)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.4}, rule, w_at(30)
+    )
+    assert events == []
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.6}, rule, w_at(60)
+    )
+    assert len(events) == 1 and events[0]["payload"]["threshold_pct"] == 0.5
+    assert events[0]["payload"]["global_threshold_pct"] == 0.5
+
+
+def test_watch_pct_move_1m_direction_up_blocks_negative_move():
+    rule = w_pct_rule(kind="pct_move_1m")
+    rule["params"] = {"threshold_pct": 0.5, "direction": "up"}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_1m": 0.0}, rule, w_at(0)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": -0.8}, rule, w_at(30)
+    )
+    assert events == []
+
+
 def test_watch_pct_move_direction_filter_down_only_drops_bullish_consumed():
     rule = w_pct_rule()
     rule["params"] = {"threshold_pct": 1.0, "direction": "down"}

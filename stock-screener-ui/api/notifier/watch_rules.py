@@ -46,7 +46,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
-from .detectors import PRICE_MOVE_5M_PCT, PRICE_MOVE_COOLDOWN_SEC, PRICE_MOVE_DAY_PCT
+from .detectors import PRICE_MOVE_1M_COOLDOWN_SEC, PRICE_MOVE_1M_PCT, PRICE_MOVE_5M_PCT, PRICE_MOVE_COOLDOWN_SEC, PRICE_MOVE_DAY_PCT
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +152,7 @@ class PriceCrossParams(BaseModel):
 
 
 class PctMoveParams(BaseModel):
-    """``pct_move_5m`` / ``pct_move_day`` (threaded ``detect_price_move`` legs)."""
+    """``pct_move_1m`` / ``pct_move_5m`` / ``pct_move_day`` (threaded ``detect_price_move`` legs)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -217,6 +217,10 @@ KIND_REGISTRY: dict[str, KindSpec] = {
     "price_above": KindSpec("price_above", PriceCrossParams, 900, "watch_price_cross"),
     "price_below": KindSpec("price_below", PriceCrossParams, 900, "watch_price_cross"),
     "price_crosses": KindSpec("price_crosses", PriceCrossParams, 900, "watch_price_cross"),
+    "pct_move_1m": KindSpec(
+        "pct_move_1m", PctMoveParams, PRICE_MOVE_1M_COOLDOWN_SEC, "price_move_spike",
+        default_threshold_pct=PRICE_MOVE_1M_PCT,
+    ),
     "pct_move_5m": KindSpec(
         "pct_move_5m", PctMoveParams, PRICE_MOVE_COOLDOWN_SEC, "price_move_spike",
         default_threshold_pct=PRICE_MOVE_5M_PCT,
@@ -273,7 +277,7 @@ def _operator_direction(kind: Optional[str], operator: Any, params: dict[str, An
         raise ValueError("operator for price_below must mean below/down")
     if kind == "price_crosses" and derived != "any":
         raise ValueError("operator for price_crosses must mean crosses/any")
-    if kind in ("pct_move_5m", "pct_move_day"):
+    if kind in ("pct_move_1m", "pct_move_5m", "pct_move_day"):
         if derived == "any" and text == "crosses":
             raise ValueError("operator 'crosses' is not valid for pct kinds; use any/up/down")
         want = derived

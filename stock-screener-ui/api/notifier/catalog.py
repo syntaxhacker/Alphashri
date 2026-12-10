@@ -26,6 +26,7 @@ from .detectors import (
     PATTERN_BREAKOUT_HIGH_SCORE,
     PATTERN_BREAKOUT_MIN_SCORE,
     PATTERN_VANISHED_MIN_COVERAGE,
+    PRICE_MOVE_1M_PCT,
     PRICE_MOVE_5M_PCT,
     PRICE_MOVE_COOLDOWN_SEC,
     PRICE_MOVE_DAY_EXEMPT_MIN,
@@ -234,6 +235,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "(day threshold exempt in the first 30 min of the session)."
         ),
         thresholds={
+            "change_1m_pct": PRICE_MOVE_1M_PCT,
             "change_5m_pct": PRICE_MOVE_5M_PCT,
             "day_change_pct": PRICE_MOVE_DAY_PCT,
             "retreat_fraction": PRICE_MOVE_RETREAT_FRACTION,

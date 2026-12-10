@@ -1072,6 +1072,59 @@ def test_watchlist_config_too_large_rechecked_after_canonicalisation(
     assert auth_client.get(WATCHLIST_URL).json()["items"] == []
 
 
+def test_watchlist_bulk_100_items_one_1m_alert_each_under_byte_cap(
+    auth_client, monkeypatch
+):
+    from api.notifier import router as notifier_router
+    from api.notifier.watch_rules import watchlist_payload_bytes
+
+    symbols = {f"BULK{n:03d}" for n in range(100)}
+    monkeypatch.setattr(notifier_router, "_india_universe_symbols", lambda: symbols)
+    items = [
+        _watch_item(
+            symbol=f"BULK{n:03d}",
+            item_id=f"item-{n:03d}",
+            alerts=[
+                _watch_alert(
+                    alert_id=f"a{n:03d}",
+                    kind="pct_move_1m",
+                    params={"threshold_pct": 0.5, "direction": "any"},
+                )
+            ],
+        )
+        for n in range(100)
+    ]
+    assert watchlist_payload_bytes({"items": items}) < 64 * 1024
+    response = auth_client.put(WATCHLIST_URL, json={"items": items})
+    assert response.status_code == 200
+    stored = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert len(stored) == 100
+    assert stored[0]["alerts"][0]["kind"] == "pct_move_1m"
+    assert stored[0]["alerts"][0]["params"] == {"threshold_pct": 0.5, "direction": "any"}
+
+
+def test_watchlist_bulk_101_items_rejected_422(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+
+    symbols = {f"BULK{n:03d}" for n in range(101)}
+    monkeypatch.setattr(notifier_router, "_india_universe_symbols", lambda: symbols)
+    items = [
+        _watch_item(
+            symbol=f"BULK{n:03d}",
+            item_id=f"item-{n:03d}",
+            alerts=[
+                _watch_alert(
+                    alert_id=f"a{n:03d}",
+                    kind="pct_move_1m",
+                    params={"threshold_pct": 0.5, "direction": "any"},
+                )
+            ],
+        )
+        for n in range(101)
+    ]
+    assert auth_client.put(WATCHLIST_URL, json={"items": items}).status_code == 422
+
+
 def test_watchlist_get_version_mismatch_and_non_dict_config_return_empty_with_revision(
     auth_client, db
 ):
