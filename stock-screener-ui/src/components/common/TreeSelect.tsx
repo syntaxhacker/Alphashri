@@ -200,20 +200,24 @@ export function TreeSelect(props: TreeSelectProps) {
         class="flex w-full min-w-0 items-center gap-2 rounded-fin border border-fin-border-control bg-fin-surface px-2 py-1.5 text-left text-ui-body text-fin-text"
         style={{ "min-height": "34px" }}
       >
-        <span class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        <span class="flex min-w-0 flex-1 flex-nowrap items-center gap-1">
           <Show
             when={selectedNodes().length > 0}
             fallback={
-              <span class="truncate text-fin-text-muted">{props.placeholder ?? "Select…"}</span>
+              <span class="min-w-0 truncate text-fin-text-muted">
+                {props.placeholder ?? "Select…"}
+              </span>
             }
           >
             <For each={visibleChips()}>
               {(node) => (
                 <span
                   data-testid={`${tid()}-chip-${node.id}`}
-                  class="inline-flex min-w-0 max-w-full items-center gap-1 rounded-fin border border-fin-border-control bg-fin-surface-alt px-1.5 py-0.5 text-ui-micro leading-none text-fin-text"
+                  class="inline-flex min-w-0 shrink items-center gap-1 rounded-fin border border-fin-border-control bg-fin-surface-alt px-1.5 py-0.5 text-ui-micro leading-none text-fin-text"
                 >
-                  <span class="truncate">{node.label}</span>
+                  <span class="min-w-0 truncate" title={node.label}>
+                    {node.label}
+                  </span>
                   <span
                     role="button"
                     tabindex={-1}
