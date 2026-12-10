@@ -33,6 +33,9 @@ STRIKES = (82.5, 85.0)
 @pytest.fixture(autouse=True)
 def _lot_size(monkeypatch):
     monkeypatch.setattr(service, "get_lot", lambda symbol: 1000)
+    monkeypatch.setattr(
+        service, "resolve_lot_size",
+        lambda underlying, expiry=None, **kw: 1000, raising=False)
     monkeypatch.setattr(spec, "_live_listing", lambda symbol: [], raising=False)
 
 

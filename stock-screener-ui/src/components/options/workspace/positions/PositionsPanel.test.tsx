@@ -98,30 +98,6 @@ function istWallClock(date: Date): string {
   return `${pick("year")}-${pick("month")}-${pick("day")}T${pick("hour")}:${pick("minute")}:${pick("second")}`;
 }
 
-/** Mirrors staleMarkCaption: time-only on the same IST day, date-qualified otherwise. */
-function expectedStaleCaption(mark: Date): string {
-  const dayKey = (date: Date) =>
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(date);
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(mark);
-  if (dayKey(mark) === dayKey(new Date())) return `Stale · as of ${clock}`;
-  const day = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-  }).format(mark);
-  return `Stale · as of ${day} ${clock}`;
-}
-
 beforeEach(() => {
   resetOptionsPaper();
   vi.clearAllMocks();
@@ -168,10 +144,8 @@ describe("PositionsPanel", () => {
     ));
     const caption = screen.getByTestId("positions-pnl-as-of");
     // Naive wire time is IST wall-clock: the caption keeps its exact digits in
-    // any runner TZ (no double shift through a UTC parse + IST format). The
-    // now−5min mark is date-qualified when it falls on the previous IST day
-    // (e.g. a run just after midnight), per the product's same-day rule.
-    expect(caption).toHaveTextContent(expectedStaleCaption(staleDate));
+    // any runner TZ (no double shift through a UTC parse + IST format).
+    expect(caption).toHaveTextContent(`Stale · as of ${stale.slice(11, 16)}`);
     // Caption is one nowrap segment inside the totals strip — not inside the
     // P&L header cell, whose numeric column cannot hold it. Single instance.
     expect(caption.className).toContain("whitespace-nowrap");
@@ -216,6 +190,15 @@ describe("PositionsPanel", () => {
     expect(staleMarkCaption([row("2026-11-16T16:57:00Z")], now)).toBe("Stale · as of 16 Nov 22:27");
     expect(staleMarkCaption([row("2026-12-08T17:59:30+05:30")], now)).toBeNull();
     expect(staleMarkCaption([row(null)], now)).toBeNull();
+    // Aware-IST spellings the backend may emit (no-colon offset, lowercase z,
+    // space separator, microsecond fraction) parse as the same instant —
+    // never re-shifted by pinning them to +05:30 a second time.
+    expect(staleMarkCaption([row("2026-12-08T15:45:00+0530")], now)).toBe("Stale · as of 15:45");
+    expect(staleMarkCaption([row("2026-12-08T10:15:00z")], now)).toBe("Stale · as of 15:45");
+    expect(staleMarkCaption([row("2026-12-08 15:45:00+05:30")], now)).toBe("Stale · as of 15:45");
+    expect(staleMarkCaption([row("2026-12-08T15:45:00.123456+05:30")], now)).toBe(
+      "Stale · as of 15:45",
+    );
   });
 
   it("formats the booked identity as #id plus IST date/time, compact without the year", () => {
@@ -230,6 +213,32 @@ describe("PositionsPanel", () => {
     expect(bookedLabel({ ...base, entryTs: "" })).toBe("#7 · 2026-11-22 09:15");
     expect(bookedLabel({ ...base, entryTs: "not-a-date", createdAt: "also-not-a-date" })).toBe("#7");
     expect(bookedLabel({ ...base, entryTs: "not-a-date", createdAt: "also-not-a-date" }, true)).toBe("#7");
+    expect(bookedLabel({ ...base, entryTs: "2026-11-22T09:15:00+0530" })).toBe("#7 · 2026-11-22 09:15");
+  });
+
+  it("shows each leg's fill time in the legs cell title, converted to IST, without changing the visible text", () => {
+    const base = position(7);
+    const filled = {
+      ...base,
+      legs: [
+        { ...base.legs[0], fillTime: "2026-11-22T09:15:00+05:30", entryCosts: 12.5 },
+        { ...base.legs[0], id: 71, strike: 1450, fillTime: "2026-11-22T04:45:00Z" },
+      ],
+    };
+    renderWithProviders(() => <PositionsPanel positions={[filled]} />);
+
+    const cell = screen.getByTestId("positions-legs-7");
+    // Visible summary keeps the established shape — the fill detail is
+    // tooltip-only, so no totals or layout change.
+    expect(cell).toHaveTextContent("2 legs · BUY CE 1,420 / BUY CE 1,450");
+    expect(cell.textContent).not.toContain("filled");
+    const title = cell.getAttribute("title") ?? "";
+    expect(title).toContain("BUY CE 1,420");
+    expect(title).toContain("filled 09:15");
+    // 04:45Z is 10:15 IST — the tooltip converts, never double-shifts.
+    expect(title).toContain("filled 10:15");
+    // Booked entry costs ride the same tooltip when the backend sends them.
+    expect(title).toContain("₹12.50");
   });
 
   it("shows #id and booked date/time as a secondary line in every row", () => {
