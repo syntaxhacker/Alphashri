@@ -2933,8 +2933,9 @@ describe("ReplayPanel exit-time controls", () => {
     render(() => <ReplayPanel positionId={9} />);
 
     const input = await screen.findByTestId("replay-exit-time");
-    // The pre-result superset bound (23:59) goes out first…
-    await waitFor(() => expect(frames.mock.calls[0][2]).toBe("2026-11-17T23:59:00+05:30"));
+    // The pre-result superset bound (today 23:59) goes out first…
+    const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    await waitFor(() => expect(frames.mock.calls[0][2]).toBe(`${todayIst}T23:59:00+05:30`));
     // …then the display bound settles on the last recorded frame (09:49) with
     // no second load: the loaded bound re-syncs to the response-derived bound.
     await waitFor(() => expect(input).toHaveValue("09:49"));
@@ -2945,6 +2946,19 @@ describe("ReplayPanel exit-time controls", () => {
     expect(screen.queryByTestId("replay-exit-echo")).toBeNull();
     expect(screen.getByTestId("replay-exit-label")).toHaveTextContent("Value at");
     expect(input).toHaveAttribute("lang", "en-GB");
+  });
+
+  test("a past evening booking whose fill lands next session bounds through today, not entry day", async () => {
+    // Position #6 shape: bought on a past evening, leg fill bar on the next
+    // session — an entry-day 23:59 bound 400s (no fill bar at/before it).
+    frames.mockResolvedValue({ ...replay, positionId: 6, expiry: "2030-01-01" });
+    upsertPosition({ ...position, id: 6, entryTs: "2026-11-26T22:13:00+05:30" });
+    render(() => <ReplayPanel positionId={6} />);
+
+    await screen.findByTestId("replay-total");
+    const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    expect(frames.mock.calls[0][2]).toBe(`${todayIst}T23:59:00+05:30`);
+    expect(screen.queryByTestId("replay-error")).toBeNull();
   });
 
   // 2026-12-06 14:00 IST under the fake clock: after the 13:16 fill frame,
@@ -3008,10 +3022,10 @@ describe("ReplayPanel exit-time controls", () => {
       frames.mockResolvedValue({ ...replay, positionId: 1, expiry: "2030-01-01" });
       render(() => <ReplayPanel positionId={1} />);
 
-      // Pre-result bound follows the book (backdated → end-of-entry-day
+      // Pre-result bound follows the book (backdated → through-today
       // 23:59); once frames exist the default is their last clock (09:49).
       await waitFor(() =>
-        expect(frames.mock.calls.some((call) => call[2] === "2026-12-05T23:59:00+05:30")).toBe(true),
+        expect(frames.mock.calls.some((call) => call[2] === "2026-12-06T23:59:00+05:30")).toBe(true),
       );
       await waitFor(() => expect(screen.getByTestId("replay-exit-time")).toHaveValue("09:49"));
       // Display settles on the last frame with no second load (see above).
@@ -3055,7 +3069,7 @@ describe("ReplayPanel exit-time controls", () => {
 
       await screen.findByTestId("replay-play");
       await waitFor(() => expect(screen.getByTestId("replay-exit-time")).toHaveValue("17:22"));
-      expect(frames.mock.calls[0][2]).toBe("2026-12-05T23:59:00+05:30");
+      expect(frames.mock.calls[0][2]).toBe("2026-12-06T23:59:00+05:30");
       expect(screen.queryByTestId("replay-error")).toBeNull();
       // Settle re-syncs the loaded bound to the response-derived bound, so the
       // display bound (last frame clock) issues no second load.
@@ -3097,7 +3111,7 @@ describe("ReplayPanel exit-time controls", () => {
       render(() => <ReplayPanel positionId={12} />);
 
       await waitFor(() => expect(screen.getByTestId("replay-exit-time")).toHaveValue("15:39"));
-      expect(frames.mock.calls[0][2]).toBe("2026-12-07T23:59:00+05:30");
+      expect(frames.mock.calls[0][2]).toBe("2026-12-08T23:59:00+05:30");
       expect(screen.getByTestId("replay-scrubber-readout")).toHaveTextContent("Frame 1 of 4");
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(frames.mock.calls.length).toBe(1);
@@ -3352,10 +3366,10 @@ describe("ReplayPanel exit-time controls", () => {
         frames: [],
         coverage: { frames: 0, first: null, last: null, gaps: 0 },
       });
-      // Entry day now known: the reload goes out on that day's 23:59 superset
-      // bound, then settles on the last frame (15:00 display).
+      // Entry day now known: the reload goes out on the through-today 23:59
+      // superset bound, then settles on the last frame (15:00 display).
       await waitFor(() =>
-        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-04T23:59:00+05:30"),
+        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-05T23:59:00+05:30"),
       );
       const summary = await screen.findByTestId("replay-exit-summary");
       await waitFor(() => expect(summary).toHaveTextContent("net +₹4,907.25"));
