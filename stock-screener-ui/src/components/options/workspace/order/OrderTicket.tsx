@@ -343,7 +343,7 @@ export function OrderTicket(props: OrderTicketProps) {
 
         <Show when={error()}>
           {(message) => (
-            <WorkspaceState kind="error" message={message()} data-testid="order-ticket-error" className="break-words" />
+            <WorkspaceState kind="error" message={message()} actionLabel="Retry" onAction={() => void submit()} data-testid="order-ticket-error" className="break-words" />
           )}
         </Show>
 

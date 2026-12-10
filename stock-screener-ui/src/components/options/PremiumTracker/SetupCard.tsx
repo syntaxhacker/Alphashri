@@ -12,7 +12,7 @@ import {
 } from "./payoff";
 import { markSetup, type PaperSetup, type SetupLeg } from "./strategies";
 import type { Conviction } from "./paperTrades";
-import { FIELD_W, ROW_BUTTON_SX } from "./widths";
+import { FIELD_W } from "./widths";
 
 interface SetupCardProps {
   setup: PaperSetup;
@@ -85,7 +85,7 @@ export function SetupCard(props: SetupCardProps) {
         </Text>
         <ToolbarRow gap={4} wrap={false} style={{ "flex-shrink": 0 }}>
           <Badge color="default" size="xs">{setup().underlying}</Badge>
-          <Button size="sm" style={{ ...ROW_BUTTON_SX }} onClick={() => props.onDeleteSetup(setup().id)} data-testid={`setup-delete-${setup().id}`}>
+          <Button size="sm" onClick={() => props.onDeleteSetup(setup().id)} data-testid={`setup-delete-${setup().id}`}>
             Del
           </Button>
         </ToolbarRow>
@@ -178,7 +178,7 @@ export function SetupCard(props: SetupCardProps) {
           onChange={(v) => setPlan(String(v))}
           data-testid={`setup-plan-${setup().id}`}
         />
-        <Button size="sm" style={{ ...ROW_BUTTON_SX }} onClick={() => props.onPaperFill(setup(), { conviction: conviction(), plan: plan() })} data-testid={`setup-fill-${setup().id}`}>
+        <Button size="sm" onClick={() => props.onPaperFill(setup(), { conviction: conviction(), plan: plan() })} data-testid={`setup-fill-${setup().id}`}>
           Paper fill
         </Button>
       </ToolbarRow>

@@ -230,6 +230,26 @@ describe("PositionsPanel", () => {
     expect(screen.queryByTestId("positions-table")).not.toBeInTheDocument();
   });
 
+  it("suppresses the empty state on a load error and retries the current filter on demand", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("Positions unavailable (HTTP 503)"));
+    fetchMock.mockResolvedValueOnce([position(7)]);
+    renderWithProviders(() => <PositionsPanel />);
+
+    await waitFor(() => expect(screen.getByTestId("positions-error")).toHaveTextContent("HTTP 503"));
+    // The error owns the slot: no stacked "No open positions." empty state.
+    expect(screen.queryByTestId("positions-empty")).not.toBeInTheDocument();
+    // WorkspaceState's action button has a fixed testid (no override prop).
+    const retry = screen.getByTestId("workspace-state-action");
+    expect(retry).toHaveTextContent("Retry");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(retry);
+    expect(await screen.findByTestId("positions-row-7")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith("open", expect.any(AbortSignal));
+    expect(screen.queryByTestId("positions-error")).not.toBeInTheDocument();
+  });
+
   it("filters open and closed rows and keeps a real replay link", () => {
     renderWithProviders(() => (
       <PositionsPanel positions={[position(7), position(9, "closed")]} />

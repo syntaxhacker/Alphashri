@@ -705,23 +705,6 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
   const buildView = (
     <>
       <Box className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-        <Show when={status() === "loading"}>
-          <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
-            <WorkspaceState kind="loading" message="Loading chain" data-testid="workspace-chain-loading" />
-          </Box>
-        </Show>
-        <Show when={status() === "error"}>
-          <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
-            <WorkspaceState
-              kind="error"
-              message={failure() || "Could not load the option chain"}
-              actionLabel="Retry"
-              onAction={() => void loadUnderlying()}
-              data-testid="workspace-chain-error"
-              className="[&>span]:overflow-visible! [&>span]:whitespace-normal! [&>span]:break-words [&>span]:flex-1 [&>span]:min-w-0"
-            />
-          </Box>
-        </Show>
         <Show when={status() === "ready" && failure()}>
           <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
             <WorkspaceState
@@ -734,19 +717,52 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
             />
           </Box>
         </Show>
-        <Show when={status() === "ready"}>
-          <Box
-            className="order-3 flex h-[360px] min-h-0 min-w-0 shrink-0 flex-col border lg:order-1 lg:h-auto lg:flex-1"
-            style={{ "border-color": OPTIONS_BORDER }}
-          >
-            <OptionChainGrid
-              rows={gridRows()}
-              spot={spot()}
-              onPick={pickStrike}
-              selectedStrike={store.state().selection.strike}
-            />
-          </Box>
-        </Show>
+        {/* The chain box stays mounted at ready geometry in every state:
+            loading paints skeleton rows inside it and a no-data error fills
+            it, so legs/ticket never jump when the frame arrives. */}
+        <Box
+          data-testid="workspace-chain-box"
+          className="order-3 flex h-[360px] min-h-0 min-w-0 shrink-0 flex-col border lg:order-1 lg:h-auto lg:flex-1"
+          style={{ "border-color": OPTIONS_BORDER }}
+        >
+          <Switch>
+            <Match when={status() === "loading"}>
+              <Box
+                data-testid="workspace-chain-loading"
+                className="flex h-full min-h-0 min-w-0 flex-col"
+              >
+                <WorkspaceState kind="loading" message="Loading chain" className="shrink-0" />
+                <Box className="min-h-0 min-w-0 flex-1">
+                  <OptionChainGrid
+                    rows={gridRows()}
+                    spot={spot()}
+                    loading
+                    onPick={pickStrike}
+                    selectedStrike={store.state().selection.strike}
+                  />
+                </Box>
+              </Box>
+            </Match>
+            <Match when={status() === "error"}>
+              <WorkspaceState
+                kind="error"
+                message={failure() || "Could not load the option chain"}
+                actionLabel="Retry"
+                onAction={() => void loadUnderlying()}
+                data-testid="workspace-chain-error"
+                className="h-full [&>span]:overflow-visible! [&>span]:whitespace-normal! [&>span]:break-words [&>span]:flex-1 [&>span]:min-w-0"
+              />
+            </Match>
+            <Match when={status() === "ready"}>
+              <OptionChainGrid
+                rows={gridRows()}
+                spot={spot()}
+                onPick={pickStrike}
+                selectedStrike={store.state().selection.strike}
+              />
+            </Match>
+          </Switch>
+        </Box>
         <Box
           className="order-1 flex h-[260px] min-h-0 min-w-0 shrink-0 flex-col border lg:order-2 lg:h-auto lg:flex-1"
           style={{ "border-color": OPTIONS_BORDER }}

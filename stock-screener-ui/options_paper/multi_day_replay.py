@@ -34,7 +34,7 @@ import config
 
 from . import structures
 from .costs import COSTS_VERSION, option_entry_cost
-from .replay_data import MAX_WINDOW, _CANDLE_INTERVAL_MIN, ChainProvider
+from .replay_data import MAX_WINDOW, _CANDLE_INTERVAL_MIN, ChainProvider, _bucket_bars
 
 IST = config.IST
 
@@ -336,25 +336,52 @@ def _spot_at(provider: ChainProvider, underlying: str, expiry: str,
     supply a quote at/before ``ts`` leaves it ``None`` rather than inventing
     one. The return value is always ``(spot, observed_at)`` now — callers
     that only want the (unchanged) carried spot read the first element.
+
+    Providers may expose a spot-only ``spot_at`` (``(spot|None, t)`` for the
+    latest observation, or ``None`` when there is none): reading the spot
+    must not materialise a whole ladder dict per frame. Providers without
+    one fall back to ``chain_at`` exactly as before.
     """
     key = ts.replace(second=0, microsecond=0)
     if key not in cache:
-        try:
-            quote = provider.chain_at(underlying, expiry, ts)
-        except NotImplementedError:
-            quote = None
-        spot_val = (float(quote.spot) if quote is not None
-                    and quote.spot and quote.spot > 0 else None)
+        spot_val = None
         obs = None
-        if spot_val is not None:
-            raw_t = getattr(quote, "t", None)
-            if raw_t is not None:
-                try:
-                    quote_t = _as_ist(raw_t)
-                except Exception:
-                    quote_t = None
-                if quote_t is not None and quote_t <= _as_ist(ts):
-                    obs = quote_t
+        handled = False
+        spot_fn = getattr(provider, "spot_at", None)
+        if callable(spot_fn):
+            try:
+                result = spot_fn(underlying, expiry, ts)
+            except NotImplementedError:
+                result = None
+            else:
+                handled = True
+                if result is not None:
+                    raw_spot, raw_t = result
+                    if raw_spot is not None and raw_spot > 0:
+                        spot_val = float(raw_spot)
+                    if spot_val is not None and raw_t is not None:
+                        try:
+                            quote_t = _as_ist(raw_t)
+                        except Exception:
+                            quote_t = None
+                        if quote_t is not None and quote_t <= _as_ist(ts):
+                            obs = quote_t
+        if not handled:
+            try:
+                quote = provider.chain_at(underlying, expiry, ts)
+            except NotImplementedError:
+                quote = None
+            spot_val = (float(quote.spot) if quote is not None
+                        and quote.spot and quote.spot > 0 else None)
+            if spot_val is not None:
+                raw_t = getattr(quote, "t", None)
+                if raw_t is not None:
+                    try:
+                        quote_t = _as_ist(raw_t)
+                    except Exception:
+                        quote_t = None
+                    if quote_t is not None and quote_t <= _as_ist(ts):
+                        obs = quote_t
         cache[key] = (spot_val, obs)
     spot, obs = cache[key]
     if spot is not None:
@@ -626,18 +653,32 @@ def build_replay(
 
     net_debit = structures.net_entry_cost(entry_legs)
 
-    # True per-leg OHLC candles from the leg's own fill through the replay end;
-    # an unfillable/unpriced leg simply contributes no (fake) bars.
+    # Per-leg OHLC candles bucketed in-memory from the already-fetched
+    # premium series (``series[i]`` over the grid from this leg's fill) —
+    # asking the provider again rescanned every source per leg. The series
+    # is minute-collapsed, so a 1-minute bucket is that minute's priced
+    # print and wider buckets aggregate the priced minute prints; unpriced
+    # carries never open a bar. A provider whose series yields nothing for
+    # a leg still gets its ``premium_candles`` asked, so a candles-only
+    # source keeps working.
     leg_candles: dict[str, list[dict]] = {}
     candles_for = getattr(provider, "premium_candles", None)
     for i, leg in enumerate(entry_legs):
         fill_at = grid[fill_i[i]]
-        candles = []
-        if candles_for is not None:
+        interval_min = _candle_interval_min(fill_at, end)
+        bars = []
+        leg_series = series[i]
+        for j in range(fill_i[i], len(grid)):
+            raw = leg_series.get(grid[j])
+            if raw is not None and raw[1] and raw[0] > 0:
+                bars.append((grid[j], float(raw[0]), float(raw[0]),
+                             float(raw[0]), float(raw[0])))
+        candles = _bucket_bars(bars, interval_min) if bars else []
+        if not candles and candles_for is not None:
             try:
                 candles = candles_for(
                     und, exp, float(leg.strike), str(leg.opt).upper(), fill_at, end,
-                    interval_min=_candle_interval_min(fill_at, end),
+                    interval_min=interval_min,
                 ) or []
             except NotImplementedError:
                 candles = []

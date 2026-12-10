@@ -6,7 +6,7 @@ export const CHAIN_CONTROL_H = 24;
  * 24px box, which bleeds over the band rule). The descendant selector wins on
  * specificity over the utility on the <select> itself.
  */
-export const CHAIN_SELECT_CLASS = "[&_select]:py-[3px]";
+export const CHAIN_SELECT_CLASS = "[&_select]:py-1";
 
 /** 10px semibold uppercase caption, used as an in-control adornment. */
 export const CHAIN_LABEL_CLASS =

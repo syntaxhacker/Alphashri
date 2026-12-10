@@ -20,6 +20,7 @@ export interface OptionsWorkspaceShellProps {
 export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
   const testId = () => props["data-testid"] ?? "options-workspace-shell";
   const isBuild = () => props.view === "build";
+  const isReplay = () => props.view === "replay";
   const scrollToChain = () => {
     document.getElementById("options-workspace-right-slot")?.scrollIntoView?.({ block: "start" });
   };
@@ -28,19 +29,33 @@ export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
   // slot children keep the height contract they were built on. A one-row
   // grid gives the single non-build pane a definite height; the three-column
   // build grid keeps its mobile floors and desktop chain widths.
+  // Scroll owner per band (non-build): below xl this content grid scrolls;
+  // at xl (1280px, ReplayPanel's own definite-height switch) it hides
+  // overflow and the definite centre contract resumes unchanged. Build
+  // keeps lg:overflow-hidden: its three-column definite contract is
+  // already complete at lg.
   const contentClass = () =>
     isBuild()
       ? "grid min-h-0 min-w-0 mx-auto w-full max-w-[1440px] flex-1 grid-cols-1 gap-2 overflow-y-auto px-2 py-2 lg:grid-cols-[264px_minmax(0,1fr)_440px] lg:overflow-hidden"
-      : "grid min-h-0 min-w-0 mx-auto w-full max-w-[1440px] flex-1 grid-cols-1 grid-rows-1 gap-2 overflow-y-auto px-2 py-2 lg:overflow-hidden";
+      : "grid min-h-0 min-w-0 mx-auto w-full max-w-[1440px] flex-1 grid-cols-1 grid-rows-1 gap-2 overflow-y-auto px-2 py-2 lg:overflow-y-auto xl:overflow-hidden";
   // No mobile min-height on the build centre: in this definite-height scroll
   // grid, min-height:max-content collapses the auto row to ~0 and the legs
   // row paints over the payoff chart. The automatic minimum sizes the row to
   // the panel's content height (panel root: min-h-max/flex-none below lg).
   // Non-build panes keep the 420px floor inside their definite one-row grid.
+  // Replay alone is content-height below xl (ReplayPanel h-auto with
+  // max-[1279px] floors inside an overflow-hidden frame), so its centre is
+  // h-auto/self-start until xl restores h-full/min-h-0/overflow-hidden —
+  // a stretched definite centre would clip the panel's bottom cards at
+  // 1024-1279px. Positions/Analytics keep the definite centre: their
+  // internal scrollers own the scroll and their min-h-0 chart areas need
+  // a definite height to size against.
   const centerClass = () =>
     isBuild()
       ? "order-1 flex min-w-0 flex-col lg:order-2 lg:min-h-0 lg:overflow-hidden"
-      : "order-1 flex h-full min-h-[420px] min-w-0 flex-col self-stretch lg:order-2 lg:min-h-0 lg:overflow-hidden";
+      : isReplay()
+        ? "order-1 flex h-auto min-h-[420px] min-w-0 flex-col self-start lg:order-2 lg:overflow-visible xl:h-full xl:min-h-0 xl:overflow-hidden"
+        : "order-1 flex h-full min-h-[420px] min-w-0 flex-col self-stretch lg:order-2 lg:min-h-0 lg:overflow-hidden";
 
   return (
     <Box
