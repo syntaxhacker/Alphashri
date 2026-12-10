@@ -188,11 +188,18 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
     if (isSmaKind()) return undefined;
     const value = threshold();
     const message = isPctKind()
-      ? "Enter a percentage above 0%."
+      ? "Enter a percentage between 0.1% and 50%."
       : `Enter a price above ${pricePrefix()}0.`;
     if (value === "") return message;
     const numeric = typeof value === "number" ? value : Number(value);
-    return Number.isFinite(numeric) && numeric > 0 ? undefined : message;
+    if (!Number.isFinite(numeric)) return message;
+    return isPctKind()
+      ? numeric >= 0.1 && numeric <= 50
+        ? undefined
+        : message
+      : numeric > 0
+        ? undefined
+        : message;
   });
 
   const isValid = createMemo(
