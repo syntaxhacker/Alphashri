@@ -12,7 +12,11 @@ import type {
   WatchlistState,
   WatchlistStoreHandle,
 } from "../../state/watchlistStore";
-import { WatchlistPanel } from "./WatchlistPanel";
+import {
+  WatchlistPanel,
+  alertRuleDraftToStoreDraft,
+  watchlistRuleToDialogDraft,
+} from "./WatchlistPanel";
 
 const searchSymbols = vi.fn();
 vi.mock("@/api/symbols", () => ({
@@ -166,16 +170,34 @@ function makeHandle(stateOverrides: Partial<WatchlistState> = {}): WatchlistStor
     addSymbol: vi.fn(async () => true),
     removeSymbol: vi.fn(async () => true),
     addRule: vi.fn(async () => true),
+    addRuleOptimistic: vi.fn(async () => true),
     updateRule: vi.fn(async () => true),
+    updateRuleOptimistic: vi.fn(async () => true),
     removeRule: vi.fn(async () => true),
+    removeRules: vi.fn(async () => true),
     toggleRuleEnabled: vi.fn(async () => true),
     resolveConflictReload: vi.fn(async () => true),
   };
 }
 
+function makeDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 // Real-store behaviour (optimistic item replacement) needs a reactive
 // state object; the default plain-object mock never re-renders mutations.
-function makeReactiveHandle(initialItems: WatchlistItem[]): WatchlistStoreHandle {
+// serverGate stands in for the queued PUT: the facet resolves at apply,
+// and a later `false` rolls back + sets the store error like the real queue.
+function makeReactiveHandle(
+  initialItems: WatchlistItem[],
+  ctl: { serverGate: ReturnType<typeof makeDeferred<boolean>> | null } = { serverGate: null },
+): WatchlistStoreHandle {
   return createRoot(() => {
     const [state, setState] = createStore<WatchlistState>({
       items: initialItems,
@@ -198,6 +220,64 @@ function makeReactiveHandle(initialItems: WatchlistItem[]): WatchlistStoreHandle
         }
         setState("items", next);
         return true;
+      },
+    );
+    handle.removeRules = vi.fn(async (itemId: string, ruleIds: string[]) => {
+      const ids = new Set(ruleIds);
+      const next = JSON.parse(JSON.stringify(state.items ?? [])) as WatchlistItem[];
+      for (const item of next) {
+        if (item.id === itemId) {
+          item.alerts = (item.alerts ?? []).filter((alert) => !ids.has(alert.id));
+        }
+      }
+      setState("items", next);
+      return true;
+    });
+    handle.addRuleOptimistic = vi.fn(
+      (itemId: string, draft: Parameters<WatchlistStoreHandle["addRuleOptimistic"]>[1]) => {
+        const before = JSON.parse(JSON.stringify(state.items ?? [])) as WatchlistItem[];
+        const next = JSON.parse(JSON.stringify(state.items ?? [])) as WatchlistItem[];
+        const item = next.find((candidate) => candidate.id === itemId);
+        if (!item) return Promise.resolve(false);
+        item.alerts = [
+          ...(item.alerts ?? []),
+          {
+            id: draft.id ?? "rule-optimistic",
+            kind: draft.kind,
+            enabled: draft.enabled ?? true,
+            cooldown_sec: draft.cooldown_sec ?? null,
+            severity_floor: draft.severity_floor ?? null,
+            telegram: draft.telegram ?? false,
+            params: { ...draft.params },
+          } as unknown as WatchlistAlert,
+        ];
+        setState("items", next);
+        if (ctl.serverGate) {
+          const gate = ctl.serverGate;
+          void gate.promise.then((saved) => {
+            if (!saved) {
+              setState("items", before);
+              setState("error", "save exploded");
+            }
+          });
+        }
+        return Promise.resolve(true);
+      },
+    );
+    handle.updateRuleOptimistic = vi.fn(
+      (
+        itemId: string,
+        rule: Parameters<WatchlistStoreHandle["updateRuleOptimistic"]>[1],
+        patch: Parameters<WatchlistStoreHandle["updateRuleOptimistic"]>[2],
+      ) => {
+        const ruleId = typeof rule === "string" ? rule : rule.id;
+        const next = JSON.parse(JSON.stringify(state.items ?? [])) as WatchlistItem[];
+        const item = next.find((candidate) => candidate.id === itemId);
+        const target = item?.alerts.find((alert) => alert.id === ruleId);
+        if (!item || !target) return Promise.resolve(false);
+        Object.assign(target, { ...patch, params: { ...target.params, ...patch.params } });
+        setState("items", next);
+        return Promise.resolve(true);
       },
     );
     return handle;
@@ -351,7 +431,7 @@ describe("WatchlistPanel", () => {
     expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument();
   });
 
-  it("opens the W9 AlertRuleDialog when no host handler is supplied and saves via addRule", async () => {
+  it("opens the W9 AlertRuleDialog when no host handler is supplied and saves via addRuleOptimistic", async () => {
     const item = makeItem({});
     const handle = makeHandle({ items: [item] });
     mount(() => <WatchlistPanel store={handle} />);
@@ -365,14 +445,15 @@ describe("WatchlistPanel", () => {
     });
     fireEvent.click(screen.getByTestId("alert-rule-save"));
 
-    await waitFor(() => expect(handle.addRule).toHaveBeenCalled());
-    expect(handle.addRule).toHaveBeenCalledWith(
+    await waitFor(() => expect(handle.addRuleOptimistic).toHaveBeenCalled());
+    expect(handle.addRuleOptimistic).toHaveBeenCalledWith(
       "item-reliance",
       expect.objectContaining({
         kind: "price_above",
         params: { threshold: 2500 },
       }),
     );
+    expect(handle.addRule).not.toHaveBeenCalled();
   });
 
   it("renders the empty state copy", async () => {
@@ -478,10 +559,10 @@ describe("WatchlistPanel", () => {
     expect(dockCtl.open).toHaveBeenCalledWith("AAPL", "chart", "usa");
   });
 
-  it("keeps the alert dialog open with draft and error when addRule resolves false", async () => {
+  it("keeps the alert dialog open with draft and error when the optimistic apply is a no-op", async () => {
     const item = makeItem({});
     const handle = makeHandle({ items: [item] });
-    vi.mocked(handle.addRule).mockResolvedValue(false);
+    vi.mocked(handle.addRuleOptimistic).mockResolvedValue(false);
     mount(() => <WatchlistPanel store={handle} />);
 
     fireEvent.click(
@@ -496,7 +577,7 @@ describe("WatchlistPanel", () => {
     expect(await screen.findByTestId("alert-rule-save-error")).toHaveTextContent(
       "Could not save the alert.",
     );
-    expect(handle.addRule).toHaveBeenCalledWith(
+    expect(handle.addRuleOptimistic).toHaveBeenCalledWith(
       "item-reliance",
       expect.objectContaining({
         kind: "price_above",
@@ -616,12 +697,13 @@ describe("WatchlistPanel", () => {
     fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
     const confirm = await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE");
     expect(confirm).toHaveTextContent("Clear all?");
+    expect(handle.removeRules).not.toHaveBeenCalled();
     expect(handle.removeRule).not.toHaveBeenCalled();
 
     fireEvent.click(confirm);
-    await waitFor(() => expect(handle.removeRule).toHaveBeenCalledTimes(2));
-    expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-1");
-    expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-2");
+    await waitFor(() => expect(handle.removeRules).toHaveBeenCalledTimes(1));
+    expect(handle.removeRules).toHaveBeenCalledWith("item-reliance", ["rule-1", "rule-2"]);
+    expect(handle.removeRule).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
     );
@@ -652,5 +734,230 @@ describe("WatchlistPanel", () => {
     expect(
       screen.getByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-1"),
     ).toBeInTheDocument();
+  });
+
+  it("clear-all issues a single bulk removeRules call with every rule id", async () => {
+    const item = makeItem({
+      alerts: [
+        makeAlert({ id: "rule-1" }),
+        makeAlert({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+        makeAlert({ id: "rule-3", kind: "price_crosses", params: { threshold: 1500 } }),
+      ],
+    });
+    const handle = makeReactiveHandle([item]);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+      "Alerts · 3",
+    );
+    fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
+    fireEvent.click(
+      await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE"),
+    );
+
+    await waitFor(() =>
+      expect(handle.removeRules).toHaveBeenCalledWith("item-reliance", [
+        "rule-1",
+        "rule-2",
+        "rule-3",
+      ]),
+    );
+    expect(handle.removeRules).toHaveBeenCalledTimes(1);
+    expect(handle.removeRule).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+  });
+
+  it("surfaces the save-error banner when the bulk clear resolves false", async () => {
+    const item = makeItem({
+      alerts: [
+        makeAlert({ id: "rule-1" }),
+        makeAlert({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+      ],
+    });
+    const handle = makeHandle({ items: [item] });
+    vi.mocked(handle.removeRules).mockResolvedValue(false);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+      "Alerts · 2",
+    );
+    fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
+    fireEvent.click(
+      await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE"),
+    );
+
+    expect(await screen.findByTestId("watchlist-save-error")).toHaveTextContent(
+      "Could not delete all alerts.",
+    );
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 2");
+  });
+
+  it("closes the alert dialog on optimistic apply while the PUT is still pending, with the rule visible", async () => {
+    const ctl = {
+      serverGate: null as ReturnType<typeof makeDeferred<boolean>> | null,
+    };
+    const handle = makeReactiveHandle([makeItem({ alerts: [] })], ctl);
+    ctl.serverGate = makeDeferred<boolean>();
+    mount(() => <WatchlistPanel store={handle} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Manage alerts for RELIANCE" }),
+    );
+    expect(await screen.findByTestId("alert-rule-dialog")).toBeInTheDocument();
+    fireEvent.input(screen.getByTestId("alert-rule-threshold-input"), {
+      target: { value: "2500" },
+    });
+    fireEvent.click(screen.getByTestId("alert-rule-save"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument(),
+    );
+    expect(handle.addRuleOptimistic).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 1");
+
+    ctl.serverGate.resolve(true);
+  });
+
+  it("shows the save-error banner and rolls back the optimistic rule when the PUT fails after the dialog closed", async () => {
+    const ctl = {
+      serverGate: null as ReturnType<typeof makeDeferred<boolean>> | null,
+    };
+    const handle = makeReactiveHandle([makeItem({ alerts: [] })], ctl);
+    ctl.serverGate = makeDeferred<boolean>();
+    mount(() => <WatchlistPanel store={handle} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Manage alerts for RELIANCE" }),
+    );
+    expect(await screen.findByTestId("alert-rule-dialog")).toBeInTheDocument();
+    fireEvent.input(screen.getByTestId("alert-rule-threshold-input"), {
+      target: { value: "2500" },
+    });
+    fireEvent.click(screen.getByTestId("alert-rule-save"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 1");
+
+    ctl.serverGate.resolve(false);
+
+    expect(await screen.findByTestId("watchlist-save-error")).toHaveTextContent("save exploded");
+    await waitFor(() =>
+      expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("watchlist-alerts-count-RELIANCE")).not.toBeInTheDocument();
+  });
+});
+
+describe("pct_move_1m dialog mapping", () => {
+  it("seeds an explicit-threshold 1m rule into the dialog with the 300s effective cooldown", () => {
+    const seed = watchlistRuleToDialogDraft(
+      makeAlert({
+        kind: "pct_move_1m",
+        params: { threshold_pct: 0.8, direction: "any" },
+      } as Partial<WatchlistAlert>),
+    );
+    expect(seed.excludedFromEdit).toBe(false);
+    expect(seed.draft).toMatchObject({ kind: "pct_move_1m", threshold: 0.8, cooldown_sec: 300 });
+  });
+
+  it("excludes null-threshold (catalog-following) and directional 1m rules like other pct kinds", () => {
+    const nullSeed = watchlistRuleToDialogDraft(
+      makeAlert({
+        kind: "pct_move_1m",
+        params: { threshold_pct: null, direction: "any" },
+      } as Partial<WatchlistAlert>),
+    );
+    expect(nullSeed.excludedFromEdit).toBe(true);
+    expect(nullSeed.draft).toBeNull();
+
+    const upSeed = watchlistRuleToDialogDraft(
+      makeAlert({
+        kind: "pct_move_1m",
+        params: { threshold_pct: 0.5, direction: "up" },
+      } as Partial<WatchlistAlert>),
+    );
+    expect(upSeed.excludedFromEdit).toBe(true);
+    expect(upSeed.draft).toBeNull();
+  });
+
+  it("treats the 1m threshold bounds 0.1 and 50 as inclusive and rejects just outside them", () => {
+    for (const threshold of [0.1, 50]) {
+      const seed = watchlistRuleToDialogDraft(
+        makeAlert({
+          kind: "pct_move_1m",
+          params: { threshold_pct: threshold, direction: "any" },
+        } as Partial<WatchlistAlert>),
+      );
+      expect(seed.excludedFromEdit).toBe(false);
+      expect(seed.draft).toMatchObject({ kind: "pct_move_1m", threshold });
+    }
+    for (const threshold of [0, 0.09, 50.1]) {
+      const seed = watchlistRuleToDialogDraft(
+        makeAlert({
+          kind: "pct_move_1m",
+          params: { threshold_pct: threshold, direction: "any" },
+        } as Partial<WatchlistAlert>),
+      );
+      expect(seed.excludedFromEdit).toBe(true);
+      expect(seed.draft).toBeNull();
+      expect(seed.excludedReason).toContain("0.1–50%");
+    }
+  });
+
+  it("maps a dialog pct_move_1m draft onto store params", () => {
+    const draft = alertRuleDraftToStoreDraft({
+      kind: "pct_move_1m",
+      threshold: 0.5,
+      enabled: true,
+      cooldown_sec: 300,
+      severity: "warning",
+      telegram: false,
+    });
+    expect(draft).toMatchObject({
+      kind: "pct_move_1m",
+      params: { threshold_pct: 0.5 },
+    });
+  });
+});
+
+describe("WatchlistPanel partial hub frame (V879)", () => {
+  it("renders real quotes for hub-present symbols and dashes only for the missing one", async () => {
+    hubCtl.rows.all_equity = [makeRow({ symbol: "RELIANCE" })];
+    hubCtl.rows.us = [
+      makeRow({
+        symbol: "AAPL",
+        name: "Apple Inc",
+        exchange: "NASDAQ",
+        close: 231.4,
+        change: -0.82,
+        currency: "USD",
+        marketCapCr: null,
+        marketCapUsdB: 3400,
+      }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({ id: "item-reliance", symbol: "RELIANCE" }),
+        makeItem({ id: "item-tcs", symbol: "TCS" }),
+        makeItem({ id: "item-apple", symbol: "AAPL", market: "usa" }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-TCS")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-price-RELIANCE")).toHaveTextContent("₹2,431.55");
+    expect(screen.getByTestId("watchlist-price-AAPL")).toHaveTextContent("$231.40");
+    expect(screen.queryByTestId("watchlist-dash-RELIANCE-price")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-dash-AAPL-price")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-dash-TCS-price")).toHaveTextContent("–");
+    expect(screen.getByTestId("watchlist-dash-TCS-change")).toHaveTextContent("–");
+    expect(screen.getByTestId("watchlist-dash-TCS-vs-sma20")).toHaveTextContent("–");
+    expect(screen.getByTestId("watchlist-dash-TCS-week52")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-name-TCS")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-count")).toHaveTextContent("3 of 100 symbols");
   });
 });

@@ -36,7 +36,7 @@ export type WatchlistSeverity = NotifierSeverity;
 export type WatchlistMarket = "india" | "usa";
 
 export type WatchPriceKind = "price_above" | "price_below" | "price_crosses";
-export type WatchPctKind = "pct_move_5m" | "pct_move_day";
+export type WatchPctKind = "pct_move_1m" | "pct_move_5m" | "pct_move_day";
 export type WatchSmaKind = "sma_cross";
 export type WatchAlertKind = WatchPriceKind | WatchPctKind | WatchSmaKind;
 
@@ -44,6 +44,7 @@ export const WATCHLIST_KINDS = [
   "price_above",
   "price_below",
   "price_crosses",
+  "pct_move_1m",
   "pct_move_5m",
   "pct_move_day",
   "sma_cross",
@@ -201,7 +202,7 @@ function severityOrNull(value: unknown): WatchlistSeverity | null {
 }
 
 const PRICE_KINDS: ReadonlySet<string> = new Set(["price_above", "price_below", "price_crosses"]);
-const PCT_KINDS: ReadonlySet<string> = new Set(["pct_move_5m", "pct_move_day"]);
+const PCT_KINDS: ReadonlySet<string> = new Set(["pct_move_1m", "pct_move_5m", "pct_move_day"]);
 const SMA_TIMEFRAMES: ReadonlySet<string> = new Set(["1m", "5m", "15m", "1D"]);
 const SYMBOL_RE = /^[A-Z0-9&._-]{1,32}$/;
 
@@ -723,7 +724,7 @@ function canonicalParams(kind: unknown, rule: Raw, nested: Raw): Record<string, 
   if (kind === "price_above" || kind === "price_below" || kind === "price_crosses") {
     put("threshold", firstPresent(nested.threshold, rule.threshold));
     put("hysteresis_pct", firstPresent(nested.hysteresis_pct, rule.hysteresis_pct));
-  } else if (kind === "pct_move_5m" || kind === "pct_move_day") {
+  } else if (kind === "pct_move_1m" || kind === "pct_move_5m" || kind === "pct_move_day") {
     put("threshold_pct", firstPresent(nested.threshold_pct, rule.threshold_pct));
     put("direction", firstPresent(nested.direction, rule.direction));
   } else if (kind === "sma_cross") {

@@ -241,6 +241,38 @@ describe("fetchWatchlist GET parsing", () => {
         params: { timeframe: "1d", direction: "below" },
       })?.params,
     ).toEqual({ period: 20, timeframe: "1D", direction: "below", hysteresis_pct: 0.1 });
+    expect(
+      normalizeWatchRule({
+        id: "m1",
+        kind: "pct_move_1m",
+        params: { threshold_pct: 0.5, direction: "up" },
+      }),
+    ).toMatchObject({ kind: "pct_move_1m", params: { threshold_pct: 0.5, direction: "up" } });
+    const putBody = buildWatchlistPutBody([
+      {
+        id: "item-1",
+        symbol: "RELIANCE",
+        market: "india",
+        alerts: [
+          {
+            id: "m1",
+            kind: "pct_move_1m",
+            enabled: true,
+            cooldown_sec: null,
+            severity_floor: null,
+            telegram: false,
+            params: { threshold_pct: 0.5, direction: "down" },
+          },
+        ],
+      },
+    ]) as unknown as { items: { alerts: Record<string, unknown>[] }[] };
+    expect(putBody.items[0].alerts[0]).toEqual({
+      id: "m1",
+      kind: "pct_move_1m",
+      enabled: true,
+      telegram: false,
+      params: { threshold_pct: 0.5, direction: "down" },
+    });
   });
 
   it("passes an AbortSignal through on GET", async () => {

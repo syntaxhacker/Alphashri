@@ -1398,3 +1398,89 @@ describe("usePatternFullscreen market threading (dock US fetch)", () => {
     );
   });
 });
+
+describe("usePatternFullscreen (page) rapid reselection and phase-2 failure", () => {
+  beforeEach(() => {
+    marketClock.isMarketOpenNow.mockReturnValue(true);
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([{ symbol: "KAYNES", close: 100, change: 1 }]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("rapid A→B→C selection is latest-wins when resolutions land out of order", async () => {
+    const pending = new Map<string, ReturnType<typeof deferred<ChartPayload>>>();
+    const forSymbol = (symbol: string) => {
+      let entry = pending.get(symbol);
+      if (!entry) {
+        entry = deferred<ChartPayload>();
+        pending.set(symbol, entry);
+      }
+      return entry;
+    };
+    vi.mocked(fetchSymbolChart).mockImplementation((symbol) => forSymbol(symbol).promise);
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("AAA");
+    api.openFromSymbol("BBB");
+    api.openFromSymbol("CCC");
+    expect(api.fullscreen()?.symbol).toBe("CCC");
+    expect(api.fullscreen()?.loading).toBe(true);
+
+    const hitC = { ...makeHit(33, "2026-11-13"), symbol: "CCC" };
+    forSymbol("CCC").resolve({
+      ...chartPayload([hitC]),
+      symbol: "CCC",
+      candles: candleSeries(3),
+    });
+    await settled(api);
+    expect(api.fullscreen()?.symbol).toBe("CCC");
+    expect(api.fullscreen()?.hit?.id).toBe(33);
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+
+    // The superseded selections resolve last, carrying more candles and other
+    // hits: neither may overwrite the latest selection or relight the spinner.
+    forSymbol("AAA").resolve({
+      ...chartPayload([{ ...makeHit(11, "2026-11-13"), symbol: "AAA" }]),
+      symbol: "AAA",
+      candles: candleSeries(9),
+    });
+    forSymbol("BBB").resolve({
+      ...chartPayload([{ ...makeHit(22, "2026-11-13"), symbol: "BBB" }]),
+      symbol: "BBB",
+      candles: candleSeries(7),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.fullscreen()?.symbol).toBe("CCC");
+    expect(api.fullscreen()?.hit?.id).toBe(33);
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(api.fullscreen()?.loading).toBe(false);
+  });
+
+  test("a phase-2 detection failure keeps the painted candles and clears the spinner", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) => {
+      if (typeof opts === "object" && opts?.detectPatterns) throw new Error("detect down");
+      return { ...chartPayload([]), candles: candleSeries(2) };
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    // Candles painted in phase 1 are the chart: a detection failure must not
+    // blank them, surface a chart error over them, or leave patternsLoading lit.
+    expect(api.fullscreen()?.candles).toHaveLength(2);
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.patternsLoading).toBe(false);
+    expect(api.fullscreen()?.chartError ?? null).toBeNull();
+    expect(api.fullscreen()?.hit).toBeNull();
+  });
+});

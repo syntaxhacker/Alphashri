@@ -1020,3 +1020,28 @@ function renderDockWithNoSymbol(mode: "chart" | "options") {
     </SymbolDockContext.Provider>
   ));
 }
+
+describe("PatternFullscreenView levelbook failure", () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => cleanup());
+
+  test("a failed LevelBook fetch is non-fatal: candles and panel paint with no level legend", async () => {
+    vi.mocked(fetchLevelBook).mockRejectedValueOnce(new Error("levels down"));
+    render(() => (
+      <PatternFullscreenView opened onClose={vi.fn()} hit={HIT} candles={WEEK52_CANDLES} />
+    ));
+
+    // The resource settles to a null book instead of propagating the failure:
+    // the chart and panel paint, simply without reference-level overlays.
+    expect(await screen.findByTestId("patterns-tv-chart")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-fullscreen-panel")).toBeInTheDocument();
+    expect(screen.queryByText("No chart data")).toBeNull();
+    expect(screen.queryByTestId("patterns-chart-legend-item-52W High")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-chart-legend-item-PDH")).not.toBeInTheDocument();
+    expect(fetchLevelBook).toHaveBeenCalledWith(
+      "IRCON",
+      "1D",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+});
