@@ -99,7 +99,7 @@ afterEach(cleanup);
 describe("RelVolView", () => {
   test("renders top rows by relative volume descending, formatting values as N×", () => {
     renderView([...ROWS, row("NULL", { relativeVolume: null })]);
-    const rows = screen.getByTestId("relvol-list").querySelectorAll("[data-symbol]");
+    const rows = screen.getByTestId("relvol-list").querySelectorAll("button[data-symbol]");
     expect(Array.from(rows, (item) => item.getAttribute("data-symbol"))).toEqual([
       "AAA",
       "BBB",
@@ -116,7 +116,7 @@ describe("RelVolView", () => {
     renderView(ROWS);
     const visible = () =>
       Array.from(
-        screen.getByTestId("relvol-list").querySelectorAll("[data-symbol]"),
+        screen.getByTestId("relvol-list").querySelectorAll("button[data-symbol]"),
         (item) => item.getAttribute("data-symbol"),
       );
 
@@ -205,6 +205,38 @@ describe("RelVolView", () => {
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(onClick).toHaveBeenCalledWith("NSE:RELIANCE");
+  });
+
+  test("each row renders a fixed-size SymbolAvatar via the symbol logo endpoint when no logoid is carried", () => {
+    renderView(ROWS);
+    const list = screen.getByTestId("relvol-list");
+    expect(list.querySelectorAll('[data-testid="symbol-avatar"]')).toHaveLength(4);
+
+    const aaa = findRow("AAA");
+    const avatar = within(aaa).getByTestId("symbol-avatar");
+    expect(avatar).toHaveAttribute("data-symbol", "AAA");
+    expect(avatar).toHaveClass("flex-shrink-0");
+    expect(avatar.getAttribute("style") ?? "").toContain("18px");
+    expect(avatar.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(aaa.querySelector("img")?.getAttribute("src")).toBe("/api/logos/symbol/AAA.svg?v=2");
+  });
+
+  test("a stored logoid wins over the symbol endpoint, and a prefixed symbol resolves by its bare ticker", () => {
+    renderView([
+      row("NSE:RELIANCE", { relativeVolume: 4.2, logoid: "reliance-industries" }),
+      row("NSE:TCS", { relativeVolume: 3.1 }),
+    ]);
+    const reliance = findRow("NSE:RELIANCE");
+    const relianceAvatar = within(reliance).getByTestId("symbol-avatar");
+    expect(relianceAvatar).toHaveAttribute("data-symbol", "NSE:RELIANCE");
+    expect(relianceAvatar).toHaveAttribute("title", "RELIANCE");
+    expect(reliance.querySelector("img")?.getAttribute("src")).toBe(
+      "/api/logos/reliance-industries.svg?v=2",
+    );
+
+    const tcs = findRow("NSE:TCS");
+    expect(within(tcs).getByTestId("symbol-avatar")).toHaveAttribute("title", "TCS");
+    expect(tcs.querySelector("img")?.getAttribute("src")).toBe("/api/logos/symbol/TCS.svg?v=2");
   });
 
   test("null and non-finite relative volumes are excluded; the empty state is honest", () => {

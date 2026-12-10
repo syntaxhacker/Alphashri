@@ -1,0 +1,43 @@
+RTH days {'IS': 460, 'OOS': 642, 'HOLDOUT': 131}
+loaded IS: 610285 bars 2025-01-01 18:00:00-05:00 .. 2026-10-14 20:00:00-04:00
+loaded OOS: 853329 bars 2022-01-02 18:00:00-05:00 .. 2024-06-30 20:00:00-04:00
+loaded HOLDOUT: 172636 bars 2024-06-30 19:00:00-04:00 .. 2024-12-31 16:13:00-05:00
+AG orig: IS n=1368 avgR=0.215 PF=1.77 t=9.14 | OOS n=1989 avgR=0.231 t=11.51 | HOL n=397 avgR=0.1916 t=4.27 | prop05 92/92
+   diag IS {'stop_or_trail_share_pct': 70.5, 'gap_through_share_all_pct': 20.4, 'gap_through_share_of_stops_pct': 28.9, 'mean_gap_overcredit_R': 0.3531, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 17.7, 'fillbar_profit_meanR': 1.421, 'reason_mix': {'stop': 663, 'trail': 302, 'target': 402, 'session_end': 1}}
+AG trail: IS n=1368 avgR=0.215 PF=1.77 t=9.14 | OOS n=1989 avgR=0.231 t=11.51 | HOL n=397 avgR=0.1916 t=4.27 | prop05 92/92
+   diag IS {'stop_or_trail_share_pct': 70.5, 'gap_through_share_all_pct': 20.4, 'gap_through_share_of_stops_pct': 28.9, 'mean_gap_overcredit_R': 0.3531, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 17.7, 'fillbar_profit_meanR': 1.421, 'reason_mix': {'stop': 663, 'trail': 302, 'target': 402, 'session_end': 1}}
+AG fillbar: IS n=1359 avgR=-0.058 PF=0.83 t=-2.74 | OOS n=1961 avgR=-0.067 t=-3.82 | HOL n=389 avgR=-0.0756 t=-1.82 | prop05 1/1
+   diag IS {'stop_or_trail_share_pct': 86.8, 'gap_through_share_all_pct': 34.2, 'gap_through_share_of_stops_pct': 39.4, 'mean_gap_overcredit_R': 0.7051, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 0.0, 'fillbar_profit_meanR': 0.0, 'reason_mix': {'stop': 1100, 'target': 178, 'trail': 80, 'session_end': 1}}
+AG fixed: IS n=1359 avgR=-0.058 PF=0.83 t=-2.74 | OOS n=1961 avgR=-0.067 t=-3.82 | HOL n=389 avgR=-0.0756 t=-1.82 | prop05 1/1
+   diag IS {'stop_or_trail_share_pct': 86.8, 'gap_through_share_all_pct': 34.2, 'gap_through_share_of_stops_pct': 39.4, 'mean_gap_overcredit_R': 0.7051, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 0.0, 'fillbar_profit_meanR': 0.0, 'reason_mix': {'stop': 1100, 'target': 178, 'trail': 80, 'session_end': 1}}
+AG fixed_len: IS n=1359 avgR=-0.058 PF=0.83 t=-2.74 | OOS n=1961 avgR=-0.067 t=-3.82 | HOL n=389 avgR=-0.0756 t=-1.82 | prop05 1/1
+   diag IS {'stop_or_trail_share_pct': 86.8, 'gap_through_share_all_pct': 34.2, 'gap_through_share_of_stops_pct': 39.4, 'mean_gap_overcredit_R': 0.7051, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 0.0, 'fillbar_profit_meanR': 0.0, 'reason_mix': {'stop': 1100, 'target': 178, 'trail': 80, 'session_end': 1}}
+AG buggy: IS n=1368 avgR=0.261 PF=2.01 t=11.31 | OOS n=1989 avgR=0.2666 t=13.42 | HOL n=397 avgR=0.2318 t=5.26 | prop05 97/92
+   diag IS {'stop_or_trail_share_pct': 70.5, 'gap_through_share_all_pct': 20.4, 'gap_through_share_of_stops_pct': 28.9, 'mean_gap_overcredit_R': 0.3531, 'mean_orig_overcredit_R': 0.1021, 'fillbar_profit_share_pct': 17.7, 'fillbar_profit_meanR': 1.421, 'reason_mix': {'stop': 663, 'trail': 302, 'target': 402, 'session_end': 1}}
+v3 orig: IS n=162 avgR=0.8491 PF=2.67 t=3.63 | OOS n=229 avgR=0.3104 t=2.51 | HOL n=54 avgR=0.1385 t=0.57 | prop05 98/42
+   diag IS {'stop_or_trail_share_pct': 95.1, 'gap_through_share_all_pct': 16.0, 'gap_through_share_of_stops_pct': 16.9, 'mean_gap_overcredit_R': 1.2134, 'mean_orig_overcredit_R': 0.2049, 'reason_mix': {'stop': 154, 'time': 8}}
+v3 trail: IS n=162 avgR=0.6544 PF=1.98 t=2.69 | OOS n=229 avgR=0.1011 t=0.77 | HOL n=54 avgR=0.0047 t=0.02 | prop05 46/40
+   diag IS {'stop_or_trail_share_pct': 95.1, 'gap_through_share_all_pct': 16.0, 'gap_through_share_of_stops_pct': 16.9, 'mean_gap_overcredit_R': 1.2134, 'mean_orig_overcredit_R': 0.0, 'reason_mix': {'stop': 154, 'time': 8}}
+v3 fixed: IS n=162 avgR=0.6544 PF=1.98 t=2.69 | OOS n=229 avgR=0.1011 t=0.77 | HOL n=54 avgR=0.0047 t=0.02 | prop05 46/40
+   diag IS {'stop_or_trail_share_pct': 95.1, 'gap_through_share_all_pct': 16.0, 'gap_through_share_of_stops_pct': 16.9, 'mean_gap_overcredit_R': 1.2134, 'mean_orig_overcredit_R': 0.0, 'reason_mix': {'stop': 154, 'time': 8}}
+v1 orig: IS n=84 avgR=0.4643 PF=1.62 t=1.35 | OOS n=89 avgR=-0.2916 t=-1.32 | HOL n=26 avgR=0.3416 t=0.62 | prop05 39/1
+   diag IS {'stop_or_trail_share_pct': 67.9, 'gap_through_share_all_pct': 6.0, 'gap_through_share_of_stops_pct': 8.8, 'mean_gap_overcredit_R': 0.88, 'mean_orig_overcredit_R': 0.0772, 'reason_mix': {'stop': 57, 'time': 27}}
+v1 trail: IS n=84 avgR=0.4119 PF=1.51 t=1.18 | OOS n=89 avgR=-0.3002 t=-1.35 | HOL n=26 avgR=0.3416 t=0.62 | prop05 36/1
+   diag IS {'stop_or_trail_share_pct': 67.9, 'gap_through_share_all_pct': 6.0, 'gap_through_share_of_stops_pct': 8.8, 'mean_gap_overcredit_R': 0.88, 'mean_orig_overcredit_R': 0.0, 'reason_mix': {'stop': 57, 'time': 27}}
+v1 fixed: IS n=84 avgR=0.4119 PF=1.51 t=1.18 | OOS n=89 avgR=-0.3002 t=-1.35 | HOL n=26 avgR=0.3416 t=0.62 | prop05 36/1
+   diag IS {'stop_or_trail_share_pct': 67.9, 'gap_through_share_all_pct': 6.0, 'gap_through_share_of_stops_pct': 8.8, 'mean_gap_overcredit_R': 0.88, 'mean_orig_overcredit_R': 0.0, 'reason_mix': {'stop': 57, 'time': 27}}
+AH orig: IS n=1900 avgR=0.2892 PF=1.49 t=8.4 | OOS n=2901 avgR=0.2861 t=10.3 | HOL n=538 avgR=0.3056 t=4.72 | prop05 82/77
+   diag IS {'stop_or_trail_share_pct': 53.2, 'gap_through_share_all_pct': 0.1, 'gap_through_share_of_stops_pct': 0.1, 'mean_gap_overcredit_R': 3.6618, 'mean_orig_overcredit_R': 0.0036, 'fillbar_profit_share_pct': 37.1, 'fillbar_profit_meanR': 1.882, 'reason_mix': {'stop': 1010, 'target': 889, 'eod': 1}}
+AH trail: IS n=1898 avgR=0.2872 PF=1.48 t=8.32 | OOS n=2901 avgR=0.2861 t=10.3 | HOL n=538 avgR=0.3056 t=4.72 | prop05 82/77
+   diag IS {'stop_or_trail_share_pct': 53.2, 'gap_through_share_all_pct': 0.1, 'gap_through_share_of_stops_pct': 0.1, 'mean_gap_overcredit_R': 3.6618, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 37.1, 'fillbar_profit_meanR': 1.882, 'reason_mix': {'stop': 1009, 'target': 888, 'eod': 1}}
+AH fillbar: IS n=1700 avgR=-0.2147 PF=0.73 t=-6.38 | OOS n=2575 avgR=-0.2303 t=-8.42 | HOL n=488 avgR=-0.1962 t=-3.1 | prop05 4/3
+   diag IS {'stop_or_trail_share_pct': 69.8, 'gap_through_share_all_pct': 0.1, 'gap_through_share_of_stops_pct': 0.2, 'mean_gap_overcredit_R': 3.0583, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 0.0, 'fillbar_profit_meanR': 0.0, 'reason_mix': {'stop': 1186, 'target': 510, 'eod': 4}}
+AH fixed: IS n=1700 avgR=-0.2147 PF=0.73 t=-6.38 | OOS n=2575 avgR=-0.2303 t=-8.42 | HOL n=488 avgR=-0.1962 t=-3.1 | prop05 4/3
+   diag IS {'stop_or_trail_share_pct': 69.8, 'gap_through_share_all_pct': 0.1, 'gap_through_share_of_stops_pct': 0.2, 'mean_gap_overcredit_R': 3.0583, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 0.0, 'fillbar_profit_meanR': 0.0, 'reason_mix': {'stop': 1186, 'target': 510, 'eod': 4}}
+AH fixed_len: IS n=1700 avgR=-0.2147 PF=0.73 t=-6.38 | OOS n=2575 avgR=-0.2303 t=-8.42 | HOL n=488 avgR=-0.1962 t=-3.1 | prop05 4/3
+   diag IS {'stop_or_trail_share_pct': 69.8, 'gap_through_share_all_pct': 0.1, 'gap_through_share_of_stops_pct': 0.2, 'mean_gap_overcredit_R': 3.0583, 'mean_orig_overcredit_R': 0.0, 'fillbar_profit_share_pct': 0.1, 'fillbar_profit_meanR': 1.929, 'reason_mix': {'stop': 1186, 'target': 510, 'eod': 4}}
+VERDICT AG: BROKEN (orig IS/OOS/HOL 0.215/0.231/0.1916 -> fixed -0.058/-0.067/-0.0756)
+VERDICT v3: DEGRADED (orig IS/OOS/HOL 0.8491/0.3104/0.1385 -> fixed 0.6544/0.1011/0.0047)
+VERDICT v1: BROKEN (orig IS/OOS/HOL 0.4643/-0.2916/0.3416 -> fixed 0.4119/-0.3002/0.3416)
+VERDICT AH: BROKEN (orig IS/OOS/HOL 0.2892/0.2861/0.3056 -> fixed -0.2147/-0.2303/-0.1962)
+Saved -> agent_AV_result.json in 62.4 s

@@ -98,6 +98,10 @@ type Hit = {
   trendlines: Array<Array<{ t: string; price: number }>>;
   notes: string;
   base_days?: number;
+  // Backend-owned setup fields (see patternDisplayStatus.ts); fixtures must
+  // supply them — the FE no longer derives them from price vs the box.
+  display_status?: string | null;
+  pct_to_trigger?: number | null;
   last_close?: number | null;
   day_change_pct?: number | null;
   range_pos?: number | null;
@@ -929,7 +933,13 @@ test.describe("Chart Patterns page", () => {
       [{ t: "2026-01-01", price: 110 }],
       [{ t: "2026-01-01", price: 100 }],
     ];
-    const consolidation = (id: number, symbol: string, lastClose: number): Hit => ({
+    const consolidation = (
+      id: number,
+      symbol: string,
+      lastClose: number,
+      displayStatus: string,
+      pctToTrigger: number,
+    ): Hit => ({
       ...allHits[0],
       id,
       symbol,
@@ -952,14 +962,16 @@ test.describe("Chart Patterns page", () => {
       bars_ago: 1,
       volume_confirmed: true,
       base_days: 30,
+      display_status: displayStatus,
+      pct_to_trigger: pctToTrigger,
       last_close: lastClose,
       trendlines: box,
       notes: "Base 100–110, trigger 110.",
     });
     await mockResults(page, [
-      consolidation(601, "DLF", 112.2), // +2.0% above trigger → BREAKOUT
-      consolidation(602, "TCS", 116.0), // +5.5% above trigger → EXTENDED
-      consolidation(603, "INFY", 105.0), // below trigger, inside box → ARMED
+      consolidation(601, "DLF", 112.2, "breakout", 2.0), // +2.0% above trigger → BREAKOUT
+      consolidation(602, "TCS", 116.0, "extended", 5.5), // +5.5% above trigger → EXTENDED
+      consolidation(603, "INFY", 105.0, "armed", -4.5), // below trigger, inside box → ARMED
       {
         ...allHits[0],
         id: 604,
@@ -970,6 +982,8 @@ test.describe("Chart Patterns page", () => {
         family: "reversal",
         direction: "bearish",
         status: "confirmed",
+        display_status: null,
+        pct_to_trigger: null,
         last_close: 2500.0,
         trendlines: [],
       }, // non-base → raw status CONFIRMED
@@ -996,7 +1010,13 @@ test.describe("Chart Patterns page", () => {
       [{ t: "2026-01-01", price: 100 }],
       [{ t: "2026-01-01", price: 90 }],
     ];
-    const consolidation = (id: number, symbol: string, lastClose: number, change: number): Hit => ({
+    const consolidation = (
+      id: number,
+      symbol: string,
+      lastClose: number,
+      change: number,
+      pctToTrigger: number,
+    ): Hit => ({
       ...allHits[0],
       id,
       symbol,
@@ -1019,14 +1039,15 @@ test.describe("Chart Patterns page", () => {
       bars_ago: 1,
       volume_confirmed: true,
       base_days: 40,
+      pct_to_trigger: pctToTrigger,
       last_close: lastClose,
       day_change_pct: change,
       trendlines: box,
       notes: "Box 90–100, trigger 100.",
     });
     await mockResults(page, [
-      consolidation(701, "DLF", 101.0, 1.0), // +1.0% to trigger
-      consolidation(702, "TCS", 97.0, -2.0), // −3.0% to trigger
+      consolidation(701, "DLF", 101.0, 1.0, 1.0), // +1.0% to trigger
+      consolidation(702, "TCS", 97.0, -2.0, -3.0), // −3.0% to trigger
       {
         ...allHits[0],
         id: 703,
@@ -1037,6 +1058,8 @@ test.describe("Chart Patterns page", () => {
         family: "reversal",
         direction: "bearish",
         status: "forming",
+        display_status: null,
+        pct_to_trigger: null,
         last_close: 4120.0,
         end_price: 4120.0,
         day_change_pct: 1.0,

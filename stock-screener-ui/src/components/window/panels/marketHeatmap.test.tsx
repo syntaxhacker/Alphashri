@@ -40,6 +40,7 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
   ctl.setLoading = setLoading;
   ctl.setError = setError;
   return {
+    MARKET_LIVE_POLL_MS: 5000,
     useMarketSnapshotSolid: (universe: () => string, options: Record<string, unknown>) => {
       ctl.universe = universe;
       ctl.options = options;
@@ -286,7 +287,16 @@ describe("market.heatmap window panel", () => {
 
     await waitFor(() => expect(ctl.chart?.handlers.click).toBeTypeOf("function"));
     ctl.chart.handlers.click({ name: "RELIANCE" });
-    expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE", "chart", "NSE");
+  });
+
+  it("(f2) clicking a US tile forwards the row exchange to the dock", async () => {
+    ctl.setRows([{ ...row("AAPL", 1), exchange: "NASDAQ" }]);
+    renderPanel();
+
+    await waitFor(() => expect(ctl.chart?.handlers.click).toBeTypeOf("function"));
+    ctl.chart.handlers.click({ name: "AAPL" });
+    expect(ctl.dockOpen).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
   });
 
   const universeSelect = () =>
@@ -352,6 +362,21 @@ describe("market.heatmap window panel", () => {
     expect(Number.parseFloat(flat.style.flexGrow)).toBeGreaterThan(0);
     expect(Number.parseFloat(flat.style.flexGrow)).toBeLessThan(Number.parseFloat(moving.style.flexGrow));
     expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("2 of 2");
+  });
+
+  it("(ctx-b5) V485 immediate tiles use sqrt relvol weights like the shared builder", async () => {
+    ctl.setRows([
+      { ...row("BIG", 1), relativeVolume: 100 },
+      { ...row("SMALL", 1), relativeVolume: 1 },
+    ]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-heatmap-metric")).toBeInTheDocument());
+    fireEvent.input(metricSelect(), { target: { value: "relative_volume" } });
+    await waitFor(() => expect(screen.getByTestId("market-heatmap-tile-BIG")).toBeInTheDocument());
+    const big = screen.getByTestId("market-heatmap-tile-BIG") as HTMLElement;
+    const small = screen.getByTestId("market-heatmap-tile-SMALL") as HTMLElement;
+    // sqrt(100)/sqrt(1) = 10, matching treemapSizeWeight; linear would be 100.
+    expect(Number.parseFloat(big.style.flexGrow) / Number.parseFloat(small.style.flexGrow)).toBeCloseTo(10);
   });
 
   it("(ctx-b4) immediate tiles are height-capped rows, never full-panel slabs", async () => {

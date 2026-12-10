@@ -1,0 +1,30 @@
+{
+  "date": "2026-10-29",
+  "realized": 0.0,
+  "trades": [],
+  "position": null,
+  "last_at": "2026-10-29T15:00:42.891716+05:30",
+  "last_index": 326,
+  "notes": [
+    {
+      "at": "2026-10-29T09:17:52.285362+05:30",
+      "text": "NO TRADE: 09:17 is inside the 09:15-09:30 blackout (rule 7); put wall 22700 crossed up but too early to grade"
+    },
+    {
+      "at": "2026-10-29T09:21:45.231632+05:30",
+      "text": "NO TRADE: 09:21 blackout; spot 22703 pulled back onto put wall 22700 (OI +2.18M) - watching for hold vs break after 09:30"
+    },
+    {
+      "at": "2026-10-29T09:22:45.569668+05:30",
+      "text": "NO TRADE: 09:22 blackout; 22700 now dual wall (put 7.3M +561k / call 8.7M +793k) both rising = pin not break, rule 3 needs falling OI"
+    },
+    {
+      "at": "2026-10-29T09:23:45.190873+05:30",
+      "text": "NO TRADE: 09:23 blackout; chopping 22700-22731, wall OI barely moving - no signal"
+    },
+    {
+      "at": "2026-10-29T09:30:45.199170+05:30",
+      "text": "NO TRADE: 22700 tested 3x in 13min and pierced both ways with put OI still rising - a wall that leaks is not support, it is a pin at max pain 22700; rule 2 needs the wall to actually hold"
+    }
+  ]
+}

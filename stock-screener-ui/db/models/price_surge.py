@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from sqlalchemy import Column, String, Float, DateTime, Index
 
 import config
@@ -26,8 +26,12 @@ class PriceSurgeEvent(IdMixin, Base):
 
     def to_dict(self) -> dict:
         dt = self.created_at
-        if dt and dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc).astimezone(config.IST)
+        if dt and (dt.tzinfo is None or dt.utcoffset() is None):
+            # Naive is IST wallclock: created_at defaults to
+            # datetime.now(config.IST) but SQLite strips tzinfo on reload.
+            # Anchor to IST to preserve the true instant (cf.
+            # api/notifier/legacy.py _ist_dt); reading as UTC shifted +5:30.
+            dt = dt.replace(tzinfo=config.IST)
         return {
             "id": self.id,
             "symbol": self.symbol,

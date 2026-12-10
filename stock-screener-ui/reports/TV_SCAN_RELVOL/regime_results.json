@@ -1,0 +1,74 @@
+[
+  {
+    "name": "baseline: short every signal",
+    "n": 1939,
+    "mean": 0.363,
+    "median": 0.485,
+    "win": 61.2,
+    "pf": 1.47
+  },
+  {
+    "name": "+ mkt flat-or-down at 10:15 (<= +0.3%)",
+    "n": 1320,
+    "mean": 0.446,
+    "median": 0.546,
+    "win": 62.1,
+    "pf": 1.6
+  },
+  {
+    "name": "+ mkt down at 10:15 (< -0.3%)",
+    "n": 663,
+    "mean": 0.449,
+    "median": 0.494,
+    "win": 59.3,
+    "pf": 1.59
+  },
+  {
+    "name": "+ mkt gap not strongly up (<= +1%)",
+    "n": 1886,
+    "mean": 0.358,
+    "median": 0.484,
+    "win": 61.2,
+    "pf": 1.47
+  },
+  {
+    "name": "+ stock-specific (cohort <= 3)",
+    "n": 55,
+    "mean": 0.629,
+    "median": 0.511,
+    "win": 61.8,
+    "pf": 1.88
+  },
+  {
+    "name": "+ stock-specific (cohort <= 8)",
+    "n": 769,
+    "mean": 0.458,
+    "median": 0.428,
+    "win": 60.5,
+    "pf": 1.61
+  },
+  {
+    "name": "+ market-wide (cohort > 8)",
+    "n": 1170,
+    "mean": 0.3,
+    "median": 0.512,
+    "win": 61.7,
+    "pf": 1.39
+  },
+  {
+    "name": "+ mkt<=+0.3% AND cohort<=8",
+    "n": 504,
+    "mean": 0.5,
+    "median": 0.422,
+    "win": 61.9,
+    "pf": 1.68
+  },
+  {
+    "name": "+ mkt<=+0.3% AND prev-day flat/down",
+    "n": 1211,
+    "mean": 0.508,
+    "median": 0.626,
+    "win": 63.7,
+    "pf": 1.73
+  }
+]

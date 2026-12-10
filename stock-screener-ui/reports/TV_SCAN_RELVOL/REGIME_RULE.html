@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regime filter — the fade rule v2</title>
+<style>
+  :root{--bg:#0D1117;--panel:#161B22;--panel2:#0b0f14;--line:#30363D;--fg:#E6EDF3;--dim:#8B949E;
+        --up:#3FB950;--dn:#F85149;--blue:#58A6FF;--yellow:#D29922}
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,sans-serif;
+       max-width:1120px;margin:0 auto;padding:24px;line-height:1.6}
+  h1{border-bottom:1px solid var(--line);padding-bottom:8px;font-size:25px}
+  h2{border-left:4px solid var(--blue);padding-left:10px;margin-top:32px;font-size:19px}
+  h3{font-size:15px}
+  table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:right;font-variant-numeric:tabular-nums}
+  th:first-child,td:first-child{text-align:left}th{background:#1c2430}
+  .pos{color:var(--up);font-weight:600}.neg{color:var(--dn);font-weight:600}.dim{color:var(--dim)}
+  .good{background:var(--panel);border-left:3px solid var(--up);padding:12px 14px;margin:14px 0;border-radius:6px}
+  .warn{background:var(--panel);border-left:3px solid var(--yellow);padding:12px 14px;margin:14px 0;border-radius:6px}
+  .bad{background:#1a1013;border-left:3px solid var(--dn);padding:12px 14px;margin:14px 0;border-radius:6px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0}
+  code{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+  ol li,ul li{margin:6px 0}
+  .big{font-size:22px;font-weight:700}
+</style>
+</head>
+<body>
+
+<h1>Regime filter — <span class="dim">the fade rule, version 2</span></h1>
+<p class="dim">You spotted the problem: on <b>14 Oct 2026</b> the fade failed and 9 of 10 shorts lost
+(average −2.95%). Nothing was wrong with the individual stocks — the <b>whole market was in the wrong
+state</b>. So the fix is not a better stock filter, it is a <b>market filter</b>.</p>
+
+<h2>1 · What I tested</h2>
+<p>For all <b>1,939</b> historical rel-vol spikes I added three things that are known <i>before</i> you
+trade, then re-measured the short:</p>
+<div class="card">
+<ul>
+<li><b>Previous market day</b> — was the broad market flat, down, or up the day before? (breadth = median return of all 784 names)</li>
+<li><b>Market state at 10:15</b> — is the broad market bid up right now, flat, or down?</li>
+<li><b>Cohort size</b> — how many stocks spiked on the <i>same</i> day? One or two = stock-specific news.
+    Twenty = a market-wide volume event you should not fight.</li>
+</ul>
+</div>
+
+<h2>2 · The previous market day is the single strongest filter</h2>
+<table>
+<tr><th>Previous market day was…</th><th>Times</th><th>Short worked</th><th>Average</th><th>PF</th></tr>
+<tr><td><b>Down more than 1%</b></td><td>346</td><td>69.4%</td><td class="pos">+1.053%</td><td class="pos"><b>2.91</b></td></tr>
+<tr><td>Down 0.2–1%</td><td>563</td><td>62.7%</td><td class="pos">+0.346%</td><td>1.45</td></tr>
+<tr><td>Flat</td><td>448</td><td>60.0%</td><td class="pos">+0.222%</td><td>1.29</td></tr>
+<tr><td>Up 0.2–1%</td><td>393</td><td>55.0%</td><td class="pos">+0.051%</td><td class="neg">1.06</td></tr>
+<tr><td><b>Up more than 1%</b></td><td>189</td><td>57.7%</td><td class="pos">+0.132%</td><td class="neg">1.15</td></tr>
+</table>
+<div class="good"><b>Read this:</b> the fade is a <b>mean-reversion</b> trade. It works after the market
+has been <i>sold</i> (previous day down → PF 2.91) and barely works after the market has <i>run</i>
+(previous day up → PF 1.06–1.15). <b>13 Oct closed +1.51% — a strong up day.</b> That alone said stand down.</div>
+
+<h2>3 · Cohort size — stock-specific vs market-wide</h2>
+<table>
+<tr><th>Spikes that day</th><th>Times</th><th>Short worked</th><th>Average</th><th>PF</th></tr>
+<tr><td><b>2–3 (stock-specific)</b></td><td>54</td><td>63.0%</td><td class="pos">+0.732%</td><td class="pos"><b>2.15</b></td></tr>
+<tr><td>4–8</td><td>714</td><td>60.4%</td><td class="pos">+0.445%</td><td>1.59</td></tr>
+<tr><td>9–20</td><td>1,140</td><td>61.8%</td><td class="pos">+0.307%</td><td>1.40</td></tr>
+<tr><td><b>20+ (market-wide)</b></td><td>30</td><td>56.7%</td><td class="pos">+0.049%</td><td class="neg">1.05</td></tr>
+</table>
+<div class="warn">When <b>dozens</b> of stocks spike together, it is a market-wide volume event, and the
+fade almost disappears (PF 1.05). 14 Oct had <b>10 spikes</b> — the 9–20 bucket.</div>
+
+<h2>4 · The improved rule (version 2)</h2>
+<div class="card">
+<p style="margin-top:0"><b>Signal</b> — after the close, keep names with <code>relvol &gt; 10</code>,
+price &gt; ₹100, avg vol 10d &gt; 200k, NSE.</p>
+<p><b>Then apply all three gates. If any gate fails, do not trade that day:</b></p>
+<ol>
+<li><b>Gate 1 — previous market day:</b> the broad market must have closed <b>flat or down</b>
+(≤ +0.2%). Down is better than flat.</li>
+<li><b>Gate 2 — cohort:</b> no more than <b>8 stocks</b> spiked that day. If 9+ spiked, it is a
+market-wide event — stand down, or halve size.</li>
+<li><b>Gate 3 — market at 10:15:</b> the broad market must <b>not</b> be more than +0.3% above
+yesterday's close when you enter.</li>
+</ol>
+<p><b>Entry / exit</b> — short, exit by the close. Stops: none or +2% (never a tight stop).</p>
+</div>
+
+<h3>What the filters are worth</h3>
+<table>
+<tr><th>Rule</th><th>Trades</th><th>Worked</th><th>Average</th><th>PF</th></tr>
+<tr><td>Baseline — short every signal</td><td>1,939</td><td>61.2%</td><td>+0.363%</td><td>1.47</td></tr>
+<tr><td>+ previous day flat/down</td><td>1,357</td><td>63.5%</td><td>+0.485%</td><td>1.68</td></tr>
+<tr><td><b>+ previous day DOWN only</b></td><td>909</td><td><b>65.2%</b></td><td class="pos"><b>+0.615%</b></td><td class="pos"><b>1.90</b></td></tr>
+<tr><td><b>All three gates</b> (flat/down + cohort≤8 + market≤+0.3%)</td><td>452</td><td>64.6%</td><td class="pos"><b>+0.577%</b></td><td class="pos"><b>1.85</b></td></tr>
+</table>
+<div class="good"><b>PF 1.47 → 1.90.</b> The filter gives up 1,030 of 1,939 trades (53%) but raises the
+average trade from +0.363% to +0.615% and the win rate from 61% to 65%. Fewer, better trades.</div>
+
+<h2>5 · Would it have saved you on 14 Oct?</h2>
+<div class="bad">
+<b>Yes — both gates said skip.</b>
+<ul>
+<li><b>Gate 1 fails:</b> Nifty closed <b>+1.51%</b> on 13 Oct — a strong up day. That is the PF 1.15 bucket.</li>
+<li><b>Gate 2 fails:</b> 10 spikes that day, in the 9–20 cohort bucket (PF 1.40, and trending toward the
+    PF 1.05 market-wide bucket).</li>
+<li><b>What actually happened:</b> 9 of 10 shorts lost, average <b>−2.95%</b>; ADVANCE <b>+10.47%</b>.</li>
+</ul>
+The rule would have put you flat. That is the entire point of a regime filter — it does not make the
+losing trades win, it keeps you out of them.
+</div>
+
+<h2>6 · Tomorrow's pre-flight checklist</h2>
+<div class="card">
+<ol>
+<li>Run the scanner after the close. Build the list (<code>relvol &gt; 10</code>).</li>
+<li><b>Check the market today.</b> Did Nifty close up more than +0.2%? → <b>stand down tomorrow.</b></li>
+<li><b>Count the spikes.</b> More than 8 names on the list? → <b>stand down</b> (or half size).</li>
+<li>Next morning at 10:15, check the market again. Up more than +0.3%? → <b>stand down.</b></li>
+<li>All three pass → short the list, exit at the close, no tight stops.</li>
+<li>Only <b>AURUM</b> has an individual edge proven over enough history. Prefer it when it appears.</li>
+</ol>
+</div>
+
+<h2>7 · Caveats</h2>
+<div class="warn">
+<ul>
+<li>The regime numbers come from <b>1 year of hourly data</b> (2025-10 → 2026-10) and one 2-year daily
+sample. This is one market regime; a different year could reorder the buckets.</li>
+<li>"Market" here is a <b>breadth proxy</b> (median return of 784 NSE names), not an official index.
+It is computed at the same timestamps as the trade, so there is no look-ahead — but it is a proxy.</li>
+<li>All figures are <b>before costs</b>. Intraday round trip on NSE is ~0.08–0.20%, so PF 1.90 gross is
+maybe ~1.5 net.</li>
+<li>The filters were chosen by looking at the same data used to measure them, so the improvement is
+partly <b>in-sample</b>. Treat PF 1.90 as an upper bound, not a promise.</li>
+<li><b>Not advice.</b> SEBI's own study: 9 of 10 retail F&amp;O traders lose money.</li>
+</ul>
+</div>
+<p class="dim">Sources: reports/TV_SCAN_RELVOL/regime_filter.py · intraday_features.parquet ·
+nextday_study.py. Rule v2 built after the 14 Oct 2026 fade failure.</p>
+</body>
+</html>

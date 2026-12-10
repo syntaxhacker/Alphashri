@@ -1,0 +1,90 @@
+{
+ "item": "B14",
+ "status": "ok",
+ "n_variants_tried": 80,
+ "gate": "fail",
+ "headline": "A real intraday buyer can manage the trade - stop, target, both or neither - and it still does not work, but for a subtler reason than a wrong bracket. On the 2026 tape's 24,131 naked long CE/PE trades, rebuilt bar-by-bar from the real 1-minute option candles (identity check: my candle reconstruction reproduces the tape's own net_pts for all 24,131 rows), the best of 40 stop x target x side cells for a long CALL is -13.05 pts (median -11.83, win 34%) and for a long PUT -0.90 pts - 0 of 40 cells clear the single-sample gate. The reason is that a bracket is almost never TRIGGERED: 81% of the tape is 31-140 DTE, where the median daily excursion of the premium is only about \u00b14% of its price, so ~99% of trades end at the 15:10 close whatever the stop. Restricted to the one bucket where gamma is real - dte 4-7, where the median excursion is about \u00b122% - the best cell is CALL +1.96 pts (CI -30.5 to +44.4, n=228) and PUT +13.54 (CI -20.5 to +63.8); 0 of 40 of those cells pass. The unconditional no-bracket trade it starts from is -13.31 pts for CE and -1.04 pts for PE, and the 0x-cost column in the CSV shows that before any costs half the cells turn positive - the wedge, not the bracket, is what decides the sign.",
+ "best": [
+  {
+   "name": "[whole tape] PE | stop none / target +100%",
+   "n": 12218,
+   "mean": -0.8989188276642284,
+   "median": -5.024887199999943,
+   "win": 0.3945817646095924,
+   "regimes": {},
+   "cost3x_mean": -9.810941271629178
+  },
+  {
+   "name": "[whole tape] PE | stop -50% / target +100%",
+   "n": 12218,
+   "mean": -0.9075562300865713,
+   "median": -5.024887199999943,
+   "win": 0.3945817646095924,
+   "regimes": {},
+   "cost3x_mean": -9.819461568370926
+  },
+  {
+   "name": "[whole tape] PE | stop none / target +60%",
+   "n": 12218,
+   "mean": -0.9230385198873732,
+   "median": -5.024887199999943,
+   "win": 0.3945817646095924,
+   "regimes": {},
+   "cost3x_mean": -9.834733949683546
+  },
+  {
+   "name": "[whole tape] PE | stop -50% / target +60%",
+   "n": 12218,
+   "mean": -0.9316759223097163,
+   "median": -5.024887199999943,
+   "win": 0.3945817646095924,
+   "regimes": {},
+   "cost3x_mean": -9.843254246425294
+  },
+  {
+   "name": "[dte 4-7] PE | stop none / target +30%",
+   "n": 228,
+   "mean": 8.685043787695319,
+   "median": 27.220966790070396,
+   "win": 0.6359649122807017,
+   "regimes": {},
+   "cost3x_mean": 5.822250883925666
+  },
+  {
+   "name": "[dte 4-7] PE | stop -30% / target +30%",
+   "n": 228,
+   "mean": 10.030601245328855,
+   "median": 27.220966790070396,
+   "win": 0.6359649122807017,
+   "regimes": {},
+   "cost3x_mean": 7.149565308046351
+  },
+  {
+   "name": "[dte 4-7] PE | stop -50% / target +30%",
+   "n": 228,
+   "mean": 8.25758016801004,
+   "median": 27.220966790070396,
+   "win": 0.6359649122807017,
+   "regimes": {},
+   "cost3x_mean": 5.400582805036658
+  },
+  {
+   "name": "[dte 4-7] PE | stop -20% / target +30%",
+   "n": 228,
+   "mean": 10.741486858356552,
+   "median": 27.142479074555112,
+   "win": 0.631578947368421,
+   "regimes": {},
+   "cost3x_mean": 7.8508127521584825
+  }
+ ],
+ "notes": "DATA: the unseen 2026 intraday tape's naked CE/PE rows (24,131), with the intraday PATH taken from the real 1-minute option candles that built that tape (conditions.option_frame; 671 recorded frames). IDENTITY CHECK: the no-bracket trade is re-derived from the CANDLES (open of the fill bar, close of the 15:10 bar) and compared to the tape's own published net_pts; all 24,131 rows match to within 5 paise (mean |diff| 0.0000), {'no_frame': 0, 'no_entry': 0, 'identity_fail': 0} dropped - so the grid is priced on exactly the tape's universe and any row whose candles disagree is dropped and counted, never back-filled. FILLS: entry = the OPEN of the bar one minute after the signal (the tape's own causal convention), adverse wedge 0.35% + 0.15%; levels are set on the mid and the wedge applied at exit. PATH HONESTY: unlike B13's daily-OHLC bracket, the ORDER in which stop and target are touched is READ OFF the 1-minute bars, not assumed; the only residual ambiguity is WITHIN a single 1-minute bar, where the stop wins. The stop is live on the fill bar (a loss is never deferred) while the target is not taken on the fill bar (no profit exit on the entry bar). COSTS: 0x/1x/3x sweep in the CSV. THE CENTRAL CAVEAT (disclosed, not buried): the tape is overwhelmingly long-dated (81% at dte>=31), where the option premium barely moves intraday, so the stop/target grid is nearly degenerate over the whole tape; the dte 4-7 grid (scope 'dte4-7' in out/B14_dte7.csv) is where it actually bites and is reported separately. SCOPE: this is ONE sample (96 sessions, no second regime), so the wave's 3-regime tradability gate cannot be satisfied by construction; the gate applied is the single-sample version (positive, n>=30, date-level bootstrap 95% CI above zero, still positive at 3x cost) and any passer is a candidate, not a confirmed edge. Known tape limits carry over: every trade's natural exit is 15:10 IST (entry time and hold length are confounded), the earliest quoted expiry is later than the tape end (expiry-day buying is untestable here - see B13), and dte runs 4..140.  MAIN-AGENT CROSS-CHECK (independent of this script): the dte 4-7 median flip does NOT replicate on the 5-year real bhavcopy. B13 prices the same trade shape over 2020-04..2025-04 - buy the ATM option at the day's real OPEN with 4-7 days to expiry, place a tight stop/target, else exit at the close - and there the median is NEGATIVE under BOTH path orders for every bracket tested (PE dte 4-7 medians -16.1 to -30.5, CE -13.5 to -25.3; win rates 39-43%), and negative at every other DTE bucket too (1-3, 8-30, and 0). So B14's dte 4-7 +27.22 median / 63.6% win is a 2026-tape, one-sample, 40-cell result that the independent 5-year sample does not support; it is reported as an ARTIFACT until it replicates. B14's own whole-tape conclusion (0 of 40 cells positive) is unaffected.",
+ "files": [
+  "B14_naked.py",
+  "out/B14_naked.csv",
+  "out/B14_dte7.csv",
+  "out/B14_bydte.csv",
+  "figures/B14_naked.png",
+  "out/B14_result.json"
+ ]
+}

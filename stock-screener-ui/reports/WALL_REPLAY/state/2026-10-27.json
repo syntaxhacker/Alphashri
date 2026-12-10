@@ -1,0 +1,218 @@
+{
+  "date": "2026-10-27",
+  "realized": -641.26,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 22800.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-27T12:45:35.499489+05:30",
+      "exit_time": "2026-10-27T12:47:35.412750+05:30",
+      "entry_premium": 60.0,
+      "exit_premium": 51.35,
+      "qty": 65,
+      "gross": -562.25,
+      "costs": 79.01,
+      "net": -641.26,
+      "reason": "STOP",
+      "entry_reason": "Break confirmed: 1-min close 22,813 = +13 pts through call wall 22,800 (top OI 3 consecutive cards 12:37-12:40) with wall OI falling -198k on the cross bar, next print 22,821 held outside. Call wall now 23,000 = 179 pts away (>80) and its OI ALSO falling -1.87M = writers covering, not rolling up (roll-up would show 23,000 rising). Stop capped at 15% premium per rule 4 (structural invalidation = close back inside 22,800 band, which is >40 index-pt risk at delta ~0.5); target the 23,000 corridor edge. Trail 20% of peak after +1R"
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-27T15:00:36.116384+05:30",
+  "last_index": 278,
+  "notes": [
+    {
+      "at": "2026-10-27T10:59:15.140349+05:30",
+      "text": "NO TRADE: mid-range \u2014 spot 22,769 is 69 pts above put wall 22,700 and 231 pts below call wall 23,000; no wall to trade against (rule 1)"
+    },
+    {
+      "at": "2026-10-27T11:03:14.857842+05:30",
+      "text": "NO TRADE: spot 22,754 is 54 pts above put wall 22,700 \u2014 approaching but not at the wall; call wall 246 pts away. No wall touch yet (rule 1), wall only 2 consecutive cards (rule 7)"
+    },
+    {
+      "at": "2026-10-27T11:26:15.514677+05:30",
+      "text": "NO TRADE: spot 22,734 is 34 pts above put wall 22,700 and put-wall OI is FALLING (-1.90M/5m) \u2014 a falling put wall is not support (rule 9 mirror), no fade. Not at the wall yet (rule 1)"
+    },
+    {
+      "at": "2026-10-27T11:48:15.341916+05:30",
+      "text": "NO TRADE: spot 22,758 bounced 58 pts off put wall 22,700 \u2014 put wall OI rising again (+2.05M) but price is mid-range, no touch or close through a wall (rule 1)"
+    },
+    {
+      "at": "2026-10-27T12:05:15.370039+05:30",
+      "text": "NO TRADE: spot 22,768 is 68 pts above put wall 22,700 (5th consecutive card, OI rising) and 232 pts below call wall \u2014 squarely mid-range, no wall interaction (rule 1). No fade setup, no break setup"
+    },
+    {
+      "at": "2026-10-27T12:07:14.871397+05:30",
+      "text": "NO TRADE: spot 22,759, 59 pts above put wall 22,700; price is chopping in a 22,734-22,768 band well inside the walls. Maz pain 22,750 sits under spot \u2014 pin magnet, not a wall fade (rules 1, 8)"
+    },
+    {
+      "at": "2026-10-27T12:37:35.556188+05:30",
+      "text": "NO TRADE: call wall rolls to 22,800 (30.9M, +2.07M) just 25 pts over spot \u2014 first card at this strike, wall stability 1/3 (rule 7). Price is still making higher highs (RSI 56), so no two-bar lower high for a short CE fade (rule 2)"
+    },
+    {
+      "at": "2026-10-27T12:39:35.787053+05:30",
+      "text": "NO TRADE: spot 22,778 rising into call wall 22,800 (2/3 cards) but has NOT closed beyond it \u2014 21 pts short. Watching for a 1-min close >=22,805 that holds (rule 3); no pre-emptive buy"
+    },
+    {
+      "at": "2026-10-27T12:40:35.192111+05:30",
+      "text": "NO TRADE: touch at call wall 22,800 (3/3 cards, +952k) with RSI 71.5 \u2014 fade is structurally valid (max pain 22,750 = 50 pts room) but there is NO two-bar lower high yet; price just made a higher high 22,792. Rule 2 trigger absent"
+    },
+    {
+      "at": "2026-10-27T12:42:36.778809+05:30",
+      "text": "NO TRADE YET: 1-min close 22,813 = +13.3 pts through call wall 22,800 with wall OI falling (-198k) \u2014 break conditions part-met, but rule 3 needs the NEXT print to hold outside before entry. RSI 78 so no chase. Confirming next card"
+    },
+    {
+      "at": "2026-10-27T13:03:34.966376+05:30",
+      "text": "NO TRADE: spot 22,750 sits 50 pts above put wall 22,700 and put-wall OI is FALLING -1.61M \u2014 falling put wall is not support, so no CE fade (rule 9 mirror). Not at a wall (rule 1). RSI 11.9 is oversold but that is not a setup on its own"
+    },
+    {
+      "at": "2026-10-27T13:07:35.255017+05:30",
+      "text": "NO TRADE: call wall reloads at 22,800 (+2.99M, big writer add) but spot 22,760 is 40 pts below it \u2014 not at the wall (rule 1) and the wall is only 1 consecutive card after the 12:44 break (rule 7). Fade would need a two-bar lower high after price returns to 22,800"
+    },
+    {
+      "at": "2026-10-27T13:08:35.005105+05:30",
+      "text": "NO TRADE: spot 22,755 is dead centre of the 22,700-22,800 band, max pain 22,750 = spot. Rule 8 pin filter: wall-to-wall 100 pts (<150) with max pain between the walls -> no fade on either side, and no break trigger. Sit out the pin"
+    },
+    {
+      "at": "2026-10-27T13:11:38.460677+05:30",
+      "text": "NO TRADE: spot 22,728 is 28 pts above put wall 22,700 but that wall is unwinding -3.32M in 5 min \u2014 falling put OI kills the CE fade (rule 9 mirror) and there is no close below it yet (rule 9 needs a close through + OI rising for a short). No trigger"
+    },
+    {
+      "at": "2026-10-27T13:12:35.747107+05:30",
+      "text": "NO TRADE: at put wall 22,700 (spot 22,715) but the wall is unwinding -2.59M/5m and price is making lower lows 22,755->22,728->22,715 \u2014 no two-bar higher low, so no CE fade (rule 2); no close below 22,700 so no bearish flush either (rule 9)"
+    },
+    {
+      "at": "2026-10-27T13:13:38.478382+05:30",
+      "text": "NO TRADE: touch on put wall 22,700 but its OI is collapsing -3.72M/5m and price is still printing lower lows \u2014 the two fade conditions (OI stable/rising + two-bar higher low) are both absent, and there is no 5-pt close below for a flush short. Standing aside on a wall being eaten, not defended"
+    },
+    {
+      "at": "2026-10-27T13:17:36.107518+05:30",
+      "text": "NO TRADE: put wall 22,700 held (bounce to 22,711) but this is only the first higher low after 22,702 and the wall OI is still net falling -1.42M. Rule 2 wants two-bar higher low AND OI stable/rising \u2014 one of two, waiting"
+    },
+    {
+      "at": "2026-10-27T13:20:36.705260+05:30",
+      "text": "NO TRADE: put wall 22,700 re-defended (OI +1.58M) and spot 22,711 is at it \u2014 but only 39 pts of room to max pain 22,750 (<40 required by rule 2) and the lows 22,702->22,711->22,711 are flat, not a two-bar higher low. A 39-pt target cannot pay for the stop; skip"
+    },
+    {
+      "at": "2026-10-27T13:21:35.959559+05:30",
+      "text": "NO TRADE: put wall 22,700 now defended hard (OI +2.23M) and room to max pain 22,750 is 42 pts, so the fade is close \u2014 but the tap sequence 22,702->22,711->22,711->22,708 is a flat base, not two consecutive higher lows, so the rule-2 trigger never fires. Skipping rather than pre-empting; 22,700-22,800 is a 100-pt pin band and both walls are adding OI"
+    },
+    {
+      "at": "2026-10-27T13:23:36.325312+05:30",
+      "text": "NO TRADE: first close below put wall 22,700 but only by 0.8 pts (22,699.2) \u2014 rule 3's mirror threshold is >=5 pts beyond (<=22,695). Put OI is rising (+1.08M) so a flush short IS the live setup; waiting for 22,695 close + hold"
+    },
+    {
+      "at": "2026-10-27T13:24:36.796541+05:30",
+      "text": "NO TRADE: the 22,699.2 close did NOT hold (back to 22,706.7) so the flush short is dead. On rule 6 (cumulative, not 5-min): put wall OI peaked 34.1M at 13:08 and is now 28.9M \u2014 the wall is being abandoned, so no CE fade either. No clean two-bar higher low. Flat"
+    },
+    {
+      "at": "2026-10-27T13:26:36.338245+05:30",
+      "text": "NO TRADE: still coiling on put wall 22,700 (22,699-22,711 for 13 min) with cumulative wall OI 29.7M vs 34.1M peak \u2014 wall losing writers, so the CE fade stays invalid (rule 6). Room to max pain 44 pts but no two-bar higher low. Base, not a signal"
+    },
+    {
+      "at": "2026-10-27T13:28:36.359430+05:30",
+      "text": "NO TRADE: close 22,698.7 is only 1.3 pts below put wall 22,700 \u2014 inside the noise band, not a >=5-pt break. Rule 3 mirror not met, and the wall OI is falling so no fresh-writer flush either"
+    },
+    {
+      "at": "2026-10-27T13:31:35.789552+05:30",
+      "text": "NO FADE: max pain has walked down to 22,700 == the put wall with wall-to-wall 100 pts (<150) \u2014 rule 8 explicitly bans a fade here. Break candidate: close 22,692.8 = -7.2 pts through the wall and OI -2.32M (>300k, rule 8's break qualifier) but rule 3 still needs the next print to HOLD below before entry. Watching, not chasing the session low with IV rising"
+    },
+    {
+      "at": "2026-10-27T13:34:36.025158+05:30",
+      "text": "NO TRADE: the downside break did not hold \u2014 price is back at 22,701.9, above the wall. Rule 8 blocks a CE fade here anyway (max pain 22,700 == strike, wall-to-wall 100 <150). Chop inside the 100-pt pin band, no edge"
+    },
+    {
+      "at": "2026-10-27T13:36:36.892768+05:30",
+      "text": "NO TRADE: price is sitting exactly on max pain 22,700 with GEX flipped to +180 (dealer long-gamma pin) and IV crushing 32.8->26.9. Put wall bleeding (26.0M, -8.1M off the 34.1M peak) while the call wall at 22,800 is the heaviest of the day (32.2M) = supply overhead. A pin is not a tradeable wall (rules 1, 8)"
+    },
+    {
+      "at": "2026-10-27T13:38:37.218544+05:30",
+      "text": "NO TRADE: pinned at max pain 22,700 with both walls adding OI (+669k put / +996k call) \u2014 rule 8 no-fade, and no close beyond either wall. Textbook expiry pin, no direction"
+    },
+    {
+      "at": "2026-10-27T13:41:35.933226+05:30",
+      "text": "NO TRADE: still on max pain 22,700 (spot 22,703.8); put wall adding +2.30M but that is the pin defence, not a fade \u2014 rule 8 bans fades with max pain on the strike. No 5-pt close beyond either wall"
+    },
+    {
+      "at": "2026-10-27T13:46:36.503031+05:30",
+      "text": "NO TRADE: 2.8 pts below the wall, pinned on max pain 22,700 with the call wall at 22,800 growing to its day high 33.0M. 3-pt wiggle around max pain is not a signal; no >=5-pt close either way (rules 1, 3, 8)"
+    },
+    {
+      "at": "2026-10-27T13:48:36.313233+05:30",
+      "text": "NO TRADE: 5.4 pts below the wall but this is the same 22,682-22,712 chop for the fifth time \u2014 max pain 22,700 still on the strike so rule 8 blocks the fade, and the print has not held outside for a break. No trade in a 30-pt range"
+    },
+    {
+      "at": "2026-10-27T13:50:35.931170+05:30",
+      "text": "NO TRADE: back above the wall at 22,704.2, GEX +33 \u2014 pin intact, call wall bleeding -756k (writers covering). No fade (max pain on strike, rule 8), no break (print keeps snapping back). Skipping the chop"
+    },
+    {
+      "at": "2026-10-27T13:56:35.737265+05:30",
+      "text": "NO TRADE: GEX +182 and call wall up to 33.5M at 22,800 \u2014 dealer long gamma capping every push, max pain 22,700 below. Range 22,682-22,712 is now 40 min old. Nothing to trade: no wall break, fade banned by rule 8"
+    },
+    {
+      "at": "2026-10-27T13:57:36.598526+05:30",
+      "text": "NO TRADE: 0.8 pts below max pain 22,700 again \u2014 the sixth identical test. Both walls +OI, GEX +104, IV falling. Pin, no trade (rule 8)"
+    },
+    {
+      "at": "2026-10-27T14:00:38.277068+05:30",
+      "text": "NO TRADE: 6.3 pts below the wall but the last 6 prints are 22,687-22,708 \u2014 a flat line, not a break. Put wall adding +1.51M means writers are defending, i.e. support below, so a PE long is fighting the wall. No trade"
+    },
+    {
+      "at": "2026-10-27T14:04:36.725123+05:30",
+      "text": "NO TRADE: price finally breaks to a new session low 22,672 (-28 pts through the 22,700 wall) with GEX -188 \u2014 but rule 8's break qualifier needs the wall's OI falling >=300k in 5 min and put OI is +90k (writers NOT capitulating). Entry is also 28 pts late with no visible wall below and 5 failed breakdowns already today. Chasing here is how v1 lost money"
+    },
+    {
+      "at": "2026-10-27T14:06:35.928150+05:30",
+      "text": "NO TRADE: the down-break now DOES qualify (hold at 22,676, put OI -3.48M on the confirmation bar) but rule 11 blocks a continuation short: the 22,700 wall is only 24 pts overhead (<40) sitting right under max pain 22,700, which is an upward magnet. A short there buys the day's sixth snap-back at 24 pts late"
+    },
+    {
+      "at": "2026-10-27T14:16:36.343990+05:30",
+      "text": "NO TRADE: structure repriced down 100 pts \u2014 put wall 22,600 / call wall 22,700. Spot 22,643 is 43 pts over the put wall and 57 pts under the call wall: mid-range again (rule 1) and both walls are on their 1st card (rule 7)"
+    },
+    {
+      "at": "2026-10-27T14:20:36.683964+05:30",
+      "text": "NO TRADE: bounce to 22,668 brings price 32 pts under the 22,700 call wall (+2.64M, 32.8M) \u2014 the obvious short CE fade is EXACTLY what rule 8 bans: max pain 22,700 == the strike and wall-to-wall 100 pts < 150. No break above either. Stand down"
+    },
+    {
+      "at": "2026-10-27T14:24:36.007331+05:30",
+      "text": "NO TRADE: both walls adding OI (+1.61M put 22,600 / +1.66M call 22,700), spot 22,657 mid-band, max pain 22,700 above. Pin tightening, no wall interaction"
+    },
+    {
+      "at": "2026-10-27T14:26:52.825168+05:30",
+      "text": "NO TRADE: call wall 22,700 now 34.6M (+1.63M) = the heaviest print of the day, 29 pts above spot, and max pain sits on it. Rule 8 bans the fade; GEX +154 means dealers suppress the break. No trade"
+    },
+    {
+      "at": "2026-10-27T14:29:36.715861+05:30",
+      "text": "NO TRADE: call wall keeps building (35.5M, +2.08M) at 22,700 with max pain on it \u2014 the pin is being reinforced, not threatened. Rule 8 no-fade, no close above 22,700"
+    },
+    {
+      "at": "2026-10-27T14:32:38.508049+05:30",
+      "text": "NO TRADE: price climbs to 22,682, 17 pts under the 22,700 call wall \u2014 but it is making HIGHER highs (22,657->22,671->22,682), the wall OI is off its peak (34.1M vs 35.5M) and rule 8 bans the fade outright. Nothing to do"
+    },
+    {
+      "at": "2026-10-27T14:35:38.837875+05:30",
+      "text": "NO TRADE: at the 22,700 call wall (10.7 pts) but max pain == strike with wall-to-wall 100 <150, so rule 8 bans the fade; the wall is also off its 35.5M peak and price is printing higher highs, so no rule-2 trigger either. No close above for a break"
+    },
+    {
+      "at": "2026-10-27T14:36:36.933120+05:30",
+      "text": "NO TRADE YET: close 22,708.4 = +8.4 pts through the 22,700 call wall with OI -1.94M (the rule-8 break qualifier IS met) \u2014 but GEX +403 is the most extreme long-gamma print of the session (dealers pin/sell strength) and it is 14:36 against a 15:00 flat deadline. Waiting for the next print to hold outside before deciding"
+    },
+    {
+      "at": "2026-10-27T14:41:36.235395+05:30",
+      "text": "NO TRADE: the 22,700 break did confirm (hold at 22,722, and 22,700 flipped to a put wall +6.37M \u2014 genuinely bullish), but rule 3 demands the next wall >80 pts away and 22,800 is 78.1 pts. Add 19 min to the 15:00 flat deadline and IV spiking 31.7->38.1 (premium is now the most expensive of the day) and it is a late chase \u2014 the exact trade that cost -641 at 12:45"
+    },
+    {
+      "at": "2026-10-27T14:46:35.773226+05:30",
+      "text": "NO TRADE: spot 22,722 stalls mid-band between the 22,700 put wall (+2.50M) and the 22,800 call wall (+3.29M) \u2014 78 pts from the level that matters, i.e. no wall interaction (rule 1), and IV has collapsed back to 28.8 so the squeeze fuel is gone. 14 min to the flat deadline"
+    },
+    {
+      "at": "2026-10-27T14:55:36.764299+05:30",
+      "text": "NO TRADE: 22,747 is 53 pts under the 22,800 call wall, drifting to max pain 22,750 into the close. IV 43.6 into the bell makes any late entry a premium lottery. Flat by 15:00, standing aside"
+    },
+    {
+      "at": "2026-10-27T15:00:36.116384+05:30",
+      "text": "NO TRADE: 15:00 cutoff, flat. Index closed 22,749 \u2014 61 pts inside the 22,700/22,800 pin band it spent the entire afternoon in"
+    }
+  ]
+}

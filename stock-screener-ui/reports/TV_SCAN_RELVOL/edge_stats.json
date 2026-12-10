@@ -1,0 +1,123 @@
+{
+  "n_signal": 1851,
+  "same_day": {
+    "gap": {
+      "n": 1851,
+      "mean": 1.41,
+      "median": 0.8,
+      "sd": 3.62,
+      "win%": 76.4,
+      "p10": -0.95,
+      "p90": 5.34
+    },
+    "o2c": {
+      "n": 1851,
+      "mean": 5.4,
+      "median": 5.71,
+      "sd": 6.65,
+      "win%": 81.2,
+      "p10": -2.76,
+      "p90": 13.8
+    },
+    "mfe": {
+      "n": 1851,
+      "mean": 9.68,
+      "median": 9.47,
+      "sd": 5.5,
+      "win%": 97.0,
+      "p10": 1.9,
+      "p90": 17.2
+    },
+    "mae": {
+      "n": 1851,
+      "mean": -1.98,
+      "median": -0.86,
+      "sd": 3.14,
+      "win%": 0.0,
+      "p10": -5.08,
+      "p90": 0.0
+    }
+  },
+  "strategies": [
+    {
+      "name": "fade gap-up: short open->close",
+      "n": 1020,
+      "avg%": 0.107,
+      "win%": 57.2,
+      "total%": 109.1,
+      "PF": 1.08
+    },
+    {
+      "name": "buy gap-down: long open->close",
+      "n": 735,
+      "avg%": -0.054,
+      "win%": 44.5,
+      "total%": -39.8,
+      "PF": 0.96
+    },
+    {
+      "name": "chase gap-up: long open->close",
+      "n": 1020,
+      "avg%": -0.107,
+      "win%": 42.8,
+      "total%": -109.1,
+      "PF": 0.93
+    },
+    {
+      "name": "fade gap-down: short open->close",
+      "n": 735,
+      "avg%": 0.054,
+      "win%": 55.2,
+      "total%": 39.8,
+      "PF": 1.04
+    },
+    {
+      "name": "prev closed HIGH -> long o2c",
+      "n": 641,
+      "avg%": -0.014,
+      "win%": 44.6,
+      "total%": -9.0,
+      "PF": 0.99
+    },
+    {
+      "name": "prev closed LOW -> long o2c",
+      "n": 277,
+      "avg%": -0.063,
+      "win%": 43.0,
+      "total%": -17.3,
+      "PF": 0.94
+    },
+    {
+      "name": "always long next day o2c",
+      "n": 1851,
+      "avg%": -0.055,
+      "win%": 43.7,
+      "total%": -101.0,
+      "PF": 0.96
+    },
+    {
+      "name": "always short next day o2c",
+      "n": 1851,
+      "avg%": 0.055,
+      "win%": 56.0,
+      "total%": 101.0,
+      "PF": 1.04
+    },
+    {
+      "name": "prevHigh + next gap-down -> long",
+      "n": 279,
+      "avg%": -0.09,
+      "win%": 43.0,
+      "total%": -25.1,
+      "PF": 0.94
+    },
+    {
+      "name": "prevHigh + next gap-up -> long",
+      "n": 321,
+      "avg%": -0.06,
+      "win%": 45.8,
+      "total%": -19.2,
+      "PF": 0.97
+    }
+  ]
+}

@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>04 — NY RTH — Engine Room — GSAP Demo Course</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>
+  :root{
+    --bg:#1b1b1b; --card:#232323; --border:#333; --txt:#e8e8e8;
+    --mid:#8a8a8a; --dim:#6f6f6f;
+    --amber:#f2b544; --blue:#7ab3e0; --coral:#e8837a;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);
+    font-family:'JetBrains Mono','Fira Code',ui-monospace,Menlo,Consolas,monospace;line-height:1.7;margin:0}
+  .wrap{max-width:880px;margin:0 auto;padding:56px 24px 100px}
+  .nav,.footnav{display:flex;justify-content:space-between;font-size:12px;letter-spacing:2px}
+  .nav{border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:48px}
+  .footnav{margin-top:80px;padding-top:16px;border-top:1px solid var(--border)}
+  .nav a,.footnav a{color:var(--mid);text-decoration:none}
+  .nav a:hover,.footnav a:hover{color:var(--amber)}
+  h1{font-size:clamp(24px,4.5vw,38px);letter-spacing:6px;margin:0 0 10px;line-height:1.15}
+  .sub{color:var(--mid);font-size:13px;letter-spacing:2px;margin-bottom:40px}
+  h2{font-size:18px;letter-spacing:3px;margin:64px 0 12px;color:#fff}
+  h2 .no{color:var(--amber);margin-right:10px}
+  p{color:var(--mid);font-size:14.5px}
+  code.inline{background:#2c2c2c;padding:2px 7px;border-radius:5px;font-size:13px;color:var(--txt)}
+  figure{margin:22px 0;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px}
+  figure svg{width:min(96vw,800px);height:auto;display:block;margin:0 auto}
+  #volSvg{aspect-ratio:2.15/1}
+  #rangeSvg{aspect-ratio:1.9/1}
+  figcaption{color:var(--dim);font-size:11px;letter-spacing:2px;text-align:center;padding:8px 0 4px;text-transform:uppercase}
+  button{background:none;border:1px solid #444;color:var(--mid);font-family:inherit;
+    font-size:12px;letter-spacing:2px;padding:7px 16px;border-radius:8px;cursor:pointer;transition:.25s}
+  button:hover{border-color:var(--amber);color:var(--amber)}
+  button.active{border-color:var(--amber);color:var(--amber);background:rgba(242,181,68,0.08)}
+  button.active-blue{border-color:var(--blue);color:var(--blue);background:rgba(122,179,224,0.08)}
+  pre{background:#202020;border:1px solid var(--border);border-radius:12px;
+    padding:16px 20px;overflow-x:auto;font-size:13px;line-height:1.8;color:var(--mid)}
+  .kw{color:var(--amber)}.str{color:var(--blue)}.cm{color:#5f5f5f}
+  .callout{background:#202020;border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:10px;padding:14px 16px;margin:16px 0;color:var(--mid);font-size:13px;line-height:1.65}
+  .callout b{color:var(--txt);font-weight:600}
+  .pill{display:inline-block;font-size:10px;letter-spacing:2px;padding:2px 8px;border-radius:20px;border:1px solid var(--border);color:var(--dim);margin-right:6px}
+  .pill-amber{border-color:rgba(242,181,68,0.35);color:var(--amber)}
+  .pill-blue{border-color:rgba(122,179,224,0.35);color:var(--blue)}
+  .pill-coral{border-color:rgba(232,131,122,0.35);color:var(--coral)}
+  .controls{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:8px 0 6px}
+  .session-badge{display:inline-block;font-size:10px;letter-spacing:2px;padding:3px 10px;border-radius:20px;border:1px solid var(--border);color:var(--mid);min-width:160px;text-align:center}
+  .legend{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;margin:6px 0 2px;font-size:11px;letter-spacing:1.5px;color:var(--dim)}
+  .legend i{width:10px;height:10px;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:5px}
+  .kvs{display:grid;grid-template-columns:130px 1fr;gap:6px 14px;font-size:13px;margin:10px 0}
+  .kvs dt{color:var(--dim);letter-spacing:1px}
+  .kvs dd{color:var(--mid);margin:0}
+  .kvs dd b{color:var(--txt);font-weight:600}
+  .stat-row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+  .stat{flex:1 1 160px;background:#1f1f1f;border:1px solid var(--border);border-radius:10px;padding:12px 14px;text-align:center}
+  .stat .v{font-size:18px;letter-spacing:1px;color:var(--txt)}
+  .stat .v small{font-size:11px;color:var(--mid)}
+  .stat .l{font-size:10px;letter-spacing:2px;color:var(--dim);margin-top:4px}
+  .bar-label{font-size:9.5px;letter-spacing:1px;fill:var(--mid)}
+  .bar-pct{font-size:10px;letter-spacing:1px;font-weight:bold}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="nav"><a href="index.html">COURSE</a><span>04 / NY RTH — ENGINE ROOM</span></div>
+
+  <h1>NY RTH — ENGINE ROOM</h1>
+  <div class="sub">09:30–16:00 ET IS 65–67% OF DAILY VOLUME — BUT ONLY ~60% OF THE RANGE · THE U-SHAPE IS THE EDGE</div>
+
+  <!-- INTRO -->
+  <p>
+    New York <b style="color:var(--txt)">Regular Trading Hours (RTH) 09:30–16:00 ET</b> is where the money moves.
+    In the EDA window <code class="inline">2026-08-17 → 08-29</code> (1H yfinance <code class="inline">ES=F</code> / <code class="inline">NQ=F</code>),
+    NY printed <b style="color:var(--txt)">ES 9.7M</b> vs overnight 3.1M and <b style="color:var(--txt)">NQ 3.9M</b> vs 1.9M — roughly <b style="color:var(--amber)">65–67% of all volume</b> inside 6.5 hours.
+    But NY contributed only ~60% of the <em>true daily range</em>: the overnight still sets the extremes that NY must sweep (see <a href="02-overnight-edge.html" style="color:var(--amber);text-decoration:none;border-bottom:1px solid rgba(242,181,68,0.35)">02 Overnight Edge</a>).
+  </p>
+
+  <div class="stat-row">
+    <div class="stat">
+      <div class="v" style="color:var(--amber)">65–67<small>% VOL</small></div>
+      <div class="l">NY share · ES 9.7M / NQ 3.9M · fig 2</div>
+    </div>
+    <div class="stat">
+      <div class="v" style="color:var(--blue)">0.57<small>% ES</small> · 0.98<small>% NQ</small></div>
+      <div class="l">NY range widest · fig 3 · NQ 1.72× ES</div>
+    </div>
+    <div class="stat">
+      <div class="v" style="color:var(--coral)">−1.44<small>%</small> <span style="color:var(--mid)">→</span> <span style="color:var(--amber)">+0.58<small>%</small></span></div>
+      <div class="l">NY ES last wk → this wk · wkly −1.03% → +0.58%</div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <b>The U-shape:</b> Best volume and cleanest trends sit at the edges — <b>09:30–11:30</b> (open drive) and <b>15:00–16:00</b> (close imbalance).
+    The middle <b>12:00–13:00 ET</b> is thin (lunch chop), <b>17:00–18:00 ET</b> is the CME maintenance halt — literally zero. Edges pay, middles chop.
+  </div>
+
+  <!-- ============ 01 U-SHAPE ============ -->
+  <h2><span class="no">01</span>THE U-SHAPE — 24H VOLUME CLOCK</h2>
+  <p>
+    Hourly volume across the full CME day <code class="inline">18:00 → 17:00 ET</code>.
+    Brightness = volume share. Two humps (open + close), a valley at lunch, a dead gap at maintenance.
+    In the EDA, the pattern held both weeks — even though last week NY sold <code class="inline">ES −1.03%</code> / <code class="inline">−1.44%</code> NY-only and this week NY bought <code class="inline">+0.58%</code>, the <em>when</em> of volume didn't move.
+  </p>
+
+  <figure id="fig-vol">
+    <svg id="volSvg" viewBox="0 0 820 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="24h U-shape volume heatmap 18 to 17 ET">
+      <rect width="820" height="380" rx="12" fill="#232323"/>
+      <text x="410" y="32" text-anchor="middle" fill="#e8e8e8" font-size="11.5" letter-spacing="3">24H VOLUME — U-SHAPE · 18:00 → 17:00 ET</text>
+      <text x="410" y="48" text-anchor="middle" fill="#6f6f6f" font-size="9.5" letter-spacing="2">NY RTH 65–67% · BRIGHT = VOLUME · 17–18 DASHED = ZERO (MAINTENANCE)</text>
+
+      <!-- session lane backgrounds behind bars -->
+      <rect x="36" y="66" width="170" height="22" rx="7" fill="#1f1f1f" stroke="#333"/>
+      <text x="121" y="81" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="1.8">OVERNIGHT 18–03 · ~25%</text>
+      <rect x="214" y="66" width="136" height="22" rx="7" fill="#1f1f1f" stroke="#333"/>
+      <text x="282" y="81" text-anchor="middle" fill="#f2b544" font-size="8.5" letter-spacing="1.8">EUROPE 03–09:30</text>
+      <rect x="358" y="66" width="300" height="22" rx="7" fill="#1e2a33" stroke="#2c4256"/>
+      <text x="508" y="81" text-anchor="middle" fill="#7ab3e0" font-size="8.5" letter-spacing="1.8">NY RTH 09:30–16 — 65–67%</text>
+      <rect x="666" y="66" width="120" height="22" rx="7" fill="#1f1f1f" stroke="#333"/>
+      <text x="726" y="81" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="1.8">16–17 DRIFT · 17–18 ✕</text>
+
+      <!-- chart area: bars anchored at y=280 baseline, max height ~140 -->
+      <!-- grid lines -->
+      <line x1="40" y1="140" x2="780" y2="140" stroke="#2a2a2a" stroke-width="0.8" stroke-dasharray="4 6"/>
+      <line x1="40" y1="200" x2="780" y2="200" stroke="#2a2a2a" stroke-width="0.8" stroke-dasharray="4 6"/>
+      <line x1="40" y1="260" x2="780" y2="260" stroke="#2a2a2a" stroke-width="0.8"/>
+
+      <!-- y labels -->
+      <text x="38" y="144" text-anchor="end" fill="#6f6f6f" font-size="8" letter-spacing="1">HIGH</text>
+      <text x="38" y="204" text-anchor="end" fill="#6f6f6f" font-size="8" letter-spacing="1">MID</text>
+      <text x="38" y="270" text-anchor="end" fill="#6f6f6f" font-size="8" letter-spacing="1">LOW</text>
+
+      <!-- baseline -->
+      <line x1="40" y1="282" x2="780" y2="282" stroke="#333" stroke-width="1"/>
+
+      <!-- === BARS GROUP === each bar is a g with rect that scales from bottom via transformOrigin === -->
+      <!-- x positions: evenly spaced ~29px, width 18, gap 11 ; baseline bottom = 280 ; bar rect y = baseline - height -->
+      <!-- heights proportional to mock vol: peaks 09-10 11%, 10-11 10.5%, 15-16 9.5% ; thin 12-13 3.2%, 18-03 ~1.5% ; 17-18 0 -->
+      <!-- we set rect y computed, but JS will animate scaleY from 0 so initial y stays; height fixed -->
+      <g id="volBars">
+        <!-- 18-19 --> <g class="volbar" data-hr="18" data-pct="2.1" data-label="THIN"><rect x="54" y="252" width="18" height="30" rx="3" fill="#2e2e2e"/><text x="63" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="0.5">18</text><text x="63" y="312" text-anchor="middle" fill="#6f6f6f" font-size="7" letter-spacing="0.5">00</text></g>
+        <!-- 19-20 --> <g class="volbar" data-hr="19" data-pct="1.6"><rect x="83" y="260" width="18" height="22" rx="3" fill="#2e2e2e"/><text x="92" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8">19</text></g>
+        <!-- 20-21 --> <g class="volbar" data-hr="20" data-pct="1.4"><rect x="112" y="262" width="18" height="20" rx="3" fill="#2e2e2e"/><text x="121" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8">20</text></g>
+        <!-- 21-22 --> <g class="volbar" data-hr="21" data-pct="1.3"><rect x="141" y="264" width="18" height="18" rx="3" fill="#2e2e2e"/><text x="150" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8">21</text></g>
+        <!-- 22-23 --> <g class="volbar" data-hr="22" data-pct="1.5"><rect x="170" y="261" width="18" height="21" rx="3" fill="#2e2e2e"/><text x="179" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8">22</text></g>
+        <!-- 00 --> <g class="volbar" data-hr="00" data-pct="1.4"><rect x="199" y="262" width="18" height="20" rx="3" fill="#2e2e2e"/><text x="208" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8">00</text></g>
+        <!-- 01 --> <g class="volbar" data-hr="01" data-pct="1.2"><rect x="228" y="265" width="18" height="17" rx="3" fill="#2e2e2e"/><text x="237" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8">01</text></g>
+        <!-- 02 --> <g class="volbar" data-hr="02" data-pct="1.5"><rect x="257" y="261" width="18" height="21" rx="3" fill="#2e2e2e"/><text x="266" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8">02</text></g>
+        <!-- 03 Europe start --> <g class="volbar" data-hr="03" data-pct="2.8"><rect x="286" y="242" width="18" height="40" rx="3" fill="#5a4a28"/><text x="295" y="298" text-anchor="middle" fill="#f2b544" font-size="8">03</text></g>
+        <!-- 04 --> <g class="volbar" data-hr="04" data-pct="3.2"><rect x="315" y="237" width="18" height="45" rx="3" fill="#6b5528"/><text x="324" y="298" text-anchor="middle" fill="#f2b544" font-size="8">04</text></g>
+        <!-- 05 --> <g class="volbar" data-hr="05" data-pct="3.8"><rect x="344" y="230" width="18" height="52" rx="3" fill="#7a5f22"/><text x="353" y="298" text-anchor="middle" fill="#f2b544" font-size="8">05</text></g>
+        <!-- 06 --> <g class="volbar" data-hr="06" data-pct="4.4"><rect x="373" y="222" width="18" height="60" rx="3" fill="#8a6c20"/><text x="382" y="298" text-anchor="middle" fill="#f2b544" font-size="8">06</text></g>
+        <!-- 07 --> <g class="volbar" data-hr="07" data-pct="5.0"><rect x="402" y="214" width="18" height="68" rx="3" fill="#9a7a1c"/><text x="411" y="298" text-anchor="middle" fill="#f2b544" font-size="8">07</text></g>
+        <!-- 08 --> <g class="volbar" data-hr="08" data-pct="6.2"><rect x="431" y="200" width="18" height="82" rx="3" fill="#aa8718"/><text x="440" y="298" text-anchor="middle" fill="#f2b544" font-size="8">08</text></g>
+        <!-- 09 OPEN PEAK --> <g class="volbar peak" data-hr="09" data-pct="11.0"><rect x="460" y="132" width="18" height="150" rx="3" fill="#f2b544"/><text x="469" y="298" text-anchor="middle" fill="#f2b544" font-size="8" font-weight="bold">09</text></g>
+        <!-- 10 PEAK --> <g class="volbar peak" data-hr="10" data-pct="10.2"><rect x="489" y="142" width="18" height="140" rx="3" fill="#f2b544"/><text x="498" y="298" text-anchor="middle" fill="#f2b544" font-size="8" font-weight="bold">10</text></g>
+        <!-- 11 --> <g class="volbar" data-hr="11" data-pct="7.0"><rect x="518" y="188" width="18" height="94" rx="3" fill="#7ab3e0"/><text x="527" y="298" text-anchor="middle" fill="#7ab3e0" font-size="8">11</text></g>
+        <!-- 12 thin midday --> <g class="volbar thin" data-hr="12" data-pct="3.0"><rect x="547" y="240" width="18" height="42" rx="3" fill="#333"/><text x="556" y="298" text-anchor="middle" fill="#8a8a8a" font-size="8">12</text></g>
+        <!-- 13 --> <g class="volbar" data-hr="13" data-pct="4.2"><rect x="576" y="224" width="18" height="58" rx="3" fill="#3a4a5a"/><text x="585" y="298" text-anchor="middle" fill="#7ab3e0" font-size="8">13</text></g>
+        <!-- 14 --> <g class="volbar" data-hr="14" data-pct="6.0"><rect x="605" y="202" width="18" height="80" rx="3" fill="#4a6a8a"/><text x="614" y="298" text-anchor="middle" fill="#7ab3e0" font-size="8">14</text></g>
+        <!-- 15 CLOSE PEAK --> <g class="volbar peak" data-hr="15" data-pct="9.4"><rect x="634" y="152" width="18" height="130" rx="3" fill="#7ab3e0"/><text x="643" y="298" text-anchor="middle" fill="#7ab3e0" font-size="8" font-weight="bold">15</text></g>
+        <!-- 16 --> <g class="volbar" data-hr="16" data-pct="3.6"><rect x="663" y="233" width="18" height="49" rx="3" fill="#3a4a5a"/><text x="672" y="298" text-anchor="middle" fill="#8a8a8a" font-size="8">16</text></g>
+        <!-- 17 dead dashed zero -->
+        <g class="volbar dead" data-hr="17" data-pct="0">
+          <rect x="692" y="280" width="18" height="2" rx="1" fill="#333" stroke="#444" stroke-width="1" stroke-dasharray="4 4"/>
+          <text x="701" y="298" text-anchor="middle" fill="#6f6f6f" font-size="8">17</text>
+          <text x="701" y="312" text-anchor="middle" fill="#6f6f6f" font-size="7">18✕</text>
+        </g>
+        <!-- 17-18 label overlay -->
+        <text x="701" y="268" text-anchor="middle" fill="#6f6f6f" font-size="7" letter-spacing="1.2">HALT</text>
+      </g>
+
+      <!-- pct labels group above bars (animated) -->
+      <g id="volPctLabels" opacity="0">
+        <text x="469" y="122" text-anchor="middle" fill="#f2b544" font-size="9" font-weight="bold">11.0%</text>
+        <text x="498" y="132" text-anchor="middle" fill="#f2b544" font-size="9" font-weight="bold">10.2%</text>
+        <text x="643" y="142" text-anchor="middle" fill="#7ab3e0" font-size="9" font-weight="bold">9.4%</text>
+        <text x="556" y="232" text-anchor="middle" fill="#8a8a8a" font-size="8">3.0%</text>
+        <text x="701" y="258" text-anchor="middle" fill="#6f6f6f" font-size="8">0%</text>
+      </g>
+
+      <!-- U curve overlay dashed -->
+      <path d="M 63 255 C 140 275, 230 275, 295 245 S 420 210, 484 132 S 600 220, 643 152 S 672 280, 701 280"
+            fill="none" stroke="#f2b544" stroke-width="1.2" stroke-dasharray="6 7" opacity="0.35" id="uCurve"/>
+
+      <!-- annotations -->
+      <g id="volAnno" opacity="0">
+        <text x="484" y="112" text-anchor="middle" fill="#f2b544" font-size="8.5" letter-spacing="1.5">09:30–11:30 BEST</text>
+        <text x="643" y="122" text-anchor="middle" fill="#7ab3e0" font-size="8.5" letter-spacing="1.5">15–16 BEST</text>
+        <text x="556" y="324" text-anchor="middle" fill="#8a8a8a" font-size="7.5" letter-spacing="1.2">12–13 THIN · LUNCH CHOP</text>
+        <text x="150" y="324" text-anchor="middle" fill="#6f6f6f" font-size="7.5" letter-spacing="1.2">18–03 THIN · OVERNIGHT GRIND</text>
+      </g>
+
+      <text x="410" y="350" text-anchor="middle" fill="#6f6f6f" font-size="9" letter-spacing="1.5">HOUR ET → BAR HEIGHT = SHARE OF DAILY VOLUME · PEAKS 09–11 & 15–16 · VALLEY 12–13 · GAP 17–18</text>
+      <text x="410" y="366" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1.2">ES 9.7M NY / 3.1M ON · NQ 3.9M NY / 1.9M ON · fig 2 · NY 65–67% VOL BUT ~60% OF RANGE</text>
+    </svg>
+    <div class="controls">
+      <button id="volPlay">PLAY</button>
+      <button id="volReplay">REPLAY</button>
+      <span class="session-badge" id="volBadge">U-SHAPE · PEAKS 09–11 & 15–16</span>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--amber)"></i>09–11 PEAK</span>
+      <span><i style="background:var(--blue)"></i>11 & 13–16 NY</span>
+      <span><i style="background:var(--mid)"></i>12–13 THIN</span>
+      <span><i style="background:#2e2e2e"></i>18–03 THIN</span>
+      <span><i style="background:#1f1f1f;border:1px dashed #555"></i>17–18 ZERO</span>
+    </div>
+    <figcaption>Intraday U-shape: edges 09:30–11:30 & 15–16 do the work · midday 12–13 fades · 17–18 is the halt — not low volume, no volume</figcaption>
+  </figure>
+
+  <pre><span class="cm">// U-shape bars — brightness = volume, scaleY from baseline</span>
+<span class="kw">gsap</span>.from(<span class="str">".volbar rect"</span>, {
+  <span class="kw">scaleY</span>: 0, <span class="kw">transformOrigin</span>: <span class="str">"50% 100%"</span>,
+  <span class="kw">duration</span>: 0.55, <span class="kw">stagger</span>: 0.04, <span class="kw">ease</span>: <span class="str">"back.out(1.2)"</span>
+});
+<span class="cm">// 17–18 stays dashed zero — no scale, just opacity</span></pre>
+
+  <!-- ============ 02 RANGE PER SESSION ============ -->
+  <h2><span class="no">02</span>RANGE PER SESSION — WHO ACTUALLY MOVES</h2>
+  <p>
+    Volume ≠ range. NY owns volume, but the <em>widest average intraday range</em> is still NY — just not by much.
+    Per-session <code class="inline">high − low</code> as <code class="inline">%</code> of price (fig 3):
+    <code class="inline">Asia ES 0.53% / NQ 1.00%</code> · <code class="inline">Europe 0.45% / 0.90%</code> · <code class="inline">NY 0.57% / 0.98%</code>.
+    NQ is <b style="color:var(--amber)">1.6–1.9× ES</b> in every session — the same bet, 60–70% wider stops. Use it to size, not to double-count.
+  </p>
+
+  <figure id="fig-range">
+    <svg id="rangeSvg" viewBox="0 0 820 430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Range per session ES vs NQ horizontal bars">
+      <rect width="820" height="430" rx="12" fill="#232323"/>
+      <text x="410" y="32" text-anchor="middle" fill="#e8e8e8" font-size="11.5" letter-spacing="3">RANGE PER SESSION · % OF PRICE (HIGH − LOW)</text>
+      <text x="410" y="48" text-anchor="middle" fill="#6f6f6f" font-size="9.5" letter-spacing="2">NY WIDEST · BUT NQ 1.6× ES IN EVERY SESSION · fig 3</text>
+
+      <!-- column headers -->
+      <text x="168" y="76" text-anchor="middle" fill="#8a8a8a" font-size="9" letter-spacing="2">SESSION</text>
+      <text x="410" y="76" text-anchor="middle" fill="#8a8a8a" font-size="9" letter-spacing="2">ES RANGE</text>
+      <text x="620" y="76" text-anchor="middle" fill="#8a8a8a" font-size="9" letter-spacing="2">NQ RANGE</text>
+      <text x="760" y="76" text-anchor="middle" fill="#8a8a8a" font-size="9" letter-spacing="1.5">×</text>
+      <line x1="36" y1="84" x2="784" y2="84" stroke="#333" stroke-width="1"/>
+
+      <!-- ROW 1: ASIA -->
+      <g class="rangeRow" data-session="asia">
+        <text x="36" y="124" fill="#6f6f6f" font-size="9" letter-spacing="1.5">ASIA</text>
+        <text x="36" y="138" fill="#6f6f6f" font-size="8" letter-spacing="1">18:00–03:00</text>
+        <text x="110" y="132" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">9H · thin</text>
+        <!-- ES bar track -->
+        <rect x="210" y="112" width="280" height="18" rx="9" fill="#1f1f1f" stroke="#333"/>
+        <!-- ES fill: 0.53 / 1.00 max ≈ 53% of track -->
+        <rect class="esBar" x="210" y="112" width="148" height="18" rx="9" fill="#f2b544" opacity="0.95"/>
+        <text x="220" y="125" fill="#1b1b1b" font-size="10" font-weight="bold">ES 0.53%</text>
+        <!-- NQ bar track -->
+        <rect x="510" y="112" width="280" height="18" rx="9" fill="#1f1f1f" stroke="#333"/>
+        <rect class="nqBar" x="510" y="112" width="280" height="18" rx="9" fill="#7ab3e0" opacity="0.95"/>
+        <text x="520" y="125" fill="#1b1b1b" font-size="10" font-weight="bold">NQ 1.00%</text>
+        <!-- multiplier -->
+        <rect x="740" y="112" width="44" height="18" rx="9" fill="#2a1f1f" stroke="rgba(232,131,122,0.35)"/>
+        <text x="762" y="125" text-anchor="middle" fill="#e8837a" font-size="10" font-weight="bold">1.9×</text>
+      </g>
+
+      <!-- ROW 2: EUROPE -->
+      <g class="rangeRow" data-session="europe">
+        <text x="36" y="184" fill="#6f6f6f" font-size="9" letter-spacing="1.5">EUROPE</text>
+        <text x="36" y="198" fill="#6f6f6f" font-size="8" letter-spacing="1">03:00–09:30</text>
+        <text x="110" y="192" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1">6.5H · bias</text>
+        <rect x="210" y="172" width="280" height="18" rx="9" fill="#1f1f1f" stroke="#333"/>
+        <rect class="esBar" x="210" y="172" width="126" height="18" rx="9" fill="#f2b544" opacity="0.95"/>
+        <text x="220" y="185" fill="#1b1b1b" font-size="10" font-weight="bold">0.45%</text>
+        <rect x="510" y="172" width="280" height="18" rx="9" fill="#1f1f1f" stroke="#333"/>
+        <rect class="nqBar" x="510" y="172" width="252" height="18" rx="9" fill="#7ab3e0" opacity="0.95"/>
+        <text x="520" y="185" fill="#1b1b1b" font-size="10" font-weight="bold">0.90%</text>
+        <rect x="740" y="172" width="44" height="18" rx="9" fill="#2a1f1f" stroke="rgba(232,131,122,0.35)"/>
+        <text x="762" y="185" text-anchor="middle" fill="#e8837a" font-size="10" font-weight="bold">2.0×</text>
+      </g>
+
+      <!-- ROW 3: NY RTH — highlighted -->
+      <g class="rangeRow" data-session="ny">
+        <rect x="24" y="212" width="772" height="52" rx="10" fill="#1e2a33" stroke="#2c4256" stroke-width="1" opacity="0.9"/>
+        <text x="36" y="236" fill="#7ab3e0" font-size="9" letter-spacing="1.5" font-weight="bold">NY RTH ★</text>
+        <text x="36" y="250" fill="#8a8a8a" font-size="8" letter-spacing="1">09:30–16:00 · 65% vol</text>
+        <text x="110" y="244" text-anchor="middle" fill="#7ab3e0" font-size="8" letter-spacing="1" font-weight="bold">6.5H · engine</text>
+        <rect x="210" y="224" width="280" height="18" rx="9" fill="#1f1f1f" stroke="#333"/>
+        <rect class="esBar" x="210" y="224" width="160" height="18" rx="9" fill="#f2b544"/>
+        <text x="220" y="237" fill="#1b1b1b" font-size="10" font-weight="bold">0.57%</text>
+        <text x="378" y="237" text-anchor="middle" fill="#f2b544" font-size="7" letter-spacing="1">WIDEST ES</text>
+        <rect x="510" y="224" width="280" height="18" rx="9" fill="#1f1f1f" stroke="#333"/>
+        <rect class="nqBar" x="510" y="224" width="274" height="18" rx="9" fill="#7ab3e0"/>
+        <text x="520" y="237" fill="#1b1b1b" font-size="10" font-weight="bold">0.98%</text>
+        <text x="678" y="237" text-anchor="middle" fill="#7ab3e0" font-size="7" letter-spacing="1">WIDEST NQ</text>
+        <rect x="740" y="224" width="44" height="18" rx="9" fill="#2a1f1f" stroke="rgba(232,131,122,0.35)"/>
+        <text x="762" y="237" text-anchor="middle" fill="#e8837a" font-size="10" font-weight="bold">1.7×</text>
+      </g>
+
+      <!-- 1.6× overlay highlight: shows NQ = 1.6× ES reference -->
+      <g id="overlayGroup" opacity="0">
+        <rect x="210" y="268" width="770" height="1" fill="#e8837a" opacity="0.25"/>
+        <rect x="210" y="284" width="772" height="34" rx="8" fill="#2a1f1f" stroke="rgba(232,131,122,0.35)"/>
+        <text x="410" y="298" text-anchor="middle" fill="#e8837a" font-size="9" letter-spacing="1.5">NQ ≈ 1.6× ES — SAME DIRECTION, 60–70% WIDER STOPS</text>
+        <text x="410" y="310" text-anchor="middle" fill="#8a8a8a" font-size="8" letter-spacing="1.2">IF YOU TRADE BOTH, YOU HAVE ONE BET AT TWO SIZES — DON'T DOUBLE-COUNT RISK</text>
+      </g>
+
+      <!-- weekly delta strip -->
+      <g transform="translate(36,336)">
+        <rect width="748" height="54" rx="10" fill="#1f1f1f" stroke="#333"/>
+        <text x="374" y="18" text-anchor="middle" fill="#6f6f6f" font-size="8.5" letter-spacing="2">NY-ONLY WEEKLY RETURN · WHY THE ENGINE MATTERS</text>
+        <!-- last week -->
+        <g transform="translate(28,28)">
+          <text x="0" y="0" fill="#8a8a8a" font-size="8" letter-spacing="1.5">LAST WEEK NY</text>
+          <text x="0" y="14" fill="#e8837a" font-size="11" font-weight="bold">ES −1.03%</text>
+          <text x="72" y="14" fill="#e8837a" font-size="11">NQ −1.44%</text>
+          <text x="0" y="26" fill="#6f6f6f" font-size="7.5" letter-spacing="1">NY sold with volume</text>
+        </g>
+        <!-- arrow -->
+        <text x="374" y="42" text-anchor="middle" fill="#6f6f6f" font-size="14">→</text>
+        <!-- this week -->
+        <g transform="translate(420,28)">
+          <text x="0" y="0" fill="#8a8a8a" font-size="8" letter-spacing="1.5">THIS WEEK NY</text>
+          <text x="0" y="14" fill="#f2b544" font-size="11" font-weight="bold">ES +0.58%</text>
+          <text x="72" y="14" fill="#7ab3e0" font-size="11" font-weight="bold">NQ +0.74%</text>
+          <text x="0" y="26" fill="#6f6f6f" font-size="7.5" letter-spacing="1">NY bought — Europe led +1.59%</text>
+        </g>
+        <!-- divider -->
+        <line x1="220" y1="28" x2="220" y2="76" stroke="#333" stroke-width="1"/>
+        <line x1="528" y1="28" x2="528" y2="76" stroke="#333" stroke-width="1"/>
+      </g>
+
+      <text x="410" y="414" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1.2">HORIZONTAL LENGTH = % RANGE · NQ BAR ALWAYS LONGER — USE MULTIPLIER TO SIZE STOPS, NOT TO STACK POSITIONS</text>
+    </svg>
+    <div class="controls">
+      <button id="rangeReplay">REPLAY STAGGER</button>
+      <button id="rangeToggle">TOGGLE: ES ↔ NQ FOCUS</button>
+      <button id="rangeOverlay">HIGHLIGHT 1.6×</button>
+      <span class="session-badge" id="rangeBadge">SHOWING: BOTH</span>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--amber)"></i>ES RANGE</span>
+      <span><i style="background:var(--blue)"></i>NQ RANGE</span>
+      <span><i style="background:var(--coral)"></i>× = NQ / ES</span>
+      <span><i style="background:#1e2a33;border:1px solid #2c4256"></i>NY = ENGINE</span>
+    </div>
+    <figcaption>Range follows volume but NQ stretches 1.6–2.0× ES every session — size NQ stops 60–70% wider, not twice the position</figcaption>
+  </figure>
+
+  <pre><span class="cm">// Range bars — horizontal scaleX stagger, toggle focus dims the other</span>
+<span class="kw">gsap</span>.from(<span class="str">".esBar, .nqBar"</span>, {
+  <span class="kw">scaleX</span>: 0, <span class="kw">transformOrigin</span>: <span class="str">"0% 50%"</span>,
+  <span class="kw">duration</span>: 0.6, <span class="kw">stagger</span>: 0.08, <span class="kw">ease</span>: <span class="str">"power2.out"</span>
+});
+<span class="kw">gsap</span>.to(<span class="str">".nqBar"</span>, { <span class="kw">opacity</span>: 0.28, <span class="kw">duration</span>: 0.25 }); <span class="cm">// ES focus</span></pre>
+
+  <div class="callout">
+    <b>Takeaway for Monday:</b> If Europe leaned long (see <a href="03-europe-lean.html" style="color:var(--amber);text-decoration:none;border-bottom:1px solid rgba(242,181,68,0.35)">03 Europe</a>), NY 09:30–11:30 is your clean window — don't chase the 12:00–13:00 chop and don't fade the 15:00–16:00 close. And if you trade NQ, your NY range is <code class="inline">0.98%</code> not <code class="inline">0.57%</code> — widen the stop or halve the size.
+    Next: how the two move together — <a href="05-correlation-beta.html" style="color:var(--blue);text-decoration:none;border-bottom:1px solid rgba(122,179,224,0.35)">05 Correlation &amp; Beta →</a> (corr <code class="inline">0.88 → 0.99</code>, beta <code class="inline">0.49</code>).
+  </div>
+
+  <dl class="kvs" style="margin-top:22px">
+    <dt>NY vol share</dt><dd><b>ES 9.7M / 12.8M (76%)</b> · NQ 3.9M / 5.8M (67%) — fig 2; index page quotes 65–67% consolidated</dd>
+    <dt>NY range</dt><dd><b>ES 0.57%</b> vs Asia 0.53% Europe 0.45% · <b>NQ 0.98%</b> vs 1.00% / 0.90% — fig 3</dd>
+    <dt>Best windows</dt><dd><b>09:30–11:30</b> &amp; <b>15:00–16:00</b> — high vol + directional · <b>12:00–13:00</b> valley · <b>17:00–18:00</b> halt</dd>
+    <dt>Last → this wk</dt><dd>NY ES <b style="color:var(--coral)">−1.03% / −1.44% NY-only</b> → <b style="color:var(--amber)">+0.58%</b> · weekly ES −1.00% → +0.68% NQ −2.35% → +1.33%</dd>
+  </dl>
+
+  <footer class="footnav">
+    <a href="03-europe-lean.html">&#8592; PREV</a>
+    <a href="05-correlation-beta.html">NEXT &#8594;</a>
+  </footer>
+</div>
+
+<script>
+(function(){
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ========== DEMO 1: U-SHAPE VOLUME ========== */
+  const figVol = document.getElementById('fig-vol');
+  const volBadge = document.getElementById('volBadge');
+  const volBars = document.querySelectorAll('.volbar rect');
+  const volPctLabels = document.getElementById('volPctLabels');
+  const volAnno = document.getElementById('volAnno');
+  const uCurve = document.getElementById('uCurve');
+  const btnVolPlay = document.getElementById('volPlay');
+  const btnVolReplay = document.getElementById('volReplay');
+  let volTL = null;
+  let volPaused = false;
+
+  function buildVolTL(){
+    gsap.killTweensOf('.volbar rect');
+    gsap.killTweensOf('#volPctLabels');
+    gsap.killTweensOf('#volAnno');
+    gsap.killTweensOf('#uCurve');
+    // guard: set to END before rebuild
+    gsap.set('.volbar rect', { clearProps:'transform,opacity' });
+    gsap.set('.volbar rect', { scaleY:1, transformOrigin:'50% 100%', opacity:1 });
+    // dead bar stays 1
+    const deadRect = document.querySelector('.volbar.dead rect');
+    if(deadRect) gsap.set(deadRect, { scaleY:1, opacity:1 });
+    gsap.set('#volPctLabels', { opacity:1 });
+    gsap.set('#volAnno', { opacity:1 });
+    gsap.set('#uCurve', { opacity:0.35 });
+    // now set to START for entrance
+    gsap.set('.volbar:not(.dead) rect', { scaleY:0, transformOrigin:'50% 100%' });
+    gsap.set('#volPctLabels', { opacity:0, y:6 });
+    gsap.set('#volAnno', { opacity:0, y:6 });
+    gsap.set('#uCurve', { opacity:0 });
+
+    volTL = gsap.timeline({ onComplete: ()=>{ volBadge.textContent='U-SHAPE · PEAKS 09–11 & 15–16'; volBadge.style.color='var(--mid)'; volBadge.style.borderColor='#333'; }});
+    volTL.to('.volbar:not(.dead) rect', {
+      scaleY:1, duration:0.55, stagger:0.038, ease:'back.out(1.15)', overwrite:true
+    }, 0)
+    .to('#volPctLabels', { opacity:1, y:0, duration:0.4, ease:'power2.out' }, 0.55)
+    .to('#volAnno', { opacity:1, y:0, duration:0.4, ease:'power2.out' }, 0.62)
+    .to('#uCurve', { opacity:0.35, duration:0.5, ease:'power1.out' }, 0.3)
+    .add(()=>{ volBadge.textContent='U-SHAPE · PLAYING'; volBadge.style.color='#f2b544'; volBadge.style.borderColor='#f2b544'; }, 0);
+    return volTL;
+  }
+
+  function playVol(){
+    if(reduced){
+      gsap.set('.volbar rect', { scaleY:1, opacity:1, transformOrigin:'50% 100%' });
+      gsap.set('#volPctLabels', { opacity:1, y:0 });
+      gsap.set('#volAnno', { opacity:1, y:0 });
+      gsap.set('#uCurve', { opacity:0.35 });
+      volBadge.textContent='U-SHAPE · STATIC — REDUCED MOTION';
+      return;
+    }
+    if(volTL && !volPaused){ volTL.restart(); return; }
+    if(volTL && volPaused){ volTL.play(); volPaused=false; btnVolPlay.textContent='PLAY'; btnVolPlay.classList.remove('active'); return; }
+    buildVolTL();
+  }
+  function replayVol(){
+    if(reduced){
+      gsap.set('.volbar rect', { scaleY:1, opacity:1 });
+      gsap.set('#volPctLabels', { opacity:1, y:0 });
+      gsap.set('#volAnno', { opacity:1, y:0 });
+      return;
+    }
+    gsap.killTweensOf('.volbar rect');
+    gsap.set('.volbar rect', { scaleY:1, opacity:1, transformOrigin:'50% 100%' });
+    // tick then rebuild
+    requestAnimationFrame(()=>{ buildVolTL(); });
+  }
+
+  btnVolPlay.addEventListener('click', ()=>{
+    if(reduced) return;
+    if(!volTL){ buildVolTL(); return; }
+    if(volTL.isActive()){
+      volTL.pause(); volPaused=true; btnVolPlay.textContent='RESUME'; btnVolPlay.classList.add('active');
+      volBadge.textContent='PAUSED';
+    } else if(volPaused){
+      volTL.play(); volPaused=false; btnVolPlay.textContent='PLAY'; btnVolPlay.classList.remove('active');
+      volBadge.textContent='U-SHAPE · PLAYING';
+    } else {
+      volTL.restart();
+    }
+  });
+  btnVolReplay.addEventListener('click', replayVol);
+
+  if(reduced){
+    gsap.set('.volbar rect', { scaleY:1, opacity:1, transformOrigin:'50% 100%' });
+    gsap.set('#volPctLabels', { opacity:1, y:0 });
+    gsap.set('#volAnno', { opacity:1, y:0 });
+    gsap.set('#uCurve', { opacity:0.35 });
+    volBadge.textContent='U-SHAPE · REDUCED MOTION';
+    btnVolPlay.disabled=true;
+  } else {
+    // IntersectionObserver gate
+    let volPlayed=false;
+    const ioVol = new IntersectionObserver((entries)=>{
+      entries.forEach(e=>{
+        if(e.isIntersecting && !volPlayed){ buildVolTL(); volPlayed=true; }
+        else if(!e.isIntersecting && volTL && !volPaused){ volTL.pause(); }
+        else if(e.isIntersecting && volTL && volPaused){ /* stay paused until user resumes */ }
+        else if(e.isIntersecting && volTL && volPlayed && !volTL.isActive() && !volPaused){ volTL.play(); }
+      });
+    }, { threshold:0.2 });
+    ioVol.observe(figVol);
+    requestAnimationFrame(()=>{
+      if(!volPlayed){
+        const r=figVol.getBoundingClientRect();
+        if(r.top < window.innerHeight && r.bottom > 0){ buildVolTL(); volPlayed=true; }
+      }
+    });
+  }
+
+  /* ========== DEMO 2: RANGE PER SESSION ========== */
+  const figRange = document.getElementById('fig-range');
+  const rangeBadge = document.getElementById('rangeBadge');
+  const btnRangeReplay = document.getElementById('rangeReplay');
+  const btnRangeToggle = document.getElementById('rangeToggle');
+  const btnRangeOverlay = document.getElementById('rangeOverlay');
+  const overlayGroup = document.getElementById('overlayGroup');
+  let rangeState = 0; // 0=both, 1=ES, 2=NQ
+  let overlayOn = false;
+  let rangeTL = null;
+
+  function buildRangeTL(){
+    gsap.killTweensOf('.esBar');
+    gsap.killTweensOf('.nqBar');
+    gsap.killTweensOf('.rangeRow');
+    // guard: set to END
+    gsap.set('.esBar', { clearProps:'transform,opacity' });
+    gsap.set('.nqBar', { clearProps:'transform,opacity' });
+    gsap.set('.rangeRow', { clearProps:'opacity,x' });
+    gsap.set('.esBar', { scaleX:1, transformOrigin:'0% 50%', opacity:1 });
+    gsap.set('.nqBar', { scaleX:1, transformOrigin:'0% 50%', opacity:1 });
+    gsap.set('.rangeRow', { opacity:1, x:0 });
+    if(overlayOn) gsap.set('#overlayGroup', { opacity:1, y:0 }); else gsap.set('#overlayGroup', { opacity:0, y:6 });
+    // set to START
+    gsap.set('.esBar', { scaleX:0 });
+    gsap.set('.nqBar', { scaleX:0 });
+    gsap.set('.rangeRow', { opacity:0, x:8 });
+
+    rangeTL = gsap.timeline();
+    rangeTL.to('.rangeRow', { opacity:1, x:0, duration:0.35, stagger:0.12, ease:'power2.out' }, 0)
+           .to('.esBar', { scaleX:1, duration:0.55, stagger:0.1, ease:'power2.out' }, 0.15)
+           .to('.nqBar', { scaleX:1, duration:0.55, stagger:0.1, ease:'power2.out' }, 0.22);
+    if(overlayOn){
+      rangeTL.to('#overlayGroup', { opacity:1, y:0, duration:0.35, ease:'power2.out' }, 0.6);
+    }
+    applyRangeState(false);
+    return rangeTL;
+  }
+
+  function applyRangeState(animate){
+    const dur = animate ? 0.28 : 0;
+    if(rangeState===0){
+      rangeBadge.textContent='SHOWING: BOTH';
+      rangeBadge.style.color='var(--mid)'; rangeBadge.style.borderColor='#333';
+      btnRangeToggle.textContent='TOGGLE: ES ↔ NQ FOCUS';
+      btnRangeToggle.classList.remove('active','active-blue');
+      if(animate){
+        gsap.to('.esBar', { opacity:1, duration:dur, overwrite:true });
+        gsap.to('.nqBar', { opacity:1, duration:dur, overwrite:true });
+        gsap.to('.rangeRow', { opacity:1, duration:dur, overwrite:true });
+      } else {
+        gsap.set('.esBar', { opacity:1 });
+        gsap.set('.nqBar', { opacity:1 });
+      }
+    } else if(rangeState===1){
+      rangeBadge.textContent='FOCUS: ES (NQ DIMMED)';
+      rangeBadge.style.color='#f2b544'; rangeBadge.style.borderColor='#f2b544';
+      btnRangeToggle.classList.add('active'); btnRangeToggle.classList.remove('active-blue');
+      gsap.to('.nqBar', { opacity:0.18, duration:dur, overwrite:true });
+      gsap.to('.esBar', { opacity:1, duration:dur, overwrite:true });
+    } else {
+      rangeBadge.textContent='FOCUS: NQ (ES DIMMED) · 1.6×';
+      rangeBadge.style.color='#7ab3e0'; rangeBadge.style.borderColor='#7ab3e0';
+      btnRangeToggle.classList.add('active-blue'); btnRangeToggle.classList.remove('active');
+      gsap.to('.esBar', { opacity:0.18, duration:dur, overwrite:true });
+      gsap.to('.nqBar', { opacity:1, duration:dur, overwrite:true });
+    }
+  }
+
+  btnRangeReplay.addEventListener('click', ()=>{
+    if(reduced){ gsap.set('.esBar',{scaleX:1, opacity:1}); gsap.set('.nqBar',{scaleX:1, opacity:1}); gsap.set('.rangeRow',{opacity:1, x:0}); return; }
+    buildRangeTL();
+  });
+  btnRangeToggle.addEventListener('click', ()=>{
+    rangeState = (rangeState+1)%3;
+    if(reduced){
+      // no tween, just set
+      if(rangeState===0){ gsap.set('.esBar',{opacity:1}); gsap.set('.nqBar',{opacity:1}); }
+      else if(rangeState===1){ gsap.set('.nqBar',{opacity:0.18}); gsap.set('.esBar',{opacity:1}); }
+      else { gsap.set('.esBar',{opacity:0.18}); gsap.set('.nqBar',{opacity:1}); }
+      applyRangeState(false); return;
+    }
+    gsap.killTweensOf('.esBar,.nqBar');
+    gsap.set('.esBar', { clearProps:'opacity' });
+    gsap.set('.nqBar', { clearProps:'opacity' });
+    gsap.set('.esBar', { opacity:1 }); gsap.set('.nqBar', { opacity:1 });
+    applyRangeState(true);
+  });
+  btnRangeOverlay.addEventListener('click', ()=>{
+    overlayOn = !overlayOn;
+    if(reduced){
+      gsap.set('#overlayGroup', { opacity: overlayOn?1:0 });
+      btnRangeOverlay.classList.toggle('active', overlayOn);
+      btnRangeOverlay.textContent = overlayOn ? 'HIDE 1.6×' : 'HIGHLIGHT 1.6×';
+      return;
+    }
+    gsap.killTweensOf('#overlayGroup');
+    if(overlayOn){
+      gsap.set('#overlayGroup', { opacity:0, y:6 });
+      gsap.to('#overlayGroup', { opacity:1, y:0, duration:0.35, ease:'power2.out', overwrite:true });
+      btnRangeOverlay.classList.add('active');
+      btnRangeOverlay.textContent='HIDE 1.6×';
+    } else {
+      gsap.to('#overlayGroup', { opacity:0, y:6, duration:0.25, overwrite:true });
+      btnRangeOverlay.classList.remove('active');
+      btnRangeOverlay.textContent='HIGHLIGHT 1.6×';
+    }
+  });
+
+  if(reduced){
+    gsap.set('.esBar', { scaleX:1, opacity:1, transformOrigin:'0% 50%' });
+    gsap.set('.nqBar', { scaleX:1, opacity:1, transformOrigin:'0% 50%' });
+    gsap.set('.rangeRow', { opacity:1, x:0 });
+    gsap.set('#overlayGroup', { opacity:1, y:0 });
+    rangeBadge.textContent='BOTH — REDUCED MOTION';
+    overlayOn=true; btnRangeOverlay.textContent='HIDE 1.6×'; btnRangeOverlay.classList.add('active');
+  } else {
+    let rangePlayed=false;
+    const ioRange = new IntersectionObserver((entries)=>{
+      entries.forEach(e=>{
+        if(e.isIntersecting && !rangePlayed){ buildRangeTL(); rangePlayed=true; }
+      });
+    }, { threshold:0.2 });
+    ioRange.observe(figRange);
+    requestAnimationFrame(()=>{
+      if(!rangePlayed){
+        const r=figRange.getBoundingClientRect();
+        if(r.top < window.innerHeight && r.bottom>0){ buildRangeTL(); rangePlayed=true; }
+      }
+    });
+  }
+
+})();
+</script>
+</body>
+</html>

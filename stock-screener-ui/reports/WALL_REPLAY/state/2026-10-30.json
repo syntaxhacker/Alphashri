@@ -1,0 +1,110 @@
+{
+  "date": "2026-10-30",
+  "realized": 333.7,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 23100.0,
+      "direction": "SHORT",
+      "entry_time": "2026-10-30T12:35:30.862673+05:30",
+      "exit_time": "2026-10-30T13:09:30.867685+05:30",
+      "entry_premium": 117.45,
+      "exit_premium": 110.95,
+      "qty": 65,
+      "gross": 422.5,
+      "costs": 88.8,
+      "net": 333.7,
+      "reason": "STOP",
+      "entry_reason": "v2 fade at call wall 23100: 4 consecutive cards top-OI (12:19-12:34), cumulative OI stable/rising 10.7M->11.1M, two-bar lower high 23098.5->23094.4->23092.8 with RSI 53.7->45.9; spot 7.2 pts under wall; room to max pain AND put wall both at 23000 = 92.8 pts (>40); pin filter clear (max pain 23000 != strike 23100). Stop 123 = 14.2 index pts above session extreme 23101.4, structural not flat-%."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-30T14:40:31.516800+05:30",
+  "last_index": 319,
+  "notes": [
+    {
+      "at": "2026-10-30T09:30:31.852759+05:30",
+      "text": "NO TRADE: card 1, no wall stability yet (needs >=3 consecutive top-OI cards); spot 22959.8 sits mid-band, 40 pts under call wall 23000 and 160 above put wall 22800 - rule 1 requires within ~10 pts or a close through."
+    },
+    {
+      "at": "2026-10-30T09:32:31.168117+05:30",
+      "text": "NO TRADE: walls still 22800/23000 (same top-OI, card 2 of 3 needed). Spot 22975.9 at session high - higher high, not the two-bar lower high the call-wall fade needs. No close through 23000, OI rising not falling."
+    },
+    {
+      "at": "2026-10-30T09:50:31.633091+05:30",
+      "text": "NO TRADE: call-wall touch 23000, wall stable 3 cards (eligible) but no trigger. Spot 22999.8 is a higher high, not the two-bar LOWER high a call-wall fade needs; and no 1-min close >=23005, so no break either. Put wall also rolled up 22800->22900 (writers chasing), so the 22800 floor read is void."
+    },
+    {
+      "at": "2026-10-30T09:52:31.465905+05:30",
+      "text": "NO TRADE: spot 23004.2 is only 4.2 pts beyond the 23000 strike - below the 5-pt close threshold. OI did flip to falling (-39k) and GEX ripped 11->26.6, but that is huge positive gamma on top of the wall, which dampens rather than fuels a break. Waiting for a real >=23005 close plus a next print that holds."
+    },
+    {
+      "at": "2026-10-30T09:53:35.003143+05:30",
+      "text": "NO TRADE: the break already FAILED - call-wall cross back below 23000 (22990.7) one bar after the 23004.2 poke. This is exactly the case the 5-pt close filter exists for; chasing 23004.2 would have bought CE 138.40 into 131.15 (-5%). Fade is not armed yet: only one lower high, need two."
+    },
+    {
+      "at": "2026-10-30T10:23:31.284479+05:30",
+      "text": "NO TRADE: spot 22928.8 is dead mid-corridor (22900 put wall / 23000 call wall, 100 pts wide) and max pain 22950 is 21 pts away - a textbook pin. Rule 1 forbids mid-range entries and rule 2 needs 40 pts of room; there are ~21. Call wall OI rebuilt +512k, so the 23000 ceiling got stronger, not weaker."
+    },
+    {
+      "at": "2026-10-30T10:53:31.040530+05:30",
+      "text": "NO TRADE: still mid-corridor (22947, walls 22900/23000). Max pain has migrated ONTO the put wall (22900) with wall-to-wall only 100 pts - rule 8 pin filter explicitly forbids the long-CE support fade here. GEX 46.6 is an extreme pin reading, the market is being pinned in a 100-pt box."
+    },
+    {
+      "at": "2026-10-30T11:08:31.125920+05:30",
+      "text": "NO TRADE: touch at 23000 again (23001.8) but only 1.8 pts through - no break. Call-wall OI is FALLING (-197k), so the rule-2 fade (needs OI stable/rising) does not qualify either, and RSI 71.8 into falling OI reads as short-covering rather than fresh supply. GEX 68 is the highest pin reading of the day - this is a pinned tape, not a trending one."
+    },
+    {
+      "at": "2026-10-30T11:25:31.239713+05:30",
+      "text": "NO TRADE: this is the first real break (23022.8, 22.8 pts through, call-wall OI -1.52M unwinding) BUT rule 3 also requires the next wall in the direction >80 pts away and this card shows no call wall above 23000 - room is unverifiable. Worse, max pain 22950 sits 73 pts BELOW spot: a long here fights the pin on expiry day with GEX still 35. Third poke at 23000 after two failures, and spot is under its own EMA9 23024.9. Passing rather than chasing a break into pin gravity."
+    },
+    {
+      "at": "2026-10-30T11:55:31.442654+05:30",
+      "text": "NO TRADE: the break I passed on did run (+51 pts to 23073.7) - that is a real cost and I own it. But entry is gone: spot is now 73.7 pts ABOVE the only call wall and 173 above the put wall, i.e. mid-air with no wall to trade against, which is rule 1. Max pain moved up to 23000 but is still 74 pts below spot, so pin gravity still pulls down. Buying a 150-pt-extended tape at RSI 67 with GEX collapsed 68->8.5 is how v1 bled."
+    },
+    {
+      "at": "2026-10-30T11:59:31.289682+05:30",
+      "text": "NO TRADE: spot 23100 at session high, 100 pts above the call wall, RSI 83.4. No wall above and no wall within 10 pts - rule 1 has nothing to trade. A call-wall fade is barred twice: OI is falling (-1.50M) not stable/rising (rule 2), and price is nowhere near the strike. Put OI is stacking at 22900 (+548k) which defends a level 200 pts below, so there is no nearby floor either. Stand aside."
+    },
+    {
+      "at": "2026-10-30T12:19:32.024797+05:30",
+      "text": "NO TRADE (setup forming): the wall rolled up - 23000 lost 1.50M while 23100 gained +744k. That is writers rolling up, which rule 3 says is NOT a break, so the morning leg was supply relocating, not demand winning. Now at the new wall (23094.2, 5.8 pts under 23100) with OI rising +744k, room to max pain 23000 = 94 pts, pin filter inapplicable (max pain 23000 != strike 23100, wall-to-wall 200). Missing exactly one thing: only ONE rejection bar (high 23101.4), not the two-bar lower high rule 2 demands. GEX 0.01 also means no gamma damping on a fade. Waiting one card for the second lower high."
+    },
+    {
+      "at": "2026-10-30T12:22:31.745038+05:30",
+      "text": "NO TRADE: fade trigger failed. Instead of a second lower high the tape made a HIGHER close (23094.2 -> 23098.5) on an unchanged high 23101.4, RSI back up 43.9 -> 53.7. Rule 2 needs two consecutive lower highs; this is not one. Break also not qualified: 23098.5 is under 23105. Note the put wall has now rolled up 22900 -> 23000, so support is chasing price - the corridor compressed to 23000-23100 and we are sitting at its ceiling, which is the least favourable place to fight it."
+    },
+    {
+      "at": "2026-10-30T12:26:31.086605+05:30",
+      "text": "NO TRADE: three bars of chop under a FLAT 23101.4 high is a ceiling, but rule 2 asks for two consecutive LOWER highs and this is flat, not lower. Blocker that matters more: GEX just flipped negative (-8.39). Negative gamma means dealers amplify rather than damp - walls get run through, not respected - so a ceiling fade here is exactly the regime it is weakest in. Put OI still stacking at 23000 (+416k) so the corridor is holding, but holding is not a signal."
+    },
+    {
+      "at": "2026-10-30T13:12:31.367874+05:30",
+      "text": "NO TRADE: rule 10 blocks re-entry on the 23100 CE within 15 min of the trail stop-out (exited ~13:05). Even without the rule the short is worse here - CE 111.15 vs my 117.45 entry means most of the premium decay I was paid for is already realised; re-shorting the same wall pays less for the same risk."
+    },
+    {
+      "at": "2026-10-30T13:14:31.274615+05:30",
+      "text": "NO TRADE: still inside the 15-min no-re-entry window on the 23100 CE (rule 10). The fade has continued without me (CE 108.40 below my 110.95 exit) - that is the real cost of the trail being tight, and it is an acceptable one versus giving the whole move back. Call wall OI rebuilt +434k, corridor 23000/23100 unchanged."
+    },
+    {
+      "at": "2026-10-30T13:17:31.241614+05:30",
+      "text": "NO TRADE: 15-min block still running (until ~13:24). Corridor absolutely static now - spot has spent the last 25 min between 23096 and 23101 under a 11.9M call wall with 18.6M of put support at 23000. That is a pin, and a pin is not an entry; rule 1 wants the wall edge, and I already own the day's only clean fade."
+    },
+    {
+      "at": "2026-10-30T13:32:31.095779+05:30",
+      "text": "NO TRADE: the pin broke downward - spot 23058.2, down 39 pts, put wall 23000 shed -1.91M, GEX -20.8 (dealers now amplify downside). Rule 9 does NOT apply: it needs a close below a put wall with its OI RISING, and this OI is falling (writers capitulating, not defending). Nor is there a rule-1 entry - I am 58 pts above the put wall and 42 below the call wall, i.e. mid-band in a fast tape. Do not fade oversold RSI 32.7 while gamma is this negative; that is the v1 trap."
+    },
+    {
+      "at": "2026-10-30T14:02:31.448599+05:30",
+      "text": "NO TRADE: at the put wall now (23010.0, 10 pts over 23000) but rule 8 blocks the long-CE fade outright - max pain 23000 == the traded strike and wall-to-wall is only 100 pts (<150), so no fade. Rule 2 also fails independently: put OI is FALLING (-405k, 18.6M->15.5M), not stable/rising. The only live path is a BEARISH break through 23000, and rule 8's exception is already satisfied on OI (-405k >= 300k in 5 min) - but spot has not closed <=22995 yet, so nothing to do."
+    },
+    {
+      "at": "2026-10-30T14:03:31.696791+05:30",
+      "text": "NO TRADE: put-wall touch at 23006.2, RSI 26.4, OI still bleeding (-510k). The long fade is barred by two independent rules (pin filter: max pain==strike 23000 with 100-pt wall-to-wall; and rule 2: OI falling, no stable/rising base). I am also declining the bearish break even though rule 8's OI exception is met - shorting a 15.3M put wall at RSI 26.4, at 14:03, with a 15:00 flat deadline is chasing the last 30 pts of an exhausted move. No ticket."
+    },
+    {
+      "at": "2026-10-30T14:33:30.836216+05:30",
+      "text": "NO TRADE: the 23000 put wall held (spot bounced 23006 -> 23068.8), which vindicates not shorting the breakdown at RSI 26. But no entry here: spot is 31 pts under the 23100 call wall, and rule 1 wants ~10, so the call fade is out of range. GEX is back positive at 30.5 and the ladder is dense (23000 11.3M up / 14.9M down), so this is a 23000-23100 pin into the close - nothing to do with 27 min left and a 15:00 flat deadline."
+    }
+  ]
+}

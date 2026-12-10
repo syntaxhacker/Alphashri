@@ -151,6 +151,7 @@ export function Sector52BreadthView(props: VisRenderProps) {
           style={{ "background-color": VIZ_PANEL }}
           data-testid="sector-52w-breadth"
         >
+          {/* Sector aggregates only — no single symbol exists to brand, so no logo is fabricated here. */}
           <For each={breadth()}>
             {(row) => {
               const key = () => rowKey(row.sector);

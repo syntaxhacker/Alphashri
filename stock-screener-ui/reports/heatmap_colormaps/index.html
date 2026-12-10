@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Colormap gallery — pick a ramp</title>
+    <style>
+      :root {
+        --bg: #000000; --surface: #13161C; --surface-alt: #1F242D; --border: #2C313B;
+        --text: #E8E8E8; --muted: #9B9B9B; --primary: #D9902A;
+        --positive: #2FA36B; --negative: #D94A55;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; background: var(--bg); color: var(--text);
+        font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      header { padding: 28px 32px 14px; border-bottom: 1px solid var(--border); }
+      h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.01em; }
+      h2 { font-size: 15px; margin: 32px 0 12px; }
+      .sub { color: var(--muted); font-size: 13px; }
+      .rec { margin-top: 10px; font-size: 13px; }
+      .rec b { color: var(--primary); font-weight: 600; }
+      main { padding: 24px 32px 56px; }
+      .hero { border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+               background: var(--surface); margin-bottom: 26px; }
+      .hero img { display: block; width: 100%; height: auto; }
+      .hero figcaption { padding: 10px 14px; color: var(--muted); font-size: 12px; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 20px; }
+      figure { margin: 0; border: 1px solid var(--border); border-radius: 8px;
+                background: var(--surface); overflow: hidden; }
+      figure img { display: block; width: 100%; height: auto; background: var(--bg); }
+      figcaption { padding: 12px 14px 14px; }
+      .name { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+      .num { color: var(--primary); font-variant-numeric: tabular-nums; margin-right: 6px; }
+      .badge { display: inline-block; margin-left: 8px; padding: 1px 6px;
+                border: 1px solid var(--border); border-radius: 999px; color: var(--muted);
+                font-size: 10px; text-transform: uppercase; letter-spacing: .06em; vertical-align: 2px; }
+      .use { color: var(--text); font-size: 12.5px; }
+      .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px;
+                  margin: 10px 0 8px; font-size: 11.5px; }
+      .metrics div { display: flex; gap: 6px; }
+      .metrics dt { color: var(--muted); min-width: 54px; }
+      .metrics dd { margin: 0; }
+      .src { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, Menlo, monospace; }
+      .trade { color: var(--muted); font-size: 12px; margin-top: 4px; }
+      table { border-collapse: collapse; width: 100%; font-size: 12px; }
+      th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border);
+                vertical-align: top; }
+      th { color: var(--muted); font-weight: 600; }
+      code { font-family: ui-monospace, Menlo, monospace; }
+      footer { padding: 0 32px 44px; color: var(--muted); font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Colormap gallery — pick a ramp</h1>
+      <div class="sub">Same 12-sector × 14-stock signed grid in every figure, 1600×900 @150 dpi,
+        dark <code>#000000</code>. The only variable is the colormap.</div>
+      <div class="rec"><b>Recommendation:</b> <code>site green / red</code> for the on-screen grid
+        (162/162 cells labelable, luminance-symmetric) · <code>blue / orange (CVD)</code> as the
+        accessibility switch · <code>RdBu_r</code> for exports · <code>cividis</code> for any
+        sequential metric. Full reasoning in <code>notes.md</code>.</div>
+    </header>
+
+    <main>
+      <figure class="hero">
+        <img src="00-colormap-contact-sheet.png" alt="All colormaps at a glance" />
+        <figcaption>All 17 maps at a glance — 4 wide because 17 exceeds a 4×4 grid.</figcaption>
+      </figure>
+
+      <div class="grid">
+        <figure>
+          <img src="01-site-green-red.png" alt="site green / red heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">01</span>site green / red<span class="badge">diverging</span></div>
+            <div class="use">The house pair. Quiet at +-0.5%, and the two signs are equally loud because the ramp is solved for luminance rather than alpha.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; ΔL* 0.1, symmetric</dd></div>
+              <div><dt>CVD</dt><dd>fails &mdash; ΔE 12, min 10</dd></div>
+              <div><dt>dark</dt><dd>good &mdash; 96% seen, 0% glare</dd></div>
+              <div><dt>labels</dt><dd>162/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: src/ui/palette.ts POSITIVE + NEGATIVE, iso-luminant blend over SURFACE</div>
+            <div class="trade">Best use here: Default for the Market map and every sector x stock grid — it is the only ramp that matches the tickers and deltas around it.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="02-blue-orange-cvd.png" alt="blue / orange (CVD) heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">02</span>blue / orange (CVD)<span class="badge">diverging</span></div>
+            <div class="use">Same luminance ladder as the green/red pair, but a hue pair that survives deuteranopia. Reads colder and less &#x27;market&#x27; at a glance — that is the price of being readable to everyone.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; ΔL* 0.2, symmetric</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 64, min 52</dd></div>
+              <div><dt>dark</dt><dd>good &mdash; 96% seen, 0% glare</dd></div>
+              <div><dt>labels</dt><dd>162/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: INFO + SCALE_ORANGE from src/ui/palette.ts, same iso-luminant blend</div>
+            <div class="trade">Best use here: Accessibility toggle for the same grids; drop-in for a user preference.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="03-coolwarm.png" alt="coolwarm heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">03</span>coolwarm<span class="badge">diverging</span></div>
+            <div class="use">Lightness-symmetric and very smooth, but both poles are pastel and the pale middle all but merges with a dark page.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; ΔL* 0.0, symmetric</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 87, min 57</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 100% seen, 17% glare</dd></div>
+              <div><dt>labels</dt><dd>160/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.coolwarm (Moreland diverging)</div>
+            <div class="trade">Best use here: Printed/light-background exports of the same data; not the on-screen default.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="04-RdBu_r.png" alt="RdBu_r heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">04</span>RdBu_r<span class="badge">diverging</span></div>
+            <div class="use">Strong hue separation and a dark blue/red that sits well on black; the middle is near-white, so flat cells become the brightest thing on screen.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; ΔL* 0.1, symmetric</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 62, min 43</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 100% seen, 26% glare</dd></div>
+              <div><dt>labels</dt><dd>162/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.RdBu_r (ColorBrewer)</div>
+            <div class="trade">Best use here: Report figures and screenshots; invert the attention hierarchy away from flat names.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="05-RdYlGn_r.png" alt="RdYlGn_r heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">05</span>RdYlGn_r<span class="badge">diverging</span></div>
+            <div class="use">The classic finance ramp: red -&gt; yellow -&gt; green. Collapses under deuteranopia (poles separate by a few dE) and yellow is a glare source on #000.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; ΔL* 3.9, symmetric</dd></div>
+              <div><dt>CVD</dt><dd>fails &mdash; ΔE 16, min 5</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 100% seen, 30% glare</dd></div>
+              <div><dt>labels</dt><dd>160/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.RdYlGn_r (ColorBrewer)</div>
+            <div class="trade">Best use here: Familiar to traders coming from spreadsheets — offer only as a legacy option.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="06-PiYG.png" alt="PiYG heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">06</span>PiYG<span class="badge">diverging</span></div>
+            <div class="use">Pink/green is unambiguous in hue but not lightness-balanced: the green pole reads heavier than the pink one at equal magnitude.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>partial &mdash; poles ΔL* 6.8</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 44, min 31</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 100% seen, 36% glare</dd></div>
+              <div><dt>labels</dt><dd>161/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.PiYG (ColorBrewer)</div>
+            <div class="trade">Best use here: Categorical sector-relative views where nothing is good or bad; not P&amp;L.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="07-BrBG.png" alt="BrBG heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">07</span>BrBG<span class="badge">diverging</span></div>
+            <div class="use">Brown/teal is the calmest of the ColorBrewer diverging set and the least like a traffic light — but the neutral middle is a warm grey that fights the surface ramp.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; ΔL* 2.0, symmetric</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 44, min 31</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 100% seen, 30% glare</dd></div>
+              <div><dt>labels</dt><dd>162/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.BrBG (ColorBrewer)</div>
+            <div class="trade">Best use here: Correlation or spread panels, where &#x27;warm&#x27; must not read as &#x27;bad&#x27;.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="08-seismic.png" alt="seismic heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">08</span>seismic<span class="badge">diverging</span></div>
+            <div class="use">Maximum hue punch: pure blue to pure red through white. Fatiguing in a 168-cell grid, and the white centre out-glows every real outlier.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>no &mdash; poles ΔL* 20.6</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 127, min 86</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 88% seen, 10% glare</dd></div>
+              <div><dt>labels</dt><dd>151/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.seismic</div>
+            <div class="trade">Best use here: Single-chart anomalies (one heat strip), never a full screener grid.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="09-viridis.png" alt="viridis heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">09</span>viridis<span class="badge">sequential</span></div>
+            <div class="use">The safest sequential ramp — monotone lightness, CVD-stable, dark-friendly low end. Wrong for signed data: it has no zero anchor.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; 1.2× L* step</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 102, min 54</dd></div>
+              <div><dt>dark</dt><dd>good &mdash; 96% seen, 9% glare</dd></div>
+              <div><dt>labels</dt><dd>103/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.viridis (perceptually uniform)</div>
+            <div class="trade">Best use here: Non-directional metrics only: RSI, ATR percentile, IV rank, volume ratio.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="10-magma.png" alt="magma heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">10</span>magma<span class="badge">sequential</span></div>
+            <div class="use">Strongest dark-mode presence of the uniform ramps (black -&gt; cream), but the bottom fifth is invisible on a #000 page.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; 1.3× L* step</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 97, min 79</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 80% seen, 11% glare</dd></div>
+              <div><dt>labels</dt><dd>122/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.magma (perceptually uniform)</div>
+            <div class="trade">Best use here: Depth/intensity panels on a panel background (#13161C), not on the page.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="11-inferno.png" alt="inferno heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">11</span>inferno<span class="badge">sequential</span></div>
+            <div class="use">Like magma with a hotter top; the black foot and the cream head both fight an off-white label, so few cells can carry numbers.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; 1.2× L* step</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 113, min 90</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 79% seen, 11% glare</dd></div>
+              <div><dt>labels</dt><dd>122/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.inferno (perceptually uniform)</div>
+            <div class="trade">Best use here: Density surfaces (OI, volume footprints) where labels are not needed.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="12-plasma.png" alt="plasma heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">12</span>plasma<span class="badge">sequential</span></div>
+            <div class="use">Violet -&gt; orange -&gt; yellow keeps a readable mid and holds labels over most of its span; the yellow head is bright on black.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; 1.3× L* step</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 134, min 86</dd></div>
+              <div><dt>dark</dt><dd>good &mdash; 96% seen, 10% glare</dd></div>
+              <div><dt>labels</dt><dd>102/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.plasma (perceptually uniform)</div>
+            <div class="trade">Best use here: A sequential ramp that still needs inline values.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="13-cividis.png" alt="cividis heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">13</span>cividis<span class="badge">sequential</span></div>
+            <div class="use">Built for colour-vision deficiency and it shows: blue -&gt; ochre, monotone, dull on purpose. The only sequential map that never loses a reader.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; 1.3× L* step</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 92, min 42</dd></div>
+              <div><dt>dark</dt><dd>good &mdash; 96% seen, 8% glare</dd></div>
+              <div><dt>labels</dt><dd>96/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.cividis (CVD-optimised, perceptually uniform)</div>
+            <div class="trade">Best use here: Default sequential when the audience is unknown or colour-blind.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="14-turbo.png" alt="turbo heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">14</span>turbo<span class="badge">sequential</span></div>
+            <div class="use">High local contrast, but lightness is non-monotone (it loops) — the classic rainbow failure. Two different values can share a brightness.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>no &mdash; L loops, 2.4×</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 91, min 58</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 98% seen, 23% glare</dd></div>
+              <div><dt>labels</dt><dd>161/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.turbo (Google, rainbow-derived)</div>
+            <div class="trade">Best use here: Not recommended for magnitude here; keep for aesthetic-only graphics.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="15-cubehelix.png" alt="cubehelix heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">15</span>cubehelix<span class="badge">sequential</span></div>
+            <div class="use">Black -&gt; white with a hue spiral, so it is monotone and prints in greyscale. Multi-hue makes it busier than viridis at the same information.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>yes &mdash; 1.6× L* step</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 71, min 47</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 84% seen, 18% glare</dd></div>
+              <div><dt>labels</dt><dd>98/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.cubehelix (Green 2011)</div>
+            <div class="trade">Best use here: Print/greyscale fallback of a sequential metric.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="16-gnuplot2.png" alt="gnuplot2 heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">16</span>gnuplot2<span class="badge">sequential</span></div>
+            <div class="use">Black -&gt; blue -&gt; magenta -&gt; yellow -&gt; white. Extremely wide lightness span with uneven steps; loud, slightly dated, and hard to label at the white end.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>partial &mdash; 1.7× uneven</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 143, min 100</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 84% seen, 18% glare</dd></div>
+              <div><dt>labels</dt><dd>121/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: matplotlib cm.gnuplot2 (gnuplot pm3d)</div>
+            <div class="trade">Best use here: Legacy parity with gnuplot output; otherwise skip.</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="17-thermal_r.png" alt="thermal_r heatmap colormap" loading="lazy" />
+          <figcaption>
+            <div class="name"><span class="num">17</span>thermal_r<span class="badge">sequential</span></div>
+            <div class="use">The ramp that prompted this gallery: white -&gt; yellow -&gt; red -&gt; purple -&gt; black. Beautiful and monotone, but on a black page the dark end is the same value as empty space.</div>
+            <dl class="metrics">
+              <div><dt>uniform</dt><dd>partial &mdash; 1.7× uneven</dd></div>
+              <div><dt>CVD</dt><dd>safe &mdash; ΔE 86, min 54</dd></div>
+              <div><dt>dark</dt><dd>partial &mdash; 90% seen, 18% glare</dd></div>
+              <div><dt>labels</dt><dd>133/162 cells &ge; 4.5:1</dd></div>
+            </dl>
+            <div class="src">source: colorcet thermal, reversed — APPROXIMATED here (colorcet not installed)</div>
+            <div class="trade">Best use here: Sequential intensity where low values are meant to disappear (activity, flow). Not for signed data.</div>
+          </figcaption>
+        </figure>
+      </div>
+
+      <h2>The misuse case: signed data on a sequential ramp</h2>
+      <figure>
+        <img src="90-signed-data-misuse.png" alt="Viridis and thermal_r applied to signed values without a zero anchor" />
+        <figcaption>viridis and thermal_r over the same ±9% grid, with the site green/red ramp as the
+          control. Sequential ramps have no zero anchor, so −2% and +2% become two different colours
+          at two different lightnesses.</figcaption>
+      </figure>
+
+      <h2>Measured summary</h2>
+      <table>
+        <thead><tr><th>#</th><th>map</th><th>type</th><th>perceptually uniform</th><th>CVD (deutan)</th>
+          <th>dark-theme fit</th><th>best use on this site</th></tr></thead>
+        <tbody>
+          <tr><td>01</td><td><code>site green / red</code></td><td>diverging</td><td>yes &mdash; ΔL* 0.1, symmetric</td><td>fails &mdash; ΔE 12, min 10</td><td>good &mdash; 96% seen, 0% glare</td><td>Default for the Market map and every sector x stock grid — it is the only ramp that matches the tickers and deltas around it.</td></tr>
+          <tr><td>02</td><td><code>blue / orange (CVD)</code></td><td>diverging</td><td>yes &mdash; ΔL* 0.2, symmetric</td><td>safe &mdash; ΔE 64, min 52</td><td>good &mdash; 96% seen, 0% glare</td><td>Accessibility toggle for the same grids; drop-in for a user preference.</td></tr>
+          <tr><td>03</td><td><code>coolwarm</code></td><td>diverging</td><td>yes &mdash; ΔL* 0.0, symmetric</td><td>safe &mdash; ΔE 87, min 57</td><td>partial &mdash; 100% seen, 17% glare</td><td>Printed/light-background exports of the same data; not the on-screen default.</td></tr>
+          <tr><td>04</td><td><code>RdBu_r</code></td><td>diverging</td><td>yes &mdash; ΔL* 0.1, symmetric</td><td>safe &mdash; ΔE 62, min 43</td><td>partial &mdash; 100% seen, 26% glare</td><td>Report figures and screenshots; invert the attention hierarchy away from flat names.</td></tr>
+          <tr><td>05</td><td><code>RdYlGn_r</code></td><td>diverging</td><td>yes &mdash; ΔL* 3.9, symmetric</td><td>fails &mdash; ΔE 16, min 5</td><td>partial &mdash; 100% seen, 30% glare</td><td>Familiar to traders coming from spreadsheets — offer only as a legacy option.</td></tr>
+          <tr><td>06</td><td><code>PiYG</code></td><td>diverging</td><td>partial &mdash; poles ΔL* 6.8</td><td>safe &mdash; ΔE 44, min 31</td><td>partial &mdash; 100% seen, 36% glare</td><td>Categorical sector-relative views where nothing is good or bad; not P&amp;L.</td></tr>
+          <tr><td>07</td><td><code>BrBG</code></td><td>diverging</td><td>yes &mdash; ΔL* 2.0, symmetric</td><td>safe &mdash; ΔE 44, min 31</td><td>partial &mdash; 100% seen, 30% glare</td><td>Correlation or spread panels, where &#x27;warm&#x27; must not read as &#x27;bad&#x27;.</td></tr>
+          <tr><td>08</td><td><code>seismic</code></td><td>diverging</td><td>no &mdash; poles ΔL* 20.6</td><td>safe &mdash; ΔE 127, min 86</td><td>partial &mdash; 88% seen, 10% glare</td><td>Single-chart anomalies (one heat strip), never a full screener grid.</td></tr>
+          <tr><td>09</td><td><code>viridis</code></td><td>sequential</td><td>yes &mdash; 1.2× L* step</td><td>safe &mdash; ΔE 102, min 54</td><td>good &mdash; 96% seen, 9% glare</td><td>Non-directional metrics only: RSI, ATR percentile, IV rank, volume ratio.</td></tr>
+          <tr><td>10</td><td><code>magma</code></td><td>sequential</td><td>yes &mdash; 1.3× L* step</td><td>safe &mdash; ΔE 97, min 79</td><td>partial &mdash; 80% seen, 11% glare</td><td>Depth/intensity panels on a panel background (#13161C), not on the page.</td></tr>
+          <tr><td>11</td><td><code>inferno</code></td><td>sequential</td><td>yes &mdash; 1.2× L* step</td><td>safe &mdash; ΔE 113, min 90</td><td>partial &mdash; 79% seen, 11% glare</td><td>Density surfaces (OI, volume footprints) where labels are not needed.</td></tr>
+          <tr><td>12</td><td><code>plasma</code></td><td>sequential</td><td>yes &mdash; 1.3× L* step</td><td>safe &mdash; ΔE 134, min 86</td><td>good &mdash; 96% seen, 10% glare</td><td>A sequential ramp that still needs inline values.</td></tr>
+          <tr><td>13</td><td><code>cividis</code></td><td>sequential</td><td>yes &mdash; 1.3× L* step</td><td>safe &mdash; ΔE 92, min 42</td><td>good &mdash; 96% seen, 8% glare</td><td>Default sequential when the audience is unknown or colour-blind.</td></tr>
+          <tr><td>14</td><td><code>turbo</code></td><td>sequential</td><td>no &mdash; L loops, 2.4×</td><td>safe &mdash; ΔE 91, min 58</td><td>partial &mdash; 98% seen, 23% glare</td><td>Not recommended for magnitude here; keep for aesthetic-only graphics.</td></tr>
+          <tr><td>15</td><td><code>cubehelix</code></td><td>sequential</td><td>yes &mdash; 1.6× L* step</td><td>safe &mdash; ΔE 71, min 47</td><td>partial &mdash; 84% seen, 18% glare</td><td>Print/greyscale fallback of a sequential metric.</td></tr>
+          <tr><td>16</td><td><code>gnuplot2</code></td><td>sequential</td><td>partial &mdash; 1.7× uneven</td><td>safe &mdash; ΔE 143, min 100</td><td>partial &mdash; 84% seen, 18% glare</td><td>Legacy parity with gnuplot output; otherwise skip.</td></tr>
+          <tr><td>17</td><td><code>thermal_r</code></td><td>sequential</td><td>partial &mdash; 1.7× uneven</td><td>safe &mdash; ΔE 86, min 54</td><td>partial &mdash; 90% seen, 18% glare</td><td>Sequential intensity where low values are meant to disappear (activity, flow). Not for signed data.</td></tr>
+        </tbody>
+      </table>
+
+      <footer>
+        Source: <code>reports/heatmap_colormaps/</code> · generator <code>gallery.py</code> ·
+        colours read at runtime from <code>src/ui/palette.ts</code>. Every number above is measured by
+        the generator (CIE76 ΔE under a deuteranopia projection, WCAG relative luminance for contrast).
+      </footer>
+    </main>
+  </body>
+</html>

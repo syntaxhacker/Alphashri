@@ -1,0 +1,56 @@
+[
+  {
+    "id": "W06",
+    "topic": "second_instrument",
+    "variant": "ES=F",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "sessions": 18,
+      "train_n": 132,
+      "holdout_n": 18,
+      "holdout_mean_R": -0.080684,
+      "holdout_ci_low": -0.533943,
+      "placebo_p": 0.321339,
+      "same_bar_target_share": 0.111111,
+      "spread_assumed": 1.122322
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/second_instrument.py",
+    "note": "W06 ES=F: the fill-honest baseline mss5 + next_open (swing 5, 5m MSS events usable only at the HTF bar close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 R:R, market entry at the open of the bar after FVG formation, no entry after 15:30 ET, full fill-bar spread cost). Run once; no threshold was tuned on this instrument. Window 2026-10-30->2026-11-27 (30-day 1m ceiling), 5 chunks of <= 7 days (4 ok / 1 empty / 0 error), 18 sessions 2026-11-06->2026-11-27; no session was fabricated. Contract o,h,l,c,vol,ticks,spread_pts with a UTC index; converted to ET for VWAP/session/entry-window logic. spread_pts is ASSUMED, not observed: a frozen constant equal to the median of Dukascopy RTH spread_pts on training sessions (date < 2026-07-14), the same rule as oos_yf.py. Yahoo futures publish no bid/ask, so the cost is not a quoted spread on ES=F/YM=F/RTY=F and is only approximately comparable with the v1/v2 cost model. ticks=1 per bar, unused. Yahoo futures (ES=F, YM=F, RTY=F) versus the Dukascopy US Tech 100 CFD used for derivation is a WEAKER multi-context check: different instrument, different feed and a different cost source. A positive result here is not confirmation of the original hypothesis. train_n is the baseline trade count on the original Dukascopy TRAIN segment (date < 2026-07-14); holdout_n is the full trade count on this new instrument, which was never used for derivation. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}; same-bar target share 0.111111 disclosed (never exited on the fill bar); gap-stop share 0.0. Bootstrap 5000 resamples, seed 20261129; bootstrap 95% CI [-0.533943, 0.362628]; matched placebo 2000 permutations, one-sided p=0.321339. Pre-declared spread sweep: 0.5x: n=18 mean_R=0.015214; 1.0x: n=18 mean_R=-0.080684; 2.0x: n=19 mean_R=-0.487616 \u2014 robustness check, not a threshold search, and not a substitute for observed quotes. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: n<30 => INSUFFICIENT; otherwise PASS only with CI lower > 0, p < 0.05, fill honesty and a positive 0.5x/1x/2x sweep. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.second_instrument"
+  },
+  {
+    "id": "W06",
+    "topic": "second_instrument",
+    "variant": "YM=F",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "sessions": 18,
+      "train_n": 132,
+      "holdout_n": 18,
+      "holdout_mean_R": 0.064615,
+      "holdout_ci_low": -0.396807,
+      "placebo_p": 0.277861,
+      "same_bar_target_share": 0.055556,
+      "spread_assumed": 1.122322
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/second_instrument.py",
+    "note": "W06 YM=F: the fill-honest baseline mss5 + next_open (swing 5, 5m MSS events usable only at the HTF bar close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 R:R, market entry at the open of the bar after FVG formation, no entry after 15:30 ET, full fill-bar spread cost). Run once; no threshold was tuned on this instrument. Window 2026-10-30->2026-11-27 (30-day 1m ceiling), 5 chunks of <= 7 days (4 ok / 1 empty / 0 error), 18 sessions 2026-11-06->2026-11-27; no session was fabricated. Contract o,h,l,c,vol,ticks,spread_pts with a UTC index; converted to ET for VWAP/session/entry-window logic. spread_pts is ASSUMED, not observed: a frozen constant equal to the median of Dukascopy RTH spread_pts on training sessions (date < 2026-07-14), the same rule as oos_yf.py. Yahoo futures publish no bid/ask, so the cost is not a quoted spread on ES=F/YM=F/RTY=F and is only approximately comparable with the v1/v2 cost model. ticks=1 per bar, unused. Yahoo futures (ES=F, YM=F, RTY=F) versus the Dukascopy US Tech 100 CFD used for derivation is a WEAKER multi-context check: different instrument, different feed and a different cost source. A positive result here is not confirmation of the original hypothesis. train_n is the baseline trade count on the original Dukascopy TRAIN segment (date < 2026-07-14); holdout_n is the full trade count on this new instrument, which was never used for derivation. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}; same-bar target share 0.055556 disclosed (never exited on the fill bar); gap-stop share 0.0. Bootstrap 5000 resamples, seed 20261129; bootstrap 95% CI [-0.396807, 0.522743]; matched placebo 2000 permutations, one-sided p=0.277861. Pre-declared spread sweep: 0.5x: n=18 mean_R=0.087863; 1.0x: n=18 mean_R=0.064615; 2.0x: n=18 mean_R=0.018119 \u2014 robustness check, not a threshold search, and not a substitute for observed quotes. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: n<30 => INSUFFICIENT; otherwise PASS only with CI lower > 0, p < 0.05, fill honesty and a positive 0.5x/1x/2x sweep. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.second_instrument"
+  },
+  {
+    "id": "W06",
+    "topic": "second_instrument",
+    "variant": "RTY=F",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "sessions": 18,
+      "train_n": 132,
+      "holdout_n": 13,
+      "holdout_mean_R": -0.367879,
+      "holdout_ci_low": -0.893496,
+      "placebo_p": 0.658671,
+      "same_bar_target_share": 0.0,
+      "spread_assumed": 1.122322
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/second_instrument.py",
+    "note": "W06 RTY=F: the fill-honest baseline mss5 + next_open (swing 5, 5m MSS events usable only at the HTF bar close mapped forward to 1m, strict 1m FVG, VWAP on, 1:1 R:R, market entry at the open of the bar after FVG formation, no entry after 15:30 ET, full fill-bar spread cost). Run once; no threshold was tuned on this instrument. Window 2026-10-30->2026-11-27 (30-day 1m ceiling), 5 chunks of <= 7 days (4 ok / 1 empty / 0 error), 18 sessions 2026-11-06->2026-11-27; no session was fabricated. Contract o,h,l,c,vol,ticks,spread_pts with a UTC index; converted to ET for VWAP/session/entry-window logic. spread_pts is ASSUMED, not observed: a frozen constant equal to the median of Dukascopy RTH spread_pts on training sessions (date < 2026-07-14), the same rule as oos_yf.py. Yahoo futures publish no bid/ask, so the cost is not a quoted spread on ES=F/YM=F/RTY=F and is only approximately comparable with the v1/v2 cost model. ticks=1 per bar, unused. Yahoo futures (ES=F, YM=F, RTY=F) versus the Dukascopy US Tech 100 CFD used for derivation is a WEAKER multi-context check: different instrument, different feed and a different cost source. A positive result here is not confirmation of the original hypothesis. train_n is the baseline trade count on the original Dukascopy TRAIN segment (date < 2026-07-14); holdout_n is the full trade count on this new instrument, which was never used for derivation. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}; same-bar target share 0.0 disclosed (never exited on the fill bar); gap-stop share 0.0. Bootstrap 5000 resamples, seed 20261129; bootstrap 95% CI [-0.893496, 0.166303]; matched placebo 2000 permutations, one-sided p=0.658671. Pre-declared spread sweep: 0.5x: n=13 mean_R=-0.087799; 1.0x: n=13 mean_R=-0.367879; 2.0x: n=12 mean_R=-0.553203 \u2014 robustness check, not a threshold search, and not a substitute for observed quotes. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: n<30 => INSUFFICIENT; otherwise PASS only with CI lower > 0, p < 0.05, fill honesty and a positive 0.5x/1x/2x sweep. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.second_instrument"
+  }
+]

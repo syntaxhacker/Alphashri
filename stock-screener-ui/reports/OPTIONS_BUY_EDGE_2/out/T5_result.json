@@ -1,0 +1,52 @@
+{
+ "item": "T5",
+ "status": "ok",
+ "n_variants_tried": 64,
+ "headline": "On the SAME contracts and sessions as B14's tape but entered at every 1-minute bar (09:20-14:00) instead of 57 five-minute marks, the dte 4-7 universe grows 456 -> 75,985 rows (167x) and B14's flip cell (PE, stop -30%/target +30%) goes from median +27.2 / win 63.6% (n=228, date-CI -6.0..+26.0) to median -0.7 / win 48.8% (n=37,769, date-CI -49.7..+53.5) - the median/win flip does NOT survive the denser sample while the MEAN becomes +2.51 pts (still indistinguishable from zero at the date level, only 4 sessions) - across all 64 cells 32 have a positive mean and 0 a positive median (~50%/50% is what noise gives), 0 clear the single-sample gate, and the best-by-mean cell is [dte8-14] PE | stop none / target +100% at +6.02 pts (date-CI -26.1..+45.8, n=67,233, 3x-cost -6.52).",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "[dte8-14] PE | stop none / target +100% | dateCI [-26.1, +45.8]",
+   "n": 67233,
+   "mean": 6.023700670844274,
+   "median": -9.691988262692997,
+   "win": 0.3869825829577737,
+   "regimes": {},
+   "cost3x_mean": -6.524834800560717
+  },
+  {
+   "name": "[dte4-7] CE | stop none / target +30% | dateCI [-9.9, +4.0]",
+   "n": 38216,
+   "mean": -3.1014826329215452,
+   "median": -0.0716458969334998,
+   "win": 0.44680238643500103,
+   "regimes": {},
+   "cost3x_mean": -4.91426011962202
+  },
+  {
+   "name": "[dte8-14] PE | stop -50% / target +100% | dateCI [-26.1, +45.8]",
+   "n": 67233,
+   "mean": 6.023700670844274,
+   "median": -9.691988262692997,
+   "win": 0.3869825829577737,
+   "regimes": {},
+   "cost3x_mean": -6.524834800560717
+  },
+  {
+   "name": "[dte4-7] PE | stop -30% / target +30% | dateCI [-49.7, +53.5]",
+   "n": 37769,
+   "mean": 2.514564107047498,
+   "median": -0.651217944402,
+   "win": 0.4875956472239138,
+   "regimes": {},
+   "cost3x_mean": -12.195483318702667
+  }
+ ],
+ "notes": "RE-TEST, NOT A NEW SEARCH: this re-tests B14's 228-row dte 4-7 median/win flip on a denser entry universe on the SAME sessions and the SAME 232 contracts, so a change in the answer means the earlier figure was small-sample, not that a new edge appeared. DENSIFICATION: every 1-min bar 09:20-14:00 IST is a candidate signal bar (entry = the OPEN of the next bar, the tape's own causal convention) -> dte4-7 75,985 rows (tape: 456) and dte8-14 133,794 rows (tape: 1,026); NO entry-grid thinning was needed (full 1-min grid, searchsorted on per-row precomputed cummin/cummax). IDENTITY: all 1,482 overlapping tape rows in these buckets re-derived from the candles under this loader's convention reproduce the tape's published net_pts EXACTLY (max |diff| 0.0000); the fast first-touch path was further asserted equal to B14.resolve() on 1200 sampled (fill x cell) resolves; fills with no bar, a non-positive open or a non-positive 15:10 close are dropped and counted ({'no_frame': 0, 'no_exit_bar': 0, 'no_signal_bars': 2, 'nan_path': 0, 'bad_close': 0, 'no_fill': 0} skips), never back-filled. SPEC DISCREPANCY DISCLOSED: the multiplicity line says '4 stops x 3 targets = 48 cells' but the bracket definition (method step 5) has FOUR targets (incl. no-target) -> 4x4x2x2 = 64 cells; ALL 64 evaluated and reported, n_variants_tried = 64, nothing selected post hoc. MULTIPLICITY: 32/64 positive means and 0/64 positive medians vs the ~50%/50% noise expectation - consistent with noise, and the best cells' date-level CIs are what decide. BUCKETS: dte 4-7 = the 2026-09-29 monthly on its last 4 sessions (2026-09-22..25, 34 strikes x 2 sides); dte 8-14 control = 9 sessions (2026-09-29 on 09-15..09-21 + the 2026-10-06 weekly on 09-22..25). THE CENTRAL CAVEAT: the dte 4-7 bucket has only FOUR date clusters and the control NINE, so the date-level bootstrap resamples 4 (resp. 9) session means - 'CI above zero' is a weak bar here and a strong claim is impossible by construction. SCOPE: ONE sample (96-session 2026 tape, no second regime), so the BRIEF's 3-regime gate cannot be satisfied by construction; the gate applied is the honest SINGLE-SAMPLE version (mean>0, n>=30, date-level bootstrap 95% CI above zero, still positive at 3x cost) and any passer is a candidate, not a confirmed edge. Costs: frozen wedge 0.35%+0.15% per side + real NSE fees (vectorised round_trip_costs validated against the scalar original), 0x/1x/3x sweep in the CSV. Exits: B14's resolve() convention verbatim (stop live on the fill bar, target not taken on the fill bar, within-bar tie -> stop, gap-through the stop fills worse, neither -> 15:10 close).",
+ "files": [
+  "T5_dense.py",
+  "out/T5_dense.csv",
+  "figures/T5_dense.png",
+  "out/T5_result.json"
+ ]
+}

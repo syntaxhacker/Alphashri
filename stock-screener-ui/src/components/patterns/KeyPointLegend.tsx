@@ -32,7 +32,7 @@ export function KeyPointLegend(props: { hit: PatternHitDTO }) {
     <Show when={meanings().length > 0}>
       <Box
         data-testid="patterns-key-point-legend"
-        className="flex flex-col gap-1 border-t border-fin-border px-3 py-2"
+        className="flex flex-col gap-2 border-t border-fin-border px-4 py-3"
       >
         <Text
           size="xs"
@@ -42,12 +42,27 @@ export function KeyPointLegend(props: { hit: PatternHitDTO }) {
         >
           Key points
         </Text>
-        <Box className="flex flex-wrap gap-x-3 gap-y-0.5">
+        <Box
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-2"
+          data-testid="patterns-key-point-grid"
+        >
           <For each={meanings()}>
-            {(item) => (
-              <Text size="xs" c="dimmed" style={{ "font-size": `${typeSize("micro")}px` }}>
-                {`${item.label} ${item.meaning}`}
-              </Text>
+            {(item, i) => (
+              <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-key-point-item">
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  fw={600}
+                  className="w-8 shrink-0 text-ui-micro"
+                  data-testid={`patterns-key-point-key-${i()}`}
+                >
+                  {item.label}
+                </Text>
+                <Text size="xs" c="dimmed" className="min-w-0 text-ui-micro">
+                  {" "}
+                  {item.meaning}
+                </Text>
+              </Box>
             )}
           </For>
         </Box>

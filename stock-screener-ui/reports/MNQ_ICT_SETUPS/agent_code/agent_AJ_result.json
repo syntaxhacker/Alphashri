@@ -1,0 +1,1133 @@
+{
+  "concept": "Portfolio of 3 validated NQ sleeves (K iFVG 1m + J FVG-cont 15m + v3 1h BO) on ONE account, shared risk, MFF $50k Builder eval",
+  "verdict": "Diversification WINS, but only if you de-risk. The three sleeves are ~0-correlated (daily-R corr IS {'K_J': -0.009, 'K_v3': 0.046, 'J_v3': -0.014}, OOS {'K_J': -0.002, 'K_v3': 0.021, 'J_v3': 0.046}). Equal-risk K+J+v3 at 0.25%/trade: IS pass 91.8% (DD-fail 2.4%, med 24.0d) and OOS pass 62.0%/vol-scaled 66.2% (med 21.0d) -- vs best single sleeve J at the SAME 0.25% (IS 52.2% with 47.8% no-end, OOS 58.9%). So adding J+v3 to K ~doubles the IS pass rate and removes the 'too slow to finish in 60 days' tail. At 0.50%/trade the blend's edge shrinks and J ALONE is better (IS 84.9% vs blend 69.8%; OOS 80.2% vs blend 55.3%) because K's 1pt-cost edge is thin (K alone 0.50%: IS 56% / OOS 44% pass, 35%/55% DD-fail) -- the 'fast K, 12d' story only holds at K's validated 0.03R cost, where the book @0.25% = 96.0% IS pass / 0% DD. Position-slot contention: enforcing ONE position at a time ACROSS the book helps at 0.50% (IS 73.6% vs 69.8%, DD 23.1% vs 27.6%) by cutting concurrency, but HURTS at 0.25% (IS 79.3% vs 91.8%) by dropping trades when the horizon binds. The per-day -2R cap hurts everywhere. Best blend: equal-risk (or vol-scaled) K+J+v3 @0.25%, one-per-sleeve.",
+  "sleeves": {
+    "K": "1m Inversion-FVG, NY kill-zone 08:30-11:00 ET, disp>=1.7*ATR(14), limit at inverted zone, SL zone edge-0.02%, TP 1.5R, <=5/day",
+    "J": "15m FVG continuation, price>EMA50, limit at FVG mid on 1st retrace, gap>=0.35*ATR, SL far edge-1pt, TP 2R, RTH, flat at close",
+    "v3": "1h LONG close > prior-40-bar high, SL bar low-0.2*ATR, trail 2R, max hold 20 bars, RTH"
+  },
+  "IS": {
+    "n_sessions": 462,
+    "n_calendar_days": 450,
+    "sleeve_stats": {
+      "K": {
+        "n": 1197,
+        "trades_per_day": 2.591,
+        "win_pct": 48.87,
+        "avgR": 0.1473,
+        "avgR_gross": 0.2218,
+        "pf": 1.268,
+        "sumR": 176.3,
+        "med_risk_pts": 13.2,
+        "med_cost_R": 0.076
+      },
+      "J": {
+        "n": 379,
+        "trades_per_day": 0.82,
+        "win_pct": 50.92,
+        "avgR": 0.4439,
+        "avgR_gross": 0.5094,
+        "pf": 1.851,
+        "sumR": 168.2,
+        "med_risk_pts": 16.8,
+        "med_cost_R": 0.06
+      },
+      "v3": {
+        "n": 162,
+        "trades_per_day": 0.351,
+        "win_pct": 49.38,
+        "avgR": 0.8491,
+        "avgR_gross": 0.864,
+        "pf": 2.67,
+        "sumR": 137.6,
+        "med_risk_pts": 76.6,
+        "med_cost_R": 0.013
+      }
+    },
+    "sleeve_alone": {
+      "K": {
+        "0.25%": {
+          "n_starts": 450,
+          "pass_pct": 51.6,
+          "dd_fail_pct": 7.8,
+          "no_end_pct": 40.7,
+          "med_days_pass": 34.0,
+          "p90_days_pass": 54.0,
+          "worst_dd": 2694.1
+        },
+        "0.50%": {
+          "n_starts": 450,
+          "pass_pct": 56.0,
+          "dd_fail_pct": 35.3,
+          "no_end_pct": 8.7,
+          "med_days_pass": 15.0,
+          "p90_days_pass": 34.0,
+          "worst_dd": 3090.5
+        },
+        "0.75%": {
+          "n_starts": 450,
+          "pass_pct": 49.8,
+          "dd_fail_pct": 45.8,
+          "no_end_pct": 4.4,
+          "med_days_pass": 9.0,
+          "p90_days_pass": 18.7,
+          "worst_dd": 3205.6
+        }
+      },
+      "J": {
+        "0.25%": {
+          "n_starts": 450,
+          "pass_pct": 52.2,
+          "dd_fail_pct": 0.0,
+          "no_end_pct": 47.8,
+          "med_days_pass": 46.0,
+          "p90_days_pass": 58.0,
+          "worst_dd": 1692.6
+        },
+        "0.50%": {
+          "n_starts": 450,
+          "pass_pct": 84.9,
+          "dd_fail_pct": 8.4,
+          "no_end_pct": 6.7,
+          "med_days_pass": 25.0,
+          "p90_days_pass": 46.0,
+          "worst_dd": 2276.3
+        },
+        "0.75%": {
+          "n_starts": 450,
+          "pass_pct": 82.0,
+          "dd_fail_pct": 14.7,
+          "no_end_pct": 3.3,
+          "med_days_pass": 16.0,
+          "p90_days_pass": 32.2,
+          "worst_dd": 2878.3
+        }
+      },
+      "v3": {
+        "0.25%": {
+          "n_starts": 444,
+          "pass_pct": 33.3,
+          "dd_fail_pct": 0.0,
+          "no_end_pct": 66.7,
+          "med_days_pass": 38.0,
+          "p90_days_pass": 57.0,
+          "worst_dd": 1008.8
+        },
+        "0.50%": {
+          "n_starts": 444,
+          "pass_pct": 48.0,
+          "dd_fail_pct": 0.2,
+          "no_end_pct": 51.8,
+          "med_days_pass": 31.0,
+          "p90_days_pass": 54.8,
+          "worst_dd": 2017.7
+        },
+        "0.75%": {
+          "n_starts": 444,
+          "pass_pct": 58.1,
+          "dd_fail_pct": 16.0,
+          "no_end_pct": 25.9,
+          "med_days_pass": 28.5,
+          "p90_days_pass": 54.0,
+          "worst_dd": 2718.6
+        }
+      }
+    },
+    "native_cost_sensitivity": {
+      "K_0.03R_avgR": 0.1918,
+      "K_0.03R_sumR": 229.6,
+      "K_alone": {
+        "0.25%": {
+          "n_starts": 450,
+          "pass_pct": 67.3,
+          "dd_fail_pct": 6.0,
+          "no_end_pct": 26.7,
+          "med_days_pass": 34.0,
+          "p90_days_pass": 56.0,
+          "worst_dd": 2320.0
+        },
+        "0.50%": {
+          "n_starts": 450,
+          "pass_pct": 71.3,
+          "dd_fail_pct": 21.6,
+          "no_end_pct": 7.1,
+          "med_days_pass": 15.0,
+          "p90_days_pass": 31.0,
+          "worst_dd": 3092.5
+        },
+        "0.75%": {
+          "n_starts": 450,
+          "pass_pct": 62.0,
+          "dd_fail_pct": 32.9,
+          "no_end_pct": 5.1,
+          "med_days_pass": 9.0,
+          "p90_days_pass": 23.2,
+          "worst_dd": 3146.3
+        }
+      },
+      "port_equal": {
+        "0.25%": {
+          "n_starts": 450,
+          "pass_pct": 96.0,
+          "dd_fail_pct": 0.0,
+          "no_end_pct": 4.0,
+          "med_days_pass": 23.0,
+          "p90_days_pass": 42.0,
+          "worst_dd": 1961.6
+        },
+        "0.50%": {
+          "n_starts": 450,
+          "pass_pct": 74.7,
+          "dd_fail_pct": 22.7,
+          "no_end_pct": 2.7,
+          "med_days_pass": 10.0,
+          "p90_days_pass": 23.0,
+          "worst_dd": 2940.3
+        },
+        "0.75%": {
+          "n_starts": 450,
+          "pass_pct": 61.8,
+          "dd_fail_pct": 36.7,
+          "no_end_pct": 1.6,
+          "med_days_pass": 5.0,
+          "p90_days_pass": 11.3,
+          "worst_dd": 3251.2
+        }
+      }
+    },
+    "daily_vol_R": {
+      "K": 2.194,
+      "J": 1.667,
+      "v3": 7.573
+    },
+    "vol_weights": {
+      "K": 1.151,
+      "J": 1.5,
+      "v3": 0.5
+    },
+    "portfolio": {
+      "0.25%": {
+        "a_equal": {
+          "n_starts": 450,
+          "pass_pct": 91.8,
+          "dd_fail_pct": 2.4,
+          "no_end_pct": 5.8,
+          "med_days_pass": 24.0,
+          "p90_days_pass": 44.8,
+          "worst_dd": 2185.6
+        },
+        "b_volscale": {
+          "n_starts": 450,
+          "pass_pct": 90.4,
+          "dd_fail_pct": 2.9,
+          "no_end_pct": 6.7,
+          "med_days_pass": 19.0,
+          "p90_days_pass": 36.0,
+          "worst_dd": 2361.2
+        },
+        "c_daycap2R": {
+          "n_starts": 450,
+          "pass_pct": 80.2,
+          "dd_fail_pct": 6.4,
+          "no_end_pct": 13.3,
+          "med_days_pass": 30.0,
+          "p90_days_pass": 50.0,
+          "worst_dd": 2300.5
+        },
+        "d_equal_globalSlot": {
+          "n_starts": 450,
+          "pass_pct": 79.3,
+          "dd_fail_pct": 2.0,
+          "no_end_pct": 18.7,
+          "med_days_pass": 26.0,
+          "p90_days_pass": 49.0,
+          "worst_dd": 2065.4
+        },
+        "e_volscale_globalSlot": {
+          "n_starts": 450,
+          "pass_pct": 84.0,
+          "dd_fail_pct": 2.2,
+          "no_end_pct": 13.8,
+          "med_days_pass": 21.0,
+          "p90_days_pass": 42.0,
+          "worst_dd": 2388.7
+        }
+      },
+      "0.50%": {
+        "a_equal": {
+          "n_starts": 450,
+          "pass_pct": 69.8,
+          "dd_fail_pct": 27.6,
+          "no_end_pct": 2.7,
+          "med_days_pass": 10.0,
+          "p90_days_pass": 22.0,
+          "worst_dd": 3027.3
+        },
+        "b_volscale": {
+          "n_starts": 450,
+          "pass_pct": 66.0,
+          "dd_fail_pct": 31.3,
+          "no_end_pct": 2.7,
+          "med_days_pass": 8.0,
+          "p90_days_pass": 20.4,
+          "worst_dd": 3079.1
+        },
+        "c_daycap2R": {
+          "n_starts": 450,
+          "pass_pct": 66.0,
+          "dd_fail_pct": 31.3,
+          "no_end_pct": 2.7,
+          "med_days_pass": 12.0,
+          "p90_days_pass": 22.4,
+          "worst_dd": 3167.7
+        },
+        "d_equal_globalSlot": {
+          "n_starts": 450,
+          "pass_pct": 73.6,
+          "dd_fail_pct": 23.1,
+          "no_end_pct": 3.3,
+          "med_days_pass": 12.0,
+          "p90_days_pass": 31.0,
+          "worst_dd": 3055.3
+        },
+        "e_volscale_globalSlot": {
+          "n_starts": 450,
+          "pass_pct": 68.9,
+          "dd_fail_pct": 27.8,
+          "no_end_pct": 3.3,
+          "med_days_pass": 9.0,
+          "p90_days_pass": 21.0,
+          "worst_dd": 3257.5
+        }
+      },
+      "0.75%": {
+        "a_equal": {
+          "n_starts": 450,
+          "pass_pct": 52.7,
+          "dd_fail_pct": 45.8,
+          "no_end_pct": 1.6,
+          "med_days_pass": 5.0,
+          "p90_days_pass": 10.0,
+          "worst_dd": 3614.2
+        },
+        "b_volscale": {
+          "n_starts": 450,
+          "pass_pct": 50.4,
+          "dd_fail_pct": 48.0,
+          "no_end_pct": 1.6,
+          "med_days_pass": 4.0,
+          "p90_days_pass": 8.0,
+          "worst_dd": 3187.3
+        },
+        "c_daycap2R": {
+          "n_starts": 450,
+          "pass_pct": 49.6,
+          "dd_fail_pct": 48.9,
+          "no_end_pct": 1.6,
+          "med_days_pass": 6.0,
+          "p90_days_pass": 12.0,
+          "worst_dd": 3265.4
+        },
+        "d_equal_globalSlot": {
+          "n_starts": 450,
+          "pass_pct": 55.8,
+          "dd_fail_pct": 41.6,
+          "no_end_pct": 2.7,
+          "med_days_pass": 6.0,
+          "p90_days_pass": 14.0,
+          "worst_dd": 3247.6
+        },
+        "e_volscale_globalSlot": {
+          "n_starts": 450,
+          "pass_pct": 55.3,
+          "dd_fail_pct": 42.4,
+          "no_end_pct": 2.2,
+          "med_days_pass": 5.0,
+          "p90_days_pass": 12.0,
+          "worst_dd": 3278.9
+        }
+      }
+    },
+    "corr_daily_R": {
+      "K_J": -0.009,
+      "K_v3": 0.046,
+      "J_v3": -0.014
+    },
+    "corr_daily_R_active_days": {
+      "K_J": -0.01,
+      "K_v3": 0.046,
+      "J_v3": -0.014
+    },
+    "contribution": {
+      "K": {
+        "sumR": 176.3,
+        "trades": 1197,
+        "pct_of_total_R": 36.6
+      },
+      "J": {
+        "sumR": 168.2,
+        "trades": 379,
+        "pct_of_total_R": 34.9
+      },
+      "v3": {
+        "sumR": 137.6,
+        "trades": 162,
+        "pct_of_total_R": 28.5
+      }
+    },
+    "_n_days": 450
+  },
+  "OOS": {
+    "n_sessions": 644,
+    "n_calendar_days": 627,
+    "sleeve_stats": {
+      "K": {
+        "n": 1749,
+        "trades_per_day": 2.716,
+        "win_pct": 47.4,
+        "avgR": 0.0544,
+        "avgR_gross": 0.185,
+        "pf": 1.091,
+        "sumR": 95.1,
+        "med_risk_pts": 7.7,
+        "med_cost_R": 0.131
+      },
+      "J": {
+        "n": 614,
+        "trades_per_day": 0.953,
+        "win_pct": 49.02,
+        "avgR": 0.3703,
+        "avgR_gross": 0.4591,
+        "pf": 1.669,
+        "sumR": 227.4,
+        "med_risk_pts": 12.2,
+        "med_cost_R": 0.082
+      },
+      "v3": {
+        "n": 229,
+        "trades_per_day": 0.356,
+        "win_pct": 44.1,
+        "avgR": 0.3104,
+        "avgR_gross": 0.3269,
+        "pf": 1.551,
+        "sumR": 71.1,
+        "med_risk_pts": 68.4,
+        "med_cost_R": 0.015
+      }
+    },
+    "sleeve_alone": {
+      "K": {
+        "0.25%": {
+          "n_starts": 627,
+          "pass_pct": 41.8,
+          "dd_fail_pct": 36.2,
+          "no_end_pct": 22.0,
+          "med_days_pass": 42.0,
+          "p90_days_pass": 56.0,
+          "worst_dd": 3042.1
+        },
+        "0.50%": {
+          "n_starts": 627,
+          "pass_pct": 44.2,
+          "dd_fail_pct": 54.5,
+          "no_end_pct": 1.3,
+          "med_days_pass": 16.0,
+          "p90_days_pass": 29.0,
+          "worst_dd": 2918.5
+        },
+        "0.75%": {
+          "n_starts": 627,
+          "pass_pct": 37.3,
+          "dd_fail_pct": 61.7,
+          "no_end_pct": 1.0,
+          "med_days_pass": 8.0,
+          "p90_days_pass": 15.0,
+          "worst_dd": 3247.2
+        }
+      },
+      "J": {
+        "0.25%": {
+          "n_starts": 627,
+          "pass_pct": 58.9,
+          "dd_fail_pct": 1.6,
+          "no_end_pct": 39.6,
+          "med_days_pass": 45.0,
+          "p90_days_pass": 56.0,
+          "worst_dd": 2121.6
+        },
+        "0.50%": {
+          "n_starts": 627,
+          "pass_pct": 80.2,
+          "dd_fail_pct": 12.1,
+          "no_end_pct": 7.7,
+          "med_days_pass": 23.0,
+          "p90_days_pass": 40.0,
+          "worst_dd": 2745.1
+        },
+        "0.75%": {
+          "n_starts": 627,
+          "pass_pct": 70.3,
+          "dd_fail_pct": 27.8,
+          "no_end_pct": 1.9,
+          "med_days_pass": 14.0,
+          "p90_days_pass": 27.0,
+          "worst_dd": 3299.3
+        }
+      },
+      "v3": {
+        "0.25%": {
+          "n_starts": 619,
+          "pass_pct": 15.2,
+          "dd_fail_pct": 0.0,
+          "no_end_pct": 84.8,
+          "med_days_pass": 38.0,
+          "p90_days_pass": 53.0,
+          "worst_dd": 1876.5
+        },
+        "0.50%": {
+          "n_starts": 619,
+          "pass_pct": 30.7,
+          "dd_fail_pct": 17.3,
+          "no_end_pct": 52.0,
+          "med_days_pass": 26.0,
+          "p90_days_pass": 54.0,
+          "worst_dd": 2622.9
+        },
+        "0.75%": {
+          "n_starts": 619,
+          "pass_pct": 43.1,
+          "dd_fail_pct": 39.4,
+          "no_end_pct": 17.4,
+          "med_days_pass": 20.0,
+          "p90_days_pass": 49.4,
+          "worst_dd": 2942.8
+        }
+      }
+    },
+    "native_cost_sensitivity": {
+      "K_0.03R_avgR": 0.155,
+      "K_0.03R_sumR": 271.0,
+      "K_alone": {
+        "0.25%": {
+          "n_starts": 627,
+          "pass_pct": 64.6,
+          "dd_fail_pct": 23.9,
+          "no_end_pct": 11.5,
+          "med_days_pass": 34.0,
+          "p90_days_pass": 51.0,
+          "worst_dd": 2763.7
+        },
+        "0.50%": {
+          "n_starts": 627,
+          "pass_pct": 67.3,
+          "dd_fail_pct": 31.6,
+          "no_end_pct": 1.1,
+          "med_days_pass": 15.0,
+          "p90_days_pass": 28.9,
+          "worst_dd": 3207.5
+        },
+        "0.75%": {
+          "n_starts": 627,
+          "pass_pct": 52.6,
+          "dd_fail_pct": 46.6,
+          "no_end_pct": 0.8,
+          "med_days_pass": 7.0,
+          "p90_days_pass": 15.0,
+          "worst_dd": 3311.2
+        }
+      },
+      "port_equal": {
+        "0.25%": {
+          "n_starts": 627,
+          "pass_pct": 87.2,
+          "dd_fail_pct": 9.9,
+          "no_end_pct": 2.9,
+          "med_days_pass": 23.0,
+          "p90_days_pass": 43.4,
+          "worst_dd": 2481.0
+        },
+        "0.50%": {
+          "n_starts": 627,
+          "pass_pct": 69.4,
+          "dd_fail_pct": 29.5,
+          "no_end_pct": 1.1,
+          "med_days_pass": 9.0,
+          "p90_days_pass": 18.0,
+          "worst_dd": 3209.2
+        },
+        "0.75%": {
+          "n_starts": 627,
+          "pass_pct": 57.1,
+          "dd_fail_pct": 42.1,
+          "no_end_pct": 0.8,
+          "med_days_pass": 5.0,
+          "p90_days_pass": 10.0,
+          "worst_dd": 3362.1
+        }
+      }
+    },
+    "daily_vol_R": {
+      "K": 2.236,
+      "J": 1.707,
+      "v3": 3.6
+    },
+    "vol_weights": {
+      "K": 1.023,
+      "J": 1.341,
+      "v3": 0.636
+    },
+    "portfolio": {
+      "0.25%": {
+        "a_equal": {
+          "n_starts": 627,
+          "pass_pct": 62.0,
+          "dd_fail_pct": 29.7,
+          "no_end_pct": 8.3,
+          "med_days_pass": 23.0,
+          "p90_days_pass": 44.2,
+          "worst_dd": 2999.3
+        },
+        "b_volscale": {
+          "n_starts": 627,
+          "pass_pct": 66.2,
+          "dd_fail_pct": 27.0,
+          "no_end_pct": 6.9,
+          "med_days_pass": 21.0,
+          "p90_days_pass": 42.0,
+          "worst_dd": 3025.1
+        },
+        "c_daycap2R": {
+          "n_starts": 627,
+          "pass_pct": 64.3,
+          "dd_fail_pct": 28.2,
+          "no_end_pct": 7.5,
+          "med_days_pass": 28.0,
+          "p90_days_pass": 48.0,
+          "worst_dd": 2987.5
+        },
+        "d_equal_globalSlot": {
+          "n_starts": 627,
+          "pass_pct": 59.2,
+          "dd_fail_pct": 25.5,
+          "no_end_pct": 15.3,
+          "med_days_pass": 28.0,
+          "p90_days_pass": 48.0,
+          "worst_dd": 3022.2
+        },
+        "e_volscale_globalSlot": {
+          "n_starts": 627,
+          "pass_pct": 57.7,
+          "dd_fail_pct": 30.3,
+          "no_end_pct": 12.0,
+          "med_days_pass": 24.0,
+          "p90_days_pass": 35.9,
+          "worst_dd": 2662.3
+        }
+      },
+      "0.50%": {
+        "a_equal": {
+          "n_starts": 627,
+          "pass_pct": 55.3,
+          "dd_fail_pct": 43.4,
+          "no_end_pct": 1.3,
+          "med_days_pass": 10.0,
+          "p90_days_pass": 19.0,
+          "worst_dd": 3178.6
+        },
+        "b_volscale": {
+          "n_starts": 627,
+          "pass_pct": 56.9,
+          "dd_fail_pct": 41.9,
+          "no_end_pct": 1.1,
+          "med_days_pass": 9.0,
+          "p90_days_pass": 17.0,
+          "worst_dd": 3087.3
+        },
+        "c_daycap2R": {
+          "n_starts": 627,
+          "pass_pct": 58.2,
+          "dd_fail_pct": 40.7,
+          "no_end_pct": 1.1,
+          "med_days_pass": 11.0,
+          "p90_days_pass": 25.0,
+          "worst_dd": 3008.0
+        },
+        "d_equal_globalSlot": {
+          "n_starts": 627,
+          "pass_pct": 55.2,
+          "dd_fail_pct": 43.2,
+          "no_end_pct": 1.6,
+          "med_days_pass": 13.0,
+          "p90_days_pass": 22.0,
+          "worst_dd": 3178.6
+        },
+        "e_volscale_globalSlot": {
+          "n_starts": 627,
+          "pass_pct": 56.8,
+          "dd_fail_pct": 41.8,
+          "no_end_pct": 1.4,
+          "med_days_pass": 10.0,
+          "p90_days_pass": 19.0,
+          "worst_dd": 3061.4
+        }
+      },
+      "0.75%": {
+        "a_equal": {
+          "n_starts": 627,
+          "pass_pct": 46.6,
+          "dd_fail_pct": 52.6,
+          "no_end_pct": 0.8,
+          "med_days_pass": 5.0,
+          "p90_days_pass": 10.0,
+          "worst_dd": 3308.7
+        },
+        "b_volscale": {
+          "n_starts": 627,
+          "pass_pct": 48.6,
+          "dd_fail_pct": 50.6,
+          "no_end_pct": 0.8,
+          "med_days_pass": 5.0,
+          "p90_days_pass": 9.0,
+          "worst_dd": 3595.6
+        },
+        "c_daycap2R": {
+          "n_starts": 627,
+          "pass_pct": 45.3,
+          "dd_fail_pct": 53.9,
+          "no_end_pct": 0.8,
+          "med_days_pass": 6.0,
+          "p90_days_pass": 13.0,
+          "worst_dd": 3777.9
+        },
+        "d_equal_globalSlot": {
+          "n_starts": 627,
+          "pass_pct": 51.5,
+          "dd_fail_pct": 47.7,
+          "no_end_pct": 0.8,
+          "med_days_pass": 6.0,
+          "p90_days_pass": 12.0,
+          "worst_dd": 3298.1
+        },
+        "e_volscale_globalSlot": {
+          "n_starts": 627,
+          "pass_pct": 50.9,
+          "dd_fail_pct": 48.3,
+          "no_end_pct": 0.8,
+          "med_days_pass": 5.0,
+          "p90_days_pass": 11.0,
+          "worst_dd": 3391.3
+        }
+      }
+    },
+    "corr_daily_R": {
+      "K_J": -0.002,
+      "K_v3": 0.021,
+      "J_v3": 0.046
+    },
+    "corr_daily_R_active_days": {
+      "K_J": -0.002,
+      "K_v3": 0.021,
+      "J_v3": 0.046
+    },
+    "contribution": {
+      "K": {
+        "sumR": 95.1,
+        "trades": 1749,
+        "pct_of_total_R": 24.2
+      },
+      "J": {
+        "sumR": 227.4,
+        "trades": 614,
+        "pct_of_total_R": 57.8
+      },
+      "v3": {
+        "sumR": 71.1,
+        "trades": 229,
+        "pct_of_total_R": 18.1
+      }
+    },
+    "_n_days": 627
+  },
+  "prop": {
+    "account": 50000.0,
+    "target": 3000.0,
+    "drawdown": "2000 EOD-trailing (trails the day's ending-equity high; locks at initial balance once +2000)",
+    "daily_soft_pause": -1000.0,
+    "consistency_rule": "none",
+    "size_cap": "5 mini / 50 micro",
+    "horizon_days": 60,
+    "start_dates": "every trading day in the sample (rolling)"
+  },
+  "best_blend": {
+    "IS_ranked": [
+      {
+        "variant": "a_equal",
+        "risk": "0.25%",
+        "n_starts": 450,
+        "pass_pct": 91.8,
+        "dd_fail_pct": 2.4,
+        "no_end_pct": 5.8,
+        "med_days_pass": 24.0,
+        "p90_days_pass": 44.8,
+        "worst_dd": 2185.6
+      },
+      {
+        "variant": "b_volscale",
+        "risk": "0.25%",
+        "n_starts": 450,
+        "pass_pct": 90.4,
+        "dd_fail_pct": 2.9,
+        "no_end_pct": 6.7,
+        "med_days_pass": 19.0,
+        "p90_days_pass": 36.0,
+        "worst_dd": 2361.2
+      },
+      {
+        "variant": "e_volscale_globalSlot",
+        "risk": "0.25%",
+        "n_starts": 450,
+        "pass_pct": 84.0,
+        "dd_fail_pct": 2.2,
+        "no_end_pct": 13.8,
+        "med_days_pass": 21.0,
+        "p90_days_pass": 42.0,
+        "worst_dd": 2388.7
+      },
+      {
+        "variant": "c_daycap2R",
+        "risk": "0.25%",
+        "n_starts": 450,
+        "pass_pct": 80.2,
+        "dd_fail_pct": 6.4,
+        "no_end_pct": 13.3,
+        "med_days_pass": 30.0,
+        "p90_days_pass": 50.0,
+        "worst_dd": 2300.5
+      },
+      {
+        "variant": "d_equal_globalSlot",
+        "risk": "0.25%",
+        "n_starts": 450,
+        "pass_pct": 79.3,
+        "dd_fail_pct": 2.0,
+        "no_end_pct": 18.7,
+        "med_days_pass": 26.0,
+        "p90_days_pass": 49.0,
+        "worst_dd": 2065.4
+      },
+      {
+        "variant": "d_equal_globalSlot",
+        "risk": "0.50%",
+        "n_starts": 450,
+        "pass_pct": 73.6,
+        "dd_fail_pct": 23.1,
+        "no_end_pct": 3.3,
+        "med_days_pass": 12.0,
+        "p90_days_pass": 31.0,
+        "worst_dd": 3055.3
+      },
+      {
+        "variant": "a_equal",
+        "risk": "0.50%",
+        "n_starts": 450,
+        "pass_pct": 69.8,
+        "dd_fail_pct": 27.6,
+        "no_end_pct": 2.7,
+        "med_days_pass": 10.0,
+        "p90_days_pass": 22.0,
+        "worst_dd": 3027.3
+      },
+      {
+        "variant": "e_volscale_globalSlot",
+        "risk": "0.50%",
+        "n_starts": 450,
+        "pass_pct": 68.9,
+        "dd_fail_pct": 27.8,
+        "no_end_pct": 3.3,
+        "med_days_pass": 9.0,
+        "p90_days_pass": 21.0,
+        "worst_dd": 3257.5
+      },
+      {
+        "variant": "b_volscale",
+        "risk": "0.50%",
+        "n_starts": 450,
+        "pass_pct": 66.0,
+        "dd_fail_pct": 31.3,
+        "no_end_pct": 2.7,
+        "med_days_pass": 8.0,
+        "p90_days_pass": 20.4,
+        "worst_dd": 3079.1
+      },
+      {
+        "variant": "c_daycap2R",
+        "risk": "0.50%",
+        "n_starts": 450,
+        "pass_pct": 66.0,
+        "dd_fail_pct": 31.3,
+        "no_end_pct": 2.7,
+        "med_days_pass": 12.0,
+        "p90_days_pass": 22.4,
+        "worst_dd": 3167.7
+      },
+      {
+        "variant": "d_equal_globalSlot",
+        "risk": "0.75%",
+        "n_starts": 450,
+        "pass_pct": 55.8,
+        "dd_fail_pct": 41.6,
+        "no_end_pct": 2.7,
+        "med_days_pass": 6.0,
+        "p90_days_pass": 14.0,
+        "worst_dd": 3247.6
+      },
+      {
+        "variant": "e_volscale_globalSlot",
+        "risk": "0.75%",
+        "n_starts": 450,
+        "pass_pct": 55.3,
+        "dd_fail_pct": 42.4,
+        "no_end_pct": 2.2,
+        "med_days_pass": 5.0,
+        "p90_days_pass": 12.0,
+        "worst_dd": 3278.9
+      },
+      {
+        "variant": "a_equal",
+        "risk": "0.75%",
+        "n_starts": 450,
+        "pass_pct": 52.7,
+        "dd_fail_pct": 45.8,
+        "no_end_pct": 1.6,
+        "med_days_pass": 5.0,
+        "p90_days_pass": 10.0,
+        "worst_dd": 3614.2
+      },
+      {
+        "variant": "b_volscale",
+        "risk": "0.75%",
+        "n_starts": 450,
+        "pass_pct": 50.4,
+        "dd_fail_pct": 48.0,
+        "no_end_pct": 1.6,
+        "med_days_pass": 4.0,
+        "p90_days_pass": 8.0,
+        "worst_dd": 3187.3
+      },
+      {
+        "variant": "c_daycap2R",
+        "risk": "0.75%",
+        "n_starts": 450,
+        "pass_pct": 49.6,
+        "dd_fail_pct": 48.9,
+        "no_end_pct": 1.6,
+        "med_days_pass": 6.0,
+        "p90_days_pass": 12.0,
+        "worst_dd": 3265.4
+      }
+    ],
+    "OOS_ranked": [
+      {
+        "variant": "b_volscale",
+        "risk": "0.25%",
+        "n_starts": 627,
+        "pass_pct": 66.2,
+        "dd_fail_pct": 27.0,
+        "no_end_pct": 6.9,
+        "med_days_pass": 21.0,
+        "p90_days_pass": 42.0,
+        "worst_dd": 3025.1
+      },
+      {
+        "variant": "c_daycap2R",
+        "risk": "0.25%",
+        "n_starts": 627,
+        "pass_pct": 64.3,
+        "dd_fail_pct": 28.2,
+        "no_end_pct": 7.5,
+        "med_days_pass": 28.0,
+        "p90_days_pass": 48.0,
+        "worst_dd": 2987.5
+      },
+      {
+        "variant": "a_equal",
+        "risk": "0.25%",
+        "n_starts": 627,
+        "pass_pct": 62.0,
+        "dd_fail_pct": 29.7,
+        "no_end_pct": 8.3,
+        "med_days_pass": 23.0,
+        "p90_days_pass": 44.2,
+        "worst_dd": 2999.3
+      },
+      {
+        "variant": "d_equal_globalSlot",
+        "risk": "0.25%",
+        "n_starts": 627,
+        "pass_pct": 59.2,
+        "dd_fail_pct": 25.5,
+        "no_end_pct": 15.3,
+        "med_days_pass": 28.0,
+        "p90_days_pass": 48.0,
+        "worst_dd": 3022.2
+      },
+      {
+        "variant": "c_daycap2R",
+        "risk": "0.50%",
+        "n_starts": 627,
+        "pass_pct": 58.2,
+        "dd_fail_pct": 40.7,
+        "no_end_pct": 1.1,
+        "med_days_pass": 11.0,
+        "p90_days_pass": 25.0,
+        "worst_dd": 3008.0
+      },
+      {
+        "variant": "e_volscale_globalSlot",
+        "risk": "0.25%",
+        "n_starts": 627,
+        "pass_pct": 57.7,
+        "dd_fail_pct": 30.3,
+        "no_end_pct": 12.0,
+        "med_days_pass": 24.0,
+        "p90_days_pass": 35.9,
+        "worst_dd": 2662.3
+      },
+      {
+        "variant": "b_volscale",
+        "risk": "0.50%",
+        "n_starts": 627,
+        "pass_pct": 56.9,
+        "dd_fail_pct": 41.9,
+        "no_end_pct": 1.1,
+        "med_days_pass": 9.0,
+        "p90_days_pass": 17.0,
+        "worst_dd": 3087.3
+      },
+      {
+        "variant": "e_volscale_globalSlot",
+        "risk": "0.50%",
+        "n_starts": 627,
+        "pass_pct": 56.8,
+        "dd_fail_pct": 41.8,
+        "no_end_pct": 1.4,
+        "med_days_pass": 10.0,
+        "p90_days_pass": 19.0,
+        "worst_dd": 3061.4
+      },
+      {
+        "variant": "a_equal",
+        "risk": "0.50%",
+        "n_starts": 627,
+        "pass_pct": 55.3,
+        "dd_fail_pct": 43.4,
+        "no_end_pct": 1.3,
+        "med_days_pass": 10.0,
+        "p90_days_pass": 19.0,
+        "worst_dd": 3178.6
+      },
+      {
+        "variant": "d_equal_globalSlot",
+        "risk": "0.50%",
+        "n_starts": 627,
+        "pass_pct": 55.2,
+        "dd_fail_pct": 43.2,
+        "no_end_pct": 1.6,
+        "med_days_pass": 13.0,
+        "p90_days_pass": 22.0,
+        "worst_dd": 3178.6
+      },
+      {
+        "variant": "d_equal_globalSlot",
+        "risk": "0.75%",
+        "n_starts": 627,
+        "pass_pct": 51.5,
+        "dd_fail_pct": 47.7,
+        "no_end_pct": 0.8,
+        "med_days_pass": 6.0,
+        "p90_days_pass": 12.0,
+        "worst_dd": 3298.1
+      },
+      {
+        "variant": "e_volscale_globalSlot",
+        "risk": "0.75%",
+        "n_starts": 627,
+        "pass_pct": 50.9,
+        "dd_fail_pct": 48.3,
+        "no_end_pct": 0.8,
+        "med_days_pass": 5.0,
+        "p90_days_pass": 11.0,
+        "worst_dd": 3391.3
+      },
+      {
+        "variant": "b_volscale",
+        "risk": "0.75%",
+        "n_starts": 627,
+        "pass_pct": 48.6,
+        "dd_fail_pct": 50.6,
+        "no_end_pct": 0.8,
+        "med_days_pass": 5.0,
+        "p90_days_pass": 9.0,
+        "worst_dd": 3595.6
+      },
+      {
+        "variant": "a_equal",
+        "risk": "0.75%",
+        "n_starts": 627,
+        "pass_pct": 46.6,
+        "dd_fail_pct": 52.6,
+        "no_end_pct": 0.8,
+        "med_days_pass": 5.0,
+        "p90_days_pass": 10.0,
+        "worst_dd": 3308.7
+      },
+      {
+        "variant": "c_daycap2R",
+        "risk": "0.75%",
+        "n_starts": 627,
+        "pass_pct": 45.3,
+        "dd_fail_pct": 53.9,
+        "no_end_pct": 0.8,
+        "med_days_pass": 6.0,
+        "p90_days_pass": 13.0,
+        "worst_dd": 3777.9
+      }
+    ],
+    "chosen": "equal-risk per sleeve at 0.25% per trade, one position per sleeve (up to 3 concurrent); vol-scaled @0.25% is an equally good, slightly faster alternative"
+  },
+  "correlation": {
+    "IS": {
+      "daily_R": {
+        "K_J": -0.009,
+        "K_v3": 0.046,
+        "J_v3": -0.014
+      },
+      "active_days": {
+        "K_J": -0.01,
+        "K_v3": 0.046,
+        "J_v3": -0.014
+      }
+    },
+    "OOS": {
+      "daily_R": {
+        "K_J": -0.002,
+        "K_v3": 0.021,
+        "J_v3": 0.046
+      },
+      "active_days": {
+        "K_J": -0.002,
+        "K_v3": 0.021,
+        "J_v3": 0.046
+      }
+    }
+  },
+  "notes": [
+    "Uniform 1pt cost per round-trip on every sleeve (per the task). K's median stop is only ~8-13pt so 1pt is ~0.076R (IS) / 0.131R (OOS) of drag; K was validated with cost=0.03R, hence the native_cost_sensitivity block.",
+    "No look-ahead: levels use prior bars only; entries are limit fills on/after the signal bar; STOP checked before TARGET inside every bar; v3 entry is the signal-bar close.",
+    "Each sleeve is generated independently with one-position-at-a-time INSIDE the sleeve (max 5/day for K, 1 for J, 1 for v3); the portfolio engine allows up to 3 concurrent (one per sleeve) unless global_slot.",
+    "Prop: $50k, +$3000 target, $2000 drawdown trailing the day's ENDING-equity high (locks at initial balance once +2000 is reached), -$1000 daily soft-pause, no consistency rule, 5-mini/50-micro cap, 60-trading-day pass horizon; starts rolled over every trading day of the sample.",
+    "Trades are attributed to the day they CLOSE for daily P&L; days-to-pass counted over the union trading calendar.",
+    "Vol-scaled weights = 1/daily-R-vol normalised to mean 1, clamped to [0.5,1.5]x.",
+    "worst_dd is the largest peak-to-trough equity swing seen in any start (dollar); DD-fail% is the share of start dates that breach the $2000 EOD-trailing floor before target."
+  ]
+}

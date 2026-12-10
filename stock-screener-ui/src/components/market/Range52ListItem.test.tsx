@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { render } from "solid-js/web";
 import { VIZ_BG, VIZ_TEXT } from "@/ui/palette";
 import { contrastRatio, parseColor } from "@/utils/contrast";
+import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import { Range52ListItem } from "./Range52ListItem";
 import { range52RowDisplay, type Range52Row } from "./range52Metrics";
 
@@ -184,6 +185,22 @@ describe("Range52ListItem plain-language row", () => {
     // Company name stays in the tooltip/title only — a visible name can itself repeat the raw symbol.
     expect(button.getAttribute("title")).toContain("Tech Mahindra Limited");
     expect(screen.queryByTestId("range52-name-TECHM")).not.toBeInTheDocument();
+  });
+
+  test("logo renders from the stored logoid when the row carries one", () => {
+    const container = renderItem(makeRow({ symbol: "RELIANCE", logoid: "reliance-industries" }), "high");
+    const avatar = container.querySelector('[data-testid="symbol-avatar"]');
+    const img = avatar?.querySelector("img");
+    expect(avatar).not.toBeNull();
+    expect(img?.getAttribute("src")).toBe(logoUrl("reliance-industries"));
+    expect(img?.getAttribute("width")).toBe("18");
+    expect(img?.getAttribute("height")).toBe("18");
+  });
+
+  test("logo falls back to the symbol endpoint (prefix stripped) when no logoid is stored", () => {
+    const container = renderItem(makeRow({ symbol: "NSE:INFY", logoid: null }), "high");
+    const img = container.querySelector('[data-testid="symbol-avatar"] img');
+    expect(img?.getAttribute("src")).toBe(symbolLogoUrl("INFY"));
   });
 
   test("distance is in words, side-aware and signed", () => {

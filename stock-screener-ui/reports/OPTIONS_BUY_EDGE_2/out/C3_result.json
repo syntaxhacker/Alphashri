@@ -1,0 +1,110 @@
+{
+ "item": "C3",
+ "status": "ok",
+ "n_variants_tried": 3003,
+ "headline": "ATTACK 1 (true holdout): re-selecting every rule on the training window only and testing once on the other window yields 32/99 OOS-positive rules (31 after 3x costs); family A passes 11.0 rules per direction on average vs a no-edge date-split null of 17.9, family B 4.5 vs 7.7 \u2014 at or below the null. Applying the wave's own kills (3x costs + B8 maturity kill + B10 distinct-contract count + test-regime gate) to every OOS-positive cell leaves 13 robust OOS survivors; the single biggest OOS cell (=>90 long call, 2020-2023) is the wave's known >90-DTE delta-drift artifact (regime-stable but resting on untradeable stale long-dated premiums by B3's own exclusion). ATTACK 2 (2024-2025 survivor hunt): the disclosed grid of 159 cells gives 35 positives after 3x costs vs 9.2 (5-13) on 10 label permutations (p_exceed=0.00) \u2014 the real search DOES beat a no-information search; the largest put/straddle survivors are the Sep/Oct/Dec-2024 event cluster (12 of 35 survivors within <=2 calendar months), but 26 survivors stay positive after dropping >90-DTE cycles and 14 both stay positive AND rest on >= 30 distinct contracts \u2014 including the same ATM long-call cells (iv_b=18-22, rank_b=80-100, vrp_q=q4) that attack 2 confirms on 2020-2023; the single biggest survivor cell (buy_put_atm/month=Sep, 3x +687.0) dies the distinct-contract test (11 contracts excl 90DTE). The wave-1 headline is BROKEN (gate=fail).",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "[ATTACK1 best OOS] buy_call_atm/dte_b=>90 (train_2024-2025): train mean +22.7 -> test mean +2369.9 pts, 3x cost +2333.2 (n_test=4348, win=0.826, >90DTE share 100%, excl>90 mean +nan on n=0, 18 distinct contracts) \u2014 selected on train positive, dies under the wave's own kills (dies on maturity kill (mean excl >90DTE=+nan, n_excl=0))",
+   "n": 4348,
+   "mean": 2369.896196794034,
+   "median": 2147.1138916015625,
+   "win": 0.8258969641214351,
+   "regimes": {
+    "2020-2021": 2616.7464711359894,
+    "2022-2023": 2112.8474134651806,
+    "2024-2025": 22.736320550936114
+   },
+   "cost3x_mean": 2333.200341699526
+  },
+  {
+   "name": "[ATTACK1 ROBUST OOS CELL] buy_call_atm/rank_b=80-100 (train_2024-2025): test 3x +1543.7, mean excl >90DTE +154.1 (n_excl=679), 111 distinct contracts excl 90DTE, test regimes 3x {2020-2021: +327.8, 2022-2023: +2456.1} \u2014 HEADLINE BREAKER",
+   "n": 1031,
+   "mean": 1573.4733578430244,
+   "median": 589.3294067382812,
+   "win": 0.6750727449078564,
+   "regimes": {
+    "2020-2021": 327.8089827166536,
+    "2022-2023": 2456.089885806246
+   },
+   "cost3x_mean": 1543.6746004855868
+  },
+  {
+   "name": "[ATTACK1 ROBUST OOS CELL] buy_call_atm/vrp_q=q4 (train_2024-2025): test 3x +1483.4, mean excl >90DTE +69.9 (n_excl=1409), 164 distinct contracts excl 90DTE, test regimes 3x {2020-2021: +1556.3, 2022-2023: +1358.0} \u2014 HEADLINE BREAKER",
+   "n": 2204,
+   "mean": 1512.7588320404875,
+   "median": 701.1930541992188,
+   "win": 0.6574410163339383,
+   "regimes": {
+    "2020-2021": 1556.2717812277929,
+    "2022-2023": 1358.0066670182925
+   },
+   "cost3x_mean": 1483.4066530473503
+  },
+  {
+   "name": "[ATTACK1 ROBUST OOS CELL] buy_call_atm/month=Jun (train_2024-2025): test 3x +1127.3, mean excl >90DTE +224.3 (n_excl=751), 51 distinct contracts excl 90DTE, test regimes 3x {2020-2021: +1133.8, 2022-2023: +1119.8} \u2014 HEADLINE BREAKER",
+   "n": 1186,
+   "mean": 1146.1862478938424,
+   "median": 477.8451232910156,
+   "win": 0.7166947723440135,
+   "regimes": {
+    "2020-2021": 1133.7914767590803,
+    "2022-2023": 1119.7593792599246
+   },
+   "cost3x_mean": 1127.2723488315637
+  },
+  {
+   "name": "[ATTACK2 best 2024-2025 cell] buy_put_atm/month=Sep: n=183, 3x +687.0 pts, mean excl >90 DTE +459.6 (n_excl 143), 12 distinct expiries (excl>90 11, share>90 22%) \u2014 positive (3x) but killed by maturity / distinct-contract test",
+   "n": 183,
+   "mean": 697.4079240809896,
+   "median": 703.8602905273438,
+   "win": 0.6830601092896175,
+   "regimes": {
+    "2024-2025": 697.4079240809896
+   },
+   "cost3x_mean": 686.9897725703776
+  },
+  {
+   "name": "[ATTACK2 robust+testable 2024-2025 cell] buy_call_atm/iv_b=18-22: n=141, 3x +403.8, mean excl >90DTE +172.1 (n_excl 128), 42 distinct contracts \u2014 grows the break (in-window robust, wide contracts)",
+   "n": 141,
+   "mean": 415.64900556897885,
+   "median": 127.60212707519533,
+   "win": 0.574468085106383,
+   "regimes": {
+    "2024-2025": 415.64900556897885
+   },
+   "cost3x_mean": 403.8129398512579
+  },
+  {
+   "name": "[ATTACK2 robust+testable 2024-2025 cell] buy_call_atm/rank_b=80-100: n=302, 3x +210.5, mean excl >90DTE +91.7 (n_excl 279), 56 distinct contracts \u2014 grows the break (in-window robust, wide contracts)",
+   "n": 302,
+   "mean": 221.55795289959377,
+   "median": -42.11262321472168,
+   "win": 0.47019867549668876,
+   "regimes": {
+    "2024-2025": 221.55795289959377
+   },
+   "cost3x_mean": 210.49603245876892
+  },
+  {
+   "name": "[ATTACK2 robust+testable 2024-2025 cell] buy_call_atm/vrp_q=q4: n=301, 3x +188.5, mean excl >90DTE +114.6 (n_excl 231), 50 distinct contracts \u2014 grows the break (in-window robust, wide contracts)",
+   "n": 301,
+   "mean": 201.52646643144448,
+   "median": -57.55166244506836,
+   "win": 0.46511627906976744,
+   "regimes": {
+    "2024-2025": 201.52646643144448
+   },
+   "cost3x_mean": 188.455862015047
+  }
+ ],
+ "notes": "RED-TEAM HONESTY: selection used ONLY the training window (bucket argmax of train mean with train n>=30); the test window was touched exactly once per selected rule, in BOTH chronological directions. Positive-OOS counted on test n>=30, after 3x costs (primary) and plain 1x (secondary). The 10 random 50/50 DATE-split draws (both halves used as train => 20 selection events) use the identical machinery to produce the no-edge null; family B evaluates ALL eligible rank_x_dte cells per direction (not argmax) and its null draws use the IDENTICAL procedure, so both families are compared on their own basis. EVERY OOS-positive cell from both attacks is then arbitrated with the wave's own kills: B8 maturity kill (drop >90-DTE cycles), B10 distinct-contract count (>= 30 distinct contracts excl 90-DTE = testable), and the test-window regime gate (positive in BOTH regimes after 3x costs when the test spans two regimes). Thresholds set ex ante. The 2024-2025 window has one regime by construction, so its survivors cannot pass a regime gate \u2014 the arbiters are the maturity / contract-count kills vs the label-permutation search. Permutation counts per draw 10 draws: 10, 8, 12, 10, 13, 9, 10, 5, 9, 6 (real search: 35). n_variants_tried = 2 x (27 family-A rules + 30 family-B rank_x_dte cells) + 20 x 57 null-split rules + 159 disclosed real 2024-2025 grid cells + 10 x 159 permuted search cells. STRUCTURES: the wave's frozen per-cycle outputs contain the ATM legs (B9 call_pnl/put_pnl -> buy_call_atm / buy_put_atm) and the straddle (B0 pnl_pts -> buy_straddle). buy_strangle_1s was NOT red-teamed because no engine-consistent per-cycle frozen P&L exists for it \u2014 disclosed limitation, not hidden. The bucket DEFINITIONS follow B8's point-in-time construction verbatim (dte/iv/rank/ivchg/trend/gap fixed ex-ante edges, weekday, month) plus a B2-style CAUSAL expanding quintile of vrp_vp (min 60 strictly-earlier cycles) \u2014 no test-window information enters any edge. COSTS: the P&L columns are the wave's frozen values; the opteng engine ran ONLY to extract the real per-leg entry costs (fill impact + real NSE fees) for the frozen 3x sweep pnl3 = pnl1 - 2*cost1 (B2/B3 convention); a hard assertion ties engine cost_call+cost_put to B0's own (fill - straddle + fees_pts) to <1e-3. Constraints honored: no git, no notes/figures beyond the contract paths, every quoted number recomputed here from the frozen CSVs. ATTACK 2 note: 2024-2025-only survivors CANNOT pass the wave's 3-regime gate by construction, so the arbiters are (a) the count against the label-permutation search and (b) the maturity / distinct-contract stress (B8 / B10 machinery). Permutations permute each dim's labels within the 2024-2025 slice, independently per (structure, dim, draw). Survivor dim mix: month x12, rank_b x7, iv_b x5, dte_b x3, ivchg_b x3, trend_b x2, gap_b x1, weekday x1, vrp_q x1; top-5 survivors: buy_put_atm/month=Sep 3x +687 excl>90 +460 exp 11; buy_put_atm/month=Oct 3x +595 excl>90 +527 exp 11; buy_put_atm/month=Dec 3x +490 excl>90 +495 exp 11; buy_call_atm/iv_b=18-22 3x +404 excl>90 +172 exp 42; buy_straddle/month=Sep 3x +353 excl>90 +263 exp 11; 12 of 35 survivors live inside <=2 calendar months (the Sep/Oct/Dec-2024 event cluster). BREAK CONTEXT (equal prominence): the 13 robust OOS cells are dominated by ATM LONG-CALL cells selected from the 2024-2025 slice and confirmed on 2020-2023 (rank_b=80-100, vrp_q=q4, month=Jun, gap up hard, Wed, ivchg rise hard) plus one put cell (rank 0-20) and two thin straddle cells \u2014 but wave-1's own B9 established that a long call's P&L is the DIRECTIONAL leg (call - put = s - F by put-call parity at the real fills) and B7 established that buy_call_atm is positive off the sample's rising index; so this break confirms a DIRECTIONAL/delta edge in the option costume that a futures position delivers for one round of costs, NOT a long-volatility edge: the straddle and the put \u2014 the instruments that ARE long premium/vol \u2014 only survive in calendar/event cells with too few distinct contracts to test. The robust call cells' excl->90 residual means are thin (+70 to +224 pts) against huge point masses from >90-DTE cycles, and the robust-regime check is on full-window means (the pooled maturity kill is the stricter of the two). Mean POINTS are DTE-dominated; use the stress-test columns, not raw cents. Both the positive and the negative findings are reported at full prominence: the red-team DID find robust out-of-sample cells (13), the 2024-2025 real survivor count (35) DOES exceed its permutation null (9.2, p_exceed=0.00), and the honest verdict is gate=fail for the literal headline. CAVEAT on significance: the OOS-positive COUNT per direction (family A 11.0, family B 4.5) is AT/BELOW the random-split null (17.9 / 7.7) \u2014 i.e. the selectors do not beat a no-edge search on frequency; the break rests on the ROBUSTNESS arbitration of specific cells, not on a frequency win. Not re-priced: engine used for entry costs only; assertions bound the P&L to the wave's frozen columns.  MAIN-AGENT RECONCILE (verifier recompute from out/C3_holdout.csv, independent of the agent): distinct rules on disk = 97 (family A_single_dim 69 + family B_rank_x_dte 28); rules positive in BOTH chronological directions = 31 at 1x cost / 30 at 3x. The headline's '32/99' therefore differs by 1-2 purely on how the rule universe is counted (a 99th/100th rule appearing in only one split, and the 1x/3x switch) - no substantive claim rests on it. Every other headline figure reconciles EXACTLY: family A 11.0 chrono vs 17.9 no-edge null, family B 4.5 vs 7.7; 13 rows flagged robust_oos; the 2024-2025 file has 35 positive_3x rows vs the permutation null 9.2 (p_exceed=0.00).",
+ "files": [
+  "C3_redteam.py",
+  "out/C3_holdout.csv",
+  "out/C3_2024_2025.csv",
+  "figures/C3_holdout.png",
+  "out/C3_result.json"
+ ]
+}

@@ -1,0 +1,37 @@
+{
+  "session": "2026-11-17",
+  "underlying": "NIFTY",
+  "expiry": "2026-11-17",
+  "kind": "0-DTE last expiry",
+  "paths": {
+    "tape": "experiments/data/nifty_tape/2026-11-17.jsonl",
+    "chain10s": "experiments/data/nifty_chain10s/2026-11-17.jsonl",
+    "snapshots": "experiments/data/nifty_snapshots/2026-11-17.jsonl",
+    "futures": "reports/nifty_2026-11-17/data/futures_1m.json",
+    "report": "experiments/data/nifty_reports/2026-11-17.json",
+    "context": "reports/nifty_2026-11-17/data/context.json"
+  },
+  "windows": {
+    "tape_end": "14:07:49",
+    "chain_end": "14:09:03",
+    "snapshots_end": "14:07:54",
+    "futures_end": "15:39 (clip at 14:09)"
+  },
+  "key_facts": [
+    "ITM PE expanded from ~11:10; morning peak 11:55-12:05 (33.6M in 11:55 bucket)",
+    "13:05 5m bucket is 132.0M, not a single print; busiest minute 13:09 = 38.7M (33.4% of that minute PE)",
+    "11:45-12:00: futures +50.5 pts, OI +96,915, vol 350,220; mechanically long buildup, forward returns not predictive",
+    "12:15-12:45: futures -40.9 pts, OI -126,685 = long unwinding",
+    "25500 PE was ITM at 11:00 and ATM at 12:00",
+    "Max pain moved 10 times; pin is unverified because chain stops 80 min before close",
+    "Naive futures lead-lag 0.42 collapses to 0.15 after clock alignment; same-minute 0.76"
+  ],
+  "section_contract": {
+    "html": "reports/nifty_2026-11-17/research/<id>.html",
+    "json": "reports/nifty_2026-11-17/research/<id>.json",
+    "script": "scripts/market/nifty_research_<id>.py",
+    "html_must_be_fragment": true,
+    "libraries": "assembler loads D3 v7 + Plotly once; no CDN/head/body in fragments",
+    "unique_prefix": "each section prefixes IDs/classes with its id"
+  }
+}

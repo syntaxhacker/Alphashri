@@ -1,0 +1,654 @@
+{
+  "meta": {
+    "command": ".venv/bin/python scripts/research/double_vwap/agents/intraday_structure.py",
+    "cut": "2026-06-23",
+    "cost": 1.1,
+    "n_perm": 1000,
+    "seed": 20261120,
+    "fw_threshold": 0.00625,
+    "note": "All features computed at the signal bar close (or prior bars / completed prior session); filters only; baseline untouched."
+  },
+  "baseline_cfg": {
+    "range_src": "or30",
+    "legs": "A",
+    "stop_src": "sigext",
+    "stop_buf": 30.0,
+    "target_a": "rr1.75",
+    "sess_end": 780
+  },
+  "baseline": {
+    "n": 133,
+    "avgR": 0.3598,
+    "t": 3.02,
+    "PF": 1.71,
+    "win": 51.1,
+    "IS": {
+      "n": 83,
+      "avgR": 0.3568,
+      "t": 2.35,
+      "PF": 1.7,
+      "win": 50.6
+    },
+    "OOS": {
+      "n": 50,
+      "avgR": 0.3648,
+      "t": 1.88,
+      "PF": 1.74,
+      "win": 52.0
+    }
+  },
+  "baseline_avgR_raw": 0.359811,
+  "n_sessions": 143,
+  "hypotheses": [
+    {
+      "key": "H1",
+      "name": "Break distance beyond range / ATR14",
+      "detail": "(close-hi)/ATR for up-break, (lo-close)/ATR for down-break; median split",
+      "cutoff": 0.3247,
+      "selected": "small",
+      "rest": "large",
+      "buckets": [
+        {
+          "n": 67,
+          "avgR": 0.2144,
+          "t": 1.28,
+          "PF": 1.39,
+          "win": 46.3,
+          "IS": {
+            "n": 38,
+            "avgR": 0.1246,
+            "t": 0.56,
+            "PF": 1.21,
+            "win": 42.1
+          },
+          "OOS": {
+            "n": 29,
+            "avgR": 0.332,
+            "t": 1.3,
+            "PF": 1.67,
+            "win": 51.7
+          },
+          "label": "small",
+          "selected": true
+        },
+        {
+          "n": 66,
+          "avgR": 0.5074,
+          "t": 3.0,
+          "PF": 2.12,
+          "win": 56.1,
+          "IS": {
+            "n": 45,
+            "avgR": 0.5529,
+            "t": 2.7,
+            "PF": 2.27,
+            "win": 57.8
+          },
+          "OOS": {
+            "n": 21,
+            "avgR": 0.41,
+            "t": 1.34,
+            "PF": 1.84,
+            "win": 52.4
+          },
+          "label": "large",
+          "selected": false
+        }
+      ],
+      "improvement": false,
+      "selected_n": 67,
+      "selected_avgR": 0.2144,
+      "selected_min_half": 0.1246
+    },
+    {
+      "key": "H2",
+      "name": "Time of first break after 09:30 (min)",
+      "detail": "early <=30 min vs late >30 min (fixed threshold, no tuning)",
+      "cutoff": 30,
+      "selected": "early<=30",
+      "rest": "late>30",
+      "buckets": [
+        {
+          "n": 21,
+          "avgR": 0.5378,
+          "t": 1.77,
+          "PF": 2.22,
+          "win": 57.1,
+          "IS": {
+            "n": 15,
+            "avgR": 0.6156,
+            "t": 1.71,
+            "PF": 2.49,
+            "win": 60.0
+          },
+          "OOS": {
+            "n": 6,
+            "avgR": 0.3432,
+            "t": 0.56,
+            "PF": 1.67,
+            "win": 50.0
+          },
+          "label": "early<=30",
+          "selected": true
+        },
+        {
+          "n": 112,
+          "avgR": 0.3264,
+          "t": 2.51,
+          "PF": 1.63,
+          "win": 50.0,
+          "IS": {
+            "n": 68,
+            "avgR": 0.2997,
+            "t": 1.79,
+            "PF": 1.56,
+            "win": 48.5
+          },
+          "OOS": {
+            "n": 44,
+            "avgR": 0.3677,
+            "t": 1.77,
+            "PF": 1.75,
+            "win": 52.3
+          },
+          "label": "late>30",
+          "selected": false
+        }
+      ],
+      "improvement": false,
+      "selected_n": 21,
+      "selected_avgR": 0.5378,
+      "selected_min_half": 0.3432
+    },
+    {
+      "key": "H3",
+      "name": "OR30 range width / ATR14",
+      "detail": "(OR30 hi-lo)/ATR at signal close; median split",
+      "cutoff": 6.7941,
+      "selected": "narrow",
+      "rest": "wide",
+      "buckets": [
+        {
+          "n": 67,
+          "avgR": 0.4614,
+          "t": 2.76,
+          "PF": 2.0,
+          "win": 55.2,
+          "IS": {
+            "n": 43,
+            "avgR": 0.5661,
+            "t": 2.7,
+            "PF": 2.31,
+            "win": 58.1
+          },
+          "OOS": {
+            "n": 24,
+            "avgR": 0.2737,
+            "t": 0.98,
+            "PF": 1.53,
+            "win": 50.0
+          },
+          "label": "narrow",
+          "selected": true
+        },
+        {
+          "n": 66,
+          "avgR": 0.2567,
+          "t": 1.51,
+          "PF": 1.47,
+          "win": 47.0,
+          "IS": {
+            "n": 40,
+            "avgR": 0.1318,
+            "t": 0.61,
+            "PF": 1.22,
+            "win": 42.5
+          },
+          "OOS": {
+            "n": 26,
+            "avgR": 0.4488,
+            "t": 1.64,
+            "PF": 1.94,
+            "win": 53.8
+          },
+          "label": "wide",
+          "selected": false
+        }
+      ],
+      "improvement": true,
+      "selected_n": 67,
+      "selected_avgR": 0.4614,
+      "selected_min_half": 0.2737
+    },
+    {
+      "key": "H4",
+      "name": "Break-bar volume / median prior-20 RTH volume",
+      "detail": "light vs heavy half (median split)",
+      "cutoff": 0.9674,
+      "selected": "light",
+      "rest": "heavy",
+      "buckets": [
+        {
+          "n": 67,
+          "avgR": 0.3349,
+          "t": 2.0,
+          "PF": 1.66,
+          "win": 50.7,
+          "IS": {
+            "n": 39,
+            "avgR": 0.3721,
+            "t": 1.67,
+            "PF": 1.74,
+            "win": 51.3
+          },
+          "OOS": {
+            "n": 28,
+            "avgR": 0.283,
+            "t": 1.09,
+            "PF": 1.55,
+            "win": 50.0
+          },
+          "label": "light",
+          "selected": true
+        },
+        {
+          "n": 66,
+          "avgR": 0.3851,
+          "t": 2.26,
+          "PF": 1.77,
+          "win": 51.5,
+          "IS": {
+            "n": 44,
+            "avgR": 0.3433,
+            "t": 1.64,
+            "PF": 1.66,
+            "win": 50.0
+          },
+          "OOS": {
+            "n": 22,
+            "avgR": 0.4688,
+            "t": 1.57,
+            "PF": 2.0,
+            "win": 54.5
+          },
+          "label": "heavy",
+          "selected": false
+        }
+      ],
+      "improvement": false,
+      "selected_n": 67,
+      "selected_avgR": 0.3349,
+      "selected_min_half": 0.283
+    },
+    {
+      "key": "H5",
+      "name": "Overnight VWAP behind trade (target side)",
+      "detail": "behind = ONVWAP below signal close for shorts, above for longs",
+      "cutoff": null,
+      "selected": "on_vwap_behind",
+      "rest": "on_vwap_in_front",
+      "buckets": [
+        {
+          "n": 114,
+          "avgR": 0.3656,
+          "t": 2.83,
+          "PF": 1.72,
+          "win": 50.9,
+          "IS": {
+            "n": 74,
+            "avgR": 0.3773,
+            "t": 2.35,
+            "PF": 1.75,
+            "win": 51.4
+          },
+          "OOS": {
+            "n": 40,
+            "avgR": 0.3439,
+            "t": 1.56,
+            "PF": 1.67,
+            "win": 50.0
+          },
+          "label": "on_vwap_behind",
+          "selected": true
+        },
+        {
+          "n": 19,
+          "avgR": 0.3251,
+          "t": 1.03,
+          "PF": 1.67,
+          "win": 52.6,
+          "IS": {
+            "n": 9,
+            "avgR": 0.1882,
+            "t": 0.39,
+            "PF": 1.33,
+            "win": 44.4
+          },
+          "OOS": {
+            "n": 10,
+            "avgR": 0.4483,
+            "t": 1.03,
+            "PF": 2.09,
+            "win": 60.0
+          },
+          "label": "on_vwap_in_front",
+          "selected": false
+        }
+      ],
+      "improvement": true,
+      "selected_n": 114,
+      "selected_avgR": 0.3656,
+      "selected_min_half": 0.3439
+    },
+    {
+      "key": "H6",
+      "name": "Premium fade vs NY VWAP",
+      "detail": "short with close above NYVWAP OR long with close below NYVWAP",
+      "cutoff": null,
+      "selected": "premium_fade",
+      "rest": "opposite",
+      "buckets": [
+        {
+          "n": 133,
+          "avgR": 0.3598,
+          "t": 3.02,
+          "PF": 1.71,
+          "win": 51.1,
+          "IS": {
+            "n": 83,
+            "avgR": 0.3568,
+            "t": 2.35,
+            "PF": 1.7,
+            "win": 50.6
+          },
+          "OOS": {
+            "n": 50,
+            "avgR": 0.3648,
+            "t": 1.88,
+            "PF": 1.74,
+            "win": 52.0
+          },
+          "label": "premium_fade",
+          "selected": true
+        },
+        {
+          "n": 0,
+          "avgR": null,
+          "t": null,
+          "PF": null,
+          "win": null,
+          "IS": {
+            "n": 0,
+            "avgR": null,
+            "t": null,
+            "PF": null,
+            "win": null
+          },
+          "OOS": {
+            "n": 0,
+            "avgR": null,
+            "t": null,
+            "PF": null,
+            "win": null
+          },
+          "label": "opposite",
+          "selected": false
+        }
+      ],
+      "improvement": false,
+      "selected_n": 133,
+      "selected_avgR": 0.3598,
+      "selected_min_half": 0.3568
+    },
+    {
+      "key": "H7",
+      "name": "Entry near prior-day RTH high/low",
+      "detail": "|signal close - PDH|<=0.25*ATR (shorts) / PDL (longs)",
+      "cutoff": 0.25,
+      "selected": "near_pdph_pdl",
+      "rest": "not_near",
+      "buckets": [
+        {
+          "n": 2,
+          "avgR": -1.0328,
+          "t": 0.0,
+          "PF": 0.0,
+          "win": 0.0,
+          "IS": {
+            "n": 1,
+            "avgR": -1.0312,
+            "t": 0.0,
+            "PF": 0.0,
+            "win": 0.0
+          },
+          "OOS": {
+            "n": 1,
+            "avgR": -1.0343,
+            "t": 0.0,
+            "PF": 0.0,
+            "win": 0.0
+          },
+          "label": "near_pdph_pdl",
+          "selected": true
+        },
+        {
+          "n": 129,
+          "avgR": 0.3817,
+          "t": 3.16,
+          "PF": 1.77,
+          "win": 51.9,
+          "IS": {
+            "n": 80,
+            "avgR": 0.3746,
+            "t": 2.42,
+            "PF": 1.74,
+            "win": 51.2
+          },
+          "OOS": {
+            "n": 49,
+            "avgR": 0.3933,
+            "t": 2.0,
+            "PF": 1.81,
+            "win": 53.1
+          },
+          "label": "not_near",
+          "selected": false
+        }
+      ],
+      "improvement": false,
+      "selected_n": 2,
+      "selected_avgR": -1.0328,
+      "selected_min_half": -1.0343
+    },
+    {
+      "key": "H8",
+      "name": "Day of week",
+      "detail": "all five reported; pre-registered split Mon/Tue vs Wed-Fri",
+      "cutoff": null,
+      "selected": "Mon/Tue",
+      "rest": "Wed-Fri",
+      "buckets": [
+        {
+          "n": 26,
+          "avgR": 0.5535,
+          "t": 2.04,
+          "PF": 2.27,
+          "win": 57.7,
+          "IS": {
+            "n": 16,
+            "avgR": 0.8575,
+            "t": 2.61,
+            "PF": 3.66,
+            "win": 68.8
+          },
+          "OOS": {
+            "n": 10,
+            "avgR": 0.067,
+            "t": 0.15,
+            "PF": 1.11,
+            "win": 40.0
+          },
+          "label": "Mon",
+          "selected": false
+        },
+        {
+          "n": 29,
+          "avgR": 0.012,
+          "t": 0.05,
+          "PF": 1.02,
+          "win": 37.9,
+          "IS": {
+            "n": 18,
+            "avgR": -0.1154,
+            "t": -0.37,
+            "PF": 0.83,
+            "win": 33.3
+          },
+          "OOS": {
+            "n": 11,
+            "avgR": 0.2203,
+            "t": 0.51,
+            "PF": 1.39,
+            "win": 45.5
+          },
+          "label": "Tue",
+          "selected": false
+        },
+        {
+          "n": 26,
+          "avgR": 0.2373,
+          "t": 0.87,
+          "PF": 1.43,
+          "win": 46.2,
+          "IS": {
+            "n": 16,
+            "avgR": 0.1705,
+            "t": 0.48,
+            "PF": 1.29,
+            "win": 43.8
+          },
+          "OOS": {
+            "n": 10,
+            "avgR": 0.3441,
+            "t": 0.75,
+            "PF": 1.67,
+            "win": 50.0
+          },
+          "label": "Wed",
+          "selected": false
+        },
+        {
+          "n": 26,
+          "avgR": 0.659,
+          "t": 2.46,
+          "PF": 2.66,
+          "win": 61.5,
+          "IS": {
+            "n": 18,
+            "avgR": 0.4936,
+            "t": 1.49,
+            "PF": 2.07,
+            "win": 55.6
+          },
+          "OOS": {
+            "n": 8,
+            "avgR": 1.0311,
+            "t": 2.29,
+            "PF": 5.01,
+            "win": 75.0
+          },
+          "label": "Thu",
+          "selected": false
+        },
+        {
+          "n": 26,
+          "avgR": 0.3775,
+          "t": 1.4,
+          "PF": 1.79,
+          "win": 53.8,
+          "IS": {
+            "n": 15,
+            "avgR": 0.4239,
+            "t": 1.16,
+            "PF": 1.88,
+            "win": 53.3
+          },
+          "OOS": {
+            "n": 11,
+            "avgR": 0.3141,
+            "t": 0.76,
+            "PF": 1.67,
+            "win": 54.5
+          },
+          "label": "Fri",
+          "selected": false
+        },
+        {
+          "n": 55,
+          "avgR": 0.2679,
+          "t": 1.43,
+          "PF": 1.49,
+          "win": 47.3,
+          "IS": {
+            "n": 34,
+            "avgR": 0.3425,
+            "t": 1.43,
+            "PF": 1.66,
+            "win": 50.0
+          },
+          "OOS": {
+            "n": 21,
+            "avgR": 0.1473,
+            "t": 0.48,
+            "PF": 1.25,
+            "win": 42.9
+          },
+          "label": "Mon/Tue",
+          "selected": true
+        },
+        {
+          "n": 78,
+          "avgR": 0.4246,
+          "t": 2.73,
+          "PF": 1.89,
+          "win": 53.8,
+          "IS": {
+            "n": 49,
+            "avgR": 0.3668,
+            "t": 1.85,
+            "PF": 1.72,
+            "win": 51.0
+          },
+          "OOS": {
+            "n": 29,
+            "avgR": 0.5222,
+            "t": 2.06,
+            "PF": 2.23,
+            "win": 58.6
+          },
+          "label": "Wed-Fri",
+          "selected": false
+        }
+      ],
+      "improvement": false,
+      "selected_n": 55,
+      "selected_avgR": 0.2679,
+      "selected_min_half": 0.1473
+    }
+  ],
+  "best": {
+    "key": "H3",
+    "selected": "narrow",
+    "qualifying": true,
+    "avgR": 0.4614,
+    "n": 67
+  },
+  "permutation": {
+    "stat": 0.2047,
+    "p": 0.17283,
+    "ge": 172,
+    "n_perm": 1000,
+    "seed": 20261120,
+    "threshold": 0.00625
+  }
+}

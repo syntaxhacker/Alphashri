@@ -1,0 +1,1045 @@
+{
+  "concept": "CRT \u2014 Candle Range Theory (reference-candle range sweep + reclaim -> opposite extreme)",
+  "agent": "AA",
+  "verdict": "failed (thin London-only survivor; reference-candle specificity adds nothing)",
+  "both_regime_gate_cleared_by_a_strict_variant": true,
+  "variant_count_note": "~320 distinct configs evaluated: 88 in the scripted R1-R4 grid (reference head-to-head, entry modes, toggles, combos) + 90 (stage1) + 144 (stage2) focused grid points. Only the LONDON-session reference survives, and attribution shows it is a generic pre-NY range sweep, not a candle-range-specific effect.",
+  "best_config": {
+    "ref": "london",
+    "min_pen_atr": 2.0,
+    "disp_mult": 0.6,
+    "target": "opp",
+    "entry": "market"
+  },
+  "best_variant": "B_london_p2_d0.6",
+  "frequency": {
+    "IS_2025_2026": {
+      "n": 80,
+      "session_days": 462,
+      "trades_per_session_day": 0.173
+    },
+    "OOS_2022_2024": {
+      "n": 88,
+      "session_days": 644,
+      "trades_per_session_day": 0.137
+    }
+  },
+  "IS": {
+    "n": 80,
+    "trades_per_day": 1.0,
+    "win_pct": 40.0,
+    "avgR": 0.2974,
+    "pf": 1.488,
+    "R_per_month": 1.13,
+    "days": 80,
+    "t_stat": 1.39,
+    "medR": -1.012,
+    "stop_rate": 57.5,
+    "target_rate": 38.8
+  },
+  "OOS": {
+    "n": 88,
+    "trades_per_day": 1.0,
+    "win_pct": 44.32,
+    "avgR": 0.3973,
+    "pf": 1.716,
+    "R_per_month": 1.25,
+    "days": 88,
+    "t_stat": 1.96,
+    "medR": -1.015,
+    "stop_rate": 52.3,
+    "target_rate": 37.5
+  },
+  "leading_variants": {
+    "A_london_p2_d0.6_m5": {
+      "IS_2025_2026": {
+        "n": 59,
+        "trades_per_day": 1.0,
+        "win_pct": 44.07,
+        "avgR": 0.3493,
+        "pf": 1.623,
+        "R_per_month": 0.98,
+        "days": 59,
+        "t_stat": 1.46,
+        "medR": -1.005,
+        "stop_rate": 52.5,
+        "target_rate": 42.4
+      },
+      "OOS_2022_2024": {
+        "n": 72,
+        "trades_per_day": 1.0,
+        "win_pct": 43.06,
+        "avgR": 0.3478,
+        "pf": 1.621,
+        "R_per_month": 0.96,
+        "days": 72,
+        "t_stat": 1.55,
+        "medR": -1.015,
+        "stop_rate": 52.8,
+        "target_rate": 36.1
+      }
+    },
+    "B_london_p2_d0.6": {
+      "IS_2025_2026": {
+        "n": 80,
+        "trades_per_day": 1.0,
+        "win_pct": 40.0,
+        "avgR": 0.2974,
+        "pf": 1.488,
+        "R_per_month": 1.13,
+        "days": 80,
+        "t_stat": 1.39,
+        "medR": -1.012,
+        "stop_rate": 57.5,
+        "target_rate": 38.8
+      },
+      "OOS_2022_2024": {
+        "n": 88,
+        "trades_per_day": 1.0,
+        "win_pct": 44.32,
+        "avgR": 0.3973,
+        "pf": 1.716,
+        "R_per_month": 1.25,
+        "days": 88,
+        "t_stat": 1.96,
+        "medR": -1.015,
+        "stop_rate": 52.3,
+        "target_rate": 37.5
+      }
+    },
+    "C_london_p2_plain": {
+      "IS_2025_2026": {
+        "n": 110,
+        "trades_per_day": 1.0,
+        "win_pct": 37.27,
+        "avgR": 0.2521,
+        "pf": 1.392,
+        "R_per_month": 1.32,
+        "days": 110,
+        "t_stat": 1.35,
+        "medR": -1.017,
+        "stop_rate": 60.9,
+        "target_rate": 34.5
+      },
+      "OOS_2022_2024": {
+        "n": 124,
+        "trades_per_day": 1.0,
+        "win_pct": 40.32,
+        "avgR": 0.2524,
+        "pf": 1.415,
+        "R_per_month": 1.04,
+        "days": 124,
+        "t_stat": 1.54,
+        "medR": -1.026,
+        "stop_rate": 57.3,
+        "target_rate": 33.1
+      }
+    }
+  },
+  "years": {
+    "A_london_p2_d0.6_m5": {
+      "IS_2025_2026": {
+        "2025": {
+          "n": 33,
+          "win_pct": 51.5,
+          "avgR": 0.5015,
+          "PF": 2.02
+        },
+        "2026": {
+          "n": 26,
+          "win_pct": 34.6,
+          "avgR": 0.1561,
+          "PF": 1.24
+        }
+      },
+      "OOS_2022_2024": {
+        "2022": {
+          "n": 31,
+          "win_pct": 54.8,
+          "avgR": 1.0344,
+          "PF": 3.21
+        },
+        "2023": {
+          "n": 29,
+          "win_pct": 31.0,
+          "avgR": -0.3336,
+          "PF": 0.5
+        },
+        "2024": {
+          "n": 12,
+          "win_pct": 41.7,
+          "avgR": 0.2206,
+          "PF": 1.42
+        }
+      }
+    },
+    "B_london_p2_d0.6": {
+      "IS_2025_2026": {
+        "2025": {
+          "n": 45,
+          "win_pct": 46.7,
+          "avgR": 0.481,
+          "PF": 1.88
+        },
+        "2026": {
+          "n": 35,
+          "win_pct": 31.4,
+          "avgR": 0.0614,
+          "PF": 1.09
+        }
+      },
+      "OOS_2022_2024": {
+        "2022": {
+          "n": 39,
+          "win_pct": 53.8,
+          "avgR": 0.9328,
+          "PF": 2.94
+        },
+        "2023": {
+          "n": 34,
+          "win_pct": 35.3,
+          "avgR": -0.1145,
+          "PF": 0.82
+        },
+        "2024": {
+          "n": 15,
+          "win_pct": 40.0,
+          "avgR": 0.1651,
+          "PF": 1.29
+        }
+      }
+    },
+    "C_london_p2_plain": {
+      "IS_2025_2026": {
+        "2025": {
+          "n": 67,
+          "win_pct": 38.8,
+          "avgR": 0.2412,
+          "PF": 1.38
+        },
+        "2026": {
+          "n": 43,
+          "win_pct": 34.9,
+          "avgR": 0.2691,
+          "PF": 1.41
+        }
+      },
+      "OOS_2022_2024": {
+        "2022": {
+          "n": 58,
+          "win_pct": 44.8,
+          "avgR": 0.5932,
+          "PF": 2.03
+        },
+        "2023": {
+          "n": 44,
+          "win_pct": 34.1,
+          "avgR": -0.1693,
+          "PF": 0.74
+        },
+        "2024": {
+          "n": 22,
+          "win_pct": 40.9,
+          "avgR": 0.1976,
+          "PF": 1.34
+        }
+      }
+    }
+  },
+  "halves": {
+    "A_london_p2_d0.6_m5": {
+      "IS_2025_2026": {
+        "h1": {
+          "n": 29,
+          "avgR": 0.4627,
+          "win_pct": 48.3
+        },
+        "h2": {
+          "n": 30,
+          "avgR": 0.2397,
+          "win_pct": 40.0
+        }
+      },
+      "OOS_2022_2024": {
+        "h1": {
+          "n": 36,
+          "avgR": 0.7428,
+          "win_pct": 47.2
+        },
+        "h2": {
+          "n": 36,
+          "avgR": -0.0472,
+          "win_pct": 38.9
+        }
+      }
+    },
+    "B_london_p2_d0.6": {
+      "IS_2025_2026": {
+        "h1": {
+          "n": 40,
+          "avgR": 0.5486,
+          "win_pct": 47.5
+        },
+        "h2": {
+          "n": 40,
+          "avgR": 0.0462,
+          "win_pct": 32.5
+        }
+      },
+      "OOS_2022_2024": {
+        "h1": {
+          "n": 44,
+          "avgR": 0.7058,
+          "win_pct": 47.7
+        },
+        "h2": {
+          "n": 44,
+          "avgR": 0.0889,
+          "win_pct": 40.9
+        }
+      }
+    },
+    "C_london_p2_plain": {
+      "IS_2025_2026": {
+        "h1": {
+          "n": 55,
+          "avgR": 0.1782,
+          "win_pct": 36.4
+        },
+        "h2": {
+          "n": 55,
+          "avgR": 0.326,
+          "win_pct": 38.2
+        }
+      },
+      "OOS_2022_2024": {
+        "h1": {
+          "n": 62,
+          "avgR": 0.4861,
+          "win_pct": 41.9
+        },
+        "h2": {
+          "n": 62,
+          "avgR": 0.0188,
+          "win_pct": 38.7
+        }
+      }
+    }
+  },
+  "attribution": {
+    "london": {
+      "IS": 0.2974,
+      "OOS": 0.3973,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "pf_IS": 1.488,
+      "pf_OOS": 1.716
+    },
+    "london_rc1": {
+      "IS": 0.2933,
+      "OOS": 0.3408,
+      "n_IS": 81,
+      "n_OOS": 96,
+      "pf_IS": 1.488,
+      "pf_OOS": 1.604
+    },
+    "london_rc2": {
+      "IS": 0.0632,
+      "OOS": 0.4091,
+      "n_IS": 79,
+      "n_OOS": 84,
+      "pf_IS": 1.097,
+      "pf_OOS": 1.758
+    },
+    "london_rc3": {
+      "IS": 0.2048,
+      "OOS": 0.3613,
+      "n_IS": 82,
+      "n_OOS": 99,
+      "pf_IS": 1.331,
+      "pf_OOS": 1.65
+    },
+    "london_rc4": {
+      "IS": 0.1513,
+      "OOS": 0.0288,
+      "n_IS": 162,
+      "n_OOS": 201,
+      "pf_IS": 1.27,
+      "pf_OOS": 1.049
+    },
+    "london_rc5": {
+      "IS": 0.0487,
+      "OOS": 0.0543,
+      "n_IS": 62,
+      "n_OOS": 85,
+      "pf_IS": 1.08,
+      "pf_OOS": 1.092
+    },
+    "london_we": {
+      "IS": 0.0914,
+      "OOS": 0.3184,
+      "n_IS": 53,
+      "n_OOS": 53,
+      "pf_IS": 1.185,
+      "pf_OOS": 1.678
+    },
+    "london_wl": {
+      "IS": -0.0798,
+      "OOS": 0.0362,
+      "n_IS": 131,
+      "n_OOS": 208,
+      "pf_IS": 0.863,
+      "pf_OOS": 1.067
+    },
+    "london_wny": {
+      "IS": -0.0722,
+      "OOS": -0.079,
+      "n_IS": 148,
+      "n_OOS": 211,
+      "pf_IS": 0.854,
+      "pf_OOS": 0.829
+    },
+    "london_wall": {
+      "IS": 0.2803,
+      "OOS": 0.3534,
+      "n_IS": 82,
+      "n_OOS": 92,
+      "pf_IS": 1.459,
+      "pf_OOS": 1.623
+    },
+    "asia": {
+      "IS": 0.1091,
+      "OOS": -0.0214,
+      "n_IS": 76,
+      "n_OOS": 104,
+      "pf_IS": 1.393,
+      "pf_OOS": 0.945
+    },
+    "prevday_rth": {
+      "IS": 0.0,
+      "OOS": 0.0,
+      "n_IS": 0,
+      "n_OOS": 0,
+      "pf_IS": 0.0,
+      "pf_OOS": 0.0
+    },
+    "1h": {
+      "IS": -0.0343,
+      "OOS": -0.0547,
+      "n_IS": 781,
+      "n_OOS": 1082,
+      "pf_IS": 0.915,
+      "pf_OOS": 0.865
+    },
+    "2h": {
+      "IS": -0.0416,
+      "OOS": -0.0377,
+      "n_IS": 568,
+      "n_OOS": 814,
+      "pf_IS": 0.911,
+      "pf_OOS": 0.924
+    },
+    "3h_off120": {
+      "IS": -0.063,
+      "OOS": -0.0354,
+      "n_IS": 393,
+      "n_OOS": 586,
+      "pf_IS": 0.886,
+      "pf_OOS": 0.932
+    },
+    "4h": {
+      "IS": -0.0264,
+      "OOS": 0.012,
+      "n_IS": 342,
+      "n_OOS": 515,
+      "pf_IS": 0.947,
+      "pf_OOS": 1.022
+    }
+  },
+  "placebo": {
+    "IS_2025_2026": {
+      "mean_avgR": -0.0472,
+      "std": 0.0193,
+      "runs": [
+        -0.0442,
+        -0.0672,
+        -0.024,
+        -0.0305,
+        -0.0667,
+        -0.0202,
+        -0.072,
+        -0.053
+      ]
+    },
+    "OOS_2022_2024": {
+      "mean_avgR": -0.092,
+      "std": 0.0347,
+      "runs": [
+        -0.1402,
+        -0.1126,
+        -0.0686,
+        -0.0495,
+        -0.0387,
+        -0.0998,
+        -0.0938,
+        -0.1326
+      ]
+    }
+  },
+  "prop": {
+    "IS_2025_2026": {
+      "0.25%": {
+        "pass_rate": 6.2,
+        "fail_dd_rate": 0.0,
+        "fail_daily_rate": 0.0,
+        "timeout_rate": 93.8,
+        "median_days": 48,
+        "n_starts": 80
+      },
+      "0.5%": {
+        "pass_rate": 28.8,
+        "fail_dd_rate": 45.0,
+        "fail_daily_rate": 0.0,
+        "timeout_rate": 26.2,
+        "median_days": 13,
+        "n_starts": 80
+      },
+      "0.75%": {
+        "pass_rate": 42.5,
+        "fail_dd_rate": 37.5,
+        "fail_daily_rate": 0.0,
+        "timeout_rate": 20.0,
+        "median_days": 8,
+        "n_starts": 80
+      }
+    },
+    "OOS_2022_2024": {
+      "0.25%": {
+        "pass_rate": 26.1,
+        "fail_dd_rate": 0.0,
+        "fail_daily_rate": 0.0,
+        "timeout_rate": 73.9,
+        "median_days": 25,
+        "n_starts": 88
+      },
+      "0.5%": {
+        "pass_rate": 43.2,
+        "fail_dd_rate": 18.2,
+        "fail_daily_rate": 0.0,
+        "timeout_rate": 38.6,
+        "median_days": 12,
+        "n_starts": 88
+      },
+      "0.75%": {
+        "pass_rate": 53.4,
+        "fail_dd_rate": 26.1,
+        "fail_daily_rate": 0.0,
+        "timeout_rate": 20.5,
+        "median_days": 10,
+        "n_starts": 88
+      }
+    }
+  },
+  "sensitivity": {
+    "base": {
+      "avgR_IS": 0.2974,
+      "avgR_OOS": 0.3973,
+      "Rm_IS": 1.13,
+      "Rm_OOS": 1.25,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5486,
+        0.0462,
+        0.7058,
+        0.0889
+      ]
+    },
+    "cost0.5": {
+      "avgR_IS": 0.3142,
+      "avgR_OOS": 0.421,
+      "Rm_IS": 1.2,
+      "Rm_OOS": 1.32,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5677,
+        0.0607,
+        0.728,
+        0.1141
+      ]
+    },
+    "cost2.0": {
+      "avgR_IS": 0.2638,
+      "avgR_OOS": 0.3499,
+      "Rm_IS": 1.01,
+      "Rm_OOS": 1.1,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5105,
+        0.0171,
+        0.6612,
+        0.0385
+      ]
+    },
+    "pen1.5": {
+      "avgR_IS": 0.2591,
+      "avgR_OOS": 0.3848,
+      "Rm_IS": 1.22,
+      "Rm_OOS": 1.57,
+      "n_IS": 104,
+      "n_OOS": 118,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.3528,
+        0.1655,
+        0.8403,
+        -0.0707
+      ]
+    },
+    "pen2.5": {
+      "avgR_IS": 0.1898,
+      "avgR_OOS": 0.2212,
+      "Rm_IS": 0.52,
+      "Rm_OOS": 0.56,
+      "n_IS": 57,
+      "n_OOS": 68,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.2631,
+        0.119,
+        0.3478,
+        0.0946
+      ]
+    },
+    "pen3.0": {
+      "avgR_IS": 0.2243,
+      "avgR_OOS": 0.2528,
+      "Rm_IS": 0.57,
+      "Rm_OOS": 0.58,
+      "n_IS": 51,
+      "n_OOS": 62,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.4743,
+        -0.016,
+        0.2991,
+        0.2065
+      ]
+    },
+    "disp0.0": {
+      "avgR_IS": 0.2521,
+      "avgR_OOS": 0.2524,
+      "Rm_IS": 1.32,
+      "Rm_OOS": 1.04,
+      "n_IS": 110,
+      "n_OOS": 124,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.1782,
+        0.326,
+        0.4861,
+        0.0188
+      ]
+    },
+    "disp0.3": {
+      "avgR_IS": 0.2727,
+      "avgR_OOS": 0.3487,
+      "Rm_IS": 1.34,
+      "Rm_OOS": 1.31,
+      "n_IS": 103,
+      "n_OOS": 113,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.3068,
+        0.2392,
+        0.6329,
+        0.0695
+      ]
+    },
+    "disp1.0": {
+      "avgR_IS": 0.2239,
+      "avgR_OOS": 0.1312,
+      "Rm_IS": 0.62,
+      "Rm_OOS": 0.28,
+      "n_IS": 53,
+      "n_OOS": 49,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.6163,
+        -0.154,
+        0.2176,
+        0.0483
+      ]
+    },
+    "mss3": {
+      "avgR_IS": 0.2606,
+      "avgR_OOS": 0.423,
+      "Rm_IS": 0.78,
+      "Rm_OOS": 1.19,
+      "n_IS": 63,
+      "n_OOS": 76,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.4418,
+        0.0851,
+        0.7233,
+        0.1227
+      ]
+    },
+    "mss5": {
+      "avgR_IS": 0.3493,
+      "avgR_OOS": 0.3478,
+      "Rm_IS": 0.98,
+      "Rm_OOS": 0.96,
+      "n_IS": 59,
+      "n_OOS": 72,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.4627,
+        0.2397,
+        0.7428,
+        -0.0472
+      ]
+    },
+    "mss10": {
+      "avgR_IS": 0.317,
+      "avgR_OOS": 0.0482,
+      "Rm_IS": 0.72,
+      "Rm_OOS": 0.11,
+      "n_IS": 48,
+      "n_OOS": 61,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5109,
+        0.123,
+        0.0739,
+        0.0234
+      ]
+    },
+    "slpad0.25": {
+      "avgR_IS": 0.2406,
+      "avgR_OOS": 0.3902,
+      "Rm_IS": 0.92,
+      "Rm_OOS": 1.23,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.4834,
+        -0.0022,
+        0.7176,
+        0.0628
+      ]
+    },
+    "slpad0.5": {
+      "avgR_IS": 0.2485,
+      "avgR_OOS": 0.3789,
+      "Rm_IS": 0.95,
+      "Rm_OOS": 1.19,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.4484,
+        0.0486,
+        0.6383,
+        0.1195
+      ]
+    },
+    "minrr0.5": {
+      "avgR_IS": 0.3125,
+      "avgR_OOS": 0.4169,
+      "Rm_IS": 1.13,
+      "Rm_OOS": 1.24,
+      "n_IS": 76,
+      "n_OOS": 83,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5161,
+        0.1089,
+        0.8094,
+        0.0338
+      ]
+    },
+    "minrr1.0": {
+      "avgR_IS": 0.3808,
+      "avgR_OOS": 0.4686,
+      "Rm_IS": 1.32,
+      "Rm_OOS": 1.25,
+      "n_IS": 66,
+      "n_OOS": 72,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5296,
+        0.2321,
+        0.8692,
+        0.0679
+      ]
+    },
+    "mt1": {
+      "avgR_IS": 0.2974,
+      "avgR_OOS": 0.3973,
+      "Rm_IS": 1.13,
+      "Rm_OOS": 1.25,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5486,
+        0.0462,
+        0.7058,
+        0.0889
+      ]
+    },
+    "mt5": {
+      "avgR_IS": 0.2974,
+      "avgR_OOS": 0.3973,
+      "Rm_IS": 1.13,
+      "Rm_OOS": 1.25,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5486,
+        0.0462,
+        0.7058,
+        0.0889
+      ]
+    },
+    "long": {
+      "avgR_IS": 0.5483,
+      "avgR_OOS": 0.6022,
+      "Rm_IS": 1.01,
+      "Rm_OOS": 1.23,
+      "n_IS": 33,
+      "n_OOS": 43,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        1.2618,
+        -0.1232,
+        0.703,
+        0.506
+      ]
+    },
+    "short": {
+      "avgR_IS": 0.1213,
+      "avgR_OOS": 0.2015,
+      "Rm_IS": 0.28,
+      "Rm_OOS": 0.39,
+      "n_IS": 47,
+      "n_OOS": 45,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        -0.014,
+        0.2509,
+        0.7928,
+        -0.3641
+      ]
+    },
+    "hold60": {
+      "avgR_IS": 0.0318,
+      "avgR_OOS": 0.1574,
+      "Rm_IS": 0.12,
+      "Rm_OOS": 0.49,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.0824,
+        -0.0188,
+        0.3947,
+        -0.0798
+      ]
+    },
+    "hold480": {
+      "avgR_IS": 0.2974,
+      "avgR_OOS": 0.3237,
+      "Rm_IS": 1.13,
+      "Rm_OOS": 1.02,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5486,
+        0.0462,
+        0.6035,
+        0.044
+      ]
+    },
+    "no_flat": {
+      "avgR_IS": 0.2874,
+      "avgR_OOS": 0.3993,
+      "Rm_IS": 1.09,
+      "Rm_OOS": 1.26,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5486,
+        0.0262,
+        0.7123,
+        0.0863
+      ]
+    },
+    "entry_ce": {
+      "avgR_IS": 0.154,
+      "avgR_OOS": 0.2732,
+      "Rm_IS": 0.53,
+      "Rm_OOS": 0.77,
+      "n_IS": 69,
+      "n_OOS": 79,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.4392,
+        -0.123,
+        0.4634,
+        0.0878
+      ]
+    },
+    "tgt_half": {
+      "avgR_IS": 0.0002,
+      "avgR_OOS": 0.0532,
+      "Rm_IS": 0.0,
+      "Rm_OOS": 0.17,
+      "n_IS": 79,
+      "n_OOS": 87,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.1631,
+        -0.1587,
+        0.2278,
+        -0.1175
+      ]
+    },
+    "tgt_2r": {
+      "avgR_IS": 0.1036,
+      "avgR_OOS": 0.1768,
+      "Rm_IS": 0.39,
+      "Rm_OOS": 0.56,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": false,
+      "halves": [
+        0.3322,
+        -0.1249,
+        0.282,
+        0.0717
+      ]
+    },
+    "tgt_3r": {
+      "avgR_IS": 0.411,
+      "avgR_OOS": 0.3228,
+      "Rm_IS": 1.57,
+      "Rm_OOS": 1.01,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.6968,
+        0.1251,
+        0.5739,
+        0.0717
+      ]
+    },
+    "invert": {
+      "avgR_IS": -2.7932,
+      "avgR_OOS": -4.0485,
+      "Rm_IS": -9.78,
+      "Rm_OOS": -12.45,
+      "n_IS": 70,
+      "n_OOS": 83,
+      "both_pos": false,
+      "robust4": false,
+      "halves": [
+        -1.775,
+        -3.8115,
+        -3.9457,
+        -4.1489
+      ]
+    },
+    "lag2": {
+      "avgR_IS": 0.2974,
+      "avgR_OOS": 0.3973,
+      "Rm_IS": 1.13,
+      "Rm_OOS": 1.25,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5486,
+        0.0462,
+        0.7058,
+        0.0889
+      ]
+    },
+    "lag3": {
+      "avgR_IS": 0.2974,
+      "avgR_OOS": 0.3973,
+      "Rm_IS": 1.13,
+      "Rm_OOS": 1.25,
+      "n_IS": 80,
+      "n_OOS": 88,
+      "both_pos": true,
+      "robust4": true,
+      "halves": [
+        0.5486,
+        0.0462,
+        0.7058,
+        0.0889
+      ]
+    }
+  },
+  "wins_where": [
+    "LONDON session reference candle (02:00-05:00 ET) only \u2014 the sweep+reclaim must be a LARGE stop-run: penetration >2x 1m-ATR beyond the London high/low.",
+    "Trade toward the OPPOSITE London extreme (not a fixed R); target=opposite extreme beats 2R/3R/half and 'partial' (3R is second best).",
+    "Signal window 05:00-11:30 ET broadly (not just the NY open): the union window outperforms either half, but the 09:30-11:30-only sub-window is NEGATIVE.",
+    "Market entry on the bar after the reclaim close; adding reclaim displacement (>=0.6 ATR) lifts the per-trade edge; ASYMMETRIC (longs +0.55/+0.60R, shorts +0.12/+0.20R)."
+  ],
+  "loses_where": [
+    "The literal CRT thesis fails: naive sweep+reclaim (no penetration filter) trading to the opposite side is a strong loser in BOTH regimes (1h: IS -0.26R / OOS -0.50R, PF 0.7/0.6).",
+    "1H, 2H, 3H, 4H and previous-day reference candles are all ~0 to negative in both regimes \u2014 the HTF-candle version of CRT has NO edge.",
+    "ATTRIBUTION: the reference-candle BOUNDARY is not what matters \u2014 london_rc1 (01:00-05:00) and london_rc3 (00:00-05:00) give the SAME edge (+0.29/+0.34, +0.21/+0.36); only very short ranges (02:00-04:00, 04:00-05:00) fade. So 'candle range theory' adds nothing over a generic 3-5h pre-NY range sweep-and-reverse.",
+    "Asia reference range: IS +0.11 but OOS -0.02 (fails the gate).",
+    "CONTINUATION/inversion (fade the reclaim) loses catastrophically (-1.2R in the grid, -2.8/-4.0R in the sensitivity run) \u2014 the reversal direction is essential.",
+    "rc-lag does not change results here; previous-day reference has too few clean events."
+  ],
+  "notes": [
+    "Conservative engine: fill on the bar AFTER the reclaim; if a limit bar opens beyond the limit it fills at OPEN; inside each bar STOP is checked before TARGET; one position at a time; cost = pts/rdist (0.5/1.0/2.0 pt reported).",
+    "Placebo (random entries, matched windows/frequency) avgR = -0.047 (IS) / -0.092 (OOS) -> the London edge is setup-driven, not intraday drift.",
+    "Significance is thin (t 1.39 IS / 1.96 OOS); frequency ~0.15 trades per session (80 trades over 462 IS sessions, 88 over 630 OOS sessions); NOT prop-viable (0.5% pass 28.8%/43.2% with 45%/18% DD-fails).",
+    "Consistent with prior agents: London-range sweep was ALSO the only survivor for E/F; Asia and HTF-candle references fail. The only new lever here is the LARGE-penetration filter (>2x ATR), which strengthens the same London-sweep edge."
+  ]
+}

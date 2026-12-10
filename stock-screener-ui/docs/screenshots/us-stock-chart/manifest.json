@@ -1,0 +1,20 @@
+{
+  "feature": "us-stock-chart",
+  "route": "/chart/AAPL?market=usa",
+  "head": "110bfcb6ba2239407283c96147b97fc7877d3181",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "aapl-1d-1600.png": "8274e84de288484cf35bbc2a68063b2f31e8fd574ff322eb201ba926a64e636b"
+  },
+  "states": [
+    {
+      "id": "aapl-1d-loaded",
+      "covers": "AAPL 1D chart at 1600x1000 loaded via ?market=usa (Yahoo feed): candles and Rising Wedge pattern painted, USD header, no no-candles panel.",
+      "files": {
+        "1600": "aapl-1d-1600.png"
+      }
+    }
+  ]
+}

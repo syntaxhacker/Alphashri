@@ -1,0 +1,1971 @@
+{
+  "corpus": {
+    "days": 29,
+    "dates": [
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-11",
+      "2026-11-13",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-23",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27",
+      "2026-11-30",
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09"
+    ],
+    "events": 567,
+    "spot_sources": {
+      "2026-10-26": "chain10s",
+      "2026-10-27": "chain10s",
+      "2026-10-28": "chain10s",
+      "2026-10-29": "chain10s",
+      "2026-10-30": "chain10s",
+      "2026-11-02": "chain10s",
+      "2026-11-03": "chain10s",
+      "2026-11-04": "chain10s",
+      "2026-11-05": "chain10s",
+      "2026-11-06": "chain10s",
+      "2026-11-09": "chain10s",
+      "2026-11-11": "chain10s",
+      "2026-11-13": "chain10s",
+      "2026-11-16": "chain10s",
+      "2026-11-17": "chain10s",
+      "2026-11-18": "chain10s",
+      "2026-11-19": "chain10s",
+      "2026-11-23": "chain10s",
+      "2026-11-25": "chain10s",
+      "2026-11-26": "chain10s",
+      "2026-11-27": "chain10s",
+      "2026-11-30": "chain10s",
+      "2026-12-01": "chain10s",
+      "2026-12-02": "chain10s",
+      "2026-12-03": "chain10s",
+      "2026-12-04": "chain10s",
+      "2026-12-07": "chain10s",
+      "2026-12-08": "chain10s",
+      "2026-12-09": "chain10s"
+    },
+    "exclusions_by_horizon": {
+      "5": {
+        "n_available": 561,
+        "n_excluded": 6,
+        "by_reason": {
+          "stale_gap": 2,
+          "beyond_series_end": 4
+        }
+      },
+      "15": {
+        "n_available": 548,
+        "n_excluded": 19,
+        "by_reason": {
+          "beyond_series_end": 11,
+          "stale_gap": 8
+        }
+      },
+      "30": {
+        "n_available": 528,
+        "n_excluded": 39,
+        "by_reason": {
+          "beyond_series_end": 29,
+          "stale_gap": 10
+        }
+      }
+    },
+    "reasons_per_event_mean": 4.051,
+    "component_event_counts": {
+      "GEX falling": 128,
+      "GEX flipped negative": 47,
+      "GEX flipped positive": 83,
+      "GEX rising": 163,
+      "calls bid": 273,
+      "calls bought": 220,
+      "calls covered": 134,
+      "calls sold": 79,
+      "calls unwound": 122,
+      "puts bid": 171,
+      "puts bought": 201,
+      "puts sold": 171,
+      "puts unwound": 272,
+      "volume expanding": 233
+    }
+  },
+  "horizons_min": {
+    "5": {
+      "overall": {
+        "n": 561,
+        "mean": -0.688,
+        "median": -0.65,
+        "hit_pct": 46.7
+      },
+      "by_ignition": {
+        "true": {
+          "n": 276,
+          "mean": -0.7226,
+          "median": -1.1,
+          "hit_pct": 45.29
+        },
+        "false": {
+          "n": 285,
+          "mean": -0.6544,
+          "median": 0.0,
+          "hit_pct": 48.07
+        }
+      },
+      "by_score": {
+        "6": {
+          "n": 482,
+          "mean": -0.2654,
+          "median": -0.1,
+          "hit_pct": 48.34
+        },
+        "7": {
+          "n": 66,
+          "mean": -3.4947,
+          "median": -4.075,
+          "hit_pct": 34.85
+        },
+        "8+": {
+          "n": 13,
+          "mean": -2.1077,
+          "median": -8.95,
+          "hit_pct": 46.15
+        }
+      },
+      "by_side": {
+        "up": {
+          "n": 362,
+          "mean": -0.2575,
+          "median": -0.25,
+          "hit_pct": 47.51
+        },
+        "down": {
+          "n": 199,
+          "mean": -1.4711,
+          "median": -1.9,
+          "hit_pct": 45.23
+        }
+      },
+      "by_hour": {
+        "09": {
+          "n": 61,
+          "mean": 0.0,
+          "median": 1.05,
+          "hit_pct": 50.82
+        },
+        "10": {
+          "n": 94,
+          "mean": 0.4846,
+          "median": 1.3,
+          "hit_pct": 51.06
+        },
+        "11": {
+          "n": 92,
+          "mean": -0.7582,
+          "median": -0.85,
+          "hit_pct": 44.57
+        },
+        "12": {
+          "n": 103,
+          "mean": -1.8714,
+          "median": -2.5,
+          "hit_pct": 42.72
+        },
+        "13": {
+          "n": 106,
+          "mean": -2.4373,
+          "median": -2.25,
+          "hit_pct": 43.4
+        },
+        "14": {
+          "n": 75,
+          "mean": 1.282,
+          "median": 1.8,
+          "hit_pct": 57.33
+        },
+        "15": {
+          "n": 30,
+          "mean": -0.2267,
+          "median": 0.0,
+          "hit_pct": 30.0
+        }
+      },
+      "by_component": {
+        "GEX falling": {
+          "with": {
+            "n": 126,
+            "mean": -1.4032,
+            "median": -1.775,
+            "hit_pct": 44.44
+          },
+          "without": {
+            "n": 435,
+            "mean": -0.4808,
+            "median": -0.35,
+            "hit_pct": 47.36
+          }
+        },
+        "GEX flipped negative": {
+          "with": {
+            "n": 47,
+            "mean": -3.3479,
+            "median": -3.05,
+            "hit_pct": 40.43
+          },
+          "without": {
+            "n": 514,
+            "mean": -0.4447,
+            "median": -0.5,
+            "hit_pct": 47.28
+          }
+        },
+        "GEX flipped positive": {
+          "with": {
+            "n": 81,
+            "mean": 2.4074,
+            "median": 0.0,
+            "hit_pct": 48.15
+          },
+          "without": {
+            "n": 480,
+            "mean": -1.2103,
+            "median": -0.775,
+            "hit_pct": 46.46
+          }
+        },
+        "GEX rising": {
+          "with": {
+            "n": 162,
+            "mean": -1.5383,
+            "median": -0.95,
+            "hit_pct": 45.68
+          },
+          "without": {
+            "n": 399,
+            "mean": -0.3427,
+            "median": -0.55,
+            "hit_pct": 47.12
+          }
+        },
+        "calls bid": {
+          "with": {
+            "n": 270,
+            "mean": -0.6985,
+            "median": -0.4,
+            "hit_pct": 47.41
+          },
+          "without": {
+            "n": 291,
+            "mean": -0.6782,
+            "median": -0.9,
+            "hit_pct": 46.05
+          }
+        },
+        "calls bought": {
+          "with": {
+            "n": 218,
+            "mean": -1.1484,
+            "median": 0.125,
+            "hit_pct": 50.46
+          },
+          "without": {
+            "n": 343,
+            "mean": -0.3953,
+            "median": -0.9,
+            "hit_pct": 44.31
+          }
+        },
+        "calls covered": {
+          "with": {
+            "n": 132,
+            "mean": 1.4254,
+            "median": -0.25,
+            "hit_pct": 43.18
+          },
+          "without": {
+            "n": 429,
+            "mean": -1.3382,
+            "median": -0.9,
+            "hit_pct": 47.79
+          }
+        },
+        "calls sold": {
+          "with": {
+            "n": 78,
+            "mean": -1.6449,
+            "median": -2.125,
+            "hit_pct": 44.87
+          },
+          "without": {
+            "n": 483,
+            "mean": -0.5334,
+            "median": -0.5,
+            "hit_pct": 47.0
+          }
+        },
+        "calls unwound": {
+          "with": {
+            "n": 121,
+            "mean": -1.3591,
+            "median": -1.65,
+            "hit_pct": 45.45
+          },
+          "without": {
+            "n": 440,
+            "mean": -0.5034,
+            "median": -0.525,
+            "hit_pct": 47.05
+          }
+        },
+        "puts bid": {
+          "with": {
+            "n": 170,
+            "mean": -1.8088,
+            "median": -1.95,
+            "hit_pct": 44.71
+          },
+          "without": {
+            "n": 391,
+            "mean": -0.2006,
+            "median": -0.3,
+            "hit_pct": 47.57
+          }
+        },
+        "puts bought": {
+          "with": {
+            "n": 199,
+            "mean": -1.4711,
+            "median": -1.9,
+            "hit_pct": 45.23
+          },
+          "without": {
+            "n": 362,
+            "mean": -0.2575,
+            "median": -0.25,
+            "hit_pct": 47.51
+          }
+        },
+        "puts sold": {
+          "with": {
+            "n": 169,
+            "mean": -0.6612,
+            "median": 0.1,
+            "hit_pct": 50.3
+          },
+          "without": {
+            "n": 392,
+            "mean": -0.6995,
+            "median": -0.95,
+            "hit_pct": 45.15
+          }
+        },
+        "puts unwound": {
+          "with": {
+            "n": 270,
+            "mean": 0.0122,
+            "median": -0.575,
+            "hit_pct": 46.3
+          },
+          "without": {
+            "n": 291,
+            "mean": -1.3376,
+            "median": -0.9,
+            "hit_pct": 47.08
+          }
+        },
+        "volume expanding": {
+          "with": {
+            "n": 229,
+            "mean": -0.9976,
+            "median": -0.65,
+            "hit_pct": 44.1
+          },
+          "without": {
+            "n": 332,
+            "mean": -0.4744,
+            "median": -0.7,
+            "hit_pct": 48.49
+          }
+        }
+      }
+    },
+    "15": {
+      "overall": {
+        "n": 548,
+        "mean": 2.6137,
+        "median": 1.575,
+        "hit_pct": 52.55
+      },
+      "by_ignition": {
+        "true": {
+          "n": 271,
+          "mean": 2.8387,
+          "median": 1.25,
+          "hit_pct": 52.4
+        },
+        "false": {
+          "n": 277,
+          "mean": 2.3935,
+          "median": 2.45,
+          "hit_pct": 52.71
+        }
+      },
+      "by_score": {
+        "6": {
+          "n": 469,
+          "mean": 2.6678,
+          "median": 2.45,
+          "hit_pct": 53.52
+        },
+        "7": {
+          "n": 66,
+          "mean": 1.2076,
+          "median": -0.975,
+          "hit_pct": 45.45
+        },
+        "8+": {
+          "n": 13,
+          "mean": 7.8,
+          "median": 3.5,
+          "hit_pct": 53.85
+        }
+      },
+      "by_side": {
+        "up": {
+          "n": 353,
+          "mean": 4.3095,
+          "median": 3.55,
+          "hit_pct": 55.24
+        },
+        "down": {
+          "n": 195,
+          "mean": -0.4562,
+          "median": -1.25,
+          "hit_pct": 47.69
+        }
+      },
+      "by_hour": {
+        "09": {
+          "n": 57,
+          "mean": 3.4895,
+          "median": -2.2,
+          "hit_pct": 49.12
+        },
+        "10": {
+          "n": 94,
+          "mean": 4.2229,
+          "median": 8.75,
+          "hit_pct": 58.51
+        },
+        "11": {
+          "n": 93,
+          "mean": 1.9753,
+          "median": 3.8,
+          "hit_pct": 58.06
+        },
+        "12": {
+          "n": 101,
+          "mean": 0.6777,
+          "median": -0.65,
+          "hit_pct": 46.53
+        },
+        "13": {
+          "n": 105,
+          "mean": -0.4676,
+          "median": -1.95,
+          "hit_pct": 46.67
+        },
+        "14": {
+          "n": 74,
+          "mean": 4.7777,
+          "median": 6.95,
+          "hit_pct": 58.11
+        },
+        "15": {
+          "n": 24,
+          "mean": 11.6604,
+          "median": 0.25,
+          "hit_pct": 50.0
+        }
+      },
+      "by_component": {
+        "GEX falling": {
+          "with": {
+            "n": 122,
+            "mean": -0.8426,
+            "median": -3.75,
+            "hit_pct": 42.62
+          },
+          "without": {
+            "n": 426,
+            "mean": 3.6035,
+            "median": 3.2,
+            "hit_pct": 55.4
+          }
+        },
+        "GEX flipped negative": {
+          "with": {
+            "n": 47,
+            "mean": -5.3138,
+            "median": 0.3,
+            "hit_pct": 51.06
+          },
+          "without": {
+            "n": 501,
+            "mean": 3.3574,
+            "median": 1.7,
+            "hit_pct": 52.69
+          }
+        },
+        "GEX flipped positive": {
+          "with": {
+            "n": 78,
+            "mean": 6.7686,
+            "median": 4.55,
+            "hit_pct": 57.69
+          },
+          "without": {
+            "n": 470,
+            "mean": 1.9241,
+            "median": 1.0,
+            "hit_pct": 51.7
+          }
+        },
+        "GEX rising": {
+          "with": {
+            "n": 157,
+            "mean": 0.3583,
+            "median": -1.55,
+            "hit_pct": 48.41
+          },
+          "without": {
+            "n": 391,
+            "mean": 3.5193,
+            "median": 3.55,
+            "hit_pct": 54.22
+          }
+        },
+        "calls bid": {
+          "with": {
+            "n": 265,
+            "mean": 3.5796,
+            "median": 2.9,
+            "hit_pct": 54.72
+          },
+          "without": {
+            "n": 283,
+            "mean": 1.7092,
+            "median": 0.35,
+            "hit_pct": 50.53
+          }
+        },
+        "calls bought": {
+          "with": {
+            "n": 215,
+            "mean": 1.9616,
+            "median": 2.8,
+            "hit_pct": 53.95
+          },
+          "without": {
+            "n": 333,
+            "mean": 3.0347,
+            "median": 0.95,
+            "hit_pct": 51.65
+          }
+        },
+        "calls covered": {
+          "with": {
+            "n": 126,
+            "mean": 9.5437,
+            "median": 6.95,
+            "hit_pct": 59.52
+          },
+          "without": {
+            "n": 422,
+            "mean": 0.5445,
+            "median": 0.325,
+            "hit_pct": 50.47
+          }
+        },
+        "calls sold": {
+          "with": {
+            "n": 75,
+            "mean": 1.814,
+            "median": -2.2,
+            "hit_pct": 46.67
+          },
+          "without": {
+            "n": 473,
+            "mean": 2.7405,
+            "median": 1.9,
+            "hit_pct": 53.49
+          }
+        },
+        "calls unwound": {
+          "with": {
+            "n": 120,
+            "mean": -1.875,
+            "median": -0.925,
+            "hit_pct": 48.33
+          },
+          "without": {
+            "n": 428,
+            "mean": 3.8722,
+            "median": 2.875,
+            "hit_pct": 53.74
+          }
+        },
+        "puts bid": {
+          "with": {
+            "n": 166,
+            "mean": -2.0355,
+            "median": -2.425,
+            "hit_pct": 46.39
+          },
+          "without": {
+            "n": 382,
+            "mean": 4.634,
+            "median": 3.55,
+            "hit_pct": 55.24
+          }
+        },
+        "puts bought": {
+          "with": {
+            "n": 195,
+            "mean": -0.4562,
+            "median": -1.25,
+            "hit_pct": 47.69
+          },
+          "without": {
+            "n": 353,
+            "mean": 4.3095,
+            "median": 3.55,
+            "hit_pct": 55.24
+          }
+        },
+        "puts sold": {
+          "with": {
+            "n": 169,
+            "mean": 2.2092,
+            "median": 2.45,
+            "hit_pct": 52.07
+          },
+          "without": {
+            "n": 379,
+            "mean": 2.7941,
+            "median": 1.4,
+            "hit_pct": 52.77
+          }
+        },
+        "puts unwound": {
+          "with": {
+            "n": 261,
+            "mean": 5.6688,
+            "median": 4.15,
+            "hit_pct": 56.7
+          },
+          "without": {
+            "n": 287,
+            "mean": -0.1646,
+            "median": -0.75,
+            "hit_pct": 48.78
+          }
+        },
+        "volume expanding": {
+          "with": {
+            "n": 224,
+            "mean": 6.3821,
+            "median": 3.725,
+            "hit_pct": 56.7
+          },
+          "without": {
+            "n": 324,
+            "mean": 0.0083,
+            "median": -0.475,
+            "hit_pct": 49.69
+          }
+        }
+      }
+    },
+    "30": {
+      "overall": {
+        "n": 528,
+        "mean": 2.5834,
+        "median": 4.525,
+        "hit_pct": 53.22
+      },
+      "by_ignition": {
+        "true": {
+          "n": 265,
+          "mean": 2.4277,
+          "median": 6.75,
+          "hit_pct": 54.72
+        },
+        "false": {
+          "n": 263,
+          "mean": 2.7403,
+          "median": 1.2,
+          "hit_pct": 51.71
+        }
+      },
+      "by_score": {
+        "6": {
+          "n": 453,
+          "mean": 3.1013,
+          "median": 4.65,
+          "hit_pct": 53.64
+        },
+        "7": {
+          "n": 62,
+          "mean": -1.1282,
+          "median": 4.05,
+          "hit_pct": 53.23
+        },
+        "8+": {
+          "n": 13,
+          "mean": 2.2385,
+          "median": -5.15,
+          "hit_pct": 38.46
+        }
+      },
+      "by_side": {
+        "up": {
+          "n": 335,
+          "mean": 5.3909,
+          "median": 6.5,
+          "hit_pct": 54.93
+        },
+        "down": {
+          "n": 193,
+          "mean": -2.2896,
+          "median": 0.3,
+          "hit_pct": 50.26
+        }
+      },
+      "by_hour": {
+        "09": {
+          "n": 58,
+          "mean": -2.0603,
+          "median": 0.375,
+          "hit_pct": 50.0
+        },
+        "10": {
+          "n": 91,
+          "mean": 4.0429,
+          "median": 13.75,
+          "hit_pct": 54.95
+        },
+        "11": {
+          "n": 92,
+          "mean": -0.6984,
+          "median": 2.475,
+          "hit_pct": 51.09
+        },
+        "12": {
+          "n": 102,
+          "mean": -1.575,
+          "median": -1.9,
+          "hit_pct": 48.04
+        },
+        "13": {
+          "n": 101,
+          "mean": 3.2124,
+          "median": 5.7,
+          "hit_pct": 54.46
+        },
+        "14": {
+          "n": 75,
+          "mean": 11.89,
+          "median": 9.1,
+          "hit_pct": 61.33
+        },
+        "15": {
+          "n": 9,
+          "mean": 13.8167,
+          "median": 5.55,
+          "hit_pct": 55.56
+        }
+      },
+      "by_component": {
+        "GEX falling": {
+          "with": {
+            "n": 122,
+            "mean": 0.9512,
+            "median": 3.1,
+            "hit_pct": 50.82
+          },
+          "without": {
+            "n": 406,
+            "mean": 3.0739,
+            "median": 4.8,
+            "hit_pct": 53.94
+          }
+        },
+        "GEX flipped negative": {
+          "with": {
+            "n": 47,
+            "mean": -16.0532,
+            "median": -3.85,
+            "hit_pct": 46.81
+          },
+          "without": {
+            "n": 481,
+            "mean": 4.4045,
+            "median": 5.0,
+            "hit_pct": 53.85
+          }
+        },
+        "GEX flipped positive": {
+          "with": {
+            "n": 71,
+            "mean": 8.8634,
+            "median": 5.0,
+            "hit_pct": 53.52
+          },
+          "without": {
+            "n": 457,
+            "mean": 1.6078,
+            "median": 4.45,
+            "hit_pct": 53.17
+          }
+        },
+        "GEX rising": {
+          "with": {
+            "n": 154,
+            "mean": 1.1685,
+            "median": 0.925,
+            "hit_pct": 50.65
+          },
+          "without": {
+            "n": 374,
+            "mean": 3.166,
+            "median": 5.125,
+            "hit_pct": 54.28
+          }
+        },
+        "calls bid": {
+          "with": {
+            "n": 253,
+            "mean": 3.9314,
+            "median": 5.45,
+            "hit_pct": 54.94
+          },
+          "without": {
+            "n": 275,
+            "mean": 1.3433,
+            "median": 1.95,
+            "hit_pct": 51.64
+          }
+        },
+        "calls bought": {
+          "with": {
+            "n": 212,
+            "mean": 3.5736,
+            "median": 4.325,
+            "hit_pct": 53.3
+          },
+          "without": {
+            "n": 316,
+            "mean": 1.9191,
+            "median": 4.55,
+            "hit_pct": 53.16
+          }
+        },
+        "calls covered": {
+          "with": {
+            "n": 111,
+            "mean": 11.1662,
+            "median": 9.65,
+            "hit_pct": 61.26
+          },
+          "without": {
+            "n": 417,
+            "mean": 0.2988,
+            "median": 1.1,
+            "hit_pct": 51.08
+          }
+        },
+        "calls sold": {
+          "with": {
+            "n": 74,
+            "mean": -2.8169,
+            "median": -6.125,
+            "hit_pct": 45.95
+          },
+          "without": {
+            "n": 454,
+            "mean": 3.4637,
+            "median": 5.0,
+            "hit_pct": 54.41
+          }
+        },
+        "calls unwound": {
+          "with": {
+            "n": 119,
+            "mean": -1.9618,
+            "median": 1.75,
+            "hit_pct": 52.94
+          },
+          "without": {
+            "n": 409,
+            "mean": 3.9059,
+            "median": 5.0,
+            "hit_pct": 53.3
+          }
+        },
+        "puts bid": {
+          "with": {
+            "n": 164,
+            "mean": -4.8695,
+            "median": -3.575,
+            "hit_pct": 48.78
+          },
+          "without": {
+            "n": 364,
+            "mean": 5.9413,
+            "median": 6.225,
+            "hit_pct": 55.22
+          }
+        },
+        "puts bought": {
+          "with": {
+            "n": 193,
+            "mean": -2.2896,
+            "median": 0.3,
+            "hit_pct": 50.26
+          },
+          "without": {
+            "n": 335,
+            "mean": 5.3909,
+            "median": 6.5,
+            "hit_pct": 54.93
+          }
+        },
+        "puts sold": {
+          "with": {
+            "n": 162,
+            "mean": 3.4694,
+            "median": 6.3,
+            "hit_pct": 53.7
+          },
+          "without": {
+            "n": 366,
+            "mean": 2.1913,
+            "median": 2.975,
+            "hit_pct": 53.01
+          }
+        },
+        "puts unwound": {
+          "with": {
+            "n": 246,
+            "mean": 6.3112,
+            "median": 5.75,
+            "hit_pct": 54.47
+          },
+          "without": {
+            "n": 282,
+            "mean": -0.6684,
+            "median": 2.025,
+            "hit_pct": 52.13
+          }
+        },
+        "volume expanding": {
+          "with": {
+            "n": 212,
+            "mean": 6.3502,
+            "median": 6.85,
+            "hit_pct": 55.66
+          },
+          "without": {
+            "n": 316,
+            "mean": 0.0563,
+            "median": 3.25,
+            "hit_pct": 51.58
+          }
+        }
+      }
+    }
+  },
+  "counterfactual_gates_15m": [
+    {
+      "gate": "no gate (all events)",
+      "retained_total": 567,
+      "retained_share_pct": 100.0,
+      "n_15m": 548,
+      "mean_15m": 2.6137,
+      "median_15m": 1.575,
+      "hit_pct_15m": 52.55
+    },
+    {
+      "gate": "ignition only",
+      "retained_total": 277,
+      "retained_share_pct": 48.85,
+      "n_15m": 271,
+      "mean_15m": 2.8387,
+      "median_15m": 1.25,
+      "hit_pct_15m": 52.4
+    },
+    {
+      "gate": "score>=7 only",
+      "retained_total": 80,
+      "retained_share_pct": 14.11,
+      "n_15m": 79,
+      "mean_15m": 2.2924,
+      "median_15m": -0.45,
+      "hit_pct_15m": 46.84
+    },
+    {
+      "gate": "ignition AND score>=7",
+      "retained_total": 59,
+      "retained_share_pct": 10.41,
+      "n_15m": 59,
+      "mean_15m": 1.5712,
+      "median_15m": -0.6,
+      "hit_pct_15m": 45.76
+    }
+  ],
+  "path_15m_detail": {
+    "horizon_min": 15,
+    "barrier_pts": 10.0,
+    "n_path_available": 531,
+    "exclusions_by_reason": {
+      "beyond_series_end": 11,
+      "stale_endpoint": 8,
+      "stale_gap_in_window": 17
+    },
+    "overall": {
+      "n_path": 531,
+      "mfe_pts": {
+        "n": 531,
+        "mean": 23.3738,
+        "median": 16.05,
+        "hit_pct": 93.6
+      },
+      "mae_min_pts": {
+        "n": 531,
+        "mean": -22.3439,
+        "median": -16.15,
+        "hit_pct": 4.71
+      },
+      "mae_adverse_mean_pts": 22.4373,
+      "favourable_first_n": 251,
+      "reversed_first_n": 269,
+      "neither_n": 11,
+      "reversed_first_pct_of_decided": 51.73,
+      "reversed_first_pct_of_path": 50.66
+    },
+    "by_side": {
+      "up": {
+        "n_path": 343,
+        "mfe_pts": {
+          "n": 343,
+          "mean": 24.4429,
+          "median": 16.4,
+          "hit_pct": 94.17
+        },
+        "mae_min_pts": {
+          "n": 343,
+          "mean": -21.7182,
+          "median": -15.4,
+          "hit_pct": 5.83
+        },
+        "mae_adverse_mean_pts": 21.8239,
+        "favourable_first_n": 163,
+        "reversed_first_n": 171,
+        "neither_n": 9,
+        "reversed_first_pct_of_decided": 51.2,
+        "reversed_first_pct_of_path": 49.85
+      },
+      "down": {
+        "n_path": 188,
+        "mfe_pts": {
+          "n": 188,
+          "mean": 21.4234,
+          "median": 15.75,
+          "hit_pct": 92.55
+        },
+        "mae_min_pts": {
+          "n": 188,
+          "mean": -23.4854,
+          "median": -17.825,
+          "hit_pct": 2.66
+        },
+        "mae_adverse_mean_pts": 23.5564,
+        "favourable_first_n": 88,
+        "reversed_first_n": 98,
+        "neither_n": 2,
+        "reversed_first_pct_of_decided": 52.69,
+        "reversed_first_pct_of_path": 52.13
+      }
+    }
+  },
+  "velocity_3m_buckets": {
+    "definition": "sign*(spot(t)-spot(t-180s)) from the recorded series; None when either endpoint is missing or stale.",
+    "n_available": 551,
+    "n_unavailable": 16,
+    "ignition_crosscheck": {
+      "velocity_ge10=False_ignition=False": 282,
+      "velocity_ge10=True_ignition=True": 269
+    },
+    "buckets": {
+      "lt5_flat_fuel": {
+        "label": "velocity < 5 pts (flat-fuel)",
+        "n_events": 195,
+        "n_negative_velocity": 111,
+        "velocity_pts": {
+          "n": 195,
+          "mean": -3.5146,
+          "median": -0.7,
+          "hit_pct": 38.97
+        },
+        "horizons_min": {
+          "5": {
+            "n": 192,
+            "mean": -1.6664,
+            "median": -0.7,
+            "hit_pct": 45.31
+          },
+          "15": {
+            "n": 184,
+            "mean": 0.834,
+            "median": 0.925,
+            "hit_pct": 51.63
+          },
+          "30": {
+            "n": 175,
+            "mean": 0.7723,
+            "median": 1.2,
+            "hit_pct": 52.0
+          }
+        },
+        "by_side_15m": {
+          "up": {
+            "n": 121,
+            "mean": 2.3103,
+            "median": 2.45,
+            "hit_pct": 54.55
+          },
+          "down": {
+            "n": 63,
+            "mean": -2.0016,
+            "median": -2.6,
+            "hit_pct": 46.03
+          }
+        },
+        "path_15m": {
+          "n_path": 182,
+          "mfe_pts": {
+            "n": 182,
+            "mean": 21.6349,
+            "median": 15.6,
+            "hit_pct": 93.41
+          },
+          "mae_min_pts": {
+            "n": 182,
+            "mean": -23.9459,
+            "median": -17.25,
+            "hit_pct": 4.4
+          },
+          "mae_adverse_mean_pts": 23.983,
+          "favourable_first_n": 80,
+          "reversed_first_n": 99,
+          "neither_n": 3,
+          "reversed_first_pct_of_decided": 55.31,
+          "reversed_first_pct_of_path": 54.4
+        }
+      },
+      "5_to_lt10": {
+        "label": "velocity 5-10 pts",
+        "n_events": 87,
+        "n_negative_velocity": 0,
+        "velocity_pts": {
+          "n": 87,
+          "mean": 7.4161,
+          "median": 7.3,
+          "hit_pct": 100.0
+        },
+        "horizons_min": {
+          "5": {
+            "n": 85,
+            "mean": 1.1941,
+            "median": 0.45,
+            "hit_pct": 52.94
+          },
+          "15": {
+            "n": 85,
+            "mean": 3.61,
+            "median": 4.9,
+            "hit_pct": 54.12
+          },
+          "30": {
+            "n": 81,
+            "mean": 5.0142,
+            "median": 0.3,
+            "hit_pct": 50.62
+          }
+        },
+        "by_side_15m": {
+          "up": {
+            "n": 61,
+            "mean": 2.9418,
+            "median": 4.9,
+            "hit_pct": 54.1
+          },
+          "down": {
+            "n": 24,
+            "mean": 5.3083,
+            "median": 4.85,
+            "hit_pct": 54.17
+          }
+        },
+        "path_15m": {
+          "n_path": 82,
+          "mfe_pts": {
+            "n": 82,
+            "mean": 22.9171,
+            "median": 18.925,
+            "hit_pct": 95.12
+          },
+          "mae_min_pts": {
+            "n": 82,
+            "mean": -19.3061,
+            "median": -14.275,
+            "hit_pct": 7.32
+          },
+          "mae_adverse_mean_pts": 19.414,
+          "favourable_first_n": 40,
+          "reversed_first_n": 42,
+          "neither_n": 0,
+          "reversed_first_pct_of_decided": 51.22,
+          "reversed_first_pct_of_path": 51.22
+        }
+      },
+      "ge10_ignited": {
+        "label": "velocity >= 10 pts (already ignited)",
+        "n_events": 269,
+        "n_negative_velocity": 0,
+        "velocity_pts": {
+          "n": 269,
+          "mean": 21.1455,
+          "median": 18.35,
+          "hit_pct": 100.0
+        },
+        "horizons_min": {
+          "5": {
+            "n": 268,
+            "mean": -0.639,
+            "median": -1.1,
+            "hit_pct": 45.15
+          },
+          "15": {
+            "n": 263,
+            "mean": 3.4692,
+            "median": 1.4,
+            "hit_pct": 52.85
+          },
+          "30": {
+            "n": 257,
+            "mean": 2.9253,
+            "median": 6.8,
+            "hit_pct": 54.86
+          }
+        },
+        "by_side_15m": {
+          "up": {
+            "n": 161,
+            "mean": 5.3898,
+            "median": 2.85,
+            "hit_pct": 55.28
+          },
+          "down": {
+            "n": 102,
+            "mean": 0.4377,
+            "median": -0.95,
+            "hit_pct": 49.02
+          }
+        },
+        "path_15m": {
+          "n_path": 254,
+          "mfe_pts": {
+            "n": 254,
+            "mean": 24.65,
+            "median": 15.9,
+            "hit_pct": 93.7
+          },
+          "mae_min_pts": {
+            "n": 254,
+            "mean": -21.825,
+            "median": -15.525,
+            "hit_pct": 3.54
+          },
+          "mae_adverse_mean_pts": 21.95,
+          "favourable_first_n": 126,
+          "reversed_first_n": 120,
+          "neither_n": 8,
+          "reversed_first_pct_of_decided": 48.78,
+          "reversed_first_pct_of_path": 47.24
+        }
+      }
+    }
+  },
+  "opposite_arm_pairing_15m": {
+    "window_min": 15,
+    "paired_events": 398,
+    "unpaired_events": 169,
+    "unordered_opposite_pairs": 288,
+    "has_opposite_before_events": 276,
+    "has_opposite_after_events": 273,
+    "groups": {
+      "paired_any": {
+        "n_events": 398,
+        "horizons_min": {
+          "5": {
+            "n": 396,
+            "mean": -1.9054,
+            "median": -1.45,
+            "hit_pct": 45.45
+          },
+          "15": {
+            "n": 390,
+            "mean": 0.1738,
+            "median": -1.475,
+            "hit_pct": 47.69
+          },
+          "30": {
+            "n": 381,
+            "mean": -1.4021,
+            "median": -0.75,
+            "hit_pct": 49.34
+          }
+        },
+        "path_15m": {
+          "n_path": 377,
+          "mfe_pts": {
+            "n": 377,
+            "mean": 22.366,
+            "median": 16.05,
+            "hit_pct": 92.04
+          },
+          "mae_min_pts": {
+            "n": 377,
+            "mean": -24.6248,
+            "median": -19.2,
+            "hit_pct": 4.51
+          },
+          "mae_adverse_mean_pts": 24.6942,
+          "favourable_first_n": 177,
+          "reversed_first_n": 198,
+          "neither_n": 2,
+          "reversed_first_pct_of_decided": 52.8,
+          "reversed_first_pct_of_path": 52.52
+        }
+      },
+      "unpaired_any": {
+        "n_events": 169,
+        "horizons_min": {
+          "5": {
+            "n": 165,
+            "mean": 2.2339,
+            "median": 0.0,
+            "hit_pct": 49.7
+          },
+          "15": {
+            "n": 158,
+            "mean": 8.6361,
+            "median": 6.95,
+            "hit_pct": 64.56
+          },
+          "30": {
+            "n": 147,
+            "mean": 12.9133,
+            "median": 15.75,
+            "hit_pct": 63.27
+          }
+        },
+        "path_15m": {
+          "n_path": 154,
+          "mfe_pts": {
+            "n": 154,
+            "mean": 25.8409,
+            "median": 17.025,
+            "hit_pct": 97.4
+          },
+          "mae_min_pts": {
+            "n": 154,
+            "mean": -16.7601,
+            "median": -11.775,
+            "hit_pct": 5.19
+          },
+          "mae_adverse_mean_pts": 16.9123,
+          "favourable_first_n": 74,
+          "reversed_first_n": 71,
+          "neither_n": 9,
+          "reversed_first_pct_of_decided": 48.97,
+          "reversed_first_pct_of_path": 46.1
+        }
+      },
+      "has_opposite_before_15m": {
+        "n_events": 276,
+        "horizons_min": {
+          "5": {
+            "n": 274,
+            "mean": -1.9985,
+            "median": -1.125,
+            "hit_pct": 45.26
+          },
+          "15": {
+            "n": 268,
+            "mean": 0.4909,
+            "median": 0.1,
+            "hit_pct": 50.0
+          },
+          "30": {
+            "n": 263,
+            "mean": -1.5325,
+            "median": -3.6,
+            "hit_pct": 48.29
+          }
+        },
+        "path_15m": {
+          "n_path": 259,
+          "mfe_pts": {
+            "n": 259,
+            "mean": 22.172,
+            "median": 15.75,
+            "hit_pct": 92.66
+          },
+          "mae_min_pts": {
+            "n": 259,
+            "mean": -24.6191,
+            "median": -18.3,
+            "hit_pct": 2.7
+          },
+          "mae_adverse_mean_pts": 24.6359,
+          "favourable_first_n": 126,
+          "reversed_first_n": 131,
+          "neither_n": 2,
+          "reversed_first_pct_of_decided": 50.97,
+          "reversed_first_pct_of_path": 50.58
+        }
+      },
+      "no_opposite_before_15m": {
+        "n_events": 291,
+        "horizons_min": {
+          "5": {
+            "n": 287,
+            "mean": 0.5632,
+            "median": 0.0,
+            "hit_pct": 48.08
+          },
+          "15": {
+            "n": 280,
+            "mean": 4.6455,
+            "median": 2.85,
+            "hit_pct": 55.0
+          },
+          "30": {
+            "n": 265,
+            "mean": 6.6683,
+            "median": 8.75,
+            "hit_pct": 58.11
+          }
+        },
+        "path_15m": {
+          "n_path": 272,
+          "mfe_pts": {
+            "n": 272,
+            "mean": 24.5182,
+            "median": 16.575,
+            "hit_pct": 94.49
+          },
+          "mae_min_pts": {
+            "n": 272,
+            "mean": -20.1774,
+            "median": -14.175,
+            "hit_pct": 6.62
+          },
+          "mae_adverse_mean_pts": 20.3437,
+          "favourable_first_n": 125,
+          "reversed_first_n": 138,
+          "neither_n": 9,
+          "reversed_first_pct_of_decided": 52.47,
+          "reversed_first_pct_of_path": 50.74
+        }
+      },
+      "has_opposite_after_15m": {
+        "n_events": 273,
+        "horizons_min": {
+          "5": {
+            "n": 273,
+            "mean": -2.1073,
+            "median": -2.1,
+            "hit_pct": 45.05
+          },
+          "15": {
+            "n": 268,
+            "mean": -1.3772,
+            "median": -2.425,
+            "hit_pct": 45.15
+          },
+          "30": {
+            "n": 264,
+            "mean": -3.8364,
+            "median": -2.5,
+            "hit_pct": 48.11
+          }
+        },
+        "path_15m": {
+          "n_path": 260,
+          "mfe_pts": {
+            "n": 260,
+            "mean": 22.5431,
+            "median": 14.775,
+            "hit_pct": 90.38
+          },
+          "mae_min_pts": {
+            "n": 260,
+            "mean": -25.4473,
+            "median": -20.275,
+            "hit_pct": 4.62
+          },
+          "mae_adverse_mean_pts": 25.535,
+          "favourable_first_n": 117,
+          "reversed_first_n": 143,
+          "neither_n": 0,
+          "reversed_first_pct_of_decided": 55.0,
+          "reversed_first_pct_of_path": 55.0
+        }
+      }
+    }
+  },
+  "counterfactual_subsets_15m": [
+    {
+      "id": "a",
+      "gate": "up-only",
+      "definition": "side == up",
+      "retained_total": 366,
+      "retained_share_pct": 64.55,
+      "n_15m": 353,
+      "mean_15m": 4.3095,
+      "median_15m": 3.55,
+      "sd_15m": 34.9977,
+      "hit_pct_15m": 55.24,
+      "path_15m": {
+        "n_path": 343,
+        "mfe_pts": {
+          "n": 343,
+          "mean": 24.4429,
+          "median": 16.4,
+          "hit_pct": 94.17
+        },
+        "mae_min_pts": {
+          "n": 343,
+          "mean": -21.7182,
+          "median": -15.4,
+          "hit_pct": 5.83
+        },
+        "mae_adverse_mean_pts": 21.8239,
+        "favourable_first_n": 163,
+        "reversed_first_n": 171,
+        "neither_n": 9,
+        "reversed_first_pct_of_decided": 51.2,
+        "reversed_first_pct_of_path": 49.85
+      }
+    },
+    {
+      "id": "b",
+      "gate": "up AND calls covered",
+      "definition": "side == up AND 'calls covered' in reasons",
+      "retained_total": 134,
+      "retained_share_pct": 23.63,
+      "n_15m": 126,
+      "mean_15m": 9.5437,
+      "median_15m": 6.95,
+      "sd_15m": 35.4279,
+      "hit_pct_15m": 59.52,
+      "path_15m": {
+        "n_path": 123,
+        "mfe_pts": {
+          "n": 123,
+          "mean": 26.4154,
+          "median": 16.85,
+          "hit_pct": 94.31
+        },
+        "mae_min_pts": {
+          "n": 123,
+          "mean": -17.0581,
+          "median": -11.8,
+          "hit_pct": 5.69
+        },
+        "mae_adverse_mean_pts": 17.1565,
+        "favourable_first_n": 61,
+        "reversed_first_n": 57,
+        "neither_n": 5,
+        "reversed_first_pct_of_decided": 48.31,
+        "reversed_first_pct_of_path": 46.34
+      }
+    },
+    {
+      "id": "c",
+      "gate": "up AND puts unwound",
+      "definition": "side == up AND 'puts unwound' in reasons",
+      "retained_total": 272,
+      "retained_share_pct": 47.97,
+      "n_15m": 261,
+      "mean_15m": 5.6688,
+      "median_15m": 4.15,
+      "sd_15m": 33.051,
+      "hit_pct_15m": 56.7,
+      "path_15m": {
+        "n_path": 253,
+        "mfe_pts": {
+          "n": 253,
+          "mean": 24.6148,
+          "median": 16.4,
+          "hit_pct": 93.68
+        },
+        "mae_min_pts": {
+          "n": 253,
+          "mean": -19.8899,
+          "median": -14.65,
+          "hit_pct": 5.93
+        },
+        "mae_adverse_mean_pts": 20.0144,
+        "favourable_first_n": 120,
+        "reversed_first_n": 125,
+        "neither_n": 8,
+        "reversed_first_pct_of_decided": 51.02,
+        "reversed_first_pct_of_path": 49.41
+      }
+    },
+    {
+      "id": "d",
+      "gate": "up AND (calls covered OR puts unwound)",
+      "definition": "side == up AND ('calls covered' OR 'puts unwound')",
+      "retained_total": 314,
+      "retained_share_pct": 55.38,
+      "n_15m": 302,
+      "mean_15m": 6.6757,
+      "median_15m": 5.8,
+      "sd_15m": 32.7335,
+      "hit_pct_15m": 58.28,
+      "path_15m": {
+        "n_path": 293,
+        "mfe_pts": {
+          "n": 293,
+          "mean": 25.0111,
+          "median": 17.3,
+          "hit_pct": 94.2
+        },
+        "mae_min_pts": {
+          "n": 293,
+          "mean": -19.1638,
+          "median": -14.1,
+          "hit_pct": 6.14
+        },
+        "mae_adverse_mean_pts": 19.2857,
+        "favourable_first_n": 143,
+        "reversed_first_n": 142,
+        "neither_n": 8,
+        "reversed_first_pct_of_decided": 49.82,
+        "reversed_first_pct_of_path": 48.46
+      }
+    },
+    {
+      "id": "e",
+      "gate": "up AND (d) AND volume expanding",
+      "definition": "(d) AND 'volume expanding' in reasons",
+      "retained_total": 151,
+      "retained_share_pct": 26.63,
+      "n_15m": 143,
+      "mean_15m": 6.7881,
+      "median_15m": 6.65,
+      "sd_15m": 35.537,
+      "hit_pct_15m": 58.74,
+      "path_15m": {
+        "n_path": 137,
+        "mfe_pts": {
+          "n": 137,
+          "mean": 25.7799,
+          "median": 18.35,
+          "hit_pct": 94.89
+        },
+        "mae_min_pts": {
+          "n": 137,
+          "mean": -19.5055,
+          "median": -13.45,
+          "hit_pct": 5.11
+        },
+        "mae_adverse_mean_pts": 19.5766,
+        "favourable_first_n": 68,
+        "reversed_first_n": 66,
+        "neither_n": 3,
+        "reversed_first_pct_of_decided": 49.25,
+        "reversed_first_pct_of_path": 48.18
+      }
+    },
+    {
+      "id": "f",
+      "gate": "flat-fuel up-only",
+      "definition": "side == up AND velocity_3m < 5 (available)",
+      "retained_total": 129,
+      "retained_share_pct": 22.75,
+      "n_15m": 121,
+      "mean_15m": 2.3103,
+      "median_15m": 2.45,
+      "sd_15m": 37.9789,
+      "hit_pct_15m": 54.55,
+      "path_15m": {
+        "n_path": 120,
+        "mfe_pts": {
+          "n": 120,
+          "mean": 24.2925,
+          "median": 18.05,
+          "hit_pct": 95.0
+        },
+        "mae_min_pts": {
+          "n": 120,
+          "mean": -24.1758,
+          "median": -16.975,
+          "hit_pct": 5.83
+        },
+        "mae_adverse_mean_pts": 24.2308,
+        "favourable_first_n": 55,
+        "reversed_first_n": 63,
+        "neither_n": 2,
+        "reversed_first_pct_of_decided": 53.39,
+        "reversed_first_pct_of_path": 52.5
+      }
+    },
+    {
+      "id": "g",
+      "gate": "flat-fuel AND (d)",
+      "definition": "velocity_3m < 5 AND (d) [includes up]",
+      "retained_total": 101,
+      "retained_share_pct": 17.81,
+      "n_15m": 94,
+      "mean_15m": 6.7388,
+      "median_15m": 7.05,
+      "sd_15m": 36.9807,
+      "hit_pct_15m": 61.7,
+      "path_15m": {
+        "n_path": 93,
+        "mfe_pts": {
+          "n": 93,
+          "mean": 25.7849,
+          "median": 19.4,
+          "hit_pct": 94.62
+        },
+        "mae_min_pts": {
+          "n": 93,
+          "mean": -20.5753,
+          "median": -14.15,
+          "hit_pct": 7.53
+        },
+        "mae_adverse_mean_pts": 20.6462,
+        "favourable_first_n": 44,
+        "reversed_first_n": 48,
+        "neither_n": 1,
+        "reversed_first_pct_of_decided": 52.17,
+        "reversed_first_pct_of_path": 51.61
+      }
+    },
+    {
+      "id": "h",
+      "gate": "down AND calls unwound (mirror attempt)",
+      "definition": "side == down AND 'calls unwound' in reasons (down mirror of the (d) unwind leg; no 'puts covered' label exists)",
+      "retained_total": 122,
+      "retained_share_pct": 21.52,
+      "n_15m": 120,
+      "mean_15m": -1.875,
+      "median_15m": -0.925,
+      "sd_15m": 32.4772,
+      "hit_pct_15m": 48.33,
+      "path_15m": {
+        "n_path": 116,
+        "mfe_pts": {
+          "n": 116,
+          "mean": 19.1328,
+          "median": 14.7,
+          "hit_pct": 93.1
+        },
+        "mae_min_pts": {
+          "n": 116,
+          "mean": -21.7862,
+          "median": -15.325,
+          "hit_pct": 1.72
+        },
+        "mae_adverse_mean_pts": 21.8052,
+        "favourable_first_n": 56,
+        "reversed_first_n": 58,
+        "neither_n": 2,
+        "reversed_first_pct_of_decided": 50.88,
+        "reversed_first_pct_of_path": 50.0
+      }
+    },
+    {
+      "id": "h2",
+      "gate": "down AND volume expanding",
+      "definition": "side == down AND 'volume expanding' in reasons",
+      "retained_total": 73,
+      "retained_share_pct": 12.87,
+      "n_15m": 72,
+      "mean_15m": 6.3167,
+      "median_15m": 1.2,
+      "sd_15m": 40.9636,
+      "hit_pct_15m": 54.17,
+      "path_15m": {
+        "n_path": 69,
+        "mfe_pts": {
+          "n": 69,
+          "mean": 24.3514,
+          "median": 16.95,
+          "hit_pct": 92.75
+        },
+        "mae_min_pts": {
+          "n": 69,
+          "mean": -20.2362,
+          "median": -13.25,
+          "hit_pct": 4.35
+        },
+        "mae_adverse_mean_pts": 20.4246,
+        "favourable_first_n": 32,
+        "reversed_first_n": 36,
+        "neither_n": 1,
+        "reversed_first_pct_of_decided": 52.94,
+        "reversed_first_pct_of_path": 52.17
+      }
+    },
+    {
+      "id": "h3",
+      "gate": "down AND velocity 5-10",
+      "definition": "side == down AND 5 <= velocity_3m < 10",
+      "retained_total": 25,
+      "retained_share_pct": 4.41,
+      "n_15m": 24,
+      "mean_15m": 5.3083,
+      "median_15m": 4.85,
+      "sd_15m": 29.3675,
+      "hit_pct_15m": 54.17,
+      "path_15m": {
+        "n_path": 24,
+        "mfe_pts": {
+          "n": 24,
+          "mean": 20.1562,
+          "median": 15.425,
+          "hit_pct": 100.0
+        },
+        "mae_min_pts": {
+          "n": 24,
+          "mean": -17.175,
+          "median": -14.2,
+          "hit_pct": 4.17
+        },
+        "mae_adverse_mean_pts": 17.2583,
+        "favourable_first_n": 13,
+        "reversed_first_n": 11,
+        "neither_n": 0,
+        "reversed_first_pct_of_decided": 45.83,
+        "reversed_first_pct_of_path": 45.83
+      }
+    },
+    {
+      "id": "h4",
+      "gate": "down flat-fuel AND calls unwound",
+      "definition": "side == down AND velocity_3m < 5 AND 'calls unwound'",
+      "retained_total": 33,
+      "retained_share_pct": 5.82,
+      "n_15m": 33,
+      "mean_15m": -0.2818,
+      "median_15m": -0.45,
+      "sd_15m": 24.2869,
+      "hit_pct_15m": 48.48,
+      "path_15m": {
+        "n_path": 32,
+        "mfe_pts": {
+          "n": 32,
+          "mean": 16.2141,
+          "median": 12.525,
+          "hit_pct": 90.62
+        },
+        "mae_min_pts": {
+          "n": 32,
+          "mean": -20.7516,
+          "median": -14.575,
+          "hit_pct": 0.0
+        },
+        "mae_adverse_mean_pts": 20.7516,
+        "favourable_first_n": 13,
+        "reversed_first_n": 18,
+        "neither_n": 1,
+        "reversed_first_pct_of_decided": 58.06,
+        "reversed_first_pct_of_path": 56.25
+      }
+    },
+    {
+      "id": "i",
+      "gate": "ignition AND score>=7 AND up-only (live loud approx)",
+      "definition": "ignition AND score bucket in (7, 8+) AND side == up; flip-margin/wall gates not replicated",
+      "retained_total": 48,
+      "retained_share_pct": 8.47,
+      "n_15m": 48,
+      "mean_15m": 3.9729,
+      "median_15m": 0.475,
+      "sd_15m": 35.8198,
+      "hit_pct_15m": 50.0,
+      "path_15m": {
+        "n_path": 47,
+        "mfe_pts": {
+          "n": 47,
+          "mean": 22.466,
+          "median": 12.65,
+          "hit_pct": 91.49
+        },
+        "mae_min_pts": {
+          "n": 47,
+          "mean": -21.1883,
+          "median": -18.2,
+          "hit_pct": 4.26
+        },
+        "mae_adverse_mean_pts": 21.2606,
+        "favourable_first_n": 20,
+        "reversed_first_n": 26,
+        "neither_n": 1,
+        "reversed_first_pct_of_decided": 56.52,
+        "reversed_first_pct_of_path": 55.32
+      }
+    }
+  ],
+  "notes": [
+    "Forward spot = last recorded spot at/before t+h (bisect on epoch).",
+    "Directional follow-through = sign(side)*(spot(t+h)-event.spot); hit = >0.",
+    "Unavailable when the recorded series ends before t+h, t+h precedes the series start, or the at/before spot is stale after a recorder gap (>60s chain10s / >120s tape).",
+    "Component stats are marginal (with vs without): events carry several labels at once, so components overlap and are not causal effects.",
+    "Score bucket 6 includes any score <=6; scores above 8 fall in 8+.",
+    "Groups with n < 30 are flagged '*' in stdout and are small-n.",
+    "Live flip-margin / wall-context escalation gates are not replicated (need wall history); the four gates here approximate them.",
+    "Path metrics use recorded points in (t, t+15m]; MFE = max directional move, MAE_min = signed minimum directional move (negative = adverse), mae_adverse = max(0, -MAE_min) per event, averaged.",
+    "First-touch race is +10 favourable vs -10 adverse directional pts; reversed_first_pct_of_decided conditions on either barrier touched, _of_path on any path being available. Path exclusions are counted in path_15m_detail.exclusions_by_reason.",
+    "Velocity buckets use the recorded series (both endpoints within max lag); velocity unavailable events are in no bucket and fail flat-fuel predicates. Bucket lt5 includes negative directional velocities (counted in n_negative_velocity).",
+    "Pairing 'before' is live-usable (opposite arm already fired); 'after'/'any' look ahead and are diagnostics only.",
+    "Subsets (a)-(i) are evaluated on the same corpus that suggested them (no holdout); events cluster within days, so effective n is below the event count. Down rows h-h4 are mirror attempts: no down subset is pre-registered as predictive."
+  ]
+}

@@ -1,0 +1,102 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<title>Gold 6-7am ET range — summary</title><style>body{background:#0D1117;color:#E6EDF3;font-family:system-ui,sans-serif;max-width:1180px;margin:0 auto;padding:24px;line-height:1.55}h1,h2{border-bottom:1px solid #30363D;padding-bottom:6px}h2{border-left:4px solid #1F6FEB;padding-left:10px}table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}th,td{border:1px solid #30363D;padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}th{background:#161B22}img{max-width:100%;background:#0D1117;border:1px solid #30363D;border-radius:6px;margin:10px 0}.up{color:#3FB950}.dn{color:#F85149}.dim{color:#8B949E}.warn{background:#161B22;border-left:3px solid #D29922;padding:8px 12px;margin:12px 0}.good{background:#161B22;border-left:3px solid #3FB950;padding:8px 12px;margin:12px 0}td.pos{color:#3FB950;font-weight:600}td.neg{color:#F85149;font-weight:600}</style></head><body>
+<h1>Gold 6–7 AM ET range — sweep → midpoint</h1>
+<p class="dim">Charts: GC=F 5-minute. Headline stats: XAUUSD 1-minute (Dukascopy, 3.8 years).
+Rule — first test of each 06:00–07:00 level decides that side; reclaim ≥10% of the range = sweep;
+entry on the reclaim close; stop = sweep extreme; target = midpoint; one trade per day.
+<b>Net</b> figures deduct a $0.30 round-trip spread.</p>
+
+<h2>Verdict</h2>
+<table>
+<tr><td>Full sample, 314 trades — gross</td><td>PF 1.05</td></tr>
+<tr><td>Full sample — net of spread</td><td class="neg">PF 0.77 · −$890</td></tr>
+<tr><td>Cause</td><td>median risk $2.86 vs $0.30 spread = <b>10% tax on every trade</b></td></tr>
+<tr><td>Claimed 75% win rate</td><td>reachable by widening the stop 0.5R — PF falls to 0.85</td></tr>
+<tr><td>Only fix that worked</td><td class="pos">range ≥ 0.25% of price + stop 0.5R wider → PF 1.50
+(n=120, train 2.45 / test 1.28 — unproven)</td></tr></table>
+<p class="dim">Parameter scan and repair detail: <a href="REPAIR.html">REPAIR.html</a></p>
+
+<h2>1. Decisive test — 3.8 years of 1-minute data</h2>
+<table><tr><th>Sweep definition</th><th>n</th><th>win</th><th>PF (R) gross</th><th>PF (R) net</th><th>total R net</th><th>median risk $</th></tr><tr><td>any reclaim (>=0%)</td><td>467</td><td>46.0%</td><td class="neg">1.0</td><td class="neg">0.78</td><td class="neg">-63.2R</td><td>2.36</td></tr><tr><td>reclaim >=10% (your rule)</td><td>314</td><td>60.5%</td><td class="pos">1.05</td><td class="neg">0.77</td><td class="neg">-32.6R</td><td>2.86</td></tr><tr><td>reclaim >=15%</td><td>229</td><td>68.6%</td><td class="pos">1.11</td><td class="neg">0.78</td><td class="neg">-18.1R</td><td>3.22</td></tr><tr><td>reclaim >=20%</td><td>142</td><td>73.9%</td><td class="pos">1.03</td><td class="neg">0.67</td><td class="neg">-14.0R</td><td>3.54</td></tr></table><table><tr><th>Exit rule (reclaim >=10%)</th><th>n</th><th>win</th><th>PF (R) gross</th><th>PF (R) net</th><th>total R net</th></tr><tr><td>target = midpoint</td><td>314</td><td>60.5%</td><td class="pos">1.05</td><td class="neg">0.77</td><td class="neg">-32.6R</td></tr><tr><td>EMA9 trail</td><td>314</td><td>42.0%</td><td class="pos">1.22</td><td class="neg">0.79</td><td class="neg">-21.4R</td></tr><tr><td>EMA9 or 12:30</td><td>314</td><td>42.0%</td><td class="pos">1.23</td><td class="neg">0.79</td><td class="neg">-20.9R</td></tr><tr><td>VWAP cross</td><td>314</td><td>43.6%</td><td class="pos">1.01</td><td class="neg">0.61</td><td class="neg">-37.5R</td></tr><tr><td>time exit 12:30</td><td>314</td><td>37.3%</td><td class="pos">1.02</td><td class="neg">0.84</td><td class="neg">-34.3R</td></tr></table>
+<p class="dim">979 sessions, 2023-01 → 2026-10. Gross PF 1.00–1.11; every 90% bootstrap CI crosses 1.0.
+Net of spread, every variant loses.</p>
+
+<h2>2. Money — and why size is not a lever</h2>
+
+<table><tr><th>Window</th><th>Trades</th><th>Gross $</th><th>Fees $</th><th>Net $</th>
+<th>PF net</th><th>Worst month $</th></tr>
+<tr><td><b>October 2026</b> (GC=F 5m, 1 contract)</td><td>8</td>
+<td class="pos">+1,800</td><td class="neg">-112</td>
+<td class="pos">+1,688</td>
+<td>3.36</td><td>—</td></tr>
+<tr><td><b>Full sample</b> 2023-01 → 2026-10 (XAUUSD 1m, 1 lot)</td><td>314</td>
+<td class="pos">+8,530</td><td class="neg">-9,420</td>
+<td class="neg">-890</td>
+<td>0.98</td>
+<td class="neg">-2,128</td></tr></table>
+<p class="dim">Positive months: 22 of 46.</p>
+
+<p class="dim">The same trades at larger size — PF does not move, because it is a ratio:</p>
+<table><tr><th>Lots (x100 oz)</th><th>Net $</th><th>Max drawdown $</th><th>PF net</th>
+<th>Account needed (3x DD)</th></tr><tr><td>1</td><td class="neg">-890</td><td class="neg">8,415</td><td>0.98</td><td>-25,244</td></tr><tr><td>2</td><td class="neg">-1,780</td><td class="neg">16,829</td><td>0.98</td><td>-50,488</td></tr><tr><td>5</td><td class="neg">-4,449</td><td class="neg">42,073</td><td>0.98</td><td>-126,220</td></tr><tr><td>10</td><td class="neg">-8,899</td><td class="neg">84,146</td><td>0.98</td><td>-252,439</td></tr><tr><td>25</td><td class="neg">-22,247</td><td class="neg">210,366</td><td>0.98</td><td>-631,099</td></tr></table>
+<p class="dim">Scaling multiplies profit and loss equally, so PF never moves. Gross +$8,530 against
+$9,420 of spread — the cost of trading exceeds the entire gross output.</p>
+
+<h2>3. October 2026 trades (5-minute)</h2>
+<table><tr><th>Metric</th><th>Value</th></tr>
+<tr><td>Trades</td><td>8</td></tr>
+<tr><td>Win rate</td><td>87.5%</td></tr>
+<tr><td>Profit factor</td><td>3.54</td></tr>
+<tr><td>Total</td><td class="pos">+0.40% (+5.10R)</td></tr></table>
+<table><tr><th>Date</th><th>Side</th><th>Depth</th><th>Entry</th><th>Stop</th><th>Target</th>
+<th>Exit</th><th>Why</th><th>PnL</th><th>R</th></tr>
+<tr><td>2026-10-01</td><td>LONG</td><td>0.01R</td><td>4185.90</td><td>4179.50</td><td>4194.20</td><td>4194.20</td><td>TARGET</td><td class="pos">+0.20%</td><td class="pos">+1.30R</td></tr><tr><td>2026-10-06</td><td>LONG</td><td>0.45R</td><td>4178.10</td><td>4170.60</td><td>4182.45</td><td>4182.45</td><td>TARGET</td><td class="pos">+0.10%</td><td class="pos">+0.58R</td></tr><tr><td>2026-10-08</td><td>SHORT</td><td>0.22R</td><td>4147.50</td><td>4154.50</td><td>4142.55</td><td>4154.50</td><td>STOP</td><td class="neg">-0.17%</td><td class="neg">-1.00R</td></tr><tr><td>2026-10-09</td><td>SHORT</td><td>0.56R</td><td>4210.20</td><td>4216.40</td><td>4207.90</td><td>4207.90</td><td>TARGET</td><td class="pos">+0.05%</td><td class="pos">+0.37R</td></tr><tr><td>2026-10-13</td><td>SHORT</td><td>0.11R</td><td>4209.40</td><td>4214.60</td><td>4208.55</td><td>4208.55</td><td>TARGET</td><td class="pos">+0.02%</td><td class="pos">+0.16R</td></tr><tr><td>2026-10-14</td><td>LONG</td><td>0.29R</td><td>4161.60</td><td>4158.00</td><td>4164.60</td><td>4164.60</td><td>TARGET</td><td class="pos">+0.07%</td><td class="pos">+0.83R</td></tr><tr><td>2026-10-15</td><td>SHORT</td><td>0.09R</td><td>4179.60</td><td>4181.00</td><td>4176.90</td><td>4176.90</td><td>TARGET</td><td class="pos">+0.06%</td><td class="pos">+1.93R</td></tr><tr><td>2026-10-16</td><td>LONG</td><td>0.12R</td><td>4197.20</td><td>4193.50</td><td>4200.70</td><td>4200.70</td><td>TARGET</td><td class="pos">+0.08%</td><td class="pos">+0.95R</td></tr></table>
+<p class="dim">Skipped: 2026-10-02 (first_test_accepted), 2026-10-05 (past_mid), 2026-10-07 (first_test_accepted), 2026-10-12 (first_test_accepted)</p>
+<h3 class="up">2026-10-01 LONG (+0.20%, +1.30R)</h3>
+<img src="figures/GC_2026-10-01_LONG.png"/>
+<h3 class="up">2026-10-06 LONG (+0.10%, +0.58R)</h3>
+<img src="figures/GC_2026-10-06_LONG.png"/>
+<h3 class="dn">2026-10-08 SHORT (-0.17%, -1.00R)</h3>
+<img src="figures/GC_2026-10-08_SHORT.png"/>
+<h3 class="up">2026-10-09 SHORT (+0.05%, +0.37R)</h3>
+<img src="figures/GC_2026-10-09_SHORT.png"/>
+<h3 class="up">2026-10-13 SHORT (+0.02%, +0.16R)</h3>
+<img src="figures/GC_2026-10-13_SHORT.png"/>
+<h3 class="up">2026-10-14 LONG (+0.07%, +0.83R)</h3>
+<img src="figures/GC_2026-10-14_LONG.png"/>
+<h3 class="up">2026-10-15 SHORT (+0.06%, +1.93R)</h3>
+<img src="figures/GC_2026-10-15_SHORT.png"/>
+<h3 class="up">2026-10-16 LONG (+0.08%, +0.95R)</h3>
+<img src="figures/GC_2026-10-16_LONG.png"/>
+
+<h2>Appendix — diagnostics</h2>
+<p class="dim">Each varies one input. Different October win rates (33–100%) is the finding, not a menu.</p>
+
+<h3>Timeframe — which grid has a good PF?</h3>
+<table><tr><th rowspan="2">Bar size</th><th colspan="6">2026-08-09 → 10-16</th><th colspan="3">October</th></tr>
+<tr><th>n</th><th>win</th><th>PF (R)</th><th>PF 90% CI</th><th>P(PF&gt;1)</th><th>total R</th><th>n</th><th>win</th><th>total R</th></tr>
+<tr><td>1h</td><td>18</td><td>44.4%</td><td class="neg">0.15</td><td>0.05 – 0.37</td><td class="neg">0.0%</td><td class="neg">-8.5R</td><td>6</td><td>33.3%</td><td class="neg">-3.9R</td></tr><tr><td>30m</td><td>21</td><td>57.1%</td><td class="neg">0.43</td><td>0.16 – 1.05</td><td class="neg">5.8%</td><td class="neg">-4.7R</td><td>8</td><td>50.0%</td><td class="neg">-1.4R</td></tr><tr><td>15m</td><td>31</td><td>64.5%</td><td class="pos">1.02</td><td>0.47 – 2.19</td><td class="pos">51.8%</td><td class="pos">+0.2R</td><td>9</td><td>77.8%</td><td class="pos">+5.1R</td></tr><tr><td>5m</td><td>31</td><td>48.4%</td><td class="neg">0.57</td><td>0.25 – 1.13</td><td class="neg">8.7%</td><td class="neg">-6.9R</td><td>8</td><td>87.5%</td><td class="pos">+5.1R</td></tr></table>
+<table><tr><th>2 years, 1h bars</th><th>n</th><th>win</th><th>PF (R)</th><th>PF 90% CI</th><th>P(PF&gt;1)</th><th>total R</th></tr>
+<tr><td>your rule (reclaim >=10%)</td><td>205</td><td>51.7%</td><td class="neg">0.36</td><td>0.26 – 0.49</td><td class="neg">0.0%</td><td class="neg">-61.3R</td></tr><tr><td>any reclaim (>=0%)</td><td>262</td><td>49.2%</td><td class="neg">0.39</td><td>0.30 – 0.51</td><td class="neg">0.0%</td><td class="neg">-78.9R</td></tr></table>
+<p class="dim">Best is 15m at PF 1.02 (CI 0.47–2.19, P(PF&gt;1) 52%). The one large sample — 2y/1h,
+205 trades — is PF 0.36, P(PF&gt;1) 0%, negative every year. The levels are identical on every grid
+(4206.50 / 4194.90); only the trade statistics move.</p>
+
+<h3>Monthly</h3>
+<table><tr><th>Month</th><th>Trades</th><th>Win rate</th><th>PF (R)</th>
+<th>Total R</th><th>Avg R</th></tr>
+<tr><td>2026-08</td><td>13</td><td>38.5%</td><td class="neg">0.1</td><td class="neg">-7.2R</td><td class="neg">-0.55R</td></tr><tr><td>2026-09</td><td>10</td><td>30.0%</td><td class="neg">0.31</td><td class="neg">-4.8R</td><td class="neg">-0.48R</td></tr><tr><td>2026-10</td><td>8</td><td>87.5%</td><td class="pos">6.12</td><td class="pos">+5.1R</td><td class="pos">+0.64R</td></tr></table>
+
+<h3>Sweep definition</h3>
+<table><tr><th rowspan="2">Reclaim threshold</th><th colspan="4">October</th><th colspan="4">60 days</th></tr>
+<tr><th>n</th><th>win</th><th>PF (R)</th><th>total R</th><th>n</th><th>win</th><th>PF (R)</th><th>total R</th></tr>
+<tr><td>First test decides the side, any reclaim</td><td>10</td><td>50.0%</td><td class="pos">1.24</td><td class="pos">+1.2R</td><td>42</td><td>40.5%</td><td class="neg">0.76</td><td class="neg">-5.9R</td></tr><tr><td>First test decides, reclaim >=10% (your rule)</td><td>8</td><td>87.5%</td><td class="pos">6.12</td><td class="pos">+5.1R</td><td>31</td><td>48.4%</td><td class="neg">0.57</td><td class="neg">-6.9R</td></tr><tr><td>First test decides, reclaim >=15%</td><td>6</td><td>83.3%</td><td class="pos">3.36</td><td class="pos">+2.4R</td><td>27</td><td>51.9%</td><td class="neg">0.5</td><td class="neg">-6.4R</td></tr><tr><td>First test decides, reclaim >=20%</td><td>3</td><td>100.0%</td><td class="pos">inf</td><td class="pos">+1.8R</td><td>21</td><td>47.6%</td><td class="neg">0.27</td><td class="neg">-8.0R</td></tr></table>
+<p class="dim">Stricter reclaims raise October's win rate and lower August/September's — the month
+matching the claim is the outlier.</p>
+
+<h3>Exit rules</h3>
+<table><tr><th>Exit</th><th>n</th><th>win</th><th>PF (R)</th><th>avg R</th><th>total R</th></tr>
+<tr><td>Target = midpoint</td><td>8</td><td>87.5%</td><td class="pos">6.12</td><td>+0.64R</td><td class="pos">+5.1R</td></tr><tr><td>EMA9 cross (no target)</td><td>8</td><td>62.5%</td><td class="pos">2.15</td><td>+0.17R</td><td class="pos">+1.4R</td></tr><tr><td>EMA9 or 12:30</td><td>8</td><td>62.5%</td><td class="pos">2.15</td><td>+0.17R</td><td class="pos">+1.4R</td></tr><tr><td>EMA20 cross</td><td>8</td><td>50.0%</td><td class="pos">1.62</td><td>+0.17R</td><td class="pos">+1.4R</td></tr><tr><td>VWAP cross</td><td>8</td><td>75.0%</td><td class="pos">4.83</td><td>+0.36R</td><td class="pos">+2.9R</td></tr><tr><td>Time exit 12:30</td><td>8</td><td>62.5%</td><td class="pos">2.56</td><td>+0.59R</td><td class="pos">+4.7R</td></tr><tr><td>Target = midpoint</td><td>31</td><td>48.4%</td><td class="neg">0.57</td><td>-0.22R</td><td class="neg">-6.9R</td></tr><tr><td>EMA9 cross (no target)</td><td>31</td><td>38.7%</td><td class="neg">0.64</td><td>-0.17R</td><td class="neg">-5.2R</td></tr><tr><td>EMA9 or 12:30</td><td>31</td><td>38.7%</td><td class="neg">0.64</td><td>-0.17R</td><td class="neg">-5.2R</td></tr><tr><td>EMA20 cross</td><td>31</td><td>29.0%</td><td class="neg">0.59</td><td>-0.21R</td><td class="neg">-6.4R</td></tr><tr><td>VWAP cross</td><td>31</td><td>32.3%</td><td class="neg">0.61</td><td>-0.19R</td><td class="neg">-5.9R</td></tr><tr><td>Time exit 12:30</td><td>31</td><td>38.7%</td><td class="neg">0.85</td><td>-0.09R</td><td class="neg">-2.8R</td></tr></table>
+<p class="dim">First block = October, second = 60 days. The midpoint target caps winners; EMA9 trails
+better over 60 days but not in October. Over 3.8 years, trailing stops were the worst option tested.</p>
+</body></html>

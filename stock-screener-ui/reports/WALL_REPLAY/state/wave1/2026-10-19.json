@@ -1,0 +1,157 @@
+{
+  "date": "2026-10-19",
+  "realized": -881.56,
+  "trades": [
+    {
+      "opt": "PE",
+      "strike": 23000.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-19T11:40:12.054761+05:30",
+      "exit_time": "2026-10-19T11:42:39.924923+05:30",
+      "entry_premium": 68.75,
+      "exit_premium": 61.9,
+      "qty": 65,
+      "gross": -445.25,
+      "costs": 80.59,
+      "net": -525.84,
+      "reason": "Break failed: spot reclaimed 23000 (23006.3), GEX flipped +6373 from -4769 = pin regime, max pain moved 23050->23000 onto my strike, new call wall 23100. Floor-unwind thesis invalidated; cut before theta.",
+      "entry_reason": "Put-wall break 23000: 1-min print 22999.3 through the wall with put OI falling -2.31M/5m (29.3->26.6->27.6M) = writers unwinding the floor, GEX -4769 negative gamma, EMA stack 9<20<50 down. RSI 2.5 not a veto (rule 4)."
+    },
+    {
+      "opt": "CE",
+      "strike": 22900.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-19T13:19:15.102271+05:30",
+      "exit_time": "2026-10-19T13:20:34.857988+05:30",
+      "entry_premium": 38.5,
+      "exit_premium": 34.2,
+      "qty": 65,
+      "gross": -279.5,
+      "costs": 76.22,
+      "net": -355.72,
+      "reason": "Entry invalidated on the fill bar: spot crossed back below 22900 (22898.0) with put OI turning down -742k = rule 3 bearish break, not a hold. 1.5-pt 'close above' was noise. Cut flat-ish.",
+      "entry_reason": "Rule 2 wall-hold fade: 22900 put wall tested (22901.5 close above it) with put OI still rising +480k to 29.1M. Max pain 22950 above spot, call wall 23000 caps = target 22950 midpoint. Stop at 36 = wall fails by ~9 pts."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-19T10:43:21.636277+05:30",
+  "last_index": 5,
+  "notes": [
+    {
+      "at": "2026-10-19T10:51:42.693832+05:30",
+      "text": "NO TRADE: put-wall OI shift 23000 (+2.55M) builds support, but spot 23043 is 43 pts above the wall and 157 below the 23200 call wall - mid-range, rule 1. RSI 50, EMAs flat. Watching 23000 hold."
+    },
+    {
+      "at": "2026-10-19T11:07:08.635584+05:30",
+      "text": "NO TRADE: put wall 23000 keeps building (+2.74M to 26.7M) but spot 23061.8 is 62 pts above it and 138 below 23200 - still mid-range. RSI 66.5 with flat EMA9/20/50, max pain 23050 = pin behaviour. No wall touch/cross."
+    },
+    {
+      "at": "2026-10-19T11:18:46.953249+05:30",
+      "text": "NO TRADE: both walls adding OI (put 23000 27.7M +1.55M, call 23200 29.0M +461k) = writers both sides, 55-pt session range, spot 23074.5 mid-range 75/126 pts from walls. Max pain 23050. Pin, no edge."
+    },
+    {
+      "at": "2026-10-19T11:28:33.968231+05:30",
+      "text": "NO TRADE: spot 23054.2 has faded back to max pain 23050, still 54 pts above the 23000 put wall (29.3M, +1.66M) and 146 below 23200. GEX flipped negative, RSI 41.3. Drift within range, no wall test yet."
+    },
+    {
+      "at": "2026-10-19T11:36:41.579503+05:30",
+      "text": "NO TRADE: spot 23023.2 approaching put wall 23000 but put OI FELL -3.18M (29.3->26.6M) = support being withdrawn, so rule 2 fade-long does NOT apply. RSI 15.2 oversold, GEX -2568. Price has not closed through 23000 yet - wait for the 1-min break with OI falling (rule 3, mirror side) then short CE / long PE. No anticipation."
+    },
+    {
+      "at": "2026-10-19T11:42:39.924923+05:30",
+      "text": "NO TRADE: second dip through 23000 (22997.6) but GEX +6951 positive (pin), max pain 23000 pinned on the strike, call wall 23100 +2.66M capping. The same break already failed 2 min ago and cost -526; do not re-enter a chop. Rule 3 needs OI confirmation AND an un-pinned structure."
+    },
+    {
+      "at": "2026-10-19T11:45:00.024693+05:30",
+      "text": "NO TRADE: spot 23004 back above 23000 for the 3rd time in 7 min - textbook max-pain pin at 23000 with GEX +7475 and rising. New range 23000-23100; 96 pts below the call wall, mid-range. No fade, no break."
+    },
+    {
+      "at": "2026-10-19T11:49:39.954221+05:30",
+      "text": "NO TRADE: put wall 23000 re-stacked (+1.51M to 22.6M) and spot 23002.7 closes above it = rule 2 long-CE setup technically, but GEX +10137 and 10 min pinned on max pain 23000 with IV bleeding 28.3->25.9. Buying CE 52.30 into a pin is negative-EV theta; the pin edge is fading the EDGE. Waiting for 23100 call-wall test for a short CE fade."
+    },
+    {
+      "at": "2026-10-19T11:51:45.110245+05:30",
+      "text": "NO TRADE: dip to 22994.3 is INTO rising put OI (+2.40M to 23.9M) = writers absorbing, not a break. Spot is below the wall so rule 2's 'close above' trigger is not met either. Chop 22,982-23,006 for 13 min; no trade until 23000 closes above or 23100 is tested."
+    },
+    {
+      "at": "2026-10-19T11:58:12.467524+05:30",
+      "text": "NO TRADE: third probe below 23000 (22983.4, range low) but put OI RISING +2.11M to 25.2M = writers adding below price (rule 3 breakdown needs OI FALLING, so no short). Not a long either: price is still below the wall, rule 2 needs a close above. Coiling; RSI 34 with marginal lower low = mild divergence."
+    },
+    {
+      "at": "2026-10-19T12:07:22.430731+05:30",
+      "text": "NO TRADE: structure rolled - top put wall dropped 23000->22900 (20.9M) so the floor is now 66 pts below spot 22966.7, call wall 23100 133 above. Mid-range again, GEX +7471 still pinning, max pain 23000. No wall test."
+    },
+    {
+      "at": "2026-10-19T12:13:01.721296+05:30",
+      "text": "NO TRADE: spot 22951.8 sits on the session low but is still 51 pts above the 22900 put wall; call wall 23100 added +1.72M (31.7M) so upside is capped. Range now 22900-23100 (200 pts). Waiting for a 22900 tag/break."
+    },
+    {
+      "at": "2026-10-19T12:14:07.751532+05:30",
+      "text": "NO TRADE: both walls building (put 22900 +1.74M, call 23100 +1.98M) = bracketed range, spot 22950.6 mid-bracket, 50 pts above support. No touch. Range play only at 22900 or 23100."
+    },
+    {
+      "at": "2026-10-19T12:25:07.442198+05:30",
+      "text": "NO TRADE: spot 22939 (session low 22925.7) with put wall 22900 adding +2.06M to 23.5M; 39 pts of air below to the wall, so no touch. Max pain slid 23000->22950 = pin following price down. Wait for the 22900 tag."
+    },
+    {
+      "at": "2026-10-19T12:32:28.935092+05:30",
+      "text": "NO TRADE: textbook pin - spot 22945.8 sits ON max pain 22950 with walls 100 pts apart (put 22900 25.1M, call 23000 32.7M, both adding) and GEX +13,377. Dead centre, 46/54 pts to each wall. Nothing to fade, nothing to break."
+    },
+    {
+      "at": "2026-10-19T13:10:52.592654+05:30",
+      "text": "NO TRADE: spot 22921 is 21 pts above the 22900 put wall which is bricking up (+1.43M to 28.7M) - closer, but rule 1 wants ~10 pts. Max pain 22950 is now ABOVE spot, so a wall hold squeezes up toward the 23000 call wall (36.4M). Waiting for the 22900 touch card."
+    },
+    {
+      "at": "2026-10-19T13:17:39.097068+05:30",
+      "text": "NO TRADE: 18 pts above 22900, still no touch (needs 22908). Put OI 29.5M +1.52M, straddle 91.7, price flat 22,915-22,921 for 7 min = compression just above the wall. Need the actual test before paying 45.75 for CE."
+    },
+    {
+      "at": "2026-10-19T13:21:28.610008+05:30",
+      "text": "NO TRADE: 22900 print with put OI -3.24M looks like rule 3 breakdown, but GEX is +8474 (dealers long gamma, buying dips) and max pain 22950 is 52 pts ABOVE - same marginal 2-pt cross that burned trade #2. Passing on a discretionary GEX/regime override, NOT an RSI veto. Logging this as a possible miss."
+    },
+    {
+      "at": "2026-10-19T13:46:14.764549+05:30",
+      "text": "NO TRADE: 22900 broke and the floor rolled to 22800 (+1.52M, 27.4M); spot 22859 is 59 pts above it, 41 below max pain 22900. Mid-air. Note: the 13:21 break I skipped ran ~40 pts - real miss (~+1500 gross on the 22900 PE). Floor is rolling down 100 pts per break = short bias, but only on a fresh wall test."
+    },
+    {
+      "at": "2026-10-19T13:48:51.054398+05:30",
+      "text": "NO TRADE: call wall 23000 -2.33M (writers covering) is bullish fuel but price is 137 pts below it; put wall 22800 +2.47M is 63 below spot. Bracket 22800-23000, spot 22863 mid. Short-term bias up if 22800 holds, but no wall test to act on."
+    },
+    {
+      "at": "2026-10-19T14:10:03.572555+05:30",
+      "text": "NO TRADE: GEX back to +11,113 and call wall re-stacked to 37.2M = pin restored at max pain 22,900. Spot 22869 is 69 above the 22800 floor and 131 below the 23000 cap: mid-range, no test. (PE 22850 fell 38.35->30.30 on the gamma bounce - shorting the dip here would have lost.)"
+    },
+    {
+      "at": "2026-10-19T14:24:01.911165+05:30",
+      "text": "NO TRADE: ceiling rolled onto price - call wall now 22900 (36.4M, +1.82M) with spot 22867 33 below, i.e. rule 2 mirror (short CE) technically live. Pass: max pain is 22900 itself and GEX +10,137, so the pin pull is UP into my short strike; the 22900 CE is ~15 and barely decays if spot holds 22,867 (theta vs gamma nets to ~flat), so it is a directional short with the pin against it. Not worth the last trade."
+    },
+    {
+      "at": "2026-10-19T14:27:07.948562+05:30",
+      "text": "NO TRADE: GEX flipped NEGATIVE -2041 (from +10.1k) with IV up to 30.4 - pin is off, moves now amplify. Price 22849.8 is rolling toward the 22800 put wall (33.6M, +2.28M), 50 pts away. Playbook says wait for the test: hold -> long CE, break with OI falling -> short."
+    },
+    {
+      "at": "2026-10-19T14:34:04.258080+05:30",
+      "text": "NO TRADE: 22900 call wall is now 37.7M (+2.38M) - a brick ceiling 34 pts over spot, max pain 22900 = the wall, GEX +10.3k. Pin is nearly certain, so neither the CE at the wall (~20 with 26 min left) nor a short of it pays enough to risk the last trade. IV 31.9 is just noise at this size."
+    },
+    {
+      "at": "2026-10-19T14:41:48.750696+05:30",
+      "text": "NO TRADE: bracket intact (put 22800 35.4M +1.76M / call 22900 37.6M), spot 22862.7 mid, straddle compressed to 62 pts with 18 min to the 15:00 cutoff. Nothing pays inside the pin; standing down."
+    },
+    {
+      "at": "2026-10-19T14:45:19.187784+05:30",
+      "text": "NO TRADE: both walls unwinding into expiry (put -2.88M, call -1.23M) = rule 6 says the fuel is spent, while GEX +16,503 is an extreme pin at 22,900 with spot 16 below. 15 min left, no fresh wall, IV spiked to 39.7. Stand down."
+    },
+    {
+      "at": "2026-10-19T14:51:01.728514+05:30",
+      "text": "NO TRADE: walls re-stacked at the close (put 22800 33.6M, call 22900 36.9M), GEX +11.7k, spot 22874.6 mid-bracket with 9 min left. Pin, no edge; done for the day."
+    },
+    {
+      "at": "2026-10-19T14:57:23.490701+05:30",
+      "text": "NO TRADE: spot pins 22,900.0 exactly on max pain and the call wall with GEX +24,232 - the purest expiry pin of the day, 3 min before the 15:00 cutoff. (The 22,900 CE short I passed at 14:34 would now be 26.35 from ~20 - the pass was right.)"
+    },
+    {
+      "at": "2026-10-19T14:59:01.091673+05:30",
+      "text": "NO TRADE: 14:59, 1 min to cutoff, both walls unwinding (put -2.55M, call -2.15M), spot 22885 just under the pin. Session over for me."
+    }
+  ]
+}
