@@ -8,6 +8,7 @@
   `src/stories/design-system/PaletteMvp.stories.tsx` shows it with a chip picker;
   `.storybook/preview.ts` has a global "Palette MVP" toolbar switch applying it at `:root`
   to every story. **Live app tokens are unchanged** (still amber-on-black).
+  Submitted as PR #629 (Storybook-only); promotion remains the future task below.
 - Storybook static server may still be running on port 6106 (`storybook-static/`, gitignored).
   Screenshots from the MVP session: `/workspaces/test-rag/.agent-artifacts/palette-mvp/`.
 - Warning: this tree was reset externally once already (2026-12-10 evening) and wiped the
