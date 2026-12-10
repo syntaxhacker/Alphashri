@@ -30,6 +30,32 @@ describe("smile mark annotations", () => {
     expect(marks.markLine!.label!.show).toBe(false);
   });
 
+  test("line series carry no CALLS/PUTS end labels — the caption legend names them", () => {
+    const option = buildSmileOption({
+      ce: [point(24000, 14, 0.5), point(24500, 16, 0.25)],
+      pe: [point(23500, 15, -0.25), point(24000, 14, -0.5)],
+      spot: 24000,
+      legStrikes: [],
+      pain: 24000,
+      callWing: null,
+      putWing: null,
+      ink: palette.TEXT,
+    }) as {
+      series: Array<{ name?: string; endLabel?: unknown }>;
+    };
+
+    // The puts line ends at ATM/spot, where the merged level label sits:
+    // an end label there garbles the SPOT/MAX PAIN stack. Both series drop it.
+    const lines = option.series.filter(
+      (series) => series.name === "Calls" || series.name === "Puts",
+    );
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.endLabel).toBeUndefined();
+      expect("endLabel" in line).toBe(false);
+    }
+  });
+
   test("pads the IV domain and reserves a tick band so bottom labels never clip", () => {
     const option = buildSmileOption({
       ce: [point(24000, 18.3, 0.5), point(24500, 19, 0.25)],

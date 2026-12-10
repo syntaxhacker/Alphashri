@@ -291,13 +291,41 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
   // 70px canvas. The strike axis is obvious, and the y ticks carry the unit.
   const axisInterval = strikeAxisInterval([...ce, ...pe].map((point) => point.strike));
 
+  // The caption legend already names Calls/Puts, and the puts line ends at
+  // ATM/spot — exactly where the merged level label sits at the bottom of
+  // the plot — so an end label there stacks garbled text over SPOT/MAX PAIN.
+  // `buildSmileLineSeries` has no label-off mode, so drop `endLabel` here
+  // (both series, symmetric) after building.
+  const withoutEndLabel = (series: Record<string, unknown>): Record<string, unknown> => {
+    const copy = { ...series };
+    delete copy.endLabel;
+    return copy;
+  };
+  const callsSeries = withoutEndLabel(
+    buildSmileLineSeries({
+      name: "Calls",
+      color: palette.INFO,
+      data: ce.map((point) => [point.strike, roundIv(point.iv)]),
+      lineWidth: 1.5,
+      wing: { mode: "endLabel", formatter: "CALLS" },
+    }),
+  );
+  const putsSeries = withoutEndLabel(
+    buildSmileLineSeries({
+      name: "Puts",
+      color: palette.WARNING,
+      data: pe.map((point) => [point.strike, roundIv(point.iv)]),
+      lineWidth: 1.5,
+      wing: { mode: "endLabel", formatter: "PUTS" },
+    }),
+  );
+
   return {
     animation: false,
     backgroundColor: "transparent",
     // More vertical padding than the old 16/2: a 390px plot packed the wing
     // captions and strike ticks into the same few pixels. The right gutter
-    // reserves room for the CALLS/PUTS end labels and the final full strike
-    // tick so neither is clipped at 390.
+    // keeps the final full strike tick clear of the edge at 390.
     grid: { left: 2, right: 46, top: 24, bottom: 24, containLabel: true },
     tooltip: {
       trigger: "axis",
@@ -308,22 +336,8 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     },
     ...buildSmileAxes({ mode: "value", ink, yMin, yMax, axisInterval }),
     series: [
-      // Direct label on the line itself: the legend alone is not a readable
-      // name once the two curves are close together in a 390px band.
-      buildSmileLineSeries({
-        name: "Calls",
-        color: palette.INFO,
-        data: ce.map((point) => [point.strike, roundIv(point.iv)]),
-        lineWidth: 1.5,
-        wing: { mode: "endLabel", formatter: "CALLS" },
-      }),
-      buildSmileLineSeries({
-        name: "Puts",
-        color: palette.WARNING,
-        data: pe.map((point) => [point.strike, roundIv(point.iv)]),
-        lineWidth: 1.5,
-        wing: { mode: "endLabel", formatter: "PUTS" },
-      }),
+      callsSeries,
+      putsSeries,
       {
         name: "Levels",
         type: "scatter",
