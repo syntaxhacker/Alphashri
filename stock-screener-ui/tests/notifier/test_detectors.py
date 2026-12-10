@@ -16,6 +16,7 @@ import config  # noqa: E402
 from api.notifier.detectors import (  # noqa: E402
     INDEX_MOVE_CONFIRM_TICKS,
     INDEX_MOVE_SAMPLE_CAP,
+    PRICE_MOVE_MIN_VALUE_TRADED_INR,
     VELOCITY_CONFIRM_TICKS,
     VELOCITY_TURNOVER_RATIO_MIN,
     VELOCITY_TURNOVER_RELVOL_MIN,
@@ -754,8 +755,12 @@ def test_price_move_first_sight_seeds_then_emits_once_in_cooldown():
     state, events = detect_price_move(state, row, at(10, 5))
     assert events == []
 
-    # After cooldown expiry the spike fires again (new 5 min bucket).
+    # Same frozen close after cooldown expiry is stale-suppressed (V847).
     state, events = detect_price_move(state, row, at(10, 16))
+    assert events == []
+
+    # After cooldown expiry a moved close fires again (new 5 min bucket).
+    state, events = detect_price_move(state, {**row, "close": 2601.0}, at(10, 17))
     assert len(events) == 1
 
 
@@ -772,6 +777,128 @@ def test_price_move_day_threshold_exempt_first_30_minutes_and_severity():
     assert len(events) == 1
     assert events[0]["payload"]["trigger_kind"] == "day"
     assert events[0]["severity"] == "high"  # >= 2x the 5% threshold
+
+
+def test_price_move_stale_close_suppresses_refire_until_close_moves():
+    # V847: ONYX evidence — frozen close 36.0 with the snapshot's degenerate
+    # change_5m == change == -4.8877...% refired every cooldown cycle.
+    hot = {
+        "symbol": "ONYX",
+        "change": -4.887714663143993,
+        "change_5m": -4.887714663143993,
+        "close": 36.0,
+        "value_traded": 2 * CR,  # above the 5m liquidity floor: isolate the stale guard
+    }
+    state, _ = detect_price_move(
+        None, {"symbol": "ONYX", "change": 0.0, "change_5m": 0.0, "close": 36.0}, at(12, 0)
+    )
+    state, events = detect_price_move(state, hot, at(12, 1))
+    assert len(events) == 1
+    assert state["last_emit_close"] == 36.0
+
+    # Retreat tick re-arms (|chg| below 60% of both thresholds).
+    state, _ = detect_price_move(
+        state,
+        {"symbol": "ONYX", "change": 0.5, "change_5m": 0.5, "close": 36.0,
+         "value_traded": 2 * CR},
+        at(12, 2),
+    )
+    # Past the 900s cooldown the identical frozen close/move is suppressed.
+    state, events = detect_price_move(state, hot, at(12, 20))
+    assert events == []
+    assert state["last_emit_close"] == 36.0
+    # Suppression is cooldown-blocked semantics: not consumed, no new cooldown.
+    assert state["armed"] is True
+    assert state["cooldown_until"] is None
+
+    # A changed close releases the guard and emits immediately.
+    moved = {**hot, "close": 35.9, "change": -5.1, "change_5m": -5.1}
+    state, events = detect_price_move(state, moved, at(12, 21))
+    assert len(events) == 1
+    assert state["last_emit_close"] == 35.9
+
+
+def test_price_move_5m_leg_requires_crore_value_traded_fail_open_when_absent():
+    assert PRICE_MOVE_MIN_VALUE_TRADED_INR == 1_00_00_000 == CR
+    illiquid = {
+        "symbol": "MRIL", "change": -4.0, "change_5m": -4.0, "close": 50.3,
+        "value_traded": 72_000.0,  # ONYX/MRIL-scale traded value (₹72k)
+    }
+    state, _ = detect_price_move(
+        None, {"symbol": "MRIL", "change": 0.0, "change_5m": 0.0, "close": 50.3}, at(10, 0)
+    )
+    state, events = detect_price_move(state, illiquid, at(10, 1))
+    assert events == []  # 5m leg blocked by the liquidity floor...
+    assert state["cooldown_until"] is None  # ...and not consumed
+
+    liquid = {**illiquid, "value_traded": 2 * CR}
+    state, events = detect_price_move(state, liquid, at(10, 2))
+    assert len(events) == 1
+    assert events[0]["payload"]["trigger_kind"] == "5m"
+    assert events[0]["payload"]["value_traded"] == pytest.approx(2 * CR)
+    assert events[0]["payload"]["min_value_traded_inr"] == PRICE_MOVE_MIN_VALUE_TRADED_INR
+
+    # Fail-open: rows lacking value_traded (pre-floor shaping/tests) still emit.
+    state, _ = detect_price_move(
+        None, {"symbol": "MRIL", "change": 0.0, "change_5m": 0.0, "close": 50.3}, at(10, 0)
+    )
+    _s, events = detect_price_move(
+        state, {"symbol": "MRIL", "change": -4.0, "change_5m": -4.0, "close": 50.3}, at(10, 1)
+    )
+    assert len(events) == 1
+
+    # Day leg is unchanged by the floor: a low-value day move still emits.
+    state, _ = detect_price_move(
+        None, {"symbol": "MRIL", "change": 0.0, "change_5m": 0.0, "close": 50.3}, at(9, 16)
+    )
+    _s, events = detect_price_move(
+        state,
+        {"symbol": "MRIL", "change": -6.0, "change_5m": -4.0, "close": 50.3,
+         "value_traded": 72_000.0},
+        at(10, 0),
+    )
+    assert len(events) == 1
+    assert events[0]["payload"]["trigger_kind"] == "day"
+
+
+def test_price_move_legacy_state_without_last_emit_close_emits_first():
+    legacy = {"armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09"}
+    assert "last_emit_close" not in legacy
+    state, events = detect_price_move(
+        legacy,
+        {"symbol": "ONYX", "change": -4.9, "change_5m": -4.9, "close": 36.0,
+         "value_traded": 2 * CR},
+        at(10, 0),
+    )
+    assert len(events) == 1  # guard inactive on legacy state: first emit allowed
+    assert state["last_emit_close"] == 36.0
+
+
+def test_price_move_day_leg_stale_close_suppressed():
+    hot_day = {
+        "symbol": "INFY", "change": -6.0, "change_5m": 0.0, "close": 100.0,
+        "value_traded": 72_000.0,  # day leg has no liquidity floor
+    }
+    state, _ = detect_price_move(
+        None, {"symbol": "INFY", "change": 0.0, "change_5m": 0.0, "close": 100.0}, at(9, 16)
+    )
+    state, events = detect_price_move(state, hot_day, at(10, 0))
+    assert len(events) == 1
+    assert events[0]["payload"]["trigger_kind"] == "day"
+    assert state["last_emit_close"] == 100.0
+
+    state, _ = detect_price_move(
+        state,
+        {"symbol": "INFY", "change": 0.5, "change_5m": 0.5, "close": 100.0},
+        at(10, 1),
+    )
+    state, events = detect_price_move(state, hot_day, at(10, 20))  # past cooldown
+    assert events == []  # same close, same day move: stale-suppressed
+
+    moved = {**hot_day, "close": 99.0, "change": -6.5}
+    state, events = detect_price_move(state, moved, at(10, 21))
+    assert len(events) == 1
+    assert state["last_emit_close"] == 99.0
 
 
 def spike_row(relvol: float = 6.0, value_cr: float = 50.0, change: float = 2.0, **kw) -> dict:
