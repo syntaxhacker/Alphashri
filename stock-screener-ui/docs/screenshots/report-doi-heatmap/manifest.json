@@ -1,14 +1,14 @@
 {
   "feature": "report-doi-heatmap",
   "route": "/report/index",
-  "head": "390271c04608413d9bd400405cf87910228b1522",
+  "head": "4613dd8f86b0fbb212cd82f25bfdfca58e36feb0",
   "viewports": [1600, 390],
   "sha256": {
-    "doi-heatmap-rail-d5-1600.png": "13227255042891fef2b7b0d1158ddb6465f1ea37240e44ce48ea4ce98b7d3f69",
-    "doi-heatmap-rail-hover-1600.png": "653cd3b6d8b5497c5172f62429de7b282a4b4ec73419aa48b1f30c957be613d9",
-    "doi-heatmap-rail-since-1600.png": "a58ab319c60794174a43494b29d5b83e03217657032b9eee6287140fc1124eb8",
-    "doi-heatmap-drawer-d5-1600.png": "09da54ea33a45a846be632b45063bf343839f8d6c66b92c03b9737c2612fbeda",
-    "doi-heatmap-drawer-since-1600.png": "ed3a8cca09d16a155cd3bada071c2e75eb2b30b8fa1b669488998c718f5104d1",
+    "doi-heatmap-rail-d5-1600.png": "87345565b745f613c7f62c4c85de1847adef2e1807a358e4550f5fb3c5576605",
+    "doi-heatmap-rail-hover-1600.png": "212efc482bfc25bdc70b0631736ee86c0a3e96ba7d6b9fc0eefe407a95086275",
+    "doi-heatmap-rail-since-1600.png": "5f4ef03134955a1dc425a2e733ccb7cf8d25774e3c723cf4b27d202d01f4e119",
+    "doi-heatmap-drawer-d5-1600.png": "22532128da13db7975d1ebe8bed98b9f59bfb1780fabb4c0e6e32ecb5c3ba3fd",
+    "doi-heatmap-drawer-since-1600.png": "54486514a58749d122a64c32c24ae394531bf32eee80a8ca3f77f9caadb3b4a4",
     "doi-heatmap-empty-1600.png": "8f992b774090e8b096423f1d9359906c4094d980e9740225d61ac905733c4fc6",
     "doi-heatmap-error-1600.png": "d6cc33dc790ca4791f47a5ec5b9551d210399d69b4f60cc95c73959f96c47132",
     "doi-heatmap-mobile-390.png": "15d19492113c3bf870806b8c48e7ce4a48fccb01ebf28c39062835a4a7600db0"

@@ -668,7 +668,8 @@ export function paintDoiHeatmap(canvas: HTMLCanvasElement, input: DoiPaintInput)
   } else {
     drawAftermathPills(ctx, g, input);
   }
-  const spotAvoid: BoxRect[] = [...wallRects, ...extremeRects, ...momentRects];
+  const calloutRects: BoxRect[] = calloutItems.flatMap((it) => (it.pick ? [it.pick.rect] : []));
+  const spotAvoid: BoxRect[] = [...wallRects, ...extremeRects, ...momentRects, ...calloutRects];
   drawSpotLabel(ctx, g, input, spotAvoid);
   drawPlayheadPill(ctx, phPlan);
   drawAxes(ctx, g, input);

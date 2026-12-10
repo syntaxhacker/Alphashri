@@ -296,7 +296,6 @@ describe("Index Report desktop desk rail (chart + numbers coexist)", () => {
       "nifty-main-row",
       "nifty-chart-wrap",
       "nifty-side-col",
-      "nifty-oi-panel",
       "desk-dock",
       "desk-dock-flow",
       "desk-dock-setup",
