@@ -609,6 +609,7 @@ async def lifespan(app: FastAPI):
     _orderflow_auto_task = None
     _fyers_refresh_task = None
     _resource_task = None
+    _notifier_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -680,6 +681,13 @@ async def lifespan(app: FastAPI):
 
             if os.getenv("RELEASE_SYNC_ENABLED", "1").strip().lower() not in ("0", "false", "no"):
                 _release_sync_task = _spawn_task("52W Release Sync", release_sync_watcher.release_sync_task, started="📦 52W release sync task started", failed="⚠️ 52W release sync failed: {e}")
+
+            if os.getenv("NOTIFIER_ENABLED", "1").strip().lower() not in ("0", "false", "no"):
+                try:
+                    from api.notifier.service import notifier_task
+                    _notifier_task = _spawn_task("Global notifier", notifier_task, started="🔔 Global notifier task started", failed="⚠️ Global notifier task failed: {e}")
+                except Exception as e:
+                    print(f"⚠️ Global notifier task failed: {e}")
 
             _recovery_task = _spawn_task("Bot auto-recovery", bot_auto_recovery_task, started="🔄 Bot auto-recovery task started", failed="⚠️ Bot auto-recovery task failed: {e}")
 
@@ -817,6 +825,8 @@ async def lifespan(app: FastAPI):
         prewarm.cancel()
     if _release_sync_task:
         _release_sync_task.cancel()
+    if _notifier_task:
+        _notifier_task.cancel()
     if news_poller:
         news_poller.cancel()
     if _prefetch_task:
@@ -1578,6 +1588,13 @@ try:
     print("✅ Admin API loaded at /api/admin")
 except Exception as e:
     print(f"⚠️ Could not load admin API: {e}")
+
+try:
+    from api.notifier.router import router as notifier_router
+    app.include_router(notifier_router)
+    print("✅ Notifier API loaded at /api/notifications")
+except Exception as e:
+    print(f"⚠️ Could not load notifier API: {e}")
 
 _include_api("api.replay_api", "router", "replay", msg="✅ Replay API loaded at /api/replay")
 

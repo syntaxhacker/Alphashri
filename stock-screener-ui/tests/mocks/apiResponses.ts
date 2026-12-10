@@ -820,6 +820,34 @@ export async function loginAsTestUser(page: import("@playwright/test").Page) {
       body: JSON.stringify({ status: "ok", id: 1 }),
     });
   });
+
+  // Notifier poll endpoints now require auth too; the fake E2E token is
+  // present in storage (so the store's token-presence gate passes) but the
+  // real backend rejects it, producing the same expected 401 console noise
+  // the surge mock above exists to avoid. Empty-200s keep the bell at 0.
+  // Non-GETs (drawer acks under events/{id}/read) fall through untouched.
+  await page.route(apiRoute("notifications/events**"), async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ events: [], unread_count: 0, next_cursor: null }),
+    });
+  });
+  await page.route(apiRoute("notifications/unread-count"), async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ unread: 0, today_count: 0 }),
+    });
+  });
 }
 
 export async function setupPaperTradingMocks(page: import("@playwright/test").Page) {

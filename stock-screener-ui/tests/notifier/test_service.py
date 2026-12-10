@@ -1,0 +1,2098 @@
+"""Service tick tests: stores, dedupe insert, gating, orchestration wiring."""
+
+import asyncio
+import json
+import logging
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy.orm import sessionmaker
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+import config  # noqa: E402
+import api.notifier.service as notifier_service  # noqa: E402
+from api.notifier.service import (  # noqa: E402
+    DbDetectorStateStore,
+    InMemoryDetectorStateStore,
+    create_event,
+    is_universe_open,
+    notifier_loop,
+    run_notifier_tick,
+    tick_eod_reconcile,
+    tick_index_detectors,
+    tick_pattern_detectors,
+    tick_retention_prune,
+    tick_snapshot_detectors,
+)
+from api.notifier.telegram import reset_rate_limiter  # noqa: E402
+from db.models import UserSavedConfig  # noqa: E402
+from db.models.chart_patterns import PatternComputeJob, PatternHit  # noqa: E402
+from db.models.notifier import NotifierEvent, NotifierRead  # noqa: E402
+from db.models.user import User  # noqa: E402
+import trading.telegram_notifier as tgn  # noqa: E402
+
+pytestmark = pytest.mark.unit
+
+IST = config.IST
+ET = ZoneInfo("America/New_York")
+CR = 10_000_000
+M = 1_000_000
+
+
+def at(day: int, hour: int, minute: int, second: int = 0) -> datetime:
+    return datetime(2026, 12, day, hour, minute, second, tzinfo=IST)
+
+
+def at_et(hour: int, minute: int, second: int = 0) -> datetime:
+    return datetime(2026, 12, 9, hour, minute, second, tzinfo=ET)
+
+
+@pytest.fixture
+def session(test_db_engine):
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
+    db = factory()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@pytest.fixture(autouse=True)
+def _sr_isolation(monkeypatch):
+    # Module-level SR book cache persists across tests (the week52 cache has
+    # the same latent shape); reset it and neutralize operator env so no
+    # other test inherits books or an allowlist/cap from a previous case.
+    def _reset():
+        notifier_service._SR_BOOK_CACHE.update(
+            {"date": None, "books": {}, "missing_at": {}, "logged_missing": set()}
+        )
+
+    _reset()
+    monkeypatch.delenv("NOTIFIER_SR_SYMBOLS", raising=False)
+    monkeypatch.delenv("NOTIFIER_SR_MAX_SYMBOLS", raising=False)
+    yield
+    _reset()
+
+
+def candidate(dedupe_key="move:RELIANCE:bullish:1", **overrides):
+    fields = {
+        "event_type": "price_move_spike",
+        "entity_kind": "symbol",
+        "entity_id": "RELIANCE",
+        "symbol": "RELIANCE",
+        "sector": None,
+        "direction": "bullish",
+        "severity": "warning",
+        "title": "RELIANCE moved",
+        "body": "seeded candidate",
+        "payload": {"change_5m": 3.5},
+        "dedupe_key": dedupe_key,
+        "source_job_id": None,
+        "occurred_at": at(9, 10, 0),
+    }
+    fields.update(overrides)
+    return fields
+
+
+def event_types(db):
+    return [
+        row.event_type
+        for row in db.query(NotifierEvent).order_by(NotifierEvent.id).all()
+    ]
+
+
+def test_create_event_insert_or_ignore_on_dedupe_key(session):
+    event, created = create_event(session, candidate())
+    assert created is True and event.id is not None
+    session.commit()
+
+    again, created = create_event(session, candidate())
+    assert again is None and created is False
+    session.commit()
+    assert db_count(session) == 1
+
+
+def db_count(db) -> int:
+    return db.query(NotifierEvent).count()
+
+
+def test_db_detector_state_store_roundtrip_overwrite_and_expiry(session):
+    store = DbDetectorStateStore(session)
+    store.put("sector:BANKING", {"confirmed_sign": -1, "samples": []})
+    session.commit()
+    assert store.get("sector:BANKING") == {"confirmed_sign": -1, "samples": []}
+
+    store.put("sector:BANKING", {"confirmed_sign": 1, "samples": []})
+    session.commit()
+    assert store.get("sector:BANKING")["confirmed_sign"] == 1
+
+    past = datetime.now(timezone.utc) - timedelta(minutes=1)
+    store.put("sector:EXPIRED", {"x": 1}, expires_at=past)
+    session.commit()
+    assert store.get("sector:EXPIRED") is None
+
+
+def test_inmemory_detector_state_store_expiry():
+    store = InMemoryDetectorStateStore({"k": {"v": 1}})
+    assert store.get("k") == {"v": 1}
+    store.put("k", {"v": 2}, expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+    assert store.get("k") is None
+
+
+def test_db_reloaded_naive_ist_expiry_expires_at_intended_instant(session):
+    # V620 B1: expires_at is written aware-IST (see _session_state_expires_at)
+    # but SQLite strips tzinfo on storage, so a reloaded row carries naive
+    # IST digits. Anchoring those digits to UTC honoured the state 5.5h
+    # past its intended expiry; anchor naive->IST instead.
+    store = DbDetectorStateStore(session)
+    now_ist = datetime.now(IST)
+    store.put(
+        "sector:IST-EXPIRED", {"x": 1}, expires_at=now_ist - timedelta(hours=1)
+    )
+    session.commit()
+    session.expunge_all()
+    assert store.get("sector:IST-EXPIRED") is None
+
+    store.put(
+        "sector:IST-FRESH", {"x": 2}, expires_at=now_ist + timedelta(hours=1)
+    )
+    session.commit()
+    session.expunge_all()
+    assert store.get("sector:IST-FRESH") == {"x": 2}
+
+
+def test_session_gates_india_and_us_helpers():
+    sunday = at(13, 10, 0)  # 2026-12-13 is a Sunday
+    assert is_universe_open("all_equity", sunday) is False
+    assert is_universe_open("us", sunday) is False
+    # Wednesday 15:00 UTC == 10:00 ET, inside the US session (no DB needed).
+    wed_us_morning = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
+    assert is_universe_open("us", wed_us_morning) is True
+
+
+def snapshot_envelope(rows, sector_flow=None, *, stale=False, age_sec=1):
+    return {
+        "rows": rows,
+        "aggregates": {"sector_flow": sector_flow or []},
+        "stale": stale,
+        "age_sec": age_sec,
+    }
+
+
+def reliance_row(**overrides):
+    row = {
+        "symbol": "RELIANCE",
+        "sector": "ENERGY",
+        "change": 6.0,
+        "change_5m": 4.0,
+        "close": 2550.0,
+        "high": 2600.0,
+        "low": 2400.0,
+    }
+    row.update(overrides)
+    return row
+
+
+def _sr_resistance_level(**overrides):
+    level = {
+        "level_key": "lvlR100", "id": "r100id", "symbol": "RELIANCE",
+        "timeframe": "1D", "as_of": "2026-12-08", "kind": "resistance",
+        "source": "price_action", "geometry": "horizontal", "side": "above",
+        "price": 100.0, "strength": 0.8, "touches": 2, "label": "Resistance",
+    }
+    level.update(overrides)
+    return level
+
+
+SR_RES = _sr_resistance_level()
+
+
+def _sr_row(close, **overrides):
+    # change/change_5m zeroed so price_move stays silent unless a case says
+    # otherwise; high/low track close unless overridden (52W cases).
+    row = reliance_row(
+        change=0.0, change_5m=0.0, close=close, high=close, low=close,
+        fno=True, value_traded=50 * CR,
+    )
+    row.update(overrides)
+    return row
+
+
+def _sr_tick(session, store, when, rows, **overrides):
+    kwargs = {
+        "now": when,
+        "snapshot_fn": lambda _u, _l: snapshot_envelope(rows),
+        "week52_refs": {},
+        "session_open": True,
+    }
+    kwargs.update(overrides)
+    return tick_snapshot_detectors(session, store, **kwargs)
+
+
+def vol_spike_row(**overrides):
+    # Override reliance_row defaults so price_move cannot also fire.
+    row = reliance_row(
+        change=2.0,
+        change_5m=0.5,
+        relative_volume=6.0,
+        value_traded=50 * CR,
+        volume=1_000_000.0,
+        avg_volume=150_000.0,
+    )
+    row.update(overrides)
+    return row
+
+
+def index_row(cp, *, symbol="^NSEI", price=None, **extra):
+    row = {
+        "symbol": symbol,
+        "price": price if price is not None else round(25000 * (1 + cp / 100.0), 2),
+        "change_percent": cp,
+        "prev_close": 25000.0,
+        "source": "yahoo",
+    }
+    row.update(extra)
+    return row
+
+
+def _drive_index_timeline(session, store):
+    """§A.3 spike timeline through the sync tick; returns the final summary."""
+    start = at(9, 10, 0)
+    summary = None
+    for i in range(10):  # 10:00..10:04:30 flat
+        summary = tick_index_detectors(
+            session, store, now=start + timedelta(seconds=30 * i),
+            index_rows={"NIFTY": index_row(0.0)}, session_open=True,
+        )
+    for when, cp in ((at(9, 10, 5), 0.10), (at(9, 10, 5, 30), 0.45), (at(9, 10, 6), 0.50)):
+        summary = tick_index_detectors(
+            session, store, now=when,
+            index_rows={"NIFTY": index_row(cp)}, session_open=True,
+        )
+    return summary
+
+
+def test_tick_snapshot_closed_market_is_noop(session):
+    def exploding_snapshot(_universe, _limit):
+        raise AssertionError("snapshot must not be sampled while closed")
+
+    store = InMemoryDetectorStateStore()
+    summary = tick_snapshot_detectors(
+        session, store, now=at(13, 10, 0), snapshot_fn=exploding_snapshot
+    )
+    assert summary["skipped"] is True
+    assert summary["reason"] == "market_closed"
+    assert summary["emitted"] == 0
+    assert store.get("sector:BANKING") is None
+    assert db_count(session) == 0
+
+
+def test_tick_snapshot_stale_envelope_skipped(session):
+    envelope = snapshot_envelope([reliance_row()], stale=True, age_sec=999)
+    summary = tick_snapshot_detectors(
+        session,
+        InMemoryDetectorStateStore(),
+        now=at(9, 10, 20),
+        snapshot_fn=lambda _u, _l: envelope,
+        week52_refs={},
+        session_open=True,
+    )
+    assert summary["skipped"] is True
+    assert summary["reason"] == "stale_snapshot"
+    assert db_count(session) == 0
+
+
+def test_tick_snapshot_warmup_seed_then_move_and_52w_emit_once(session):
+    refs = {"RELIANCE": {"high": 2500.0, "low": 2000.0, "close": 2400.0}}
+    envelope = snapshot_envelope(
+        [reliance_row()],
+        sector_flow=[
+            {
+                "sector": "BANKING",
+                "signed_turnover": -60 * CR,
+                "turnover": 6000 * CR,
+                "median_change": -0.3,
+            }
+        ],
+    )
+    store = InMemoryDetectorStateStore()
+
+    # Tick 1: first sight seeds price-move state (no move emit); the 52W
+    # detector is stateless against the EOD reference, so the touch emits.
+    first = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 0), snapshot_fn=lambda _u, _l: envelope,
+        week52_refs=refs, session_open=True,
+    )
+    assert first["emitted"] == 1
+    assert event_types(session) == ["stock_52w_high_touch"]
+
+    # Tick 2: seeded move fires; the 52W candidate dedupes to the same row.
+    second = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 30), snapshot_fn=lambda _u, _l: envelope,
+        week52_refs=refs, session_open=True,
+    )
+    assert second["emitted"] == 1
+    assert second["duplicates"] >= 1
+
+    # Tick 3: move is disarmed/cooldown; still exactly one row per dedupe key.
+    third = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 1, 0), snapshot_fn=lambda _u, _l: envelope,
+        week52_refs=refs, session_open=True,
+    )
+    assert third["emitted"] == 0
+    assert sorted(event_types(session)) == [
+        "price_move_spike",
+        "stock_52w_high_touch",
+    ]
+    assert db_count(session) == 2
+
+
+def test_tick_snapshot_sector_flip_sustained_through_service(session):
+    store = InMemoryDetectorStateStore()
+    signed_box = {"signed": -60.0}
+
+    def fake_snapshot(_universe, _limit):
+        return snapshot_envelope(
+            [],
+            sector_flow=[
+                {
+                    "sector": "BANKING",
+                    "signed_turnover": signed_box["signed"] * CR,
+                    "turnover": 6000 * CR,
+                    "median_change": 0.3 if signed_box["signed"] > 0 else -0.3,
+                }
+            ],
+        )
+
+    start = at(9, 10, 15)
+    for i in range(21):
+        tick_snapshot_detectors(
+            session, store, now=start + timedelta(seconds=30 * i),
+            snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
+        )
+    assert event_types(session) == []
+
+    signed_box["signed"] = 60.0
+    nxt = start + timedelta(seconds=30 * 21)
+    for i in range(3):
+        tick_snapshot_detectors(
+            session, store, now=nxt + timedelta(seconds=30 * i),
+            snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
+        )
+    assert event_types(session) == ["sector_turn_bullish"]
+
+
+def test_tick_snapshot_circuit_breaker_caps_at_60_per_minute(session):
+    rows = [
+        {
+            "symbol": f"SYM{i:03d}",
+            "sector": "MISC",
+            "change": 0.0,
+            "change_5m": 0.0,
+            "close": 2000.0,
+            "high": 2100.0,
+            "low": 1900.0,
+        }
+        for i in range(65)
+    ]
+    refs = {row["symbol"]: {"high": 2000.0, "low": 1000.0} for row in rows}
+    summary = tick_snapshot_detectors(
+        session,
+        InMemoryDetectorStateStore(),
+        now=at(9, 10, 30),
+        snapshot_fn=lambda _u, _l: snapshot_envelope(rows),
+        week52_refs=refs,
+        session_open=True,
+    )
+    assert summary["candidates"] == 65
+    assert summary["emitted"] == 60
+    assert summary["suppressed"] == 5
+    assert db_count(session) == 60
+
+
+def _pattern_job(db, job_id, hits, universe="nifty500"):
+    job = PatternComputeJob(
+        id=job_id,
+        universe=universe,
+        timeframe="1D",
+        status="completed",
+        total=100,
+        done=100,
+    )
+    db.add(job)
+    db.flush()
+    for hit_fields in hits:
+        db.add(PatternHit(job_id=job_id, timeframe="1D", **hit_fields))
+    db.commit()
+    return job
+
+
+def _hit(symbol, status, **overrides):
+    fields = {
+        "symbol": symbol,
+        "pattern_id": "double_bottom",
+        "pattern_name": "Double Bottom",
+        "family": "reversal",
+        "direction": "bullish",
+        "status": status,
+        "confidence": 80.0,
+        "range_pos": 90.0,
+        "start_date": "2026-11-03",
+        "end_date": "2026-12-09",
+        "breakout_level": 2500.0,
+        "volume_confirmed": False,
+    }
+    fields.update(overrides)
+    return fields
+
+
+def test_tick_pattern_detectors_seeds_then_transitions(session):
+    store = InMemoryDetectorStateStore()
+    infy_payload = json.dumps(
+        {"trendlines": [[{"t": "2026-12-01", "price": 1000.0}, {"t": "2026-12-09", "price": 1010.0}]]}
+    )
+    _pattern_job(
+        session,
+        "job1",
+        [
+            _hit("RELIANCE", "confirmed"),
+            _hit("INFY", "forming", breakout_level=1000.0, payload_json=infy_payload),
+        ],
+    )
+    seeded = tick_pattern_detectors(session, store, now=at(9, 10, 15))
+    assert seeded["emitted"] == 0  # first job only seeds the baseline
+    assert db_count(session) == 0
+
+    _pattern_job(
+        session,
+        "job2",
+        [
+            _hit("RELIANCE", "failed"),
+            _hit("INFY", "confirmed", breakout_level=1000.0, payload_json=infy_payload),
+        ],
+    )
+    # finished_at ordering: job2 was inserted second but finished_at is NULL
+    # for both in fixtures, so bump it deterministically before ticking.
+    session.query(PatternComputeJob).filter_by(id="job2").update(
+        {PatternComputeJob.finished_at: datetime(2026, 12, 9, 10, 15)}
+    )
+    session.commit()
+
+    summary = tick_pattern_detectors(
+        session, store, now=at(9, 10, 30),
+        last_close_by_symbol={"INFY": 1020.0},  # +2% vs trigger 1000 (read-time)
+    )
+    assert summary["emitted"] == 2
+    rows = session.query(NotifierEvent).order_by(NotifierEvent.id).all()
+    assert sorted(row.event_type for row in rows) == [
+        "pattern_breakout",
+        "pattern_failed",
+    ]
+    assert all(row.source_job_id == "job2" for row in rows)
+    breakout = next(row for row in rows if row.event_type == "pattern_breakout")
+    payload = json.loads(breakout.payload_json)
+    assert payload["pct_to_trigger"] == pytest.approx(2.0)
+    assert payload["breakout_score"] >= 50
+
+    # Watermark: re-ticking with no new completed job emits nothing new.
+    again = tick_pattern_detectors(session, store, now=at(9, 11, 0))
+    assert again["emitted"] == 0
+    assert db_count(session) == 2
+
+
+def test_tick_eod_reconcile_after_16_once_per_day(session):
+    refs = {
+        "RELIANCE": {
+            "high": 2500.0,
+            "low": 2000.0,
+            "close": 2520.0,
+            "high_last_touch": "2026-12-09",
+            "low_last_touch": "2026-12-01",
+        }
+    }
+    store = InMemoryDetectorStateStore()
+    early = tick_eod_reconcile(session, store, now=at(9, 15, 30), week52_refs=refs)
+    assert early["skipped"] is True and early["reason"] == "before_eod_window"
+
+    done = tick_eod_reconcile(session, store, now=at(9, 16, 30), week52_refs=refs)
+    assert done["emitted"] == 1
+    row = session.query(NotifierEvent).one()
+    assert json.loads(row.payload_json)["reconciled"] is True
+
+    again = tick_eod_reconcile(session, store, now=at(9, 17, 0), week52_refs=refs)
+    assert again["skipped"] is True
+    assert again["reason"] == "already_reconciled_today"
+    assert db_count(session) == 1
+
+
+def test_run_notifier_tick_isolates_snapshot_failure(session):
+    store = InMemoryDetectorStateStore()
+
+    def broken_snapshot(_universe, _limit):
+        raise RuntimeError("tv down")
+
+    results = run_notifier_tick(
+        session,
+        store,
+        now=at(9, 10, 15),
+        snapshot_fn=broken_snapshot,
+        week52_refs={},
+        session_open=True,
+    )
+    assert results["snapshot"]["reason"] == "snapshot_error"
+    # Pattern + EOD limbs still ran (no completed jobs seeded: clean no-ops).
+    assert results["patterns"]["skipped"] is False
+    assert results["eod_reconcile"]["reason"] == "before_eod_window"
+
+
+def _run_infy_pattern_scenario(session, rows, *, stale=False):
+    """Seed a forming INFY job, tick, then a confirmed job and tick again.
+
+    No ``last_close_by_symbol`` is injected by the caller: any breakout on the
+    second tick can only come from closes derived from the snapshot rows.
+    """
+    store = InMemoryDetectorStateStore()
+    payload = json.dumps(
+        {"trendlines": [[{"t": "2026-12-01", "price": 1000.0}, {"t": "2026-12-09", "price": 1010.0}]]}
+    )
+    _pattern_job(
+        session,
+        "job1",
+        [_hit("INFY", "forming", breakout_level=1000.0, payload_json=payload)],
+    )
+    envelope = snapshot_envelope(rows, stale=stale)
+
+    def fake_snapshot(_universe, _limit):
+        return envelope
+
+    seeded = run_notifier_tick(
+        session, store, now=at(9, 10, 15), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert seeded["patterns"]["emitted"] == 0  # first job only seeds
+
+    _pattern_job(
+        session,
+        "job2",
+        [_hit("INFY", "confirmed", breakout_level=1000.0, payload_json=payload)],
+    )
+    session.query(PatternComputeJob).filter_by(id="job2").update(
+        {PatternComputeJob.finished_at: datetime(2026, 12, 9, 10, 15)}
+    )
+    session.commit()
+    return run_notifier_tick(
+        session, store, now=at(9, 10, 30), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+
+
+def _infy_snapshot_row():
+    # close 1020 vs trigger 1000 (first trendline price) => pct_to_trigger +2%
+    return {
+        "symbol": "INFY",
+        "sector": "IT",
+        "change": 0.0,
+        "change_5m": 0.0,
+        "close": 1020.0,
+        "high": 1030.0,
+        "low": 990.0,
+    }
+
+
+def test_run_notifier_tick_derives_last_close_from_snapshot_for_breakout(session):
+    results = _run_infy_pattern_scenario(session, [_infy_snapshot_row()])
+    assert results["patterns"]["emitted"] == 1
+    assert event_types(session) == ["pattern_breakout"]
+    breakout = session.query(NotifierEvent).one()
+    payload = json.loads(breakout.payload_json)
+    assert payload["pct_to_trigger"] == pytest.approx(2.0)
+    assert payload["breakout_score"] >= 70
+
+
+def test_run_notifier_tick_without_snapshot_rows_blocks_breakout(session):
+    results = _run_infy_pattern_scenario(session, [])
+    assert results["patterns"]["emitted"] == 0
+    assert event_types(session) == []
+    assert db_count(session) == 0
+
+
+def test_run_notifier_tick_stale_snapshot_blocks_breakout(session):
+    results = _run_infy_pattern_scenario(session, [_infy_snapshot_row()], stale=True)
+    assert results["snapshot"]["reason"] == "stale_snapshot"
+    assert results["patterns"]["emitted"] == 0
+    assert event_types(session) == []
+
+
+def test_notifier_loop_threads_snapshot_close_into_pattern_tick(monkeypatch):
+    captured = {}
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    def fake_snapshot(_db):
+        return {"skipped": False, "last_close_by_symbol": {"INFY": 1020.0}}
+
+    def fake_pattern(_db, *, last_close_by_symbol=None):
+        captured["last_close_by_symbol"] = last_close_by_symbol
+        return {"skipped": False}
+
+    def fake_eod(_db):
+        return {"skipped": False}
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    monkeypatch.setattr(notifier_service, "tick_snapshot_detectors", fake_snapshot)
+    monkeypatch.setattr(notifier_service, "tick_pattern_detectors", fake_pattern)
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", fake_eod)
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", lambda _db: {"skipped": True})
+    # Index limb: stub both the sync tick and the async provider so the loop
+    # never performs a real Yahoo fetch in this test.
+    monkeypatch.setattr(
+        notifier_service, "tick_index_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value={}))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+
+    with pytest.raises(_LoopDone):
+        asyncio.run(
+            notifier_loop(
+                session_factory=_FakeDb,
+                snapshot_tick_sec=1,
+                pattern_poll_sec=1,
+                eod_poll_sec=1,
+            )
+        )
+    assert captured["last_close_by_symbol"] == {"INFY": 1020.0}
+
+
+# --------------------------------------------------------------------------- #
+# V539 service-wiring: retention prune + post-commit Telegram fan-out
+# --------------------------------------------------------------------------- #
+FAKE_CHAT_REF = "per-user-chat-777"
+
+
+def _seed_retention_pair(session):
+    """Old (2d) + fresh (1h) events, each with a read row; returns ids."""
+    user = User(email="qa@test.com", hashed_password="x")
+    session.add(user)
+    session.flush()
+    anchor = at(9, 16, 30)
+    old_at = anchor - timedelta(days=2)
+    fresh_at = anchor - timedelta(hours=1)
+
+    def _event(dedupe_key, created_at):
+        event = NotifierEvent(
+            event_type="price_move_spike",
+            entity_kind="symbol",
+            entity_id="RELIANCE",
+            symbol="RELIANCE",
+            severity="warning",
+            title="RELIANCE moved",
+            payload_json="{}",
+            dedupe_key=dedupe_key,
+            occurred_at=created_at,
+            created_at=created_at,
+        )
+        session.add(event)
+        session.flush()
+        return event
+
+    old = _event("old", old_at)
+    fresh = _event("fresh", fresh_at)
+    session.add_all(
+        [
+            NotifierRead(user_id=user.id, event_id=old.id, read_at=fresh_at),
+            NotifierRead(user_id=user.id, event_id=fresh.id, read_at=fresh_at),
+        ]
+    )
+    session.commit()
+    return user.id, old.id, fresh.id
+
+
+def test_tick_retention_prune_old_row_pruned_after_eod_hour(session):
+    _user_id, _old_id, fresh_id = _seed_retention_pair(session)
+
+    counts = tick_retention_prune(session, now=at(9, 16, 30), retention_days=1)
+
+    assert counts["skipped"] is False
+    assert counts["events_deleted"] == 1
+    assert counts["reads_deleted"] == 1
+    assert session.query(NotifierEvent).filter_by(dedupe_key="old").count() == 0
+    assert session.query(NotifierEvent).filter_by(dedupe_key="fresh").count() == 1
+    assert session.query(NotifierRead).count() == 1
+    assert session.query(NotifierRead).one().event_id == fresh_id
+
+
+def test_tick_retention_prune_before_eod_is_noop(session):
+    _seed_retention_pair(session)
+
+    counts = tick_retention_prune(session, now=at(9, 15, 30), retention_days=1)
+
+    assert counts["skipped"] is True and counts["reason"] == "before_eod_window"
+    assert counts["events_deleted"] == 0 and db_count(session) == 2
+    assert session.query(NotifierRead).count() == 2
+
+
+def test_tick_retention_prune_reads_env_days(session, monkeypatch):
+    _seed_retention_pair(session)
+    monkeypatch.setenv("NOTIFIER_RETENTION_DAYS", "1")
+
+    counts = tick_retention_prune(session, now=at(9, 16, 30))
+
+    assert counts["skipped"] is False
+    assert counts["events_deleted"] == 1
+    assert counts["retention_days"] == 1
+
+
+def test_notifier_loop_eod_slot_calls_retention_in_own_session(monkeypatch):
+    order = []
+    dbs = {}
+    instances = []
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    def factory():
+        db = _FakeDb()
+        instances.append(db)
+        return db
+
+    def fake_snapshot(_db):
+        order.append("snapshot")
+        dbs["snapshot"] = _db
+        return {"skipped": False, "last_close_by_symbol": {}}
+
+    def fake_pattern(_db, *, last_close_by_symbol=None):
+        order.append("pattern")
+        dbs["pattern"] = _db
+        return {"skipped": False}
+
+    def fake_eod(_db):
+        order.append("eod")
+        dbs["eod"] = _db
+        return {"skipped": False}
+
+    def fake_retention(_db):
+        order.append("retention")
+        dbs["retention"] = _db
+        return {"skipped": False}
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    monkeypatch.setattr(notifier_service, "tick_snapshot_detectors", fake_snapshot)
+    monkeypatch.setattr(notifier_service, "tick_pattern_detectors", fake_pattern)
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", fake_eod)
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", fake_retention)
+    monkeypatch.setattr(
+        notifier_service, "tick_index_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value={}))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+
+    with pytest.raises(_LoopDone):
+        asyncio.run(
+            notifier_loop(
+                session_factory=factory,
+                snapshot_tick_sec=1,
+                pattern_poll_sec=1,
+                eod_poll_sec=1,
+            )
+        )
+
+    assert order.index("retention") > order.index("eod")  # prune after reconcile
+    assert dbs["retention"] is not dbs["eod"]  # own session via factory
+    assert isinstance(dbs["retention"], _FakeDb) and isinstance(dbs["eod"], _FakeDb)
+    assert dbs["retention"] in instances and dbs["eod"] in instances
+
+
+def test_notifier_loop_retention_failure_isolated_and_timer_advances(monkeypatch):
+    calls = {"snapshot": 0, "eod": 0, "retention": 0}
+    sleeps = {"count": 0}
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    def fake_snapshot(_db):
+        calls["snapshot"] += 1
+        return {"skipped": False, "last_close_by_symbol": {}}
+
+    def fake_pattern(_db, *, last_close_by_symbol=None):
+        return {"skipped": False}
+
+    def fake_eod(_db):
+        calls["eod"] += 1
+        return {"skipped": False}
+
+    def fake_retention(_db):
+        calls["retention"] += 1
+        raise RuntimeError("prune down")
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        sleeps["count"] += 1
+        if sleeps["count"] >= 2:
+            raise _LoopDone
+
+    monkeypatch.setattr(notifier_service, "tick_snapshot_detectors", fake_snapshot)
+    monkeypatch.setattr(notifier_service, "tick_pattern_detectors", fake_pattern)
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", fake_eod)
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", fake_retention)
+    monkeypatch.setattr(
+        notifier_service, "tick_index_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value={}))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+
+    with pytest.raises(_LoopDone):
+        asyncio.run(
+            notifier_loop(
+                session_factory=_FakeDb,
+                snapshot_tick_sec=1,
+                pattern_poll_sec=1,
+                eod_poll_sec=1800,
+            )
+        )
+
+    # Failure neither wedged nor hot-retried; loop itself kept ticking.
+    assert calls["eod"] == 1 and calls["retention"] == 1
+    assert calls["snapshot"] == 2
+
+
+def _seed_prefs_user(
+    session,
+    *,
+    event_type="stock_52w_high_touch",
+    telegram=True,
+    chat_ref=FAKE_CHAT_REF,
+    email="qa@test.com",
+    with_prefs=True,
+):
+    user = User(email=email, hashed_password="x")
+    session.add(user)
+    session.flush()
+    user_id = user.id
+    if with_prefs:
+        session.add(
+            UserSavedConfig(
+                user_id=user_id,
+                scope="notifier.prefs",
+                name="",
+                version=1,
+                config={
+                    "types": {
+                        event_type: {
+                            "enabled": True,
+                            "min_severity": "info",
+                            "toast": False,
+                            "telegram": telegram,
+                        }
+                    },
+                    "cooldown_scale": 1.0,
+                    "telegram_chat_ref": chat_ref,
+                },
+            )
+        )
+    session.commit()
+    return user_id
+
+
+def _fake_send_message(sent, *, fail=False):
+    def fake_send_message(text, cooldown_key=None, chat_id=None):
+        sent.append({"text": text, "cooldown_key": cooldown_key, "chat_id": chat_id})
+        if fail:
+            raise RuntimeError("boom fake transport")
+        return True
+
+    return fake_send_message
+
+
+def _tick_52w(session, store, now):
+    refs = {"RELIANCE": {"high": 2500.0, "low": 2000.0, "close": 2400.0}}
+    envelope = snapshot_envelope([reliance_row()])
+    return tick_snapshot_detectors(
+        session,
+        store,
+        now=now,
+        snapshot_fn=lambda _u, _l: envelope,
+        week52_refs=refs,
+        session_open=True,
+    )
+
+
+def test_tick_telegram_opted_in_user_sent_once_post_commit(session, monkeypatch):
+    reset_rate_limiter()
+    user_id = _seed_prefs_user(session)
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+
+    summary = _tick_52w(session, InMemoryDetectorStateStore(), at(9, 10, 0, 0))
+
+    assert summary["emitted"] == 1
+    assert db_count(session) == 1  # row committed in DB before dispatch
+    assert len(sent) == 1
+    assert sent[0]["chat_id"] == FAKE_CHAT_REF
+    assert sent[0]["cooldown_key"] == f"notif:{user_id}:stock_52w_high_touch:RELIANCE"
+    assert "RELIANCE" in sent[0]["text"] and "Severity: high" in sent[0]["text"]
+
+
+def test_tick_no_telegram_for_non_opted_in_user(session, monkeypatch):
+    reset_rate_limiter()
+    _seed_prefs_user(session, telegram=False)
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+
+    summary = _tick_52w(session, InMemoryDetectorStateStore(), at(9, 10, 0, 0))
+
+    assert summary["emitted"] == 1
+    assert sent == []  # in-app delivery unaffected
+
+
+def test_tick_no_telegram_without_prefs_row(session, monkeypatch):
+    reset_rate_limiter()
+    _seed_prefs_user(session, with_prefs=False)
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+
+    summary = _tick_52w(session, InMemoryDetectorStateStore(), at(9, 10, 0, 0))
+
+    assert summary["emitted"] == 1
+    assert sent == []
+
+
+def test_tick_telegram_transport_exception_still_succeeds(session, monkeypatch):
+    reset_rate_limiter()
+    _seed_prefs_user(session)
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent, fail=True))
+
+    summary = _tick_52w(session, InMemoryDetectorStateStore(), at(9, 10, 0, 0))
+
+    assert summary["emitted"] == 1
+    assert db_count(session) == 1
+    assert len(sent) == 1  # attempt recorded; telegram converts to an error result
+
+
+def test_tick_below_high_severity_skips_enumeration(session, monkeypatch):
+    import api.notifier.router as notifier_router
+
+    reset_rate_limiter()
+    _seed_prefs_user(session, event_type="price_move_spike")
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+    store = InMemoryDetectorStateStore()
+
+    first = _tick_52w(session, store, at(9, 10, 0, 0))
+    assert first["emitted"] == 1
+    sent.clear()
+
+    prefs_loads = []
+    real_effective_prefs = notifier_router._effective_prefs
+
+    def counting_effective_prefs(db, user_id):
+        prefs_loads.append(user_id)
+        return real_effective_prefs(db, user_id)
+
+    monkeypatch.setattr(notifier_router, "_effective_prefs", counting_effective_prefs)
+
+    second = _tick_52w(session, store, at(9, 10, 0, 30))
+
+    assert second["emitted"] == 1  # tick 2 emits the warning price_move_spike
+    assert "price_move_spike" in event_types(session)
+    assert sent == []  # nothing at warning severity clears the high floor
+    assert prefs_loads == []  # severity pre-filter short-circuited enumeration
+
+
+def test_tick_duplicate_dedupe_does_not_resend(session, monkeypatch):
+    reset_rate_limiter()
+    _seed_prefs_user(session)
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+    store = InMemoryDetectorStateStore()
+
+    first = _tick_52w(session, store, at(9, 10, 0, 0))
+    assert first["emitted"] == 1 and len(sent) == 1
+
+    # Limiter reset isolates dedupe as the only explanation for no resend.
+    reset_rate_limiter()
+    second = _tick_52w(session, store, at(9, 10, 0, 30))
+
+    assert second["duplicates"] >= 1  # 52W candidate deduped, never collected
+    assert len(sent) == 1
+
+
+def test_fanout_scoped_event_sends_only_to_owner(session, monkeypatch):
+    reset_rate_limiter()
+    _seed_prefs_user(session, email="a@test.com", chat_ref="chat-a-111")
+    owner_id = _seed_prefs_user(session, email="b@test.com", chat_ref="chat-b-222")
+    sent = []
+    monkeypatch.setattr(tgn, "_send_message", _fake_send_message(sent))
+
+    event, created = create_event(
+        session,
+        candidate(
+            dedupe_key="scoped-owner-event",
+            event_type="stock_52w_high_touch",
+            severity="high",
+            user_id=owner_id,
+        ),
+    )
+    assert created is True
+    session.commit()
+    notifier_service._fanout_telegram_after_commit(session, [event])
+
+    assert [call["chat_id"] for call in sent] == ["chat-b-222"]
+    assert sent[0]["cooldown_key"] == f"notif:{owner_id}:stock_52w_high_touch:RELIANCE"
+
+
+# --------------------------------------------------------------------------- #
+# V564 merged US-params + velocity persistence: SVC-1..5 + velocity wiring
+# --------------------------------------------------------------------------- #
+def test_tick_snapshot_unknown_universe_skips_without_snapshot(session):
+    # SVC-1
+    def exploding_snapshot(_universe, _limit=None):
+        raise AssertionError("snapshot must not be called for an unknown universe")
+
+    summary = tick_snapshot_detectors(
+        session,
+        InMemoryDetectorStateStore(),
+        now=at(9, 10, 0),
+        universe="america",
+        snapshot_fn=exploding_snapshot,
+        week52_refs={},
+        session_open=True,
+    )
+    assert summary["skipped"] is True
+    assert summary["reason"] == "unknown_universe"
+    assert summary["emitted"] == 0
+    assert db_count(session) == 0
+
+
+def test_tick_snapshot_us_sector_threading(session):
+    # SVC-2: ET-aware ticks thread us params (deadband_usd) into the turn detector.
+    def run(signed_sequence):
+        store = InMemoryDetectorStateStore()
+        box = {"signed": signed_sequence[0]}
+
+        def fake_snapshot(_universe, _limit):
+            return snapshot_envelope(
+                [],
+                sector_flow=[
+                    {
+                        "sector": "Finance",
+                        "signed_turnover": box["signed"],
+                        "turnover": 6000 * M,
+                        "median_change": 0.3 if box["signed"] > 0 else -0.3,
+                    }
+                ],
+            )
+
+        start = at_et(9, 30)
+        now = start
+        for signed in signed_sequence:
+            box["signed"] = signed
+            tick_snapshot_detectors(
+                session, store, now=now, universe="us", snapshot_fn=fake_snapshot,
+                week52_refs={}, session_open=True,
+            )
+            now += timedelta(seconds=30)
+        return store
+
+    run([-200 * M] * 21 + [160 * M] * 3)
+    assert event_types(session) == ["sector_turn_bullish"]
+    row = session.query(NotifierEvent).one()
+    payload = json.loads(row.payload_json)
+    assert payload["deadband_usd"] == 150_000_000
+    assert "deadband_inr" not in payload
+    assert payload["universe"] == "us" and payload["currency"] == "USD"
+
+    # Control: +$80M never arms the US deadband.
+    run([-200 * M] * 21 + [80 * M] * 3)
+    assert db_count(session) == 1
+
+
+def test_tick_snapshot_us_price_move_threading(session):
+    # SVC-3: ET exemption clock through the service tick.
+    store = InMemoryDetectorStateStore(
+        {
+            "symbol:AAPL": {
+                "armed": True,
+                "cooldown_until": None,
+                "seen": True,
+                "date": "2026-12-09",
+            }
+        }
+    )
+    envelope = snapshot_envelope(
+        [{"symbol": "AAPL", "change": 6.0, "change_5m": 0.5, "close": 300.0}]
+    )
+
+    def fake_snapshot(_universe, _limit):
+        return envelope
+
+    first = tick_snapshot_detectors(
+        session, store, now=at_et(9, 45), universe="us", snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert first["emitted"] == 0
+    second = tick_snapshot_detectors(
+        session, store, now=at_et(10, 5), universe="us", snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert second["emitted"] == 1
+    assert event_types(session) == ["price_move_spike"]
+    payload = json.loads(session.query(NotifierEvent).one().payload_json)
+    assert payload["universe"] == "us" and payload["trigger_kind"] == "day"
+
+
+def test_tick_snapshot_us_52w_explicit_gate(session):
+    # SVC-4: a touching US row must not emit 52W (explicit week52_enabled gate).
+    refs = {"AAPL": {"high": 300.0, "low": 200.0, "close": 290.0}}
+    envelope = snapshot_envelope(
+        [{"symbol": "AAPL", "change": 0.0, "change_5m": 0.0, "close": 310.0, "high": 310.0, "low": 250.0}]
+    )
+
+    def fake_snapshot(_universe, _limit):
+        return envelope
+
+    us_summary = tick_snapshot_detectors(
+        session, InMemoryDetectorStateStore(), now=at_et(10, 0), universe="us",
+        snapshot_fn=fake_snapshot, week52_refs=refs, session_open=True,
+    )
+    assert us_summary["emitted"] == 0
+    assert db_count(session) == 0
+
+    # India control with the same refs/rows still emits (gate, not fixture, blocks US).
+    tick_snapshot_detectors(
+        session, InMemoryDetectorStateStore(), now=at(9, 10, 0), snapshot_fn=fake_snapshot,
+        week52_refs=refs, session_open=True,
+    )
+    assert event_types(session) == ["stock_52w_high_touch"]
+
+
+def test_tick_pattern_us_combo_explicit_gate(session):
+    # SVC-5: a us pattern combo is skipped even on a confirmed->failed transition.
+    store = InMemoryDetectorStateStore()
+    _pattern_job(session, "usjob1", [_hit("RELIANCE", "confirmed")], universe="us")
+    seeded = tick_pattern_detectors(session, store, now=at(9, 10, 15))
+    assert seeded["emitted"] == 0 and db_count(session) == 0
+
+    _pattern_job(session, "usjob2", [_hit("RELIANCE", "failed")], universe="us")
+    session.query(PatternComputeJob).filter_by(id="usjob2").update(
+        {PatternComputeJob.finished_at: datetime(2026, 12, 9, 10, 15)}
+    )
+    session.commit()
+    summary = tick_pattern_detectors(session, store, now=at(9, 10, 30))
+    assert summary["emitted"] == 0
+    assert db_count(session) == 0
+
+
+def _velocity_seed_samples():
+    samples = []
+    start = at(9, 9, 15)
+    for i in range(60):
+        samples.append(
+            [
+                (start + timedelta(seconds=30 * i)).isoformat(),
+                (100 + i) * CR,
+                (1000 + 10 * i) * CR,
+            ]
+        )
+    return samples
+
+
+def _velocity_store():
+    return InMemoryDetectorStateStore(
+        {"sector:BANKING": {"date": "2026-12-09", "samples": _velocity_seed_samples()}}
+    )
+
+
+def _velocity_snapshot(box):
+    def fake_snapshot(_universe, _limit):
+        return snapshot_envelope(
+            [],
+            sector_flow=[
+                {
+                    "sector": "BANKING",
+                    "signed_turnover": box["signed"] * CR,
+                    "turnover": box["turnover"] * CR,
+                    "median_change": 0.5,
+                }
+            ],
+        )
+
+    return fake_snapshot
+
+
+def test_tick_snapshot_velocity_enabled_emits_on_second_tick(session, monkeypatch):
+    monkeypatch.setattr(notifier_service, "VELOCITY_ENABLED", True)
+    store = _velocity_store()
+    box = {"signed": 270.0, "turnover": 1800.0}
+    fake_snapshot = _velocity_snapshot(box)
+
+    first = tick_snapshot_detectors(
+        session, store, now=at(9, 9, 45, 0), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert first["emitted"] == 0
+    assert event_types(session) == []
+    stored = store.get("sector:BANKING")
+    assert stored["vel_pending"]["count"] == 1
+    assert stored["vel_pending"]["dir"] == "bullish"
+
+    box.update({"signed": 271.0, "turnover": 1810.0})
+    second = tick_snapshot_detectors(
+        session, store, now=at(9, 9, 45, 30), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert second["by_type"] == {"sector_velocity_spike": 1}
+    assert event_types(session) == ["sector_velocity_spike"]
+    payload = json.loads(session.query(NotifierEvent).one().payload_json)
+    assert payload["confirm_ticks"] == 2
+    assert payload["pending_count"] == 2
+    assert payload["universe"] == "india" and payload["currency"] == "INR"
+    assert payload["min_delta"] == 250_000_000
+
+
+def test_tick_snapshot_velocity_disabled_samples_only(session, monkeypatch):
+    monkeypatch.setattr(notifier_service, "VELOCITY_ENABLED", False)
+    assert notifier_service.VELOCITY_ENABLED is False
+    store = _velocity_store()
+    box = {"signed": 270.0, "turnover": 1800.0}
+    fake_snapshot = _velocity_snapshot(box)
+
+    tick_snapshot_detectors(
+        session, store, now=at(9, 9, 45, 0), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    box.update({"signed": 271.0, "turnover": 1810.0})
+    summary = tick_snapshot_detectors(
+        session, store, now=at(9, 9, 45, 30), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert summary["by_type"] == {}
+    assert event_types(session) == [] and db_count(session) == 0
+    stored = store.get("sector:BANKING")
+    assert len(stored["samples"]) == 62  # turn still appends both tick samples
+    assert stored.get("vel_pending") in (None, {})  # velocity detector never called
+
+
+def test_tick_snapshot_velocity_failure_isolated_from_turn(session, monkeypatch):
+    monkeypatch.setattr(notifier_service, "VELOCITY_ENABLED", True)
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("velocity detector down")
+
+    monkeypatch.setattr(notifier_service, "detect_sector_velocity_spike", boom)
+    store = InMemoryDetectorStateStore()
+    signed_box = {"signed": -60.0}
+
+    def fake_snapshot(_universe, _limit):
+        return snapshot_envelope(
+            [],
+            sector_flow=[
+                {
+                    "sector": "BANKING",
+                    "signed_turnover": signed_box["signed"] * CR,
+                    "turnover": 6000 * CR,
+                    "median_change": 0.3 if signed_box["signed"] > 0 else -0.3,
+                }
+            ],
+        )
+
+    start = at(9, 10, 15)
+    for i in range(21):
+        tick_snapshot_detectors(
+            session, store, now=start + timedelta(seconds=30 * i),
+            snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
+        )
+    signed_box["signed"] = 60.0
+    nxt = start + timedelta(seconds=30 * 21)
+    for i in range(3):
+        tick_snapshot_detectors(
+            session, store, now=nxt + timedelta(seconds=30 * i),
+            snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
+        )
+    # Velocity failure neither aborts the tick nor discards the turn candidate.
+    assert event_types(session) == ["sector_turn_bullish"]
+    assert store.get("sector:BANKING")["confirmed_sign"] == 1
+
+
+# --------------------------------------------------------------------------- #
+# V575 volume spike (#4): S1-S5 + india-literal pin (params.key gate)
+# --------------------------------------------------------------------------- #
+def test_tick_snapshot_volume_spike_emits_once_after_seed(session):
+    # S1: default snapshot universe (all_equity -> params.key "india").
+    store = InMemoryDetectorStateStore()
+    envelope = snapshot_envelope([vol_spike_row()])
+
+    def fake_snapshot(_universe, _limit):
+        return envelope
+
+    first = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 0), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert first["emitted"] == 0
+    assert event_types(session) == []
+    seeded = store.get("symbol:RELIANCE:vol_spike")
+    assert seeded is not None and seeded["vol_armed"] is True
+
+    second = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 30), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert second["emitted"] == 1
+    assert event_types(session) == ["volume_spike_symbol"]
+    row = session.query(NotifierEvent).one()
+    payload = json.loads(row.payload_json)
+    assert payload["relative_volume"] == pytest.approx(6.0)
+    assert row.dedupe_key.startswith("vol_spike:RELIANCE:bullish:")
+    assert row.severity == "info"
+
+    third = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 1, 0), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert third["emitted"] == 0
+    assert db_count(session) == 1
+
+
+def test_tick_snapshot_volume_spike_india_literal_universe_emits(session):
+    # V563 defect pin: explicit universe="india" must run the vol limb
+    # (params_for_universe("india").key == "india").
+    store = InMemoryDetectorStateStore()
+    envelope = snapshot_envelope([vol_spike_row()])
+
+    def fake_snapshot(_universe, _limit):
+        return envelope
+
+    first = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 0), universe="india",
+        snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
+    )
+    assert first["emitted"] == 0
+    assert store.get("symbol:RELIANCE:vol_spike") is not None
+    second = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 30), universe="india",
+        snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
+    )
+    assert second["emitted"] == 1
+    assert event_types(session) == ["volume_spike_symbol"]
+
+
+@pytest.mark.parametrize("universe", ["us", "usa", "america"])
+def test_tick_snapshot_volume_spike_us_universe_never_emits(session, universe):
+    # S2: session_open=True isolates the India gate from the session gate.
+    # "america" is rejected even earlier (unknown_universe skip); either way
+    # the vol limb must never read/write state or emit.
+    store = InMemoryDetectorStateStore()
+    envelope = snapshot_envelope([vol_spike_row()])
+
+    def fake_snapshot(_universe, _limit):
+        return envelope
+
+    for second in (0, 30):
+        summary = tick_snapshot_detectors(
+            session, store, now=at(9, 10, 0, second), universe=universe,
+            snapshot_fn=fake_snapshot, week52_refs={}, session_open=True,
+        )
+        assert summary["emitted"] == 0
+    assert event_types(session) == []
+    assert db_count(session) == 0
+    assert store.get("symbol:RELIANCE:vol_spike") is None
+
+
+def test_tick_snapshot_volume_spike_missing_relvol_no_write_guard(session):
+    # S3: missing relvol seeds in-detector but _near_vol_spike blocks writes.
+    store = InMemoryDetectorStateStore()
+    missing = reliance_row(change=2.0, change_5m=0.5, value_traded=50 * CR)
+    envelope = snapshot_envelope([missing])
+
+    def fake_snapshot(_universe, _limit):
+        return envelope
+
+    for second in (0, 30):
+        summary = tick_snapshot_detectors(
+            session, store, now=at(9, 10, 0, second), snapshot_fn=fake_snapshot,
+            week52_refs={}, session_open=True,
+        )
+        assert summary["emitted"] == 0
+        assert store.get("symbol:RELIANCE:vol_spike") is None
+
+    # Below the re-arm band also never persists a seed.
+    quiet_store = InMemoryDetectorStateStore()
+    quiet = snapshot_envelope([vol_spike_row(relative_volume=1.0)])
+    tick_snapshot_detectors(
+        session, quiet_store, now=at(9, 10, 0, 0),
+        snapshot_fn=lambda _u, _l: quiet, week52_refs={}, session_open=True,
+    )
+    assert quiet_store.get("symbol:RELIANCE:vol_spike") is None
+    assert db_count(session) == 0
+
+
+def test_tick_snapshot_volume_spike_stale_envelope_skips_and_writes_nothing(session):
+    # S4 bonus: envelope stale gate runs before any detector limb.
+    store = InMemoryDetectorStateStore()
+    envelope = snapshot_envelope([vol_spike_row()], stale=True)
+    summary = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 0),
+        snapshot_fn=lambda _u, _l: envelope, week52_refs={}, session_open=True,
+    )
+    assert summary["skipped"] is True
+    assert summary["reason"] == "stale_snapshot"
+    assert store.get("symbol:RELIANCE:vol_spike") is None
+    assert db_count(session) == 0
+
+
+def test_tick_snapshot_volume_spike_failure_isolated_from_price_move(session, monkeypatch):
+    # S5: a raising vol detector is isolated; price_move still emits.
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("vol detector down")
+
+    monkeypatch.setattr(notifier_service, "detect_volume_spike", boom)
+    store = InMemoryDetectorStateStore()
+    row = reliance_row(
+        relative_volume=6.0, value_traded=50 * CR,
+        volume=1_000_000.0, avg_volume=150_000.0,
+    )
+    envelope = snapshot_envelope([row])
+
+    def fake_snapshot(_universe, _limit):
+        return envelope
+
+    tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 0), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    second = tick_snapshot_detectors(
+        session, store, now=at(9, 10, 0, 30), snapshot_fn=fake_snapshot,
+        week52_refs={}, session_open=True,
+    )
+    assert second["emitted"] == 1
+    assert event_types(session) == ["price_move_spike"]
+    assert db_count(session) == 1
+
+
+# --------------------------------------------------------------------------- #
+# #6 index move (#V584): tick, run-tick limb and loop limb
+# --------------------------------------------------------------------------- #
+def test_tick_index_injected_rows_emit_once_and_persist_state(session):
+    store = InMemoryDetectorStateStore()
+    summary = _drive_index_timeline(session, store)
+    assert summary["indexes"] == 1
+    assert summary["candidates"] == 1
+    assert summary["emitted"] == 1
+    assert summary["by_type"] == {"index_move_spike": 1}
+    assert event_types(session) == ["index_move_spike"]
+
+    row = session.query(NotifierEvent).one()
+    assert row.entity_id == "NIFTY"
+    assert json.loads(row.payload_json)["trigger_kind"] == "5m"
+    state = store.get("index:NIFTY")
+    assert state is not None and state["samples"]
+    assert state["armed"] is False
+
+    tick_index_detectors(
+        session, store, now=at(9, 10, 6, 30),
+        index_rows={"NIFTY": index_row(0.50)}, session_open=True,
+    )
+    assert db_count(session) == 1
+
+
+def test_tick_index_closed_session_skips_without_touching_rows(session):
+    calls = []
+
+    def exploding_ticker_fn():
+        calls.append(1)
+        raise AssertionError("ticker must not be called while closed")
+
+    store = InMemoryDetectorStateStore()
+    summary = tick_index_detectors(
+        session, store, now=at(9, 10, 0), session_open=False,
+        index_rows={"NIFTY": index_row(0.0)}, ticker_fn=exploding_ticker_fn,
+    )
+    assert summary["skipped"] is True and summary["reason"] == "market_closed"
+    assert calls == []
+    assert db_count(session) == 0
+    assert store.get("index:NIFTY") is None
+
+    # Real India session gate (Sunday) via session_open=None.
+    sunday = tick_index_detectors(
+        session, store, now=at(13, 10, 0), ticker_fn=exploding_ticker_fn,
+    )
+    assert sunday["skipped"] is True and sunday["reason"] == "market_closed"
+    assert calls == []
+
+
+def test_tick_index_no_rows_skips_and_never_fetches(session, monkeypatch):
+    provider = AsyncMock(side_effect=AssertionError("sync tick must never fetch"))
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", provider)
+    summary = tick_index_detectors(
+        session, InMemoryDetectorStateStore(), now=at(9, 10, 0),
+        index_rows=None, ticker_fn=None, session_open=True,
+    )
+    assert summary["skipped"] is True
+    assert summary["reason"] == "no_index_rows"
+    assert summary["indexes"] == 0
+    provider.assert_not_called()
+
+
+def test_tick_index_ticker_fn_rows_and_failure(session):
+    store = InMemoryDetectorStateStore()
+    summary = tick_index_detectors(
+        session, store, now=at(9, 10, 0), session_open=True,
+        ticker_fn=lambda: {"^NSEI": index_row(0.0)},
+    )
+    assert summary["indexes"] == 1
+    state = store.get("index:NIFTY")
+    assert state is not None and len(state["samples"]) == 1
+
+    def broken():
+        raise RuntimeError("ticker down")
+
+    failed = tick_index_detectors(
+        session, InMemoryDetectorStateStore(), now=at(9, 10, 0, 30),
+        session_open=True, ticker_fn=broken,
+    )
+    assert failed["skipped"] is True and failed["reason"] == "ticker_error"
+    assert db_count(session) == 0
+
+
+def test_tick_index_whitelist_ignores_non_index_rows(session):
+    store = InMemoryDetectorStateStore()
+    summary = tick_index_detectors(
+        session, store, now=at(9, 10, 0), session_open=True,
+        index_rows={
+            "^NSEI": index_row(0.0),
+            "GC=F": {"symbol": "GC=F", "price": 2400.0, "change_percent": 2.5},
+        },
+    )
+    assert summary["indexes"] == 1
+    assert store.get("index:GC=F") is None
+    assert store.get("index:NIFTY") is not None
+    assert db_count(session) == 0
+
+    gc_only = tick_index_detectors(
+        session, InMemoryDetectorStateStore(), now=at(9, 10, 0, 30), session_open=True,
+        index_rows={"GC=F": {"symbol": "GC=F", "price": 2400.0, "change_percent": 2.5}},
+    )
+    assert gc_only["skipped"] is True and gc_only["reason"] == "no_valid_index_rows"
+
+    # Belt: missing price and missing identity are both dropped pre-detector.
+    for bad_rows in (
+        {"^NSEI": {"change_percent": 0.5}},
+        [{"price": 25100.0, "change_percent": 0.9}],
+    ):
+        belt_store = InMemoryDetectorStateStore()
+        belt = tick_index_detectors(
+            session, belt_store, now=at(9, 10, 1), session_open=True, index_rows=bad_rows,
+        )
+        assert belt["skipped"] is True and belt["reason"] == "no_valid_index_rows"
+        assert belt_store.get("index:NIFTY") is None
+
+
+def test_tick_index_stale_error_row_is_noop(session):
+    store = InMemoryDetectorStateStore()
+    for when in (at(9, 10, 0), at(9, 10, 0, 30), at(9, 10, 1)):
+        tick_index_detectors(
+            session, store, now=when, session_open=True,
+            index_rows={"NIFTY": index_row(0.0)},
+        )
+    before = len(store.get("index:NIFTY")["samples"])
+
+    # (a) Error shape: price 0 fails the belt filter before the detector.
+    errored = tick_index_detectors(
+        session, store, now=at(9, 10, 1, 30), session_open=True,
+        index_rows={"^NSEI": {
+            "symbol": "^NSEI", "price": 0, "change_percent": 0.0,
+            "error": "Could not fetch price for ^NSEI",
+        }},
+    )
+    assert errored["emitted"] == 0
+    assert len(store.get("index:NIFTY")["samples"]) == before
+
+    # (b) Stale flag passes the belt but the detector itself no-ops.
+    stale = tick_index_detectors(
+        session, store, now=at(9, 10, 2), session_open=True,
+        index_rows={"NIFTY": index_row(0.9, stale=True)},
+    )
+    assert stale["indexes"] == 1 and stale["emitted"] == 0
+    assert len(store.get("index:NIFTY")["samples"]) == before
+    assert db_count(session) == 0
+
+
+def test_tick_index_per_index_failure_isolated(session, monkeypatch):
+    real_detect = notifier_service.detect_index_move
+
+    def flaky(prev_state, row, now):
+        if row.get("index") == "NIFTY":
+            raise RuntimeError("index detector down")
+        return real_detect(prev_state, row, now)
+
+    monkeypatch.setattr(notifier_service, "detect_index_move", flaky)
+    store = InMemoryDetectorStateStore()
+    summary = tick_index_detectors(
+        session, store, now=at(9, 10, 0), session_open=True,
+        index_rows={
+            "NIFTY": index_row(0.0),
+            "BANKNIFTY": index_row(0.0, symbol="^NSEBANK"),
+        },
+    )
+    assert summary["indexes"] == 2 and summary["emitted"] == 0
+    assert store.get("index:NIFTY") is None
+    bank = store.get("index:BANKNIFTY")
+    assert bank is not None and len(bank["samples"]) == 1
+    assert db_count(session) == 0
+
+
+def test_run_notifier_tick_index_limb(session):
+    empty_snapshot = lambda _u, _l: snapshot_envelope([])  # noqa: E731
+    store = InMemoryDetectorStateStore()
+    start = at(9, 10, 0)
+    results = None
+    steps = [(start + timedelta(seconds=30 * i), 0.0) for i in range(10)]
+    steps += [(at(9, 10, 5), 0.10), (at(9, 10, 5, 30), 0.45), (at(9, 10, 6), 0.50)]
+    for when, cp in steps:
+        results = run_notifier_tick(
+            session, store, now=when, snapshot_fn=empty_snapshot,
+            week52_refs={}, session_open=True,
+            index_rows={"NIFTY": index_row(cp)},
+        )
+    assert results["index"]["emitted"] == 1
+    assert "snapshot" in results and "patterns" in results and "eod_reconcile" in results
+
+    def broken():
+        raise RuntimeError("ticker down")
+
+    failed = run_notifier_tick(
+        session, InMemoryDetectorStateStore(), now=at(9, 10, 6, 30),
+        snapshot_fn=empty_snapshot, week52_refs={}, session_open=True,
+        ticker_fn=broken,
+    )
+    assert failed["index"]["reason"] == "ticker_error"
+    assert "snapshot" in failed and "patterns" in failed
+
+    default = run_notifier_tick(
+        session, InMemoryDetectorStateStore(), now=at(9, 10, 7),
+        snapshot_fn=empty_snapshot, week52_refs={}, session_open=True,
+    )
+    assert default["index"]["reason"] == "no_index_rows"
+
+
+def test_notifier_loop_index_fetch_failure_isolated(monkeypatch):
+    captured = {}
+    index_calls = []
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    def fake_snapshot(_db):
+        return {"skipped": False, "last_close_by_symbol": {}}
+
+    def fake_pattern(_db, *, last_close_by_symbol=None):
+        captured["pattern"] = True
+        return {"skipped": False}
+
+    def fake_index(*_args, **_kwargs):
+        index_calls.append(1)
+        return {"skipped": False}
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    monkeypatch.setattr(notifier_service, "tick_snapshot_detectors", fake_snapshot)
+    monkeypatch.setattr(notifier_service, "tick_pattern_detectors", fake_pattern)
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", lambda _db: {"skipped": False})
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", lambda _db: {"skipped": True})
+    monkeypatch.setattr(notifier_service, "tick_index_detectors", fake_index)
+    # Pre-V550 KeyError shape: the loop must isolate it and keep ticking.
+    monkeypatch.setattr(
+        "api.market_ticker.get_all_tickers",
+        AsyncMock(side_effect=KeyError("symbol")),
+    )
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+
+    with pytest.raises(_LoopDone):
+        asyncio.run(
+            notifier_loop(
+                session_factory=_FakeDb,
+                snapshot_tick_sec=1,
+                pattern_poll_sec=1,
+                eod_poll_sec=1,
+            )
+        )
+    assert captured.get("pattern") is True
+    assert index_calls == []
+
+
+def test_notifier_loop_index_limb_maps_whitelist_and_uses_own_session(monkeypatch):
+    captured = {}
+    instances = []
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    def factory():
+        db = _FakeDb()
+        instances.append(db)
+        return db
+
+    def fake_snapshot(db):
+        captured["snapshot_db"] = db
+        return {"skipped": False, "last_close_by_symbol": {}}
+
+    def fake_index(db, *, index_rows=None):
+        captured["index_db"] = db
+        captured["index_rows"] = index_rows
+        return {"skipped": False}
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    tickers = {
+        "^NSEI": SimpleNamespace(
+            symbol="^NSEI", price=25125.0, change_percent=0.5,
+            change=125.0, prev_close=25000.0, source="yahoo",
+        ),
+        "^NSEBANK": {
+            "symbol": "^NSEBANK", "price": 51200.0, "change_percent": 0.1,
+            "change": 51.0, "prev_close": 51149.0, "source": "yahoo",
+        },
+        "GC=F": SimpleNamespace(
+            symbol="GC=F", price=2400.0, change_percent=2.5,
+            change=58.0, prev_close=2342.0, source="yahoo",
+        ),
+    }
+    monkeypatch.setattr(notifier_service, "tick_snapshot_detectors", fake_snapshot)
+    monkeypatch.setattr(notifier_service, "tick_pattern_detectors", lambda _db, **_k: {"skipped": False})
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", lambda _db: {"skipped": False})
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", lambda _db: {"skipped": True})
+    monkeypatch.setattr(notifier_service, "tick_index_detectors", fake_index)
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value=tickers))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+
+    with pytest.raises(_LoopDone):
+        asyncio.run(
+            notifier_loop(
+                session_factory=factory,
+                snapshot_tick_sec=1,
+                pattern_poll_sec=1,
+                eod_poll_sec=1,
+            )
+        )
+    rows = captured["index_rows"]
+    assert set(rows) == {"NIFTY", "BANKNIFTY"}
+    assert rows["NIFTY"]["index"] == "NIFTY"
+    assert rows["BANKNIFTY"]["index"] == "BANKNIFTY"
+    assert captured["index_db"] is not captured["snapshot_db"]
+    assert captured["index_db"] in instances
+
+
+# --------------------------------------------------------------------------- #
+# V594 S/R (#9/#10): S1-S10 (TEST_PLAN §C)
+# --------------------------------------------------------------------------- #
+def test_tick_snapshot_sr_near_only_writes_state(session):
+    # S1: far ticks never touch SR state; near ticks seed, then touch emits.
+    store = InMemoryDetectorStateStore()
+    books = {"RELIANCE": {"levels": [SR_RES]}}
+    t0 = at(9, 10, 0, 0)
+
+    far = _sr_tick(session, store, t0, [_sr_row(110.0)], sr_books=books)
+    assert far["sr_universe"] == 1
+    assert far["sr_near"] == 0
+    assert far["sr_candidates"] == 0
+    assert store.get("symbol:RELIANCE:sr") is None
+
+    seeded = _sr_tick(
+        session, store, t0 + timedelta(seconds=30), [_sr_row(99.5)], sr_books=books
+    )
+    assert seeded["sr_near"] == 1
+    state = store.get("symbol:RELIANCE:sr")
+    assert state is not None and state["seen"] is True
+    assert event_types(session) == []
+
+    touched = _sr_tick(
+        session, store, t0 + timedelta(seconds=60), [_sr_row(100.0)], sr_books=books
+    )
+    assert touched["sr_candidates"] == 1
+    assert touched["by_type"]["sr_level_touch"] == 1
+    assert event_types(session) == ["sr_level_touch"]
+
+
+def test_tick_snapshot_sr_cap_env_override_order_and_dropped_log(
+    session, monkeypatch, caplog
+):
+    # S2: allowlist-first, then F&O value_traded desc; env cap, param wins.
+    monkeypatch.setenv("NOTIFIER_SR_MAX_SYMBOLS", "2")
+    monkeypatch.setenv("NOTIFIER_SR_SYMBOLS", "ZZZ")
+    calls = []
+
+    def level_fn(symbol, timeframe):
+        calls.append((symbol, timeframe))
+        return {"levels": []}
+
+    rows = [
+        _sr_row(500.0, symbol="ZZZ", fno=False, value_traded=999 * CR),
+        _sr_row(500.0, symbol="BBB", value_traded=30 * CR),
+        _sr_row(500.0, symbol="CCC", value_traded=20 * CR),
+        _sr_row(500.0, symbol="AAA", value_traded=10 * CR),
+    ]
+    store = InMemoryDetectorStateStore()
+    with caplog.at_level(logging.WARNING, logger="api.notifier.service"):
+        first = _sr_tick(
+            session, store, at(9, 10, 0, 0), rows, sr_level_fn=level_fn
+        )
+    assert {sym for sym, _tf in calls} == {"ZZZ", "BBB"}
+    assert first["sr_universe"] == 2
+    assert first["sr_dropped"] == 2
+    assert "notifier SR universe truncated dropped=2 cap=2" in caplog.text
+
+    second = _sr_tick(
+        session, store, at(9, 10, 0, 30), rows,
+        sr_level_fn=level_fn, sr_max_symbols=3,
+    )
+    assert {sym for sym, _tf in calls} == {"ZZZ", "BBB", "CCC"}
+    assert second["sr_universe"] == 3
+    assert second["sr_dropped"] == 1
+    assert "notifier SR universe truncated dropped=1 cap=3" in caplog.text
+
+
+def test_tick_snapshot_sr_book_loads_once_per_session(session):
+    # S3: present book loads once per IST session; next-day tick reloads.
+    calls = []
+
+    def level_fn(symbol, timeframe):
+        calls.append((symbol, timeframe))
+        return {"levels": [SR_RES]}
+
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0, 0)
+    for delta, close in ((0, 99.5), (30, 100.0), (60, 100.1)):
+        _sr_tick(
+            session, store, t0 + timedelta(seconds=delta), [_sr_row(close)],
+            sr_level_fn=level_fn,
+        )
+    assert calls == [("RELIANCE", "1D")]
+    assert event_types(session) == ["sr_level_touch"]
+
+    _sr_tick(session, store, at(10, 10, 0, 0), [_sr_row(99.5)], sr_level_fn=level_fn)
+    assert calls == [("RELIANCE", "1D"), ("RELIANCE", "1D")]
+
+
+def test_tick_snapshot_sr_none_book_skips_and_logs_once(session, caplog):
+    # S4: None book skips SR, logs once per session, retries <=1/TTL; the
+    # 52W limb still emits on the same tick (failure isolation).
+    calls = []
+
+    def level_fn(symbol, timeframe):
+        calls.append((symbol, timeframe))
+        return None
+
+    refs = {"RELIANCE": {"high": 100.0, "low": 90.0, "close": 95.0}}
+    rows = [_sr_row(99.5, high=100.5, low=95.0)]
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0, 0)
+    with caplog.at_level(logging.WARNING, logger="api.notifier.service"):
+        first = _sr_tick(
+            session, store, t0, rows, week52_refs=refs, sr_level_fn=level_fn
+        )
+        second = _sr_tick(
+            session, store, t0 + timedelta(seconds=30), rows,
+            week52_refs=refs, sr_level_fn=level_fn,
+        )
+    assert first["sr_missing_books"] == 1
+    assert second["sr_missing_books"] == 1
+    assert store.get("symbol:RELIANCE:sr") is None
+    assert calls == [("RELIANCE", "1D")]
+    missing_logs = [
+        rec for rec in caplog.records
+        if "notifier SR level book missing" in rec.getMessage()
+    ]
+    assert len(missing_logs) == 1
+    assert event_types(session) == ["stock_52w_high_touch"]
+
+
+def test_tick_snapshot_sr_us_universe_skips(session):
+    # S5: params.key gate — US ticks never build the SR universe or load books.
+    calls = []
+
+    def level_fn(symbol, timeframe):
+        calls.append((symbol, timeframe))
+        return {"levels": [SR_RES]}
+
+    store = InMemoryDetectorStateStore()
+    summary = _sr_tick(
+        session, store, at_et(9, 45), [_sr_row(99.5)],
+        universe="us", sr_level_fn=level_fn,
+    )
+    assert calls == []
+    assert summary["sr_universe"] == 0
+    assert summary["sr_near"] == 0
+    assert summary["sr_candidates"] == 0
+    assert summary["sr_missing_books"] == 0
+    assert store.get("symbol:RELIANCE:sr") is None
+    assert [t for t in event_types(session) if t.startswith("sr_level_")] == []
+
+
+def test_tick_snapshot_sr_single_entry_per_tick(session, monkeypatch):
+    # S6: exactly one detect_sr_levels call per near symbol-tick.
+    real_detect = notifier_service.detect_sr_levels
+    calls = []
+
+    def counting(*args, **kwargs):
+        calls.append(args)
+        return real_detect(*args, **kwargs)
+
+    monkeypatch.setattr(notifier_service, "detect_sr_levels", counting)
+    store = InMemoryDetectorStateStore()
+    books = {"RELIANCE": [SR_RES]}  # bare list book shape also accepted
+    t0 = at(9, 10, 0, 0)
+    _sr_tick(session, store, t0, [_sr_row(99.5)], sr_books=books)
+    _sr_tick(
+        session, store, t0 + timedelta(seconds=30), [_sr_row(100.0)], sr_books=books
+    )
+    assert len(calls) == 2
+    assert event_types(session) == ["sr_level_touch"]
+
+
+def test_tick_snapshot_sr_week52_double_fire_accepted_r3(session):
+    # S7/R3: week52-sourced SR level + 52W touch both fire; dedupe keys differ.
+    refs = {"RELIANCE": {"high": 100.0, "low": 90.0, "close": 95.0}}
+    books = {"RELIANCE": {"levels": [SR_RES]}}
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0, 0)
+    for delta, close in ((0, 99.5), (30, 100.0), (60, 100.3), (90, 100.4)):
+        _sr_tick(
+            session, store, t0 + timedelta(seconds=delta),
+            [_sr_row(close, high=100.5, low=95.0)],
+            week52_refs=refs, sr_books=books,
+        )
+    types = event_types(session)
+    assert "stock_52w_high_touch" in types
+    assert "sr_level_touch" in types
+    assert "sr_level_break" in types
+    keys = {row.dedupe_key for row in session.query(NotifierEvent).all()}
+    assert "52w_touch:RELIANCE:high:2026-12-09" in keys
+    assert "sr_touch:RELIANCE:lvlR100:2026-12-09:1D" in keys
+    assert "sr_break:RELIANCE:lvlR100:2026-12-09:1D" in keys
+
+
+def test_tick_snapshot_sr_same_day_dedupe_caps_refire_r4(session):
+    # S8/R4: pure-layer refire after cooldown still inserts one DB row/day.
+    books = {"RELIANCE": {"levels": [SR_RES]}}
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0, 0)
+
+    def tick(delta, close):
+        return _sr_tick(
+            session, store, t0 + timedelta(seconds=delta), [_sr_row(close)],
+            sr_books=books,
+        )
+
+    tick(0, 99.5)
+    first = tick(30, 100.0)
+    assert first["sr_candidates"] == 1
+    assert event_types(session) == ["sr_level_touch"]
+
+    tick(60, 99.0)  # full retreat re-arms, still inside cooldown
+    suppressed = tick(90, 100.0)
+    assert suppressed["sr_candidates"] == 0
+
+    tick(3630, 99.0)  # retreat after cooldown expiry
+    refire = tick(3660, 100.0)
+    assert refire["sr_candidates"] == 1
+    assert refire["candidates"] >= 1
+    assert refire["duplicates"] >= 1
+    assert event_types(session) == ["sr_level_touch"]
+    assert db_count(session) == 1
+
+
+def test_tick_snapshot_sr_strength_none_default_excluded_r1(session):
+    # S9/R1: strength=None (PDH-style) is ineligible at the service layer.
+    pdh = {
+        "level_key": "lvlPDH", "symbol": "RELIANCE", "timeframe": "1D",
+        "kind": "resistance", "source": "session", "geometry": "horizontal",
+        "price": 100.0, "strength": None, "evidence": {"role": "PDH"},
+    }
+    store = InMemoryDetectorStateStore()
+    summary = _sr_tick(
+        session, store, at(9, 10, 0, 0), [_sr_row(100.0)],
+        sr_books={"RELIANCE": {"levels": [pdh]}},
+    )
+    assert summary["sr_universe"] == 1
+    assert summary["sr_near"] == 0
+    assert store.get("symbol:RELIANCE:sr") is None
+    assert db_count(session) == 0
+
+
+def test_tick_snapshot_sr_failure_isolated_per_symbol(session, monkeypatch, caplog):
+    # S10: one symbol's S/R failure never takes the tick (or the other
+    # symbol's touch) down. A loader raise is swallowed inside
+    # _cached_sr_levels (load-failed warning; None-book path pinned in S4),
+    # so the limb failure is pinned here at the detector call itself.
+    real_detect = notifier_service.detect_sr_levels
+
+    def flaky(prev_state, row, levels, now, **kwargs):
+        if str(row.get("symbol") or "").upper() == "AAA":
+            raise RuntimeError("sr detector down for AAA")
+        return real_detect(prev_state, row, levels, now, **kwargs)
+
+    monkeypatch.setattr(notifier_service, "detect_sr_levels", flaky)
+    levels_by_symbol = {
+        "AAA": _sr_resistance_level(symbol="AAA", level_key="lvlAAA100"),
+        "BBB": _sr_resistance_level(symbol="BBB", level_key="lvlBBB100"),
+    }
+
+    def level_fn(symbol, timeframe):
+        return {"levels": [levels_by_symbol[symbol]]}
+
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0, 0)
+    with caplog.at_level(logging.WARNING, logger="api.notifier.service"):
+        _sr_tick(
+            session, store, t0,
+            [_sr_row(99.5, symbol="AAA"), _sr_row(99.5, symbol="BBB")],
+            sr_level_fn=level_fn,
+        )
+        _sr_tick(
+            session, store, t0 + timedelta(seconds=30),
+            [_sr_row(99.5, symbol="AAA"), _sr_row(100.0, symbol="BBB")],
+            sr_level_fn=level_fn,
+        )
+    assert "notifier S/R detector failed symbol=AAA" in caplog.text
+    assert store.get("symbol:AAA:sr") is None
+    assert store.get("symbol:BBB:sr") is not None
+    assert event_types(session) == ["sr_level_touch"]

@@ -575,8 +575,20 @@ def w12_baseline_check(
                 continue
             checks = []
             for key in ("holdout_n", "holdout_mean_R", "holdout_ci_low", "placebo_p"):
-                if key in n:
-                    checks.append((key, float(n[key]), float(ours["numbers"][key])))
+                if key not in n:
+                    continue
+                # Either side can legitimately be None (e.g. a zero-trade
+                # holdout maps NaN -> None via _num): such a metric is not
+                # comparable, never a crash and never a fake diff.
+                theirs, mine = n[key], ours["numbers"].get(key)
+                if theirs is None or mine is None:
+                    continue
+                try:
+                    theirs_f, mine_f = float(theirs), float(mine)
+                except (TypeError, ValueError):
+                    continue
+                if np.isfinite(theirs_f) and np.isfinite(mine_f):
+                    checks.append((key, theirs_f, mine_f))
             diffs = [
                 f"{k}: W12={a} W14={b}" for k, a, b in checks
                 if not np.isclose(a, b, atol=1e-6, rtol=0.0)
@@ -585,7 +597,7 @@ def w12_baseline_check(
                 return f"W12 next_open baseline reproduced exactly: {len(checks)} metrics match within 1e-6 ({path}). "
             if diffs:
                 return f"W12 next_open baseline DID NOT reproduce: {'; '.join(diffs)} ({path}). "
-    return "W12 artifact present but contains no comparable next_open record. "
+    return "W12 artifact present but contains no comparable next_open numbers. "
 
 
 # --------------------------------------------------------------------------

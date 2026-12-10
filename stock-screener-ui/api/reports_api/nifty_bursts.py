@@ -35,6 +35,7 @@ from __future__ import annotations
 import statistics
 from typing import Any, Iterable, Optional
 
+import config
 from api.options_underlying import index_lot_size
 from api.reports_api._numeric import safe_float
 from api.reports_api._time import minutes_between as _gap_minutes
@@ -788,8 +789,15 @@ def _round2(v: float) -> float:
 
 
 def _parse_ts(value: Any) -> Optional[float]:
-    """Epoch seconds from an ISO string / datetime / epoch-ms number. None on fail."""
-    from datetime import datetime, timezone
+    """Epoch seconds from an ISO string / datetime / epoch-ms number. None on fail.
+
+    Naive inputs are anchored to IST, not UTC: ``news_articles.published_at``
+    is stored as naive IST digits (a ``DateTime`` column; the V609 probe found
+    published-minus-fetched median +5.34h) and legacy tape ``t`` strings are
+    likewise IST digits. Anchoring those to UTC shifted them +5:30, outside
+    the ±10-minute burst-news window. Aware and epoch inputs are unchanged.
+    """
+    from datetime import datetime
 
     if value is None:
         return None
@@ -798,7 +806,7 @@ def _parse_ts(value: Any) -> Optional[float]:
         # Heuristic: ms vs s.
         return v / 1000.0 if v > 1e11 else v
     if isinstance(value, datetime):
-        dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        dt = value if value.tzinfo else value.replace(tzinfo=config.IST)
         return dt.timestamp()
     if isinstance(value, str):
         s = value.strip()
@@ -808,7 +816,7 @@ def _parse_ts(value: Any) -> Optional[float]:
             dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
         except ValueError:
             return None
-        dt = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        dt = dt if dt.tzinfo else dt.replace(tzinfo=config.IST)
         return dt.timestamp()
     return None
 

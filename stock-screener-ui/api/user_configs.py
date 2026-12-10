@@ -388,6 +388,98 @@ def _unknown_table_keys(config: dict[str, Any]) -> list[str]:
     return sorted(set(config) - TABLE_FIELD_NAMES)
 
 
+NotifierSeverity = Literal["info", "warning", "high", "critical"]
+
+
+class NotifierTypePrefV1(BaseModel):
+    """One event type's delivery prefs (PLAN §2.5).
+
+    These are the generic surface's *write-schema* defaults, not catalog
+    defaults (see the full-replace contract at the ``notifier.prefs``
+    ``ScopeSpec`` below): ``enabled=True`` here, but e.g. ``sr_level_touch``
+    is ``default_enabled=False`` in the catalog.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    min_severity: NotifierSeverity = "info"
+    toast: bool = False
+    telegram: bool = False
+
+
+class NotifierPrefsV1(BaseModel):
+    """The ``notifier.prefs`` scope: per-type delivery prefs + globals.
+
+    Same blob the notifier router stores directly (``api/notifier/router.py``
+    ``PREFS_SCOPE``): ``types`` keyed by catalog event-type id,
+    ``cooldown_scale`` and the (masked on read) ``telegram_chat_ref``.
+    Writes are strict — an unknown event type is a 422, not a silent drop.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    types: dict[str, NotifierTypePrefV1] = Field(default_factory=dict, max_length=64)
+    cooldown_scale: float = Field(default=1.0, ge=0.05, le=20)
+    telegram_chat_ref: Optional[str] = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def _known_event_types(self) -> "NotifierPrefsV1":
+        # Lazy: catalog pulls in the notifier package; keep this module's
+        # import graph (and any partial-init cycle) out of the hot path.
+        from api.notifier.catalog import CATALOG_BY_ID
+
+        unknown = sorted(set(self.types) - set(CATALOG_BY_ID))
+        if unknown:
+            raise ValueError(f"unknown event type(s): {unknown}")
+        return self
+
+
+NOTIFIER_FIELD_NAMES: frozenset[str] = frozenset(NotifierPrefsV1.model_fields)
+
+
+class NotifierTypePrefReadV1(NotifierTypePrefV1):
+    """Read-side type pref: a newer build's extra keys must not lose the rest."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class NotifierPrefsReadV1(NotifierPrefsV1):
+    """Read-side view of ``NotifierPrefsV1`` (tolerant, like other scopes)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    types: dict[str, NotifierTypePrefReadV1] = Field(default_factory=dict, max_length=64)  # type: ignore[assignment]
+
+    @model_validator(mode="after")
+    def _known_event_types(self) -> "NotifierPrefsReadV1":
+        # Reads stay tolerant: unknown type ids are kept here and dropped
+        # by the notifier router's effective-prefs overlay, not fatal.
+        return self
+
+
+def default_notifier_prefs_payload() -> dict[str, Any]:
+    """Catalog defaults for ``notifier.prefs`` (mirrors the router's)."""
+    from api.notifier.catalog import EVENT_TYPES
+
+    rank = {"info": 0, "warning": 1, "high": 2, "critical": 3}
+    types = {
+        entry.id: {
+            "enabled": entry.default_enabled,
+            "min_severity": "info",
+            "toast": entry.default_enabled and rank.get(entry.default_severity, 0) >= rank["high"],
+            "telegram": False,
+        }
+        for entry in EVENT_TYPES
+    }
+    return {"types": types, "cooldown_scale": 1.0, "telegram_chat_ref": None}
+
+
+def _unknown_notifier_keys(config: dict[str, Any]) -> list[str]:
+    """Top-level keys only; nested strictness is the schema's job."""
+    return sorted(set(config) - NOTIFIER_FIELD_NAMES)
+
+
 @dataclass(frozen=True)
 class ScopeSpec:
     scope: str
@@ -430,6 +522,35 @@ SCOPE_REGISTRY: dict[str, ScopeSpec] = {
         default=default_report_window_payload,
         max_bytes=MAX_CONFIG_BYTES,
         unknown_keys=_unknown_report_window_keys,
+    ),
+    # Global notifier prefs (PLAN §2.5). Without an entry here the scope
+    # 404s as `unknown_scope`; the notifier router writes this same scope
+    # directly, so both surfaces must agree on version 1 and shape.
+    #
+    # Write-surface contract (pinned cross-surface in
+    # tests/api/test_user_configs.py::TestNotifierPrefsScope): this generic
+    # surface is FULL-REPLACE, like every other scope (market.filters,
+    # window.home) — PUT validates the whole document and replaces the
+    # entire row, so an omitted type is dropped and omitted fields take
+    # NotifierTypePrefV1 schema defaults (enabled=True, min_severity="info",
+    # toast=False, telegram=False; top level cooldown_scale=1.0,
+    # telegram_chat_ref=None), NOT catalog defaults (e.g. sr_level_touch:
+    # schema enabled=True vs catalog default_enabled=False). The router
+    # PUT /api/notifications/prefs instead MERGES partial updates
+    # (exclude_unset over its _effective_prefs overlay), preserving
+    # untouched types/fields. Read masking hides the divergence: the
+    # tolerant read schema plus the router's catalog-default overlay can
+    # resurrect an omitted type, making a generic replace look like a
+    # default. Clients must use /api/notifications/prefs for partial
+    # updates; the generic surface is whole-document replace only.
+    "notifier.prefs": ScopeSpec(
+        scope="notifier.prefs",
+        version=1,
+        schema=NotifierPrefsV1,
+        default=default_notifier_prefs_payload,
+        max_bytes=MAX_CONFIG_BYTES,
+        unknown_keys=_unknown_notifier_keys,
+        read_schema=NotifierPrefsReadV1,
     ),
 }
 

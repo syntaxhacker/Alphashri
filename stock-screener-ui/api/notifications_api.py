@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 import config
 from api.auth import get_current_user
+from api.notifier.legacy import dualwrite_legacy_surge
 from db.database import SessionLocal
 from db.models import User
 from db.models.price_surge import PriceSurgeEvent
@@ -77,6 +78,16 @@ def record_surge(body: RecordSurgeRequest, _user: User = Depends(get_current_use
             .first()
         )
         if existing is not None:
+            # Shadow dual-write attempt on the duplicate branch too: a row
+            # accepted before the flag flipped on gets its twin here. The
+            # helper never raises; this guard keeps the verdict untouched
+            # regardless.
+            try:
+                dualwrite_legacy_surge(db, existing)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "legacy surge dual-write failed (%s)", type(exc).__name__
+                )
             return {
                 "status": "ok",
                 "id": getattr(existing, "id", None),
@@ -93,6 +104,14 @@ def record_surge(body: RecordSurgeRequest, _user: User = Depends(get_current_use
         )
         db.add(event)
         db.commit()
+        # Shadow dual-write after the legacy commit, failure-isolated: it
+        # must never change the accepted verdict returned below.
+        try:
+            dualwrite_legacy_surge(db, event)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "legacy surge dual-write failed (%s)", type(exc).__name__
+            )
         return {"status": "ok", "id": event.id, "accepted": True, "duplicate": False}
     except Exception:
         db.rollback()
