@@ -376,6 +376,11 @@ function eventTimeMs(event: NotifierEventItem): number {
   return raw ? Date.parse(raw) : Number.NaN;
 }
 
+function eventTimeOrNegInf(event: NotifierEventItem): number {
+  const ms = eventTimeMs(event);
+  return Number.isFinite(ms) ? ms : -Infinity;
+}
+
 /** Only repeated price-move spikes collapse; everything else stays a flat row. */
 export function groupDrawerEvents(events: readonly NotifierEventItem[]): DrawerListItem[] {
   interface Slot {
@@ -430,6 +435,7 @@ export function groupDrawerEvents(events: readonly NotifierEventItem[]): DrawerL
       latest,
     };
     group.slot.ms = eventTimeMs(latest);
+    group.slot.order = sorted[0]!.index;
   }
   return [...slots]
     .sort((a, b) => {
@@ -697,14 +703,15 @@ function eventMetric(event: NotifierEventItem): string {
     if (day != null) parts.push(`${isHigh ? "day high" : "day low"} ${formatPriceValue(day)}`);
     if (parts.length) return parts.join(" · ");
   }
-  return event.title;
+  return "";
 }
 
-// Body is kept only when it adds beyond the move/metric line (no restating the move twice).
+// Line 2 shows the metric when one exists; body is only the fallback (and never restates the move).
 function bodyShows(event: NotifierEventItem, metric: string, move: RowMove | null): boolean {
   const body = event.body?.trim() ?? "";
   if (!body || body === event.title.trim()) return false;
-  if (metric === event.title || !move) return true;
+  if (metric) return false;
+  if (!move) return true;
   const core = move.text.replace(/[^0-9.]/g, "");
   return !(core && body.replaceAll(",", "").includes(core));
 }
@@ -853,11 +860,17 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     });
   });
 
-  const groupedItems = createMemo<DrawerListItem[]>(() =>
-    groupMode() === "symbol"
-      ? groupDrawerEvents(filteredEvents())
-      : filteredEvents().map((event) => ({ kind: "event" as const, event })),
-  );
+  const groupedItems = createMemo<DrawerListItem[]>(() => {
+    if (groupMode() === "symbol") return groupDrawerEvents(filteredEvents());
+    return filteredEvents()
+      .map((event, index) => ({ event, index }))
+      .sort((a, b) => {
+        const aMs = eventTimeOrNegInf(a.event);
+        const bMs = eventTimeOrNegInf(b.event);
+        return aMs !== bMs ? bMs - aMs : a.index - b.index;
+      })
+      .map(({ event }) => ({ kind: "event" as const, event }));
+  });
 
   // Visible at a positive authoritative unread count; once a local clear has
   // happened, only while an unread row beyond the watermark remains (the
@@ -933,27 +946,32 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
       setDismissedIds(new Set([...dismissedIds()].filter((candidate) => candidate !== id)));
     }
   };
-  // Group ids need not be contiguous, so dismiss is one ack per id (Promise.all);
-  // any failure restores the whole group from the pre-dismiss snapshot.
+  // Group ids need not be contiguous, so dismiss is one ack per id (allSettled);
+  // only failed ids roll back — succeeded acks stay dismissed.
   const dismissGroupEvents = async (events: readonly NotifierEventItem[]) => {
     const prevDismissed = dismissedIds();
+    const prevWatermark = clearedWatermark();
     const addedIds = new Set(
       events.map((event) => event.id).filter((id) => !prevDismissed.has(id)),
     );
     setDismissedIds(new Set([...prevDismissed, ...events.map((event) => event.id)]));
-    try {
-      const results = await Promise.all(
-        events.map(async (event) => {
-          if (props.onClearEvent) return props.onClearEvent(event.id);
-          const numeric = numericEventId(event.id);
-          return numeric != null ? notifier.ackOne(numeric) : true;
-        }),
-      );
-      if (results.some((result) => ackFailed(result))) {
-        throw new Error("Failed to clear notification group");
+    const results = await Promise.allSettled(
+      events.map(async (event) => {
+        if (props.onClearEvent) return props.onClearEvent(event.id);
+        const numeric = numericEventId(event.id);
+        return numeric != null ? notifier.ackOne(numeric) : true;
+      }),
+    );
+    const failedIds = new Set<number | string>();
+    results.forEach((result, index) => {
+      if (result.status === "rejected" || ackFailed(result.value)) {
+        const id = events[index]!.id;
+        if (addedIds.has(id)) failedIds.add(id);
       }
-    } catch {
-      setDismissedIds(new Set([...dismissedIds()].filter((id) => !addedIds.has(id))));
+    });
+    if (failedIds.size > 0) {
+      setDismissedIds(new Set([...dismissedIds()].filter((id) => !failedIds.has(id))));
+      setClearedWatermark(prevWatermark);
     }
   };
   const toggleGroup = (symbol: string) => {
@@ -1107,6 +1125,7 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     const metric = eventMetric(event);
     const tag = eventTag(event);
     const showBody = bodyShows(event, metric, move);
+    const line2 = metric || (showBody ? (event.body ?? "").trim() : event.title);
     return (
       <div className="flex items-stretch">
         <span
@@ -1150,26 +1169,28 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
             </Group>
           </Group>
           <div className="mt-1 flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
               <span className="shrink-0 border border-fin-border bg-fin-surface-alt px-1">
                 <Text size="xs" c="secondary" className="font-mono" data-testid={`notifier-row-type-${event.id}`}>
                   [{typeShortCode(event)}]
                 </Text>
               </span>
-              <Text size="xs" c="secondary" truncate title={metric} className="min-w-0 font-mono tabular-nums">
-                {metric}
+              <Text
+                size="xs"
+                c="secondary"
+                truncate
+                title={line2}
+                className="min-w-0 font-mono tabular-nums"
+                data-testid={`notifier-row-line2-${event.id}`}
+              >
+                {line2}
               </Text>
-              <Show when={showBody}>
-                <Text size="xs" c="dimmed" truncate title={event.body ?? ""} className="min-w-0">
-                  • {event.body}
-                </Text>
-              </Show>
             </div>
             <Text
               size="xs"
               fw={600}
               c={severityTextTone(event.severity)}
-              className="shrink-0 font-mono tabular-nums"
+              className="flex-none font-mono tabular-nums"
               data-testid={`notifier-row-severity-${event.id}`}
             >
               {severityTextLabel(event.severity)}
@@ -1346,7 +1367,7 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
                 className="mt-1 w-full cursor-pointer border-0 bg-transparent p-0 text-left text-fin-text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
               >
                 <Text size="xs" c="secondary">
-                  {expanded() ? "Show fewer" : `+${hiddenCount} earlier today`}
+                  {expanded() ? "Show fewer" : `+${hiddenCount} earlier`}
                 </Text>
               </button>
             </Show>
@@ -1491,7 +1512,7 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
                         </Text>
                         <Switch
                           className="shrink-0"
-                          label="Enabled"
+                          label={pref.enabled ? "Enabled" : "Disabled"}
                           size="sm"
                           checked={pref.enabled}
                           onChange={(value) => updateDraft(pref.type, { enabled: value })}
