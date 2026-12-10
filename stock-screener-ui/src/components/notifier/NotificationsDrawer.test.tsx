@@ -94,6 +94,15 @@ function renderDrawer(props: Partial<Parameters<typeof NotificationsDrawer>[0]> 
   ));
 }
 
+async function expandRow(id: number | string) {
+  await fireEvent.click(screen.getByTestId(`notifier-row-action-${id}`));
+}
+
+async function openRow(id: number | string) {
+  await expandRow(id);
+  await fireEvent.click(screen.getByTestId(`notifier-row-open-${id}`));
+}
+
 describe("NotificationsDrawer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -244,7 +253,7 @@ describe("NotificationsDrawer", () => {
   it("opens an Indian symbol through the dock chart", async () => {
     renderDrawer({});
     const row = await screen.findByTestId("notifier-row-1");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-1"));
+    await openRow(1);
     expect(dock.open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
     expect(routerMocks.navigate).not.toHaveBeenCalled();
     expect(row).toBeInTheDocument();
@@ -264,11 +273,11 @@ describe("NotificationsDrawer", () => {
       ],
     });
     await screen.findByTestId("notifier-row-4");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-4"));
+    await openRow(4);
     expect(dock.open).toHaveBeenCalledWith("AAPL", "chart", "usa");
   });
 
-  it("routes pattern events to the chart with the payload timeframe", async () => {
+  it("routes pattern events to the chart with the payload timeframe via Open", async () => {
     renderDrawer({
       events: [
         makeEvent({
@@ -283,7 +292,7 @@ describe("NotificationsDrawer", () => {
       ],
     });
     await screen.findByTestId("notifier-row-2");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-2"));
+    await openRow(2);
     expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/INFY?tf=15m");
     expect(dock.open).not.toHaveBeenCalled();
   });
@@ -305,7 +314,7 @@ describe("NotificationsDrawer", () => {
       ],
     });
     await screen.findByTestId("notifier-row-3");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-3"));
+    await openRow(3);
     expect(routerMocks.navigate).toHaveBeenCalledWith("/screener/market?sector=Banking");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(
@@ -328,7 +337,7 @@ describe("NotificationsDrawer", () => {
       ],
     });
     await screen.findByTestId("notifier-row-31");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-31"));
+    await openRow(31);
     expect(routerMocks.navigate).toHaveBeenCalledWith(
       "/screener/market?sector=Consumer%20Durables",
     );
@@ -338,7 +347,7 @@ describe("NotificationsDrawer", () => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
     await screen.findByTestId("notifier-row-1");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-1"));
+    await openRow(1);
     expect(dock.open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
     expect(onClose).toHaveBeenCalledTimes(1);
     // The drawer is a z-1300 slide-over: opening the dock underneath it
@@ -365,7 +374,7 @@ describe("NotificationsDrawer", () => {
       ],
     });
     await screen.findByTestId("notifier-row-2");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-2"));
+    await openRow(2);
     expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/INFY?tf=15m");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(
@@ -373,12 +382,18 @@ describe("NotificationsDrawer", () => {
     );
   });
 
-  it("controlled onEventActivate owns routing and closing (no auto-close)", async () => {
+  it("controlled onEventActivate via Open owns routing and closing (row click expands locally, no auto-close)", async () => {
     const onClose = vi.fn();
     const onEventActivate = vi.fn();
     renderDrawer({ onClose, onEventActivate });
     await screen.findByTestId("notifier-row-1");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-1"));
+    await expandRow(1);
+    expect(screen.getByTestId("notifier-row-detail-1")).toBeInTheDocument();
+    expect(onEventActivate).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("notifier-row-open-1"));
     expect(onEventActivate).toHaveBeenCalledTimes(1);
     expect(onEventActivate.mock.calls[0]![0]).toMatchObject({ id: 1 });
     expect(onClose).not.toHaveBeenCalled();
@@ -401,7 +416,7 @@ describe("NotificationsDrawer", () => {
       ],
     });
     await screen.findByTestId("notifier-row-5");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-5"));
+    await openRow(5);
     expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/TCS?tf=1D");
   });
 
@@ -419,11 +434,11 @@ describe("NotificationsDrawer", () => {
       ],
     });
     await screen.findByTestId("notifier-row-6");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-6"));
+    await openRow(6);
     expect(dock.open).toHaveBeenCalledWith("NIFTY", "chart", undefined);
   });
 
-  it("renders unknown/no-route types inert (no row-action button, no navigation)", async () => {
+  it("renders unknown/no-route types inert (expand toggle only, no navigation)", async () => {
     renderDrawer({
       events: [
         makeEvent({
@@ -441,8 +456,8 @@ describe("NotificationsDrawer", () => {
     expect(screen.getByTestId("notifier-row-line2-9")).toHaveTextContent(
       "Day high reached the prior 52W high",
     );
-    expect(screen.queryByTestId("notifier-row-action-9")).not.toBeInTheDocument();
-    // Only the trailing clear affordance is a button on an inert row.
+    expect(screen.getByTestId("notifier-row-action-9")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-detail-9")).not.toBeInTheDocument();
     expect(screen.getByTestId("notifier-clear-9")).toBeInTheDocument();
     expect(dock.open).not.toHaveBeenCalled();
     expect(routerMocks.navigate).not.toHaveBeenCalled();
@@ -1001,11 +1016,15 @@ describe("NotificationsDrawer store wiring (V503)", () => {
     expect(lastCall[0]).toBeUndefined();
   });
 
-  it("acks the single event on click-through before routing to the dock", async () => {
+  it("acks the single event via Open (not on expand) before routing to the dock", async () => {
     notifierMock.store.events = [makeStoreEvent({ id: 7, read: true })] as never;
     renderStoreDrawer();
     await screen.findByTestId("notifier-row-7");
-    await fireEvent.click(screen.getByTestId("notifier-row-action-7"));
+    await expandRow(7);
+    expect(screen.getByTestId("notifier-row-detail-7")).toBeInTheDocument();
+    expect(notifierMock.ackOne).not.toHaveBeenCalled();
+    expect(dock.open).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("notifier-row-open-7"));
     expect(notifierMock.ackOne).toHaveBeenCalledWith(7);
     expect(dock.open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
   });
@@ -1671,5 +1690,236 @@ describe("NotificationsDrawer final row + group anatomy (V889)", () => {
     expect(screen.queryByTestId("notifier-group-KALYANIFRG")).not.toBeInTheDocument();
     expect(screen.queryByTestId("notifier-row-105")).not.toBeInTheDocument();
     expect(screen.queryByTestId("notifier-row-101")).not.toBeInTheDocument();
+  });
+});
+
+describe("NotificationsDrawer inline expand (V897)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(notifierMock.store, {
+      events: [],
+      unreadCount: 0,
+      todayCount: 0,
+      cursor: null,
+      loading: false,
+      error: null,
+      prefs: null,
+      prefsLoading: false,
+      prefsError: null,
+    });
+    notifierMock.pollOnce.mockResolvedValue(undefined);
+    notifierMock.ackOne.mockResolvedValue(true);
+    notifierMock.ackAll.mockResolvedValue(0);
+    notifierMock.loadMore.mockResolvedValue(false);
+    notifierMock.loadPrefs.mockResolvedValue(null);
+    notifierMock.savePrefs.mockResolvedValue(null);
+  });
+
+  afterEach(() => cleanup());
+
+  it("row click expands inline (no ack, dock, navigate, or close) and second click collapses", async () => {
+    const onClose = vi.fn();
+    renderDrawer({ onClose });
+    await screen.findByTestId("notifier-row-1");
+    expect(screen.queryByTestId("notifier-row-detail-1")).not.toBeInTheDocument();
+
+    await expandRow(1);
+
+    expect(screen.getByTestId("notifier-row-detail-1")).toBeInTheDocument();
+    expect(screen.getByTestId("notifier-row-action-1")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("notifier-drawer-panel")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(notifierMock.ackOne).not.toHaveBeenCalled();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+
+    await expandRow(1);
+
+    expect(screen.queryByTestId("notifier-row-detail-1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifier-row-action-1")).toHaveAttribute("aria-expanded", "false");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("detail shows the full body and present metric chips, with route-kind Open labels", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 20,
+          type: "price_move_spike",
+          entity_id: "RELIANCE",
+          symbol: "RELIANCE",
+          severity: "warning",
+          title: "RELIANCE +5.3% day move",
+          body: "Full price body text",
+          occurred_at: "2026-12-10T10:00:00+05:30",
+          payload: {
+            trigger_kind: "day",
+            trigger_move_pct: 5.3,
+            threshold_pct: 5,
+            turnover: 1_200_000_000,
+            relative_volume: 2.4,
+          },
+        }),
+        makeEvent({
+          id: 21,
+          type: "pattern_breakout",
+          entity_kind: "pattern",
+          entity_id: "INFY",
+          symbol: "INFY",
+          severity: "high",
+          title: "INFY breakout",
+          body: "Full pattern body text",
+          occurred_at: "2026-12-10T10:05:00+05:30",
+          payload: { pattern_name: "Bull flag", timeframe: "15m" },
+        }),
+        makeEvent({
+          id: 22,
+          type: "sector_turn_bullish",
+          entity_kind: "sector",
+          entity_id: "Banking",
+          symbol: null,
+          sector: "Banking",
+          severity: "warning",
+          title: "Banking turned bullish",
+          body: "Full sector body text",
+          occurred_at: "2026-12-10T10:10:00+05:30",
+          payload: { turnover: 5_000_000_000 },
+        }),
+      ],
+      unreadCount: 3,
+    });
+    await screen.findByTestId("notifier-row-20");
+    expect(screen.getByTestId("notifier-row-20").textContent).not.toContain("Full price body text");
+
+    await expandRow(20);
+    const priceDetail = screen.getByTestId("notifier-row-detail-20");
+    expect(priceDetail).toHaveTextContent("Full price body text");
+    expect(priceDetail).toHaveTextContent("+5.3%");
+    expect(priceDetail).toHaveTextContent("Day move");
+    expect(priceDetail).toHaveTextContent("thr 5.0%");
+    expect(priceDetail).toHaveTextContent("turnover");
+    expect(priceDetail).toHaveTextContent("relvol 2.4x");
+    expect(screen.getByTestId("notifier-row-open-20")).toHaveTextContent("Open chart");
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+
+    await expandRow(21);
+    const patternDetail = screen.getByTestId("notifier-row-detail-21");
+    expect(patternDetail).toHaveTextContent("Full pattern body text");
+    expect(patternDetail).toHaveTextContent("Bull flag");
+    expect(patternDetail).toHaveTextContent("15m");
+    expect(screen.getByTestId("notifier-row-open-21").textContent?.trim()).toBe("Open");
+
+    await expandRow(22);
+    const sectorDetail = screen.getByTestId("notifier-row-detail-22");
+    expect(sectorDetail).toHaveTextContent("Full sector body text");
+    expect(sectorDetail).toHaveTextContent("turnover");
+    expect(screen.getByTestId("notifier-row-open-22").textContent?.trim()).toBe("View sector");
+  });
+
+  it("inert row expands detail without an Open button or navigation", async () => {
+    const onClose = vi.fn();
+    renderDrawer({
+      onClose,
+      events: [
+        makeEvent({
+          id: 9,
+          type: "mystery_event",
+          entity_kind: "mystery",
+          entity_id: "???",
+          symbol: null,
+          title: "Something happened",
+          body: "Inert full body",
+        }),
+      ],
+    });
+    await screen.findByTestId("notifier-row-9");
+
+    await expandRow(9);
+
+    expect(screen.getByTestId("notifier-row-detail-9")).toHaveTextContent("Inert full body");
+    expect(screen.queryByTestId("notifier-row-open-9")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(notifierMock.ackOne).not.toHaveBeenCalled();
+  });
+
+  it("group mini-row click toggles inline detail; its Open routes via activate (close before dock)", async () => {
+    const onClose = vi.fn();
+    const move = (id: number, time: string) =>
+      makeEvent({
+        id,
+        type: "price_move_spike",
+        entity_id: "RELIANCE",
+        symbol: "RELIANCE",
+        title: "RELIANCE moved",
+        body: `Body for ${id}`,
+        occurred_at: `2026-12-10T${time}+05:30`,
+        payload: { trigger_kind: "day", trigger_move_pct: 5.3, threshold_pct: 5 },
+      });
+    renderDrawer({ onClose, events: [move(41, "11:00:00"), move(40, "10:00:00")], unreadCount: 2 });
+    await screen.findByTestId("notifier-group-RELIANCE");
+
+    await fireEvent.click(screen.getByTestId("notifier-group-row-RELIANCE-41"));
+
+    expect(screen.getByTestId("notifier-row-detail-41")).toHaveTextContent("Body for 41");
+    expect(screen.getByTestId("notifier-group-row-RELIANCE-41")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("notifier-group-RELIANCE")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByTestId("notifier-row-open-41"));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(dock.open.mock.invocationCallOrder[0]!);
+    expect(dock.open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
+  });
+
+  it("row dismiss does not expand (restored row shows no detail)", async () => {
+    const onClearEvent = vi.fn(async (_id: number | string) => false);
+    renderDrawer({ onClearEvent, unreadCount: 1 });
+    await screen.findByTestId("notifier-row-1");
+
+    await fireEvent.click(screen.getByTestId("notifier-clear-1"));
+
+    await waitFor(() => expect(onClearEvent).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(screen.getByTestId("notifier-row-1")).toBeInTheDocument());
+    expect(screen.queryByTestId("notifier-row-detail-1")).not.toBeInTheDocument();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("group dismiss does not expand any mini-row detail", async () => {
+    const onClearEvent = vi.fn(async (_id: number | string) => false);
+    const move = (id: number, time: string) =>
+      makeEvent({
+        id,
+        type: "price_move_spike",
+        entity_id: "RELIANCE",
+        symbol: "RELIANCE",
+        title: "RELIANCE moved",
+        body: `Body for ${id}`,
+        occurred_at: `2026-12-10T${time}+05:30`,
+        payload: { trigger_kind: "day", trigger_move_pct: 5.3, threshold_pct: 5 },
+      });
+    renderDrawer({
+      events: [move(41, "11:00:00"), move(40, "10:00:00")],
+      unreadCount: 2,
+      onClearEvent,
+    });
+    await screen.findByTestId("notifier-group-RELIANCE");
+
+    await fireEvent.click(screen.getByTestId("notifier-group-clear-RELIANCE"));
+
+    await waitFor(() => expect(onClearEvent).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId("notifier-group-RELIANCE")).toBeInTheDocument());
+    expect(screen.queryByTestId("notifier-row-detail-41")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-detail-40")).not.toBeInTheDocument();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
   });
 });
