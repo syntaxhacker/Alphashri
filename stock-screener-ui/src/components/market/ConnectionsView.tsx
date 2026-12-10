@@ -1,0 +1,954 @@
+import {
+  For,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+} from "solid-js";
+import {
+  Box,
+  Button,
+  SegmentedControl,
+  Select,
+  Skeleton,
+  Text,
+  TextInput,
+  ToolbarRow,
+} from "@/ui";
+import {
+  VIZ_BG,
+  VIZ_CATEGORICAL,
+  VIZ_GRID,
+  VIZ_MUTED,
+  VIZ_PANEL,
+  VIZ_TEXT,
+} from "@/ui/palette";
+import { EChart } from "@/components/common/EChart";
+import { EmptyState } from "@/components/common/states";
+import {
+  fetchMarketConnections,
+  type ConnectionKind,
+  type ConnectionMember,
+  type ConnectionNode,
+  type MarketConnectionsResponse,
+} from "@/api/marketConnections";
+import type { VisRenderProps } from "./MarketMapView";
+
+export const KIND_COLORS: Record<ConnectionKind, string> = {
+  index: VIZ_CATEGORICAL[0]!,
+  sector: VIZ_CATEGORICAL[3]!,
+  theme: VIZ_CATEGORICAL[6]!,
+};
+export const KIND_LABELS: Record<ConnectionKind, string> = {
+  index: "Index",
+  sector: "Sector",
+  theme: "Theme",
+};
+
+const SANKEY_TOP = 12;
+const CHART_HEIGHT = 380;
+const CHORD_PLACEHOLDER = 440;
+const DRILL_CAP = 200;
+
+export type DrillSelection = { title: string; symbols: string[] };
+
+type LoadPhase =
+  | { status: "loading" }
+  | { status: "ready"; data: MarketConnectionsResponse }
+  | { status: "empty" }
+  | { status: "error"; message: string };
+
+const finiteOr = (value: number | null | undefined): number =>
+  typeof value === "number" && Number.isFinite(value) ? value : 0;
+
+export function formatMcapCr(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `₹${Math.round(value).toLocaleString("en-IN")} Cr`;
+}
+
+function dedupeMembers(members: ConnectionMember[]): ConnectionMember[] {
+  const seen = new Set<string>();
+  const out: ConnectionMember[] = [];
+  for (const member of members) {
+    if (!member?.symbol || seen.has(member.symbol)) continue;
+    seen.add(member.symbol);
+    out.push(member);
+  }
+  return out;
+}
+
+export function sortMembersByMcap(members: ConnectionMember[]): ConnectionMember[] {
+  return [...members].sort((a, b) => {
+    const diff = finiteOr(b.mcap_cr) - finiteOr(a.mcap_cr);
+    if (diff !== 0) return diff;
+    return a.symbol.localeCompare(b.symbol);
+  });
+}
+
+/** Members present in every listed node, mcap-desc; records from the first listed node. */
+export function intersectionMembers(
+  graph: MarketConnectionsResponse,
+  nodeIds: string[],
+): ConnectionMember[] {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node] as const));
+  const sets = nodeIds.map((id) => byId.get(id)).filter((node): node is ConnectionNode => !!node);
+  if (sets.length === 0) return [];
+  const [first, ...rest] = sets as [ConnectionNode, ...ConnectionNode[]];
+  const restSets = rest.map((node) => new Set(dedupeMembers(node.members).map((m) => m.symbol)));
+  return sortMembersByMcap(
+    dedupeMembers(first.members).filter((member) => restSets.every((set) => set.has(member.symbol))),
+  );
+}
+
+interface SankeyDatum {
+  name: string;
+  displayLabel: string;
+  nodeId?: string | null;
+  itemStyle: { color: string };
+  drillTitle: string;
+  drillSymbols: string[];
+}
+
+interface SankeyLinkDatum {
+  source: string;
+  target: string;
+  value: number;
+  drillTitle: string;
+  drillSymbols: string[];
+  lineStyle: { color: string; opacity: number };
+}
+
+export interface ConnectionsSankey {
+  option: Record<string, unknown>;
+  nodes: SankeyDatum[];
+  links: SankeyLinkDatum[];
+  source: ConnectionNode | null;
+}
+
+export function buildConnectionsSankey(
+  graph: MarketConnectionsResponse,
+  sourceId: string,
+): ConnectionsSankey {
+  const nodesIn = graph?.nodes ?? [];
+  const byId = new Map(nodesIn.map((node) => [node.id, node] as const));
+  const source = byId.get(sourceId) ?? nodesIn[0] ?? null;
+  if (!source) {
+    return { option: { series: [{ type: "sankey", data: [], links: [] }] }, nodes: [], links: [], source: null };
+  }
+  const sourceMembers = dedupeMembers(source.members);
+  const sourceBySymbol = new Map(sourceMembers.map((m) => [m.symbol, m] as const));
+  const symbolsOf = (node: ConnectionNode) =>
+    new Set(dedupeMembers(node.members).map((m) => m.symbol));
+
+  const intersectionMcap = (node: ConnectionNode): number => {
+    const symbols = symbolsOf(node);
+    let total = 0;
+    for (const member of sourceMembers) {
+      if (symbols.has(member.symbol)) total += finiteOr(member.mcap_cr);
+    }
+    return total;
+  };
+
+  const sectorSource = source.kind === "sector";
+  const topByIntersection = (candidates: ConnectionNode[], cap: number): Set<string> =>
+    new Set(
+      [...candidates]
+        .map((node) => ({ id: node.id, score: intersectionMcap(node) }))
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+        .slice(0, cap)
+        .map((entry) => entry.id),
+    );
+
+  const midIndexIds = sectorSource
+    ? topByIntersection(nodesIn.filter((node) => node.kind === "index"), SANKEY_TOP)
+    : new Set<string>();
+  const rightKindOk = (node: ConnectionNode) =>
+    node.id !== source.id && (sectorSource ? node.kind === "theme" : node.kind !== "sector");
+  const rightIds = topByIntersection(nodesIn.filter(rightKindOk), SANKEY_TOP);
+
+  const containing = (symbol: string, ids: Set<string>) =>
+    nodesIn.filter((node) => ids.has(node.id) && symbolsOf(node).has(symbol));
+
+  const SRC = `src:${source.id}`;
+  const datumByName = new Map<string, SankeyDatum>();
+  const addNode = (datum: SankeyDatum) => {
+    const existing = datumByName.get(datum.name);
+    if (!existing) datumByName.set(datum.name, datum);
+    else {
+      for (const symbol of datum.drillSymbols) {
+        if (!existing.drillSymbols.includes(symbol)) existing.drillSymbols.push(symbol);
+      }
+    }
+    return datumByName.get(datum.name)!;
+  };
+  addNode({
+    name: SRC,
+    displayLabel: source.label,
+    nodeId: source.id,
+    itemStyle: { color: KIND_COLORS[source.kind] },
+    drillTitle: source.label,
+    drillSymbols: sourceMembers.map((m) => m.symbol),
+  });
+
+  const linkByKey = new Map<string, SankeyLinkDatum>();
+  const addLink = (from: string, to: string, value: number, title: string, symbol: string) => {
+    if (!(value > 0)) return;
+    const key = `${from}->${to}`;
+    const existing = linkByKey.get(key);
+    if (existing) {
+      existing.value += value;
+      if (!existing.drillSymbols.includes(symbol)) existing.drillSymbols.push(symbol);
+    } else {
+      linkByKey.set(key, {
+        source: from,
+        target: to,
+        value,
+        drillTitle: title,
+        drillSymbols: [symbol],
+        lineStyle: { color: KIND_COLORS[source.kind], opacity: 0.35 },
+      });
+    }
+  };
+
+  for (const member of sourceMembers) {
+    const mcap = finiteOr(member.mcap_cr);
+    if (mcap <= 0) continue;
+    let mids: { name: string; label: string; nodeId: string | null; kind: ConnectionKind }[];
+    if (!sectorSource) {
+      const sectorName = member.sector?.trim() || "Unknown sector";
+      const sectorNode = nodesIn.find((node) => node.kind === "sector" && node.label === sectorName);
+      mids = [
+        {
+          name: `mid:sector:${sectorName}`,
+          label: sectorName,
+          nodeId: sectorNode?.id ?? null,
+          kind: "sector",
+        },
+      ];
+    } else {
+      const indexes = containing(
+        member.symbol,
+        new Set(nodesIn.filter((node) => node.kind === "index").map((node) => node.id)),
+      ).filter((node) => midIndexIds.has(node.id));
+      mids =
+        indexes.length > 0
+          ? indexes.map((node) => ({
+              name: `mid:${node.id}`,
+              label: node.label,
+              nodeId: node.id,
+              kind: node.kind,
+            }))
+          : [
+              {
+                name: "mid:other",
+                label: "Other indices",
+                nodeId: null,
+                kind: "index" as ConnectionKind,
+              },
+            ];
+    }
+
+    const rights = containing(member.symbol, rightIds);
+    const rightTargets: { name: string; label: string; nodeId: string | null; kind: ConnectionKind }[] =
+      rights.length > 0
+        ? rights.map((node) => ({
+            name: `rgt:${node.id}`,
+            label: node.label,
+            nodeId: node.id,
+            kind: node.kind,
+          }))
+        : [{ name: "rgt:other", label: "Other groups", nodeId: null, kind: source.kind }];
+
+    for (const mid of mids) {
+      addNode({
+        name: mid.name,
+        displayLabel: mid.label,
+        nodeId: mid.nodeId,
+        itemStyle: { color: KIND_COLORS[mid.kind] },
+        drillTitle: `${source.label} ∩ ${mid.label}`,
+        drillSymbols: [member.symbol],
+      });
+      addLink(SRC, mid.name, mcap / mids.length, `${source.label} ∩ ${mid.label}`, member.symbol);
+      for (const right of rightTargets) {
+        addNode({
+          name: right.name,
+          displayLabel: right.label,
+          nodeId: right.nodeId,
+          itemStyle: { color: KIND_COLORS[right.kind] },
+          drillTitle: `${source.label} ∩ ${right.label}`,
+          drillSymbols: [member.symbol],
+        });
+        addLink(
+          mid.name,
+          right.name,
+          mcap / (mids.length * rightTargets.length),
+          `${source.label} ∩ ${mid.label} ∩ ${right.label}`,
+          member.symbol,
+        );
+      }
+    }
+  }
+
+  const nodes = [...datumByName.values()].map((datum) => ({
+    ...datum,
+    drillSymbols: [...datum.drillSymbols].sort((a, b) => {
+      const diff = finiteOr(sourceBySymbol.get(b)?.mcap_cr) - finiteOr(sourceBySymbol.get(a)?.mcap_cr);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    }),
+  }));
+  const links = [...linkByKey.values()];
+  const option = {
+    tooltip: {
+      trigger: "item",
+      formatter: (params: { data?: { drillTitle?: string; value?: number }; value?: number }) => {
+        const datum = params.data;
+        const title = datum?.drillTitle ?? "";
+        const value = datum?.value ?? params.value;
+        return title && typeof value === "number"
+          ? `${title}<br/>shared mcap ${formatMcapCr(value)}`
+          : title;
+      },
+    },
+    series: [
+      {
+        type: "sankey",
+        left: 120,
+        right: 120,
+        top: 16,
+        bottom: 16,
+        nodeWidth: 14,
+        nodeGap: 10,
+        draggable: false,
+        emphasis: { focus: "adjacency" },
+        label: {
+          show: true,
+          color: VIZ_TEXT,
+          formatter: (params: { data?: { displayLabel?: string }; name?: string }) =>
+            params.data?.displayLabel ?? params.name ?? "",
+        },
+        labelLayout: { hideOverlap: true },
+        lineStyle: { color: "source", opacity: 0.35, curveness: 0.5 },
+        itemStyle: { borderWidth: 0, borderRadius: 2 },
+        data: nodes,
+        links,
+      },
+    ],
+  };
+  return { option: option as Record<string, unknown>, nodes, links, source };
+}
+
+export type ChordTop = 20 | 40 | "all";
+
+export interface ChordNodeInfo {
+  id: string;
+  label: string;
+  kind: ConnectionKind;
+  score: number;
+}
+
+export interface ConnectionsChord {
+  option: Record<string, unknown>;
+  nodes: ChordNodeInfo[];
+  matrix: number[][];
+}
+
+export function chordNodeScores(graph: MarketConnectionsResponse): Map<string, number> {
+  const scores = new Map<string, number>();
+  for (const edge of graph?.edges ?? []) {
+    const value = finiteOr(edge.shared_mcap_cr);
+    if (!(value > 0)) continue;
+    scores.set(edge.source, (scores.get(edge.source) ?? 0) + value);
+    scores.set(edge.target, (scores.get(edge.target) ?? 0) + value);
+  }
+  return scores;
+}
+
+export function buildConnectionsChord(
+  graph: MarketConnectionsResponse,
+  top: ChordTop,
+): ConnectionsChord {
+  const byId = new Map((graph?.nodes ?? []).map((node) => [node.id, node] as const));
+  const scores = chordNodeScores(graph);
+  const ranked = [...scores.entries()]
+    .filter(([id]) => byId.has(id))
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([id, score]) => {
+      const node = byId.get(id)!;
+      return { id, label: node.label, kind: node.kind, score };
+    });
+  const nodes = top === "all" ? ranked : ranked.slice(0, top);
+  const indexOf = new Map(nodes.map((node, index) => [node.id, index] as const));
+  const matrix = nodes.map(() => nodes.map(() => 0));
+  for (const edge of graph?.edges ?? []) {
+    const i = indexOf.get(edge.source);
+    const j = indexOf.get(edge.target);
+    if (i === undefined || j === undefined || i === j) continue;
+    const value = finiteOr(edge.shared_mcap_cr);
+    matrix[i]![j] = value;
+    matrix[j]![i] = value;
+  }
+  const option = {
+    tooltip: {
+      formatter: (params: { data?: { label?: string; kind?: ConnectionKind }; name?: string }) => {
+        const datum = params.data;
+        if (datum?.label) return `${datum.label} (${KIND_LABELS[datum.kind ?? "index"]})`;
+        return params.name ?? "";
+      },
+    },
+    series: [
+      {
+        type: "chord",
+        radius: ["52%", "68%"],
+        center: ["50%", "50%"],
+        matrix,
+        data: nodes.map((node) => ({
+          name: node.label,
+          label: node.label,
+          kind: node.kind,
+          nodeId: node.id,
+          itemStyle: { color: KIND_COLORS[node.kind] },
+        })),
+        label: { show: true, color: VIZ_TEXT },
+      },
+    ],
+  };
+  return { option: option as Record<string, unknown>, nodes, matrix };
+}
+
+export function sankeySelectionFromParams(params: unknown): DrillSelection | null {
+  const datum = (params as { data?: Partial<SankeyDatum & SankeyLinkDatum> } | null)?.data;
+  if (!datum || !Array.isArray(datum.drillSymbols)) return null;
+  return { title: datum.drillTitle ?? "", symbols: [...datum.drillSymbols] };
+}
+
+export function chordSelectionFromParams(
+  params: unknown,
+  chordNodes: ChordNodeInfo[],
+  graph: MarketConnectionsResponse,
+): DrillSelection | null {
+  const raw = params as {
+    data?: { name?: string; label?: string; nodeId?: string; source?: unknown; target?: unknown };
+    name?: string;
+  } | null;
+  if (!raw) return null;
+  const datum = raw.data ?? {};
+  const resolveId = (value: unknown): string | null => {
+    if (typeof value === "number") return chordNodes[value]?.id ?? null;
+    if (typeof value === "string") {
+      const byLabel = chordNodes.find((node) => node.label === value);
+      if (byLabel) return byLabel.id;
+      return chordNodes.some((node) => node.id === value) ? value : null;
+    }
+    return null;
+  };
+  const from = resolveId(datum.source);
+  const to = resolveId(datum.target);
+  if (from && to && from !== to) {
+    const a = chordNodes.find((node) => node.id === from);
+    const b = chordNodes.find((node) => node.id === to);
+    return {
+      title: `${a?.label ?? from} ∩ ${b?.label ?? to}`,
+      symbols: intersectionMembers(graph, [from, to]).map((member) => member.symbol),
+    };
+  }
+  const self = datum.nodeId && chordNodes.some((node) => node.id === datum.nodeId)
+    ? datum.nodeId
+    : resolveId(datum.label ?? datum.name ?? raw.name);
+  if (!self) return null;
+  const node = chordNodes.find((entry) => entry.id === self);
+  return {
+    title: node?.label ?? self,
+    symbols: intersectionMembers(graph, [self]).map((member) => member.symbol),
+  };
+}
+
+const KIND_ORDER: Record<ConnectionKind, number> = { index: 0, sector: 1, theme: 2 };
+
+export function ConnectionsView(props: VisRenderProps) {
+  const isUsa = createMemo(() => props.currency === "USD");
+  const [phase, setPhase] = createSignal<LoadPhase>({ status: "loading" });
+  const [mode, setMode] = createSignal<"sankey" | "chord">("sankey");
+  const [chosenSourceId, setChosenSourceId] = createSignal<string | undefined>(undefined);
+  const [sourceSearch, setSourceSearch] = createSignal("");
+  const [chordTop, setChordTop] = createSignal<string>("20");
+  const [drill, setDrill] = createSignal<DrillSelection | null>(null);
+  const [drillSearch, setDrillSearch] = createSignal("");
+
+  let disposed = false;
+  let requestSeq = 0;
+  const controllers = new Set<AbortController>();
+
+  const load = async () => {
+    if (isUsa()) return;
+    const id = ++requestSeq;
+    const controller = new AbortController();
+    controllers.add(controller);
+    setPhase({ status: "loading" });
+    try {
+      const data = await fetchMarketConnections({ minShared: 1, signal: controller.signal });
+      if (disposed || id !== requestSeq) return;
+      if (!data || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
+        setPhase({ status: "error", message: "Unexpected connections payload." });
+      } else if (data.nodes.length === 0 || data.edges.length === 0) {
+        setPhase({ status: "empty" });
+      } else {
+        setPhase({ status: "ready", data });
+      }
+    } catch (error) {
+      if (disposed || id !== requestSeq || controller.signal.aborted) return;
+      setPhase({
+        status: "error",
+        message:
+          error instanceof Error && error.message ? error.message : "Could not load connections.",
+      });
+    } finally {
+      controllers.delete(controller);
+    }
+  };
+
+  createEffect(
+    on(
+      () => props.currency,
+      () => {
+        if (isUsa()) {
+          for (const controller of controllers) controller.abort();
+          controllers.clear();
+          return;
+        }
+        void load();
+      },
+    ),
+  );
+
+  onCleanup(() => {
+    disposed = true;
+    for (const controller of controllers) controller.abort();
+    controllers.clear();
+  });
+
+  const graph = createMemo(() => {
+    const current = phase();
+    return current.status === "ready" ? current.data : undefined;
+  });
+
+  const sourceOptions = createMemo(() => {
+    const current = graph();
+    if (!current) return [];
+    const needle = sourceSearch().trim().toLowerCase();
+    return [...current.nodes]
+      .filter(
+        (node) =>
+          !needle ||
+          node.label.toLowerCase().includes(needle) ||
+          node.id.toLowerCase().includes(needle),
+      )
+      .sort(
+        (a, b) =>
+          KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.label.localeCompare(b.label),
+      )
+      .map((node) => ({ value: node.id, label: `${node.label} · ${KIND_LABELS[node.kind]}` }));
+  });
+
+  const sourceId = createMemo(() => {
+    const current = graph();
+    if (!current) return "";
+    const chosen = chosenSourceId();
+    if (chosen && current.nodes.some((node) => node.id === chosen)) return chosen;
+    if (current.nodes.some((node) => node.id === "NIFTY500")) return "NIFTY500";
+    const firstIndex = current.nodes.find((node) => node.kind === "index");
+    return firstIndex?.id ?? current.nodes[0]?.id ?? "";
+  });
+
+  createEffect(() => {
+    void sourceId();
+    setDrill(null);
+    setDrillSearch("");
+  });
+
+  const sankey = createMemo(() => {
+    const current = graph();
+    return current ? buildConnectionsSankey(current, sourceId()) : null;
+  });
+
+  const chord = createMemo(() => {
+    const current = graph();
+    if (!current) return null;
+    const top = chordTop();
+    return buildConnectionsChord(current, top === "all" ? "all" : top === "40" ? 40 : 20);
+  });
+
+  const memberBySymbol = createMemo(() => {
+    const map = new Map<string, ConnectionMember>();
+    for (const node of graph()?.nodes ?? []) {
+      for (const member of node.members ?? []) {
+        if (member?.symbol && !map.has(member.symbol)) map.set(member.symbol, member);
+      }
+    }
+    return map;
+  });
+
+  const drillMembers = createMemo(() => {
+    const selection = drill();
+    if (!selection) return [];
+    const bySymbol = memberBySymbol();
+    const needle = drillSearch().trim().toLowerCase();
+    return sortMembersByMcap(
+      selection.symbols
+        .map((symbol) => bySymbol.get(symbol))
+        .filter((member): member is ConnectionMember => !!member)
+        .filter(
+          (member) =>
+            !needle ||
+            member.symbol.toLowerCase().includes(needle) ||
+            (member.sector ?? "").toLowerCase().includes(needle),
+        ),
+    );
+  });
+  const drillMaxMcap = createMemo(() =>
+    Math.max(0, ...drillMembers().map((member) => finiteOr(member.mcap_cr))),
+  );
+
+  const applyDrill = (selection: DrillSelection | null) => {
+    if (!selection) return;
+    setDrill(selection);
+    setDrillSearch("");
+  };
+
+  const refreshButton = () => (
+    <Button size="xs" data-testid="connections-refresh" onClick={() => void load()}>
+      Refresh
+    </Button>
+  );
+
+  const metaText = createMemo(() => {
+    const current = graph();
+    const stamp = current?.meta?.snapshot_as_of ?? current?.meta?.generated_at;
+    return stamp ? `as of ${String(stamp).slice(0, 10)}` : "";
+  });
+
+  const kindCounts = createMemo(() => {
+    const counts: Record<ConnectionKind, number> = { index: 0, sector: 0, theme: 0 };
+    for (const node of chord()?.nodes ?? []) counts[node.kind] += 1;
+    return counts;
+  });
+
+  return (
+    <Box
+      className="flex-1 min-w-0 min-h-0 flex flex-col"
+      style={{ "background-color": VIZ_BG, color: VIZ_TEXT }}
+      data-testid="connections-view"
+    >
+      <Show
+        when={!isUsa()}
+        fallback={
+          <EmptyState
+            data-testid="connections-india-only"
+            kind="no-data"
+            title="Connections available for India universe"
+            description="Switch to the India universe to explore index, sector and theme overlaps."
+          />
+        }
+      >
+        <ToolbarRow
+          gap={8}
+          wrap
+          className="flex-shrink-0 border-b px-2 py-1"
+          style={{ "border-color": VIZ_GRID }}
+          data-testid="connections-toolbar"
+        >
+          <Text span size="xs" fw={600} c={VIZ_TEXT}>
+            Connections
+          </Text>
+          <SegmentedControl
+            size="xs"
+            value={mode()}
+            onChange={(value) => setMode(value === "chord" ? "chord" : "sankey")}
+            data={[
+              { value: "sankey", label: "Sankey" },
+              { value: "chord", label: "Chord" },
+            ]}
+            data-testid="connections-mode"
+            aria-label="Connections chart type"
+          />
+          <Show when={graph()}>
+            <TextInput
+              size="xs"
+              h={24}
+              w={140}
+              placeholder="Search groups…"
+              value={sourceSearch()}
+              onChange={(value) => setSourceSearch(value)}
+              aria-label="Search connection groups"
+              data-testid="connections-source-search"
+            />
+            <Select
+              size="xs"
+              w={200}
+              value={sourceId()}
+              onChange={(value) => {
+                if (value) setChosenSourceId(value);
+              }}
+              data={sourceOptions()}
+              aria-label="Source group"
+              data-testid="connections-source"
+            />
+          </Show>
+          <Show when={mode() === "chord" && graph()}>
+            <SegmentedControl
+              size="xs"
+              value={chordTop()}
+              onChange={(value) => setChordTop(value)}
+              data={[
+                { value: "20", label: "Top 20" },
+                { value: "40", label: "Top 40" },
+                { value: "all", label: "All" },
+              ]}
+              data-testid="connections-chord-top"
+              aria-label="Chord group count"
+            />
+          </Show>
+          <Box className="flex-1 min-w-0" />
+          <Show when={metaText()}>
+            <Text span size="xs" c={VIZ_MUTED} data-testid="connections-meta">
+              {metaText()}
+            </Text>
+          </Show>
+          {refreshButton()}
+        </ToolbarRow>
+
+        <Show when={mode() === "chord" && graph()}>
+          <Box
+            className="flex flex-shrink-0 flex-wrap items-center gap-2 px-2 py-1"
+            data-testid="connections-kind-legend"
+          >
+            <For each={(Object.keys(KIND_LABELS) as ConnectionKind[]).filter((kind) => kindCounts()[kind] > 0)}>
+              {(kind) => (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-2 w-2 rounded-sm"
+                    style={{ "background-color": KIND_COLORS[kind] }}
+                  />
+                  <Text span size="xs" c={VIZ_MUTED}>
+                    {KIND_LABELS[kind]} ({kindCounts()[kind]})
+                  </Text>
+                </span>
+              )}
+            </For>
+          </Box>
+        </Show>
+
+        <Switch
+          fallback={
+            <Show when={graph() && sankey()}>
+              <Box className="flex-1 min-w-0 min-h-0 flex flex-col">
+                <Show
+                  when={mode() === "sankey"}
+                  fallback={
+                    <Show when={chord()}>
+                      {(chordResult) => (
+                        <>
+                          <EChart
+                            option={chordResult().option}
+                            onEvents={{
+                              click: (params: unknown) => {
+                                const current = graph();
+                                if (current) applyDrill(chordSelectionFromParams(params, chordResult().nodes, current));
+                              },
+                            }}
+                            data-testid="connections-chord"
+                            style={{
+                              height: `${CHORD_PLACEHOLDER}px`,
+                              flex: "none",
+                              width: "100%",
+                              "min-height": "0px",
+                            }}
+                          />
+                          <Text span size="xs" c={VIZ_MUTED} className="px-2 pb-1" data-testid="connections-chord-note">
+                            Ribbon width = shared market cap (₹Cr). Click a segment or ribbon for members.
+                          </Text>
+                        </>
+                      )}
+                    </Show>
+                  }
+                >
+                  <>
+                    <EChart
+                      option={sankey()!.option}
+                      onEvents={{
+                        click: (params: unknown) => applyDrill(sankeySelectionFromParams(params)),
+                      }}
+                      data-testid="connections-sankey"
+                      style={{
+                        height: `${CHART_HEIGHT}px`,
+                        flex: "none",
+                        width: "100%",
+                        "min-height": "0px",
+                      }}
+                    />
+                    <Text span size="xs" c={VIZ_MUTED} className="px-2 pb-1" data-testid="connections-sankey-note">
+                      Flow = shared market cap (₹Cr); members split across overlapping groups. Click a node or flow for
+                      members.
+                    </Text>
+                  </>
+                </Show>
+
+                <Show when={drill()}>
+                  <Box
+                    className="flex-shrink-0 border-t px-2 py-2"
+                    style={{ "border-color": VIZ_GRID, "background-color": VIZ_PANEL }}
+                    data-testid="connections-drill"
+                  >
+                    <ToolbarRow gap={8} wrap className="min-w-0" data-testid="connections-drill-toolbar">
+                      <Text span size="xs" fw={600} c={VIZ_TEXT} data-testid="connections-drill-title">
+                        {drill()!.title}
+                      </Text>
+                      <Text span size="xs" c={VIZ_MUTED} data-testid="connections-drill-count">
+                        {drill()!.symbols.length} symbols
+                      </Text>
+                      <TextInput
+                        size="xs"
+                        h={24}
+                        w={150}
+                        placeholder="Filter members…"
+                        value={drillSearch()}
+                        onChange={(value) => setDrillSearch(value)}
+                        aria-label="Filter drill members"
+                        data-testid="connections-drill-search"
+                      />
+                      <Box className="flex-1 min-w-0" />
+                      <Text span size="xs" c={VIZ_MUTED} data-testid="connections-drill-cap-note">
+                        {drillMembers().length > DRILL_CAP
+                          ? `Showing first ${DRILL_CAP} of ${drillMembers().length}`
+                          : `${drillMembers().length} shown`}
+                      </Text>
+                      <Button
+                        size="xs"
+                        data-testid="connections-drill-clear"
+                        onClick={() => {
+                          setDrill(null);
+                          setDrillSearch("");
+                        }}
+                      >
+                        Clear
+                      </Button>
+                    </ToolbarRow>
+                    <Box
+                      className="mt-1 max-h-60 overflow-auto pr-1"
+                      role="region"
+                      aria-label="Connection members"
+                      tabIndex={0}
+                      data-testid="connections-drill-list"
+                    >
+                      <Show
+                        when={drillMembers().length > 0}
+                        fallback={
+                          <Text span size="xs" c={VIZ_MUTED} data-testid="connections-drill-empty">
+                            No members match.
+                          </Text>
+                        }
+                      >
+                        <For each={drillMembers().slice(0, DRILL_CAP)}>
+                          {(member) => {
+                            const barWidth = () => {
+                              const max = drillMaxMcap();
+                              return max > 0 ? Math.max(2, (finiteOr(member.mcap_cr) / max) * 100) : 0;
+                            };
+                            const rowContent = (
+                              <>
+                                <Text span size="xs" fw={600} c={VIZ_TEXT} className="w-28 flex-shrink-0 truncate">
+                                  {member.symbol}
+                                </Text>
+                                <Text span size="xs" c={VIZ_MUTED} className="w-40 flex-shrink-0 truncate">
+                                  {member.sector ?? "—"}
+                                </Text>
+                                <Box className="flex-1 min-w-0">
+                                  <Box
+                                    className="h-2 rounded-fin"
+                                    style={{
+                                      width: `${barWidth()}%`,
+                                      "background-color": KIND_COLORS.index,
+                                    }}
+                                  />
+                                </Box>
+                                <Text span size="xs" c={VIZ_TEXT} className="flex-shrink-0 font-mono tabular-nums">
+                                  {formatMcapCr(member.mcap_cr)}
+                                </Text>
+                              </>
+                            );
+                            return props.onSymbolClick ? (
+                              <button
+                                type="button"
+                                className="flex w-full items-center gap-2 rounded-fin px-1 py-0.5 text-left hover:bg-fin-surface-alt focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+                                data-testid="connections-drill-row"
+                                data-symbol={member.symbol}
+                                title={member.symbol}
+                                onClick={() => props.onSymbolClick?.(member.symbol)}
+                              >
+                                {rowContent}
+                              </button>
+                            ) : (
+                              <Box
+                                className="flex w-full items-center gap-2 px-1 py-0.5"
+                                data-testid="connections-drill-row"
+                                data-symbol={member.symbol}
+                              >
+                                {rowContent}
+                              </Box>
+                            );
+                          }}
+                        </For>
+                      </Show>
+                    </Box>
+                  </Box>
+                </Show>
+              </Box>
+            </Show>
+          }
+        >
+          <Match when={phase().status === "loading"}>
+            <Box
+              className="flex flex-1 min-w-0 min-h-0 flex-col gap-2 p-2"
+              style={{ "background-color": VIZ_PANEL }}
+              data-testid="connections-loading"
+              role="status"
+              aria-label="Loading connections"
+            >
+              <For each={[0, 1, 2, 3]}>
+                {() => <Skeleton h={CHART_HEIGHT / 4} visible data-testid="connections-skeleton" />}
+              </For>
+            </Box>
+          </Match>
+          <Match when={phase().status === "error"}>
+            <Box className="flex flex-1 flex-col items-center justify-center gap-3 p-4" data-testid="connections-error">
+              <EmptyState
+                kind="failed"
+                title="Could not load connections"
+                description={(phase() as Extract<LoadPhase, { status: "error" }>).message}
+                action={
+                  <Button size="xs" data-testid="connections-retry" onClick={() => void load()}>
+                    Retry
+                  </Button>
+                }
+              />
+            </Box>
+          </Match>
+          <Match when={phase().status === "empty"}>
+            <Box className="flex flex-1 items-center justify-center p-4" data-testid="connections-empty">
+              <EmptyState
+                kind="no-data"
+                title="No connections data"
+                description="No overlapping groups were found in the current snapshot."
+              />
+            </Box>
+          </Match>
+        </Switch>
+      </Show>
+    </Box>
+  );
+}
