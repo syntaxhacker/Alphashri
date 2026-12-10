@@ -34,8 +34,6 @@ export interface PatternCardProps {
   onClick?: (hit: PatternHitDTO) => void;
   onExpand?: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -132,8 +130,6 @@ export function PatternCard(props: PatternCardProps) {
               showOptions={hasTag(hit(), "F&O")}
               onOpen={props.onSymbolOpen}
               onChartPrefetch={props.onChartPrefetch}
-              onPreview={props.onSymbolPreview}
-              onPreviewEnd={props.onSymbolPreviewEnd}
               size="xs"
               weight={700}
               className="max-w-full"

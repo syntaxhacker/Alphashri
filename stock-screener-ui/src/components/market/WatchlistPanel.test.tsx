@@ -2,7 +2,8 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JSX } from "solid-js";
+import { createRoot, type JSX } from "solid-js";
+import { createStore } from "solid-js/store";
 import { renderWithProviders } from "../../test-utils/renderWithProviders";
 import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
 import type {
@@ -170,6 +171,37 @@ function makeHandle(stateOverrides: Partial<WatchlistState> = {}): WatchlistStor
     toggleRuleEnabled: vi.fn(async () => true),
     resolveConflictReload: vi.fn(async () => true),
   };
+}
+
+// Real-store behaviour (optimistic item replacement) needs a reactive
+// state object; the default plain-object mock never re-renders mutations.
+function makeReactiveHandle(initialItems: WatchlistItem[]): WatchlistStoreHandle {
+  return createRoot(() => {
+    const [state, setState] = createStore<WatchlistState>({
+      items: initialItems,
+      loading: false,
+      error: null,
+      saving: false,
+      conflict: null,
+      lastRevision: null,
+    });
+    const handle = makeHandle();
+    handle.store = state;
+    handle.removeRule = vi.fn(
+      async (itemId: string, rule: Parameters<WatchlistStoreHandle["removeRule"]>[1]) => {
+        const ruleId = typeof rule === "string" ? rule : rule.id;
+        const next = JSON.parse(JSON.stringify(state.items ?? [])) as WatchlistItem[];
+        for (const item of next) {
+          if (item.id === itemId) {
+            item.alerts = (item.alerts ?? []).filter((alert) => alert.id !== ruleId);
+          }
+        }
+        setState("items", next);
+        return true;
+      },
+    );
+    return handle;
+  });
 }
 
 function mount(ui: () => JSX.Element) {
@@ -474,5 +506,151 @@ describe("WatchlistPanel", () => {
     // Dialog stays open and the entered draft is retained for correction.
     expect(screen.getByTestId("alert-rule-dialog")).toBeInTheDocument();
     expect(screen.getByTestId("alert-rule-threshold-input")).toHaveValue(2500);
+  });
+
+  it("deletes one alert rule behind an inline two-step confirm and decrements the count", async () => {
+    const item = makeItem({
+      alerts: [
+        makeAlert({ id: "rule-1" }),
+        makeAlert({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+      ],
+    });
+    const handle = makeReactiveHandle([item]);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+      "Alerts · 2",
+    );
+    const deleteButton = screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-1");
+    expect(deleteButton).toHaveAttribute("aria-label", "Delete alert for RELIANCE");
+
+    // First click only arms the confirm — no store call yet.
+    fireEvent.click(deleteButton);
+    const confirm = await screen.findByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-1");
+    expect(confirm).toHaveTextContent("Delete?");
+    expect(handle.removeRule).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-1"),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+        "Alerts · 1",
+      ),
+    );
+    expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-alert-delete-RELIANCE-rule-1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-2")).toBeInTheDocument();
+  });
+
+  it("cancelling the delete confirm keeps the rule and makes no store call", async () => {
+    const item = makeItem({
+      alerts: [
+        makeAlert({ id: "rule-1" }),
+        makeAlert({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+      ],
+    });
+    const handle = makeReactiveHandle([item]);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+      "Alerts · 2",
+    );
+    fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-2"));
+    fireEvent.click(
+      await screen.findByTestId("watchlist-alert-delete-cancel-RELIANCE-rule-2"),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-2"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(handle.removeRule).not.toHaveBeenCalled();
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 2");
+    expect(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-2")).toBeInTheDocument();
+  });
+
+  it("deletes an excluded-from-edit rule (delete is the escape hatch for lossy rules)", async () => {
+    const item = makeItem({
+      alerts: [makeAlert({ id: "rule-disabled", enabled: false })],
+    });
+    const handle = makeReactiveHandle([item]);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+      "Alerts · 1",
+    );
+    expect(screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-disabled")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-disabled"));
+    fireEvent.click(
+      await screen.findByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-disabled"),
+    );
+
+    await waitFor(() =>
+      expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-disabled"),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-disabled")).not.toBeInTheDocument();
+    // Symbol row remains with zero alerts.
+    expect(screen.getByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+  });
+
+  it("clears all alerts for a symbol behind a two-step confirm and keeps the symbol row", async () => {
+    const item = makeItem({
+      alerts: [
+        makeAlert({ id: "rule-1" }),
+        makeAlert({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+      ],
+    });
+    const handle = makeReactiveHandle([item]);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+      "Alerts · 2",
+    );
+    fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
+    const confirm = await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE");
+    expect(confirm).toHaveTextContent("Clear all?");
+    expect(handle.removeRule).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm);
+    await waitFor(() => expect(handle.removeRule).toHaveBeenCalledTimes(2));
+    expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-1");
+    expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-2");
+    await waitFor(() =>
+      expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-alert-clear-all-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  it("surfaces the save-error surface when removeRule resolves false", async () => {
+    const item = makeItem({ alerts: [makeAlert({ id: "rule-1" })] });
+    const handle = makeHandle({ items: [item] });
+    vi.mocked(handle.removeRule).mockResolvedValue(false);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+      "Alerts · 1",
+    );
+    fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-1"));
+    fireEvent.click(
+      await screen.findByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-1"),
+    );
+
+    expect(await screen.findByTestId("watchlist-save-error")).toHaveTextContent(
+      "Could not delete the alert.",
+    );
+    expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-1");
+    // Rule remains (the mock store did not mutate) and the armed confirm
+    // stays available for a retry or cancel.
+    expect(
+      screen.getByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-1"),
+    ).toBeInTheDocument();
   });
 });
