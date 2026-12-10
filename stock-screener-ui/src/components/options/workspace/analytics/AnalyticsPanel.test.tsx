@@ -312,15 +312,22 @@ describe("AnalyticsPanel", () => {
 
     // The tabpanel is a block box, so the wrapper's flex-1 is inert there:
     // without h-full its height collapsed to the 260px floor and the fan
-    // chart hugged the top of a tall panel (SmilePanel's root has h-full).
+    // chart hugged the top of a tall panel. Develop ProbPanel's root has
+    // no h-full (only flex-1 min-h-0, and it takes no className), so the
+    // host wrapper owns the fill: h-full gives it a definite height, the
+    // flex-col stretches the prob root, and its flex-1 chart area grows
+    // while the shrink-0 scenario/footer rows stay pinned inside it.
     const root = screen.getByTestId("analytics-prob");
     const wrap = root.parentElement!;
     expect(wrap.className).toContain("h-full");
     expect(wrap.className).toContain("flex-1");
     expect(wrap.className).toContain("min-h-[260px]");
-    expect(root.className).toContain("h-full");
+    expect(wrap.className).toContain("min-w-0");
+    expect(wrap.className).toContain("overflow-hidden");
+    expect(wrap.className).toContain("flex-col");
     expect(root.className).toContain("min-h-0");
     expect(root.className).toContain("flex-1");
+    expect(root.className).toContain("flex-col");
   });
 
   it("keeps chrome gaps at the compact 4px step (one-screen density)", async () => {

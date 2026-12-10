@@ -248,9 +248,14 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
               <Match when={active() === "positioning"}>
                 {/* h-full is load-bearing: the tabpanel is a block box, so
                     flex-1 alone is inert and the wrapper collapsed to its
-                    260px floor, voiding the rest of tall panels. */}
+                    260px floor, voiding the rest of tall panels. The host
+                    owns the fill because develop ProbPanel's root is only
+                    `flex-1 min-h-0` (no h-full, no className prop): this
+                    definite-height column stretches it, its flex-1 chart
+                    grows/shrinks inside, and the shrink-0 scenario/footer
+                    rows stay pinned at the wrapper bottom. */}
                 <Box
-                  className="flex h-full min-h-[260px] min-w-0 w-full flex-1 flex-col"
+                  className="flex h-full min-h-[260px] min-w-0 w-full flex-1 flex-col overflow-hidden"
                   role="group"
                   aria-label="Probability of profit analysis"
                 >

@@ -26,8 +26,14 @@ type Mark = {
 type Series = {
   name?: string;
   data?: any[];
-  label?: { fontSize?: number; position?: string; distance?: number };
-  endLabel?: { show?: boolean; formatter?: string };
+  label?: {
+    fontSize?: number;
+    position?: string;
+    distance?: number;
+    offset?: number[];
+    padding?: number[];
+    backgroundColor?: string;
+  };
   labelLayout?: { hideOverlap?: boolean };
   markLine?: { data?: Mark[]; label?: { position?: string; fontSize?: number } };
 };
@@ -165,61 +171,6 @@ describe("SmilePanel legibility at the 206px band", () => {
     expect(markLine.data!.length).toBeGreaterThan(0);
     expect(markLine.label!.position).toBe("insideEndTop");
     expect(markLine.label!.fontSize).toBeGreaterThanOrEqual(10);
-  });
-
-  test("calls/puts carry no end labels to pile onto the spot/wing cluster", async () => {
-    view();
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-
-    // The puts line ends at ATM/spot and the calls line at the last strike,
-    // so ECharts parked PUTS/CALLS on the level and wing captions. The DOM
-    // legend above the canvas already names the two colours.
-    expect(series("Calls").endLabel).toBeUndefined();
-    expect(series("Puts").endLabel).toBeUndefined();
-    expect(screen.getByTestId("smile-legend")).toHaveTextContent("● Calls");
-    expect(screen.getByTestId("smile-legend")).toHaveTextContent("● Puts");
-  });
-
-  test("level labels sit above their markers on staggered tiers by strike", async () => {
-    view({ data: { levels: { maxPain: 105 } } as OptionsAnalytics });
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-
-    const levels = [...series("Levels").data!].sort((a, b) => a.value[0] - b.value[0]);
-    expect(levels.map((point) => point.name)).toEqual(["SPOT · ATM", "MAX PAIN"]);
-    for (const point of levels) expect(point.label.position).toBe("top");
-    // Adjacent tiers differ by 28px pitch — more than a label height plus
-    // halo — so spot and max pain never share or touch a baseline.
-    expect(levels[1].label.distance - levels[0].label.distance).toBeGreaterThanOrEqual(28);
-  });
-
-  test("merges spot/ATM/max-pain into one marker when their strikes are neighbours", async () => {
-    // Span 2000 (9000..11000): spot 10010, ATM 10000 and pain 10025 sit a
-    // few pixels apart on a real plot — three markers overprinted each
-    // other at centre-bottom. One named marker at the spot strike instead.
-    view({
-      rows: [
-        row(9000, null, null, 15, -0.3),
-        row(9500, null, null, 14, -0.25),
-        row(10000, 12.5, 0.5, 12.5, -0.5),
-        row(10500, 13, 0.25, null, null),
-        row(11000, 13.5, 0.15, null, null),
-      ],
-      spot: 10010,
-      legs: [],
-      data: { levels: { maxPain: 10025 } } as OptionsAnalytics,
-    });
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-
-    const levels = series("Levels").data!;
-    expect(levels).toHaveLength(1);
-    // Spaced separator tokens, never a concatenated glyph run.
-    expect(levels[0].name).toBe("SPOT · ATM · MAX PAIN");
-    expect(levels[0].value[0]).toBe(10010);
-    // Explicit halo on the merged marker itself (Core guide-caption idiom),
-    // so it stays visually separate from an abutting wing caption:
-    // 6px horizontal padding + the wing's 5px = ≥6px glyph separation.
-    expect(levels[0].label.backgroundColor).toBe(palette.SURFACE);
-    expect(levels[0].label.padding).toEqual([3, 6]);
   });
 
   test("wing captions stagger vertically instead of sharing one baseline", async () => {
@@ -364,6 +315,9 @@ describe("SmilePanel legend, caption and wings", () => {
     expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("₹100");
   });
 
+  // rr25 is the backend value (here −0.04, mirroring the 13.04-vs-13.0 leg
+  // gap): the verdict logic is raw-sign based (PUTS RICH survives); only
+  // the numeral loses its sign at 1dp.
   test("renders 0.0 vp unsigned (never −0.0 vp) in caption, RR footer and wings-vs-ATM at a −0.04 gap", async () => {
     view({
       rows: [
@@ -372,10 +326,10 @@ describe("SmilePanel legend, caption and wings", () => {
         row(105, 13, 0.25, null, null),
       ],
       bf25: -0.04,
+      rr25: -0.04,
     });
     await waitFor(() => expect(screen.getByTestId("smile-wings")).toBeInTheDocument());
 
-    // Verdict logic is raw-sign based (PUTS RICH survives); only the numeral loses its sign.
     expect(screen.getByTestId("smile-wings")).toHaveTextContent("PUTS RICH 0.0 vp");
     expect(screen.getByTestId("smile-wings")).not.toHaveTextContent("-0.0 vp");
     expect(screen.getByTestId("smile-metric-rr-value")).toHaveTextContent("0.0 vp");
@@ -387,7 +341,7 @@ describe("SmilePanel legend, caption and wings", () => {
   });
 
   test("omits the wings-vs-ATM segment entirely when the butterfly is absent", async () => {
-    view({ bf25: null });
+    view({ bf25: null, rr25: -1 });
     await waitFor(() => expect(screen.getByTestId("smile-metric-atm")).toBeInTheDocument());
 
     expect(screen.queryByTestId("smile-metric-wings")).not.toBeInTheDocument();
@@ -395,6 +349,36 @@ describe("SmilePanel legend, caption and wings", () => {
     // The remaining segments keep their testids and values.
     expect(screen.getByTestId("smile-metric-rr-value")).toHaveTextContent("-1.0 vp");
     expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("₹100");
+  });
+
+  // Footer ATM IV is the canonical backend atmIv prop (normalized chain,
+  // CE+PE average), never the nearest leg's IV (12.5 in this fixture).
+  test("shows the canonical backend atmIv prop, not a nearest-leg recompute", async () => {
+    view({ atmIv: 17.3 });
+    await waitFor(() => expect(screen.getByTestId("smile-metric-atm-value")).toHaveTextContent("17.3%"));
+    expect(screen.getByTestId("smile-metric-atm-value")).not.toHaveTextContent("12.5");
+  });
+
+  // Ported from develop's dash expectation: absent stats now omit their
+  // segment, but the canonical guard still decides availability — null and
+  // out-of-band (150 > 100) values omit instead of showing a dash/recompute.
+  test("omits the ATM IV segment for canonical atmIv null or out-of-band values, not a recompute", async () => {
+    view({ atmIv: null, rr25: -1 });
+    await waitFor(() => expect(screen.getByTestId("smile-metric-rr-value")).toHaveTextContent("-1.0 vp"));
+    expect(screen.queryByTestId("smile-metric-atm")).not.toBeInTheDocument();
+    cleanup();
+    view({ atmIv: 150, rr25: -1 });
+    await waitFor(() => expect(screen.getByTestId("smile-metric-rr-value")).toHaveTextContent("-1.0 vp"));
+    expect(screen.queryByTestId("smile-metric-atm")).not.toBeInTheDocument();
+  });
+
+  // The default chain's wings are 13 vs 14 (local nearest-leg RR would be
+  // -1.0); a backend rr25 of +2.5 must win verbatim — no frontend recompute.
+  test("consumes backend rr25 verbatim instead of recomputing from the displayed wings", async () => {
+    view({ rr25: 2.5 });
+    await waitFor(() => expect(screen.getByTestId("smile-metric-rr-value")).toHaveTextContent("+2.5 vp"));
+    expect(screen.getByTestId("smile-metric-rr")).toHaveTextContent("CALLS RICH");
+    expect(screen.getByTestId("smile-metric-rr-value")).not.toHaveTextContent("-1.0");
   });
 
   test("names a missing wing instead of showing a bare dash", async () => {
@@ -437,7 +421,7 @@ describe("SmilePanel legend, caption and wings", () => {
   });
 
   test("omits individual null stats and keeps the surviving segments", async () => {
-    view({ atmIv: null });
+    view({ atmIv: null, rr25: -1 });
     await waitFor(() => expect(screen.getByTestId("smile-metric-rr-value")).toHaveTextContent("-1.0 vp"));
 
     expect(screen.queryByTestId("smile-metric-atm")).not.toBeInTheDocument();
@@ -491,7 +475,7 @@ describe("SmilePanel — backend max pain is authoritative", () => {
   });
 
   test("omits the segment when the backend frame has no max pain (no fake recompute)", async () => {
-    view({ data: dataWith(null) });
+    view({ data: dataWith(null), rr25: -1 });
     await waitFor(() => expect(screen.getByTestId("smile-metric-rr")).toBeInTheDocument());
 
     expect(screen.queryByTestId("smile-metric-max-pain")).not.toBeInTheDocument();

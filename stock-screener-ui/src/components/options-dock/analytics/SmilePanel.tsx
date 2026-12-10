@@ -121,15 +121,22 @@ export function SmilePanel(props: {
       ? strike.toLocaleString("en-IN")
       : strike.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+  // Canonical backend ATM IV (normalized chain `atmIv`, CE+PE average capped
+  // at 100) only — never the nearest leg's IV, which is a different definition.
+  const canonicalAtmIv = (): number | null =>
+    props.atmIv != null && Number.isFinite(props.atmIv) && props.atmIv > 0 && props.atmIv <= 100
+      ? props.atmIv
+      : null;
   // Absent stats omit their segment (null/undefined/NaN alike): on an
   // all-null chain the strip empties out and AnalyticsFooter drops it,
-  // instead of rendering a row of "—" cells.
+  // instead of rendering a row of "—" cells. The canonical ATM IV guard
+  // above decides availability, so out-of-band values omit the same way.
   const metrics = (): AnalyticsMetricVM[] => {
-    const atmIv = props.atmIv;
+    const atmIv = canonicalAtmIv();
     const rrValue = rr();
     const painValue = pain();
     return [
-      ...(atmIv != null && Number.isFinite(atmIv)
+      ...(atmIv != null
         ? [{ label: "ATM IV", value: `${atmIv.toFixed(1)}%`, testId: "smile-metric-atm" }]
         : []),
       ...(rrValue != null && Number.isFinite(rrValue)

@@ -76,12 +76,14 @@ describe("formatVp signed-zero normalization", () => {
     expect(formatVp(Number.NaN)).toBe("—");
   });
 
+  // The verdict/numeral come from the backend rr25 argument (mirroring the
+  // leg gaps here: 12.96−13.0 and 12.94−13.0); the legs only name the wings.
   test("wingAnnotation keeps PUTS RICH on a −0.04 gap but drops the minus from 0.0 vp", () => {
     const put = { strike: 95, iv: 13, delta: -0.25 };
-    expect(wingAnnotation({ strike: 105, iv: 12.96, delta: 0.25 }, put)).toBe(
+    expect(wingAnnotation({ strike: 105, iv: 12.96, delta: 0.25 }, put, -0.04)).toBe(
       "25Δ wings: put 13.0 · call 13.0 → PUTS RICH 0.0 vp",
     );
-    expect(wingAnnotation({ strike: 105, iv: 12.94, delta: 0.25 }, put)).toContain(
+    expect(wingAnnotation({ strike: 105, iv: 12.94, delta: 0.25 }, put, -0.06)).toContain(
       "PUTS RICH -0.1 vp",
     );
   });

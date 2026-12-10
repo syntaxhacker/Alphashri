@@ -7,6 +7,7 @@ import { payoffCurve, probabilityOfProfit } from "@/utils/optionsMath";
 import type { DockLeg } from "@/state/optionsDock";
 import {
   AXIS_LINE,
+  AXIS_SPLIT,
   AXIS_TICK_OFF,
   CHART_BASE,
   CHART_LABEL_FONT_SIZE,
@@ -160,39 +161,26 @@ export function formatPop(value: number): string {
   return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
 }
 
-/** Breathing room past each plotted extreme, as a share of that extreme. */
-export const PAYOFF_Y_PAD_FRACTION = 0.08;
+/** Breathing room above and below the plotted range, as a share of it. */
+export const PAYOFF_Y_PAD_FRACTION = 0.12;
 
 /**
- * Padded rupee domain for the payoff axis, derived ONLY from the plotted
- * points (the same array the series render). An unbounded basket (long
- * call) ends at the sampled window's maximum, so ECharts' auto domain put
- * the line endpoint on the plot's top edge — the curve read as clipped;
- * padding keeps it inside. Two inputs used to inflate the top gridline and
- * are gone: the scaled density peak (a theoretical-maxProfit datum the
- * sampled window may never reach) and a symmetric pad of 8% of the full
- * range (a deep-debit structure pushed the top a range's worth above its
- * curve max). Each side now pads by 8% of its own extreme's magnitude from
- * zero — breakeven is the natural origin for a payoff — falling back to 8%
- * of range on a side that never crosses zero, so the domain always extends
- * past the curve extremes and a zero crossing (breakeven dots at y=0) stays
- * inside the plot. Never clamped to include zero as an extreme either,
- * which stretched an all-profit plateau across the bottom. A flat curve
- * pads by 8% of its level (minimum ₹1), keeping a flat zero curve on ±₹1.
+ * Padded rupee domain for the payoff axis. An unbounded basket (long call)
+ * ends exactly at the sampled window's maximum, so ECharts' auto domain put
+ * the line endpoint on the plot's top edge — the curve read as clipped.
+ * Padding always extends past both extremes (and past the scaled density
+ * peak when given), keeping a flat zero curve on a ±₹1 domain.
  */
-export function payoffYDomain(values: readonly number[]): { min: number; max: number } {
+export function payoffYDomain(
+  values: readonly number[],
+  extraHigh?: number,
+): { min: number; max: number } {
   const finite = values.filter((value) => Number.isFinite(value));
-  if (finite.length === 0) return { min: -1, max: 1 };
-  const rawMin = Math.min(...finite);
-  const rawMax = Math.max(...finite);
+  const rawMin = Math.min(0, ...finite);
+  const rawMax = Math.max(0, ...finite, ...(extraHigh != null && Number.isFinite(extraHigh) ? [extraHigh] : []));
   const range = rawMax - rawMin;
-  if (range === 0) {
-    const pad = Math.max(1, Math.abs(rawMax) * PAYOFF_Y_PAD_FRACTION);
-    return { min: Math.floor(rawMin - pad), max: Math.ceil(rawMax + pad) };
-  }
-  const padHigh = rawMax > 0 ? rawMax * PAYOFF_Y_PAD_FRACTION : range * PAYOFF_Y_PAD_FRACTION;
-  const padLow = rawMin < 0 ? Math.abs(rawMin) * PAYOFF_Y_PAD_FRACTION : range * PAYOFF_Y_PAD_FRACTION;
-  return { min: Math.floor(rawMin - padLow), max: Math.ceil(rawMax + padHigh) };
+  const pad = range > 0 ? range * PAYOFF_Y_PAD_FRACTION : 1;
+  return { min: Math.floor(rawMin - pad), max: Math.ceil(rawMax + pad) };
 }
 
 function signedCompact(value: number | null): string {
@@ -235,20 +223,13 @@ function buildOption(
   narrow = false,
 ) {
   const split = splitPayoffSeries(snapshot.points, visuals.breakevens ?? snapshot.breakevens);
-  // The axis domain is computed here, from the plotted points only, because
-  // the density bell below shares this axis and must be scaled inside it.
-  const yDomain = payoffYDomain(snapshot.points.map((point) => point.pnl));
   const maxProb = density.reduce((max, cell) => Math.max(max, cell.prob), 0);
   // An unbounded basket has no maxProfit: falling back to ₹1 collapsed the
   // density to a flat zero line while its label still rendered. Scale from
   // the plotted payoff high instead so the bell keeps a visible height.
-  // The scale is then capped inside the domain: the theoretical maxProfit
-  // can exceed the sampled window max, and an uncapped bell clipped flat
-  // against the plot top. The domain itself never stretches for the bell.
   const plottedHigh = snapshot.points.reduce((max, point) => Math.max(max, point.pnl), 0);
   const scaleBase = snapshot.maxProfit ?? (plottedHigh > 0 ? plottedHigh : (snapshot.maxLoss ?? -1));
-  const densityCap = yDomain.max > 0 ? yDomain.max * 0.98 : Number.POSITIVE_INFINITY;
-  const scale = Math.min(Math.max(0.15, Math.abs(scaleBase)), densityCap);
+  const scale = Math.max(0.15, Math.abs(scaleBase));
   const densityAt = (x: number): number => {
     if (density.length === 0) return 0;
     let best = density[0];
@@ -275,9 +256,6 @@ function buildOption(
   // the value); the horizontal BE/spot/strike captions below stay, staggered.
   const showCaptions = !narrow;
   // The breakeven is a single horizontal caption, so it stays legible at 390.
-  // Caption distance tiers by role (leg > BE > spot > max-pain), 18px pitch
-  // over the 10px glyphs so same-x captions never share a baseline.
-  const GUIDE_LABEL_ROWS = [2, 20, 38, 56];
     const labelledBe = visuals.breakevens != null;
   const beSource = visuals.breakevens ?? snapshot.breakevens;
   // Approximate the pixel gap from the sampled x domain: two BE captions
@@ -314,14 +292,7 @@ function buildOption(
               // Start at the guide and read right: centring printed the line
               // through the middle of the value. Second row clears the P(S) label.
               align: (nearRight ? "right" : "left") as "left" | "right",
-              // Halo: the density bell curves through this row and struck
-              // through unbacked glyphs at 1600.
-              backgroundColor: palette.SURFACE,
-              padding: [1, 3],
-              borderRadius: 2,
-              // Tier 1 (BE's own row): leg captions take tier 0, spot tier 2,
-              // max-pain tier 3 — distinct baselines even at a shared strike.
-              offset: [nearRight ? -6 : 6, GUIDE_LABEL_ROWS[1]],
+              offset: [nearRight ? -6 : 6, 16],
             },
           }
         : labelledBe
@@ -337,6 +308,7 @@ function buildOption(
   // strike ~15px apart never share a row and a caption cannot spill off the
   // plot at narrow widths. A caption with no free row is suppressed; its
   // line and the chips/footer identities remain.
+  const GUIDE_LABEL_ROWS = [1, 16, 31, 46];
   const placedLabels: { row: number; start: number; end: number }[] = [];
   const labelWidth = (text: string) => text.length * 7 + 8;
   if (labelledBe) {
@@ -348,26 +320,14 @@ function buildOption(
     }
   }
   const placedGuideLabels = new Map<string, { offsetY: number; align: "left" | "right" }>();
-  // Allocate in role order (leg > BE > spot > max-pain; BE pre-registered
-  // at tier 1 above) so a spot strike shared by leg/BE/spot/MP captions
-  // lands on four distinct baselines. Each candidate prefers its role
-  // tier, then falls back to any free row at that x.
-  type GuideRole = "leg" | "spot" | "mp";
-  const roleRank: Record<GuideRole, number> = { leg: 0, spot: 1, mp: 2 };
-  const preferredRowOf = (role: GuideRole): number => (role === "leg" ? 0 : role === "spot" ? 2 : 3);
-  const guideCandidates: { key: string; text: string; value: number; role: GuideRole }[] = [
-    { key: "spot", text: "Spot", value: spot, role: "spot" as GuideRole },
-    ...guides.map((guide, index) => {
-      const text = guide.label || "Strike";
-      return {
-        key: `guide:${index}`,
-        text,
-        value: guide.x,
-        // The max-pain guide is the only "MP"-labelled guide (ProbPanel).
-        role: (text === "MP" ? "mp" : "leg") as GuideRole,
-      };
-    }),
-  ].sort((a, b) => roleRank[a.role] - roleRank[b.role] || a.value - b.value);
+  const guideCandidates = [
+    { key: "spot", text: "Spot", value: spot },
+    ...guides.map((guide, index) => ({
+      key: `guide:${index}`,
+      text: guide.label || "Strike",
+      value: guide.x,
+    })),
+  ].sort((a, b) => a.value - b.value);
   for (const candidate of guideCandidates) {
     if (!Number.isFinite(candidate.value) || !candidate.text) continue;
     const px = ((candidate.value - xFirst) / xSpan) * assumedPlotWidth;
@@ -378,10 +338,7 @@ function buildOption(
     const end = start + width;
     if (start < 0) continue;
     let row = -1;
-    const rowOrder = [preferredRowOf(candidate.role), 0, 1, 2, 3].filter(
-      (value, index, all) => all.indexOf(value) === index,
-    );
-    for (const rowIndex of rowOrder) {
+    for (let rowIndex = 0; rowIndex < GUIDE_LABEL_ROWS.length; rowIndex += 1) {
       const taken = placedLabels.some(
         (placed) => placed.row === rowIndex && start < placed.end + 4 && end + 4 > placed.start,
       );
@@ -410,10 +367,6 @@ function buildOption(
       rotate: 0,
       align: placed.align,
       offset: [placed.align === "right" ? -6 : 6, placed.offsetY],
-      // Same halo as the BE captions: guide text must not sit under the bell.
-      backgroundColor: palette.SURFACE,
-      padding: [1, 3],
-      borderRadius: 2,
     };
   };
 
@@ -478,8 +431,10 @@ function buildOption(
     ]);
   }
 
-  // (yDomain was computed above from the plotted points, before the
-  // density bell was scaled inside it.)
+  const yDomain = payoffYDomain(
+    snapshot.points.map((point) => point.pnl),
+    densityPeak,
+  );
 
   return {
     ...CHART_BASE,
@@ -526,7 +481,7 @@ function buildOption(
         ...(narrow ? { hideOverlap: true } : {}),
       },
       splitNumber: narrow ? PAYOFF_Y_NARROW_SPLIT_NUMBER : PAYOFF_Y_SPLIT_NUMBER,
-      splitLine: { lineStyle: { type: "dotted", color: palette.AXIS_SPLIT } },
+      splitLine: AXIS_SPLIT,
     },
     series: [
       {
@@ -594,34 +549,37 @@ function buildOption(
     // supplied IV, so the canvas says which σ the number came from. Top-right,
     // in the empty corner — the bottom band belongs to the x-axis tick labels.
     graphic: [
-      // No IV quote: the disclosure is omitted entirely, never printed as a
-      // placeholder (`flat vol —%`).
-      ...(Number.isFinite(iv) && iv > 0
-        ? [
-            {
-              type: "text",
-              right: 8,
-              top: 2,
-              style: {
-                text: `flat vol ${(iv * 100).toFixed(1)}%`,
-                fill: mutedInk,
-                fontSize: CHART_LABEL_FONT_SIZE,
-                fontFamily: palette.MONO,
-              },
-            },
-          ]
-        : []),
+      {
+        type: "text",
+        right: 8,
+        top: 2,
+        style: {
+          text: `flat vol ${Number.isFinite(iv) && iv > 0 ? (iv * 100).toFixed(1) : "—"}%`,
+          fill: mutedInk,
+          fontSize: CHART_LABEL_FONT_SIZE,
+          fontFamily: palette.MONO,
+        },
+      },
       ...(showDensity
         ? [
             {
               type: "text",
-              // Top-right inside the plot, under the flat-vol disclosure:
-              // containLabel expands the LEFT tick gutter for widest ticks
-              // (₹1.8L-class), so any left-anchored caption (48, then 72)
-              // still grazes the top tick glyphs. The right edge has no
-              // axis labels, so right-anchored placement clears widest
-              // ticks by construction at any scale.
-              right: 8,
+              left: 48,
+              // Own row below the top:2 flat-vol row. top:16 is a +14 anchor
+              // delta vs the top:2 intermediate staging baseline (00e55d9f…;
+              // +22/+21 ink vs the pre-posfix backup 36cd91db… — see
+              // recapture-posfix2/CORRECTION.md), not glyph clearance: V286
+              // measured only 4 blank rows flat-vol->density and 6 rows
+              // σ->density. It does NOT clear guide row 0: density ink
+              // (canvas 17-28; main 17-27 + 1px descender row 28) shares
+              // row 0's ~13-23 band (insideEndTop bottom-aligns at dy
+              // -5+offset). No overprint in that capture only because guide
+              // labels sat at abs x911-1008 vs density abs x242-391 (canvas
+              // 48-197); latent risk if a row-0/1 label lands there — this
+              // graphic is outside placedLabels. The ₹6.0K tick is likewise
+              // adjacent (0 blank rows: tick ink abs 198-206 vs density main
+              // bottom 197) but x-disjoint (tick abs x243-273 vs descender
+              // x323).
               top: 16,
               style: {
                 // A probability density shares the rupee axis, so it must be

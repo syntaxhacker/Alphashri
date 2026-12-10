@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For } from "solid-js";
 import { Box, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { OptionsAnalytics } from "@/api/optionsAnalytics";
@@ -60,7 +60,7 @@ function signedRupees(value: number): string {
 function ScenarioRow(props: { scenarios: ProfitScenario[] }) {
   return (
     <Box
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fin-border px-1.5 py-0.5 sm:flex-nowrap"
+      className="grid grid-cols-5 shrink-0 border-t border-fin-border"
       data-testid="prob-scenarios"
     >
       <For each={props.scenarios}>
@@ -146,34 +146,28 @@ function ProbMetric(props: {
 }
 
 function ProbFooter(props: { metrics: AnalyticsMetricVM[]; testId?: string }) {
-  // All-null panel: no cells, no strip (mirrors AnalyticsFooter).
-  if (props.metrics.length === 0) return null;
   return (
     <Box
       className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border pb-1.5 sm:min-h-[24px] sm:flex-nowrap"
       data-testid={props.testId ?? "prob-footer"}
     >
       <For each={props.metrics}>
-        {(metric, index) => {
-          // Same odd-count collapse as AnalyticsFooter: a lone last cell
-          // spans the phone row instead of stranding a half-width orphan.
-          const spansFullRow =
-            props.metrics.length % 2 === 1 && index() === props.metrics.length - 1;
-          return (
-            <Box
-              className={`flex min-w-0 sm:w-auto sm:flex-1 ${spansFullRow ? "w-full" : "w-1/2"}`}
-            >
-              <ProbMetric
-                label={metric.label}
-                value={metric.value}
-                testId={metric.testId ?? `prob-metric-${index() + 1}`}
-                tone={metric.tone}
-                bordered={index() > 0}
-                hint={METRIC_HINTS[metric.testId ?? ""]}
-              />
-            </Box>
-          );
-        }}
+        {(metric, index) => (
+          <Box
+            className={`flex w-1/2 min-w-0 sm:w-auto sm:flex-1${
+              index() >= 2 ? " border-t border-fin-border sm:border-t-0" : ""
+            }`}
+          >
+            <ProbMetric
+              label={metric.label}
+              value={metric.value}
+              testId={metric.testId ?? `prob-metric-${index() + 1}`}
+              tone={metric.tone}
+              bordered={index() > 0}
+              hint={METRIC_HINTS[metric.testId ?? ""]}
+            />
+          </Box>
+        )}
       </For>
     </Box>
   );
@@ -219,16 +213,6 @@ export function ProbPanel(props: {
       : null;
   });
 
-  // Backend flat POP wins; the payoff snapshot's POP is the chain fallback.
-  // Null (not "—") when neither exists, so the footer omits the segment.
-  const flatPop = createMemo((): number | null => {
-    const probability = props.data?.probability;
-    if (finite(probability?.flatPop)) return probability!.flatPop!;
-    const snap = snapshot();
-    return snap && Number.isFinite(snap.pop) ? snap.pop : null;
-  });
-  const skewAvailable = () => finite(props.data?.probability?.skewPop);
-
   const sigmaBand = createMemo((): [number, number] | null => {
     const value = sigma();
     return finite(value) ? [props.spot - value!, props.spot + value!] : null;
@@ -243,101 +227,73 @@ export function ProbPanel(props: {
     return out;
   });
 
-  // Absent inputs omit their segment entirely (AnalyticsFooter pattern):
-  // a "—" cell read as a broken strip next to the surviving stats.
   const metrics = (): AnalyticsMetricVM[] => {
-    const probability = props.data?.probability;
-    const flat = flatPop();
-    const pnl = finite(probability?.expectedPnl)
-      ? probability!.expectedPnl!
-      : (snapshot()?.expectedPnl ?? null);
+    const snap = snapshot();
+    const block = probability();
+    // Backend-wins: finite per-expiry flatPop/skewPop/expectedPnl override
+    // the local snapshot. The snapshot is the fallback only when the backend
+    // block is absent or null (leg-free payloads) — same algorithm the
+    // backend port is parity-tested against, labelled by the flat-vol hint.
+    const flatPop = finite(block?.flatPop)
+      ? formatPop(block!.flatPop!)
+      : snap
+        ? formatPop(snap.pop)
+        : "—";
+    const skewAvailable = finite(block?.skewPop);
+    const popValue = skewAvailable
+      ? `${flatPop} / ${formatPop(block!.skewPop!)}`
+      : `${flatPop} · Skew POP unavailable`;
+    const pnl = finite(block?.expectedPnl)
+      ? block!.expectedPnl!
+      : (snap?.expectedPnl ?? null);
+    const pnlText = finite(pnl)
+      ? `${pnl! > 0 ? "+" : pnl! < 0 ? "−" : ""}₹${formatNumber(Math.abs(pnl!))}`
+      : "—";
     const move = sigma();
-    // MODEL needs a source: a backend model name, or a snapshot payoff
-    // actually computed at flat vol. The "flat vol" default with neither
-    // would fabricate a model on an all-null panel.
-    const hasModelSource =
-      (probability?.model != null && probability.model !== "") || snapshot() != null;
+    const moveText = finite(move) ? `₹${formatNumber(move!)}` : "—";
     return [
-      ...(hasModelSource
-        ? [
-            {
-              label: "MODEL",
-              value: modelLabel(probability?.model),
-              testId: "prob-metric-density",
-            },
-          ]
-        : []),
-      ...(flat != null
-        ? [
-            {
-              label: skewAvailable() ? "POP · FLAT / SKEW" : "POP",
-              value: skewAvailable()
-                ? `${formatPop(flat)} / ${formatPop(probability!.skewPop!)}`
-                : formatPop(flat),
-              testId: "prob-metric-pop",
-            },
-          ]
-        : []),
-      ...(finite(pnl)
-        ? [
-            {
-              label: "EXPECTED P&L",
-              value: `${pnl! > 0 ? "+" : pnl! < 0 ? "−" : ""}₹${formatNumber(Math.abs(pnl!))}`,
-              testId: "prob-metric-pnl",
-              tone: (pnl! > 0 ? "positive" : "negative") as AnalyticsTone,
-            },
-          ]
-        : []),
-      ...(finite(move)
-        ? [
-            {
-              label: "1σ MOVE",
-              value: `₹${formatNumber(move!)}`,
-              testId: "prob-metric-sigma",
-            },
-          ]
-        : []),
+      {
+        label: "MODEL",
+        value: modelLabel(block?.model),
+        testId: "prob-metric-density",
+      },
+      {
+        label: skewAvailable ? "POP · FLAT / SKEW" : "POP",
+        value: popValue,
+        testId: "prob-metric-pop",
+      },
+      {
+        label: "EXPECTED P&L",
+        value: pnlText,
+        testId: "prob-metric-pnl",
+        tone: finite(pnl) ? (pnl! > 0 ? "positive" : "negative") : undefined,
+      },
+      {
+        label: "1σ MOVE",
+        value: moveText,
+        testId: "prob-metric-sigma",
+      },
     ];
   };
 
   return (
-    <Box className="flex h-full min-h-0 flex-1 flex-col" data-testid="analytics-prob">
+    <Box className="flex min-h-0 flex-1 flex-col" data-testid="analytics-prob">
       {hasLegs() ? (
         <>
-          {/* The slot owns the flex growth (smile-chart-slot contract): the
-              chart core is a fragment whose inner flex-1 box hugged its
-              floor and left the rest of tall panels an empty void. */}
-          <Box
-            className="flex min-h-[220px] min-w-0 flex-1 flex-col"
-            data-testid="prob-chart-slot"
-          >
-            <PayoffChartCore
-              legs={props.legs}
-              spot={props.spot}
-              iv={ivDecimal()}
-              dteYears={props.dteYears}
-              guides={guides()}
-              footer={false}
-              data-testid="prob-chart"
-              onSnapshot={setSnapshot}
-              shadeProfitLoss={true}
-              breakevens={prob().breakevens}
-              sigmaBand={sigmaBand()}
-            />
-          </Box>
+          <PayoffChartCore
+            legs={props.legs}
+            spot={props.spot}
+            iv={ivDecimal()}
+            dteYears={props.dteYears}
+            guides={guides()}
+            footer={false}
+            data-testid="prob-chart"
+            onSnapshot={setSnapshot}
+            shadeProfitLoss={true}
+            breakevens={prob().breakevens}
+            sigmaBand={sigmaBand()}
+          />
           <ScenarioRow scenarios={prob().scenarios} />
-          <Show when={flatPop() != null && !skewAvailable()}>
-            <Box className="flex shrink-0 px-1.5 py-0.5">
-              <Text
-                size="xs"
-                c="dimmed"
-                style={{ "font-size": `${typeSize("micro")}px` }}
-                data-testid="prob-skew-note"
-              >
-                Skew POP unavailable
-              </Text>
-            </Box>
-          </Show>
           <ProbFooter metrics={metrics()} testId="prob-footer" />
         </>
       ) : (
