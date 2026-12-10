@@ -131,7 +131,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>NSE connections — index / sector / theme graph</title>
+<link rel="icon" href="data:,">
+<title>NSE connections — index / sector / theme overlap</title>
 <style>
 :root{
 __PALETTE_CSS__
@@ -169,16 +170,11 @@ input[type="range"]{accent-color:var(--rv-amber);width:150px}
 .search-results button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--rv-text);padding:7px 10px;font-size:12px;cursor:pointer}
 .search-results button:hover,.search-results button:focus{background:var(--rv-surface)}
 .search-results .sr-kind{color:var(--rv-muted);font-family:var(--rv-mono);font-size:10px;margin-left:8px;text-transform:uppercase;letter-spacing:.08em}
-.focus-bar{display:flex;align-items:center;gap:10px;margin-top:10px;color:var(--rv-text);font-size:12px}
-.focus-bar[hidden]{display:none}
-.focus-bar button{appearance:none;border:1px solid var(--rv-amber);background:rgba(217,144,42,.12);color:var(--rv-amber);border-radius:6px;padding:4px 10px;font:600 12px system-ui,sans-serif;cursor:pointer}
 .sankey-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;color:var(--rv-muted);font-size:12px}
 .sankey-bar[hidden]{display:none}
 .chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--rv-amber);background:rgba(217,144,42,.12);color:var(--rv-text);border-radius:999px;padding:4px 6px 4px 12px;font:600 12px system-ui,sans-serif}
 .chip button{appearance:none;border:0;background:transparent;color:var(--rv-amber);border-radius:50%;width:20px;height:20px;font-size:14px;line-height:1;cursor:pointer}
 .chart-panel{margin-top:12px;border:1px solid var(--rv-border);background:var(--rv-surface);border-radius:8px;padding:6px}
-#graphChart{width:100%;height:min(66vh,720px);min-height:440px}
-#matrixChart{width:100%;height:min(76vh,880px);min-height:600px}
 #sankeyChart{width:100%;height:min(70vh,760px);min-height:480px}
 #chordChart{width:100%;height:min(70vh,760px);min-height:480px}
 .drill{margin-top:12px;border:1px solid var(--rv-border);background:var(--rv-surface);border-radius:8px;padding:10px 12px}
@@ -202,28 +198,26 @@ input[type="range"]{accent-color:var(--rv-amber);width:150px}
 .footer{margin-top:12px;color:var(--rv-muted);font-size:12px;line-height:1.65;max-width:115ch}
 .footer a{color:var(--rv-blue)}
 .footer code,.caveat code{font-family:var(--rv-mono);font-size:11.5px;color:var(--rv-text)}
-@media (max-width:900px){.search-wrap{margin-left:0}#graphChart{height:56vh;min-height:380px}#matrixChart{height:74vh;min-height:560px}}
+@media (max-width:900px){.search-wrap{margin-left:0}}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
   <p class="eyebrow">NSE cross-section · membership overlap</p>
-  <h1>NSE connections — index / sector / theme graph</h1>
+  <h1>NSE connections — index / sector / theme overlap</h1>
   <div class="meta">
     <span>Generated <b>__GEN_DATE__</b></span>
     <span>Snapshot as of <b>__SNAP_DATE__</b></span>
     <span><b>__NODE_COUNT__</b> nodes (__KIND_COUNTS__)</span>
     <span><b>__EDGE_COUNT__</b> cross-kind edges</span>
   </div>
-  <p class="caveat"><b>How to read:</b> an edge joins two categories that share listed symbols (cross-kind only: index–sector, index–theme, sector–theme). Node size ∝ √mcap_cr; edge width ∝ shared mcap_cr; the edge label shown on hover/focus is the shared-symbol count. Click a node, edge, matrix cell or chord segment to drill into its member symbols below. This is <b>membership overlap, not correlation or causation</b>.</p>
+  <p class="caveat"><b>How to read:</b> Sankey flows and Chord ribbons both show shared market cap between categories that share listed symbols (cross-kind only: index–sector, index–theme, sector–theme). In the Sankey, flow width is the shared mcap of the layers it connects — source ∩ middle, and source ∩ middle ∩ right for the second hop. In the Chord, ribbon width is the shared mcap between the top categories shown. Click a Sankey node or flow, or a chord segment or ribbon, to list its member stocks below. This is <b>membership overlap, not correlation or causation</b>.</p>
 </header>
 
-<div class="controls" role="group" aria-label="Graph controls">
+<div class="controls" role="group" aria-label="View controls">
   <div class="seg" role="group" aria-label="View">
-    <button type="button" id="viewGraphBtn" aria-pressed="true">Graph</button>
-    <button type="button" id="viewMatrixBtn" aria-pressed="false">Matrix</button>
-    <button type="button" id="viewSankeyBtn" aria-pressed="false">Sankey</button>
+    <button type="button" id="viewSankeyBtn" aria-pressed="true">Sankey</button>
     <button type="button" id="viewChordBtn" aria-pressed="false">Chord</button>
   </div>
   <button type="button" class="kind-pill" data-kind="index" aria-pressed="true"><span class="kind-dot dot-index"></span>Indices</button>
@@ -231,34 +225,26 @@ input[type="range"]{accent-color:var(--rv-amber);width:150px}
   <button type="button" class="kind-pill" data-kind="theme" aria-pressed="true"><span class="kind-dot dot-theme"></span>Themes</button>
   <span class="slider-wrap"><label for="minShared">Min shared symbols <b id="minSharedVal">1</b></label><input type="range" id="minShared" min="1" max="20" step="1" value="1" aria-label="Minimum shared symbols"><span class="readout" id="edgeReadout">Showing __EDGE_COUNT__ of __EDGE_COUNT__ edges</span></span>
   <span class="ctl-label" id="topNLabel">Top-N</span>
-  <div class="seg" role="group" aria-label="Top-N nodes" title="Restricts Graph/Matrix/Chord to the strongest nodes by total shared mcap. Sankey is not affected.">
+  <div class="seg" role="group" aria-label="Top-N nodes" title="Restricts Chord to the strongest nodes by total shared mcap (Chord shows at most 20). Sankey is not affected.">
     <button type="button" class="topn-btn" data-topn="20" aria-pressed="false">20</button>
     <button type="button" class="topn-btn" data-topn="40" aria-pressed="false">40</button>
     <button type="button" class="topn-btn" data-topn="All" aria-pressed="true">All</button>
   </div>
-  <span class="ctl-label">Matrix sort</span>
-  <div class="seg" role="group" aria-label="Matrix sort">
-    <button type="button" id="matrixSortGroupedBtn" aria-pressed="true">Grouped</button>
-    <button type="button" id="matrixSortStrengthBtn" aria-pressed="false">Strength</button>
-  </div>
   <div class="search-wrap">
-    <input type="search" id="searchBox" placeholder="Search node label…" aria-label="Search node label" autocomplete="off">
+    <input type="search" id="searchBox" placeholder="Search Sankey source node…" aria-label="Search Sankey source node" autocomplete="off">
     <div class="search-results" id="searchResults" hidden></div>
   </div>
 </div>
-<div class="focus-bar" id="focusBar" hidden><span id="focusText"></span><button type="button" id="clearFocus">Clear focus</button></div>
-<div class="sankey-bar" id="sankeyBar" hidden>
+<div class="sankey-bar" id="sankeyBar">
   <span class="chip"><span id="sankeyChipText">Source: —</span><button type="button" id="sankeyReset" title="Reset Sankey source to NIFTY 500" aria-label="Reset Sankey source to NIFTY 500">×</button></span>
   <span id="sankeyHint">Use the search box above to change the Sankey source. Kind pills, min-shared and Top-N do not apply to Sankey.</span>
 </div>
 
 <div class="chart-panel">
-  <div id="graphChart" role="img" aria-label="Force graph of index, sector and theme membership overlap"></div>
-  <div id="matrixChart" role="img" aria-label="Adjacency matrix of shared symbol counts" hidden></div>
-  <div id="sankeyChart" role="img" aria-label="Sankey of shared market cap flowing from the source node through middle and right categories" hidden></div>
+  <div id="sankeyChart" role="img" aria-label="Sankey of shared market cap flowing from the source node through middle and right categories"></div>
   <div id="chordChart" role="img" aria-label="Chord diagram of shared market cap among the strongest nodes" hidden></div>
   <div class="fallback" id="sankeyEmpty" hidden></div>
-  <div class="fallback" id="chartFallback" hidden>ECharts library failed to load, so the graph cannot be drawn. The underlying data is in <code>graph.json</code>, <code>nodes.csv</code> and <code>edges.csv</code> in this folder.</div>
+  <div class="fallback" id="chartFallback" hidden>ECharts library failed to load, so the chart cannot be drawn. The underlying data is in <code>graph.json</code>, <code>nodes.csv</code> and <code>edges.csv</code> in this folder.</div>
 </div>
 
 <section class="drill" id="drillPanel" aria-label="Drill-down panel">
@@ -278,8 +264,8 @@ input[type="range"]{accent-color:var(--rv-amber);width:150px}
 </section>
 
 <footer class="footer">
-  <p>INDIA VIX has no constituent stocks by design — shown greyed with a “(no members)” label and no edges; its matrix row and column are 0. Sector–sector pairs share no symbols (sector is single-valued per symbol), so those matrix blocks are 0 and no intra-kind edges are drawn. Drag to move a node, scroll to zoom, hover for adjacency. Click a node or edge (graph), a matrix cell, or a chord segment to list its members below; intersections are computed in-page from the embedded member lists.</p>
-  <p>Sankey flows are shared-mcap sums for source ∩ middle and source ∩ middle ∩ right (middle/right capped at 12 each, remainder in “Other”). Chord (or its circle fallback when the chord series is unavailable) covers the 20 strongest nodes by total shared mcap. Data siblings in this folder: <a href="graph.json">graph.json</a> · <a href="nodes.csv">nodes.csv</a> · <a href="edges.csv">edges.csv</a> (same snapshot, not fetched by this page). Generated by <code>scripts/market/nse_connections.py --html</code>; ECharts 6.0.0 inlined from <code>node_modules/echarts/dist/</code>, single file, no network requests.</p>
+  <p>INDIA VIX has no constituent stocks by design — as a Sankey source it shows the empty state, and in the Chord it is excluded (0 edges, so never in the top 20). Sector–sector pairs share no symbols (sector is single-valued per symbol), so no intra-kind flows or ribbons are drawn. Click a Sankey node to list that node's members, a Sankey flow for the symbols shared across every layer it connects (source ∩ middle, or source ∩ middle ∩ right), or a chord segment/ribbon for its members / shared symbols below; intersections are computed in-page from the embedded member lists.</p>
+  <p>Sankey flows are shared-mcap sums for source ∩ middle and source ∩ middle ∩ right (middle/right capped at 12 each, remainder in “Other”). Chord (or its circle fallback when the chord series is unavailable) covers up to the 20 strongest nodes by total shared mcap, respecting the Top-N, kind-pill and min-shared filters. Data siblings in this folder: <a href="graph.json">graph.json</a> · <a href="nodes.csv">nodes.csv</a> · <a href="edges.csv">edges.csv</a> (same snapshot, not fetched by this page). Generated by <code>scripts/market/nse_connections.py --html</code>; ECharts 6.0.0 inlined from <code>node_modules/echarts/dist/</code>, single file, no network requests.</p>
 </footer>
 </div>
 
@@ -305,11 +291,6 @@ DATA.nodes.forEach(function(n){
   nodesById.set(n.id, n);
 });
 var MAX_MCAP = Math.max.apply(null, DATA.nodes.map(function(n){return n.mcap_cr||0;}).concat([1]));
-var MAX_SHARED_MCAP = Math.max.apply(null, DATA.edges.map(function(e){return e.shared_mcap_cr||0;}).concat([1]));
-var MAX_SHARED = Math.max.apply(null, DATA.edges.map(function(e){return e.shared_symbols||0;}).concat([1]));
-function pairKey(a,b){ return a<b ? a+"\u0000"+b : b+"\u0000"+a; }
-var edgeByPair = new Map();
-DATA.edges.forEach(function(e){ edgeByPair.set(pairKey(e.source,e.target), e); });
 var strength = new Map();
 DATA.nodes.forEach(function(n){ strength.set(n.id, 0); });
 DATA.edges.forEach(function(e){
@@ -324,14 +305,13 @@ function cmpStrength(a,b){
 }
 var RANKED_IDS = DATA.nodes.slice().sort(cmpStrength).map(function(n){ return n.id; });
 
-var state = { view:"graph", visibleKinds:new Set(KIND_ORDER), minShared:1, focusId:null, focusCenter:null, matrixNodes:null,
-  matrixSort:"grouped", topN:"All", topSet:null, sankeySourceId: nodesById.has("NIFTY500") ? "NIFTY500" : (DATA.nodes[0] ? DATA.nodes[0].id : null) };
+var state = { view:"sankey", visibleKinds:new Set(KIND_ORDER), minShared:1,
+  topN:"All", topSet:null, sankeySourceId: nodesById.has("NIFTY500") ? "NIFTY500" : (DATA.nodes[0] ? DATA.nodes[0].id : null) };
 
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
 function fmtInt(n){ return Number(n||0).toLocaleString("en-IN"); }
 function fmtCr(n){ return Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:0}); }
 function nodeSize(n){ if(n.empty) return 12; var s = 8 + 30*Math.sqrt((n.mcap_cr||0)/MAX_MCAP); return Math.max(8, Math.min(38, s)); }
-function edgeWidth(e){ return 0.7 + 4.3*Math.sqrt((e.shared_mcap_cr||0)/MAX_SHARED_MCAP); }
 function nodeInScope(n){ return state.visibleKinds.has(n.kind) && (!state.topSet || state.topSet.has(n.id)); }
 function visibleNodes(){ return DATA.nodes.filter(nodeInScope); }
 function filteredEdges(){
@@ -341,43 +321,17 @@ function filteredEdges(){
     return a && b && nodeInScope(a) && nodeInScope(b);
   });
 }
-function neighboursOf(id){
-  var s = new Set();
-  filteredEdges().forEach(function(e){ if(e.source===id) s.add(e.target); if(e.target===id) s.add(e.source); });
-  return s;
-}
-function nodeTip(d){
-  var kind = KIND_SING[d.kind]||d.kind;
-  var html = "<b>"+esc(d.displayLabel||d.name)+"</b><br>"+esc(kind)+" · "+esc(d.name||d.id);
-  html += "<br>Members in snapshot: "+fmtInt(d.in_snapshot_count)+" of "+fmtInt(d.members_count);
-  html += "<br>Market cap: ₹"+fmtCr(d.mcap_cr)+" Cr";
-  if(d.empty) html += "<br>(no members)";
-  if(d.note) html += "<br>"+esc(d.note);
-  return html;
-}
-function edgeTip(d){
-  var a=nodesById.get(d.source), b=nodesById.get(d.target);
-  var an=a?a.label:d.source, bn=b?b.label:d.target;
-  var html = "<b>"+esc(an)+" ↔ "+esc(bn)+"</b><br>"+esc(d.pair||"");
-  html += "<br>Shared symbols: "+fmtInt(d.shared_symbols);
-  html += "<br>Shared mcap: ₹"+fmtCr(d.shared_mcap_cr)+" Cr";
-  if(d.top_symbols && d.top_symbols.length) html += "<br>Top symbols: "+esc(d.top_symbols.join(", "));
-  return html;
-}
-function itemTip(p){ return p.dataType==="edge" ? edgeTip(p.data) : nodeTip(p.data); }
 
-var graphEl = document.getElementById("graphChart");
-var matrixEl = document.getElementById("matrixChart");
+
 var sankeyEl = document.getElementById("sankeyChart");
 var chordEl = document.getElementById("chordChart");
-var graphChart = null, matrixChart = null, sankeyChart = null, chordChart = null;
+var sankeyChart = null, chordChart = null;
+var currentSankeyBuilt = null;
 if(typeof echarts === "undefined"){
-  graphEl.hidden = true; matrixEl.hidden = true; sankeyEl.hidden = true; chordEl.hidden = true;
+  sankeyEl.hidden = true; chordEl.hidden = true;
   document.getElementById("chartFallback").hidden = false;
   return;
 }
-var TOOLTIP = { trigger:"item", confine:true, backgroundColor:PALETTE.raised, borderColor:PALETTE.border, borderWidth:1,
-  textStyle:{color:PALETTE.text, fontSize:12}, extraCssText:"max-width:340px;white-space:normal;line-height:1.5;", formatter:itemTip };
 
 function probeChord(){
   try{
@@ -411,14 +365,17 @@ function renderDrill(){
   if(!drillState){
     titleEl.textContent = "Drill-down";
     metaEl.textContent = "";
-    rowsEl.innerHTML = '<div class="drill-empty">Click a node, edge, matrix cell or chord segment to inspect its member symbols here.</div>';
+    rowsEl.innerHTML = '<div class="drill-empty">Click a Sankey node or flow, or a chord segment or ribbon, to inspect its member symbols here.</div>';
     noteEl.textContent = "";
     countEl.textContent = "";
     return;
   }
   var list = drillState.list;
   var total = sumMcap(list);
-  if(drillState.mode==="node"){
+  if(drillState.mode==="custom"){
+    titleEl.textContent = drillState.title;
+    metaEl.textContent = drillState.meta;
+  } else if(drillState.mode==="node"){
     var n = nodesById.get(drillState.a);
     titleEl.textContent = (n?n.label:drillState.a) + " — " + (n?(KIND_SING[n.kind]||n.kind):"");
     metaEl.textContent = fmtInt(list.length) + " members · ₹" + fmtCr(total) + " Cr total mcap";
@@ -457,119 +414,87 @@ function drillEdge(aId, bId){
   drillSearch.value = "";
   renderDrill();
 }
+function drillCustom(title, meta, list){
+  drillState = { mode:"custom", title:title, meta:meta, list:list };
+  drillSearch.value = "";
+  renderDrill();
+}
+function sankeyNameParts(name){
+  var s = String(name||"");
+  var i = s.indexOf(":");
+  if(i<0) return { kind:"", id:s };
+  return { kind:s.slice(0,i), id:s.slice(i+1) };
+}
+function sankeyGroupFor(built, kind, id){
+  if(!built) return null;
+  if(kind===built.src.kind && id===built.src.id) return built.src;
+  var groups = kind===built.midKind ? built.midGroups : (kind===built.rightKind ? built.rightGroups : null);
+  if(!groups) return null;
+  for(var i=0;i<groups.length;i++){
+    var g = groups[i];
+    if((g.other && id==="__other__") || (!g.other && g.nodes[0] && g.nodes[0].id===id)) return g;
+  }
+  return null;
+}
+function sankeyGroupLabel(built, kind, id){
+  if(built && built.display){
+    var nm = kind+":"+id;
+    if(built.display[nm]) return built.display[nm];
+  }
+  if(id==="__other__") return "Other "+(KIND_PLURAL[kind]||kind);
+  var n = nodesById.get(id);
+  return n ? n.label : id;
+}
+function sankeyGroupUnionSymbols(built, kind, id){
+  var g = sankeyGroupFor(built, kind, id);
+  var syms = new Set();
+  if(!g) return syms;
+  var list = g.members ? [g] : g.nodes;
+  list.forEach(function(n){ n.members.forEach(function(m){ syms.add(m.symbol); }); });
+  return syms;
+}
+function drillSankeyNode(name){
+  var built = currentSankeyBuilt;
+  var parts = sankeyNameParts(name);
+  if(parts.id==="__other__" && built){
+    var g = sankeyGroupFor(built, parts.kind, parts.id);
+    var seen = new Map();
+    if(g) g.nodes.forEach(function(n){ n.members.forEach(function(m){ if(!seen.has(m.symbol)) seen.set(m.symbol, m); }); });
+    var list = Array.from(seen.values());
+    var total = sumMcap(list);
+    drillCustom(sankeyGroupLabel(built, parts.kind, parts.id) + " — " + (KIND_SING[parts.kind]||parts.kind),
+      fmtInt(list.length) + " members · ₹" + fmtCr(total) + " Cr total mcap (grouped remainder)", list);
+    return;
+  }
+  if(parts.id) drillNode(parts.id);
+}
+function drillSankeyLink(sourceName, targetName){
+  var built = currentSankeyBuilt;
+  if(!built || !sourceName || !targetName) return;
+  var sp = sankeyNameParts(sourceName), tp = sankeyNameParts(targetName);
+  var srcSyms = new Set(built.src.members.map(function(m){ return m.symbol; }));
+  var sourceSyms = sankeyGroupUnionSymbols(built, sp.kind, sp.id);
+  var targetSyms = sankeyGroupUnionSymbols(built, tp.kind, tp.id);
+  var isSecondHop = sp.kind===built.midKind && tp.kind===built.rightKind;
+  var list = [];
+  built.src.members.forEach(function(m){
+    if(!sourceSyms.has(m.symbol) || !targetSyms.has(m.symbol)) return;
+    if(isSecondHop && !srcSyms.has(m.symbol)) return;
+    list.push(m);
+  });
+  var total = sumMcap(list);
+  var sl = sankeyGroupLabel(built, sp.kind, sp.id), tl = sankeyGroupLabel(built, tp.kind, tp.id);
+  var scope = isSecondHop
+    ? (built.src.label + " ∩ " + sl + " ∩ " + tl)
+    : (sl + " ∩ " + tl);
+  drillCustom(sl + " → " + tl,
+    fmtInt(list.length) + " shared symbols · ₹" + fmtCr(total) + " Cr shared mcap (" + scope + ")", list);
+}
 document.getElementById("drillClear").addEventListener("click", function(){
   drillState = null; drillSearch.value = ""; renderDrill();
 });
 drillSearch.addEventListener("input", renderDrill);
 
-function buildGraphOption(){
-  var vis = visibleNodes();
-  var edges = filteredEdges();
-  var nbrs = state.focusId ? neighboursOf(state.focusId) : null;
-  var data = vis.map(function(n){
-    var dim = !!state.focusId && n.id!==state.focusId && !nbrs.has(n.id);
-    var base = { name:n.id, displayLabel:n.label+(n.empty?" (no members)":""), category:KIND_ORDER.indexOf(n.kind),
-      fixed: !!state.focusId && n.id===state.focusId,
-      symbolSize:nodeSize(n), value:n.mcap_cr, kind:n.kind,
-      members_count:n.members_count, in_snapshot_count:n.in_snapshot_count, mcap_cr:n.mcap_cr, empty:!!n.empty, note:n.note||"" };
-    if(n.empty){
-      base.itemStyle = { color:PALETTE.muted, borderColor:PALETTE.muted, borderWidth:1, opacity: dim?0.25:0.55 };
-      base.label = { color:PALETTE.muted, opacity: dim?0.25:0.85 };
-    } else {
-      base.itemStyle = { color:KIND_COLORS[n.kind], borderColor:PALETTE.bg, borderWidth:1, opacity: dim?0.12:1 };
-      base.label = { color: dim?PALETTE.muted:PALETTE.text, opacity: dim?0.18:1 };
-    }
-    return base;
-  });
-  var links = edges.map(function(e){
-    var incident = !state.focusId || e.source===state.focusId || e.target===state.focusId;
-    return { source:e.source, target:e.target, value:e.shared_symbols, pair:e.pair,
-      shared_symbols:e.shared_symbols, shared_mcap_cr:e.shared_mcap_cr, top_symbols:e.top_symbols||[],
-      label:{ show: !!state.focusId && incident, fontSize:10, color:PALETTE.text, backgroundColor:PALETTE.bg, padding:[1,3], borderRadius:2, formatter:function(p){ return p.data.shared_symbols; } },
-      lineStyle:{ width: incident?edgeWidth(e):0.6, opacity: incident?(state.focusId?0.9:0.32):0.05 } };
-  });
-  var series = {
-    type:"graph", layout:"force", roam:true, draggable:true, symbol:"circle",
-    categories:KIND_ORDER.map(function(k){ return { name:KIND_SING[k], itemStyle:{ color:KIND_COLORS[k], borderColor:PALETTE.bg, borderWidth:1 } }; }),
-    data:data, links:links,
-    scaleLimit:{min:0.3, max:4},
-    label:{ show:true, position:"right", distance:4, fontSize:10, color:PALETTE.text, formatter:function(p){ return p.data.displayLabel || p.name; } },
-    labelLayout:{ hideOverlap:true },
-    edgeLabel:{ show:false, fontSize:10, color:PALETTE.text, backgroundColor:PALETTE.bg, padding:[1,3], borderRadius:2, formatter:function(p){ return p.data.shared_symbols; } },
-    lineStyle:{ color:PALETTE.muted, opacity:0.32, curveness:0 },
-    itemStyle:{ borderColor:PALETTE.bg, borderWidth:1 },
-    emphasis:{ focus:"adjacency", scale:1.15, label:{fontWeight:700},
-      edgeLabel:{ show:true, fontSize:10, color:PALETTE.text, backgroundColor:PALETTE.bg, padding:[1,3], borderRadius:2, formatter:function(p){ return p.data.shared_symbols; } },
-      lineStyle:{ width:3, opacity:0.95 } },
-    blur:{ label:{opacity:0.08}, edgeLabel:{show:false}, itemStyle:{opacity:0.12}, lineStyle:{opacity:0.05} },
-    force:{ repulsion:420, gravity:0.045, edgeLength:[70,190], layoutAnimation:true, friction:0.6 }
-  };
-  return {
-    backgroundColor:"transparent",
-    tooltip:TOOLTIP,
-    legend:{ show:false },
-    animationDurationUpdate:600,
-    series:[series]
-  };
-}
-function renderGraph(notMerge){
-  if(!graphChart){
-    graphChart = echarts.init(graphEl, null, {renderer:"canvas"});
-    graphChart.on("click", function(p){
-      if(p.dataType==="edge" && p.data) drillEdge(p.data.source, p.data.target);
-      else if(p.name) drillNode(p.name);
-    });
-  }
-  graphChart.setOption(buildGraphOption(), !!notMerge);
-  updateReadout();
-}
-function graphNodesModel(){
-  try{
-    if(!graphChart) return null;
-    var model = graphChart.getModel().getComponent("series", 0);
-    return { model:model, nodes:model.getGraph().nodes, data:model.getData() };
-  }catch(e){ return null; }
-}
-function tryNodeLayout(id){
-  var gm = graphNodesModel();
-  if(!gm) return null;
-  for(var i=0;i<gm.nodes.length;i++){
-    var gn = gm.nodes[i];
-    var nm = null;
-    try{ nm = gm.data.getName(gn.dataIndex); }catch(e){}
-    if(nm===id || gn.id===id){
-      var lay = gn.getLayout();
-      if(lay && isFinite(lay[0]) && isFinite(lay[1])) return [lay[0], lay[1]];
-    }
-  }
-  return null;
-}
-function layoutBBoxCenter(){
-  var gm = graphNodesModel();
-  if(!gm) return null;
-  var minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity, seen=false;
-  gm.nodes.forEach(function(gn){
-    var lay = gn.getLayout();
-    if(lay && isFinite(lay[0]) && isFinite(lay[1])){
-      seen = true;
-      if(lay[0]<minX) minX=lay[0]; if(lay[0]>maxX) maxX=lay[0];
-      if(lay[1]<minY) minY=lay[1]; if(lay[1]>maxY) maxY=lay[1];
-    }
-  });
-  return seen ? [(minX+maxX)/2, (minY+maxY)/2] : null;
-}
-function applyViewCenter(){
-  try{
-    if(!graphChart) return;
-    if(state.focusId && state.focusCenter){
-      var fresh = tryNodeLayout(state.focusId);
-      graphChart.setOption({series:[{center:fresh||state.focusCenter, zoom:1.25}]});
-    } else if(!state.focusId){
-      var c = layoutBBoxCenter();
-      if(c) graphChart.setOption({series:[{center:c, zoom:1}]});
-    }
-  }catch(e){}
-}
 function setTopN(v){
   state.topN = v;
   var n = parseInt(v, 10);
@@ -577,101 +502,6 @@ function setTopN(v){
   document.querySelectorAll(".topn-btn").forEach(function(b){
     b.setAttribute("aria-pressed", b.dataset.topn===String(v) ? "true" : "false");
   });
-}
-function focusNode(id){
-  var n = nodesById.get(id);
-  if(!n) return;
-  if(!state.visibleKinds.has(n.kind)){
-    state.visibleKinds.add(n.kind);
-    document.querySelectorAll(".kind-pill").forEach(function(b){
-      if(b.dataset.kind===n.kind) b.setAttribute("aria-pressed","true");
-    });
-  }
-  if(state.topSet && !state.topSet.has(id)) setTopN("All");
-  state.focusCenter = tryNodeLayout(id);
-  state.focusId = id;
-  if(state.view!=="graph") setView("graph"); else renderGraph(false);
-  applyViewCenter();
-  drillNode(id);
-  var bar = document.getElementById("focusBar");
-  document.getElementById("focusText").textContent = "Focused: "+n.label+" ("+(KIND_SING[n.kind]||n.kind)+") — neighbours highlighted, others dimmed.";
-  bar.hidden = false;
-}
-function clearFocus(){
-  state.focusId = null; state.focusCenter = null;
-  document.getElementById("focusBar").hidden = true;
-  if(state.view==="graph"){ renderGraph(false); applyViewCenter(); }
-}
-function buildMatrixOption(){
-  var vis = visibleNodes();
-  if(state.matrixSort==="strength") vis = vis.slice().sort(cmpStrength);
-  state.matrixNodes = vis;
-  var idxById = new Map();
-  vis.forEach(function(n,i){ idxById.set(n.id,i); });
-  var filtered = new Map();
-  filteredEdges().forEach(function(e){
-    if(idxById.has(e.source) && idxById.has(e.target)) filtered.set(pairKey(e.source,e.target), e.shared_symbols);
-  });
-  var labels = vis.map(function(n){ return n.label; });
-  var data = [];
-  for(var i=0;i<vis.length;i++){
-    for(var j=0;j<vis.length;j++){
-      var v = 0;
-      if(i!==j){
-        var e = filtered.get(pairKey(vis[i].id, vis[j].id));
-        if(e!=null) v = e;
-      }
-      data.push([j,i,v]);
-    }
-  }
-  return {
-    backgroundColor:"transparent",
-    tooltip:{ trigger:"item", confine:true, backgroundColor:PALETTE.raised, borderColor:PALETTE.border, borderWidth:1,
-      textStyle:{color:PALETTE.text, fontSize:12}, extraCssText:"max-width:340px;white-space:normal;line-height:1.5;",
-      formatter:function(p){
-        var a = state.matrixNodes[p.value[1]], b = state.matrixNodes[p.value[0]];
-        if(!a || !b) return "";
-        if(a.id===b.id){
-          var self = "<b>"+esc(a.label)+"</b><br>Self (diagonal)<br>Members in snapshot: "+fmtInt(a.in_snapshot_count)+" of "+fmtInt(a.members_count)+"<br>Market cap: ₹"+fmtCr(a.mcap_cr)+" Cr";
-          return self;
-        }
-        var e2 = edgeByPair.get(pairKey(a.id,b.id));
-        var head = "<b>"+esc(a.label)+" ↔ "+esc(b.label)+"</b><br>";
-        if(e2){
-          var below = p.value[2]===0 && e2.shared_symbols>0 && e2.shared_symbols<state.minShared;
-          var body = "Shared symbols: "+fmtInt(e2.shared_symbols)+"<br>Shared mcap: ₹"+fmtCr(e2.shared_mcap_cr)+" Cr";
-          if(e2.top_symbols && e2.top_symbols.length) body += "<br>Top symbols: "+esc(e2.top_symbols.join(", "));
-          if(below) body += "<br>Below the min-shared filter ("+state.minShared+") — cell shown as 0.";
-          return head+body;
-        }
-        if(a.empty || b.empty) return head+"No shared symbols — "+esc((a.empty?a:b).label)+" has no members, so this row/column is 0.";
-        return head+"Shared symbols: 0<br>No listed symbol is in both categories.";
-      } },
-    visualMap:{ min:0, max:MAX_SHARED, calculable:true, orient:"horizontal", right:24, top:6,
-      textStyle:{color:PALETTE.muted, fontSize:11}, itemWidth:14, itemHeight:110,
-      inRange:{ color:PALETTE.heat }, formatter:function(v){ return fmtInt(v); } },
-    grid:{ left:185, right:24, top:52, bottom:175 },
-    xAxis:{ type:"category", data:labels, splitArea:{show:false}, axisTick:{show:false},
-      axisLine:{lineStyle:{color:PALETTE.border}}, axisLabel:{rotate:90, fontSize:8, color:PALETTE.muted, interval:0} },
-    yAxis:{ type:"category", data:labels, inverse:true, splitArea:{show:false}, axisTick:{show:false},
-      axisLine:{lineStyle:{color:PALETTE.border}}, axisLabel:{fontSize:8, color:PALETTE.muted, interval:0} },
-    series:[{ type:"heatmap", data:data, label:{show:false}, animation:false,
-      itemStyle:{ borderColor:PALETTE.bg, borderWidth:0.4 },
-      emphasis:{ itemStyle:{ borderColor:PALETTE.text, borderWidth:1, shadowBlur:6, shadowColor:PALETTE.bg } } }]
-  };
-}
-function renderMatrix(){
-  if(!matrixChart){
-    matrixChart = echarts.init(matrixEl, null, {renderer:"canvas"});
-    matrixChart.on("click", function(p){
-      if(!state.matrixNodes || !p.value) return;
-      var a = state.matrixNodes[p.value[1]], b = state.matrixNodes[p.value[0]];
-      if(!a || !b) return;
-      if(a.id===b.id) drillNode(a.id); else drillEdge(a.id, b.id);
-    });
-  }
-  matrixChart.setOption(buildMatrixOption(), true);
-  updateReadout();
 }
 function sankeyDefaultId(){ return nodesById.has("NIFTY500") ? "NIFTY500" : (DATA.nodes[0] ? DATA.nodes[0].id : null); }
 function buildSankeyData(){
@@ -738,7 +568,7 @@ function buildSankeyData(){
       }
     });
   });
-  return { src:src, midKind:midKind, rightKind:rightKind, nodesData:nodesData, linksData:linksData, display:display, nodeInfo:nodeInfo, linkInfo:linkInfo };
+  return { src:src, midKind:midKind, rightKind:rightKind, midGroups:midGroups, rightGroups:rightGroups, nodesData:nodesData, linksData:linksData, display:display, nodeInfo:nodeInfo, linkInfo:linkInfo };
 }
 function renderSankey(){
   var emptyEl = document.getElementById("sankeyEmpty");
@@ -747,6 +577,7 @@ function renderSankey(){
   var src = nodesById.get(state.sankeySourceId);
   chipEl.textContent = "Source: " + (src ? (src.label + " (" + (KIND_SING[src.kind]||src.kind) + ")") : "—");
   var built = buildSankeyData();
+  currentSankeyBuilt = built;
   if(!built){
     sankeyEl.hidden = true;
     emptyEl.hidden = false;
@@ -761,10 +592,13 @@ function renderSankey(){
   if(!sankeyChart){
     sankeyChart = echarts.init(sankeyEl, null, {renderer:"canvas"});
     sankeyChart.on("click", function(p){
-      if(p.dataType==="edge" || !p.name) return;
-      var parts = String(p.name).split(":");
-      var id = parts.slice(1).join(":");
-      if(id && id!=="__other__") drillNode(id);
+      if(p.dataType==="edge" && p.data && p.data.source!=null && p.data.target!=null){
+        drillSankeyLink(p.data.source, p.data.target);
+      } else if(p.data && p.data.source!=null && p.data.target!=null){
+        drillSankeyLink(p.data.source, p.data.target);
+      } else if(p.name){
+        drillSankeyNode(p.name);
+      }
     });
   }
   var builtRef = built;
@@ -865,57 +699,32 @@ function updateReadout(){
     el.textContent = "Showing " + fmtInt(cset.length) + " nodes · " + fmtInt(cfe) + " edges (Chord top " + fmtInt(cset.length) + ")";
     return;
   }
-  var vn = visibleNodes().length, fe = filteredEdges().length;
-  var txt = "Showing " + fmtInt(vn) + " nodes · " + fmtInt(fe) + " edges";
-  if(vn!==DATA.nodes.length || fe!==DATA.edges.length) txt += " (of " + fmtInt(DATA.nodes.length) + " · " + fmtInt(DATA.edges.length) + ")";
-  el.textContent = txt;
+  var src = nodesById.get(state.sankeySourceId);
+  el.textContent = "Sankey source: " + (src ? src.label : "—") + " (min-shared, kind pills and Top-N do not apply)";
 }
 function renderActive(){
-  if(state.view==="matrix") renderMatrix();
-  else if(state.view==="sankey") renderSankey();
-  else if(state.view==="chord") renderChord();
-  else renderGraph(false);
+  if(state.view==="chord") renderChord();
+  else renderSankey();
 }
 function setView(view){
   state.view = view;
-  document.getElementById("viewGraphBtn").setAttribute("aria-pressed", view==="graph"?"true":"false");
-  document.getElementById("viewMatrixBtn").setAttribute("aria-pressed", view==="matrix"?"true":"false");
   document.getElementById("viewSankeyBtn").setAttribute("aria-pressed", view==="sankey"?"true":"false");
   document.getElementById("viewChordBtn").setAttribute("aria-pressed", view==="chord"?"true":"false");
-  graphEl.hidden = view!=="graph";
-  matrixEl.hidden = view!=="matrix";
   sankeyEl.hidden = view!=="sankey";
   chordEl.hidden = view!=="chord";
   document.getElementById("sankeyEmpty").hidden = true;
   document.getElementById("sankeyBar").hidden = view!=="sankey";
-  document.getElementById("searchBox").placeholder = view==="sankey" ? "Search Sankey source node…" : "Search node label…";
-  if(view==="graph"){ if(graphChart) graphChart.resize(); renderGraph(false); if(state.focusId) applyViewCenter(); }
-  else if(view==="matrix"){ renderMatrix(); }
-  else if(view==="sankey"){ renderSankey(); }
-  else { renderChord(); }
+  document.getElementById("searchBox").placeholder = "Search Sankey source node…";
+  if(view==="chord"){ renderChord(); }
+  else { renderSankey(); }
 }
-document.getElementById("viewGraphBtn").addEventListener("click", function(){ setView("graph"); });
-document.getElementById("viewMatrixBtn").addEventListener("click", function(){ setView("matrix"); });
 document.getElementById("viewSankeyBtn").addEventListener("click", function(){ setView("sankey"); });
 document.getElementById("viewChordBtn").addEventListener("click", function(){ setView("chord"); });
 document.querySelectorAll(".topn-btn").forEach(function(btn){
   btn.addEventListener("click", function(){
     setTopN(btn.dataset.topn);
-    if(state.focusId && state.topSet && !state.topSet.has(state.focusId)) clearFocus();
     renderActive();
   });
-});
-document.getElementById("matrixSortGroupedBtn").addEventListener("click", function(){
-  state.matrixSort = "grouped";
-  this.setAttribute("aria-pressed","true");
-  document.getElementById("matrixSortStrengthBtn").setAttribute("aria-pressed","false");
-  renderActive();
-});
-document.getElementById("matrixSortStrengthBtn").addEventListener("click", function(){
-  state.matrixSort = "strength";
-  this.setAttribute("aria-pressed","true");
-  document.getElementById("matrixSortGroupedBtn").setAttribute("aria-pressed","false");
-  renderActive();
 });
 document.getElementById("sankeyReset").addEventListener("click", function(){
   state.sankeySourceId = sankeyDefaultId();
@@ -927,10 +736,6 @@ document.querySelectorAll(".kind-pill").forEach(function(btn){
     if(state.visibleKinds.has(k)){ if(state.visibleKinds.size>1) state.visibleKinds.delete(k); }
     else state.visibleKinds.add(k);
     btn.setAttribute("aria-pressed", state.visibleKinds.has(k)?"true":"false");
-    if(state.focusId){
-      var fn = nodesById.get(state.focusId);
-      if(fn && !state.visibleKinds.has(fn.kind)) clearFocus();
-    }
     renderActive();
   });
 });
@@ -940,8 +745,6 @@ slider.addEventListener("input", function(){
   document.getElementById("minSharedVal").textContent = String(state.minShared);
   renderActive();
 });
-document.getElementById("clearFocus").addEventListener("click", clearFocus);
-
 var searchBox = document.getElementById("searchBox");
 var searchResults = document.getElementById("searchResults");
 function hideResults(){ searchResults.hidden = true; searchResults.innerHTML = ""; }
@@ -965,9 +768,9 @@ function runSearch(){
       b.addEventListener("click", function(){
         searchBox.value = n.label;
         hideResults();
-        if(state.view==="sankey"){ state.sankeySourceId = n.id; renderSankey(); }
-        else if(state.view==="graph"){ focusNode(n.id); }
-        else { drillNode(n.id); }
+        state.sankeySourceId = n.id;
+        if(state.view==="sankey") renderSankey();
+        else setView("sankey");
       });
       searchResults.appendChild(b);
     });
@@ -987,14 +790,12 @@ document.addEventListener("click", function(ev){
 });
 
 window.addEventListener("resize", function(){
-  if(graphChart && state.view==="graph") graphChart.resize();
-  if(matrixChart && state.view==="matrix") matrixChart.resize();
   if(sankeyChart && state.view==="sankey") sankeyChart.resize();
   if(chordChart && state.view==="chord") chordChart.resize();
 });
 
 renderDrill();
-renderGraph(false);
+renderSankey();
 updateReadout();
 })();
 </script>
@@ -1004,7 +805,7 @@ updateReadout();
 
 
 def write_html(graph: dict, out_dir: Path) -> Path:
-    """Write the single-file interactive report (graph + matrix) into out_dir."""
+    """Write the single-file interactive report (Sankey + Chord) into out_dir."""
     echarts_path = ROOT / "node_modules" / "echarts" / "dist" / "echarts.min.js"
     if not echarts_path.is_file():
         raise RuntimeError(f"ECharts vendor file missing: {echarts_path} (run bun install, or pass a built checkout)")
@@ -1023,7 +824,6 @@ def write_html(graph: dict, out_dir: Path) -> Path:
     palette_css, colors = _html_palette()
     kind_colors = {"index": colors["amber"], "sector": colors["blue"], "theme": colors["violet"]}
     palette_json = dict(colors)
-    palette_json["heat"] = [colors["raised"], colors["blue"], colors["amber"], colors["red"]]
     palette_json["kind"] = kind_colors
 
     sectors = sorted({str(m.get("sector")) for node in nodes for m in (node.get("members") or []) if isinstance(m, dict) and m.get("sector")})
