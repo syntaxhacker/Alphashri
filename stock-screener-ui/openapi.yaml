@@ -10086,6 +10086,72 @@ paths:
       summary: Save notifier preferences
       tags:
       - Notifications
+  /api/notifications/stream:
+    get:
+      description: 'SSE push transport (DESIGN §3). Frames:
+
+
+        ``event: connected`` (``id:`` + ``data: {"cursor": <head id cursor>,
+
+        "heartbeat_sec": 15}``) first, then ascending ``event: notifier``
+
+        replay frames (``id: <event id cursor>``, ``data:`` = the EventOut
+
+        dict) when a resume cursor is supplied, then live ``notifier``
+
+        frames as ticks commit new rows. ``event: heartbeat`` every 15 s
+
+        idle; ``event: resync`` with ``{"reason": "slow_consumer" |
+
+        "max_lifetime"}`` before a deliberate close. A no-cursor connect
+
+        does not replay history (the client''s initial poll seeded it).
+
+
+        Pre-stream failures are ordinary HTTP errors: 401 (auth dependency),
+
+        404 ``notifier_sse_disabled`` (gate off), 400 ``invalid_cursor``.
+
+        Resume cursor: ``?cursor=`` wins over the ``Last-Event-ID`` header;
+
+        either wire form (new id-primary or legacy tuple) decodes by id.
+
+        The registry/prefs snapshot is taken in ``api.notifier.stream``;
+
+        this handler only snapshots prefs + head + replay (in that order:
+
+        subscribe *before* the replay query, so live events landing during
+
+        replay buffer in the queue and are deduped by id at drain) and the
+
+        generator never touches the DB.'
+      operationId: stream_events_api_notifications_stream_get
+      parameters:
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Stream notifier events (SSE push transport)
+      tags:
+      - Notifications
   /api/notifications/surge:
     get:
       operationId: get_surges_api_notifications_surge_get

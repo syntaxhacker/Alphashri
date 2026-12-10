@@ -16,21 +16,22 @@ tolerant reads, exactly the ``api/user_configs.py`` contract.
 
 from __future__ import annotations
 
-import base64
+import copy
 import json
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 import config
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from api.auth import get_current_user
+from api.notifier import stream as notifier_stream
 from db.database import get_db
 from db.models import User, UserSavedConfig
 from db.models.notifier import NotifierEvent, NotifierRead
@@ -258,24 +259,27 @@ def _parse_payload(raw: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _encode_cursor(created_at: datetime, event_id: int) -> str:
-    payload = {"created_at": _iso(created_at), "id": event_id}
-    return base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+def _encode_cursor(created_at_or_id: Any, event_id: Optional[int] = None) -> str:
+    """Id-primary cursor (V670 fix). The two-arg legacy call shape
+    ``_encode_cursor(created_at, id)`` is still accepted; only the id is
+    encoded now. Live ``created_at`` is second-resolution text, so the old
+    ``(created_at, id)`` tuple bind never matched its own stored text and
+    paging looped on same-second batches (D-V670-1)."""
+    cursor_id = event_id if event_id is not None else created_at_or_id
+    return notifier_stream.encode_cursor_id(cursor_id)
 
 
-def _decode_cursor(raw: str) -> tuple[datetime, int]:
+def _decode_cursor_id(raw: str) -> int:
+    """Decode to the resume id; legacy ``{created_at, id}`` uses its id."""
     try:
-        decoded = base64.urlsafe_b64decode(raw.encode("ascii"))
-        payload = json.loads(decoded.decode("utf-8"))
-        created_at = datetime.fromisoformat(str(payload["created_at"]))
-        event_id = int(payload["id"])
+        return notifier_stream.decode_cursor_id(raw)
     except Exception:
         raise HTTPException(status_code=400, detail="invalid_cursor")
-    # created_at is stored server-side (TimestampMixin func.now(), UTC on
-    # SQLite); normalise to naive UTC so the bound comparison matches storage.
-    if created_at.tzinfo is not None:
-        created_at = created_at.astimezone(timezone.utc).replace(tzinfo=None)
-    return created_at, event_id
+
+
+def _decode_cursor(raw: str) -> int:
+    # Back-compat name for internal callers; now id-primary (see above).
+    return _decode_cursor_id(raw)
 
 
 def _mask_chat_ref(value: Optional[str]) -> Optional[str]:
@@ -412,6 +416,85 @@ def _event_dict(event: NotifierEvent, read_at: Optional[datetime]) -> dict[str, 
 # --------------------------------------------------------------------------- #
 
 
+@router.get("/stream", summary="Stream notifier events (SSE push transport)")
+async def stream_events(
+    request: Request,
+    cursor: Optional[str] = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """SSE push transport (DESIGN §3). Frames:
+
+    ``event: connected`` (``id:`` + ``data: {"cursor": <head id cursor>,
+    "heartbeat_sec": 15}``) first, then ascending ``event: notifier``
+    replay frames (``id: <event id cursor>``, ``data:`` = the EventOut
+    dict) when a resume cursor is supplied, then live ``notifier``
+    frames as ticks commit new rows. ``event: heartbeat`` every 15 s
+    idle; ``event: resync`` with ``{"reason": "slow_consumer" |
+    "max_lifetime"}`` before a deliberate close. A no-cursor connect
+    does not replay history (the client's initial poll seeded it).
+
+    Pre-stream failures are ordinary HTTP errors: 401 (auth dependency),
+    404 ``notifier_sse_disabled`` (gate off), 400 ``invalid_cursor``.
+    Resume cursor: ``?cursor=`` wins over the ``Last-Event-ID`` header;
+    either wire form (new id-primary or legacy tuple) decodes by id.
+    The registry/prefs snapshot is taken in ``api.notifier.stream``;
+    this handler only snapshots prefs + head + replay (in that order:
+    subscribe *before* the replay query, so live events landing during
+    replay buffer in the queue and are deduped by id at drain) and the
+    generator never touches the DB.
+    """
+    if not notifier_stream.sse_enabled():
+        raise HTTPException(status_code=404, detail="notifier_sse_disabled")
+    try:
+        cursor_id = notifier_stream.resolve_resume_cursor(
+            cursor, request.headers.get("Last-Event-ID")
+        )
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid_cursor")
+    effective = _effective_prefs(db, user.id)
+    subscriber = notifier_stream.subscribe(user.id, copy.deepcopy(effective))
+    try:
+        base_query = (
+            db.query(NotifierEvent, NotifierRead.read_at)
+            .outerjoin(
+                NotifierRead,
+                and_(NotifierRead.event_id == NotifierEvent.id, NotifierRead.user_id == user.id),
+            )
+            .filter(or_(NotifierEvent.user_id.is_(None), NotifierEvent.user_id == user.id))
+        )
+        base_query = _apply_prefs_filter(base_query, effective)
+        head_row = base_query.order_by(NotifierEvent.id.desc()).first()
+        head_id = head_row[0].id if head_row is not None else None
+        replay: list[dict[str, Any]] = []
+        if cursor_id is not None:
+            rows = (
+                base_query.filter(NotifierEvent.id > cursor_id)
+                .order_by(NotifierEvent.id.asc())
+                .limit(notifier_stream.REPLAY_LIMIT)
+                .all()
+            )
+            replay = [
+                {**_event_dict(event, read_at), "user_id": event.user_id}
+                for event, read_at in rows
+            ]
+    except Exception:
+        notifier_stream.unsubscribe(subscriber)
+        raise
+    return StreamingResponse(
+        notifier_stream.event_stream(
+            subscriber, head_id=head_id, replay_events=replay, cursor_id=cursor_id
+        ),
+        media_type="text/event-stream",
+        # Same headers as api/paper/live_stream.py StreamingResponse.
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @router.get("/events", response_model=EventsListOut, summary="List notifier events (cursor paginated)")
 def list_events(
     cursor: Optional[str] = Query(default=None),
@@ -439,24 +522,18 @@ def list_events(
     if unread_only:
         query = query.filter(NotifierRead.user_id.is_(None))
     if cursor:
-        cursor_ts, cursor_id = _decode_cursor(cursor)
-        query = query.filter(
-            or_(
-                NotifierEvent.created_at < cursor_ts,
-                and_(NotifierEvent.created_at == cursor_ts, NotifierEvent.id < cursor_id),
-            )
-        )
-    rows = (
-        query.order_by(NotifierEvent.created_at.desc(), NotifierEvent.id.desc())
-        .limit(limit + 1)
-        .all()
-    )
+        # Id-primary paging (V670): created_at order == id order for
+        # sequential inserts, and id has no second-resolution text trap.
+        # First page (id DESC) is therefore the same newest-first order
+        # the old (created_at, id) DESC gave for monotonic inserts.
+        query = query.filter(NotifierEvent.id < _decode_cursor_id(cursor))
+    rows = query.order_by(NotifierEvent.id.desc()).limit(limit + 1).all()
     page = rows[:limit]
     has_more = len(rows) > limit
     next_cursor = None
     if has_more and page:
         last_event = page[-1][0]
-        next_cursor = _encode_cursor(last_event.created_at, last_event.id)
+        next_cursor = _encode_cursor(last_event.id)
     unread_count = _unread_query(db, user, effective).count()
     return {
         "events": [_event_dict(event, read_at) for event, read_at in page],
