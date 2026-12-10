@@ -17,11 +17,20 @@ import { buildOiHeatmap, readHeatmap } from "./niftyOiHeatmap";
 import { LiveTapeDisclosure } from "./reportBits";
 import { REPORT_FONT, REPORT_GUTTER } from "./reportTokens";
 
-// The chart and heatmap are the heavy panels of the workspace. Each gets its
-// own lazy boundary so the chain/table chrome paints first and a panel
-// streams in behind a height-matched skeleton.
+// The chart, greeks, skew and heatmap are the heavy panels of the workspace.
+// Each gets its own lazy boundary so the chain/table chrome paints first and a
+// panel streams in behind a height-matched skeleton.
 const NiftyChartPanel = lazy(() =>
   import("./NiftyChartPanel").then((m) => ({ default: m.NiftyChartPanel })),
+);
+const NiftyDeltaPositioning = lazy(() =>
+  import("./NiftyDeltaPositioning").then((m) => ({ default: m.NiftyDeltaPositioning })),
+);
+const NiftyGexProfile = lazy(() =>
+  import("./NiftyGexProfile").then((m) => ({ default: m.NiftyGexProfile })),
+);
+const NiftyIvSkew = lazy(() =>
+  import("./NiftyIvSkew").then((m) => ({ default: m.NiftyIvSkew })),
 );
 const NiftyDoiHeatmap = lazy(() =>
   import("./NiftyDoiHeatmap").then((m) => ({ default: m.NiftyDoiHeatmap })),
@@ -55,6 +64,10 @@ const DESK_RAIL_REPLAY_WALLS_HEIGHT_PX = 112;
 const CHAIN_SLOT_BASE = "min-h-0 min-w-0 flex [&>*]:flex-1 [&>*]:min-w-0 [&>*]:min-h-0";
 const CHAIN_SLOT_FILL = `flex-auto ${CHAIN_SLOT_BASE}`;
 
+const ANALYTICS_CELL_CLASS = "min-w-0 min-h-0 flex flex-col [&>*]:flex-1 [&>*]:min-h-0";
+
+const ANALYTICS_FILL_CELL_CLASS = `${ANALYTICS_CELL_CLASS} [contain:none] min-[1200px]:[contain:size]`;
+
 const SIDE_TAB_STYLE: JSX.CSSProperties = {
   height: "28px",
   "min-width": "0",
@@ -67,7 +80,22 @@ const SIDE_TAB_STYLE: JSX.CSSProperties = {
   "letter-spacing": "0.06em",
 };
 
+const EXPAND_ICON_STYLE: JSX.CSSProperties = {
+  color: palette.TEXT_MUTED,
+  "background-color": palette.TERM_HEADER,
+};
+
+const EXPAND_ICON_CLASS = "absolute top-0.5 right-0.5 p-[2px] rounded-none hover:text-fin-text!";
+
+const EXPAND_GLYPH_STYLE: JSX.CSSProperties = {
+  "font-size": `${REPORT_FONT.micro}px`,
+  "line-height": 1,
+};
+
 const DOI_MODES: DoiMode[] = ["d5", "since"];
+
+const HEATMAP_EXPAND_CLASS =
+  "absolute top-0 right-0 w-[22px] h-[18px] min-w-[22px] px-0 py-0 leading-[18px] text-ui-micro z-[3]";
 
 // A 57px treemap is noise. On a phone the side row becomes just the disclosure
 // plus this summary, and the heatmap moves to the existing full-view drawer.
@@ -164,6 +192,11 @@ function MobileHeatmapSummary(props: {
       </Box>
     </LiveTapeDisclosure>
   );
+}
+
+/** Height-matched placeholder for a streaming workspace panel. */
+function DockSummary(props: { text: () => string }) {
+  return <span>{props.text()}</span>;
 }
 
 /** Height-matched placeholder for a streaming workspace panel. */
@@ -442,10 +475,10 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
 
         <Box
           data-testid="nifty-side-col"
-          data-side-secondary={deskSplit() ? "heatmap" : undefined}
+          data-side-secondary={isDesk() && !isMobile() ? "heatmap" : undefined}
           className="flex flex-col min-w-0 min-h-0"
         >
-          <Show when={isDesk()}>
+          <Show when={isDesk() && isMobile()}>
             <Box
               data-testid="nifty-side-tabs"
               className="flex items-center gap-2 h-8 min-h-8 px-1"

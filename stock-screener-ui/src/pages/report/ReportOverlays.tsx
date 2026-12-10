@@ -9,7 +9,11 @@ import { PanelModal } from "@/components/common/PanelModal";
 import { useNiftyReport } from "./ReportContext";
 import { REPORT_FONT } from "./reportTokens";
 import { NiftyDeskPlan } from "./NiftyDeskPlan";
+import { NiftyGammaStrip } from "./NiftyGammaStrip";
+import { NiftyGexProfile } from "./NiftyGexProfile";
+import { NiftyDeltaPositioning } from "./NiftyDeltaPositioning";
 import { NiftyChartPanel } from "./NiftyChartPanel";
+import { NiftyIvSkew } from "./NiftyIvSkew";
 import { NiftyDoiHeatmap } from "./NiftyDoiHeatmap";
 import { NiftyFlowStrip } from "./NiftyFlowStrip";
 import { NiftyPressureLane } from "./NiftyPressureLane";
@@ -29,6 +33,8 @@ const VISUAL_SHORTCUTS: { key: DeskOverlayKey; label: string; reads: string }[] 
   { key: "heat", label: "ΔOI heatmap", reads: "Net ΔOI by strike over time" },
   { key: "flowChart", label: "Flow + gamma", reads: "Cumulative OI and gamma" },
   { key: "pressure", label: "Volume pressure", reads: "Minutes ≥2× median" },
+  { key: "gex", label: "GEX profile", reads: "Dealer gamma by strike" },
+  { key: "iv", label: "IV skew", reads: "Implied vol across strikes" },
 ];
 
 export function ReportOverlays() {
