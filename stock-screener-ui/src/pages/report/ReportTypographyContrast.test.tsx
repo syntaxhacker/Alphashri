@@ -26,7 +26,7 @@ const AA_TEXT = 4.5;
 const AA_GRAPHIC = 3;
 
 const TYPOGRAPHY_FILES = [
-  "NiftyOiHeatmap.tsx",
+  "NiftyDoiHeatmap.tsx",
   "NiftyVerdictStrip.tsx",
   "ReportDecisionStrip.tsx",
   "IndexMoversStrip.tsx",

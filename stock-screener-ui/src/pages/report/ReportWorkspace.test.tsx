@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 
@@ -11,6 +11,8 @@ import { UIProvider } from "@/ui";
 const [report, setReport] = createSignal<any>(null);
 const [desk, setDesk] = createSignal(false);
 const [mode, setMode] = createSignal("live");
+const [tapeError, setTapeError] = createSignal<string | null>(null);
+const refreshSpy = vi.fn();
 
 const mockStore = {
   data: {
@@ -27,6 +29,8 @@ const mockStore = {
     tapeRows: () => [],
     metrics: () => null,
     intradayStart: () => null,
+    error: tapeError,
+    refresh: refreshSpy,
   },
   walls: { data: () => null },
   selection: { mode, symbol: () => "NIFTY" },
@@ -36,6 +40,8 @@ const mockStore = {
     sideTab: () => "chain",
     chartSize: () => "fill",
     heatMetric: () => "oi",
+    heatMode: () => "d5",
+    setHeatMode: () => {},
     handleChartTf: () => {},
     handleChartSize: () => {},
     openChartFull: () => {},
@@ -62,7 +68,19 @@ vi.mock("./NiftyDeltaPositioning", () => ({
 }));
 vi.mock("./NiftyGexProfile", () => ({ NiftyGexProfile: () => <div data-testid="gex-stub" /> }));
 vi.mock("./NiftyIvSkew", () => ({ NiftyIvSkew: () => <div data-testid="iv-stub" /> }));
-vi.mock("./NiftyOiHeatmap", () => ({ NiftyOiHeatmap: () => <div data-testid="heatmap-stub" /> }));
+vi.mock("./NiftyDoiHeatmap", () => ({
+  NiftyDoiHeatmap: (props: any) =>
+    props.emptyKind === "failed" ? (
+      <div data-testid="doi-heatmap-empty">
+        <span data-testid="doi-heatmap-empty-title">Heatmap feed failed</span>
+        <button data-testid="doi-heatmap-retry" onClick={() => props.onRetry?.()}>
+          Retry
+        </button>
+      </div>
+    ) : (
+      <div data-testid="doi-heatmap" />
+    ),
+}));
 vi.mock("./reportCells", () => ({
   NiftyOiChain: (props: any) => <div data-testid="oi-chain-stub" ref={props.wrapRef} />,
   getNiftyOiColumns: () => [],
@@ -112,7 +130,7 @@ describe("ReportWorkspace grid", () => {
     expect(screen.queryByTestId("nifty-chart-placeholder")).not.toBeInTheDocument();
   });
 
-  test("the chart row carries the phone order marker and the compact chain track", () => {
+  test("the chart row carries the phone order marker and the compact chain track", async () => {
     setReport({ spot: 25_000, strikes: [], positioning: {}, gex: null });
     mount();
 
@@ -124,61 +142,42 @@ describe("ReportWorkspace grid", () => {
     expect(grid.className).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,199px)]!");
     // Grid children and their testids are unchanged by the reorder.
     expect(Array.from(grid.children)[1]).toBe(screen.getByTestId("nifty-side-col"));
-    expect(screen.getByTestId("oi-chain-stub")).toBeInTheDocument();
+    // Monitor (non-desk, non-mobile) now shows the ΔOI heatmap, not the chain.
+    expect(await screen.findByTestId("doi-heatmap")).toBeInTheDocument();
+    expect(screen.queryByTestId("oi-chain-stub")).not.toBeInTheDocument();
   });
 
-  test("the 1600 desk side column has no unoccupied flex remainder", () => {
+  test("the 1600 desk side column has no unoccupied flex remainder", async () => {
     // No matchMedia is registered here, so useMediaQuery reports non-mobile:
-    // the 1600 desk case. Both panels mount in the same 420px column.
+    // the 1600 desk case. The rail is now heatmap-only in the 420px column.
     setDesk(true);
     setReport({ spot: 25_000, strikes: [], positioning: {}, gex: null });
     mount();
 
     const side = screen.getByTestId("nifty-side-col");
     expect(side).toHaveAttribute("data-side-secondary", "heatmap");
-    // The stubbed chain keeps its wrapper slot (real app: nifty-oi-panel).
-    expect(screen.getByTestId("oi-chain-stub")).toBeInTheDocument();
+    expect(screen.queryByTestId("oi-chain-stub")).not.toBeInTheDocument();
     expect(screen.getByTestId("desk-insight-rail")).toBeInTheDocument();
 
-    const chainSlot = side.querySelector('[data-side-slot="chain"]') as HTMLElement;
+    expect(side.querySelector('[data-side-slot="chain"]')).toBeNull();
+    expect(side.querySelector('[data-side-slot="top-moving"]')).toBeNull();
     const heatSlot = side.querySelector('[data-side-slot="heatmap"]') as HTMLElement;
-    expect(chainSlot).not.toBeNull();
     expect(heatSlot).toBe(screen.getByTestId("nifty-chart-side-heatmap"));
 
-    // The chain hugs its five rows; only the heatmap grows into the remainder.
-    expect(chainSlot.className).toContain("shrink-0");
-    expect(chainSlot.className).not.toContain("flex-auto");
-    expect(heatSlot.className).toContain("flex-auto");
-    // Column budget at 1600×1000 (549px): tabs 32 + chain ≤248 + top-moving
-    // 111 + heatmap ≥142 = 533px, with the 16px slack going to the flex-auto
-    // heatmap slot. The child cap overrides the panel's inline 360px
-    // max-height so its own internal scroll + cue work inside 248px.
-    expect(chainSlot.className).toContain("max-h-[248px]");
-    expect(chainSlot.className).toContain("[&>*]:max-h-[248px]!");
-    // The heatmap floor fits the toggle row + legend/readout + the canvas
-    // SVG (40px minimum) inside the slot, so the canvas lands fully
-    // in-frame instead of overflowing the column bottom (verifier: the
-    // canvas is bottom-anchored to its SVG box, which sits below the
-    // legend/readout block inside the heatmap root).
-    expect(heatSlot.className).toContain("min-h-[142px]");
-
-    // Slot order and the top-moving cap: chain → top-moving (≤128px,
-    // clipped rather than pushing the heatmap out) → heatmap.
-    const topMovingSlot = side.querySelector('[data-side-slot="top-moving"]') as HTMLElement;
-    expect(topMovingSlot).not.toBeNull();
-    expect(topMovingSlot.className).toContain("max-h-[128px]");
-    expect(topMovingSlot.className).toContain("overflow-hidden");
+    // The heatmap owns the full column height.
+    expect(heatSlot.className).toContain("flex-1");
+    expect(heatSlot.className).toContain("min-h-0");
+    expect(heatSlot.className).not.toContain("min-h-[142px]");
     expect(
       Array.from(side.querySelectorAll("[data-side-slot]")).map((el) =>
         el.getAttribute("data-side-slot"),
       ),
-    ).toEqual(["chain", "top-moving", "heatmap"]);
+    ).toEqual(["heatmap"]);
 
-    // One instance of every side testid: the secondary does not duplicate the
-    // chain or the tab controls.
-    expect(screen.getAllByTestId("nifty-heatmap-metric-toggle")).toHaveLength(1);
+    expect(await screen.findByTestId("doi-heatmap")).toBeInTheDocument();
+    expect(screen.queryByTestId("nifty-heatmap-metric-toggle")).not.toBeInTheDocument();
     expect(screen.getAllByTestId("nifty-heatmap-wrap")).toHaveLength(1);
-    expect(screen.getAllByTestId("nifty-side-tabs")).toHaveLength(1);
+    expect(screen.queryByTestId("nifty-side-tabs")).not.toBeInTheDocument();
   });
 
   test("the desk main row flex-fills with no floor or viewport cap", async () => {
@@ -198,6 +197,20 @@ describe("ReportWorkspace grid", () => {
     expect(grid.style.height).toBe("");
     expect(grid.style.maxHeight).toBe("");
     expect(await screen.findByTestId("chart-stub")).toHaveAttribute("data-fill", "true");
+  });
+
+  test("tape failure with empty rows shows the failed heatmap surface and retry refetches", async () => {
+    setDesk(true);
+    setReport({ spot: 25_000, strikes: [], positioning: {}, gex: null });
+    setTapeError("Failed to load Nifty report");
+    mount();
+
+    expect(await screen.findByTestId("doi-heatmap-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("doi-heatmap-empty-title")).toHaveTextContent(
+      "Heatmap feed failed",
+    );
+    fireEvent.click(screen.getByTestId("doi-heatmap-retry"));
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
   });
 
   test("the fill contract holds in live, EOD and replay modes", () => {

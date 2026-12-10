@@ -1,7 +1,7 @@
 /**
  * Report B-fix evidence: GEX/readout labelling and the chart edge.
  * Runs the real route with the same chain-backed tape fixture the design
- * evidence uses, so the heatmap readout has real CE/PE walls to label.
+ * evidence uses, so the ΔOI heatmap readout has real extremes to label.
  */
 import { test, expect, type Page } from "@playwright/test";
 import {
@@ -167,18 +167,15 @@ for (const [width, height] of [
       });
     expect.soft(boundaryLabel.x).toBeGreaterThanOrEqual(0);
     expect.soft(boundaryLabel.right).toBeLessThanOrEqual(width);
-    await expect(page.getByTestId("nifty-heatmap-read")).toBeVisible();
-    const ce = await lines(page, "nifty-heatmap-read-ce");
-    const pe = await lines(page, "nifty-heatmap-read-pe");
-    console.log(JSON.stringify({ width, ce, pe, wrap, shot }));
-
-    expect.soft(page.getByTestId("nifty-heatmap-spot-key")).toBeVisible();
-    // CE and PE must either share a line or be two explicitly labelled lines;
-    // never one labelled value plus an orphan on the next line.
-    const wallGroup = await page
-      .getByTestId("nifty-heatmap-read-ce")
-      .evaluate((el) => el.parentElement?.getAttribute("data-testid"));
-    expect.soft(wallGroup).toBe("nifty-heatmap-read-walls");
+    // Desktop shows the ΔOI heatmap inline; at 390 the expand above opened it
+    // as an overlay — either way the read line and mode toggle are the surface.
+    await expect(page.getByTestId("doi-heatmap-read")).toBeVisible();
+    await page.getByTestId("doi-heatmap-mode-since").click();
+    await expect(page.getByTestId("doi-heatmap-mode-since")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("doi-heatmap-read")).toBeVisible();
+    const readText = (await page.getByTestId("doi-heatmap-read").textContent()) ?? "";
+    console.log(JSON.stringify({ width, readText, wrap, shot }));
+    expect.soft(readText).toMatch(/[▲▼]/);
   });
 }
 

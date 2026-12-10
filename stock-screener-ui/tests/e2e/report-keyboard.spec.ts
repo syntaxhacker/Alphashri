@@ -85,17 +85,79 @@ async function setupPatternDetect(page: Page) {
   });
 }
 
+// Chain-backed tape for the desktop ΔOI heatmap, mirroring
+// nifty-report.spec.ts's heatmapTapeFixture: same strikes as mockNiftyReport,
+// per-frame chain tuples so the heatmap read line has real extremes. Without
+// this route the desktop rail renders its honest empty state (no recorder
+// tape in CI), not doi-heatmap.
+const HEATMAP_STRIKES = [22_100, 22_200, 22_300, 22_400, 22_500];
+
+function heatmapTapeFixture() {
+  const rows = Array.from({ length: 46 }, (_, i) => {
+    const minute = 15 + i;
+    const t = `${String(9 + Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    const spot = 22_300 + i * 1.4;
+    const chain = Object.fromEntries(
+      HEATMAP_STRIKES.map((strike, k) => {
+        const distance = Math.abs(strike - spot) / 50;
+        const wave = Math.round(Math.sin((i + k) / 2.2) * 420);
+        return [
+          String(strike),
+          [
+            Math.max(8, 180 - Math.abs(strike - spot) * 0.5),
+            Math.max(8, 170 - Math.abs(strike - spot) * 0.45),
+            1_600 + i * 16 + k * 90 + wave,
+            2_100 + i * 10 + (4 - k) * 110 + distance * 40 - wave,
+            400 + i * 3,
+            500 + i * 2,
+          ],
+        ];
+      }),
+    );
+    return {
+      t,
+      spot,
+      atm_strike: 22_400,
+      max_pain: 22_400,
+      flip: 22_350,
+      walls: { call: 22_500, put: 22_200 },
+      chain,
+    };
+  });
+  return { date: "2026-10-12", interval_sec: 60, rows };
+}
+
+async function setupHeatmapTape(page: Page) {
+  await page.route(apiRoute("reports/nifty/tape"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(heatmapTapeFixture()),
+    });
+  });
+}
+
 async function openReport(page: Page, width: number, height: number, flowPanels = false) {
   await page.setViewportSize({ width, height });
   await setupApiMocks(page);
   await loginAsTestUser(page);
   await setupNiftyReportMocks(page);
   await setupPatternDetect(page);
+  // Desktop rail is heatmap-only since #611: the OI chain slot is
+  // `max-width: 600px` only (ReportWorkspace isMobile), so mobile keeps the
+  // OI table and desktop asserts the heatmap surface instead.
+  const isMobile = width <= 600;
+  if (!isMobile) await setupHeatmapTape(page);
   if (flowPanels) await setupFlowPanels(page);
   await page.goto("/report/index");
   await expect(page.getByTestId("nifty-report-panel")).toBeVisible();
   await expect(page.getByTestId("nifty-decision-hero")).toBeVisible();
-  await expect(page.getByTestId("nifty-oi-table")).toBeVisible();
+  if (isMobile) {
+    await expect(page.getByTestId("nifty-oi-table")).toBeVisible();
+  } else {
+    await expect(page.getByTestId("doi-heatmap")).toBeVisible();
+    await expect(page.getByTestId("doi-heatmap-read")).toBeVisible();
+  }
 }
 
 async function readFocus(page: Page): Promise<FocusStep | null> {
