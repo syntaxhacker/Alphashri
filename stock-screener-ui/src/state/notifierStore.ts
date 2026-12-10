@@ -15,6 +15,7 @@ import { getOwner, onCleanup } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { showNotification } from "@/ui/notifications";
 import { isAbortError } from "../api/apiError";
+import { getAccessToken } from "./auth";
 import {
   ackAllNotifierEvents as ackAllNotifierEventsApi,
   ackNotifierEvent as ackNotifierEventApi,
@@ -168,11 +169,15 @@ function mergePollPage(page: NotifierEvent[]): void {
  * One bell poll: newest events page + authoritative unread count.
  * Returns the in-flight promise when a poll is already running (the
  * still-running tick is skipped, useMarketSnapshotSolid.ts:158-163) and
- * resolves without fetching while the tab is hidden.
+ * resolves without fetching while the tab is hidden or unauthenticated.
  */
 export function pollNotifierOnce(): Promise<void> {
   if (inFlightPoll !== null) return inFlightPoll;
   if (isHidden()) return Promise.resolve();
+  // Unauthenticated shells (logged-out preview/a11y mounts of AppLayout)
+  // must not spend notifications requests that can only 401: checked per
+  // attempt so the next tick after login polls normally, no re-arm needed.
+  if (!getAccessToken()) return Promise.resolve();
 
   const request = new AbortController();
   pollController = request;

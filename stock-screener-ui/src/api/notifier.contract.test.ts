@@ -8,6 +8,9 @@ const { mockFetchWithAuth, mockShowNotification } = vi.hoisted(() => ({
 
 vi.mock("../state/auth", () => ({
   fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args),
+  // The store now gates polling on an access token; contract polls are
+  // authenticated by construction.
+  getAccessToken: () => "test-token",
 }));
 
 vi.mock("@/ui/notifications", () => ({

@@ -2,13 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "solid-js";
 
-const { mockFetchWithAuth, mockShowNotification } = vi.hoisted(() => ({
+const { mockFetchWithAuth, mockGetAccessToken, mockShowNotification } = vi.hoisted(() => ({
   mockFetchWithAuth: vi.fn(),
+  mockGetAccessToken: vi.fn(),
   mockShowNotification: vi.fn(),
 }));
 
 vi.mock("../state/auth", () => ({
   fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args),
+  getAccessToken: (...args: unknown[]) => mockGetAccessToken(...args),
 }));
 
 vi.mock("@/ui/notifications", () => ({
@@ -175,6 +177,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   __resetNotifierStore();
   mockFetchWithAuth.mockReset();
+  mockGetAccessToken.mockReset();
+  mockGetAccessToken.mockReturnValue("test-token");
   mockShowNotification.mockReset();
 });
 
@@ -203,6 +207,31 @@ describe("pollNotifierOnce", () => {
     expect(notifierStore.cursor).toBe("cur-2");
     expect(notifierStore.error).toBeNull();
     expect(notifierStore.loading).toBe(false);
+  });
+
+  it("skips network entirely with no auth token, then polls once a token appears", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 1 })];
+    server.unread = 3;
+    mockGetAccessToken.mockReturnValue(null);
+
+    await pollNotifierOnce();
+
+    // Neither the events page nor the unread-count poll may fire
+    // unauthenticated (the CI a11y home shell mounts AppLayout logged-out).
+    expect(mockFetchWithAuth).not.toHaveBeenCalled();
+    expect(notifierStore.events).toEqual([]);
+    expect(notifierStore.unreadCount).toBe(0);
+    expect(notifierStore.loading).toBe(false);
+
+    mockGetAccessToken.mockReturnValue("tok-after-login");
+    await pollNotifierOnce();
+
+    const urls = mockFetchWithAuth.mock.calls.map(([url]) => String(url));
+    expect(urls.some((url) => url.includes("/notifications/events"))).toBe(true);
+    expect(urls.some((url) => url.includes("/unread-count"))).toBe(true);
+    expect(notifierStore.events.map((e) => e.id)).toEqual([1]);
+    expect(notifierStore.unreadCount).toBe(3);
   });
 
   it("uses the unread-count endpoint as the authoritative badge count", async () => {
