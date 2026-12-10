@@ -3324,7 +3324,7 @@ def test_watch_sma_intraday_skips_snapshot_daily_limb(session):
     _seed_intraday_sma(session, uid, period=9)
     notifier_service.bust_watch_cache()
     grouped = notifier_service.load_watch_items(session)
-    entry = grouped["RELIANCE"][0]
+    entry = grouped[("india", "RELIANCE")][0]
     assert entry["kind"] == "sma_cross" and entry["params"]["timeframe"] == "5m"
     store = InMemoryDetectorStateStore()
     t0 = at(9, 10, 0)
