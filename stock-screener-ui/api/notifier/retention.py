@@ -29,9 +29,9 @@ Semantics (defined here, pinned by ``tests/notifier/test_retention.py``):
   the selected events are always removed with them.
 
 The core takes a session and ``now`` for testability and commits on
-success / rolls back on error (``purge_old_snapshots`` idiom). Wiring
-into the loop/lifespan is the integrator's job — this module is not
-called from anywhere yet.
+success / rolls back on error (``purge_old_snapshots`` idiom). Wired via
+``service.tick_retention_prune``, run by ``notifier_loop`` in the EOD
+slot in its own session after reconcile committed in its own.
 """
 
 from __future__ import annotations
@@ -67,7 +67,10 @@ RETENTION_DAYS_ENV = "NOTIFIER_RETENTION_DAYS"
 
 
 def _as_utc(dt: datetime) -> datetime:
-    """Naive datetimes are read as UTC (service._is_expired precedent)."""
+    """Naive datetimes are read as UTC: ``now`` bounds the UTC-stored
+    ``created_at`` cutoff. Detector-state ``expires_at`` digits are IST
+    (see prune body) and are not read this way — cf. ``service._is_expired``,
+    which anchors naive to IST."""
     if dt.tzinfo is None or dt.utcoffset() is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
@@ -112,8 +115,9 @@ def prune_notifier_retention(
     """Prune one retention batch; returns a counts dict.
 
     ``db`` is a SQLAlchemy session (committed here on success, rolled
-    back on error). ``now`` defaults to the current UTC time; naive
-    values are read as UTC. At most ``batch_size`` events (oldest
+    back on error). ``now`` defaults to the current UTC time; a naive
+    ``now`` is read as UTC (``created_at`` is UTC-stored). Detector-state
+    expiry digits are IST — see below. At most ``batch_size`` events (oldest
     ``created_at`` first) and ``batch_size`` detector states are deleted
     per call — call again (next daily run) to drain a larger backlog.
     """
