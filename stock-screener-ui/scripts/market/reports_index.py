@@ -380,6 +380,20 @@ CARDS = [
         ],
         ("session",),
     ),
+    card(
+        "nse-connections",
+        "eda",
+        "NSE connections — index / sector / theme graph",
+        "Interactive graph and adjacency matrix of NSE index, sector and theme membership "
+        "overlap: nodes are 52 indices, 20 sectors and 25 themes; cross-kind edges are shared "
+        "listed symbols, node size follows market cap and edge width follows shared market cap.",
+        "Generated 2026-12-11 · NSE cross-section",
+        "97 nodes · 890 edges from snapshot as_of 2026-12-11",
+        [link("NSE_CONNECTIONS/index.html", "Open graph")],
+        ("research",),
+        "Edges are shared listed symbols (membership overlap), not correlation or causation; "
+        "edge width follows shared market cap. INDIA VIX has no constituent stocks by design.",
+    ),
 
     card(
         "wall-replay",
