@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
+import math
+import re
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
@@ -40,6 +43,14 @@ router = APIRouter(prefix="/api/notifications", tags=["Notifications"])
 
 PREFS_SCOPE = "notifier.prefs"
 PREFS_VERSION = 1
+# Watchlist (BACKEND.md §1/§3): direct UserSavedConfig slot, same RW idiom as
+# prefs. Per-kind bounds/uniqueness/canonicalisation delegate to the W1
+# registry (``api/notifier/watch_rules.py``, landed mid-lane) when importable;
+# the §1.2/§1.4 local copies below are the fallback if it is absent.
+WATCHLIST_SCOPE = "notifier.watchlist"
+WATCHLIST_VERSION = 1
+WATCHLIST_MAX_BYTES = 64 * 1024
+_LOG = logging.getLogger(__name__)
 SEVERITY_RANK = {"info": 0, "warning": 1, "high": 2, "critical": 3}
 SEVERITY_BY_RANK = {rank: name for name, rank in SEVERITY_RANK.items()}
 _MASK_PREFIX = "••••"
@@ -225,6 +236,63 @@ class CatalogOut(BaseModel):
     types: list[CatalogTypeOut]
 
 
+class WatchAlertIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: Optional[str] = Field(default=None, max_length=36)
+    kind: str = Field(min_length=1, max_length=64)
+    enabled: bool = True
+    cooldown_sec: Optional[int] = None
+    severity_floor: Optional[Literal["info", "warning", "high", "critical"]] = None
+    telegram: bool = False
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class WatchItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: Optional[str] = Field(default=None, max_length=36)
+    symbol: str = Field(min_length=1, max_length=32)
+    market: str = Field(default="india", max_length=16)
+    alerts: list[WatchAlertIn] = Field(default_factory=list, max_length=10)
+
+
+class WatchlistIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[WatchItemIn] = Field(default_factory=list, max_length=100)
+    # BACKEND §3.1: optional body-carried guard; absent = last-write-wins.
+    # `revision` is accepted as an alias because WatchlistOut exposes the
+    # current revision under that name; `base_revision` wins when both given.
+    base_revision: Optional[str] = None
+    revision: Optional[str] = None
+
+
+class WatchAlertOut(BaseModel):
+    id: Optional[str] = None
+    kind: str
+    enabled: bool = True
+    cooldown_sec: Optional[int] = None
+    severity_floor: Optional[str] = None
+    telegram: bool = False
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class WatchItemOut(BaseModel):
+    id: Optional[str] = None
+    symbol: str
+    market: str = "india"
+    alerts: list[WatchAlertOut] = Field(default_factory=list)
+
+
+class WatchlistOut(BaseModel):
+    items: list[WatchItemOut]
+    # BACKEND §3.1 names the output `revision`; the W2 lane wording names it
+    # `base_revision`. Both carry the same µs revision so either client works.
+    revision: Optional[str] = None
+    base_revision: Optional[str] = None
+
+
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
@@ -350,10 +418,22 @@ def _prefs_out(effective: dict[str, Any]) -> dict[str, Any]:
 
 
 def _apply_prefs_filter(query, effective: dict[str, Any]):
-    """Hide disabled types and below-floor severities from feed + counts (§2.5)."""
+    """Hide disabled types and below-floor severities from feed + counts (§2.5).
+
+    BACKEND §2.6.1 exemption (router site only; stream/telegram are W5/W4):
+    per-user rows (``user_id IS NOT NULL`` — already scoped to the caller by
+    ``_visible_query``) bypass the per-type enabled/severity prefs, because a
+    watch rule is an explicit opt-in whose own severity_floor governs
+    emission. Global rows (``user_id IS NULL``) are filtered exactly as before.
+    """
     for type_id, pref in effective["types"].items():
         if not pref["enabled"]:
-            query = query.filter(NotifierEvent.event_type != type_id)
+            query = query.filter(
+                or_(
+                    NotifierEvent.event_type != type_id,
+                    NotifierEvent.user_id.is_not(None),
+                )
+            )
             continue
         floor = SEVERITY_RANK.get(pref["min_severity"], 0)
         if floor > 0:
@@ -361,6 +441,7 @@ def _apply_prefs_filter(query, effective: dict[str, Any]):
             query = query.filter(
                 or_(
                     NotifierEvent.event_type != type_id,
+                    NotifierEvent.user_id.is_not(None),
                     NotifierEvent.severity.in_(allowed),
                 )
             )
@@ -697,6 +778,620 @@ def put_prefs(
         row.updated_at = revision
     db.commit()
     return _prefs_out(effective)
+
+
+# --------------------------------------------------------------------------- #
+# Watchlist (BACKEND.md §1/§3). Slot RW mirrors prefs (``_get_prefs_row`` /
+# ``put_prefs`` savepoint + µs revision); revision mechanics reuse
+# ``api.user_configs._next_revision``/``_parse_dt``/``_as_utc`` (BACKEND §3.1:
+# import, don't copy a third implementation).
+# --------------------------------------------------------------------------- #
+
+_WATCH_PRICE_KINDS = frozenset({"price_above", "price_below", "price_crosses"})
+_WATCH_PCT_KINDS = frozenset({"pct_move_5m", "pct_move_day"})
+_WATCH_ACTIVE_KINDS = _WATCH_PRICE_KINDS | _WATCH_PCT_KINDS
+# Fallback only (no watch_rules module): plan-era rule (BACKEND §4.1) —
+# a saved-but-never-firing sma_cross is worse than a 422. The live path
+# admits sma_cross on 1D via PHASE_A_KINDS (see put_watchlist).
+_WATCH_PHASE_REJECTED_KINDS = frozenset({"sma_cross"})
+_WATCH_PARAMS_BY_KIND = {
+    **{kind: frozenset({"threshold", "hysteresis_pct"}) for kind in _WATCH_PRICE_KINDS},
+    **{kind: frozenset({"threshold_pct", "direction"}) for kind in _WATCH_PCT_KINDS},
+}
+_WATCH_SYMBOL_RE = re.compile(r"^[A-Z0-9&._-]{1,32}$")
+_WATCH_MAX_ITEMS = 100
+_WATCH_MAX_ALERTS_PER_ITEM = 10
+_WATCH_MAX_ALERTS_TOTAL = 200
+
+
+def _watch_rules():
+    """The W1 registry module, or ``None`` when it has not landed."""
+    try:
+        from api.notifier import watch_rules as _wr
+
+        return _wr
+    except Exception:
+        return None
+
+
+def _validation_messages(exc: Exception) -> list[str]:
+    errors = getattr(exc, "errors", None)
+    if callable(errors):
+        try:
+            return [
+                f"{'.'.join(str(part) for part in err.get('loc', ()))}: {err.get('msg')}"
+                for err in errors()
+            ]
+        except Exception:
+            pass
+    return [str(exc)]
+
+
+def _get_watchlist_row(db: Session, user_id: int) -> Optional[UserSavedConfig]:
+    return (
+        db.query(UserSavedConfig)
+        .filter(
+            UserSavedConfig.user_id == user_id,
+            UserSavedConfig.scope == WATCHLIST_SCOPE,
+            UserSavedConfig.name == "",
+        )
+        .first()
+    )
+
+
+def _watch_as_utc(value: Optional[datetime]) -> Optional[datetime]:
+    try:
+        from api.user_configs import _as_utc
+
+        return _as_utc(value)
+    except Exception:
+        if value is None:
+            return None
+        return (
+            value.replace(tzinfo=timezone.utc)
+            if value.tzinfo is None
+            else value.astimezone(timezone.utc)
+        )
+
+
+def _watch_revision(row: Optional[UserSavedConfig]) -> Optional[str]:
+    if row is None or row.updated_at is None:
+        return None
+    aware = _watch_as_utc(row.updated_at)
+    return aware.isoformat() if aware is not None else None
+
+
+def _next_watch_revision(previous: Optional[datetime]) -> datetime:
+    try:
+        from api.user_configs import _next_revision
+
+        return _next_revision(previous)
+    except Exception:
+        prior = _watch_as_utc(previous)
+        now = datetime.now(timezone.utc)
+        return prior + timedelta(microseconds=1) if prior is not None and now <= prior else now
+
+
+def _watch_revision_matches(candidate: str, row: Optional[UserSavedConfig]) -> bool:
+    """Exact-µs compare (never truncated), mirroring ``_etag_matches``."""
+    if row is None or row.updated_at is None:
+        return False
+    stored = _watch_as_utc(row.updated_at)
+    if stored is None:
+        return False
+    text = candidate.strip()
+    if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
+        text = text[1:-1]
+    if text == _watch_revision(row):
+        return True
+    try:
+        from api.user_configs import _parse_dt
+
+        sent = _parse_dt(text)
+    except Exception:
+        try:
+            sent = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+            if sent.tzinfo is None:
+                sent = sent.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return False
+    return sent is not None and sent == stored
+
+
+def _india_universe_symbols() -> Optional[set[str]]:
+    """India (NSE_EQ) trading symbols; ``None`` = universe unavailable.
+
+    The loader seam tests monkeypatch. Fail-closed on write only (BACKEND
+    §3.2): an empty/raising loader is ``instruments_unavailable`` (503), never
+    a blanket ``unknown_symbol``. USA items use ``_usa_universe_symbols``
+    (the TV ``us`` snapshot — no US source exists in ``api/symbols.py``).
+    """
+    try:
+        from api import symbols as _symbols
+
+        instruments = _symbols._current_instruments()
+    except Exception:
+        return None
+    if not instruments:
+        return None
+    universe = {
+        str(inst.get("trading_symbol") or "").strip().upper()
+        for inst in instruments
+        if isinstance(inst, dict) and inst.get("segment") == "NSE_EQ"
+    }
+    universe.discard("")
+    return universe or None
+
+
+def _usa_symbol_key(symbol: str) -> str:
+    """USA candidate key in snapshot-row spelling (same fn the rows use)."""
+    from api.tv import tv_name_to_symbol
+
+    return tv_name_to_symbol(symbol.strip().upper())
+
+
+def _usa_universe_symbols() -> Optional[set[str]]:
+    """USA symbols from the TV ``us`` snapshot; ``None`` = unavailable.
+
+    The loader seam tests monkeypatch. Snapshot rows are shaped through
+    ``tv_name_to_symbol`` (snapshot.py), so this set carries that normalized
+    spelling (``BRKB``, never ``BRK.B``) and PUT membership-tests candidates
+    under ``_usa_symbol_key``. Fail-closed like India: any exception or an
+    empty/non-dict envelope is ``instruments_unavailable`` (503), never a
+    blanket ``unknown_symbol``, and no exception escapes this seam.
+    """
+    try:
+        from api.market_screen.snapshot import MAX_LIMIT, build_snapshot
+
+        envelope = build_snapshot("us", MAX_LIMIT, False, None)
+        if not isinstance(envelope, dict):
+            return None
+        rows = envelope.get("rows")
+        if not isinstance(rows, list) or not rows:
+            return None
+        universe = {
+            str(row.get("symbol") or "").strip().upper()
+            for row in rows
+            if isinstance(row, dict)
+        }
+        universe.discard("")
+        return universe or None
+    except Exception:
+        return None
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
+
+
+def _watch_alert_params_errors(kind: str, params: Any) -> list[str]:
+    """Per-kind bounds from BACKEND §1.2 (W1 registry table when it lands)."""
+    if not isinstance(params, dict):
+        return ["params must be an object"]
+    if kind not in _WATCH_PARAMS_BY_KIND:
+        return []  # W1-only kind (sma_cross): whole-payload validation decides.
+    errors: list[str] = []
+    for key in params:
+        if key not in _WATCH_PARAMS_BY_KIND[kind]:
+            errors.append(f"unknown param: {key}")
+    if kind in _WATCH_PRICE_KINDS:
+        threshold = params.get("threshold")
+        if threshold is None:
+            errors.append("threshold is required")
+        elif not _is_finite_number(threshold) or float(threshold) <= 0:
+            errors.append("threshold must be a positive finite number")
+        hysteresis = params.get("hysteresis_pct", 0)
+        if not _is_finite_number(hysteresis) or not 0 <= float(hysteresis) < 100:
+            errors.append("hysteresis_pct must be a finite number in [0, 100)")
+    else:
+        threshold_pct = params.get("threshold_pct")
+        if threshold_pct is not None and (
+            not _is_finite_number(threshold_pct) or not 0.1 <= float(threshold_pct) <= 50
+        ):
+            errors.append("threshold_pct must be null or in [0.1, 50]")
+        if params.get("direction", "any") not in ("any", "up", "down"):
+            errors.append("direction must be any|up|down")
+    return errors
+
+
+def _watch_cooldown_error(cooldown_sec: Any) -> Optional[str]:
+    if cooldown_sec is None:
+        return None
+    if isinstance(cooldown_sec, bool) or not isinstance(cooldown_sec, int) or not 60 <= cooldown_sec <= 86400:
+        return "cooldown_sec must be null or an integer in [60, 86400]"
+    return None
+
+
+def _normalise_stored_watch_alert(raw: Any) -> Optional[dict[str, Any]]:
+    """One tolerant-read alert (§3.1/§2.1): bad kind/params ⇒ drop alert only."""
+    if not isinstance(raw, dict):
+        return None
+    kind = raw.get("kind")
+    if kind not in _WATCH_ACTIVE_KINDS:
+        return None
+    params = raw.get("params") if isinstance(raw.get("params"), dict) else {}
+    if _watch_alert_params_errors(kind, params):
+        return None
+    cooldown = raw.get("cooldown_sec")
+    if cooldown is not None and _watch_cooldown_error(cooldown) is not None:
+        return None
+    alert_id = raw.get("id")
+    severity_floor = raw.get("severity_floor")
+    return {
+        "id": alert_id if isinstance(alert_id, str) and len(alert_id) <= 36 else None,
+        "kind": kind,
+        "enabled": raw.get("enabled") if isinstance(raw.get("enabled"), bool) else True,
+        "cooldown_sec": cooldown if isinstance(cooldown, int) and not isinstance(cooldown, bool) else None,
+        "severity_floor": severity_floor if severity_floor in SEVERITY_RANK else None,
+        "telegram": raw.get("telegram") if isinstance(raw.get("telegram"), bool) else False,
+        "params": params,
+    }
+
+
+def _legacy_watch_items(raw_rules: Any) -> list[dict[str, Any]]:
+    """BACKEND §1.5 shim: group legacy ``rules[]`` by symbol (order-preserving)."""
+    if not isinstance(raw_rules, list):
+        return []
+    grouped: dict[str, dict[str, Any]] = {}
+    dropped = 0
+    for rule in raw_rules:
+        if not isinstance(rule, dict):
+            dropped += 1
+            continue
+        symbol = str(rule.get("symbol") or "").strip().upper()
+        rule_type = rule.get("event_type") or rule.get("type") or rule.get("kind")
+        if not _WATCH_SYMBOL_RE.match(symbol) or rule_type != "price_move_spike":
+            dropped += 1
+            continue
+        item = grouped.setdefault(
+            symbol, {"id": None, "symbol": symbol, "market": "india", "alerts": []}
+        )
+        rule_id = rule.get("id") if isinstance(rule.get("id"), str) else None
+        item["alerts"].append(
+            {
+                "id": rule_id,
+                "kind": "pct_move_5m",
+                "enabled": rule.get("enabled") if isinstance(rule.get("enabled"), bool) else True,
+                "cooldown_sec": None,
+                "severity_floor": None,
+                "telegram": False,
+                "params": {
+                    "threshold_pct": rule.get("threshold_5m_pct", rule.get("threshold_pct")),
+                    "direction": "any",
+                },
+            }
+        )
+        if "day_threshold_pct" in rule:
+            item["alerts"].append(
+                {
+                    "id": f"{rule_id}-day"[:36] if rule_id else None,
+                    "kind": "pct_move_day",
+                    "enabled": True,
+                    "cooldown_sec": None,
+                    "severity_floor": None,
+                    "telegram": False,
+                    "params": {"threshold_pct": rule.get("day_threshold_pct"), "direction": "any"},
+                }
+            )
+    if dropped:
+        _LOG.warning("watchlist legacy normaliser dropped %s rules", dropped)
+    return list(grouped.values())
+
+
+def _normalise_stored_watch_items(config: Any) -> list[dict[str, Any]]:
+    """Tolerant GET normaliser: never 5xx on a stored blob (BACKEND §3.1)."""
+    if not isinstance(config, dict):
+        return []
+    raw_items = config.get("items")
+    if not isinstance(raw_items, list):
+        raw_items = _legacy_watch_items(config.get("rules"))
+    items: list[dict[str, Any]] = []
+    for raw in raw_items[:_WATCH_MAX_ITEMS]:
+        if not isinstance(raw, dict):
+            continue
+        symbol = str(raw.get("symbol") or "").strip().upper()
+        if not _WATCH_SYMBOL_RE.match(symbol):
+            continue
+        raw_alerts = raw.get("alerts") if isinstance(raw.get("alerts"), list) else []
+        alerts = [
+            alert
+            for alert in (_normalise_stored_watch_alert(a) for a in raw_alerts[:_WATCH_MAX_ALERTS_PER_ITEM])
+            if alert is not None
+        ]
+        item_id = raw.get("id")
+        market = str(raw.get("market") or "india").strip().lower()
+        items.append(
+            {
+                "id": item_id if isinstance(item_id, str) and len(item_id) <= 36 else None,
+                "symbol": symbol,
+                "market": "usa" if market == "us" else market or "india",
+                "alerts": alerts,
+            }
+        )
+    return items
+
+
+@router.get("/watchlist", response_model=WatchlistOut, summary="Read user watchlist")
+def get_watchlist(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = _get_watchlist_row(db, user.id)
+    revision = _watch_revision(row)
+    if row is None or row.version != WATCHLIST_VERSION or not isinstance(row.config, dict):
+        return {"items": [], "revision": revision, "base_revision": revision}
+    wr = _watch_rules()
+    if wr is not None:
+        try:
+            stored_items = wr.normalise_watchlist_payload(row.config).get("items", [])
+        except Exception:
+            stored_items = _normalise_stored_watch_items(row.config)
+    else:
+        stored_items = _normalise_stored_watch_items(row.config)
+    return {
+        "items": stored_items,
+        "revision": revision,
+        "base_revision": revision,
+    }
+
+
+@router.put("/watchlist", response_model=WatchlistOut, summary="Save user watchlist")
+def put_watchlist(
+    body: WatchlistIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    items: list[dict[str, Any]] = []
+    for item in body.items:
+        market = (item.market or "india").strip().lower()
+        items.append(
+            {
+                "id": item.id,
+                "symbol": item.symbol.strip().upper(),
+                "market": "usa" if market == "us" else market,
+                "alerts": [alert.model_dump() for alert in item.alerts],
+            }
+        )
+    payload = {"items": items}
+    wr = _watch_rules()
+    # W1 PHASE_A_KINDS admits sma_cross (1D only, enforced by AlertRuleV1);
+    # the local fallback keeps the BACKEND §4.1 Phase-A rejection.
+    active_kinds = frozenset(wr.PHASE_A_KINDS) if wr is not None else _WATCH_ACTIVE_KINDS
+    phase_rejected = frozenset() if wr is not None else _WATCH_PHASE_REJECTED_KINDS
+
+    # BACKEND §3.2 numbered order, as global phases (first failure wins
+    # within a phase, in item/alert order): 1 config_too_large →
+    # 2 unknown_symbol (503 when the universe itself is unavailable) →
+    # 3 duplicate_symbol → 4 unsupported_market → 5 unknown_alert_kind /
+    # invalid_alert_params → 6 duplicate_alert → 7 too_many_alerts.
+    # The byte cap is checked again on the canonicalised payload below.
+    # Unsupported-market items are skipped by phase 2, so an eu-only
+    # payload never burns an instruments/snapshot load before phase 4.
+    size = (
+        wr.watchlist_payload_bytes(payload)
+        if wr is not None
+        else len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    )
+    if size > WATCHLIST_MAX_BYTES:
+        return JSONResponse(
+            status_code=422, content={"detail": "config_too_large", "max_bytes": WATCHLIST_MAX_BYTES}
+        )
+
+    def _canonical_kind(alert: dict[str, Any]) -> str:
+        raw_kind = alert["kind"]
+        return (wr.canonical_kind(raw_kind) or raw_kind) if wr is not None else raw_kind
+
+    # Phase 2: symbol format + universe membership (india/usa only).
+    universe: Optional[set[str]] = None
+    universe_loaded = False
+    usa_universe: Optional[set[str]] = None
+    usa_universe_loaded = False
+    for item in items:
+        symbol = item["symbol"]
+        market = item["market"]
+        if not _WATCH_SYMBOL_RE.match(symbol):
+            return JSONResponse(status_code=422, content={"detail": "unknown_symbol", "symbol": symbol})
+        if market == "india":
+            if not universe_loaded:
+                universe = _india_universe_symbols()
+                universe_loaded = True
+            if universe is None:
+                return JSONResponse(status_code=503, content={"detail": "instruments_unavailable"})
+            if symbol not in universe:
+                return JSONResponse(status_code=422, content={"detail": "unknown_symbol", "symbol": symbol})
+        elif market == "usa":
+            if not usa_universe_loaded:
+                try:
+                    usa_universe = _usa_universe_symbols()
+                except Exception:
+                    usa_universe = None
+                usa_universe_loaded = True
+            if usa_universe is None:
+                return JSONResponse(status_code=503, content={"detail": "instruments_unavailable"})
+            try:
+                candidate = _usa_symbol_key(symbol)
+            except Exception:
+                return JSONResponse(status_code=503, content={"detail": "instruments_unavailable"})
+            if candidate not in usa_universe:
+                return JSONResponse(status_code=422, content={"detail": "unknown_symbol", "symbol": candidate})
+            # Store the normalized key for USA only (BRK.B -> BRKB): snapshot
+            # rows carry that spelling, so a future US tick can match it.
+            # India above keeps the exact picker/DB spelling unchanged.
+            item["symbol"] = candidate
+
+    # Phase 3: duplicate_symbol (payload-only; runs before any market check).
+    seen_symbols: set[str] = set()
+    for item in items:
+        symbol = item["symbol"]
+        if symbol in seen_symbols:
+            return JSONResponse(status_code=422, content={"detail": "duplicate_symbol", "symbol": symbol})
+        seen_symbols.add(symbol)
+
+    # Phase 4: unsupported_market (after duplicate, before kind checks).
+    for item in items:
+        if item["market"] not in ("india", "usa"):
+            return JSONResponse(
+                status_code=422, content={"detail": "unsupported_market", "market": item["market"]}
+            )
+
+    # Phase 5: kind known + per-kind bounds (incl. cooldown), in alert order.
+    # sma_cross is validated here too — with the client's original kind
+    # spelling so the sma20_daily_cross alias defaults apply — instead of
+    # being deferred to the whole-payload validation below, which let a
+    # later item's unknown kind mask an earlier item's intraday-sma error.
+    for item in items:
+        for alert in item["alerts"]:
+            kind = _canonical_kind(alert)
+            if kind in phase_rejected:
+                return JSONResponse(
+                    status_code=422,
+                    content={
+                        "detail": "unknown_alert_kind",
+                        "kind": kind,
+                        "kinds": sorted(active_kinds),
+                        "phase": "B",
+                    },
+                )
+            if kind not in active_kinds:
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "unknown_alert_kind", "kind": kind, "kinds": sorted(active_kinds)},
+                )
+            if wr is not None:
+                try:
+                    wr.validate_alert_params(alert["kind"], alert["params"])
+                    errors = []
+                except Exception as exc:
+                    errors = _validation_messages(exc)
+            else:
+                errors = _watch_alert_params_errors(kind, alert["params"])
+            cooldown_error = _watch_cooldown_error(alert["cooldown_sec"])
+            if cooldown_error:
+                errors.append(cooldown_error)
+            if errors:
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "invalid_alert_params", "alert_id": alert["id"], "errors": errors},
+                )
+
+    # Phase 6: duplicate_alert (same-item fingerprint, global alert id).
+    seen_alert_ids: set[str] = set()
+    for item in items:
+        fingerprints: set[str] = set()
+        for alert in item["alerts"]:
+            fingerprint = json.dumps(
+                {"kind": _canonical_kind(alert), "params": alert["params"]},
+                sort_keys=True,
+                separators=(",", ":"),
+                default=str,
+            )
+            if fingerprint in fingerprints:
+                return JSONResponse(
+                    status_code=422, content={"detail": "duplicate_alert", "alert_id": alert["id"]}
+                )
+            fingerprints.add(fingerprint)
+            alert_id = alert["id"]
+            if alert_id:
+                if alert_id in seen_alert_ids:
+                    return JSONResponse(
+                        status_code=422, content={"detail": "duplicate_alert", "alert_id": alert_id}
+                    )
+                seen_alert_ids.add(alert_id)
+
+    # Phase 7: too_many_alerts (last, per BACKEND §3.2 step 8).
+    if sum(len(item["alerts"]) for item in items) > _WATCH_MAX_ALERTS_TOTAL:
+        return JSONResponse(status_code=422, content={"detail": "too_many_alerts"})
+
+    if wr is not None:
+        # Canonical strict-write validation (W1 entry point): fills params
+        # defaults, folds flat/alias spellings, enforces required ids,
+        # duplicate item ids, total-alert cap and the sma_cross 1D rule.
+        # Runs before the revision guard, mirroring the generic surface
+        # (schema validated before If-Match, user_configs.py:821-847).
+        try:
+            payload = wr.validate_watchlist_payload(payload).model_dump()
+            items = payload["items"]
+            # D4: canonicalisation fills params defaults, which can grow the
+            # blob past the pre-canonical check above — recheck the
+            # normalised payload before save (BACKEND §3.2 step 1).
+            if wr.watchlist_payload_bytes(payload) > WATCHLIST_MAX_BYTES:
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "config_too_large", "max_bytes": WATCHLIST_MAX_BYTES},
+                )
+        except Exception as exc:
+            messages = _validation_messages(exc)
+            joined = " ".join(messages).lower()
+            if "duplicate symbol" in joined:
+                seen: set[str] = set()
+                dup = next((i["symbol"] for i in items if i["symbol"] in seen or seen.add(i["symbol"])), "")
+                return JSONResponse(status_code=422, content={"detail": "duplicate_symbol", "symbol": dup})
+            if "duplicate alert" in joined or "duplicate item id" in joined:
+                return JSONResponse(status_code=422, content={"detail": "duplicate_alert", "errors": messages})
+            if "too many alerts" in joined:
+                return JSONResponse(status_code=422, content={"detail": "too_many_alerts"})
+            if "unknown alert kind" in joined:
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "unknown_alert_kind", "kinds": sorted(active_kinds), "errors": messages},
+                )
+            return JSONResponse(
+                status_code=422,
+                content={"detail": "invalid_alert_params", "alert_id": None, "errors": messages},
+            )
+
+    # Revision guard (BACKEND §3.1): present ⇒ must match exactly or 409;
+    # absent/empty ⇒ unguarded last-write-wins (generic If-Match-absent mirror).
+    candidate_raw = body.base_revision if body.base_revision is not None else body.revision
+    candidate = candidate_raw.strip() if isinstance(candidate_raw, str) else None
+    if candidate == "":
+        candidate = None
+    row = _get_watchlist_row(db, user.id)
+    if candidate is not None and not _watch_revision_matches(candidate, row):
+        current = _watch_revision(row)
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "watchlist_conflict", "revision": current, "base_revision": current},
+        )
+
+    revision_dt = _next_watch_revision(row.updated_at if row is not None else None)
+    if row is None:
+        row = UserSavedConfig(
+            user_id=user.id,
+            scope=WATCHLIST_SCOPE,
+            name="",
+            config=payload,
+            version=WATCHLIST_VERSION,
+            updated_at=revision_dt,
+        )
+        savepoint = db.begin_nested()
+        db.add(row)
+        try:
+            db.flush()
+        except IntegrityError:
+            # Lost the first-write race: unwind only our INSERT, re-read the
+            # winner, re-check the guard, then overwrite (BACKEND §3.1).
+            savepoint.rollback()
+            row = _get_watchlist_row(db, user.id)
+            if row is None:
+                raise
+            if candidate is not None and not _watch_revision_matches(candidate, row):
+                current = _watch_revision(row)
+                return JSONResponse(
+                    status_code=409,
+                    content={"detail": "watchlist_conflict", "revision": current, "base_revision": current},
+                )
+            row.config = payload
+            row.version = WATCHLIST_VERSION
+            row.updated_at = _next_watch_revision(row.updated_at)
+    else:
+        row.config = payload
+        row.version = WATCHLIST_VERSION
+        row.updated_at = revision_dt
+    db.commit()
+    db.refresh(row)
+    revision = _watch_revision(row)
+    return {"items": items, "revision": revision, "base_revision": revision}
 
 
 @router.get("/catalog", response_model=CatalogOut, summary="Notifier event-type catalog")
