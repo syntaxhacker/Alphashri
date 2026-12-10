@@ -2074,3 +2074,380 @@ class TestNotifierPrefsScope:
         reread = user_client.get(router_url).json()
         assert reread["types"]["volume_spike_symbol"]["enabled"] is False
         assert reread["types"]["volume_spike_symbol"]["toast"] is True
+
+
+NOTIFIER_WATCHLIST_URL = "/api/user-configs/notifier.watchlist"
+
+
+def _watchlist_id(n: int) -> str:
+    return f"{n:08d}-0000-4000-8000-{n:012d}"
+
+
+def _watchlist_alert(n, kind="price_above", params=None, **extra):
+    if params is None:
+        params = {"threshold": 2500.0}
+    return {"id": _watchlist_id(n), "kind": kind, "params": params, **extra}
+
+
+def _watchlist_item(n, symbol="RELIANCE", alerts=None, **extra):
+    return {
+        "id": _watchlist_id(n),
+        "symbol": symbol,
+        "market": "india",
+        "alerts": alerts if alerts is not None else [],
+        **extra,
+    }
+
+
+# Fully expanded canonical form so a round-trip compares equal to the
+# sample itself (partial dicts would be normalised with schema defaults).
+NOTIFIER_WATCHLIST_SAMPLE = {
+    "items": [
+        {
+            "id": _watchlist_id(1),
+            "symbol": "RELIANCE",
+            "market": "india",
+            "alerts": [
+                {
+                    "id": _watchlist_id(2),
+                    "kind": "price_above",
+                    "enabled": True,
+                    "cooldown_sec": None,
+                    "severity_floor": None,
+                    "telegram": False,
+                    "params": {"threshold": 2500.0, "hysteresis_pct": 0.0},
+                },
+                {
+                    "id": _watchlist_id(3),
+                    "kind": "pct_move_5m",
+                    "enabled": False,
+                    "cooldown_sec": 600,
+                    "severity_floor": "high",
+                    "telegram": True,
+                    "params": {"threshold_pct": None, "direction": "any"},
+                },
+                {
+                    "id": _watchlist_id(4),
+                    "kind": "sma_cross",
+                    "enabled": True,
+                    "cooldown_sec": None,
+                    "severity_floor": None,
+                    "telegram": False,
+                    "params": {
+                        "period": 20,
+                        "timeframe": "1D",
+                        "direction": "above",
+                        "hysteresis_pct": 0.1,
+                    },
+                },
+            ],
+        },
+        {"id": _watchlist_id(5), "symbol": "TCS", "market": "usa", "alerts": []},
+    ]
+}
+
+
+class TestNotifierWatchlistScope:
+    """`notifier.watchlist` must persist through user_configs (BACKEND §3.3).
+
+    The notifier router's dedicated watchlist PUT writes this same scope
+    directly, so the generic surface must agree on version 1 and shape:
+    without a `SCOPE_REGISTRY` entry every save here 404s as
+    `unknown_scope`. Writes are strict (extra="forbid", caps, per-kind
+    bounds from api/notifier/watch_rules.py); reads stay tolerant.
+    """
+
+    def test_scope_is_registered(self):
+        from api.notifier.watch_rules import (
+            WATCHLIST_MAX_BYTES,
+            WatchlistPayloadV1,
+            WatchlistReadV1,
+        )
+        from api.user_configs import (
+            SCOPE_REGISTRY,
+            NotifierWatchlistReadV1,
+            NotifierWatchlistV1,
+        )
+
+        spec = SCOPE_REGISTRY["notifier.watchlist"]
+        assert spec.version == 1
+        assert spec.max_bytes == WATCHLIST_MAX_BYTES == 65536
+        assert spec.schema is NotifierWatchlistV1 is WatchlistPayloadV1
+        assert spec.read_schema is NotifierWatchlistReadV1 is WatchlistReadV1
+
+    def test_default_payload_is_empty_items(self):
+        from api.user_configs import default_notifier_watchlist_payload
+
+        assert default_notifier_watchlist_payload() == {"items": []}
+
+    def test_a_default_read_is_not_a_404(self, user_client):
+        get = user_client.get(NOTIFIER_WATCHLIST_URL)
+        assert get.status_code == 200, get.text
+        assert get.json()["saved"] is False
+        assert get.json()["config"] == {"items": []}
+
+    def test_watchlist_round_trip(self, user_client):
+        put = user_client.put(
+            NOTIFIER_WATCHLIST_URL, json={"config": NOTIFIER_WATCHLIST_SAMPLE, "version": 1}
+        )
+        assert put.status_code == 200, put.text
+        assert put.json()["saved"] is True
+        assert put.json()["config"] == NOTIFIER_WATCHLIST_SAMPLE
+
+        got = user_client.get(NOTIFIER_WATCHLIST_URL)
+        assert got.status_code == 200, got.text
+        assert got.json()["saved"] is True
+        assert got.json()["config"] == NOTIFIER_WATCHLIST_SAMPLE
+
+    def test_minimal_put_fills_schema_defaults(self, user_client):
+        config = {
+            "items": [
+                {
+                    "id": _watchlist_id(11),
+                    "symbol": "TCS",
+                    "alerts": [
+                        {"id": _watchlist_id(12), "kind": "price_below", "params": {"threshold": 3000.0}}
+                    ],
+                }
+            ]
+        }
+        put = user_client.put(NOTIFIER_WATCHLIST_URL, json={"config": config, "version": 1})
+        assert put.status_code == 200, put.text
+        assert put.json()["config"] == {
+            "items": [
+                {
+                    "id": _watchlist_id(11),
+                    "symbol": "TCS",
+                    "market": "india",
+                    "alerts": [
+                        {
+                            "id": _watchlist_id(12),
+                            "kind": "price_below",
+                            "enabled": True,
+                            "cooldown_sec": None,
+                            "severity_floor": None,
+                            "telegram": False,
+                            "params": {"threshold": 3000.0, "hysteresis_pct": 0.0},
+                        }
+                    ],
+                }
+            ]
+        }
+
+    @pytest.mark.parametrize(
+        "config,expected_detail",
+        [
+            pytest.param({"items": [], "bogusTop": 1}, "unknown_key", id="unknown_top_key"),
+            pytest.param(
+                {"items": [_watchlist_item(21, alerts=[_watchlist_alert(22, bogus=1)])]},
+                "invalid_config",
+                id="unknown_alert_key",
+            ),
+            pytest.param(
+                {"items": [_watchlist_item(23, alerts=[_watchlist_alert(24, "rsi_cross", {})])]},
+                "invalid_config",
+                id="unknown_kind",
+            ),
+            pytest.param(
+                {"items": [_watchlist_item(25, market="europe")]},
+                "invalid_config",
+                id="unknown_market",
+            ),
+            pytest.param(
+                {"items": [_watchlist_item(26, symbol="BAD SYMBOL")]},
+                "invalid_config",
+                id="bad_symbol_format",
+            ),
+            pytest.param(
+                {"items": [_watchlist_item(27, alerts=[_watchlist_alert(28, params={"threshold": 0})])]},
+                "invalid_config",
+                id="zero_threshold",
+            ),
+            pytest.param(
+                {"items": [_watchlist_item(29, alerts=[_watchlist_alert(30, cooldown_sec=59)])]},
+                "invalid_config",
+                id="cooldown_below_range",
+            ),
+            pytest.param(
+                {"items": [_watchlist_item(31, alerts=[_watchlist_alert(32, severity_floor="urgent")])]},
+                "invalid_config",
+                id="bad_severity",
+            ),
+            pytest.param(
+                {
+                    "items": [
+                        _watchlist_item(
+                            33,
+                            alerts=[
+                                _watchlist_alert(
+                                    34,
+                                    "sma_cross",
+                                    {"timeframe": "5m", "direction": "above"},
+                                )
+                            ],
+                        )
+                    ]
+                },
+                "invalid_config",
+                id="sma_intraday_is_phase_b",
+            ),
+            pytest.param(
+                {
+                    "items": [
+                        _watchlist_item(35, symbol="TCS"),
+                        _watchlist_item(36, symbol="tcs"),
+                    ]
+                },
+                "invalid_config",
+                id="duplicate_symbol",
+            ),
+            pytest.param(
+                {
+                    "items": [
+                        _watchlist_item(37, alerts=[_watchlist_alert(39)]),
+                        _watchlist_item(38, symbol="TCS", alerts=[_watchlist_alert(39, params={"threshold": 1.0})]),
+                    ]
+                },
+                "invalid_config",
+                id="duplicate_alert_id",
+            ),
+            pytest.param(
+                {"items": [_watchlist_item(40, alerts=[_watchlist_alert(41), _watchlist_alert(42)])]},
+                "invalid_config",
+                id="duplicate_alert_fingerprint",
+            ),
+            pytest.param(
+                {"items": [_watchlist_item(100 + i, symbol=f"SYM{i}") for i in range(101)]},
+                "invalid_config",
+                id="too_many_items",
+            ),
+            pytest.param(
+                {
+                    "items": [
+                        _watchlist_item(
+                            300 + i,
+                            symbol=f"SYM{i}",
+                            alerts=[
+                                _watchlist_alert(1000 + i * 10 + j, params={"threshold": 1000.0 + j})
+                                for j in range(10)
+                            ],
+                        )
+                        for i in range(20)
+                    ]
+                    + [_watchlist_item(400, symbol="EXTRA", alerts=[_watchlist_alert(401)])]
+                },
+                "invalid_config",
+                id="too_many_alerts_total",
+            ),
+            pytest.param(
+                {
+                    "items": [
+                        _watchlist_item(
+                            41,
+                            alerts=[
+                                _watchlist_alert(500 + j, params={"threshold": 1000.0 + j})
+                                for j in range(11)
+                            ],
+                        )
+                    ]
+                },
+                "invalid_config",
+                id="too_many_alerts_per_symbol",
+            ),
+        ],
+    )
+    def test_strict_write_rejects_invalid_payload(
+        self, user_client, db, config, expected_detail
+    ):
+        response = user_client.put(
+            NOTIFIER_WATCHLIST_URL, json={"config": config, "version": 1}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"] == expected_detail
+        assert (
+            db.query(UserSavedConfig)
+            .filter(UserSavedConfig.scope == "notifier.watchlist")
+            .count()
+            == 0
+        )
+
+    def test_oversized_payload_is_config_too_large(self, user_client, db):
+        # The handler checks compact bytes before schema validation
+        # (user_configs.put_user_config), so padding reports the byte
+        # cap even though caps-legal watchlists stay under 64 KB.
+        config = {"items": [], "pad": "x" * 70_000}
+        response = user_client.put(
+            NOTIFIER_WATCHLIST_URL, json={"config": config, "version": 1}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"] == "config_too_large"
+        assert response.json()["max_bytes"] == 65536
+        assert db.query(UserSavedConfig).count() == 0
+
+    def test_unknown_stored_keys_are_dropped_not_fatal(self, user_client, db):
+        stored_item = {
+            "id": _watchlist_id(51),
+            "symbol": "RELIANCE",
+            "market": "india",
+            "alerts": [
+                {
+                    "id": _watchlist_id(52),
+                    "kind": "price_above",
+                    "enabled": True,
+                    "cooldown_sec": None,
+                    "severity_floor": None,
+                    "telegram": False,
+                    "params": {"threshold": 2500.0, "hysteresis_pct": 0.0},
+                    "futureAlertKey": 1,
+                }
+            ],
+            "futureItemKey": 1,
+        }
+        db.add(
+            UserSavedConfig(
+                user_id=1,
+                scope="notifier.watchlist",
+                name="",
+                config={"items": [stored_item], "futureTop": 1},
+                version=1,
+            )
+        )
+        db.commit()
+        body = user_client.get(NOTIFIER_WATCHLIST_URL).json()
+        assert body["saved"] is True
+        assert "futureTop" not in body["config"]
+        # BACKEND §3.3: the generic read keeps items loosely typed (nested
+        # unknowns survive here); per-item strictness is the normaliser's.
+        assert body["config"] == {"items": [stored_item]}
+
+    def test_legacy_rules_row_reads_back_tolerated(self, user_client, db):
+        rules = [{"id": "r1", "type": "price_move_spike", "symbol": "TCS"}]
+        db.add(
+            UserSavedConfig(
+                user_id=1,
+                scope="notifier.watchlist",
+                name="",
+                config={"rules": rules},
+                version=1,
+            )
+        )
+        db.commit()
+        body = user_client.get(NOTIFIER_WATCHLIST_URL).json()
+        assert body["saved"] is True
+        assert body["config"] == {"items": [], "rules": rules}
+
+    def test_invalid_stored_payload_falls_back_to_defaults(self, user_client, db):
+        db.add(
+            UserSavedConfig(
+                user_id=1,
+                scope="notifier.watchlist",
+                name="",
+                config={"items": "not-a-list"},
+                version=1,
+            )
+        )
+        db.commit()
+        body = user_client.get(NOTIFIER_WATCHLIST_URL).json()
+        assert body["saved"] is False
+        assert body["warning"] == "invalid_saved_config"
+        assert body["config"] == {"items": []}

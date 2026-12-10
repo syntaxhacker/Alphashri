@@ -1,0 +1,478 @@
+// @vitest-environment happy-dom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JSX } from "solid-js";
+import { renderWithProviders } from "../../test-utils/renderWithProviders";
+import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
+import type {
+  WatchlistAlert,
+  WatchlistItem,
+  WatchlistState,
+  WatchlistStoreHandle,
+} from "../../state/watchlistStore";
+import { WatchlistPanel } from "./WatchlistPanel";
+
+const searchSymbols = vi.fn();
+vi.mock("@/api/symbols", () => ({
+  searchSymbols: (...args: unknown[]) => searchSymbols(...args),
+}));
+
+const hookCtl = vi.hoisted(() => ({ handle: null as unknown as WatchlistStoreHandle }));
+vi.mock("../../state/watchlistStore", () => ({
+  useWatchlistStore: () => hookCtl.handle,
+}));
+
+const hubCtl = vi.hoisted(() => ({
+  rows: { all_equity: [] as MarketRow[], us: [] as MarketRow[] },
+  updateMode: null as string | null,
+  asOf: null as string | null,
+  acquire: vi.fn(),
+  release: vi.fn(),
+}));
+vi.mock("../window/panels/marketSnapshotHub", () => ({
+  acquireMarketSnapshot: (universe: MarketUniverse) => {
+    hubCtl.acquire(universe);
+    return {
+      refs: 1,
+      dispose: () => {},
+      hook: {
+        rows: () => hubCtl.rows[universe] ?? [],
+        snapshot: () => null,
+        total: () => (hubCtl.rows[universe] ?? []).length,
+        updateMode: () => hubCtl.updateMode,
+        asOf: () => hubCtl.asOf,
+        isLoading: () => false,
+        error: () => null,
+        refresh: () => {},
+        lastUpdated: () => null,
+        stale: () => false,
+        ageSec: () => null,
+        warming: () => false,
+      },
+    };
+  },
+  releaseMarketSnapshot: (entry: unknown) => hubCtl.release(entry),
+}));
+
+// Default-dock path (no onOpenSymbol prop) spies here; `isUsMarket` stays real
+// via the spread (same-dir sections suite precedent).
+const dockCtl = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock("../common/symbolDockContext", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../common/symbolDockContext")>();
+  return {
+    ...actual,
+    useSymbolDock: () => ({
+      preview: vi.fn(),
+      endPreview: vi.fn(),
+      open: dockCtl.open,
+      close: vi.fn(),
+      pinned: false,
+      setOutlet: vi.fn(),
+      symbol: () => null,
+      mode: () => "chart" as const,
+    }),
+  };
+});
+
+function makeRow(overrides: Partial<MarketRow>): MarketRow {
+  return {
+    symbol: "RELIANCE",
+    name: "Reliance Industries",
+    sector: "Energy",
+    exchange: "NSE",
+    close: 2431.55,
+    change: 1.24,
+    relativeVolume: 1.2,
+    marketCapCr: 1600000,
+    marketCapUsdB: null,
+    currency: "INR",
+    capTier: "mega",
+    rsi: 62,
+    adx: 28,
+    sma20: 2398.1,
+    sma50: 2350,
+    sma200: 2200,
+    perfW: 2.1,
+    perf1m: 4.2,
+    high52w: 2600,
+    low52w: 2100,
+    pos52w: 66,
+    peRatio: 28,
+    pbRatio: 2.4,
+    dividendYield: 0.4,
+    roe: 9,
+    psRatio: 2.1,
+    fcfYield: 0.02,
+    revenue: 100000,
+    netIncome: 18000,
+    debtToEquity: 0.4,
+    currentRatio: 1.3,
+    grossMargin: 35,
+    operatingMargin: 18,
+    fno: true,
+    etf: false,
+    volume: 5000000,
+    avgVolume: 4000000,
+    gap: 0.3,
+    atr: 45,
+    high: 2450,
+    low: 2400,
+    valueTraded: 1200000000,
+    to52wHighPct: -6.5,
+    from52wLowPct: 15.8,
+    rangeVsAtr: 11.1,
+    ...overrides,
+  };
+}
+
+function makeAlert(overrides: Partial<WatchlistAlert> = {}): WatchlistAlert {
+  return {
+    id: "rule-1",
+    kind: "price_above",
+    enabled: true,
+    cooldown_sec: null,
+    severity_floor: null,
+    telegram: false,
+    params: { threshold: 2500 },
+    ...overrides,
+  };
+}
+
+function makeItem(overrides: Partial<WatchlistItem> = {}): WatchlistItem {
+  return {
+    id: "item-reliance",
+    symbol: "RELIANCE",
+    market: "india",
+    alerts: [],
+    ...overrides,
+  };
+}
+
+function makeHandle(stateOverrides: Partial<WatchlistState> = {}): WatchlistStoreHandle {
+  const state: WatchlistState = {
+    items: [],
+    loading: false,
+    error: null,
+    saving: false,
+    conflict: null,
+    lastRevision: null,
+    ...stateOverrides,
+  };
+  return {
+    store: state,
+    load: vi.fn(async () => state.items),
+    addSymbol: vi.fn(async () => true),
+    removeSymbol: vi.fn(async () => true),
+    addRule: vi.fn(async () => true),
+    updateRule: vi.fn(async () => true),
+    removeRule: vi.fn(async () => true),
+    toggleRuleEnabled: vi.fn(async () => true),
+    resolveConflictReload: vi.fn(async () => true),
+  };
+}
+
+function mount(ui: () => JSX.Element) {
+  return renderWithProviders(ui);
+}
+
+beforeEach(() => {
+  searchSymbols.mockReset();
+  searchSymbols.mockResolvedValue([]);
+  hubCtl.rows = { all_equity: [], us: [] };
+  hubCtl.updateMode = null;
+  hubCtl.asOf = null;
+  hubCtl.acquire.mockClear();
+  hubCtl.release.mockClear();
+  hookCtl.handle = makeHandle();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("WatchlistPanel", () => {
+  it("renders items in insertion order with quotes, market tags and dock-open spy", async () => {
+    hubCtl.rows.all_equity = [makeRow({})];
+    hubCtl.rows.us = [
+      makeRow({
+        symbol: "AAPL",
+        name: "Apple Inc",
+        exchange: "NASDAQ",
+        close: 231.4,
+        change: -0.82,
+        sma20: 228,
+        currency: "USD",
+        marketCapCr: null,
+        marketCapUsdB: 3400,
+      }),
+    ];
+    const reliance = makeItem({});
+    const apple = makeItem({ id: "item-apple", symbol: "AAPL", market: "usa" });
+    const handle = makeHandle({ items: [reliance, apple] });
+    const onOpenSymbol = vi.fn();
+    mount(() => <WatchlistPanel store={handle} onOpenSymbol={onOpenSymbol} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-row-AAPL")).toBeInTheDocument();
+    // Insertion order preserved (no client sorting).
+    const rows = screen.getAllByTestId(/^watchlist-row-/);
+    expect(rows.map((row) => row.getAttribute("data-testid"))).toEqual([
+      "watchlist-row-RELIANCE",
+      "watchlist-row-AAPL",
+    ]);
+    expect(screen.getByTestId("watchlist-market-RELIANCE")).toHaveTextContent("INDIA");
+    expect(screen.getByTestId("watchlist-market-AAPL")).toHaveTextContent("USA");
+    expect(screen.getByTestId("watchlist-price-RELIANCE")).toHaveTextContent("₹2,431.55");
+    expect(screen.getByTestId("watchlist-price-AAPL")).toHaveTextContent("$231.40");
+    expect(screen.getByTestId("watchlist-change-RELIANCE")).toHaveTextContent("+1.24%");
+    expect(screen.getByTestId("watchlist-vs-sma20-RELIANCE")).toHaveTextContent("+1.39%");
+    expect(screen.getByTestId("watchlist-52w-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-count")).toHaveTextContent("2 of 100 symbols");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open RELIANCE chart" }));
+    expect(onOpenSymbol).toHaveBeenCalledWith(reliance);
+  });
+
+  it("shows honest dashes when a symbol has no quote in the hub frame", async () => {
+    const handle = makeHandle({
+      items: [makeItem({ id: "item-delisted", symbol: "DELISTED" })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-DELISTED")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-dash-DELISTED-price")).toHaveTextContent("–");
+    expect(screen.getByTestId("watchlist-dash-DELISTED-change")).toHaveTextContent("–");
+    expect(screen.getByTestId("watchlist-dash-DELISTED-vs-sma20")).toHaveTextContent("–");
+    expect(
+      screen.getByRole("button", { name: "Remove DELISTED from watchlist" }),
+    ).toBeInTheDocument();
+  });
+
+  it("adds an India symbol through the autocomplete select", async () => {
+    searchSymbols.mockResolvedValue([{ symbol: "TCS", name: "Tata Consultancy" }]);
+    const handle = makeHandle({ items: [] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    const input = screen.getByTestId("watchlist-add-symbol");
+    await fireEvent.input(input, { target: { value: "TCS" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("TCS", 10), {
+      timeout: 3000,
+    });
+    fireEvent.click(await screen.findByTestId("watchlist-add-symbol-option-TCS"));
+    fireEvent.click(screen.getByTestId("watchlist-add-button"));
+
+    await waitFor(() =>
+      expect(handle.addSymbol).toHaveBeenCalledWith("TCS", "india"),
+    );
+  });
+
+  it("blocks a duplicate symbol client-side without a store call", async () => {
+    searchSymbols.mockResolvedValue([{ symbol: "TCS", name: "Tata Consultancy" }]);
+    const handle = makeHandle({
+      items: [makeItem({ id: "item-tcs", symbol: "TCS" })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    await fireEvent.input(screen.getByTestId("watchlist-add-symbol"), {
+      target: { value: "TCS" },
+    });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("TCS", 10), {
+      timeout: 3000,
+    });
+    fireEvent.click(await screen.findByTestId("watchlist-add-symbol-option-TCS"));
+    fireEvent.click(screen.getByTestId("watchlist-add-button"));
+
+    expect(await screen.findByTestId("watchlist-add-message")).toHaveTextContent(
+      "TCS already in your watchlist",
+    );
+    expect(handle.addSymbol).not.toHaveBeenCalled();
+  });
+
+  it("removes a symbol by id", async () => {
+    const item = makeItem({});
+    const handle = makeHandle({ items: [item] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove RELIANCE from watchlist" }),
+    );
+    expect(handle.removeSymbol).toHaveBeenCalledWith("item-reliance");
+  });
+
+  it("shows the alerts count chip and delegates manage when onManageAlerts is supplied", async () => {
+    const item = makeItem({
+      alerts: [
+        makeAlert({ id: "rule-1" }),
+        makeAlert({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+      ],
+    });
+    const handle = makeHandle({ items: [item] });
+    const onManageAlerts = vi.fn();
+    mount(() => <WatchlistPanel store={handle} onManageAlerts={onManageAlerts} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
+      "Alerts · 2",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Manage alerts for RELIANCE" }));
+    expect(onManageAlerts).toHaveBeenCalledWith(item);
+    expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument();
+  });
+
+  it("opens the W9 AlertRuleDialog when no host handler is supplied and saves via addRule", async () => {
+    const item = makeItem({});
+    const handle = makeHandle({ items: [item] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Manage alerts for RELIANCE" }),
+    );
+    expect(await screen.findByTestId("alert-rule-dialog")).toBeInTheDocument();
+    fireEvent.input(screen.getByTestId("alert-rule-threshold-input"), {
+      target: { value: "2500" },
+    });
+    fireEvent.click(screen.getByTestId("alert-rule-save"));
+
+    await waitFor(() => expect(handle.addRule).toHaveBeenCalled());
+    expect(handle.addRule).toHaveBeenCalledWith(
+      "item-reliance",
+      expect.objectContaining({
+        kind: "price_above",
+        params: { threshold: 2500 },
+      }),
+    );
+  });
+
+  it("renders the empty state copy", async () => {
+    const handle = makeHandle({ items: [] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-empty")).toHaveTextContent(
+      "No symbols yet — add one above",
+    );
+    expect(screen.queryByTestId("watchlist-row-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  it("renders loading skeletons without empty copy", async () => {
+    const handle = makeHandle({ loading: true });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-loading")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading watchlist…");
+    expect(screen.queryByTestId("watchlist-empty")).not.toBeInTheDocument();
+  });
+
+  it("renders the load error with retry calling load (never empty copy)", async () => {
+    const handle = makeHandle({ error: "Feed down" });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-error")).toHaveTextContent("Watchlist unavailable");
+    expect(screen.queryByTestId("watchlist-empty")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("watchlist-error-retry"));
+    await waitFor(() => expect(handle.load).toHaveBeenCalled());
+  });
+
+  it("shows the 409 conflict banner and Reload resolves it", async () => {
+    const item = makeItem({});
+    const handle = makeHandle({
+      items: [item],
+      conflict: { serverItems: [item], serverRevision: "rev-2", draftItems: [item] },
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-conflict")).toHaveTextContent(
+      "Watchlist changed in another tab.",
+    );
+    fireEvent.click(screen.getByTestId("watchlist-conflict-reload"));
+    await waitFor(() => expect(handle.resolveConflictReload).toHaveBeenCalled());
+  });
+
+  it("shows the Delayed chip when the hub feed mode is delayed", async () => {
+    hubCtl.updateMode = "delayed_streaming_900";
+    hubCtl.rows.all_equity = [makeRow({})];
+    const handle = makeHandle({ items: [makeItem({})] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-delayed")).toHaveTextContent("Delayed");
+  });
+
+  it("adds a USA symbol via hub-row search after switching the segmented toggle", async () => {
+    hubCtl.rows.us = [
+      makeRow({
+        symbol: "APP",
+        name: "AppLovin Corp",
+        exchange: "NASDAQ",
+        close: 320.5,
+        currency: "USD",
+        marketCapCr: null,
+        marketCapUsdB: 110,
+      }),
+    ];
+    const handle = makeHandle({ items: [] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    fireEvent.click(screen.getByText("USA"));
+    await waitFor(() => expect(hubCtl.acquire).toHaveBeenCalledWith("us"));
+    const input = screen.getByTestId("watchlist-add-symbol");
+    await fireEvent.input(input, { target: { value: "APP" } });
+    fireEvent.click(await screen.findByTestId("watchlist-add-symbol-option-APP"));
+    fireEvent.click(screen.getByTestId("watchlist-add-button"));
+
+    await waitFor(() =>
+      expect(handle.addSymbol).toHaveBeenCalledWith("APP", "usa"),
+    );
+  });
+
+  it("falls back to the useWatchlistStore hook handle when no store prop is passed", async () => {
+    hubCtl.rows.all_equity = [makeRow({})];
+    hookCtl.handle = makeHandle({ items: [makeItem({})] });
+    mount(() => <WatchlistPanel />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+  });
+
+  it("opens the default dock chart when no onOpenSymbol is supplied (india and usa)", async () => {
+    dockCtl.open.mockClear();
+    const reliance = makeItem({});
+    const apple = makeItem({ id: "item-apple", symbol: "AAPL", market: "usa" });
+    const handle = makeHandle({ items: [reliance, apple] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open RELIANCE chart" }));
+    expect(dockCtl.open).toHaveBeenCalledWith("RELIANCE", "chart", "india");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open AAPL chart" }));
+    expect(dockCtl.open).toHaveBeenCalledWith("AAPL", "chart", "usa");
+  });
+
+  it("keeps the alert dialog open with draft and error when addRule resolves false", async () => {
+    const item = makeItem({});
+    const handle = makeHandle({ items: [item] });
+    vi.mocked(handle.addRule).mockResolvedValue(false);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Manage alerts for RELIANCE" }),
+    );
+    expect(await screen.findByTestId("alert-rule-dialog")).toBeInTheDocument();
+    fireEvent.input(screen.getByTestId("alert-rule-threshold-input"), {
+      target: { value: "2500" },
+    });
+    fireEvent.click(screen.getByTestId("alert-rule-save"));
+
+    expect(await screen.findByTestId("alert-rule-save-error")).toHaveTextContent(
+      "Could not save the alert.",
+    );
+    expect(handle.addRule).toHaveBeenCalledWith(
+      "item-reliance",
+      expect.objectContaining({
+        kind: "price_above",
+        params: { threshold: 2500 },
+      }),
+    );
+    // Dialog stays open and the entered draft is retained for correction.
+    expect(screen.getByTestId("alert-rule-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("alert-rule-threshold-input")).toHaveValue(2500);
+  });
+});

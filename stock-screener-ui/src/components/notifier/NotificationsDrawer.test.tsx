@@ -5,9 +5,11 @@ import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import { createSignal } from "solid-js";
 import {
+  DEFAULT_NOTIFIER_PREFS,
   NotificationsDrawer,
   notifierPrefsToRows,
   notifierRowsToPrefs,
+  notifierTypeLabel,
   resolveNotifierRoute,
   type NotifierEventItem,
   type NotifierTypePref,
@@ -448,6 +450,143 @@ describe("NotificationsDrawer", () => {
   });
 });
 
+describe("notifierTypeLabel watch labels (V775)", () => {
+  afterEach(() => cleanup());
+
+  it("labels watch_price_cross in sentence case, not the lowercase fallback", () => {
+    expect(notifierTypeLabel("watch_price_cross")).toBe("Watch price cross");
+  });
+
+  it("labels watch_sma_cross with uppercase SMA", () => {
+    expect(notifierTypeLabel("watch_sma_cross")).toBe("Watch SMA cross");
+  });
+
+  it("renders a watch-type event row with the catalog label", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 11,
+          type: "watch_sma_cross",
+          entity_kind: "symbol",
+          entity_id: "RELIANCE",
+          symbol: "RELIANCE",
+          title: "RELIANCE crossed SMA20",
+        }),
+      ],
+    });
+    const row = await screen.findByTestId("notifier-row-11");
+    expect(row).toHaveTextContent("Watch SMA cross");
+    expect(row).not.toHaveTextContent("watch sma cross");
+  });
+});
+
+describe("prefs rows: watch exclusion + global defaults (V775 follow-up)", () => {
+  afterEach(() => cleanup());
+
+  const ALL_15_CATALOG_TYPES = [
+    "sector_turn_bullish",
+    "sector_turn_bearish",
+    "sector_velocity_spike",
+    "stock_52w_high_touch",
+    "stock_52w_low_touch",
+    "volume_spike_symbol",
+    "price_move_spike",
+    "watch_price_cross",
+    "index_move_spike",
+    "pattern_failed",
+    "pattern_breakout",
+    "sr_level_touch",
+    "sr_level_break",
+    "watch_sma_cross",
+    "price_surge_legacy",
+  ];
+
+  it("(a) a 15-type server record yields 13 rows with no watch rows", () => {
+    const stored = { enabled: true, min_severity: "info" as const, toast: false, telegram: false };
+    const record = {
+      types: Object.fromEntries(ALL_15_CATALOG_TYPES.map((id) => [id, { ...stored }])),
+      cooldown_scale: 1,
+      telegram_chat_ref: null,
+    };
+    const rows = notifierPrefsToRows(record);
+    expect(rows).toHaveLength(13);
+    expect(rows.some((row) => row.type.startsWith("watch_"))).toBe(false);
+    expect(rows.map((row) => row.type)).not.toContain("watch_price_cross");
+    expect(rows.map((row) => row.type)).not.toContain("watch_sma_cross");
+  });
+
+  it("(b) null prefs yield 13 DEFAULT rows incl. the 3 missing globals, no watch", () => {
+    const rows = notifierPrefsToRows(null);
+    expect(DEFAULT_NOTIFIER_PREFS).toHaveLength(13);
+    expect(rows).toHaveLength(13);
+    expect(rows).toContainEqual({
+      type: "sector_velocity_spike",
+      label: "Sector velocity spike",
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+    expect(rows).toContainEqual({
+      type: "volume_spike_symbol",
+      label: "Volume spike",
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+    expect(rows).toContainEqual({
+      type: "price_surge_legacy",
+      label: "Price surge",
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+    expect(rows.some((row) => row.type.startsWith("watch_"))).toBe(false);
+  });
+
+  it("(c) notifierRowsToPrefs drops injected watch rows", () => {
+    const rows: NotifierTypePref[] = [
+      ...notifierPrefsToRows(null),
+      { type: "watch_price_cross", label: "Watch price cross", enabled: false, min_severity: "critical", toast: true, telegram: true },
+      { type: "watch_sma_cross", label: "Watch SMA cross", enabled: false, min_severity: "critical", toast: true, telegram: true },
+    ];
+    const back = notifierRowsToPrefs(rows, null);
+    expect(back.types.watch_price_cross).toBeUndefined();
+    expect(back.types.watch_sma_cross).toBeUndefined();
+    expect(Object.keys(back.types)).toHaveLength(13);
+    expect(back.types.sector_velocity_spike).toEqual({
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+  });
+
+  it("(e) controlled prefs rows with watch types render no watch toggles and save drops them", async () => {
+    const onSavePrefs = vi.fn();
+    const prefs: NotifierTypePref[] = [
+      { type: "watch_price_cross", label: "Watch price cross", enabled: true, min_severity: "warning", toast: false, telegram: false },
+      { type: "watch_sma_cross", label: "Watch SMA cross", enabled: true, min_severity: "warning", toast: false, telegram: false },
+      { type: "pattern_breakout", label: "Pattern breakout", enabled: true, min_severity: "high", toast: true, telegram: false },
+    ];
+    renderDrawer({ prefs, onSavePrefs, telegramConfigured: false });
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-prefs-toggle"));
+    expect(await screen.findByTestId("notifier-prefs")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-pref-enabled-watch_price_cross")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-pref-enabled-watch_sma_cross")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifier-pref-enabled-pattern_breakout")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("notifier-pref-enabled-pattern_breakout"));
+    await fireEvent.click(screen.getByTestId("notifier-prefs-save"));
+    expect(onSavePrefs).toHaveBeenCalledTimes(1);
+    const saved = onSavePrefs.mock.calls[0]![0] as NotifierTypePref[];
+    expect(saved.map((row) => row.type)).toEqual(["pattern_breakout"]);
+  });
+});
+
 describe("resolveNotifierRoute", () => {
   it("builds a US pattern chart href with market and timeframe", () => {
     const route = resolveNotifierRoute(
@@ -676,13 +815,6 @@ describe("NotificationsDrawer store wiring (V503)", () => {
     const back = notifierRowsToPrefs(rows, record);
     expect(back.types.pattern_breakout).toEqual(record.types.pattern_breakout);
     expect(back.cooldown_scale).toBe(1.5);
-    const fallback = notifierPrefsToRows(null);
-    expect(fallback).toHaveLength(13);
-    expect(fallback.find((r) => r.type === "sector_velocity_spike"))
-      .toMatchObject({ label: "Sector velocity spike", enabled: true, min_severity: "info", toast: false, telegram: false });
-    expect(fallback.find((r) => r.type === "volume_spike_symbol"))
-      .toMatchObject({ label: "Volume spike", enabled: true, min_severity: "info", toast: false, telegram: false });
-    expect(fallback.find((r) => r.type === "price_surge_legacy"))
-      .toMatchObject({ label: "Price surge", enabled: true, min_severity: "info", toast: false, telegram: false });
+    expect(notifierPrefsToRows(null).length).toBeGreaterThan(0);
   });
 });

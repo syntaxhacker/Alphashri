@@ -53,9 +53,9 @@ def make_user(db, email="qa@test.com"):
     return user
 
 
-def make_event(db, dedupe_key, created_at, *, user_id=None):
+def make_event(db, dedupe_key, created_at, *, event_type="price_move_spike", user_id=None):
     event = NotifierEvent(
-        event_type="price_move_spike",
+        event_type=event_type,
         entity_kind="symbol",
         entity_id="RELIANCE",
         symbol="RELIANCE",
@@ -228,6 +228,79 @@ def test_user_scoped_events_pruned_same_as_global(session):
     kept = {row.dedupe_key for row in session.query(NotifierEvent).all()}
     assert kept == {"scoped-fresh"}
     assert session.query(NotifierRead).count() == 0
+
+
+def test_old_watch_price_cross_user_scoped_pruned_fresh_kept(session):
+    user = make_user(session)
+    make_event(
+        session,
+        "watch-price-old",
+        NOW - timedelta(days=31),
+        event_type="watch_price_cross",
+        user_id=user.id,
+    )
+    fresh = make_event(
+        session,
+        "watch-price-fresh",
+        NOW - timedelta(days=1),
+        event_type="watch_price_cross",
+        user_id=user.id,
+    )
+    session.commit()
+
+    counts = prune_notifier_retention(session, now=NOW)
+
+    assert counts["events_deleted"] == 1
+    assert counts["detector_states_deleted"] == 0
+    kept = {row.dedupe_key for row in session.query(NotifierEvent).all()}
+    assert kept == {"watch-price-fresh"}
+    assert session.query(NotifierEvent).one().id == fresh.id
+    assert session.query(NotifierEvent).one().event_type == "watch_price_cross"
+    assert session.query(NotifierEvent).one().user_id == user.id
+
+
+def test_old_watch_sma_cross_pruned(session):
+    user = make_user(session)
+    make_event(
+        session,
+        "watch-sma-old",
+        NOW - timedelta(days=31),
+        event_type="watch_sma_cross",
+        user_id=user.id,
+    )
+    make_event(
+        session,
+        "watch-sma-fresh",
+        NOW - timedelta(days=1),
+        event_type="watch_sma_cross",
+        user_id=user.id,
+    )
+    session.commit()
+
+    counts = prune_notifier_retention(session, now=NOW)
+
+    assert counts["events_deleted"] == 1
+    assert counts["detector_states_deleted"] == 0
+    kept = {row.dedupe_key for row in session.query(NotifierEvent).all()}
+    assert kept == {"watch-sma-fresh"}
+    assert session.query(NotifierEvent).one().event_type == "watch_sma_cross"
+    assert session.query(NotifierEvent).one().user_id == user.id
+
+
+def test_expired_watch_detector_state_pruned_unexpired_kept(session):
+    make_state(session, "watch:7:alert-1:price_cross", NOW - timedelta(seconds=1))
+    make_state(session, "watch:7:alert-1:sma_cross", NOW + timedelta(days=1))
+    session.commit()
+
+    counts = prune_notifier_retention(session, now=NOW)
+
+    assert counts["detector_states_deleted"] == 1
+    assert counts["events_deleted"] == 0
+    kept = {
+        row.state_key
+        for row in session.query(NotifierDetectorState).all()
+    }
+    assert kept == {"watch:7:alert-1:sma_cross"}
 
 
 def test_retention_days_resolution(monkeypatch):
