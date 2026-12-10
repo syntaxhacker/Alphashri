@@ -813,6 +813,33 @@ describe("resolveNotifierRoute", () => {
     ).toEqual({ kind: "navigate", href: "/screener/market?sector=Pharma" });
   });
 
+  it("falls through a whitespace-only payload sector to the sector column, then entity_id", () => {
+    expect(
+      resolveNotifierRoute(
+        makeEvent({
+          type: "sector_turn_bullish",
+          entity_kind: "sector",
+          entity_id: "Banking",
+          symbol: null,
+          sector: "Energy",
+          payload: { sector: "  " },
+        }),
+      ),
+    ).toEqual({ kind: "navigate", href: "/screener/market?sector=Energy" });
+    expect(
+      resolveNotifierRoute(
+        makeEvent({
+          type: "sector_turn_bullish",
+          entity_kind: "sector",
+          entity_id: "Pharma",
+          symbol: null,
+          sector: null,
+          payload: { sector: " " },
+        }),
+      ),
+    ).toEqual({ kind: "navigate", href: "/screener/market?sector=Pharma" });
+  });
+
   it("falls back to the sector overview only when no sector name resolves", () => {
     const route = resolveNotifierRoute(
       makeEvent({

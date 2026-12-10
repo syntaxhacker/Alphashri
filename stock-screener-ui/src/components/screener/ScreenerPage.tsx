@@ -196,10 +196,12 @@ export function ScreenerPage(props: ScreenerPageProps) {
   const activeTab = createMemo(() => pathTab() ?? legacyTab() ?? "market");
   const marketView = () => normalizeMarketView(firstParam(searchParams.view));
   const marketVis = () => normalizeVis(firstParam(searchParams.vis));
-  // Notification deep links (`?sector=`): read once on mount, like `?view=`
-  // seeds the panel — later URL writes (view/vis echoes, tab switches) must
-  // never re-drill a Market panel the user has since navigated themselves.
-  const [initialSector] = createSignal(firstParam(searchParams.sector)?.trim() || undefined);
+  // Notification deep links (`?sector=`): live read like `?view=`/`?vis=`.
+  // The panel seeds once per mount from the prop it receives then, so a
+  // param present at mount drills, a dropped param (tab-leave strips it via
+  // ownedParams) cannot resurrect the drill on remount, and mid-mount URL
+  // writes never re-seed a panel the user has since navigated themselves.
+  const initialSector = () => firstParam(searchParams.sector)?.trim() || undefined;
   const isMarketTab = () => activeTab() === "market";
   const isFnoTab = () => activeTab() === "fno";
   // ≥1024px on the Market tab the sub-tabs render inside the panel's command
