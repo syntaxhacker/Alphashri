@@ -5,6 +5,10 @@ type CSSProperties = JSX.CSSProperties;
 
 export interface SymbolTvLinkProps {
   symbol: string;
+  /** Exchange for the TradingView symbol (forwarded to SymbolLink). */
+  market?: string;
+  /** Explicit TradingView symbol override, e.g. a bare US ticker. */
+  tvSymbol?: string;
   testId: string;
   children: JSX.Element;
   className?: string;
@@ -21,6 +25,8 @@ export function SymbolTvLink(props: SymbolTvLinkProps) {
   return (
     <SymbolLink
       symbol={props.symbol}
+      market={props.market}
+      tvSymbol={props.tvSymbol}
       testId={props.testId}
       tvLink={true}
       showChart={false}

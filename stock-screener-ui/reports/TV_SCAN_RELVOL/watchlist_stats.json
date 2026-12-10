@@ -1,0 +1,164 @@
+{
+  "rows": [
+    {
+      "symbol": "CMLL",
+      "thr": 10.0,
+      "n": 0,
+      "history": 56,
+      "days_recent": 56
+    },
+    {
+      "symbol": "AURUM",
+      "thr": 10.0,
+      "n": 7,
+      "t1_gap": 0.71,
+      "short_raw": 2.453,
+      "short_shrunk": 0.905,
+      "win": 71.4,
+      "best": 4.81,
+      "worst": -4.81,
+      "gap_fill": 85.7,
+      "history": 495,
+      "days_recent": 247
+    },
+    {
+      "symbol": "SHRINGARMS",
+      "thr": 10.0,
+      "n": 0,
+      "history": 263,
+      "days_recent": 246
+    },
+    {
+      "symbol": "PNCINFRA",
+      "thr": 10.0,
+      "n": 7,
+      "t1_gap": -1.01,
+      "short_raw": 0.212,
+      "short_shrunk": 0.324,
+      "win": 57.1,
+      "best": 3.63,
+      "worst": -3.63,
+      "gap_fill": 85.7,
+      "history": 495,
+      "days_recent": 247
+    },
+    {
+      "symbol": "ADVANCE",
+      "thr": 10.0,
+      "n": 3,
+      "t1_gap": 0.92,
+      "short_raw": 1.659,
+      "short_shrunk": 0.532,
+      "win": 100.0,
+      "best": 2.61,
+      "worst": -2.61,
+      "gap_fill": 100.0,
+      "history": 250,
+      "days_recent": 247
+    },
+    {
+      "symbol": "UDAYJEW",
+      "history": 39,
+      "n": 0
+    },
+    {
+      "symbol": "LAOPALA",
+      "thr": 10.0,
+      "n": 1,
+      "t1_gap": 0.23,
+      "short_raw": 1.409,
+      "short_shrunk": 0.413,
+      "win": 100.0,
+      "best": 1.41,
+      "worst": -1.41,
+      "gap_fill": 100.0,
+      "history": 495,
+      "days_recent": 247
+    },
+    {
+      "symbol": "RBLBANK",
+      "thr": 10.0,
+      "n": 2,
+      "t1_gap": 0.89,
+      "short_raw": -1.709,
+      "short_shrunk": 0.175,
+      "win": 50.0,
+      "best": -0.04,
+      "worst": 0.04,
+      "gap_fill": 50.0,
+      "history": 495,
+      "days_recent": 247
+    },
+    {
+      "symbol": "PIXTRANS",
+      "thr": 10.0,
+      "n": 6,
+      "t1_gap": 0.95,
+      "short_raw": -0.841,
+      "short_shrunk": 0.085,
+      "win": 33.3,
+      "best": 3.3,
+      "worst": -3.3,
+      "gap_fill": 66.7,
+      "history": 494,
+      "days_recent": 246
+    },
+    {
+      "symbol": "INDIAGLYCO",
+      "thr": 10.0,
+      "n": 3,
+      "t1_gap": 1.34,
+      "short_raw": 1.982,
+      "short_shrunk": 0.574,
+      "win": 100.0,
+      "best": 2.97,
+      "worst": -2.97,
+      "gap_fill": 100.0,
+      "history": 495,
+      "days_recent": 247
+    }
+  ],
+  "gap_detail": {
+    "AURUM": {
+      "up_n": 5,
+      "up_short": 3.26,
+      "up_win": 80.0,
+      "dn_n": 2,
+      "dn_short": 0.44
+    },
+    "PNCINFRA": {
+      "up_n": 3,
+      "up_short": 1.24,
+      "up_win": 66.7,
+      "dn_n": 4,
+      "dn_short": -0.56
+    },
+    "ADVANCE": {
+      "up_n": 2,
+      "up_short": 1.1,
+      "up_win": 100.0,
+      "dn_n": 1,
+      "dn_short": 2.77
+    },
+    "PIXTRANS": {
+      "up_n": 4,
+      "up_short": 0.01,
+      "up_win": 50.0,
+      "dn_n": 2,
+      "dn_short": -2.55
+    },
+    "INDIAGLYCO": {
+      "up_n": 3,
+      "up_short": 1.98,
+      "up_win": 100.0,
+      "dn_n": 0,
+      "dn_short": null
+    }
+  },
+  "universe_prior": {
+    "mean": 0.363,
+    "win": 61.2,
+    "n": 1939,
+    "sd": 3.0
+  }
+}

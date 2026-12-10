@@ -1,13 +1,13 @@
 {
   "feature": "chart-tail-freshness",
   "route": "/chart/:symbol",
-  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
+  "head": "110bfcb6ba2239407283c96147b97fc7877d3181",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "loaded-1600.png": "cdc54ee01f6bbd81637f095e5415c6bd6035d5655015b783d1e796fc22fb3afc",
+    "loaded-1600.png": "4f73e6d026aebfdb1114495473a1aa2a0f21aed3528e484dcd53423a6e788bc4",
     "stale-1600.png": "12adb893cb076bd7ce27d22ff1c675157da7c3d2994f0a1b2d1f89060ed185f6",
     "loaded-390.png": "ee36d3d4d41f44c9a2bf03ae39975d5c2c358b5a21788593b742dd3e8df8c993",
     "stale-390.png": "065f742ce14fdd92ce6bf98ed8b13d46875b8c4ecc780c7e9cf19a7d558a9650"

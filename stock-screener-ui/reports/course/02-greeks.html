@@ -1,0 +1,225 @@
+<section class="reveal" style="background:#0B1220;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:28px;line-height:1.7;max-width:860px;margin:0 auto;border-radius:12px;">
+  <p style="color:#94A3B8;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px 0;">Beginner Options Course &bull; Chapter 2</p>
+  <h1 style="font-size:30px;line-height:1.25;margin:0 0 10px 0;color:#E2E8F0;">The Greeks &mdash; the five dials that move your premium</h1>
+  <p style="color:#94A3B8;font-size:16px;margin:0 0 16px 0;">Option price looks random. It is not. Five dials move it. Learn the dials and you stop guessing.</p>
+  <div style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:16px;margin:0 0 16px 0;">
+    <p style="margin:0 0 8px 0;font-size:15px;"><span style="font-size:20px;">&#127911;</span> <strong>Think of an option like a music mixer.</strong></p>
+    <p style="margin:0;color:#94A3B8;font-size:14px;">There are five volume knobs. They are called <strong style="color:#E2E8F0;">Delta, Gamma, Theta, Vega, Rho</strong>. Together they are called &ldquo;the Greeks&rdquo; because they use Greek letters. You turn one knob, the price changes. On expiry day, all five knobs move fast at the same time. This chapter shows each knob with real Nifty numbers from <strong style="color:#E2E8F0;">6 Oct 2026</strong>, an expiry day.</p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 4px 0;">
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">&#916; Delta = direction</span>
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">&#915; Gamma = speed</span>
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">&#920; Theta = rent</span>
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">Vega = fear</span>
+    <span style="background:#111C33;border:1px solid #1E3A5F;border-radius:999px;padding:6px 12px;font-size:13px;">Rho = ignore for now</span>
+  </div>
+</section>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 1 &bull; &#916; Delta</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Delta: how much of Nifty your option copies</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Delta tells you how many rupees your option gains when Nifty moves 1 point. That is all it is.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">If delta is <strong>0.50</strong>, and Nifty moves up 10 points, your call gains about <strong>&#8377;5</strong>. If Nifty falls 10 points, your call loses about &#8377;5. Simple.</p>
+  <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;color:#94A3B8;">Think in shares. This helps a lot:</p>
+    <ul style="margin:0;padding-left:20px;font-size:14px;color:#E2E8F0;">
+      <li>Delta <strong>1.00</strong> = behaves like 100 Nifty shares.</li>
+      <li>Delta <strong>0.50</strong> = behaves like 50 Nifty shares.</li>
+      <li>Delta <strong>0.10</strong> = behaves like 10 Nifty shares. Small copy.</li>
+    </ul>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;">A call has positive delta (0 to +1). It likes Nifty going up. A put has negative delta (0 to &minus;1). It likes Nifty going down.</p>
+  </div>
+  <p style="margin:0 0 8px 0;font-size:15px;"><strong>The math intuition (no fear):</strong> Delta is the slope of the price line. Steep slope = big delta. Flat slope = small delta. Near the current Nifty price (ATM), the slope is about half. So delta is about 0.5. Far away strikes are flat, so delta is near 0 or near 1.</p>
+  <svg viewBox="0 0 520 220" role="img" aria-label="Delta curve from 0 to 1 across strikes" style="width:100%;height:auto;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;margin:0 0 12px 0;">
+    <text x="16" y="24" fill="#94A3B8" font-size="12">Delta curve: 0 &#8594; 1 across strikes (call option)</text>
+    <line x1="50" y1="20" x2="50" y2="190" stroke="#1E3A5F" stroke-width="1"/>
+    <line x1="50" y1="190" x2="500" y2="190" stroke="#1E3A5F" stroke-width="1"/>
+    <text x="8" y="60" fill="#94A3B8" font-size="11">1.0</text>
+    <text x="8" y="125" fill="#94A3B8" font-size="11">0.5</text>
+    <text x="8" y="185" fill="#94A3B8" font-size="11">0.0</text>
+    <line x1="50" y1="55" x2="500" y2="55" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="50" y1="122" x2="500" y2="122" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="4 4"/>
+    <path d="M 55 182 C 150 180, 190 170, 235 140 S 320 70, 495 58" fill="none" stroke="#16A34A" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="275" cy="122" r="6" fill="#2563EB" stroke="#E2E8F0" stroke-width="2"/>
+    <text x="285" y="115" fill="#E2E8F0" font-size="12">ATM &#8776; 0.50</text>
+    <text x="60" y="206" fill="#94A3B8" font-size="11">Far OTM (delta ~0.05)</text>
+    <text x="360" y="206" fill="#94A3B8" font-size="11">Deep ITM (delta ~0.95)</text>
+  </svg>
+  <div style="background:#0B1220;border-left:4px solid #16A34A;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>&#9989; Real example &mdash; Nifty expiry day, 6 Oct 2026</strong></p>
+    <p style="margin:0;font-size:14px;color:#E2E8F0;">Nifty spot rose <strong><span data-count="83">+83</span> points</strong> in a morning push. The <strong>22650CE</strong> call gained about <strong>&#8377;<span data-count="32">32</span></strong>. Do the math: 32 &divide; 83 = <strong>0.39 per point</strong>. That 0.39 <em>is</em> the delta. It behaved like 39 Nifty shares. Not 100. Not 5. About 39.</p>
+  </div>
+  <p style="margin:0 0 6px 0;font-size:15px;"><strong>What it means for your trade:</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;color:#E2E8F0;">
+    <li>Want fast moves? Pick delta near <strong>0.50</strong> (ATM). It copies spot best.</li>
+    <li>Want cheap lottery ticket? Far OTM delta <strong>0.10</strong> is cheap but barely moves. Spot must run far.</li>
+    <li>Want safe and slow? Deep ITM delta <strong>0.90</strong> moves almost 1-to-1 with Nifty but costs a lot.</li>
+    <li>Check delta before you buy. If delta is 0.10, ask: &ldquo;Can Nifty really run that far today?&rdquo; If no, skip.</li>
+  </ul>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 2 &bull; &#915; Gamma</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Gamma: the speedometer of delta</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Gamma tells you how fast delta itself changes. Delta is speed. Gamma is acceleration.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">Low gamma: delta stays calm. High gamma: delta jumps. A delta of 0.30 can become 0.70 in seconds. Then your option suddenly moves much faster.</p>
+  <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>Buyer view vs seller view:</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;"><span style="color:#16A34A;">&#9679;</span> <strong>Long gamma (buyer loves it):</strong> You own the option. Big jumps help you. If Nifty jumps your way, your delta grows and gains speed. If it jumps against you, your delta shrinks and losses slow down. Big moves = good.</p>
+    <p style="margin:0;font-size:14px;"><span style="color:#DC2626;">&#9679;</span> <strong>Short gamma (seller fears it):</strong> You sold the option. Big jumps hurt you. Your loss speeds up exactly when you are wrong. This is why sellers fear expiry afternoon.</p>
+  </div>
+  <div style="background:#0B1220;border-left:4px solid #DC2626;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>&#9888; Real example &mdash; the 15:20 whipsaw, 6 Oct 2026</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;">At about <strong>15:20</strong>, near the <strong>22800</strong> strike, both the call and the put swung <strong><span data-count="20">20</span>% to <span data-count="100">100</span>% per tick for about <span data-count="15">15</span> seconds</strong> while spot looked almost frozen. Same Nifty. Prices jumping wildly.</p>
+    <p style="margin:0;font-size:14px;color:#94A3B8;">That is <strong style="color:#E2E8F0;">gamma explosion near ATM on expiry</strong>. Close to the strike + close to expiry = gamma is highest. Each tiny spot tick flips delta hard. Option prices whip up and down. Buyers can double in seconds. Sellers can blow up in seconds. If you see both sides pumping together, that is gamma, not direction. Step back.</p>
+  </div>
+  <p style="margin:0 0 6px 0;font-size:15px;"><strong>What it means for your trade:</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;">
+    <li>Morning gamma is calm. Afternoon expiry gamma is wild. Same strike, different animal.</li>
+    <li>Never hold a short ATM option into the last 30 minutes unless you know gamma risk. Losses accelerate.</li>
+    <li>As a buyer, gamma is your friend only if you get a real move. Sideways chop + high gamma = you get whipped both ways.</li>
+    <li>Rule of thumb: if prices jump but Nifty barely moves, say &ldquo;gamma&rdquo; out loud and reduce size.</li>
+  </ul>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 3 &bull; &#920; Theta</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Theta: the daily rent you pay (or collect)</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Theta is rent. Every minute you hold an option, a little value melts away. Even if Nifty does not move, your option gets cheaper.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">Buyers <strong>pay</strong> rent. Sellers <strong>collect</strong> rent. That is the whole game of expiry day.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>The math intuition:</strong> An option is &ldquo;time + hope&rdquo;. Less time left = less hope = lower price. The melt is slow at first, then very fast near expiry. The last day melts fastest. The last hour melts insanely fast.</p>
+  <svg viewBox="0 0 520 220" role="img" aria-label="Theta decay curve steepening into expiry" style="width:100%;height:auto;background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;margin:0 0 12px 0;">
+    <text x="16" y="24" fill="#94A3B8" font-size="12">Theta decay: slow start, cliff into expiry</text>
+    <line x1="50" y1="20" x2="50" y2="190" stroke="#1E3A5F" stroke-width="1"/>
+    <line x1="50" y1="190" x2="500" y2="190" stroke="#1E3A5F" stroke-width="1"/>
+    <text x="8" y="60" fill="#94A3B8" font-size="11">High</text>
+    <text x="8" y="185" fill="#94A3B8" font-size="11">Zero</text>
+    <path d="M 55 55 C 200 60, 300 75, 370 110 S 450 175, 495 186" fill="none" stroke="#DC2626" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="370" cy="110" r="5" fill="#DC2626" stroke="#E2E8F0" stroke-width="2"/>
+    <text x="300" y="95" fill="#E2E8F0" font-size="12">Morning bleeds fastest</text>
+    <text x="60" y="206" fill="#94A3B8" font-size="11">7 days to expiry</text>
+    <text x="380" y="206" fill="#94A3B8" font-size="11">Expiry day &#8594;</text>
+  </svg>
+  <div style="background:#0B1220;border-left:4px solid #DC2626;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>&#9989; Real example &mdash; pinned 22700 straddle, 6 Oct 2026</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;">A straddle = call + put at the same strike. The 22700 straddle opened at <strong>&#8377;<span data-count="146">146.50</span></strong> and died at <strong>&#8377;<span data-count="48">48.90</span></strong> the same day. Loss = <strong>&#8377;<span data-count="97">97.60</span></strong>. Fall = <strong><span data-count="66">66.6</span>% in one day</strong>. Nifty stayed pinned near 22700, so neither side paid off. Time rent ate both.</p>
+    <p style="margin:0;font-size:14px;color:#94A3B8;">Morning bled fastest because hope was highest at open. By afternoon there was nothing left to melt. This is normal on pin days.</p>
+  </div>
+  <p style="margin:0 0 6px 0;font-size:15px;"><strong>What it means for your trade:</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;">
+    <li><strong>Buyer rule:</strong> you pay rent every minute. You need a fast move, now. &ldquo;It will move later&rdquo; loses money.</li>
+    <li><strong>Seller rule:</strong> you collect rent every minute. Sideways days are paydays. Big trend days are danger.</li>
+    <li>Never buy a straddle just because &ldquo;it looks cheap&rdquo; at &#8377;146. On a pin day it can lose two-thirds by close.</li>
+    <li>On expiry day, enter late only with small size. There is little time left to be right.</li>
+  </ul>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 4 &bull; Vega</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Vega: the fear gauge (IV crush hurts)</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Vega tells you how much your option price changes when fear changes. Fear has a number. It is called <strong>IV (implied volatility)</strong>.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">High fear = high IV = options cost more. Low fear = low IV = options cost less. Same Nifty, different price, just because of fear.</p>
+  <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>HV vs IV &mdash; do not mix them:</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;color:#94A3B8;">HV (historical volatility) = how much Nifty <em>actually</em> moved in the past. Fact. IV (implied volatility) = how much fear the market <em>prices in</em> for the future. Opinion. When IV is much higher than HV, you are paying extra for fear.</p>
+    <p style="margin:0;font-size:14px;">Vega math in one line: <strong>+1 point of IV &asymp; +Vega rupees</strong> in your premium. If vega is 8 and IV falls 5 points, your option loses about &#8377;40 even if Nifty stays still.</p>
+  </div>
+  <div style="background:#0B1220;border-left:4px solid #DC2626;border-radius:8px;padding:12px;margin:0 0 12px 0;">
+    <p style="margin:0 0 6px 0;font-size:14px;"><strong>&#9888; Real example &mdash; RBI week panic pricing</strong></p>
+    <p style="margin:0 0 6px 0;font-size:14px;">Before the RBI event, fear was high. IV/HV hit <strong><span data-count="2">2.7</span>&times;</strong>. That means buyers paid almost triple the normal fear price. After the event passed, fear crashed to about <strong><span data-count="1">1.1</span>&times;</strong>. Normal again.</p>
+    <p style="margin:0;font-size:14px;color:#94A3B8;">Buyers who bought pre-event paid double and lost money <em>even when direction was right</em>. Example shape: a straddle priced at <strong>&#8377;<span data-count="194">194</span></strong> on fear fell to <strong>&#8377;<span data-count="172">172</span></strong> just from fear leaving the room. That &#8377;22 vanished with zero Nifty move. This is called <strong style="color:#E2E8F0;">IV crush</strong>.</p>
+  </div>
+  <p style="margin:0 0 6px 0;font-size:15px;"><strong>What it means for your trade:</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;">
+    <li>Never buy options right before a big event (RBI, budget, election) unless you expect a HUGE move. You pay double fear price.</li>
+    <li>After the event, IV crush hits. Direction right + fear gone = still a loss. This surprises every beginner once.</li>
+    <li>Sellers love pre-event fear. High IV = rich premium to collect. But one big surprise move can still hurt. Size small.</li>
+    <li>Quick check: if IV/HV is above 2, ask &ldquo;am I paying for panic?&rdquo; If yes, wait or sell instead of buying.</li>
+  </ul>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Dial 5 &bull; &#961; Rho</p>
+  <h2 style="margin:0 0 8px 0;font-size:24px;">Rho: the interest-rate dial (ignore it for now)</h2>
+  <p style="margin:0 0 10px 0;font-size:15px;"><strong>Plain words:</strong> Rho tells you how much option price changes when interest rates change.</p>
+  <p style="margin:0 0 10px 0;font-size:15px;">Honest truth: <strong>as a beginner, ignore this dial.</strong> Rates change slowly. Your expiry trade lasts hours. Rho moves pennies while delta, gamma, theta, and vega move tens of rupees.</p>
+  <p style="margin:0;font-size:14px;color:#94A3B8;">Come back to rho when you hold long-term options for months (LEAPS) or manage crores. For Nifty weekly expiry, rho is noise. Focus your brain on the other four dials.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Put it together</p>
+  <h2 style="margin:0 0 10px 0;font-size:24px;">Greeks dashboard &mdash; one table to remember</h2>
+  <p style="margin:0 0 12px 0;font-size:14px;color:#94A3B8;">Read a row. Ask: &ldquo;Which dial is hurting or helping me right now?&rdquo;</p>
+  <div style="overflow-x:auto;border:1px solid #1E3A5F;border-radius:8px;">
+    <table style="width:100%;border-collapse:collapse;font-size:14px;min-width:560px;">
+      <thead>
+        <tr style="background:#0B1220;">
+          <th style="text-align:left;padding:10px 12px;color:#94A3B8;border-bottom:1px solid #1E3A5F;">Greek</th>
+          <th style="text-align:left;padding:10px 12px;color:#94A3B8;border-bottom:1px solid #1E3A5F;">What it tells you</th>
+          <th style="text-align:left;padding:10px 12px;color:#94A3B8;border-bottom:1px solid #1E3A5F;">Good for buyer when</th>
+          <th style="text-align:left;padding:10px 12px;color:#94A3B8;border-bottom:1px solid #1E3A5F;">Danger sign</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;"><strong>&#916; Delta</strong></td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#94A3B8;">How much premium moves per 1 Nifty point</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#16A34A;">Nifty runs your way fast</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#DC2626;">Delta near 0.10: barely moves</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;"><strong>&#915; Gamma</strong></td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#94A3B8;">How fast delta itself jumps</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#16A34A;">Big breakout, gains speed up</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#DC2626;">Expiry ATM chop: both sides whip</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;"><strong>&#920; Theta</strong></td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#94A3B8;">Rent melting every minute</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#16A34A;">Quick intraday spike, exit fast</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#DC2626;">Pinned day: straddle &minus;66% bleeds</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;"><strong>Vega</strong></td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#94A3B8;">How fear (IV) lifts or crushes price</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#16A34A;">Fear rising + you already own it</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #1E3A5F;color:#DC2626;">Pre-event 2.7&times; fear, then IV crush</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;"><strong>&#961; Rho</strong></td>
+          <td style="padding:10px 12px;color:#94A3B8;">Rate effect (tiny for weeklies)</td>
+          <td style="padding:10px 12px;color:#16A34A;">Long-term holds only</td>
+          <td style="padding:10px 12px;color:#94A3B8;">Ignore as a beginner</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin:12px 0 0 0;font-size:14px;color:#94A3B8;">One-line memory trick: <strong style="color:#E2E8F0;">&ldquo;Direction, Speed, Rent, Fear, Forget-it.&rdquo;</strong> Delta, Gamma, Theta, Vega, Rho.</p>
+</div>
+
+<div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:10px;padding:20px;margin:16px auto;max-width:860px;color:#E2E8F0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;">
+  <p style="color:#94A3B8;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 6px 0;">Check yourself</p>
+  <h2 style="margin:0 0 10px 0;font-size:24px;">Self-quiz &mdash; 5 questions</h2>
+  <p style="margin:0 0 12px 0;font-size:14px;color:#94A3B8;">Try each one. Then open the answer. No shame in re-reading.</p>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q1.</strong> Nifty rises 50 points. Your call delta is 0.40. About how much does the call gain?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;">About <strong style="color:#E2E8F0;">&#8377;20</strong>. Math: 0.40 &times; 50 = 20. Delta is rupees-per-point. Small delta, small gain.</p>
+  </details>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q2.</strong> Both 22800 call and put jump 50% in seconds but Nifty barely moves. Which Greek is this?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;"><strong style="color:#E2E8F0;">Gamma.</strong> Near ATM on expiry, tiny spot ticks flip delta hard. Both sides whip together. It is not direction. It is speed. Reduce size or step away.</p>
+  </details>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q3.</strong> You buy the 22700 straddle at &#8377;146.50 and Nifty stays pinned. What happens by close, and why?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;"><strong style="color:#E2E8F0;">Theta rent eats it.</strong> On 6 Oct 2026 this exact straddle fell to &#8377;48.90 (&minus;66.6%). No move = no delta gain, but rent melts every minute. Buyers need movement, not patience.</p>
+  </details>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q4.</strong> IV/HV is 2.7&times; before RBI. You buy a call, Nifty goes your way, yet you lose. What happened?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;"><strong style="color:#E2E8F0;">IV crush (vega).</strong> You paid panic price. After the event, fear crashed to ~1.1&times;. The fear premium (like &#8377;194 &rarr; &#8377;172) vanished and ate your direction profit. Never pay double fear unless you expect a monster move.</p>
+  </details>
+  <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:8px;padding:12px;margin:0 0 8px 0;">
+    <summary style="cursor:pointer;font-size:15px;"><strong>Q5.</strong> Interest rates rise 0.25%. Should you change your Nifty weekly expiry trade because of rho?</summary>
+    <p style="margin:8px 0 0 0;font-size:14px;color:#94A3B8;"><strong style="color:#E2E8F0;">No.</strong> That is rho, and it barely moves weekly options. Your day is decided by direction (delta), speed (gamma), rent (theta), and fear (vega). Ignore rho for now.</p>
+  </details>
+  <p style="margin:12px 0 0 0;font-size:14px;color:#94A3B8;">Next chapter: time decay in action &mdash; how to survive expiry day as a buyer. You now know the five dials. Good. Keep this table open while you trade.</p>
+</div>

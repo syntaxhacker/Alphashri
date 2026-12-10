@@ -1,0 +1,433 @@
+{
+  "ticker": "GOOGL",
+  "strategy": "pre-range fade",
+  "generated_ist": "2026-10-13 14:21:10",
+  "generated_utc": "2026-10-13T18:21:10.173019+00:00",
+  "assumptions": [
+    "Timestamps converted to America/New_York via zoneinfo.",
+    "One trade per session at most (first reg bar Open).",
+    "Hard stop is checked intrabar (Low for LONG, High for SHORT) BEFORE the target on the same bar (conservative: ambiguous bars resolve as a stop-out).",
+    "Signal/time exits use the bar Close. baseline falls back to MOC at the last reg Close.",
+    "12:30 exit fires on the first reg bar whose timestamp >= 12:30 (for 1h bars that bar Close is effectively ~13:30).",
+    "Only complete sessions are used: a full session must contain a reg bar at/after 15:30. This drops the current partial day and early-close half days.",
+    "Premarket range for the 1h sets is coarse (hourly bars 04:00-09:00).",
+    "5m bars whose minute is not a multiple of 5 (stray prints) are dropped.",
+    "Metrics use the 1.0% <= |pre_chg| <= 5.0% filter unless stated otherwise; the edge-bucket table is computed pre-filter so all buckets are populated."
+  ],
+  "filter": {
+    "lo_pct": 1.0,
+    "hi_pct": 5.0
+  },
+  "liquidity": {
+    "avg_daily_volume_30d": 25108858.833333332,
+    "avg_daily_volume_30d_human": "25.11M",
+    "avg_daily_dollar_volume_30d": 8631344906.37211,
+    "avg_daily_dollar_volume_30d_human": "8.63B",
+    "highly_liquid": true
+  },
+  "sets": {
+    "A": {
+      "interval": "1h",
+      "period": "6mo",
+      "sessions_scanned": 128,
+      "sessions_with_entry": 120,
+      "sessions_tradable": 28,
+      "first_session": "2026-04-13",
+      "last_session": "2026-10-13",
+      "variants": {
+        "baseline": {
+          "n": 28,
+          "win_pct": 21.43,
+          "pf": 0.784,
+          "pf_infinite": false,
+          "avg_pct": -0.0789,
+          "total_pct": -2.2081,
+          "exit_reasons": {
+            "STOP": 21,
+            "MOC": 3,
+            "TARGET": 4
+          }
+        },
+        "ema9_1230": {
+          "n": 28,
+          "win_pct": 17.86,
+          "pf": 1.241,
+          "pf_infinite": false,
+          "avg_pct": 0.0846,
+          "total_pct": 2.3676,
+          "exit_reasons": {
+            "STOP": 22,
+            "EMA9_1230_CROSS": 4,
+            "TIME_1230": 2
+          }
+        },
+        "time_1230": {
+          "n": 28,
+          "win_pct": 17.86,
+          "pf": 1.351,
+          "pf_infinite": false,
+          "avg_pct": 0.1229,
+          "total_pct": 3.4404,
+          "exit_reasons": {
+            "STOP": 22,
+            "TIME_1230": 6
+          }
+        }
+      }
+    },
+    "B": {
+      "interval": "5m",
+      "period": "60d",
+      "sessions_scanned": 60,
+      "sessions_with_entry": 57,
+      "sessions_tradable": 10,
+      "first_session": "2026-07-21",
+      "last_session": "2026-10-13",
+      "variants": {
+        "baseline": {
+          "n": 10,
+          "win_pct": 30.0,
+          "pf": 1.704,
+          "pf_infinite": false,
+          "avg_pct": 0.2172,
+          "total_pct": 2.1716,
+          "exit_reasons": {
+            "STOP": 7,
+            "TARGET": 3
+          }
+        },
+        "ema9_1230": {
+          "n": 10,
+          "win_pct": 30.0,
+          "pf": 1.582,
+          "pf_infinite": false,
+          "avg_pct": 0.1594,
+          "total_pct": 1.5945,
+          "exit_reasons": {
+            "STOP": 6,
+            "EMA9_1230_CROSS": 4
+          }
+        },
+        "time_1230": {
+          "n": 10,
+          "win_pct": 30.0,
+          "pf": 3.54,
+          "pf_infinite": false,
+          "avg_pct": 0.7832,
+          "total_pct": 7.8316,
+          "exit_reasons": {
+            "STOP": 7,
+            "TIME_1230": 3
+          }
+        }
+      }
+    },
+    "C": {
+      "interval": "1h",
+      "period": "1y",
+      "sessions_scanned": 252,
+      "sessions_with_entry": 140,
+      "sessions_tradable": 34,
+      "first_session": "2025-10-13",
+      "last_session": "2026-10-13",
+      "variants": {
+        "baseline": {
+          "n": 34,
+          "win_pct": 23.53,
+          "pf": 0.993,
+          "pf_infinite": false,
+          "avg_pct": -0.0025,
+          "total_pct": -0.0861,
+          "exit_reasons": {
+            "STOP": 25,
+            "TARGET": 6,
+            "MOC": 3
+          }
+        },
+        "ema9_1230": {
+          "n": 34,
+          "win_pct": 20.59,
+          "pf": 1.283,
+          "pf_infinite": false,
+          "avg_pct": 0.0957,
+          "total_pct": 3.2523,
+          "exit_reasons": {
+            "STOP": 26,
+            "TIME_1230": 3,
+            "EMA9_1230_CROSS": 5
+          }
+        },
+        "time_1230": {
+          "n": 34,
+          "win_pct": 17.65,
+          "pf": 1.315,
+          "pf_infinite": false,
+          "avg_pct": 0.1062,
+          "total_pct": 3.6115,
+          "exit_reasons": {
+            "STOP": 26,
+            "TIME_1230": 8
+          }
+        }
+      }
+    }
+  },
+  "bucket_table_setA_baseline": [
+    {
+      "n": 66,
+      "win_pct": 33.33,
+      "pf": 0.752,
+      "pf_infinite": false,
+      "avg_pct": -0.0728,
+      "total_pct": -4.8027,
+      "bucket": "0.2-1",
+      "in_filter": false
+    },
+    {
+      "n": 17,
+      "win_pct": 29.41,
+      "pf": 1.353,
+      "pf_infinite": false,
+      "avg_pct": 0.1075,
+      "total_pct": 1.828,
+      "bucket": "1-2",
+      "in_filter": true
+    },
+    {
+      "n": 11,
+      "win_pct": 9.09,
+      "pf": 0.196,
+      "pf_infinite": false,
+      "avg_pct": -0.3669,
+      "total_pct": -4.036,
+      "bucket": "2-3",
+      "in_filter": true
+    },
+    {
+      "n": 0,
+      "win_pct": null,
+      "pf": null,
+      "avg_pct": null,
+      "total_pct": null,
+      "bucket": "3-5",
+      "in_filter": true
+    },
+    {
+      "n": 2,
+      "win_pct": 0.0,
+      "pf": 0.0,
+      "pf_infinite": false,
+      "avg_pct": -0.7237,
+      "total_pct": -1.4474,
+      "bucket": ">5",
+      "in_filter": false
+    }
+  ],
+  "chart_index": [
+    {
+      "file": "GOOGL_2026-07-31_baseline.png",
+      "date": "2026-07-31",
+      "side": "SHORT",
+      "pre_chg_pct": 2.418,
+      "exit_reason": "STOP",
+      "pnl_pct": -0.521,
+      "caption": "GOOGL 2026-07-31 SHORT pre_chg +2.42% &rarr; STOP -0.52%"
+    },
+    {
+      "file": "GOOGL_2026-08-03_baseline.png",
+      "date": "2026-08-03",
+      "side": "SHORT",
+      "pre_chg_pct": 2.756,
+      "exit_reason": "STOP",
+      "pnl_pct": -0.438,
+      "caption": "GOOGL 2026-08-03 SHORT pre_chg +2.76% &rarr; STOP -0.44%"
+    },
+    {
+      "file": "GOOGL_2026-08-04_baseline.png",
+      "date": "2026-08-04",
+      "side": "LONG",
+      "pre_chg_pct": -1.573,
+      "exit_reason": "TARGET",
+      "pnl_pct": 1.962,
+      "caption": "GOOGL 2026-08-04 LONG pre_chg -1.57% &rarr; TARGET +1.96%"
+    },
+    {
+      "file": "GOOGL_2026-08-05_baseline.png",
+      "date": "2026-08-05",
+      "side": "SHORT",
+      "pre_chg_pct": 1.593,
+      "exit_reason": "TARGET",
+      "pnl_pct": 1.381,
+      "caption": "GOOGL 2026-08-05 SHORT pre_chg +1.59% &rarr; TARGET +1.38%"
+    },
+    {
+      "file": "GOOGL_2026-09-03_baseline.png",
+      "date": "2026-09-03",
+      "side": "SHORT",
+      "pre_chg_pct": 1.068,
+      "exit_reason": "STOP",
+      "pnl_pct": -0.201,
+      "caption": "GOOGL 2026-09-03 SHORT pre_chg +1.07% &rarr; STOP -0.20%"
+    },
+    {
+      "file": "GOOGL_2026-09-09_baseline.png",
+      "date": "2026-09-09",
+      "side": "LONG",
+      "pre_chg_pct": -2.027,
+      "exit_reason": "STOP",
+      "pnl_pct": -0.594,
+      "caption": "GOOGL 2026-09-09 LONG pre_chg -2.03% &rarr; STOP -0.59%"
+    },
+    {
+      "file": "GOOGL_2026-09-14_baseline.png",
+      "date": "2026-09-14",
+      "side": "SHORT",
+      "pre_chg_pct": 1.356,
+      "exit_reason": "STOP",
+      "pnl_pct": -0.97,
+      "caption": "GOOGL 2026-09-14 SHORT pre_chg +1.36% &rarr; STOP -0.97%"
+    },
+    {
+      "file": "GOOGL_2026-09-17_baseline.png",
+      "date": "2026-09-17",
+      "side": "SHORT",
+      "pre_chg_pct": 1.66,
+      "exit_reason": "STOP",
+      "pnl_pct": -0.089,
+      "caption": "GOOGL 2026-09-17 SHORT pre_chg +1.66% &rarr; STOP -0.09%"
+    },
+    {
+      "file": "GOOGL_2026-09-18_baseline.png",
+      "date": "2026-09-18",
+      "side": "SHORT",
+      "pre_chg_pct": 2.845,
+      "exit_reason": "STOP",
+      "pnl_pct": -0.269,
+      "caption": "GOOGL 2026-09-18 SHORT pre_chg +2.84% &rarr; STOP -0.27%"
+    },
+    {
+      "file": "GOOGL_2026-10-01_baseline.png",
+      "date": "2026-10-01",
+      "side": "SHORT",
+      "pre_chg_pct": 1.953,
+      "exit_reason": "TARGET",
+      "pnl_pct": 1.911,
+      "caption": "GOOGL 2026-10-01 SHORT pre_chg +1.95% &rarr; TARGET +1.91%"
+    }
+  ],
+  "console": {
+    "A:baseline": {
+      "n": 28,
+      "win_pct": 21.43,
+      "pf": 0.784,
+      "pf_infinite": false,
+      "avg_pct": -0.0789,
+      "total_pct": -2.2081,
+      "exit_reasons": {
+        "STOP": 21,
+        "MOC": 3,
+        "TARGET": 4
+      }
+    },
+    "A:ema9_1230": {
+      "n": 28,
+      "win_pct": 17.86,
+      "pf": 1.241,
+      "pf_infinite": false,
+      "avg_pct": 0.0846,
+      "total_pct": 2.3676,
+      "exit_reasons": {
+        "STOP": 22,
+        "EMA9_1230_CROSS": 4,
+        "TIME_1230": 2
+      }
+    },
+    "A:time_1230": {
+      "n": 28,
+      "win_pct": 17.86,
+      "pf": 1.351,
+      "pf_infinite": false,
+      "avg_pct": 0.1229,
+      "total_pct": 3.4404,
+      "exit_reasons": {
+        "STOP": 22,
+        "TIME_1230": 6
+      }
+    },
+    "B:baseline": {
+      "n": 10,
+      "win_pct": 30.0,
+      "pf": 1.704,
+      "pf_infinite": false,
+      "avg_pct": 0.2172,
+      "total_pct": 2.1716,
+      "exit_reasons": {
+        "STOP": 7,
+        "TARGET": 3
+      }
+    },
+    "B:ema9_1230": {
+      "n": 10,
+      "win_pct": 30.0,
+      "pf": 1.582,
+      "pf_infinite": false,
+      "avg_pct": 0.1594,
+      "total_pct": 1.5945,
+      "exit_reasons": {
+        "STOP": 6,
+        "EMA9_1230_CROSS": 4
+      }
+    },
+    "B:time_1230": {
+      "n": 10,
+      "win_pct": 30.0,
+      "pf": 3.54,
+      "pf_infinite": false,
+      "avg_pct": 0.7832,
+      "total_pct": 7.8316,
+      "exit_reasons": {
+        "STOP": 7,
+        "TIME_1230": 3
+      }
+    },
+    "C:baseline": {
+      "n": 34,
+      "win_pct": 23.53,
+      "pf": 0.993,
+      "pf_infinite": false,
+      "avg_pct": -0.0025,
+      "total_pct": -0.0861,
+      "exit_reasons": {
+        "STOP": 25,
+        "TARGET": 6,
+        "MOC": 3
+      }
+    },
+    "C:ema9_1230": {
+      "n": 34,
+      "win_pct": 20.59,
+      "pf": 1.283,
+      "pf_infinite": false,
+      "avg_pct": 0.0957,
+      "total_pct": 3.2523,
+      "exit_reasons": {
+        "STOP": 26,
+        "TIME_1230": 3,
+        "EMA9_1230_CROSS": 5
+      }
+    },
+    "C:time_1230": {
+      "n": 34,
+      "win_pct": 17.65,
+      "pf": 1.315,
+      "pf_infinite": false,
+      "avg_pct": 0.1062,
+      "total_pct": 3.6115,
+      "exit_reasons": {
+        "STOP": 26,
+        "TIME_1230": 8
+      }
+    }
+  },
+  "verdict": "On Set A (6mo, 1h; n=28 after the 1-5% |pre_chg| filter): baseline -2.21% total (PF 0.784), ema9_1230 +2.37%, time_1230 +3.44% (best = time_1230). Baseline reached its opposite-range target on 4/28 trades; the fade is only modestly positive when target/time exits are used, and the hard stop is the main drag. On the finer Set B (5m): best = time_1230 n=10, PF 3.54, total +7.83%. Set C (1y, 1h): baseline -0.09%, ema9_1230 +3.25%, time_1230 +3.61% (best = time_1230). By |pre_chg| (Set A, baseline, pre-filter): 0.2-1% n=66 PF=0.752 total -4.80%; 1-2% n=17 PF=1.353 total +1.83%; 2-3% n=11 PF=0.196 total -4.04%; >5% n=2 PF=0.0 total -1.45%. The 3-5% bucket had 0 samples here, so the 5% upper filter is untested on this name, while the >5% bucket was clearly negative. Treat this as an indicative single-name, small-sample study: intraday yfinance history is short (60d for 5m), premarket 1h bars are coarse, every 'trade' is one unit of capital with no costs, slippage or borrow, and the 12:30 rule on 1h bars actually exits near 13:30."
+}

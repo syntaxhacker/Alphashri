@@ -1,0 +1,58 @@
+{
+  "date": "2026-10-13",
+  "realized": 0.0,
+  "trades": [],
+  "position": null,
+  "last_at": "2026-10-13T14:21:07.150597+05:30",
+  "last_index": 92,
+  "notes": [
+    {
+      "at": "2026-10-13T12:48:41.369123+05:30",
+      "text": "NO TRADE: spot 22535 sits mid-corridor between put wall 22500 and call wall 22600 (no close beyond either); only 2 closes of history so no 3-close rejection for a fade; ATM 22550 CE/PE both 0.00 (unpriceable)."
+    },
+    {
+      "at": "2026-10-13T13:02:46.891430+05:30",
+      "text": "NO TRADE: no close beyond either wall (last 3 closes 22534.5/22536.0/22535.2 all inside 22500-22600); put-wall OI rising +1.52M is support, not a break trigger; max pain 22550 only 15 pts from spot so fade is barred by rule 4 and price is not rejecting 22600."
+    },
+    {
+      "at": "2026-10-13T13:21:58.861037+05:30",
+      "text": "NO TRADE: 22558.6 probe faded back to 22535 (lower highs 22544.6->22533.2) but that is the 22550 secondary wall, not the top-OI call wall 22600 which price never reached - fade needs rejection AT the wall; max pain 22550 only 15 pts away bars any fade; no close below put wall 22500 and none above 22600."
+    },
+    {
+      "at": "2026-10-13T13:25:00.775560+05:30",
+      "text": "NO TRADE: call wall 22600 OI -1.55M (abandonment) but price is 65 pts below it at 22535 - rule 2 needs a close beyond the wall, not OI decay alone; put wall 22500 also -697k, no close below 22500 either; RSI 36 is drift, not a trigger."
+    },
+    {
+      "at": "2026-10-13T13:40:27.058643+05:30",
+      "text": "NO TRADE: price 22543.4 still inside 22500-22600; put-wall OI +1.82M is writers defending support (bullish lean) not a break; max pain 22550 is 7 pts from spot so fade barred; no close above 22600."
+    },
+    {
+      "at": "2026-10-13T13:51:48.261214+05:30",
+      "text": "NO TRADE: 3 closes (22556.3/22554.6/22560.2) cleared the two-sided 22550 wall, but the next wall up is 22600 at 44 pts (< 50 pt minimum) and call OI there is BUILDING +2.08M, so the break targets nothing; RSI 73.5 into a 42-pt corridor = skip per rule 2."
+    },
+    {
+      "at": "2026-10-13T13:53:49.545074+05:30",
+      "text": "NO TRADE: stalling under 22600 (22557.0 vs high 22560.2), call OI +1.56M still growing into the wall - price is being capped, not breaking; next-wall distance still 43 pts so no break trade; fade barred (max pain 22550, 7 pts away, and price is above not rejecting at 22600)."
+    },
+    {
+      "at": "2026-10-13T14:03:56.249696+05:30",
+      "text": "NO TRADE: new high 22568.2 but still 32 pts under the 22600 wall - no close beyond it; call OI +510k means writers still meeting the buying; put OI leaving 22500 (-2.62M) confirms the roll-up is in progress, which rule 3 says is fuel only AFTER two closes beyond the wall. Waiting for the close."
+    },
+    {
+      "at": "2026-10-13T14:07:58.877532+05:30",
+      "text": "NO TRADE (setup forming): call wall 22600 OI -2.67M in 5m = covering/abandonment with price 18 pts under it and 3 rising closes (22572.2/22576.9/22582.2). Rule 2 says enter on the FIRST CLOSE BEYOND - not anticipatorily at 22582 with RSI 77.2. Next wall 22650 is 68 pts away so the target is valid once the close prints."
+    },
+    {
+      "at": "2026-10-13T14:16:03.927682+05:30",
+      "text": "NO TRADE: the 22600 OI drain reversed (+2.53M re-added) and price failed at 22585.9, so the break is dead - correct to have waited. Fade considered and rejected: last-3 closes do step down (22585.9/22581.1/22575.0) but the pullback is only 11 pts vs ATR 4.2, all three closes are still above EMA20 and the 22550 wall (45.6M bid), and EMA9>EMA20>EMA50 is a fresh uptrend - that is a pullback, not a rejection at a wall."
+    },
+    {
+      "at": "2026-10-13T14:20:06.440660+05:30",
+      "text": "NO TRADE (trigger imminent): call wall 22600 is bleeding -6.18M in 5m (43.8M -> 37.2M) with put wall rolled UP to 22550 (45.9M) = bulls defending higher. Price 22,597.3 is 3 pts UNDER the wall, so rule 2 is not met yet (needs a CLOSE beyond 22600). Next wall 22700 is 100 pts away so a break has room. Waiting for the close."
+    },
+    {
+      "at": "2026-10-13T14:21:07.150597+05:30",
+      "text": "SIGNAL FIRED, ENTRY BLOCKED: rule-2 break confirmed - first close beyond 22600 (22,601.3) with call-wall OI -6.53M 5m, put wall rolled up to 22550, next wall 22700 99 pts away. Tried CE 22600/22650/22700/22550/22500/22450/22400/22800/22900/23000 - gym returns 'strike not priced on the next row' for every strike: no option premium data in this session's rows, so no fill exists. Logged as an unfillable A+ signal."
+    }
+  ]
+}

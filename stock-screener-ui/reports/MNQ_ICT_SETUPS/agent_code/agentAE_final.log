@@ -1,0 +1,61 @@
+/tmp/opencode/agent_AE_vwapbands.py:107: UserWarning: Converting to PeriodArray/Index representation will drop timezone information.
+  months=max(len(set(pd.Series(day_ts).dt.to_period("M"))), 1))
+/tmp/opencode/agent_AE_vwapbands.py:107: UserWarning: Converting to PeriodArray/Index representation will drop timezone information.
+  months=max(len(set(pd.Series(day_ts).dt.to_period("M"))), 1))
+============================================================================================================
+Agent AE — Session-VWAP std-dev bands (anchored 09:30 ET), NQ 1m
+CHOSEN: reject fade @ 3.0sigma, target +1sigma band, stop at 3sigma band, hours (570, 630), max 1/day, cost 1.0pt
+============================================================================================================
+  IS_2025_2026   n= 292 0.63/d win=18.8% avgR=+0.428 PF=1.39 Rm=+5.69 t=+1.41
+                 L+1.12/S-0.14  halves={'h1': 0.157, 'h2': 0.692}  yrs={'2025': 0.26, '2026': 0.638}
+                 prop 0.25%: pass 37.7% dd 51.0% md 11.0 | 0.50%: pass 42.8% dd 49.7% md 6.0 | 0.75%: pass 38.7% dd 49.7% md 4.0
+  OOS_2022_2024  n= 438 0.68/d win=16.2% avgR=+0.322 PF=1.28 Rm=+4.70 t=+1.24
+                 L+0.46/S+0.21  halves={'h1': 0.767, 'h2': -0.103}  yrs={'2022': 0.521, '2023': 0.489, '2024': -0.403}
+                 prop 0.25%: pass 38.6% dd 56.4% md 16.0 | 0.50%: pass 32.9% dd 60.7% md 4.0 | 0.75%: pass 24.9% dd 63.0% md 3.0
+
+============================================================================================================
+SENSITIVITY (both-period-positive + all-4-halves-positive); NOTE: every variant shares 2024
+============================================================================================================
+  base               IS +0.428 t+1.41 n 292 | OOS +0.322 t+1.24 n 438 | both=1 all4h=0 OOS2024=-0.403
+  sigma2.75          IS +0.241 t+0.98 n 342 | OOS +0.255 t+1.05 n 484 | both=1 all4h=0 OOS2024=-0.245
+  sigma3.25          IS +0.296 t+0.95 n 268 | OOS +0.180 t+0.67 n 393 | both=1 all4h=0 OOS2024=-0.575
+  sigma3.5           IS +0.483 t+1.35 n 242 | OOS +0.192 t+0.66 n 349 | both=1 all4h=0 OOS2024=-0.762
+  no_tod             IS +0.383 t+1.38 n 325 | OOS +0.279 t+1.18 n 483 | both=1 all4h=0 OOS2024=-0.381
+  tod_mid            IS -0.129 t-0.38 n  83 | OOS -0.016 t-0.05 n 116 | both=0 all4h=0 OOS2024=-0.057
+  tod_pm             IS +0.984 t+1.28 n  33 | OOS +0.083 t+0.20 n  79 | both=1 all4h=0 OOS2024=0.526
+  max2               IS +0.424 t+1.65 n 372 | OOS +0.292 t+1.43 n 590 | both=1 all4h=0 OOS2024=-0.487
+  max3               IS +0.384 t+1.57 n 392 | OOS +0.281 t+1.43 n 622 | both=1 all4h=0 OOS2024=-0.441
+  buf2               IS +0.488 t+1.65 n 311 | OOS +0.282 t+1.19 n 459 | both=1 all4h=0 OOS2024=-0.488
+  buf5               IS +0.472 t+1.74 n 319 | OOS +0.122 t+0.66 n 471 | both=1 all4h=0 OOS2024=-0.252
+  target_vwap        IS +0.341 t+1.26 n 292 | OOS +0.125 t+0.51 n 438 | both=1 all4h=0 OOS2024=-0.534
+  target_fixed2R     IS +0.008 t+0.07 n 292 | OOS -0.065 t-0.70 n 438 | both=0 all4h=0 OOS2024=-0.117
+  stop_bar_extreme   IS +0.385 t+1.85 n 316 | OOS +0.206 t+1.16 n 471 | both=1 all4h=0 OOS2024=-0.239
+  stop_atr           IS +0.368 t+1.80 n 321 | OOS +0.115 t+0.71 n 474 | both=1 all4h=0 OOS2024=-0.17
+  style_plain        IS +0.000 t+0.00 n   0 | OOS +0.000 t+0.00 n   0 | both=0 all4h=0 OOS2024=None
+  style_engulf       IS +0.695 t+1.42 n 120 | OOS -0.146 t-0.53 n 190 | both=0 all4h=0 OOS2024=-1.047
+  cost0.5            IS +0.465 t+1.53 n 292 | OOS +0.376 t+1.45 n 438 | both=1 all4h=0 OOS2024=-0.348
+  cost2.0            IS +0.356 t+1.17 n 292 | OOS +0.214 t+0.83 n 438 | both=1 all4h=0 OOS2024=-0.515
+  eod_exit_1530      IS +0.428 t+1.41 n 292 | OOS +0.322 t+1.24 n 438 | both=1 all4h=0 OOS2024=-0.403
+  slope_opposed      IS +0.208 t+0.63 n 222 | OOS -0.110 t-0.52 n 345 | both=0 all4h=0 OOS2024=-0.638
+  entry_limit        IS +0.468 t+1.50 n 287 | OOS +0.189 t+0.76 n 430 | both=1 all4h=0 OOS2024=-0.385
+
+  17/22 sensitivity variants positive in BOTH regimes; 0/22 positive in all 4 halves
+
+============================================================================================================
+ATTRIBUTION (placebo + ATR-from-open control)
+============================================================================================================
+  random-entry placebo IS_2025_2026: mean -0.007 sd 0.084 p95 +0.119 frac>0 40.0%  (band base +0.428)
+  random-entry placebo OOS_2022_2024: mean -0.018 sd 0.062 p95 +0.097 frac>0 33.3%  (band base +0.322)
+  ATR-from-open control k=2.0: IS -0.036 (n456) | OOS -0.202 (n635)
+  ATR-from-open control k=2.5: IS -0.054 (n446) | OOS -0.217 (n620)
+  ATR-from-open control k=3.0: IS +0.001 (n427) | OOS -0.167 (n592)
+  ATR-from-open control k=3.5: IS -0.057 (n397) | OOS -0.035 (n557)
+  fair fixed-2R placebo IS_2025_2026: band +0.008 vs random -0.001
+  fair fixed-2R placebo OOS_2022_2024: band -0.065 vs random -0.038
+
+wrote /tmp/opencode/agent_AE_result.json
+
+SUMMARY (~778 chars):
+Session VWAP +/-sigma bands (09:30 ET), NQ 1m. HEADLINE FADE OF +/-2sigma IS DEAD (IS -0.038/OOS -0.052); CONTINUATION DEAD (all pullback/breakout variants flat-to-negative both regimes). Only survivor = fade >=3sigma, rejection candle required (plain close OOS -0.15), target +1sigma band, stop at 3sigma band, first RTH hour, 1/day: IS n=292 0.63/d win19% avgR+0.43 PF1.39 t+1.4; OOS n=438 0.68/d win16% avgR+0.32 PF1.28 t+1.2. Beats matched random-entry placebo (IS -0.01/OOS -0.02) + ATR-from-open control (negative every k); survives 0.5-2pt cost. BUT fails 2024 (-0.40), OOS t~1.2, 0/22 all-4-halves; with fixed-2R target band entry is NO better than random OOS -> edge is the reversion TARGET, not entry location. Prop0.5% pass 43%/33% dd50%/61%. Marginal/regime-fragile.
+
+appended row to /tmp/opencode/MUSE_LOG.md

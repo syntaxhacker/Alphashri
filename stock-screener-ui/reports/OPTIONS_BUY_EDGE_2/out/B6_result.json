@@ -1,0 +1,43 @@
+{
+ "item": "B6",
+ "status": "ok",
+ "n_variants_tried": 124,
+ "headline": "Same-contract premium at the open is on average 0.7% more expensive than the day's minimum (index 100 \u2192 99.3 on average, cheapest reading at 12:20 IST; afternoon anchor 13:00 = 99.5, 14:00 = 99.6; 562 contracts normalised). Least-ruinous buy window: 12:00-13:00 | PE at +0.21 pts mean / -4.69 median win rate 37.3% over 2600 entries (H1 -0.42, H2 +0.39) \u2014 still negative. NO intraday window is profitable: 0 of the 67 gated cells are positive.",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "least-ruinous window: 12:00-13:00 | PE",
+   "n": 2600,
+   "mean": 0.21355285037020483,
+   "median": -4.691253635250014,
+   "win": 0.37346153846153846,
+   "regimes": {
+    "2026_h1_tape": -0.42306430652476795,
+    "2026_h2_tape": 0.3947245313837948
+   },
+   "cost3x_mean": -8.721726064274,
+   "gate": "fail"
+  },
+  {
+   "name": "runner-up: 10:00-11:00 | PE",
+   "n": 2551,
+   "mean": -0.04441198204521072,
+   "median": -3.8532146316999656,
+   "win": 0.4492355938847511,
+   "regimes": {
+    "2026_h1_tape": -1.850928292795178,
+    "2026_h2_tape": 0.48008997160703
+   },
+   "cost3x_mean": -8.949778478475892,
+   "gate": "fail"
+  }
+ ],
+ "notes": "Variant disclosure: 67 gated cells tabulated (23 time-window cells + 40 condition cells incl. 20 time_bucket x dte_bucket combos) plus 57 decay-curve points = 124 variants tried. GATE adapted for the single-regime intraday tape: cell holds only if n>=30 AND sign of mean agrees across the first-half (2026-05-12..2026-07-20) and second-half (2026-07-21..2026-09-25) session split; per-regime regimes dict reported as tape halves accordingly. 0 of 67 cells pass: the unconditional buyer mean is -9.61 pts and the least-negative window (12:00-13:00 | PE, +0.214 pts mean) misses break-even by 0.21 pts/entry. Decay caveat: normalising a fixed-strike contract to its 09:20 self records theta decay + directional drift, so it measures 'same contract is cheaper later', not a like-for-like moneyness-matched premium richness; the less expensive afternoon windows win only by shedding premium they no longer have time to convert \u2014 buying-cheaper-later is not making net_pts positive either (13:00-14:00 STRADDLE -14.07). cost3x approximation: net_pts - 2 x implied per-row friction (exit_mid - entry_mid - net_pts, mean 8.19 pts), so 3x-cost mean across the tape is -25.98 pts (0 of 67 cells pass the gate). KNOWN LIMITATION (restate): the tape cannot test expiry-day buying \u2014 the earliest quoted expiry 2026-09-29 is AFTER the tape ends 2026-09-25 (0-7 dte bucket covers late-life contracts only, never 0-dte). Data used read-only from reports/OPTIONS_101_BUY_CHECK/intraday/out/buy_edge_features.csv, not re-filled.",
+ "files": [
+  "reports/OPTIONS_BUY_EDGE_2/out/B6_intraday.csv",
+  "reports/OPTIONS_BUY_EDGE_2/out/B6_decay.csv",
+  "reports/OPTIONS_BUY_EDGE_2/out/B6_result.json",
+  "reports/OPTIONS_BUY_EDGE_2/figures/B6_decay.png",
+  "reports/OPTIONS_BUY_EDGE_2/figures/B6_window.png"
+ ]
+}

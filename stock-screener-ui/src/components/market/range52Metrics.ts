@@ -2,7 +2,7 @@ import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } fr
 import { typeSize } from "@/ui/typography";
 import { descriptorForCurrency } from "@/config/marketUniverses";
 import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
-import { hasLogo, logoUrl } from "@/config/logos";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
 import { formatSignedPct, isFiniteNumber as finite, medianFinite } from "./vis/visScale";
@@ -1041,11 +1041,17 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
     const distance = distancePct(row, side) ?? 0;
     const days = sideDaysAgo(row, side) ?? 0;
     const cap = finite(row.marketCapCr) && row.marketCapCr > 0 ? row.marketCapCr : null;
-    const isImagePoint = top40Symbols.has(row.symbol) && hasLogo(row.logoid);
+    const bareSymbol = displaySymbol(row.symbol);
+    const isImagePoint =
+      top40Symbols.has(row.symbol) &&
+      (hasLogo(row.logoid) || /^[A-Za-z0-9-]+$/.test(bareSymbol));
+    const logoPath = hasLogo(row.logoid)
+      ? logoUrl(row.logoid as string)
+      : symbolLogoUrl(bareSymbol);
     const logoHref = isImagePoint
       ? (typeof window !== "undefined"
-          ? new URL(logoUrl(row.logoid as string), window.location.origin).href
-          : logoUrl(row.logoid as string))
+          ? new URL(logoPath, window.location.origin).href
+          : logoPath)
       : "";
     return {
       name: row.symbol,
@@ -1704,7 +1710,9 @@ export function buildRange52QuadrantOption(
         if (!point) return "";
         const logoImg = hasLogo(point.logoid)
           ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:4px" />`
-          : "";
+          : /^[A-Za-z0-9-]+$/.test(displaySymbol(point.sym))
+            ? `<img src="${symbolLogoUrl(displaySymbol(point.sym))}" width="16" height="16" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:4px" />`
+            : "";
         return (
           `${logoImg}<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
           `<br/>H ${level(point.high)} · L ${level(point.low)} · C ${level(point.close)}` +

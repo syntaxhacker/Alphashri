@@ -184,6 +184,7 @@ vi.mock("@/components/patterns/PatternFullscreenView", () => ({
     return (
       <Show when={props.opened}>
         <div data-testid={docked() ? "patterns-chart-dock" : "patterns-fullscreen-modal"}>
+          <div data-testid="patterns-fullscreen-market">{props.market ?? ""}</div>
           <div data-testid="patterns-fullscreen-active-hit">{props.hit?.pattern_name}</div>
           <For each={(props.hits ?? []) as any[]}>
             {(h: any, i: Accessor<number>) => (

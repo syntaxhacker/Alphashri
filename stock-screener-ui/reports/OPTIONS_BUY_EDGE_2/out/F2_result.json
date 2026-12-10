@@ -1,0 +1,81 @@
+{
+  "item": "F2",
+  "status": "ok",
+  "n_variants_tried": 126,
+  "headline": "Zero-cost buyer P&L is NEGATIVE in every maturity band a realistic buyer uses, so the loss is STRUCTURAL, not frictional. Pooled over dte<=90 the buyer loses 166.3 pts at ZERO cost (-171.0 pts at real cost), and each of dte 1-3, 4-7, 8-14, 15-30 and 31-90 is negative even with the entire cost wedge removed. The ONE positive block is dte>90 (+710.7 pts at 0x on n=4894) - the programme's known long-dated artifact - and it is ALREADY NEGATIVE in 2024-2025 (-271.0 at 0x, -282.1 at real cost). Across losing cells the trading cost explains only ~11% of the loss; the pooled wedge multiplier is m*=13.3. Trading cheaper cannot rescue the buyer: the premium is mispriced against the buyer before any cost at all.",
+  "gate": "fail",
+  "best": [
+    {
+      "name": "iv_level=Q5|dte=>90",
+      "n": 165,
+      "mean": 2156.9221687379027,
+      "median": 1875.9072164426389,
+      "win": 0.6727272727272727,
+      "regimes": {
+        "2020-2021": -1694.4209511145966,
+        "2022-2023": 2844.6620115687065,
+        "2024-2025": null
+      },
+      "cost3x_mean": 2105.5881158032557
+    },
+    {
+      "name": "iv_level=Q3|dte=>90",
+      "n": 886,
+      "mean": 1934.0539831093474,
+      "median": 2421.906651030691,
+      "win": 0.7787810383747178,
+      "regimes": {
+        "2020-2021": 2240.136789340975,
+        "2022-2023": 580.3530574121345,
+        "2024-2025": -49.72157818914153
+      },
+      "cost3x_mean": 1878.410956438982
+    },
+    {
+      "name": "vrp_vp=Q5|dte=>90",
+      "n": 200,
+      "mean": 1441.1144144359305,
+      "median": 1875.9072164426389,
+      "win": 0.745,
+      "regimes": {
+        "2020-2021": 645.1802087299983,
+        "2022-2023": 2221.2875467615468,
+        "2024-2025": null
+      },
+      "cost3x_mean": 1390.0786813876239
+    },
+    {
+      "name": "vrp_vp=Q4|dte=>90",
+      "n": 875,
+      "mean": 1429.4218220789403,
+      "median": 1114.3722886572198,
+      "win": 0.7474285714285714,
+      "regimes": {
+        "2020-2021": 1724.9733325757531,
+        "2022-2023": 1302.0916051468082,
+        "2024-2025": 84.57641316332753
+      },
+      "cost3x_mean": 1376.3320737982046
+    },
+    {
+      "name": "iv_rank=40-60|dte=>90",
+      "n": 1268,
+      "mean": 1350.6999202280226,
+      "median": 1174.490800497755,
+      "win": 0.750788643533123,
+      "regimes": {
+        "2020-2021": 2191.2860906293854,
+        "2022-2023": 488.96768571916897,
+        "2024-2025": 172.89009068590155
+      },
+      "cost3x_mean": 1307.5660693740879
+    }
+  ],
+  "notes": "Zero-cost decomposition of the frozen B0 panel. pnl_0x = realised_move - straddle (fair mid, no wedge, no fees); pnl_1x = realised_move - fill - fees_pts (=pnl_pts); pnl_3x = pnl_0x - 3*(fill+fees-straddle). m* = mean(pnl_0x)/mean(wedge+fees) (largest cost multiple keeping cell mean >=0). cost_fraction = (mean_1x-mean_0x)/|mean_1x| for losing cells (negative by construction; magnitude = cost share of the loss). Conditioners: dte fixed bands; |gap|/vrp_vp/iv_level via causal expanding quintiles; iv_rank via point-in-time trailing-365d percentile bins. Unconditional: mean_0x=+118.02, mean_1x=+109.13, mean wedge+fees=8.89, m*=13.277, P(pnl_0x>0)=0.459, P(pnl_1x>0)=0.456. Cells with m*>=1: 31. MAIN-AGENT VERIFICATION (recomputed from out/B0_breakeven.csv, 15,097 rows): pooled mean_0x=+118.02, mean_1x=+109.13, wedge+fees=8.89, m*=13.277, P(0x>0)=0.459, P(1x>0)=0.456, median_1x=-59.74; dte bands mean_0x = -12.01 / -6.23 / -10.69 / -113.11 / -277.95 / +710.67 for 1-3/4-7/8-14/15-30/31-90/>90; >90 is 32.4% of rows and flips the pooled sign; dte<=90 pooled mean_0x=-166.26, mean_1x=-171.00. m_star>=1 in 31/126 cells (19 of them >90-DTE). The agent's 'costs explain ~7%' is ~11% by mean|cost_fraction| over the 95 losing cells; either way costs are the minor term. Gate normalized to 'fail': the item measures, it trades nothing and finds no buyer edge.",
+  "files": [
+    "F2_breakdown.py",
+    "out/F2_breakdown.csv",
+    "figures/F2_breakdown.png",
+    "out/F2_result.json"
+  ]
+}

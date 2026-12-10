@@ -413,17 +413,20 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("chart-empty-reason")).toBeNull();
   });
 
-  test("fullscreen panel puts badges on the pattern row, not the symbol/age row", () => {
-    // The panel is ~274px wide at 1600. A longer date+age label plus two
-    // shrink-0 badges in the same row collapsed the symbol to 0px and drew the
-    // age under the badges; the badges belong on the second row.
+  // V462: header rows are stacked — symbol alone, then pattern+badges, then
+  // the timeframe/age meta line. In the symbol row, a shrink-0 age (wider
+  // once tabular mono) squeezed long symbols to stubs at rail width.
+  test("fullscreen panel stacks symbol, pattern+badges, and age on separate rows", () => {
     render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
     const identity = screen.getByTestId("patterns-panel-identity");
     const meta = screen.getByTestId("patterns-panel-meta");
     const badges = screen.getByTestId("patterns-panel-badges");
-    expect(within(identity).getByTestId("patterns-panel-age")).toHaveTextContent("26 Sep · 2d ago");
+    expect(within(identity).getByText("IRCON")).toBeInTheDocument();
+    expect(within(identity).queryByTestId("patterns-panel-age")).toBeNull();
     expect(within(identity).queryByTestId("patterns-status-confirmed")).toBeNull();
+    expect(screen.getByTestId("patterns-panel-age")).toHaveTextContent("26 Sep · 2d ago");
     expect(meta).toContainElement(badges);
+    expect(meta).toHaveTextContent("Falling Wedge");
     expect(within(badges).getByTestId("patterns-status-confirmed")).toBeInTheDocument();
   });
 
@@ -511,16 +514,27 @@ describe("PatternChartBody", () => {
     ).toBeCloseTo(-10, 6);
   });
 
-  test("quote row wraps instead of overlapping price with confidence, and IM/OI readouts wrap in-panel", () => {
+  test("quote row stacks price and confidence full-width, and IM/OI readouts wrap in-panel", () => {
     const hit: PatternHitDTO = { ...HIT, symbol: "RELIANCE", confidence: 62.5 };
     render(() => <PatternChartBody hit={hit} candles={CANDLES} />);
 
+    // V462: confidence used to be a shrink-0 side column beside the price
+    // (items-end row) — the rail crowded. It is now a full-width stack under
+    // the price: label left, value right tabular, bar track below.
     const quoteRow = screen.getByTestId("patterns-panel-quote-row");
-    expect(quoteRow.className).toContain("flex-wrap");
+    expect(quoteRow.className).toContain("flex-col");
+    expect(quoteRow.className).not.toContain("flex-wrap");
     const confidence = screen.getByTestId("patterns-confidence");
     expect(confidence.className).not.toContain("w-28");
-    expect(confidence.className).toContain("shrink-0");
+    expect(confidence.className).not.toContain("shrink-0");
+    expect(confidence.className).toContain("w-full");
     expect(confidence.textContent).toContain("Confidence");
+    const value = screen.getByTestId("patterns-confidence-value");
+    expect(value).toHaveTextContent("62.5%");
+    expect(value.className).toContain("tabular-nums");
+    const bar = screen.getByTestId("patterns-confidence-bar");
+    expect(bar.className).toContain("h-1");
+    expect(bar.className).toContain("w-full");
 
     const im = screen.getByTestId("patterns-implied-move");
     expect(im).toHaveTextContent("IM ±5.0% · ±₹67.3 · 29 DEC");
@@ -698,13 +712,42 @@ describe("PatternChartBody", () => {
     expect(screen.getByText("-1.55%")).toBeInTheDocument();
   });
 
-  test("a closed session labels the last quote Close, not LTP", () => {
+  // V462: a closed session's last quote is the dated close itself. Rendering
+  // it again as a second "Close $x -y%" line duplicated the big price row
+  // (screenshot aapl-1d-1600). The dated close is now shown exactly once;
+  // the LTP line only appears for a genuinely live (open-session) quote.
+  test("a closed session shows the dated close once, with no duplicate Close quote line", () => {
     render(() => (
-      <PatternChartBody hit={HIT} candles={CANDLES} livePrice={352.25} liveChange={-0.42} marketOpen={false} />
+      <PatternChartBody hit={HIT} candles={CANDLES} livePrice={120} liveChange={2.5} marketOpen={false} />
     ));
-    const quote = screen.getByTestId("patterns-ltp-line");
-    expect(quote).toHaveTextContent("Close");
-    expect(quote).not.toHaveTextContent("LTP");
+    expect(screen.queryByTestId("patterns-ltp-line")).toBeNull();
+    expect(screen.getByTestId("patterns-close-label")).toBeInTheDocument();
+    expect(screen.getAllByText("₹120.00")).toHaveLength(1);
+    expect(screen.getAllByText("+2.50%")).toHaveLength(1);
+  });
+
+  test("right rail shares one padding rhythm and aligns header, price, notes and pivots", () => {
+    render(() => (
+      <PatternChartBody hit={HIT} candles={CANDLES} livePrice={120} liveChange={2.5} marketOpen={false} />
+    ));
+    const identity = screen.getByTestId("patterns-panel-identity");
+    expect(identity.className).toContain("items-center");
+    expect(screen.getByText("IRCON").className).toContain("text-ui-label");
+    const meta = screen.getByTestId("patterns-panel-meta");
+    expect(meta.className).toContain("items-center");
+    expect(meta.className).toContain("justify-between");
+    expect(within(meta).getByTestId("patterns-panel-badges")).toBeInTheDocument();
+    const priceRow = screen.getByTestId("patterns-close-price-row");
+    expect(priceRow.className).toContain("items-baseline");
+    expect(priceRow).toHaveTextContent("₹120.00");
+    expect(priceRow).toHaveTextContent("+2.50%");
+    const notes = screen.getByTestId("patterns-notes-text");
+    expect(notes.className).toContain("[text-wrap:pretty]");
+    expect(notes.className).toContain("leading-relaxed");
+    expect(notes.className).toContain("[overflow-wrap:anywhere]");
+    const count = screen.getByTestId("patterns-detail-pivots-count");
+    expect(count.className).toContain("tabular-nums");
+    expect(count.className).toContain("ml-auto");
   });
 
   test("emptyState renders when there is no hit", () => {
@@ -945,6 +988,7 @@ describe("PatternChartBody", () => {
         market="usa"
         livePrice={354.1}
         liveChange={0.53}
+        marketOpen
       />
     ));
     const panel = screen.getByTestId("patterns-fullscreen-panel");
@@ -977,6 +1021,7 @@ describe("PatternChartBody", () => {
         market="india"
         livePrice={354.1}
         liveChange={0.53}
+        marketOpen
       />
     ));
     const panel = screen.getByTestId("patterns-fullscreen-panel");

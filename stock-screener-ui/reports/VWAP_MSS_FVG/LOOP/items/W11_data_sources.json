@@ -1,0 +1,154 @@
+{
+  "id": "W11",
+  "topic": "data_sources",
+  "candidates": [
+    {
+      "name": "Dukascopy live bi5 / freeserv (alternate hosts + egresses)",
+      "url": "https://datafeed.dukascopy.com/datafeed/NQ/2026/08/15/BID_candles_min_1.bi5 ; https://freeserv.dukascopy.com/2.0/index.php?path=chart/json3&instrument=NQ/USD&offer_side=B&interval=60",
+      "auth": "none (public datafeed)",
+      "probe": "curl from this host: HTTP 429 on both endpoints, body {\"error\":\"Too Many Requests...\"} / {\"error\":\"Too Many Requests (Bot blocked)...\"}; webfetch egress: HTTP 403; public allorigins proxy: HTTP 500 nginx",
+      "rows": 0,
+      "date_range": "2026-08-15 requested; no bar data returned",
+      "verdict": "blocked",
+      "note": "WAF/bot block reproduced on two Dukascopy hosts, a second network egress and a public proxy. Confirms L05; do not plan on this feed."
+    },
+    {
+      "name": "Yahoo NQ=F 1m (chart API)",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/NQ=F?interval=1m&range=1mo",
+      "auth": "none",
+      "probe": "live probe 2026-11-29: HTTP 429 (23-byte body); prior 2026-11 wave obtained 18 sessions via 7-day chunks with 2 empty chunks (recorded in L06)",
+      "rows": 0,
+      "date_range": "prior success 2026-11-06 -> 2026-11-27; live probe returned no data",
+      "verdict": "insufficient",
+      "note": "Server-side ~30-day ceiling for 1m even when reachable; max 18 sessions observed. Cannot reach 100 sessions. Live 429 adds a reliability problem."
+    },
+    {
+      "name": "Yahoo 5m resampled to 1m",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/NQ=F?interval=5m&range=1mo",
+      "auth": "none",
+      "probe": "not probed in this wave - rejected by construction before any fetch",
+      "rows": "n/a",
+      "date_range": "n/a",
+      "verdict": "dishonest",
+      "note": "Five-minute bars cannot yield genuine 1m OHLC; intra-bar high/low, VWAP and fill prices would be fabricated. Rejected outright, not a data source."
+    },
+    {
+      "name": "Stooq CSV (^ndq daily / intraday)",
+      "url": "https://stooq.com/q/d/l/?s=%5Endq&i=d ; https://stooq.com/q/d/l/?s=%5Endq&i=5 ; https://stooq.pl/q/d/l/?s=%5Endq&i=1",
+      "auth": "none",
+      "probe": "HTTP 200 but body is a JavaScript proof-of-work browser challenge (SHA-256 nonce + /__verify POST), not CSV; zero OHLC rows on all three URL variants",
+      "rows": 0,
+      "date_range": "n/a - no CSV delivered",
+      "verdict": "blocked",
+      "note": "Bot challenge blocks plain HTTP clients; Stooq also does not advertise true 1m index bars. No usable data."
+    },
+    {
+      "name": "Alpha Vantage demo (IBM 1min)",
+      "url": "https://www.alphavantage.co/query?function=TIME_SERIES_INTRADAY&symbol=IBM&interval=1min&apikey=demo",
+      "auth": "public demo key only; real key needs signup, extended intraday history is premium",
+      "probe": "HTTP 200, valid JSON, Meta Data 'Output Size: Compact', 100 time-series bars",
+      "rows": 100,
+      "date_range": "2026-11-27 14:34 -> 2026-11-27 16:59 ET (single session)",
+      "verdict": "insufficient",
+      "note": "Compact cap is 100 bars = 1 session; one to two orders of magnitude short of 100 sessions."
+    },
+    {
+      "name": "Twelve Data demo (AAPL 1min)",
+      "url": "https://api.twelvedata.com/time_series?symbol=AAPL&interval=1min&apikey=demo&outputsize=5000",
+      "auth": "public demo key; a real free key needs signup (8 req/min, 800 req/day)",
+      "probe": "HTTP 200 status ok, 5000 bars; requesting outputsize=5000&end_datetime=2026-07-01 returned the identical newest window (history navigation ignored)",
+      "rows": 5000,
+      "date_range": "2026-11-09 14:10 -> 2026-11-27 12:59 ET (about 14 sessions)",
+      "verdict": "insufficient",
+      "note": "Demo key caps output at the most recent 5000 1m bars and refuses older windows; ~14 sessions < 100. Not a paid-key evaluation."
+    },
+    {
+      "name": "Finnhub free (AAPL 1min candles)",
+      "url": "https://finnhub.io/api/v1/stock/candle?symbol=AAPL&resolution=1&from=1760000000&to=1760100000&token=demo",
+      "auth": "API key required; free tier does not expose 1m candle history",
+      "probe": "HTTP 401, body {\"error\":\"Invalid API key.\"}",
+      "rows": 0,
+      "date_range": "n/a",
+      "verdict": "blocked",
+      "note": "No key available and 1m history is not in the free plan; would not reach 100 sessions even with a key."
+    },
+    {
+      "name": "Binance public spot klines (BTCUSDT 1m)",
+      "url": "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&startTime=<ms>&limit=1000",
+      "auth": "none",
+      "probe": "159 paginated requests returned 158,401 bars; 12 columns [open_time, open, high, low, close, volume, close_time, quote_asset_volume, trade_count, taker_buy_base, taker_buy_quote, ignore]; OHLC invariant high>=max(open,close) and low<=min(open,close) holds on 100% of bars",
+      "rows": 158401,
+      "date_range": "2026-08-11 -> 2026-11-29 (111 distinct UTC days)",
+      "verdict": "usable",
+      "note": "Free, keyless, real OHLCV with trade counts; pagination reaches far beyond 100 days. Caveat: crypto is 24/7, so there is no RTH session anchor and the strategy's 15:30 ET cutoff does not map - a surrogate context, not an NQ equivalent."
+    },
+    {
+      "name": "Binance USD-M futures klines (BTCUSDT perpetual 1m)",
+      "url": "https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1m&limit=1000",
+      "auth": "none",
+      "probe": "HTTP 200, 2 bars returned, same 12-column OHLCV schema as spot; pagination mechanism identical to the spot endpoint that yielded 111 days",
+      "rows": 2,
+      "date_range": "2026-11-29 (2-bar probe only)",
+      "verdict": "usable",
+      "note": "Keyless true perpetual future; >=100 days reachable by the same startTime pagination, but full pagination was not run in this wave. Same 24/7-session caveat as spot."
+    },
+    {
+      "name": "Bybit public spot kline (BTCUSDT 1m)",
+      "url": "https://api.bybit.com/v5/market/kline?category=spot&symbol=BTCUSDT&interval=1&limit=1000",
+      "auth": "none",
+      "probe": "HTTP 200 retCode=0, 2 bars with 7 OHLCV fields [start, open, high, low, close, volume, turnover]",
+      "rows": 2,
+      "date_range": "2026-11-29 (2-bar probe only)",
+      "verdict": "usable",
+      "note": "Keyless paginated endpoint (cursor-based) with real OHLCV; not paginated to 100 sessions in this wave. Crypto 24/7 caveat applies."
+    },
+    {
+      "name": "OKX public candles (BTC-USDT 1m)",
+      "url": "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT&bar=1m&limit=300",
+      "auth": "none",
+      "probe": "HTTP 200 code=0, 2 bars with 9 fields [ts, open, high, low, close, vol, volCcy, volCcyQuote, confirm]",
+      "rows": 2,
+      "date_range": "2026-11-29 (2-bar probe only)",
+      "verdict": "usable",
+      "note": "Keyless paginated endpoint (before/after cursor) with real OHLCV; not paginated to 100 sessions in this wave. Crypto 24/7 caveat applies."
+    },
+    {
+      "name": "Repo cache: NSE_NIFTY50-INDEX__1.parquet",
+      "url": "file://experiments/data/nifty_options/candles/NSE_NIFTY50-INDEX__1.parquet",
+      "auth": "none (already cached on disk)",
+      "probe": "read-only parquet inspection: 851,807 rows; 2,279 distinct sessions; median 375 bars/session with exact 1-minute spacing; columns [ts, open, high, low, close, volume, oi]; high != low on 98.83% of bars; volume nonzero on 0% of 2017-2024 bars, 50.43% of 2025 bars and 99.19% of 2026 bars; last session 2026-09-25 has 375 bars and 364 distinct non-constant volume values (median 493,319)",
+      "rows": 851807,
+      "date_range": "2017-07-17 09:14 IST -> 2026-09-25 15:29 IST (2,279 sessions; 182 sessions in 2026, all with volume)",
+      "verdict": "usable",
+      "note": "BEST. Genuine 1m index OHLCV, no key and no download; session length 375 bars matches an RTH session; ends after the Dukascopy parquet (2026-09-15) and has no overlap with the Yahoo Nov sample, so it can supply a fresh second-instrument/sealed sample. Caveat: the semantics of index-level volume were not independently verified (likely aggregated turnover), so confirm provenance before treating its VWAP as an observed traded VWAP."
+    },
+    {
+      "name": "Repo cache: NSE_INDIAVIX-INDEX__1.parquet",
+      "url": "file://experiments/data/nifty_options/candles/NSE_INDIAVIX-INDEX__1.parquet",
+      "auth": "none (already cached on disk)",
+      "probe": "read-only parquet inspection: 851,509 rows; 2,278 sessions; real OHLC (high != low on 98.51% of bars) but volume max=0 and sum=0 across every row",
+      "rows": 851509,
+      "date_range": "2017-07-17 09:14 IST -> 2026-09-25 15:29 IST",
+      "verdict": "insufficient",
+      "note": "Enough 1m sessions but zero volume on all bars, so a genuine VWAP cannot be computed. Only a unit-volume proxy would be possible (as in W10) and that is not observed volume."
+    },
+    {
+      "name": "Repo cache: experiments/data/nifty_hist2/*.jsonl",
+      "url": "file://experiments/data/nifty_hist2/<date>.jsonl",
+      "auth": "none (already cached on disk)",
+      "probe": "334 dated files 2024-09-27 -> 2026-03-17; first line fields are t, spot, chain (option-chain arrays) only - no open/high/low/close or bar volume",
+      "rows": 334,
+      "date_range": "2024-09-27 -> 2026-03-17 (334 sessions of spot snapshots)",
+      "verdict": "insufficient",
+      "note": "1-minute spot/chain snapshots, not OHLC bars; same limitation already reported for the NIFTY futures jsonl in W10. Cannot run a bar-based strategy."
+    }
+  ],
+  "best": "Repo cache experiments/data/nifty_options/candles/NSE_NIFTY50-INDEX__1.parquet (2,279 1m OHLCV sessions, ends 2026-09-25). Best keyless live fallback: Binance USD-M BTCUSDT 1m futures klines (111+ days by pagination).",
+  "gate_result": "PASS",
+  "numbers": {
+    "usable_sources": 5,
+    "max_sessions": 2279
+  },
+  "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W11_data_sources.json",
+  "note": "Data-feasibility wave only: no strategy variant, no derivation/holdout split, no tuning and no tests were run; PASS refers solely to the sub-gate 'an accessible genuine 1m OHLC source with >=100 sessions exists from this host'. Two sources were demonstrated at >=100 sessions by measurement: the cached NSE_NIFTY50-INDEX__1 parquet (2,279 sessions, 851,807 bars, volume present in 2026) and Binance spot BTCUSDT 1m (158,401 bars, 111 distinct days, keyless). Three more keyless crypto endpoints returned valid OHLCV in 2-bar probes (Binance futures, Bybit, OKX) but were not paginated to 100 sessions in this wave, hence 5 verdicts of 'usable' but only 2 measured at scale. All requested vendor candidates failed: Dukascopy 429/403/500 on two hosts plus a proxy, Yahoo 1m capped near 30 days and currently 429, Yahoo 5m->1m rejected as fabricated, Stooq behind a JS proof-of-work challenge, Alpha Vantage demo 100 bars, Twelve Data demo 5,000 bars (~14 sessions) with no history navigation, Finnhub 401. Caveats: NIFTY index volume provenance is unverified; crypto has no RTH session anchor. No strategy gate (a)-(f) is claimed as passed by this wave."
+}

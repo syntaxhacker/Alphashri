@@ -1,0 +1,658 @@
+{
+ "concept": "FVG magnet/target",
+ "mode": "reject",
+ "verdict": "WORKS (thin) - fade at displacement FVG; magnet-target FAILS",
+ "best_config": "FVG-reject-tf15-rth-rr2.5",
+ "chosen": {
+  "tf": 15,
+  "mode": "reject",
+  "target": "rr",
+  "rr": 2.5,
+  "trend": "ema",
+  "session": "rth",
+  "min_gap_atr": 0.25,
+  "max_age": 120,
+  "disp_atr": 1.0,
+  "min_risk_atr": 1.0,
+  "max_per_day": 2
+ },
+ "both_period_metrics": {
+  "IS": {
+   "n": 191,
+   "tpd": 0.41,
+   "win": 42.4,
+   "avgR": 0.115,
+   "PF": 1.25,
+   "Rm": 1.0,
+   "Rsum": 22.0
+  },
+  "OOS": {
+   "n": 345,
+   "tpd": 0.53,
+   "win": 45.5,
+   "avgR": 0.141,
+   "PF": 1.29,
+   "Rm": 1.58,
+   "Rsum": 48.7
+  }
+ },
+ "t_stats": {
+  "IS": 1.248395571757252,
+  "OOS": 1.9832256040835192,
+  "pooled": 2.3409844417263055
+ },
+ "IS_breakdown": {
+  "long": {
+   "n": 95,
+   "avgR": 0.144,
+   "win": 47.4
+  },
+  "short": {
+   "n": 96,
+   "avgR": 0.087,
+   "win": 37.5
+  },
+  "reasons": {
+   "target": 29,
+   "eod": 82,
+   "stop": 80
+  },
+  "per_year": {
+   "2025": 0.163,
+   "2026": 0.057
+  },
+  "per_year_n": {
+   "2025": 105,
+   "2026": 86
+  }
+ },
+ "OOS_breakdown": {
+  "long": {
+   "n": 173,
+   "avgR": 0.212,
+   "win": 46.8
+  },
+  "short": {
+   "n": 172,
+   "avgR": 0.07,
+   "win": 44.2
+  },
+  "reasons": {
+   "eod": 129,
+   "stop": 161,
+   "target": 55
+  },
+  "per_year": {
+   "2022": 0.176,
+   "2023": 0.163,
+   "2024": 0.026
+  },
+  "per_year_n": {
+   "2022": 147,
+   "2023": 129,
+   "2024": 69
+  }
+ },
+ "prop_eval_MFF50k": {
+  "0.25": {
+   "IS": {
+    "risk_pct": 0.25,
+    "pass_rate": 12.3,
+    "fail_dd": 0.0,
+    "fail_time": 87.7,
+    "med_days": 193
+   },
+   "OOS": {
+    "risk_pct": 0.25,
+    "pass_rate": 63.2,
+    "fail_dd": 0.0,
+    "fail_time": 36.8,
+    "med_days": 252
+   }
+  },
+  "0.5": {
+   "IS": {
+    "risk_pct": 0.5,
+    "pass_rate": 33.8,
+    "fail_dd": 21.3,
+    "fail_time": 44.9,
+    "med_days": 108
+   },
+   "OOS": {
+    "risk_pct": 0.5,
+    "pass_rate": 50.4,
+    "fail_dd": 29.1,
+    "fail_time": 20.5,
+    "med_days": 91
+   }
+  },
+  "0.75": {
+   "IS": {
+    "risk_pct": 0.75,
+    "pass_rate": 34.6,
+    "fail_dd": 57.0,
+    "fail_time": 8.4,
+    "med_days": 57
+   },
+   "OOS": {
+    "risk_pct": 0.75,
+    "pass_rate": 58.1,
+    "fail_dd": 39.6,
+    "fail_time": 2.3,
+    "med_days": 49
+   }
+  }
+ },
+ "sensitivity": {
+  "cost=0.25": {
+   "IS_avgR": 0.125,
+   "OOS_avgR": 0.11,
+   "IS_PF": 1.28,
+   "OOS_PF": 1.23,
+   "both_positive": "YES"
+  },
+  "cost=1.0": {
+   "IS_avgR": 0.116,
+   "OOS_avgR": 0.096,
+   "IS_PF": 1.26,
+   "OOS_PF": 1.19,
+   "both_positive": "YES"
+  },
+  "cost=2.0": {
+   "IS_avgR": 0.103,
+   "OOS_avgR": 0.076,
+   "IS_PF": 1.22,
+   "OOS_PF": 1.15,
+   "both_positive": "YES"
+  },
+  "disp=0 (control)": {
+   "IS_avgR": 0.089,
+   "OOS_avgR": 0.06,
+   "IS_PF": 1.19,
+   "OOS_PF": 1.12,
+   "both_positive": "YES"
+  },
+  "gap=0 (control)": {
+   "IS_avgR": 0.099,
+   "OOS_avgR": 0.131,
+   "IS_PF": 1.21,
+   "OOS_PF": 1.27,
+   "both_positive": "YES"
+  },
+  "risk=0 (control)": {
+   "IS_avgR": 0.058,
+   "OOS_avgR": -0.071,
+   "IS_PF": 1.11,
+   "OOS_PF": 0.89,
+   "both_positive": "no"
+  },
+  "trend=none": {
+   "IS_avgR": 0.086,
+   "OOS_avgR": 0.057,
+   "IS_PF": 1.19,
+   "OOS_PF": 1.11,
+   "both_positive": "YES"
+  },
+  "session=all": {
+   "IS_avgR": 0.025,
+   "OOS_avgR": -0.039,
+   "IS_PF": 1.04,
+   "OOS_PF": 0.94,
+   "both_positive": "no"
+  },
+  "tf=5": {
+   "IS_avgR": -0.095,
+   "OOS_avgR": 0.031,
+   "IS_PF": 0.85,
+   "OOS_PF": 1.05,
+   "both_positive": "no"
+  },
+  "tf=30": {
+   "IS_avgR": 0.038,
+   "OOS_avgR": -0.101,
+   "IS_PF": 1.1,
+   "OOS_PF": 0.79,
+   "both_positive": "no"
+  },
+  "age=30": {
+   "IS_avgR": 0.114,
+   "OOS_avgR": 0.109,
+   "IS_PF": 1.25,
+   "OOS_PF": 1.22,
+   "both_positive": "YES"
+  },
+  "rr=1.5": {
+   "IS_avgR": 0.137,
+   "OOS_avgR": 0.065,
+   "IS_PF": 1.33,
+   "OOS_PF": 1.14,
+   "both_positive": "YES"
+  },
+  "rr=3.0": {
+   "IS_avgR": 0.1,
+   "OOS_avgR": 0.154,
+   "IS_PF": 1.21,
+   "OOS_PF": 1.31,
+   "both_positive": "YES"
+  }
+ },
+ "candidates": [
+  {
+   "name": "FVG-reject-tf15-rth-rr2.0",
+   "cfg": {
+    "tf": 15,
+    "mode": "reject",
+    "target": "rr",
+    "rr": 2.0,
+    "trend": "ema",
+    "session": "rth",
+    "min_gap_atr": 0.25,
+    "max_age": 120,
+    "disp_atr": 1.0,
+    "min_risk_atr": 1.0,
+    "max_per_day": 2
+   },
+   "IS": {
+    "n": 192,
+    "tpd": 0.41,
+    "win": 44.3,
+    "avgR": 0.122,
+    "PF": 1.27,
+    "Rm": 1.06,
+    "Rsum": 23.5
+   },
+   "OOS": {
+    "n": 347,
+    "tpd": 0.54,
+    "win": 45.8,
+    "avgR": 0.105,
+    "PF": 1.21,
+    "Rm": 1.19,
+    "Rsum": 36.6
+   },
+   "t_in": 1.4167208144418855,
+   "t_oos": 1.59854744016497,
+   "t_pool": 2.1275224049499375,
+   "IS_breakdown": {
+    "long": {
+     "n": 96,
+     "avgR": 0.121,
+     "win": 46.9
+    },
+    "short": {
+     "n": 96,
+     "avgR": 0.123,
+     "win": 41.7
+    },
+    "reasons": {
+     "target": 43,
+     "eod": 72,
+     "stop": 77
+    },
+    "per_year": {
+     "2025": 0.19,
+     "2026": 0.041
+    },
+    "per_year_n": {
+     "2025": 105,
+     "2026": 87
+    }
+   },
+   "OOS_breakdown": {
+    "long": {
+     "n": 174,
+     "avgR": 0.128,
+     "win": 46.6
+    },
+    "short": {
+     "n": 173,
+     "avgR": 0.082,
+     "win": 45.1
+    },
+    "reasons": {
+     "eod": 109,
+     "stop": 162,
+     "target": 76
+    },
+    "per_year": {
+     "2022": 0.114,
+     "2023": 0.127,
+     "2024": 0.047
+    },
+    "per_year_n": {
+     "2022": 147,
+     "2023": 130,
+     "2024": 70
+    }
+   },
+   "prop": {
+    "0.25": {
+     "IS": {
+      "risk_pct": 0.25,
+      "pass_rate": 38.1,
+      "fail_dd": 0.0,
+      "fail_time": 61.9,
+      "med_days": 251
+     },
+     "OOS": {
+      "risk_pct": 0.25,
+      "pass_rate": 61.5,
+      "fail_dd": 0.0,
+      "fail_time": 38.5,
+      "med_days": 326
+     }
+    },
+    "0.5": {
+     "IS": {
+      "risk_pct": 0.5,
+      "pass_rate": 55.1,
+      "fail_dd": 31.2,
+      "fail_time": 13.8,
+      "med_days": 120
+     },
+     "OOS": {
+      "risk_pct": 0.5,
+      "pass_rate": 47.8,
+      "fail_dd": 35.3,
+      "fail_time": 16.9,
+      "med_days": 115
+     }
+    },
+    "0.75": {
+     "IS": {
+      "risk_pct": 0.75,
+      "pass_rate": 70.1,
+      "fail_dd": 21.7,
+      "fail_time": 8.2,
+      "med_days": 81
+     },
+     "OOS": {
+      "risk_pct": 0.75,
+      "pass_rate": 44.5,
+      "fail_dd": 53.2,
+      "fail_time": 2.3,
+      "med_days": 56
+     }
+    }
+   }
+  },
+  {
+   "name": "FVG-reject-tf15-rth-rr2.5",
+   "cfg": {
+    "tf": 15,
+    "mode": "reject",
+    "target": "rr",
+    "rr": 2.5,
+    "trend": "ema",
+    "session": "rth",
+    "min_gap_atr": 0.25,
+    "max_age": 120,
+    "disp_atr": 1.0,
+    "min_risk_atr": 1.0,
+    "max_per_day": 2
+   },
+   "IS": {
+    "n": 191,
+    "tpd": 0.41,
+    "win": 42.4,
+    "avgR": 0.115,
+    "PF": 1.25,
+    "Rm": 1.0,
+    "Rsum": 22.0
+   },
+   "OOS": {
+    "n": 345,
+    "tpd": 0.53,
+    "win": 45.5,
+    "avgR": 0.141,
+    "PF": 1.29,
+    "Rm": 1.58,
+    "Rsum": 48.7
+   },
+   "t_in": 1.248395571757252,
+   "t_oos": 1.9832256040835192,
+   "t_pool": 2.3409844417263055,
+   "IS_breakdown": {
+    "long": {
+     "n": 95,
+     "avgR": 0.144,
+     "win": 47.4
+    },
+    "short": {
+     "n": 96,
+     "avgR": 0.087,
+     "win": 37.5
+    },
+    "reasons": {
+     "target": 29,
+     "eod": 82,
+     "stop": 80
+    },
+    "per_year": {
+     "2025": 0.163,
+     "2026": 0.057
+    },
+    "per_year_n": {
+     "2025": 105,
+     "2026": 86
+    }
+   },
+   "OOS_breakdown": {
+    "long": {
+     "n": 173,
+     "avgR": 0.212,
+     "win": 46.8
+    },
+    "short": {
+     "n": 172,
+     "avgR": 0.07,
+     "win": 44.2
+    },
+    "reasons": {
+     "eod": 129,
+     "stop": 161,
+     "target": 55
+    },
+    "per_year": {
+     "2022": 0.176,
+     "2023": 0.163,
+     "2024": 0.026
+    },
+    "per_year_n": {
+     "2022": 147,
+     "2023": 129,
+     "2024": 69
+    }
+   },
+   "prop": {
+    "0.25": {
+     "IS": {
+      "risk_pct": 0.25,
+      "pass_rate": 12.3,
+      "fail_dd": 0.0,
+      "fail_time": 87.7,
+      "med_days": 193
+     },
+     "OOS": {
+      "risk_pct": 0.25,
+      "pass_rate": 63.2,
+      "fail_dd": 0.0,
+      "fail_time": 36.8,
+      "med_days": 252
+     }
+    },
+    "0.5": {
+     "IS": {
+      "risk_pct": 0.5,
+      "pass_rate": 33.8,
+      "fail_dd": 21.3,
+      "fail_time": 44.9,
+      "med_days": 108
+     },
+     "OOS": {
+      "risk_pct": 0.5,
+      "pass_rate": 50.4,
+      "fail_dd": 29.1,
+      "fail_time": 20.5,
+      "med_days": 91
+     }
+    },
+    "0.75": {
+     "IS": {
+      "risk_pct": 0.75,
+      "pass_rate": 34.6,
+      "fail_dd": 57.0,
+      "fail_time": 8.4,
+      "med_days": 57
+     },
+     "OOS": {
+      "risk_pct": 0.75,
+      "pass_rate": 58.1,
+      "fail_dd": 39.6,
+      "fail_time": 2.3,
+      "med_days": 49
+     }
+    }
+   }
+  },
+  {
+   "name": "FVG-reject-tf15-kzny-rr2.0",
+   "cfg": {
+    "tf": 15,
+    "mode": "reject",
+    "target": "rr",
+    "rr": 2.0,
+    "trend": "ema",
+    "session": "kz_ny",
+    "min_gap_atr": 0.25,
+    "max_age": 120,
+    "disp_atr": 1.0,
+    "min_risk_atr": 1.0,
+    "max_per_day": 2
+   },
+   "IS": {
+    "n": 139,
+    "tpd": 0.3,
+    "win": 44.6,
+    "avgR": 0.192,
+    "PF": 1.41,
+    "Rm": 1.21,
+    "Rsum": 26.7
+   },
+   "OOS": {
+    "n": 219,
+    "tpd": 0.34,
+    "win": 41.1,
+    "avgR": 0.054,
+    "PF": 1.1,
+    "Rm": 0.38,
+    "Rsum": 11.8
+   },
+   "t_in": 1.7799048375134048,
+   "t_oos": 0.6213178606729728,
+   "t_pool": 1.588975344818152,
+   "IS_breakdown": {
+    "long": {
+     "n": 71,
+     "avgR": 0.122,
+     "win": 45.1
+    },
+    "short": {
+     "n": 68,
+     "avgR": 0.265,
+     "win": 44.1
+    },
+    "reasons": {
+     "target": 38,
+     "stop": 59,
+     "eod": 42
+    },
+    "per_year": {
+     "2025": 0.33,
+     "2026": 0.031
+    },
+    "per_year_n": {
+     "2025": 75,
+     "2026": 64
+    }
+   },
+   "OOS_breakdown": {
+    "long": {
+     "n": 107,
+     "avgR": 0.108,
+     "win": 41.1
+    },
+    "short": {
+     "n": 112,
+     "avgR": 0.002,
+     "win": 41.1
+    },
+    "reasons": {
+     "stop": 118,
+     "target": 55,
+     "eod": 46
+    },
+    "per_year": {
+     "2022": 0.087,
+     "2023": -0.0,
+     "2024": 0.095
+    },
+    "per_year_n": {
+     "2022": 91,
+     "2023": 87,
+     "2024": 41
+    }
+   },
+   "prop": {
+    "0.25": {
+     "IS": {
+      "risk_pct": 0.25,
+      "pass_rate": 39.8,
+      "fail_dd": 0.0,
+      "fail_time": 60.2,
+      "med_days": 240
+     },
+     "OOS": {
+      "risk_pct": 0.25,
+      "pass_rate": 0.0,
+      "fail_dd": 0.0,
+      "fail_time": 100.0,
+      "med_days": null
+     }
+    },
+    "0.5": {
+     "IS": {
+      "risk_pct": 0.5,
+      "pass_rate": 61.7,
+      "fail_dd": 29.9,
+      "fail_time": 8.4,
+      "med_days": 113
+     },
+     "OOS": {
+      "risk_pct": 0.5,
+      "pass_rate": 17.4,
+      "fail_dd": 47.3,
+      "fail_time": 35.3,
+      "med_days": 204
+     }
+    },
+    "0.75": {
+     "IS": {
+      "risk_pct": 0.75,
+      "pass_rate": 70.8,
+      "fail_dd": 23.4,
+      "fail_time": 5.8,
+      "med_days": 79
+     },
+     "OOS": {
+      "risk_pct": 0.75,
+      "pass_rate": 33.1,
+      "fail_dd": 62.2,
+      "fail_time": 4.6,
+      "med_days": 73
+     }
+    }
+   }
+  }
+ ]
+}

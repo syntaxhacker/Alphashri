@@ -1,0 +1,40 @@
+{
+  "timeframe": "4h",
+  "sections": {
+    "open_to_close": "The 'body' of a bar is simply how far price moved from its open to its close, ignoring the thin wicks. Across all 663 bars the typical (median) body is 27.78 bp and the average is 38.95 bp, and 53.5% closed higher — but direction varies by time of day (the 04:00 bar closes up 59.4% of the time) and the 12:00 bar has the biggest moves, averaging 56.6 bp. A 'gap' is the jump between the previous close and the next open: usually it is almost zero (median 0.04 bp, mean 2.2 bp) but a few are large (107 bars beyond plus or minus 5 bp, biggest 279.33 bp). Gap size does not predict body size (correlation -0.04) and tracks the next bar's return only weakly (correlation 0.09, p-value 0.16, n=261), so there is no reliable edge here.",
+    "next_bar": "Only 396 of the 663 bars have a real following bar to study; the other 267 end a session or run into the missing 20:00 slot, so every next-bar figure uses those 396. On average the next bar rises just +1.34 bp and closes up 53.0% of the time, continuing in the same direction 53.5% of the time — but with p-values of 0.67 and 0.17, that is well within what luck could produce. Direction gives little clue: after an up bar the next averages +3.91 bp versus -1.62 bp after a down bar, a difference that is also not significant (p=0.39). Size seems to matter more — the next-bar average swings from -13.11 bp to +13.86 bp across the five size groups — and the next bar breaks the prior high 56.8% of the time, the low 49.0%, both 18.2%, and stays entirely inside 12.4%.",
+    "high_low_timing": "The high tends to be made late in a bar and the low early: 36.7% of highs (243 of 663) come in the last hour, while 34.7% of lows (230) come in the first hour — a small but statistically real tilt (paired p=0.043). The low comes before the high in 50.4% of bars versus 43.0% the other way (6.6% land in the same hour), and precise minute stamps put low-before-high at 52.0%. Lower wicks — the thin tails below the body — are consistently longer than upper ones: 21.16 bp versus 17.36 bp overall, and the same in up bars (19.61 vs 16.29 bp, n=355) and down bars (22.95 vs 18.59 bp, n=308), a very solid result (p=0.0005). Only 18.5% of a bar's total range appears in its first 5 minutes and 29.2% in its first 15, yet the first hour contains at least one of the two extremes in 64.0% of bars.",
+    "intraday_structure": "Each trading session has five 4-hour slots — roughly 04, 08, 12, 16 and 00 UTC. There is no 20:00 slot because the data feed drops out every day from 20:00 to about 21:59 UTC, so there is no 20:00 candle to study — that is a gap in the data, not a quiet market. Average range by slot runs 56.28, 65.55, 116.72, 84.58 and 62.92 bp: the 12:00 bar is by far the busiest because it contains the 13:30 UTC US stock-market open (2.07 times the 04:00 bar), and the 16:00 US-afternoon bar is second at 84.58 bp with about 89,000 ticks. Calm and busy periods do follow each other a little (correlation 0.25 between one bar's range and the next, slope 0.26, n=396), but the link is modest and how big a bar is barely predicts its direction (0.06).",
+    "patterns": "Of the 396 bars with a follower, only 12.4% (49) stayed inside the previous bar's high and low, while 18.2% (72) broke both extremes, 38.6% (153) broke only the high and 30.8% (122) only the low. Big bars — a body of 62.8 bp or more, the largest fifth, n=80 — reversed direction 50.0% of the time versus 46.5% for all bars, so no real difference. Within those big bars, big down bars reversed 62.5% of the time (25 of 40) against 37.5% (15 of 40) for big up bars, a gap that is still not significant (about p=0.15). Runs of three or more back-to-back closes in the same direction happened 63 times in 155 sessions (29 runs of 3, 26 of 4, 8 of 5; 36 up, 27 down), and the most common two-bar sequence was up-then-up (119 times, 30.1%), followed by down-then-down and up-then-down (93 times each)."
+  },
+  "key_findings": [
+    "The corrected data has 663 four-hour bars across 155 sessions (2 March to 14 September 2026), up from 368; the five daily slots are roughly 04/08/12/16/00 UTC, and the previously missing 16:00 US-afternoon bar is back.",
+    "There is still no 20:00 UTC bar because the data feed drops out every day from about 20:00 to 21:59 UTC; a few holiday sessions also start at 00:00 or 08:00 rather than 04:00.",
+    "Only 396 of 663 bars (59.7%) have a real following bar; the other 267 end a session or sit before the missing slot, so all next-bar figures use just those 396.",
+    "Just over half the bars (53.5%) closed up; the typical body is 27.78 bp (average 38.95 bp), and the up-rate by slot is 59.4% / 51.4% / 50.0% / 57.1% / 47.4%.",
+    "The 12:00 bar, which contains the 13:30 UTC US market open, is the busiest: 116.72 bp average range and 56.6 bp body; the 16:00 bar is next at 84.58 bp and about 89,000 ticks.",
+    "Gaps are usually almost zero (median 0.04 bp) but a few are large (107 bars beyond plus or minus 5 bp, biggest 279.33 bp), and gap size does not predict body size (correlation -0.04).",
+    "The next bar averages +1.34 bp and continues the prior direction 53.5% of the time, but both p-values (0.67 and 0.17) say this could easily be luck; up bars are followed by +3.91 bp on average versus -1.62 bp after down bars (p=0.39), also not significant.",
+    "The next bar breaks the prior high 56.8% of the time, the low 49.0%, both 18.2%, and stays inside 12.4%; big bars reverse 50.0% versus 46.5% normally (big-down 62.5%, big-up 37.5%), and there were 63 runs of three or more same-direction closes."
+  ],
+  "glossary": [
+    {"term": "bp", "meaning": "Basis point — one-hundredth of a percent (0.01%); 100 bp = 1%."},
+    {"term": "base rate", "meaning": "The ordinary, unconditional rate something happens before you split the data into groups — the benchmark to compare against."},
+    {"term": "p-value", "meaning": "How likely a result is if nothing real is going on; a low value (under about 0.05) means it is probably not just luck."},
+    {"term": "contiguous", "meaning": "Back-to-back with nothing in between — consecutive bars."},
+    {"term": "has_next", "meaning": "A flag marking a bar that has a real following bar in the data (1 = yes, 0 = no)."},
+    {"term": "continuation", "meaning": "The next bar closing in the same direction as the current one — up after up, down after down."},
+    {"term": "inside bar", "meaning": "A bar whose entire high-to-low range fits inside the previous bar's range."},
+    {"term": "run", "meaning": "A streak of consecutive bars that all closed in the same direction."},
+    {"term": "wick", "meaning": "The thin line above or below a bar's body, showing the highest or lowest price reached."},
+    {"term": "sample size n", "meaning": "How many observations a figure is based on — the number of bars (or pairs) counted."},
+    {"term": "body", "meaning": "The part of a bar between its open and its close; its size shows how far price moved over the period."},
+    {"term": "gap", "meaning": "The jump between one bar's close and the next bar's open."},
+    {"term": "range", "meaning": "The distance from a bar's highest price to its lowest price."},
+    {"term": "quintile", "meaning": "One of five equal-sized groups after sorting by a measure, from smallest (Q1) to largest (Q5)."},
+    {"term": "correlation r", "meaning": "A number from -1 to +1 showing how closely two things move together; 0 means no link."},
+    {"term": "median", "meaning": "The middle value — half the observations are above it, half below; less distorted by extremes than the mean."},
+    {"term": "mean", "meaning": "The average — add the values and divide by how many there are; it can be pulled by extreme values."},
+    {"term": "paired", "meaning": "A comparison of two measurements from the same bar, so each bar acts as its own control."}
+  ]
+}

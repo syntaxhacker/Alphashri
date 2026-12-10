@@ -38,6 +38,7 @@ vi.mock("../common/symbolDockContext", async (importOriginal) => {
 });
 
 vi.mock("./useMarketSnapshotSolid", () => ({
+  MARKET_LIVE_POLL_MS: 5000,
   useMarketSnapshotSolid: () => ({
     snapshot: () => ({
       asOf: null,
@@ -435,6 +436,24 @@ describe("MarketScreenerPanel — Sections tab", () => {
     expect(mocks.openSymbol).toHaveBeenCalledTimes(2);
     // Section rows carry no exchange — dock default path, pinned shape.
     expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM", "chart", undefined);
+  });
+
+  test("an america section row forwards the \"usa\" label to selectAndOpen", async () => {
+    mocks.sections = [section("vwap-reclaim")];
+    renderPanel(() => <MarketScreenerPanel />);
+    const select = screen
+      .getByTestId("market-universe-select")
+      .querySelector("select") as HTMLSelectElement;
+    const usa = Array.from(select.options).find((o) => o.textContent === "USA");
+    fireEvent.input(select, { target: { value: usa?.value ?? "us" } });
+    await openSectionsTab();
+
+    const table = await screen.findByTestId("section-table");
+    await fireEvent.click(within(table).getByTestId("section-open-vwap-reclaim"));
+
+    expect(mocks.fetchSectionScan).toHaveBeenCalledWith("america", [mocks.sections[0]], true);
+    expect(mocks.openSymbol).toHaveBeenCalledTimes(1);
+    expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM", "chart", "usa");
   });
 
   test("switching back to Table restores the market chrome", async () => {

@@ -1,0 +1,24 @@
+{
+  "id": "W18",
+  "topic": "forward_collect",
+  "variant": "NQ=F|MNQ=F",
+  "gate_result": "PASS",
+  "numbers": {
+    "rows_before": 0,
+    "rows_after": 9322,
+    "new_rows": 9322,
+    "date_range": "NQ=F: 2026-11-22 23:10:00+00:00 -> 2026-11-27 17:59:00+00:00; MNQ=F: 2026-11-22 23:10:00+00:00 -> 2026-11-27 17:59:00+00:00",
+    "status": "ok"
+  },
+  "artifact": "reports/VWAP_MSS_FVG/forward/manifest.json",
+  "note": "9322 genuine Yahoo 1m bars appended (infrastructure PASS only); evidence value NONE — no unseen sessions; do not use as a holdout; spread_pts is NaN (not observed) and must be assumed when running backtests",
+  "novelty": {
+    "novelty": "OVERLAP_WITH_EXISTING_OOS",
+    "prior_windows": [
+      "W15/W16: 2026-11-06→2026-11-27 ET"
+    ],
+    "unseen_session_count": 0,
+    "reason": "collector ran 2026-11-29 before the 2026-11-30 US session; re-downloaded the already-tested Nov 22–27 window"
+  },
+  "evidence_value": "NONE — no unseen sessions; do not use as a holdout"
+}

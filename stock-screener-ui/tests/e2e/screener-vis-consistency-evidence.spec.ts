@@ -552,7 +552,9 @@ for (const viewport of VIEWPORTS) {
       const row = page.locator('[data-testid="relvol-row-NSE:RELIANCE"]');
       await expect(row).toBeVisible();
       await expect(row).toHaveAttribute("data-symbol", "NSE:RELIANCE");
-      await expect(row.locator("span").first()).toHaveText("RELIANCE");
+      // First span is the aria-hidden logo-avatar wrapper; the symbol text is
+      // the next element — assert by exact text, not position.
+      await expect(row.getByText("RELIANCE", { exact: true })).toHaveText("RELIANCE");
       await expect(page.locator('[data-testid^="relvol-row-"]')).toHaveCount(12);
       await capture(page, "relvol-symbols");
       expect(consoleErrors).toEqual([]);

@@ -1,14 +1,14 @@
 {
   "feature": "chart-followups",
   "route": "/chart/POWERGRID",
-  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
+  "head": "110bfcb6ba2239407283c96147b97fc7877d3181",
   "viewports": [
     1600,
     390
   ],
   "data": "Live POWERGRID 1D candles and backend-computed sr_zones (713 bars, last close ₹269.00) from the running app at capture HEAD; API unmocked.",
   "sha256": {
-    "chart-followups-sr-1600.png": "6586d32467d03920dbc34bdbfe10d3f8194752bc23c0945e2edfa12eb57e34b4",
+    "chart-followups-sr-1600.png": "e8020136221fd48d2d10817072f92b980aee940642f7aa650c195399fb212f73",
     "chart-followups-fullscreen-1600.png": "4dabdb8ac5af1f8ce18214a6c70b0a7c82b7f7216ac4b14f8ad0ad94875f8112",
     "chart-followups-sr-390.png": "8eaa9ad8378e5a7d3562a45856f56730be8596b72a3e2f7868cb3132be39b4a3",
     "chart-followups-fullscreen-390.png": "870bdbb06b54022adc02138ab39f3b5765d95d43fcf1890456dfcfff17ef3aca"
@@ -20,7 +20,7 @@
         "1600": "chart-followups-sr-1600.png",
         "390": "chart-followups-sr-390.png"
       },
-      "covers": "POWERGRID chart after reload: S/R preference persisted, two resistance and one support zones on the live POWERGRID 1D frame (close ₹269.00 +2.44%), age suffix at 1600 (`R 297.3 \u00d77 \u00b7 87b`, `R 276.6 \u00d75 \u00b7 26b`, `S 245.3 \u00d72 \u00b7 32b`)."
+      "covers": "POWERGRID chart after reload: S/R preference persisted, one resistance and one support zone on the live POWERGRID 1D frame (close ₹269.00 +2.44%), age suffix at 1600 (`R 295.9 \u00d75 \u00b7 87b`, `S 265.3 \u00d79`)."
     },
     {
       "id": "fullscreen",

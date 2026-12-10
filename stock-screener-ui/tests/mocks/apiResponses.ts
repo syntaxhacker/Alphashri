@@ -820,6 +820,42 @@ export async function loginAsTestUser(page: import("@playwright/test").Page) {
       body: JSON.stringify({ status: "ok", id: 1 }),
     });
   });
+
+  // Notifier poll endpoints now require auth too; the fake E2E token is
+  // present in storage (so the store's token-presence gate passes) but the
+  // real backend rejects it, producing the same expected 401 console noise
+  // the surge mock above exists to avoid. Empty-200s keep the bell at 0.
+  // Non-GETs (drawer acks under events/{id}/read) fall through untouched.
+  await page.route(apiRoute("notifications/events**"), async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ events: [], unread_count: 0, next_cursor: null }),
+    });
+  });
+  await page.route(apiRoute("notifications/unread-count"), async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ unread: 0, today_count: 0 }),
+    });
+  });
+  // SSE stream: same fake-token problem — the real backend 401s (and
+  // fetchWithAuth's refresh retry 401s too), logging console resource
+  // errors per attempt until the transport's backoff exhausts. An empty
+  // 200 text/event-stream ends cleanly and silently, then the transport
+  // falls back to the mocked polling above; no console noise either way.
+  await page.route(apiRoute("notifications/stream"), async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
+  });
 }
 
 export async function setupPaperTradingMocks(page: import("@playwright/test").Page) {
@@ -1983,7 +2019,58 @@ export async function setupStrategiesMocks(page: import("@playwright/test").Page
     });
   });
 
-  // Mock paper/trades for Performance view (loadAllPerformance fetches trades directly)
+  // Mock paper/dashboard/analytics for Performance view (loadAllPerformance
+  // reads backend-owned strategy_rankings; rankings carry total_net_pnl).
+  await page.route(apiRoute("paper/dashboard/analytics"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        period: { preset: "ALL", from_date: null, to_date: "2026-12-09", bot_id: "all", trade_count: 77 },
+        summary: {
+          total_trades: 77,
+          winners: 48,
+          losers: 29,
+          win_rate: 62.34,
+          total_gross_pnl: 30700,
+          total_net_pnl: 24300,
+          total_costs: 6400,
+          avg_win: 800,
+          avg_loss: -450,
+          profit_factor: 1.4,
+          avg_hold_minutes: 45,
+          max_drawdown: 0,
+          max_drawdown_pct: 0,
+          best_day: null,
+          worst_day: null,
+        },
+        bot_rankings: [],
+        strategy_rankings: mockPerformanceData.map((row) => ({
+          bot_id: "b1",
+          bot_name: "Bot",
+          strategy_id: row.strategy_id,
+          strategy_name: row.strategy_name,
+          total_net_pnl: row.net_pnl,
+          total_trades: row.total_trades,
+          winners: row.winners,
+          losers: row.losers,
+          win_rate: row.win_rate,
+          profit_factor: 1.4,
+          avg_hold_minutes: 45,
+        })),
+        daily_pnl: [],
+        equity_curve: [],
+        drawdown: [],
+        biggest_winners: [],
+        biggest_losers: [],
+        symbol_performance: [],
+        exit_reasons: [],
+      }),
+    });
+  });
+
+  // Mock paper/trades for Performance view. Legacy route kept harmless:
+  // loadAllPerformance no longer fetches trades directly (see above).
   await page.route(apiRoute("paper/trades"), async (route) => {
     await route.fulfill({
       status: 200,

@@ -46,6 +46,8 @@ const mockStore = {
     sideTab: () => "chain",
     chartSize: () => "fill",
     heatMetric: () => "oi",
+    heatMode: () => "d5" as const,
+    setHeatMode: () => {},
     handleChartTf: () => {},
     handleChartSize: () => {},
     openChartFull: () => {},
@@ -113,7 +115,7 @@ vi.mock("./NiftyChartPanel", () => ({ NiftyChartPanel: () => <div data-testid="n
 vi.mock("./NiftyDeltaPositioning", () => ({ NiftyDeltaPositioning: () => null }));
 vi.mock("./NiftyGexProfile", () => ({ NiftyGexProfile: () => null }));
 vi.mock("./NiftyIvSkew", () => ({ NiftyIvSkew: () => null }));
-vi.mock("./NiftyOiHeatmap", () => ({ NiftyOiHeatmap: () => null }));
+vi.mock("./NiftyDoiHeatmap", () => ({ NiftyDoiHeatmap: () => <div data-testid="doi-heatmap" /> }));
 vi.mock("./reportCells", () => ({
   NiftyOiChain: (props: any) => <div data-testid="nifty-oi-panel" ref={props.wrapRef} />,
   getNiftyOiColumns: () => [],
@@ -164,7 +166,7 @@ describe("Index Report desk hierarchy", () => {
     ]) {
       expect(screen.getByTestId(id)).toBeInTheDocument();
     }
-    for (const id of ["nifty-chart-panel", "nifty-oi-panel"]) {
+    for (const id of ["nifty-chart-panel", "doi-heatmap"]) {
       expect(await screen.findByTestId(id)).toBeInTheDocument();
     }
 

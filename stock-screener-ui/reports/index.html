@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Reports index — every artifact under reports/</title>
+<style>
+:root{
+  --bg:#000000;--surface:#13161C;--raised:#1F242D;--border:#2C313B;
+  --text:#E8E8E8;--muted:#9B9B9B;--amber:#D9902A;--blue:#4A8FD8;
+  --green:#2FA36B;--red:#E5606A;--violet:#8E80B8;--teal:#3B93AD;
+  --yellow:#C9912F;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{background:var(--bg);color-scheme:dark}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+a{color:var(--blue);text-decoration:none}
+a:hover{color:var(--amber);text-decoration:underline;text-underline-offset:2px}
+.wrap{width:100%;max-width:1600px;margin:0 auto;padding:clamp(14px,2.4vw,32px)}
+.eyebrow{
+  margin:0 0 6px;color:var(--amber);font:600 10px/1.4 var(--mono);
+  letter-spacing:.16em;text-transform:uppercase;
+}
+header.masthead{border-top:2px solid var(--amber);padding-top:18px}
+h1{margin:0;font-size:clamp(26px,3.2vw,42px);line-height:1.05;letter-spacing:-.02em}
+.lede{max-width:78ch;margin:10px 0 0;color:var(--muted);font-size:15px}
+.stamp{
+  margin-top:14px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;
+  font:11px/1.5 var(--mono);color:var(--muted);
+}
+.stamp b{color:var(--text);font-weight:600}
+.stats{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+  gap:1px;margin:22px 0 0;background:var(--border);border:1px solid var(--border);
+}
+.stat{background:var(--surface);padding:12px 14px;min-width:0}
+.stat span{display:block;color:var(--muted);font:600 9px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.stat strong{display:block;margin-top:3px;font:600 20px/1.1 var(--mono);color:var(--text)}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+.jump a{
+  display:inline-flex;align-items:center;gap:8px;max-width:100%;
+  border:1px solid var(--border);background:var(--surface);border-radius:4px;
+  padding:6px 10px;color:var(--text);font-size:12px;line-height:1.3;
+}
+.jump a:hover{border-color:var(--amber);color:var(--amber);text-decoration:none}
+.jump span{color:var(--muted);font:10px var(--mono)}
+.legend{
+  margin:24px 0 0;border:1px solid var(--border);background:var(--surface);
+  padding:14px 16px;border-radius:6px;
+}
+.legend h2{margin:0 0 10px;font-size:13px;letter-spacing:.02em}
+.legend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 18px}
+.legend-item{display:flex;gap:8px;align-items:flex-start;min-width:0;color:var(--muted);font-size:12px}
+.legend-item .badge{flex:0 0 auto;margin-top:1px}
+.group{margin:34px 0 0;padding-top:18px;border-top:1px solid var(--border)}
+.group-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+.group-head h2{margin:0;font-size:21px;letter-spacing:-.01em}
+.group-head p{margin:4px 0 0;color:var(--muted);font-size:13px;max-width:90ch}
+.count{color:var(--muted);font:11px/1.5 var(--mono);white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:14px}
+.card{
+  min-width:0;display:flex;flex-direction:column;gap:10px;
+  background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  padding:15px 15px 14px;
+}
+.card-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.badges{display:flex;flex-wrap:wrap;gap:4px}
+.badge{
+  display:inline-block;border:1px solid var(--border);border-radius:3px;
+  padding:1px 5px;font:600 9px/1.6 var(--mono);letter-spacing:.08em;
+  color:var(--muted);white-space:nowrap;
+}
+.b-main{color:var(--amber);border-color:rgba(217,144,42,.45);background:rgba(217,144,42,.12)}
+.b-session{color:var(--blue);border-color:rgba(74,143,216,.45);background:rgba(74,143,216,.10)}
+.b-research{color:var(--teal);border-color:rgba(59,147,173,.45);background:rgba(59,147,173,.10)}
+.b-backtest{color:var(--violet);border-color:rgba(142,128,184,.45);background:rgba(142,128,184,.10)}
+.b-paper{color:var(--blue);border-color:rgba(74,143,216,.45);background:rgba(74,143,216,.10)}
+.b-scan{color:var(--green);border-color:rgba(47,163,107,.45);background:rgba(47,163,107,.10)}
+.b-course{color:var(--yellow);border-color:rgba(201,145,47,.45);background:rgba(201,145,47,.10)}
+.b-tool{color:var(--muted);border-color:var(--border);background:var(--raised)}
+.b-partial,.b-missing,.b-fragile,.b-nofut,.b-nosensex{color:var(--red);border-color:rgba(229,96,106,.45);background:rgba(229,96,106,.08)}
+.b-missing{border-style:dashed}
+.session{color:var(--muted);font:10px/1.5 var(--mono);overflow-wrap:anywhere}
+.card h3{margin:0;font-size:16px;line-height:1.3}
+.card h3 a{color:var(--text)}
+.card h3 a:hover{color:var(--amber)}
+.purpose{margin:0;color:#C4C4C4;font-size:13px;overflow-wrap:anywhere}
+.meta{display:flex;flex-direction:column;gap:7px;margin:0}
+.meta-row{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:start}
+.meta-row .k{color:var(--muted);font:600 9px/1.7 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.meta-row .v{color:var(--text);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.links{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:2px}
+.links a{
+  display:inline-block;max-width:100%;border:1px solid var(--border);border-radius:3px;
+  background:var(--raised);padding:2px 7px;color:#C6D4E4;
+  font:11px/1.6 var(--mono);overflow-wrap:anywhere;
+}
+.links a:first-child{border-color:rgba(217,144,42,.5);color:var(--amber)}
+.links a:hover{border-color:var(--amber);color:var(--amber);text-decoration:none}
+.note{
+  margin:0;padding:7px 9px;border-left:2px solid var(--red);
+  background:rgba(229,96,106,.06);color:var(--muted);font-size:11.5px;line-height:1.5;
+}
+footer{margin:38px 0 8px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:11.5px}
+footer code{color:var(--text);font-family:var(--mono);font-size:11px}
+@media (max-width:560px){
+  .wrap{padding:12px}
+  .card{padding:13px}
+  .meta-row{grid-template-columns:1fr;gap:1px}
+  .group-head{align-items:flex-start}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media print{
+  body{background:#fff;color:#111}
+  .card,.legend,.stat{background:#fff;border-color:#bbb}
+  a{color:#0645ad}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="masthead">
+  <p class="eyebrow">Alphashri · research archive</p>
+  <h1>Reports index</h1>
+  <p class="lede">Every standalone research artifact under <code>reports/</code>, grouped so a session,
+  a stock or a strategy can be found without hunting folders. Only files that actually exist are linked;
+  incomplete data windows are labelled rather than smoothed over.</p>
+  <div class="stamp">
+    <span>Last generated <b>10 Dec 2026 · 01:03 IST</b></span>
+    <span><b>67</b> cards</span>
+    <span><b>147</b> HTML pages</span>
+    <span><b>147</b> links verified</span>
+  </div>
+  <div class="stats">
+    <div class="stat"><span>Artifacts</span><strong>67</strong></div>
+    <div class="stat"><span>Pages</span><strong>147</strong></div>
+    <div class="stat"><span>Groups</span><strong>5</strong></div>
+    <div class="stat"><span>Dead links</span><strong>0</strong></div>
+  </div>
+  <nav class="jump" aria-label="Report groups"><a href="#g-index">Index / expiry research <span>10</span></a><a href="#g-stock">Single-stock research <span>5</span></a><a href="#g-eda">Earnings / EDA / event studies <span>16</span></a><a href="#g-options">Options / flow / scans <span>12</span></a><a href="#g-other">Raw / other <span>24</span></a></nav>
+</header>
+
+<section class="legend" aria-labelledby="legend-h">
+  <h2 id="legend-h">Badge legend</h2>
+  <div class="legend-grid"><div class="legend-item"><span class="badge b-main">MAIN</span><span>Primary assembled report for the artifact</span></div><div class="legend-item"><span class="badge b-session">SESSION</span><span>Evidence from one recorded session</span></div><div class="legend-item"><span class="badge b-research">RESEARCH</span><span>Multi-session study, not a single print</span></div><div class="legend-item"><span class="badge b-backtest">BACKTEST</span><span>Historical simulation — no live fills</span></div><div class="legend-item"><span class="badge b-paper">PAPER</span><span>Live-simulation / paper-trading replay</span></div><div class="legend-item"><span class="badge b-scan">SCAN</span><span>Market scan or order-flow measurement</span></div><div class="legend-item"><span class="badge b-course">COURSE</span><span>Explainer or teaching material</span></div><div class="legend-item"><span class="badge b-tool">TOOL</span><span>Visual or sizing utility, not a market claim</span></div><div class="legend-item"><span class="badge b-partial">PARTIAL</span><span>The data window is incomplete — read the limits</span></div><div class="legend-item"><span class="badge b-missing">MISSING</span><span>A companion artifact or archive named in the plan is absent</span></div><div class="legend-item"><span class="badge b-nofut">NO FUTURES</span><span>No futures archive exists for this session</span></div><div class="legend-item"><span class="badge b-nosensex">NO SENSEX</span><span>No SENSEX tape or chain exists for this session</span></div><div class="legend-item"><span class="badge b-fragile">FRAGILE</span><span>The author flags the result as not robust</span></div></div>
+</section>
+
+<main>
+<section class="group" id="g-index" aria-labelledby="h-index">
+  <div class="group-head">
+    <div>
+      <p class="eyebrow">Group 01</p>
+      <h2 id="h-index">Index / expiry research</h2>
+      <p>Expiry-day books and index-level studies.</p>
+    </div>
+    <span class="count">10 cards · 29 pages</span>
+  </div>
+  <div class="grid">
+<article class="card" id="card-nifty-2026-11-17">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-main" title="Primary assembled report for the artifact">MAIN</span><span class="badge b-session" title="Evidence from one recorded session">SESSION</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span></span>
+    <span class="session" title="Session">Tue 2026-11-17 · NSE expiry day</span>
+  </div>
+  <h3><a href="nifty_2026-11-17/07-research.html">NIFTY 0-DTE — 2026-11-17</a></h3>
+  <p class="purpose">Expiry-day flow, positioning, futures, volatility, replay, 3D surface and the assembled research page.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">10s chain 09:15:31–14:09:03 · tape 09:15–14:07:49 · futures file to 15:39; every page is clipped at 14:09</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY 0-DTE — 2026-11-17"><a href="nifty_2026-11-17/07-research.html">07 · Research — main page</a><a href="nifty_2026-11-17/01-flow.html">01 · Flow</a><a href="nifty_2026-11-17/02-positioning.html">02 · Positioning</a><a href="nifty_2026-11-17/03-futures.html">03 · Futures</a><a href="nifty_2026-11-17/04-volatility.html">04 · Volatility</a><a href="nifty_2026-11-17/05-replay.html">05 · Replay</a><a href="nifty_2026-11-17/06-3d.html">06 · 3D surface</a><a href="nifty_2026-11-17/research/pin_gamma.html">Pin / gamma</a><a href="nifty_2026-11-17/research/participant_flow.html">Participant flow</a><a href="nifty_2026-11-17/research/vol_decay.html">Vol / decay</a><a href="nifty_2026-11-17/research/futures_cross.html">Futures / cross-market</a><a href="nifty_2026-11-17/research/intraday_anatomy.html">17-leg anatomy</a><a href="nifty_2026-11-17/research/intraday_anatomy_preview.html">Anatomy wrapper</a><a href="nifty_2026-11-17/index.html">Folder index (legacy)</a></nav>
+  <p class="note">The chain and tape stop at 14:09:03; later futures prints are not used and no value is extrapolated.</p>
+</article>
+<article class="card" id="card-nifty-tape-2026-11-18">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-main" title="Primary assembled report for the artifact">MAIN</span><span class="badge b-session" title="Evidence from one recorded session">SESSION</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span></span>
+    <span class="session" title="Session">Wed 2026-11-18 · NSE session · 23 Nov expiry</span>
+  </div>
+  <h3><a href="nifty_2026-11-18/07-tape-review.html">NIFTY tape review — 2026-11-18</a></h3>
+  <p class="purpose">Two-layer review of one normal-expiry NIFTY tape: a plain-English read, the exact quant evidence, 2D/3D flow and a data-quality ledger.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Tape 09:15:54–15:39:50 · snapshots 380/385 · 10s chain 3,262 frames · spot frozen from 15:15</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY tape review — 2026-11-18"><a href="nifty_2026-11-18/07-tape-review.html">07 · Tape review — main page</a></nav>
+  <p class="note">Five full snapshots are missing; the 09:15 tape row is a 30-strike backfill. Official 1-minute bars differ from tape LTP by a few points; both are shown.</p>
+</article>
+<article class="card" id="card-nifty-2026-10-27">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-main" title="Primary assembled report for the artifact">MAIN</span><span class="badge b-session" title="Evidence from one recorded session">SESSION</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span><span class="badge b-nofut" title="No futures archive exists for this session">NO FUTURES</span><span class="badge b-nosensex" title="No SENSEX tape or chain exists for this session">NO SENSEX</span></span>
+    <span class="session" title="Session">Tue 2026-10-27 · NSE expiry day</span>
+  </div>
+  <h3><a href="nifty_2026-10-27/07-research.html">NIFTY 0-DTE — 2026-10-27</a></h3>
+  <p class="purpose">Expiry-day research with a real closing print: pin, participant flow, vol decay, 24-leg anatomy and quant review.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Tape / chain 10:04:12–15:29:59 · recording starts 49 minutes after the open · 12:18–12:37 blackout</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY 0-DTE — 2026-10-27"><a href="nifty_2026-10-27/07-research.html">07 · Research — main page</a><a href="nifty_2026-10-27/research/pin_gamma.html">Pin / gamma</a><a href="nifty_2026-10-27/research/participant_flow.html">Participant flow</a><a href="nifty_2026-10-27/research/vol_decay.html">Vol / decay</a><a href="nifty_2026-10-27/research/intraday_anatomy.html">24-leg anatomy</a><a href="nifty_2026-10-27/research/intraday_anatomy_preview.html">Anatomy wrapper</a><a href="nifty_2026-10-27/index.html">Folder index (legacy)</a></nav>
+  <p class="note">No futures archive and no SENSEX archive — basis, futures OI and cross-market divergence are not measurable.</p>
+</article>
+<article class="card" id="card-expiry-2026-10-06">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-session" title="Evidence from one recorded session">SESSION</span></span>
+    <span class="session" title="Session">Tue 2026-10-06 · NSE NIFTY weekly expiry</span>
+  </div>
+  <h3><a href="EXPIRY_2026-10-06_EDA.html">Nifty weekly expiry EDA — 2026-10-06</a></h3>
+  <p class="purpose">Zone-by-zone autopsy of one weekly expiry with 5-second candles, OI and 57 chain snapshots.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">09:15–15:30 IST · 5s candles + 57 chain snapshots · 51,498 ticks · settlement 22,776.1</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Nifty weekly expiry EDA — 2026-10-06"><a href="EXPIRY_2026-10-06_EDA.html">Open report</a></nav>
+  
+</article>
+<article class="card" id="card-nifty-today-2026-10-13">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-session" title="Evidence from one recorded session">SESSION</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span></span>
+    <span class="session" title="Session">Tue 2026-10-13 · NSE expiry day</span>
+  </div>
+  <h3><a href="NIFTY_TODAY/NIFTY_TODAY_report.html">NIFTY expiry-day EDA — 2026-10-13</a></h3>
+  <p class="purpose">Flat open, 09:15 washout, opening-range break and a trend day, reconstructed from price and the OI tape.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">5m / 1m yfinance + own OI tape 12:04–15:20; there are no morning tape rows</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY expiry-day EDA — 2026-10-13"><a href="NIFTY_TODAY/NIFTY_TODAY_report.html">Open report</a></nav>
+  <p class="note">AM positioning is inferred from price because the OI tape starts at 12:04.</p>
+</article>
+<article class="card" id="card-nifty-entry-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-session" title="Evidence from one recorded session">SESSION</span></span>
+    <span class="session" title="Session">Wed–Thu 2026-10-14 / 15</span>
+  </div>
+  <h3><a href="NIFTY_ENTRY_EDA/NIFTY_ENTRY_EDA_report.html">NIFTY + SENSEX option-entry EDA — 14–15 Oct</a></h3>
+  <p class="purpose">Where option entries should have been on two sessions, priced on fixed Fyers contracts with per-bar OI.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">5-minute candles + per-bar OI · 19-Oct weekly expiry · PCR / max pain / walls from the tape</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY + SENSEX option-entry EDA — 14–15 Oct"><a href="NIFTY_ENTRY_EDA/NIFTY_ENTRY_EDA_report.html">Open report</a></nav>
+  
+</article>
+<article class="card" id="card-nifty-learning">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">60 sessions through 2026-10-15</span>
+  </div>
+  <h3><a href="NIFTY_LEARNING/NIFTY_LEARNING_report.html">Nifty options — the 60-session school</a></h3>
+  <p class="purpose">What usually happens to Nifty options, with every claim re-tested on 60 sessions and failures kept visible.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">5-minute bars + India VIX · original 20-session claims re-run on the full 60</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Nifty options — the 60-session school"><a href="NIFTY_LEARNING/NIFTY_LEARNING_report.html">Open report</a></nav>
+  
+</article>
+<article class="card" id="card-nifty-timing">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">2026-09-10 → 2026-10-12 · 20 sessions</span>
+  </div>
+  <h3><a href="NIFTY_TIMING/NIFTY_TIMING_report.html">NIFTY option-buying timing EDA</a></h3>
+  <p class="purpose">Twenty sessions of intraday entry windows; no 30-minute window shows a real long-ATM edge.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">5-minute ^NSEI bars + India VIX · master-recomputed from primary bars</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY option-buying timing EDA"><a href="NIFTY_TIMING/NIFTY_TIMING_report.html">Open report</a></nav>
+  
+</article>
+<article class="card" id="card-nifty-breadth">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">2026-09-04 → 2026-10-15 · 31 sessions</span>
+  </div>
+  <h3><a href="NIFTY_BREADTH_EDGE/NIFTY_BREADTH_EDGE_report.html">Nifty breadth edge</a></h3>
+  <p class="purpose">Do the 50 Nifty constituents predict the index? A 5-minute breadth test across 31 sessions.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">5-minute breadth across all 50 constituents · 10:30 breadth vs Nifty location</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Nifty breadth edge"><a href="NIFTY_BREADTH_EDGE/NIFTY_BREADTH_EDGE_report.html">Open report</a></nav>
+  
+</article>
+<article class="card" id="card-in-strategies">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">Generated 2026-10-17 · NIFTY 50</span>
+  </div>
+  <h3><a href="IN_STRATEGIES/SHOWCASE.html">NIFTY strategies — honest showcase</a></h3>
+  <p class="purpose">Thirty-six strategy concepts pushed through IS/OOS, placebo and cost gates; zero proven winners survive.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Real Indian F&amp;O costs · untouched holdout block · lot size 65</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY strategies — honest showcase"><a href="IN_STRATEGIES/SHOWCASE.html">Open showcase</a></nav>
+  
+</article></div>
+</section>
+<section class="group" id="g-stock" aria-labelledby="h-stock">
+  <div class="group-head">
+    <div>
+      <p class="eyebrow">Group 02</p>
+      <h2 id="h-stock">Single-stock research</h2>
+      <p>One name at a time — trade reconstructions and per-stock edges.</p>
+    </div>
+    <span class="count">5 cards · 19 pages</span>
+  </div>
+  <div class="grid">
+<article class="card" id="card-irfc-90ce">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-main" title="Primary assembled report for the artifact">MAIN</span><span class="badge b-session" title="Evidence from one recorded session">SESSION</span></span>
+    <span class="session" title="Session">Mon 2026-11-09 · IRFC 90 CE · expiry 2026-11-23</span>
+  </div>
+  <h3><a href="irfc_2026-11-09_90ce/trade.html">IRFC 90 CE — 2026-11-09 trade</a></h3>
+  <p class="purpose">The 23-minute trade reconstruction plus a chain-level research note on what the tape proves.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">1-minute series from 09:15 IST · trade 14:47 → 15:09 · entry ₹0.47 → exit ₹0.72 (+53.2% gross) · note frozen 2026-11-18</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in IRFC 90 CE — 2026-11-09 trade"><a href="irfc_2026-11-09_90ce/trade.html">Trade reconstruction (main)</a><a href="irfc_2026-11-09_90ce/research.html">Research note — chain context</a></nav>
+  
+</article>
+<article class="card" id="card-prerange">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">Generated 2026-10-13 · US sessions</span>
+  </div>
+  <h3><a href="PRERANGE_COMPARE/PRERANGE_COMPARE_report.html">Pre-range fade — 13 US tickers</a></h3>
+  <p class="purpose">Identical pre-market fade rules across thirteen US names, with a cross-ticker ranking and three exit variants.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Set A 6mo/1h · Set B 60d/5m · Set C 1y/1h · pre-market range → 12:30 exit · no costs or slippage</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Pre-range fade — 13 US tickers"><a href="PRERANGE_COMPARE/PRERANGE_COMPARE_report.html">Cross-ticker ranking (main)</a><a href="PRERANGE_AAPL/AAPL_prerange_report.html">AAPL</a><a href="PRERANGE_AMD/AMD_prerange_report.html">AMD</a><a href="PRERANGE_AMZN/AMZN_prerange_report.html">AMZN</a><a href="PRERANGE_AVGO/AVGO_prerange_report.html">AVGO</a><a href="PRERANGE_GOOGL/GOOGL_prerange_report.html">GOOGL</a><a href="PRERANGE_META/META_prerange_report.html">META</a><a href="PRERANGE_MSFT/MSFT_prerange_report.html">MSFT</a><a href="PRERANGE_MU/MU_prerange_report.html">MU</a><a href="PRERANGE_NVDA/NVDA_prerange_report.html">NVDA</a><a href="PRERANGE_RKLB/RKLB_prerange_report.html">RKLB</a><a href="PRERANGE_STX/STX_prerange_report.html">STX</a><a href="PRERANGE_TSLA/TSLA_prerange_report.html">TSLA</a><a href="PRERANGE_WDC/WDC_prerange_report.html">WDC</a></nav>
+  
+</article>
+<article class="card" id="card-netweb-timeframe">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">588 sessions (2025 → Aug 2026)</span>
+  </div>
+  <h3><a href="NETWEB_TIMEFRAME_EDGE/NETWEB_timeframe_edge.html">NETWEB timeframe edge</a></h3>
+  <p class="purpose">Monte-Carlo random-entry study of which holding period actually pays on NETWEB.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Overnight vs intraday holding periods · 655 random-entry trades · regime split</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NETWEB timeframe edge"><a href="NETWEB_TIMEFRAME_EDGE/NETWEB_timeframe_edge.html">Open report</a></nav>
+  
+</article>
+<article class="card" id="card-hal-weekly">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Week 10–14 Aug 2026 · generated 2026-08-16</span>
+  </div>
+  <h3><a href="HAL_EDA/HAL_weekly_review.html">HAL weekly review — 10–14 Aug 2026</a></h3>
+  <p class="purpose">HAL&#x27;s week in one page: price, volume, levels and the outlook for the following week.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Daily / weekly Upstox + Yahoo (HAL.NS) · close ₹5,029.9 · 6th straight positive week</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in HAL weekly review — 10–14 Aug 2026"><a href="HAL_EDA/HAL_weekly_review.html">Open weekly review</a></nav>
+  
+</article>
+<article class="card" id="card-sndk-strategy">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span></span>
+    <span class="session" title="Session">2026-10-15 · SNDK (partial session)</span>
+  </div>
+  <h3><a href="SNDK_STRATEGY/SNDK_STRATEGY_report.html">SNDK pre-range fade — gallery + exit study</a></h3>
+  <p class="purpose">SNDK fade signals charted on 5-minute bars, including a filtered-out live session and the exit study.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">5-minute bars, last 60 days · pre-market 1–5% filter · session still open at 10:35 ET</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in SNDK pre-range fade — gallery + exit study"><a href="SNDK_STRATEGY/SNDK_STRATEGY_report.html">Open gallery</a></nav>
+  
+</article></div>
+</section>
+<section class="group" id="g-eda" aria-labelledby="h-eda">
+  <div class="group-head">
+    <div>
+      <p class="eyebrow">Group 03</p>
+      <h2 id="h-eda">Earnings / EDA / event studies</h2>
+      <p>Fundamentals, volume, event windows and cross-asset session work.</p>
+    </div>
+    <span class="count">16 cards · 17 pages</span>
+  </div>
+  <div class="grid">
+<article class="card" id="card-ather-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2025-05-06 → 2026-08-14 · 319 sessions</span>
+  </div>
+  <h3><a href="ATHERENERG_EDA/ATHERENERG_EDA_report.html">ATHERENERG EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for ATHERENERG.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance earnings, ownership and analyst data · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in ATHERENERG EDA"><a href="ATHERENERG_EDA/ATHERENERG_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-cie-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2020-01-01 → 2026-08-14 · 1,645 sessions</span>
+  </div>
+  <h3><a href="CIEINDIA_EDA/CIEINDIA_EDA_report.html">CIEINDIA EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for CIEINDIA.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in CIEINDIA EDA"><a href="CIEINDIA_EDA/CIEINDIA_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-durlax-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2025-06-03 → 2026-08-14 · 287 sessions</span>
+  </div>
+  <h3><a href="DURLAX_EDA/DURLAX_EDA_report.html">DURLAX EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for DURLAX.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in DURLAX EDA"><a href="DURLAX_EDA/DURLAX_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-flysbs-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2025-08-08 → 2026-08-14 · 251 sessions</span>
+  </div>
+  <h3><a href="FLYSBS_EDA/FLYSBS_EDA_report.html">FLYSBS EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for FLYSBS.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in FLYSBS EDA"><a href="FLYSBS_EDA/FLYSBS_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-hal-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2020-01-01 → 2026-08-14 · 1,645 sessions</span>
+  </div>
+  <h3><a href="HAL_EDA/HAL_EDA_report.html">HAL EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for HAL.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in HAL EDA"><a href="HAL_EDA/HAL_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-hindzinc-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2020-01-01 → 2026-08-14 · 1,645 sessions</span>
+  </div>
+  <h3><a href="HINDZINC_EDA/HINDZINC_EDA_report.html">HINDZINC EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for HINDZINC.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in HINDZINC EDA"><a href="HINDZINC_EDA/HINDZINC_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-kennamet-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2026-04-20 → 2026-08-14 · 82 sessions</span>
+  </div>
+  <h3><a href="KENNAMET_EDA/KENNAMET_EDA_report.html">KENNAMET EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for KENNAMET.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · short listing history called out in the report</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in KENNAMET EDA"><a href="KENNAMET_EDA/KENNAMET_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-netweb-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily Jul 2023 → Aug 2026 · 757 sessions</span>
+  </div>
+  <h3><a href="NETWEB_EDA/NETWEB_EDA_report.html">NETWEB EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for NETWEB Technologies.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 142,560 one-minute bars / 381 sessions · 11 quarters</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NETWEB EDA"><a href="NETWEB_EDA/NETWEB_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-reltd-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2024-07-30 → 2026-08-14 · 508 sessions</span>
+  </div>
+  <h3><a href="RELTD_EDA/RELTD_EDA_report.html">RELTD EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for RELTD.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in RELTD EDA"><a href="RELTD_EDA/RELTD_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-saatvik-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2025-09-26 → 2026-08-14 · 218 sessions</span>
+  </div>
+  <h3><a href="SAATVIKGL_EDA/SAATVIKGL_EDA_report.html">SAATVIKGL EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for SAATVIKGL.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in SAATVIKGL EDA"><a href="SAATVIKGL_EDA/SAATVIKGL_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-suzlon-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2020-01-01 → 2026-08-14 · 1,645 sessions</span>
+  </div>
+  <h3><a href="SUZLON_EDA/SUZLON_EDA_report.html">SUZLON EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for SUZLON.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in SUZLON EDA"><a href="SUZLON_EDA/SUZLON_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-zaggle-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Daily 2023-09-22 → 2026-08-14 · 718 sessions</span>
+  </div>
+  <h3><a href="ZAGGLE_EDA/ZAGGLE_EDA_report.html">ZAGGLE EDA</a></h3>
+  <p class="purpose">Volume, big-player and fundamentals EDA for ZAGGLE.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles + yfinance · 1-minute bars from 2025</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in ZAGGLE EDA"><a href="ZAGGLE_EDA/ZAGGLE_EDA_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-preposition-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">Data through 2026-11-18 · target close 2026-11-23</span>
+  </div>
+  <h3><a href="eda_2026-11-23/eda_report.html">Pre-position EDA — IRFC, POWERGRID</a></h3>
+  <p class="purpose">Probabilistic pre-position briefs for two names: trend, cycle legs, option-implied range and target-date buckets.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox daily + current session · live option chains · yfinance valuation</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Pre-position EDA — IRFC, POWERGRID"><a href="eda_2026-11-23/eda_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-bulk-deals">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">2026-09-17 → 2026-09-30 · 10 sessions</span>
+  </div>
+  <h3><a href="bulk_deals_eda/eda_report.html">NSE bulk deals — forward-move EDA</a></h3>
+  <p class="purpose">Forward returns after large institutional bulk and block deals, measured without a tradable-edge claim.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">NSE archive API · ₹20 Cr threshold · 866 deduped deals / 46 evaluated events</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NSE bulk deals — forward-move EDA"><a href="bulk_deals_eda/eda_report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-session-corr">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">2026-07-01 → 2026-08-29 · 42 trading days</span>
+  </div>
+  <h3><a href="SESSION_CORR_EDA/report.html">Session correlation — which follows what?</a></h3>
+  <p class="purpose">Asia, Europe, NY and overnight session correlations for ES and NQ.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">yfinance ES=F / NQ=F 1-hour ET · Pearson and Spearman on session returns</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Session correlation — which follows what?"><a href="SESSION_CORR_EDA/report.html">Open EDA</a></nav>
+  
+</article>
+<article class="card" id="card-es-nq-eda">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-session" title="Evidence from one recorded session">SESSION</span></span>
+    <span class="session" title="Session">2026-08-17 → 2026-08-29 · CME sessions in ET</span>
+  </div>
+  <h3><a href="ES_NQ_EDA/es_nq_eda_report.html">ES &amp; NQ futures session EDA</a></h3>
+  <p class="purpose">Two-week session EDA for ES and NQ with key levels, weekly performance and a Monday gameplan.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">yfinance ES=F / NQ=F 1-hour bars · fetched 2026-08-30</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in ES &amp; NQ futures session EDA"><a href="ES_NQ_EDA/es_nq_eda_report.html">Session EDA (main)</a><a href="ES_NQ_EDA/monday_echarts.html">Monday levels (ECharts)</a></nav>
+  
+</article></div>
+</section>
+<section class="group" id="g-options" aria-labelledby="h-options">
+  <div class="group-head">
+    <div>
+      <p class="eyebrow">Group 04</p>
+      <h2 id="h-options">Options / flow / scans</h2>
+      <p>Option research, order-flow scans, wall books and the courses around them.</p>
+    </div>
+    <span class="count">12 cards · 26 pages</span>
+  </div>
+  <div class="grid">
+<article class="card" id="card-wall-replay">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">Live 13–30 Oct 2026 · archive Apr 2025–Mar 2026</span>
+  </div>
+  <h3><a href="WALL_REPLAY/report/WALL_REPLAY_report.html">NIFTY wall replay — live book + historical validation</a></h3>
+  <p class="purpose">Wall-to-wall NIFTY replay across the live October book, a 162-session archive and a premium-selling test.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">1-minute chain · 162 complete-chain sessions · one lot · v3.14 engine</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY wall replay — live book + historical validation"><a href="WALL_REPLAY/report/WALL_REPLAY_report.html">Wall replay — v3.14 (main)</a><a href="WALL_REPLAY/hist/HISTORICAL_RUN.html">Historical validation</a><a href="WALL_REPLAY/hist/IMPROVED.html">Wall fade — IS / OOS</a><a href="WALL_REPLAY/hist/TRADES.html">21 wall-fade trades</a><a href="WALL_REPLAY/premium/PREMIUM_SELLING.html">Premium selling</a><a href="WALL_REPLAY/premium/PREMIUM_TRADES.html">158 premium trades</a></nav>
+  
+</article>
+<article class="card" id="card-greeks-course">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-course" title="Explainer or teaching material">COURSE</span></span>
+    <span class="session" title="Session">Self-paced · real Nifty expiry tape</span>
+  </div>
+  <h3><a href="options_greeks_course.html">Options buying course — zero to first paper trade</a></h3>
+  <p class="purpose">A beginner course built on real Nifty expiry tape, with a live greeks and theta playground.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Foundations, Greeks, spot engine and timing · 6 Oct 2026 examples</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Options buying course — zero to first paper trade"><a href="options_greeks_course.html">Open course</a></nav>
+  
+</article>
+<article class="card" id="card-course-chapters">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-course" title="Explainer or teaching material">COURSE</span></span>
+    <span class="session" title="Session">Self-paced · NIFTY examples</span>
+  </div>
+  <h3><a href="course/01-foundations.html">Options foundations — four chapters</a></h3>
+  <p class="purpose">Short-form course chapters: what an option is, the Greeks, spot as the engine, and when buying is right.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Four standalone chapters with the 75-lot example and event timing</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Options foundations — four chapters"><a href="course/01-foundations.html">01 · Foundations</a><a href="course/02-greeks.html">02 · The Greeks</a><a href="course/03-spot.html">03 · Spot is the engine</a><a href="course/04-timing.html">04 · When buying is right</a></nav>
+  
+</article>
+<article class="card" id="card-buy-edge-2">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">2020-04-13 → 2025-04-30 · plus 2026 intraday tape</span>
+  </div>
+  <h3><a href="OPTIONS_BUY_EDGE_2/BUY_EDGE_RESEARCH.html">Where is option buying profitable?</a></h3>
+  <p class="purpose">Five years of real NSE option rows on where buying pays and what makes premiums too expensive.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">2,419,767 option rows · 263 expiries · 96 sessions / 35,855 real trades · half-spread and slippage charged</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Where is option buying profitable?"><a href="OPTIONS_BUY_EDGE_2/BUY_EDGE_RESEARCH.html">Open research</a></nav>
+  
+</article>
+<article class="card" id="card-paper-sim-aug">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-paper" title="Live-simulation / paper-trading replay">PAPER</span></span>
+    <span class="session" title="Session">2026-08-17 → 2026-08-21 · 5 sessions</span>
+  </div>
+  <h3><a href="OPTIONS_PAPER_SIM/2026-08-17_2026-08-21/index.html">Options paper simulation — 17–21 Aug 2026</a></h3>
+  <p class="purpose">Live-simulation replay of the options paper book: daily P&amp;L, per-strategy equity and expiry payoff.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Intraday exits · expiry payoff is structural, gross of costs</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Options paper simulation — 17–21 Aug 2026"><a href="OPTIONS_PAPER_SIM/2026-08-17_2026-08-21/index.html">Open replay</a></nav>
+  
+</article>
+<article class="card" id="card-paper-sim-sep">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-paper" title="Live-simulation / paper-trading replay">PAPER</span></span>
+    <span class="session" title="Session">2026-09-21 → 2026-09-25 · 5 sessions</span>
+  </div>
+  <h3><a href="OPTIONS_PAPER_SIM/2026-09-21_2026-09-25/index.html">Options paper simulation — 21–25 Sep 2026</a></h3>
+  <p class="purpose">Live-simulation replay of the options paper book: daily P&amp;L, per-strategy equity and expiry payoff.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Intraday exits · expiry payoff is structural, gross of costs</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Options paper simulation — 21–25 Sep 2026"><a href="OPTIONS_PAPER_SIM/2026-09-21_2026-09-25/index.html">Open replay</a></nav>
+  
+</article>
+<article class="card" id="card-real-5y">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">2020 → 2025 · 1,246 trading days · 283 expiries</span>
+  </div>
+  <h3><a href="OPTIONS_REAL_5Y/OPTIONS_REAL_5Y.html">Real NIFTY option premiums — 2020–2025</a></h3>
+  <p class="purpose">What actually pays using recorded NSE premiums and published settlements, plus a 1σ short-strangle hold.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">2,419,767 option rows · no Black-Scholes premium · real settlements · costs included</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Real NIFTY option premiums — 2020–2025"><a href="OPTIONS_REAL_5Y/OPTIONS_REAL_5Y.html">Premiums study (main)</a><a href="OPTIONS_REAL_5Y/SELL_STRANGLE_TRADES.html">Short strangle — 2020–2025</a></nav>
+  
+</article>
+<article class="card" id="card-rr-playbook">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-tool" title="Visual or sizing utility, not a market claim">TOOL</span></span>
+    <span class="session" title="Session">Rates as of Oct 2026 · NSE index options</span>
+  </div>
+  <h3><a href="OPTIONS_RR_PLAYBOOK/OPTIONS_RR_PLAYBOOK.html">Options buying sandbox — capital, R:R, charges</a></h3>
+  <p class="purpose">Interactive sizing sandbox for NSE index options with Dhan-modelled charges and a monthly planner.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Broker charges, lot size and R:R arithmetic · no market edge claimed</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Options buying sandbox — capital, R:R, charges"><a href="OPTIONS_RR_PLAYBOOK/OPTIONS_RR_PLAYBOOK.html">Open sandbox</a></nav>
+  
+</article>
+<article class="card" id="card-tv-relvol">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-scan" title="Market scan or order-flow measurement">SCAN</span><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">1,939 spikes · Oct 2025 → Oct 2026</span>
+  </div>
+  <h3><a href="TV_SCAN_RELVOL/RELVOL_EDGE_report.html">NSE relative-volume edge — fade rule &amp; watchlists</a></h3>
+  <p class="purpose">What happens after a rel-vol explosion: the short fade, a regime filter, a long hunt and next-day lists.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">NSE daily bars + 5-minute Upstox timing · OLHC open→close returns · bootstrap CIs</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NSE relative-volume edge — fade rule &amp; watchlists"><a href="TV_SCAN_RELVOL/RELVOL_EDGE_report.html">Rel-vol edge (main)</a><a href="TV_SCAN_RELVOL/REGIME_RULE.html">Regime filter — v2</a><a href="TV_SCAN_RELVOL/WATCHLIST_TOMORROW.html">Next-day watchlist</a><a href="TV_SCAN_RELVOL/muse_long_hunt/LONG_HUNT_report.html">Long hunt</a><a href="TV_SCAN_RELVOL/muse_symbols/SYMBOLS_report.html">Ten symbols</a><a href="TV_SCAN_RELVOL/muse_timing/TIMING_report.html">Entry / exit timing</a></nav>
+  
+</article>
+<article class="card" id="card-heatmap-concepts">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-tool" title="Visual or sizing utility, not a market claim">TOOL</span></span>
+    <span class="session" title="Session">Design study · Nov 2026</span>
+  </div>
+  <h3><a href="heatmap_concepts/index.html">Heatmap concepts — pick one</a></h3>
+  <p class="purpose">Six heatmap treatments of the same 12-sector × 14-stock grid, with screen and export trade-offs.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">1600×900 @150 dpi · dark theme · same palette anchors in every variant</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Heatmap concepts — pick one"><a href="heatmap_concepts/index.html">Open concepts</a></nav>
+  
+</article>
+<article class="card" id="card-heatmap-colormaps">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-tool" title="Visual or sizing utility, not a market claim">TOOL</span></span>
+    <span class="session" title="Session">Design study · Nov 2026</span>
+  </div>
+  <h3><a href="heatmap_colormaps/index.html">Colormap gallery — pick a ramp</a></h3>
+  <p class="purpose">Seventeen colormaps applied to the same signed grid, recommended for screen, CVD and export.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">12-sector × 14-stock grid · 1600×900 @150 dpi · 162-cell label test</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Colormap gallery — pick a ramp"><a href="heatmap_colormaps/index.html">Open gallery</a></nav>
+  
+</article>
+<article class="card" id="card-patterns-visual">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-tool" title="Visual or sizing utility, not a market claim">TOOL</span></span>
+    <span class="session" title="Session">Sample through 2026-10-01</span>
+  </div>
+  <h3><a href="patterns_visual/index.html">Chart patterns — visual audit</a></h3>
+  <p class="purpose">One real detected hit per pattern, drawn on Upstox V3 candles with detector boundaries.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Upstox V3 candles · one hit per pattern · real detector trendlines</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Chart patterns — visual audit"><a href="patterns_visual/index.html">Open audit</a></nav>
+  
+</article></div>
+</section>
+<section class="group" id="g-other" aria-labelledby="h-other">
+  <div class="group-head">
+    <div>
+      <p class="eyebrow">Group 05</p>
+      <h2 id="h-other">Raw / other</h2>
+      <p>Futures backtests, visual audits and artifacts outside the four buckets.</p>
+    </div>
+    <span class="count">24 cards · 56 pages</span>
+  </div>
+  <div class="grid">
+<article class="card" id="card-mnq-ict">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span><span class="badge b-fragile" title="The author flags the result as not robust">FRAGILE</span></span>
+    <span class="session" title="Session">MNQ RTH 1-min Jan–Apr 2026 · October 2026 setups</span>
+  </div>
+  <h3><a href="MNQ_ICT_SETUPS/MNQ_ICT_SETUPS_report.html">MNQ ICT setups — sweep → iFVG → LRL</a></h3>
+  <p class="purpose">Liquidity-sweep research across versions, October setups and winner/loser showcases.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">1-minute MNQ · sweep → displacement FVG → LRL target · v1–v3 variants</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in MNQ ICT setups — sweep → iFVG → LRL"><a href="MNQ_ICT_SETUPS/MNQ_ICT_SETUPS_report.html">Main report (1–9 min)</a><a href="MNQ_ICT_SETUPS/oct2026/OCT2026.html">Oct 2026 — all 313 setups</a><a href="MNQ_ICT_SETUPS/oct13like/OCT13LIKE.html">Oct-13-like — 24 W / 24 L</a><a href="MNQ_ICT_SETUPS/oct13trades/OCT13_TRADES.html">Oct-13 trades</a><a href="MNQ_ICT_SETUPS/best/BEST_CANDIDATE.html">Best candidate</a><a href="MNQ_ICT_SETUPS/v1/MNQ_ICT_SETUPS_report_v1.html">v1 report</a><a href="MNQ_ICT_SETUPS/v2/MNQ_ICT_SETUPS_report_v2.html">v2 report</a><a href="MNQ_ICT_SETUPS/v2/MNQ_ICT_SETUPS_demo.html">v2 demo</a><a href="MNQ_ICT_SETUPS/v3/V3_STRATEGY.html">v3 strategy</a><a href="MNQ_ICT_SETUPS/v3/V3_BREAKOUT_report.html">v3 breakout — Oct 2026</a><a href="MNQ_ICT_SETUPS/v3/LRL_REFINED_report.html">LRL refined — 60 days</a><a href="MNQ_ICT_SETUPS/v3/LRL_LAST10D_report.html">LRL last 10 days</a><a href="MNQ_ICT_SETUPS/v3/STRATEGY_SHOWCASE.html">Strategy showcase</a></nav>
+  
+</article>
+<article class="card" id="card-mnqu6-trade-review">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">2026-08-27 13:53 → 2026-09-02 14:03 ET · 66 trades</span>
+  </div>
+  <h3><a href="MNQU6_TRADE_REVIEW/report.html">MNQU6 trade review — Performance.csv</a></h3>
+  <p class="purpose">Baseline review of the 66-trade MNQU6 log with P&amp;L, win rate, profit factor and a yfinance overlay.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Performance.csv · MNQU6 tick $0.25 · NQ=F 5m ET overlay</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in MNQU6 trade review — Performance.csv"><a href="MNQU6_TRADE_REVIEW/report.html">Open review</a></nav>
+  
+</article>
+<article class="card" id="card-mnqu6-deep">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">2026-08-27 13:53 → 2026-09-02 14:03 ET · 66 trades</span>
+  </div>
+  <h3><a href="MNQU6_DEEP_REVIEW/report.html">MNQU6 deep review — every trade</a></h3>
+  <p class="purpose">All 66 trades reviewed three to four at a time by sixteen agents, with the halt window checked.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">16 parallel agents · yfinance NQ=F 5m ET · 17:00–18:00 halt verified</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in MNQU6 deep review — every trade"><a href="MNQU6_DEEP_REVIEW/report.html">Open deep review</a></nav>
+  
+</article>
+<article class="card" id="card-mnqu6-per-trade">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">2026-08-27 → 2026-09-02 ET · 66 trades</span>
+  </div>
+  <h3><a href="MNQU6_PER_TRADE_REVIEW/report.html">MNQU6 — what we did vs what should be done</a></h3>
+  <p class="purpose">Side-by-side candle charts for all 66 trades: the actual entry and the ideal handling of the same setup.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">NQ=F 1-minute ET · expanded VW side-by-side · 16 agents</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in MNQU6 — what we did vs what should be done"><a href="MNQU6_PER_TRADE_REVIEW/report.html">Open per-trade review</a></nav>
+  
+</article>
+<article class="card" id="card-mnqu6-ideal">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">2026-09-02 12:00–17:00 IST</span>
+  </div>
+  <h3><a href="MNQU6_BACKTEST_IDEAL/report.html">MNQU6 ideal backtest — 2pm IST</a></h3>
+  <p class="purpose">The ideal bearish-bias handling of 2 Sep 2026 from 2pm IST, compared with the four actual afternoon trades.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">NQ=F 1-minute · 5 ideal trades · +$1,224 ideal vs −$134 actual</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in MNQU6 ideal backtest — 2pm IST"><a href="MNQU6_BACKTEST_IDEAL/report.html">Open ideal backtest</a></nav>
+  
+</article>
+<article class="card" id="card-mnqu6-ideal-per-trade">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">2026-09-02 12:00–17:00 IST</span>
+  </div>
+  <h3><a href="MNQU6_BACKTEST_IDEAL_PER_TRADE/report.html">MNQU6 ideal — per-trade charts</a></h3>
+  <p class="purpose">The eight ideal trades charted one per page, with entries, stops, targets and R multiples.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">NQ=F 1-minute · 8 ideal trades · 1.5–11R</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in MNQU6 ideal — per-trade charts"><a href="MNQU6_BACKTEST_IDEAL_PER_TRADE/report.html">Open charts</a></nav>
+  
+</article>
+<article class="card" id="card-gold-range">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">2023-02-07 → 2026-10-06 · 125 trades</span>
+  </div>
+  <h3><a href="GOLD_6AM_RANGE/GOLD_6AM_RANGE_report.html">Gold 6–7am ET range sweep</a></h3>
+  <p class="purpose">The final 6–7am range-sweep rule, the summary that led to it and the repair notes where it leaks.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">XAUUSD 1-minute Dukascopy · $0.30/oz round-trip spread · P&amp;L in R</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Gold 6–7am ET range sweep"><a href="GOLD_6AM_RANGE/GOLD_6AM_RANGE_report.html">Summary (main)</a><a href="GOLD_6AM_RANGE/FINAL_STRATEGY.html">Final strategy</a><a href="GOLD_6AM_RANGE/REPAIR.html">Repair notes</a></nav>
+  
+</article>
+<article class="card" id="card-smc-1min">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">2026-08-26 → 2026-09-01 · 5 sessions</span>
+  </div>
+  <h3><a href="SMC_1MIN_RANDOM5/report.html">SMC 1-minute — all candles, 5R hold</a></h3>
+  <p class="purpose">Five full 24-hour NQ sessions with every one-minute candle and the SMC 5R-hold trades.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">NQ=F 1-minute IST · 1,370 candles per session · range &gt; 60 · 5R hold</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in SMC 1-minute — all candles, 5R hold"><a href="SMC_1MIN_RANDOM5/report.html">Open report</a></nav>
+  
+</article>
+<article class="card" id="card-backtest-levels">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">2026-06-01 → 2026-08-29</span>
+  </div>
+  <h3><a href="BACKTEST_LEVELS/report.html">ONH / ONL breakout backtest</a></h3>
+  <p class="purpose">Overnight-high / overnight-low breakout test on ES and NQ with a 1R target and 16:00 flat.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">yfinance 1-hour ES / NQ · 54 / 51 trades · first NY break · one trade per day</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in ONH / ONL breakout backtest"><a href="BACKTEST_LEVELS/report.html">Backtest (main)</a><a href="BACKTEST_LEVELS/trades_showcase.html">Trade showcase</a></nav>
+  
+</article>
+<article class="card" id="card-orb-es">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span></span>
+    <span class="session" title="Session">Aug–Sep 2026 windows · ES / MNQ</span>
+  </div>
+  <h3><a href="ORB_ES_showcase/orb_es_showcase.html">ES / MNQ opening-range breakout showcase</a></h3>
+  <p class="purpose">Opening-range breakout backtests across weekly windows, random baselines and MNQ variants.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Per-window trade showcases · random-entry baselines · 1-minute futures</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in ES / MNQ opening-range breakout showcase"><a href="ORB_ES_showcase/orb_es_showcase.html">ES ORB showcase (main)</a><a href="ORB_ES_showcase/orb_this_week.html">This week</a><a href="ORB_ES_showcase/orb_last_week.html">Last week</a><a href="ORB_ES_showcase/orb_week_before.html">Week before</a><a href="ORB_ES_showcase/orb_august_2026.html">August 2026</a><a href="ORB_ES_showcase/orb_yesterday_2026-08-25.html">2026-08-25</a><a href="ORB_ES_showcase/orb_random.html">Random baseline</a><a href="ORB_ES_showcase/orb_netweb.html">NETWEB</a><a href="ORB_ES_showcase/orb_netweb_random_baseline.html">NETWEB random baseline</a><a href="ORB_ES_showcase/orb_netweb_80_random.html">NETWEB 80 random</a><a href="ORB_ES_showcase/ict_mnq_showcase.html">ICT/MNQ showcase</a><a href="ORB_ES_showcase/double_bottom_mnq.html">Double bottom — MNQ</a></nav>
+  
+</article>
+<article class="card" id="card-es-nq-course">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-course" title="Explainer or teaching material">COURSE</span></span>
+    <span class="session" title="Session">Self-paced · ES / NQ 1-hour sessions</span>
+  </div>
+  <h3><a href="ES_NQ_GSAP_COURSE/index.html">ES &amp; NQ session-and-edge course</a></h3>
+  <p class="purpose">Six-chapter course on how the CME day works, overnight edge, Europe&#x27;s lean, the NY engine and weekly replay.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Chapters 01–06 with GSAP demos · 2026 session examples</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in ES &amp; NQ session-and-edge course"><a href="ES_NQ_GSAP_COURSE/index.html">Course index (main)</a><a href="ES_NQ_GSAP_COURSE/01-foundations.html">01 · Foundations</a><a href="ES_NQ_GSAP_COURSE/02-overnight-edge.html">02 · Overnight edge</a><a href="ES_NQ_GSAP_COURSE/03-europe-lean.html">03 · Europe&#x27;s lean</a><a href="ES_NQ_GSAP_COURSE/04-ny-rth-engine.html">04 · NY RTH engine</a><a href="ES_NQ_GSAP_COURSE/05-correlation-beta.html">05 · Correlation &amp; beta</a><a href="ES_NQ_GSAP_COURSE/06-weekly-replay.html">06 · Weekly replay</a></nav>
+  
+</article>
+<article class="card" id="card-auto-defence-2026-11-27-index-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-28</span>
+  </div>
+  <h3><a href="DEFENCE_2026-11-27/index.html">Indian defence stocks — 27 Nov 2026 (sector divergence, no fresh news trigger)</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-28 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Indian defence stocks — 27 Nov 2026 (sector divergence, no fresh news trigger)"><a href="DEFENCE_2026-11-27/index.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-double-vwap-november-index-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-21</span>
+  </div>
+  <h3><a href="DOUBLE_VWAP/november/index.html">NQ November replay (SNDK style)</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-21 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NQ November replay (SNDK style)"><a href="DOUBLE_VWAP/november/index.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-double-vwap-trades-index-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-20</span>
+  </div>
+  <h3><a href="DOUBLE_VWAP/trades/index.html">Double VWAP — Trade Review</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-20 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Double VWAP — Trade Review"><a href="DOUBLE_VWAP/trades/index.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-market-flow-poc-index-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-28</span>
+  </div>
+  <h3><a href="MARKET_FLOW_POC/index.html">Market Money Flow — India (POC)</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-28 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Market Money Flow — India (POC)"><a href="MARKET_FLOW_POC/index.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-market-flow-poc-svg-demo-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-28</span>
+  </div>
+  <h3><a href="MARKET_FLOW_POC/svg-demo.html">SVG sector flow ring — proof of concept</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-28 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in SVG sector flow ring — proof of concept"><a href="MARKET_FLOW_POC/svg-demo.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-vwap-mss-fvg-trades-gallery-index-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-30</span>
+  </div>
+  <h3><a href="VWAP_MSS_FVG/TRADES_GALLERY/index.html">VWAP / MSS / FVG — study trades gallery</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-30 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in VWAP / MSS / FVG — study trades gallery"><a href="VWAP_MSS_FVG/TRADES_GALLERY/index.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-vwap-mss-fvg-index-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-29</span>
+  </div>
+  <h3><a href="VWAP_MSS_FVG/index.html">NQ MSS → FVG study</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-29 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NQ MSS → FVG study"><a href="VWAP_MSS_FVG/index.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-vwap-mss-fvg-oos-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-29</span>
+  </div>
+  <h3><a href="VWAP_MSS_FVG/oos.html">VWAP MSS FVG — unseen-date OOS check</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-29 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in VWAP MSS FVG — unseen-date OOS check"><a href="VWAP_MSS_FVG/oos.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-vwap-mss-fvg-oos-yf-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-29</span>
+  </div>
+  <h3><a href="VWAP_MSS_FVG/oos_yf.html">VWAP MSS FVG — Yahoo NQ=F OOS check</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-29 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in VWAP MSS FVG — Yahoo NQ=F OOS check"><a href="VWAP_MSS_FVG/oos_yf.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-vwap-mss-fvg-v2-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-29</span>
+  </div>
+  <h3><a href="VWAP_MSS_FVG/v2.html">VWAP MSS FVG — strict v2 hypothesis test</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-29 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in VWAP MSS FVG — strict v2 hypothesis test"><a href="VWAP_MSS_FVG/v2.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-nasdaq-corr-eda-index-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-24</span>
+  </div>
+  <h3><a href="nasdaq_corr_eda/index.html">Intraday correlation EDA — Nasdaq, Nifty, Sensex, Bank Nifty</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-24 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Intraday correlation EDA — Nasdaq, Nifty, Sensex, Bank Nifty"><a href="nasdaq_corr_eda/index.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-nasdaq-hourly-eda-index-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-11-24</span>
+  </div>
+  <h3><a href="nasdaq_hourly_eda/index.html">Nasdaq 1h / 4h Candle EDA — Mar–Sep 2026</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-11-24 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Nasdaq 1h / 4h Candle EDA — Mar–Sep 2026"><a href="nasdaq_hourly_eda/index.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-sensex-2026-12-09-recorder-replay-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-12-09</span>
+  </div>
+  <h3><a href="sensex_2026-12-09/recorder-replay.html">SENSEX options recorder replay — 2026-12-09</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-09 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in SENSEX options recorder replay — 2026-12-09"><a href="sensex_2026-12-09/recorder-replay.html">Open artifact</a></nav>
+  
+</article></div>
+</section></main>
+
+<footer>
+  Generated by <code>scripts/market/reports_index.py</code>. Every href was resolved against the
+  filesystem at build time; the page uses inline CSS only, with no external fonts, scripts or requests.
+</footer>
+</div>
+</body>
+</html>

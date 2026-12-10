@@ -1,0 +1,53 @@
+loaded {'IS_2025_2026': (610285, 462), 'OOS_2022_2024': (853329, 644)}
+variants 1440
+  200/1440 111.8s
+  400/1440 227.6s
+  600/1440 306.4s
+  800/1440 391.8s
+  1000/1440 464.6s
+  1200/1440 541.6s
+  1400/1440 613.8s
+done 637.9 s
+
+BOTH-REGIME POSITIVE: 138 / 1440
+  S1|asia|london|wick|mss_fvg|opp|align|reversal                 IS n 209 aR+0.294 PF1.23 t+0.74 1.00/d | OOS n 358 aR+0.449 PF1.34 t+0.90 1.00/d
+  S1|asia|rth_open|body|mss_fvg|opp|align|reversal               IS n 249 aR+0.352 PF1.38 t+1.11 1.00/d | OOS n 365 aR+0.124 PF1.13 t+0.63 1.00/d
+  S1|asia|london|body|mss|4sig|align|continuation                IS n 207 aR+0.070 PF1.45 t+2.09 1.00/d | OOS n 341 aR+0.008 PF1.03 t+0.26 1.00/d
+  S1|asia|london|body|mss_fvg|opp|align|reversal                 IS n 213 aR+0.338 PF1.28 t+0.64 1.00/d | OOS n 360 aR+0.261 PF1.20 t+0.55 1.00/d
+  S1|asia|rth_open|wick|mss_fvg|opp|align|reversal               IS n 247 aR+0.209 PF1.23 t+0.88 1.00/d | OOS n 367 aR+0.204 PF1.22 t+0.94 1.00/d
+  S1|asia|london|wick|mss|4sig|align|continuation                IS n 201 aR+0.057 PF1.35 t+1.66 1.00/d | OOS n 331 aR+0.015 PF1.06 t+0.47 1.00/d
+  S1|premkt|rth_all|body|mss_fvg|opp|align|continuation          IS n 196 aR+0.035 PF1.21 t+0.89 1.00/d | OOS n 295 aR+0.028 PF1.20 t+1.05 1.00/d
+  S1|asia|rth_open|body|mss_fvg|opp|none|reversal                IS n 403 aR+0.218 PF1.24 t+1.00 1.00/d | OOS n 567 aR+0.150 PF1.17 t+0.87 1.00/d
+  S1|premkt|rth_open|body|mss_fvg|opp|align|continuation         IS n 182 aR+0.035 PF1.19 t+0.81 1.00/d | OOS n 262 aR+0.031 PF1.21 t+1.06 1.00/d
+  S1|premkt|rth_open|body|mss|4R|none|continuation               IS n 450 aR+0.155 PF1.30 t+2.23 1.00/d | OOS n 631 aR+0.043 PF1.08 t+0.79 1.00/d
+  S1|premkt|rth_all|body|mss|4R|none|continuation                IS n 456 aR+0.153 PF1.30 t+2.22 1.00/d | OOS n 638 aR+0.043 PF1.08 t+0.79 1.00/d
+  S1|premkt|rth_open|body|close_inside|4sig|align|reversal       IS n 298 aR+0.194 PF1.31 t+1.46 1.00/d | OOS n 418 aR+0.041 PF1.06 t+0.34 1.00/d
+  S1|asia|ny_am|wick|box|4R|align|continuation                   IS n 172 aR+0.108 PF1.23 t+1.09 1.00/d | OOS n 256 aR+0.070 PF1.12 t+0.72 1.00/d
+  S1|asia|ny_am|wick|close_inside|4R|align|continuation          IS n 172 aR+0.108 PF1.23 t+1.09 1.00/d | OOS n 258 aR+0.061 PF1.10 t+0.64 1.00/d
+  S1|asia|rth_open|body|close_inside|4sig|align|reversal         IS n 228 aR+0.119 PF1.19 t+0.72 1.00/d | OOS n 319 aR+0.081 PF1.14 t+0.61 1.00/d
+  S1|asia|ny_am|wick|box|2R|align|continuation                   IS n 172 aR+0.088 PF1.19 t+1.01 1.00/d | OOS n 256 aR+0.067 PF1.12 t+0.84 1.00/d
+  S1|premkt|rth_all|body|box|4R|none|continuation                IS n 409 aR+0.145 PF1.26 t+1.83 1.00/d | OOS n 585 aR+0.032 PF1.06 t+0.53 1.00/d
+  S1|premkt|rth_all|body|close_inside|4R|none|continuation       IS n 409 aR+0.145 PF1.26 t+1.83 1.00/d | OOS n 585 aR+0.032 PF1.05 t+0.52 1.00/d
+  S1|premkt|rth_open|body|box|4R|none|continuation               IS n 402 aR+0.147 PF1.26 t+1.82 1.00/d | OOS n 576 aR+0.031 PF1.05 t+0.51 1.00/d
+  S1|premkt|rth_open|body|close_inside|4R|none|continuation      IS n 402 aR+0.147 PF1.26 t+1.82 1.00/d | OOS n 576 aR+0.031 PF1.05 t+0.51 1.00/d
+  S1|premkt|rth_open|wick|mss|4R|none|continuation               IS n 446 aR+0.129 PF1.26 t+1.95 1.00/d | OOS n 629 aR+0.028 PF1.06 t+0.55 1.00/d
+  S1|premkt|rth_all|wick|mss|4R|none|continuation                IS n 453 aR+0.127 PF1.25 t+1.95 1.00/d | OOS n 638 aR+0.027 PF1.05 t+0.53 1.00/d
+  S1|asia|london|wick|close_inside|4sig|align|reversal           IS n 195 aR+0.156 PF1.21 t+0.88 1.00/d | OOS n 321 aR+0.075 PF1.10 t+0.66 1.00/d
+  S1|asia|ny_am|wick|mss|3R|none|continuation                    IS n 446 aR+0.079 PF1.19 t+1.51 1.00/d | OOS n 638 aR+0.055 PF1.11 t+1.09 1.00/d
+  S1|premkt|rth_all|body|mss|4R|align|continuation               IS n 339 aR+0.055 PF1.11 t+0.76 1.00/d | OOS n 482 aR+0.089 PF1.19 t+1.53 1.00/d
+  S1|asia|ny_am|wick|close_inside|2R|align|continuation          IS n 172 aR+0.088 PF1.19 t+1.01 1.00/d | OOS n 258 aR+0.058 PF1.11 t+0.74 1.00/d
+  S1|asia|rth_open|wick|close_inside|3R|align|reversal           IS n 225 aR+0.032 PF1.05 t+0.30 1.00/d | OOS n 321 aR+0.157 PF1.25 t+1.72 1.00/d
+  S1|asia|rth_open|wick|close_inside|4R|align|reversal           IS n 225 aR+0.095 PF1.14 t+0.77 1.00/d | OOS n 321 aR+0.108 PF1.16 t+1.07 1.00/d
+  S1|asia|london|body|mss|3R|align|continuation                  IS n 207 aR+0.061 PF1.22 t+1.12 1.00/d | OOS n 341 aR+0.027 PF1.07 t+0.51 1.00/d
+  S1|asia|london|body|mss|4R|align|continuation                  IS n 207 aR+0.059 PF1.22 t+1.09 1.00/d | OOS n 341 aR+0.028 PF1.08 t+0.54 1.00/d
+  S1|asia|ny_am|wick|mss|4R|none|continuation                    IS n 446 aR+0.082 PF1.20 t+1.53 1.00/d | OOS n 638 aR+0.046 PF1.09 t+0.87 1.00/d
+  S1|premkt|rth_open|body|mss|3R|none|continuation               IS n 450 aR+0.127 PF1.24 t+1.93 1.00/d | OOS n 631 aR+0.020 PF1.04 t+0.40 1.00/d
+  S1|premkt|rth_all|body|mss|3R|none|continuation                IS n 456 aR+0.125 PF1.24 t+1.93 1.00/d | OOS n 638 aR+0.020 PF1.04 t+0.40 1.00/d
+  S1|asia|ny_am|wick|mss|2R|none|continuation                    IS n 446 aR+0.074 PF1.18 t+1.50 1.00/d | OOS n 638 aR+0.046 PF1.10 t+1.03 1.00/d
+  S1|asia|london|wick|box|4sig|align|reversal                    IS n 185 aR+0.144 PF1.18 t+0.74 1.00/d | OOS n 300 aR+0.085 PF1.10 t+0.65 1.00/d
+  S1|asia|rth_open|wick|close_inside|4sig|align|reversal         IS n 225 aR+0.146 PF1.24 t+0.91 1.00/d | OOS n 321 aR+0.025 PF1.04 t+0.29 1.00/d
+  S1|premkt|rth_open|body|mss|4R|align|continuation              IS n 319 aR+0.043 PF1.08 t+0.56 1.00/d | OOS n 448 aR+0.095 PF1.20 t+1.51 1.00/d
+  S1|asia|ny_am|wick|box|3R|align|continuation                   IS n 172 aR+0.097 PF1.21 t+1.03 1.00/d | OOS n 256 aR+0.039 PF1.07 t+0.44 1.00/d
+  S1|asia|ny_am|body|mss|2R|align|continuation                   IS n 271 aR+0.070 PF1.17 t+1.08 1.00/d | OOS n 414 aR+0.050 PF1.10 t+0.89 1.00/d
+  S1|premkt|rth_open|wick|mss|3R|none|continuation               IS n 446 aR+0.118 PF1.24 t+1.87 1.00/d | OOS n 629 aR+0.016 PF1.03 t+0.33 1.00/d
+saved stage 1

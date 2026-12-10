@@ -1,0 +1,187 @@
+{
+  "n_signal": 1939,
+  "descs": [
+    {
+      "name": "next-day LONG all",
+      "n": 1939,
+      "mean%": -0.363,
+      "median%": -0.485,
+      "win%": 38.3,
+      "PF": 0.68,
+      "p10": -3.16,
+      "p90": 2.52
+    },
+    {
+      "name": "next-day SHORT all",
+      "n": 1939,
+      "mean%": 0.363,
+      "median%": 0.485,
+      "win%": 61.2,
+      "PF": 1.47,
+      "p10": -2.52,
+      "p90": 3.16
+    },
+    {
+      "name": "T closed up -> LONG T+1",
+      "n": 1175,
+      "mean%": -0.475,
+      "median%": -0.533,
+      "win%": 37.9,
+      "PF": 0.62,
+      "p10": -3.43,
+      "p90": 2.61
+    },
+    {
+      "name": "T closed down -> LONG T+1",
+      "n": 746,
+      "mean%": -0.232,
+      "median%": -0.413,
+      "win%": 38.5,
+      "PF": 0.76,
+      "p10": -2.61,
+      "p90": 2.19
+    },
+    {
+      "name": "T closed up -> SHORT T+1",
+      "n": 1175,
+      "mean%": 0.475,
+      "median%": 0.533,
+      "win%": 61.6,
+      "PF": 1.61,
+      "p10": -2.61,
+      "p90": 3.43
+    },
+    {
+      "name": "T closed down -> SHORT T+1",
+      "n": 746,
+      "mean%": 0.232,
+      "median%": 0.413,
+      "win%": 61.1,
+      "PF": 1.32,
+      "p10": -2.19,
+      "p90": 2.61
+    },
+    {
+      "name": "T+1 gap-up -> SHORT",
+      "n": 1181,
+      "mean%": 0.393,
+      "median%": 0.511,
+      "win%": 62.5,
+      "PF": 1.49,
+      "p10": -2.58,
+      "p90": 3.28
+    },
+    {
+      "name": "T+1 gap-down -> LONG",
+      "n": 727,
+      "mean%": -0.344,
+      "median%": -0.411,
+      "win%": 39.8,
+      "PF": 0.67,
+      "p10": -3.02,
+      "p90": 2.33
+    },
+    {
+      "name": "T gap flat -> SHORT T+1",
+      "n": 351,
+      "mean%": 0.778,
+      "median%": 0.842,
+      "win%": 69.2,
+      "PF": 2.56,
+      "p10": -1.75,
+      "p90": 3.14
+    },
+    {
+      "name": "T gap flat -> LONG T+1",
+      "n": 351,
+      "mean%": -0.778,
+      "median%": -0.842,
+      "win%": 30.2,
+      "PF": 0.39,
+      "p10": -3.14,
+      "p90": 1.75
+    },
+    {
+      "name": "relvol>40 -> SHORT T+1",
+      "n": 448,
+      "mean%": 0.621,
+      "median%": 0.721,
+      "win%": 63.4,
+      "PF": 1.76,
+      "p10": -2.5,
+      "p90": 3.89
+    }
+  ],
+  "per_stock": [
+    {
+      "symbol": "CMLL",
+      "days": 46,
+      "signals": 0,
+      "t1_o2c": null,
+      "win": null
+    },
+    {
+      "symbol": "AURUM",
+      "days": 233,
+      "signals": 4,
+      "t1_o2c": -2.82,
+      "win": 0.0
+    },
+    {
+      "symbol": "SHRINGARMS",
+      "days": 233,
+      "signals": 1,
+      "t1_o2c": 4.473,
+      "win": 100.0
+    },
+    {
+      "symbol": "PNCINFRA",
+      "days": 233,
+      "signals": 3,
+      "t1_o2c": 4.153,
+      "win": 100.0
+    },
+    {
+      "symbol": "ADVANCE",
+      "days": 233,
+      "signals": 4,
+      "t1_o2c": -1.377,
+      "win": 25.0
+    },
+    {
+      "symbol": "UDAYJEW",
+      "days": 27,
+      "signals": 3,
+      "t1_o2c": 4.297,
+      "win": 66.7
+    },
+    {
+      "symbol": "LAOPALA",
+      "days": 233,
+      "signals": 1,
+      "t1_o2c": -2.027,
+      "win": 0.0
+    },
+    {
+      "symbol": "RBLBANK",
+      "days": 233,
+      "signals": 0,
+      "t1_o2c": null,
+      "win": null
+    },
+    {
+      "symbol": "PIXTRANS",
+      "days": 233,
+      "signals": 5,
+      "t1_o2c": -1.112,
+      "win": 40.0
+    },
+    {
+      "symbol": "INDIAGLYCO",
+      "days": 232,
+      "signals": 3,
+      "t1_o2c": -2.212,
+      "win": 0.0
+    }
+  ]
+}

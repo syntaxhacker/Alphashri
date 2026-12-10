@@ -1,0 +1,170 @@
+{
+ "B-mb n30 rr2": {
+  "IS": {
+   "0.25%": {
+    "pass_": 0,
+    "fail_dd": 0,
+    "n": 138,
+    "median_days": null
+   },
+   "0.50%": {
+    "pass_": 77,
+    "fail_dd": 44,
+    "n": 138,
+    "median_days": 104
+   },
+   "0.75%": {
+    "pass_": 80,
+    "fail_dd": 50,
+    "n": 138,
+    "median_days": 52
+   }
+  },
+  "OOS": {
+   "0.25%": {
+    "pass_": 42,
+    "fail_dd": 0,
+    "n": 209,
+    "median_days": 315
+   },
+   "0.50%": {
+    "pass_": 74,
+    "fail_dd": 119,
+    "n": 209,
+    "median_days": 73
+   },
+   "0.75%": {
+    "pass_": 99,
+    "fail_dd": 107,
+    "n": 209,
+    "median_days": 35
+   }
+  }
+ },
+ "B-mb n30 rr1.5": {
+  "IS": {
+   "0.25%": {
+    "pass_": 0,
+    "fail_dd": 0,
+    "n": 138,
+    "median_days": null
+   },
+   "0.50%": {
+    "pass_": 66,
+    "fail_dd": 46,
+    "n": 138,
+    "median_days": 107
+   },
+   "0.75%": {
+    "pass_": 44,
+    "fail_dd": 86,
+    "n": 138,
+    "median_days": 26
+   }
+  },
+  "OOS": {
+   "0.25%": {
+    "pass_": 82,
+    "fail_dd": 0,
+    "n": 209,
+    "median_days": 315
+   },
+   "0.50%": {
+    "pass_": 136,
+    "fail_dd": 47,
+    "n": 209,
+    "median_days": 104
+   },
+   "0.75%": {
+    "pass_": 150,
+    "fail_dd": 54,
+    "n": 209,
+    "median_days": 51
+   }
+  }
+ },
+ "B-mb n30 rr3": {
+  "IS": {
+   "0.25%": {
+    "pass_": 0,
+    "fail_dd": 0,
+    "n": 138,
+    "median_days": null
+   },
+   "0.50%": {
+    "pass_": 78,
+    "fail_dd": 44,
+    "n": 138,
+    "median_days": 77
+   },
+   "0.75%": {
+    "pass_": 81,
+    "fail_dd": 49,
+    "n": 138,
+    "median_days": 56
+   }
+  },
+  "OOS": {
+   "0.25%": {
+    "pass_": 66,
+    "fail_dd": 0,
+    "n": 209,
+    "median_days": 326
+   },
+   "0.50%": {
+    "pass_": 78,
+    "fail_dd": 122,
+    "n": 209,
+    "median_days": 56
+   },
+   "0.75%": {
+    "pass_": 88,
+    "fail_dd": 119,
+    "n": 209,
+    "median_days": 32
+   }
+  }
+ },
+ "B-mb n15 rr2": {
+  "IS": {
+   "0.25%": {
+    "pass_": 14,
+    "fail_dd": 116,
+    "n": 155,
+    "median_days": 223
+   },
+   "0.50%": {
+    "pass_": 54,
+    "fail_dd": 94,
+    "n": 155,
+    "median_days": 38
+   },
+   "0.75%": {
+    "pass_": 67,
+    "fail_dd": 88,
+    "n": 155,
+    "median_days": 30
+   }
+  },
+  "OOS": {
+   "0.25%": {
+    "pass_": 105,
+    "fail_dd": 0,
+    "n": 233,
+    "median_days": 196
+   },
+   "0.50%": {
+    "pass_": 152,
+    "fail_dd": 76,
+    "n": 233,
+    "median_days": 80
+   },
+   "0.75%": {
+    "pass_": 118,
+    "fail_dd": 113,
+    "n": 233,
+    "median_days": 32
+   }
+  }
+ }
+}

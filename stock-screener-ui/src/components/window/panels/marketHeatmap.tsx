@@ -22,6 +22,7 @@ import {
   type MarketSnapshotAggregates,
 } from "../../market/marketTreemap";
 import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
+import { treemapSizeWeight } from "@/components/heatmap/stockTreemap";
 import type { UseMarketSnapshotResult } from "../../market/useMarketSnapshotSolid";
 import {
   acquireMarketSnapshot,
@@ -334,14 +335,15 @@ function MarketHeatmapPanel(props: {
     );
     const moving = valid
       .map((entry) => Math.abs(entry.value))
-      .filter((value) => value > FLAT_EPSILON);
+      .filter((value) => value > FLAT_EPSILON)
+      .map((value) => treemapSizeWeight(metric, value));
     const smallest = moving.length > 0 ? Math.min(...moving) : 0;
     const zeroArea = smallest > 0 ? smallest * ZERO_TILE_AREA_RATIO : 1;
     const tiles = valid
       .map(({ row, value }) => ({
         symbol: row.symbol,
         name: row.name,
-        weight: Math.abs(value) > FLAT_EPSILON ? Math.abs(value) : zeroArea,
+        weight: Math.abs(value) > FLAT_EPSILON ? treemapSizeWeight(metric, value) : zeroArea,
         fill: marketTileColor(metric, value, domain.min, domain.max),
         ink: marketTileTextColor(metric, value, domain.min, domain.max),
         detail: fmt ? fmt(value) : String(value),
@@ -587,7 +589,13 @@ function MarketHeatmapPanel(props: {
                           sizeBy={sizeBy()}
                           onSizeByChange={(value) => chooseSizeMetric(value)}
                           showSizeControl={false}
-                          onSymbolClick={(symbol) => dock.open(symbol)}
+                          onSymbolClick={(symbol) =>
+                            dock.open(
+                              symbol,
+                              "chart",
+                              filteredRows().find((row) => row.symbol === symbol)?.exchange ?? undefined,
+                            )
+                          }
                         />
                       </div>
                     </Box>

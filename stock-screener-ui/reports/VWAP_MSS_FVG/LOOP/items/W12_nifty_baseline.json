@@ -1,0 +1,27 @@
+{
+  "id": "W12",
+  "topic": "nifty_baseline",
+  "variant": "mss5_next_open",
+  "gate_result": "FAIL",
+  "numbers": {
+    "sessions": 308,
+    "cut_date": "2026-05-15",
+    "train_n": 164,
+    "train_mean_R": 0.036083,
+    "holdout_n": 77,
+    "holdout_mean_R": -0.200613,
+    "holdout_wr": 42.857143,
+    "holdout_ci_low": -0.411593,
+    "placebo_p": 0.812019,
+    "same_bar_target_share": 0.168831,
+    "gap_stop_share": 0.0,
+    "spread_assumed": 0.5,
+    "cost_sweep": {
+      "0.25": -0.171735,
+      "0.5": -0.200613,
+      "1.0": -0.25837
+    }
+  },
+  "artifact": "scripts/research/vwap_mss_fvg/variants/nifty_baseline.py",
+  "note": "W12: ONE VARIANT ONLY \u2014 the pre-declared mss5 + next_open rule, run once on the NIFTY50 1m parquet with no tuning. Frozen rule: swing 5, 5m MSS usable only at/after its HTF bar close mapped forward to the first 1m bar, strict 1m FVG, VWAP on, 1.0:1 R:R, market entry at the open of the bar after the FVG formed, IST session 09:15-15:30 with NO ENTRY AFTER 15:15, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops fill at OPEN, no overnight. Data: experiments/data/nifty_options/candles/NSE_NIFTY50-INDEX__1.parquet, read-only; 2273 raw sessions, 308 valid sessions 2025-07-01->2026-09-25. DATA-INTEGRITY CORRECTION: an earlier W12 pass split 70/30 over all 2273 sessions, but pre-2025 bars carry volume=0, so VWAP is undefined and the VWAP-on filter rejected every candidate there \u2014 train_n=0 and the entire usable period was mislabeled as holdout. VALID SESSION RULE (exact): a session must have at least 60 in-session 09:15-15:29 bars AND volume>0 on at least 50% of those bars. 308 of 2273 sessions survive (2025-07-01->2026-09-25); the 70/30 split is recomputed from the sorted dates of VALID sessions ONLY: exact cut 2026-05-15, 215 train sessions and 93 holdout sessions. numbers.sessions is the valid-session count, not the raw parquet session count. 70/30 chronological split by VALID session date: exact cut 2026-05-15 (215 train sessions / 164 train trades at 0.036083 R; 93 holdout sessions / 77 holdout trades). LOUD COST DISCLOSURE: the parquet has NO bid/ask, so spread_pts = 0.5 index points is a PRE-DECLARED, ASSUMED spread proxy \u2014 NOT OBSERVED (about 0.02% at 25,000). The pre-declared sweep (0.25, 0.5, 1.0) points IS the 0.5x/1x/2x cost gate expressed in points: 0.25 pts: n=77 mean_R=-0.171735; 0.5 pts: n=77 mean_R=-0.200613; 1 pts: n=77 mean_R=-0.25837. LOUD VOLUME DISCLOSURE: index-level volume provenance is UNVERIFIED (likely aggregated turnover); VWAP uses that volume, so the VWAP filter is a PROXY, not an observed traded VWAP. The frame is Asia/Kolkata wall clock (W10's IST adapter imported unchanged). Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}; same-bar target share 0.168831 disclosed and never taken; gap-stop share 0.0; skipped-because-risk events 136 (zone below the spread/ATR floor or a fill through the stop). Bootstrap 5000 seeded resamples (seed 20261129): holdout 95% CI [-0.411593, 0.011944]; matched placebo 10000 seeded same-session permutations, one-sided p=0.812019. Gate (d) context: this run IS the second-instrument/context test (NIFTY50 index versus the Dukascopy NQ CFD); the frozen baseline was already NEGATIVE on the primary sample (W04), so this run cannot promote it even if the numeric gates pass. Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Verdict fail-closed: FAIL \u2014 INSUFFICIENT below 30 holdout trades / 100 sessions; otherwise PASS only with CI lower > 0, p < 0.05, fill honesty and a positive 0.5x/1x/2x sweep. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nifty_baseline"
+}

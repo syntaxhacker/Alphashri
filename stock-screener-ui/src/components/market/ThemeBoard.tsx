@@ -22,7 +22,7 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { TZ_IST } from "@/config/constants";
-import { symbolLogoUrl } from "@/config/logos";
+import { hasLogo, symbolLogoUrl } from "@/config/logos";
 import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
@@ -160,6 +160,7 @@ const THEME_DETAIL_ERROR = "Theme details could not be loaded. Try again.";
 interface ThemeMember {
   symbol: string;
   name: string;
+  logoid: string | null;
   change: number | null;
   cap: number | null;
   relVol: number | null;
@@ -168,7 +169,7 @@ interface ThemeMember {
 /** The columns the member join needs from the all-equity snapshot. */
 type JoinRow = Pick<
   MarketRow,
-  "symbol" | "name" | "close" | "change" | "relativeVolume" | "marketCapCr"
+  "symbol" | "name" | "logoid" | "close" | "change" | "relativeVolume" | "marketCapCr"
 >;
 
 /** Scale endpoint for the change axis, e.g. `2.8%` at extent 2.8. */
@@ -377,6 +378,7 @@ export function ThemeBoard(props: VisRenderProps) {
       quoted.push({
         symbol,
         name: row.name || symbol,
+        logoid: row.logoid ?? null,
         change: typeof row.change === "number" && Number.isFinite(row.change) ? row.change : null,
         cap:
           typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
@@ -975,10 +977,15 @@ export function ThemeBoard(props: VisRenderProps) {
                               the avatar's alt would repeat it in the tile name. */}
                           <div aria-hidden="true" class="contents">
                             <SymbolAvatar
+                              size={18}
                               symbol={member().symbol}
-                              name={member().name}
-                              logo={symbolLogoUrl(member().symbol)}
-                              size={20}
+                              name={displaySymbol(member().symbol)}
+                              logo={
+                                hasLogo(member().logoid)
+                                  ? undefined
+                                  : symbolLogoUrl(displaySymbol(member().symbol))
+                              }
+                              logoid={member().logoid ?? undefined}
                             />
                           </div>
                           <Box
@@ -1027,15 +1034,33 @@ export function ThemeBoard(props: VisRenderProps) {
               </Index>
             </Box>
             <Show when={members().noQuote.length > 0}>
-              <Text
-                span
-                size="xs"
-                c={VIZ_MUTED}
-                class="mt-1 block flex-shrink-0"
+              <Box
+                className="mt-1 flex flex-shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5"
+                style={{ color: VIZ_MUTED }}
                 data-testid="theme-board-no-quote"
               >
-                no quote: {members().noQuote.join(", ")}
-              </Text>
+                <Text span size="xs" c={VIZ_MUTED}>
+                  {"no quote: "}
+                </Text>
+                <For each={members().noQuote}>
+                  {(symbol, idx) => (
+                    <Box className="inline-flex shrink-0 items-center gap-1">
+                      <div aria-hidden="true" class="contents">
+                        <SymbolAvatar
+                          size={18}
+                          symbol={symbol}
+                          name={displaySymbol(symbol)}
+                          logo={symbolLogoUrl(displaySymbol(symbol))}
+                        />
+                      </div>
+                      <Text span size="xs" c={VIZ_MUTED}>
+                        {displaySymbol(symbol)}
+                        {idx() < members().noQuote.length - 1 ? ", " : ""}
+                      </Text>
+                    </Box>
+                  )}
+                </For>
+              </Box>
             </Show>
           </Box>
         </Box>

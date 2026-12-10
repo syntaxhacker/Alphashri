@@ -441,6 +441,53 @@ components:
           title: Strategies
       title: BotUpdate
       type: object
+    CatalogOut:
+      properties:
+        types:
+          items:
+            $ref: '#/components/schemas/CatalogTypeOut'
+          title: Types
+          type: array
+      required:
+      - types
+      title: CatalogOut
+      type: object
+    CatalogTypeOut:
+      properties:
+        default_enabled:
+          default: true
+          title: Default Enabled
+          type: boolean
+        default_severity:
+          default: info
+          title: Default Severity
+          type: string
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        entity_kind:
+          default: ''
+          title: Entity Kind
+          type: string
+        id:
+          title: Id
+          type: string
+        label:
+          title: Label
+          type: string
+        thresholds:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Thresholds
+      required:
+      - id
+      - label
+      title: CatalogTypeOut
+      type: object
     CatalystCounts:
       properties:
         high:
@@ -1041,6 +1088,108 @@ components:
       - timeframe
       title: DetectRequest
       type: object
+    EventOut:
+      properties:
+        body:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Body
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created At
+        direction:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Direction
+        entity_id:
+          title: Entity Id
+          type: string
+        entity_kind:
+          title: Entity Kind
+          type: string
+        event_type:
+          title: Event Type
+          type: string
+        id:
+          title: Id
+          type: integer
+        occurred_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Occurred At
+        payload:
+          additionalProperties: true
+          title: Payload
+          type: object
+        read:
+          default: false
+          title: Read
+          type: boolean
+        read_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Read At
+        sector:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sector
+        severity:
+          title: Severity
+          type: string
+        source_job_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Job Id
+        symbol:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Symbol
+        title:
+          title: Title
+          type: string
+        uuid:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Uuid
+      required:
+      - id
+      - event_type
+      - entity_kind
+      - entity_id
+      - severity
+      - title
+      title: EventOut
+      type: object
+    EventsListOut:
+      properties:
+        events:
+          items:
+            $ref: '#/components/schemas/EventOut'
+          title: Events
+          type: array
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+        unread_count:
+          title: Unread Count
+          type: integer
+      required:
+      - events
+      - unread_count
+      title: EventsListOut
+      type: object
     ExpiryAnalytics:
       properties:
         atmIv:
@@ -1326,6 +1475,101 @@ components:
           title: Detail
           type: array
       title: HTTPValidationError
+      type: object
+    IndexAlertIn:
+      additionalProperties: false
+      properties:
+        cooldown_sec:
+          title: Cooldown Sec
+        direction:
+          default: any
+          title: Direction
+        enabled:
+          default: true
+          title: Enabled
+        id:
+          anyOf:
+          - maxLength: 36
+            type: string
+          - type: 'null'
+          title: Id
+        index:
+          title: Index
+        level:
+          title: Level
+      title: IndexAlertIn
+      type: object
+    IndexAlertOut:
+      properties:
+        cooldown_sec:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Cooldown Sec
+        direction:
+          default: any
+          title: Direction
+          type: string
+        enabled:
+          default: true
+          title: Enabled
+          type: boolean
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        index:
+          title: Index
+          type: string
+        level:
+          title: Level
+          type: number
+      required:
+      - index
+      - level
+      title: IndexAlertOut
+      type: object
+    IndexAlertsIn:
+      additionalProperties: false
+      properties:
+        base_revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Revision
+        items:
+          items:
+            $ref: '#/components/schemas/IndexAlertIn'
+          title: Items
+          type: array
+        revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revision
+      title: IndexAlertsIn
+      type: object
+    IndexAlertsOut:
+      properties:
+        base_revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Revision
+        items:
+          items:
+            $ref: '#/components/schemas/IndexAlertOut'
+          title: Items
+          type: array
+        revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revision
+      required:
+      - items
+      title: IndexAlertsOut
       type: object
     IndexMembership:
       properties:
@@ -2107,6 +2351,49 @@ components:
           title: Reason
       title: PositionNotesUpdate
       type: object
+    PrefsIn:
+      additionalProperties: false
+      properties:
+        cooldown_scale:
+          anyOf:
+          - maximum: 20.0
+            minimum: 0.05
+            type: number
+          - type: 'null'
+          title: Cooldown Scale
+        telegram_chat_ref:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Telegram Chat Ref
+        types:
+          additionalProperties:
+            $ref: '#/components/schemas/TypePrefIn'
+          title: Types
+          type: object
+      title: PrefsIn
+      type: object
+    PrefsOut:
+      properties:
+        cooldown_scale:
+          default: 1.0
+          title: Cooldown Scale
+          type: number
+        telegram_chat_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Telegram Chat Ref
+        types:
+          additionalProperties:
+            $ref: '#/components/schemas/TypePrefOut'
+          title: Types
+          type: object
+      required:
+      - types
+      title: PrefsOut
+      type: object
     PremiumLeg:
       properties:
         atm_strike:
@@ -2391,6 +2678,44 @@ components:
       - variety
       - grade
       title: Quote
+      type: object
+    ReadAllOut:
+      properties:
+        acked:
+          title: Acked
+          type: integer
+      required:
+      - acked
+      title: ReadAllOut
+      type: object
+    ReadAllRequest:
+      additionalProperties: false
+      properties:
+        up_to_id:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Up To Id
+      title: ReadAllRequest
+      type: object
+    ReadOut:
+      properties:
+        id:
+          title: Id
+          type: integer
+        read:
+          default: true
+          title: Read
+          type: boolean
+        read_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Read At
+      required:
+      - id
+      title: ReadOut
       type: object
     RecordSurgeRequest:
       properties:
@@ -4516,6 +4841,57 @@ components:
           title: Reason
       title: TradeNotesUpdate
       type: object
+    TypePrefIn:
+      additionalProperties: false
+      properties:
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        min_severity:
+          anyOf:
+          - enum:
+            - info
+            - warning
+            - high
+            - critical
+            type: string
+          - type: 'null'
+          title: Min Severity
+        telegram:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Telegram
+        toast:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Toast
+      title: TypePrefIn
+      type: object
+    TypePrefOut:
+      properties:
+        enabled:
+          title: Enabled
+          type: boolean
+        min_severity:
+          default: info
+          title: Min Severity
+          type: string
+        telegram:
+          default: false
+          title: Telegram
+          type: boolean
+        toast:
+          default: false
+          title: Toast
+          type: boolean
+      required:
+      - enabled
+      title: TypePrefOut
+      type: object
     UnderlyingInfo:
       properties:
         default_expiry:
@@ -4560,6 +4936,19 @@ components:
       - market_state
       - quotes_live
       title: UnderlyingInfo
+      type: object
+    UnreadCountOut:
+      properties:
+        today_count:
+          title: Today Count
+          type: integer
+        unread:
+          title: Unread
+          type: integer
+      required:
+      - unread
+      - today_count
+      title: UnreadCountOut
       type: object
     UpdatePricesRequest:
       properties:
@@ -4661,6 +5050,181 @@ components:
       - msg
       - type
       title: ValidationError
+      type: object
+    WatchAlertIn:
+      additionalProperties: false
+      properties:
+        cooldown_sec:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Cooldown Sec
+        enabled:
+          default: true
+          title: Enabled
+          type: boolean
+        id:
+          anyOf:
+          - maxLength: 36
+            type: string
+          - type: 'null'
+          title: Id
+        kind:
+          maxLength: 64
+          minLength: 1
+          title: Kind
+          type: string
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+        severity_floor:
+          anyOf:
+          - enum:
+            - info
+            - warning
+            - high
+            - critical
+            type: string
+          - type: 'null'
+          title: Severity Floor
+        telegram:
+          default: false
+          title: Telegram
+          type: boolean
+      required:
+      - kind
+      title: WatchAlertIn
+      type: object
+    WatchAlertOut:
+      properties:
+        cooldown_sec:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Cooldown Sec
+        enabled:
+          default: true
+          title: Enabled
+          type: boolean
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        kind:
+          title: Kind
+          type: string
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+        severity_floor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Severity Floor
+        telegram:
+          default: false
+          title: Telegram
+          type: boolean
+      required:
+      - kind
+      title: WatchAlertOut
+      type: object
+    WatchItemIn:
+      additionalProperties: false
+      properties:
+        alerts:
+          items:
+            $ref: '#/components/schemas/WatchAlertIn'
+          maxItems: 10
+          title: Alerts
+          type: array
+        id:
+          anyOf:
+          - maxLength: 36
+            type: string
+          - type: 'null'
+          title: Id
+        market:
+          default: india
+          maxLength: 16
+          title: Market
+          type: string
+        symbol:
+          maxLength: 32
+          minLength: 1
+          title: Symbol
+          type: string
+      required:
+      - symbol
+      title: WatchItemIn
+      type: object
+    WatchItemOut:
+      properties:
+        alerts:
+          items:
+            $ref: '#/components/schemas/WatchAlertOut'
+          title: Alerts
+          type: array
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        market:
+          default: india
+          title: Market
+          type: string
+        symbol:
+          title: Symbol
+          type: string
+      required:
+      - symbol
+      title: WatchItemOut
+      type: object
+    WatchlistIn:
+      additionalProperties: false
+      properties:
+        base_revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Revision
+        items:
+          items:
+            $ref: '#/components/schemas/WatchItemIn'
+          maxItems: 100
+          title: Items
+          type: array
+        revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revision
+      title: WatchlistIn
+      type: object
+    WatchlistOut:
+      properties:
+        base_revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Revision
+        items:
+          items:
+            $ref: '#/components/schemas/WatchItemOut'
+          title: Items
+          type: array
+        revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revision
+      required:
+      - items
+      title: WatchlistOut
       type: object
   securitySchemes:
     bearerAuth:
@@ -9617,6 +10181,288 @@ paths:
       summary: Get Chart For Symbol
       tags:
       - news-charts
+  /api/notifications/catalog:
+    get:
+      operationId: get_catalog_api_notifications_catalog_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogOut'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Notifier event-type catalog
+      tags:
+      - Notifications
+  /api/notifications/events:
+    get:
+      operationId: list_events_api_notifications_events_get
+      parameters:
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 50
+          maximum: 100
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: query
+        name: type
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Type
+      - in: query
+        name: entity_kind
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Entity Kind
+      - in: query
+        name: unread_only
+        required: false
+        schema:
+          default: false
+          title: Unread Only
+          type: boolean
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventsListOut'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: List notifier events (cursor paginated)
+      tags:
+      - Notifications
+  /api/notifications/events/read-all:
+    post:
+      operationId: read_all_events_api_notifications_events_read_all_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/ReadAllRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadAllOut'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Mark all visible notifier events read
+      tags:
+      - Notifications
+  /api/notifications/events/{id}/read:
+    post:
+      operationId: read_event_api_notifications_events__id__read_post
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          title: Id
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadOut'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Mark one notifier event read
+      tags:
+      - Notifications
+  /api/notifications/index-alerts:
+    get:
+      operationId: get_index_alerts_api_notifications_index_alerts_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexAlertsOut'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Read user index alerts
+      tags:
+      - Notifications
+    put:
+      operationId: put_index_alerts_api_notifications_index_alerts_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndexAlertsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexAlertsOut'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Save user index alerts
+      tags:
+      - Notifications
+  /api/notifications/prefs:
+    get:
+      operationId: get_prefs_api_notifications_prefs_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrefsOut'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Read notifier preferences
+      tags:
+      - Notifications
+    put:
+      operationId: put_prefs_api_notifications_prefs_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrefsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrefsOut'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Save notifier preferences
+      tags:
+      - Notifications
+  /api/notifications/stream:
+    get:
+      description: 'SSE push transport (DESIGN §3). Frames:
+
+
+        ``event: connected`` (``id:`` + ``data: {"cursor": <head id cursor>,
+
+        "heartbeat_sec": 15}``) first, then ascending ``event: notifier``
+
+        replay frames (``id: <event id cursor>``, ``data:`` = the EventOut
+
+        dict) when a resume cursor is supplied, then live ``notifier``
+
+        frames as ticks commit new rows. ``event: heartbeat`` every 15 s
+
+        idle; ``event: resync`` with ``{"reason": "slow_consumer" |
+
+        "max_lifetime"}`` before a deliberate close. A no-cursor connect
+
+        does not replay history (the client''s initial poll seeded it).
+
+
+        Pre-stream failures are ordinary HTTP errors: 401 (auth dependency),
+
+        404 ``notifier_sse_disabled`` (gate off), 400 ``invalid_cursor``.
+
+        Resume cursor: ``?cursor=`` wins over the ``Last-Event-ID`` header;
+
+        either wire form (new id-primary or legacy tuple) decodes by id.
+
+        The registry/prefs snapshot is taken in ``api.notifier.stream``;
+
+        this handler only snapshots prefs + head + replay (in that order:
+
+        subscribe *before* the replay query, so live events landing during
+
+        replay buffer in the queue and are deduped by id at drain) and the
+
+        generator never touches the DB.'
+      operationId: stream_events_api_notifications_stream_get
+      parameters:
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Stream notifier events (SSE push transport)
+      tags:
+      - Notifications
   /api/notifications/surge:
     get:
       operationId: get_surges_api_notifications_surge_get
@@ -9678,6 +10524,62 @@ paths:
       security:
       - bearerAuth: []
       summary: Record Surge
+      tags:
+      - Notifications
+  /api/notifications/unread-count:
+    get:
+      operationId: unread_count_api_notifications_unread_count_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountOut'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Unread notifier count for the bell badge
+      tags:
+      - Notifications
+  /api/notifications/watchlist:
+    get:
+      operationId: get_watchlist_api_notifications_watchlist_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistOut'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Read user watchlist
+      tags:
+      - Notifications
+    put:
+      operationId: put_watchlist_api_notifications_watchlist_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WatchlistIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistOut'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Save user watchlist
       tags:
       - Notifications
   /api/options-paper/chain-at:

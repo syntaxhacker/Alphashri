@@ -1,0 +1,310 @@
+{
+  "concept": "VWAP+liquidity+FVG",
+  "verdict": "works_thin",
+  "best_config": "N2_lb12_mid",
+  "config": {
+    "tf": "5m",
+    "side_mode": "both",
+    "sweep_type": "swing",
+    "swing_lb": 12,
+    "sweep_buf": 0.5,
+    "sl_buf": 1.0,
+    "disp_window": 6,
+    "fvg_min_pts": 0.0,
+    "fvg_max_pts": 1000000000.0,
+    "entry_frac": 0.5,
+    "entry_expire": 6,
+    "tpR": 2.0,
+    "max_per_day": 2,
+    "use_vwap_bias": true,
+    "use_vwap_side": true,
+    "kz_start": 570,
+    "kz_end": 960,
+    "entry_cutoff": 915,
+    "cost_points": 1.0
+  },
+  "in_sample": {
+    "n": 122,
+    "tpd": 0.27,
+    "win": 41.8,
+    "avgR": 0.141,
+    "PF": 1.25,
+    "Rm": 0.79,
+    "n_days": 460
+  },
+  "oos_2022_2024": {
+    "n": 139,
+    "tpd": 0.22,
+    "win": 44.6,
+    "avgR": 0.234,
+    "PF": 1.43,
+    "Rm": 1.06,
+    "n_days": 642
+  },
+  "t_stat": {
+    "in": 1.13,
+    "oos": 1.95,
+    "pooled": 2.2
+  },
+  "side_split": {
+    "in": {
+      "long": {
+        "n": 66,
+        "avgR": 0.213,
+        "win": 43.9,
+        "PF": 1.39
+      },
+      "short": {
+        "n": 56,
+        "avgR": 0.057,
+        "win": 39.3,
+        "PF": 1.1
+      }
+    },
+    "oos": {
+      "long": {
+        "n": 75,
+        "avgR": 0.388,
+        "win": 49.3,
+        "PF": 1.75
+      },
+      "short": {
+        "n": 64,
+        "avgR": 0.054,
+        "win": 39.1,
+        "PF": 1.09
+      }
+    }
+  },
+  "year_split": {
+    "in": {
+      "2025": {
+        "n": 70,
+        "avgR": 0.14,
+        "win": 42.9,
+        "PF": 1.25
+      },
+      "2026": {
+        "n": 52,
+        "avgR": 0.143,
+        "win": 40.4,
+        "PF": 1.25
+      }
+    },
+    "oos": {
+      "2022": {
+        "n": 57,
+        "avgR": 0.322,
+        "win": 47.4,
+        "PF": 1.59
+      },
+      "2023": {
+        "n": 52,
+        "avgR": 0.12,
+        "win": 38.5,
+        "PF": 1.21
+      },
+      "2024": {
+        "n": 30,
+        "avgR": 0.265,
+        "win": 50.0,
+        "PF": 1.51
+      }
+    }
+  },
+  "sensitivity_around_best": {
+    "max_per_day=1": {
+      "in_avgR": 0.13,
+      "in_PF": 1.22,
+      "oos_avgR": 0.215,
+      "oos_PF": 1.39,
+      "both_positive": true
+    },
+    "max_per_day=3": {
+      "in_avgR": 0.141,
+      "in_PF": 1.25,
+      "oos_avgR": 0.234,
+      "oos_PF": 1.43,
+      "both_positive": true
+    },
+    "kz_end=690": {
+      "in_avgR": 0.266,
+      "in_PF": 1.51,
+      "oos_avgR": 0.246,
+      "oos_PF": 1.46,
+      "both_positive": true
+    },
+    "kz_end=930": {
+      "in_avgR": 0.141,
+      "in_PF": 1.25,
+      "oos_avgR": 0.234,
+      "oos_PF": 1.43,
+      "both_positive": true
+    },
+    "tpR=1.5": {
+      "in_avgR": 0.089,
+      "in_PF": 1.17,
+      "oos_avgR": 0.133,
+      "oos_PF": 1.26,
+      "both_positive": true
+    },
+    "tpR=2.5": {
+      "in_avgR": 0.067,
+      "in_PF": 1.11,
+      "oos_avgR": 0.314,
+      "oos_PF": 1.56,
+      "both_positive": true
+    },
+    "tpR=3.0": {
+      "in_avgR": 0.036,
+      "in_PF": 1.06,
+      "oos_avgR": 0.283,
+      "oos_PF": 1.48,
+      "both_positive": true
+    },
+    "swing_lb=10": {
+      "in_avgR": 0.14,
+      "in_PF": 1.24,
+      "oos_avgR": 0.149,
+      "oos_PF": 1.26,
+      "both_positive": true
+    },
+    "swing_lb=40": {
+      "in_avgR": 0.268,
+      "in_PF": 1.53,
+      "oos_avgR": 0.038,
+      "oos_PF": 1.06,
+      "both_positive": true
+    },
+    "sweep_buf=0.25": {
+      "in_avgR": 0.095,
+      "in_PF": 1.16,
+      "oos_avgR": 0.235,
+      "oos_PF": 1.43,
+      "both_positive": true
+    },
+    "sweep_buf=1.0": {
+      "in_avgR": 0.167,
+      "in_PF": 1.3,
+      "oos_avgR": 0.251,
+      "oos_PF": 1.46,
+      "both_positive": true
+    },
+    "sweep_buf=2.0": {
+      "in_avgR": 0.201,
+      "in_PF": 1.37,
+      "oos_avgR": 0.25,
+      "oos_PF": 1.47,
+      "both_positive": true
+    },
+    "entry_frac=0.5": {
+      "in_avgR": 0.141,
+      "in_PF": 1.25,
+      "oos_avgR": 0.234,
+      "oos_PF": 1.43,
+      "both_positive": true
+    },
+    "fvg_min_pts=2.0": {
+      "in_avgR": 0.065,
+      "in_PF": 1.11,
+      "oos_avgR": 0.107,
+      "oos_PF": 1.18,
+      "both_positive": true
+    },
+    "fvg_min_pts=4.0": {
+      "in_avgR": 0.13,
+      "in_PF": 1.22,
+      "oos_avgR": 0.004,
+      "oos_PF": 1.01,
+      "both_positive": true
+    },
+    "use_vwap_bias=False": {
+      "in_avgR": -0.037,
+      "in_PF": 0.94,
+      "oos_avgR": 0.076,
+      "oos_PF": 1.14,
+      "both_positive": false
+    },
+    "use_vwap_side=False": {
+      "in_avgR": 0.127,
+      "in_PF": 1.22,
+      "oos_avgR": 0.26,
+      "oos_PF": 1.48,
+      "both_positive": true
+    },
+    "cost_points=0.5": {
+      "in_avgR": 0.159,
+      "in_PF": 1.28,
+      "oos_avgR": 0.255,
+      "oos_PF": 1.47,
+      "both_positive": true
+    },
+    "cost_points=2.0": {
+      "in_avgR": 0.107,
+      "in_PF": 1.18,
+      "oos_avgR": 0.192,
+      "oos_PF": 1.34,
+      "both_positive": true
+    }
+  },
+  "prop": {
+    "0.25": {
+      "in": {
+        "risk_pct": 0.25,
+        "pass_rate": 0.0,
+        "fail_dd": 0.0,
+        "fail_time": 100.0,
+        "med_days": null
+      },
+      "oos": {
+        "risk_pct": 0.25,
+        "pass_rate": 30.1,
+        "fail_dd": 0.0,
+        "fail_time": 69.9,
+        "med_days": 504
+      }
+    },
+    "0.5": {
+      "in": {
+        "risk_pct": 0.5,
+        "pass_rate": 36.3,
+        "fail_dd": 0.0,
+        "fail_time": 63.7,
+        "med_days": 157
+      },
+      "oos": {
+        "risk_pct": 0.5,
+        "pass_rate": 48.9,
+        "fail_dd": 35.0,
+        "fail_time": 16.0,
+        "med_days": 129
+      }
+    },
+    "0.75": {
+      "in": {
+        "risk_pct": 0.75,
+        "pass_rate": 10.2,
+        "fail_dd": 51.3,
+        "fail_time": 38.5,
+        "med_days": 44
+      },
+      "oos": {
+        "risk_pct": 0.75,
+        "pass_rate": 49.5,
+        "fail_dd": 40.3,
+        "fail_time": 10.1,
+        "med_days": 59
+      }
+    }
+  },
+  "notes": [
+    "5m; session VWAP = bias gate (long above / short below).",
+    "Setup: sweep a recent swing (swing_lb=12) then a displacement 3-bar FVG; enter at the FVG MIDPOINT (entry_frac=0.5) on the retrace; SL beyond the sweep extreme +1pt; TP=2R.",
+    "ESSENTIAL = VWAP bias gate: dropping it (use_vwap_bias=False) flips IN negative (-0.037) and OOS to +0.076. Confirms the confluence thesis.",
+    "The extra 'whole FVG on correct side of VWAP' condition is optional (removing it: +0.127/+0.260, more trades).",
+    "Longs carry it (IN +0.213 / OOS +0.388); shorts weak (IN +0.057 / OOS +0.054) -> matches 'longs strong, shorts weak' known.",
+    "1m edge dies after cost (see grid: O05_1m -0.048/-0.078); 15m too sparse.",
+    "PDH/PDL sweep variant NEGATIVE in both; recent-swing sweep is the one that works.",
+    "Cost-tolerant: still positive-both at cost=2pt."
+  ]
+}

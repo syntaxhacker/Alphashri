@@ -1,8 +1,22 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
+
+// The bars are canvas now: stub the shared host (role/label/tabIndex mirror
+// the real EChartsHost) and assert the option shape in the .option.test file.
+vi.mock("@/components/charts/EChartsHost", () => ({
+  EChartsHost: (props: any) => (
+    <div
+      data-testid={props["data-testid"]}
+      role="img"
+      aria-label={props.label}
+      tabIndex={0}
+      style={props.style}
+    />
+  ),
+}));
 import type { MarketRow } from "@/types/marketScreener";
 import type { MarketSnapshotAggregates } from "./marketTreemap";
 import { formatAmount, MarketFlowView, sectorFlowFromAggregates } from "./MarketFlowView";
@@ -154,6 +168,8 @@ describe("MarketFlowView — render", () => {
     expect(screen.getByTestId("market-flow-outflow-count")).toHaveTextContent("2");
     expect(screen.getByTestId("market-flow-sector-coverage")).toHaveTextContent("3");
     expect(screen.getByTestId("market-flow-bars")).toBeInTheDocument();
+    expect(screen.getByTestId("market-flow-legend")).toHaveTextContent("Inflow");
+    expect(screen.getByTestId("market-flow-legend")).toHaveTextContent("Outflow");
     // Bars sort by signed turnover desc: Alpha (+1234) leads, Gamma (−7777) trails.
     expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Alpha");
     expect(screen.getByTestId("market-flow-bar-2")).toHaveAttribute("data-sector", "Gamma");
@@ -174,13 +190,19 @@ describe("MarketFlowView — render", () => {
     expect(screen.getByTestId("market-flow-empty")).toBeInTheDocument();
   });
 
-  test("keyboard/aria fallback on bar rows", () => {
+  test("keyboard/aria fallback: focusable canvas image plus sr-only bar list", () => {
     renderView(ROWS);
+    const chart = screen.getByTestId("market-flow-bars");
+    expect(chart).toHaveAttribute("tabindex", "0");
+    expect(chart).toHaveAttribute("role", "img");
+    expect(chart.getAttribute("aria-label") ?? "").toContain("Alpha");
+    // Per-bar text equivalents live in the sr-only list (BarRace precedent).
     const bar = screen.getByTestId("market-flow-bar-0");
-    expect(bar).toHaveAttribute("tabindex", "0");
-    expect(bar).toHaveAttribute("role", "listitem");
     expect(bar).toHaveAttribute("title");
-    fireEvent.keyDown(bar, { key: "Enter" });
+    expect(bar).toHaveAttribute("aria-label");
+    expect(screen.getByTestId("market-flow-bar-name-0")).toHaveTextContent("Alpha");
+    expect(screen.getByTestId("market-flow-bar-meta-0")).toHaveTextContent(formatAmount(1234, "INR", true));
+    fireEvent.keyDown(chart, { key: "Enter" });
   });
 
   test("css keeps the 12px type floor and the 8pt gap rhythm", () => {
@@ -188,6 +210,15 @@ describe("MarketFlowView — render", () => {
     const css = screen.getByTestId("market-flow-css").textContent ?? "";
     expect(css).not.toMatch(/font-size:\s*11px/);
     expect(css).not.toMatch(/gap:\s*6px/);
+  });
+
+  test("sector-only surfaces render no per-symbol logos", () => {
+    renderView(ROWS);
+    // Every surface here is a sector aggregate (bars, summary, top lists);
+    // none has a single symbol, so no row's logo is borrowed for a sector.
+    expect(document.querySelector('[data-testid="symbol-avatar"]')).toBeNull();
+    expect(document.querySelector('img[src*="/api/logos"]')).toBeNull();
+    expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Alpha");
   });
 
   test("hover tooltip contains required fields from the aggregate row", () => {

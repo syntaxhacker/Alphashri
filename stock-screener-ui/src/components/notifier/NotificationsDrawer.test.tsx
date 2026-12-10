@@ -1,0 +1,820 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, cleanup, waitFor, fireEvent } from "@solidjs/testing-library";
+import "@testing-library/jest-dom/vitest";
+import { UIProvider } from "@/ui";
+import { createSignal } from "solid-js";
+import {
+  DEFAULT_NOTIFIER_PREFS,
+  NotificationsDrawer,
+  notifierPrefsToRows,
+  notifierRowsToPrefs,
+  notifierTypeLabel,
+  resolveNotifierRoute,
+  type NotifierEventItem,
+  type NotifierTypePref,
+} from "./NotificationsDrawer";
+import type { NotifierEvent } from "../../api/notifier";
+
+const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }));
+
+vi.mock("@solidjs/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@solidjs/router")>()),
+  useNavigate: () => routerMocks.navigate,
+}));
+
+const dock = vi.hoisted(() => ({ open: vi.fn() }));
+
+vi.mock("../common/symbolDockContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../common/symbolDockContext")>()),
+  useSymbolDock: () => ({
+    open: dock.open,
+    preview: vi.fn(),
+    endPreview: vi.fn(),
+    close: vi.fn(),
+    setOutlet: vi.fn(),
+    pinned: false,
+  }),
+}));
+
+// Fake V501 store handle: store-mode drawer tests mutate `store` fields
+// before render and assert the action spies afterwards.
+const notifierMock = vi.hoisted(() => ({
+  store: {
+    events: [] as never[],
+    unreadCount: 0,
+    todayCount: 0,
+    cursor: null as string | null,
+    loading: false,
+    error: null as string | null,
+    prefs: null as never,
+    prefsLoading: false,
+    prefsError: null as string | null,
+  },
+  pollOnce: vi.fn(async () => {}),
+  ackOne: vi.fn(async (_id: number) => true),
+  ackAll: vi.fn(async (_upToId?: number | null) => 0),
+  loadMore: vi.fn(async () => false),
+  loadPrefs: vi.fn(async () => null),
+  savePrefs: vi.fn(async (_prefs: never) => null),
+  start: vi.fn(() => () => {}),
+  stop: vi.fn(),
+}));
+
+vi.mock("../../state/notifierStore", () => ({
+  useNotifierStore: () => notifierMock,
+}));
+
+function makeEvent(overrides: Partial<NotifierEventItem> = {}): NotifierEventItem {
+  return {
+    id: 1,
+    type: "stock_52w_high_touch",
+    entity_kind: "symbol",
+    entity_id: "RELIANCE",
+    symbol: "RELIANCE",
+    sector: null,
+    direction: "up",
+    severity: "warning",
+    title: "RELIANCE touched 52W high",
+    body: "Day high reached the prior 52W high",
+    payload: {},
+    occurred_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+    read: false,
+    ...overrides,
+  };
+}
+
+function renderDrawer(props: Partial<Parameters<typeof NotificationsDrawer>[0]> = {}) {
+  return render(() => (
+    <UIProvider>
+      <NotificationsDrawer opened onClose={vi.fn()} events={[makeEvent()]} {...props} />
+    </UIProvider>
+  ));
+}
+
+describe("NotificationsDrawer", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(notifierMock.store, {
+      events: [],
+      unreadCount: 0,
+      todayCount: 0,
+      cursor: null,
+      loading: false,
+      error: null,
+      prefs: null,
+      prefsLoading: false,
+      prefsError: null,
+    });
+    notifierMock.pollOnce.mockResolvedValue(undefined);
+    notifierMock.ackOne.mockResolvedValue(true);
+    notifierMock.ackAll.mockResolvedValue(0);
+    notifierMock.loadMore.mockResolvedValue(false);
+    notifierMock.loadPrefs.mockResolvedValue(null);
+    notifierMock.savePrefs.mockResolvedValue(null);
+  });
+
+  afterEach(() => cleanup());
+
+  it("renders entity, type label, time-ago and severity text with unread highlighted", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({ id: 1 }),
+        makeEvent({
+          id: 2,
+          type: "pattern_breakout",
+          entity_kind: "pattern",
+          entity_id: "INFY",
+          symbol: "INFY",
+          severity: "high",
+          title: "INFY breakout",
+          read: true,
+          payload: { timeframe: "15m" },
+        }),
+      ],
+      unreadCount: 1,
+    });
+
+    const row1 = await screen.findByTestId("notifier-row-1");
+    expect(row1).toHaveTextContent("RELIANCE");
+    expect(row1).toHaveTextContent("52W high touch");
+    expect(row1).toHaveTextContent("10m ago");
+    expect(screen.getByTestId("notifier-row-severity-1")).toHaveTextContent("warning");
+    expect(row1).toHaveAttribute("data-unread", "true");
+
+    const row2 = screen.getByTestId("notifier-row-2");
+    expect(row2).toHaveTextContent("Pattern breakout");
+    expect(row2).toHaveAttribute("data-unread", "false");
+  });
+
+  it("filters rows by entity-kind chip", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({ id: 1 }),
+        makeEvent({
+          id: 3,
+          type: "sector_turn_bullish",
+          entity_kind: "sector",
+          entity_id: "Banking",
+          symbol: null,
+          sector: "Banking",
+          title: "Banking turned bullish",
+        }),
+      ],
+    });
+
+    expect(await screen.findByTestId("notifier-row-3")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("notifier-filter-symbol"));
+    expect(screen.getByTestId("notifier-row-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-3")).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("notifier-filter-all"));
+    expect(screen.getByTestId("notifier-row-3")).toBeInTheDocument();
+  });
+
+  it("acknowledges visible events once per open (ack-on-view), not while closed", async () => {
+    const onAcknowledgeVisible = vi.fn();
+    const [opened, setOpened] = createSignal(false);
+    render(() => (
+      <UIProvider>
+        <NotificationsDrawer
+          opened={opened()}
+          onClose={() => setOpened(false)}
+          events={[makeEvent({ id: 1, read: false }), makeEvent({ id: 2, read: true })]}
+          onAcknowledgeVisible={onAcknowledgeVisible}
+        />
+      </UIProvider>
+    ));
+
+    expect(onAcknowledgeVisible).not.toHaveBeenCalled();
+    setOpened(true);
+    await screen.findByTestId("notifier-row-1");
+    await waitFor(() => expect(onAcknowledgeVisible).toHaveBeenCalledTimes(1));
+    expect(onAcknowledgeVisible).toHaveBeenCalledWith([1]);
+
+    setOpened(false);
+    setOpened(true);
+    await waitFor(() => expect(onAcknowledgeVisible).toHaveBeenCalledTimes(2));
+  });
+
+  it("Mark all read calls the explicit ack-all callback", async () => {
+    const onMarkAllRead = vi.fn();
+    renderDrawer({ onMarkAllRead, unreadCount: 1 });
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-mark-all-read"));
+    expect(onMarkAllRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes via Escape (Modal precedent)", async () => {
+    const onClose = vi.fn();
+    renderDrawer({ onClose });
+    await screen.findByTestId("notifier-row-1");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns focus to the opener (bell) on close", async () => {
+    const [opened, setOpened] = createSignal(false);
+    render(() => (
+      <UIProvider>
+        <button type="button" data-testid="bell-focus-target" onClick={() => setOpened(true)}>
+          Notifications, 1 unread
+        </button>
+        <NotificationsDrawer
+          opened={opened()}
+          onClose={() => setOpened(false)}
+          events={[makeEvent()]}
+        />
+      </UIProvider>
+    ));
+
+    const bell = screen.getByTestId("bell-focus-target");
+    bell.focus();
+    await fireEvent.click(bell);
+    await screen.findByTestId("notifier-row-1");
+
+    setOpened(false);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(bell);
+    });
+  });
+
+  it("opens an Indian symbol through the dock chart", async () => {
+    renderDrawer({});
+    const row = await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-1"));
+    expect(dock.open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(row).toBeInTheDocument();
+  });
+
+  it("routes a US symbol to the dock with market=usa payload (provider builds /chart/{sym}?market=usa)", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 4,
+          type: "price_move_spike",
+          entity_id: "AAPL",
+          symbol: "AAPL",
+          title: "AAPL moved",
+          payload: { market: "usa" },
+        }),
+      ],
+    });
+    await screen.findByTestId("notifier-row-4");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-4"));
+    expect(dock.open).toHaveBeenCalledWith("AAPL", "chart", "usa");
+  });
+
+  it("routes pattern events to the chart with the payload timeframe", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 2,
+          type: "pattern_breakout",
+          entity_kind: "pattern",
+          entity_id: "INFY",
+          symbol: "INFY",
+          title: "INFY breakout",
+          payload: { timeframe: "15m" },
+        }),
+      ],
+    });
+    await screen.findByTestId("notifier-row-2");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-2"));
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/INFY?tf=15m");
+    expect(dock.open).not.toHaveBeenCalled();
+  });
+
+  it("routes sector events to the sector page overview anchor", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 3,
+          type: "sector_turn_bullish",
+          entity_kind: "sector",
+          entity_id: "Banking",
+          symbol: null,
+          sector: "Banking",
+          title: "Banking turned bullish",
+        }),
+      ],
+    });
+    await screen.findByTestId("notifier-row-3");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-3"));
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/sector#overview");
+  });
+
+  it("routes level events to the symbol chart with the level timeframe", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 5,
+          type: "sr_level_touch",
+          entity_kind: "level",
+          entity_id: "TCS",
+          symbol: "TCS",
+          title: "TCS touched support",
+          payload: { timeframe: "1D" },
+        }),
+      ],
+    });
+    await screen.findByTestId("notifier-row-5");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-5"));
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/TCS?tf=1D");
+  });
+
+  it("routes index events through the dock with the index key", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 6,
+          type: "index_move_spike",
+          entity_kind: "index",
+          entity_id: "NIFTY",
+          symbol: null,
+          title: "NIFTY moved",
+        }),
+      ],
+    });
+    await screen.findByTestId("notifier-row-6");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-6"));
+    expect(dock.open).toHaveBeenCalledWith("NIFTY", "chart", undefined);
+  });
+
+  it("renders unknown/no-route types inert (no button, no navigation)", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 9,
+          type: "mystery_event",
+          entity_kind: "mystery",
+          entity_id: "???",
+          symbol: null,
+          title: "Something happened",
+        }),
+      ],
+    });
+    const row = await screen.findByTestId("notifier-row-9");
+    expect(row).toHaveTextContent("Something happened");
+    expect(screen.queryByTestId("notifier-row-action-9")).not.toBeInTheDocument();
+    expect(row.querySelector("button")).toBeNull();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("renders a V501 store-shaped event (event_type, null timestamps) directly", async () => {
+    const storeEvent: NotifierEvent = {
+      id: 42,
+      uuid: "uuid-42",
+      event_type: "price_move_spike",
+      entity_kind: "symbol",
+      entity_id: "RELIANCE",
+      symbol: "RELIANCE",
+      sector: null,
+      direction: "up",
+      severity: "high",
+      title: "RELIANCE moved 4%",
+      body: null,
+      payload: { move_pct: 4 },
+      payload_json: "{\"move_pct\":4}",
+      dedupe_key: "move:RELIANCE:up:1",
+      user_id: null,
+      source_job_id: null,
+      occurred_at: null,
+      created_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+      updated_at: null,
+      read: false,
+      read_at: null,
+    };
+    renderDrawer({ events: [storeEvent] });
+    const row = await screen.findByTestId("notifier-row-42");
+    expect(row).toHaveTextContent("RELIANCE moved 4%");
+    expect(row).toHaveTextContent("Price move spike");
+  });
+
+  it("shows the empty state when there are no events", async () => {
+    renderDrawer({ events: [] });
+    expect(await screen.findByTestId("notifier-empty")).toHaveTextContent(
+      "No notifications yet",
+    );
+    expect(screen.getByTestId("notifier-empty")).toHaveTextContent("market hours");
+  });
+
+  it("shows a loading skeleton while loading with no events", async () => {
+    renderDrawer({ events: [], loading: true });
+    expect(await screen.findByTestId("notifier-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-empty")).not.toBeInTheDocument();
+  });
+
+  it("pages older events via Show more when the store has a cursor", async () => {
+    const onLoadMore = vi.fn();
+    renderDrawer({ onLoadMore, hasMore: true });
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-more"));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an error and retries", async () => {
+    const onRetry = vi.fn();
+    renderDrawer({ events: [], error: "Could not load notifications.", onRetry });
+    expect(await screen.findByTestId("notifier-error")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("notifier-error-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("wires prefs toggles through an explicit Save (no save on toggle alone)", async () => {
+    const onSavePrefs = vi.fn();
+    const prefs: NotifierTypePref[] = [
+      { type: "stock_52w_high_touch", label: "52W high touch", enabled: true, min_severity: "warning", toast: false, telegram: false },
+      { type: "pattern_breakout", label: "Pattern breakout", enabled: true, min_severity: "high", toast: true, telegram: false },
+    ];
+    renderDrawer({ prefs, onSavePrefs, telegramConfigured: false });
+
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-prefs-toggle"));
+    expect(await screen.findByTestId("notifier-prefs")).toBeInTheDocument();
+
+    // Toast is only offered at a high/critical floor (plan §4.3 grey-out).
+    expect(screen.getByTestId("notifier-pref-toast-stock_52w_high_touch")).toBeDisabled();
+    expect(screen.getByTestId("notifier-pref-telegram-pattern_breakout")).toBeDisabled();
+
+    await fireEvent.click(screen.getByTestId("notifier-pref-enabled-pattern_breakout"));
+    expect(onSavePrefs).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByTestId("notifier-prefs-save"));
+    expect(onSavePrefs).toHaveBeenCalledTimes(1);
+    const saved = (onSavePrefs.mock.calls[0]![0] as NotifierTypePref[]);
+    expect(saved.find((p) => p.type === "pattern_breakout")!.enabled).toBe(false);
+    expect(saved.find((p) => p.type === "stock_52w_high_touch")!.enabled).toBe(true);
+  });
+});
+
+describe("notifierTypeLabel watch labels (V775)", () => {
+  afterEach(() => cleanup());
+
+  it("labels watch_price_cross in sentence case, not the lowercase fallback", () => {
+    expect(notifierTypeLabel("watch_price_cross")).toBe("Watch price cross");
+  });
+
+  it("labels watch_sma_cross with uppercase SMA", () => {
+    expect(notifierTypeLabel("watch_sma_cross")).toBe("Watch SMA cross");
+  });
+
+  it("renders a watch-type event row with the catalog label", async () => {
+    renderDrawer({
+      events: [
+        makeEvent({
+          id: 11,
+          type: "watch_sma_cross",
+          entity_kind: "symbol",
+          entity_id: "RELIANCE",
+          symbol: "RELIANCE",
+          title: "RELIANCE crossed SMA20",
+        }),
+      ],
+    });
+    const row = await screen.findByTestId("notifier-row-11");
+    expect(row).toHaveTextContent("Watch SMA cross");
+    expect(row).not.toHaveTextContent("watch sma cross");
+  });
+});
+
+describe("prefs rows: watch exclusion + global defaults (V775 follow-up)", () => {
+  afterEach(() => cleanup());
+
+  const ALL_15_CATALOG_TYPES = [
+    "sector_turn_bullish",
+    "sector_turn_bearish",
+    "sector_velocity_spike",
+    "stock_52w_high_touch",
+    "stock_52w_low_touch",
+    "volume_spike_symbol",
+    "price_move_spike",
+    "watch_price_cross",
+    "index_move_spike",
+    "pattern_failed",
+    "pattern_breakout",
+    "sr_level_touch",
+    "sr_level_break",
+    "watch_sma_cross",
+    "price_surge_legacy",
+  ];
+
+  it("(a) a 15-type server record yields 13 rows with no watch rows", () => {
+    const stored = { enabled: true, min_severity: "info" as const, toast: false, telegram: false };
+    const record = {
+      types: Object.fromEntries(ALL_15_CATALOG_TYPES.map((id) => [id, { ...stored }])),
+      cooldown_scale: 1,
+      telegram_chat_ref: null,
+    };
+    const rows = notifierPrefsToRows(record);
+    expect(rows).toHaveLength(13);
+    expect(rows.some((row) => row.type.startsWith("watch_"))).toBe(false);
+    expect(rows.map((row) => row.type)).not.toContain("watch_price_cross");
+    expect(rows.map((row) => row.type)).not.toContain("watch_sma_cross");
+  });
+
+  it("(b) null prefs yield 13 DEFAULT rows incl. the 3 missing globals, no watch", () => {
+    const rows = notifierPrefsToRows(null);
+    expect(DEFAULT_NOTIFIER_PREFS).toHaveLength(13);
+    expect(rows).toHaveLength(13);
+    expect(rows).toContainEqual({
+      type: "sector_velocity_spike",
+      label: "Sector velocity spike",
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+    expect(rows).toContainEqual({
+      type: "volume_spike_symbol",
+      label: "Volume spike",
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+    expect(rows).toContainEqual({
+      type: "price_surge_legacy",
+      label: "Price surge",
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+    expect(rows.some((row) => row.type.startsWith("watch_"))).toBe(false);
+  });
+
+  it("(c) notifierRowsToPrefs drops injected watch rows", () => {
+    const rows: NotifierTypePref[] = [
+      ...notifierPrefsToRows(null),
+      { type: "watch_price_cross", label: "Watch price cross", enabled: false, min_severity: "critical", toast: true, telegram: true },
+      { type: "watch_sma_cross", label: "Watch SMA cross", enabled: false, min_severity: "critical", toast: true, telegram: true },
+    ];
+    const back = notifierRowsToPrefs(rows, null);
+    expect(back.types.watch_price_cross).toBeUndefined();
+    expect(back.types.watch_sma_cross).toBeUndefined();
+    expect(Object.keys(back.types)).toHaveLength(13);
+    expect(back.types.sector_velocity_spike).toEqual({
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+  });
+
+  it("(e) controlled prefs rows with watch types render no watch toggles and save drops them", async () => {
+    const onSavePrefs = vi.fn();
+    const prefs: NotifierTypePref[] = [
+      { type: "watch_price_cross", label: "Watch price cross", enabled: true, min_severity: "warning", toast: false, telegram: false },
+      { type: "watch_sma_cross", label: "Watch SMA cross", enabled: true, min_severity: "warning", toast: false, telegram: false },
+      { type: "pattern_breakout", label: "Pattern breakout", enabled: true, min_severity: "high", toast: true, telegram: false },
+    ];
+    renderDrawer({ prefs, onSavePrefs, telegramConfigured: false });
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-prefs-toggle"));
+    expect(await screen.findByTestId("notifier-prefs")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-pref-enabled-watch_price_cross")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-pref-enabled-watch_sma_cross")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifier-pref-enabled-pattern_breakout")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("notifier-pref-enabled-pattern_breakout"));
+    await fireEvent.click(screen.getByTestId("notifier-prefs-save"));
+    expect(onSavePrefs).toHaveBeenCalledTimes(1);
+    const saved = onSavePrefs.mock.calls[0]![0] as NotifierTypePref[];
+    expect(saved.map((row) => row.type)).toEqual(["pattern_breakout"]);
+  });
+});
+
+describe("resolveNotifierRoute", () => {
+  it("builds a US pattern chart href with market and timeframe", () => {
+    const route = resolveNotifierRoute(
+      makeEvent({
+        type: "pattern_failed",
+        entity_kind: "pattern",
+        entity_id: "AAPL",
+        symbol: "AAPL",
+        payload: { market: "usa", timeframe: "15m" },
+      }),
+    );
+    expect(route).toEqual({ kind: "navigate", href: "/chart/AAPL?market=usa&tf=15m" });
+  });
+
+  it("routes sectors to the verified overview anchor only (no invented ?sector=)", () => {
+    const route = resolveNotifierRoute(
+      makeEvent({
+        type: "sector_velocity_spike",
+        entity_kind: "sector",
+        entity_id: "IT",
+        symbol: null,
+        sector: "IT",
+      }),
+    );
+    expect(route).toEqual({ kind: "navigate", href: "/sector#overview" });
+  });
+
+  it("accepts the V501 store field names event_type and payload_json", () => {
+    const route = resolveNotifierRoute(
+      makeEvent({
+        type: undefined,
+        event_type: "pattern_breakout",
+        entity_kind: "pattern",
+        entity_id: "INFY",
+        symbol: "INFY",
+        payload: undefined,
+        payload_json: JSON.stringify({ timeframe: "1D" }),
+      }),
+    );
+    expect(route).toEqual({ kind: "navigate", href: "/chart/INFY?tf=1D" });
+  });
+
+  it("returns null for unknown types with no routable entity", () => {
+    expect(
+      resolveNotifierRoute(
+        makeEvent({ type: "mystery_event", entity_kind: "mystery", entity_id: "x", symbol: null }),
+      ),
+    ).toBeNull();
+  });
+});
+
+function makeStoreEvent(overrides: Partial<NotifierEvent> = {}): NotifierEvent {
+  return {
+    id: 3,
+    uuid: "uuid-3",
+    event_type: "stock_52w_high_touch",
+    entity_kind: "symbol",
+    entity_id: "RELIANCE",
+    symbol: "RELIANCE",
+    sector: null,
+    direction: "up",
+    severity: "warning",
+    title: "RELIANCE touched 52W high",
+    body: "Day high reached the prior 52W high",
+    payload: {},
+    payload_json: "",
+    dedupe_key: "52w:RELIANCE:high:1",
+    user_id: null,
+    source_job_id: null,
+    occurred_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+    created_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+    updated_at: null,
+    read: false,
+    read_at: null,
+    ...overrides,
+  };
+}
+
+function renderStoreDrawer() {
+  return render(() => (
+    <UIProvider>
+      <NotificationsDrawer opened onClose={vi.fn()} />
+    </UIProvider>
+  ));
+}
+
+describe("NotificationsDrawer store wiring (V503)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(notifierMock.store, {
+      events: [],
+      unreadCount: 0,
+      todayCount: 0,
+      cursor: null,
+      loading: false,
+      error: null,
+      prefs: null,
+      prefsLoading: false,
+      prefsError: null,
+    });
+    notifierMock.pollOnce.mockResolvedValue(undefined);
+    notifierMock.ackOne.mockResolvedValue(true);
+    notifierMock.ackAll.mockResolvedValue(0);
+    notifierMock.loadMore.mockResolvedValue(false);
+    notifierMock.loadPrefs.mockResolvedValue(null);
+    notifierMock.savePrefs.mockResolvedValue(null);
+  });
+
+  afterEach(() => cleanup());
+
+  it("polls once on open (drawer catch-up against the store handle)", async () => {
+    notifierMock.store.events = [makeStoreEvent()] as never;
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    await waitFor(() => expect(notifierMock.pollOnce).toHaveBeenCalled());
+  });
+
+  it("retries through pollOnce when the store reports an error", async () => {
+    notifierMock.store.error = "Failed to load notifications";
+    renderStoreDrawer();
+    expect(await screen.findByTestId("notifier-error")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("notifier-error-retry"));
+    expect(notifierMock.pollOnce).toHaveBeenCalled();
+  });
+
+  it("acks visible unread events on open via ackAll up to the newest visible id", async () => {
+    notifierMock.store.events = [
+      makeStoreEvent({ id: 3 }),
+      makeStoreEvent({ id: 2 }),
+      makeStoreEvent({ id: 1, read: true }),
+    ] as never;
+    notifierMock.store.unreadCount = 2;
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    await waitFor(() => expect(notifierMock.ackAll).toHaveBeenCalled());
+    expect(notifierMock.ackAll).toHaveBeenCalledWith(3);
+  });
+
+  it("Mark all read calls ackAll with no bound", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 3 })] as never;
+    notifierMock.store.unreadCount = 1;
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    await fireEvent.click(screen.getByTestId("notifier-mark-all-read"));
+    // First call is ack-on-view ackAll(3); the button call must be unbounded.
+    const lastCall = notifierMock.ackAll.mock.calls.at(-1)!;
+    expect(lastCall[0]).toBeUndefined();
+  });
+
+  it("acks the single event on click-through before routing to the dock", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 7, read: true })] as never;
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-7");
+    await fireEvent.click(screen.getByTestId("notifier-row-action-7"));
+    expect(notifierMock.ackOne).toHaveBeenCalledWith(7);
+    expect(dock.open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
+  });
+
+  it("loads more through the store when a cursor exists", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 3 })] as never;
+    notifierMock.store.cursor = "cur-older";
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    await fireEvent.click(await screen.findByTestId("notifier-more"));
+    expect(notifierMock.loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads prefs when the prefs section first opens", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 3, read: true })] as never;
+    notifierMock.loadPrefs.mockResolvedValue({
+      types: {
+        pattern_breakout: { enabled: true, min_severity: "high", toast: true, telegram: false },
+      },
+      cooldown_scale: 1,
+      telegram_chat_ref: null,
+    } as never);
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    await fireEvent.click(screen.getByTestId("notifier-prefs-toggle"));
+    expect(await screen.findByTestId("notifier-prefs")).toBeInTheDocument();
+    await waitFor(() => expect(notifierMock.loadPrefs).toHaveBeenCalled());
+  });
+
+  it("saves prefs as a NotifierPrefs record preserving cooldown and telegram ref", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 3, read: true })] as never;
+    notifierMock.store.prefs = {
+      types: {
+        pattern_breakout: { enabled: true, min_severity: "high", toast: true, telegram: false },
+        stock_52w_high_touch: { enabled: true, min_severity: "warning", toast: false, telegram: true },
+      },
+      cooldown_scale: 2,
+      telegram_chat_ref: "••••1234",
+    } as never;
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    await fireEvent.click(screen.getByTestId("notifier-prefs-toggle"));
+    expect(await screen.findByTestId("notifier-prefs")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("notifier-pref-enabled-pattern_breakout"));
+    await fireEvent.click(screen.getByTestId("notifier-prefs-save"));
+
+    expect(notifierMock.savePrefs).toHaveBeenCalledTimes(1);
+    const saved = notifierMock.savePrefs.mock.calls[0]![0] as unknown as {
+      types: Record<string, { enabled: boolean; telegram: boolean }>;
+      cooldown_scale: number;
+      telegram_chat_ref: string | null;
+    };
+    expect(saved.types.pattern_breakout!.enabled).toBe(false);
+    expect(saved.types.stock_52w_high_touch!.telegram).toBe(true);
+    expect(saved.cooldown_scale).toBe(2);
+    expect(saved.telegram_chat_ref).toBe("••••1234");
+  });
+
+  it("converts between store prefs records and drawer rows losslessly", () => {
+    const record = {
+      types: {
+        pattern_breakout: { enabled: false, min_severity: "warning" as const, toast: true, telegram: false },
+      },
+      cooldown_scale: 1.5,
+      telegram_chat_ref: null,
+    };
+    const rows = notifierPrefsToRows(record);
+    const pattern = rows.find((row) => row.type === "pattern_breakout");
+    expect(pattern).toMatchObject({ label: "Pattern breakout", enabled: false, min_severity: "warning" });
+    expect(rows.find((row) => row.type === "index_move_spike")!.enabled).toBe(false);
+
+    const back = notifierRowsToPrefs(rows, record);
+    expect(back.types.pattern_breakout).toEqual(record.types.pattern_breakout);
+    expect(back.cooldown_scale).toBe(1.5);
+    expect(notifierPrefsToRows(null).length).toBeGreaterThan(0);
+  });
+});

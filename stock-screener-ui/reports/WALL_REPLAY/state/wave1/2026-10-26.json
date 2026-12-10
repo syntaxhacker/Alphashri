@@ -1,0 +1,70 @@
+{
+  "date": "2026-10-26",
+  "realized": 1249.45,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 22600.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-26T09:57:35.521712+05:30",
+      "exit_time": "2026-10-26T09:58:35.965383+05:30",
+      "entry_premium": 167.25,
+      "exit_premium": 188.0,
+      "qty": 65,
+      "gross": 1348.75,
+      "costs": 99.3,
+      "net": 1249.45,
+      "reason": "TARGET",
+      "entry_reason": "Rule 3 wall break: 1-min close 22,577 through 22,500 with call-wall OI collapsing 18.2M->16.0M (-1.98M, writers covering) and put wall adding +603k support below. RSI 84.4 not a veto per rule 4. Stop back inside the wall (~22,500), target max pain 22,600+overshoot."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-26T15:01:47.884816+05:30",
+  "last_index": 338,
+  "notes": [
+    {
+      "at": "2026-10-26T09:37:35.861641+05:30",
+      "text": "NO TRADE: both walls stacked at 22,500, spot 22,439 is 61 pts away \u2014 mid-range, not within 10 pts of either wall"
+    },
+    {
+      "at": "2026-10-26T09:49:35.454767+05:30",
+      "text": "NO TRADE: walls still stacked 22,500, spot 40 pts below \u2014 call-wall OI bleeding (-565k) is a watch item but no 1-min close through 22,500 yet"
+    },
+    {
+      "at": "2026-10-26T09:52:35.795811+05:30",
+      "text": "NO TRADE: put-wall touch at 22,496 but no 1-min close ABOVE 22,500 yet, and call-wall OI is firming (+77k) \u2014 stacked wall is a ceiling, don't front-run. Watch: close >22,500 with call OI falling = break-long CE (not vetoed on RSI 71.6); rejection back under 22,470 = fade short CE"
+    },
+    {
+      "at": "2026-10-26T09:53:40.313108+05:30",
+      "text": "NO TRADE: crossed 22,500 but put-wall OI flat (-21k) NOT falling = no covering fuel; call wall above is building (+170k) and GEX flipped +37.8 (positive gamma = pin toward max pain 22,600), IV bleeding 25.9->23.3. Long CE here is chasing into a pin 65 pts from max pain. Watch: close back under 22,500 with call OI still rising = short CE fade"
+    },
+    {
+      "at": "2026-10-26T10:10:35.437514+05:30",
+      "text": "NO TRADE: mid-range \u2014 spot 22,690 is 110 pts under the 22,800 call wall and 190 above the 22,500 put wall (rule 1). Call wall bleeding -1.55M is fuel for a LATER break; only act on a 1-min close through 22,800"
+    },
+    {
+      "at": "2026-10-26T14:08:48.383449+05:30",
+      "text": "NO TRADE: 6 pts under the 22,700 call wall but max pain is ALSO 22,700 \u2014 a fade-short has zero room to any target (rule 5 fails), and price has coiled in the 22,690s for 4 hours so this is chop at the pin, not a fresh rejection. GEX +43.8 = max pin, IV crushed to 20.1. Will take a 1-min close ABOVE 22,700 with call OI falling"
+    },
+    {
+      "at": "2026-10-26T14:10:48.034585+05:30",
+      "text": "NO TRADE: poke to 22,706 then back to 22,694 \u2014 spot is BELOW the wall again so there is no 1-min close through it (rule 3 unmet), and the fade branch needs call OI stable/rising but it is FALLING -2.27M (rule 2 unmet). Neither branch fires. Max pain pinned exactly at 22,700 with 50 min to the 15:00 cut \u2014 settlement at the pin kills both directions"
+    },
+    {
+      "at": "2026-10-26T14:15:48.336365+05:30",
+      "text": "NO TRADE: identical to 14:10 \u2014 session high still 22,706.3 (no new poke), spot 22,694.7 remains below the wall, so still no 1-min close through and call OI still falling. GEX collapsing 20.7->4.6 means the pin is dissolving; the next card that prints a close above 22,700 I take"
+    },
+    {
+      "at": "2026-10-26T14:31:48.601962+05:30",
+      "text": "NO TRADE: the fade branch now technically fires (call OI rebuilding +246k, spot 4 pts below, RSI cooled to 59.6) but max pain is still 22,700 = the wall itself, so the only target is the 22,500 put wall 196 pts away with 28 min before the 15:00 cut \u2014 no achievable target (rule 5 fails). Wall already poked once today; selling CE 134.6 into that is naked tail risk for no room"
+    },
+    {
+      "at": "2026-10-26T14:42:48.094981+05:30",
+      "text": "NO TRADE: 22,699.8 is 0.2 pts under the wall \u2014 glued to it, but still no close above (session high 22,706.3 unchanged, so this is the 3rd failed attempt). 18 min to the 15:00 cut: a breakout long or a rejection short cannot work in that window, and IV is still bleeding. Rule 10 cutoff is the binding constraint, not the signal"
+    },
+    {
+      "at": "2026-10-26T14:45:48.549033+05:30",
+      "text": "NO TRADE: price drifted back to 22,695 with RSI 49.4 (mid-range on the momentum too), call OI flat -89k \u2014 no trigger in either direction, and 15 min left to the cut. GEX flipping negative means the day's pin is done but there is no time to trade the resolution"
+    }
+  ]
+}

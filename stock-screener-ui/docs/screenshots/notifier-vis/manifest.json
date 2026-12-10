@@ -1,0 +1,59 @@
+{
+  "feature": "notifier-vis",
+  "route": "/",
+  "head": "110bfcb6ba2239407283c96147b97fc7877d3181",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "bell-badge-1600.png": "2619b1a8110dade68d64164377d2b3acbdcc9c1dc55a0a9b9ece5e87895ed212",
+    "bell-collapsed-rail-1600.png": "84f1708242d2fbbf823ad7c844edaf4da53af60e23438adde498c062735dbdff",
+    "drawer-empty-1600.png": "d67f65b1fabd3c8f497465e2eddba204b324c984ad9316e043b6c32e9718fe3e",
+    "drawer-prefs-1600.png": "68437bb1d38e7d2b768d783da2104c4d404eb4a49ed9467524904b5b7fe5a640",
+    "drawer-populated-1600.png": "fba47264b6d9f25303c04c06d0674ed2c7d5e4e2a7f9f377d821ee9b5e458817"
+  },
+  "states": [
+    {
+      "id": "bell-badge",
+      "files": {
+        "1600": "bell-badge-1600.png"
+      },
+      "covers": "Sidebar header bell with red unread badge '3' pinned to the bell's top-right corner, beside the Alphashri wordmark and news control; route-mocked notifier unread-count=3 with legacy surge mocked to 0.",
+      "mock": true
+    },
+    {
+      "id": "drawer-empty",
+      "files": {
+        "1600": "drawer-empty-1600.png"
+      },
+      "covers": "Notifications drawer empty state: exact 'No notifications yet — detectors run during market hours' copy, entity filter chips (All/Sectors/Stocks/Patterns/Levels/Index), disabled Mark all read, a 'Price surge alerts' bridge button in the header, and zero event rows; modal 384x317 centred (x608-991, y342-658) post V560/V571 drawer height fixes.",
+      "mock": true
+    },
+    {
+      "id": "bell-collapsed-rail",
+      "files": {
+        "1600": "bell-collapsed-rail-1600.png"
+      },
+      "covers": "Collapsed rail: expand chevron above the bell with the red '3' unread badge pinned to the bell's top-right corner (PLAN §4.1 collapsed-rail bell).",
+      "mock": true
+    },
+    {
+      "id": "drawer-populated",
+      "files": {
+        "1600": "drawer-populated-1600.png"
+      },
+      "covers": "Populated notifications drawer (5 rows) in unread state: title reads 'Notifications (3)'; the 3 unread cards (RELIANCE price-move spike, INFY pattern breakout, Banking sector turn bullish) show raised card surface with 'Unread' labels beside severity, the 2 read cards (RELIANCE pattern failed, TCS 52W high touch) are plain with no Unread label, and Mark all read is enabled (bright) beside the 'Price surge alerts' surge-bridge button (V581, onOpenSurgeAlerts); all five event cards fully rendered inside the sm modal, each with severity and time-ago; last (TCS) card bottom border at y798 is 29px above the modal bottom border y827 (modal y173-827), with no mid-glyph clipping at the modal bottom (V560 drawer clipping fix; V611 recapture at drawer sha256 84f3f101 holding ack-on-view responses so the unread pose survives until capture, spec asserts title suffix/Unread/enabled-Mark-all pre-shoot).",
+      "mock": true
+    },
+    {
+      "id": "drawer-prefs",
+      "files": {
+        "1600": "drawer-prefs-1600.png"
+      },
+      "covers": "Prefs matrix scrolled to last rows (pose scrolls the bounded prefs scrollport to its bottom): 13 pref rows total (mock loaded prefs carry only pattern_breakout; the remaining rows render from the fallback defaults merged under it); last pref row Price surge fully painted incl Info/Toast/Telegram controls, rows Price move spike through Price surge fully visible (7 rows, ENABLED labels y117-543 at 71px pitch) with the preceding Volume spike row scrolled out above the prefs scrollport; bottom fade overlays only the 12px pb strip below the last row (row bottom y592, scrollport bottom y604); Save preferences fully visible (disabled, x871-978 y608-631); pref labels x634 = 26px from left border x608; modal 384x968 centred (x608-991, y16-983); list below shows 2 full cards (RELIANCE price-move spike, INFY pattern breakout) plus the RELIANCE pattern-failed card reaching the modal bottom border (no Banking card header painted). Both scrollports share the modal body height via flex-1 min-h-0 (V571 prefs-fit; recaptured for the 13-row fallback defaults, drawer sha256 b0a8a1ba).",
+      "mock": true
+    }
+  ],
+  "source": "route-mocks",
+  "withheld_states": []
+}

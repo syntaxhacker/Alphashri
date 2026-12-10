@@ -1,0 +1,43 @@
+loaded
+stage2 variants: 1440
+  200/1440 63.5s
+  400/1440 134.9s
+  600/1440 192.8s
+  800/1440 237.2s
+  1000/1440 287.0s
+  1200/1440 332.2s
+  1400/1440 381.9s
+done 392.3 s
+
+BOTH-POS: 312/1440
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.1|bp3.0|rm600|pd4.0         minT+1.24 | IS n252 aR+0.294 PF1.35 t+1.34 | OOS n370 aR+0.195 PF1.23 t+1.24
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.1|bp3.0|rm180|pd4.0         minT+1.24 | IS n252 aR+0.294 PF1.35 t+1.34 | OOS n370 aR+0.195 PF1.23 t+1.24
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.1|bp3.0|rm30|pd4.0          minT+1.19 | IS n217 aR+0.410 PF1.48 t+1.64 | OOS n327 aR+0.204 PF1.24 t+1.19
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm30|pd4.0         minT+1.11 | IS n217 aR+0.261 PF1.30 t+1.11 | OOS n327 aR+0.219 PF1.26 t+1.28
+  S2|asia|rth_open|mss_fvg|4sig|align|ba0.1|bp3.0|rm30|pd4.0         minT+1.09 | IS n217 aR+0.234 PF1.28 t+1.09 | OOS n327 aR+0.258 PF1.32 t+1.49
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.1|bp3.0|rm90|pd4.0          minT+1.08 | IS n248 aR+0.306 PF1.36 t+1.37 | OOS n366 aR+0.170 PF1.20 t+1.08
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm30|pd2.0         minT+1.04 | IS n217 aR+0.390 PF1.43 t+1.37 | OOS n327 aR+0.211 PF1.24 t+1.04
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.1|bp3.0|rm60|pd4.0          minT+1.03 | IS n241 aR+0.313 PF1.37 t+1.37 | OOS n359 aR+0.164 PF1.19 t+1.03
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm600|pd2.0        minT+1.03 | IS n252 aR+0.253 PF1.28 t+1.03 | OOS n370 aR+0.211 PF1.24 t+1.14
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm180|pd2.0        minT+1.03 | IS n252 aR+0.253 PF1.28 t+1.03 | OOS n370 aR+0.211 PF1.24 t+1.14
+  S2|asia|rth_open|close_inside|4sig|align|ba0.25|bp1.0|rm90|pd0.5   minT+1.03 | IS n226 aR+0.181 PF1.29 t+1.04 | OOS n318 aR+0.151 PF1.26 t+1.03
+  S2|asia|rth_open|close_inside|4sig|align|ba0.1|bp3.0|rm30|pd4.0    minT+1.03 | IS n198 aR+0.162 PF1.27 t+1.03 | OOS n276 aR+0.119 PF1.22 t+1.11
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm600|pd1.0        minT+1.01 | IS n252 aR+0.398 PF1.44 t+1.27 | OOS n370 aR+0.205 PF1.22 t+1.01
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm180|pd1.0        minT+1.01 | IS n252 aR+0.398 PF1.44 t+1.27 | OOS n370 aR+0.205 PF1.22 t+1.01
+  S2|asia|rth_open|close_inside|4sig|align|ba0.25|bp1.0|rm600|pd0.5  minT+1.01 | IS n230 aR+0.185 PF1.30 t+1.08 | OOS n333 aR+0.142 PF1.25 t+1.01
+  S2|asia|rth_open|close_inside|4sig|align|ba0.25|bp1.0|rm180|pd0.5  minT+1.01 | IS n230 aR+0.185 PF1.30 t+1.08 | OOS n333 aR+0.142 PF1.25 t+1.01
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.1|bp3.0|rm600|pd2.0         minT+0.99 | IS n252 aR+0.298 PF1.34 t+1.22 | OOS n370 aR+0.184 PF1.21 t+0.99
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.1|bp3.0|rm180|pd2.0         minT+0.99 | IS n252 aR+0.298 PF1.34 t+1.22 | OOS n370 aR+0.184 PF1.21 t+0.99
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm90|pd2.0         minT+0.98 | IS n248 aR+0.264 PF1.29 t+1.05 | OOS n366 aR+0.183 PF1.21 t+0.98
+  S2|asia|rth_open|close_inside|4sig|align|ba0.25|bp1.0|rm60|pd0.5   minT+0.98 | IS n221 aR+0.178 PF1.28 t+1.00 | OOS n308 aR+0.149 PF1.25 t+0.98
+  S2|asia|rth_open|close_inside|4sig|align|ba0.1|bp3.0|rm600|pd4.0   minT+0.97 | IS n230 aR+0.133 PF1.23 t+0.97 | OOS n327 aR+0.111 PF1.22 t+1.22
+  S2|asia|rth_open|close_inside|4sig|align|ba0.1|bp3.0|rm180|pd4.0   minT+0.97 | IS n230 aR+0.133 PF1.23 t+0.97 | OOS n327 aR+0.111 PF1.22 t+1.22
+  S2|asia|rth_open|close_inside|4sig|align|ba0.25|bp1.0|rm30|pd0.5   minT+0.96 | IS n199 aR+0.224 PF1.35 t+1.14 | OOS n284 aR+0.157 PF1.26 t+0.96
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm60|pd2.0         minT+0.93 | IS n241 aR+0.295 PF1.33 t+1.15 | OOS n359 aR+0.176 PF1.20 t+0.93
+  S2|asia|rth_open|mss_fvg|opp|align|ba0.25|bp1.0|rm30|pd1.0         minT+0.92 | IS n217 aR+0.558 PF1.60 t+1.54 | OOS n327 aR+0.205 PF1.22 t+0.92
+  S2|asia|rth_open|close_inside|4sig|align|ba0.1|bp3.0|rm90|pd4.0    minT+0.92 | IS n226 aR+0.128 PF1.22 t+0.92 | OOS n312 aR+0.119 PF1.23 t+1.25
+  S2|asia|rth_open|close_inside|4sig|align|ba0.1|bp3.0|rm60|pd4.0    minT+0.91 | IS n220 aR+0.129 PF1.22 t+0.91 | OOS n301 aR+0.114 PF1.22 t+1.16
+  S2|asia|rth_open|mss_fvg|4sig|align|ba0.1|bp3.0|rm600|pd4.0        minT+0.90 | IS n252 aR+0.172 PF1.21 t+0.90 | OOS n370 aR+0.204 PF1.25 t+1.31
+  S2|asia|rth_open|mss_fvg|4sig|align|ba0.1|bp3.0|rm180|pd4.0        minT+0.90 | IS n252 aR+0.172 PF1.21 t+0.90 | OOS n370 aR+0.204 PF1.25 t+1.31
+  S2|asia|rth_open|close_inside|4sig|align|ba0.25|bp1.0|rm90|pd1.0   minT+0.90 | IS n226 aR+0.167 PF1.27 t+1.00 | OOS n318 aR+0.120 PF1.21 t+0.90
+saved stage2

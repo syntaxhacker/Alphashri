@@ -1,0 +1,396 @@
+{
+  "concept": "VWAP + D/W bias + FVG",
+  "agent": "U",
+  "verdict": "failed",
+  "one_line": "literal concept (limit on the HTF-FVG retrace + VWAP-side filter + D/W bias + big move) is a net LOSER; adding a confirmation entry + RR6 is the only both-period positive but is fragile: IS half1 ~0, 2024 negative, ~20% win, t<2, edge from a handful of 6R winners.",
+  "script": "/tmp/opencode/agent_U_vwap_dw_fvg.py",
+  "data": {
+    "IS_2025_2026": {
+      "file": "/tmp/opencode/duka_nq_1m.pkl",
+      "months": 21.4
+    },
+    "OOS_2022_2024": {
+      "file": "/tmp/opencode/duka_nq_2022_2024.pkl",
+      "months": 29.9
+    }
+  },
+  "prop_rules": {
+    "account": 50000,
+    "target": 3000,
+    "trailing_dd": 2000,
+    "daily_soft_pause": 1000
+  },
+  "cost_pts_per_round_turn": 1.0,
+  "bias_layer_marginal_value": {
+    "note": "avgR of the same FVG entry with only the listed bias layers (all layers must agree). confirm-regime = 1h FVG + confirmation entry + RR6; limit-regime = 1h FVG + limit-at-mid + RR3.",
+    "confirm_rr6_1h": {
+      "none": {
+        "IS_2025_2026": {
+          "n": 148,
+          "avgR": 0.153,
+          "t": 0.71
+        },
+        "OOS_2022_2024": {
+          "n": 251,
+          "avgR": 0.129,
+          "t": 0.78
+        }
+      },
+      "d_prevclose": {
+        "IS_2025_2026": {
+          "n": 125,
+          "avgR": -0.02,
+          "t": -0.09
+        },
+        "OOS_2022_2024": {
+          "n": 226,
+          "avgR": 0.198,
+          "t": 1.11
+        }
+      },
+      "w_prevmid": {
+        "IS_2025_2026": {
+          "n": 81,
+          "avgR": 0.183,
+          "t": 0.62
+        },
+        "OOS_2022_2024": {
+          "n": 147,
+          "avgR": 0.293,
+          "t": 1.29
+        }
+      },
+      "d_prevclose+w_prevmid": {
+        "IS_2025_2026": {
+          "n": 70,
+          "avgR": 0.273,
+          "t": 0.83
+        },
+        "OOS_2022_2024": {
+          "n": 129,
+          "avgR": 0.426,
+          "t": 1.69
+        }
+      }
+    },
+    "limit_rr3_1h": {
+      "none": {
+        "IS_2025_2026": {
+          "n": 296,
+          "avgR": -0.132,
+          "t": -1.35
+        },
+        "OOS_2022_2024": {
+          "n": 484,
+          "avgR": -0.215,
+          "t": -2.87
+        }
+      },
+      "d_prevclose": {
+        "IS_2025_2026": {
+          "n": 238,
+          "avgR": -0.127,
+          "t": -1.16
+        },
+        "OOS_2022_2024": {
+          "n": 414,
+          "avgR": -0.156,
+          "t": -1.88
+        }
+      },
+      "w_prevmid": {
+        "IS_2025_2026": {
+          "n": 171,
+          "avgR": 0.048,
+          "t": 0.35
+        },
+        "OOS_2022_2024": {
+          "n": 274,
+          "avgR": -0.137,
+          "t": -1.34
+        }
+      },
+      "d_prevclose+w_prevmid": {
+        "IS_2025_2026": {
+          "n": 143,
+          "avgR": 0.123,
+          "t": 0.8
+        },
+        "OOS_2022_2024": {
+          "n": 236,
+          "avgR": -0.054,
+          "t": -0.47
+        }
+      }
+    }
+  },
+  "vwap_filter_finding": "the VWAP-side location filter is NOT additive: no VWAP config robustly beats the no-VWAP config; 'zone'-side VWAP is strongly NEGATIVE under limit entry (b_none_vzone IS -0.818 / OOS -0.831 R) and just shrinks the sample under confirmation.",
+  "long_hold_thesis": "FALSE. Median hold is 7-8 min at RR3 (fast scalp) and only stretches to ~30-70 min at RR6 (with ~20% >1 day). Losses are full -1R stops (median R = -1.0); 'small losses' does not hold - the edge is a rare right tail (~13-27 target hits).",
+  "literal_limit_retrace": {
+    "IS_2025_2026": {
+      "n": 143,
+      "win_pct": 29.4,
+      "avgR": 0.123,
+      "PF": 1.165,
+      "R_per_month": 0.8,
+      "tstat": 0.8
+    },
+    "OOS_2022_2024": {
+      "n": 236,
+      "win_pct": 25.4,
+      "avgR": -0.054,
+      "PF": 0.933,
+      "R_per_month": -0.4,
+      "tstat": -0.47
+    }
+  },
+  "best_found_fragile": {
+    "config": {
+      "entry_mode": "confirm",
+      "htf_min": 60,
+      "rr": 6.0,
+      "disp_body": 0.5,
+      "bias": [
+        "d_prevclose",
+        "w_prevmid"
+      ],
+      "session": "RTH 09:30-15:58 ET",
+      "entry": "1h FVG with bias; after touch, wait for a 1m bar closing beyond prior bar's extreme, enter next open",
+      "sl": "far FVG edge - 1pt",
+      "target": "6R",
+      "one_position": true
+    },
+    "periods": {
+      "IS_2025_2026": {
+        "n": 66,
+        "trades_per_day": 0.118,
+        "trades_per_active_day": 1.02,
+        "days": 65,
+        "win_pct": 19.7,
+        "avgR": 0.352,
+        "medR": -1.021,
+        "PF": 1.426,
+        "total_R": 23.2,
+        "tstat": 1.02,
+        "R_per_month": 1.1,
+        "hold_med": 28.0,
+        "hold_p75": 264.0,
+        "hold_p90": 1174.0,
+        "pct_gt_1day": 19.7,
+        "exit_reasons": {
+          "stop": 53,
+          "target": 13
+        },
+        "prop_025": {
+          "starts": 65,
+          "pass_n": 17,
+          "dd_n": 0,
+          "timeout_n": 48,
+          "daily_n": 0,
+          "pass_rate": 26.2,
+          "dd_rate": 0.0,
+          "median_days": 30.0
+        },
+        "prop_050": {
+          "starts": 65,
+          "pass_n": 13,
+          "dd_n": 42,
+          "timeout_n": 10,
+          "daily_n": 0,
+          "pass_rate": 20.0,
+          "dd_rate": 64.6,
+          "median_days": 6.0
+        },
+        "prop_075": {
+          "starts": 65,
+          "pass_n": 23,
+          "dd_n": 33,
+          "timeout_n": 9,
+          "daily_n": 0,
+          "pass_rate": 35.4,
+          "dd_rate": 50.8,
+          "median_days": 5.0
+        }
+      },
+      "OOS_2022_2024": {
+        "n": 123,
+        "trades_per_day": 0.159,
+        "trades_per_active_day": 1.07,
+        "days": 115,
+        "win_pct": 21.1,
+        "avgR": 0.441,
+        "medR": -1.026,
+        "PF": 1.54,
+        "total_R": 54.3,
+        "tstat": 1.71,
+        "R_per_month": 1.8,
+        "hold_med": 67.0,
+        "hold_p75": 266.0,
+        "hold_p90": 1860.0,
+        "pct_gt_1day": 23.6,
+        "exit_reasons": {
+          "stop": 97,
+          "target": 26
+        },
+        "prop_025": {
+          "starts": 115,
+          "pass_n": 23,
+          "dd_n": 0,
+          "timeout_n": 92,
+          "daily_n": 0,
+          "pass_rate": 20.0,
+          "dd_rate": 0.0,
+          "median_days": 21.0
+        },
+        "prop_050": {
+          "starts": 115,
+          "pass_n": 32,
+          "dd_n": 69,
+          "timeout_n": 14,
+          "daily_n": 0,
+          "pass_rate": 27.8,
+          "dd_rate": 60.0,
+          "median_days": 7.0
+        },
+        "prop_075": {
+          "starts": 115,
+          "pass_n": 41,
+          "dd_n": 69,
+          "timeout_n": 5,
+          "daily_n": 0,
+          "pass_rate": 35.7,
+          "dd_rate": 60.0,
+          "median_days": 4.0
+        }
+      }
+    }
+  },
+  "reference_rr6_no_disp": {
+    "IS_2025_2026": {
+      "n": 70,
+      "trades_per_day": 0.126,
+      "trades_per_active_day": 1.01,
+      "days": 69,
+      "win_pct": 18.6,
+      "avgR": 0.273,
+      "medR": -1.021,
+      "PF": 1.326,
+      "total_R": 19.1,
+      "tstat": 0.83,
+      "R_per_month": 0.9,
+      "hold_med": 28.0,
+      "hold_p75": 284.0,
+      "hold_p90": 1235.0,
+      "pct_gt_1day": 20.0,
+      "exit_reasons": {
+        "stop": 57,
+        "target": 13
+      },
+      "prop_025": {
+        "starts": 69,
+        "pass_n": 12,
+        "dd_n": 0,
+        "timeout_n": 57,
+        "daily_n": 0,
+        "pass_rate": 17.4,
+        "dd_rate": 0.0,
+        "median_days": 29.5
+      },
+      "prop_050": {
+        "starts": 69,
+        "pass_n": 13,
+        "dd_n": 45,
+        "timeout_n": 11,
+        "daily_n": 0,
+        "pass_rate": 18.8,
+        "dd_rate": 65.2,
+        "median_days": 6.0
+      },
+      "prop_075": {
+        "starts": 69,
+        "pass_n": 23,
+        "dd_n": 41,
+        "timeout_n": 5,
+        "daily_n": 0,
+        "pass_rate": 33.3,
+        "dd_rate": 59.4,
+        "median_days": 5.0
+      }
+    },
+    "OOS_2022_2024": {
+      "n": 129,
+      "trades_per_day": 0.166,
+      "trades_per_active_day": 1.08,
+      "days": 119,
+      "win_pct": 20.9,
+      "avgR": 0.426,
+      "medR": -1.027,
+      "PF": 1.518,
+      "total_R": 54.9,
+      "tstat": 1.69,
+      "R_per_month": 1.8,
+      "hold_med": 62.0,
+      "hold_p75": 238.0,
+      "hold_p90": 1692.0,
+      "pct_gt_1day": 22.5,
+      "exit_reasons": {
+        "stop": 102,
+        "target": 27
+      },
+      "prop_025": {
+        "starts": 119,
+        "pass_n": 21,
+        "dd_n": 0,
+        "timeout_n": 98,
+        "daily_n": 0,
+        "pass_rate": 17.6,
+        "dd_rate": 0.0,
+        "median_days": 19.0
+      },
+      "prop_050": {
+        "starts": 119,
+        "pass_n": 37,
+        "dd_n": 69,
+        "timeout_n": 13,
+        "daily_n": 0,
+        "pass_rate": 31.1,
+        "dd_rate": 58.0,
+        "median_days": 7.0
+      },
+      "prop_075": {
+        "starts": 119,
+        "pass_n": 43,
+        "dd_n": 72,
+        "timeout_n": 4,
+        "daily_n": 0,
+        "pass_rate": 36.1,
+        "dd_rate": 60.5,
+        "median_days": 4.0
+      }
+    }
+  },
+  "variant_count": 96,
+  "rounds": "5 (16+20+19+20+20 grid variants) + sensitivity/stability sub-runs",
+  "robustness": {
+    "r6_disp05": {
+      "IS_half1": 0.032,
+      "IS_half2": 0.671,
+      "OOS_2024": -0.16,
+      "IS_2025": 0.3,
+      "IS_2026": 0.43,
+      "OOS_2022": 0.72,
+      "OOS_2023": 0.48
+    },
+    "r6_dpc_wmid": {
+      "IS_half1": -0.029,
+      "IS_half2": 0.575,
+      "OOS_2024": -0.23,
+      "IS_2025": 0.24,
+      "IS_2026": 0.32,
+      "OOS_2022": 0.79,
+      "OOS_2023": 0.43
+    },
+    "cost": "survives to 3pt cost but only because R is large at RR6",
+    "why_failed": "negative sub-periods (2024) in every candidate; loss rate ~80%; t-stat < 2; removing same-bar-target look-ahead (present in prior FVG backtests) flips the 1m/15m limit variants from positive to negative"
+  }
+}

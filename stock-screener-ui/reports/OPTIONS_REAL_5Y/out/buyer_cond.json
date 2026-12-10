@@ -1,0 +1,80 @@
+{
+  "n_cells": 80,
+  "n_positive": 19,
+  "pct_positive": 23.8,
+  "min_n": 30,
+  "best": [
+    {
+      "structure": "buy_call_atm",
+      "dim": "cheap",
+      "bucket": "1.0",
+      "n": 188,
+      "mean": 5.596437333155118,
+      "median": -41.78552875927637,
+      "win": 0.42021276595744683
+    },
+    {
+      "structure": "buy_call_atm",
+      "dim": "cheap",
+      "bucket": "0.0",
+      "n": 584,
+      "mean": 5.523002846065329,
+      "median": -42.82179116902623,
+      "win": 0.3835616438356164
+    },
+    {
+      "structure": "buy_call_atm",
+      "dim": "dte",
+      "bucket": "6",
+      "n": 230,
+      "mean": 13.219083746728648,
+      "median": -57.476518630981445,
+      "win": 0.41304347826086957
+    },
+    {
+      "structure": "buy_call_atm",
+      "dim": "dte",
+      "bucket": "2",
+      "n": 38,
+      "mean": 12.657120489179393,
+      "median": -48.534566292474764,
+      "win": 0.39473684210526316
+    },
+    {
+      "structure": "buy_call_atm",
+      "dim": "dte",
+      "bucket": "3",
+      "n": 239,
+      "mean": 4.714751174932211,
+      "median": -59.996122250598354,
+      "win": 0.39330543933054396
+    },
+    {
+      "structure": "buy_call_atm",
+      "dim": "dte",
+      "bucket": "1",
+      "n": 249,
+      "mean": -3.871248921758537,
+      "median": -38.95405578613281,
+      "win": 0.3654618473895582
+    },
+    {
+      "structure": "buy_call_atm",
+      "dim": "iv_bucket",
+      "bucket": ">22",
+      "n": 145,
+      "mean": 23.023177909130204,
+      "median": -45.98933029174805,
+      "win": 0.43448275862068964
+    },
+    {
+      "structure": "buy_call_atm",
+      "dim": "iv_bucket",
+      "bucket": "<12",
+      "n": 182,
+      "mean": 15.780594162221945,
+      "median": -33.60902603599375,
+      "win": 0.4230769230769231
+    }
+  ]
+}

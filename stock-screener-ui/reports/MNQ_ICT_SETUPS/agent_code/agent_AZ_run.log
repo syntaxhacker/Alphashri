@@ -1,0 +1,39 @@
+RTH days {'IS': 460, 'OOS': 642, 'HOLDOUT': 131}
+loaded IS: 610285 bars 2025-01-01 18:00:00-05:00 .. 2026-10-14 20:00:00-04:00
+loaded OOS: 853329 bars 2022-01-02 18:00:00-05:00 .. 2024-06-30 20:00:00-04:00
+loaded HOLDOUT: 172636 bars 2024-06-30 19:00:00-04:00 .. 2024-12-31 16:13:00-05:00
+J IS: OPT +0.4439 | MID -0.1489 | PESS -0.2891 sbt=40.9% legit=0.0%/amb=100.0%
+J OOS: OPT +0.3703 | MID -0.2152 | PESS -0.3022 sbt=40.7% legit=0.0%/amb=100.0%
+J HOLDOUT: OPT +0.2778 | MID -0.1011 | PESS -0.1417 sbt=38.1% legit=0.0%/amb=100.0%
+X IS: OPT +0.1912 | MID -0.2193 | PESS -0.2133 sbt=23.6% legit=0.0%/amb=100.0%
+X OOS: OPT +0.2308 | MID -0.1919 | PESS -0.2676 sbt=26.6% legit=0.0%/amb=100.0%
+X HOLDOUT: OPT +0.2766 | MID -0.0471 | PESS -0.0308 sbt=25.6% legit=0.0%/amb=100.0%
+K IS: OPT +0.2095 | MID -0.1323 | PESS -0.1877 sbt=31.2% legit=0.5%/amb=99.5%
+K OOS: OPT +0.1271 | MID -0.2614 | PESS -0.4494 sbt=34.2% legit=0.2%/amb=99.8%
+K HOLDOUT: OPT +0.2613 | MID -0.0632 | PESS -0.0653 sbt=34.8% legit=0.9%/amb=99.1%
+AK-2R IS: OPT +0.3858 | MID -0.1602 | PESS -0.2617 sbt=36.6% legit=0.0%/amb=100.0%
+AK-2R OOS: OPT +0.2564 | MID -0.2124 | PESS -0.3314 sbt=33.2% legit=0.0%/amb=100.0%
+AK-2R HOLDOUT: OPT +0.3793 | MID -0.0682 | PESS -0.1804 sbt=34.5% legit=0.0%/amb=100.0%
+AG IS: OPT +0.2150 | MID -0.0355 | PESS -0.0580 sbt=17.7% legit=0.0%/amb=100.0%
+AG OOS: OPT +0.2310 | MID -0.0966 | PESS -0.0670 sbt=20.4% legit=0.0%/amb=100.0%
+AG HOLDOUT: OPT +0.1916 | MID -0.0653 | PESS -0.0756 sbt=17.9% legit=0.0%/amb=100.0%
+AH IS: OPT +0.2892 | MID -0.2147 | PESS -0.2147 sbt=37.1% legit=0.3%/amb=99.7%
+AH OOS: OPT +0.2861 | MID -0.2303 | PESS -0.2303 sbt=36.4% legit=0.0%/amb=100.0%
+AH HOLDOUT: OPT +0.3056 | MID -0.1962 | PESS -0.1962 sbt=39.2% legit=0.0%/amb=100.0%
+G IS: OPT/MID/PESS +0.3774 sbt=0.0%
+G OOS: OPT/MID/PESS +0.3203 sbt=0.0%
+G HOLDOUT: OPT/MID/PESS +0.2806 sbt=0.0%
+M IS: OPT/MID/PESS +0.4190 sbt=0.0%
+M OOS: OPT/MID/PESS +0.3146 sbt=0.0%
+M HOLDOUT: OPT/MID/PESS +0.0328 sbt=0.0%
+
+RANKED (OPT/MID/PESS IS/OOS/HOLD):
+       G opt +0.377/+0.320/+0.281 mid +0.377/+0.320/+0.281 pess +0.377/+0.320/+0.281 surv=True prop05=False
+       M opt +0.419/+0.315/+0.033 mid +0.419/+0.315/+0.033 pess +0.419/+0.315/+0.033 surv=True prop05=True
+      AG opt +0.215/+0.231/+0.192 mid -0.035/-0.097/-0.065 pess -0.058/-0.067/-0.076 surv=False prop05=False
+   AK-2R opt +0.386/+0.256/+0.379 mid -0.160/-0.212/-0.068 pess -0.262/-0.331/-0.180 surv=False prop05=False
+       J opt +0.444/+0.370/+0.278 mid -0.149/-0.215/-0.101 pess -0.289/-0.302/-0.142 surv=False prop05=False
+       X opt +0.191/+0.231/+0.277 mid -0.219/-0.192/-0.047 pess -0.213/-0.268/-0.031 surv=False prop05=False
+      AH opt +0.289/+0.286/+0.306 mid -0.215/-0.230/-0.196 pess -0.215/-0.230/-0.196 surv=False prop05=False
+       K opt +0.209/+0.127/+0.261 mid -0.132/-0.261/-0.063 pess -0.188/-0.449/-0.065 surv=False prop05=False
+Saved -> agent_AZ_result.json in 110.0 s

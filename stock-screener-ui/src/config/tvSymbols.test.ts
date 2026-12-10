@@ -61,6 +61,17 @@ describe("tradingViewSymbol", () => {
     expect(tradingViewSymbol("", "NASDAQ")).toBe("");
   });
 
+  test("maps the india market hint to NSE (never an INDIA: prefix)", () => {
+    expect(tradingViewSymbol("RELIANCE", "india")).toBe("NSE:RELIANCE");
+    expect(tradingViewSymbol("RELIANCE", "INDIA")).toBe("NSE:RELIANCE");
+    expect(tradingViewChartUrl("TEST", "india")).toBe(
+      "https://www.tradingview.com/chart/?symbol=NSE%3ATEST",
+    );
+    // An explicit exchange or index alias still wins over the hint.
+    expect(tradingViewSymbol("BSE:TATA", "india")).toBe("BSE:TATA");
+    expect(tradingViewSymbol("SENSEX", "india")).toBe("BSE:SENSEX");
+  });
+
   test("does not double-prefix an already exchange-qualified symbol", () => {
     expect(tradingViewSymbol("NSE:RELIANCE")).toBe("NSE:RELIANCE");
     expect(tradingViewSymbol("BSE:TATA")).toBe("BSE:TATA");

@@ -1,0 +1,5 @@
+REPRODUCE {"in": {"n": 1900, "tpd": 4.13, "win": 46.8, "avgR": 0.2892, "PF": 1.49, "Rm": 25.09, "Rsum": 549.5, "t": 8.4}, "oos": {"n": 2901, "tpd": 4.519, "win": 48.2, "avgR": 0.2861, "PF": 1.48, "Rm": 27.15, "Rsum": 830.1, "t": 10.3}}
+RISK {"in": {"median_risk_pt": 9.63, "mean_risk_pt": 11.5, "p10": 5.15, "p90": 19.93, "daily_t": 8.5, "n_days": 444, "avgR": 0.2892}, "oos": {"median_risk_pt": 6.72, "mean_risk_pt": 8.1, "p10": 3.89, "p90": 13.85, "daily_t": 9.63, "n_days": 622, "avgR": 0.2861}}
+BREAKEVEN {"in": 3.26, "in_slip0.5": 2.36, "oos": 2.86, "oos_slip0.5": 1.93}
+PLACEBO {"in": {"real_avgR": 0.2892, "placebo_mean": -0.0336, "placebo_std": 0.0306, "placebo_min": -0.0869, "placebo_max": 0.0301, "real_percentile": 100.0}, "oos": {"real_avgR": 0.2861, "placebo_mean": -0.0618, "placebo_std": 0.032, "placebo_min": -0.1294, "placebo_max": -0.0135, "real_percentile": 100.0}}
+Saved -> agent_AR_result.json in 256.8 s

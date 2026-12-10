@@ -1,0 +1,81 @@
+{
+ "item": "T2",
+ "status": "ok",
+ "n_variants_tried": 44,
+ "headline": "The gap hypothesis HOLDS for the straddle: causal-|gap| quintiles worsen monotonically (mean +164.9 pts Q1 -> +27.4 pts Q5, win 48.1% -> 41.6%, median be_ratio 0.970 -> 0.846; |gap|>=1.5% days average -134.9 pts, -155.3 at 3x cost) while richness rises 9.3->11.2% of spot; but the letter of the GATE is 'pass' only through 5 buy_call_atm cells (e.g. |gap|>=0.5%: +770.8 pts, +761.1 at 3x) - a long-dated-call drift artifact, not a gap edge, since calls are positive in ALL gap buckets including the smallest.",
+ "gate": "pass",
+ "best": [
+  {
+   "name": "cut05=1:buy_call_atm",
+   "n": 4889,
+   "mean": 770.7982,
+   "median": 111.8251,
+   "win": 0.5516,
+   "regimes": {
+    "2020-2021": 978.0031,
+    "2022-2023": 665.709,
+    "2024-2025": 91.2085
+   },
+   "cost3x_mean": 761.0614
+  },
+  {
+   "name": "cut10=1:buy_call_atm",
+   "n": 1174,
+   "mean": 739.6385,
+   "median": 112.4359,
+   "win": 0.5434,
+   "regimes": {
+    "2020-2021": 953.3945,
+    "2022-2023": 632.4528,
+    "2024-2025": 87.12
+   },
+   "cost3x_mean": 729.4162
+  },
+  {
+   "name": "gap_q=Q4:buy_call_atm",
+   "n": 2368,
+   "mean": 739.4273,
+   "median": 79.5645,
+   "win": 0.5393,
+   "regimes": {
+    "2020-2021": 908.9987,
+    "2022-2023": 744.1641,
+    "2024-2025": 96.1485
+   },
+   "cost3x_mean": 730.0321
+  },
+  {
+   "name": "gap_q=Q1:buy_call_atm",
+   "n": 3836,
+   "mean": 734.7691,
+   "median": 98.5392,
+   "win": 0.549,
+   "regimes": {
+    "2020-2021": 1058.8463,
+    "2022-2023": 764.7042,
+    "2024-2025": -81.6312
+   },
+   "cost3x_mean": 726.2045
+  },
+  {
+   "name": "gap_q=Q5:buy_call_atm",
+   "n": 1964,
+   "mean": 715.2752,
+   "median": 50.813,
+   "win": 0.5158,
+   "regimes": {
+    "2020-2021": 1012.4948,
+    "2022-2023": 620.4139,
+    "2024-2025": 89.659
+   },
+   "cost3x_mean": 705.4103
+  }
+ ],
+ "notes": "Variant disclosure: 44 cells = 11 gap buckets (5 causal quintiles + both sides of the 0.5%/1.0%/1.5% fixed cuts) x 4 structures (buy_straddle, buy_call_atm, buy_put_atm, buy_strangle_1s); no cell was dropped or re-cut after seeing results. CAUSALITY: quintiles are an expanding percentile of |gap| against strictly-earlier cycles only (chronological (date,expiry) order) - never a full-sample quantile; the first cycle's rank is degenerate (0.0) by construction of any expanding rank. GAP SOURCE: nifty_daily.parquet (^NSEI) open vs its own prev_close, the entry day's own gap; B5's attribution used open vs the previous spot.parquet close, so the two series differ by the close-collection convention - direction and magnitude differ by <~10bps on ordinary days, which does not change bucket ordering materially. 3X COST: spread+slippage AND fees BOTH tripled and recomputed per leg - stricter than B0's fees-only sweep - so cost3x numbers are lower than B0's convention would give. MULTIPLE-TESTING: with 44 cells, a spurious all-regime survivor is materially likely; treat any passing cell as a hypothesis, not an edge. GATE MECHANISM WARNING: all 5 gate-passing cells are ['buy_call_atm'] - and buy_call_atm is positive in EVERY gap bucket including the smallest, so the pass is not caused by the gap: the strike sits at the parity FORWARD and the settlement payoff max(0, settle - strike) averages across tenors from 1 to ~350 days, so the 2020-25 NIFTY drift leaks into long-dated call payoffs (be_ratio_med ~1.1-1.3 there vs straddle medians 0.85-0.97; the structurally symmetric buy_put_atm averages NEGATIVELY in the same buckets, which together confirm the tenor artifact rather than a directional edge). The five passes are a letter-of-the-gate 'pass' on points, disclosed as required, NOT a usable gap edge; the tenor-comparable view - straddle be_ratio - is uniformly negative-trending and WORSENS with |gap| (median 0.970 -> 0.846 across Q1..Q5; win 48.1% -> 41.6%; mean 164.9 / 113.4 / 104.8 / 86.2 / 27.4 pts; |gap|>=1.5% mean -134.9 pts, -155.3 at 3x cost). be_ratio = settlement payoff / (fill+fees); a straddle pays |settle - STRIKE| (engine convention); points means are NOT comparable across the 4 structures or across buckets that mix tenors - be_ratio is the comparable metric; every cycle's pnl is asserted to agree with opteng.settle_pnl to 1e-6 relative. CAVEATS: the entry-day gap of ALL cycles of one date is the same number, so the effective independent sample is entry days not cycles; gaps are heavy-tailed and the quintile cut points are dominated by ordinary-day values; and |gap| correlates with realised vol generally, so any Q5-vs-Q1 difference is a gap/vol-ratio effect confounded in aggregate, not a pure gap effect.",
+ "files": [
+  "T2_gap.py",
+  "out/T2_gap.csv",
+  "figures/T2_gap.png",
+  "out/T2_result.json"
+ ]
+}

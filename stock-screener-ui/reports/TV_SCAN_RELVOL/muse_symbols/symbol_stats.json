@@ -1,0 +1,1422 @@
+{
+  "CMLL": {
+    "history": {
+      "first": "2026-07-24",
+      "last": "2026-10-13",
+      "bars": 56,
+      "n_signals": 0
+    },
+    "short": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "long": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "short_gap_up": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "short_gap_down": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "long_gap_up": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "long_gap_down": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.0,
+    "short_raw": null,
+    "short_shrunk": null,
+    "ci90_short": [
+      null,
+      null
+    ],
+    "ci_meaningful": false,
+    "verdict": "NO EDGE",
+    "reason": "zero signal days in history"
+  },
+  "AURUM": {
+    "history": {
+      "first": "2022-01-03",
+      "last": "2026-10-13",
+      "bars": 1185,
+      "n_signals": 13
+    },
+    "short": {
+      "n": 13,
+      "mean": 2.857,
+      "median": 3.929,
+      "win": 84.6,
+      "pf": 10.82
+    },
+    "long": {
+      "n": 13,
+      "mean": -2.857,
+      "median": -3.929,
+      "win": 15.4,
+      "pf": 0.09
+    },
+    "short_gap_up": {
+      "n": 10,
+      "mean": 3.406,
+      "median": 4.171,
+      "win": 90.0,
+      "pf": 64.72
+    },
+    "short_gap_down": {
+      "n": 3,
+      "mean": 1.024,
+      "median": 2.193,
+      "win": 66.7,
+      "pf": 1.95
+    },
+    "long_gap_up": {
+      "n": 10,
+      "mean": -3.406,
+      "median": -4.171,
+      "win": 10.0,
+      "pf": 0.02
+    },
+    "long_gap_down": {
+      "n": 3,
+      "mean": -1.024,
+      "median": -2.193,
+      "win": 33.3,
+      "pf": 0.51
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 2,
+          "mean": 5.11,
+          "median": 5.11,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 2,
+          "mean": -5.11,
+          "median": -5.11,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 4,
+          "mean": 2.095,
+          "median": 2.25,
+          "win": 75.0,
+          "pf": 16.67
+        },
+        "long": {
+          "n": 4,
+          "mean": -2.095,
+          "median": -2.25,
+          "win": 25.0,
+          "pf": 0.06
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 7,
+          "mean": 2.648,
+          "median": 4.126,
+          "win": 85.7,
+          "pf": 6.71
+        },
+        "long": {
+          "n": 7,
+          "mean": -2.648,
+          "median": -4.126,
+          "win": 14.3,
+          "pf": 0.15
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.394,
+    "short_raw": 2.857,
+    "short_shrunk": 1.345,
+    "ci90_short": [
+      1.682,
+      4.001
+    ],
+    "ci_meaningful": true,
+    "verdict": "SHORT edge",
+    "reason": "90% CI [1.682, 4.001] excludes 0 on short side (n=13)"
+  },
+  "SHRINGARMS": {
+    "history": {
+      "first": "2025-09-17",
+      "last": "2026-10-13",
+      "bars": 265,
+      "n_signals": 1
+    },
+    "short": {
+      "n": 1,
+      "mean": -7.561,
+      "median": -7.561,
+      "win": 0.0,
+      "pf": 0.0
+    },
+    "long": {
+      "n": 1,
+      "mean": 7.561,
+      "median": 7.561,
+      "win": 100.0,
+      "pf": null
+    },
+    "short_gap_up": {
+      "n": 1,
+      "mean": -7.561,
+      "median": -7.561,
+      "win": 0.0,
+      "pf": 0.0
+    },
+    "short_gap_down": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "long_gap_up": {
+      "n": 1,
+      "mean": 7.561,
+      "median": 7.561,
+      "win": 100.0,
+      "pf": null
+    },
+    "long_gap_down": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 1,
+          "mean": -7.561,
+          "median": -7.561,
+          "win": 0.0,
+          "pf": 0.0
+        },
+        "long": {
+          "n": 1,
+          "mean": 7.561,
+          "median": 7.561,
+          "win": 100.0,
+          "pf": null
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.048,
+    "short_raw": -7.561,
+    "short_shrunk": -0.014,
+    "ci90_short": [
+      null,
+      null
+    ],
+    "ci_meaningful": false,
+    "verdict": "NO EDGE",
+    "reason": "n=1 far too small; CI not computable; shrunk est -0.014% leans on prior"
+  },
+  "PNCINFRA": {
+    "history": {
+      "first": "2022-01-03",
+      "last": "2026-10-13",
+      "bars": 1185,
+      "n_signals": 13
+    },
+    "short": {
+      "n": 13,
+      "mean": -0.354,
+      "median": -0.695,
+      "win": 38.5,
+      "pf": 0.72
+    },
+    "long": {
+      "n": 13,
+      "mean": 0.354,
+      "median": 0.695,
+      "win": 61.5,
+      "pf": 1.39
+    },
+    "short_gap_up": {
+      "n": 5,
+      "mean": 0.109,
+      "median": -0.695,
+      "win": 40.0,
+      "pf": 1.12
+    },
+    "short_gap_down": {
+      "n": 8,
+      "mean": -0.644,
+      "median": -0.404,
+      "win": 37.5,
+      "pf": 0.57
+    },
+    "long_gap_up": {
+      "n": 5,
+      "mean": -0.109,
+      "median": 0.695,
+      "win": 60.0,
+      "pf": 0.89
+    },
+    "long_gap_down": {
+      "n": 8,
+      "mean": 0.644,
+      "median": 0.404,
+      "win": 62.5,
+      "pf": 1.76
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 1,
+          "mean": 4.041,
+          "median": 4.041,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 1,
+          "mean": -4.041,
+          "median": -4.041,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 4,
+          "mean": -0.365,
+          "median": -0.404,
+          "win": 25.0,
+          "pf": 0.56
+        },
+        "long": {
+          "n": 4,
+          "mean": 0.365,
+          "median": 0.404,
+          "win": 75.0,
+          "pf": 1.8
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 5,
+          "mean": -1.932,
+          "median": -1.295,
+          "win": 20.0,
+          "pf": 0.14
+        },
+        "long": {
+          "n": 5,
+          "mean": 1.932,
+          "median": 1.295,
+          "win": 80.0,
+          "pf": 7.04
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 3,
+          "mean": 0.825,
+          "median": 0.973,
+          "win": 66.7,
+          "pf": 2.34
+        },
+        "long": {
+          "n": 3,
+          "mean": -0.825,
+          "median": -0.973,
+          "win": 33.3,
+          "pf": 0.43
+        }
+      }
+    },
+    "shrink_w": 0.394,
+    "short_raw": -0.354,
+    "short_shrunk": 0.081,
+    "ci90_short": [
+      -1.602,
+      0.742
+    ],
+    "ci_meaningful": true,
+    "verdict": "NO EDGE",
+    "reason": "90% CI [-1.602, 0.742] spans 0, leans LONG (raw -0.354%, shrunk 0.081%)"
+  },
+  "ADVANCE": {
+    "history": {
+      "first": "2025-10-08",
+      "last": "2026-10-13",
+      "bars": 251,
+      "n_signals": 4
+    },
+    "short": {
+      "n": 4,
+      "mean": -2.321,
+      "median": 1.104,
+      "win": 75.0,
+      "pf": 0.35
+    },
+    "long": {
+      "n": 4,
+      "mean": 2.321,
+      "median": -1.104,
+      "win": 25.0,
+      "pf": 2.86
+    },
+    "short_gap_up": {
+      "n": 2,
+      "mean": 1.104,
+      "median": 1.104,
+      "win": 100.0,
+      "pf": null
+    },
+    "short_gap_down": {
+      "n": 2,
+      "mean": -5.746,
+      "median": -5.746,
+      "win": 50.0,
+      "pf": 0.19
+    },
+    "long_gap_up": {
+      "n": 2,
+      "mean": -1.104,
+      "median": -1.104,
+      "win": 0.0,
+      "pf": 0.0
+    },
+    "long_gap_down": {
+      "n": 2,
+      "mean": 5.746,
+      "median": 5.746,
+      "win": 50.0,
+      "pf": 5.15
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 2,
+          "mean": -5.746,
+          "median": -5.746,
+          "win": 50.0,
+          "pf": 0.19
+        },
+        "long": {
+          "n": 2,
+          "mean": 5.746,
+          "median": 5.746,
+          "win": 50.0,
+          "pf": 5.15
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 1,
+          "mean": 0.218,
+          "median": 0.218,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 1,
+          "mean": -0.218,
+          "median": -0.218,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 1,
+          "mean": 1.99,
+          "median": 1.99,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 1,
+          "mean": -1.99,
+          "median": -1.99,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.167,
+    "short_raw": -2.321,
+    "short_shrunk": -0.084,
+    "ci90_short": [
+      null,
+      null
+    ],
+    "ci_meaningful": false,
+    "verdict": "NO EDGE",
+    "reason": "n=4 far too small; CI not computable; shrunk est -0.084% leans on prior"
+  },
+  "UDAYJEW": {
+    "history": {
+      "first": "2026-08-17",
+      "last": "2026-10-13",
+      "bars": 40,
+      "n_signals": 3
+    },
+    "short": {
+      "n": 3,
+      "mean": -5.428,
+      "median": -0.236,
+      "win": 33.3,
+      "pf": 0.09
+    },
+    "long": {
+      "n": 3,
+      "mean": 5.428,
+      "median": 0.236,
+      "win": 66.7,
+      "pf": 11.51
+    },
+    "short_gap_up": {
+      "n": 3,
+      "mean": -5.428,
+      "median": -0.236,
+      "win": 33.3,
+      "pf": 0.09
+    },
+    "short_gap_down": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "long_gap_up": {
+      "n": 3,
+      "mean": 5.428,
+      "median": 0.236,
+      "win": 66.7,
+      "pf": 11.51
+    },
+    "long_gap_down": {
+      "n": 0,
+      "mean": null,
+      "median": null,
+      "win": null,
+      "pf": null
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 1,
+          "mean": -0.236,
+          "median": -0.236,
+          "win": 0.0,
+          "pf": 0.0
+        },
+        "long": {
+          "n": 1,
+          "mean": 0.236,
+          "median": 0.236,
+          "win": 100.0,
+          "pf": null
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 1,
+          "mean": -17.599,
+          "median": -17.599,
+          "win": 0.0,
+          "pf": 0.0
+        },
+        "long": {
+          "n": 1,
+          "mean": 17.599,
+          "median": 17.599,
+          "win": 100.0,
+          "pf": null
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 1,
+          "mean": 1.549,
+          "median": 1.549,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 1,
+          "mean": -1.549,
+          "median": -1.549,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.13,
+    "short_raw": -5.428,
+    "short_shrunk": -0.392,
+    "ci90_short": [
+      null,
+      null
+    ],
+    "ci_meaningful": false,
+    "verdict": "NO EDGE",
+    "reason": "n=3 far too small; CI not computable; shrunk est -0.392% leans on prior"
+  },
+  "LAOPALA": {
+    "history": {
+      "first": "2022-01-03",
+      "last": "2026-10-13",
+      "bars": 1185,
+      "n_signals": 3
+    },
+    "short": {
+      "n": 3,
+      "mean": 0.344,
+      "median": 1.012,
+      "win": 66.7,
+      "pf": 1.74
+    },
+    "long": {
+      "n": 3,
+      "mean": -0.344,
+      "median": -1.012,
+      "win": 33.3,
+      "pf": 0.57
+    },
+    "short_gap_up": {
+      "n": 2,
+      "mean": 0.01,
+      "median": 0.01,
+      "win": 50.0,
+      "pf": 1.01
+    },
+    "short_gap_down": {
+      "n": 1,
+      "mean": 1.012,
+      "median": 1.012,
+      "win": 100.0,
+      "pf": null
+    },
+    "long_gap_up": {
+      "n": 2,
+      "mean": -0.01,
+      "median": -0.01,
+      "win": 50.0,
+      "pf": 0.99
+    },
+    "long_gap_down": {
+      "n": 1,
+      "mean": -1.012,
+      "median": -1.012,
+      "win": 0.0,
+      "pf": 0.0
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 1,
+          "mean": 1.012,
+          "median": 1.012,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 1,
+          "mean": -1.012,
+          "median": -1.012,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 2,
+          "mean": 0.01,
+          "median": 0.01,
+          "win": 50.0,
+          "pf": 1.01
+        },
+        "long": {
+          "n": 2,
+          "mean": -0.01,
+          "median": -0.01,
+          "win": 50.0,
+          "pf": 0.99
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.13,
+    "short_raw": 0.344,
+    "short_shrunk": 0.361,
+    "ci90_short": [
+      null,
+      null
+    ],
+    "ci_meaningful": false,
+    "verdict": "NO EDGE",
+    "reason": "n=3 far too small; CI not computable; shrunk est 0.361% leans on prior"
+  },
+  "RBLBANK": {
+    "history": {
+      "first": "2022-01-03",
+      "last": "2026-10-13",
+      "bars": 1185,
+      "n_signals": 3
+    },
+    "short": {
+      "n": 3,
+      "mean": -1.312,
+      "median": -0.517,
+      "win": 33.3,
+      "pf": 0.09
+    },
+    "long": {
+      "n": 3,
+      "mean": 1.312,
+      "median": 0.517,
+      "win": 66.7,
+      "pf": 11.37
+    },
+    "short_gap_up": {
+      "n": 2,
+      "mean": -1.709,
+      "median": -1.709,
+      "win": 50.0,
+      "pf": 0.1
+    },
+    "short_gap_down": {
+      "n": 1,
+      "mean": -0.517,
+      "median": -0.517,
+      "win": 0.0,
+      "pf": 0.0
+    },
+    "long_gap_up": {
+      "n": 2,
+      "mean": 1.709,
+      "median": 1.709,
+      "win": 50.0,
+      "pf": 10.01
+    },
+    "long_gap_down": {
+      "n": 1,
+      "mean": 0.517,
+      "median": 0.517,
+      "win": 100.0,
+      "pf": null
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 1,
+          "mean": 0.379,
+          "median": 0.379,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 1,
+          "mean": -0.379,
+          "median": -0.379,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 1,
+          "mean": -3.797,
+          "median": -3.797,
+          "win": 0.0,
+          "pf": 0.0
+        },
+        "long": {
+          "n": 1,
+          "mean": 3.797,
+          "median": 3.797,
+          "win": 100.0,
+          "pf": null
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 1,
+          "mean": -0.517,
+          "median": -0.517,
+          "win": 0.0,
+          "pf": 0.0
+        },
+        "long": {
+          "n": 1,
+          "mean": 0.517,
+          "median": 0.517,
+          "win": 100.0,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.13,
+    "short_raw": -1.312,
+    "short_shrunk": 0.145,
+    "ci90_short": [
+      null,
+      null
+    ],
+    "ci_meaningful": false,
+    "verdict": "NO EDGE",
+    "reason": "n=3 far too small; CI not computable; shrunk est 0.145% leans on prior"
+  },
+  "PIXTRANS": {
+    "history": {
+      "first": "2022-04-28",
+      "last": "2026-10-13",
+      "bars": 1107,
+      "n_signals": 11
+    },
+    "short": {
+      "n": 11,
+      "mean": 0.26,
+      "median": 1.69,
+      "win": 54.5,
+      "pf": 1.19
+    },
+    "long": {
+      "n": 11,
+      "mean": -0.26,
+      "median": -1.69,
+      "win": 45.5,
+      "pf": 0.84
+    },
+    "short_gap_up": {
+      "n": 6,
+      "mean": 0.913,
+      "median": 2.092,
+      "win": 66.7,
+      "pf": 1.84
+    },
+    "short_gap_down": {
+      "n": 5,
+      "mean": -0.523,
+      "median": -0.775,
+      "win": 40.0,
+      "pf": 0.69
+    },
+    "long_gap_up": {
+      "n": 6,
+      "mean": -0.913,
+      "median": -2.092,
+      "win": 33.3,
+      "pf": 0.54
+    },
+    "long_gap_down": {
+      "n": 5,
+      "mean": 0.523,
+      "median": 0.775,
+      "win": 60.0,
+      "pf": 1.45
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 2,
+          "mean": -0.293,
+          "median": -0.293,
+          "win": 50.0,
+          "pf": 0.86
+        },
+        "long": {
+          "n": 2,
+          "mean": 0.293,
+          "median": 0.293,
+          "win": 50.0,
+          "pf": 1.16
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 4,
+          "mean": 3.01,
+          "median": 3.119,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 4,
+          "mean": -3.01,
+          "median": -3.119,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 3,
+          "mean": -0.712,
+          "median": -0.874,
+          "win": 33.3,
+          "pf": 0.48
+        },
+        "long": {
+          "n": 3,
+          "mean": 0.712,
+          "median": 0.874,
+          "win": 66.7,
+          "pf": 2.06
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 1,
+          "mean": -0.775,
+          "median": -0.775,
+          "win": 0.0,
+          "pf": 0.0
+        },
+        "long": {
+          "n": 1,
+          "mean": 0.775,
+          "median": 0.775,
+          "win": 100.0,
+          "pf": null
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 1,
+          "mean": -5.677,
+          "median": -5.677,
+          "win": 0.0,
+          "pf": 0.0
+        },
+        "long": {
+          "n": 1,
+          "mean": 5.677,
+          "median": 5.677,
+          "win": 100.0,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.355,
+    "short_raw": 0.26,
+    "short_shrunk": 0.326,
+    "ci90_short": [
+      -1.328,
+      1.961
+    ],
+    "ci_meaningful": true,
+    "verdict": "NO EDGE",
+    "reason": "90% CI [-1.328, 1.961] spans 0, leans SHORT (raw 0.26%, shrunk 0.326%)"
+  },
+  "INDIAGLYCO": {
+    "history": {
+      "first": "2022-01-03",
+      "last": "2026-10-13",
+      "bars": 1185,
+      "n_signals": 6
+    },
+    "short": {
+      "n": 6,
+      "mean": 1.382,
+      "median": 1.305,
+      "win": 83.3,
+      "pf": 3.47
+    },
+    "long": {
+      "n": 6,
+      "mean": -1.382,
+      "median": -1.305,
+      "win": 16.7,
+      "pf": 0.29
+    },
+    "short_gap_up": {
+      "n": 4,
+      "mean": 2.619,
+      "median": 2.393,
+      "win": 100.0,
+      "pf": null
+    },
+    "short_gap_down": {
+      "n": 2,
+      "mean": -1.092,
+      "median": -1.092,
+      "win": 50.0,
+      "pf": 0.35
+    },
+    "long_gap_up": {
+      "n": 4,
+      "mean": -2.619,
+      "median": -2.393,
+      "win": 0.0,
+      "pf": 0.0
+    },
+    "long_gap_down": {
+      "n": 2,
+      "mean": 1.092,
+      "median": 1.092,
+      "win": 50.0,
+      "pf": 2.85
+    },
+    "by_gain": {
+      ">+10%": {
+        "short": {
+          "n": 2,
+          "mean": 1.305,
+          "median": 1.305,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 2,
+          "mean": -1.305,
+          "median": -1.305,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "+5..10%": {
+        "short": {
+          "n": 2,
+          "mean": -0.004,
+          "median": -0.004,
+          "win": 50.0,
+          "pf": 1.0
+        },
+        "long": {
+          "n": 2,
+          "mean": 0.004,
+          "median": 0.004,
+          "win": 50.0,
+          "pf": 1.0
+        }
+      },
+      "0..5%": {
+        "short": {
+          "n": 1,
+          "mean": 1.159,
+          "median": 1.159,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 1,
+          "mean": -1.159,
+          "median": -1.159,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "-5..0%": {
+        "short": {
+          "n": 1,
+          "mean": 4.532,
+          "median": 4.532,
+          "win": 100.0,
+          "pf": null
+        },
+        "long": {
+          "n": 1,
+          "mean": -4.532,
+          "median": -4.532,
+          "win": 0.0,
+          "pf": 0.0
+        }
+      },
+      "<-5%": {
+        "short": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        },
+        "long": {
+          "n": 0,
+          "mean": null,
+          "median": null,
+          "win": null,
+          "pf": null
+        }
+      }
+    },
+    "shrink_w": 0.231,
+    "short_raw": 1.382,
+    "short_shrunk": 0.598,
+    "ci90_short": [
+      -0.303,
+      3.015
+    ],
+    "ci_meaningful": false,
+    "verdict": "NO EDGE",
+    "reason": "90% CI [-0.303, 3.015] spans 0, leans SHORT (raw 1.382%, shrunk 0.598%); n<10 so CI is wide/not meaningful"
+  }
+}

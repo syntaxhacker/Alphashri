@@ -1119,6 +1119,16 @@ describe("ChartView (US market)", () => {
     });
   });
 
+  it("links the header title to a bare-ticker TradingView URL for US charts", async () => {
+    renderPage("/chart/AAPL?market=usa");
+    const title = screen.getByTestId("chart-title");
+    expect(title).toHaveTextContent("AAPL");
+    expect(title).toHaveAttribute(
+      "href",
+      "https://www.tradingview.com/chart/?symbol=AAPL",
+    );
+  });
+
   it("propagates feed, delay and session date into the chart state", async () => {
     renderPage("/chart/AAPL?market=usa");
     await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());

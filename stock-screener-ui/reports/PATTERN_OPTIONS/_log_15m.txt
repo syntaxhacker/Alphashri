@@ -1,0 +1,27 @@
+complete-chain sessions: 162 (2025-04-01 -> 2026-03-24)
+  5m: 12096 bars
+  15m: 4032 bars
+detecting on 15m spot ...
+
+=== 15m patterns -> ATM options (base: stop20/target40/hold30/give20/EOD15:00) ===
+signals=178 trades=178
+ALL   n= 178 win= 41.6% net=   -23606 PF= 0.82 DD=  -44218 avg=  -133 spot=-2.34pts cost= 15164
+TRAIN n=  63 win= 42.9% net=    +3235 PF= 1.09 DD=   -9072 avg=   +51 spot=+3.49pts cost=  5274
+TEST  n= 115 win= 40.9% net=   -26841 PF= 0.72 DD=  -44218 avg=  -233 spot=-5.53pts cost=  9891
+
+by pattern:
+  falling_wedge            n=  14 win= 78.6% net=   +16073 PF= 5.14 DD=   -2081 avg= +1148 spot=+35.74pts cost=  1278
+  double_bottom            n=  13 win= 53.8% net=    +3817 PF= 1.68 DD=   -3110 avg=  +294 spot=+11.27pts cost=  1123
+  rectangle                n=   1 win=100.0% net=    +3429 PF= 0.00 DD=      +0 avg= +3429 spot=+99.37pts cost=   111
+  inverse_head_shoulders   n=   2 win=100.0% net=    +3098 PF= 0.00 DD=      +0 avg= +1549 spot=+58.75pts cost=   185
+  cup_handle               n=   9 win= 44.4% net=    +1118 PF= 1.20 DD=   -2664 avg=  +124 spot=+3.68pts cost=   799
+  head_shoulders           n=   6 win= 50.0% net=     +231 PF= 1.06 DD=   -2748 avg=   +38 spot=+3.23pts cost=   517
+  rising_wedge             n=  19 win= 47.4% net=      +83 PF= 1.01 DD=   -9857 avg=    +4 spot=+0.82pts cost=  1461
+  curve_bearish            n=  20 win= 40.0% net=   -10300 PF= 0.50 DD=  -10515 avg=  -515 spot=-20.58pts cost=  1659
+  ascending_channel        n=  31 win= 25.8% net=   -10498 PF= 0.58 DD=  -12944 avg=  -339 spot=-8.71pts cost=  2627
+  descending_channel       n=  35 win= 37.1% net=   -11754 PF= 0.58 DD=  -12772 avg=  -336 spot=-5.92pts cost=  2981
+  triple_bottom            n=  28 win= 28.6% net=   -18903 PF= 0.37 DD=  -18903 avg=  -675 spot=-16.41pts cost=  2425
+
+baseline buy-CE 09:35->15:00: n= 159 win= 39.0% net=   -44073 PF= 0.85 DD=  -69544 avg=  -277 spot=-2.62pts cost= 13348
+  train n=  67 win= 40.3% net=    -4754 PF= 0.96 DD=  -34948 avg=   -71 spot=+0.38pts cost=  5443
+  test  n=  92 win= 38.0% net=   -39319 PF= 0.79 DD=  -53268 avg=  -427 spot=-4.81pts cost=  7905
