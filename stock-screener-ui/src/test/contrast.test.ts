@@ -48,6 +48,15 @@ import {
   ORDERFLOW_PRINT_SELL,
   ORDERFLOW_SELL,
   ORDERFLOW_UNUSUAL,
+  DOI_ADDED,
+  DOI_ADDED_PILL_TEXT,
+  DOI_AFTER_FELL,
+  DOI_AFTER_FLAT,
+  DOI_AFTER_RALLY,
+  DOI_CLOSED,
+  DOI_CLOSED_PILL_TEXT,
+  DOI_MOMENT_PILL,
+  DOI_PILL_TEXT,
 } from "@/ui/palette";
 import { compositeOver, contrastRatio, parseColor, pickTextColor } from "@/utils/contrast";
 import * as palette from "@/ui/palette";
@@ -559,5 +568,32 @@ describe("contrast — interaction-state layers", () => {
     expect(TEXT_FOCUS).toBe(TEXT);
     expect(TEXT_SELECTED).toBe(PRIMARY);
     expect(TEXT_DISABLED).toBe(TEXT_MUTED);
+  });
+});
+
+describe("contrast — ΔOI heatmap pills and verdict inks", () => {
+  // Pill text sits directly on its saturated fill, so it must clear the text
+  // floor; the cell/verdict inks are meaningful graphics, so 3:1 on the page.
+  const DOI_CASES: ContrastCase[] = [
+    { label: "DOI_ADDED_PILL_TEXT on DOI_ADDED (pill text)", fg: DOI_ADDED_PILL_TEXT, bg: DOI_ADDED, min: AA_TEXT },
+    { label: "DOI_CLOSED_PILL_TEXT on DOI_CLOSED (pill text)", fg: DOI_CLOSED_PILL_TEXT, bg: DOI_CLOSED, min: AA_TEXT },
+    { label: "DOI_PILL_TEXT on DOI_MOMENT_PILL (moment pill text)", fg: DOI_PILL_TEXT, bg: DOI_MOMENT_PILL, min: AA_TEXT },
+    { label: "DOI_PILL_TEXT on DOI_AFTER_FELL (aftermath pill text)", fg: DOI_PILL_TEXT, bg: DOI_AFTER_FELL, min: AA_TEXT },
+    { label: "DOI_PILL_TEXT on DOI_AFTER_RALLY (aftermath pill text)", fg: DOI_PILL_TEXT, bg: DOI_AFTER_RALLY, min: AA_TEXT },
+    { label: "DOI_PILL_TEXT on DOI_AFTER_FLAT (aftermath pill text)", fg: DOI_PILL_TEXT, bg: DOI_AFTER_FLAT, min: AA_TEXT },
+    { label: "LEVEL_CALL_WALL on BG backing (wall label text)", fg: LEVEL_CALL_WALL, bg: BG, min: AA_TEXT },
+    { label: "LEVEL_PUT_WALL on BG backing (wall label text)", fg: LEVEL_PUT_WALL, bg: BG, min: AA_TEXT },
+    { label: "DOI_ADDED as graphic on BG", fg: DOI_ADDED, bg: BG, min: AA_GRAPHIC },
+    { label: "DOI_CLOSED as graphic on BG", fg: DOI_CLOSED, bg: BG, min: AA_GRAPHIC },
+    { label: "DOI_AFTER_FELL as graphic on BG", fg: DOI_AFTER_FELL, bg: BG, min: AA_GRAPHIC },
+    { label: "DOI_AFTER_RALLY as graphic on BG", fg: DOI_AFTER_RALLY, bg: BG, min: AA_GRAPHIC },
+    { label: "DOI_AFTER_FLAT as graphic on BG", fg: DOI_AFTER_FLAT, bg: BG, min: AA_GRAPHIC },
+  ];
+
+  it.each(DOI_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
   });
 });

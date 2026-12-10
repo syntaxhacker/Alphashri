@@ -8,6 +8,7 @@ import { UIProvider } from "@/ui";
 const env = vi.hoisted(() => ({
   mobile: false,
   setHeatMetric: vi.fn(),
+  setHeatMode: vi.fn(),
   setHeatExpand: vi.fn(),
   setSideTab: vi.fn(),
 }));
@@ -29,6 +30,8 @@ const mockStore = {
     tapeRows: () => [],
     metrics: () => null,
     intradayStart: () => null,
+    error: () => null,
+    refresh: () => {},
   },
   walls: { data: () => null, openDrawer: () => {}, closeDrawer: () => {} },
   selection: { mode: () => "live", symbol: () => "NIFTY" },
@@ -41,6 +44,8 @@ const mockStore = {
     chartSize: () => "fill",
     heatMetric: () => "oi",
     setHeatMetric: env.setHeatMetric,
+    heatMode: () => "d5",
+    setHeatMode: env.setHeatMode,
     setHeatExpand: env.setHeatExpand,
     setSideTab: env.setSideTab,
     handleChartTf: () => {},
@@ -62,7 +67,7 @@ vi.mock("./DeskDock", () => ({ DeskDock: () => null }));
 vi.mock("./NiftyDeltaPositioning", () => ({ NiftyDeltaPositioning: () => null }));
 vi.mock("./NiftyGexProfile", () => ({ NiftyGexProfile: () => null }));
 vi.mock("./NiftyIvSkew", () => ({ NiftyIvSkew: () => null }));
-vi.mock("./NiftyOiHeatmap", () => ({ NiftyOiHeatmap: () => <div data-testid="heatmap-stub" /> }));
+vi.mock("./NiftyDoiHeatmap", () => ({ NiftyDoiHeatmap: () => <div data-testid="doi-heatmap" /> }));
 vi.mock("./reportCells", () => ({
   NiftyOiChain: () => null,
   getNiftyOiColumns: () => [],
@@ -106,7 +111,7 @@ describe("ReportWorkspace heatmap disclosure (desktop arm)", () => {
     mount();
     expect(screen.queryByTestId("nifty-heatmap-mobile-disclosure")).not.toBeInTheDocument();
     expect(screen.getByTestId("nifty-heatmap-wrap")).toBeInTheDocument();
-    expect(await screen.findByTestId("heatmap-stub")).toBeInTheDocument();
+    expect(await screen.findByTestId("doi-heatmap")).toBeInTheDocument();
     // The stub keeps the heatmap markup out of this test; the real component's
     // read line is covered by its own suite. Here we only guard the grid.
     expect(screen.getByTestId("nifty-main-row").className).toContain(

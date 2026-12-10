@@ -1,0 +1,59 @@
+{
+  "feature": "report-doi-heatmap",
+  "route": "/report/index",
+  "head": "390271c04608413d9bd400405cf87910228b1522",
+  "viewports": [1600, 390],
+  "sha256": {
+    "doi-heatmap-rail-d5-1600.png": "13227255042891fef2b7b0d1158ddb6465f1ea37240e44ce48ea4ce98b7d3f69",
+    "doi-heatmap-rail-hover-1600.png": "653cd3b6d8b5497c5172f62429de7b282a4b4ec73419aa48b1f30c957be613d9",
+    "doi-heatmap-rail-since-1600.png": "a58ab319c60794174a43494b29d5b83e03217657032b9eee6287140fc1124eb8",
+    "doi-heatmap-drawer-d5-1600.png": "09da54ea33a45a846be632b45063bf343839f8d6c66b92c03b9737c2612fbeda",
+    "doi-heatmap-drawer-since-1600.png": "ed3a8cca09d16a155cd3bada071c2e75eb2b30b8fa1b669488998c718f5104d1",
+    "doi-heatmap-empty-1600.png": "8f992b774090e8b096423f1d9359906c4094d980e9740225d61ac905733c4fc6",
+    "doi-heatmap-error-1600.png": "d6cc33dc790ca4791f47a5ec5b9551d210399d69b4f60cc95c73959f96c47132",
+    "doi-heatmap-mobile-390.png": "15d19492113c3bf870806b8c48e7ce4a48fccb01ebf28c39062835a4a7600db0"
+  },
+  "states": [
+    {
+      "id": "rail-d5",
+      "files": { "1600": "doi-heatmap-rail-d5-1600.png" },
+      "covers": "Desktop rail ΔOI heatmap in Δ5f mode: per-strike cells, spot line, CW/PW walls, ◆ extremes, moment pills, aftermath pills."
+    },
+    {
+      "id": "rail-since",
+      "files": { "1600": "doi-heatmap-rail-since-1600.png" },
+      "covers": "Desktop rail in Since-open mode: span-outlined saturated rows, +7.8M extreme pill and diamond at the PW row, SPOT label clear of pills."
+    },
+    {
+      "id": "rail-hover",
+      "files": { "1600": "doi-heatmap-rail-hover-1600.png" },
+      "covers": "Rail hover readout in narrow format (bottom-left, complete two-line text with percentile tag and +15m pts)."
+    },
+    {
+      "id": "drawer-d5",
+      "files": { "1600": "doi-heatmap-drawer-d5-1600.png" },
+      "covers": "Expanded drawer in Δ5f mode at full height: episode callout boxes, extreme outlines, legend scale."
+    },
+    {
+      "id": "drawer-since",
+      "files": { "1600": "doi-heatmap-drawer-since-1600.png" },
+      "covers": "Expanded drawer in Since-open mode: span plateau with spot line visible, ◆ diamonds, callouts."
+    },
+    {
+      "id": "empty",
+      "files": { "1600": "doi-heatmap-empty-1600.png" },
+      "covers": "Empty no-tape state (route-mocked empty tape): market-closed panel in the rail."
+    },
+    {
+      "id": "error",
+      "files": { "1600": "doi-heatmap-error-1600.png" },
+      "covers": "Tape/live HTTP mocked 500 in live mode: page error banner; rail heatmap retained via WS rows by design (failed panel itself is unit-tested)."
+    },
+    {
+      "id": "mobile",
+      "files": { "390": "doi-heatmap-mobile-390.png" },
+      "covers": "Mobile 390px: chain slot unchanged (default tab), chart and disclosure structure intact."
+    }
+  ],
+  "notes": "Captured from the working tree at head 390271c plus the uncommitted ΔOI heatmap lanes A-E (the exact tree transplanted onto origin/develop by plumbing for this PR). Independent verifier graded this evidence set A+ (desktop; mobile waived by user for this task). Error-state capture is route-mocked; the rail failed panel is additionally pinned by component/workspace unit tests."
+}

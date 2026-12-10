@@ -9,7 +9,7 @@ vi.mock("@/state/auth", () => ({ fetchWithAuth: vi.fn() }));
 
 import { normalizeReport } from "@/api/reportNifty";
 import { UIProvider } from "@/ui";
-import { NiftyOiHeatmap } from "./NiftyOiHeatmap";
+import { NiftyDoiHeatmap } from "./NiftyDoiHeatmap";
 import { NiftyVerdictStrip } from "./NiftyVerdictStrip";
 import { getNiftyOiColumns } from "./reportCells";
 import { REPORT_FONT } from "./reportTokens";
@@ -26,7 +26,7 @@ const rows = [
     chain: {
       ...chainAt(STRIKES, 1000, 1000),
       "25750": [10, 12, 6000, 1000, 1, 1],
-      "25700": [10, 12, 1000, 5000, 1, 1],
+      "25700": [10, 12, 1000, 200, 1, 1],
     },
   },
 ] as never;
@@ -90,33 +90,20 @@ describe("verdict detail in the compact context row", () => {
   });
 });
 
-describe("heatmap read + axis legibility", () => {
+describe("ΔOI heatmap read legibility", () => {
+  // The ΔOI heatmap paints labels on canvas, so the old SVG strike/axis label
+  // boxes no longer exist as DOM nodes to measure; the read line is the
+  // legible DOM surface that remains, and it must wrap rather than clip.
   test("the read wraps instead of clipping its last clause", () => {
-    r(() => <NiftyOiHeatmap rows={rows} bucketMin={5} widthPts={500} />);
-    const read = screen.getByTestId("nifty-heatmap-read");
+    r(() => <NiftyDoiHeatmap rows={rows} mode="d5" />);
+    const read = screen.getByTestId("doi-heatmap-read");
     expect(read).toHaveClass("whitespace-normal");
     expect(read).not.toHaveClass("whitespace-nowrap");
     expect(read).not.toHaveClass("text-ellipsis");
     expect(read).toHaveClass("break-words");
+    expect(read.textContent).toContain("▲");
+    expect(read.textContent).toContain("▼");
     expect(read.textContent?.length).toBeGreaterThan(40);
-  });
-
-  test(`the strike and ΔOI labels fit their boxes at the ${REPORT_FONT.micro}px floor`, () => {
-    r(() => <NiftyOiHeatmap rows={rows} bucketMin={5} widthPts={500} />);
-    for (const el of screen.getAllByTestId("nifty-heatmap-strike-label")) {
-      expect(el.getAttribute("font-size")).toBe(String(REPORT_FONT.micro));
-      expect(el.getAttribute("dominant-baseline")).toBe("middle");
-      expect(Number(el.getAttribute("y"))).toBeGreaterThan(0);
-      expect(Number(el.getAttribute("y"))).toBeLessThan(150);
-    }
-    const oi = screen.getByTestId("nifty-heatmap-oi-label");
-    expect(oi).toHaveTextContent("ΔOI");
-    expect(oi.getAttribute("font-size")).toBe(String(REPORT_FONT.micro));
-    expect(oi.getAttribute("dominant-baseline")).toBe("middle");
-    expect(Number(oi.getAttribute("x"))).toBeGreaterThanOrEqual(14);
-    expect(screen.getByTestId("nifty-heatmap-time-axis").getAttribute("font-size")).toBe(
-      String(REPORT_FONT.micro),
-    );
   });
 });
 
@@ -143,7 +130,7 @@ describe("report typography floor", () => {
   const FILES = [
     "ReportDecisionStrip.tsx",
     "NiftyVerdictStrip.tsx",
-    "NiftyOiHeatmap.tsx",
+    "NiftyDoiHeatmap.tsx",
     "NiftyIntelStrip.tsx",
     "IndexMoversStrip.tsx",
     "BreadthStrip.tsx",
