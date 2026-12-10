@@ -59,8 +59,8 @@ from .detectors import (
 logger = logging.getLogger(__name__)
 
 # V498 schema (db/models/notifier.py). Imported defensively so this module
-# stays importable while the schema lane is in flight; the Db store and
-# create_event raise a clear dependency error if it is unavailable.
+# stays importable if ``db.models.notifier`` is unavailable; the Db store and
+# create_event raise a clear dependency error.
 try:  # pragma: no cover - exercised only when V498 is absent
     from db.models.notifier import NotifierDetectorState, NotifierEvent
 except Exception:  # noqa: BLE001 - dependency note carried by the call sites
@@ -890,7 +890,9 @@ def tick_snapshot_detectors(
     sr_max_symbols: Optional[int] = None,
     sr_allowlist: Optional[Iterable[str]] = None,
 ) -> dict:
-    """One 30 s snapshot tick: sector turn (#1), price move (#5), 52W (#3), volume spike (#4, India universes only), S/R (#9/#10).
+    """One 30 s snapshot tick: sector turn (#1), sector velocity (#2, when
+    ``VELOCITY_ENABLED``), price move (#5), 52W (#3), volume spike (#4, India
+    universes only), S/R (#9/#10).
 
     Sector samples are collected every tick (velocity baselines, PLAN §5.1);
     velocity candidates emit only when ``VELOCITY_ENABLED`` is on. The returned
@@ -1569,7 +1571,8 @@ async def notifier_loop(
     tick on the same cadence (one awaited ``get_all_tickers()`` mapped to
     whitelisted rows, then the sync tick in its own session), pattern
     poll every 60 s, EOD reconcile poll every 1800 s (gated to after 16:00
-    IST and once/day inside ``tick_eod_reconcile``). Skipped entirely when
+    IST and once/day inside ``tick_eod_reconcile``), whose EOD slot also
+    runs the retention prune in its own session. Skipped entirely when
     ``NOTIFIER_ENABLED=0``. V500 spawns this from the lifespan; a failed
     spawn must never block startup (the ``_spawn_task`` precedent).
     """
