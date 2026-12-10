@@ -3,6 +3,7 @@
  * into focused modules; this file only stabilises the import path.
  */
 export {
+  HEAT_MODE_KEY,
   NIFTY_CHART_SOURCE_KEY,
   NIFTY_DESK_MODE_KEY,
   GENERIC_POLL_MS,
@@ -12,6 +13,7 @@ export type {
   ChartView,
   DeskMode,
   DeskOverlayKey,
+  DoiMode,
   HeatMetric,
   NiftyReportAlerts,
   NiftyReportData,

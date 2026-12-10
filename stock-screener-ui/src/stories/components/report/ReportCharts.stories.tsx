@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Box, Stack, Text, UIProvider } from "@/ui";
-import { NiftyOiHeatmap } from "@/pages/report/NiftyOiHeatmap";
+import { NiftyDoiHeatmap } from "@/pages/report/NiftyDoiHeatmap";
 import { NiftyFlowChart } from "@/pages/report/NiftyFlowChart";
 import { buildFlowSeries } from "@/pages/report/niftyFlowSeries";
 import { NiftyPressureLane } from "@/pages/report/NiftyPressureLane";
@@ -33,20 +33,48 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-export const OiHeatmap: Story = {
-  name: "OI heatmap · loaded and empty",
+export const DoiHeatmap: Story = {
+  name: "ΔOI heatmap · Δ5f loaded",
   render: () =>
     solidStory(() => (
       <UIProvider>
         <DemoStack>
-          <Specimen label="OI heatmap" detail={`${FROZEN_LABEL} · OI-change metric, then volume metric, then empty tape`}>
-            <Stack gap="md">
-              <NiftyOiHeatmap rows={tapeRows()} spot={SPOT} gex={storyReport().gex} />
-              <NiftyOiHeatmap rows={tapeRows()} spot={SPOT} metric="volume" />
-              <Box style={{ height: "120px" }}>
-                <NiftyOiHeatmap rows={[]} spot={SPOT} />
-              </Box>
-            </Stack>
+          <Specimen label="ΔOI heatmap" detail={`${FROZEN_LABEL} · net ΔOI over the last 5 frames (d5)`}>
+            <Box style={{ height: "240px" }}>
+              <NiftyDoiHeatmap rows={tapeRows()} mode="d5" />
+            </Box>
+          </Specimen>
+        </DemoStack>
+      </UIProvider>
+    )),
+};
+
+export const DoiHeatmapSince: Story = {
+  name: "ΔOI heatmap · since open",
+  render: () =>
+    solidStory(() => (
+      <UIProvider>
+        <DemoStack>
+          <Specimen label="ΔOI heatmap" detail={`${FROZEN_LABEL} · net ΔOI since the open (since)`}>
+            <Box style={{ height: "240px" }}>
+              <NiftyDoiHeatmap rows={tapeRows()} mode="since" />
+            </Box>
+          </Specimen>
+        </DemoStack>
+      </UIProvider>
+    )),
+};
+
+export const DoiHeatmapEmpty: Story = {
+  name: "ΔOI heatmap · empty tape",
+  render: () =>
+    solidStory(() => (
+      <UIProvider>
+        <DemoStack>
+          <Specimen label="ΔOI heatmap" detail={`${FROZEN_LABEL} · no tape rows`}>
+            <Box style={{ height: "120px" }}>
+              <NiftyDoiHeatmap rows={[]} mode="d5" />
+            </Box>
           </Specimen>
         </DemoStack>
       </UIProvider>

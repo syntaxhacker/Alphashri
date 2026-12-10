@@ -29,6 +29,10 @@ const mockStore = {
     setOiExpand: () => {},
     heatExpand: () => false,
     setHeatExpand: () => {},
+    heatMode: () => "d5",
+    setHeatMode: () => {},
+    heatMetric: () => "oi",
+    setHeatMetric: () => {},
     flowExpand: () => false,
     setFlowExpand: () => {},
     pressureExpand: () => false,
@@ -52,6 +56,8 @@ const mockStore = {
     oiWalls: () => null,
     visibleStrikes: () => [],
     tapeRows: () => [],
+    metrics: () => null,
+    intradayStart: () => null,
   },
   walls: { data: () => null },
   replay: { frameT: () => null },
@@ -70,7 +76,7 @@ vi.mock("./NiftyGexProfile", () => ({ NiftyGexProfile: () => null }));
 vi.mock("./NiftyDeltaPositioning", () => ({ NiftyDeltaPositioning: () => null }));
 vi.mock("./NiftyChartPanel", () => ({ NiftyChartPanel: () => null }));
 vi.mock("./NiftyIvSkew", () => ({ NiftyIvSkew: () => null }));
-vi.mock("./NiftyOiHeatmap", () => ({ NiftyOiHeatmap: () => null }));
+vi.mock("./NiftyDoiHeatmap", () => ({ NiftyDoiHeatmap: () => null }));
 vi.mock("./NiftyFlowStrip", () => ({ NiftyFlowStrip: () => null }));
 vi.mock("./NiftyPressureLane", () => ({ NiftyPressureLane: () => null }));
 vi.mock("./NiftyFlowChart", () => ({ NiftyFlowChart: () => null }));
@@ -89,7 +95,7 @@ afterEach(() => {
   setOverlayOpen.mockClear();
 });
 
-const VISUAL_KEYS = ["chart", "heat", "flowChart", "pressure", "gex", "iv"] as const;
+const VISUAL_KEYS = ["chart", "heat", "flowChart", "pressure"] as const;
 
 describe("ReportOverlays visuals", () => {
   test("the V surface is a real shortcut grid, not a 'coming soon' stub", () => {

@@ -11,30 +11,20 @@ import { DeskDock } from "./DeskDock";
 import type { DeskDockTab } from "./DeskDock";
 import { NiftyWallsCard } from "./NiftyWallsCard";
 import { useNiftyReport } from "./ReportContext";
-import type { HeatMetric } from "./niftyReportStore";
 import { NiftyOiChain, getNiftyOiColumns } from "./reportCells";
+import { DOI_MODE_LABELS, buildDoiHeatmap, type DoiMode } from "./doiHeatmap";
 import { buildOiHeatmap, readHeatmap } from "./niftyOiHeatmap";
 import { LiveTapeDisclosure } from "./reportBits";
-import { TopMovingStrikes } from "./TopMovingStrikes";
 import { REPORT_FONT, REPORT_GUTTER } from "./reportTokens";
 
-// The chart, greeks, skew and heatmap are the heavy panels of the workspace.
-// Each gets its own lazy boundary so the chain/table chrome paints first and a
-// panel streams in behind a height-matched skeleton.
+// The chart and heatmap are the heavy panels of the workspace. Each gets its
+// own lazy boundary so the chain/table chrome paints first and a panel
+// streams in behind a height-matched skeleton.
 const NiftyChartPanel = lazy(() =>
   import("./NiftyChartPanel").then((m) => ({ default: m.NiftyChartPanel })),
 );
-const NiftyDeltaPositioning = lazy(() =>
-  import("./NiftyDeltaPositioning").then((m) => ({ default: m.NiftyDeltaPositioning })),
-);
-const NiftyGexProfile = lazy(() =>
-  import("./NiftyGexProfile").then((m) => ({ default: m.NiftyGexProfile })),
-);
-const NiftyIvSkew = lazy(() =>
-  import("./NiftyIvSkew").then((m) => ({ default: m.NiftyIvSkew })),
-);
-const NiftyOiHeatmap = lazy(() =>
-  import("./NiftyOiHeatmap").then((m) => ({ default: m.NiftyOiHeatmap })),
+const NiftyDoiHeatmap = lazy(() =>
+  import("./NiftyDoiHeatmap").then((m) => ({ default: m.NiftyDoiHeatmap })),
 );
 
 const CHART_HEIGHTS = { s: 180, m: 320, l: 520, xl: 760 } as const;
@@ -60,22 +50,10 @@ const DESK_RAIL_HEIGHT_PX = 136;
 const DESK_RAIL_REPLAY_HEIGHT_PX = 84;
 const DESK_RAIL_REPLAY_WALLS_HEIGHT_PX = 112;
 
-// On a wide desk the chain hugs its five rows (`align-self: flex-start` on the
-// panel itself), so a growing chain slot would strand the same dead band under
-// it. Pin that slot to its content and let the heatmap own the flex remainder.
-// The hug slot is also capped at 248px: the panel's own inline max-height is
-// 360px, which with tabs (32) + top-moving strikes (111) + the heatmap floor
-// (142) overflows the 549px side column at 1600×1000 and pushed the heatmap
-// canvas below the column. The `!important` child cap beats the panel's
-// inline max-height, so the panel itself is 248px tall and its internal
-// wrap scroll (with the bottom scroll cue) does the work — no clipped cue.
+// The phone chain slot fills its grid track; the desktop rail no longer
+// carries a chain slot at all (heatmap only).
 const CHAIN_SLOT_BASE = "min-h-0 min-w-0 flex [&>*]:flex-1 [&>*]:min-w-0 [&>*]:min-h-0";
 const CHAIN_SLOT_FILL = `flex-auto ${CHAIN_SLOT_BASE}`;
-const CHAIN_SLOT_HUG = `shrink-0 max-h-[248px] overflow-hidden [&>*]:max-h-[248px]! ${CHAIN_SLOT_BASE}`;
-
-const ANALYTICS_CELL_CLASS = "min-w-0 min-h-0 flex flex-col [&>*]:flex-1 [&>*]:min-h-0";
-
-const ANALYTICS_FILL_CELL_CLASS = `${ANALYTICS_CELL_CLASS} [contain:none] min-[1200px]:[contain:size]`;
 
 const SIDE_TAB_STYLE: JSX.CSSProperties = {
   height: "28px",
@@ -89,32 +67,7 @@ const SIDE_TAB_STYLE: JSX.CSSProperties = {
   "letter-spacing": "0.06em",
 };
 
-const HEAT_METRIC_STYLE: JSX.CSSProperties = {
-  "min-width": "32px",
-  "padding-left": "8px",
-  "padding-right": "8px",
-  "padding-top": "0",
-  "padding-bottom": "0",
-  "font-size": `${REPORT_FONT.micro}px`,
-  "line-height": 1.4,
-};
-
-const EXPAND_ICON_STYLE: JSX.CSSProperties = {
-  color: palette.TEXT_MUTED,
-  "background-color": palette.TERM_HEADER,
-};
-
-const EXPAND_ICON_CLASS = "absolute top-0.5 right-0.5 p-[2px] rounded-none hover:text-fin-text!";
-
-const EXPAND_GLYPH_STYLE: JSX.CSSProperties = {
-  "font-size": `${REPORT_FONT.micro}px`,
-  "line-height": 1,
-};
-
-const HEAT_METRICS: HeatMetric[] = ["oi", "volume", "premium"];
-
-const HEATMAP_EXPAND_CLASS =
-  "absolute top-0 right-0 w-[22px] h-[18px] min-w-[22px] px-0 py-0 leading-[18px] text-ui-micro z-[3]";
+const DOI_MODES: DoiMode[] = ["d5", "since"];
 
 // A 57px treemap is noise. On a phone the side row becomes just the disclosure
 // plus this summary, and the heatmap moves to the existing full-view drawer.
@@ -164,8 +117,8 @@ const MOBILE_HEAT_OPEN_STYLE: JSX.CSSProperties = {
 function MobileHeatmapSummary(props: {
   open: boolean;
   onToggle: () => void;
-  metric: HeatMetric;
-  onMetric: (metric: HeatMetric) => void;
+  mode: DoiMode;
+  onMode: (mode: DoiMode) => void;
   onOpenFull: () => void;
   wallsRead: string | null;
 }) {
@@ -174,7 +127,7 @@ function MobileHeatmapSummary(props: {
       open={props.open}
       onToggle={props.onToggle}
       testId="nifty-heatmap-mobile-disclosure"
-      label="OI HEATMAP"
+      label="ΔOI HEATMAP"
       openHint="hide"
       closedHint={props.wallsRead ?? "tap for view options"}
     >
@@ -182,18 +135,18 @@ function MobileHeatmapSummary(props: {
         data-testid="nifty-heatmap-metric-toggle"
         className="flex flex-wrap items-center gap-2 px-2 pb-2"
       >
-        <For each={HEAT_METRICS}>
-          {(metric) => (
+        <For each={DOI_MODES}>
+          {(mode) => (
             <Button
-              data-testid={`nifty-heatmap-metric-${metric}`}
+              data-testid={`nifty-heatmap-metric-${mode}`}
               size="sm"
-              variant={props.metric === metric ? "filled" : "subtle"}
-              aria-pressed={props.metric === metric}
-              title={metricTitle(metric)}
-              onClick={() => props.onMetric(metric)}
+              variant={props.mode === mode ? "filled" : "subtle"}
+              aria-pressed={props.mode === mode}
+              title={mode === "d5" ? "Net ΔOI over the last 5 frames" : "Net ΔOI since open"}
+              onClick={() => props.onMode(mode)}
               style={MOBILE_HEAT_METRIC_STYLE}
             >
-              {metricLabel(metric)}
+              {DOI_MODE_LABELS[mode]}
             </Button>
           )}
         </For>
@@ -201,8 +154,8 @@ function MobileHeatmapSummary(props: {
           data-testid="nifty-heatmap-expand"
           size="sm"
           variant="subtle"
-          aria-label="Expand the OI heatmap"
-          title="Expand the OI heatmap"
+          aria-label="Expand the ΔOI heatmap"
+          title="Expand the ΔOI heatmap"
           onClick={props.onOpenFull}
           style={MOBILE_HEAT_OPEN_STYLE}
         >
@@ -211,22 +164,6 @@ function MobileHeatmapSummary(props: {
       </Box>
     </LiveTapeDisclosure>
   );
-}
-
-function metricLabel(metric: HeatMetric): string {
-  return metric === "oi" ? "OI" : metric === "volume" ? "VOL" : "PREM";
-}
-
-function metricTitle(metric: HeatMetric): string {
-  return metric === "oi"
-    ? "Colour by OI change"
-    : metric === "volume"
-      ? "Colour by traded volume"
-      : "Colour by premium change";
-}
-
-function DockSummary(props: { text: () => string }) {
-  return <span>{props.text()}</span>;
 }
 
 /** Height-matched placeholder for a streaming workspace panel. */
@@ -272,6 +209,21 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
   const heatWallsRead = createMemo(() => {
     const rows = store.data.tapeRows();
     if (rows.length === 0) return null;
+    const widthPts = (store.data.metrics()?.strikeStep ?? 50) * 20;
+    const model = buildDoiHeatmap(rows, {
+      widthPts,
+      startTime: store.data.intradayStart(),
+    });
+    const parts: string[] = [];
+    if (!model.empty) {
+      if (model.sideExtremes.ce)
+        parts.push(`CE ${formatNumberIN(model.sideExtremes.ce.strike)}`);
+      if (model.sideExtremes.pe)
+        parts.push(`PE ${formatNumberIN(model.sideExtremes.pe.strike)}`);
+      if (parts.length > 0) return parts.join(" · ");
+    }
+    // Fallback to the old read when the ΔOI model is empty — same empty
+    // behaviour as before (null when neither side resolves a strike).
     const read = readHeatmap(
       buildOiHeatmap(rows, {
         bucketMin: 1,
@@ -280,17 +232,13 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
         metric: heatMetric(),
       }),
     );
-    const parts: string[] = [];
     if (read.ceStrike !== null) parts.push(`CE ${formatNumberIN(read.ceStrike)}`);
     if (read.peStrike !== null) parts.push(`PE ${formatNumberIN(read.peStrike)}`);
     return parts.length > 0 ? parts.join(" · ") : null;
   });
-  // Wide desk: the side column is tall enough for two panels. The chain hugs its
-  // rows and the heatmap fills the rest, so the column never ends in dead black.
-  // The HEATMAP tab still hides the chain, keeping the two tabs distinct.
-  const deskSplit = () => isDesk() && !isMobile();
-  const showChain = () => !isDesk() || sideTab() === "chain";
-  const showSideHeatmap = () => isDesk() && (sideTab() === "heatmap" || !isMobile());
+  // Desktop/monitor rail is heatmap-only; the chain slot and the heatmap
+  // disclosure remain phone-only, switched by the mobile side tabs.
+  const showChain = () => isMobile() && (!isDesk() || sideTab() === "chain");
 
   const chartIsFill = () => isDesk() && chartSize() === "fill";
 
@@ -542,7 +490,7 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
           </Show>
 
           <Show when={showChain()}>
-            <Box data-side-slot="chain" className={deskSplit() ? CHAIN_SLOT_HUG : CHAIN_SLOT_FILL}>
+            <Box data-side-slot="chain" className={CHAIN_SLOT_FILL}>
               <NiftyOiChain
                 strikes={chainStrikes()}
                 columns={oiColumns()}
@@ -559,86 +507,48 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
             </Box>
           </Show>
 
-          {/* Below-chain slot on the wide-desk CHAIN side, capped so the
-              flex-auto heatmap slot underneath renders its canvas fully
-              in-frame: chain ≤248px + ≤128px top-movers + ≥142px heatmap
-              (30px toggle row + legend/readout + canvas). Removing the
-              heatmap slot broke the desk-split contract; the HEATMAP tab
-              and the mobile summary are untouched. */}
-          <Show when={showChain() && deskSplit()}>
-            <Box data-side-slot="top-moving" className="shrink-0 min-h-0 min-w-0 max-h-[128px] overflow-hidden">
-              <TopMovingStrikes />
-            </Box>
-          </Show>
-
-          <Show when={showSideHeatmap()}>
+          <Show when={!isMobile()}>
             <Box
               data-testid="nifty-chart-side-heatmap"
               data-side-slot="heatmap"
-              className={`relative flex-auto ${isMobile() ? "min-h-0" : "min-h-[142px]"} min-w-0 flex flex-col`}
+              className="relative flex-1 min-h-0 min-w-0 flex flex-col"
             >
-              <Show
-                when={!isMobile()}
-                fallback={
-                  <MobileHeatmapSummary
-                    open={heatOpen()}
-                    onToggle={() => setHeatOpen((v) => !v)}
-                    metric={heatMetric()}
-                    onMetric={(m) => store.ui.setHeatMetric(m)}
-                    onOpenFull={() => store.ui.setHeatExpand(true)}
-                    wallsRead={heatWallsRead()}
+              <Box data-testid="nifty-heatmap-wrap" className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
+                <Suspense fallback={<PanelSkeleton h={220} />}>
+                  <NiftyDoiHeatmap
+                    rows={store.data.tapeRows()}
+                    mode={store.ui.heatMode()}
+                    onModeChange={store.ui.setHeatMode}
+                    playheadT={
+                      store.selection.mode() === "eod" ? store.replay.frameT() : undefined
+                    }
+                    startTime={store.data.intradayStart()}
+                    widthPts={(store.data.metrics()?.strikeStep ?? 50) * 20}
+                    onExpand={() => store.ui.setHeatExpand(true)}
+                    emptyKind={
+                      !store.data.tapeRows().length && store.data.error() ? "failed" : undefined
+                    }
+                    onRetry={() => store.data.refresh()}
                   />
-                }
-              >
-                <Box
-                  data-testid="nifty-heatmap-metric-toggle"
-                  className="flex gap-2 items-center h-[30px] min-h-[30px] shrink-0 px-1 mb-1"
-                >
-                  <For each={HEAT_METRICS}>
-                    {(metric) => (
-                      <Button
-                        data-testid={`nifty-heatmap-metric-${metric}`}
-                        size="sm"
-                        variant={heatMetric() === metric ? "filled" : "subtle"}
-                        aria-pressed={heatMetric() === metric}
-                        title={metricTitle(metric)}
-                        onClick={() => store.ui.setHeatMetric(metric)}
-                        style={HEAT_METRIC_STYLE}
-                      >
-                        {metricLabel(metric)}
-                      </Button>
-                    )}
-                  </For>
-                  <Text className="ml-auto mr-6 text-ui-body font-semibold text-fin-text-muted">
-                    OI change
-                  </Text>
-                </Box>
-                <Box data-testid="nifty-heatmap-wrap" className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
-                  <Suspense fallback={<PanelSkeleton h={220} />}>
-                    <NiftyOiHeatmap
-                      rows={store.data.tapeRows()}
-                      bucketMin={1}
-                      widthPts={store.data.metrics()?.heatmapWidthPts ?? 250}
-                      viewBoxHeight={240}
-                      metric={heatMetric()}
-                      startTime={store.data.intradayStart()}
-                      flipAt={store.data.flipAt()}
-                    />
-                  </Suspense>
-                </Box>
-                <Button
-                  data-testid="nifty-heatmap-expand"
-                  size="sm"
-                  variant="subtle"
-                  aria-label="Expand the OI heatmap"
-                  title="Expand the OI heatmap"
-                  onClick={() => store.ui.setHeatExpand(true)}
-                  className={HEATMAP_EXPAND_CLASS}
-                  style={{ "background-color": palette.TERM_HEADER }}
-                >
-                  ⤢
-                </Button>
-              </Show>
+                </Suspense>
+              </Box>
+            </Box>
+          </Show>
+
+          <Show when={mobileHeatmap()}>
+            <Box
+              data-testid="nifty-chart-side-heatmap"
+              data-side-slot="heatmap"
+              className="relative flex-auto min-h-0 min-w-0 flex flex-col"
+            >
+              <MobileHeatmapSummary
+                open={heatOpen()}
+                onToggle={() => setHeatOpen((v) => !v)}
+                mode={store.ui.heatMode()}
+                onMode={(m) => store.ui.setHeatMode(m)}
+                onOpenFull={() => store.ui.setHeatExpand(true)}
+                wallsRead={heatWallsRead()}
+              />
             </Box>
           </Show>
         </Box>
