@@ -95,8 +95,8 @@ def min_52w_volume_m() -> float:
 
 
 def min_52w_turnover_cr() -> float:
-    """Default minimum turnover (Rs Cr) for 52w_high candidates. See above."""
-    return _env_float('SCREENER_52W_MIN_TURNOVER_CR', 0.5)
+    """Default minimum turnover (Rs Cr) for 52w_high candidates. 0.0 disables."""
+    return _env_float('SCREENER_52W_MIN_TURNOVER_CR', 0.0)
 
 
 def exclude_etfs_from_screener() -> bool:
