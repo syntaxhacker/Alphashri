@@ -1,0 +1,533 @@
+{
+  "concept": "Equal Highs / Equal Lows (EQH/EQL) liquidity-pool sweep",
+  "verdict": "FAILED",
+  "variant_count": 161,
+  "best_config": {
+    "name": "15m EQH/EQL cluster sweep + reclaim FADE, market-on-reclaim, TP=3R",
+    "params": {
+      "tf": "15m",
+      "session": "rth",
+      "side_mode": "both",
+      "L": 3,
+      "tol_mult": 0.15,
+      "min_touches": 2,
+      "min_age": 0,
+      "max_age": 120,
+      "sweep_buf": 0.5,
+      "reclaim_margin": 0.0,
+      "entry_mode": "market",
+      "entry_expire": 6,
+      "sl_buf": 1.0,
+      "sweep_ext_win": 1,
+      "tp_mode": "fixed",
+      "tpR": 3.0,
+      "disp_mult": 0.0,
+      "kz_start": 570,
+      "kz_end": 690,
+      "entry_cutoff": 915,
+      "max_per_day": 2,
+      "max_hold": 0,
+      "cost_points": 1.0,
+      "allow_fade": true,
+      "allow_break": false,
+      "plain_swing": false,
+      "reclaim_window": 1,
+      "anchor": "first",
+      "prevday_bias": "none",
+      "vwap_bias": false
+    },
+    "pure_concept_note": "pure concept (no auxiliary confluence)"
+  },
+  "IS": {
+    "n": 47,
+    "tpd": 0.1,
+    "win": 42.6,
+    "avgR": 0.153,
+    "PF": 1.26,
+    "Rm": 0.33,
+    "Rsum": 7.2,
+    "t": 0.67,
+    "halves_years": {
+      "Y2025": {
+        "n": 29,
+        "avgR": 0.177,
+        "win": 37.9,
+        "PF": 1.27
+      },
+      "Y2026": {
+        "n": 18,
+        "avgR": 0.115,
+        "win": 50.0,
+        "PF": 1.24
+      },
+      "H1": {
+        "n": 23,
+        "avgR": 0.026,
+        "win": 34.8,
+        "PF": 1.04
+      },
+      "H2": {
+        "n": 24,
+        "avgR": 0.275,
+        "win": 50.0,
+        "PF": 1.57
+      }
+    }
+  },
+  "OOS": {
+    "n": 73,
+    "tpd": 0.11,
+    "win": 30.1,
+    "avgR": 0.028,
+    "PF": 1.04,
+    "Rm": 0.07,
+    "Rsum": 2.1,
+    "t": 0.14,
+    "halves_years": {
+      "Y2022": {
+        "n": 30,
+        "avgR": -0.087,
+        "win": 26.7,
+        "PF": 0.89
+      },
+      "Y2023": {
+        "n": 30,
+        "avgR": 0.117,
+        "win": 33.3,
+        "PF": 1.17
+      },
+      "Y2024": {
+        "n": 13,
+        "avgR": 0.09,
+        "win": 30.8,
+        "PF": 1.13
+      },
+      "H1": {
+        "n": 36,
+        "avgR": -0.135,
+        "win": 25.0,
+        "PF": 0.83
+      },
+      "H2": {
+        "n": 37,
+        "avgR": 0.188,
+        "win": 35.1,
+        "PF": 1.28
+      }
+    }
+  },
+  "best_confluence_variant": {
+    "name": "15m EQH/EQL fade + session-VWAP-side gate, TP=3R",
+    "params": {
+      "tf": "15m",
+      "session": "rth",
+      "side_mode": "both",
+      "L": 3,
+      "tol_mult": 0.15,
+      "min_touches": 2,
+      "min_age": 0,
+      "max_age": 120,
+      "sweep_buf": 0.5,
+      "reclaim_margin": 0.0,
+      "entry_mode": "market",
+      "entry_expire": 6,
+      "sl_buf": 1.0,
+      "sweep_ext_win": 1,
+      "tp_mode": "fixed",
+      "tpR": 3.0,
+      "disp_mult": 0.0,
+      "kz_start": 570,
+      "kz_end": 690,
+      "entry_cutoff": 915,
+      "max_per_day": 2,
+      "max_hold": 0,
+      "cost_points": 1.0,
+      "allow_fade": true,
+      "allow_break": false,
+      "plain_swing": false,
+      "reclaim_window": 1,
+      "anchor": "first",
+      "prevday_bias": "none",
+      "vwap_bias": true
+    },
+    "IS": {
+      "n": 24,
+      "tpd": 0.05,
+      "win": 58.3,
+      "avgR": 0.395,
+      "PF": 2.03,
+      "Rm": 0.43,
+      "Rsum": 9.5,
+      "t": 1.32
+    },
+    "OOS": {
+      "n": 30,
+      "tpd": 0.05,
+      "win": 40.0,
+      "avgR": 0.246,
+      "PF": 1.4,
+      "Rm": 0.24,
+      "Rsum": 7.4,
+      "t": 0.81
+    }
+  },
+  "attribution": {
+    "base_15m_fade_3R": {
+      "in_avgR": 0.153,
+      "in_n": 47,
+      "in_PF": 1.26,
+      "oos_avgR": 0.028,
+      "oos_n": 73,
+      "oos_PF": 1.04,
+      "both_positive": true
+    },
+    "min_touches=1(plain)": {
+      "in_avgR": 0.054,
+      "in_n": 199,
+      "in_PF": 1.08,
+      "oos_avgR": -0.05,
+      "oos_n": 272,
+      "oos_PF": 0.93,
+      "both_positive": false
+    },
+    "min_touches=3": {
+      "in_avgR": -0.695,
+      "in_n": 12,
+      "in_PF": 0.1,
+      "oos_avgR": 0.795,
+      "oos_n": 6,
+      "oos_PF": 2.57,
+      "both_positive": false
+    },
+    "tol=0.05": {
+      "in_avgR": 0.116,
+      "in_n": 20,
+      "in_PF": 1.2,
+      "oos_avgR": -0.08,
+      "oos_n": 29,
+      "oos_PF": 0.9,
+      "both_positive": false
+    },
+    "tol=0.30": {
+      "in_avgR": 0.081,
+      "in_n": 68,
+      "in_PF": 1.13,
+      "oos_avgR": 0.232,
+      "oos_n": 98,
+      "oos_PF": 1.35,
+      "both_positive": true
+    },
+    "buf=0.0": {
+      "in_avgR": 0.153,
+      "in_n": 47,
+      "in_PF": 1.26,
+      "oos_avgR": 0.014,
+      "oos_n": 74,
+      "oos_PF": 1.02,
+      "both_positive": true
+    },
+    "buf=1.0": {
+      "in_avgR": 0.077,
+      "in_n": 47,
+      "in_PF": 1.13,
+      "oos_avgR": 0.133,
+      "oos_n": 70,
+      "oos_PF": 1.19,
+      "both_positive": true
+    },
+    "reclaim_window=3": {
+      "in_avgR": 0.153,
+      "in_n": 47,
+      "in_PF": 1.26,
+      "oos_avgR": 0.028,
+      "oos_n": 73,
+      "oos_PF": 1.04,
+      "both_positive": true
+    },
+    "entry=limit_pool": {
+      "in_avgR": -0.373,
+      "in_n": 34,
+      "in_PF": 0.59,
+      "oos_avgR": -0.394,
+      "oos_n": 62,
+      "oos_PF": 0.58,
+      "both_positive": false
+    },
+    "entry=limit_fvg": {
+      "in_avgR": 0.0,
+      "in_n": 0,
+      "in_PF": 0.0,
+      "oos_avgR": -2.0,
+      "oos_n": 3,
+      "oos_PF": 0.0,
+      "both_positive": false
+    },
+    "disp>=1.0ATR": {
+      "in_avgR": -0.132,
+      "in_n": 13,
+      "in_PF": 0.67,
+      "oos_avgR": 0.012,
+      "oos_n": 19,
+      "oos_PF": 1.02,
+      "both_positive": false
+    },
+    "anchor=extreme": {
+      "in_avgR": 0.037,
+      "in_n": 53,
+      "in_PF": 1.06,
+      "oos_avgR": -0.077,
+      "oos_n": 73,
+      "oos_PF": 0.9,
+      "both_positive": false
+    },
+    "vwap_bias=on": {
+      "in_avgR": 0.395,
+      "in_n": 24,
+      "in_PF": 2.03,
+      "oos_avgR": 0.246,
+      "oos_n": 30,
+      "oos_PF": 1.4,
+      "both_positive": true
+    },
+    "prevday_bias=with": {
+      "in_avgR": 0.344,
+      "in_n": 24,
+      "in_PF": 1.66,
+      "oos_avgR": -0.04,
+      "oos_n": 36,
+      "oos_PF": 0.95,
+      "both_positive": false
+    },
+    "prevday_bias=against": {
+      "in_avgR": -0.135,
+      "in_n": 25,
+      "in_PF": 0.8,
+      "oos_avgR": 0.057,
+      "oos_n": 38,
+      "oos_PF": 1.08,
+      "both_positive": false
+    },
+    "kz=RTH_full": {
+      "in_avgR": 0.19,
+      "in_n": 103,
+      "in_PF": 1.32,
+      "oos_avgR": -0.005,
+      "oos_n": 151,
+      "oos_PF": 0.99,
+      "both_positive": false
+    },
+    "kz=NYAM_0830_1130": {
+      "in_avgR": -0.051,
+      "in_n": 120,
+      "in_PF": 0.93,
+      "oos_avgR": -0.339,
+      "oos_n": 193,
+      "oos_PF": 0.6,
+      "both_positive": false
+    },
+    "kz=London_0200_0500": {
+      "in_avgR": -0.099,
+      "in_n": 53,
+      "in_PF": 0.88,
+      "oos_avgR": -0.088,
+      "oos_n": 106,
+      "oos_PF": 0.89,
+      "both_positive": false
+    },
+    "tpR=2.0": {
+      "in_avgR": 0.055,
+      "in_n": 47,
+      "in_PF": 1.1,
+      "oos_avgR": -0.105,
+      "oos_n": 73,
+      "oos_PF": 0.85,
+      "both_positive": false
+    },
+    "tpR=4.0": {
+      "in_avgR": 0.051,
+      "in_n": 47,
+      "in_PF": 1.08,
+      "oos_avgR": 0.034,
+      "oos_n": 73,
+      "oos_PF": 1.05,
+      "both_positive": true
+    },
+    "side=long_only": {
+      "in_avgR": 0.1,
+      "in_n": 21,
+      "in_PF": 1.2,
+      "oos_avgR": 0.216,
+      "oos_n": 41,
+      "oos_PF": 1.32,
+      "both_positive": true
+    },
+    "side=short_only": {
+      "in_avgR": 0.099,
+      "in_n": 28,
+      "in_PF": 1.15,
+      "oos_avgR": -0.246,
+      "oos_n": 33,
+      "oos_PF": 0.69,
+      "both_positive": false
+    },
+    "break_continuation_arm": {
+      "in_avgR": -0.207,
+      "in_n": 104,
+      "in_PF": 0.69,
+      "oos_avgR": 0.133,
+      "oos_n": 121,
+      "oos_PF": 1.21,
+      "both_positive": false
+    },
+    "priorN_control": {
+      "in_avgR": -0.087,
+      "in_n": 505,
+      "in_PF": 0.88,
+      "oos_avgR": -0.157,
+      "oos_n": 698,
+      "oos_PF": 0.79,
+      "both_positive": false
+    },
+    "plain_swing_5m_3R": {
+      "in_avgR": -0.091,
+      "in_n": 407,
+      "in_PF": 0.88,
+      "oos_avgR": -0.209,
+      "oos_n": 574,
+      "oos_PF": 0.75,
+      "both_positive": false
+    },
+    "plain_swing_15m_3R": {
+      "in_avgR": 0.054,
+      "in_n": 199,
+      "in_PF": 1.08,
+      "oos_avgR": -0.05,
+      "oos_n": 272,
+      "oos_PF": 0.93,
+      "both_positive": false
+    }
+  },
+  "placebo_same_freq": {
+    "IS": {
+      "n": 46,
+      "avgR": -0.165,
+      "PF": 0.79,
+      "win": 23.9
+    },
+    "OOS": {
+      "n": 72,
+      "avgR": 0.062,
+      "PF": 1.08,
+      "win": 27.8
+    }
+  },
+  "robustness": {
+    "grid": "5 tpR x 4 buf x 4 kz_end = 80 perturbations around best",
+    "in_positive": "72/80",
+    "oos_positive": "43/80",
+    "positive_in_BOTH": "36/80"
+  },
+  "prop": {
+    "0.25": {
+      "in": {
+        "risk_pct": 0.25,
+        "pass_rate": 0.0,
+        "fail_dd": 0.0,
+        "fail_time": 100.0,
+        "med_days": null
+      },
+      "oos": {
+        "risk_pct": 0.25,
+        "pass_rate": 0.0,
+        "fail_dd": 0.0,
+        "fail_time": 100.0,
+        "med_days": null
+      }
+    },
+    "0.5": {
+      "in": {
+        "risk_pct": 0.5,
+        "pass_rate": 0.0,
+        "fail_dd": 21.3,
+        "fail_time": 78.7,
+        "med_days": null
+      },
+      "oos": {
+        "risk_pct": 0.5,
+        "pass_rate": 6.2,
+        "fail_dd": 79.8,
+        "fail_time": 14.0,
+        "med_days": 20
+      }
+    },
+    "0.75": {
+      "in": {
+        "risk_pct": 0.75,
+        "pass_rate": 22.6,
+        "fail_dd": 20.2,
+        "fail_time": 57.2,
+        "med_days": 12
+      },
+      "oos": {
+        "risk_pct": 0.75,
+        "pass_rate": 27.3,
+        "fail_dd": 60.7,
+        "fail_time": 12.0,
+        "med_days": 19
+      }
+    }
+  },
+  "prop_confluence": {
+    "0.25": {
+      "in": {
+        "risk_pct": 0.25,
+        "pass_rate": 0.0,
+        "fail_dd": 0.0,
+        "fail_time": 100.0,
+        "med_days": null
+      },
+      "oos": {
+        "risk_pct": 0.25,
+        "pass_rate": 0.0,
+        "fail_dd": 0.0,
+        "fail_time": 100.0,
+        "med_days": null
+      }
+    },
+    "0.5": {
+      "in": {
+        "risk_pct": 0.5,
+        "pass_rate": 0.0,
+        "fail_dd": 0.0,
+        "fail_time": 100.0,
+        "med_days": null
+      },
+      "oos": {
+        "risk_pct": 0.5,
+        "pass_rate": 0.0,
+        "fail_dd": 0.0,
+        "fail_time": 100.0,
+        "med_days": null
+      }
+    },
+    "0.75": {
+      "in": {
+        "risk_pct": 0.75,
+        "pass_rate": 10.0,
+        "fail_dd": 15.0,
+        "fail_time": 75.0,
+        "med_days": 4
+      },
+      "oos": {
+        "risk_pct": 0.75,
+        "pass_rate": 6.4,
+        "fail_dd": 0.0,
+        "fail_time": 93.6,
+        "med_days": 24
+      }
+    }
+  },
+  "wins_where": "Nothing durable. The only both-regime-positive arms are thin 15m variants (pure fade 3R IS +0.153/n47 OOS +0.028/n73; +VWAP-side gate IS +0.395/n24 OOS +0.246/n30; 1h fade IS +0.139/n11 OOS +0.022/n20) and the 5m BREAKOUT-continuation OOS arm (+0.072 to +0.207). All t<1.8, none survives both-regime + halves).",
+  "loses_where": "Everywhere with a usable sample. Raw EQH/EQL sweep+reclaim reversal is NEGATIVE in BOTH regimes at 1m/5m/30m, RTH and all-day, every kill-zone (5m base IS -0.104/OOS -0.021; 1m IS -0.218/OOS -0.151 t=-3.2/-2.7; all-day 5m -0.127/-0.230 t=-2.5/-5.3). The same engine on PLAIN single-swing sweeps (5m -0.147/-0.212) and prior-N-bar levels (5m -0.091/-0.147) is also negative -> 'equal' clustering adds nothing. 5m breakout-continuation is negative IS. Limit-at-pool entry is much worse (5m -0.426/-0.217).",
+  "notes": "Engine is look-ahead-free: fractal swings confirmed L bars late, pools armed only at the min-touches-th confirmed touch and anchored to the FIRST swing, signals fire on the FIRST run at the level after arming, fills on bars AFTER the signal bar (limit fills at OPEN if the bar opens beyond the level), stop checked before target, one position at a time, flat at session close, cost 1.0 NQ pt. The thesis (stop-cluster sweep then reverse) does NOT hold on NQ: the general sweep+reclaim reversal is a net loser and the EQH/EQL clustering provides no edge over a plain prior-swing/prior-N-bar sweep, consistent with agents E/P/S where liquidity-sweep context was non-additive. The break/continuation arm is the only mildly positive OOS signal (5m/15m) but flips negative IS. Verdict FAILED at the both-regime gate."
+}

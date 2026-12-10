@@ -405,9 +405,12 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
   across a wave unless asked.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
   Foreground is allowed only when the user explicitly asks for a blocking result.
-- **Concurrency is at least 3 simultaneous subagents (up to 6)** (current user limit;
-  keep the pool full until the task is done and refill as each lane reports). Never let
-  two owners touch one file.
+- **Concurrency is at least 35 simultaneous subagents in parallel — a minimum of 35
+  per task** (current user limit; keep at least 35 lanes active, the pool full until
+  the task is done, and refill the pool as lanes report). Never let two owners touch
+  one file. If fewer than 35 disjoint write slices exist, fill the remaining lanes
+  with read-only research, audit or verification slices; never overlap ownership or
+  manufacture fake lanes to hit the number.
 - **Prefer reusing an existing owner session over spawning a new one:** send defects and
   follow-ups back to the subagent that owns those files (a follow-up keeps its context
   and file history). Spawn a new session only when a genuinely new file set needs an
@@ -423,7 +426,7 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 - Verify every agent claim. Reports have asserted success while the page was blank, the
   build broken, or a test failing.
 - **Read this section before the first dispatch, not after.** It is the only place the
-  model and the concurrency ceiling are defined, and `AGENTS.md` deliberately does not
+  model and the concurrency minimum (floor) are defined, and `AGENTS.md` deliberately does not
   restate them. Omitting `model` from a `subagent` call silently inherits the
   session default — which is a *forbidden* model here — so "I didn't set a model" is
   itself a rule violation, not a neutral default. State the model explicitly on every

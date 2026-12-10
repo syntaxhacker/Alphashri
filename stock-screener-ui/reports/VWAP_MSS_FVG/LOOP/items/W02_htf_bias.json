@@ -1,0 +1,70 @@
+[
+  {
+    "id": "W02",
+    "topic": "htf_bias",
+    "variant": "mss15",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 60,
+      "train_mean_R": -0.081566,
+      "holdout_n": 20,
+      "holdout_mean_R": 0.116613,
+      "holdout_ci_low": -0.296904,
+      "placebo_p": 0.031897,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/htf_bias.py",
+    "note": "W02 mss15: one of four HTF-bias alternatives of the frozen sl5_htf15_strict_edge_vwapon rule, all four reported on the original v1 parquet and split. HTF events are usable only at the HTF bar close and mapped forward to 1m; strict 1m FVG, edge fill, VWAP on, 1:1 R:R, full fill-bar spread cost, no entry after 15:30 ET. same_bar_target_share is over train+holdout fills. Placebo = one-sided permutation of random same-size draws from the pooled holdout trades of all four variants (matched on trade count, same RTH sessions/fill machinery), 10000 draws, seed 20261129. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.htf_bias"
+  },
+  {
+    "id": "W02",
+    "topic": "htf_bias",
+    "variant": "mss5",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 120,
+      "train_mean_R": -0.309645,
+      "holdout_n": 65,
+      "holdout_mean_R": -0.254601,
+      "holdout_ci_low": -0.499265,
+      "placebo_p": 0.517048,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/htf_bias.py",
+    "note": "W02 mss5: one of four HTF-bias alternatives of the frozen sl5_htf15_strict_edge_vwapon rule, all four reported on the original v1 parquet and split. HTF events are usable only at the HTF bar close and mapped forward to 1m; strict 1m FVG, edge fill, VWAP on, 1:1 R:R, full fill-bar spread cost, no entry after 15:30 ET. same_bar_target_share is over train+holdout fills. Placebo = one-sided permutation of random same-size draws from the pooled holdout trades of all four variants (matched on trade count, same RTH sessions/fill machinery), 10000 draws, seed 20261129. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.htf_bias"
+  },
+  {
+    "id": "W02",
+    "topic": "htf_bias",
+    "variant": "mss30",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 37,
+      "train_mean_R": -0.089934,
+      "holdout_n": 14,
+      "holdout_mean_R": -0.521673,
+      "holdout_ci_low": -0.958767,
+      "placebo_p": 0.830817,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/htf_bias.py",
+    "note": "W02 mss30: one of four HTF-bias alternatives of the frozen sl5_htf15_strict_edge_vwapon rule, all four reported on the original v1 parquet and split. HTF events are usable only at the HTF bar close and mapped forward to 1m; strict 1m FVG, edge fill, VWAP on, 1:1 R:R, full fill-bar spread cost, no entry after 15:30 ET. same_bar_target_share is over train+holdout fills. Placebo = one-sided permutation of random same-size draws from the pooled holdout trades of all four variants (matched on trade count, same RTH sessions/fill machinery), 10000 draws, seed 20261129. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.htf_bias"
+  },
+  {
+    "id": "W02",
+    "topic": "htf_bias",
+    "variant": "mss_and_bos",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 104,
+      "train_mean_R": -0.197699,
+      "holdout_n": 35,
+      "holdout_mean_R": -0.347719,
+      "holdout_ci_low": -0.654323,
+      "placebo_p": 0.719828,
+      "same_bar_target_share": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/htf_bias.py",
+    "note": "W02 mss_and_bos: one of four HTF-bias alternatives of the frozen sl5_htf15_strict_edge_vwapon rule, all four reported on the original v1 parquet and split. HTF events are usable only at the HTF bar close and mapped forward to 1m; strict 1m FVG, edge fill, VWAP on, 1:1 R:R, full fill-bar spread cost, no entry after 15:30 ET. same_bar_target_share is over train+holdout fills. Placebo = one-sided permutation of random same-size draws from the pooled holdout trades of all four variants (matched on trade count, same RTH sessions/fill machinery), 10000 draws, seed 20261129. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.htf_bias"
+  }
+]

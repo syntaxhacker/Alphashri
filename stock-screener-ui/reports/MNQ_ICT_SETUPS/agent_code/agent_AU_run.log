@@ -1,0 +1,89 @@
+
+=== TASK A: AK cross-instrument (PUBLISHED fills) ===
+   NQ d=0.62  IS +0.185 PF1.56 t+6.4 n1319  | OOS +0.155 PF1.44 t+6.0 n1843
+   NQ d=0.70  IS +0.349 PF2.04 t+10.3 n1303  | OOS +0.300 PF1.84 t+10.1 n1824
+   NQ d=0.79  IS +0.598 PF2.49 t+12.8 n1265  | OOS +0.466 PF2.06 t+12.2 n1790
+   NQ d=0.90  IS +0.933 PF2.41 t+10.3 n1123  | OOS +0.778 PF2.07 t+10.7 n1591
+   ES d=0.62  IS +0.227 PF1.69 t+7.2 n1331  | OOS +0.209 PF1.62 t+7.4 n1866
+   ES d=0.70  IS +0.315 PF1.87 t+9.2 n1317  | OOS +0.325 PF1.90 t+10.1 n1852
+   ES d=0.79  IS +0.507 PF2.15 t+11.1 n1298  | OOS +0.504 PF2.09 t+11.4 n1818
+   ES d=0.90  IS +0.797 PF2.09 t+9.2 n1154  | OOS +0.780 PF2.01 t+9.9 n1669
+  XAU d=0.62  IS +0.150 PF1.43 t+4.9 n1220  | OOS -
+  XAU d=0.70  IS +0.307 PF1.89 t+8.6 n1175  | OOS -
+  XAU d=0.79  IS +0.550 PF2.47 t+11.7 n1108  | OOS -
+  XAU d=0.90  IS +0.867 PF2.36 t+8.9 n856  | OOS -
+
+=== TASK A: AK cross-instrument (HONEST fills) ===
+   NQ d=0.62  IS -0.052 PF0.87 t-2.0 n1319  | OOS -0.068 PF0.84 t-2.8 n1843
+   NQ d=0.70  IS -0.059 PF0.85 t-2.1 n1303  | OOS -0.063 PF0.85 t-2.4 n1824
+   NQ d=0.79  IS -0.066 PF0.86 t-1.9 n1265  | OOS -0.127 PF0.75 t-4.5 n1790
+   NQ d=0.90  IS -0.150 PF0.79 t-2.8 n1123  | OOS -0.231 PF0.70 t-5.3 n1591
+   ES d=0.62  IS -0.039 PF0.90 t-1.3 n1331  | OOS -0.042 PF0.90 t-1.6 n1866
+   ES d=0.70  IS -0.131 PF0.71 t-4.6 n1317  | OOS -0.090 PF0.80 t-3.3 n1852
+   ES d=0.79  IS -0.163 PF0.69 t-5.1 n1298  | OOS -0.143 PF0.74 t-4.3 n1818
+   ES d=0.90  IS -0.254 PF0.68 t-5.2 n1154  | OOS -0.255 PF0.69 t-5.0 n1669
+  XAU d=0.62  IS -0.048 PF0.88 t-1.7 n1220  | OOS -
+  XAU d=0.70  IS -0.030 PF0.92 t-1.0 n1175  | OOS -
+  XAU d=0.79  IS -0.027 PF0.94 t-0.8 n1108  | OOS -
+  XAU d=0.90  IS -0.114 PF0.83 t-1.9 n856  | OOS -
+
+=== TASK A: AK cross-instrument (PUBLISHED fixed2R fills) ===
+   NQ d=0.62  IS +0.044 PF1.07 t+1.1 n1307  | OOS +0.067 PF1.10 t+2.0 n1818
+   NQ d=0.70  IS +0.278 PF1.48 t+6.7 n1291  | OOS +0.233 PF1.39 t+6.7 n1812
+   NQ d=0.79  IS +0.386 PF1.70 t+9.2 n1269  | OOS +0.256 PF1.42 t+7.2 n1791
+   NQ d=0.90  IS +0.059 PF1.08 t+1.3 n1128  | OOS -0.057 PF0.92 t-1.6 n1598
+   ES d=0.62  IS -0.024 PF0.96 t-0.6 n1321  | OOS +0.013 PF1.02 t+0.4 n1847
+   ES d=0.70  IS +0.212 PF1.35 t+5.2 n1311  | OOS +0.218 PF1.36 t+6.3 n1843
+   ES d=0.79  IS +0.361 PF1.64 t+8.7 n1298  | OOS +0.278 PF1.46 t+7.9 n1823
+   ES d=0.90  IS -0.060 PF0.92 t-1.4 n1157  | OOS -0.116 PF0.85 t-3.0 n1676
+  XAU d=0.62  IS +0.043 PF1.07 t+1.1 n1193  | OOS -
+  XAU d=0.70  IS +0.257 PF1.45 t+6.0 n1163  | OOS -
+  XAU d=0.79  IS +0.357 PF1.65 t+8.0 n1111  | OOS -
+  XAU d=0.90  IS +0.102 PF1.15 t+2.0 n859  | OOS -
+
+=== TASK A: AK cross-instrument (HONEST fixed2R fills) ===
+   NQ d=0.62  IS +0.043 PF1.07 t+1.1 n1307  | OOS +0.067 PF1.10 t+2.0 n1818
+   NQ d=0.70  IS +0.278 PF1.48 t+6.7 n1291  | OOS +0.233 PF1.39 t+6.7 n1812
+   NQ d=0.79  IS +0.386 PF1.70 t+9.2 n1269  | OOS +0.256 PF1.42 t+7.2 n1791
+   NQ d=0.90  IS +0.059 PF1.08 t+1.3 n1128  | OOS -0.057 PF0.92 t-1.6 n1598
+   ES d=0.62  IS -0.025 PF0.96 t-0.6 n1321  | OOS +0.013 PF1.02 t+0.4 n1847
+   ES d=0.70  IS +0.211 PF1.35 t+5.2 n1311  | OOS +0.218 PF1.36 t+6.3 n1843
+   ES d=0.79  IS +0.360 PF1.64 t+8.6 n1298  | OOS +0.278 PF1.46 t+7.9 n1823
+   ES d=0.90  IS -0.060 PF0.92 t-1.4 n1157  | OOS -0.116 PF0.85 t-3.0 n1676
+  XAU d=0.62  IS +0.043 PF1.07 t+1.1 n1193  | OOS -
+  XAU d=0.70  IS +0.257 PF1.45 t+6.0 n1163  | OOS -
+  XAU d=0.79  IS +0.357 PF1.65 t+8.0 n1111  | OOS -
+  XAU d=0.90  IS +0.102 PF1.15 t+2.0 n859  | OOS -
+
+=== TASK A: parameter stability, ES vs NQ (published | honest) ===
+   BASE(depth.79,leg,trail1R,5m)  ES pub +0.507/+0.504  honest -0.163/-0.143
+                      depth=0.62  ES pub +0.227/+0.209  honest -0.039/-0.042
+                      depth=0.90  ES pub +0.797/+0.780  honest -0.254/-0.255
+          stop=origin(origin_px)  ES pub +0.572/+0.546  honest -0.224/-0.196
+            stop=far+buffer(1pt)  ES pub +0.310/+0.265  honest -0.119/-0.122
+                  target=fixed2R  ES pub +0.361/+0.278  honest +0.360/+0.278
+               target=partial@1R  ES pub +0.307/+0.282  honest -0.027/-0.042
+                           tf=3m  ES pub +0.485/+0.544  honest -0.161/-0.133
+                          tf=15m  ES pub +0.573/+0.598  honest -0.073/+0.002
+              zone=fvg(depth.79)  ES pub +0.974/+0.757  honest -0.290/-0.240
+               zone=ob(depth.79)  ES pub +0.881/+0.655  honest -0.190/-0.334
+
+=== TASK B: ensemble AK+X_OB+AG (PUBLISHED fills) ===
+loaded IS_2025_2026: 610285 bars 2025-01-01 18:00:00-05:00 .. 2026-10-14 20:00:00-04:00
+  IS: AK/X/AG +0.598/+0.191/+0.215 R  corr AX/A G/XG 0.062/0.104/0.072  2+sleeves 96.3%
+loaded OOR_2022_2024: 853329 bars 2022-01-02 18:00:00-05:00 .. 2024-06-30 20:00:00-04:00
+  OOS: AK/X/AG +0.466/+0.231/+0.231 R  corr AX/A G/XG 0.054/0.011/0.003  2+sleeves 96.3%
+  IS 0.25%: AK 96.7%/dd0.0%/md16 | blend(eq) 97.2%/dd0.0%/md10 | blend(shared) 92.8%/dd0.0%/md28
+  IS 0.5%: AK 90.2%/dd8.7%/md7 | blend(eq) 80.7%/dd18.5%/md5 | blend(shared) 96.7%/dd0.0%/md15
+  OOS 0.25%: AK 98.1%/dd0.0%/md19 | blend(eq) 98.8%/dd0.0%/md11 | blend(shared) 94.4%/dd0.0%/md33
+  OOS 0.5%: AK 96.1%/dd2.8%/md9 | blend(eq) 84.3%/dd15.1%/md5 | blend(shared) 98.3%/dd0.0%/md17
+
+=== TASK B: ensemble AK+X_OB+AG (HONEST fills) ===
+  IS: AK/X/AG -0.066/+0.191/+0.215 R  corr AX/A G/XG 0.064/0.065/0.072  2+sleeves 96.3%
+  OOS: AK/X/AG -0.127/+0.231/+0.231 R  corr AX/A G/XG 0.032/-0.003/0.003  2+sleeves 96.3%
+  IS 0.25%: AK 14.6%/dd80.0%/md41 | blend(eq) 58.9%/dd30.4%/md18 | blend(shared) 77.2%/dd8.9%/md94
+  IS 0.5%: AK 15.2%/dd83.7%/md17 | blend(eq) 43.9%/dd50.7%/md7 | blend(shared) 59.6%/dd29.1%/md31
+  OOS 0.25%: AK 0.0%/dd96.3%/mdNone | blend(eq) 78.7%/dd17.6%/md33 | blend(shared) 71.3%/dd0.0%/md117
+  OOS 0.5%: AK 5.0%/dd93.9%/md9 | blend(eq) 49.8%/dd48.4%/md9 | blend(shared) 85.4%/dd10.0%/md58
+
+wrote /tmp/opencode/agent_AU_result.json  (117s)

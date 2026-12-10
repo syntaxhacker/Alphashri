@@ -229,7 +229,10 @@ describe("setter functions", () => {
       margin_used: 25000,
       position_value: 75000,
       unrealized_pnl: 2000,
+      // Net split sums to daily_pnl (200 + 300 = 500); daily_pnl_pct is vs day_start (500 / 100000 = 0.5%).
+      unrealized_pnl_net: 300,
       realized_pnl: 5000,
+      realized_pnl_today_net: 200,
       total_value: 125000,
       total_pnl: 7000,
       total_pnl_pct: 7,
@@ -237,6 +240,7 @@ describe("setter functions", () => {
       trades: 5,
       daily_pnl: 500,
       daily_pnl_pct: 0.5,
+      day_start_total_value: 100000,
       daily_trades: 2,
       open_positions: 1,
     };

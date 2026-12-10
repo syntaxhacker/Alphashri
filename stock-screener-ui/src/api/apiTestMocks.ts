@@ -140,13 +140,18 @@ export function makeFullPortfolio(): Record<string, unknown> {
     margin_used: 30000,
     position_value: 70000,
     unrealized_pnl: 2000,
+    unrealized_pnl_net: 1700,
     realized_pnl: 5000,
+    realized_pnl_today_net: 800,
     total_value: 120000,
     total_pnl: 7000,
     total_pnl_pct: 7.0,
     total_positions: 5,
     trades: 20,
+    // Intentionally not a client-side sum/pct of the fields above: proves verbatim mapping.
+    daily_pnl: 2600,
     daily_pnl_pct: 2.0,
+    day_start_total_value: 117400,
     daily_trades: 3,
     open_positions: 5,
   };
@@ -157,7 +162,7 @@ export function makePortfolioPositions(): Array<{ symbol: string }> {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type NormalizeFn = (portfolio: any, positions: any[], realizedToday: number) => any;
+type NormalizeFn = (portfolio: any, positions: any[]) => any;
 
 export function describeNormalizeBotPortfolio(normalizeBotPortfolio: NormalizeFn): void {
   describe("normalizeBotPortfolio", () => {
@@ -165,21 +170,24 @@ export function describeNormalizeBotPortfolio(normalizeBotPortfolio: NormalizeFn
       const portfolio = makeFullPortfolio();
       const positions = makePortfolioPositions();
 
-      const result = normalizeBotPortfolio(portfolio, positions, 1000);
+      const result = normalizeBotPortfolio(portfolio, positions);
 
       expect(result.initial_capital).toBe(100000);
       expect(result.cash).toBe(50000);
       expect(result.margin_used).toBe(30000);
       expect(result.position_value).toBe(70000);
       expect(result.unrealized_pnl).toBe(2000);
+      expect(result.unrealized_pnl_net).toBe(1700);
       expect(result.realized_pnl).toBe(5000);
+      expect(result.realized_pnl_today_net).toBe(800);
       expect(result.total_value).toBe(120000);
       expect(result.total_pnl).toBe(7000);
       expect(result.total_pnl_pct).toBe(7.0);
       expect(result.positions).toBe(5);
       expect(result.trades).toBe(20);
-      expect(result.daily_pnl).toBe(3000);
+      expect(result.daily_pnl).toBe(2600);
       expect(result.daily_pnl_pct).toBe(2.0);
+      expect(result.day_start_total_value).toBe(117400);
       expect(result.daily_trades).toBe(3);
       expect(result.open_positions).toBe(5);
       expect(result.max_daily_loss_pct).toBe(0);
@@ -187,14 +195,16 @@ export function describeNormalizeBotPortfolio(normalizeBotPortfolio: NormalizeFn
     });
 
     it("handles null portfolio with defaults", () => {
-      const result = normalizeBotPortfolio(null, [], 0);
+      const result = normalizeBotPortfolio(null, []);
 
       expect(result.initial_capital).toBe(0);
       expect(result.cash).toBe(0);
       expect(result.margin_used).toBe(0);
       expect(result.position_value).toBe(0);
       expect(result.unrealized_pnl).toBe(0);
+      expect(result.unrealized_pnl_net).toBe(0);
       expect(result.realized_pnl).toBe(0);
+      expect(result.realized_pnl_today_net).toBe(0);
       expect(result.total_value).toBe(0);
       expect(result.total_pnl).toBe(0);
       expect(result.total_pnl_pct).toBe(0);
@@ -202,6 +212,7 @@ export function describeNormalizeBotPortfolio(normalizeBotPortfolio: NormalizeFn
       expect(result.trades).toBe(0);
       expect(result.daily_pnl).toBe(0);
       expect(result.daily_pnl_pct).toBe(0);
+      expect(result.day_start_total_value).toBe(0);
       expect(result.daily_trades).toBe(0);
       expect(result.open_positions).toBe(0);
     });
@@ -210,7 +221,7 @@ export function describeNormalizeBotPortfolio(normalizeBotPortfolio: NormalizeFn
       const portfolio = { initial_capital: 100000 };
       const positions = makePortfolioPositions();
 
-      const result = normalizeBotPortfolio(portfolio, positions, 0);
+      const result = normalizeBotPortfolio(portfolio, positions);
 
       expect(result.positions).toBe(2);
     });
@@ -218,7 +229,7 @@ export function describeNormalizeBotPortfolio(normalizeBotPortfolio: NormalizeFn
     it("uses capital_used as fallback for margin_used", () => {
       const portfolio = { capital_used: 25000 };
 
-      const result = normalizeBotPortfolio(portfolio, [], 0);
+      const result = normalizeBotPortfolio(portfolio, []);
 
       expect(result.margin_used).toBe(25000);
     });
@@ -226,25 +237,36 @@ export function describeNormalizeBotPortfolio(normalizeBotPortfolio: NormalizeFn
     it("uses total_trades as fallback for trades", () => {
       const portfolio = { total_trades: 42 };
 
-      const result = normalizeBotPortfolio(portfolio, [], 0);
+      const result = normalizeBotPortfolio(portfolio, []);
 
       expect(result.trades).toBe(42);
     });
 
-    it("computes daily_pnl_pct from initial_capital when not provided", () => {
-      const portfolio = { initial_capital: 100000 };
+    it("uses backend daily fields verbatim without deriving pct", () => {
+      const portfolio = {
+        initial_capital: 100000,
+        daily_pnl: 500,
+        daily_pnl_pct: 9.9,
+        day_start_total_value: 117400,
+        realized_pnl_today_net: 800,
+        unrealized_pnl_net: 1700,
+      };
 
-      const result = normalizeBotPortfolio(portfolio, [], 500);
+      const result = normalizeBotPortfolio(portfolio, []);
 
       expect(result.daily_pnl).toBe(500);
-      expect(result.daily_pnl_pct).toBeCloseTo(0.5, 2);
+      expect(result.daily_pnl_pct).toBe(9.9);
+      expect(result.day_start_total_value).toBe(117400);
+      expect(result.realized_pnl_today_net).toBe(800);
+      expect(result.unrealized_pnl_net).toBe(1700);
     });
 
-    it("returns 0 daily_pnl_pct when initial_capital is 0", () => {
-      const portfolio = { initial_capital: 0 };
+    it("defaults daily_pnl_pct to 0 when backend omits it (no derivation)", () => {
+      const portfolio = { initial_capital: 100000, daily_pnl: 500, day_start_total_value: 100000 };
 
-      const result = normalizeBotPortfolio(portfolio, [], 500);
+      const result = normalizeBotPortfolio(portfolio, []);
 
+      expect(result.daily_pnl).toBe(500);
       expect(result.daily_pnl_pct).toBe(0);
     });
 
@@ -255,7 +277,7 @@ export function describeNormalizeBotPortfolio(normalizeBotPortfolio: NormalizeFn
         cash: "50000",
       };
 
-      const result = normalizeBotPortfolio(portfolio, [], 0);
+      const result = normalizeBotPortfolio(portfolio, []);
 
       expect(result.initial_capital).toBe(100000);
       expect(result.unrealized_pnl).toBe(2000);

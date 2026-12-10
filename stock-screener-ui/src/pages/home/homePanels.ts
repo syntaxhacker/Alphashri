@@ -15,6 +15,7 @@ import {
   WINDOW_PANEL_TYPES,
 } from "../../components/window/panelRegistry";
 import type { WindowLayout, WindowState } from "../../components/window/types";
+import { homeMarketDescriptor, type HomeMarket } from "@/config/homeMarket";
 import { isRecord } from "@/utils/isRecord";
 
 /** Group labels come from the panel's source page, not from a HOME-specific id. */
@@ -35,6 +36,20 @@ export const HOME_PANEL_CONTEXT: DockPanelContext = {
 };
 
 /**
+ * The live per-market context. Symbol and market come from the one Home
+ * descriptor (never restated here); `market` is the API vocabulary
+ * (`india`/`america`) because panels like sector rotation key off it.
+ */
+export function homePanelContextFor(market: HomeMarket): DockPanelContext {
+  const descriptor = homeMarketDescriptor(market);
+  return {
+    symbol: descriptor.defaultSymbol,
+    market: descriptor.apiMarket,
+    timeframe: "1m",
+  };
+}
+
+/**
  * The desk supplies context itself, so no panel may declare a requirement that
  * would have to be typed into the app chrome. Ids stay aligned with the window
  * registry because the picker and the window manager both consume this list.
@@ -45,7 +60,14 @@ export const HOME_PANELS: DockPanelSpec[] = WINDOW_PANELS.map((spec) => ({
 }));
 
 export const HOME_WINDOW_SCOPE = "window.home";
+/** USA desk scope. India keeps the legacy scope so saved layouts load byte-identical. */
+export const HOME_USA_WINDOW_SCOPE = "window.home.usa";
 export const HOME_WINDOW_VERSION = 1;
+
+/** Saved-config scope for a market's desk; india is deliberately unchanged. */
+export function homeWindowScopeFor(market: HomeMarket): string {
+  return market === "usa" ? HOME_USA_WINDOW_SCOPE : HOME_WINDOW_SCOPE;
+}
 export const DEFAULT_LAYOUT_NAMES = ["Main", "Blank", "Macro"] as const;
 const DEFAULT_CANVAS: CanvasSize = { w: 1280, h: 800 };
 
@@ -160,8 +182,11 @@ function seedCanvas(canvas?: CanvasSize): CanvasSize {
 }
 
 /** Guards the one-shot reseed so a saved layout is never overwritten by it. */
-export function isDefaultHomeSeed(config: HomeWindowConfig): boolean {
-  const reference = JSON.stringify(serializeHomeConfig(defaultHomeConfig()));
+export function isDefaultHomeSeed(
+  config: HomeWindowConfig,
+  market: HomeMarket = "india",
+): boolean {
+  const reference = JSON.stringify(serializeHomeConfig(defaultHomeConfig(undefined, market)));
   return JSON.stringify(serializeHomeConfig(config)) === reference;
 }
 
@@ -282,7 +307,10 @@ export function createWindowFor(
 }
 
 /** First visit is a populated Main desk, not an empty canvas or a dead end. */
-export function defaultHomeConfig(canvas?: CanvasSize): HomeWindowConfig {
+export function defaultHomeConfig(
+  canvas?: CanvasSize,
+  market: HomeMarket = "india",
+): HomeWindowConfig {
   const { heatmap, options } = seedRects(seedCanvas(canvas));
   return {
     layouts: [
@@ -291,11 +319,18 @@ export function defaultHomeConfig(canvas?: CanvasSize): HomeWindowConfig {
         // Seed with real, self-contained panels at a deliberate two-column
         // geometry. A cascade belongs to the picker (added windows), not here:
         // two 420x260 cards at cascade offsets overlapped and left 90% of the
-        // canvas empty on first load.
-        windows: [
-          seedWindow("market.heatmap", 1, heatmap, 1),
-          seedWindow("options.chain", 2, options, 2),
-        ],
+        // canvas empty on first load. USA has no options chain, so its second
+        // column seeds the sector table over the same rects.
+        windows:
+          market === "usa"
+            ? [
+                seedWindow("market.heatmap", 1, heatmap, 1),
+                seedWindow("sector.table", 2, options, 2),
+              ]
+            : [
+                seedWindow("market.heatmap", 1, heatmap, 1),
+                seedWindow("options.chain", 2, options, 2),
+              ],
       },
       { name: DEFAULT_LAYOUT_NAMES[1], windows: [] },
       { name: DEFAULT_LAYOUT_NAMES[2], windows: [] },

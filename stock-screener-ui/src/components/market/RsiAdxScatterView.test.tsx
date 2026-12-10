@@ -308,7 +308,7 @@ describe("RsiAdxScatterView — interaction, empty state and size", () => {
     expect(html).not.toContain("-0.00%");
   });
 
-  test("no plottable indicators renders a collapsed honest empty state", () => {
+  test("no plottable indicators renders a filling centred empty state in the canvas panel", () => {
     render(() => (
       <UIProvider>
         <RsiAdxScatterView rows={[row("X", null, null, 0), row("Y", 50, null, 1)]} />
@@ -316,8 +316,10 @@ describe("RsiAdxScatterView — interaction, empty state and size", () => {
     ));
     const empty = screen.getByTestId("rsi-adx-empty");
     expect(empty).toHaveTextContent("No RSI/ADX data in the current filter.");
-    expect(empty).toHaveClass("flex-none", "py-6");
-    expect(empty).not.toHaveClass("flex-1", "min-h-0");
+    // Canvas fill mode: grows to fill the tall panel and centres, like the
+    // heatmap empty overlay — not the compact flex-none strip list modes use.
+    expect(empty).toHaveClass("flex-1", "min-h-0", "items-center", "justify-center");
+    expect(empty).not.toHaveClass("flex-none");
     expect(screen.queryByTestId("rsi-adx-canvas")).not.toBeInTheDocument();
   });
 

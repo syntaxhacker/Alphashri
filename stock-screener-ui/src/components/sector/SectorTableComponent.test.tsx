@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
-import { SectorTable, SECTOR_TABLE_MIN_WIDTH } from "./SectorTable";
+import { SectorTable } from "./SectorTable";
 import { SymbolDockContext } from "../common/symbolDockContext";
 import type { SectorItem } from "../../types/sector";
 

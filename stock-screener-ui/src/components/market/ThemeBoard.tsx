@@ -22,12 +22,11 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { TZ_IST } from "@/config/constants";
-import { symbolLogoUrl } from "@/config/logos";
+import { hasLogo, symbolLogoUrl } from "@/config/logos";
 import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
-import { medianFinite } from "./vis/visScale";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
 import type { SectorGroup, SectorPeriod } from "@/types/sector";
@@ -60,125 +59,8 @@ export function themeSlug(group: SectorGroup): string | null {
 }
 
 
-const PERIOD_FIELD: Record<string, keyof MarketRow> = {
-  "1D": "change",
-  "1W": "perfW",
-  "1M": "perf1m",
-  "3M": "perf3m",
-  "6M": "perf6m",
-  "YTD": "perfYtd",
-  "1Y": "perfY",
-};
-
 /** Plain-words legend for the H/L codes; kept short enough for both footers. */
 const BREADTH_LEGEND = "H/L = % within 5% of 52W high / 10% of 52W low";
-
-function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: string): SectorGroup[] {
-  if (!Array.isArray(rows) || rows.length === 0) return [];
-  const field = PERIOD_FIELD[period] ?? "change";
-  const bySector = new Map<
-    string,
-    {
-      count: number;
-      advances: number;
-      declines: number;
-      vals: number[];
-      weights: number[];
-      rangeValid: number;
-      nearHigh: number;
-      nearLow: number;
-      positions: number[];
-    }
-  >();
-  for (const row of rows) {
-    const sector = String(row?.sector ?? "").trim();
-    if (!sector) continue;
-    const raw = row?.[field];
-    const change = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
-    const weight =
-      typeof row.marketCapUsdB === "number" && Number.isFinite(row.marketCapUsdB)
-        ? row.marketCapUsdB
-        : typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
-          ? row.marketCapCr
-          : 1;
-    let acc = bySector.get(sector);
-    if (!acc) {
-      acc = {
-        count: 0,
-        advances: 0,
-        declines: 0,
-        vals: [],
-        weights: [],
-        rangeValid: 0,
-        nearHigh: 0,
-        nearLow: 0,
-        positions: [],
-      };
-      bySector.set(sector, acc);
-    }
-    acc.count += 1;
-    if (change !== null) {
-      if (change > 0) acc.advances += 1;
-      else if (change < 0) acc.declines += 1;
-      acc.vals.push(change);
-      acc.weights.push(weight > 0 ? weight : 1);
-    }
-    // Same delivered-snapshot aggregation as the weighted change / A-D counts
-    // above: 52W breadth mirrors the backend's `_range52_stats` (api/sector.py)
-    // over the rows already grouped here — no new fetch, no candle history.
-    const close = row?.close;
-    const high = row?.high52w;
-    const low = row?.low52w;
-    if (
-      typeof close === "number" &&
-      Number.isFinite(close) &&
-      typeof high === "number" &&
-      Number.isFinite(high) &&
-      typeof low === "number" &&
-      Number.isFinite(low) &&
-      close > 0 &&
-      high > low
-    ) {
-      acc.rangeValid += 1;
-      if (close >= 0.95 * high) acc.nearHigh += 1;
-      if (close <= 1.1 * low) acc.nearLow += 1;
-      acc.positions.push(((close - low) / (high - low)) * 100);
-    }
-  }
-  const items: SectorGroup[] = [];
-  for (const [name, acc] of bySector) {
-    let change = 0;
-    if (acc.vals.length > 0) {
-      const totalW = acc.weights.reduce((a, b) => a + b, 0);
-      if (totalW > 0) {
-        change = acc.vals.reduce((sum, v, i) => sum + v * acc.weights[i], 0) / totalW;
-      } else {
-        change = acc.vals.reduce((a, b) => a + b, 0) / acc.vals.length;
-      }
-    }
-    let nearHighPct: number | null = null;
-    let nearLowPct: number | null = null;
-    let medianPos52w: number | null = null;
-    if (acc.rangeValid > 0 && acc.positions.length > 0) {
-      nearHighPct = Number(((acc.nearHigh / acc.rangeValid) * 100).toFixed(1));
-      nearLowPct = Number(((acc.nearLow / acc.rangeValid) * 100).toFixed(1));
-      const median = medianFinite(acc.positions);
-      medianPos52w = median === null ? null : Number(median.toFixed(1));
-    }
-    items.push({
-      name,
-      change: Number(change.toFixed(2)),
-      stock_count: acc.count,
-      advances: acc.advances,
-      declines: acc.declines,
-      slug: null,
-      near_high_pct: nearHighPct,
-      near_low_pct: nearLowPct,
-      median_pos_52w: medianPos52w,
-    });
-  }
-  return items.sort((a, b) => (b.change - a.change) || a.name.localeCompare(b.name));
-}
 
 const finite = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -278,6 +160,7 @@ const THEME_DETAIL_ERROR = "Theme details could not be loaded. Try again.";
 interface ThemeMember {
   symbol: string;
   name: string;
+  logoid: string | null;
   change: number | null;
   cap: number | null;
   relVol: number | null;
@@ -286,7 +169,7 @@ interface ThemeMember {
 /** The columns the member join needs from the all-equity snapshot. */
 type JoinRow = Pick<
   MarketRow,
-  "symbol" | "name" | "close" | "change" | "relativeVolume" | "marketCapCr"
+  "symbol" | "name" | "logoid" | "close" | "change" | "relativeVolume" | "marketCapCr"
 >;
 
 /** Scale endpoint for the change axis, e.g. `2.8%` at extent 2.8. */
@@ -455,16 +338,9 @@ export function ThemeBoard(props: VisRenderProps) {
       : (props.rows ?? []);
   };
 
-  const fallbackGroups = createMemo(() => {
-    if (groups().length > 0) return null;
-    return sectorFallbackGroups(universe() ?? [], period());
-  });
-
-  const displayGroups = createMemo(() => {
-    if (loading()) return groups();
-    if (groups().length > 0) return groups();
-    return fallbackGroups() ?? [];
-  });
+  // Backend groups are the only board source: an empty payload is an honest
+  // empty state, never a client-side recompute from the snapshot rows.
+  const displayGroups = createMemo(() => groups());
 
   const rows = createMemo(() =>
     [...displayGroups()].sort(
@@ -502,6 +378,7 @@ export function ThemeBoard(props: VisRenderProps) {
       quoted.push({
         symbol,
         name: row.name || symbol,
+        logoid: row.logoid ?? null,
         change: typeof row.change === "number" && Number.isFinite(row.change) ? row.change : null,
         cap:
           typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
@@ -1100,10 +977,15 @@ export function ThemeBoard(props: VisRenderProps) {
                               the avatar's alt would repeat it in the tile name. */}
                           <div aria-hidden="true" class="contents">
                             <SymbolAvatar
+                              size={18}
                               symbol={member().symbol}
-                              name={member().name}
-                              logo={symbolLogoUrl(member().symbol)}
-                              size={20}
+                              name={displaySymbol(member().symbol)}
+                              logo={
+                                hasLogo(member().logoid)
+                                  ? undefined
+                                  : symbolLogoUrl(displaySymbol(member().symbol))
+                              }
+                              logoid={member().logoid ?? undefined}
                             />
                           </div>
                           <Box
@@ -1152,15 +1034,33 @@ export function ThemeBoard(props: VisRenderProps) {
               </Index>
             </Box>
             <Show when={members().noQuote.length > 0}>
-              <Text
-                span
-                size="xs"
-                c={VIZ_MUTED}
-                class="mt-1 block flex-shrink-0"
+              <Box
+                className="mt-1 flex flex-shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5"
+                style={{ color: VIZ_MUTED }}
                 data-testid="theme-board-no-quote"
               >
-                no quote: {members().noQuote.join(", ")}
-              </Text>
+                <Text span size="xs" c={VIZ_MUTED}>
+                  {"no quote: "}
+                </Text>
+                <For each={members().noQuote}>
+                  {(symbol, idx) => (
+                    <Box className="inline-flex shrink-0 items-center gap-1">
+                      <div aria-hidden="true" class="contents">
+                        <SymbolAvatar
+                          size={18}
+                          symbol={symbol}
+                          name={displaySymbol(symbol)}
+                          logo={symbolLogoUrl(displaySymbol(symbol))}
+                        />
+                      </div>
+                      <Text span size="xs" c={VIZ_MUTED}>
+                        {displaySymbol(symbol)}
+                        {idx() < members().noQuote.length - 1 ? ", " : ""}
+                      </Text>
+                    </Box>
+                  )}
+                </For>
+              </Box>
             </Show>
           </Box>
         </Box>

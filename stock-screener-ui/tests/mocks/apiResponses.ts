@@ -2,6 +2,11 @@
 
 import { apiRoute } from "./routeHelper";
 import { setupHomeNetworkMocks, setupHomePatternMocks } from "./homeDeskFixtures";
+import { mockMarketSnapshotResponse } from "./marketSnapshotFixture";
+
+export { mockMarketSnapshotResponse };
+export { setupMarketSnapshotMocks } from "./marketSnapshotMock";
+export type { MarketSnapshotMockOptions } from "./marketSnapshotMock";
 
 export const mockScreenersList = {
   screeners: [
@@ -814,6 +819,42 @@ export async function loginAsTestUser(page: import("@playwright/test").Page) {
       contentType: "application/json",
       body: JSON.stringify({ status: "ok", id: 1 }),
     });
+  });
+
+  // Notifier poll endpoints now require auth too; the fake E2E token is
+  // present in storage (so the store's token-presence gate passes) but the
+  // real backend rejects it, producing the same expected 401 console noise
+  // the surge mock above exists to avoid. Empty-200s keep the bell at 0.
+  // Non-GETs (drawer acks under events/{id}/read) fall through untouched.
+  await page.route(apiRoute("notifications/events**"), async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ events: [], unread_count: 0, next_cursor: null }),
+    });
+  });
+  await page.route(apiRoute("notifications/unread-count"), async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ unread: 0, today_count: 0 }),
+    });
+  });
+  // SSE stream: same fake-token problem — the real backend 401s (and
+  // fetchWithAuth's refresh retry 401s too), logging console resource
+  // errors per attempt until the transport's backoff exhausts. An empty
+  // 200 text/event-stream ends cleanly and silently, then the transport
+  // falls back to the mocked polling above; no console noise either way.
+  await page.route(apiRoute("notifications/stream"), async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
   });
 }
 
@@ -1978,7 +2019,58 @@ export async function setupStrategiesMocks(page: import("@playwright/test").Page
     });
   });
 
-  // Mock paper/trades for Performance view (loadAllPerformance fetches trades directly)
+  // Mock paper/dashboard/analytics for Performance view (loadAllPerformance
+  // reads backend-owned strategy_rankings; rankings carry total_net_pnl).
+  await page.route(apiRoute("paper/dashboard/analytics"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        period: { preset: "ALL", from_date: null, to_date: "2026-12-09", bot_id: "all", trade_count: 77 },
+        summary: {
+          total_trades: 77,
+          winners: 48,
+          losers: 29,
+          win_rate: 62.34,
+          total_gross_pnl: 30700,
+          total_net_pnl: 24300,
+          total_costs: 6400,
+          avg_win: 800,
+          avg_loss: -450,
+          profit_factor: 1.4,
+          avg_hold_minutes: 45,
+          max_drawdown: 0,
+          max_drawdown_pct: 0,
+          best_day: null,
+          worst_day: null,
+        },
+        bot_rankings: [],
+        strategy_rankings: mockPerformanceData.map((row) => ({
+          bot_id: "b1",
+          bot_name: "Bot",
+          strategy_id: row.strategy_id,
+          strategy_name: row.strategy_name,
+          total_net_pnl: row.net_pnl,
+          total_trades: row.total_trades,
+          winners: row.winners,
+          losers: row.losers,
+          win_rate: row.win_rate,
+          profit_factor: 1.4,
+          avg_hold_minutes: 45,
+        })),
+        daily_pnl: [],
+        equity_curve: [],
+        drawdown: [],
+        biggest_winners: [],
+        biggest_losers: [],
+        symbol_performance: [],
+        exit_reasons: [],
+      }),
+    });
+  });
+
+  // Mock paper/trades for Performance view. Legacy route kept harmless:
+  // loadAllPerformance no longer fetches trades directly (see above).
   await page.route(apiRoute("paper/trades"), async (route) => {
     await route.fulfill({
       status: 200,
@@ -3150,6 +3242,11 @@ export async function setupOptionDockMocks(
   };
 }
 
+/* setupMarketSnapshotMocks + MarketSnapshotMockOptions + the
+ * mockSnapshotAgg* / computeMockSnapshotAggregates helpers live in
+ * ./marketSnapshotMock (leaf module: fixture leaf + routeHelper only, so
+ * homeDeskFixtures can import the helper without a cycle). Re-exported at
+ * the top of this file so existing importers are unchanged. */
 
 export const mockFnoScreenerResponse = {
   status: "ok",
@@ -3174,11 +3271,15 @@ export const mockFnoScreenerResponse = {
       vol_ratio: 1.4,
       above20: 1,
       setup: "BREAKOUT",
+      setup_label: "BREAKOUT — at/above 20-day high with volume ≥1.1× average",
+      setup_rank: 0,
+      rank: 0,
       call: "RELIANCE26NOV1420CE",
       strike: 1420,
       otm_pct: 0.18,
       premium: 27.5,
       cost_lot: 13_750,
+      lot_size: 500,
       breakeven: 1447.5,
       pop: 62,
       delta: 0.42,
@@ -3199,11 +3300,15 @@ export const mockFnoScreenerResponse = {
       vol_ratio: 1.1,
       above20: 1,
       setup: "NEAR HIGH",
+      setup_label: "NEAR HIGH — within 2% of the 20-day high",
+      setup_rank: 1,
+      rank: 1,
       call: "TCS26NOV2500CE",
       strike: 2500,
       otm_pct: 0.6,
       premium: 61.5,
-      cost_lot: 61_500,
+      cost_lot: 10_762,
+      lot_size: 175,
       breakeven: 2561.5,
       pop: 58,
       delta: 0.79,
@@ -3221,10 +3326,38 @@ export const mockFnoScreenerResponse = {
 
 export async function setupFnoScreenerMocks(page: import("@playwright/test").Page) {
   await page.route(apiRoute("options/screener"), async (route) => {
+    // Mirror the backend's inclusive cost/POP bounds when the UI sends them;
+    // with no bounds the static fixture is fulfilled unchanged.
+    const params = new URL(route.request().url()).searchParams;
+    const bound = (key: string) => {
+      const raw = params.get(key);
+      if (raw == null || raw.trim() === "") return undefined;
+      const value = Number(raw);
+      return Number.isFinite(value) ? value : undefined;
+    };
+    const minCost = bound("min_cost");
+    const maxCost = bound("max_cost");
+    const minPop = bound("min_pop");
+    const maxPop = bound("max_pop");
+    const hasBounds =
+      minCost !== undefined || maxCost !== undefined || minPop !== undefined || maxPop !== undefined;
+    const rows = hasBounds
+      ? mockFnoScreenerResponse.rows
+          .filter(
+            (row) =>
+              (minCost === undefined || row.cost_lot >= minCost) &&
+              (maxCost === undefined || row.cost_lot <= maxCost) &&
+              (minPop === undefined || row.pop >= minPop) &&
+              (maxPop === undefined || row.pop <= maxPop),
+          )
+          .map((row, i) => ({ ...row, rank: i }))
+      : mockFnoScreenerResponse.rows;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(mockFnoScreenerResponse),
+      body: JSON.stringify(
+        hasBounds ? { ...mockFnoScreenerResponse, matched: rows.length, rows } : mockFnoScreenerResponse,
+      ),
     });
   });
 }

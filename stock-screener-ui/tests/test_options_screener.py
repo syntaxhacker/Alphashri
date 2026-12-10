@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 
 from api import options_screener as mod
 
+pytestmark = pytest.mark.unit
+
 
 
 def _ms(year: int, month: int, day: int) -> int:
@@ -212,6 +214,18 @@ def test_momentum_from_candles_rejects_short_series():
         (dict(last=90, hi20=100, vol_ratio=0.8, d5=-5, above20=-10, d1=-1),
          "WEAK"),
         (dict(last=95, hi20=100, vol_ratio=1.0, d5=2, above20=5, d1=1), "WATCH"),
+        # Exact-edge pins: >=0.98*hi20 inclusive, >12/>15 strict,
+        # abs(above20)<=3 inclusive with vol_ratio<1.1 strict.
+        (dict(last=98.0, hi20=100, vol_ratio=1.1, d5=5, above20=5), "NEAR HIGH"),
+        (dict(last=97.9, hi20=100, vol_ratio=1.1, d5=5, above20=5), "WATCH"),
+        (dict(last=90, hi20=100, vol_ratio=1.0, d5=2, above20=15.1), "EXTENDED"),
+        (dict(last=90, hi20=100, vol_ratio=1.0, d5=2, above20=15.0), "WATCH"),
+        (dict(last=90, hi20=100, vol_ratio=1.0, d5=12.0, above20=5), "WATCH"),
+        (dict(last=100, hi20=110, vol_ratio=0.8, d5=2, above20=3.0), "BASE"),
+        (dict(last=100, hi20=110, vol_ratio=0.8, d5=2, above20=-3.0), "BASE"),
+        (dict(last=100, hi20=110, vol_ratio=1.1, d5=2, above20=3.0), "WATCH"),
+        (dict(last=90, hi20=100, vol_ratio=0.8, d5=-5, above20=-10, d1=None),
+         "WATCH"),
     ],
 )
 def test_classify_setup(kwargs, expected):
@@ -266,10 +280,17 @@ def test_build_candidates_inclusion_gates():
     assert row["call"] == "90 CE"
     assert row["otm_pct"] == pytest.approx(7.78, abs=0.01)
     assert row["cost_lot"] == 670
+    assert row["lot_size"] == 1000
     assert row["breakeven"] == pytest.approx(90.67)
     assert row["spread_pct"] == pytest.approx(3.0, abs=0.1)
     assert row["move_2pct_est"] == pytest.approx(60.0, abs=0.2)
     assert "90" in row["call"]
+
+
+def test_build_candidates_missing_or_zero_lot_size_returns_no_rows():
+    # build_candidates: lot = int(lot_size or 0); lot <= 0 -> [].
+    assert mod.build_candidates("IRFC", MOMENTUM["IRFC"], CHAINS["IRFC"], 0) == []
+    assert mod.build_candidates("IRFC", MOMENTUM["IRFC"], CHAINS["IRFC"], None) == []
 
 
 def test_build_candidates_rejects_late_otm_and_cheap_premium():
@@ -335,6 +356,61 @@ def test_public_row_strips_internal_keys():
     assert public["symbol"] == "X"
 
 
+@pytest.mark.parametrize(
+    "setup,label,rank",
+    [
+        ("BREAKOUT", "BREAKOUT — at/above 20-day high with volume ≥1.1× average", 0),
+        ("NEAR HIGH", "NEAR HIGH — within 2% of the 20-day high", 1),
+        ("WATCH", "WATCH — mixed momentum", 2),
+        ("BASE", "BASE — within ±3% of the 20-DMA, volume <1.1×", 3),
+        ("EXTENDED", "EXTENDED — 5D >12% or >15% above the 20-DMA", 4),
+        ("WEAK", "WEAK — 1D and 5D both negative", 5),
+    ],
+)
+def test_public_row_setup_label_and_rank(setup, label, rank):
+    row = internal_row(setup=setup)
+    before = copy.deepcopy(row)
+    public = mod.public_row(row)
+    assert public["setup"] == setup
+    assert public["setup_label"] == label
+    assert public["setup_rank"] == rank
+    assert "_hi20" not in public
+    # Enrichment must never mutate the (possibly cached) input row.
+    assert row == before
+
+
+def test_public_row_unknown_setup_falls_back_to_raw_token():
+    public = mod.public_row(internal_row(setup="SIDEWAYS"))
+    assert public["setup_label"] == "SIDEWAYS"
+    assert public["setup_rank"] == 6
+
+
+def test_public_row_missing_setup_defaults_to_watch():
+    row = internal_row()
+    del row["setup"]
+    before = copy.deepcopy(row)
+    public = mod.public_row(row)
+    assert public["setup_label"] == "WATCH — mixed momentum"
+    assert public["setup_rank"] == 2
+    assert row == before
+
+
+def test_apply_preset_min_cost_max_pop_bounds_are_inclusive():
+    rows = [
+        internal_row(symbol="AT_MIN_COST", cost_lot=1000, pop=20.0),
+        internal_row(symbol="BELOW_MIN_COST", cost_lot=999, pop=20.0),
+        internal_row(symbol="AT_MAX_POP", cost_lot=1500, pop=25.0),
+        internal_row(symbol="ABOVE_MAX_POP", cost_lot=1500, pop=25.1),
+    ]
+    kept = mod.apply_preset(rows, "cheap_momentum", min_cost=1000, max_pop=25)
+    assert [r["symbol"] for r in kept] == ["AT_MIN_COST", "AT_MAX_POP"]
+    # None leaves both ends unbounded (preset gates still apply).
+    unbounded = mod.apply_preset(rows, "cheap_momentum")
+    assert {r["symbol"] for r in unbounded} == {
+        "AT_MIN_COST", "BELOW_MIN_COST", "AT_MAX_POP", "ABOVE_MAX_POP",
+    }
+
+
 
 def test_endpoint_returns_ranked_rows(client):
     resp = client.get("/api/options/screener")
@@ -355,6 +431,12 @@ def test_endpoint_returns_ranked_rows(client):
     row = body["rows"][0]
     assert row["symbol"] == "IRFC"
     assert row["setup"] == "BREAKOUT"
+    assert row["setup_label"] == (
+        "BREAKOUT — at/above 20-day high with volume ≥1.1× average"
+    )
+    assert row["setup_rank"] == 0
+    assert row["rank"] == 0
+    assert row["lot_size"] == 1000
     assert row["call"] == "90 CE"
     assert row["strike"] == 90.0
     assert row["otm_pct"] == pytest.approx(7.78, abs=0.01)
@@ -374,6 +456,66 @@ def test_endpoint_respects_limit_and_preset(client):
     body = client.get("/api/options/screener?preset=high_pop&limit=1").json()
     assert body["preset"] == "high_pop"
     assert len(body["rows"]) <= 1
+
+
+def test_endpoint_symbol_restricts_scan_to_one_symbol(client):
+    body = client.get("/api/options/screener", params={"symbol": "IRFC"}).json()
+    assert body["status"] == "ok"
+    assert body["scanned"] == 1
+    assert body["matched"] >= 1
+    assert {r["symbol"] for r in body["rows"]} == {"IRFC"}
+
+
+def test_endpoint_symbol_is_case_insensitive_and_trimmed(client):
+    body = client.get("/api/options/screener", params={"symbol": " irfc "}).json()
+    assert body["scanned"] == 1
+    assert {r["symbol"] for r in body["rows"]} == {"IRFC"}
+
+
+def test_endpoint_unknown_symbol_returns_empty_with_warning(client):
+    resp = client.get("/api/options/screener", params={"symbol": "NOPE"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["scanned"] == 0
+    assert body["matched"] == 0
+    assert body["rows"] == []
+    assert any("not in the F&O universe" in w for w in body["warnings"])
+
+
+def test_endpoint_symbol_still_applies_preset(client):
+    # WEAKCO is preset-blacklisted under cheap_momentum (WEAK setup, d1/d5 < 0):
+    # the symbol restriction narrows the scan, the preset still gates the rows.
+    body = client.get("/api/options/screener", params={"symbol": "WEAKCO"}).json()
+    assert body["scanned"] == 1
+    assert body["matched"] == 0
+    assert body["rows"] == []
+
+
+def test_endpoint_symbol_alias_resolves_to_target(client, monkeypatch):
+    # LTIM is the pre-rename ticker for LTM (data/symbol_aliases.json); the
+    # requested symbol is alias-resolved before the universe check.
+    contracts = CONTRACTS + [_contract("LTM", 90.0, key="NSE_EQ|LTM")]
+    monkeypatch.setattr(mod, "load_contracts", lambda: contracts)
+    monkeypatch.setattr(mod, "alias_map", lambda: {"LTIM": "LTM"}, raising=False)
+
+    async def fake_chain(symbol, instrument_key, expiry, *, force, sem):
+        return CHAINS["IRFC"] if symbol == "LTM" else CHAINS[symbol]
+
+    async def fake_momentum(symbol, instrument_key, *, force, sem):
+        return MOMENTUM["IRFC"] if symbol == "LTM" else MOMENTUM[symbol]
+
+    monkeypatch.setattr(mod, "_get_chain", fake_chain)
+    monkeypatch.setattr(mod, "_get_momentum", fake_momentum)
+    mod._SNAPSHOT_CACHE.clear()
+
+    body = client.get("/api/options/screener", params={"symbol": "LTIM"}).json()
+    assert body["scanned"] == 1
+    assert {r["symbol"] for r in body["rows"]} == {"LTM"}
+
+    body = client.get("/api/options/screener", params={"symbol": "ltim"}).json()
+    assert body["scanned"] == 1
+    assert {r["symbol"] for r in body["rows"]} == {"LTM"}
 
 
 def test_endpoint_otm_bounds_apply_without_rebuild(client):
@@ -400,6 +542,78 @@ def test_endpoint_rejects_bad_expiry(client):
 def test_endpoint_rejects_inverted_otm_bounds(client):
     resp = client.get("/api/options/screener?otm_min=10&otm_max=2")
     assert resp.status_code == 400
+
+
+def test_endpoint_min_cost_max_pop_apply_and_count_matched(client):
+    # The default scan's only row is IRFC 90 CE at cost 670 / pop 15.8.
+    body = client.get("/api/options/screener", params={"min_cost": 670}).json()
+    assert (body["matched"], len(body["rows"])) == (1, 1)
+
+    body = client.get("/api/options/screener", params={"min_cost": 671}).json()
+    assert (body["matched"], body["rows"]) == (0, [])
+
+    body = client.get(
+        "/api/options/screener",
+        params={"min_cost": 670, "max_cost": 670},
+    ).json()
+    assert body["matched"] == 1
+
+    body = client.get("/api/options/screener", params={"max_pop": 15.8}).json()
+    assert (body["matched"], len(body["rows"])) == (1, 1)
+
+    body = client.get("/api/options/screener", params={"max_pop": 15.7}).json()
+    assert (body["matched"], body["rows"]) == (0, [])
+
+    body = client.get(
+        "/api/options/screener",
+        params={"min_pop": 15.8, "max_pop": 15.8},
+    ).json()
+    assert body["matched"] == 1
+
+
+def test_endpoint_rejects_inverted_explicit_cost_pop_pairs(client):
+    resp = client.get("/api/options/screener?min_cost=2000&max_cost=1000")
+    assert resp.status_code == 400
+    assert "min_cost" in resp.json()["detail"]
+
+    resp = client.get("/api/options/screener?min_pop=50&max_pop=40")
+    assert resp.status_code == 400
+    assert "min_pop" in resp.json()["detail"]
+
+    # A lone end is never cross-checked against a preset default.
+    lone_cost = client.get("/api/options/screener?min_cost=4000")
+    assert lone_cost.status_code == 200
+    assert lone_cost.json()["matched"] == 0
+
+    lone_pop = client.get("/api/options/screener?min_pop=50")
+    assert lone_pop.status_code == 200
+    assert lone_pop.json()["matched"] == 0
+
+    assert client.get("/api/options/screener?max_pop=101").status_code == 422
+    assert client.get("/api/options/screener?min_cost=-1").status_code == 422
+
+
+def test_endpoint_rows_carry_rank_in_preset_order(client):
+    cached_rows = [
+        internal_row(symbol="SLOW", move_2pct_est=10.0),
+        internal_row(symbol="FAST", move_2pct_est=90.0),
+        internal_row(symbol="MID", move_2pct_est=50.0),
+    ]
+    snapshot = {
+        "as_of": "2026-11-10T09:15:00+05:30",
+        "scanned": 3,
+        "rows": cached_rows,
+        "errors": [],
+        "warnings": [],
+    }
+    mod._SNAPSHOT_CACHE["2026-11-23"] = (time.monotonic(), snapshot)
+
+    body = client.get("/api/options/screener").json()
+    assert body["matched"] == 3
+    assert [r["symbol"] for r in body["rows"]] == ["FAST", "MID", "SLOW"]
+    assert [r["rank"] for r in body["rows"]] == [0, 1, 2]
+    # Rank/label enrichment must not leak into the cached snapshot rows.
+    assert all("rank" not in r and "setup_label" not in r for r in cached_rows)
 
 
 def test_endpoint_serves_stale_snapshot_on_refresh_failure(client, monkeypatch):

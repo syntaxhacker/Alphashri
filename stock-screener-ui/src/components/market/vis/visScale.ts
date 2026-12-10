@@ -17,9 +17,10 @@ export const isFiniteNumber = (value: unknown): value is number =>
  * Median of the finite readings only; a missing quote is not a zero.
  * Empty/all-non-finite (or nullish) input is `null`; even counts average the
  * two middles. Extracted from SectorPeriodView, whose semantics this keeps
- * byte-for-byte. Divergent locals stay put: MarketFlowView's copy throws on
- * null input, Sector52BreadthView's passes NaN through, and marketBreadth's
- * returns NaN on empty — none of those is this function.
+ * byte-for-byte — the single median export for the market Vis views. The
+ * owned Sector52BreadthView / marketBreadth locals are gone (their medians
+ * now ship from backend aggregates); any divergent local copies remaining
+ * in non-owned F11a files are refill work for that lane, not this function.
  */
 export function medianFinite(
   values: readonly (number | null | undefined)[] | null | undefined,

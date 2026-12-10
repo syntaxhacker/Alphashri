@@ -46,24 +46,30 @@ const SERIES: SectorHistorySeries[] = [
     name: "NIFTY 50",
     is_benchmark: true,
     monthly_returns: MONTHS.map(() => 0.5),
+    // Base-100 compounded index hand-computed from the 0.5%/month returns above.
+    compounded_index: [100.5, 101.0, 101.51, 102.02, 102.53, 103.04, 103.55, 104.07, 104.59, 105.11, 105.64, 106.17],
     ranks: MONTHS.map(() => null),
   },
   {
     name: "NIFTY IT",
     is_benchmark: false,
     monthly_returns: MONTHS.map(() => 1),
+    // Base-100 compounded index hand-computed from the 1%/month returns above.
+    compounded_index: [101.0, 102.01, 103.03, 104.06, 105.1, 106.15, 107.21, 108.29, 109.37, 110.46, 111.57, 112.68],
     ranks: IT_RANKS,
   },
   {
     name: "PSU BANK",
     is_benchmark: false,
     monthly_returns: MONTHS.map(() => 1),
+    compounded_index: [101.0, 102.01, 103.03, 104.06, 105.1, 106.15, 107.21, 108.29, 109.37, 110.46, 111.57, 112.68],
     ranks: PSU_RANKS,
   },
   {
     name: "FMCG",
     is_benchmark: false,
     monthly_returns: MONTHS.map(() => 1),
+    compounded_index: [101.0, 102.01, 103.03, 104.06, 105.1, 106.15, 107.21, 108.29, 109.37, 110.46, 111.57, 112.68],
     ranks: FMCG_RANKS,
   },
 ];
@@ -72,11 +78,12 @@ const TOP3_COUNT = [IT_RANKS, PSU_RANKS, FMCG_RANKS]
   .flat()
   .filter((rank): rank is number => rank !== null && rank <= 3).length;
 
+// hit_rate is a percent (0–100), not a 0–1 fraction: 60 means 60%.
 const SEASONALITY: SectorHistorySeasonality[] = [
-  { name: "NIFTY IT", month: 1, avg_return: 2.1, hit_rate: 0.6, n: 5 },
-  { name: "NIFTY IT", month: 2, avg_return: -1.4, hit_rate: 0.4, n: 5 },
-  { name: "PSU BANK", month: 1, avg_return: 0.8, hit_rate: 0.8, n: 3 },
-  { name: "PSU BANK", month: 2, avg_return: 0, hit_rate: 0.5, n: 3 },
+  { name: "NIFTY IT", month: 1, avg_return: 2.1, hit_rate: 60, n: 5 },
+  { name: "NIFTY IT", month: 2, avg_return: -1.4, hit_rate: 40, n: 5 },
+  { name: "PSU BANK", month: 1, avg_return: 0.8, hit_rate: 80, n: 3 },
+  { name: "PSU BANK", month: 2, avg_return: 0, hit_rate: 50, n: 3 },
 ];
 
 const PERSISTENCE_NAMES = ["NIFTY IT", "PSU BANK", "FMCG"];
@@ -493,7 +500,7 @@ describe("SeasonalityHeatmap legend and hit-rate cue", () => {
         name,
         month: index + 1,
         avg_return: index % 2 === 0 ? 1.8 : -1.2,
-        hit_rate: 0.6,
+        hit_rate: 60,
         n: 5,
       })),
     );
@@ -509,8 +516,8 @@ describe("SeasonalityHeatmap legend and hit-rate cue", () => {
 
   test("keeps full sector names in the label rail", () => {
     const cells: SectorHistorySeasonality[] = [
-      { name: "NIFTY CONSUMPTION", month: 1, avg_return: 1.2, hit_rate: 0.6, n: 5 },
-      { name: "NIFTY FIN_SERVICE", month: 2, avg_return: -0.8, hit_rate: 0.4, n: 5 },
+      { name: "NIFTY CONSUMPTION", month: 1, avg_return: 1.2, hit_rate: 60, n: 5 },
+      { name: "NIFTY FIN_SERVICE", month: 2, avg_return: -0.8, hit_rate: 40, n: 5 },
     ];
     render(() => (
       <SeasonalityHeatmap cells={cells} names={["NIFTY CONSUMPTION", "NIFTY FIN_SERVICE"]} />
@@ -527,8 +534,8 @@ describe("SeasonalityHeatmap legend and hit-rate cue", () => {
 
   test("keeps the strongest seasonal washes at AA contrast", () => {
     const cells: SectorHistorySeasonality[] = [
-      { name: "NIFTY IT", month: 1, avg_return: 10, hit_rate: 0.8, n: 5 },
-      { name: "PSU BANK", month: 1, avg_return: -10, hit_rate: 0.2, n: 5 },
+      { name: "NIFTY IT", month: 1, avg_return: 10, hit_rate: 80, n: 5 },
+      { name: "PSU BANK", month: 1, avg_return: -10, hit_rate: 20, n: 5 },
     ];
     render(() => <SeasonalityHeatmap cells={cells} names={["NIFTY IT", "PSU BANK"]} />);
     const svg = screen.getByTestId("history-seasonality");
@@ -698,8 +705,11 @@ describe("PersistenceMatrix axes, contrast and top-3 context", () => {
 
 describe("MiniSparkline baseline and sign colours", () => {
   test("draws a zero baseline with palette-coded segments", () => {
+    // Precomputed cumulative-% points plotted as-is (compounding them as raw
+    // returns would end near +1.75%, not at the final +5.0% point).
     render(() => <MiniSparkline values={[-4, 3, -2, 5]} />);
     const svg = screen.getByTestId("history-sparkline");
+    expect(svg.querySelector("title")?.textContent).toBe("Cumulative monthly return +5.0%");
     const baseline = svg.querySelector("[data-baseline]");
     expect(baseline).not.toBeNull();
     const y = Number(baseline?.getAttribute("y1"));

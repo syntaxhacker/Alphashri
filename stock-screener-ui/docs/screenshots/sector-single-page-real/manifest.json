@@ -1,24 +1,24 @@
 {
   "feature": "sector-single-page-real",
   "route": "/sector",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "overview-1600.png": "2699e6bcbc00e07d23dd05fc82b6e5f70340f03662f99d8602ecb86485cd1862",
-    "rotation-1600.png": "54355111bbacb0fdc2a8aebceb68e1cf0c9ed9cd821db824da7a558ee5129b1d",
-    "rotation-board-1600.png": "750aec3505576fd85f9ac94ed11f836ba8631b2c3d43906c79978edfb08fc6cc",
-    "correlation-1600.png": "a871bff0518118c71f4fc576000434a2597f365acb7b229135ae90c816c9b320",
-    "correlation-rs-1600.png": "2eeae621c41da97cdf01d49334863389b8263a22b34bf322de6912c57aad428b",
-    "history-1600.png": "7df36b2ea219f901f38ab8bcf20a381dec8ccf3b209bf52fa918b073e193abe2",
-    "history-risk-1600.png": "8a47f2d002c80fd18e11c152595c55af2dec934539f3d879ea2e408b1f146a89",
-    "overview-table-1600.png": "50beb7302505229293bd853f069fed86fbb227f95c1e789916e9c9e4e60fad6f",
-    "correlation-us-1y-1600.png": "18cfa270ef5d2af298882177224b06b9dabe6781a040661de0c296ae5c1cfa2d",
-    "history-3y-1600.png": "42267b74c50f9c810fd25d976b52a55780c8c3b2d8c3c4b3019891952b0f109e",
-    "history-lab-1600.png": "9ddc954239a49a33384552621d283d30b7f05b922135dbe7d1e59b3ee01c3906",
-    "rotation-themes-empty-1600.png": "32d3586f7cadcf19913e61e37ba8169de7686a7e438e771068c26b7a52178212",
+    "overview-1600.png": "5e2f7957af3344fce2378bf81cd67c4f800b69a7bb99b8b12782970a5fdc1ce6",
+    "rotation-1600.png": "d62fd1aee45b09a7de7d696fbde0f0b551ce0492db2159b393f129f1dce31f8b",
+    "rotation-board-1600.png": "85788cb353eeabf68cdb532b9e0dfd3ef8c14935aef67a5c789684ef4a9d09eb",
+    "correlation-1600.png": "d65eaa06cc9e6f22fb555620f1b5cf363bdf959fa593772a15755995e3b3f5f4",
+    "correlation-rs-1600.png": "e55f882642f13b1c8c3c6d777a8f3bc134335e95b1258c7126146b68702839c7",
+    "history-1600.png": "47d982c0d46f7604733b29504f6c5c31668857ada9bbce3493de97faf6e86673",
+    "history-risk-1600.png": "3c3add68f4e49bcd4e5e59b2aa24ecdb966cb267c5e286bdd6e94a15fcbb3606",
+    "overview-table-1600.png": "089fd0787dcc59a2bc46d20e4944a24c55c6d3c715a161fcbc74ada8a7aebda4",
+    "correlation-us-1y-1600.png": "cc2e4a53fa04af65fafa6ebceb8341d80e0b3c72c200f601765c9834d9349bf0",
+    "history-3y-1600.png": "90c491f3a42841931bf383f6403ddf8dae3f91f2e3f58f1bb53dd175d8f67d65",
+    "history-lab-1600.png": "76c30c653e2553970b8246cb9c720fe36fcbb6db856e06a78161100b602a1f9f",
+    "rotation-themes-empty-1600.png": "47bdf9a760a723a5dcb40b52196f6ea84a235f0ac8adaaaa31d05be31a6f3573",
     "overview-390.png": "1711a442848f8631d443d94d5898c7a53f1343bd7d20e8b1c5e6de48746266fa",
     "rotation-390.png": "94a8e57b9480b5b8e96a60556b83d229794508c7f1206c5ffdc9e414a2ec38d0",
     "rotation-board-390.png": "f5f2ee33de497afa957de3fe6eb3e87d8a054a0950cbe585324da1e834a326a7",
@@ -30,7 +30,7 @@
     "correlation-us-1y-390.png": "36c0bd4d7b8f9cea00f4b4282a8e09baffed583cc3a576d53101bf5f6606d115",
     "history-3y-390.png": "a0f0a90e1680505faf5e083403a33fbaebda9712c2ab7531cccfffa1b84b7a0a",
     "history-lab-390.png": "de0ffbdbce30a969b44a9d3712d5a4524dc228facb720b9bb31227766157ab41",
-    "rotation-themes-empty-390.png": "de9beeaa190ccb9de418682141d76f53d48c82cea16489ac91f2eb542e1c642c"
+    "rotation-themes-empty-390.png": "35d31784fe86ed464666a35b0e3be4847fba4bdbff4e436979cc508f6f615bab"
   },
   "states": [
     {
@@ -138,7 +138,7 @@
         "390": "rotation-themes-empty-390.png",
         "1600": "rotation-themes-empty-1600.png"
       },
-      "covers": "Rotation Themes selector (kind=theme, period=3M) from the real API: empty because backend returned 0 theme rows.",
+      "covers": "Rotation Themes selector (kind=theme, period=3M) from the real API: loaded theme grid with RRG legend and rotation board rows.",
       "mock": false,
       "kind": "theme",
       "period": "3M"

@@ -1,14 +1,14 @@
 {
   "feature": "copy-symbols",
   "route": "/screener/market",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "market-1600.png": "5e10ae650e029824a9ffe5f4274801245029320480de1601f8d3636504281409",
-    "dock-1600.png": "3e29137732e6f286bd2fbb089d7ea10a6c14711196fb9a294e003878b9075242",
+    "market-1600.png": "8d782a2f24ba5fdd7f81f681f249ef2defb02ff932fc7127483a9501e71d0487",
+    "dock-1600.png": "6bc0e5d614eec69ad078be4d0fbececb8270ae1b6abe9367b759949f496ddb6f",
     "market-390.png": "b0328ea50bb831a5a4a4e00130434edd000f35f2ef325e833bc4c8b47e7bcf78"
   },
   "states": [

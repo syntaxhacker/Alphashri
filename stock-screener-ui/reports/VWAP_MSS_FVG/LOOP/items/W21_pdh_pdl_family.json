@@ -1,0 +1,74 @@
+[
+  {
+    "id": "W21",
+    "topic": "pdh_pdl_family",
+    "variant": "sweep_reclaim",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 75,
+      "train_mean_R": -0.391562,
+      "holdout_n": 31,
+      "holdout_mean_R": -0.403479,
+      "holdout_ci_low": -0.733432,
+      "placebo_p": 0.691531,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.346901,
+        "1.0": -0.403479,
+        "2.0": -0.516635
+      },
+      "nifty_confirm": "not_run"
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/pdh_pdl_family.py",
+    "note": "W21 sweep_reclaim: 3 variants tried, all PRE-REGISTERED (sweep_reclaim, sweep_closebeyond, sweep_vwap_confirm), each run once; no winner selected. DIFFERENT STRATEGY FAMILY (PDH/PDL liquidity sweep, not MSS/FVG). Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Prior high/low from the previous COMPLETED session's RTH bars only; stop at the swept level +/- 0.1 x ATR14; 1:1 target; next-bar-open entry; one trade per prior level per session; no entry at/after 15:30 ET; fill honesty inherited from strategy.simulate (stop before target, no entry-bar profit exit, gap stops at the open), spread from the fill bar. Bootstrap 5000 resamples and matched placebo 10000 seeded draws, seed 20261129. Primary gates (a,b,c,e,f) = FAIL; gate (d) NIFTY valid-session adapter = not_run. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.pdh_pdl_family"
+  },
+  {
+    "id": "W21",
+    "topic": "pdh_pdl_family",
+    "variant": "sweep_closebeyond",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 98,
+      "train_mean_R": -0.042552,
+      "holdout_n": 41,
+      "holdout_mean_R": -0.277833,
+      "holdout_ci_low": -0.546093,
+      "placebo_p": 0.846515,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.250192,
+        "1.0": -0.277833,
+        "2.0": -0.333117
+      },
+      "nifty_confirm": "not_run"
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/pdh_pdl_family.py",
+    "note": "W21 sweep_closebeyond: 3 variants tried, all PRE-REGISTERED (sweep_reclaim, sweep_closebeyond, sweep_vwap_confirm), each run once; no winner selected. DIFFERENT STRATEGY FAMILY (PDH/PDL liquidity sweep, not MSS/FVG). Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Prior high/low from the previous COMPLETED session's RTH bars only; stop at the swept level +/- 0.1 x ATR14; 1:1 target; next-bar-open entry; one trade per prior level per session; no entry at/after 15:30 ET; fill honesty inherited from strategy.simulate (stop before target, no entry-bar profit exit, gap stops at the open), spread from the fill bar. Bootstrap 5000 resamples and matched placebo 10000 seeded draws, seed 20261129. Primary gates (a,b,c,e,f) = FAIL; gate (d) NIFTY valid-session adapter = not_run. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.pdh_pdl_family"
+  },
+  {
+    "id": "W21",
+    "topic": "pdh_pdl_family",
+    "variant": "sweep_vwap_confirm",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 50,
+      "train_mean_R": -0.500584,
+      "holdout_n": 22,
+      "holdout_mean_R": -0.09486,
+      "holdout_ci_low": -0.520806,
+      "placebo_p": 0.260274,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.04743,
+        "1.0": -0.09486,
+        "2.0": -0.18972
+      },
+      "nifty_confirm": "not_run"
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/pdh_pdl_family.py",
+    "note": "W21 sweep_vwap_confirm: 3 variants tried, all PRE-REGISTERED (sweep_reclaim, sweep_closebeyond, sweep_vwap_confirm), each run once; no winner selected. DIFFERENT STRATEGY FAMILY (PDH/PDL liquidity sweep, not MSS/FVG). Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Prior high/low from the previous COMPLETED session's RTH bars only; stop at the swept level +/- 0.1 x ATR14; 1:1 target; next-bar-open entry; one trade per prior level per session; no entry at/after 15:30 ET; fill honesty inherited from strategy.simulate (stop before target, no entry-bar profit exit, gap stops at the open), spread from the fill bar. Bootstrap 5000 resamples and matched placebo 10000 seeded draws, seed 20261129. Primary gates (a,b,c,e,f) = INSUFFICIENT; gate (d) NIFTY valid-session adapter = not_run. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.pdh_pdl_family"
+  }
+]

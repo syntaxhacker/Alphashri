@@ -9,6 +9,14 @@ const MONTHS = Array.from(
 
 type Market = "india" | "america";
 
+// Hand-compounded base-100 indexes (2dp) for each generated series' rounded
+// monthly_returns, in sector order; the benchmark compounds +1% monthly.
+const COMPOUNDED_INDEXES = [
+  [97, 95.06, 94.11, 94.11, 95.05, 96.95, 99.86, 96.86, 94.93, 93.98, 93.98, 94.92],
+  [98, 97.02, 97.02, 97.99, 99.95, 102.95, 99.86, 97.86, 96.88, 96.88, 97.85, 99.81],
+  [99, 99, 99.99, 101.99, 105.05, 101.9, 99.86, 98.86, 98.86, 99.85, 101.85, 104.9],
+];
+
 function historyFixture(market: Market, years: number) {
   const names = ["Technology", "Financials", "Energy"].map((name) =>
     market === "america" ? `US ${name}` : name,
@@ -17,17 +25,22 @@ function historyFixture(market: Market, years: number) {
     name: string;
     is_benchmark: boolean;
     monthly_returns: number[];
+    compounded_index: (number | null)[];
     ranks: (number | null)[];
   }> = names.map((name, index) => ({
     name,
     is_benchmark: false,
     monthly_returns: MONTHS.map((_, month) => ((index + month) % 7) - 3),
+    compounded_index: COMPOUNDED_INDEXES[index] ?? [],
     ranks: MONTHS.map((_, month) => ((index + month) % 3) + 1),
   }));
   series.push({
     name: market === "america" ? "S&P 500" : "NIFTY 50",
     is_benchmark: true,
     monthly_returns: MONTHS.map(() => 1),
+    compounded_index: [
+      101, 102.01, 103.03, 104.06, 105.1, 106.15, 107.21, 108.29, 109.37, 110.46, 111.57, 112.68,
+    ],
     ranks: MONTHS.map(() => null),
   });
   return {
@@ -65,6 +78,11 @@ function historyFixture(market: Market, years: number) {
         [0.2, 0.5, 0.3],
         [0.1, 0.2, 0.7],
       ],
+      // 3 sectors x 11 adjacent observed pairs (benchmark ranks are null) = 33;
+      // for a 3-sector universe every rank lands in the single Top 3 band.
+      transition_n: 33,
+      bands: [{ id: "top", label: "Top 3", min_rank: 1, max_rank: 3 }],
+      band_transitions: [{ source_band: "top", target_band: "top", count: 33 }],
     },
   };
 }
@@ -135,6 +153,10 @@ test.describe("Sector History", () => {
     await expect(page.getByTestId("sector-history-lab-sankey-panel")).toContainText(
       "Rank transitions",
     );
+    await expect(page.getByTestId("sector-history-lab-sankey-panel")).toContainText(
+      "n=33 monthly transitions",
+    );
+    await expect(page.getByTestId("sector-history-lab-sankey-panel")).toContainText("Top 3");
     await expect(page.getByTestId("sector-history-lab-movers-panel")).toContainText(
       "Monthly movers",
     );
@@ -147,6 +169,9 @@ test.describe("Sector History", () => {
     await expect(page.getByTestId("sector-history-lab-rs-panel")).toContainText(
       "Relative strength · Financials vs NIFTY 50",
     );
+    // Both charts render only from the backend compounded_index legs.
+    await expect(page.getByTestId("history-underwater-chart")).toBeVisible();
+    await expect(page.getByTestId("history-relative-strength-chart")).toBeVisible();
     await expect(page.getByTestId("sector-history-lab-trail-panel")).toContainText(
       "RS momentum trail · Financials",
     );
@@ -232,6 +257,9 @@ test.describe("Sector History", () => {
       .poll(() => requests.map((params) => params.toString()))
       .toEqual(["market=india&years=5", "market=america&years=5", "market=america&years=10"]);
     await expect(page.getByTestId("sector-history-lab-sankey-panel")).toContainText("10Y");
+    await expect(page.getByTestId("sector-history-lab-sankey-panel")).toContainText(
+      "n=33 monthly transitions",
+    );
   });
 
   test("shows the loading state until the first response arrives", async ({ page }) => {

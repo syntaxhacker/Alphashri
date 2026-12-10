@@ -674,6 +674,37 @@ describe("OptionChainTable", () => {
     });
   });
 
+  describe("missing greeks", () => {
+    it("renders — for missing IV/delta instead of a 0-fill, with no delta progress bar", () => {
+      const missing = { delta: undefined, gamma: undefined, vega: undefined, theta: undefined, iv: undefined };
+      const strikeMatrix = [
+        {
+          strike: 24500,
+          ce: makeContract({ strike: 24500, option_greeks: missing }),
+          pe: makeContract({ strike: 24500, type: "PE", option_greeks: missing }),
+        },
+      ];
+      render(() => <OptionChainTable {...defaultProps} spotPrice={24500} strikeMatrix={strikeMatrix} />);
+      const row = screen.getByTestId("options-chain-row-24500");
+      expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryAllByRole("progressbar")).toHaveLength(0);
+      expect(within(row).queryByText("0.0")).not.toBeInTheDocument();
+    });
+
+    // oi-prevOi would read ▲ 5.0K; the backend leg field (+2k) must win.
+    it("prefers backend oi_change over the oi-prevOi recompute", () => {
+      const ce = {
+        ...makeContract({ strike: 24500, market_data: { oi: 50000, prev_oi: 45000, volume: 10000, ltp: 120, bid_price: 119, ask_price: 121 } }),
+        oi_change: 2000,
+        oi_change_pct: 4.44,
+      };
+      render(() => <OptionChainTable {...defaultProps} spotPrice={24500} strikeMatrix={[{ strike: 24500, ce, pe: null }]} />);
+      const row = screen.getByTestId("options-chain-row-24500");
+      expect(within(row).getByText("▲ 2.0K")).toBeInTheDocument();
+      expect(within(row).queryByText("▲ 5.0K")).not.toBeInTheDocument();
+    });
+  });
+
   describe("side-coded OI colours", () => {
     const matrix = () => [
       {

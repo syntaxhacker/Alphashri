@@ -373,6 +373,26 @@ function OptionsAnalyticsWindow(props: { context: Accessor<DockPanelContext> }) 
   );
 }
 
+function OptionsAnalyticsPanel(props: { context: Accessor<DockPanelContext> }) {
+  return (
+    <Show
+      when={props.context().market !== "america"}
+      fallback={
+        <Box
+          data-testid="options-analytics-unavailable"
+          className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-fin-surface px-2 py-1 text-ui-micro text-fin-text-muted"
+        >
+          <Text size="xs" c="dimmed">
+            US options are not available yet. Switch to INDIA for NIFTY options.
+          </Text>
+        </Box>
+      }
+    >
+      <OptionsAnalyticsWindow context={props.context} />
+    </Show>
+  );
+}
+
 export const OPTIONS_ANALYTICS_PANEL: DockPanelSpec = {
   id: "options.analytics",
   page: "report",
@@ -381,5 +401,5 @@ export const OPTIONS_ANALYTICS_PANEL: DockPanelSpec = {
   minWidth: 420,
   singleton: false,
   requires: [],
-  mount: (ctx: Accessor<DockPanelContext>) => <OptionsAnalyticsWindow context={ctx} />,
+  mount: (ctx: Accessor<DockPanelContext>) => <OptionsAnalyticsPanel context={ctx} />,
 };

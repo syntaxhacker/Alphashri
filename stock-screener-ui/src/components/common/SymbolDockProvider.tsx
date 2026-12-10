@@ -10,6 +10,7 @@ import {
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { FALLBACK_TIMEFRAMES } from "@/components/patterns/TimeframeSelect";
 import { formatChartTick } from "@/utils/istChartTime";
+import type { ChartMarket } from "@/utils/chart/time";
 import {
   SymbolDockContext,
   chartHrefForSymbol,
@@ -115,7 +116,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       closeTimer = null;
     }
     previewTimer = window.setTimeout(() => {
-      previewFromSymbol(symbol, undefined, false);
+      previewFromSymbol(symbol, undefined, false, isUsMarket(market) ? "usa" : undefined);
     }, PREVIEW_DEBOUNCE_MS);
   };
 
@@ -143,6 +144,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
   const open = (symbol: string, nextMode: SymbolDockMode = "chart", market?: string) => {
     clearTimers();
     setMaximized(false);
+    const chartMarket: ChartMarket | undefined = isUsMarket(market) ? "usa" : undefined;
     if (isUsMarket(market)) {
       // US listings have no NSE chart/options data. Route to the US chart
       // provider at every width instead of leaving an NSE dock over the page.
@@ -171,7 +173,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       navigate(`/chart/${encodeURIComponent(symbol)}`);
       return;
     }
-    openFromSymbol(symbol);
+    openFromSymbol(symbol, undefined, undefined, chartMarket);
   };
 
   const close = () => {
@@ -535,6 +537,7 @@ function ChartPanel(props: {
       chartNote={props.state.chartNote ?? null}
       livePrice={props.state.livePrice ?? null}
       liveChange={props.state.liveChange ?? null}
+      market={props.state.market}
       onMaximize={props.onMaximize}
       onClose={props.onClose}
       onLive={props.onLive}

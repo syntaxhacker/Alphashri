@@ -1,0 +1,103 @@
+{
+  "date": "2026-10-21",
+  "generated_at": "2026-10-21T16:28:07.138501",
+  "n_trades": 49,
+  "n_settled": 49,
+  "n_open_mtm": 0,
+  "net_pnl": -1695.42,
+  "gross_pnl": 2076.75,
+  "costs": 3772.18,
+  "cost_drag_pct_of_gross": 181.6,
+  "net_points": -26.084,
+  "by_strategy": {
+    "nifty_spot_scalp": {
+      "n": 25,
+      "wins": 10,
+      "net": 5744.24,
+      "gross": 7764.25,
+      "costs": 2020.01,
+      "points": 88.374,
+      "open": 0
+    },
+    "agent_discretionary": {
+      "n": 14,
+      "wins": 6,
+      "net": 310.26,
+      "gross": 1300.0,
+      "costs": 989.7499999999999,
+      "points": 4.772,
+      "open": 0
+    },
+    "nifty_momentum": {
+      "n": 1,
+      "wins": 0,
+      "net": -3398.28,
+      "gross": -3331.25,
+      "costs": 67.03,
+      "points": -52.281,
+      "open": 0
+    },
+    "nifty_iv_delta": {
+      "n": 7,
+      "wins": 1,
+      "net": -3056.11,
+      "gross": -2577.25,
+      "costs": 478.86,
+      "points": -47.017,
+      "open": 0
+    },
+    "nifty_gap": {
+      "n": 1,
+      "wins": 0,
+      "net": -2096.48,
+      "gross": -2028.0,
+      "costs": 68.48,
+      "points": -32.254,
+      "open": 0
+    },
+    "nifty_open_straddle": {
+      "n": 1,
+      "wins": 1,
+      "net": 800.95,
+      "gross": 949.0,
+      "costs": 148.05,
+      "points": 12.322,
+      "open": 0
+    }
+  },
+  "account": {
+    "email": "options-paper@alphashri.local",
+    "exists": true,
+    "initial_capital": 2500000.0,
+    "realized_pnl": 0,
+    "equity": 2500000.0,
+    "trades": 0,
+    "by_strategy": {}
+  },
+  "equity_curve": [
+    [
+      "2026-10-14",
+      -1536.53
+    ],
+    [
+      "2026-10-15",
+      -1404.41
+    ],
+    [
+      "2026-10-16",
+      -3029.03
+    ],
+    [
+      "2026-10-19",
+      -907.82
+    ],
+    [
+      "2026-10-21",
+      -2603.24
+    ]
+  ],
+  "day_close": 22811.35,
+  "tape_last": 22738.45,
+  "official_close": 22811.35,
+  "cas": true
+}

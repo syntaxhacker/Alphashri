@@ -1,0 +1,3155 @@
+{
+  "duka_nq_1m.pkl": {
+    "data": "duka_nq_1m.pkl",
+    "results": [
+      {
+        "name": "kz_nyam_break",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 37.5,
+          "avgR": 0.0758,
+          "PF": 1.116,
+          "Rmonth": 1.58
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 3.5,
+            "median_days": 49.0,
+            "fail_dd": 41,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 21.0,
+            "median_days": 33.0,
+            "fail_dd": 281,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 33.2,
+            "median_days": 18.0,
+            "fail_dd": 299,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_nyam_break_atr5",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 0.5,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 34.5,
+          "avgR": -0.0153,
+          "PF": 0.978,
+          "Rmonth": -0.32
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.4,
+            "median_days": 37.0,
+            "fail_dd": 26,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 9.5,
+            "median_days": 23.0,
+            "fail_dd": 276,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 12.6,
+            "median_days": 17.0,
+            "fail_dd": 386,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_silver_break",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "10:00",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 32.8,
+          "avgR": -0.0652,
+          "PF": 0.908,
+          "Rmonth": -1.36
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 151,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 22.8,
+            "median_days": 33.0,
+            "fail_dd": 287,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 21.5,
+            "median_days": 15.0,
+            "fail_dd": 354,
+            "fail_daily": 0,
+            "starts": 460
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_london_break",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "02:00",
+            "05:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 32.6,
+          "avgR": -0.0717,
+          "PF": 0.899,
+          "Rmonth": -1.49
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 131,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 10.2,
+            "median_days": 40.0,
+            "fail_dd": 332,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 23.3,
+            "median_days": 18.0,
+            "fail_dd": 336,
+            "fail_daily": 0,
+            "starts": 460
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_power_break",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "15:00",
+            "16:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 444,
+          "per_day": 0.96,
+          "win": 35.4,
+          "avgR": 0.0108,
+          "PF": 1.016,
+          "Rmonth": 0.22
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 2.0,
+            "median_days": 57.0,
+            "fail_dd": 70,
+            "fail_daily": 0,
+            "starts": 444
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 25.9,
+            "median_days": 37.0,
+            "fail_dd": 274,
+            "fail_daily": 0,
+            "starts": 444
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 22.3,
+            "median_days": 15.0,
+            "fail_dd": 330,
+            "fail_daily": 0,
+            "starts": 444
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_nyam_break5m",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 5,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 31.0,
+          "avgR": -0.1194,
+          "PF": 0.835,
+          "Rmonth": -2.49
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 80,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 4.3,
+            "median_days": 40.0,
+            "fail_dd": 372,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 11.1,
+            "median_days": 14.0,
+            "fail_dd": 399,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_nyam_fvg",
+        "cfg": {
+          "trigger": "fvg",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 35.6,
+          "avgR": 0.0172,
+          "PF": 1.025,
+          "Rmonth": 0.36
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 15.8,
+            "median_days": 45.0,
+            "fail_dd": 125,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 32.1,
+            "median_days": 20.0,
+            "fail_dd": 294,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 25.8,
+            "median_days": 12.0,
+            "fail_dd": 335,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_silver_fvg",
+        "cfg": {
+          "trigger": "fvg",
+          "window": [
+            "10:00",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 32.6,
+          "avgR": -0.0717,
+          "PF": 0.899,
+          "Rmonth": -1.49
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 95,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 15.4,
+            "median_days": 31.0,
+            "fail_dd": 337,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 13.9,
+            "median_days": 15.0,
+            "fail_dd": 386,
+            "fail_daily": 0,
+            "starts": 460
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_nyam_vwap",
+        "cfg": {
+          "trigger": "vwap",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 341,
+          "per_day": 0.73,
+          "win": 34.6,
+          "avgR": -0.0119,
+          "PF": 0.983,
+          "Rmonth": -0.18
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 13.2,
+            "median_days": 45.0,
+            "fail_dd": 158,
+            "fail_daily": 0,
+            "starts": 341
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 34.6,
+            "median_days": 25.0,
+            "fail_dd": 211,
+            "fail_daily": 0,
+            "starts": 341
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 28.4,
+            "median_days": 12.0,
+            "fail_dd": 236,
+            "fail_daily": 0,
+            "starts": 341
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "kz_nyam_firstcandle",
+        "cfg": {
+          "trigger": "firstcandle",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 38.2,
+          "avgR": 0.0953,
+          "PF": 1.147,
+          "Rmonth": 1.99
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 2.4,
+            "median_days": 56.0,
+            "fail_dd": 41,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 23.4,
+            "median_days": 35.0,
+            "fail_dd": 265,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 40.1,
+            "median_days": 18.0,
+            "fail_dd": 258,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "ctrl_break",
+        "cfg": {
+          "trigger": "break",
+          "window": null,
+          "anchor": "09:30",
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 31.3,
+          "avgR": -0.1109,
+          "PF": 0.846,
+          "Rmonth": -2.31
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 199,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 11.1,
+            "median_days": 37.0,
+            "fail_dd": 373,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 12.0,
+            "median_days": 12.0,
+            "fail_dd": 396,
+            "fail_daily": 0,
+            "starts": 460
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "ctrl_fvg",
+        "cfg": {
+          "trigger": "fvg",
+          "window": null,
+          "anchor": "09:30",
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 33.9,
+          "avgR": -0.0326,
+          "PF": 0.953,
+          "Rmonth": -0.68
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 139,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 10.4,
+            "median_days": 16.5,
+            "fail_dd": 325,
+            "fail_daily": 0,
+            "starts": 460
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 18.0,
+            "median_days": 12.0,
+            "fail_dd": 365,
+            "fail_daily": 0,
+            "starts": 460
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "ctrl_vwap",
+        "cfg": {
+          "trigger": "vwap",
+          "window": null,
+          "anchor": "09:30",
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 344,
+          "per_day": 0.74,
+          "win": 33.7,
+          "avgR": -0.0384,
+          "PF": 0.945,
+          "Rmonth": -0.6
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 1.7,
+            "median_days": 59.5,
+            "fail_dd": 128,
+            "fail_daily": 0,
+            "starts": 344
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 19.2,
+            "median_days": 34.0,
+            "fail_dd": 243,
+            "fail_daily": 0,
+            "starts": 344
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 22.4,
+            "median_days": 15.0,
+            "fail_dd": 256,
+            "fail_daily": 0,
+            "starts": 344
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "ctrl_firstcandle",
+        "cfg": {
+          "trigger": "firstcandle",
+          "window": null,
+          "anchor": "09:30",
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 459,
+          "per_day": 0.99,
+          "win": 30.5,
+          "avgR": -0.135,
+          "PF": 0.815,
+          "Rmonth": -2.8
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 217,
+            "fail_daily": 0,
+            "starts": 459
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 13.3,
+            "median_days": 39.0,
+            "fail_dd": 363,
+            "fail_daily": 0,
+            "starts": 459
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 12.2,
+            "median_days": 12.0,
+            "fail_dd": 394,
+            "fail_daily": 0,
+            "starts": 459
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "r_nyam_break_long",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": false
+        },
+        "metrics": {
+          "n": 445,
+          "per_day": 0.96,
+          "win": 32.8,
+          "avgR": -0.0657,
+          "PF": 0.907,
+          "Rmonth": -1.32
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 109,
+            "fail_daily": 0,
+            "starts": 445
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 2.7,
+            "median_days": 24.5,
+            "fail_dd": 380,
+            "fail_daily": 0,
+            "starts": 445
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 16.6,
+            "median_days": 17.0,
+            "fail_dd": 354,
+            "fail_daily": 0,
+            "starts": 445
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "r_nyam_firstc_long",
+        "cfg": {
+          "trigger": "firstcandle",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": false
+        },
+        "metrics": {
+          "n": 219,
+          "per_day": 0.47,
+          "win": 32.0,
+          "avgR": -0.0911,
+          "PF": 0.872,
+          "Rmonth": -0.9
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 81,
+            "fail_daily": 0,
+            "starts": 219
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 9.1,
+            "median_days": 28.0,
+            "fail_dd": 162,
+            "fail_daily": 0,
+            "starts": 219
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 16.0,
+            "median_days": 15.0,
+            "fail_dd": 168,
+            "fail_daily": 0,
+            "starts": 219
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "r_london_break_long",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "02:00",
+            "05:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": false
+        },
+        "metrics": {
+          "n": 447,
+          "per_day": 0.96,
+          "win": 35.8,
+          "avgR": 0.0238,
+          "PF": 1.035,
+          "Rmonth": 0.48
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 14.8,
+            "median_days": 47.0,
+            "fail_dd": 127,
+            "fail_daily": 0,
+            "starts": 447
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 25.3,
+            "median_days": 22.0,
+            "fail_dd": 238,
+            "fail_daily": 0,
+            "starts": 447
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 28.2,
+            "median_days": 15.0,
+            "fail_dd": 300,
+            "fail_daily": 0,
+            "starts": 447
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "r_nyam_fvg_long",
+        "cfg": {
+          "trigger": "fvg",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": false
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 30.2,
+          "avgR": -0.1454,
+          "PF": 0.802,
+          "Rmonth": -3.03
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 218,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 2.6,
+            "median_days": 32.5,
+            "fail_dd": 366,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 6.5,
+            "median_days": 12.0,
+            "fail_dd": 411,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "r_nyam_break_nocost",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.0,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 37.5,
+          "avgR": 0.1258,
+          "PF": 1.201,
+          "Rmonth": 2.62
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 5.9,
+            "median_days": 47.0,
+            "fail_dd": 39,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 32.5,
+            "median_days": 33.0,
+            "fail_dd": 223,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 45.8,
+            "median_days": 19.0,
+            "fail_dd": 242,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "r_nyam_break_3R",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 3.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 30.4,
+          "avgR": 0.1648,
+          "PF": 1.225,
+          "Rmonth": 3.44
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 12.8,
+            "median_days": 45.0,
+            "fail_dd": 43,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 33.8,
+            "median_days": 19.0,
+            "fail_dd": 278,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 40.1,
+            "median_days": 11.0,
+            "fail_dd": 265,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      },
+      {
+        "name": "r_nyam_break_2pd",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 2,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 37.5,
+          "avgR": 0.0758,
+          "PF": 1.116,
+          "Rmonth": 1.58
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 3.5,
+            "median_days": 49.0,
+            "fail_dd": 41,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 21.0,
+            "median_days": 33.0,
+            "fail_dd": 281,
+            "fail_daily": 0,
+            "starts": 461
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 33.2,
+            "median_days": 18.0,
+            "fail_dd": 299,
+            "fail_daily": 0,
+            "starts": 461
+          }
+        ],
+        "n_days": 464
+      }
+    ]
+  },
+  "duka_nq_2022_2024.pkl": {
+    "data": "duka_nq_2022_2024.pkl",
+    "results": [
+      {
+        "name": "kz_nyam_break",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 34.1,
+          "avgR": -0.0282,
+          "PF": 0.959,
+          "Rmonth": -0.59
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 138,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 19.1,
+            "median_days": 39.0,
+            "fail_dd": 409,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 26.7,
+            "median_days": 18.0,
+            "fail_dd": 458,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_nyam_break_atr5",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 0.5,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 32.3,
+          "avgR": -0.0795,
+          "PF": 0.888,
+          "Rmonth": -1.66
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 1.6,
+            "median_days": 40.0,
+            "fail_dd": 161,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 9.0,
+            "median_days": 26.0,
+            "fail_dd": 516,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 21.3,
+            "median_days": 18.0,
+            "fail_dd": 476,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_silver_break",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "10:00",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 28.7,
+          "avgR": -0.1902,
+          "PF": 0.746,
+          "Rmonth": -3.96
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 360,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 1.9,
+            "median_days": 16.5,
+            "fail_dd": 604,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 7.2,
+            "median_days": 12.0,
+            "fail_dd": 572,
+            "fail_daily": 0,
+            "starts": 642
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_london_break",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "02:00",
+            "05:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 36.9,
+          "avgR": 0.0558,
+          "PF": 1.084,
+          "Rmonth": 1.16
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 11.5,
+            "median_days": 47.5,
+            "fail_dd": 165,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 40.3,
+            "median_days": 31.0,
+            "fail_dd": 315,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 37.9,
+            "median_days": 17.0,
+            "fail_dd": 394,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_power_break",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "15:00",
+            "16:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 622,
+          "per_day": 0.96,
+          "win": 34.1,
+          "avgR": -0.0275,
+          "PF": 0.96,
+          "Rmonth": -0.56
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 1.0,
+            "median_days": 53.5,
+            "fail_dd": 190,
+            "fail_daily": 0,
+            "starts": 622
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 14.5,
+            "median_days": 28.0,
+            "fail_dd": 455,
+            "fail_daily": 0,
+            "starts": 622
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 18.8,
+            "median_days": 15.0,
+            "fail_dd": 477,
+            "fail_daily": 0,
+            "starts": 622
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_nyam_break5m",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 5,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 37.0,
+          "avgR": 0.0604,
+          "PF": 1.091,
+          "Rmonth": 1.26
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 12.6,
+            "median_days": 45.0,
+            "fail_dd": 103,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 31.7,
+            "median_days": 28.0,
+            "fail_dd": 354,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 28.0,
+            "median_days": 15.0,
+            "fail_dd": 452,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_nyam_fvg",
+        "cfg": {
+          "trigger": "fvg",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 34.5,
+          "avgR": -0.0142,
+          "PF": 0.979,
+          "Rmonth": -0.3
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 75,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 12.1,
+            "median_days": 40.0,
+            "fail_dd": 449,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 19.3,
+            "median_days": 19.0,
+            "fail_dd": 508,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_silver_fvg",
+        "cfg": {
+          "trigger": "fvg",
+          "window": [
+            "10:00",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 32.2,
+          "avgR": -0.0827,
+          "PF": 0.884,
+          "Rmonth": -1.72
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 201,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 5.6,
+            "median_days": 29.0,
+            "fail_dd": 518,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 14.5,
+            "median_days": 18.0,
+            "fail_dd": 537,
+            "fail_daily": 0,
+            "starts": 642
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_nyam_vwap",
+        "cfg": {
+          "trigger": "vwap",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 458,
+          "per_day": 0.71,
+          "win": 36.0,
+          "avgR": 0.0308,
+          "PF": 1.046,
+          "Rmonth": 0.46
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 46,
+            "fail_daily": 0,
+            "starts": 458
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 23.8,
+            "median_days": 28.0,
+            "fail_dd": 301,
+            "fail_daily": 0,
+            "starts": 458
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 31.0,
+            "median_days": 15.0,
+            "fail_dd": 292,
+            "fail_daily": 0,
+            "starts": 458
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "kz_nyam_firstcandle",
+        "cfg": {
+          "trigger": "firstcandle",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 33.6,
+          "avgR": -0.0422,
+          "PF": 0.939,
+          "Rmonth": -0.88
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 147,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 13.2,
+            "median_days": 34.0,
+            "fail_dd": 435,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 20.5,
+            "median_days": 15.0,
+            "fail_dd": 501,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "ctrl_break",
+        "cfg": {
+          "trigger": "break",
+          "window": null,
+          "anchor": "09:30",
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 31.9,
+          "avgR": -0.0921,
+          "PF": 0.871,
+          "Rmonth": -1.92
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 2.8,
+            "median_days": 50.5,
+            "fail_dd": 259,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 11.8,
+            "median_days": 31.0,
+            "fail_dd": 521,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 12.8,
+            "median_days": 17.0,
+            "fail_dd": 553,
+            "fail_daily": 0,
+            "starts": 642
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "ctrl_fvg",
+        "cfg": {
+          "trigger": "fvg",
+          "window": null,
+          "anchor": "09:30",
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 30.2,
+          "avgR": -0.1435,
+          "PF": 0.804,
+          "Rmonth": -2.99
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.6,
+            "median_days": 46.0,
+            "fail_dd": 283,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 9.5,
+            "median_days": 34.0,
+            "fail_dd": 523,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 7.6,
+            "median_days": 15.0,
+            "fail_dd": 583,
+            "fail_daily": 0,
+            "starts": 642
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "ctrl_vwap",
+        "cfg": {
+          "trigger": "vwap",
+          "window": null,
+          "anchor": "09:30",
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 497,
+          "per_day": 0.77,
+          "win": 35.4,
+          "avgR": 0.0124,
+          "PF": 1.018,
+          "Rmonth": 0.2
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 1.4,
+            "median_days": 56.0,
+            "fail_dd": 60,
+            "fail_daily": 0,
+            "starts": 497
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 30.8,
+            "median_days": 31.0,
+            "fail_dd": 308,
+            "fail_daily": 0,
+            "starts": 497
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 27.2,
+            "median_days": 17.0,
+            "fail_dd": 354,
+            "fail_daily": 0,
+            "starts": 497
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "ctrl_firstcandle",
+        "cfg": {
+          "trigger": "firstcandle",
+          "window": null,
+          "anchor": "09:30",
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 32.2,
+          "avgR": -0.0827,
+          "PF": 0.884,
+          "Rmonth": -1.72
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 4.2,
+            "median_days": 53.0,
+            "fail_dd": 261,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 11.7,
+            "median_days": 31.0,
+            "fail_dd": 516,
+            "fail_daily": 0,
+            "starts": 642
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 11.8,
+            "median_days": 15.0,
+            "fail_dd": 559,
+            "fail_daily": 0,
+            "starts": 642
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "r_nyam_break_long",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": false
+        },
+        "metrics": {
+          "n": 590,
+          "per_day": 0.91,
+          "win": 31.9,
+          "avgR": -0.0941,
+          "PF": 0.869,
+          "Rmonth": -1.8
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 198,
+            "fail_daily": 0,
+            "starts": 590
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 11.5,
+            "median_days": 36.0,
+            "fail_dd": 417,
+            "fail_daily": 0,
+            "starts": 590
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 13.9,
+            "median_days": 17.0,
+            "fail_dd": 498,
+            "fail_daily": 0,
+            "starts": 590
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "r_nyam_firstc_long",
+        "cfg": {
+          "trigger": "firstcandle",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": false
+        },
+        "metrics": {
+          "n": 299,
+          "per_day": 0.46,
+          "win": 31.1,
+          "avgR": -0.1169,
+          "PF": 0.838,
+          "Rmonth": -1.13
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 77,
+            "fail_daily": 0,
+            "starts": 299
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 3.0,
+            "median_days": 44.0,
+            "fail_dd": 269,
+            "fail_daily": 0,
+            "starts": 299
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 15.1,
+            "median_days": 18.0,
+            "fail_dd": 247,
+            "fail_daily": 0,
+            "starts": 299
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "r_london_break_long",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "02:00",
+            "05:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": false
+        },
+        "metrics": {
+          "n": 603,
+          "per_day": 0.93,
+          "win": 37.0,
+          "avgR": 0.0595,
+          "PF": 1.09,
+          "Rmonth": 1.16
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 5.6,
+            "median_days": 49.5,
+            "fail_dd": 38,
+            "fail_daily": 0,
+            "starts": 603
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 30.5,
+            "median_days": 31.0,
+            "fail_dd": 309,
+            "fail_daily": 0,
+            "starts": 603
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 29.4,
+            "median_days": 15.0,
+            "fail_dd": 406,
+            "fail_daily": 0,
+            "starts": 603
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "r_nyam_fvg_long",
+        "cfg": {
+          "trigger": "fvg",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": false
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 31.6,
+          "avgR": -0.1029,
+          "PF": 0.857,
+          "Rmonth": -2.15
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 230,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 8.4,
+            "median_days": 24.5,
+            "fail_dd": 503,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 16.5,
+            "median_days": 15.0,
+            "fail_dd": 525,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "r_nyam_break_nocost",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.0,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 34.1,
+          "avgR": 0.0218,
+          "PF": 1.033,
+          "Rmonth": 0.45
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 115,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 32.7,
+            "median_days": 36.0,
+            "fail_dd": 370,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 34.5,
+            "median_days": 18.0,
+            "fail_dd": 413,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "r_nyam_break_3R",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 3.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 1,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 25.7,
+          "avgR": -0.0236,
+          "PF": 0.97,
+          "Rmonth": -0.49
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 4.7,
+            "median_days": 43.5,
+            "fail_dd": 203,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 23.6,
+            "median_days": 22.0,
+            "fail_dd": 476,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 24.0,
+            "median_days": 11.0,
+            "fail_dd": 485,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      },
+      {
+        "name": "r_nyam_break_2pd",
+        "cfg": {
+          "trigger": "break",
+          "window": [
+            "08:30",
+            "11:00"
+          ],
+          "anchor": null,
+          "buffer_atr": 0.1,
+          "atr_mult": 1.0,
+          "tf": 1,
+          "target_R": 2.0,
+          "eod": "15:55",
+          "entry_cutoff": "15:45",
+          "max_per_day": 2,
+          "cost_r": 0.05,
+          "rth_open": "09:30",
+          "rth_close": "16:00",
+          "allow_longs": true,
+          "allow_shorts": true
+        },
+        "metrics": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 34.1,
+          "avgR": -0.0282,
+          "PF": 0.959,
+          "Rmonth": -0.59
+        },
+        "prop": [
+          {
+            "risk": 0.25,
+            "pass_rate": 0.0,
+            "median_days": null,
+            "fail_dd": 138,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.5,
+            "pass_rate": 19.1,
+            "median_days": 39.0,
+            "fail_dd": 409,
+            "fail_daily": 0,
+            "starts": 643
+          },
+          {
+            "risk": 0.75,
+            "pass_rate": 26.7,
+            "median_days": 18.0,
+            "fail_dd": 458,
+            "fail_daily": 0,
+            "starts": 643
+          }
+        ],
+        "n_days": 647
+      }
+    ]
+  },
+  "SUMMARY": {
+    "concept": "Kill-zone timing",
+    "verdict": "FAILED",
+    "question": "Does restricting a simple first-signal to an ICT kill zone produce an edge that is positive in BOTH regimes (and does the kill zone add anything vs taking the same trigger all day)?",
+    "answer": "No. 0 of 10 kill-zone variants and 0 of 4 all-day controls are positive in both regimes net of cost. Exactly one variant (r_london_break_long) is aggregate-positive in both periods, but it is NOT robust: its sign flips across sub-periods within each period, and the edge vanishes at cost >= 0.10R.",
+    "kill_zones": [
+      "London open 02:00-05:00 ET",
+      "NY AM 08:30-11:00 ET",
+      "Silver Bullet 10:00-11:00 ET",
+      "Power hour 15:00-16:00 ET"
+    ],
+    "triggers": [
+      "break (first close beyond zone-open +/- buffer*ATR)",
+      "fvg (first 3-candle fair-value gap after zone open)",
+      "vwap (first session-VWAP reclaim/reject in the zone)",
+      "firstcandle (direction of the zone's first candle)"
+    ],
+    "sl_tp": "SL = atr_mult*ATR14 (small), TP = 2R; one position; conservative (stop before target); EOD flat 15:55 ET; cost = 0.05R round-turn",
+    "both_period_positive_variants": [
+      "r_london_break_long"
+    ],
+    "champion_aggregate": {
+      "variant": "r_london_break_long",
+      "kill_zone": true,
+      "net_of_cost": true,
+      "both_periods_positive": true,
+      "IS": {
+        "n": 447,
+        "per_day": 0.96,
+        "win": 35.8,
+        "avgR": 0.0238,
+        "PF": 1.035,
+        "Rmonth": 0.48,
+        "pass_025": 14.8,
+        "pass_05": 25.3,
+        "pass_075": 28.2,
+        "med_days_05": 22.0
+      },
+      "OOR": {
+        "n": 603,
+        "per_day": 0.93,
+        "win": 37.0,
+        "avgR": 0.0595,
+        "PF": 1.09,
+        "Rmonth": 1.16,
+        "pass_025": 5.6,
+        "pass_05": 30.5,
+        "pass_075": 29.4,
+        "med_days_05": 31.0
+      }
+    },
+    "killzone_median_IS": -0.0119,
+    "control_median_IS": -0.0384,
+    "killzone_median_OOR": -0.0282,
+    "control_median_OOR": -0.0827,
+    "robustness_of_champion": {
+      "note": "r_london_break_long (London 02:00-05:00 break, long-only, 2R, 1/day).",
+      "IS_halves": {
+        "first": 0.1473,
+        "second": -0.0991
+      },
+      "OOR_halves": {
+        "first": -0.0234,
+        "second": 0.1421
+      },
+      "IS_by_year": {
+        "y2025": 0.1476,
+        "y2026": -0.1304
+      },
+      "OOR_by_year": {
+        "y2022": -0.0337,
+        "y2023": 0.0432,
+        "y2024": 0.2779
+      },
+      "cost_sensitivity_avgR": {
+        "cost_0p00": 0.0738,
+        "cost_0p05": 0.0238,
+        "cost_0p10": -0.0262,
+        "cost_0p15": -0.0762
+      },
+      "neighbour_params_flip": true
+    },
+    "prop_conclusion": "No config passes an eval reliably. The only both-positive variant needs ~22-31 median days at 0.5% risk to hit +$3,000 with PF ~1.03-1.09 -- i.e. the pass relies on variance, and the trailing $2,000 DD ends most starts first.",
+    "caveats": [
+      "VWAP anchored at the 18:00 ET futures session (grouped by session date); London/FVG use 1m.",
+      "Volume field is normalised -> VWAP is a weighting proxy only.",
+      "Cost modelled flat 0.05R; MNQ at a tight stop is worse (0.07-0.10R), which only strengthens the failure (edge already <0 at 0.10R).",
+      "Conservative fill: stop checked before target within the same bar; one position at a time.",
+      "Controls fix a bug where the all-day window first matched the evening of the same session (18:00 ET start + 24h clock wrap); controls are correctly bounded to RTH.",
+      "21 variants tested -> multiple-comparison risk is high; the single both-period-positive result does not survive sub-period or cost stress, so it is treated as noise."
+    ],
+    "files": {
+      "script": "/tmp/opencode/agent_H_killzone.py",
+      "robustness": "/tmp/opencode/agent_H_robust.py",
+      "result": "/tmp/opencode/agent_H_result.json"
+    },
+    "variants_table": [
+      {
+        "variant": "kz_nyam_break",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 37.5,
+          "avgR": 0.0758,
+          "PF": 1.116,
+          "Rmonth": 1.58,
+          "pass_025": 3.5,
+          "pass_05": 21.0,
+          "pass_075": 33.2,
+          "med_days_05": 33.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 34.1,
+          "avgR": -0.0282,
+          "PF": 0.959,
+          "Rmonth": -0.59,
+          "pass_025": 0.0,
+          "pass_05": 19.1,
+          "pass_075": 26.7,
+          "med_days_05": 39.0
+        }
+      },
+      {
+        "variant": "kz_nyam_break_atr5",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 34.5,
+          "avgR": -0.0153,
+          "PF": 0.978,
+          "Rmonth": -0.32,
+          "pass_025": 0.4,
+          "pass_05": 9.5,
+          "pass_075": 12.6,
+          "med_days_05": 23.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 32.3,
+          "avgR": -0.0795,
+          "PF": 0.888,
+          "Rmonth": -1.66,
+          "pass_025": 1.6,
+          "pass_05": 9.0,
+          "pass_075": 21.3,
+          "med_days_05": 26.0
+        }
+      },
+      {
+        "variant": "kz_silver_break",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 32.8,
+          "avgR": -0.0652,
+          "PF": 0.908,
+          "Rmonth": -1.36,
+          "pass_025": 0.0,
+          "pass_05": 22.8,
+          "pass_075": 21.5,
+          "med_days_05": 33.0
+        },
+        "OOR": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 28.7,
+          "avgR": -0.1902,
+          "PF": 0.746,
+          "Rmonth": -3.96,
+          "pass_025": 0.0,
+          "pass_05": 1.9,
+          "pass_075": 7.2,
+          "med_days_05": 16.5
+        }
+      },
+      {
+        "variant": "kz_london_break",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 32.6,
+          "avgR": -0.0717,
+          "PF": 0.899,
+          "Rmonth": -1.49,
+          "pass_025": 0.0,
+          "pass_05": 10.2,
+          "pass_075": 23.3,
+          "med_days_05": 40.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 36.9,
+          "avgR": 0.0558,
+          "PF": 1.084,
+          "Rmonth": 1.16,
+          "pass_025": 11.5,
+          "pass_05": 40.3,
+          "pass_075": 37.9,
+          "med_days_05": 31.0
+        }
+      },
+      {
+        "variant": "kz_power_break",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 444,
+          "per_day": 0.96,
+          "win": 35.4,
+          "avgR": 0.0108,
+          "PF": 1.016,
+          "Rmonth": 0.22,
+          "pass_025": 2.0,
+          "pass_05": 25.9,
+          "pass_075": 22.3,
+          "med_days_05": 37.0
+        },
+        "OOR": {
+          "n": 622,
+          "per_day": 0.96,
+          "win": 34.1,
+          "avgR": -0.0275,
+          "PF": 0.96,
+          "Rmonth": -0.56,
+          "pass_025": 1.0,
+          "pass_05": 14.5,
+          "pass_075": 18.8,
+          "med_days_05": 28.0
+        }
+      },
+      {
+        "variant": "kz_nyam_break5m",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 31.0,
+          "avgR": -0.1194,
+          "PF": 0.835,
+          "Rmonth": -2.49,
+          "pass_025": 0.0,
+          "pass_05": 4.3,
+          "pass_075": 11.1,
+          "med_days_05": 40.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 37.0,
+          "avgR": 0.0604,
+          "PF": 1.091,
+          "Rmonth": 1.26,
+          "pass_025": 12.6,
+          "pass_05": 31.7,
+          "pass_075": 28.0,
+          "med_days_05": 28.0
+        }
+      },
+      {
+        "variant": "kz_nyam_fvg",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 35.6,
+          "avgR": 0.0172,
+          "PF": 1.025,
+          "Rmonth": 0.36,
+          "pass_025": 15.8,
+          "pass_05": 32.1,
+          "pass_075": 25.8,
+          "med_days_05": 20.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 34.5,
+          "avgR": -0.0142,
+          "PF": 0.979,
+          "Rmonth": -0.3,
+          "pass_025": 0.0,
+          "pass_05": 12.1,
+          "pass_075": 19.3,
+          "med_days_05": 40.0
+        }
+      },
+      {
+        "variant": "kz_silver_fvg",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 32.6,
+          "avgR": -0.0717,
+          "PF": 0.899,
+          "Rmonth": -1.49,
+          "pass_025": 0.0,
+          "pass_05": 15.4,
+          "pass_075": 13.9,
+          "med_days_05": 31.0
+        },
+        "OOR": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 32.2,
+          "avgR": -0.0827,
+          "PF": 0.884,
+          "Rmonth": -1.72,
+          "pass_025": 0.0,
+          "pass_05": 5.6,
+          "pass_075": 14.5,
+          "med_days_05": 29.0
+        }
+      },
+      {
+        "variant": "kz_nyam_vwap",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 341,
+          "per_day": 0.73,
+          "win": 34.6,
+          "avgR": -0.0119,
+          "PF": 0.983,
+          "Rmonth": -0.18,
+          "pass_025": 13.2,
+          "pass_05": 34.6,
+          "pass_075": 28.4,
+          "med_days_05": 25.0
+        },
+        "OOR": {
+          "n": 458,
+          "per_day": 0.71,
+          "win": 36.0,
+          "avgR": 0.0308,
+          "PF": 1.046,
+          "Rmonth": 0.46,
+          "pass_025": 0.0,
+          "pass_05": 23.8,
+          "pass_075": 31.0,
+          "med_days_05": 28.0
+        }
+      },
+      {
+        "variant": "kz_nyam_firstcandle",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 38.2,
+          "avgR": 0.0953,
+          "PF": 1.147,
+          "Rmonth": 1.99,
+          "pass_025": 2.4,
+          "pass_05": 23.4,
+          "pass_075": 40.1,
+          "med_days_05": 35.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 33.6,
+          "avgR": -0.0422,
+          "PF": 0.939,
+          "Rmonth": -0.88,
+          "pass_025": 0.0,
+          "pass_05": 13.2,
+          "pass_075": 20.5,
+          "med_days_05": 34.0
+        }
+      },
+      {
+        "variant": "ctrl_break",
+        "kill_zone": false,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 31.3,
+          "avgR": -0.1109,
+          "PF": 0.846,
+          "Rmonth": -2.31,
+          "pass_025": 0.0,
+          "pass_05": 11.1,
+          "pass_075": 12.0,
+          "med_days_05": 37.0
+        },
+        "OOR": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 31.9,
+          "avgR": -0.0921,
+          "PF": 0.871,
+          "Rmonth": -1.92,
+          "pass_025": 2.8,
+          "pass_05": 11.8,
+          "pass_075": 12.8,
+          "med_days_05": 31.0
+        }
+      },
+      {
+        "variant": "ctrl_fvg",
+        "kill_zone": false,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 460,
+          "per_day": 0.99,
+          "win": 33.9,
+          "avgR": -0.0326,
+          "PF": 0.953,
+          "Rmonth": -0.68,
+          "pass_025": 0.0,
+          "pass_05": 10.4,
+          "pass_075": 18.0,
+          "med_days_05": 16.5
+        },
+        "OOR": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 30.2,
+          "avgR": -0.1435,
+          "PF": 0.804,
+          "Rmonth": -2.99,
+          "pass_025": 0.6,
+          "pass_05": 9.5,
+          "pass_075": 7.6,
+          "med_days_05": 34.0
+        }
+      },
+      {
+        "variant": "ctrl_vwap",
+        "kill_zone": false,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 344,
+          "per_day": 0.74,
+          "win": 33.7,
+          "avgR": -0.0384,
+          "PF": 0.945,
+          "Rmonth": -0.6,
+          "pass_025": 1.7,
+          "pass_05": 19.2,
+          "pass_075": 22.4,
+          "med_days_05": 34.0
+        },
+        "OOR": {
+          "n": 497,
+          "per_day": 0.77,
+          "win": 35.4,
+          "avgR": 0.0124,
+          "PF": 1.018,
+          "Rmonth": 0.2,
+          "pass_025": 1.4,
+          "pass_05": 30.8,
+          "pass_075": 27.2,
+          "med_days_05": 31.0
+        }
+      },
+      {
+        "variant": "ctrl_firstcandle",
+        "kill_zone": false,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 459,
+          "per_day": 0.99,
+          "win": 30.5,
+          "avgR": -0.135,
+          "PF": 0.815,
+          "Rmonth": -2.8,
+          "pass_025": 0.0,
+          "pass_05": 13.3,
+          "pass_075": 12.2,
+          "med_days_05": 39.0
+        },
+        "OOR": {
+          "n": 642,
+          "per_day": 0.99,
+          "win": 32.2,
+          "avgR": -0.0827,
+          "PF": 0.884,
+          "Rmonth": -1.72,
+          "pass_025": 4.2,
+          "pass_05": 11.7,
+          "pass_075": 11.8,
+          "med_days_05": 31.0
+        }
+      },
+      {
+        "variant": "r_nyam_break_long",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 445,
+          "per_day": 0.96,
+          "win": 32.8,
+          "avgR": -0.0657,
+          "PF": 0.907,
+          "Rmonth": -1.32,
+          "pass_025": 0.0,
+          "pass_05": 2.7,
+          "pass_075": 16.6,
+          "med_days_05": 24.5
+        },
+        "OOR": {
+          "n": 590,
+          "per_day": 0.91,
+          "win": 31.9,
+          "avgR": -0.0941,
+          "PF": 0.869,
+          "Rmonth": -1.8,
+          "pass_025": 0.0,
+          "pass_05": 11.5,
+          "pass_075": 13.9,
+          "med_days_05": 36.0
+        }
+      },
+      {
+        "variant": "r_nyam_firstc_long",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 219,
+          "per_day": 0.47,
+          "win": 32.0,
+          "avgR": -0.0911,
+          "PF": 0.872,
+          "Rmonth": -0.9,
+          "pass_025": 0.0,
+          "pass_05": 9.1,
+          "pass_075": 16.0,
+          "med_days_05": 28.0
+        },
+        "OOR": {
+          "n": 299,
+          "per_day": 0.46,
+          "win": 31.1,
+          "avgR": -0.1169,
+          "PF": 0.838,
+          "Rmonth": -1.13,
+          "pass_025": 0.0,
+          "pass_05": 3.0,
+          "pass_075": 15.1,
+          "med_days_05": 44.0
+        }
+      },
+      {
+        "variant": "r_london_break_long",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": true,
+        "IS": {
+          "n": 447,
+          "per_day": 0.96,
+          "win": 35.8,
+          "avgR": 0.0238,
+          "PF": 1.035,
+          "Rmonth": 0.48,
+          "pass_025": 14.8,
+          "pass_05": 25.3,
+          "pass_075": 28.2,
+          "med_days_05": 22.0
+        },
+        "OOR": {
+          "n": 603,
+          "per_day": 0.93,
+          "win": 37.0,
+          "avgR": 0.0595,
+          "PF": 1.09,
+          "Rmonth": 1.16,
+          "pass_025": 5.6,
+          "pass_05": 30.5,
+          "pass_075": 29.4,
+          "med_days_05": 31.0
+        }
+      },
+      {
+        "variant": "r_nyam_fvg_long",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 30.2,
+          "avgR": -0.1454,
+          "PF": 0.802,
+          "Rmonth": -3.03,
+          "pass_025": 0.0,
+          "pass_05": 2.6,
+          "pass_075": 6.5,
+          "med_days_05": 32.5
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 31.6,
+          "avgR": -0.1029,
+          "PF": 0.857,
+          "Rmonth": -2.15,
+          "pass_025": 0.0,
+          "pass_05": 8.4,
+          "pass_075": 16.5,
+          "med_days_05": 24.5
+        }
+      },
+      {
+        "variant": "r_nyam_break_nocost",
+        "kill_zone": true,
+        "net_of_cost": false,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 37.5,
+          "avgR": 0.1258,
+          "PF": 1.201,
+          "Rmonth": 2.62,
+          "pass_025": 5.9,
+          "pass_05": 32.5,
+          "pass_075": 45.8,
+          "med_days_05": 33.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 34.1,
+          "avgR": 0.0218,
+          "PF": 1.033,
+          "Rmonth": 0.45,
+          "pass_025": 0.0,
+          "pass_05": 32.7,
+          "pass_075": 34.5,
+          "med_days_05": 36.0
+        }
+      },
+      {
+        "variant": "r_nyam_break_3R",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 30.4,
+          "avgR": 0.1648,
+          "PF": 1.225,
+          "Rmonth": 3.44,
+          "pass_025": 12.8,
+          "pass_05": 33.8,
+          "pass_075": 40.1,
+          "med_days_05": 19.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 25.7,
+          "avgR": -0.0236,
+          "PF": 0.97,
+          "Rmonth": -0.49,
+          "pass_025": 4.7,
+          "pass_05": 23.6,
+          "pass_075": 24.0,
+          "med_days_05": 22.0
+        }
+      },
+      {
+        "variant": "r_nyam_break_2pd",
+        "kill_zone": true,
+        "net_of_cost": true,
+        "both_periods_positive": false,
+        "IS": {
+          "n": 461,
+          "per_day": 0.99,
+          "win": 37.5,
+          "avgR": 0.0758,
+          "PF": 1.116,
+          "Rmonth": 1.58,
+          "pass_025": 3.5,
+          "pass_05": 21.0,
+          "pass_075": 33.2,
+          "med_days_05": 33.0
+        },
+        "OOR": {
+          "n": 643,
+          "per_day": 0.99,
+          "win": 34.1,
+          "avgR": -0.0282,
+          "PF": 0.959,
+          "Rmonth": -0.59,
+          "pass_025": 0.0,
+          "pass_05": 19.1,
+          "pass_075": 26.7,
+          "med_days_05": 39.0
+        }
+      }
+    ]
+  },
+  "concept": "Kill-zone timing",
+  "verdict": "FAILED"
+}

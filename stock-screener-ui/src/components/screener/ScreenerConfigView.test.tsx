@@ -333,7 +333,9 @@ describe("ScreenerConfigView", () => {
       renderWithProvider(<ScreenerConfigView {...defaultProps} />);
       await waitFor(() => expect(screen.getByTestId("preview-empty")).toBeInTheDocument());
 
-      expect(screen.getByTestId("screener-filters")).toHaveTextContent("Min RSI: 30");
+      // Label comes from the generated PROFILE_META mirror (min_rsi: "RSI ≥"),
+      // not the saved entry's hand label and not the raw backend key.
+      expect(screen.getByTestId("screener-filters")).toHaveTextContent("RSI ≥: 30");
       expect(screen.getByTestId("screener-filters")).not.toHaveTextContent("min rsi: 30");
     });
 
@@ -423,9 +425,13 @@ describe("ScreenerConfigView", () => {
       ]);
     });
 
-    it("(c2) dict null value is skipped (no key= with empty default)", async () => {
+    it("(c2) dict null range value sources generated rangeDefault for the preview", async () => {
       await renderFilterShape({ rsi_range: null, min_volume_m: 1 });
-      expect(lastPreviewFilters()).toEqual([{ key: "min_volume_m", default: 1 }]);
+      expect(lastPreviewFilters()).toEqual([
+        { key: "rsi_range_min", default: 30 },
+        { key: "rsi_range_max", default: 80 },
+        { key: "min_volume_m", default: 1 },
+      ]);
     });
 
     it("(c3) dict filters render human labels and never leak raw keys or nulls", async () => {
@@ -435,9 +441,13 @@ describe("ScreenerConfigView", () => {
         min_turnover_cr: 0.5,
         rsi_range: null,
       });
-      expect(screen.getByText("52W gap: 5")).toBeInTheDocument();
-      expect(screen.getByText("Volume (M): 0")).toBeInTheDocument();
-      expect(screen.getByText("Turnover (Cr): 0.5")).toBeInTheDocument();
+      // Labels come from the generated PROFILE_META mirror, and the null
+      // rsi_range dict value expands via generated rangeDefault (never "null").
+      expect(screen.getByText("52W Gap ≤: 5")).toBeInTheDocument();
+      expect(screen.getByText("Vol M ≥: 0")).toBeInTheDocument();
+      expect(screen.getByText("Turnover Cr ≥: 0.5")).toBeInTheDocument();
+      expect(screen.getByText("RSI Range ≥: 30")).toBeInTheDocument();
+      expect(screen.getByText("RSI Range ≤: 80")).toBeInTheDocument();
       expect(screen.queryByText(/max 52w gap/i)).toBeNull();
       expect(screen.queryByText(/rsi range: null/i)).toBeNull();
       expect(screen.queryByText(/null/i)).toBeNull();

@@ -353,6 +353,29 @@ function OptionsChainWindow(props: {
   );
 }
 
+function OptionsChainPanel(props: {
+  context: Accessor<DockPanelContext>;
+  onSparseChange?: (sparse: boolean) => void;
+}) {
+  return (
+    <Show
+      when={props.context().market !== "america"}
+      fallback={
+        <Box
+          data-testid="options-chain-unavailable"
+          className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-fin-surface px-2 py-1 text-ui-micro text-fin-text-muted"
+        >
+          <Text size="xs" c="dimmed">
+            US options are not available yet. Switch to INDIA for NIFTY options.
+          </Text>
+        </Box>
+      }
+    >
+      <OptionsChainWindow context={props.context} onSparseChange={props.onSparseChange} />
+    </Show>
+  );
+}
+
 export const OPTIONS_CHAIN_PANEL: DockPanelSpec = {
   id: "options.chain",
   page: "report",
@@ -362,7 +385,7 @@ export const OPTIONS_CHAIN_PANEL: DockPanelSpec = {
   singleton: false,
   requires: [],
   mount: (ctx: Accessor<DockPanelContext>, api: DockPanelApi) => (
-    <OptionsChainWindow
+    <OptionsChainPanel
       context={ctx}
       onSparseChange={(api as SparseAwareApi).onSparseChange}
     />

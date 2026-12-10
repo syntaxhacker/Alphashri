@@ -109,7 +109,7 @@ describe("PaperChart types", () => {
           high_52w: 2800,
           low_52w: 2200,
           distance_to_high_pct: 10.7,
-          distance_to_low_pct: 13.6,
+          distance_from_low_pct: 13.6,
           near_high: false,
         },
       });

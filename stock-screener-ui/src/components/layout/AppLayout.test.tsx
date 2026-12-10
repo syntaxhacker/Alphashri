@@ -7,7 +7,6 @@ import { MemoryRouter, createMemoryHistory } from "@solidjs/router";
 import { UIProvider } from "@/ui";
 import type { JSX } from "solid-js";
 import { fetchSurges } from "../../api/notifications";
-import * as palette from "@/ui/palette";
 
 // A MemoryRouter with plain children mounts no route — children render nothing,
 // so these tests mount through the router's `root` prop instead.
@@ -40,6 +39,32 @@ afterEach(() => {
   cleanup();
 });
 
+vi.mock("../window/panels/marketSnapshotHub", async () => {
+  const { createSignal } = await import("solid-js");
+  const [snapshot] = createSignal<any>(null);
+  return {
+    acquireMarketSnapshot: () => ({
+      refs: 1,
+      dispose: () => {},
+      hook: {
+        snapshot,
+        rows: () => snapshot()?.rows ?? [],
+        total: () => snapshot()?.total ?? 0,
+        updateMode: () => snapshot()?.updateMode ?? null,
+        asOf: () => snapshot()?.asOf ?? null,
+        isLoading: () => false,
+        error: () => null,
+        refresh: () => {},
+        lastUpdated: () => snapshot()?.asOf ?? null,
+        stale: () => false,
+        ageSec: () => null,
+        warming: () => false,
+      },
+    }),
+    releaseMarketSnapshot: () => {},
+  };
+});
+
 vi.mock("../layout/NavbarNested", () => ({
   NavbarNested: (props: { activePath: string; collapsed?: boolean }) => (
     <nav
@@ -69,9 +94,63 @@ vi.mock("../../api/notifications", () => ({
   fetchSurges: vi.fn(async () => ({ total: 0, events: [] })),
 }));
 
+// Fake V501 store handle (copied from NotificationsDrawer.test.tsx:40-64):
+// the shell/drawer run store-backed, so tests mutate `store` fields before
+// render and assert the action spies afterwards.
+const notifierMock = vi.hoisted(() => ({
+  store: {
+    events: [] as never[],
+    unreadCount: 0,
+    todayCount: 0,
+    cursor: null as string | null,
+    loading: false,
+    error: null as string | null,
+    prefs: null as never,
+    prefsLoading: false,
+    prefsError: null as string | null,
+  },
+  pollOnce: vi.fn(async () => {}),
+  ackOne: vi.fn(async (_id: number) => true),
+  ackAll: vi.fn(async (_upToId?: number | null) => 0),
+  loadMore: vi.fn(async () => false),
+  loadPrefs: vi.fn(async () => null),
+  savePrefs: vi.fn(async (_prefs: never) => null),
+  start: vi.fn(() => () => {}),
+  stop: vi.fn(),
+}));
+
+// AppLayout imports "@/state/notifierStore" (alias) while the drawer imports
+// "../../state/notifierStore" (relative); mock both specifiers so neither
+// import path falls through to the real polling store.
+vi.mock("../../state/notifierStore", () => ({
+  useNotifierStore: () => notifierMock,
+}));
+
+vi.mock("@/state/notifierStore", () => ({
+  useNotifierStore: () => notifierMock,
+}));
+
 describe("AppLayout", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Plain-object store fields survive vi.clearAllMocks(); reset them.
+    Object.assign(notifierMock.store, {
+      events: [],
+      unreadCount: 0,
+      todayCount: 0,
+      cursor: null,
+      loading: false,
+      error: null,
+      prefs: null,
+      prefsLoading: false,
+      prefsError: null,
+    });
+    notifierMock.pollOnce.mockResolvedValue(undefined);
+    notifierMock.ackOne.mockResolvedValue(true);
+    notifierMock.ackAll.mockResolvedValue(0);
+    notifierMock.loadMore.mockResolvedValue(false);
+    notifierMock.loadPrefs.mockResolvedValue(null);
+    notifierMock.savePrefs.mockResolvedValue(null);
   });
 
   it("renders children correctly", () => {
@@ -217,7 +296,7 @@ describe("AppLayout", () => {
     expect(screen.getAllByTestId("navbar-nested")[0]).toHaveAttribute("data-collapsed", "false");
   });
 
-  it("collapsed rail hides brand, news and bell but keeps the expand control", async () => {
+  it("collapsed rail hides brand and news but keeps the bell and expand control", async () => {
     render(() => (
       <TestWrapper initialRoute="/">
         <AppLayout>
@@ -231,14 +310,17 @@ describe("AppLayout", () => {
 
     await fireEvent.click(screen.getAllByLabelText("Toggle sidebar").pop()!);
 
-    // The 64px rail keeps only the control needed to expand it again; the
-    // brand, news button and notification bell return on expand.
+    // The collapsed rail keeps bell + expand control: a global notifier that
+    // vanishes in collapsed mode fails its job (plan §4.1 must-fix).
     expect(screen.queryByTestId("app-logo")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("notif-bell")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notif-bell")).toBeInTheDocument();
     expect(screen.getByTestId("sidebar-collapse-toggle")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("notif-bell"));
+    expect(await screen.findByTestId("notifier-drawer")).toBeInTheDocument();
   });
 
-  it("renders notification bell and opens panel on click", async () => {
+  it("renders notification bell and opens notifier drawer on click", async () => {
     render(() => (
       <TestWrapper initialRoute="/">
         <AppLayout>
@@ -248,8 +330,66 @@ describe("AppLayout", () => {
     ));
     expect(screen.getByTestId("notif-bell")).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId("notif-bell"));
-    // NotificationsPanel should be triggered (mocked panel not needed, just bell interaction)
-    expect(screen.getByTestId("notif-bell")).toBeInTheDocument();
+    expect(await screen.findByTestId("notifier-drawer")).toBeInTheDocument();
+    expect(screen.getByTestId("notifier-open-surge-alerts")).toBeInTheDocument();
+    expect(screen.queryByTestId("surge-alerts-scroll")).not.toBeInTheDocument();
+  });
+
+  it("opens the surge panel from the drawer bridge and closes the drawer", async () => {
+    render(() => (
+      <TestWrapper initialRoute="/">
+        <AppLayout>
+          <div>Content</div>
+        </AppLayout>
+      </TestWrapper>
+    ));
+    await fireEvent.click(screen.getByTestId("notif-bell"));
+    await fireEvent.click(await screen.findByTestId("notifier-open-surge-alerts"));
+    expect(await screen.findByTestId("surge-alerts-scroll")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-drawer")).not.toBeInTheDocument();
+  });
+
+  it("closes the surge panel on Escape and refetches the surge total", async () => {
+    render(() => (
+      <TestWrapper initialRoute="/">
+        <AppLayout>
+          <div>Content</div>
+        </AppLayout>
+      </TestWrapper>
+    ));
+    await fireEvent.click(screen.getByTestId("notif-bell"));
+    await fireEvent.click(await screen.findByTestId("notifier-open-surge-alerts"));
+    expect(await screen.findByTestId("surge-alerts-scroll")).toBeInTheDocument();
+    // Panel settled (empty first page landed, loading cleared) before the
+    // baseline is recorded, or the close bump races the panel's own fetch.
+    await screen.findByText("No surge alerts yet");
+    const calls = vi.mocked(fetchSurges).mock.calls.length;
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("surge-alerts-scroll")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(vi.mocked(fetchSurges).mock.calls.length).toBe(calls + 1));
+  });
+
+  it("closes the surge panel via its close button and refetches the surge total", async () => {
+    render(() => (
+      <TestWrapper initialRoute="/">
+        <AppLayout>
+          <div>Content</div>
+        </AppLayout>
+      </TestWrapper>
+    ));
+    await fireEvent.click(screen.getByTestId("notif-bell"));
+    await fireEvent.click(await screen.findByTestId("notifier-open-surge-alerts"));
+    expect(await screen.findByTestId("surge-alerts-scroll")).toBeInTheDocument();
+    await screen.findByText("No surge alerts yet");
+    const calls = vi.mocked(fetchSurges).mock.calls.length;
+    await fireEvent.click(screen.getByRole("button", { name: "close" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("surge-alerts-scroll")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(vi.mocked(fetchSurges).mock.calls.length).toBe(calls + 1));
+    expect(screen.queryByTestId("notifier-drawer")).not.toBeInTheDocument();
   });
 
   it("shows the surge alert count on the bell", async () => {
@@ -279,6 +419,64 @@ describe("AppLayout", () => {
       expect(fetchSurges).toHaveBeenCalled();
     });
     expect(screen.queryByTestId("notif-badge")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notif-bell")).toHaveAttribute("aria-label", "Notifications");
+  });
+
+  it("shows the combined surge + notifier count on the desktop bell", async () => {
+    notifierMock.store.unreadCount = 3;
+    vi.mocked(fetchSurges).mockResolvedValueOnce({ total: 2, today_count: 2, events: [] });
+    render(() => (
+      <TestWrapper>
+        <AppLayout>
+          <div>Content</div>
+        </AppLayout>
+      </TestWrapper>
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("notif-badge")).toHaveTextContent("5");
+    });
+    expect(screen.getByTestId("notif-bell")).toHaveAttribute(
+      "aria-label",
+      "Notifications, 5 unread",
+    );
+  });
+
+  it("opens the notifier drawer and surge panel from the mobile bell", async () => {
+    notifierMock.store.unreadCount = 3;
+    vi.mocked(fetchSurges).mockResolvedValueOnce({ total: 2, today_count: 2, events: [] });
+    // Redefine before render (the file-wide preset forces desktop): the
+    // (min-width: 900px) query must report no match on mobile.
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: vi.fn().mockImplementation((query) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    render(() => (
+      <TestWrapper initialRoute="/">
+        <AppLayout>
+          <div>Content</div>
+        </AppLayout>
+      </TestWrapper>
+    ));
+    await fireEvent.click(screen.getByTestId("app-mobile-nav-toggle"));
+    expect(screen.getByTestId("notif-bell-mobile")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("notif-badge-mobile")).toHaveTextContent("5");
+    });
+    await fireEvent.click(screen.getByTestId("notif-bell-mobile"));
+    expect(await screen.findByTestId("notifier-drawer")).toBeInTheDocument();
+    await fireEvent.click(await screen.findByTestId("notifier-open-surge-alerts"));
+    expect(await screen.findByTestId("surge-alerts-scroll")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-drawer")).not.toBeInTheDocument();
   });
 
   it("passes collapsed prop correctly to NavbarNested after toggle", async () => {

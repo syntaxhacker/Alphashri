@@ -165,7 +165,7 @@ describe("StrategyControl", () => {
     expect(trigger.style.height).toBe("");
     expect(trigger).toHaveAttribute("aria-haspopup", "listbox");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(trigger).toHaveAttribute("aria-label", "Option strategy");
+    expect(trigger).toHaveAttribute("aria-label", "No strategy, option strategy");
   });
 
   test("the description and preset name carry their full text as a title when truncated to one line", async () => {
@@ -377,6 +377,139 @@ describe("StrategyControl", () => {
 
     expect(screen.getByTestId("options-strategy-risk")).toHaveTextContent("undefined risk");
     expect(screen.getByTestId("options-strategy-description")).toBeInTheDocument();
+  });
+
+  test("aria-controls wires the trigger to the panel, focus lands on the selected option, and only it is tabbable", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    const trigger = screen.getByTestId("options-strategy");
+    await fireEvent.click(trigger);
+    const menu = screen.getByTestId("options-strategy-menu");
+    expect(menu.id).toBeTruthy();
+    expect(trigger).toHaveAttribute("aria-controls", menu.id);
+    expect(trigger.getAttribute("aria-label")!.startsWith("No strategy")).toBe(true);
+
+    const none = screen.getByTestId("options-strategy-none");
+    await waitFor(() => expect(document.activeElement).toBe(none));
+    const options = screen.getAllByRole("option");
+    expect(options.filter((el) => (el as HTMLElement).tabIndex === 0)).toEqual([none]);
+
+    await fireEvent.click(screen.getByTestId("options-strategy-bull_call_spread"));
+    expect(trigger.getAttribute("aria-label")!.startsWith("Bull call spread")).toBe(true);
+
+    await fireEvent.click(trigger);
+    const selected = screen.getByTestId("options-strategy-bull_call_spread");
+    await waitFor(() => expect(document.activeElement).toBe(selected));
+    expect((selected as HTMLElement).tabIndex).toBe(0);
+    // Re-query: the panel remounted on reopen, so the first `none` node is detached.
+    expect((screen.getByTestId("options-strategy-none") as HTMLElement).tabIndex).toBe(-1);
+  });
+
+  test("ArrowDown on the trigger opens the list; arrows move focus with wrap, Home/End jump to the ends", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    const trigger = screen.getByTestId("options-strategy");
+    trigger.focus();
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("options-strategy-none")));
+
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-long_call"));
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-bull_call_spread"));
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-long_call"));
+    await fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-long_straddle"));
+    await fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-none"));
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-long_straddle"));
+    expect((document.activeElement as HTMLElement).tabIndex).toBe(0);
+  });
+
+  test("arrow navigation skips presets the chain cannot hold", async () => {
+    fetchChain.mockImplementation(async (_symbol: string, expiry: string) =>
+      chain(expiry, [23900, 24000, 24100]),
+    );
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    await fireEvent.click(screen.getByTestId("options-strategy"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("options-strategy-none")));
+    expect(screen.getByTestId("options-strategy-iron_condor")).toHaveAttribute("aria-disabled", "true");
+
+    await fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-long_straddle"));
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-iron_butterfly"));
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-short_strangle"));
+  });
+
+  test("typeahead jumps to the next option starting with the letter and cycles on repeat", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    await fireEvent.click(screen.getByTestId("options-strategy"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("options-strategy-none")));
+
+    await fireEvent.keyDown(document.activeElement!, { key: "i" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-iron_condor"));
+    await fireEvent.keyDown(document.activeElement!, { key: "i" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-iron_butterfly"));
+    await fireEvent.keyDown(document.activeElement!, { key: "b" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-bull_call_spread"));
+    await fireEvent.keyDown(document.activeElement!, { key: "s" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-short_put"));
+  });
+
+  test("Escape closes only the listbox, refocuses the trigger, and leaves the dock open", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    const trigger = screen.getByTestId("options-strategy");
+    await fireEvent.click(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("options-strategy-none")));
+
+    await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("options-strategy-menu")).not.toBeInTheDocument());
+    expect(screen.getByTestId("options-chain-table")).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  test("Enter and Space choose the focused option and refocus the trigger", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    const trigger = screen.getByTestId("options-strategy");
+    await fireEvent.click(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("options-strategy-none")));
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-long_call"));
+
+    await fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    await waitFor(() => expect(screen.queryByTestId("options-strategy-menu")).not.toBeInTheDocument());
+    expect(optionsDockState.activePreset).toBe("long_call");
+    expect(document.activeElement).toBe(trigger);
+
+    await fireEvent.click(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("options-strategy-long_call")));
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByTestId("options-strategy-bull_call_spread"));
+    await fireEvent.keyDown(document.activeElement!, { key: " " });
+    await waitFor(() => expect(screen.queryByTestId("options-strategy-menu")).not.toBeInTheDocument());
+    expect(optionsDockState.activePreset).toBe("bull_call_spread");
+    expect(document.activeElement).toBe(trigger);
   });
 
   test("the risk badge text uses theme tokens, not the Badge's dark literal", async () => {

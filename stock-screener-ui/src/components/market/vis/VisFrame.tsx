@@ -48,10 +48,18 @@ export function VisToolbar(props: { testId: string; children: JSX.Element }) {
 /** Identical empty state in RSI×ADX, sector 52W breadth and the theme board. */
 export const VIS_EMPTY_CLASS = "flex-none min-w-0 flex items-center justify-center px-4 py-6";
 
-export function VisEmpty(props: { message: string; testId: string }) {
+/**
+ * Fill variant for canvas modes whose panel owns the full height
+ * (VIS_FILL_HEIGHT_MODES): the message centres in the tall region instead
+ * of sitting in a compact strip over blank space, matching the heatmap's
+ * centred empty overlay. List modes keep VIS_EMPTY_CLASS unchanged.
+ */
+export const VIS_EMPTY_FILL_CLASS = "flex-1 min-h-0 min-w-0 flex items-center justify-center px-4 py-6";
+
+export function VisEmpty(props: { message: string; testId: string; fill?: boolean }) {
   return (
     <Box
-      className={VIS_EMPTY_CLASS}
+      className={props.fill ? VIS_EMPTY_FILL_CLASS : VIS_EMPTY_CLASS}
       data-testid={props.testId}
     >
       <Text span size="sm" c={VIZ_MUTED}>

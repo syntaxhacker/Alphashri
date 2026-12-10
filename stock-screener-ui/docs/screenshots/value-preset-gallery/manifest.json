@@ -1,39 +1,39 @@
 {
   "feature": "value-preset-gallery",
   "route": "/screener/market?view=value",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "mover-applied-1600.png": "55c426ab165c96af4d96929cb8c0bd0105885f93a57a728035aa9ed4d25c69bf",
+    "mover-applied-1600.png": "eab1d4ebd9e3af59a66761509f54aaa7d22c7ab27bb7c54c59eed8b3e6123f29",
     "mover-applied-390.png": "70b78cd85fc736b964da6ad9b4632ddeae11122714fd6665185488d48af7bdae",
-    "rail-gallery-movers-1600.png": "e9ac442a7573968cbf89afdf18db8ef43c8880618a03c09e5eb8d491029a7b4e",
+    "rail-gallery-movers-1600.png": "8becc8a6cee72577c6a28f0a60324bbc0c55e7ba9f2114f8017a97eaef40c9a5",
     "rail-gallery-movers-390.png": "a2895737b5a18248c86d209ef085c5c8b11046be145a7f832f79714bfdf9b164",
-    "rail-gallery-value-1600.png": "cfa7e6fc89f3ccd65a8e7f77a9ea0874af0ae54cf56a6bb6882acf882f041643",
+    "rail-gallery-value-1600.png": "72c551a0172cb862ee3f54b1028e2cf70447c48de4eb3ee17167258ecfd16f15",
     "rail-gallery-value-390.png": "b783fdfe217af1f18edf2c5a9bd768ddd2682a50205733b31b19f3018f7a5cb8",
-    "us-mover-gallery-1600.png": "3a029d18a063649b5d7d66563c83100c40da7c54305beebde65cd714872c7ddf",
+    "us-mover-gallery-1600.png": "d14fa8f32ba7cf6211d1f780a191aa67ac506a73d72ce4254feef8b7372f1ee3",
     "us-mover-gallery-390.png": "d776d1ca2ae2c2562e81944fbfeca877a01270c787caf1346e1b3cc19b640f56",
-    "value-cleared-1600.png": "5bf513799c6503e7fcf969f4be737e795fe71cf96bb330342f536ab38acc9675",
+    "value-cleared-1600.png": "2188fa7d7906f246e90fcdf256bb321ae109254ee9c35aa0617e00591bf96d3c",
     "value-cleared-390.png": "15322ae6e75354836fa28369209f5600076e862ad86feebdf158711ee142b40e",
-    "value-deep-applied-1600.png": "093de1aa853fe512173919f7126fa9f4d1b6996503b98ab071df89af790edd8b",
+    "value-deep-applied-1600.png": "c0567171b10e50e2d7894995e3a0b2bead3b771d53299df6abe3a3ef93e96e1a",
     "value-deep-applied-390.png": "193c0d49792c83198cdf3ff701cb8e87ed69c627a5cb9a3c697c6b572004f308",
-    "value-empty-1600.png": "a996c6e833f158606a791a47ee871fd47fb2c244928414ec1dd307548a431b8c",
+    "value-empty-1600.png": "75d92ab6496f695dde73d0f98233a356e8b8db3d0507a2c924ddcdd9b766cd4e",
     "value-empty-390.png": "65e76a47db769d3e0020bc9bf5ddf5786f8ddab2c57c5895631ff37c3086ae88",
-    "value-error-1600.png": "410a03824f43e69a7d3ab83442ac667382e7f4c34f30e850023e56e0051a9151",
+    "value-error-1600.png": "8faa14aa08633c1961b3ff7696898ee10142010aae6fa519aed24816d7e00aa7",
     "value-error-390.png": "8af30181e0455dc32071772297da3120f3dffb8ae13ff46f93325c95658fa7c8",
-    "value-gallery-1600.png": "ca328325063db6e6eb5d63552511fa3b041452fcd60814cf055f6111501fb44b",
+    "value-gallery-1600.png": "37d1366b9d8b285cd4d9155e71428ca62ae727060ec6803a4ec9b7f6e3f236bd",
     "value-gallery-390.png": "bd1b8d586ca09843746c9b0d59c594f4174c9bdb5fb44846f9193c7cc0dac488",
-    "value-loading-1600.png": "844e729693b8c904d8d298026ba4bd834dacf79d22ccf49310a5c6bbc2bc0573",
+    "value-loading-1600.png": "0f81a8265c72e4ad29968300802525c67e9a634726d7180af9ed9a3a89a4a29c",
     "value-loading-390.png": "270e8922ad1df7578754b8b3a5f8f6f730762295b0aa6c5b93e9e4ea04888a76",
-    "value-manual-bounds-1600.png": "c1b6c73dfcfa2f9e90e3d72fa4664cbbb900f3922b92c1f252624ff6cd29e1fe",
+    "value-manual-bounds-1600.png": "e9e1ddae4887cbc6c53bcb6edff910b8790745d4859d157fc44a5f43a3e63111",
     "value-manual-bounds-390.png": "96cb071f20cb7165e2d1e3951bae2d801849f62b6405550221cee472310afbca",
-    "value-manual-bounds-header-1600.png": "d04bf782abfb8047a3f171dbe5fe626f94812300fed02749105b4a6dc72125e2",
+    "value-manual-bounds-header-1600.png": "2927fbee81363f2813d73adc7b109fb578217501736603da1963118c159bf16c",
     "value-manual-bounds-header-390.png": "d7d4efb83c23357da39a1336ae8d5b8c980d60c3fc7379624d9af0fd04826222",
-    "value-no-match-1600.png": "46391d7af5603ecacd4416c4ac226e6838ef217622c6f7e16c84114677205231",
+    "value-no-match-1600.png": "c8970ff66289e962b964c663599c4bfcd82868a874e6610b99d77d8aef3ae7a2",
     "value-no-match-390.png": "c431d5b114e219f2c5d6efe6b85e28c4ff02d9002098271936e54f5619903144",
-    "value-preset-applied-1600.png": "6ff27291f3d214f7242f27f3e7a91a59dc27612fe71b85ef5fb8484bd87666f4",
+    "value-preset-applied-1600.png": "6fb07ece0872c1f3ac0a810d5b838d391b7dc3e939f5008b66b3885fb9ddfd62",
     "value-preset-applied-390.png": "571e0ab0de51799877eb16090042e9b2ec826ec88d813074f514c6a6f18b3e4d"
   },
   "states": [
@@ -67,7 +67,7 @@
         "1600": "us-mover-gallery-1600.png",
         "390": "us-mover-gallery-390.png"
       },
-      "covers": "US session mover gallery: $500B floor, no Cr units."
+      "covers": "US session mover gallery: \"Presets act as pure sorts here — no market-cap floor in this universe\" (Top Gainers/Top Losers are pure sorts by day change); $B caps, no Cr units, no $500B floor."
     },
     {
       "id": "value-cleared",
@@ -91,7 +91,8 @@
         "1600": "value-empty-1600.png",
         "390": "value-empty-390.png"
       },
-      "covers": "Value empty state."
+      "covers": "Value empty state.",
+      "mock": true
     },
     {
       "id": "value-error",
@@ -99,7 +100,8 @@
         "1600": "value-error-1600.png",
         "390": "value-error-390.png"
       },
-      "covers": "Value scan error state."
+      "covers": "Value scan error state.",
+      "mock": true
     },
     {
       "id": "value-gallery",
@@ -115,7 +117,8 @@
         "1600": "value-loading-1600.png",
         "390": "value-loading-390.png"
       },
-      "covers": "Value loading state."
+      "covers": "Value loading state.",
+      "mock": true
     },
     {
       "id": "value-manual-bounds",

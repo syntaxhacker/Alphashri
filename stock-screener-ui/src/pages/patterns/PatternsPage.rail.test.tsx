@@ -147,11 +147,7 @@ vi.mock("@/components/patterns/PatternListView", () => ({
             >
               {hit.symbol} {hit.pattern_name}
             </button>
-            <span
-              data-testid={`patterns-list-tv-${hit.symbol}-wrap`}
-              onMouseEnter={() => props.onSymbolPreview?.(hit.symbol)}
-              onMouseLeave={() => props.onSymbolPreviewEnd?.(hit.symbol)}
-            >
+            <span data-testid={`patterns-list-tv-${hit.symbol}-wrap`}>
               {hit.symbol}
             </span>
             <button
@@ -530,6 +526,33 @@ describe("PatternsPage rail-modal", () => {
     );
   });
 
+  test("a preset keeps the custom symbol scope instead of silently emptying it", async () => {
+    const base = makeProps();
+    const props = makeProps({
+      filters: { ...base.filters, symbols: ["RELIANCE", "TCS"], symbol: "RELIANCE" },
+    });
+    r(() => <PatternsPage {...props} />);
+    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+
+    fireEvent.input(
+      within(screen.getByTestId("patterns-preset-select-input")).getByRole("combobox"),
+      { target: { value: "builtin:fresh_reversals" } },
+    );
+
+    fireEvent.click(screen.getByTestId("patterns-filters-done"));
+    // The preset is a complete filter state, but the symbol scope is exempt:
+    // applying it must not drop a custom universe's symbols.
+    expect(props.applyFilters).toHaveBeenCalledWith(
+      expect.objectContaining({
+        family: ["reversal"],
+        formed_within_bars: 3,
+        sort: "newest",
+        symbols: ["RELIANCE", "TCS"],
+        symbol: "RELIANCE",
+      }),
+    );
+  });
+
   test("filters modal exposes the modal region; Reset all stages a reset", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);
@@ -537,6 +560,36 @@ describe("PatternsPage rail-modal", () => {
     expect(await screen.findByTestId("patterns-filter-modal")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("patterns-reset"));
     expect(props.resetFilters).not.toHaveBeenCalled();
+  });
+
+  test("near-trigger rail lists armed hits within 2% sorted by distance and opens the chart on click", async () => {
+    const hits = [
+      makeHit({ id: 1, symbol: "FARCO", pct_to_trigger: -4.5 }),
+      makeHit({ id: 2, symbol: "MIDCO", pattern_name: "Consolidation", pct_to_trigger: -1.8 }),
+      makeHit({
+        id: 3,
+        symbol: "BEARCO",
+        direction: "bearish",
+        pattern_name: "Rising Wedge",
+        pct_to_trigger: -0.9,
+      }),
+      makeHit({ id: 4, symbol: "FORMCO", status: "forming", pct_to_trigger: -0.2 }),
+    ];
+    r(() => <PatternsPage {...makeProps({ results: hits, total: hits.length })} />);
+    const rail = await screen.findByTestId("near-trigger-rail");
+    expect(rail).toHaveTextContent("Near trigger");
+    expect(screen.getByTestId("near-trigger-count")).toHaveTextContent("2");
+    const chips = within(rail).getAllByTestId(/^near-trigger-chip-/);
+    expect(chips.map((chip) => chip.getAttribute("data-symbol"))).toEqual(["BEARCO", "MIDCO"]);
+    fireEvent.click(screen.getByTestId("near-trigger-chip-MIDCO-falling_wedge"));
+    expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-fullscreen-active-hit")).toHaveTextContent("Consolidation");
+  });
+
+  test("near-trigger rail is hidden when no result qualifies", async () => {
+    r(() => <PatternsPage {...makeProps()} />);
+    expect(await screen.findByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
+    expect(screen.queryByTestId("near-trigger-rail")).not.toBeInTheDocument();
   });
 
   test("a grid card's expand action opens the fullscreen modal on desktop", async () => {

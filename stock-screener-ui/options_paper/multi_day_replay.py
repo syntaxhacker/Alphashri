@@ -33,8 +33,8 @@ from typing import Optional, Sequence
 import config
 
 from . import structures
-from .costs import option_entry_cost
-from .replay_data import MAX_WINDOW, _CANDLE_INTERVAL_MIN, ChainProvider
+from .costs import COSTS_VERSION, option_entry_cost
+from .replay_data import MAX_WINDOW, _CANDLE_INTERVAL_MIN, ChainProvider, _bucket_bars
 
 IST = config.IST
 
@@ -56,6 +56,22 @@ def _candle_interval_min(fill_at: datetime, end: datetime) -> int:
 def _r2(value: float) -> float:
     out = round(float(value), 2)
     return 0.0 if out == 0 else out
+
+
+def _r2_or_none(value) -> Optional[float]:
+    """``None`` stays ``None`` (unbounded payoff side); anything else rounds."""
+    return None if value is None else _r2(float(value))
+
+
+_ENTRY_COST_KEYS = (
+    "brokerage", "txn", "sebi", "ipft", "gst", "stamp", "stt", "total",
+)
+
+
+def _entry_cost_breakdown(breakdown) -> dict:
+    """Money-rounded entry-cost breakdown in the frozen wire key order."""
+    source = breakdown or {}
+    return {key: _r2(source.get(key, 0.0) or 0.0) for key in _ENTRY_COST_KEYS}
 
 
 def _candle_payload(candle: dict) -> dict:
@@ -199,10 +215,13 @@ class ReplayResult:
     frames: list[dict] = field(default_factory=list)
     path: list[dict] = field(default_factory=list)
     net_debit: float = 0.0
-    max_profit: float = 0.0
-    max_loss: float = 0.0
+    # ``None`` = unbounded on that side (analytic payoff, lane B4); the wire
+    # shape carries both the null value and an explicit unbounded flag.
+    max_profit: Optional[float] = 0.0
+    max_loss: Optional[float] = 0.0
     breakevens: list = field(default_factory=list)
     costs_total: float = 0.0
+    costs_version: str = COSTS_VERSION
     realized: float = 0.0
     unrealized: float = 0.0
     total: float = 0.0
@@ -231,8 +250,10 @@ class ReplayResult:
             "legCandles": self.leg_candles,
             "path": self.path,
             "netDebit": _r2(self.net_debit),
-            "maxProfit": _r2(self.max_profit),
-            "maxLoss": _r2(self.max_loss),
+            "maxProfit": _r2_or_none(self.max_profit),
+            "maxLoss": _r2_or_none(self.max_loss),
+            "maxProfitUnbounded": self.max_profit is None,
+            "maxLossUnbounded": self.max_loss is None,
             "breakevens": self.breakevens,
             "costsTotal": _r2(self.costs_total),
             "realized": _r2(self.realized),
@@ -245,6 +266,8 @@ class ReplayResult:
                 "total": _r2(self.total),
                 "maxDrawdown": _r2(drawdown),
                 "costsTotal": _r2(self.costs_total),
+                "entryCosts": _r2(self.costs_total),
+                "costsVersion": self.costs_version or COSTS_VERSION,
                 "coverage": self.coverage,
             },
             "stats": {"maxDrawdown": _r2(drawdown), "frames": len(self.frames)},
@@ -258,12 +281,18 @@ class ReplayResult:
 def _shell(legs, underlying, expiry, entry_ts, skipped, source="",
            skipped_code=None) -> ReplayResult:
     """A refused replay still returns a well-shaped result."""
+    shell_legs = list(legs or [])
+    shell_keys = _frame_keys(shell_legs)
     return ReplayResult(
         underlying=underlying, expiry=expiry, entry_time=entry_ts,
-        legs=[{"action": getattr(l, "action", ""), "opt": getattr(l, "opt", ""),
+        legs=[{"key": shell_keys[i], "action": getattr(l, "action", ""),
+               "opt": getattr(l, "opt", ""),
                "strike": _r2(getattr(l, "strike", 0.0)),
                "lots": getattr(l, "lots", 0), "qty": getattr(l, "qty", 0),
-               "entryPremium": 0.0} for l in legs or []],
+               "entryPremium": 0.0, "entryCosts": 0.0,
+               "entryCostBreakdown": _entry_cost_breakdown(None),
+               "costsVersion": COSTS_VERSION}
+              for i, l in enumerate(shell_legs)],
         coverage=_coverage([], [], source),
         skipped=skipped,
         skipped_code=skipped_code or _skipped_code_for(skipped),
@@ -307,25 +336,52 @@ def _spot_at(provider: ChainProvider, underlying: str, expiry: str,
     supply a quote at/before ``ts`` leaves it ``None`` rather than inventing
     one. The return value is always ``(spot, observed_at)`` now — callers
     that only want the (unchanged) carried spot read the first element.
+
+    Providers may expose a spot-only ``spot_at`` (``(spot|None, t)`` for the
+    latest observation, or ``None`` when there is none): reading the spot
+    must not materialise a whole ladder dict per frame. Providers without
+    one fall back to ``chain_at`` exactly as before.
     """
     key = ts.replace(second=0, microsecond=0)
     if key not in cache:
-        try:
-            quote = provider.chain_at(underlying, expiry, ts)
-        except NotImplementedError:
-            quote = None
-        spot_val = (float(quote.spot) if quote is not None
-                    and quote.spot and quote.spot > 0 else None)
+        spot_val = None
         obs = None
-        if spot_val is not None:
-            raw_t = getattr(quote, "t", None)
-            if raw_t is not None:
-                try:
-                    quote_t = _as_ist(raw_t)
-                except Exception:
-                    quote_t = None
-                if quote_t is not None and quote_t <= _as_ist(ts):
-                    obs = quote_t
+        handled = False
+        spot_fn = getattr(provider, "spot_at", None)
+        if callable(spot_fn):
+            try:
+                result = spot_fn(underlying, expiry, ts)
+            except NotImplementedError:
+                result = None
+            else:
+                handled = True
+                if result is not None:
+                    raw_spot, raw_t = result
+                    if raw_spot is not None and raw_spot > 0:
+                        spot_val = float(raw_spot)
+                    if spot_val is not None and raw_t is not None:
+                        try:
+                            quote_t = _as_ist(raw_t)
+                        except Exception:
+                            quote_t = None
+                        if quote_t is not None and quote_t <= _as_ist(ts):
+                            obs = quote_t
+        if not handled:
+            try:
+                quote = provider.chain_at(underlying, expiry, ts)
+            except NotImplementedError:
+                quote = None
+            spot_val = (float(quote.spot) if quote is not None
+                        and quote.spot and quote.spot > 0 else None)
+            if spot_val is not None:
+                raw_t = getattr(quote, "t", None)
+                if raw_t is not None:
+                    try:
+                        quote_t = _as_ist(raw_t)
+                    except Exception:
+                        quote_t = None
+                    if quote_t is not None and quote_t <= _as_ist(ts):
+                        obs = quote_t
         cache[key] = (spot_val, obs)
     spot, obs = cache[key]
     if spot is not None:
@@ -597,18 +653,32 @@ def build_replay(
 
     net_debit = structures.net_entry_cost(entry_legs)
 
-    # True per-leg OHLC candles from the leg's own fill through the replay end;
-    # an unfillable/unpriced leg simply contributes no (fake) bars.
+    # Per-leg OHLC candles bucketed in-memory from the already-fetched
+    # premium series (``series[i]`` over the grid from this leg's fill) —
+    # asking the provider again rescanned every source per leg. The series
+    # is minute-collapsed, so a 1-minute bucket is that minute's priced
+    # print and wider buckets aggregate the priced minute prints; unpriced
+    # carries never open a bar. A provider whose series yields nothing for
+    # a leg still gets its ``premium_candles`` asked, so a candles-only
+    # source keeps working.
     leg_candles: dict[str, list[dict]] = {}
     candles_for = getattr(provider, "premium_candles", None)
     for i, leg in enumerate(entry_legs):
         fill_at = grid[fill_i[i]]
-        candles = []
-        if candles_for is not None:
+        interval_min = _candle_interval_min(fill_at, end)
+        bars = []
+        leg_series = series[i]
+        for j in range(fill_i[i], len(grid)):
+            raw = leg_series.get(grid[j])
+            if raw is not None and raw[1] and raw[0] > 0:
+                bars.append((grid[j], float(raw[0]), float(raw[0]),
+                             float(raw[0]), float(raw[0])))
+        candles = _bucket_bars(bars, interval_min) if bars else []
+        if not candles and candles_for is not None:
             try:
                 candles = candles_for(
                     und, exp, float(leg.strike), str(leg.opt).upper(), fill_at, end,
-                    interval_min=_candle_interval_min(fill_at, end),
+                    interval_min=interval_min,
                 ) or []
             except NotImplementedError:
                 candles = []
@@ -618,23 +688,42 @@ def build_replay(
 
     # Entry-side cost per leg, computed from that leg's own fill premium —
     # never from a later mark. Booked when the leg fills, not at frame zero.
-    leg_costs = [
-        option_entry_cost(leg.entry_premium, leg.qty,
-                          is_short=(leg.action == "SELL"))["costs"]
-        if costs else 0.0
-        for leg in entry_legs
-    ]
+    leg_cost_details: list[dict] = []
+    for leg in entry_legs:
+        if costs:
+            detail = option_entry_cost(
+                leg.entry_premium, leg.qty, is_short=(leg.action == "SELL"))
+            leg_cost_details.append({
+                "total": float(detail["costs"]),
+                "entryCostBreakdown": _entry_cost_breakdown(
+                    detail.get("breakdown")),
+                "costsVersion": str(detail.get("costs_version")
+                                    or COSTS_VERSION),
+            })
+        else:
+            leg_cost_details.append({
+                "total": 0.0,
+                "entryCostBreakdown": _entry_cost_breakdown(None),
+                "costsVersion": COSTS_VERSION,
+            })
+    leg_costs = [detail["total"] for detail in leg_cost_details]
     costs_total = sum(leg_costs)
 
-    def gross_at(prices: list[float], j: int) -> float:
-        # Strictly after the leg's own fill: the fill frame itself is flat.
-        return sum(structures.leg_sign(leg.action)
-                   * (prices[i] - leg.entry_premium) * leg.qty
-                   for i, leg in enumerate(entry_legs) if j > fill_i[i])
+    def leg_values_at(prices: list[float], j: int) -> list[tuple[float, float, float]]:
+        """Per-leg ``(gross, entryCostsBooked, net)`` at grid index ``j``.
 
-    def costs_at(j: int) -> float:
-        return sum(cost for i, cost in enumerate(leg_costs)
-                   if j >= fill_i[i])
+        The lookahead asymmetry is per leg: gross is strictly after the leg's
+        own fill (``j > fill`` — the fill frame itself is flat) while its entry
+        cost is booked at the fill frame (``j >= fill``).
+        """
+        values = []
+        for i, leg in enumerate(entry_legs):
+            gross = (structures.leg_sign(leg.action)
+                     * (prices[i] - leg.entry_premium) * leg.qty
+                     if j > fill_i[i] else 0.0)
+            booked = leg_costs[i] if j >= fill_i[i] else 0.0
+            values.append((gross, booked, gross - booked))
+        return values
 
     # First pass: marks, join flags and last known premiums. A leg that has not
     # filled is excluded from ``priced`` so its own data gap cannot unprice a
@@ -686,10 +775,20 @@ def build_replay(
                       skipped_code="no_marks_after_entry")
 
     frames, path, gap_list = [], [], []
+    # Running drawdown of the (rounded) equity series, peak seeded at 0.0 —
+    # the same convention ``as_dict`` uses for the summary figure.
+    dd_peak = 0.0
+    dd_running = 0.0
     for item in marks_by_frame:
         j = item["j"]
-        gross = gross_at(item["prices"], j)
-        net = gross - costs_at(j)
+        values = leg_values_at(item["prices"], j)
+        # Aggregates are sums of the raw per-leg values, rounded once here.
+        gross = sum(value[0] for value in values)
+        charges_booked = sum(value[1] for value in values)
+        net = sum(value[2] for value in values)
+        net_r = _r2(net)
+        dd_peak = max(dd_peak, net_r)
+        dd_running = max(dd_running, dd_peak - net_r)
         if not item["priced"] and any(item["active"].values()):
             gap_list.append(item["t"].isoformat())
         frames.append({
@@ -701,11 +800,21 @@ def build_replay(
             "spotObservedAt": item.get("spotObservedAt"),
             "markObservedAt": item.get("markObservedAt") or {},
             "grossPnl": _r2(gross),
-            "netPnl": _r2(net),
+            "chargesBooked": _r2(charges_booked),
+            "netPnl": net_r,
             "netDebit": _r2(net_debit),
-            "equity": _r2(net),
+            "equity": net_r,
+            "maxDrawdown": _r2(dd_running),
+            "legs": {
+                frame_keys[i]: {
+                    "grossPnl": _r2(value[0]),
+                    "entryCostsBooked": _r2(value[1]),
+                    "netPnl": _r2(value[2]),
+                }
+                for i, value in enumerate(values)
+            },
         })
-        path.append({"t": item["t"].isoformat(), "pnl": _r2(net)})
+        path.append({"t": item["t"].isoformat(), "pnl": net_r})
 
     # Payoff describes the final structure: every leg at its own fill premium,
     # even though the P&L path above respects the staggered entries.
@@ -724,15 +833,20 @@ def build_replay(
         underlying=und, expiry=exp, entry_time=entry,
         fill_time=grid[min(fill_i)], effective_end=end,
         legs=[{
+            "key": frame_keys[i],
             "action": leg.action, "opt": leg.opt, "strike": _r2(leg.strike),
             "lots": leg.lots, "qty": leg.qty,
             "entryPremium": _r2(leg.entry_premium),
+            "entryCosts": _r2(leg_cost_details[i]["total"]),
+            "entryCostBreakdown": leg_cost_details[i]["entryCostBreakdown"],
+            "costsVersion": leg_cost_details[i]["costsVersion"],
             "entryTime": leg_entries[i].isoformat(),
             "fillTime": grid[fill_i[i]].isoformat(),
         } for i, leg in enumerate(entry_legs)],
         frames=frames, path=path,
-        net_debit=_r2(net_debit), max_profit=_r2(max_profit),
-        max_loss=_r2(max_loss), breakevens=bes, costs_total=_r2(costs_total),
+        net_debit=_r2(net_debit), max_profit=_r2_or_none(max_profit),
+        max_loss=_r2_or_none(max_loss), breakevens=bes,
+        costs_total=_r2(costs_total),
         realized=0.0, unrealized=_r2(unrealized), total=_r2(unrealized),
         coverage=_coverage([item["t"] for item in marks_by_frame],
                              gap_list, coverage_source),

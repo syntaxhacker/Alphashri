@@ -13,11 +13,18 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from api.utils import _sanitize_for_json
-from .service import build_levels_payload, load_week52_bulk, load_week52_range
+from .service import (
+    Week52ReadError,
+    build_levels_payload,
+    load_week52_bulk,
+    load_week52_range,
+)
 
 ROUTER_PREFIX = "/api/levels"
 
 router = APIRouter(prefix=ROUTER_PREFIX, tags=["levels"])
+
+_WEEK52_UNAVAILABLE = "52W range store unavailable"
 
 
 @router.get(
@@ -31,7 +38,10 @@ router = APIRouter(prefix=ROUTER_PREFIX, tags=["levels"])
 )
 def week52_bulk():
     """Return every populated 52W LevelBook row with its snapshot metadata."""
-    return _sanitize_for_json(load_week52_bulk())
+    try:
+        return _sanitize_for_json(load_week52_bulk())
+    except Week52ReadError as exc:
+        raise HTTPException(status_code=503, detail=_WEEK52_UNAVAILABLE) from exc
 
 
 @router.get(
@@ -47,7 +57,10 @@ def week52_for_symbol(symbol: str):
     symbol = (symbol or "").strip().upper()
     if not symbol:
         raise HTTPException(status_code=400, detail="symbol required")
-    payload = load_week52_range(symbol)
+    try:
+        payload = load_week52_range(symbol)
+    except Week52ReadError as exc:
+        raise HTTPException(status_code=503, detail=_WEEK52_UNAVAILABLE) from exc
     if payload is None:
         raise HTTPException(status_code=404, detail=f"no synced 52W range for '{symbol}'")
     return _sanitize_for_json({"symbol": symbol, **payload})
@@ -95,13 +108,16 @@ def levels_for_symbol(
     if lookback_bars is not None and lookback_bars < 1:
         raise HTTPException(status_code=400, detail="lookback_bars must be >= 1")
 
-    payload = build_levels_payload(
-        symbol=symbol,
-        timeframe=timeframe,
-        lookback_bars=lookback_bars,
-        source=source,
-        include_patterns=include_patterns,
-    )
+    try:
+        payload = build_levels_payload(
+            symbol=symbol,
+            timeframe=timeframe,
+            lookback_bars=lookback_bars,
+            source=source,
+            include_patterns=include_patterns,
+        )
+    except Week52ReadError as exc:
+        raise HTTPException(status_code=503, detail=_WEEK52_UNAVAILABLE) from exc
     if payload is None:
         detail = (
             f"no stored LevelBook for '{symbol}' at timeframe '{timeframe}'"

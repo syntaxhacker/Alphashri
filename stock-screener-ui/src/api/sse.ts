@@ -1,6 +1,8 @@
 export interface SseFrame {
   event: string;
   data: string;
+  /** SSE `id:` field, present only when the frame carried one (additive). */
+  id?: string;
 }
 
 /**
@@ -9,11 +11,13 @@ export interface SseFrame {
  * - lines are split on `\n`
  * * `event:` sets the event name (default `"message"`)
  * * `data:` appends its value; multiple `data:` lines are joined with `\n`
+ * * `id:` sets the frame id, surfaced as `SseFrame.id` only when present
  * * `:` comment lines and unknown fields are ignored
  * * a frame with no `data:` and the default event yields `null`
  */
 function parseSseFrame(part: string): SseFrame | null {
   let event = "message";
+  let id: string | undefined;
   const dataLines: string[] = [];
   let hasData = false;
 
@@ -25,6 +29,15 @@ function parseSseFrame(part: string): SseFrame | null {
       event = line.slice(6);
       if (event.startsWith(" ")) {
         event = event.slice(1);
+      }
+    } else if (line.startsWith("id:")) {
+      let value = line.slice(3);
+      if (value.startsWith(" ")) {
+        value = value.slice(1);
+      }
+      // SSE forbids NUL in ids; other values (incl. empty) pass through.
+      if (!value.includes("\0")) {
+        id = value;
       }
     } else if (line.startsWith("data:")) {
       let value = line.slice(5);
@@ -40,7 +53,7 @@ function parseSseFrame(part: string): SseFrame | null {
   if (!hasData && event === "message") {
     return null;
   }
-  return { event, data: dataLines.join("\n") };
+  return { event, data: dataLines.join("\n"), ...(id !== undefined ? { id } : {}) };
 }
 
 function isAbort(err: unknown, signal: AbortSignal | undefined): boolean {

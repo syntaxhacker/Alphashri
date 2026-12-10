@@ -48,6 +48,15 @@ import {
   ORDERFLOW_PRINT_SELL,
   ORDERFLOW_SELL,
   ORDERFLOW_UNUSUAL,
+  DOI_ADDED,
+  DOI_ADDED_PILL_TEXT,
+  DOI_AFTER_FELL,
+  DOI_AFTER_FLAT,
+  DOI_AFTER_RALLY,
+  DOI_CLOSED,
+  DOI_CLOSED_PILL_TEXT,
+  DOI_MOMENT_PILL,
+  DOI_PILL_TEXT,
 } from "@/ui/palette";
 import { compositeOver, contrastRatio, parseColor, pickTextColor } from "@/utils/contrast";
 import * as palette from "@/ui/palette";
@@ -559,5 +568,109 @@ describe("contrast — interaction-state layers", () => {
     expect(TEXT_FOCUS).toBe(TEXT);
     expect(TEXT_SELECTED).toBe(PRIMARY);
     expect(TEXT_DISABLED).toBe(TEXT_MUTED);
+  });
+});
+
+describe("contrast — ΔOI heatmap pills and verdict inks", () => {
+  // Pill text sits directly on its saturated fill, so it must clear the text
+  // floor; the cell/verdict inks are meaningful graphics, so 3:1 on the page.
+  const DOI_CASES: ContrastCase[] = [
+    { label: "DOI_ADDED_PILL_TEXT on DOI_ADDED (pill text)", fg: DOI_ADDED_PILL_TEXT, bg: DOI_ADDED, min: AA_TEXT },
+    { label: "DOI_CLOSED_PILL_TEXT on DOI_CLOSED (pill text)", fg: DOI_CLOSED_PILL_TEXT, bg: DOI_CLOSED, min: AA_TEXT },
+    { label: "DOI_PILL_TEXT on DOI_MOMENT_PILL (moment pill text)", fg: DOI_PILL_TEXT, bg: DOI_MOMENT_PILL, min: AA_TEXT },
+    { label: "DOI_PILL_TEXT on DOI_AFTER_FELL (aftermath pill text)", fg: DOI_PILL_TEXT, bg: DOI_AFTER_FELL, min: AA_TEXT },
+    { label: "DOI_PILL_TEXT on DOI_AFTER_RALLY (aftermath pill text)", fg: DOI_PILL_TEXT, bg: DOI_AFTER_RALLY, min: AA_TEXT },
+    { label: "DOI_PILL_TEXT on DOI_AFTER_FLAT (aftermath pill text)", fg: DOI_PILL_TEXT, bg: DOI_AFTER_FLAT, min: AA_TEXT },
+    { label: "LEVEL_CALL_WALL on BG backing (wall label text)", fg: LEVEL_CALL_WALL, bg: BG, min: AA_TEXT },
+    { label: "LEVEL_PUT_WALL on BG backing (wall label text)", fg: LEVEL_PUT_WALL, bg: BG, min: AA_TEXT },
+    { label: "DOI_ADDED as graphic on BG", fg: DOI_ADDED, bg: BG, min: AA_GRAPHIC },
+    { label: "DOI_CLOSED as graphic on BG", fg: DOI_CLOSED, bg: BG, min: AA_GRAPHIC },
+    { label: "DOI_AFTER_FELL as graphic on BG", fg: DOI_AFTER_FELL, bg: BG, min: AA_GRAPHIC },
+    { label: "DOI_AFTER_RALLY as graphic on BG", fg: DOI_AFTER_RALLY, bg: BG, min: AA_GRAPHIC },
+    { label: "DOI_AFTER_FLAT as graphic on BG", fg: DOI_AFTER_FLAT, bg: BG, min: AA_GRAPHIC },
+  ];
+
+  it.each(DOI_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
+  });
+});
+
+/**
+ * W3-A (contrast audit W1-F #1): the replay payoff heatmap
+ * (`payoffHeatmapOption`) interpolated NEG@0.92 → POS@0.92 stops and picked
+ * ink over BG, so the crossover band (~intensity 0.79-0.93) fell to ~4.15:1
+ * (~4.14:1 over the SURFACE the transparent chart actually sits on). The fix
+ * mirrors the workspace heatmap precedent (PayoffPanel HEATMAP_FILL_ALPHA_MAX
+ * 0.55): cap both visualMap ends at 0.55 and composite the ink decision over
+ * SURFACE. This sweep reads the builder's own stops + per-cell static ink
+ * strings, so the ramp cannot drift back into the crossover band unnoticed.
+ */
+describe("contrast — replay payoff heatmap ramp clears AA at every intensity (W3-A)", () => {
+  it("static per-cell ink clears 4.5:1 on the SURFACE-composited fill, both signs, endpoints capped at 0.55", async () => {
+    const { buildPayoffOption } = await import("@/components/options/payoffHeatmapOption");
+    const pnls = Array.from({ length: 201 }, (_, i) => i - 100);
+    const opt = buildPayoffOption({
+      matrix: {
+        strikes: [24200],
+        expiries: pnls.map((_, i) => `E${i}`),
+        cells: [
+          pnls.map((pnl) => ({
+            pnl,
+            intrinsic: pnl,
+            timeValue: 1,
+            spotPct: 0,
+            priced: true,
+            basis: "intrinsic+time" as const,
+          })),
+        ],
+        spotRowIndex: 0,
+      },
+      legs: [],
+      spot: 24200,
+      domain: { min: -100, max: 100 },
+    }) as unknown as {
+      visualMap: { inRange: { color: string[] } };
+      series: Array<{ data: Array<{ pnl: number; label: { color: unknown } }> }>;
+    };
+    const stops = opt.visualMap.inRange.color.map((raw) => {
+      const match = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(raw);
+      expect(match, raw).not.toBeNull();
+      return { r: Number(match![1]), g: Number(match![2]), b: Number(match![3]), a: Number(match![4]) };
+    });
+    expect(stops).toHaveLength(5);
+    expect(stops[0]!.a).toBe(0.55);
+    expect(stops[4]!.a).toBe(0.55);
+    const stopAts = [0, 0.25, 0.5, 0.75, 1];
+    const fillAt = (pnl: number): string => {
+      const at = (pnl + 100) / 200;
+      let seg = stopAts.length - 2;
+      for (let i = 0; i < stopAts.length - 1; i += 1) {
+        if (at >= stopAts[i] && at <= stopAts[i + 1]) { seg = i; break; }
+      }
+      const lo = stops[seg]!;
+      const hi = stops[seg + 1]!;
+      const t = (at - stopAts[seg]!) / (stopAts[seg + 1]! - stopAts[seg]!);
+      const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
+      const tone = `#${[mix(lo.r, hi.r), mix(lo.g, hi.g), mix(lo.b, hi.b)]
+        .map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+      return compositeOver(tone, SURFACE, lo.a + (hi.a - lo.a) * t);
+    };
+    const data = opt.series[0]!.data;
+    expect(data).toHaveLength(201);
+    for (const datum of data) {
+      // Per-datum static string (ECharts label colour is string-only; a
+      // callback would be copied verbatim into the ZRender fill).
+      expect(typeof datum.label.color).toBe("string");
+      const fill = fillAt(datum.pnl);
+      const ratio = contrastRatio(datum.label.color as string, fill);
+      expect(ratio, `pnl ${datum.pnl} ink ${String(datum.label.color)} on ${fill} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+    for (const [tone, stop] of [[NEGATIVE, stops[0]!], [POSITIVE, stops[4]!]] as const) {
+      const ratio = contrastRatio(TEXT, compositeOver(tone, SURFACE, stop.a));
+      expect(ratio, `${tone}@${stop.a} on SURFACE = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+    }
   });
 });

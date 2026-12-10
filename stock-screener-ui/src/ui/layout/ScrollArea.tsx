@@ -1,5 +1,6 @@
 import { createSignal, onCleanup, onMount, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING_INSET } from "../selection";
 import type { UIScrollAreaProps } from "../types";
 import { toSz } from "./spacing";
 
@@ -52,7 +53,7 @@ export const ScrollArea = Object.assign(
       <div
         ref={setRef}
         id={known.id}
-        className={cn("overflow-auto overscroll-contain [scrollbar-gutter:stable]", known.className)}
+        className={cn("overflow-auto overscroll-contain [scrollbar-gutter:stable]", FOCUS_RING_INSET, known.className)}
         data-overflow-x={overflow().x ? "true" : undefined}
         data-overflow-y={overflow().y ? "true" : undefined}
         style={{
@@ -81,7 +82,7 @@ export const ScrollArea = Object.assign(
       return (
         <div
           style={{ overflow: "auto", ...(known.style as Record<string, unknown> | undefined) }}
-          className={cn("overscroll-contain", known.className)}
+          className={cn("overscroll-contain", FOCUS_RING_INSET, known.className)}
           {...rest}
         >
           {known.children}

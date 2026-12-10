@@ -1,0 +1,142 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Wall fade book — in-sample / out-of-sample</title>
+<style>
+:root { --bg:#0D1117; --panel:#161B22; --grid:#21262D; --txt:#E6EDF3; --mut:#8B949E;
+        --green:#3FB950; --red:#F85149; --blue:#58A6FF; --teal:#39D2C0; --yellow:#D29922; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--txt);
+        font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+.wrap { max-width:1120px; margin:0 auto; padding:28px 20px 60px; }
+h1 { font-size:24px; margin:0 0 6px; letter-spacing:-.3px; }
+h2 { font-size:15px; margin:34px 0 10px; }
+p { color:#C9D1D9; margin:8px 0; }
+.mut { color:var(--mut); }
+.kicker { color:var(--teal); font-size:11px; letter-spacing:1.4px; text-transform:uppercase; }
+.hero { border:1px solid var(--grid); border-radius:10px; padding:18px 20px;
+         background:linear-gradient(180deg,#161B22,#0D1117); margin:18px 0 6px; }
+.grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:16px 0; }
+.card { background:var(--panel); border:1px solid var(--grid); border-radius:8px; padding:12px 14px; }
+.card .k { color:var(--mut); font-size:11px; text-transform:uppercase; letter-spacing:.8px; }
+.card .v { font-size:21px; font-weight:650; margin-top:2px; }
+.card .s { color:var(--mut); font-size:11px; }
+.pos { color:var(--green); } .neg { color:var(--red); }
+img { width:100%; display:block; border:1px solid var(--grid); border-radius:8px; background:var(--bg); }
+figure { margin:10px 0 4px; }
+figcaption { color:var(--mut); font-size:12px; margin-top:6px; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:8px; }
+th { text-align:left; color:var(--mut); font-weight:600; border-bottom:1px solid var(--grid); padding:7px 8px; }
+td { padding:6px 8px; border-bottom:1px solid #1c2128; }
+td.num { text-align:right; font-variant-numeric:tabular-nums; }
+tr.win td { color:var(--green); } tr.warn td { color:var(--yellow); }
+ul { margin:8px 0 8px 18px; padding:0; } li { margin:6px 0; color:#C9D1D9; }
+code { background:#1c2128; padding:1px 5px; border-radius:4px; font-size:12px; }
+.footer { color:var(--mut); font-size:12px; border-top:1px solid var(--grid); margin-top:36px; padding-top:14px; }
+</style></head><body><div class="wrap">
+
+<div class="kicker">Wall fade · in-sample / out-of-sample · 31 Oct 2026</div>
+<h1>The break side was the problem. The fade side survives.</h1>
+<p class="mut">162 historical sessions split train (Apr–Oct 2025) / test (Nov 2025–Mar 2026),
+plus the live tape (Oct 2026) as a third, out-of-time check. 6 worker processes.</p>
+
+<div class="hero">
+<p><b>What changed.</b> We stopped trading the break and traded the <b>fade</b> — a wall that
+holds after a rejection. Then one filter made it real: only fade when the wall's
+<b>open interest is rising</b> (writers defending) and only before <b>13:00</b>, with a
+<b>15% trail</b> and an <b>ATM-at-the-wall</b> strike. Train PF <b>8.27</b>,
+test PF <b>5.72</b>, live <b>+₹1,676</b>.</p>
+</div>
+
+<div class="grid">
+  <div class="card"><div class="k">train · 70 sessions</div>
+    <div class="v pos">+8,243</div>
+    <div class="s">PF 8.27 · 5 trades · DD -1,134</div></div>
+  <div class="card"><div class="k">test · 92 sessions</div>
+    <div class="v pos">+21,994</div>
+    <div class="s">PF 5.72 · 16 trades · DD -1,821</div></div>
+  <div class="card"><div class="k">live · Oct 2026</div>
+    <div class="v pos">+1,676</div>
+    <div class="s">1 trade · out-of-time</div></div>
+  <div class="card"><div class="k">all historical</div>
+    <div class="v pos">+30,237</div>
+    <div class="s">PF 6.22 · 21 trades · DD -1,821</div></div>
+</div>
+
+<h2>1 · The improvement ladder</h2>
+<figure><img src="figures/fade_ladder.png" alt="ladder">
+<figcaption>Each step has to be positive in both halves. The corrected break+fade baseline
+is already dead in test (PF 0.64); fade-only is the first survivor;
+the OI-rising filter and the entry/exit tweaks push it to 5.72 in test.</figcaption></figure>
+
+<h2>2 · Frequency vs edge</h2>
+<table><tr><th>entry rule</th><th class='num'>train n</th><th class='num'>train PF</th><th class='num'>test n</th><th class='num'>test PF</th><th>verdict</th></tr><tr><td>tight (0.5 ATR, 2-bar)</td><td class='num'>8</td><td class='num'>1.87</td><td class='num'>16</td><td class='num'>3.97</td><td>reject</td></tr><tr><td>1.25 ATR + 1-bar</td><td class='num'>14</td><td class='num'>1.64</td><td class='num'>37</td><td class='num'>2.28</td><td>keep</td></tr><tr><td>1.5 ATR + 1-bar</td><td class='num'>17</td><td class='num'>1.22</td><td class='num'>40</td><td class='num'>1.98</td><td>reject</td></tr><tr><td>fixed 20 pts + 1-bar</td><td class='num'>47</td><td class='num'>0.69</td><td class='num'>77</td><td class='num'>1.33</td><td>reject</td></tr><tr><td>fixed 30 pts + 1-bar</td><td class='num'>67</td><td class='num'>0.56</td><td class='num'>112</td><td class='num'>1.08</td><td>reject</td></tr><tr><td>next expiry (same rule)</td><td class='num'>12</td><td class='num'>0.41</td><td class='num'>16</td><td class='num'>1.62</td><td>reject</td></tr></table>
+<p class="mut">Loosening the entry past ~18 pts buys trades by selling the edge: fixed 30 pts
+doubles the count and loses in both halves. The next-expiry chain adds 28 trades but is
+negative in train (PF 0.41) — rejected. The honest book is the front expiry at
+<b>21 trades</b>.</p>
+
+<h2>3 · Hold study — longer is not always better</h2>
+<table><tr><th>exit rule</th><th class='num'>train PF</th><th class='num'>test n</th><th class='num'>test net</th><th class='num'>test PF</th><th class='num'>test DD</th><th class='num'>live</th><th>verdict</th></tr><tr><td>baseline (51 trades)</td><td class='num'>1.64</td><td class='num'>37</td><td class='num'>+19,744</td><td class='num'>2.28</td><td class='num'>-6,004</td><td class='num'>+4,255</td><td><b>keep</b></td></tr><tr><td>hold 60</td><td class='num'>1.65</td><td class='num'>37</td><td class='num'>+25,293</td><td class='num'>2.42</td><td class='num'>-6,004</td><td class='num'>+2,354</td><td><b>keep</b></td></tr><tr><td>hold 120</td><td class='num'>1.77</td><td class='num'>36</td><td class='num'>+14,150</td><td class='num'>1.71</td><td class='num'>-12,046</td><td class='num'>+524</td><td>reject</td></tr><tr><td>hold to EOD</td><td class='num'>1.51</td><td class='num'>36</td><td class='num'>+20,225</td><td class='num'>1.97</td><td class='num'>-7,246</td><td class='num'>-1,117</td><td>reject</td></tr><tr><td>no partial</td><td class='num'>1.69</td><td class='num'>37</td><td class='num'>+21,968</td><td class='num'>2.42</td><td class='num'>-6,004</td><td class='num'>+4,255</td><td>reject</td></tr><tr><td>1 trade/day</td><td class='num'>1.90</td><td class='num'>32</td><td class='num'>+13,708</td><td class='num'>1.92</td><td class='num'>-8,879</td><td class='num'>+5,082</td><td>reject</td></tr><tr><td>w2w base (cor80, wallstop25, full)</td><td class='num'>1.03</td><td class='num'>38</td><td class='num'>+11,469</td><td class='num'>1.41</td><td class='num'>-13,714</td><td class='num'>-170</td><td>reject</td></tr><tr><td>1 trade/day</td><td class='num'>1.14</td><td class='num'>32</td><td class='num'>+10,504</td><td class='num'>1.42</td><td class='num'>-15,244</td><td class='num'>-189</td><td>reject</td></tr><tr><td>cor100 + partial + hold60</td><td class='num'>1.71</td><td class='num'>40</td><td class='num'>+21,654</td><td class='num'>1.97</td><td class='num'>-10,309</td><td class='num'>+3,301</td><td><b>keep</b></td></tr><tr><td>no partial</td><td class='num'>1.62</td><td class='num'>37</td><td class='num'>+24,151</td><td class='num'>2.35</td><td class='num'>-6,004</td><td class='num'>+2,354</td><td>reject</td></tr></table>
+<p class="mut">The autoresearch loop (20 configs) found <b>hold 60 minutes</b> is the
+sweet spot: +₹5,549 over the baseline with the same trades and the same drawdown.
+Holding to 120 min gives back (DD −₹12,046); holding to EOD is worse still.
+The pure wall-to-wall full exit (top of the w2w block) is <b>worse</b> — the losers
+run too far. The right wall-to-wall expression is <b>half at the opposite wall +
+60-min hold + 20% trail</b>.</p>
+
+<h2>4 · Equity, with the train/test boundary</h2>
+<figure><img src="figures/fade_equity.png" alt="equity">
+<figcaption>Left of the dotted line is train, right is test. The book is not a straight line —
+it is a few large winners plus a long flat stretch. That is the honest shape of a
+low-frequency fade.</figcaption></figure>
+
+<h2>5 · Monthly</h2>
+<figure><img src="figures/fade_monthly.png" alt="monthly">
+<figcaption>Five positive months, three negative. The two big months are January (5 trades,
++₹10,029) and July (1 trade, +₹6,045). Remove those and the book is roughly flat —
+the sample is small.</figcaption></figure>
+
+<h2>6 · Trade by trade</h2>
+<figure><img src="figures/fade_trades.png" alt="trades">
+<figcaption>21 historical trades. The result is concentrated:
+January 2026 carries most of it and the long-CE (fade-put) side carries the rest.
+Yellow bars are opposite-break exits.</figcaption></figure>
+
+<h2>7 · The 21 trades</h2>
+<table>
+<tr><th>entry</th><th>signal</th><th>option</th><th>entry ₹</th><th>exit ₹</th><th>exit</th><th class="num">net ₹</th></tr>
+<tr class='win'><td>07-21T09:36</td><td>fade put</td><td>CE 24900</td><td>121.0</td><td>227.8</td><td>STOP</td><td class='num'>+6,765</td></tr><tr class=''><td>08-26T10:23</td><td>fade put</td><td>CE 24800</td><td>74.5</td><td>62.5</td><td>STOP</td><td class='num'>-861</td></tr><tr class=''><td>08-26T11:48</td><td>fade put</td><td>CE 24800</td><td>69.8</td><td>66.8</td><td>TIME</td><td class='num'>-273</td></tr><tr class='win'><td>08-29T09:52</td><td>fade put</td><td>CE 24500</td><td>117.3</td><td>142.0</td><td>STOP</td><td class='num'>+1,510</td></tr><tr class='win'><td>10-31T11:11</td><td>fade put</td><td>CE 25800</td><td>117.2</td><td>135.5</td><td>STOP</td><td class='num'>+1,102</td></tr><tr class='win'><td>11-03T09:35</td><td>fade put</td><td>CE 25700</td><td>99.7</td><td>122.9</td><td>STOP</td><td class='num'>+1,419</td></tr><tr class=''><td>12-17T12:31</td><td>fade put</td><td>CE 25800</td><td>135.2</td><td>132.3</td><td>TIME</td><td class='num'>-277</td></tr><tr class=''><td>01-09T12:54</td><td>fade put</td><td>CE 25700</td><td>101.4</td><td>101.0</td><td>TIME</td><td class='num'>-116</td></tr><tr class='win'><td>01-12T11:54</td><td>fade put</td><td>CE 25500</td><td>78.6</td><td>253.2</td><td>STOP</td><td class='num'>+11,584</td></tr><tr class='warn'><td>01-14T10:42</td><td>fade put</td><td>CE 25700</td><td>144.4</td><td>136.8</td><td>OPPOSITE</td><td class='num'>-592</td></tr><tr class='warn'><td>01-23T09:57</td><td>fade put</td><td>CE 25300</td><td>123.1</td><td>116.8</td><td>OPPOSITE</td><td class='num'>-502</td></tr><tr class=''><td>01-23T12:12</td><td>fade put</td><td>CE 25200</td><td>119.8</td><td>116.6</td><td>TIME</td><td class='num'>-294</td></tr><tr class='win'><td>01-27T11:03</td><td>fade put</td><td>CE 25000</td><td>76.8</td><td>171.2</td><td>STOP</td><td class='num'>+6,045</td></tr><tr class='warn'><td>02-06T10:40</td><td>fade put</td><td>CE 25500</td><td>124.3</td><td>120.0</td><td>OPPOSITE</td><td class='num'>-369</td></tr><tr class='win'><td>02-06T10:58</td><td>fade put</td><td>CE 25500</td><td>123.8</td><td>192.8</td><td>STOP</td><td class='num'>+4,312</td></tr><tr class=''><td>02-27T10:56</td><td>fade put</td><td>CE 25300</td><td>119.7</td><td>118.8</td><td>TIME</td><td class='num'>-151</td></tr><tr class='warn'><td>02-27T11:59</td><td>fade put</td><td>CE 25300</td><td>117.7</td><td>113.2</td><td>OPPOSITE</td><td class='num'>-381</td></tr><tr class=''><td>03-04T10:46</td><td>fade put</td><td>CE 24400</td><td>335.2</td><td>334.6</td><td>TIME</td><td class='num'>-158</td></tr><tr class='win'><td>03-04T12:56</td><td>fade put</td><td>CE 24400</td><td>320.6</td><td>419.1</td><td>STOP</td><td class='num'>+3,294</td></tr><tr class=''><td>03-06T11:35</td><td>fade put</td><td>CE 24600</td><td>220.8</td><td>211.9</td><td>TIME</td><td class='num'>-676</td></tr><tr class=''><td>03-23T12:35</td><td>fade put</td><td>CE 22500</td><td>237.2</td><td>221.2</td><td>TIME</td><td class='num'>-1,146</td></tr>
+</table>
+
+<h2>What actually improved</h2>
+<ul>
+<li><b>Drop the break side.</b> On the corrected engine it lost in train and test
+(−₹139 / −₹55,352). The fade is the only component that survives.</li>
+<li><b>Wall OI must be rising.</b> Fading a wall that writers are abandoning is the
+losing trade. This one filter took PF from 1.44 to 2.17 and cut the trade count in half.</li>
+<li><b>No afternoon entries.</b> After 13:00 the fade loses (theta + expiry pin).</li>
+<li><b>Let winners run.</b> A 15% trail beats 20%; the fade payoff is a run to the
+opposite wall, not a scalp.</li>
+<li><b>ATM at the wall</b> instead of 50-pt ITM: cheaper premium, smaller rupee stop,
+same thesis.</li>
+<li><b>Failed-break fade was rejected.</b> It looked right, but train PF fell to 0.73 —
+the existing “wall held + 2-bar rejection” entry is the better fade.</li>
+</ul>
+
+<h2>What it is not</h2>
+<ul>
+<li>Not a high-frequency book: <b>21 trades in 11 months</b> (~3/month).</li>
+<li>Not a smooth book: three trades carry it; the rest is noise around zero.</li>
+<li>Not enough on its own for ₹1L → ₹10L. At 1 lot it is ~₹1.5k/month. It is a
+<b>low-drawdown satellite</b> that can be scaled to 3 lots once 30 forward trades confirm it.</li>
+<li>The historical spot is parity-derived (±20–45 pts), so the historical P&amp;L is noisy.
+The live tape has <b>1 trade</b> — too few to judge; it is not evidence.</li>
+</ul>
+
+<div class="footer">
+Config: <code>wall_oi_rising=True, hour_max=11, give=0.15, strike=wall,
+hold=60, arm=0.15, stop=0.15, corridor=30, room=20, partial=True</code>.
+Engine: <code>scripts/wall_replay/hist_fade.py</code>; parallel runner
+<code>scripts/wall_replay/parallel.py</code> (6 workers).
+Full numbers: <code>reports/WALL_REPLAY/hist/IMPROVED.md</code>.
+</div>
+</div></body></html>

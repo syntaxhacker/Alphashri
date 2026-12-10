@@ -68,6 +68,7 @@ function buildStoreObject(
       pnlPositions: d.pnlPositions,
       loading: s.loading,
       error: s.error,
+      streamError: s.streamError,
       booted: s.booted,
       snapshotting: s.snapshotting,
       freshness: {
@@ -190,6 +191,8 @@ function buildStoreObject(
       setExpandRange: s.setExpandRange,
       heatMetric: s.heatMetric,
       setHeatMetric: s.setHeatMetric,
+      heatMode: s.heatMode,
+      setHeatMode: s.setHeatMode,
       detailOpen: s.detailOpen,
       toggleDetail: uh.toggleDetail,
       overlayOpen: (key) => uh.overlayAccessors[key][0](),

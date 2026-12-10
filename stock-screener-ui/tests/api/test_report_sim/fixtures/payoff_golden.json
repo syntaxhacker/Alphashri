@@ -1,0 +1,135 @@
+{
+  "description": "Shared analytic-payoff golden cases: gross payoff breakevens are kink-segment crossings over [0, hi], maxProfit/maxLoss are kink extrema over [0, infinity) with null for an unbounded right tail, netDebit is the signed net premium.",
+  "cases": [
+    {
+      "name": "bull-call-spread",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "CE", "strike": 100.0, "premium": 8.0, "qty": 1},
+        {"action": "SELL", "opt": "CE", "strike": 110.0, "premium": 3.0, "qty": 1}
+      ],
+      "breakevens": [105.0],
+      "maxProfit": 5.0,
+      "maxLoss": -5.0,
+      "netDebit": 5.0
+    },
+    {
+      "name": "long-straddle",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "CE", "strike": 100.0, "premium": 6.0, "qty": 1},
+        {"action": "BUY", "opt": "PE", "strike": 100.0, "premium": 5.0, "qty": 1}
+      ],
+      "breakevens": [89.0, 111.0],
+      "maxProfit": null,
+      "maxLoss": -11.0,
+      "netDebit": 11.0
+    },
+    {
+      "name": "iron-condor",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "PE", "strike": 90.0, "premium": 1.0, "qty": 1},
+        {"action": "SELL", "opt": "PE", "strike": 95.0, "premium": 3.0, "qty": 1},
+        {"action": "SELL", "opt": "CE", "strike": 105.0, "premium": 3.0, "qty": 1},
+        {"action": "BUY", "opt": "CE", "strike": 110.0, "premium": 1.0, "qty": 1}
+      ],
+      "breakevens": [91.0, 109.0],
+      "maxProfit": 4.0,
+      "maxLoss": -1.0,
+      "netDebit": -4.0
+    },
+    {
+      "name": "ratio-1x2-far-root",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "CE", "strike": 100.0, "premium": 12.0, "qty": 1},
+        {"action": "SELL", "opt": "CE", "strike": 110.0, "premium": 5.0, "qty": 2}
+      ],
+      "breakevens": [102.0, 118.0],
+      "maxProfit": 8.0,
+      "maxLoss": null,
+      "netDebit": 2.0
+    },
+    {
+      "name": "narrow-butterfly-band",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "CE", "strike": 95.0, "premium": 5.0, "qty": 1},
+        {"action": "SELL", "opt": "CE", "strike": 100.0, "premium": 0.1, "qty": 2},
+        {"action": "BUY", "opt": "CE", "strike": 105.0, "premium": 0.15, "qty": 1}
+      ],
+      "breakevens": [99.95, 100.05],
+      "maxProfit": 0.05,
+      "maxLoss": -4.95,
+      "netDebit": 4.95
+    },
+    {
+      "name": "long-ce-tail",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "CE", "strike": 100.0, "premium": 8.0, "qty": 1}
+      ],
+      "breakevens": [108.0],
+      "maxProfit": null,
+      "maxLoss": -8.0,
+      "netDebit": 8.0
+    },
+    {
+      "name": "short-ce-tail",
+      "spot": 100.0,
+      "legs": [
+        {"action": "SELL", "opt": "CE", "strike": 100.0, "premium": 8.0, "qty": 1}
+      ],
+      "breakevens": [108.0],
+      "maxProfit": 8.0,
+      "maxLoss": null,
+      "netDebit": -8.0
+    },
+    {
+      "name": "long-pe-tail",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "PE", "strike": 100.0, "premium": 7.0, "qty": 1}
+      ],
+      "breakevens": [93.0],
+      "maxProfit": 93.0,
+      "maxLoss": -7.0,
+      "netDebit": 7.0
+    },
+    {
+      "name": "short-pe-tail",
+      "spot": 100.0,
+      "legs": [
+        {"action": "SELL", "opt": "PE", "strike": 100.0, "premium": 7.0, "qty": 1}
+      ],
+      "breakevens": [93.0],
+      "maxProfit": 7.0,
+      "maxLoss": -93.0,
+      "netDebit": -7.0
+    },
+    {
+      "name": "zero-premium-flat-ce",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "CE", "strike": 100.0, "premium": 0.0, "qty": 1}
+      ],
+      "breakevens": [0.0, 100.0],
+      "maxProfit": null,
+      "maxLoss": 0.0,
+      "netDebit": 0.0
+    },
+    {
+      "name": "near-cancelling-ratio-far-root",
+      "spot": 100.0,
+      "legs": [
+        {"action": "BUY", "opt": "CE", "strike": 100.0, "premium": 12.0, "qty": 101},
+        {"action": "SELL", "opt": "CE", "strike": 110.0, "premium": 5.0, "qty": 102}
+      ],
+      "breakevens": [106.95, 418.0],
+      "maxProfit": 308.0,
+      "maxLoss": null,
+      "netDebit": 702.0
+    }
+  ]
+}

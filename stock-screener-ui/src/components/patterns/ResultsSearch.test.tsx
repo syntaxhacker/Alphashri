@@ -56,6 +56,13 @@ describe("ResultsSearch", () => {
     expect(setFilter).toHaveBeenCalledTimes(1);
   });
 
+  test("search input aria-label equals its placeholder text", () => {
+    renderHarness(makeFilters(), vi.fn());
+    const input = screen.getByTestId("patterns-results-search");
+    expect(input).toHaveAttribute("placeholder", "Search results…");
+    expect(input).toHaveAttribute("aria-label", input.getAttribute("placeholder"));
+  });
+
   test("renders the current value", () => {
     renderHarness(makeFilters({ q: "infy" }), vi.fn());
     expect(screen.getByTestId("patterns-results-search")).toHaveValue("infy");

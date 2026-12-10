@@ -21,7 +21,7 @@ The main agent exists to scope, dispatch, review and integrate. It does not writ
 **The main agent MAY only:**
 1. read / search / inspect the tree and diff — no writes
 2. scope work and write subagent briefs (template: `SUBAGENT_RULES.md` §10)
-3. dispatch subagents and track their file ownership
+3. dispatch **a minimum of 35 subagents in parallel** and track their file ownership
 4. review diffs against the brief and the repo rules
 5. run verification commands — `bun run build`, `bun run lint`, `bun run typecheck`, targeted `npx vitest run <file>`, targeted `.venv/bin/python -m pytest <file> -q`, OpenAPI export + drift check, screenshot review
 6. integrate by **sending fixes back to the owning subagent**, never by editing the file itself
@@ -75,7 +75,7 @@ Everything below in this file describes the work; it does not grant the main age
 
 **PR cycle (end-to-end, verified 2026-11-16):**
 1. Branch from the latest `develop`; never commit on `develop`/`main`.
-2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
+2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, `bun run audit:evidence` whenever `src/api/**` changed (every frozen manifest head must not predate the change — refresh via `--fix` in a clean worktree if the main tree's `src/api` is dirty; see fast-path item 10), exact screenshot-bypass marker check when bypassing (`<!-- screenshot-gate: skip -->` + Reason — free-text `BYPASS-SCREENSHOT` markers fail the gate, verified #581), the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
 3. `git push -u origin <branch>`, then `gh pr create --base develop`. The body lists areas changed, behaviour changes (auth, migrations), verification commands/counts, and a test plan.
 4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **1,153-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **11,233-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
 5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** screenshots (390 legacy/optional per the desktop-only standing rule below) for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
@@ -197,6 +197,7 @@ Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by 
 Full rules: [UI_RULES.md](./UI_RULES.md). Checklist to tick for every revamp: [UI_CHECKLIST.md](./UI_CHECKLIST.md).
 Judgement rules for any screen: [docs/UX_PRINCIPLES.md](./docs/UX_PRINCIPLES.md) — in-flow over overlay, one surface per concept, no dead ends, keyboard parity, measure before claiming.
 **Design target — desktop only (user standing instruction, 2026-12-09): laptop and monitor widths are the design/verification target. Mobile layouts and 390px captures are NOT required for the visual A+ gate or PR evidence going forward; existing mobile code and frames stay as-is (do not break them gratuitously, but spend no verification or polish effort on 390). Where this file or the gate docs (`UI_RULES.md` §7, `docs/SCREENSHOT_EVIDENCE.md`) mandate 1600+390 pairs, read that as desktop-evidence-required with 390 legacy/optional until those docs are rewritten.**
+**Theme target — night only (user standing instruction, 2026-12-09):** visual checks, evidence captures and Playwright theme variants run in the night (dark) theme only. Never add or run light-theme captures/checks; existing light-theme frames are legacy/optional like 390 frames — do not recapture, polish, or gate on them.
 1. **`@/ui` is local semantic HTML + Tailwind.** Mantine-only props (`styles`) are dropped. Never pass `styles={{...}}` (guard test fails). Inputs honor `w`/`h`; when `w` is set the input stops being full-width.
 2. **Inputs default to `fullWidth`.** In a row, give each an explicit `w={n}` or wrap it in a flex cell (`<Box className="flex-1 min-w-0">` + `style={{ width: "100%" }}`). Accidental full-width selects are a bug.
 3. **Control rows use `<ToolbarRow>`** (from `@/ui`) — it forces `align-items:center` + explicit gap. `Group` defaults to `align-items: stretch`; if used for controls, pass `align="center"`.
@@ -735,7 +736,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
 - One owner per file set; list new files explicitly. Docs and rules are a separate lane.
-- Run **at least 3 subagents in parallel** (up to 6) until the user changes the limit; refill the pool as lanes report and never let two owners touch one file.
+- Run **a minimum of 35 subagents in parallel per task**; keep at least 35 lanes active, refill the pool as lanes report, and never let two owners touch one file — fill extra lanes with read-only research/audit/verification slices instead of overlapping ownership.
 - Reserve one integration lane for cross-file wiring (API type → UI prop → tests). Product defects go back to the owning lane; the main agent merges and verifies, and is the sole git actor.
 - Remove agent artifacts (`*.log`, `tsc-*.txt`, `run-*.txt`) from the repo root before the first commit.
 - Do not commit lane-by-lane before A+ on UI work; one coherent commit/PR after the integrated gates and regrade.
@@ -776,6 +777,22 @@ Use this when several lanes feed one PR. It compresses passes, never gates.
    batch or automate the check, reuse the last valid result, run it selectively, or move it to
    CI. Measure where the wall time actually goes; prefer incremental deterministic checks over
    repeated full passes. Never remove or weaken a gate for speed; rule 8 is not tradeable.
+10. **Process-lag decisions (verified 2026-12-09).** If the process itself is the bottleneck —
+    ready groups queued behind serial PR → CI → fix → merge cycles, or the same gate remedy
+    (tier marks, evidence-audit manifest refresh, OpenAPI regen) repeating per PR — do not just
+    endure it: name the bottleneck, choose the fastest gate-preserving optimisation, and apply
+    it. Verified levers: pre-apply repetitive gate fixes before the first CI watch (tier marks
+    on touched suites; `audit:evidence --fix` in a clean worktree on the PR branch; regenerate
+    OpenAPI once for the combined tree); overlap CI by creating ready PR branches without
+    waiting for each previous merge when files are disjoint; and, with explicit user approval,
+    bundle ready groups into one PR (body must say bundle; superseded PRs close only after the
+    bundle merges as their merged equivalent). Record the measured saving (cycles/time avoided)
+    in the PR body or report. Never skip or weaken a gate (rule 8); if no gate-preserving
+    speedup exists, say so with the measured bottleneck instead of silently lagging.
+11. **`plan.md` hygiene.** The repo-root `plan.md` is a living current+next doc, never an
+    archive: when an item merges, delete it from the plan the same day and rewrite the
+    Current section (where things stand, what's in flight, running-app state) plus the Next
+    queue. History belongs in git log / PRs / changelog, not in `plan.md`.
 
 Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./docs/SCREENSHOT_EVIDENCE.md). Gate roles, rubric and verdict: [`UI_RULES.md` §7](./UI_RULES.md#7-visual-review-gate-independent-verifier--approver).
 
@@ -783,7 +800,7 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run at least 3 subagents per task** (current user limit; up to 6 allowed, and keep the pool full until the task is done). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run a minimum of 35 subagents in parallel per task** (user limit, 2026-12-09; keep at least 35 lanes active and the pool full until the task is done — if fewer than 35 disjoint write slices exist, fill the remaining lanes with read-only research, audit or verification slices; never overlap ownership or manufacture fake lanes to hit the number). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
@@ -806,8 +823,9 @@ finished because time is up or CI is green on one lane. The loop runs until the 
    `DONE / RUNNING / BLOCKED` per lane, with the exact files or metric owned. Never re-dispatch a
    lane that is already running, and never let two lanes own the same file set.
 3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. The current
-   user limit is **at least 3 active subagents (up to 6)**; keep the pool full and refill as each one
-   reports. Never let two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
+   user limit is **a minimum of 35 active subagents in parallel**; keep at least 35 lanes active,
+   the pool full, and refill as each one reports (read-only research/audit/verification slices count
+   toward the 35 when disjoint write slices are fewer; never overlap ownership). Never let two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
    working on non-overlapping review, gates or evidence only after the lane is quiet.
@@ -856,7 +874,10 @@ Vitest spawns a worker per file and a worker pool can saturate the box; a strand
 
 ### Browser / screenshot policy (MANDATORY)
 - Never resize or emulate the user's live browser/page (`resize_page`, `emulate` viewport). Leave their viewport exactly as-is.
-- Viewport checks belong in Playwright's isolated browser; screenshots of the live browser are taken only at its current size.
+- **Local (non-Codespaces) manual captures and visual verification use the chrome-devtools MCP — not Playwright.** Playwright locally is only for the E2E suites themselves (CI/local test execution), never ad-hoc screenshot/verification sessions.
+- DevTools work happens on agent-created NEW pages; never resize/emulate/navigate-away the user's live tab/page. Viewport emulation (incl. evidence sizes) applies only to the agent's own new page; close agent pages when done.
+- **Never `bringToFront` (chrome-devtools `select_page` with `bringToFront: true`) — not on agent pages either.** Agent pages stay background; the user switches tabs themselves. (New pages: `background: true`; never focus-steal.)
+- **Codespaces unchanged:** Playwright's isolated browser + `/workspaces/test-rag/.agent-artifacts/<task>/` rules still apply there.
 
 ### Comment policy
 - Comments explain **why**, never **what**. No narration (`// set the value`), no docstrings that restate the signature, no changelog comments.

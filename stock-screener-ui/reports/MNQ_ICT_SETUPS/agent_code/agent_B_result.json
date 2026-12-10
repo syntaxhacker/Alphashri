@@ -1,0 +1,384 @@
+{
+  "agent": "B",
+  "idea": "5-minute Opening Range Breakout (ORB), fixed 2R target",
+  "data": {
+    "in_sample_2025_2026": "/tmp/opencode/duka_nq_1m.pkl",
+    "oos_2022_2024": "/tmp/opencode/duka_nq_2022_2024.pkl"
+  },
+  "prop_params": {
+    "target": 3000.0,
+    "trailing_dd": 2000.0,
+    "daily_breaker": -800.0,
+    "account": 50000.0,
+    "max_days": 60,
+    "risk_levels": [
+      0.0025,
+      0.005,
+      0.0075,
+      0.01
+    ]
+  },
+  "sim_conventions": {
+    "tz": "America/New_York",
+    "rth": "09:30-16:00",
+    "resample": "5min",
+    "signal": "5m close beyond OR level (+buffer frac of OR range)",
+    "entry": "next 5m bar open",
+    "stop_before_target": true,
+    "stop_basis": "pct of entry price (per-trade R); target=2R",
+    "force_exit": "15:55 ET",
+    "conservative": true
+  },
+  "configs": {
+    "BEST_OR3_align_pct35": {
+      "config": {
+        "name": "BEST_OR3_align_pct35",
+        "or_bars": 3,
+        "buf_frac": 0.05,
+        "stop_basis": "pct",
+        "stop_pct": 0.0035,
+        "max_trades": 3,
+        "cooldown_bars": 0,
+        "entry_cutoff": [
+          14,
+          30
+        ],
+        "force_exit": [
+          15,
+          55
+        ],
+        "tp_R": 2.0,
+        "align_bar": true,
+        "trend_ref": "none",
+        "min_or_pct": 0.0,
+        "max_or_pct": 0.0
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 906,
+            "trades_per_day": 1.987,
+            "win_pct": 43.05,
+            "avgR": 0.0804,
+            "pf": 1.156,
+            "R_per_month": 3.31,
+            "days": 456,
+            "totalR": 72.9,
+            "stop_rate": 48.3,
+            "target_rate": 22.7,
+            "eod_rate": 28.9
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 21.7,
+              "fail_dd_rate": 12.5,
+              "timeout_rate": 65.8,
+              "median_days": 40,
+              "n_starts": 456
+            },
+            "0.005": {
+              "pass_rate": 42.8,
+              "fail_dd_rate": 54.6,
+              "timeout_rate": 2.6,
+              "median_days": 23,
+              "n_starts": 456
+            },
+            "0.0075": {
+              "pass_rate": 43.4,
+              "fail_dd_rate": 55.7,
+              "timeout_rate": 0.9,
+              "median_days": 13,
+              "n_starts": 456
+            },
+            "0.01": {
+              "pass_rate": 42.3,
+              "fail_dd_rate": 56.8,
+              "timeout_rate": 0.9,
+              "median_days": 8,
+              "n_starts": 456
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 1450,
+            "trades_per_day": 2.273,
+            "win_pct": 40.41,
+            "avgR": 0.0781,
+            "pf": 1.139,
+            "R_per_month": 3.78,
+            "days": 638,
+            "totalR": 113.3,
+            "stop_rate": 54.8,
+            "target_rate": 27.4,
+            "eod_rate": 17.7
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 22.7,
+              "fail_dd_rate": 16.5,
+              "timeout_rate": 60.8,
+              "median_days": 43,
+              "n_starts": 638
+            },
+            "0.005": {
+              "pass_rate": 43.4,
+              "fail_dd_rate": 52.8,
+              "timeout_rate": 3.8,
+              "median_days": 18,
+              "n_starts": 638
+            },
+            "0.0075": {
+              "pass_rate": 40.1,
+              "fail_dd_rate": 59.1,
+              "timeout_rate": 0.8,
+              "median_days": 10,
+              "n_starts": 638
+            },
+            "0.01": {
+              "pass_rate": 36.1,
+              "fail_dd_rate": 63.2,
+              "timeout_rate": 0.8,
+              "median_days": 6,
+              "n_starts": 638
+            }
+          }
+        }
+      }
+    },
+    "OR3_align_orbody": {
+      "config": {
+        "name": "OR3_align_orbody",
+        "or_bars": 3,
+        "buf_frac": 0.05,
+        "stop_basis": "pct",
+        "stop_pct": 0.0025,
+        "max_trades": 3,
+        "cooldown_bars": 0,
+        "entry_cutoff": [
+          14,
+          30
+        ],
+        "force_exit": [
+          15,
+          55
+        ],
+        "tp_R": 2.0,
+        "align_bar": true,
+        "trend_ref": "or_body",
+        "min_or_pct": 0.0,
+        "max_or_pct": 0.0
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 714,
+            "trades_per_day": 2.028,
+            "win_pct": 39.64,
+            "avgR": 0.0821,
+            "pf": 1.142,
+            "R_per_month": 2.66,
+            "days": 352,
+            "totalR": 58.6,
+            "stop_rate": 56.3,
+            "target_rate": 29.1,
+            "eod_rate": 14.6
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 26.1,
+              "fail_dd_rate": 26.4,
+              "timeout_rate": 47.4,
+              "median_days": 30,
+              "n_starts": 352
+            },
+            "0.005": {
+              "pass_rate": 38.6,
+              "fail_dd_rate": 59.1,
+              "timeout_rate": 2.3,
+              "median_days": 18,
+              "n_starts": 352
+            },
+            "0.0075": {
+              "pass_rate": 46.3,
+              "fail_dd_rate": 52.3,
+              "timeout_rate": 1.4,
+              "median_days": 11,
+              "n_starts": 352
+            },
+            "0.01": {
+              "pass_rate": 42.0,
+              "fail_dd_rate": 56.8,
+              "timeout_rate": 1.1,
+              "median_days": 7,
+              "n_starts": 352
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 1132,
+            "trades_per_day": 2.282,
+            "win_pct": 37.28,
+            "avgR": 0.0848,
+            "pf": 1.139,
+            "R_per_month": 3.2,
+            "days": 496,
+            "totalR": 96.0,
+            "stop_rate": 60.2,
+            "target_rate": 32.8,
+            "eod_rate": 7.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 20.0,
+              "fail_dd_rate": 35.1,
+              "timeout_rate": 45.0,
+              "median_days": 45,
+              "n_starts": 496
+            },
+            "0.005": {
+              "pass_rate": 45.0,
+              "fail_dd_rate": 48.2,
+              "timeout_rate": 6.9,
+              "median_days": 16,
+              "n_starts": 496
+            },
+            "0.0075": {
+              "pass_rate": 40.9,
+              "fail_dd_rate": 57.9,
+              "timeout_rate": 1.2,
+              "median_days": 7,
+              "n_starts": 496
+            },
+            "0.01": {
+              "pass_rate": 32.3,
+              "fail_dd_rate": 66.9,
+              "timeout_rate": 0.8,
+              "median_days": 4,
+              "n_starts": 496
+            }
+          }
+        }
+      }
+    },
+    "OR3_align": {
+      "config": {
+        "name": "OR3_align",
+        "or_bars": 3,
+        "buf_frac": 0.05,
+        "stop_basis": "pct",
+        "stop_pct": 0.0025,
+        "max_trades": 3,
+        "cooldown_bars": 0,
+        "entry_cutoff": [
+          14,
+          30
+        ],
+        "force_exit": [
+          15,
+          55
+        ],
+        "tp_R": 2.0,
+        "align_bar": true,
+        "trend_ref": "none",
+        "min_or_pct": 0.0,
+        "max_or_pct": 0.0
+      },
+      "per_file": {
+        "in_sample_2025_2026": {
+          "metrics": {
+            "n": 1069,
+            "trades_per_day": 2.344,
+            "win_pct": 39.66,
+            "avgR": 0.0775,
+            "pf": 1.135,
+            "R_per_month": 3.77,
+            "days": 456,
+            "totalR": 82.9,
+            "stop_rate": 55.5,
+            "target_rate": 28.5,
+            "eod_rate": 16.0
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 20.6,
+              "fail_dd_rate": 24.6,
+              "timeout_rate": 54.8,
+              "median_days": 29,
+              "n_starts": 456
+            },
+            "0.005": {
+              "pass_rate": 38.8,
+              "fail_dd_rate": 59.2,
+              "timeout_rate": 2.0,
+              "median_days": 20,
+              "n_starts": 456
+            },
+            "0.0075": {
+              "pass_rate": 40.4,
+              "fail_dd_rate": 58.8,
+              "timeout_rate": 0.9,
+              "median_days": 10,
+              "n_starts": 456
+            },
+            "0.01": {
+              "pass_rate": 27.9,
+              "fail_dd_rate": 71.3,
+              "timeout_rate": 0.9,
+              "median_days": 5,
+              "n_starts": 456
+            }
+          }
+        },
+        "oos_2022_2024": {
+          "metrics": {
+            "n": 1659,
+            "trades_per_day": 2.6,
+            "win_pct": 37.61,
+            "avgR": 0.0719,
+            "pf": 1.118,
+            "R_per_month": 3.97,
+            "days": 638,
+            "totalR": 119.2,
+            "stop_rate": 59.9,
+            "target_rate": 31.7,
+            "eod_rate": 8.4
+          },
+          "prop": {
+            "0.0025": {
+              "pass_rate": 21.8,
+              "fail_dd_rate": 37.9,
+              "timeout_rate": 40.3,
+              "median_days": 42,
+              "n_starts": 638
+            },
+            "0.005": {
+              "pass_rate": 30.4,
+              "fail_dd_rate": 66.6,
+              "timeout_rate": 3.0,
+              "median_days": 12,
+              "n_starts": 638
+            },
+            "0.0075": {
+              "pass_rate": 37.6,
+              "fail_dd_rate": 61.6,
+              "timeout_rate": 0.8,
+              "median_days": 7,
+              "n_starts": 638
+            },
+            "0.01": {
+              "pass_rate": 31.3,
+              "fail_dd_rate": 67.9,
+              "timeout_rate": 0.8,
+              "median_days": 4,
+              "n_starts": 638
+            }
+          }
+        }
+      }
+    }
+  },
+  "best": "BEST_OR3_align_pct35",
+  "summary": "Positive edge in BOTH periods. Best robust: BEST_OR3_align_pct35"
+}

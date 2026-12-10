@@ -5,13 +5,13 @@
     "/screener?view=vis",
     "/screener"
   ],
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "market-frame-table-1600.png": "264579bfe80312f29484a7f1d4deea1ab88a04b6196fd2d9252f9262301acf78",
+    "market-frame-table-1600.png": "88659ded19dfa523db194fb4b487811c524987eb733ba39210f8acadb26208fe",
     "market-frame-table-390.png": "da6f359bf77df1aa3a3cdded24492125cb42c88d7ac2ea0b9b339f8e21069b6d"
   },
   "states": [

@@ -84,6 +84,14 @@ describe("PatternChartToolbar", () => {
     expect(screen.getByTestId("patterns-fullscreen-asof-to")).toBeInTheDocument();
   });
 
+  test("as-of inputs carry aria-labels equal to their visible label text", () => {
+    render(() => <PatternChartToolbar title="RELIANCE" onAsOfChange={vi.fn()} asOf="2026-09-26T10:00" fromDate="2026-09-01T09:15" />);
+    const fromInput = screen.getByTestId("patterns-fullscreen-asof-from");
+    const toInput = screen.getByTestId("patterns-fullscreen-asof-to");
+    expect(fromInput).toHaveAttribute("aria-label", screen.getByText("From").textContent);
+    expect(toInput).toHaveAttribute("aria-label", screen.getByText("As of").textContent);
+  });
+
   test("omits the as-of controls when onAsOfChange is absent", () => {
     render(() => <PatternChartToolbar title="RELIANCE" asOf="2026-09-26T10:00" />);
     expect(screen.queryByTestId("patterns-fullscreen-asof-controls")).toBeNull();

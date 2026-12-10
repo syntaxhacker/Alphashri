@@ -1,19 +1,19 @@
 {
   "feature": "levelbook-chart",
   "route": "/chart/LALPATHLAB",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "levelbook-chart-1600.png": "cb4e56e350454ecd713d06dcbfed5110327c82dba0412b6dd72988285b400f91",
+    "levelbook-chart-1600.png": "64830e5a3063e6ac01c299a66352b70c2ce698e189dbb11b88218f89549f6ccf",
     "levelbook-chart-390.png": "aeaaf7ef7351c85f943c1315c2170d09e74ae9c0ef7a49b1ecbc94447f286bab",
-    "levelbook-chart-zones-1600.png": "79c431b61a7931982c94574111f543ff95aa897c5ac0a35bd0fa6c63390ec708",
+    "levelbook-chart-zones-1600.png": "c54d41dac87f44010f374578e467e3ab5a6f1abe72f14ad4b15e3729e35f43e6",
     "levelbook-chart-zones-390.png": "f2bc3f7e31d9f8c4000613323114c78136c5400c0641ae9073795b53453046ea",
-    "levelbook-chart-offscreen-1600.png": "29ceb92da5956b99379cc023aa7ae786cb5cb1eed5e4766e4edf462e644a4be8",
+    "levelbook-chart-offscreen-1600.png": "77c7ac94d9a43827a30ba4360d6f102e75399cb717622848e3128fe45b4125fc",
     "levelbook-chart-offscreen-390.png": "22a5118fa7b18517daf7e537608304306f8905963c17d463bac7ae2f910a19a8",
-    "levelbook-chart-fit-1600.png": "dd7ba070917e7682d30049f399df3889d1eaba8cc3ba5f7d4a5fd33a8d5aae17",
+    "levelbook-chart-fit-1600.png": "12e8f274a5f2881dc501e9446c93b5516733e65e202d4ba623816f35e517e6ff",
     "levelbook-chart-fit-390.png": "91b4ff8f70c60aeaa607d4cf179d1f08683f8f2fffd2e87e3487ecc9de65eac4"
   },
   "states": [
@@ -23,7 +23,7 @@
         "1600": "levelbook-chart-1600.png",
         "390": "levelbook-chart-390.png"
       },
-      "covers": "Loaded 1D chart with the LevelBook 52W High/Low, PDH/PDL legend prices, warning-tone LevelBook freshness chip, quote label and SMA20."
+      "covers": "Loaded 1D chart with LevelBook PDH/PDL right-axis pills and indicator chips, warning-tone LevelBook freshness chip, quote label and SMA20."
     },
     {
       "id": "zones-enabled",
@@ -39,7 +39,7 @@
         "1600": "levelbook-chart-offscreen-1600.png",
         "390": "levelbook-chart-offscreen-390.png"
       },
-      "covers": "Zoomed in until a 52W level leaves the price range; the clickable edge badge shows the level and its price above the time-axis band."
+      "covers": "Zoomed in until the PDH level leaves the price range; the clickable edge badge shows the level and its price above the time-axis band."
     },
     {
       "id": "fit-levels-after-badge-click",

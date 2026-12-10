@@ -64,17 +64,23 @@ export function createOptionsWorkspace(options: CreateOptionsWorkspaceOptions = 
   }
 
   function setUnderlying(symbol: string): void {
-    mutate((current) => {
-      const underlying = symbol.toUpperCase();
-      return {
-        ...current,
-        strategy: {
-          ...current.strategy,
-          underlying,
-          legs: current.strategy.legs.map((leg) => ({ ...leg, symbol: underlying })),
-        },
-      };
-    });
+    const underlying = symbol.toUpperCase();
+    // Same underlying is a no-op: legs belong to it and stay untouched.
+    if (underlying === unwrap(state).strategy.underlying) return;
+    // A different underlying starts a clean structure (the applyPreset reset
+    // outcome) instead of retagging strikes from the previous underlying.
+    const defaultName = createDefaultOptionsWorkspaceState().strategy.name;
+    mutate((current) => ({
+      ...current,
+      strategy: {
+        ...current.strategy,
+        name: defaultName,
+        presetId: defaultName,
+        underlying,
+        legs: [],
+      },
+      selection: {},
+    }));
   }
 
   function setExpiry(expiry: string): void {

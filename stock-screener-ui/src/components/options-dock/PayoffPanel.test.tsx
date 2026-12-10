@@ -343,6 +343,41 @@ function singleCall(side: "buy" | "sell"): DockLeg[] {
   ];
 }
 
+describe("PayoffPanel expectedMove prop", () => {
+  test("the backend ±1σ range wins the band over the local snapshot sigma", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffPanel legs={condor()} spot={24031.5} iv={13.8} dteYears={2 / 365} expectedMove={500} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const bands = lastSeries()
+      .find((s) => s.name === "prob-bands") as unknown as {
+      markArea?: { data?: Array<Array<{ xAxis?: string }>> };
+    };
+    const sigmaPair = bands.markArea!.data!.at(-1)!;
+    // 24031.5 ± 500 (backend range), rounded by the chart core.
+    expect([sigmaPair[0].xAxis, sigmaPair[1].xAxis]).toEqual(["23532", "24532"]);
+  });
+
+  test("without the prop the band falls back to the local snapshot sigma", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffPanel legs={condor()} spot={24031.5} iv={13.8} dteYears={2 / 365} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const bands = lastSeries()
+      .find((s) => s.name === "prob-bands") as unknown as {
+      markArea?: { data?: Array<Array<{ xAxis?: string }>> };
+    };
+    const sigmaPair = bands.markArea!.data!.at(-1)!;
+    expect([sigmaPair[0].xAxis, sigmaPair[1].xAxis]).not.toEqual(["23532", "24532"]);
+  });
+});
+
 describe("PayoffPanel IV/DTE recompute", () => {
   test("an ATM-IV tick alone refreshes POP even when spot and legs are unchanged", async () => {
     const [iv, setIv] = createSignal(13.8);

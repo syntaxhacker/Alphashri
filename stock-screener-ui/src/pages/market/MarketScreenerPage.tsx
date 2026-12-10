@@ -15,10 +15,18 @@ function urlView(): ReturnType<typeof normalizeMarketView> | undefined {
   return raw ? normalizeMarketView(raw) : undefined;
 }
 
+/** Notification deep links carry `?sector=`; read it the same raw way as `?view=`. */
+function urlSector(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const raw = new URLSearchParams(window.location.search).get("sector");
+  return raw?.trim() ? raw.trim() : undefined;
+}
+
 /** Route target for the Market tab in the Screener page (`/screener/market`). */
 export function MarketScreenerPage(props: MarketScreenerPanelProps = {}) {
   // The URL is authoritative; the shell's `initialView` covers direct renders
   // and callers that pass a view without touching the address bar.
   const initialView = urlView() ?? normalizeMarketView(props.initialView);
-  return <MarketScreenerPanel {...props} initialView={initialView} />;
+  const initialSector = props.initialSector ?? urlSector();
+  return <MarketScreenerPanel {...props} initialView={initialView} initialSector={initialSector} />;
 }

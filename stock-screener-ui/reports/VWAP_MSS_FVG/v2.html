@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VWAP MSS FVG — strict v2 hypothesis test</title>
+<style>
+body{background:#000;color:#e8edf4;font:14px/1.5 system-ui,sans-serif;margin:0;padding:24px;max-width:1040px}
+h1,h2{color:#fff} h2{margin-top:32px;border-bottom:1px solid #2c313b;padding-bottom:6px}
+table{border-collapse:collapse;width:100%} th,td{border:1px solid #2c313b;padding:6px 8px;text-align:left}
+th{background:#13161c} .num{text-align:right} .verdict{font-size:20px;font-weight:700;padding:12px;background:#13161c;border-left:4px solid #f0b429}
+.warn{background:#1f242d;border-left:4px solid #d29922;padding:12px} code{color:#8ab4f8}
+</style></head><body>
+<h1>Strict v2 — train-frozen filter, single holdout test</h1>
+<p class="warn"><strong>Read this first.</strong> The holdout is the <strong>same underlying parquet</strong>
+(<code>experiments/data/duka_cache/usatechidxusd_1m.parquet</code>) as v1, re-split at the same
+cut date — <strong>not a new instrument and not new dates</strong>. v1 already tested <strong>48 grid cells</strong>
+(and <code>SIDE_CONDITIONS.md</code> explored roughly 74 more buckets on all 80 trades). This is a
+multiple-comparisons setting; even a clean-looking result here cannot confirm an edge.</p>
+
+<h2>Pre-registered rule (fixed before looking at holdout)</h2>
+<p>short only (side == -1); FVG_ATR &gt;= train median; cost/risk &lt;= train median; close &lt; VWAP at the fill bar</p>
+<p>Thresholds were computed from the 60 train trades only and <strong>written to
+<code>v2.json</code> before any holdout row was enriched or analysed</strong>. Any threshold chosen
+after seeing holdout would invalidate the test.</p>
+<table>
+<tr><th>Parameter</th><th>Frozen value (train median)</th></tr>
+<tr><td>cut date</td><td class="num">2026-07-14</td></tr>
+<tr><td>train trades used</td><td class="num">60</td></tr>
+<tr><td>FVG_ATR minimum (height / ATR14 at zone bar)</td><td class="num">0.600991</td></tr>
+<tr><td>cost/risk maximum (fill-bar spread / risk)</td><td class="num">0.100095</td></tr>
+<tr><td>side</td><td>short only (side == -1)</td></tr>
+<tr><td>VWAP</td><td>close &lt; VWAP at the fill bar (dist_atr &lt; 0)</td></tr>
+</table>
+
+<h2>Train — what the frozen filter selects</h2>
+<table>
+<tr><th></th><th>n</th><th>wins</th><th>WR %</th><th>mean R</th><th>total R</th></tr>
+<tr><td>all train</td><td class="num">60</td>
+<td class="num">31</td>
+<td class="num">+51.67</td>
+<td class="num">-0.0816</td>
+<td class="num">-4.8940</td></tr>
+<tr><td>filtered train</td><td class="num">14</td><td class="num">12</td>
+<td class="num">+85.71</td><td class="num">+0.6624</td>
+<td class="num">+9.2733</td></tr>
+</table>
+<p>Removed from train: <strong>46</strong> of 60 trades.</p>
+
+<h2>Holdout — the single pre-registered test</h2>
+<table>
+<tr><th></th><th>n</th><th>wins</th><th>WR %</th><th>Wilson 95% WR</th><th>mean R</th><th>boot 95% mean R</th><th>total R</th></tr>
+<tr><td>unfiltered holdout</td><td class="num">20</td><td class="num">12</td>
+<td class="num">+60.00</td><td class="num">—</td>
+<td class="num">+0.1166</td><td class="num">—</td>
+<td class="num">+2.3323</td></tr>
+<tr><td><strong>filtered holdout</strong></td><td class="num">5</td>
+<td class="num">3</td><td class="num">+60.00</td>
+<td class="num">[+0.231, +0.882]</td>
+<td class="num">+0.1485</td>
+<td class="num">[-0.6602, +0.9511]</td>
+<td class="num">+0.7423</td></tr>
+</table>
+<p>Removed from holdout: <strong>15</strong> of 20 trades.
+Bootstrap: 5000 seeded resamples (seed 20261129).
+Permutation (random same-size subset of the unfiltered holdout, 10000 draws,
+seed 20261129): <strong>p = 0.3139</strong> (one-sided).</p>
+
+<h2>Verdict rule and result</h2>
+<p>Pre-registered: PROMISING only if holdout n &gt;= 30 AND bootstrap 95% mean-R CI lower &gt; 0 AND permutation p &lt; 0.05; otherwise NOT PROMISING; with n &lt; 30: INSUFFICIENT DATA — hypothesis not tested</p>
+<p class="verdict">INSUFFICIENT DATA — hypothesis not tested</p>
+<p>Holdout n=5 &lt; 30 pre-registered minimum. The hypothesis was not tested; no claim is made regardless of the observed mean R, CI or p-value.</p>
+<p class="warn">Because n &lt; 30, the hypothesis is <strong>not tested</strong>. The result is
+insufficient data, not a confirmation and not a refutation. A fresh out-of-sample dataset with at
+least 30 filtered trades is required before any claim.</p>
+</body></html>

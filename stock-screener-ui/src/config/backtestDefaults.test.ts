@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { strategyParamKeys, getStrategyDefaults } from "./backtestDefaults";
 
+// Expected values are backend `get_params()` defaults (backtest/strategies/*),
+// the single source now mirrored by scripts/gen_backtest_defaults.py into
+// backtestDefaults.generated.ts. Orb: sl_pct 1.0 / take_profit_pct 1.2 /
+// breakout_buffer_pct 0.3 (orb.py get_params).
 describe("strategyParamKeys", () => {
   it("has keys for all strategies", () => {
     expect(strategyParamKeys).toHaveProperty("orb");
@@ -8,37 +12,40 @@ describe("strategyParamKeys", () => {
     expect(strategyParamKeys).toHaveProperty("52w_chaser");
     expect(strategyParamKeys).toHaveProperty("52w_target");
     expect(strategyParamKeys).toHaveProperty("ema_cross");
+    expect(strategyParamKeys).toHaveProperty("smc");
   });
 
-  it("orb keys are correct", () => {
+  it("orb keys are the backend get_params keys incl breakout_buffer_pct", () => {
     expect(strategyParamKeys.orb).toEqual([
       "or_minutes",
-      "sl_pct",
-      "tp_pct",
-      "max_positions",
       "timeframe",
+      "sl_pct",
+      "take_profit_pct",
+      "trade_size",
+      "cooldown_bars",
+      "enable_shorts",
+      "breakout_buffer_pct",
+    ]);
+  });
+
+  it("sr_breakout keys are the backend get_params keys", () => {
+    expect(strategyParamKeys.sr_breakout).toEqual([
+      "pivot_type",
+      "breakout_buffer_pct",
+      "timeframe",
+      "stop_loss_pct",
+      "take_profit_pct",
       "trade_size",
       "cooldown_bars",
       "enable_shorts",
     ]);
   });
 
-  it("sr_breakout keys are correct", () => {
-    expect(strategyParamKeys.sr_breakout).toEqual([
-      "breakout_buffer_pct",
-      "pivot_type",
-      "sl_pct",
-      "tp_pct",
-      "max_positions",
-      "trade_size",
-    ]);
-  });
-
-  it("52w_chaser keys are correct", () => {
+  it("52w_chaser keys are the backend get_params keys", () => {
     expect(strategyParamKeys["52w_chaser"]).toEqual([
       "entry_threshold_pct",
-      "sl_pct",
-      "tp_pct",
+      "stop_loss_pct",
+      "take_profit_pct",
       "enable_trailing_stop",
       "trailing_stop_pct",
       "trailing_activation_pct",
@@ -49,10 +56,10 @@ describe("strategyParamKeys", () => {
     ]);
   });
 
-  it("52w_target keys are correct", () => {
+  it("52w_target keys are the backend get_params keys (no take_profit_pct)", () => {
     expect(strategyParamKeys["52w_target"]).toEqual([
       "entry_threshold_pct",
-      "sl_pct",
+      "stop_loss_pct",
       "trailing_stop_pct",
       "max_holding_days",
       "cooldown_days",
@@ -60,115 +67,107 @@ describe("strategyParamKeys", () => {
     ]);
   });
 
-  it("ema_cross keys are correct", () => {
+  it("ema_cross keys are the backend get_params keys incl include_costs", () => {
     expect(strategyParamKeys.ema_cross).toEqual([
       "ema_fast_period",
       "ema_slow_period",
-      "sl_pct",
-      "tp_pct",
+      "stop_loss_pct",
+      "take_profit_pct",
       "timeframe",
       "trade_size",
       "enable_shorts",
       "cooldown_bars",
+      "include_costs",
     ]);
   });
 });
 
 describe("getStrategyDefaults", () => {
-  describe("orb", () => {
-    it("returns correct default values", () => {
-      const defaults = getStrategyDefaults("orb");
-      expect(defaults).toEqual({
-        or_minutes: 45,
-        timeframe: "5",
-        stop_loss_pct: 0.5,
-        take_profit_pct: 1.5,
-        trade_size: 100,
-        cooldown_bars: 3,
-        enable_shorts: false,
-        max_positions: 5,
-      });
+  it("orb returns backend get_params defaults", () => {
+    expect(getStrategyDefaults("orb")).toEqual({
+      or_minutes: 45,
+      timeframe: "5",
+      sl_pct: 1.0,
+      take_profit_pct: 1.2,
+      trade_size: 100,
+      cooldown_bars: 3,
+      enable_shorts: false,
+      breakout_buffer_pct: 0.3,
     });
   });
 
-  describe("sr_breakout", () => {
-    it("returns correct default values", () => {
-      const defaults = getStrategyDefaults("sr_breakout");
-      expect(defaults).toEqual({
-        pivot_type: "classic",
-        breakout_buffer_pct: 0.1,
-        stop_loss_pct: 0.5,
-        take_profit_pct: 1.5,
-        trade_size: 100,
-        max_positions: 3,
-      });
+  it("sr_breakout returns backend get_params defaults", () => {
+    expect(getStrategyDefaults("sr_breakout")).toEqual({
+      pivot_type: "classic",
+      breakout_buffer_pct: 0.1,
+      timeframe: "5",
+      stop_loss_pct: 0.5,
+      take_profit_pct: 1.5,
+      trade_size: 100,
+      cooldown_bars: 3,
+      enable_shorts: false,
     });
   });
 
-  // Canonical values live in trading/week52/defaults.py; parity is guarded by
+  // Canonical values live in trading/week52/defaults.py (via the backend
+  // strategies' get_params); parity is guarded by
   // tests/test_week52_defaults_parity.py.
-  describe("52w_chaser", () => {
-    it("returns correct default values", () => {
-      const defaults = getStrategyDefaults("52w_chaser");
-      expect(defaults).toEqual({
-        entry_threshold_pct: 3.0,
-        stop_loss_pct: 2.0,
-        take_profit_pct: 3.0,
-        enable_trailing_stop: false,
-        trailing_stop_pct: 2.0,
-        trailing_activation_pct: 3.0,
-        max_holding_days: 30,
-        cooldown_days: 30,
-        trade_size: 100,
-        enable_filters: false,
-      });
+  it("52w_chaser returns backend get_params defaults", () => {
+    expect(getStrategyDefaults("52w_chaser")).toEqual({
+      entry_threshold_pct: 3.0,
+      stop_loss_pct: 2.0,
+      take_profit_pct: 3.0,
+      enable_trailing_stop: false,
+      trailing_stop_pct: 2.0,
+      trailing_activation_pct: 3.0,
+      max_holding_days: 30,
+      cooldown_days: 30,
+      trade_size: 100,
+      enable_filters: false,
     });
   });
 
-  describe("52w_target", () => {
-    it("returns correct default values", () => {
-      const defaults = getStrategyDefaults("52w_target");
-      expect(defaults).toEqual({
-        entry_threshold_pct: 2.0,
-        stop_loss_pct: 2.0,
-        trailing_stop_pct: 2.0,
-        max_holding_days: 15,
-        cooldown_days: 7,
-        trade_size: 100,
-      });
+  it("52w_target returns backend get_params defaults", () => {
+    expect(getStrategyDefaults("52w_target")).toEqual({
+      entry_threshold_pct: 2.0,
+      stop_loss_pct: 2.0,
+      trailing_stop_pct: 2.0,
+      max_holding_days: 15,
+      cooldown_days: 7,
+      trade_size: 100,
     });
   });
 
-  describe("ema_cross", () => {
-    it("returns correct default values", () => {
-      const defaults = getStrategyDefaults("ema_cross");
-      expect(defaults).toEqual({
-        ema_fast_period: 9,
-        ema_slow_period: 21,
-        stop_loss_pct: 0.5,
-        take_profit_pct: 1.5,
-        timeframe: "5",
-        trade_size: 100,
-        enable_shorts: false,
-        cooldown_bars: 3,
-      });
+  it("ema_cross returns backend get_params defaults", () => {
+    expect(getStrategyDefaults("ema_cross")).toEqual({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      stop_loss_pct: 0.5,
+      take_profit_pct: 1.5,
+      timeframe: 5,
+      trade_size: 100,
+      enable_shorts: false,
+      cooldown_bars: 3,
+      include_costs: true,
     });
   });
 
   it("returns empty object for unknown strategy", () => {
-    const defaults = getStrategyDefaults("unknown_strategy");
-    expect(defaults).toEqual({});
+    expect(getStrategyDefaults("unknown_strategy")).toEqual({});
   });
 
   it("returns empty object for empty string", () => {
-    const defaults = getStrategyDefaults("");
-    expect(defaults).toEqual({});
+    expect(getStrategyDefaults("")).toEqual({});
   });
 
   it("handles case sensitivity", () => {
-    // Strategy names should match exactly
-    const defaults = getStrategyDefaults("ORB"); // uppercase
-    expect(defaults).toEqual({});
+    expect(getStrategyDefaults("ORB")).toEqual({});
+  });
+
+  it("returns a copy callers cannot mutate into the generated table", () => {
+    const first = getStrategyDefaults("orb");
+    first.sl_pct = 999;
+    expect(getStrategyDefaults("orb").sl_pct).toBe(1.0);
   });
 
   it("all defaults contain non-zero trade_size", () => {
@@ -180,7 +179,7 @@ describe("getStrategyDefaults", () => {
   });
 
   it("strategies with SL/TP have positive values", () => {
-    expect(getStrategyDefaults("orb").stop_loss_pct).toBeGreaterThan(0);
+    expect(getStrategyDefaults("orb").sl_pct).toBeGreaterThan(0);
     expect(getStrategyDefaults("orb").take_profit_pct).toBeGreaterThan(0);
     expect(getStrategyDefaults("sr_breakout").stop_loss_pct).toBeGreaterThan(0);
     expect(getStrategyDefaults("sr_breakout").take_profit_pct).toBeGreaterThan(0);

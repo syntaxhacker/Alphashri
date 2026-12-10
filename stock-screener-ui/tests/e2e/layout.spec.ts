@@ -193,11 +193,30 @@ test.describe("Layout - Sidebar", () => {
     // could never be expanded again without the removed app bar.
     await expect(toggleBtn).toBeVisible();
 
-    // The 64px rail drops the brand, news and notification controls.
+    // The 64px rail drops the brand and news controls, but the notification
+    // bell must stay reachable icon-only (notifier design, #600 / PLAN §4.1):
+    // a global notifier that vanishes when collapsed fails its job.
     const header = page.locator('[data-testid="app-sidebar-header"]');
     await expect(header.locator('[data-testid="app-logo"]')).toHaveCount(0);
     await expect(header.locator('[data-testid="news-toggle-btn"]')).toHaveCount(0);
-    await expect(header.locator('[data-testid="notif-bell"]')).toHaveCount(0);
+    const bell = header.locator('[data-testid="notif-bell"]');
+    await expect(bell).toHaveCount(1);
+    await expect(bell).toBeVisible();
+    await expect(bell).toBeEnabled();
+    // The collapsed-rail bell sits inside the rail width.
+    const railBox = await navbar.boundingBox();
+    const bellBox = await bell.boundingBox();
+    expect(railBox).not.toBeNull();
+    expect(bellBox).not.toBeNull();
+    if (railBox && bellBox) {
+      expect(bellBox.x).toBeGreaterThanOrEqual(railBox.x);
+      expect(bellBox.x + bellBox.width).toBeLessThanOrEqual(railBox.x + railBox.width);
+    }
+    // Reachable: clicking the collapsed-rail bell opens the drawer. The
+    // loginAsTestUser mock serves notifications/events as an empty 200, so
+    // the drawer opens on its empty state without a real authed backend.
+    await bell.click();
+    await expect(page.locator('[data-testid="notifier-drawer"]')).toBeVisible();
   });
 
   test("when collapsed, navbar-links still exists", async ({ page }) => {

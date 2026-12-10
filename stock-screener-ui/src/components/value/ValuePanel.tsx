@@ -56,7 +56,7 @@ interface ValuePanelProps {
    * panel for rows with an in-app chart; everywhere else the detail drawer owns
    * the row click. The standalone tab omits it and needs no dock provider.
    */
-  onOpenSymbol?: (symbol: string) => void;
+  onOpenSymbol?: (symbol: string, exchange?: string) => void;
   /**
    * Market-view presets opened from this panel's gallery. The host owns the
    * market filter state; without a host the gallery still browses them.
@@ -137,7 +137,7 @@ export function ValuePanel(props: ValuePanelProps) {
     if (canOpenInHost(row.exchange)) {
       // A previous row's drawer must not float over the dock opened here.
       setSelected(null);
-      props.onOpenSymbol!(row.symbol);
+      props.onOpenSymbol!(row.symbol, row.exchange);
     } else {
       setSelected(row);
     }
@@ -146,7 +146,7 @@ export function ValuePanel(props: ValuePanelProps) {
 
   const handleSymbolClick = (symbol: string, exchange: string | undefined): void => {
     if (canOpenInHost(exchange)) {
-      props.onOpenSymbol!(symbol);
+      props.onOpenSymbol!(symbol, exchange);
       return;
     }
     navigate(buildChartHref(symbol, exchange));

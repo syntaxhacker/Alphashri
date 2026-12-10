@@ -16,6 +16,7 @@ import type {
   SRZone,
 } from "@/types/chartPatterns";
 import { fetchPatternHit, fetchSymbolChart } from "@/api/chartPatterns";
+import type { ChartMarket } from "@/utils/chart/time";
 import { fetchQuotes } from "@/api/marketScreener";
 import { DEFAULT_TIMEFRAME } from "@/state/chartPatterns";
 import { isMarketOpenNow } from "@/state/holidays";
@@ -47,10 +48,12 @@ export function fullscreenChartCacheKey(
     lookbackBars?: number | null;
     asOf?: string | null;
     fromDate?: string | null;
+    market?: ChartMarket | null;
   },
 ): string {
   const lookback = options.lookbackBars ?? "d";
-  return `${symbol}|${tf}|${phase}|${lookback}|${options.asOf ?? ""}|${options.fromDate ?? ""}`;
+  const marketSuffix = options.market ? `|${options.market}` : "";
+  return `${symbol}|${tf}|${phase}|${lookback}|${options.asOf ?? ""}|${options.fromDate ?? ""}${marketSuffix}`;
 }
 
 type CachedSymbolChart = { chart: SymbolChartPayload; ts: number };
@@ -175,6 +178,8 @@ function consumeChartPrefetch(key: string): boolean {
 export interface PrefetchSymbolChartOptions {
   timeframe?: string;
   lookbackBars?: number | null;
+  /** Market feed to warm (`usa`); absent warms the India default frame. */
+  market?: ChartMarket;
   /** True when the host's next open would run live detection (the page). */
   detectPatterns?: boolean;
 }
@@ -190,8 +195,14 @@ export function prefetchSymbolChart(
 ): Promise<void> {
   const tf = options.timeframe ?? DEFAULT_TIMEFRAME;
   const lookbackBars = options.lookbackBars ?? null;
-  const cacheOptions = lookbackBars != null ? { lookbackBars } : {};
-  const fetchOptions = lookbackBars != null ? { lookbackBars } : {};
+  const cacheOptions = {
+    ...(lookbackBars != null ? { lookbackBars } : {}),
+    ...(options.market ? { market: options.market } : {}),
+  };
+  const fetchOptions = {
+    ...(lookbackBars != null ? { lookbackBars } : {}),
+    ...(options.market ? { market: options.market } : {}),
+  };
   const tasks: Promise<unknown>[] = [];
 
   const warm = (phase: "l" | "p", detectPatterns: boolean) => {
@@ -338,6 +349,8 @@ export interface FullscreenChartState {
   loading: boolean;
   patternsLoading?: boolean;
   detectPatterns?: boolean;
+  /** Market feed the frame was fetched for (`usa` = US provider; absent = India default). */
+  market?: ChartMarket;
   asOf: string | null;
   fromDate: string | null;
   /**
@@ -504,7 +517,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     chartRequest = token;
     const stored = hit.id != null;
     const lookbackBars = readLookbackBars();
-    const cacheOptions = lookbackBars != null ? { lookbackBars } : {};
+    // Hits carry no market (pattern scans are India-scoped); keep the open
+    // frame's market only when the card reopens that same symbol.
+    const market = current?.symbol === hit.symbol ? current.market : undefined;
+    const cacheOptions = {
+      ...(lookbackBars != null ? { lookbackBars } : {}),
+      ...(market ? { market } : {}),
+    };
     const cachePhase = stored ? "l" : "p";
     const cacheKey = fullscreenChartCacheKey(hit.symbol, hit.timeframe, cachePhase, cacheOptions);
     const alternateKey = fullscreenChartCacheKey(
@@ -535,6 +554,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
           ? { indicators: current!.indicators, srZones: current!.srZones }
           : { indicators: null, srZones: [] }),
       loading: true,
+      ...(market ? { market } : {}),
       asOf: null,
       fromDate: null,
       appliedAsOf: null,
@@ -593,7 +613,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
             : prev,
         );
     });
-    startLivePoll(hit.symbol, token);
+    if (market !== "usa") startLivePoll(hit.symbol, token);
   };
 
   // Shared landing pads for "symbol chart resolved" payloads.
@@ -655,6 +675,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       asOf?: string;
       fromDate?: string;
       refresh?: boolean;
+      market?: ChartMarket;
     },
     preserveCurrentHit = false,
     clearCandlesOnError = false,
@@ -664,6 +685,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       ...(extra.asOf ? { asOf: extra.asOf } : {}),
       ...(extra.fromDate ? { fromDate: extra.fromDate } : {}),
       ...(extra.refresh ? { refresh: true } : {}),
+      ...(extra.market ? { market: extra.market } : {}),
     };
 
     const applyCandles = (chart: SymbolChartPayload) => {
@@ -858,6 +880,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     replay?: { asOf?: string | null; fromDate?: string | null },
     keepHit: PatternHitDTO | null = null,
     refresh = false,
+    market?: ChartMarket,
   ) => {
     const tf = timeframe ?? readTimeframe();
     const token = chartRequest + 1;
@@ -869,12 +892,14 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     // Keep a painted frame for the same symbol+timeframe, and prefer a warm
     // cached frame for the requested one, so a reload never shows the skeleton
     // over data that is already available.
-    const sameFrame = !!current && current.symbol === symbol && current.timeframe === tf;
+    const sameFrame =
+      !!current && current.symbol === symbol && current.timeframe === tf && current.market === market;
     const lookbackBars = readLookbackBars();
     const cacheOptions = {
       lookbackBars,
       asOf: replay?.asOf ?? undefined,
       fromDate: replay?.fromDate ?? undefined,
+      market,
     };
     const cached = refresh
       ? null
@@ -905,6 +930,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
           : [],
       loading: true,
       detectPatterns,
+      ...(market ? { market } : {}),
       asOf: replay?.asOf ?? null,
       fromDate: replay?.fromDate ?? null,
       appliedAsOf: sameFrame ? (current!.appliedAsOf ?? current!.asOf) : null,
@@ -924,10 +950,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       asOf: replay?.asOf ?? undefined,
       fromDate: replay?.fromDate ?? undefined,
       refresh,
+      market,
     }, true);
     // Historical (as-of) frames never poll; live frames poll at 15s only while
-    // the NSE cash session is open.
-    if (replay?.asOf == null) {
+    // the NSE cash session is open. US frames have no India quote to poll.
+    if (replay?.asOf == null && market !== "usa") {
       startLivePoll(symbol, token);
     }
   };
@@ -945,6 +972,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       { asOf: current.asOf, fromDate: current.fromDate },
       current.hit,
       true,
+      current.market,
     );
   };
 
@@ -952,18 +980,20 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     symbol: string,
     timeframe?: string,
     detectPatterns = readDetectByDefault(),
+    market?: ChartMarket,
   ) => {
     selectedHit = null;
-    return loadSymbolChart(symbol, timeframe, true, detectPatterns);
+    return loadSymbolChart(symbol, timeframe, true, detectPatterns, undefined, null, false, market);
   };
 
   const previewFromSymbol = (
     symbol: string,
     timeframe?: string,
     detectPatterns = readDetectByDefault(),
+    market?: ChartMarket,
   ) => {
     selectedHit = null;
-    return loadSymbolChart(symbol, timeframe, false, detectPatterns);
+    return loadSymbolChart(symbol, timeframe, false, detectPatterns, undefined, null, false, market);
   };
 
   // Fullscreen timeframe switch: candles first (phase 1), then patterns only
@@ -973,7 +1003,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     if (!current || tf === current.timeframe) return;
     const token = chartRequest + 1;
     chartRequest = token;
-    const { symbol, asOf, fromDate } = current;
+    const { symbol, asOf, fromDate, market } = current;
     const startedAt = performance.now();
     // A hit from the old frame cannot be mapped onto the new one: drop it (and
     // the explicit pick) before the header starts naming the new frame.
@@ -988,6 +1018,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       lookbackBars,
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
+      market,
     };
     const cached =
       readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "p", cacheOptions)) ??
@@ -1029,8 +1060,9 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       lookbackBars,
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
+      market,
     }, false, true);
-    if (asOf == null) startLivePoll(symbol, token);
+    if (asOf == null && market !== "usa") startLivePoll(symbol, token);
   };
 
   const changeFullscreenAsOf = (asOf: string | null, fromDate: string | null) => {
@@ -1060,6 +1092,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     void fetchSymbolChart(symbol, tf, {
       detectPatterns: true,
       ...(lookbackBars != null ? { lookbackBars } : {}),
+      ...(current.market ? { market: current.market } : {}),
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
     })
@@ -1070,6 +1103,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
               lookbackBars,
               asOf,
               fromDate,
+              market: current.market,
             }),
             chart,
           );
@@ -1087,12 +1121,12 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         });
         // Keep the quote poll aligned with the frame we actually restored.
         if (chartRequest !== token) return;
-        if (previousAsOf == null && !pollStarted) startLivePoll(symbol, token);
+        if (previousAsOf == null && !pollStarted && current.market !== "usa") startLivePoll(symbol, token);
         else if (previousAsOf != null) stopLivePoll();
       });
     // Returning to live restarts the quote fetch/poll when the session is open;
     // historical frames never poll.
-    if (asOf == null) {
+    if (asOf == null && current.market !== "usa") {
       startLivePoll(symbol, token);
       pollStarted = true;
     }
@@ -1174,11 +1208,12 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     chartRequest += 1;
   });
 
-  const prefetchForHost = (symbol: string) =>
+  const prefetchForHost = (symbol: string, market?: ChartMarket) =>
     prefetchSymbolChart(symbol, {
       timeframe: readTimeframe(),
       lookbackBars: readLookbackBars(),
       detectPatterns: readDetectByDefault(),
+      ...(market ? { market } : {}),
     });
 
   return {

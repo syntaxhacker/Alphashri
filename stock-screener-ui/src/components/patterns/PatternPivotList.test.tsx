@@ -41,6 +41,17 @@ describe("PatternPivotList", () => {
     expect(screen.getByTestId("patterns-detail-pivots")).toHaveTextContent("(2)");
   });
 
+  // V462: the count used to sit directly after the label; it is now pinned
+  // to the right edge of the full-width disclosure row, tabular.
+  test("pins the pivot count to the right edge of the disclosure row", () => {
+    render(() => <PivotList pivots={[{ t: "2026-05-04", price: 100, kind: "low" }]} />);
+    const count = screen.getByTestId("patterns-detail-pivots-count");
+    expect(count).toHaveTextContent("(1)");
+    expect(count.className).toContain("tabular-nums");
+    expect(count.className).toContain("ml-auto");
+    expect(screen.getByTestId("patterns-detail-pivots-toggle").className).toContain("gap-2");
+  });
+
   test("renders US pivot prices with $ and no ₹ when market is usa", () => {
     render(() => (
       <PivotList

@@ -1,0 +1,150 @@
+{
+  "concept": "FVG continuation",
+  "verdict": "works",
+  "best_config_name": "15m both-sides with-trend, mid-FVG limit entry, gap>=0.35 ATR, SL=far edge-1pt, TP=2R",
+  "config": {
+    "tf": "15m",
+    "ema_span": 50,
+    "entry_lvl": "mid",
+    "min_gap_atr": 0.35,
+    "max_gap_atr": 100.0,
+    "sl_basis": "fvg",
+    "sl_buf": 1.0,
+    "swing_look": 5,
+    "tpR": 2.0,
+    "max_wait": 40,
+    "min_touch": 1,
+    "sides": "both",
+    "context": "with",
+    "ctx_src": "ema",
+    "cost_points": 1.0,
+    "min_bars_left": 2
+  },
+  "in_sample": {
+    "n": 379,
+    "tpd": 0.824,
+    "win": 50.9,
+    "avgR": 0.4439,
+    "PF": 1.85,
+    "Rm": 7.68,
+    "Rsum": 168.2,
+    "t": 5.79,
+    "side_counts": {
+      "long": 193,
+      "short": 186
+    }
+  },
+  "oos_2022_2024": {
+    "n": 614,
+    "tpd": 0.956,
+    "win": 49.0,
+    "avgR": 0.3703,
+    "PF": 1.67,
+    "Rm": 7.44,
+    "Rsum": 227.4,
+    "t": 6.14,
+    "side_counts": {
+      "long": 320,
+      "short": 294
+    }
+  },
+  "robustness": {
+    "in_sample": {
+      "half1": {
+        "n": 187,
+        "tpd": 0.813,
+        "win": 46.5,
+        "avgR": 0.305,
+        "PF": 1.54,
+        "Rm": 5.21,
+        "Rsum": 57.0
+      },
+      "half2": {
+        "n": 192,
+        "tpd": 0.835,
+        "win": 55.2,
+        "avgR": 0.5791,
+        "PF": 2.22,
+        "Rm": 10.15,
+        "Rsum": 111.2
+      },
+      "cost_sens_avgR": {
+        "0.5": 0.4767,
+        "1.0": 0.4439,
+        "2.0": 0.3783
+      },
+      "prop": {
+        "0.25": {
+          "risk_pct": 0.25,
+          "n_starts": 460,
+          "pass_rate": 92.4,
+          "fail_dd": 0.0,
+          "med_days": 59
+        },
+        "0.5": {
+          "risk_pct": 0.5,
+          "n_starts": 460,
+          "pass_rate": 87.8,
+          "fail_dd": 8.3,
+          "med_days": 27
+        },
+        "0.75": {
+          "risk_pct": 0.75,
+          "n_starts": 460,
+          "pass_rate": 80.4,
+          "fail_dd": 16.3,
+          "med_days": 16
+        }
+      }
+    },
+    "oos_2022_2024": {
+      "half1": {
+        "n": 306,
+        "tpd": 0.953,
+        "win": 49.7,
+        "avgR": 0.4035,
+        "PF": 1.75,
+        "Rm": 8.08,
+        "Rsum": 123.5
+      },
+      "half2": {
+        "n": 308,
+        "tpd": 0.96,
+        "win": 48.4,
+        "avgR": 0.3374,
+        "PF": 1.6,
+        "Rm": 6.8,
+        "Rsum": 103.9
+      },
+      "cost_sens_avgR": {
+        "0.5": 0.4147,
+        "1.0": 0.3703,
+        "2.0": 0.2816
+      },
+      "prop": {
+        "0.25": {
+          "risk_pct": 0.25,
+          "n_starts": 642,
+          "pass_rate": 92.4,
+          "fail_dd": 0.0,
+          "med_days": 54
+        },
+        "0.5": {
+          "risk_pct": 0.5,
+          "n_starts": 642,
+          "pass_rate": 83.8,
+          "fail_dd": 13.1,
+          "med_days": 25
+        },
+        "0.75": {
+          "risk_pct": 0.75,
+          "n_starts": 642,
+          "pass_rate": 75.9,
+          "fail_dd": 22.1,
+          "med_days": 15
+        }
+      }
+    }
+  },
+  "notes": "FVG = 3-candle imbalance (bull: c3.low>c1.high). Entry = LIMIT at the gap midpoint on a retrace; SL = far gap edge -1pt; TP = 2R; fresh (first-touch) only; with-trend via price>EMA50; gap must be >=0.35xATR(14); RTH 09:30-16:00 ET, flat at close, one position at a time, conservative (stop checked before target, no look-ahead), cost 1pt round-trip. Key findings: proximal/mid entry >> distal (distal degenerate); bigger gaps better (monotone 0.2->0.6 ATR); fresh (1st touch) >> 2nd/3rd touch; counter-trend fails; shorts only work once the ATR gap filter is applied (without it, shorts are weak as expected); 15m is far more prop-robust than 5m (5m gives ~2x R/month but 33-40% OOS DD fails vs 6-16% on 15m)."
+}

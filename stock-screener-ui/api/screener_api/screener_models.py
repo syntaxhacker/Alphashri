@@ -13,6 +13,7 @@ from trading.week52.config import (
     touched_52w_gap_threshold_pct,
 )
 from trading.week52.math import (
+    approach_rank,
     classify_approach,
     gap_pct_to_52w_high,
     has_live_data,
@@ -189,7 +190,6 @@ PROFILE_META = {
         'section_labels': {'primary': '⚡ INTRADAY MOMENTUM', 'secondary': '✅ TOP MOMENTUM RUNS'},
         'section_descriptions': {'primary': 'Stocks with strong price movement within the current trading session', 'secondary': 'Best intraday momentum runs with the highest move percentage'},
         'filters': [
-            {'key': 'lookback_minutes', 'label': 'Lookback', 'type': 'select', 'options': [5, 10, 15, 30], 'default': 15},
             {'key': 'min_move_pct', 'label': 'Move % ≥', 'type': 'number', 'min': 0, 'max': 20, 'step': 0.1, 'default': 0.5}
         ],
         'default_sort': {'column': 'move_pct', 'direction': 'desc'},

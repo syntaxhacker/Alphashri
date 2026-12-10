@@ -3,6 +3,7 @@ import { Box, Text } from "@/ui";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
 import { alpha, SCALE_CYAN, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_TEXT, WARNING } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
+import { hasLogo, symbolLogoUrl } from "@/config/logos";
 import { vizPnlColor as pnlScaleColor } from "./vis/visScale";
 import type { Range52Row, Range52RowDisplay, Range52Side } from "./range52Metrics";
 
@@ -48,7 +49,13 @@ export function Range52ListItem(props: {
       <Box className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         {/* Avatar is pictorial only; aria-hidden keeps its alt/initials from repeating the symbol text beside it. */}
         <span aria-hidden="true" className="order-1 flex flex-shrink-0 sm:order-none">
-          <SymbolAvatar symbol={props.row.symbol} name={props.row.name} logoid={props.row.logoid} size={16} />
+          <SymbolAvatar
+            size={18}
+            symbol={props.row.symbol}
+            name={displaySymbol(props.row.symbol)}
+            logo={hasLogo(props.row.logoid) ? undefined : symbolLogoUrl(displaySymbol(props.row.symbol))}
+            logoid={props.row.logoid ?? undefined}
+          />
         </span>
         <Text
           span

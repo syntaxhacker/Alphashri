@@ -174,7 +174,7 @@ export function ChartIndicatorsMenu(props: ChartIndicatorsMenuProps) {
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open()}
-        aria-label={`Indicators (${activeCount()} active)`}
+        aria-label={`Indicators ${activeCount()} active`}
         data-testid="patterns-chart-indicators-trigger"
         data-active-count={activeCount()}
         class="inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-fin border border-fin-border bg-fin-surface px-1.5 text-ui-micro font-semibold text-fin-text transition-colors hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
@@ -184,6 +184,7 @@ export function ChartIndicatorsMenu(props: ChartIndicatorsMenuProps) {
         <IconActivity size={14} />
         <Show when={!props.compact}>
           <span>Indicators</span>
+          {" "}
         </Show>
         {/* Compact keeps the numeric state visible; only the word is hidden. */}
         <span

@@ -150,6 +150,23 @@ describe("maxProfitAtExpiry / maxLossAtExpiry", () => {
     expect(maxLossAtExpiry(ironCondor)).toBeCloseTo(-1, 6);
   });
 
+  it("bounds a long put's profit at spot 0 (left tail finite, never null)", () => {
+    const longPut: PayoffLeg[] = [
+      { strike: 100, optionType: "PE", action: "BUY", qty: 1, entry: 4 },
+    ];
+    // Payoff at S=0 is (100 − 4) = 96 — the left-tail extremum, not unbounded.
+    expect(maxProfitAtExpiry(longPut)).toBeCloseTo(96, 6);
+    expect(maxLossAtExpiry(longPut)).toBeCloseTo(-4, 6);
+  });
+
+  it("bounds a short put's loss at spot 0 (left tail finite, never null)", () => {
+    const shortPut: PayoffLeg[] = [
+      { strike: 100, optionType: "PE", action: "SELL", qty: 1, entry: 4 },
+    ];
+    expect(maxLossAtExpiry(shortPut)).toBeCloseTo(-96, 6);
+    expect(maxProfitAtExpiry(shortPut)).toBeCloseTo(4, 6);
+  });
+
   it("is unbounded loss for a naked short call", () => {
     const shortCall: PayoffLeg[] = [
       { strike: 100, optionType: "CE", action: "SELL", qty: 1, entry: 5 },

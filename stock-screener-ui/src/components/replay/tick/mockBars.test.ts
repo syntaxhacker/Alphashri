@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { detectFVG } from "@/utils/smc";
 import { genMockBars } from "./mockBars";
 
 describe("genMockBars", () => {
@@ -16,6 +15,10 @@ describe("genMockBars", () => {
     }
   });
   it("has no FVG gaps by construction (clean chart)", () => {
-    expect(detectFVG(genMockBars(260))).toEqual([]);
+    const bars = genMockBars(260);
+    for (let i = 2; i < bars.length; i++) {
+      expect(bars[i]!.low).toBeLessThanOrEqual(bars[i - 2]!.high);
+      expect(bars[i]!.high).toBeGreaterThanOrEqual(bars[i - 2]!.low);
+    }
   });
 });

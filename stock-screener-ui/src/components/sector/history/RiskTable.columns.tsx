@@ -8,8 +8,9 @@ import { finite } from "./historyMath";
  */
 
 export interface RiskRow extends SectorHistoryRisk {
+  /** Backend compounded index (100-based) for this sector; empty when missing. */
   spark: (number | null)[];
-  /** Compounded monthly return, or null when no finite month exists. */
+  /** Last finite compounded index minus 100, or null when no finite month exists. */
   cumulative: number | null;
   /** Share of the panel-wide drawdown scale, 0–1; null when max_drawdown is missing. */
   barFraction: number | null;
@@ -21,16 +22,12 @@ export interface RiskModel {
   scale: number;
 }
 
-/** Compound the monthly returns, clamped at -100% so a bad print cannot flip the sign. */
-export function cumulativeReturn(values: (number | null)[]): number | null {
-  let factor = 1;
-  let seen = false;
-  for (const value of values) {
-    if (!finite(value)) continue;
-    factor *= 1 + Math.max(-100, value) / 100;
-    seen = true;
+function lastCumulative(compoundedIndex: (number | null)[]): number | null {
+  let cumulative: number | null = null;
+  for (const value of compoundedIndex) {
+    if (finite(value)) cumulative = value - 100;
   }
-  return seen ? (factor - 1) * 100 : null;
+  return cumulative;
 }
 
 function compareRisk(a: RiskRow, b: RiskRow): number {
@@ -50,11 +47,16 @@ export function buildRiskRows(
 ): RiskModel {
   const risk = Array.isArray(inputRisk) ? inputRisk : [];
   const series = Array.isArray(inputSeries) ? inputSeries : [];
-  const sparks = new Map(series.map((item) => [item.name, item.monthly_returns]));
+  const sparks = new Map(
+    series.map((item) => [
+      item.name,
+      Array.isArray(item.compounded_index) ? item.compounded_index : [],
+    ]),
+  );
 
   const rows: RiskRow[] = risk.map((item) => {
     const spark = sparks.get(item.name) ?? [];
-    return { ...item, spark, cumulative: cumulativeReturn(spark), barFraction: null };
+    return { ...item, spark, cumulative: lastCumulative(spark), barFraction: null };
   });
   rows.sort(compareRisk);
 

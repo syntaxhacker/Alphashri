@@ -46,7 +46,13 @@ describe("Index Report shell/workspace readability rhythm", () => {
     expect(WORKSPACE).toContain('height: "28px"'); // side tabs were 18px
     expect(WORKSPACE).toContain('"padding-left": "8px"');
     expect(WORKSPACE).toContain("gap-2 h-8 min-h-8 px-1"); // side tab bar
-    expect(WORKSPACE).toContain("h-[30px] min-h-[30px] shrink-0 px-1 mb-1"); // heatmap toggle row
+    // The old desktop 30px OI-heatmap toggle row was deleted in 795a6406b
+    // (rail chain tab + OI heatmap replaced by the ΔOI heatmap); its
+    // replacement is the phone metric-toggle row — gap-2 (8px) separation,
+    // metric buttons at real height via MOBILE_HEAT_METRIC_STYLE (24px,
+    // pinned in the 390-row test below).
+    expect(WORKSPACE).toContain('data-testid="nifty-heatmap-metric-toggle"');
+    expect(WORKSPACE).toContain('className="flex flex-wrap items-center gap-2 px-2 pb-2"'); // heatmap metric toggle row
     expect(WORKSPACE).toContain("gap-2 shrink-0 w-full min-w-0 overflow-hidden"); // desk rail
     expect(WORKSPACE).toContain("items-stretch gap-2 w-full"); // research analytics row
     expect(WORKSPACE).toContain("minmax(0,3fr)_minmax(0,2fr)] gap-2"); // IV skew row

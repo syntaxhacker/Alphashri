@@ -1,0 +1,96 @@
+{
+ "item": "C2",
+ "status": "ok",
+ "n_variants_tried": 479,
+ "headline": "Unconditional buyer: P(be>1) 45.6%, mean be_ratio 1.003, break-even wedge multiplier m*=1.66. The 'too expensive' surface: the richest IV-rank quintile ends BELOW the cheapest quintile in 5/6 DTE bands (path non-monotone in 6/6 \u2014 B7's 'monotone collapse' was computed on B0's PRE-correction P&L; see notes), the least-bad tradeable (dte<=90, n>=30) cells reach only ~52% (iv_level IV<13.3 x dte 8-14 52.0% (n=467); iv_level IV<13.3 x dte 31-90 51.6% (n=682); iv_rank 40-60 x dte 4-7 50.9% (n=53)), and everything >=50% robust sits in the >90-DTE artefact band. The predicted CONDITIONAL (tenor-free) richness orders outcomes the right way but weakly and NOT stable in all three regimes: top vs bottom decile P(be>1) 41.7% vs 44.4% (mean ratio 0.949 vs 1.019, gap +0.070); the spec-literal prediction WITH tenor flips sign (its top decile IS the >90-DTE artefact; gap +0.322 the other way) \u2014 that is the DTE confound, stated explicitly.",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "iv_level IV>29.4 x dte >90  (m*=102.50)",
+   "n": 915,
+   "mean": 1.5049,
+   "median": 1.3122,
+   "win": 0.7978,
+   "regimes": {
+    "2020-2021": 1.5103,
+    "2022-2023": 1.4952,
+    "2024-2025": null
+   },
+   "cost3x_mean": 1.4901
+  },
+  {
+   "name": "vrp VRP>13.2 x dte >90  (m*=92.61)",
+   "n": 967,
+   "mean": 1.4558,
+   "median": 1.3041,
+   "win": 0.787,
+   "regimes": {
+    "2020-2021": 1.4561,
+    "2022-2023": 1.4549,
+    "2024-2025": null
+   },
+   "cost3x_mean": 1.4414
+  },
+  {
+   "name": "iv_rank 40-60 x dte >90  (m*=67.49)",
+   "n": 1268,
+   "mean": 1.3307,
+   "median": 1.3122,
+   "win": 0.7508,
+   "regimes": {
+    "2020-2021": 1.446,
+    "2022-2023": 1.2215,
+    "2024-2025": 1.1258
+   },
+   "cost3x_mean": 1.3176
+  },
+  {
+   "name": "iv_level IV<13.3 x dte >90  (m*=92.35)",
+   "n": 501,
+   "mean": 1.4544,
+   "median": 1.4101,
+   "win": 0.6986,
+   "regimes": {
+    "2020-2021": 0.8455,
+    "2022-2023": 1.689,
+    "2024-2025": 1.0091
+   },
+   "cost3x_mean": 1.4401
+  },
+  {
+   "name": "iv_rank 80-100 x dte 8-14  (m*=0.00)",
+   "n": 61,
+   "mean": 0.7146,
+   "median": 0.5933,
+   "win": 0.2131,
+   "regimes": {
+    "2020-2021": null,
+    "2022-2023": 0.929,
+    "2024-2025": 0.6912
+   },
+   "cost3x_mean": 0.7076
+  },
+  {
+   "name": "iv_rank 60-80 x dte 15-30  (m*=0.00)",
+   "n": 316,
+   "mean": 0.6942,
+   "median": 0.6556,
+   "win": 0.2215,
+   "regimes": {
+    "2020-2021": 0.676,
+    "2022-2023": 0.7172,
+    "2024-2025": 0.7015
+   },
+   "cost3x_mean": 0.6873
+  }
+ ],
+ "notes": "WINDOWS (no look-ahead; every filter/bucket computable from data up to AND INCLUDING the entry day): rv20 = trailing 20-SESSION realised vol ENDING at the entry close; overnight gap = entry day's real NIFTY open vs the PREVIOUS session close; iv_rank = pooled trailing-365-CALENDAR-DAY percentile rank of the cycle's own ATM IV with the ENTRY DAY included (B7's point-in-time method); month dummies = calendar month at entry. PRICING: real CE+PE closes on the fwd-parity strike via opteng.Panel; buyer pays close*(1+0.0035+0.0015) per leg; real NSE leg_fee per leg; exit = intrinsic vs the REAL published s_settle; engine cross-check assert passed on all 15,097 cycles; no pre-computed P&L column reused. be_ratio = |settle-strike| / (entry fill + fees_pts); be_ratio>1 <=> money made. SANITY (recomputed here, matching B0): unconditional P(be>1)=45.64%, mean be_ratio=1.0033. VARIANTS (479) = 90 pooled grid cells (3 grids, non-empty) + 259 per-regime cells (3 grids x 3 regimes) + 20 decile cells (10 cond + 10 raw) + 105 fitted OLS models (1 full-sample spec-literal fit + 104 expanding monthly refits 2021-01..2025-04 \u2014 the same expanding scheme run once per decile variable, RAW and COND, refit on data strictly BEFORE each prediction month) + 5 break-even cost-multiplier bisections (4 best cells + unconditional panel). BINS: iv_rank quintiles are point-in-time; VRP quintile edges [0.0, 0.7, 3.0, 5.6, 13.2] and IV-level quintile edges [0.0, 13.3, 16.0, 20.4, 29.4] (vol pts) are FIXED one-off cut points from rounded sample quintiles (contain no outcome information; disclosed). REGRESSION: log(straddle/spot) ~ sqrt_T + iv5 + rv20 + vrp + |gap%|x1[dte<=5] + 11 month dummies (Jan base), numpy.linalg.lstsq (statsmodels NOT installed); full-sample R2=0.787 n=14,896; per+1-unit effects: tenor +470%, iv5 +3.1%, rv20 +2.2%, vrp +0.8%, big-gap-near-expiry -69.2% \u2014 the vol terms match B5's signs; the |gap| term flips vs B5's +8.5% (functional-form dependent, consistent with B5's own expiry_week caveat); vrp is exactly collinear with iv5 & rv20 (B5 same design) \u2014 read the three vol terms as a bundle. OOS SCHEME: expanding monthly refit, predictions for a month come from a fit on data strictly before that month; 2020 burn-in excluded from the deciles (still in the grids) \u2014 so the '2020-2021' regime rows of the deciles cover 2021 only; decile cut-points are sample (2021-01..2025-04) quantiles of the pooled OOS prediction (touches the prediction distribution only, never outcomes). TWO DECILE VARIABLES: RAW = spec-literal prediction (with tenor) \u2014 its Spearman(yhat, dte)=+0.852 shows it is mostly a maturity proxy, and its top deciles are the >90-DTE long-horizon artefact (raw decile Spearman: ratio +0.139, p_be +0.442); COND = the same model WITHOUT tenor (iv5+rv20+vrp+gap+months), Spearman(yhat, dte)=+0.238 \u2014 the tradeable 'richness beyond maturity', the PRIMARY decile variable and the one the gate is judged on (COND decile Spearman: ratio -0.673, p_be -0.552). COST BOUNDARY m* (largest wedge multiplier with mean be_ratio>=1; wedge scaled from HALF_SPREAD+SLIPPAGE=0.5% per leg, fees recomputed on the m-wedge fill; m*<1 <=> loses money at the REAL cost): iv_level IV>29.4 x >90: P=79.8%, mean br 1.505, m*=102.50, br(3x wedge)=1.490; vrp VRP>13.2 x >90: P=78.7%, mean br 1.456, m*=92.61, br(3x wedge)=1.441; iv_rank 40-60 x >90: P=75.1%, mean br 1.331, m*=67.49, br(3x wedge)=1.318; iv_level IV<13.3 x >90: P=69.9%, mean br 1.454, m*=92.35, br(3x wedge)=1.440; UNCONDITIONAL panel: P=45.6%, mean br 1.003, m*=1.66, br(3x wedge)=0.993. WORST CELLS (m*=0, i.e. they lose at a ZERO wedge): iv_rank 80-100 x dte 8-14  (m*=0.00): P=21.3%, mean br 0.715; iv_rank 60-80 x dte 15-30  (m*=0.00): P=22.1%, mean br 0.694; vrp 5.6-13.2 x dte 31-90  (m*=0.00): P=22.4%, mean br 0.660. DTE CONFOUND (explicit): richness is entangled with maturity in this panel \u2014 Spearman(dte, IV level)=+0.265, Spearman(dte, VRP)=+0.274, Spearman(dte, iv_rank)=+0.188; per-DTE-band means: 1-3 n=721 mean dte~2 IV~17.6 VRP~+3.4 rank~0.36; 4-7 n=496 mean dte~6 IV~14.9 VRP~+0.7 rank~0.21; 8-14 n=1211 mean dte~11 IV~15.7 VRP~+1.6 rank~0.26; 15-30 n=2870 mean dte~23 IV~21.7 VRP~+7.6 rank~0.39; 31-90 n=4734 mean dte~53 IV~24.9 VRP~+9.9 rank~0.49; >90 n=4864 mean dte~486 IV~21.1 VRP~+6.8 rank~0.43. The IV-level and VRP surfaces mix level with tenor (they are non-monotone in 6/6 and 6/6 DTE bands); the clean read is WITHIN-DTE comparison, never cross-band levels; the COND model removes the same confound from the deciles. B7 RECONCILIATION: recomputing B7's rank method over the FULL atm_iv pool reproduces B7's cell partitions exactly (30/30 compared cells share n) but 18/30 win rates move >2pts: B7 read B0's PRE-correction P&L (strike-at-spot, payoff |settle-spot|). On the corrected engine P&L the near-DTE collapse is directionally intact but weaker and non-monotone: dte 15-30 x rank 80-100 is 36.6% (n=421) vs B7's 7.8%; dte 4-7 x 80-100 14.3% (n=7 \u2014 a 7-cycle cell).  Walking the pooled iv_rank surface WITHIN each band, the richest quintile ends below the cheapest in 5/6 bands (exception 1-3: 37.5% vs 36.0%) but the path is non-monotone in 6/6 bands, and every near-DTE rich-quintile cell is small \u2014 the largest is n=562 (rank 80-100 x dte 8-14). The least-bad TRADEABLE cells (dte<=90, n>=30): iv_level IV<13.3 x dte 8-14 52.0% (n=467); iv_level IV<13.3 x dte 31-90 51.6% (n=682); iv_rank 40-60 x dte 4-7 50.9% (n=53) \u2014 cheap IV level is the least damaging condition, mirroring rich=bad. GATE (attribution/statistical-stability gate, not a profit gate): COND sign-stable + monotone across all 3 regimes, top decile n>=30 -> FAIL; spearman per regime (ratio, p_be): 2020-2021 (+0.036,-0.007); 2022-2023 (-0.201,-0.154); 2024-2025 (-0.007,-0.000); deciles judged on 2021-01..2025-04 (n=12,657). CAVEAT on the green cells: the >90-DTE band contains 546 cycles in 2024-2025 and its cells with data in only 2 regimes can never pass the three-regime gate \u2014 the pooled P>=50% cells there (plus the three ~52% cells above, borderline and regime-dependent) are NOT a tradeable buy signal; this item maps 'least bad', it does not confirm 'good'. HONEST READ: this is the quantitative 'don't buy when' map \u2014 no near-DTE condition makes long premium reliably profitable after real costs. Files: C2_boundary.py, out/C2_boundary.csv, out/C2_richness_deciles.csv, figures/C2_boundary.png, figures/C2_deciles.png, out/C2_result.json.",
+ "files": [
+  "reports/OPTIONS_BUY_EDGE_2/C2_boundary.py",
+  "reports/OPTIONS_BUY_EDGE_2/out/C2_boundary.csv",
+  "reports/OPTIONS_BUY_EDGE_2/out/C2_richness_deciles.csv",
+  "reports/OPTIONS_BUY_EDGE_2/figures/C2_boundary.png",
+  "reports/OPTIONS_BUY_EDGE_2/figures/C2_deciles.png",
+  "reports/OPTIONS_BUY_EDGE_2/out/C2_result.json"
+ ]
+}

@@ -1,15 +1,15 @@
 {
   "feature": "vis-data-scope",
   "route": "/screener?view=vis",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "vis-scope-themes-1600.png": "edae1052856dc04ed5646eba6b62430eb1c13addd09e43f0185a44a636395e53",
+    "vis-scope-themes-1600.png": "4df8a94c81768fb04254d682dc67c6fe349cf81cb4da4a8622c096e0293b3de1",
     "vis-scope-themes-390.png": "e9e2505298c5a6bb81cf9a7e62d91e884ef8ba033ee46ad92f5f7a2cd2ec7354",
-    "vis-scope-sector-1600.png": "e21e229d6def56aefcd7f188642f5f691529f86ebf2643fbf445d66ae7559f43",
+    "vis-scope-sector-1600.png": "aff058c9bdee2a6db78fb2359cdee3ec8a757af2cee152e791c3a3e4e67b84d3",
     "vis-scope-sector-390.png": "f734c2221b8b026f5c496795fe3be4097cac9ed8b7ccc150ed320d1deb30a47e"
   },
   "states": [
@@ -27,7 +27,7 @@
         "1600": "vis-scope-sector-1600.png",
         "390": "vis-scope-sector-390.png"
       },
-      "covers": "Sector treemap with Nifty 500 selected shows 9 stocks across 4 sectors from the Nifty 500 snapshot only with zero all-equity requests."
+      "covers": "Sector treemap with Nifty 500 selected shows 496 stocks across 20 sectors from the Nifty 500 snapshot only with zero all-equity requests."
     }
   ],
   "note": "Independent verifier regrade of these four final A+ frames: A+ \u2014 SHIP: YES at both states and viewports (1600\u00d71000 and 390\u00d7844). Measured network assertions from `separation.spec.ts`: Themes scope=overall with Nifty 500 selected fired 0 `symbols=` fallback requests, 1 all-equity snapshot request and 1 Nifty 500 snapshot request; Sector scope=universe fired 0 all-equity requests and 1 Nifty 500 snapshot request, with the count reading `9 stocks \u00b7 4 sectors` from Nifty 500 only. Pixels represent HEAD 91de12bf; the PR head will be one docs-only commit later with no pixel change.",

@@ -21,6 +21,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+pytestmark = pytest.mark.unit
+
 
 class TestSymbolSearch:
     """
@@ -454,6 +456,40 @@ class TestSymbolSearchFnoFilter:
 
                 assert data["results"] == []
                 assert data["total"] == 0
+
+    def test_fno_true_alias_query_surfaces_target_symbol(self, client):
+        # LTIM is the pre-rename ticker for LTM (data/symbol_aliases.json):
+        # an exact alias-key query must surface the stored target symbol,
+        # with `query` echoed unchanged and the fno filter applied to the
+        # stored symbol.
+        instruments = [
+            {
+                "trading_symbol": "LTM",
+                "name": "LTM Limited",
+                "isin": "INE000A01003",
+                "segment": "NSE_EQ",
+                "instrument_type": "EQ",
+                "exchange": "NSE",
+            },
+            {
+                "trading_symbol": "LTM 100 CE 26 DEC 26",
+                "name": "LTM Limited",
+                "isin": "",
+                "segment": "NSE_FO",
+                "asset_type": "EQUITY",
+                "instrument_type": "CE",
+                "underlying_symbol": "LTM",
+                "asset_symbol": "LTM",
+                "exchange": "NSE",
+            },
+        ]
+        with patch("api_server_fastapi._instruments_cache", instruments):
+            with patch("api_server_fastapi._instruments_loaded", True):
+                response = client.get("/api/symbols/search?q=LTIM&fno=true")
+                assert response.status_code == 200
+                data = response.json()
+                assert data["query"] == "LTIM"
+                assert [r["symbol"] for r in data["results"]] == ["LTM"]
 
     def test_fno_true_returns_empty_when_contracts_are_unavailable(self, client):
         # Derivative rows exist but none prove an equity F&O underlying (no

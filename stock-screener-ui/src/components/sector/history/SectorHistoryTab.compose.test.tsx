@@ -38,12 +38,14 @@ function fixture(market: SectorHistoryMarket, years: number): SectorHistoryRespo
     name,
     is_benchmark: false,
     monthly_returns: MONTHS.map((_, month) => ((index + month) % 7) - 3),
+    compounded_index: MONTHS.map((_, month) => 100 + index * 10 + month),
     ranks: MONTHS.map((_, month) => ((index + month) % 3) + 1),
   }));
   series.push({
     name: market === "america" ? "S&P 500" : "NIFTY 50",
     is_benchmark: true,
     monthly_returns: MONTHS.map(() => 1),
+    compounded_index: MONTHS.map((_, month) => 100 + month),
     ranks: MONTHS.map(() => null),
   });
   return {
@@ -70,7 +72,8 @@ function fixture(market: SectorHistoryMarket, years: number): SectorHistoryRespo
         name,
         month: month + 1,
         avg_return: ((month + name.length) % 5) - 2,
-        hit_rate: 0.5,
+        // Percent (0–100), matching the backend unit.
+        hit_rate: 50,
         n: years,
       })),
     ),
@@ -80,6 +83,15 @@ function fixture(market: SectorHistoryMarket, years: number): SectorHistoryRespo
         [0.6, 0.3, 0.1],
         [0.2, 0.5, 0.3],
         [0.1, 0.2, 0.7],
+      ],
+      transition_n: 15,
+      bands: [
+        { id: "top", label: "Top 3", min_rank: 1, max_rank: 3 },
+        { id: "rest", label: "Rest", min_rank: 4, max_rank: 10 },
+      ],
+      band_transitions: [
+        { source_band: "top", target_band: "top", count: 12 },
+        { source_band: "top", target_band: "rest", count: 3 },
       ],
     },
   };
@@ -194,6 +206,34 @@ describe("SectorHistoryTab composed render", () => {
     expect(await screen.findByTestId("sector-history-empty")).toHaveTextContent(
       "No sector history",
     );
+    expect(screen.queryByTestId("sector-history-error")).not.toBeInTheDocument();
+  });
+
+  test("renders the real overview and lab for an old-cache payload without the new fields", async () => {
+    // A prior test leaves ?hview=lab in the URL; start from the overview default.
+    window.history.replaceState({}, "", "/");
+    const fresh = fixture("india", 5);
+    fetchMock.mockResolvedValue({
+      ...fresh,
+      series: fresh.series.map(({ compounded_index: _omitted, ...rest }) => rest),
+      persistence: {
+        by_sector: [],
+        transition_matrix: fresh.persistence.transition_matrix,
+      } as SectorHistoryResponse["persistence"],
+    });
+    renderWithProviders(() => <SectorHistoryTab market="india" />);
+
+    expect(
+      await screen.findByTestId("history-rank-heatmap", {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("sector-history-risk-table")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(screen.getByTestId("sector-history-view-toggle")).getByText("Rotation Lab"),
+    );
+    for (const [testId] of LAB_PANELS) {
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+    }
     expect(screen.queryByTestId("sector-history-error")).not.toBeInTheDocument();
   });
 });

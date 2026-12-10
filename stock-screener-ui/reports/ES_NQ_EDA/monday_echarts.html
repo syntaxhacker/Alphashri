@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Monday Move — ES & NQ Levels (ECharts)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"></script>
+<style>
+:root{--bg:#0f1420;--card:#171e2e;--border:#232c42;--txt:#dbe2ef;--mid:#7a869a;--amber:#f2b544;--blue:#7ab3e0;--coral:#e8837a;--green:#16a34a}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);font-family:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace}
+.wrap{max-width:1100px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:22px;letter-spacing:4px;margin:0 0 6px} .sub{color:var(--mid);font-size:12px;letter-spacing:1px;margin-bottom:12px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.badge{font-size:10px;letter-spacing:1px;padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--mid)}
+.badge.pos{color:var(--green);border-color:rgba(22,163,74,.35);background:rgba(22,163,74,.12)} .badge.neg{color:var(--coral);border-color:rgba(232,131,122,.35);background:rgba(232,131,122,.12)}
+.badge.info{color:var(--blue);border-color:#2c4256;background:rgba(37,99,235,.12)}
+.levels{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px} .levels th,.levels td{padding:7px 10px;border-bottom:1px solid var(--border);text-align:left} .levels th{color:var(--mid);font-weight:600}
+.gameplan{background:linear-gradient(135deg,#1a2336,#171e2e);border:1px solid rgba(242,181,68,.25);border-radius:12px;padding:14px;margin:14px 0;font-size:12px;line-height:1.6;color:#cbd5e1}
+.gameplan b{color:var(--amber)} .gameplan .scen{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:10px}
+.scen div{background:#1e2a44;border:1px solid var(--border);border-radius:8px;padding:10px}
+.scen span{font-size:10px;letter-spacing:1px;color:var(--mid);display:block;margin-bottom:4px}
+.chart{width:100%;height:440px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:8px;margin-bottom:18px}
+.legend{font-size:10px;color:var(--mid);letter-spacing:1px;margin:-6px 0 18px;display:flex;gap:10px;flex-wrap:wrap}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block;vertical-align:middle;margin-right:6px}
+.btn{font-family:inherit;font-size:11px;letter-spacing:1px;padding:7px 12px;border-radius:8px;border:1px solid #444;background:transparent;color:var(--mid);cursor:pointer}
+.btn.active{border-color:var(--amber);color:var(--amber);background:rgba(242,181,68,.12)} .btn:hover{border-color:var(--amber);color:var(--amber)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>MONDAY MOVE — LEVELS TO WATCH</h1>
+<div class="sub">ES=F (E-mini S&P 500) · NQ=F (Nasdaq-100) · yfinance 1h UTC→ET · Friday 08-28 close → Monday 09/01 16:00 ET · 3 scenarios</div>
+<div class="meta">
+<span class="badge">Fri Close ES 7722.0</span>
+<span class="badge">NQ 29491.8</span>
+<span class="badge info">ONH ES 7824.5 / ONL 7655.0</span>
+<span class="badge info">ONH NQ 30343 / ONL 28946.8</span>
+<span class="badge">5d MA ES 7703.2 NQ 29371.9</span>
+<span class="badge">Source yfinance 1h</span>
+</div>
+
+<table class="levels">
+<tr><th>Level</th><th>ES</th><th>NQ</th><th>What it is</th></tr>
+<tr><td>ONH (Overnight High)</td><td style="color:var(--coral)">7824.5</td><td style="color:var(--coral)">30343.0</td><td>18:00-09:30 high — NY must touch first</td></tr>
+<tr><td>ONL (Overnight Low)</td><td style="color:var(--green)">7655.0</td><td style="color:var(--green)">28946.8</td><td>Midnight low — breakdown/hold level</td></tr>
+<tr><td>Europe High</td><td>≈ 7758</td><td>≈ 29703</td><td>03:00-09:30 high → NY first target (this week Europe strongest)</td></tr>
+<tr><td>Friday Close</td><td>7722.0</td><td>29491.8</td><td>Post-RTH 16-17 ET fade — gap reference</td></tr>
+<tr><td>5d MA</td><td>7703.2</td><td>29371.9</td><td>Momentum line — above = bounce intact</td></tr>
+</table>
+
+<div class="gameplan">
+<b>🎯 Monday checklist — do at 08:30 ET before 09:30 open</b>
+<div class="scen">
+<div><span>SCENARIO A — GAP & HOLD ABOVE ONH → CONTINUATION</span><b style="color:var(--blue)">Long toward Europe high</b> — gap above 7824.5/30343 and 5-min hold → size up, trail below Europe high, target +0.6% NY range (ES +46pts NQ +290pts). Needs Europe green both sessions.</div>
+<div><span>SCENARIO B — REJECT ONH → FADE TO VWAP</span><b style="color:var(--coral)">Fade</b> — spike to ONH then wick/reject → short to overnight midpoint/VWAP (~7740 / 29650), tight stop above ONH. Happened last week when Asia+Europe disagreed.</div>
+<div><span>SCENARIO C — MIXED / CHOP → MEAN-REVERSION</span><b style="color:var(--amber)">Small size / wait 10:00</b> — Asia up Europe down (or vice versa) → expect fakes both sides → use ORB fade, half size, wait for 10:00 break.</div>
+</div>
+<div style="margin-top:10px;font-size:11px;color:var(--mid)">Risk: NQ 1.6× wider than ES (Fig3: NQ NY 0.98% vs ES 0.57%). Trail below Europe low for longs.</div>
+</div>
+
+<div style="display:flex;gap:8px;margin-bottom:8px">
+<button class="btn active" id="btnA" onclick="toggleScen('A')">A: CONTINUATION</button>
+<button class="btn active" id="btnB" onclick="toggleScen('B')">B: FADE</button>
+<button class="btn active" id="btnC" onclick="toggleScen('C')">C: CHOP</button>
+<button class="btn" onclick="resetZoom()">RESET ZOOM</button>
+</div>
+
+<h3 style="font-size:12px;letter-spacing:3px;color:#e2e8f0">ES — FRIDAY 08-28 04:00→20:00 ET + MONDAY 02:00→16:00 PROJECTION</h3>
+<div id="es" class="chart"></div>
+<div class="legend"><span><i style="background:var(--amber)"></i>ONH/ONL dashed</span><span><i style="background:var(--blue)"></i>5d MA 7703</span><span><i style="background:#22c55e"></i>Fri Close 7722</span><span><i style="background:var(--coral)"></i>Scen B fade</span><span><i style="background:#38bdf8"></i>Scen A cont</span></div>
+
+<h3 style="font-size:12px;letter-spacing:3px;color:#e2e8f0">NQ — FRIDAY 08-28 04:00→20:00 ET + MONDAY 02:00→16:00 PROJECTION</h3>
+<div id="nq" class="chart"></div>
+<div class="legend"><span><i style="background:var(--amber)"></i>ONH/ONL</span><span><i style="background:var(--blue)"></i>5d MA 29371</span><span><i style="background:#22c55e"></i>Fri Close 29491</span></div>
+
+<div style="font-size:11px;color:var(--mid);margin-top:18px">Next week rerun: <code style="background:#1e2a44;padding:3px 7px;border-radius:6px">python scripts/eda_futures.py --start 2026-08-31 --end 2026-09-06</code> · data: <a style="color:var(--blue)" href="es_nq_eda_report.html">EDA report</a> · <a style="color:var(--blue)" href="LEARNINGS_PLAIN_ENGLISH.md">plain-English learnings</a></div>
+</div>
+
+<script>
+// ---------- data: Friday 08-28 1h candles (ET hour, derived from UTC→ET) ----------
+// Times are ET labels (04=04 ET etc). Values from yfinance 1h downloaded 2026-08-28
+const esCats = ["Fri 04","05","06","07","08","09","10","11","12","13","14","15","16","17","18","19","20","Mon 02","04","06","08","09:30","10:30","12","15","16"];
+const nqCats = esCats.slice();
+// Friday ES candles [open,close,low,high] for candlestick, plus projected Monday levels as flat helpers
+const esData = [
+  [7738.2,7737.8,7736.8,7741.0],[7737.5,7731.8,7731.5,7738.0],[7731.8,7743.5,7731.0,7743.5],[7743.5,7740.2,7738.5,7744.5],[7740.2,7740.2,7736.2,7745.0],[7740.0,7738.8,7736.2,7740.8],[7738.8,7739.8,7736.2,7740.5],[7739.8,7739.8,7737.2,7743.5],[7740.0,7749.8,7739.5,7751.2],[7749.8,7746.2,7742.8,7758.0],[7746.2,7779.2,7726.5,7780.0],[7779.2,7739.8,7737.2,7782.5],[7739.8,7725.8,7720.0,7745.2],[7725.8,7724.2,7711.8,7726.5],[7724.2,7716.0,7712.2,7727.2],[7716.0,7722.8,7713.8,7728.2],[7722.8,7722.0,7719.0,7725.5],
+  // Mon projection: keep last Friday close as start for scenario lines (will overlay scenario lines, not candles)
+  [7722,7722,7719,7725],[7722,7722,7715,7726],[7722,7722,7712,7729],[7722,7722,7708,7732],[7722,7722,7700,7740],[7722,7722,7695,7750],[7722,7722,7680,7760],[7722,7722,7670,7770],[7722,7722,7660,7780]
+];
+const nqData = [
+  [29646,29641.8,29636.2,29669.8],[29642,29598.2,29597.2,29643.8],[29599,29645.2,29594.5,29645.2],[29645.2,29607,29593,29653.5],[29607,29619.8,29578.2,29633.5],[29619,29605.5,29595.8,29620.5],[29606,29622,29593.2,29625],[29622.2,29603.5,29597.5,29640],[29601.5,29659,29597.5,29665],[29659,29629,29562.8,29703.2],[29632,29796.5,29505,29799],[29796.5,29552.5,29544.2,29811.5],[29553,29501.2,29464.5,29593],[29502,29514.8,29436.2,29529.2],[29515.8,29455.5,29441,29521.5],[29456,29496,29443.5,29521.5],[29496.5,29491.8,29478.2,29519.2],
+  [29492,29492,29440,29530],[29492,29492,29420,29560],[29492,29492,29400,29590],[29492,29492,29360,29630],[29492,29492,29300,29680],[29492,29492,29250,29720],[29492,29492,29200,29760],[29492,29492,29150,29800],[29492,29492,29100,29850]
+];
+
+// Scenario lines for Monday 02→16 ET (indices 17-26)
+const monIdx = [17,18,19,20,21,22,23,24,25,26];
+function scenES(type){
+  const base=7722;
+  if(type==='A') return [7730,7745,7760,7775,7785,7795,7805,7825,7835,7845]; // gap & hold above ONH 7824.5 → cont
+  if(type==='B') return [7735,7748,7755,7740,7725,7710,7720,7730,7735,7740]; // reject ONH fade to VWAP ~7740
+  return [7725,7728,7730,7726,7722,7720,7724,7722,7725,7723]; // chop mean-rev
+}
+function scenNQ(type){
+  const base=29492;
+  if(type==='A') return [29530,29600,29680,29720,29760,29800,29840,29900,30000,30100];
+  if(type==='B') return [29520,29580,29620,29560,29500,29440,29480,29520,29540,29560];
+  return [29495,29500,29505,29498,29492,29488,29495,29492,29498,29495];
+}
+
+const commonTooltip = {trigger:'axis',backgroundColor:'#1c2436',borderColor:'#2c3854',textStyle:{color:'#dbe2ef',fontSize:11}};
+const commonGrid = {left:62,right:18,top:18,bottom:28};
+
+function makeOption(cats, candleData, onh, onl, ma, friClose, scenFns, symbol){
+  const scenA=scenFns('A'), scenB=scenFns('B'), scenC=scenFns('C');
+  const pad = Array(17).fill(null);
+  // include ONH/ONL so second chart isn't clipped (NQ ONH 30343 vs Friday 29811)
+  const lows = candleData.map(c=>c[2]), highs = candleData.map(c=>c[3]);
+  const allY = [...lows, ...highs, onh, onl, ma, friClose, ...scenA, ...scenB, ...scenC].filter(v=>typeof v==='number' && !isNaN(v));
+  const yMin = Math.min(...allY) * 0.996;
+  const yMax = Math.max(...allY) * 1.003;
+  return {
+    backgroundColor:'transparent',
+    animation:false,
+    grid:commonGrid,
+    tooltip:commonTooltip,
+    xAxis:{type:'category',data:cats,axisLine:{lineStyle:{color:'#2c3854'}},axisLabel:{color:'#6b7a99',fontSize:9,interval:1}},
+    yAxis:{scale:true, min:yMin, max:yMax, splitLine:{lineStyle:{color:'#1f2739'}},axisLabel:{color:'#7a869a',fontSize:10}},
+    dataZoom:[{type:'inside',xAxisIndex:0},{type:'slider',height:14,bottom:4,borderColor:'#232c42',backgroundColor:'#121826',fillerColor:'rgba(242,181,68,.14)',handleStyle:{color:'#f2b544'},textStyle:{color:'#7a869a'}}],
+    series:[
+      {name:symbol+' 1h',type:'candlestick',data:candleData, itemStyle:{color:'#22c55e',color0:'#ef4444',borderColor:'#22c55e',borderColor0:'#ef4444'},
+        markLine:{silent:true,symbol:'none',label:{fontSize:9},data:[
+          {yAxis:onh,lineStyle:{color:'#f2b544',type:'dashed',width:1},label:{formatter:'ONH '+onh,position:'insideEndTop',color:'#f2b544'}},
+          {yAxis:onl,lineStyle:{color:'#f2b544',type:'dashed',width:1},label:{formatter:'ONL '+onl,position:'insideEndBottom',color:'#f2b544'}},
+          {yAxis:ma,lineStyle:{color:'#7ab3e0',type:'dotted',width:1},label:{formatter:'5dMA '+ma,position:'insideEndTop',color:'#7ab3e0'}},
+          {yAxis:friClose,lineStyle:{color:'#22c55e',type:'dotted',width:1},label:{formatter:'Fri '+friClose,position:'insideEndBottom',color:'#22c55e'}}
+        ]},
+        markArea:{silent:true,itemStyle:{color:'rgba(242,181,68,.06)'},data:[[{yAxis:onl},{yAxis:onh}]]}
+      },
+      {name:'A cont',type:'line',data:[...pad, ...scenA], smooth:true, lineStyle:{color:'#38bdf8',width:1.8,type:'solid'}, symbol:'none', z:3, connectNulls:true},
+      {name:'B fade',type:'line',data:[...pad, ...scenB], smooth:true, lineStyle:{color:'#e8837a',width:1.8,type:'dashed'}, symbol:'none', z:3, connectNulls:true},
+      {name:'C chop',type:'line',data:[...pad, ...scenC], smooth:true, lineStyle:{color:'#f2b544',width:1.6,type:'dotted'}, symbol:'none', z:3, connectNulls:true}
+    ]
+  };
+}
+
+const esChart = echarts.init(document.getElementById('es'));
+const nqChart = echarts.init(document.getElementById('nq'));
+let esOpt = makeOption(esCats, esData, 7824.5, 7655.0, 7703.2, 7722.0, scenES, 'ES');
+let nqOpt = makeOption(nqCats, nqData, 30343, 28946.8, 29371.9, 29491.8, scenNQ, 'NQ');
+esChart.setOption(esOpt); nqChart.setOption(nqOpt);
+window.addEventListener('resize',()=>{esChart.resize(); nqChart.resize()});
+
+let active={A:true,B:true,C:true};
+function toggleScen(k){
+  active[k]=!active[k];
+  document.getElementById('btn'+k).classList.toggle('active',active[k]);
+  esChart.dispatchAction({type:'legendToggleSelect',name: k==='A'?'A cont':k==='B'?'B fade':'C chop'});
+  nqChart.dispatchAction({type:'legendToggleSelect',name: k==='A'?'A cont':k==='B'?'B fade':'C chop'});
+}
+function resetZoom(){ esChart.dispatchAction({type:'dataZoom',start:0,end:100}); nqChart.dispatchAction({type:'dataZoom',start:0,end:100}); }
+</script>
+</body>
+</html>

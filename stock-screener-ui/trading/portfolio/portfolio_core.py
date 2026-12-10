@@ -236,6 +236,50 @@ class SharedPortfolioManager:
                     position.unrealized_pnl = (position.entry_price - current_price) * position.quantity
                     position.unrealized_pnl_pct = (position.entry_price - current_price) / position.entry_price * 100
 
+    @staticmethod
+    def _entry_costs_est(entry_price: float, quantity: int, side) -> float:
+        """Entry-leg cost estimate from the existing schedule (amounts unchanged)."""
+        try:
+            from backtest.costs import calculate_trading_costs
+            side_value = side.value if hasattr(side, 'value') else str(side)
+            is_sell = side_value.upper() in ('SELL', 'SHORT')
+            costs = calculate_trading_costs(
+                entry_price, entry_price, quantity, 'SHORT' if is_sell else 'LONG',
+            )
+            return float(costs['sell_costs'] if is_sell else costs['buy_costs'])
+        except Exception:
+            return 0.0
+
+    def _position_pnl_fields(self, pos) -> dict:
+        gross = pos.unrealized_pnl
+        costs_est_entry = self._entry_costs_est(pos.entry_price, pos.quantity, pos.side)
+        metadata = getattr(pos, 'metadata', None) or {}
+        lot_size = getattr(pos, 'lot_size', None)
+        if lot_size is None and isinstance(metadata, dict):
+            lot_size = metadata.get('lot_size')
+        return {
+            'unrealized_pnl': gross,
+            'unrealized_pnl_pct': pos.unrealized_pnl_pct,
+            'pnl': gross,
+            'pnl_pct': pos.unrealized_pnl_pct,
+            'pnl_gross': gross,
+            'costs_est_entry': round(costs_est_entry, 2),
+            'pnl_net_unrealized': round(gross - costs_est_entry, 2),
+            'lot_size': lot_size,
+            'qty_units': pos.quantity,
+        }
+
+    @staticmethod
+    def _ist_session_date(dt):
+        if dt is None:
+            return None
+        try:
+            if getattr(dt, 'tzinfo', None) is not None:
+                return dt.astimezone(config.IST).date()
+            return dt.date()
+        except Exception:
+            return None
+
     def get_portfolio_status(self) -> dict:
         total_position_value = sum(
             pos.current_price * pos.quantity
@@ -246,9 +290,30 @@ class SharedPortfolioManager:
             pos.unrealized_pnl
             for pos in self.positions.values()
         )
+        unrealized_pnl_net = sum(
+            self._position_pnl_fields(pos)['pnl_net_unrealized']
+            for pos in self.positions.values()
+        )
 
         total_value = self.cash + total_position_value
         realized_pnl = sum(t.net_pnl for t in self.trades)
+
+        # Canonical daily definition: realized today (session net) +
+        # unrealized net; day_start base = initial + realized before today.
+        # total_pnl/total_pnl_pct remain vs initial_capital (all-time).
+        today = self.day_start
+        realized_today_net = 0.0
+        realized_before_today_net = 0.0
+        for t in self.trades:
+            exit_date = self._ist_session_date(getattr(t, 'exit_time', None))
+            if exit_date is None:
+                continue
+            if exit_date == today:
+                realized_today_net += float(t.net_pnl or 0)
+            elif exit_date < today:
+                realized_before_today_net += float(t.net_pnl or 0)
+        day_start_total_value = self.initial_capital + realized_before_today_net
+        daily_pnl = realized_today_net + unrealized_pnl_net
 
         return {
             'initial_capital': self.initial_capital,
@@ -256,13 +321,18 @@ class SharedPortfolioManager:
             'capital_used': round(self.get_total_capital_used(), 2),
             'position_value': round(total_position_value, 2),
             'unrealized_pnl': round(total_unrealized_pnl, 2),
+            'unrealized_pnl_net': round(unrealized_pnl_net, 2),
             'realized_pnl': round(realized_pnl, 2),
+            'realized_pnl_today_net': round(realized_today_net, 2),
+            'realized_pnl_today': round(realized_today_net, 2),
             'total_value': round(total_value, 2),
             'total_pnl': round(total_value - self.initial_capital, 2),
-            'total_pnl_pct': round((total_value - self.initial_capital) / self.initial_capital * 100, 2),
+            'total_pnl_pct': round((total_value - self.initial_capital) / self.initial_capital * 100, 2) if self.initial_capital else 0.0,
             'total_positions': self.get_total_positions(),
             'total_trades': len(self.trades),
-            'daily_pnl': round(self.daily_pnl, 2),
+            'daily_pnl': round(daily_pnl, 2),
+            'day_start_total_value': round(day_start_total_value, 2),
+            'daily_pnl_pct': round(daily_pnl / day_start_total_value * 100, 2) if day_start_total_value else 0.0,
             'daily_trades': self.daily_trades,
             'strategies_count': len(self.strategy_allocations),
         }
@@ -308,18 +378,21 @@ class SharedPortfolioManager:
 
     def get_positions_by_strategy(self, strategy_id: int) -> List[dict]:
         return [
-            position_to_dict(pos)
+            {**position_to_dict(pos), **self._position_pnl_fields(pos)}
             for key, pos in self.positions.items()
             if pos.strategy_id == strategy_id
         ]
 
     def get_all_positions(self) -> List[dict]:
         return [
-            position_to_dict(pos, extra_fields={
-                'strategy_type': pos.strategy_type,
-                'peak_price': pos.peak_price,
-                'metadata': pos.metadata,
-            })
+            {
+                **position_to_dict(pos, extra_fields={
+                    'strategy_type': pos.strategy_type,
+                    'peak_price': pos.peak_price,
+                    'metadata': pos.metadata,
+                }),
+                **self._position_pnl_fields(pos),
+            }
             for pos in self.positions.values()
         ]
 

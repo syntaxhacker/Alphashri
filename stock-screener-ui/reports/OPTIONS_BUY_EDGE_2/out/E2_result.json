@@ -1,0 +1,95 @@
+{
+  "item": "E2",
+  "status": "ok",
+  "n_variants_tried": 126,
+  "headline": "NO - a real heavy-OI wall does NOT repel the index more than its placebo. At the SAME side and a comparable distance, the real wall holds no more often than a non-OI strike: it beats the same-side random strike's 95th percentile in only 0/6 cells and the same-side +/-2% band in 0/6. Touching a wall also fails to raise the hold probability over its own unconditional base rate (positive lift in 0/6 cells) - and the lift is NEGATIVE in most cells (touching the wall makes a break MORE likely). No support/resistance edge; no wall-buying precondition. E1 must be read as a failed premise.",
+  "gate": "fail",
+  "best": [
+    {
+      "name": "Wnear-PE",
+      "n": 529,
+      "mean": -0.2731447039453625,
+      "median": 0.7967741935483871,
+      "win": 0.5667870036101083,
+      "regimes": {
+        "2020-2021": -0.2960540851045027,
+        "2022-2023": -0.23469387755102034,
+        "2024-2025": -0.30404953560371517
+      },
+      "cost3x_mean": -0.046625399863040706
+    },
+    {
+      "name": "Wnear-CE",
+      "n": 527,
+      "mean": -0.3164136622390892,
+      "median": 0.7661290322580645,
+      "win": 0.41350210970464135,
+      "regimes": {
+        "2020-2021": -0.2685106052365784,
+        "2022-2023": -0.31836734693877555,
+        "2024-2025": -0.3866172089491209
+      },
+      "cost3x_mean": -0.06529947820099147
+    },
+    {
+      "name": "Wdoi-PE",
+      "n": 463,
+      "mean": -0.3356371490280778,
+      "median": 0.8,
+      "win": 0.5581395348837209,
+      "regimes": {
+        "2020-2021": -0.3204625292740047,
+        "2022-2023": -0.30301441677588464,
+        "2024-2025": -0.4074303405572755
+      },
+      "cost3x_mean": -0.10589203849414303
+    },
+    {
+      "name": "Wmax-PE",
+      "n": 273,
+      "mean": -0.3942041829138603,
+      "median": 0.8887096774193548,
+      "win": 0.5777777777777777,
+      "regimes": {
+        "2020-2021": -0.4579608800343042,
+        "2022-2023": -0.32229780801209373,
+        "2024-2025": -0.45998452012383906
+      },
+      "cost3x_mean": -0.07574939496057076
+    },
+    {
+      "name": "Wdoi-CE",
+      "n": 427,
+      "mean": -0.39615094054544087,
+      "median": 0.7919354838709678,
+      "win": 0.4437869822485207,
+      "regimes": {
+        "2020-2021": -0.4321767533588068,
+        "2022-2023": -0.34310451453308594,
+        "2024-2025": -0.41542358570222354
+      },
+      "cost3x_mean": -0.11923030489443986
+    },
+    {
+      "name": "Wmax-CE",
+      "n": 229,
+      "mean": -0.4165621918580082,
+      "median": 0.9056451612903226,
+      "win": 0.4017857142857143,
+      "regimes": {
+        "2020-2021": -0.4093269524488341,
+        "2022-2023": -0.3795918367346939,
+        "2024-2025": -0.4953560371517028
+      },
+      "cost3x_mean": -0.025931878787652407
+    }
+  ],
+  "notes": "MECHANISM TEST - no options traded. Walls built from the PREVIOUS session's real bhavcopy OI/doi (day T uses <= T-1 OI); the shift is one session. 1240 sessions, 3 wall_defs x 2 sides = 6 cells. Validation: 1-min index high/low vs nifty_daily median abs error 0.025 pts (0.0001% of spot), n=1274. tol=0.0015*spot_prev for the touch. best[].mean = conditional LIFT P(held|touch)-P(held); best[].median = P(held) base; best[].win = P(favourable fwd|held); best[].cost3x_mean = real p_held_touch minus same-side-random p_held_touch. PLACEBO DESIGN NOTE: mirror (2*spot-wall) and matched-distance (spot +/- |spot-wall|) COINCIDE algebraically; both (and the full-grid random) sit on the OPPOSITE side of the market, where the wall's own support/resistance convention is degenerate - a level above spot tested as 'support' almost never holds (p_held~0.10). They are reported per spec but are NOT the decisive test. The decisive controls are same-side and distance-comparable: 'random_sameside' (any strike on the wall's side), 'random_band' (strike within +/-2% of spot on the wall's side, i.e. the exact pool Wnear draws from), and 'neighbor' (the adjacent strike). Against these the real wall wins NOTHING. Random = 20 draws, seed 12345. The unconditional base rate P(close beyond wall) is already ~0.77-0.91 because a wall sits away from spot in the direction of the claim; touching it selects weak days, so lift is negative (mean ~ -0.35). Extremely strong walls (top wall-concentration / |doi| quintiles) show the same pattern - see E2_walls.csv. n_variants_tried = 3 wall_defs x 2 sides x 21 conditioner buckets (all + 5 conc + 5 doi + 10 dist); extra placebo variants (same-side, band, neighbor) are disclosed in E2_placebo.csv but not counted here. MAIN-AGENT VERIFIER NOTE: gate normalized to 'fail'. E2 measures a mechanism, not a trade; its own stated conclusion is NO (real wall does not beat placebo: 0/6 same-side-random, 0/6 same-side +/-2% band, negative lift in 6/6 cells), so the item claims no edge. The raw letter it was dispatched under was 'attribution'; the report renders it with an AUDIT badge.",
+  "files": [
+    "reports/OPTIONS_BUY_EDGE_2/E2_walls.py",
+    "reports/OPTIONS_BUY_EDGE_2/out/E2_walls.csv",
+    "reports/OPTIONS_BUY_EDGE_2/out/E2_placebo.csv",
+    "reports/OPTIONS_BUY_EDGE_2/figures/E2_walls.png",
+    "reports/OPTIONS_BUY_EDGE_2/out/E2_result.json"
+  ]
+}

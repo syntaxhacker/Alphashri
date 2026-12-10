@@ -1,30 +1,29 @@
 {
   "feature": "section-headings",
   "route": "/screener/market",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "sh-sections-loaded-1600.png": "7ba385c3fe6dce344544794be1c44948a773a35d00727a0348c54a9ed94465a8",
+    "sh-sections-loaded-1600.png": "d1b10650866c640e61c8de98a9185e65d2df390169ef0ad93fde52b2feb23d70",
     "sh-sections-loaded-390.png": "4ebd10d8f747c8b37a7f366829fe3e9694e2152d591e4611c61f95922b45d130",
-    "sh-sections-empty-1600.png": "a4784fedf4cba878dc17fa702ffeff5e7ffdbef850064bbacb7f5e014fee2450",
+    "sh-sections-empty-1600.png": "46bdd2db4abf2939edd0cec73bfb25b3b846f0448b7fdd0a52bb073656411d23",
     "sh-sections-empty-390.png": "7e16d61b87fdd037d33a794b0c0a3eefed377fcd78e167e72a792ad7e83a0cf6",
-    "sh-sections-error-1600.png": "7cb105c1cd023bbbdc1fa7a0b37041ce869cd57c57b48d1194a32a0c167fc731",
+    "sh-sections-error-1600.png": "5742db3a1c0f844bcc2d1c546f018dd42cd493970f18dbde6422f5d41ff29bf5",
     "sh-sections-error-390.png": "cf15396b85595730271b23c1708b63783d16c606ccd799c20a4d584b172ee709",
-    "sh-sections-loading-1600.png": "8fcb2570ecb2d541e614c33322b5dbe1378444735904f304f1d808f4413f4280",
+    "sh-sections-loading-1600.png": "e3befb67410bd9181b35a9743eb385e4277f8ef42922a51283c96807d3ac9790",
     "sh-sections-loading-390.png": "4dfed37be23be9a0de47feb6ec1ac285759d21d822f1fed8d134be1355ea21a5",
-    "sh-sections-delayed-off-1600.png": "d2104899e7f57da47d508b7aad10437ccc042d99730b4317310710f94fbe7dda",
+    "sh-sections-delayed-off-1600.png": "5a69eec1273b20eaee9073d004a5c87ad25a0ec2df166cbea2bec2642ddf9dc5",
     "sh-sections-delayed-off-390.png": "64d732617657c3bc58b5e9fb3800ae36de43d4d67da18876ded33855dda62e4e",
-    "sh-movers-tab-1600.png": "7a4c90424f4f79cb0b19b9302ae35d4c53d52aaef91a160a07fd8cc972da370b",
-    "sh-movers-tab-390.png": "fdcdb97d09e84e389c02ef608f090de479a3bd25da06ccd57576fe6a6606f084"
+    "sh-table-tab-1600.png": "5783630f68171b3de530753b3cbe8faac44de75697fa870e15f7e9b2a1ffaada"
   },
   "states": [
     {
       "id": "sections-loaded",
       "covers": "Sections tab at 1600x1000 and 390x844: every card carries a visible section name and real match count above its single-bordered table.",
-      "stateNote": "Mocked: user.sections seeds VWAP Reclaim / Momentum 1m / Volume Surge 5m; /api/sections/scan returns four fixture rows (RELIANCE, TCS, INFY, HDFCBANK) with per-section signals and one delayed row.",
+      "stateNote": "Live: the live /api/sections/scan payload replaces the section fixtures at capture (7 cards, real match counts, 500 DELAYED badge and including note); the delayed-off state is the mocked pose.",
       "files": {
         "1600": "sh-sections-loaded-1600.png",
         "390": "sh-sections-loaded-390.png"
@@ -37,7 +36,8 @@
       "files": {
         "1600": "sh-sections-empty-1600.png",
         "390": "sh-sections-empty-390.png"
-      }
+      },
+      "mock": true
     },
     {
       "id": "sections-error",
@@ -46,7 +46,8 @@
       "files": {
         "1600": "sh-sections-error-1600.png",
         "390": "sh-sections-error-390.png"
-      }
+      },
+      "mock": true
     },
     {
       "id": "sections-loading",
@@ -55,11 +56,13 @@
       "files": {
         "1600": "sh-sections-loading-1600.png",
         "390": "sh-sections-loading-390.png"
-      }
+      },
+      "mock": true
     },
     {
       "id": "sections-delayed-off",
       "covers": "Include delayed toggled off: headings/counts stay correct and the delayed badge and note disappear.",
+      "mock": true,
       "stateNote": "Mocked: same section fixtures; Include delayed toggled off and Refresh issues allow_delayed=false; the response carries delayed_rows=0.",
       "files": {
         "1600": "sh-sections-delayed-off-1600.png",
@@ -67,12 +70,11 @@
       }
     },
     {
-      "id": "movers-tab",
-      "covers": "Adjacent Movers tab selected: tab selector still works and no section heading leaks into the dashboard.",
-      "stateNote": "Mocked: Movers selected from the tab strip; the dashboard uses the shared mockDashboardResponse fixture; live snapshot is unmocked and reads UNKNOWN.",
+      "id": "table-tab",
+      "covers": "Table view (successor to the removed Movers view, legacy movers URLs redirect to Table): market table loaded with sections overlay off.",
+      "stateNote": "Live: successor Table view after the Movers view was removed in b9e951c5 (2026-12-05; legacy movers URLs normalise to Table). The frozen 390 movers frame was dropped rather than relabelled (desktop-only evidence rule).",
       "files": {
-        "1600": "sh-movers-tab-1600.png",
-        "390": "sh-movers-tab-390.png"
+        "1600": "sh-table-tab-1600.png"
       }
     }
   ],

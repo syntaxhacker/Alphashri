@@ -14,11 +14,54 @@ export interface LivePriceEvent {
   ts?: string;
   /** Forward-compatible: absent on today's frames, present if the stream scopes a tick to one strategy. */
   strategy_id?: number | null;
+  /** Previous close; omitted by the backend when the upstream tick carries no cp. Ignored by the price updater. */
+  prev_close?: number | null;
+  /** (ltp − prev_close)/prev_close ×100; omitted alongside `prev_close`. Ignored by the price updater. */
+  day_change_pct?: number | null;
 }
 
 /** Capped exponential backoff for reopening the live-price SSE stream. */
 export const SSE_RECONNECT_BASE_MS = 1_000;
 export const SSE_RECONNECT_MAX_MS = 30_000;
+
+export interface LivePositionPnlInput {
+  side: string;
+  entry_price: number;
+  quantity: number;
+  current_price: number;
+  costs_est_entry?: number | null;
+}
+
+export interface LivePositionPnl {
+  /** Backend `pnl` alias: gross unrealized PnL. */
+  pnl: number;
+  /** Gross minus estimated entry costs when present. */
+  pnl_net_unrealized: number;
+  pnl_gross: number;
+  /** Price-move pct (backend `unrealized_pnl_pct` convention); 0 when entry is 0, never Infinity. */
+  pnl_pct: number;
+}
+
+/**
+ * Single PnL formula shared by SSE ticks and the botControlApi fallback.
+ * Tick mirror is a documented exception: the backend SSE stream carries price
+ * only (no per-position PnL), so ticks must recompute locally — as the one
+ * mirror of the backend formula (gross = side*(current-entry)*qty,
+ * net = gross - costs_est_entry), parity-tested against backend fixture values.
+ */
+export function computeLivePositionPnl(input: LivePositionPnlInput): LivePositionPnl {
+  const side = input.side === "SELL" ? -1 : 1;
+  const pnl_gross = side * (input.current_price - input.entry_price) * input.quantity;
+  const costs =
+    input.costs_est_entry != null && Number.isFinite(input.costs_est_entry)
+      ? input.costs_est_entry
+      : 0;
+  const pnl_net_unrealized = pnl_gross - costs;
+  const pnl_pct = input.entry_price
+    ? side * ((input.current_price - input.entry_price) / input.entry_price) * 100
+    : 0;
+  return { pnl: pnl_gross, pnl_net_unrealized, pnl_gross, pnl_pct };
+}
 
 export function LivePriceUpdater() {
   createEffect(() => {
@@ -41,9 +84,13 @@ export function LivePriceUpdater() {
       const updated = state.positions.map((pos: PaperPosition) => {
         if (pos.symbol !== symbol) return pos;
         if (priceStrategyId != null && pos.strategy_id !== priceStrategyId) return pos;
-        const side = pos.side === "BUY" ? 1 : -1;
-        const pnl = side * (price.ltp - pos.entry_price) * pos.quantity;
-        const pnlPct = side * ((price.ltp - pos.entry_price) / pos.entry_price) * 100;
+        const { pnl, pnl_pct: pnlPct, pnl_gross, pnl_net_unrealized } = computeLivePositionPnl({
+          side: pos.side,
+          entry_price: pos.entry_price,
+          quantity: pos.quantity,
+          current_price: price.ltp,
+          costs_est_entry: pos.costs_est_entry,
+        });
         if (
           sameNumber(pos.current_price, price.ltp) &&
           sameNumber(pos.pnl, pnl) &&
@@ -52,7 +99,14 @@ export function LivePriceUpdater() {
           return pos;
         }
         changed = true;
-        return { ...pos, current_price: price.ltp, pnl, pnl_pct: pnlPct };
+        return {
+          ...pos,
+          current_price: price.ltp,
+          pnl,
+          pnl_pct: pnlPct,
+          pnl_gross,
+          pnl_net_unrealized,
+        };
       });
       // Dedupe against the positions actually in state, never a symbol-keyed
       // cache: two strategies can hold the same symbol, and a position added by

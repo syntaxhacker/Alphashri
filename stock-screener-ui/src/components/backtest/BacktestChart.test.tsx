@@ -3,7 +3,7 @@ import { describe, expect, test, afterEach } from "vitest";
 import { createSignal } from "solid-js";
 import { render, screen, cleanup } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestChart } from "./BacktestChart";
+import { BacktestChart, mapTrades } from "./BacktestChart";
 import type { SymbolChartData } from "../../types/backtest";
 import { normalizeTime } from "../../utils/ui-helpers";
 import "@testing-library/jest-dom/vitest";
@@ -25,6 +25,62 @@ describe("normalizeTime", () => {
   test("handles various date formats", () => {
     expect(normalizeTime("2025-12-31T23:59:00Z")).toBe("2025-12-31T23:59");
     expect(normalizeTime("2024-02-29T00:00:00+00:00")).toBe("2024-02-29T00:00");
+  });
+});
+
+describe("mapTrades side canonicalization", () => {
+  test("maps BUY/SELL to LONG/SHORT and defaults missing side to LONG", () => {
+    const mk = (id: number, time: string, side?: string) => ({
+      trade_id: id, type: "entry" as const, time, date: "2026-05-07", candle_idx: 0, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "TP" as const, hold_duration_minutes: 60, side,
+      },
+    });
+    const data = {
+      symbol: "NETWEB", candles: [], orb_zones: [], pivot_levels: [], week52_levels: [],
+      trades: [mk(1, "2026-05-07T09:15:00", "BUY"), mk(2, "2026-05-07T09:20:00", "SELL"), mk(3, "2026-05-07T09:25:00")],
+    } as unknown as SymbolChartData;
+    expect(mapTrades(data).map((t) => t.side)).toEqual(["LONG", "SHORT", "LONG"]);
+  });
+
+  test("propagates entry sl_price/tp_price verbatim (null preserved, absent stays undefined)", () => {
+    const mk = (id: number, time: string, side: string, sl_price?: number | null, tp_price?: number | null) => ({
+      trade_id: id, type: "entry" as const, time, date: "2026-05-07", candle_idx: 0, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "TP" as const, hold_duration_minutes: 60, side, sl_price, tp_price,
+      },
+    });
+    // Genuinely absent: literal without sl_price/tp_price keys (mk's shorthand would set them undefined).
+    const absent = {
+      trade_id: 3, type: "entry" as const, time: "2026-05-07T09:25:00", date: "2026-05-07", candle_idx: 0, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "TP" as const, hold_duration_minutes: 60, side: "BUY",
+      },
+    };
+    expect("sl_price" in absent.trade).toBe(false);
+    expect("tp_price" in absent.trade).toBe(false);
+    const data = {
+      symbol: "NETWEB", candles: [], orb_zones: [], pivot_levels: [], week52_levels: [],
+      trades: [
+        mk(1, "2026-05-07T09:15:00", "BUY", 95, 110),
+        mk(2, "2026-05-07T09:20:00", "SELL", 105, 90),
+        absent,
+        mk(4, "2026-05-07T09:30:00", "SELL", null, null),
+      ],
+    } as unknown as SymbolChartData;
+    const mapped = mapTrades(data) as unknown as { sl_price?: number | null; tp_price?: number | null }[];
+    expect(mapped.map((t) => [t.sl_price, t.tp_price])).toEqual([
+      [95, 110],
+      [105, 90],
+      [undefined, undefined],
+      [null, null],
+    ]);
   });
 });
 

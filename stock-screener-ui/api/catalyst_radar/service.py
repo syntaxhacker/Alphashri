@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import email.utils
+import inspect
 import logging
 import math
 import re
@@ -48,6 +49,7 @@ from .contract import (
     Constituent,
     IndexQuote,
     MarketIndices,
+    NamedIndexQuote,
     SectorBreadth,
     SectorOption,
     SectorRead,
@@ -97,6 +99,97 @@ _INDEX_FIELDS = {
     "SENSEX": "sensex",
     "INDIAVIX": "vix",
 }
+
+#: America uses the same Google News shape with the US edition parameters.
+GOOGLE_NEWS_RSS_US = (
+    "https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
+)
+
+
+@dataclass(frozen=True)
+class _MarketConfig:
+    snapshot_universe: str
+    tv_market: str
+    index_tickers: tuple[str, ...]
+    #: Exact upper-cased display-name -> payload key (india behaviour).
+    index_name_fields: dict[str, str]
+    #: (recognised name tokens, payload key) rules, tried after exact match.
+    index_token_fields: tuple[tuple[tuple[str, ...], str], ...]
+    market_query: str
+    google_news_rss: str
+    benchmark_key: str
+    #: (payload key, NamedIndexQuote id, label) in display order.
+    named_indices: tuple[tuple[str, str, str], ...]
+
+
+_MARKET_CONFIGS: dict[str, _MarketConfig] = {
+    "india": _MarketConfig(
+        snapshot_universe=SNAPSHOT_UNIVERSE,
+        tv_market="india",
+        index_tickers=_INDEX_TICKERS,
+        index_name_fields=dict(_INDEX_FIELDS),
+        index_token_fields=(),
+        market_query=MARKET_QUERY,
+        google_news_rss=GOOGLE_NEWS_RSS,
+        benchmark_key="nifty",
+        named_indices=(
+            ("nifty", "nifty", "NIFTY"),
+            ("sensex", "sensex", "SENSEX"),
+        ),
+    ),
+    "america": _MarketConfig(
+        snapshot_universe="us",
+        tv_market="america",
+        index_tickers=("TVC:SPX", "TVC:NDX", "TVC:VIX"),
+        index_name_fields={},
+        index_token_fields=(
+            (("SPX", "S&P", "S & P"), "spx"),
+            (("NDX", "NASDAQ"), "ndx"),
+            (("VIX",), "vix"),
+        ),
+        market_query="S&P 500 when:1d",
+        google_news_rss=GOOGLE_NEWS_RSS_US,
+        benchmark_key="spx",
+        named_indices=(
+            ("spx", "spx", "S&P 500"),
+            ("ndx", "ndx", "NASDAQ 100"),
+        ),
+    ),
+}
+
+_MARKET_ALIASES = {"usa": "america", "us": "america"}
+
+#: America index quotes come from yfinance: the TV america scanner returns
+#: only VIX for TVC:* tickers (SPX/NDX come back empty), and SPY/QQQ would
+#: be ETF levels mislabelled as index levels.
+_YFINANCE_INDEX_SYMBOLS: tuple[tuple[str, str], ...] = (
+    ("^GSPC", "spx"),
+    ("^NDX", "ndx"),
+    ("^VIX", "vix"),
+)
+
+
+def _normalize_market(market: Optional[str]) -> str:
+    key = (market or "india").strip().lower()
+    key = _MARKET_ALIASES.get(key, key)
+    return key if key in _MARKET_CONFIGS else "india"
+
+
+def _fn_accepts(fn: Any, count: int) -> bool:
+    """Whether ``fn`` takes ``count`` positional args (patched seams may not)."""
+    try:
+        params = list(inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        return True
+    if any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params):
+        return True
+    positional = [
+        p
+        for p in params
+        if p.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= count
 
 _HEADLINE_NOISE = (
     "TAKES DELIVERY",
@@ -236,7 +329,7 @@ _news_cache: dict[str, tuple[float, list["NewsItem"]]] = {}
 _news_fail_until: dict[str, float] = {}
 
 _index_cache: dict[str, tuple[float, dict[str, Any]]] = {}
-_index_state: dict[str, float] = {"fail_until": 0.0}
+_index_fail_until: dict[str, float] = {}
 _index_lock = threading.Lock()
 
 
@@ -249,7 +342,7 @@ def _reset_cache() -> None:
     _news_fail_until.clear()
     with _index_lock:
         _index_cache.clear()
-        _index_state["fail_until"] = 0.0
+        _index_fail_until.clear()
 
 
 def _loop_lock() -> asyncio.Lock:
@@ -283,12 +376,118 @@ def _first_seen_for(key: str) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def _index_quotes() -> dict[str, Any]:
-    """Fetch NIFTY / SENSEX / INDIAVIX. Raises when the source is dead."""
+def _index_field_for(record: dict[str, Any], cfg: _MarketConfig) -> Optional[str]:
+    """Map one scanner row to a payload key, or ``None`` when unrecognised.
+
+    Exact display-name match first (india), then a ``symbol``/``ticker``
+    column when the frame carries one, then america name tokens. An
+    unrecognised row is skipped -- never guessed at.
+    """
+    candidates: list[str] = []
+    for column in ("name", "symbol", "ticker"):
+        raw = record.get(column)
+        if raw is None:
+            continue
+        text = str(raw).strip().upper()
+        if not text or text == "NAN":
+            continue
+        candidates.append(text)
+        if ":" in text:
+            candidates.append(text.rsplit(":", 1)[-1])
+    for candidate in candidates:
+        field = cfg.index_name_fields.get(candidate)
+        if field is not None:
+            return field
+    for candidate in candidates:
+        for tokens, field in cfg.index_token_fields:
+            if any(token in candidate for token in tokens):
+                return field
+    return None
+
+
+def _call_index_quotes(market_key: str) -> dict[str, Any]:
+    fn = _index_quotes
+    return fn(market_key) if _fn_accepts(fn, 1) else fn()  # type: ignore[operator]
+
+
+def _fetch_yfinance_index_closes() -> dict[str, list[float]]:
+    """Latest daily closes per america index symbol, in one yfinance call.
+
+    Test seam: tests stub this function so no network is touched. Raises
+    ``RuntimeError`` on any upstream failure -- callers never fabricate.
+    """
+    symbols = [symbol for symbol, _field in _YFINANCE_INDEX_SYMBOLS]
+    try:
+        import yfinance as yf
+
+        frame = yf.Tickers(symbols).history(
+            period="5d", interval="1d", progress=False
+        )
+    except Exception as exc:
+        raise RuntimeError(f"yfinance index fetch failed: {exc}") from exc
+    if frame is None or getattr(frame, "empty", True):
+        return {}
+    try:
+        close = frame["Close"]
+    except Exception as exc:
+        raise RuntimeError(f"yfinance index fetch failed: {exc}") from exc
+
+    def _clean(values: Any) -> list[float]:
+        raw = values.tolist() if hasattr(values, "tolist") else list(values)
+        return [num for num in (_num(value) for value in raw) if num is not None]
+
+    if hasattr(close, "columns"):
+        return {
+            symbol: _clean(close[symbol])
+            for symbol in symbols
+            if symbol in close.columns
+        }
+    return {symbols[0]: _clean(close)}
+
+
+def _america_index_quotes() -> dict[str, Any]:
+    """SPX / NDX / VIX from yfinance closes. Raises when the source is dead."""
+    try:
+        closes_by_symbol = _fetch_yfinance_index_closes()
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(f"yfinance index fetch failed: {exc}") from exc
+    values: dict[str, Any] = {}
+    for symbol, field in _YFINANCE_INDEX_SYMBOLS:
+        closes = [
+            num
+            for num in (
+                _num(value)
+                for value in (closes_by_symbol or {}).get(symbol) or []
+            )
+            if num is not None
+        ]
+        if field == "vix":
+            if closes:
+                values["vix"] = _round(closes[-1])
+            continue
+        if len(closes) >= 2 and closes[-2] != 0:
+            last, prev = closes[-1], closes[-2]
+            values[field] = IndexQuote(
+                last=_round(last),
+                change_pct=_round((last / prev - 1) * 100),
+            )
+    if not values:
+        raise RuntimeError("yfinance index closes have no recognised ticker")
+    return values
+
+
+def _index_quotes(market: str = "india") -> dict[str, Any]:
+    """Fetch the market's indices. Raises when the source is dead."""
+    market_key = _normalize_market(market)
+    if market_key == "america":
+        return _america_index_quotes()
+    cfg = _MARKET_CONFIGS[market_key]
     frame = scan_frame(
-        "india",
+        cfg.tv_market,
         columns=["name", "close", "change"],
-        tickers=list(_INDEX_TICKERS),
+        tickers=list(cfg.index_tickers),
         limit=10,
         timeout=15,
     )
@@ -296,7 +495,7 @@ def _index_quotes() -> dict[str, Any]:
     if frame is None or frame.empty:
         raise RuntimeError("index quote frame is empty")
     for record in frame.to_dict("records"):
-        field = _INDEX_FIELDS.get(str(record.get("name") or "").upper())
+        field = _index_field_for(record, cfg)
         if field is None:
             continue
         last = _num(record.get("close"))
@@ -312,27 +511,33 @@ def _index_quotes() -> dict[str, Any]:
     return values
 
 
-def _cached_index_quotes() -> tuple[dict[str, Any], bool]:
+def _call_cached_index_quotes(market_key: str) -> tuple[dict[str, Any], bool]:
+    fn = _cached_index_quotes
+    return fn(market_key) if _fn_accepts(fn, 1) else fn()  # type: ignore[operator]
+
+
+def _cached_index_quotes(market: str = "india") -> tuple[dict[str, Any], bool]:
     """Return ``(values, ok)``; a failure is cached briefly to stop hammering."""
+    market_key = _normalize_market(market)
     now = time.monotonic()
     with _index_lock:
-        hit = _index_cache.get("india")
+        hit = _index_cache.get(market_key)
         if hit is not None and hit[0] > now:
             return hit[1], True
-        if _index_state.get("fail_until", 0.0) > now:
+        if _index_fail_until.get(market_key, 0.0) > now:
             return {}, False
 
     try:
-        values = _index_quotes()
+        values = _call_index_quotes(market_key)
     except Exception as exc:
         logger.warning("catalyst index source unavailable: %s", exc)
         with _index_lock:
-            _index_state["fail_until"] = time.monotonic() + INDEX_FAILURE_TTL
+            _index_fail_until[market_key] = time.monotonic() + INDEX_FAILURE_TTL
         return {}, False
 
     with _index_lock:
-        _index_cache["india"] = (time.monotonic() + INDEX_CACHE_TTL, values)
-        _index_state["fail_until"] = 0.0
+        _index_cache[market_key] = (time.monotonic() + INDEX_CACHE_TTL, values)
+        _index_fail_until.pop(market_key, None)
     return values, True
 
 
@@ -411,16 +616,25 @@ def parse_rss(raw: str) -> list[NewsItem]:
     return items
 
 
-def _fetch_news_query(query: str) -> list[NewsItem]:
+def _fetch_news_for_query(query: str, rss_template: str) -> list[NewsItem]:
+    fn = _fetch_news_query
+    if _fn_accepts(fn, 2):
+        return fn(query, rss_template)  # type: ignore[operator]
+    return fn(query)  # type: ignore[operator]
+
+
+def _fetch_news_query(
+    query: str, rss_template: str = GOOGLE_NEWS_RSS
+) -> list[NewsItem]:
     """Fetch one query, cached for five minutes. Raises on an upstream failure."""
+    url = rss_template.format(query=quote_plus(query))
     now = time.monotonic()
-    hit = _news_cache.get(query)
+    hit = _news_cache.get(url)
     if hit is not None and hit[0] > now:
         return hit[1]
-    if _news_fail_until.get(query, 0.0) > now:
+    if _news_fail_until.get(url, 0.0) > now:
         raise RuntimeError(f"news query recently failed: {query}")
 
-    url = GOOGLE_NEWS_RSS.format(query=quote_plus(query))
     try:
         response = requests.get(
             url, headers={"User-Agent": USER_AGENT}, timeout=NEWS_TIMEOUT
@@ -428,11 +642,11 @@ def _fetch_news_query(query: str) -> list[NewsItem]:
         response.raise_for_status()
         items = parse_rss(response.text)
     except Exception:
-        _news_fail_until[query] = time.monotonic() + NEWS_FAILURE_TTL
+        _news_fail_until[url] = time.monotonic() + NEWS_FAILURE_TTL
         raise
 
-    _news_cache[query] = (time.monotonic() + NEWS_CACHE_TTL, items)
-    _news_fail_until.pop(query, None)
+    _news_cache[url] = (time.monotonic() + NEWS_CACHE_TTL, items)
+    _news_fail_until.pop(url, None)
     return items
 
 
@@ -852,6 +1066,7 @@ def _news_queries(
     sector_label: str,
     *,
     market_view: bool = False,
+    market_query: str = MARKET_QUERY,
 ) -> list[str]:
     """Sector query plus the two largest absolute movers (three requests max)."""
     movers = sorted(
@@ -862,7 +1077,7 @@ def _news_queries(
         key=lambda item: item[0],
         reverse=True,
     )[:MAX_SYMBOL_QUERIES]
-    queries = [MARKET_QUERY if market_view else f"{sector_label} when:1d"]
+    queries = [market_query if market_view else f"{sector_label} when:1d"]
     queries.extend(f"{constituent.name} when:1d" for _, constituent in movers)
     return queries[:MAX_NEWS_REQUESTS]
 
@@ -871,6 +1086,7 @@ async def _collect_news(
     queries: list[str],
     warnings: list[str],
     constituents: list[tuple[Constituent, Optional[dict[str, Any]]]],
+    rss_template: str = GOOGLE_NEWS_RSS,
 ) -> tuple[dict[str, NewsItem], bool]:
     """Fetch queries concurrently through threads; one failure is a warning."""
     from_symbol: dict[str, NewsItem] = {}
@@ -879,7 +1095,10 @@ async def _collect_news(
     saw_item = False
 
     results = await asyncio.gather(
-        *(asyncio.to_thread(_fetch_news_query, query) for query in queries),
+        *(
+            asyncio.to_thread(_fetch_news_for_query, query, rss_template)
+            for query in queries
+        ),
         return_exceptions=True,
     )
 
@@ -927,16 +1146,32 @@ def _newer(left: NewsItem, right: NewsItem) -> bool:
 # --------------------------------------------------------------------------- #
 
 
+def _quote_last(quote: Any) -> Optional[float]:
+    if isinstance(quote, dict):
+        return _round(_num(quote.get("last")))
+    return _round(_num(getattr(quote, "last", None)))
+
+
+def _quote_change(quote: Any) -> Optional[float]:
+    if isinstance(quote, dict):
+        return _round(_num(quote.get("change_pct")))
+    return _round(_num(getattr(quote, "change_pct", None)))
+
+
 async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystToday:
     warnings: list[str] = []
     now = datetime.now(IST)
+    api_market = _normalize_market(market)
+    cfg = _MARKET_CONFIGS[api_market]
 
-    index_task = asyncio.create_task(asyncio.to_thread(_cached_index_quotes))
+    index_task = asyncio.create_task(
+        asyncio.to_thread(_call_cached_index_quotes, api_market)
+    )
 
     snapshot: Optional[dict[str, Any]] = None
     try:
         snapshot = await asyncio.to_thread(
-            build_snapshot, SNAPSHOT_UNIVERSE, SNAPSHOT_LIMIT
+            build_snapshot, cfg.snapshot_universe, SNAPSHOT_LIMIT
         )
     except Exception as exc:
         logger.warning("catalyst snapshot unavailable: %s", exc)
@@ -977,22 +1212,44 @@ async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystTod
     index_values, index_ok = await index_task
     if not index_ok:
         warnings.append(WARN_INDEX)
-    nifty = index_values.get("nifty")
-    sensex = index_values.get("sensex")
+    is_india = api_market == "india"
+    nifty = index_values.get("nifty") if is_india else None
+    sensex = index_values.get("sensex") if is_india else None
     vix = index_values.get("vix")
-    if index_ok and (nifty is None or sensex is None or vix is None):
+    expected_keys = [key for key, _id, _label in cfg.named_indices] + ["vix"]
+    if index_ok and any(index_values.get(key) is None for key in expected_keys):
         warnings.append(WARN_INDEX_PARTIAL)
-    nifty_change = nifty.change_pct if isinstance(nifty, IndexQuote) else None
+    benchmark = index_values.get(cfg.benchmark_key)
+    benchmark_change = _quote_change(benchmark)
     relative_strength = (
-        _round(sector_change - nifty_change)
-        if sector_change is not None and nifty_change is not None
+        _round(sector_change - benchmark_change)
+        if sector_change is not None and benchmark_change is not None
         else None
     )
+    named_indices: list[NamedIndexQuote] = []
+    for key, quote_id, label in cfg.named_indices:
+        quote = index_values.get(key)
+        if quote is None:
+            continue
+        named_indices.append(
+            NamedIndexQuote(
+                id=quote_id,
+                label=label,
+                last=_quote_last(quote),
+                change_pct=_quote_change(quote),
+            )
+        )
 
     news_by_symbol, _ = await _collect_news(
-        _news_queries(available, sector_label, market_view=selected == MARKET_SECTOR),
+        _news_queries(
+            available,
+            sector_label,
+            market_view=selected == MARKET_SECTOR,
+            market_query=cfg.market_query,
+        ),
         warnings,
         available,
+        rss_template=cfg.google_news_rss,
     )
 
     rows: list[CatalystRow] = []
@@ -1057,7 +1314,10 @@ async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystTod
 
     return CatalystToday(
         as_of=_now_iso(),
-        market=MarketIndices(nifty=nifty, sensex=sensex, vix=vix),
+        market_id=api_market,
+        market=MarketIndices(
+            nifty=nifty, sensex=sensex, vix=vix, indices=named_indices
+        ),
         sector=SectorRead(
             id=selected,
             label=sector_label,
@@ -1078,7 +1338,7 @@ async def build_catalysts(
     market: str = "india", sector: str = DEFAULT_SECTOR
 ) -> CatalystToday:
     """Return the assembled payload, cached for 30s with a single-flight lock."""
-    market_key = (market or "india").strip().lower()
+    market_key = _normalize_market(market)
     sector_key = (sector or DEFAULT_SECTOR).strip().lower()
     key = (market_key, sector_key)
     now = time.monotonic()
@@ -1097,6 +1357,7 @@ async def build_catalysts(
 
 __all__ = [
     "GOOGLE_NEWS_RSS",
+    "GOOGLE_NEWS_RSS_US",
     "Grade",
     "NEWS_CACHE_TTL",
     "NewsItem",

@@ -145,7 +145,10 @@ export function verdictChips(args: {
   let painTone: AnalyticsTone = "neutral";
   if (finite(maxPain) && finite(spot) && spot > 0) {
     const pct = ((maxPain - spot) / spot) * 100;
-    painText = `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}% ${pct >= 0 ? "above" : "below"} spot`;
+    const pctAbs = Math.abs(pct).toFixed(1);
+    const pctText =
+      Number(pctAbs) === 0 ? `${pctAbs}%` : `${pct >= 0 ? "+" : "-"}${pctAbs}%`;
+    painText = `${pctText} ${pct >= 0 ? "above" : "below"} spot`;
     painTone = Math.abs(pct) < 1 ? "neutral" : pct > 0 ? "positive" : "negative";
   }
 

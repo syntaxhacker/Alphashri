@@ -1,0 +1,1193 @@
+{
+  "base": {
+    "in": {
+      "n": 5023,
+      "tpd": 10.896,
+      "win": 38.1,
+      "avgR": 0.0189,
+      "PF": 1.03,
+      "Rm": 4.32,
+      "Rsum": 94.8,
+      "t": 0.93
+    },
+    "oos": {
+      "n": 7772,
+      "tpd": 12.087,
+      "win": 39.5,
+      "avgR": 0.0225,
+      "PF": 1.03,
+      "Rm": 5.71,
+      "Rsum": 174.9,
+      "t": 1.36
+    }
+  },
+  "posthoc": {
+    "F1a_htf1h": {
+      "din": 0.0015,
+      "doos": 0.0135,
+      "both": true
+    },
+    "F1b_htf4h": {
+      "din": 0.0058,
+      "doos": 0.0048,
+      "both": true
+    },
+    "F1c_dayopen": {
+      "din": -0.1098,
+      "doos": -0.0858,
+      "both": false
+    },
+    "F1d_priorday": {
+      "din": -0.0045,
+      "doos": 0.0261,
+      "both": false
+    },
+    "F2_vwap": {
+      "din": -0.0015,
+      "doos": 0.0069,
+      "both": false
+    },
+    "F3_london": {
+      "din": -0.0206,
+      "doos": -0.0497,
+      "both": false
+    },
+    "F3_nyam": {
+      "din": 0.041,
+      "doos": 0.0617,
+      "both": true
+    },
+    "F3_midday": {
+      "din": 0.0712,
+      "doos": 0.0389,
+      "both": true
+    },
+    "F3_pm": {
+      "din": -0.0384,
+      "doos": 0.0027,
+      "both": false
+    },
+    "F3_ny_am_pm": {
+      "din": -0.0023,
+      "doos": 0.0308,
+      "both": false
+    },
+    "F4_lowvol": {
+      "din": -0.0542,
+      "doos": -0.011,
+      "both": false
+    },
+    "F4_midvol": {
+      "din": -0.031,
+      "doos": -0.0562,
+      "both": false
+    },
+    "F4_highvol": {
+      "din": 0.0614,
+      "doos": 0.0551,
+      "both": true
+    },
+    "F5_fvg_big": {
+      "din": -0.0358,
+      "doos": -0.0486,
+      "both": false
+    },
+    "F5_fvg_huge": {
+      "din": -0.1007,
+      "doos": -0.1283,
+      "both": false
+    },
+    "F5_disp_big": {
+      "din": 0.1436,
+      "doos": 0.0402,
+      "both": true
+    },
+    "F6_sweep_with": {
+      "din": -0.0589,
+      "doos": -0.0226,
+      "both": false
+    },
+    "F6_sweep_against": {
+      "din": -0.0189,
+      "doos": -0.0225,
+      "both": false
+    },
+    "F6_pd_near": {
+      "din": -0.0084,
+      "doos": -0.0145,
+      "both": false
+    },
+    "F7_open_1h": {
+      "din": -0.0224,
+      "doos": -0.0036,
+      "both": false
+    },
+    "F7_mid_session": {
+      "din": 0.0729,
+      "doos": 0.094,
+      "both": true
+    },
+    "F7_close_2h": {
+      "din": -0.0011,
+      "doos": -0.012,
+      "both": false
+    },
+    "F8_not_mon": {
+      "din": 0.0067,
+      "doos": 0.0034,
+      "both": true
+    },
+    "F8_tue_thu": {
+      "din": 0.0161,
+      "doos": -0.004,
+      "both": false
+    },
+    "F8_fri": {
+      "din": -0.0222,
+      "doos": 0.0281,
+      "both": false
+    }
+  },
+  "causal_single": {
+    "F1a_htf1h": {
+      "n_in": 3534,
+      "n_oos": 5284,
+      "din": 0.0048,
+      "doos": 0.0098,
+      "dRm_in": -0.51,
+      "dRm_oos": -0.13,
+      "both_avgR": true,
+      "both_Rm": false
+    },
+    "F1b_htf4h": {
+      "n_in": 3423,
+      "n_oos": 5045,
+      "din": 0.0187,
+      "doos": -0.0034,
+      "dRm_in": 1.54,
+      "dRm_oos": -2.57,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F1c_dayopen": {
+      "n_in": 3933,
+      "n_oos": 5739,
+      "din": -0.1015,
+      "doos": -0.0953,
+      "dRm_in": -19.12,
+      "dRm_oos": -19.35,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F1d_priorday": {
+      "n_in": 3334,
+      "n_oos": 4756,
+      "din": 0.0101,
+      "doos": 0.0087,
+      "dRm_in": 0.08,
+      "dRm_oos": -0.86,
+      "both_avgR": true,
+      "both_Rm": false
+    },
+    "F2_vwap": {
+      "n_in": 4343,
+      "n_oos": 6557,
+      "din": 0.0124,
+      "doos": -0.0131,
+      "dRm_in": 1.88,
+      "dRm_oos": -3.69,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F3_london": {
+      "n_in": 1010,
+      "n_oos": 1531,
+      "din": -0.0085,
+      "doos": -0.04,
+      "dRm_in": -3.84,
+      "dRm_oos": -6.59,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F3_nyam": {
+      "n_in": 1053,
+      "n_oos": 1574,
+      "din": 0.0452,
+      "doos": 0.0182,
+      "dRm_in": -1.25,
+      "dRm_oos": -3.62,
+      "both_avgR": true,
+      "both_Rm": false
+    },
+    "F3_midday": {
+      "n_in": 977,
+      "n_oos": 1301,
+      "din": 0.0369,
+      "doos": 0.0383,
+      "dRm_in": -1.84,
+      "dRm_oos": -3.13,
+      "both_avgR": true,
+      "both_Rm": false
+    },
+    "F3_pm": {
+      "n_in": 1178,
+      "n_oos": 1678,
+      "din": -0.0189,
+      "doos": 0.0227,
+      "dRm_in": -4.32,
+      "dRm_oos": -3.23,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F3_ny_am_pm": {
+      "n_in": 2211,
+      "n_oos": 3224,
+      "din": 0.0108,
+      "doos": 0.0229,
+      "dRm_in": -1.33,
+      "dRm_oos": -0.93,
+      "both_avgR": true,
+      "both_Rm": false
+    },
+    "F4_lowvol": {
+      "n_in": 2337,
+      "n_oos": 3251,
+      "din": -0.0077,
+      "doos": -0.0637,
+      "dRm_in": -3.13,
+      "dRm_oos": -10.08,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F4_midvol": {
+      "n_in": 2161,
+      "n_oos": 3203,
+      "din": -0.0206,
+      "doos": -0.0502,
+      "dRm_in": -4.49,
+      "dRm_oos": -8.61,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F4_highvol": {
+      "n_in": 2123,
+      "n_oos": 3117,
+      "din": 0.0551,
+      "doos": 0.06,
+      "dRm_in": 2.84,
+      "dRm_oos": 2.69,
+      "both_avgR": true,
+      "both_Rm": true
+    },
+    "F5_fvg_big": {
+      "n_in": 2303,
+      "n_oos": 3605,
+      "din": -0.0605,
+      "doos": -0.0616,
+      "dRm_in": -8.69,
+      "dRm_oos": -10.32,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F5_fvg_huge": {
+      "n_in": 799,
+      "n_oos": 1175,
+      "din": -0.1008,
+      "doos": -0.1123,
+      "dRm_in": -7.3,
+      "dRm_oos": -9.15,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F5_disp_big": {
+      "n_in": 2424,
+      "n_oos": 3559,
+      "din": 0.079,
+      "doos": 0.025,
+      "dRm_in": 6.49,
+      "dRm_oos": -0.19,
+      "both_avgR": true,
+      "both_Rm": false
+    },
+    "F6_sweep_with": {
+      "n_in": 2309,
+      "n_oos": 3309,
+      "din": -0.0931,
+      "doos": -0.0842,
+      "dRm_in": -12.12,
+      "dRm_oos": -12.38,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F6_sweep_against": {
+      "n_in": 0,
+      "n_oos": 0,
+      "din": -0.0189,
+      "doos": -0.0225,
+      "dRm_in": -4.32,
+      "dRm_oos": -5.71,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F6_pd_near": {
+      "n_in": 1620,
+      "n_oos": 1971,
+      "din": -0.0199,
+      "doos": -0.0135,
+      "dRm_in": -4.4,
+      "dRm_oos": -5.13,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F7_open_1h": {
+      "n_in": 602,
+      "n_oos": 903,
+      "din": -0.0045,
+      "doos": -0.0487,
+      "dRm_in": -3.93,
+      "dRm_oos": -6.48,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F7_mid_session": {
+      "n_in": 1678,
+      "n_oos": 2288,
+      "din": 0.0638,
+      "doos": 0.0799,
+      "dRm_in": 2.0,
+      "dRm_oos": 1.95,
+      "both_avgR": true,
+      "both_Rm": true
+    },
+    "F7_close_2h": {
+      "n_in": 890,
+      "n_oos": 1305,
+      "din": 0.0095,
+      "doos": 0.0093,
+      "dRm_in": -3.17,
+      "dRm_oos": -4.36,
+      "both_avgR": true,
+      "both_Rm": false
+    },
+    "F8_not_mon": {
+      "n_in": 4211,
+      "n_oos": 6382,
+      "din": 0.0077,
+      "doos": 0.003,
+      "dRm_in": 0.79,
+      "dRm_oos": -0.39,
+      "both_avgR": true,
+      "both_Rm": false
+    },
+    "F8_tue_thu": {
+      "n_in": 3176,
+      "n_oos": 4908,
+      "din": 0.0174,
+      "doos": -0.0044,
+      "dRm_in": 0.94,
+      "dRm_oos": -2.8,
+      "both_avgR": false,
+      "both_Rm": false
+    },
+    "F8_fri": {
+      "n_in": 1079,
+      "n_oos": 1497,
+      "din": -0.0448,
+      "doos": 0.0316,
+      "dRm_in": -5.59,
+      "dRm_oos": -3.07,
+      "both_avgR": false,
+      "both_Rm": false
+    }
+  },
+  "ranked_causal": [
+    {
+      "filter": "F4_highvol",
+      "min_dRm": 2.69,
+      "dRm_in": 2.84,
+      "dRm_oos": 2.69,
+      "din": 0.0551,
+      "doos": 0.06,
+      "both_avgR": true
+    },
+    {
+      "filter": "F7_mid_session",
+      "min_dRm": 1.95,
+      "dRm_in": 2.0,
+      "dRm_oos": 1.95,
+      "din": 0.0638,
+      "doos": 0.0799,
+      "both_avgR": true
+    },
+    {
+      "filter": "F5_disp_big",
+      "min_dRm": -0.19,
+      "dRm_in": 6.49,
+      "dRm_oos": -0.19,
+      "din": 0.079,
+      "doos": 0.025,
+      "both_avgR": true
+    },
+    {
+      "filter": "F8_not_mon",
+      "min_dRm": -0.39,
+      "dRm_in": 0.79,
+      "dRm_oos": -0.39,
+      "din": 0.0077,
+      "doos": 0.003,
+      "both_avgR": true
+    },
+    {
+      "filter": "F1a_htf1h",
+      "min_dRm": -0.51,
+      "dRm_in": -0.51,
+      "dRm_oos": -0.13,
+      "din": 0.0048,
+      "doos": 0.0098,
+      "both_avgR": true
+    },
+    {
+      "filter": "F1d_priorday",
+      "min_dRm": -0.86,
+      "dRm_in": 0.08,
+      "dRm_oos": -0.86,
+      "din": 0.0101,
+      "doos": 0.0087,
+      "both_avgR": true
+    },
+    {
+      "filter": "F3_ny_am_pm",
+      "min_dRm": -1.33,
+      "dRm_in": -1.33,
+      "dRm_oos": -0.93,
+      "din": 0.0108,
+      "doos": 0.0229,
+      "both_avgR": true
+    },
+    {
+      "filter": "F1b_htf4h",
+      "min_dRm": -2.57,
+      "dRm_in": 1.54,
+      "dRm_oos": -2.57,
+      "din": 0.0187,
+      "doos": -0.0034,
+      "both_avgR": false
+    },
+    {
+      "filter": "F8_tue_thu",
+      "min_dRm": -2.8,
+      "dRm_in": 0.94,
+      "dRm_oos": -2.8,
+      "din": 0.0174,
+      "doos": -0.0044,
+      "both_avgR": false
+    },
+    {
+      "filter": "F3_midday",
+      "min_dRm": -3.13,
+      "dRm_in": -1.84,
+      "dRm_oos": -3.13,
+      "din": 0.0369,
+      "doos": 0.0383,
+      "both_avgR": true
+    },
+    {
+      "filter": "F3_nyam",
+      "min_dRm": -3.62,
+      "dRm_in": -1.25,
+      "dRm_oos": -3.62,
+      "din": 0.0452,
+      "doos": 0.0182,
+      "both_avgR": true
+    },
+    {
+      "filter": "F2_vwap",
+      "min_dRm": -3.69,
+      "dRm_in": 1.88,
+      "dRm_oos": -3.69,
+      "din": 0.0124,
+      "doos": -0.0131,
+      "both_avgR": false
+    },
+    {
+      "filter": "F3_pm",
+      "min_dRm": -4.32,
+      "dRm_in": -4.32,
+      "dRm_oos": -3.23,
+      "din": -0.0189,
+      "doos": 0.0227,
+      "both_avgR": false
+    },
+    {
+      "filter": "F7_close_2h",
+      "min_dRm": -4.36,
+      "dRm_in": -3.17,
+      "dRm_oos": -4.36,
+      "din": 0.0095,
+      "doos": 0.0093,
+      "both_avgR": true
+    },
+    {
+      "filter": "F6_pd_near",
+      "min_dRm": -5.13,
+      "dRm_in": -4.4,
+      "dRm_oos": -5.13,
+      "din": -0.0199,
+      "doos": -0.0135,
+      "both_avgR": false
+    },
+    {
+      "filter": "F8_fri",
+      "min_dRm": -5.59,
+      "dRm_in": -5.59,
+      "dRm_oos": -3.07,
+      "din": -0.0448,
+      "doos": 0.0316,
+      "both_avgR": false
+    },
+    {
+      "filter": "F6_sweep_against",
+      "min_dRm": -5.71,
+      "dRm_in": -4.32,
+      "dRm_oos": -5.71,
+      "din": -0.0189,
+      "doos": -0.0225,
+      "both_avgR": false
+    },
+    {
+      "filter": "F7_open_1h",
+      "min_dRm": -6.48,
+      "dRm_in": -3.93,
+      "dRm_oos": -6.48,
+      "din": -0.0045,
+      "doos": -0.0487,
+      "both_avgR": false
+    },
+    {
+      "filter": "F3_london",
+      "min_dRm": -6.59,
+      "dRm_in": -3.84,
+      "dRm_oos": -6.59,
+      "din": -0.0085,
+      "doos": -0.04,
+      "both_avgR": false
+    },
+    {
+      "filter": "F4_midvol",
+      "min_dRm": -8.61,
+      "dRm_in": -4.49,
+      "dRm_oos": -8.61,
+      "din": -0.0206,
+      "doos": -0.0502,
+      "both_avgR": false
+    },
+    {
+      "filter": "F5_fvg_huge",
+      "min_dRm": -9.15,
+      "dRm_in": -7.3,
+      "dRm_oos": -9.15,
+      "din": -0.1008,
+      "doos": -0.1123,
+      "both_avgR": false
+    },
+    {
+      "filter": "F4_lowvol",
+      "min_dRm": -10.08,
+      "dRm_in": -3.13,
+      "dRm_oos": -10.08,
+      "din": -0.0077,
+      "doos": -0.0637,
+      "both_avgR": false
+    },
+    {
+      "filter": "F5_fvg_big",
+      "min_dRm": -10.32,
+      "dRm_in": -8.69,
+      "dRm_oos": -10.32,
+      "din": -0.0605,
+      "doos": -0.0616,
+      "both_avgR": false
+    },
+    {
+      "filter": "F6_sweep_with",
+      "min_dRm": -12.38,
+      "dRm_in": -12.12,
+      "dRm_oos": -12.38,
+      "din": -0.0931,
+      "doos": -0.0842,
+      "both_avgR": false
+    },
+    {
+      "filter": "F1c_dayopen",
+      "min_dRm": -19.35,
+      "dRm_in": -19.12,
+      "dRm_oos": -19.35,
+      "din": -0.1015,
+      "doos": -0.0953,
+      "both_avgR": false
+    }
+  ],
+  "greedy": [
+    "F4_highvol"
+  ],
+  "greedy_avgR": [
+    "F7_mid_session",
+    "F5_disp_big",
+    "F3_nyam"
+  ],
+  "best_combo": [
+    "F4_highvol"
+  ],
+  "final_combo": [
+    "F4_highvol"
+  ],
+  "finalists": {
+    "F4_highvol": {
+      "in": {
+        "n": 2123,
+        "tpd": 4.605,
+        "win": 38.9,
+        "avgR": 0.074,
+        "PF": 1.11,
+        "Rm": 7.16,
+        "Rsum": 157.2,
+        "t": 2.37,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 461,
+            "pass_rate": 48.8,
+            "fail_dd": 45.3,
+            "median_days": 27
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 461,
+            "pass_rate": 48.6,
+            "fail_dd": 50.1,
+            "median_days": 10
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 461,
+            "pass_rate": 45.1,
+            "fail_dd": 53.6,
+            "median_days": 5
+          }
+        }
+      },
+      "oos": {
+        "n": 3117,
+        "tpd": 4.848,
+        "win": 39.8,
+        "avgR": 0.0825,
+        "PF": 1.13,
+        "Rm": 8.4,
+        "Rsum": 257.0,
+        "t": 3.17,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 643,
+            "pass_rate": 74.5,
+            "fail_dd": 20.1,
+            "median_days": 35
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 643,
+            "pass_rate": 53.8,
+            "fail_dd": 44.6,
+            "median_days": 9
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 643,
+            "pass_rate": 55.1,
+            "fail_dd": 44.5,
+            "median_days": 5
+          }
+        }
+      }
+    },
+    "F7_mid_session+F5_disp_big+F3_nyam": {
+      "in": {
+        "n": 187,
+        "tpd": 0.406,
+        "win": 42.8,
+        "avgR": 0.2022,
+        "PF": 1.33,
+        "Rm": 1.72,
+        "Rsum": 37.8,
+        "t": 1.86,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 461,
+            "pass_rate": 54.2,
+            "fail_dd": 0.0,
+            "median_days": 61
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 461,
+            "pass_rate": 53.6,
+            "fail_dd": 36.9,
+            "median_days": 24
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 461,
+            "pass_rate": 43.2,
+            "fail_dd": 50.3,
+            "median_days": 11
+          }
+        }
+      },
+      "oos": {
+        "n": 295,
+        "tpd": 0.459,
+        "win": 47.5,
+        "avgR": 0.3144,
+        "PF": 1.54,
+        "Rm": 3.03,
+        "Rsum": 92.7,
+        "t": 3.6,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 643,
+            "pass_rate": 49.6,
+            "fail_dd": 30.5,
+            "median_days": 43
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 643,
+            "pass_rate": 61.3,
+            "fail_dd": 26.4,
+            "median_days": 17
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 643,
+            "pass_rate": 66.4,
+            "fail_dd": 28.3,
+            "median_days": 11
+          }
+        }
+      }
+    },
+    "F4_highvol+F5_disp_big": {
+      "in": {
+        "n": 934,
+        "tpd": 2.026,
+        "win": 40.8,
+        "avgR": 0.1314,
+        "PF": 1.21,
+        "Rm": 5.59,
+        "Rsum": 122.7,
+        "t": 2.76,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 461,
+            "pass_rate": 68.8,
+            "fail_dd": 15.8,
+            "median_days": 56
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 461,
+            "pass_rate": 52.3,
+            "fail_dd": 45.6,
+            "median_days": 14
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 461,
+            "pass_rate": 48.6,
+            "fail_dd": 50.5,
+            "median_days": 7
+          }
+        }
+      },
+      "oos": {
+        "n": 1360,
+        "tpd": 2.115,
+        "win": 41.8,
+        "avgR": 0.1443,
+        "PF": 1.23,
+        "Rm": 6.41,
+        "Rsum": 196.3,
+        "t": 3.63,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 643,
+            "pass_rate": 63.1,
+            "fail_dd": 33.4,
+            "median_days": 31
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 643,
+            "pass_rate": 47.4,
+            "fail_dd": 51.6,
+            "median_days": 12
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 643,
+            "pass_rate": 49.0,
+            "fail_dd": 50.7,
+            "median_days": 6
+          }
+        }
+      }
+    },
+    "F4_highvol+F5_disp_big+F1a_htf1h": {
+      "in": {
+        "n": 645,
+        "tpd": 1.399,
+        "win": 40.2,
+        "avgR": 0.1144,
+        "PF": 1.18,
+        "Rm": 3.36,
+        "Rsum": 73.8,
+        "t": 2.01,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 461,
+            "pass_rate": 70.9,
+            "fail_dd": 11.7,
+            "median_days": 77
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 461,
+            "pass_rate": 61.8,
+            "fail_dd": 35.4,
+            "median_days": 22
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 461,
+            "pass_rate": 56.8,
+            "fail_dd": 42.7,
+            "median_days": 11
+          }
+        }
+      },
+      "oos": {
+        "n": 935,
+        "tpd": 1.454,
+        "win": 42.8,
+        "avgR": 0.178,
+        "PF": 1.29,
+        "Rm": 5.44,
+        "Rsum": 166.4,
+        "t": 3.71,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 643,
+            "pass_rate": 79.6,
+            "fail_dd": 14.6,
+            "median_days": 59
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 643,
+            "pass_rate": 58.9,
+            "fail_dd": 37.9,
+            "median_days": 15
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 643,
+            "pass_rate": 56.0,
+            "fail_dd": 42.0,
+            "median_days": 9
+          }
+        }
+      }
+    },
+    "F7_mid_session+F1a_htf1h": {
+      "in": {
+        "n": 1094,
+        "tpd": 2.373,
+        "win": 40.4,
+        "avgR": 0.1154,
+        "PF": 1.18,
+        "Rm": 5.75,
+        "Rsum": 126.3,
+        "t": 2.61,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 461,
+            "pass_rate": 62.5,
+            "fail_dd": 21.0,
+            "median_days": 46
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 461,
+            "pass_rate": 45.1,
+            "fail_dd": 51.4,
+            "median_days": 14
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 461,
+            "pass_rate": 48.2,
+            "fail_dd": 49.5,
+            "median_days": 7
+          }
+        }
+      },
+      "oos": {
+        "n": 1488,
+        "tpd": 2.314,
+        "win": 43.6,
+        "avgR": 0.1867,
+        "PF": 1.3,
+        "Rm": 9.07,
+        "Rsum": 277.9,
+        "t": 4.85,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 643,
+            "pass_rate": 72.0,
+            "fail_dd": 24.4,
+            "median_days": 41
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 643,
+            "pass_rate": 64.5,
+            "fail_dd": 33.6,
+            "median_days": 15
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 643,
+            "pass_rate": 49.9,
+            "fail_dd": 48.7,
+            "median_days": 7
+          }
+        }
+      }
+    },
+    "F4_highvol+F7_mid_session": {
+      "in": {
+        "n": 1259,
+        "tpd": 2.731,
+        "win": 38.7,
+        "avgR": 0.0785,
+        "PF": 1.12,
+        "Rm": 4.5,
+        "Rsum": 98.9,
+        "t": 1.91,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 461,
+            "pass_rate": 46.6,
+            "fail_dd": 46.2,
+            "median_days": 43
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 461,
+            "pass_rate": 45.1,
+            "fail_dd": 51.2,
+            "median_days": 14
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 461,
+            "pass_rate": 46.0,
+            "fail_dd": 52.9,
+            "median_days": 7
+          }
+        }
+      },
+      "oos": {
+        "n": 1751,
+        "tpd": 2.723,
+        "win": 41.3,
+        "avgR": 0.1303,
+        "PF": 1.2,
+        "Rm": 7.45,
+        "Rsum": 228.1,
+        "t": 3.7,
+        "prop": {
+          "0.25": {
+            "risk_pct": 0.25,
+            "n_starts": 643,
+            "pass_rate": 67.5,
+            "fail_dd": 27.1,
+            "median_days": 42
+          },
+          "0.5": {
+            "risk_pct": 0.5,
+            "n_starts": 643,
+            "pass_rate": 49.1,
+            "fail_dd": 49.1,
+            "median_days": 12
+          },
+          "0.75": {
+            "risk_pct": 0.75,
+            "n_starts": 643,
+            "pass_rate": 55.8,
+            "fail_dd": 42.3,
+            "median_days": 7
+          }
+        }
+      }
+    }
+  },
+  "final_combo_avgR": [
+    "F7_mid_session",
+    "F5_disp_big",
+    "F3_nyam"
+  ],
+  "final": {
+    "in": {
+      "n": 2123,
+      "tpd": 4.605,
+      "win": 38.9,
+      "avgR": 0.074,
+      "PF": 1.11,
+      "Rm": 7.16,
+      "Rsum": 157.2,
+      "t": 2.37,
+      "prop": {
+        "0.25": {
+          "risk_pct": 0.25,
+          "n_starts": 461,
+          "pass_rate": 48.8,
+          "fail_dd": 45.3,
+          "median_days": 27
+        },
+        "0.5": {
+          "risk_pct": 0.5,
+          "n_starts": 461,
+          "pass_rate": 48.6,
+          "fail_dd": 50.1,
+          "median_days": 10
+        },
+        "0.75": {
+          "risk_pct": 0.75,
+          "n_starts": 461,
+          "pass_rate": 45.1,
+          "fail_dd": 53.6,
+          "median_days": 5
+        }
+      }
+    },
+    "oos": {
+      "n": 3117,
+      "tpd": 4.848,
+      "win": 39.8,
+      "avgR": 0.0825,
+      "PF": 1.13,
+      "Rm": 8.4,
+      "Rsum": 257.0,
+      "t": 3.17,
+      "prop": {
+        "0.25": {
+          "risk_pct": 0.25,
+          "n_starts": 643,
+          "pass_rate": 74.5,
+          "fail_dd": 20.1,
+          "median_days": 35
+        },
+        "0.5": {
+          "risk_pct": 0.5,
+          "n_starts": 643,
+          "pass_rate": 53.8,
+          "fail_dd": 44.6,
+          "median_days": 9
+        },
+        "0.75": {
+          "risk_pct": 0.75,
+          "n_starts": 643,
+          "pass_rate": 55.1,
+          "fail_dd": 44.5,
+          "median_days": 5
+        }
+      }
+    }
+  },
+  "base_prop": {
+    "in": {
+      "0.25": {
+        "risk_pct": 0.25,
+        "n_starts": 461,
+        "pass_rate": 32.3,
+        "fail_dd": 66.8,
+        "median_days": 12
+      },
+      "0.5": {
+        "risk_pct": 0.5,
+        "n_starts": 461,
+        "pass_rate": 37.1,
+        "fail_dd": 62.0,
+        "median_days": 4
+      },
+      "0.75": {
+        "risk_pct": 0.75,
+        "n_starts": 461,
+        "pass_rate": 41.0,
+        "fail_dd": 58.6,
+        "median_days": 3
+      }
+    },
+    "oos": {
+      "0.25": {
+        "risk_pct": 0.25,
+        "n_starts": 643,
+        "pass_rate": 33.3,
+        "fail_dd": 65.3,
+        "median_days": 11
+      },
+      "0.5": {
+        "risk_pct": 0.5,
+        "n_starts": 643,
+        "pass_rate": 37.5,
+        "fail_dd": 61.9,
+        "median_days": 4
+      },
+      "0.75": {
+        "risk_pct": 0.75,
+        "n_starts": 643,
+        "pass_rate": 40.3,
+        "fail_dd": 59.3,
+        "median_days": 3
+      }
+    }
+  },
+  "status": {
+    "base_avgR": {
+      "in": 0.0189,
+      "oos": 0.0225
+    },
+    "base_Rm": {
+      "in": 4.32,
+      "oos": 5.71
+    },
+    "final_avgR": {
+      "in": 0.074,
+      "oos": 0.0825
+    },
+    "final_Rm": {
+      "in": 7.16,
+      "oos": 8.4
+    }
+  }
+}

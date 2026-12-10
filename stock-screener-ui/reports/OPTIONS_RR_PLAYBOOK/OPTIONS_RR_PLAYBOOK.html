@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Options Buying Sandbox — Capital, R:R, Charges (India)</title>
+<style>
+  :root{
+    --bg:#0D1117; --panel:#161B22; --panel2:#0b0f14; --line:#30363D; --fg:#E6EDF3; --dim:#8B949E;
+    --up:#3FB950; --dn:#F85149; --blue:#58A6FF; --yellow:#D29922; --purple:#A371F7; --teal:#39D2C0;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,sans-serif;
+       max-width:1240px;margin:0 auto;padding:24px;line-height:1.55}
+  h1{border-bottom:1px solid var(--line);padding-bottom:8px;font-size:26px}
+  h2{border-left:4px solid var(--blue);padding-left:10px;margin-top:34px;font-size:19px}
+  h3{font-size:15px;margin-top:18px}
+  p,li{font-size:14px}
+  .dim{color:var(--dim)}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+  table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:right;font-variant-numeric:tabular-nums}
+  th:first-child,td:first-child{text-align:left}
+  th{background:#1c2430;font-weight:600}
+  .pos{color:var(--up);font-weight:600}.neg{color:var(--dn);font-weight:600}
+  label{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
+  input[type=number],select{width:100%;background:var(--panel2);color:var(--fg);border:1px solid var(--line);
+       border-radius:6px;padding:7px 9px;font-size:14px;font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:var(--blue);height:22px}
+  .slider{margin-bottom:12px}
+  .slider .top{display:flex;justify-content:space-between;align-items:baseline}
+  .slider .val{font-variant-numeric:tabular-nums;font-weight:700;color:var(--blue);font-size:14px}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dotted #262e38;font-size:13px}
+  .kv:last-child{border-bottom:none}
+  .kv b{font-variant-numeric:tabular-nums}
+  .big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+  .banner{border-left:4px solid var(--dn);background:#1a1013;padding:12px 14px;border-radius:6px;margin:14px 0}
+  .note{border-left:3px solid var(--yellow);background:var(--panel);padding:10px 12px;border-radius:6px;margin:12px 0}
+  .good{border-left:3px solid var(--up);background:var(--panel);padding:10px 12px;border-radius:6px;margin:12px 0}
+  button{background:var(--blue);color:#06121f;border:none;border-radius:6px;padding:9px 16px;
+         font-weight:700;font-size:14px;cursor:pointer}
+  button.ghost{background:#30363D;color:var(--fg)}
+  button:hover{filter:brightness(1.12)}
+  canvas{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:6px;display:block}
+  code{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+  .toc a{color:var(--blue);text-decoration:none;font-size:13px;margin-right:14px}
+  .toc a:hover{text-decoration:underline}
+  details{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0}
+  summary{cursor:pointer;font-weight:600;font-size:14px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .stat .k{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
+  .stat .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  .eq{background:var(--panel2);border-left:3px solid var(--purple);border-radius:6px;
+      padding:10px 13px;margin:12px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+      font-size:12.5px;line-height:1.75;white-space:pre-wrap;overflow-x:auto;color:#d7e2ee}
+  .eq b{color:var(--blue)}
+  .eq .cm{color:var(--dim)}
+  .works{background:var(--panel);border-left:3px solid var(--teal);border-radius:6px;
+         padding:9px 12px;margin:10px 0;font-size:12.5px;line-height:1.7;
+         font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-x:auto}
+  .works b{color:var(--teal)}
+  .eqh{font-size:12px;color:var(--dim);margin:14px 0 4px;text-transform:uppercase;letter-spacing:.05em}
+</style>
+</head>
+<body>
+
+<h1>Options Buying Sandbox — Capital, R:R &amp; Charges</h1>
+<p class="dim">Interactive · broker charges modelled on <b>Dhan</b> · NSE index options · rates as of
+<b>Oct 2026</b> · jump straight to the <a href="#s7" style="color:var(--blue)">🎮 sandbox</a> or
+<a href="#s6" style="color:var(--blue)">₹2L/month planner</a>.</p>
+
+<div class="banner">
+  <b>Read this first.</b> SEBI's study of individual F&amp;O traders found <b>9 out of 10 lost money</b>,
+  losing ~₹50,000 on average and paying an extra ~28% of those losses in costs. Everything below is
+  <b>arithmetic, not advice</b>. A calculator cannot create an edge — it can only size one.
+</div>
+
+<p class="toc">
+  <a href="#s1">1 · How buying works</a><a href="#s2">2 · Charges</a>
+  <a href="#s3">3 · Premium &amp; capital/lot</a><a href="#s4">4 · R:R vs win %</a>
+  <a href="#s5">5 · Sizing</a><a href="#s6">6 · ₹2L/month</a>
+  <a href="#s7">🎮 7 · Sandbox</a><a href="#s8">8 · NQ &amp; gold vs options</a><a href="#s9">9 · Suggestions</a>
+</p>
+
+<h2 id="s1">1 · What buying an option actually costs you</h2>
+<div class="grid g2">
+  <div class="card">
+    <p style="margin-top:0"><b>You pay the full premium upfront.</b> Option <i>buyers</i> get
+    <b>no leverage on the premium</b> — the broker blocks 100% of it. Capital per trade is simply:</p>
+    <p style="text-align:center;font-size:15px"><code>capital = premium × lot size × lots</code></p>
+    <p><b>Max loss = that whole premium</b> unless you use a stop. That fact drives everything.</p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Every leak between entry and exit</h3>
+    <div class="kv"><span>Brokerage (both legs)</span><b>₹20 + ₹20</b></div>
+    <div class="kv"><span>STT — <b>sell side only</b></span><b>0.15% of premium</b></div>
+    <div class="kv"><span>Exchange transaction charge</span><b>0.03553% of premium</b></div>
+    <div class="kv"><span>SEBI turnover fee</span><b>0.0001% of premium</b></div>
+    <div class="kv"><span>IPFT (NSE options)</span><b>₹50 / crore (0.0005%)</b></div>
+    <div class="kv"><span>Stamp duty — <b>buy side only</b></span><b>0.003% of premium</b></div>
+    <div class="kv"><span>GST</span><b>18% on (brokerage + txn + SEBI + IPFT)</b></div>
+    <div class="note">STT is <b>not</b> charged on the buy leg; GST does <b>not</b> apply to STT or stamp duty.</div>
+  </div>
+</div>
+
+<h2 id="s2">2 · Charges calculator — and your real breakeven</h2>
+<div class="grid g2">
+  <div class="card">
+    <div class="g3 grid">
+      <div><label>Index</label><select id="ix"></select></div>
+      <div><label>Entry premium (₹)</label><input type="number" id="pIn" value="120" step="0.5"></div>
+      <div><label>Lots</label><input type="number" id="lots" value="1" min="1" step="1"></div>
+    </div>
+    <div class="g3 grid" style="margin-top:10px">
+      <div><label>Brokerage / order (₹)</label><input type="number" id="brk" value="20" step="1"></div>
+      <div><label>STT sell (%)</label><input type="number" id="stt" value="0.15" step="0.01"></div>
+      <div><label>Txn charge (%)</label><input type="number" id="txn" value="0.03553" step="0.0001"></div>
+    </div>
+    <h3>Round trip on one fill</h3>
+    <div id="chargeBreak"></div>
+    <button id="resetCharges" class="ghost" style="margin-top:10px">Reset to Dhan defaults</button>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">What it means</h3>
+    <div class="kv"><span>Position value</span><b id="posValue">–</b></div>
+    <div class="kv"><span>Round-trip charges</span><b id="rtTotal">–</b></div>
+    <div class="kv"><span>Charges as % of premium</span><b id="rtPct">–</b></div>
+    <div class="kv"><span><b>Breakeven exit premium</b></span><b id="bePrem">–</b></div>
+    <div class="kv"><span><b>Breakeven move needed</b></span><b id="beMove">–</b></div>
+    <p class="note"><b>Key insight:</b> round-trip cost is ≈<b>0.8–0.9% of premium</b> and roughly
+    <b>constant in %</b> whether premium is ₹50 or ₹500 — brokerage is flat but tiny. Every trade must
+    clear ~0.85% before slippage.</p>
+  </div>
+</div>
+
+<h3>The maths behind this calculator</h3>
+<div class="eqh">Per-leg charge components (turnover <b>T</b> = premium × lot × lots)</div>
+<div class="eq">brokerage  B   = 20                                  <span class="cm">// flat ₹20 / executed order</span>
+exchange   X   = T × 0.0003553                        <span class="cm">// 0.03553% of premium</span>
+SEBI fee   S   = T × 0.000001                         <span class="cm">// ₹10 / crore</span>
+IPFT       I   = T × 0.000005                         <span class="cm">// ₹50 / crore of premium</span>
+STT            = T × 0.0015   <b>only if side = SELL</b>      <span class="cm">// 0.15%</span>
+stamp duty     = T × 0.00003  <b>only if side = BUY</b>       <span class="cm">// 0.003%</span>
+
+GST            = (B + X + S + I) × 0.18               <span class="cm">// NOT on STT or stamp</span>
+leg_cost       = B + X + S + I + STT + stamp + GST</div>
+
+<div class="eqh">Round-trip cost and breakeven</div>
+<div class="eq">round_trip(P₀) = leg_cost(P₀·Q, BUY) + leg_cost(P_e·Q, SELL)
+
+breakeven P_e  solves:   (P_e − P₀)·Q = leg_cost(P₀·Q, BUY) + leg_cost(P_e·Q, SELL)
+                         <span class="cm">// solved numerically in the calculator above (no closed form,
+                         // because sell-leg charges themselves scale with P_e)</span></div>
+
+<div class="eqh">Worked example — NIFTY, 1 lot (Q = 65), entry P₀ = ₹120</div>
+<div class="works">T = 120 × 65 = <b>₹7,800</b>
+
+buy leg :  20 + 2.77 + 0.0078 + 0.039 + 0.234(stamp) = 23.05
+           GST 18% × (20+2.77+0.0078+0.039) = 4.11        → buy  = <b>₹27.16</b>
+sell leg:  20 + 11.70(STT) + 2.77 + 0.0078 + 0.039 = 34.52
+           GST 18% × 22.82 = 4.11                          → sell = <b>₹38.63</b>
+
+round trip = 27.16 + 38.63 = <b>₹65.79</b>
+as % of premium = 65.79 / 7800 = <b>0.843%</b>
+breakeven move  = <b>+0.85%</b>  (premium must reach ≈ ₹121.02)
+
+note: STT alone is ₹11.70 of the ₹38.63 sell leg — <b>30% of your total cost is STT</b>.</div>
+
+<div class="note">Because brokerage is flat (₹20) but everything else is <b>proportional</b>, the %
+hurdle barely moves with premium size — but it <b>roughly triples in relative terms on cheap premiums</b>
+(₹30 premium: <b>₹51.95 on ₹1,950 turnover = 2.66%</b>, breakeven +2.67%, vs 0.85% at ₹120).
+Cheap options are the most expensive to trade.</div>
+
+<h2 id="s3">3 · Average option pricing &amp; capital per lot</h2>
+<p class="dim">Typical ATM weekly premiums at <b>India VIX ≈ 15.2</b>. Always check the live chain —
+these are anchors only. Lot sizes are the Jan-2026 series.</p>
+<table id="premTable"></table>
+<div class="note">At these levels <b>one ATM lot costs ~₹7,000–₹11,000</b> — that is your per-trade
+capital and your max loss. Two lots ≈ ₹16,000 at risk on one idea.</div>
+
+<div class="eqh">Capital and payoff for a buyer</div>
+<div class="eq">capital_required  = premium × lot_size × lots          <span class="cm">// 100% upfront, SEBI mandate</span>
+
+max_loss          = capital_required                     <span class="cm">// if no stop → −100%</span>
+max_loss w/ stop  = premium × lot_size × lots × stop%    <span class="cm">// stop as % of premium</span>
+
+payoff per ₹1 premium move = lot_size × lots             <span class="cm">// e.g. NIFTY: ₹65 per point</span></div>
+
+<div class="works">NIFTY 1 lot:  capital = 120 × 65 × 1 = <b>₹7,800</b>
+              premium +10 → +₹650      premium −50% → −₹3,900
+BANKNIFTY 1 lot: 260 × 30 = <b>₹7,800</b>   (same capital, different sensitivity)
+SENSEX 1 lot:    400 × 20 = <b>₹8,000</b></div>
+
+<h2 id="s4">4 · R:R vs win rate — the only table that matters</h2>
+<div class="grid g2">
+  <div class="card">
+    <p style="margin-top:0">Breakeven win rate for reward:risk <b>1:R</b> is <code>1/(1+R)</code>.
+    Win less often and you lose, however good the setup felt.</p>
+    <table id="rrTable"></table>
+    <p class="dim" style="font-size:12px">Includes cost drag of <b id="costRlabel">0.03</b>R per trade
+    (derived from your stop %).</p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Expectancy, live</h3>
+    <div class="slider"><div class="top"><label style="margin:0">Win rate</label><span class="val" id="wOut"></span></div>
+      <input type="range" id="w" min="10" max="80" value="40" step="1"></div>
+    <div class="slider"><div class="top"><label style="margin:0">Reward : Risk (1 : R)</label><span class="val" id="rOut"></span></div>
+      <input type="range" id="r" min="0.5" max="5" value="2" step="0.1"></div>
+    <div class="slider"><div class="top"><label style="margin:0">Stop loss (% of premium)</label><span class="val" id="stopOut"></span></div>
+      <input type="range" id="stop" min="5" max="90" value="30" step="5"></div>
+    <div id="expOut"></div>
+    <canvas id="expCanvas" height="230"></canvas>
+    <p class="dim" style="font-size:12px">60 sample 100-trade paths at your inputs; the bold line is the
+    median. Flat or down = you are paying the market to trade.</p>
+  </div>
+</div>
+
+<h3>The R:R maths</h3>
+<div class="eq">Let  W  = win rate          R  = reward:risk (1 : R)        c = cost drag in R
+
+<span class="cm">— breakeven win rate (zero costs) —</span>
+W × R − (1 − W) = 0          ⟹   <b>W* = 1 / (1 + R)</b>
+
+<span class="cm">— with costs (costs are paid on every trade, win or lose) —</span>
+W × R − (1 − W) − c = 0      ⟹   <b>W* = (1 + c) / (1 + R)</b>
+
+<span class="cm">— expectancy per trade, in R —</span>
+<b>E = W·R − (1 − W) − c</b>
+
+<span class="cm">— cost drag conversion (round-trip cost ÷ risk) —</span>
+<b>c = round_trip_cost / (premium × qty × stop%)</b>
+
+<span class="cm">— Kelly-optimal fraction of capital (upper bound only) —</span>
+f* = (W·R − (1 − W)) / R     <span class="cm">// never trade full Kelly; use ¼ to ½ Kelly</span></div>
+
+<div class="works">W = 40%, R = 2, c = 0.028
+E   = 0.40×2 − 0.60 − 0.028 = <b>+0.172 R per trade</b>
+W*  = (1 + 0.028) / 3       = <b>34.3%</b>   → 40% gives only a 5.7-pt cushion
+f*  = (0.80 − 0.60)/2       = 10.0%          → quarter-Kelly sizing = <b>2.5% risk/trade max</b>
+tighten stop to 10% of premium: c = 0.845/10 = <b>0.085 R</b> → E = 0.115 R  (−33% destroyed by costs)</div>
+
+<h2 id="s5">5 · Position sizing — size to survive</h2>
+<div class="grid g2">
+  <div class="card">
+    <div class="g3 grid">
+      <div><label>Capital (₹)</label><input type="number" id="cap" value="500000" step="10000"></div>
+      <div><label>Risk / trade (% of capital)</label><input type="number" id="riskpct" value="1" step="0.1"></div>
+      <div><label>Stop loss (% of premium)</label><input type="number" id="stop2" value="30" step="5"></div>
+    </div>
+    <div class="g3 grid" style="margin-top:10px">
+      <div><label>Index</label><select id="ix2"></select></div>
+      <div><label>Entry premium (₹)</label><input type="number" id="pIn2" value="120" step="0.5"></div>
+      <div><label>Straight losses to survive</label><input type="number" id="surv" value="10" min="1" step="1"></div>
+    </div>
+    <div id="sizeOut" style="margin-top:14px"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Three sizing rules</h3>
+    <ol style="padding-left:18px">
+      <li><b>Risk per trade ≤ 1% of capital</b> (hard cap 2%).</li>
+      <li><b>Risk = premium × stop%</b>, not the whole premium. No stop = −100% per trade.</li>
+      <li><b>Lots = risk₹ ÷ (premium × stop% × lot size)</b>, rounded <b>down</b>.</li>
+    </ol>
+    <div class="note">Option premia gap — a 30% stop often fills at 45–55% on fast moves or illiquid
+    strikes. Model stops 1.5× wider and add 0.3–0.5% slippage per leg.</div>
+    <p class="dim" style="font-size:12px">Buying also bleeds <b>theta</b> daily and can be crushed by an
+    <b>IV collapse</b> — neither shows up in an R:R table.</p>
+  </div>
+</div>
+
+<div class="eqh">Position-sizing equations</div>
+<div class="eq">risk_per_trade (₹)   = capital × risk_pct
+loss_per_lot (₹)     = premium × lot_size × stop%
+<b>lots                 = ⌊ risk_per_trade / loss_per_lot ⌋</b>          <span class="cm">// round DOWN</span>
+
+max_drawdown_survivable = risk_pct × N_consecutive_losses
+cash_buffer             = capital − (lots × premium × lot_size)
+
+<span class="cm">— related: how many straight losses to halve capital —</span>
+N_half = ln(0.5) / ln(1 − risk_pct)     <span class="cm">// risk 1% → 69 losses; risk 5% → 14 losses</span></div>
+
+<div class="works">capital = ₹5,00,000, risk 1%, NIFTY ATM ₹120, stop 30%
+risk_per_trade = 5,00,000 × 0.01        = <b>₹5,000</b>
+loss_per_lot   = 120 × 65 × 0.30        = <b>₹2,340</b>
+lots           = ⌊5000 / 2340⌋          = <b>2 lots</b>  (deployed ₹15,600, cash ₹4,84,400)
+10 straight losses at 1%                 = −10% of capital
+N_half at 1% risk                        = <b>69 losing trades</b> to halve the account</div>
+
+<h2 id="s6">6 · ₹2,00,000 per month — what capital does that need?</h2>
+<div class="grid g2">
+  <div class="card">
+    <div class="g3 grid">
+      <div><label>Monthly profit target (₹)</label><input type="number" id="tgt" value="200000" step="10000"></div>
+      <div><label>Trades per month</label><input type="number" id="npm" value="40" min="1" step="1"></div>
+      <div><label>Risk / trade (% of capital)</label><input type="number" id="riskpct2" value="1" step="0.1"></div>
+    </div>
+    <div class="slider" style="margin-top:12px">
+      <div class="top"><label style="margin:0">Win rate</label><span class="val" id="wOut2"></span></div>
+      <input type="range" id="w2" min="10" max="80" value="40" step="1"></div>
+    <div class="slider">
+      <div class="top"><label style="margin:0">Reward : Risk</label><span class="val" id="rOut2"></span></div>
+      <input type="range" id="r2" min="0.5" max="5" value="2" step="0.1"></div>
+    <div class="slider">
+      <div class="top"><label style="margin:0">Cost drag</label><span class="val" id="cOut2"></span></div>
+      <input type="range" id="c2" min="0" max="0.3" value="0.03" step="0.005"></div>
+    <div id="tgtOut"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Capital needed — matrix</h3>
+    <p class="dim" style="font-size:12px">₹ lakh required to net the target at <b id="mxNpm"></b>
+    trades/month and <b id="mxRisk"></b>% risk. Red = no positive expectancy at any capital.</p>
+    <table id="capMatrix"></table>
+  </div>
+</div>
+<div class="note"><b>The honest answer:</b> to reliably net ₹2L/month from option <i>buying</i> you
+generally need <b>₹20–50 lakh</b> at realistic edges — and losing months are normal. Anything promising
+₹2L/month off ₹1–2L is a lottery ticket with a 1-in-10 survival rate.</div>
+
+<div class="eqh">Deriving the capital requirement</div>
+<div class="eq">monthly_return_frac  = N × risk_pct × E                       <span class="cm">// N = trades/month</span>
+monthly_PnL (₹)      = capital × N × risk_pct × E
+
+set monthly_PnL = target and solve for capital:
+
+<b>capital_required = target / (N × risk_pct × E)</b>
+
+where  E = W·R − (1 − W) − c
+⟹  negative E ⇒ <b>capital_required = ∞</b>  (no size fixes a negative edge)</div>
+
+<div class="works">target ₹2,00,000 · N = 40 · risk 1% · W = 40% · R = 2 · c = 0.03
+E = 0.40×2 − 0.60 − 0.03 = <b>0.17 R</b>
+monthly = 40 × 0.01 × 0.17 = <b>6.8% / month</b>
+capital = 2,00,000 / 0.068 = <b>₹29,41,176</b>
+
+sensitivity — same target, better R:R:
+  1 : 3  (W=35%) → E = 0.35×3 − 0.65 − 0.03 = 0.37 R → 14.8%/mo → <b>₹13.5 L</b>
+  1 : 1.5 (W=50%) → E = 0.50×1.5 − 0.50 − 0.03 = 0.22 R → 8.8%/mo → <b>₹22.7 L</b>
+  1 : 2  (W=30%) → E = 0.30×2 − 0.70 − 0.03 = −0.13 R → <b>impossible</b></div>
+
+<h2 id="s7">🎮 7 · Sandbox — play with capital, R:R and outcome</h2>
+<p class="dim">Change anything; every number and both charts update live. <b>Play 12 months</b> animates
+a real simulated path so you can watch capital compound — or bleed.</p>
+
+<div class="card">
+  <div class="g3 grid">
+    <div class="slider"><div class="top"><label style="margin:0">Starting capital</label><span class="val" id="v_cap"></span></div>
+      <input type="range" id="s_cap" min="0" max="100" value="20">
+      <input type="number" id="n_cap" value="500000" step="50000" style="margin-top:6px"></div>
+    <div class="slider"><div class="top"><label style="margin:0">Win rate</label><span class="val" id="v_w"></span></div>
+      <input type="range" id="s_w" min="10" max="80" value="40" step="1"></div>
+    <div class="slider"><div class="top"><label style="margin:0">Reward : Risk (1 : R)</label><span class="val" id="v_r"></span></div>
+      <input type="range" id="s_r" min="0.5" max="5" value="2" step="0.1"></div>
+    <div class="slider"><div class="top"><label style="margin:0">Risk per trade</label><span class="val" id="v_risk"></span></div>
+      <input type="range" id="s_risk" min="0.25" max="5" value="1" step="0.05"></div>
+    <div class="slider"><div class="top"><label style="margin:0">Trades per month</label><span class="val" id="v_n"></span></div>
+      <input type="range" id="s_n" min="5" max="120" value="40" step="1"></div>
+    <div class="slider"><div class="top"><label style="margin:0">Cost drag per trade</label><span class="val" id="v_c"></span></div>
+      <input type="range" id="s_c" min="0" max="0.3" value="0.03" step="0.005"></div>
+    <div class="slider"><div class="top"><label style="margin:0">Monthly target</label><span class="val" id="v_tgt"></span></div>
+      <input type="range" id="s_tgt" min="25000" max="1000000" value="200000" step="25000"></div>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">
+    <button id="mcPlay">▶ Play 12 months</button>
+    <button id="mcReset" class="ghost">Reset</button>
+    <button id="mcPreset1" class="ghost">Preset: realistic buy</button>
+    <button id="mcPreset2" class="ghost">Preset: overfit dream</button>
+    <button id="mcPreset3" class="ghost">Preset: no edge</button>
+    <span class="dim" style="font-size:12px" id="mcStatus"></span>
+  </div>
+</div>
+
+<div class="grid g2" style="margin-top:14px">
+  <div class="card">
+    <h3 style="margin-top:0">Live readout</h3>
+    <div class="grid g3" style="margin-bottom:12px">
+      <div class="stat"><div class="k">Expectancy</div><div class="v" id="o_exp">–</div></div>
+      <div class="stat"><div class="k">Expected / month</div><div class="v" id="o_mret">–</div></div>
+      <div class="stat"><div class="k">Capital for target</div><div class="v" id="o_need">–</div></div>
+    </div>
+    <div id="o_rows"></div>
+    <div id="o_verdict" class="note" style="margin-top:12px"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Simulated path — 12 months</h3>
+    <canvas id="pathCanvas" height="260"></canvas>
+    <div class="kv" style="margin-top:10px"><span>Simulated end capital</span><b id="o_end">–</b></div>
+    <div class="kv"><span>Simulated return</span><b id="o_endret">–</b></div>
+    <div class="kv"><span>Worst drawdown on this path</span><b id="o_dd">–</b></div>
+    <p class="dim" style="font-size:12px">One path is one path. The histogram below is the truth.</p>
+  </div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <h3 style="margin-top:0">Distribution across many simulated months</h3>
+  <canvas id="mcCanvas" height="230"></canvas>
+  <div class="grid g3" style="margin-top:12px">
+    <div class="stat"><div class="k">P(hit target)</div><div class="v" id="o_ptgt">–</div></div>
+    <div class="stat"><div class="k">P(profitable month)</div><div class="v" id="o_pprof">–</div></div>
+    <div class="stat"><div class="k">P(≥50% drawdown)</div><div class="v" id="o_pruin">–</div></div>
+    <div class="stat"><div class="k">Median month</div><div class="v" id="o_p50">–</div></div>
+    <div class="stat"><div class="k">Worst 5%</div><div class="v" id="o_p05">–</div></div>
+    <div class="stat"><div class="k">Best 5%</div><div class="v" id="o_p95">–</div></div>
+  </div>
+</div>
+
+<h3>The simulation maths</h3>
+<div class="eq">risk_per_trade  = capital × risk_pct
+cost_per_trade = risk_per_trade × c
+
+<span class="cm">— one trade: Bernoulli outcome L ~ Bernoulli(W) —</span>
+equity_{t+1} = equity_t + ( L·R·risk − (1−L)·risk ) − cost_per_trade
+             = equity_t + risk × ( L·R − (1−L) − c )
+
+<span class="cm">— one month: N i.i.d. trades (fixed-fractional on the capital at month start) —</span>
+K ~ Binomial(N, W)                       <span class="cm">// number of winners</span>
+equity_month_end = equity_month_start × [ 1 + risk_pct × ( K·R − (N − K) − N·c ) ]
+
+<span class="cm">— ruin: equity hits the floor —</span>
+P(ruin) = P( equity_month_end ≤ 0 )   <span class="cm">// threshold shown as ≥50% drawdown</span>
+
+<span class="cm">— the yearly path compounds month over month —</span>
+equity_{m+1} = equity_m × ( 1 + realised_monthly_return_m )</div>
+
+<div class="works">capital ₹5,00,000 · risk 1% · N = 40 · W = 40% · R = 2 · c = 0.03
+risk_per_trade = ₹5,000    cost/trade = ₹150
+E per trade    = 0.40×2 − 0.60 − 0.03 = <b>0.17 R</b> = ₹850
+expected month = 40 × ₹850 = <b>₹34,000  (6.8%)</b>
+
+but N is random: with 40 trades the SD of winners ≈ √(40×0.4×0.6) ≈ 3.1 trades
+→ K ∈ [16, 22] is a normal month ⇒ month P&L swings ≈ ₹34,000 ± ₹23,000
+median month (K=16) = 5000 × (16×2 − 24 − 1.2) = <b>₹34,000</b> ... K=12 ⇒ −₹6,000 (a losing month)</div>
+
+<h2 id="s8">8 · Why NQ futures &amp; gold via prop firms beat Indian option buying</h2>
+<p class="dim">Same target — <b>₹2,00,000/month</b> — three different structures. USD/INR ≈ 95.
+Live levels: <b>E-mini Nasdaq 100 (NQ) ≈ 30,784</b>, <b>gold ≈ $4,186.80/oz</b>.</p>
+
+<h3>Contract specs used</h3>
+<table>
+  <tr><th>Instrument</th><th>Size</th><th>Point/tick value</th><th>1% move is worth</th><th>Note</th></tr>
+  <tr><td>NIFTY ATM option (buy)</td><td>65 (lot)</td><td>₹65 per index point</td><td>non-linear (Δ,θ,ν)</td><td>100% premium upfront</td></tr>
+  <tr><td>NQ (E-mini Nasdaq)</td><td>1 contract</td><td>$20 / index pt · $5 per tick</td><td>≈ $6,157</td><td>$20 × 30,784 × 1%</td></tr>
+  <tr><td><b>MNQ</b> (micro, prop-friendly)</td><td>1 contract</td><td><b>$2 / index pt · $0.50 per tick</b></td><td>≈ $616</td><td>1/10th of NQ</td></tr>
+  <tr><td><b>MGC</b> (micro gold)</td><td>10 troy oz</td><td><b>$1.00 per $0.10/oz</b> · $10 per $1</td><td>≈ $419</td><td>gold $4,186.80</td></tr>
+  <tr><td>GC (full gold)</td><td>100 troy oz</td><td>$10 per $0.10/oz · $100 per $1</td><td>≈ $4,187</td><td>10× MGC</td></tr>
+</table>
+
+<div class="eqh">Why futures P&amp;L is <i>linear</i> and option buying is not</div>
+<div class="eq">FUTURES  (linear — direction is all you need):
+  PnL = (P_exit − P_entry) × multiplier × contracts
+  risk = stop_distance × multiplier × contracts            <span class="cm">// exact, known up front</span>
+
+OPTION BUYING (you must win on <b>four</b> greeks, not one):
+  dV ≈ <b>Δ</b>·dS  +  ½<b>Γ</b>·dS²  +  <b>θ</b>·dt  +  <b>ν</b>·dσ
+        ↑delta    ↑gamma     ↑theta      ↑vega
+  even if  dS > 0  (right direction),  θ·dt < 0  and  ν·dσ < 0
+  can wipe out the gain. You need direction <b>and</b> magnitude <b>and</b> timing.</div>
+
+<div class="eqh">Costs: what you actually pay per round trip</div>
+<div class="eq">INDIA options (1 NIFTY lot, ₹120 premium):
+  ₹65.79 on ₹7,800 premium   = <b>0.843% of premium</b>
+  taxes: STT 0.15% + stamp 0.003% + GST 18% on fees   <span class="cm">// STT = 30% of the bill</span>
+
+US futures (MNQ, prop via a discount FCM):
+  commission ≈ $0.74–1.29 / side  +  exchange & NFA fees ≈ $0.37 / side
+  round trip ≈ <b>$2.20–3.30 per contract</b>
+  <b>no STT, no stamp duty, no GST</b> on US futures income
+
+in R terms both land near <b>0.03 R</b> per trade — costs are NOT the main edge.
+the edge is <b>capital</b> and <b>payoff shape</b>, see below.</div>
+
+<h3>Same ₹2L/month — the real comparison</h3>
+<table>
+  <tr><th>Route</th><th>Your capital at risk</th><th>Recurring cost</th><th>Position size</th><th>Failure mode</th></tr>
+  <tr>
+    <td><b>India — NIFTY option buying</b><br><span class="dim">40 trades, 40% win, 1:2, 1% risk</span></td>
+    <td class="neg"><b>₹29,40,000</b></td><td>₹0 (taxes inside each trade)</td>
+    <td>2 lots ≈ ₹15,600 deployed/trade</td>
+    <td>slow bleed: −10% per 10-trade losing streak</td>
+  </tr>
+  <tr>
+    <td><b>Prop firm — MNQ (50k account)</b><br><span class="dim">same 40 trades, 40% win, 1:2</span></td>
+    <td class="pos"><b>≈ $2,000</b> (₹1.9 L) drawdown limit<br>+ your fee</td>
+    <td><b>$150/mo ≈ ₹14,250</b></td>
+    <td>3 MNQ × 50-pt stop = <b>$300</b> risk (2R = $600)</td>
+    <td>drawdown breach → account gone, re-pay fee</td>
+  </tr>
+  <tr>
+    <td><b>Prop firm — MGC micro gold</b><br><span class="dim">same structure, uncorrelated market</span></td>
+    <td class="pos"><b>≈ $2,000</b> drawdown limit</td>
+    <td><b>$150/mo ≈ ₹14,250</b></td>
+    <td>5 MGC × $4/oz stop = <b>$200</b> risk (2R = $400)</td>
+    <td>same, plus gold's overnight gap risk</td>
+  </tr>
+</table>
+
+<div class="eqh">The arithmetic behind the 50k prop example</div>
+<div class="works">risk/trade   = 3 MNQ × 50 pts × $2  = <b>$300</b>
+target (1:2) = 100 pts           = <b>$600</b>
+W = 40%  →  E = 0.40×600 − 0.60×300 = <b>+$60 gross</b>
+commissions  = 3 × 2 sides × $1.60  = <b>−$9.60</b>
+net E/trade  = <b>$50.40</b>
+40 trades    = <b>$2,016 / month</b>  ≈ <b>₹1,91,500</b>
+split        = 100% (Apex, first $25k per account) → <b>keeps all of it</b>
+
+vs India: to net the same ₹1.9L you need ≈ ₹28 lakh of your own money.
+
+<b>Capital efficiency ≈ 20×–200× depending on how you frame the drawdown limit.</b>
+That is the entire reason prop futures "print better" — not a better edge,
+you are renting <b>someone else's</b> buying power for ~₹14,000/month.</div>
+
+<h3>Six structural advantages (with the reason)</h3>
+<div class="grid g2">
+  <div class="card">
+    <ol style="padding-left:18px;margin:0">
+      <li><b>Capital efficiency.</b> A 50k prop account costs ~₹14,250/month in fees; the same
+      ₹2L/month from Indian options needs ~₹29.4 lakh of owned capital. You are trading
+      firm capital, not your savings.</li>
+      <li><b>You never pay full notional.</b> SEBI forces 100% upfront option premium
+      (₹7,800 a lot). Futures need only maintenance margin, and on a prop account that margin
+      is the firm's money.</li>
+      <li><b>Only one variable to be right about.</b> Futures need direction. Options need
+      direction <i>and</i> magnitude <i>and</i> timing (θ, ν). Same view, more ways to be wrong.</li>
+    </ol>
+  </div>
+  <div class="card">
+    <ol start="4" style="padding-left:18px;margin:0">
+      <li><b>No STT / stamp / GST on US futures.</b> Indian options pay 0.15% STT on every sell —
+      30% of your cost bill. US futures pay a commission and ~$0.37 exchange fee, nothing else.</li>
+      <li><b>~23 hours of market.</b> NQ and gold trade nearly round the clock, so you can work the
+      US session after Indian hours instead of squeezing into 9:15–15:30.</li>
+      <li><b>Real diversification.</b> NQ vs gold correlation is near zero, so two positions are two
+      bets. NIFTY vs BANKNIFTY correlate ~0.9 — "4 index trades" is <b>one</b> bet wearing four hats.</li>
+    </ol>
+  </div>
+</div>
+
+<h3>And the honest reasons it is not free money</h3>
+<div class="banner">
+  <b>1 · Trailing drawdown is a guillotine.</b> An Apex-style 50k account trails a $2,000 drawdown
+  behind your peak. At $300 risk that is <b>6.7 straight losses</b> and the account is dead — your fee
+  is gone and you re-buy. Early profits actually <i>raise</i> your stop-out level.
+</div>
+<div class="card">
+  <ul style="padding-left:18px;margin:0">
+    <li><b>Consistency rules.</b> Apex caps any single day at ~50% of total profit — a big day can
+    <i>delay</i> your payout, not accelerate it. Daily loss limits were added Mar 2026.</li>
+    <li><b>Most evaluations fail.</b> Published payout probabilities range from ~26% for
+    "developing" traders to ~97% for proven ones — the variable is the trader, not the firm.</li>
+    <li><b>Counterparty risk.</b> You never own the account. Firms change rules, and payout denials
+    happen. There is <b>no SEBI recourse</b>.</li>
+    <li><b class="neg">FEMA / RBI compliance — the part most people skip.</b> RBI's position is that
+    resident persons may not undertake forex/speculative transactions on unauthorised overseas
+    platforms, and <b>LRS cannot be used to fund speculative leveraged trading abroad</b>. Prop-firm
+    funding sits in a grey zone, payouts are often routed informally, and foreign income
+    <b>must</b> still be declared in India (Finance Act 2026 cut TCS on LRS remittances above ₹10L
+    from 5% to 2%). Get a CA's view before you send money.</li>
+    <li><b>Prop turns a capital problem into a rules problem.</b> Indian options lose slowly to
+    costs and theta; prop accounts die suddenly to drawdown and rules. Different disease, same
+    patient.</li>
+  </ul>
+</div>
+
+<div class="eqh">Break-even comparison at a glance</div>
+<div class="works">India options, ₹29.4 L capital, 1% risk:
+  a bad month (−8.5%) = <b>−₹2.5 lakh</b> of your own money, recoverable next month.
+
+Prop 50k, $300 risk:
+  a bad month (−20%) = <b>−$2,000</b> → drawdown breached → <b>account terminated</b>.
+  You do not "recover"; you buy a new evaluation and start again.
+
+⇒ options = <b>survivable but capital-hungry</b>
+⇒ prop    = <b>capital-light but fragile</b>
+
+Neither is "better profits". Prop is better <b>return on your own capital</b>;
+options are better <b>survivability</b>. Pick based on which resource you are short of:
+money, or rules compliance.</div>
+
+<h2 id="s9">9 · Suggestions (ordered by impact)</h2>
+<div class="grid g2">
+  <div class="card">
+    <h3 style="margin-top:0">Before you size anything</h3>
+    <ol style="padding-left:18px">
+      <li><b>Prove the edge on paper first.</b> ≥100 logged trades. If expectancy ≤0 after costs,
+      capital size is irrelevant.</li>
+      <li><b>Assume ~0.85% of premium per round trip</b> + 0.3–0.5% slippage per leg. If the strategy
+      dies once you add those, it was never alive.</li>
+      <li><b>Never risk the whole premium.</b> A 25–40% hard stop turns −100% into a defined 1R.</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Sizing &amp; risk</h3>
+    <ol style="padding-left:18px">
+      <li><b>1% risk per trade, cap 2%.</b></li>
+      <li><b>Cap concurrent open risk at 3–4%</b> — correlated index trades are one bet.</li>
+      <li><b>Stop after −6% in a month.</b> The market will still be there; your capital might not.</li>
+      <li><b>Keep 30–40% cash.</b> Option buying has fat tails.</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Realistic R:R</h3>
+    <ul style="padding-left:18px">
+      <li>Buying typically runs <b>30–45% win rate at 1:1.5–1:3</b>. High win rate <i>and</i> high R:R
+      together is almost always overfitting.</li>
+      <li>Breakeven win rate at 1:2 is <b>33%</b>, at 1:3 is <b>25%</b> — add 3–8% for cost drag with
+      tight stops.</li>
+      <li>If a plan needs an 80% win rate to break even, the plan is wrong.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Broker tips (you're on Dhan)</h3>
+    <ul style="padding-left:18px">
+      <li><b>Flat ₹20/order</b> is fine, but at 1 lot cheap premiums make brokerage a large cost share
+      — fewer, larger orders win.</li>
+      <li><b>Never let an option expire ITM unintentionally</b> — exercise attracts STT on intrinsic
+      value and is usually worse than squaring off.</li>
+      <li>Buy <b>near-weekly ATM / just-OTM</b>: tightest spreads, least slippage. Deep-OTM lottery
+      strikes have spreads that exceed all other costs.</li>
+      <li>Track costs monthly. If costs &gt; 25% of gross profit, cut trade frequency before you cut stops.</li>
+    </ul>
+  </div>
+</div>
+
+<details>
+  <summary>Assumptions, sources and caveats</summary>
+  <ul>
+    <li><b>Brokerage:</b> Dhan flat ₹20/executed order (F&amp;O); also charged on expired/exercised options.</li>
+    <li><b>STT:</b> 0.15% of premium on <b>sell</b>; exercise charges STT on intrinsic value. Verify on
+    your contract note — this rate has changed repeatedly.</li>
+    <li><b>NSE options transaction charge:</b> 0.03553% of premium (BSE ≈ 0.0325%).</li>
+    <li><b>SEBI:</b> ₹10/crore (0.0001%). <b>IPFT (NSE options):</b> ₹50/crore (0.0005%).
+    <b>Stamp:</b> 0.003% buy only. <b>GST:</b> 18% on (brokerage + txn + SEBI + IPFT).</li>
+    <li><b>Lot sizes (Jan-2026):</b> NIFTY 65, BANKNIFTY 30, FINNIFTY 60, MIDCPNIFTY 120, SENSEX 20, BANKEX 30.</li>
+    <li><b>Levels:</b> NIFTY ≈ 22,363–22,702, BANKNIFTY ≈ 54,918, FINNIFTY ≈ 25,229, SENSEX ≈ 71,925;
+    India VIX ≈ 15.2 (Oct 2026). Premium anchors illustrative.</li>
+    <li><b>Not modelled:</b> spread/slippage, liquidity, theta profile, IV crush, gap-through-stop,
+    partial-fill brokerage, taxes on profits.</li>
+    <li><b>Not advice.</b> Educational arithmetic. Most F&amp;O traders lose money.</li>
+  </ul>
+</details>
+
+<script>
+"use strict";
+const INDICES = {
+  NIFTY:      {spot:22700, lot:65,  prem:120, step:50},
+  BANKNIFTY:  {spot:54918, lot:30,  prem:260, step:100},
+  FINNIFTY:   {spot:25229, lot:60,  prem:120, step:50},
+  MIDCPNIFTY: {spot:13000, lot:120, prem:90,  step:25},
+  SENSEX:     {spot:71925, lot:20,  prem:400, step:100},
+  BANKEX:     {spot:58000, lot:30,  prem:300, step:100},
+};
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('en-IN', {maximumFractionDigits:2});
+const inr = n => '₹' + fmt(Math.round(n));
+const inr2 = n => '₹' + n.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2});
+const pct = (n,d=2) => n.toFixed(d)+'%';
+const lakhs = n => n>=10000000 ? (n/10000000).toFixed(2)+' Cr' : (n/100000).toFixed(1)+' L';
+const DEFAULTS = {brk:20, stt:0.15, txn:0.03553, sebi:0.0001, ipft:0.0005, stamp:0.003, gst:18};
+const R2 = x => Math.round(x*100)/100;
+
+function charges(turnover, side, C){
+  const brokerage=C.brk;
+  const txn=turnover*C.txn/100, sebi=turnover*C.sebi/100, ipft=turnover*C.ipft/100;
+  const stt = side==='sell' ? turnover*C.stt/100 : 0;
+  const stamp = side==='buy' ? turnover*C.stamp/100 : 0;
+  const gst=(brokerage+txn+sebi+ipft)*C.gst/100;
+  return {brokerage,txn,sebi,ipft,stt,stamp,gst,total:brokerage+txn+sebi+ipft+stt+stamp+gst};
+}
+const readCharges = () => ({brk:+$('brk').value, stt:+$('stt').value, txn:+$('txn').value,
+  sebi:DEFAULTS.sebi, ipft:DEFAULTS.ipft, stamp:DEFAULTS.stamp, gst:DEFAULTS.gst});
+
+/* ---------- 2 · charges ---------- */
+function calcCharges(){
+  const C=readCharges(), meta=INDICES[$('ix').value], qty=meta.lot*(+$('lots').value), P=+$('pIn').value;
+  const turnover=P*qty, buy=charges(turnover,'buy',C);
+  let be=P;
+  for(let i=0;i<800;i++){
+    const c = buy.total + charges(be*qty,'sell',C).total;
+    if ((be-P)*qty >= c) break;
+    be += Math.max(P,1)/4000;
+  }
+  const sell=charges(be*qty,'sell',C), rt=buy.total+sell.total;
+  $('chargeBreak').innerHTML = `<table>
+    <tr><th>Component</th><th>Buy leg</th><th>Sell leg</th></tr>
+    <tr><td>Brokerage</td><td>${inr2(buy.brokerage)}</td><td>${inr2(sell.brokerage)}</td></tr>
+    <tr><td>STT (sell only)</td><td>—</td><td>${inr2(sell.stt)}</td></tr>
+    <tr><td>Transaction charge</td><td>${inr2(buy.txn)}</td><td>${inr2(sell.txn)}</td></tr>
+    <tr><td>SEBI turnover</td><td>${inr2(buy.sebi)}</td><td>${inr2(sell.sebi)}</td></tr>
+    <tr><td>IPFT</td><td>${inr2(buy.ipft)}</td><td>${inr2(sell.ipft)}</td></tr>
+    <tr><td>Stamp duty (buy only)</td><td>${inr2(buy.stamp)}</td><td>—</td></tr>
+    <tr><td>GST 18%</td><td>${inr2(buy.gst)}</td><td>${inr2(sell.gst)}</td></tr>
+    <tr><th>Leg total</th><th>${inr2(buy.total)}</th><th>${inr2(sell.total)}</th></tr>
+    <tr><th>Round trip</th><th colspan="2">${inr2(rt)}</th></tr></table>`;
+  $('posValue').textContent=inr(turnover);
+  $('rtTotal').textContent=inr2(rt);
+  $('rtPct').textContent=pct(rt/turnover*100,3);
+  $('bePrem').textContent=inr2(be);
+  $('beMove').textContent='+'+(be/P-1<0.0001?'0.00':pct((be/P-1)*100,3));
+  return rt/(P*qty)*100;
+}
+
+/* ---------- 3 · premium table ---------- */
+function renderPrem(){
+  let h=`<tr><th>Index</th><th>Lot size</th><th>Spot (approx)</th><th>Typical ATM premium</th>
+         <th>Capital 1 lot</th><th>Capital 2 lots</th></tr>`;
+  for(const [k,v] of Object.entries(INDICES))
+    h+=`<tr><td>${k}</td><td>${v.lot}</td><td>${fmt(v.spot)}</td><td>₹${fmt(v.prem)}</td>
+        <td>${inr(v.prem*v.lot)}</td><td>${inr(v.prem*v.lot*2)}</td></tr>`;
+  $('premTable').innerHTML=h;
+}
+
+/* ---------- 4 · R:R ---------- */
+function costRFor(){
+  const C=readCharges(), meta=INDICES[$('ix').value], P=+$('pIn').value, qty=meta.lot;
+  const rt=charges(P*qty,'buy',C).total+charges(P*qty,'sell',C).total;
+  return rt/(P*qty*(+$('stop').value)/100);
+}
+function renderRR(){
+  const c=costRFor(); $('costRlabel').textContent=c.toFixed(3);
+  let h=`<tr><th>Reward : Risk</th><th>Breakeven win %</th><th>+ cost drag</th><th>Win % needed</th>
+         <th>Edge at 40% win</th></tr>`;
+  [0.5,1,1.5,2,2.5,3,4,5].forEach(R=>{
+    const be=100/(1+R), beC=100*(1+c)/(1+R), edge=0.40*R-0.60-c;
+    h+=`<tr><td>1 : ${R}</td><td>${pct(be,1)}</td><td>${pct(beC,1)}</td><td><b>${pct(beC,1)}</b></td>
+        <td class="${edge>0?'pos':'neg'}">${edge>=0?'+':''}${edge.toFixed(3)} R</td></tr>`;
+  });
+  $('rrTable').innerHTML=h; return c;
+}
+function renderExpectancy(c){
+  const w=+$('w').value/100, R=+$('r').value;
+  $('wOut').textContent=(w*100).toFixed(0)+'%';
+  $('rOut').textContent='1 : '+R.toFixed(1);
+  $('stopOut').textContent=$('stop').value+'% of premium';
+  const E=w*R-(1-w)-c, be=100/(1+R);
+  $('expOut').innerHTML=`
+    <div class="kv"><span>Expectancy per trade</span><b class="${E>0?'pos':'neg'}">${E>=0?'+':''}${E.toFixed(4)} R</b></div>
+    <div class="kv"><span>Breakeven win rate (1:${R})</span><b>${pct(be,1)}</b></div>
+    <div class="kv"><span>Your edge over breakeven</span><b class="${w*100>be?'pos':'neg'}">${(w*100-be).toFixed(1)} pts</b></div>
+    <div class="kv"><span>Growth per 100 trades @1% risk</span><b class="${E>0?'pos':'neg'}">${(E*100).toFixed(2)}%</b></div>
+    <div class="kv"><span>Cost drag</span><b>${c.toFixed(3)} R / trade</b></div>`;
+  drawEquity(E,w,R,c);
+}
+function drawEquity(E,w,R,c){
+  const cv=$('expCanvas'), ctx=cv.getContext('2d');
+  cv.width=cv.clientWidth*2; cv.height=460; ctx.setTransform(2,0,0,2,0,0);
+  const W=cv.clientWidth,H=230; ctx.clearRect(0,0,W,H); ctx.fillStyle='#0b0f14'; ctx.fillRect(0,0,W,H);
+  const N=100, paths=[];
+  for(let s=0;s<60;s++){
+    let eq=100; const p=[100];
+    for(let i=0;i<N;i++){
+      eq += (Math.random()<w ? R : -1) - c;     // cost drag charged every trade
+      p.push(eq);
+    }
+    paths.push(p);
+  }
+  let mn=1e9,mx=-1e9;
+  paths.forEach(p=>p.forEach(v=>{mn=Math.min(mn,v);mx=Math.max(mx,v);}));
+  mn=Math.min(mn,95); mx=Math.max(mx,105);
+  const X=i=>10+(W-20)*i/N, Y=v=>H-14-(H-28)*(v-mn)/((mx-mn)||1);
+  ctx.strokeStyle='#21262D'; ctx.lineWidth=.7; ctx.beginPath(); ctx.moveTo(10,Y(100)); ctx.lineTo(W-10,Y(100)); ctx.stroke();
+  paths.forEach(p=>{ ctx.beginPath();
+    p.forEach((v,i)=> i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)));
+    ctx.strokeStyle = E>0?'rgba(63,185,80,.16)':'rgba(248,81,73,.16)'; ctx.lineWidth=1; ctx.stroke(); });
+  const med=a=>{const s=a.slice().sort((x,y)=>x-y);return s[Math.floor(s.length/2)];};
+  ctx.beginPath();
+  for(let i=0;i<=N;i++){ const v=med(paths.map(p=>p[i])); i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)); }
+  ctx.strokeStyle = E>0?'#3FB950':'#F85149'; ctx.lineWidth=2.2; ctx.stroke();
+  ctx.fillStyle='#8B949E'; ctx.font='11px system-ui';
+  ctx.fillText('equity (start 100) · median + 60 paths',12,14);
+}
+
+/* ---------- 5 · sizing ---------- */
+function renderSizing(){
+  const cap=+$('cap').value, rp=+$('riskpct').value, sp=+$('stop2').value;
+  const meta=INDICES[$('ix2').value], P=+$('pIn2').value;
+  const perLot=P*meta.lot, riskRs=cap*rp/100, lossLot=perLot*sp/100;
+  const lots=Math.max(0,Math.floor(riskRs/lossLot)), surv=+$('surv').value;
+  $('sizeOut').innerHTML=`
+    <div class="kv"><span>Capital per lot</span><b>${inr(perLot)}</b></div>
+    <div class="kv"><span>Risk per trade (${rp}%)</span><b>${inr(riskRs)}</b></div>
+    <div class="kv"><span>Loss per lot at ${sp}% stop</span><b>${inr(lossLot)}</b></div>
+    <div class="kv"><span><b>Lots you may buy</b></span><b class="${lots>0?'pos':'neg'}">${lots}</b></div>
+    <div class="kv"><span>Capital deployed</span><b>${inr(lots*perLot)}</b></div>
+    <div class="kv"><span>Cash left</span><b>${inr(cap-lots*perLot)}</b></div>
+    <div class="kv"><span>Drawdown after ${surv} straight losses</span><b class="neg">${inr(riskRs*surv)} (${pct(rp*surv,1)})</b></div>
+    <div class="kv"><span>Full-premium loss if NO stop</span><b class="neg">${inr(lots*perLot)}</b></div>`;
+}
+
+/* ---------- 6 · ₹2L planner ---------- */
+function planner(){
+  const tgt=+$('tgt').value, N=+$('npm').value, rp=+$('riskpct2').value;
+  const w=+$('w2').value/100, R=+$('r2').value, c=+$('c2').value;
+  $('wOut2').textContent=(w*100).toFixed(0)+'%'; $('rOut2').textContent='1 : '+R.toFixed(1);
+  $('cOut2').textContent=c.toFixed(3)+'R';
+  const E=w*R-(1-w)-c, mret=N*rp*E/100, need=E>0?tgt/mret:Infinity;
+  $('tgtOut').innerHTML=`
+    <div class="kv"><span>Expectancy per trade</span><b class="${E>0?'pos':'neg'}">${E>=0?'+':''}${E.toFixed(4)} R</b></div>
+    <div class="kv"><span>Expected monthly return</span><b class="${mret>0?'pos':'neg'}">${(mret*100).toFixed(2)}%</b></div>
+    <div style="margin-top:12px" class="big ${E>0?'pos':'neg'}">${E>0?inr(need):'Not achievable'}</div>
+    <div class="dim" style="font-size:12px">capital required to average ${inr(tgt)}/month</div>
+    ${E>0?`<div class="note">At ${lakhs(need)} capital and ${rp}% risk, one trade risks <b>${inr(need*rp/100)}</b>;
+    ${N} trades/month turns over ${inr(need*rp/100*N)} of risk.</div>`:
+    `<div class="note">Negative expectancy: no capital size fixes this.</div>`}`;
+  renderMatrix(N,rp,c,tgt);
+}
+function renderMatrix(N,rp,c,tgt){
+  $('mxNpm').textContent=N; $('mxRisk').textContent=rp;
+  const Ws=[20,25,30,35,40,45,50,60], Rs=[1,1.5,2,2.5,3,4];
+  let h=`<tr><th>Win ↓ / R →</th>${Rs.map(r=>`<th>1:${r}</th>`).join('')}</tr>`;
+  Ws.forEach(Wp=>{ h+=`<tr><td><b>${Wp}%</b></td>`;
+    Rs.forEach(R=>{ const E=(Wp/100)*R-(1-Wp/100)-c, ret=N*rp*E/100;
+      if(E<=0) h+=`<td class="neg">—</td>`;
+      else { const L=(tgt/ret)/100000; h+=`<td class="${L<30?'pos':''}">${L<100?L.toFixed(1)+'L':Math.round(L)+'L'}</td>`; }
+    }); h+='</tr>'; });
+  $('capMatrix').innerHTML=h;
+}
+
+/* ---------- 7 · SANDBOX ---------- */
+const SB = {cap:500000, w:0.40, R:2, risk:1, N:40, c:0.03, tgt:200000};
+let sbPath=[], sbTimer=null, sbIdx=0;
+
+const CAP_MAX=20000000; // 2 Cr
+function clampCap(v){ return Math.max(50000, Math.min(CAP_MAX, v||50000)); }
+
+function syncSandboxFromUI(){
+  SB.cap=clampCap(+$('n_cap').value);
+  SB.w=+$('s_w').value/100; SB.R=+$('s_r').value; SB.risk=+$('s_risk').value;
+  SB.N=+$('s_n').value; SB.c=+$('s_c').value; SB.tgt=+$('s_tgt').value;
+  // cap slider is log-scaled 50k..2Cr over 0..100
+  $('s_cap').value = Math.round(100*Math.log(SB.cap/50000)/Math.log(CAP_MAX/50000));
+  $('n_cap').value = SB.cap;
+}
+function sandboxLabels(){
+  $('v_cap').textContent=lakhs(SB.cap);
+  $('v_w').textContent=(SB.w*100).toFixed(0)+'%';
+  $('v_r').textContent='1 : '+SB.R.toFixed(1);
+  $('v_risk').textContent=SB.risk.toFixed(2)+'%';
+  $('v_n').textContent=SB.N;
+  $('v_c').textContent=SB.c.toFixed(3)+'R';
+  $('v_tgt').textContent=lakhs(SB.tgt);
+}
+function sandboxStats(){
+  const E=SB.w*SB.R-(1-SB.w)-SB.c;
+  const mret=SB.N*SB.risk*E/100;                // fraction/month
+  const need=E>0?SB.tgt/mret:Infinity;
+  const riskRs=SB.cap*SB.risk/100;
+  $('o_exp').textContent=(E>=0?'+':'')+E.toFixed(3)+'R';
+  $('o_exp').className='v '+(E>0?'pos':'neg');
+  $('o_mret').textContent=(mret*100).toFixed(2)+'%';
+  $('o_mret').className='v '+(mret>0?'pos':'neg');
+  $('o_need').textContent = E>0? lakhs(need) : '—';
+  $('o_need').className='v '+(E>0?'':'neg');
+  $('o_rows').innerHTML=`
+    <div class="kv"><span>Risk per trade (₹)</span><b>${inr(riskRs)}</b></div>
+    <div class="kv"><span>Cost drag per trade (₹)</span><b>${inr(riskRs*SB.c)}</b></div>
+    <div class="kv"><span>Expected monthly P&amp;L at this capital</span>
+      <b class="${mret>0?'pos':'neg'}">${inr(SB.cap*mret)}</b></div>
+    <div class="kv"><span>Expected annual return</span>
+      <b class="${mret>0?'pos':'neg'}">${pct(mret*12*100,1)}</b></div>
+    <div class="kv"><span>Months to reach target (avg)</span>
+      <b>${E>0&&mret>0? (SB.tgt/(SB.cap*mret)<=0?'—':(SB.tgt/(SB.cap*mret)).toFixed(1)+' mo') : 'never'}</b></div>`;
+  const v=$('o_verdict');
+  if(E<=0){ v.className='note'; v.innerHTML=`<b>Negative edge.</b> At ${(SB.w*100).toFixed(0)}% win and 1:${SB.R.toFixed(1)},
+    expectancy is ${E.toFixed(3)}R <b>after costs</b>. You need win ≥ ${pct(100*(1+SB.c)/(1+SB.R),1)} to break even. No capital size helps.`; }
+  else if(mret*100>25){ v.className='note'; v.innerHTML=`<b>Warning:</b> ${(mret*100).toFixed(1)}%/month is
+    ~${(Math.pow(1+mret,12)*100-100).toFixed(0)}% compounded. That is top-decile hedge-fund territory — if this is your
+    assumption, you are almost certainly overfitting win rate or R:R.`; }
+  else { v.className='good'; v.innerHTML=`Positive expectancy of ${E.toFixed(3)}R/trade → about
+    <b>${(mret*100).toFixed(2)}%/month</b>. Requires <b>${lakhs(need)}</b> capital to average ${lakhs(SB.tgt)}/month.
+    Still expect losing months.`; }
+}
+function simMonth(cap, rnd){
+  const riskRs=cap*SB.risk/100, cost=riskRs*SB.c;
+  let eq=cap, peak=cap, mdd=0;
+  for(let t=0;t<SB.N;t++){
+    eq += (rnd()<SB.w ? SB.R*riskRs : -riskRs) - cost;
+    peak=Math.max(peak,eq); mdd=Math.max(mdd,(peak-eq)/peak);
+    if(eq<=0){ eq=0; break; }
+  }
+  return {eq, mdd:mdd*100};
+}
+function makePath(){
+  let cap=SB.cap; sbPath=[{m:0,eq:cap}]; let mdd=0;
+  for(let m=1;m<=12;m++){ const r=simMonth(cap,Math.random); cap=r.eq; mdd=Math.max(mdd,r.mdd); sbPath.push({m,eq:cap}); }
+  sbPath.mdd=mdd; sbPath.start=SB.cap;
+}
+function drawPath(upTo){
+  const cv=$('pathCanvas'), ctx=cv.getContext('2d');
+  cv.width=cv.clientWidth*2; cv.height=520; ctx.setTransform(2,0,0,2,0,0);
+  const W=cv.clientWidth,H=260; ctx.clearRect(0,0,W,H); ctx.fillStyle='#0b0f14'; ctx.fillRect(0,0,W,H);
+  if(!sbPath.length) makePath();
+  const vals=sbPath.map(p=>p.eq);
+  let mn=Math.min(...vals), mx=Math.max(...vals);
+  mn=Math.min(mn, sbPath.start*0.5); mx=Math.max(mx, sbPath.start*1.2);
+  const X=m=>24+(W-44)*m/12, Y=v=>H-22-(H-44)*(v-mn)/((mx-mn)||1);
+  // start line
+  ctx.strokeStyle='#30363D'; ctx.setLineDash([4,4]); ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(24,Y(sbPath.start)); ctx.lineTo(W-20,Y(sbPath.start)); ctx.stroke(); ctx.setLineDash([]);
+  // target band
+  ctx.strokeStyle='rgba(210,153,34,.5)'; ctx.beginPath();
+  ctx.moveTo(24,Y(sbPath.start+SB.tgt)); ctx.lineTo(W-20,Y(sbPath.start+SB.tgt)); ctx.stroke();
+  const n=Math.min(upTo===undefined?12:upTo, sbPath.length-1);
+  const grad=ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,'rgba(63,185,80,.35)'); grad.addColorStop(1,'rgba(63,185,80,0)');
+  ctx.beginPath(); ctx.moveTo(X(0),Y(sbPath[0].eq));
+  for(let i=1;i<=n;i++) ctx.lineTo(X(i),Y(sbPath[i].eq));
+  ctx.lineTo(X(n),H-22); ctx.lineTo(X(0),H-22); ctx.closePath(); ctx.fillStyle=grad; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(X(0),Y(sbPath[0].eq));
+  for(let i=1;i<=n;i++) ctx.lineTo(X(i),Y(sbPath[i].eq));
+  ctx.strokeStyle = sbPath[n].eq>=sbPath.start ? '#3FB950' : '#F85149'; ctx.lineWidth=2.4; ctx.stroke();
+  for(let i=0;i<=n;i++){ ctx.beginPath(); ctx.arc(X(i),Y(sbPath[i].eq),3,0,7); ctx.fillStyle='#E6EDF3'; ctx.fill(); }
+  ctx.fillStyle='#8B949E'; ctx.font='11px system-ui';
+  ctx.fillText('month', 24, H-6);
+  ctx.fillStyle='#D29922'; ctx.fillText('target line', W-96, Y(sbPath.start+SB.tgt)-5);
+  const cur=sbPath[n];
+  $('o_end').textContent=inr(cur.eq);
+  $('o_end').className=cur.eq>=sbPath.start?'pos':'neg';
+  $('o_endret').textContent=(cur.eq/sbPath.start-1>=0?'+':'')+pct((cur.eq/sbPath.start-1)*100,1);
+  $('o_endret').className=cur.eq>=sbPath.start?'pos':'neg';
+  $('o_dd').textContent=pct(sbPath.mdd||0,1);
+}
+function playPath(){
+  if(sbTimer){ clearInterval(sbTimer); sbTimer=null; }
+  makePath(); sbIdx=0;
+  $('mcStatus').textContent='simulating…';
+  sbTimer=setInterval(()=>{
+    sbIdx++; drawPath(sbIdx);
+    if(sbIdx>=12){ clearInterval(sbTimer); sbTimer=null; $('mcStatus').textContent='done'; }
+  },260);
+}
+function monteCarlo(){
+  const months=6000, B=56, rnd=Math.random;
+  const finals=[], dds=[]; let hit=0, profit=0, ruin=0;
+  for(let m=0;m<months;m++){
+    const r=simMonth(SB.cap,rnd);
+    const pnl=r.eq-SB.cap; finals.push(pnl); dds.push(r.mdd);
+    if(pnl>=SB.tgt) hit++; if(r.eq>SB.cap) profit++; if(r.mdd>=50) ruin++;
+  }
+  finals.sort((a,b)=>a-b); dds.sort((a,b)=>a-b);
+  const q=p=>finals[Math.min(finals.length-1,Math.floor(p*finals.length))];
+  $('o_ptgt').textContent=pct(hit/months*100,1); $('o_ptgt').className='v '+(hit/months>0.3?'pos':'neg');
+  $('o_pprof').textContent=pct(profit/months*100,1); $('o_pprof').className='v '+(profit/months>0.5?'pos':'neg');
+  $('o_pruin').textContent=pct(ruin/months*100,2); $('o_pruin').className='v '+(ruin/months>0.05?'neg':'');
+  $('o_p50').textContent=inr(q(.5)); $('o_p50').className='v '+(q(.5)>0?'pos':'neg');
+  $('o_p05').textContent=inr(q(.05)); $('o_p05').className='v neg';
+  $('o_p95').textContent=inr(q(.95)); $('o_p95').className='v pos';
+  drawHist(finals, SB.tgt, q(.5), B);
+}
+function drawHist(vals,tgt,mean,B){
+  const cv=$('mcCanvas'), ctx=cv.getContext('2d');
+  cv.width=cv.clientWidth*2; cv.height=460; ctx.setTransform(2,0,0,2,0,0);
+  const W=cv.clientWidth,H=230; ctx.clearRect(0,0,W,H); ctx.fillStyle='#0b0f14'; ctx.fillRect(0,0,W,H);
+  const lo=vals[0], hi=vals[vals.length-1], span=(hi-lo)||1;
+  const bins=new Array(B).fill(0);
+  vals.forEach(v=>{ let i=Math.floor((v-lo)/span*B); i=Math.max(0,Math.min(B-1,i)); bins[i]++; });
+  const mx=Math.max(...bins), pad=20, bw=(W-pad*2)/B;
+  bins.forEach((b,i)=>{
+    const c=lo+span*(i+0.5);
+    const bh=(H-34)*b/mx;
+    ctx.fillStyle = c<0?'rgba(248,81,73,.8)':'rgba(63,185,80,.8)';
+    ctx.fillRect(pad+i*bw, H-16-bh, Math.max(1,bw-1), bh);
+  });
+  const xt=v=>pad+(W-pad*2)*Math.max(0,Math.min(1,(v-lo)/span));
+  ctx.strokeStyle='#D29922'; ctx.setLineDash([5,4]); ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(xt(tgt),8); ctx.lineTo(xt(tgt),H-16); ctx.stroke(); ctx.setLineDash([]);
+  ctx.strokeStyle='#58A6FF'; ctx.beginPath(); ctx.moveTo(xt(mean),8); ctx.lineTo(xt(mean),H-16); ctx.stroke();
+  ctx.fillStyle='#8B949E'; ctx.font='11px system-ui';
+  ctx.fillText('loss ←',pad,12); ctx.textAlign='right'; ctx.fillText('→ profit',W-pad,12); ctx.textAlign='left';
+  ctx.fillStyle='#D29922'; ctx.fillText('target',xt(tgt)+4,22);
+  ctx.fillStyle='#58A6FF'; ctx.fillText('median',xt(mean)+4,36);
+  ctx.fillStyle='#8B949E'; ctx.fillText(lakhs(lo),pad,H-4);
+  ctx.textAlign='right'; ctx.fillText(lakhs(hi),W-pad,H-4); ctx.textAlign='left';
+}
+
+function sandboxRefresh(){ sandboxLabels(); sandboxStats(); monteCarlo(); }
+function applyPreset(kind){
+  if(kind===1){ SB.w=.38; SB.R=2; SB.risk=1; SB.N=40; SB.c=0.05; SB.cap=1500000; SB.tgt=200000; }
+  if(kind===2){ SB.w=.75; SB.R=3; SB.risk=2; SB.N=60; SB.c=0.01; SB.cap=200000; SB.tgt=200000; }
+  if(kind===3){ SB.w=.35; SB.R=1.5; SB.risk=2; SB.N=50; SB.c=0.08; SB.cap=500000; SB.tgt=200000; }
+  $('s_w').value=Math.round(SB.w*100); $('s_r').value=SB.R; $('s_risk').value=SB.risk;
+  $('s_n').value=SB.N; $('s_c').value=SB.c; $('s_tgt').value=SB.tgt; $('n_cap').value=SB.cap;
+  syncSandboxFromUI(); sandboxRefresh(); makePath(); drawPath(12);
+}
+
+/* ---------- wiring ---------- */
+function fillSelects(){
+  const opts=Object.entries(INDICES).map(([k,v])=>`<option value="${k}">${k} — lot ${v.lot}</option>`).join('');
+  $('ix').innerHTML=opts; $('ix2').innerHTML=opts;
+  $('ix').value='NIFTY'; $('ix2').value='NIFTY'; syncIndex('ix','pIn','ix2');
+}
+function syncIndex(src,dstPrem,dstIx){
+  const m=INDICES[$(src).value]; $(dstPrem).value=m.prem; if(dstIx) $(dstIx).value=$(src).value;
+}
+function refreshCharges(){ const c=calcCharges(); const cr=renderRR(); renderExpectancy(cr); }
+
+fillSelects(); renderPrem();
+['ix','pIn','lots','brk','stt','txn'].forEach(id=>$(id).addEventListener('input',()=>{
+  if(id==='ix') syncIndex('ix','pIn','ix2');
+  refreshCharges(); renderSizing();
+}));
+['w','r','stop'].forEach(id=>$(id).addEventListener('input',()=>{ renderExpectancy(renderRR()); }));
+['cap','riskpct','stop2','ix2','pIn2','surv'].forEach(id=>$(id).addEventListener('input',()=>{
+  if(id==='ix2') syncIndex('ix2','pIn2','ix'); renderSizing();
+}));
+['tgt','npm','riskpct2','w2','r2','c2'].forEach(id=>$(id).addEventListener('input',planner));
+$('resetCharges').addEventListener('click',()=>{
+  $('brk').value=DEFAULTS.brk; $('stt').value=DEFAULTS.stt; $('txn').value=DEFAULTS.txn; refreshCharges();
+});
+
+/* sandbox bindings */
+$('s_cap').addEventListener('input',e=>{
+  const v=50000*Math.pow(CAP_MAX/50000, (+e.target.value)/100);
+  $('n_cap').value=Math.round(v/50000)*50000;
+  syncSandboxFromUI(); sandboxRefresh();
+});
+$('n_cap').addEventListener('input',()=>{ syncSandboxFromUI(); sandboxRefresh(); });
+['s_w','s_r','s_risk','s_n','s_c','s_tgt'].forEach(id=>$(id).addEventListener('input',()=>{
+  syncSandboxFromUI(); sandboxRefresh();
+}));
+$('mcPlay').addEventListener('click',playPath);
+$('mcReset').addEventListener('click',()=>{ if(sbTimer){clearInterval(sbTimer);sbTimer=null;} makePath(); drawPath(12); $('mcStatus').textContent=''; });
+$('mcPreset1').addEventListener('click',()=>applyPreset(1));
+$('mcPreset2').addEventListener('click',()=>applyPreset(2));
+$('mcPreset3').addEventListener('click',()=>applyPreset(3));
+
+/* init */
+refreshCharges(); renderSizing(); planner();
+syncSandboxFromUI(); sandboxRefresh(); makePath(); drawPath(12);
+window.addEventListener('resize',()=>{ renderExpectancy(renderRR()); sandboxRefresh(); drawPath(12); });
+</script>
+</body>
+</html>

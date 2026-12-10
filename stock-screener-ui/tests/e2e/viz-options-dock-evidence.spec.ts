@@ -6,6 +6,7 @@ import {
   loginAsTestUser,
   setupOptionDockMocks,
   setupOptionsMocks,
+  setupMarketSnapshotMocks,
 } from "../mocks/apiResponses";
 import { analyticsBody } from "../mocks/analyticsResponse";
 import { apiRoute } from "../mocks/routeHelper";
@@ -108,27 +109,19 @@ const MOCK_ROWS = [
     cap_tier: "large",
     rsi: 58,
     adx: 24,
+    // close (1417.4) vs sma20/50/200 (1380/1450/1320): above, below, above.
+    sma20: 1380,
+    sma50: 1450,
+    sma200: 1320,
+    above_sma20: true,
+    above_sma50: false,
+    above_sma200: true,
+    sma_count: 2,
     pos_52w: 0.72,
     fno: true,
     etf: false,
   },
 ];
-
-async function mockMarketSnapshot(page: Page) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: FIXED_AS_OF,
-        universe: "all_equity",
-        total: MOCK_ROWS.length,
-        update_mode: "streaming",
-        rows: MOCK_ROWS,
-      }),
-    });
-  });
-}
 
 async function mockPatternLookup(page: Page) {
   await page.route(apiRoute("chart-patterns/patterns/lookup"), async (route) => {
@@ -199,7 +192,13 @@ async function mockContractChart(page: Page) {
 async function enterWithDock(page: Page) {
   await setupApiMocks(page);
   await loginAsTestUser(page);
-  await mockMarketSnapshot(page);
+  // asOf pins FIXED_AS_OF for screenshot determinism; recomputeFacets derives
+  // sectors/cap_tier_counts/total for this row, aggregates stay borrowed.
+  await setupMarketSnapshotMocks(page, {
+    rows: MOCK_ROWS,
+    asOf: FIXED_AS_OF,
+    recomputeFacets: true,
+  });
   await mockPatternLookup(page);
   await setupOptionDockMocks(page, { marketState: "closed" });
   // Registered last: the analytics / contract routes must win over any

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "W07",
+    "topic": "vwap_target",
+    "variant": "vwap_target",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 0,
+      "train_mean_R": NaN,
+      "holdout_n": 0,
+      "holdout_mean_R": NaN,
+      "holdout_ci_low": NaN,
+      "placebo_p": NaN,
+      "same_bar_target_share": NaN,
+      "gap_stop_share": NaN,
+      "time_exit_share": NaN,
+      "cost_sweep": {
+        "0.5": NaN,
+        "1.0": NaN,
+        "2.0": NaN
+      },
+      "delta_vs_baseline_R": NaN
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/vwap_target.py",
+    "note": "W07 vwap_target: one of 4 variants tried (3 new pre-registered VWAP-target/reclaim hypotheses plus the W04 no_change attribution control), each run once on the original v1 parquet and 2026-07-14 split; no winner selected and no threshold tuned. target = causal session VWAP at the fill bar; stop = equal distance the other side (exact 1:1); skip when VWAP is on the wrong side of the fill. EOD stays 15:55 ET. All baseline machinery is inherited: swing-5 5m MSS usable only at HTF bar close mapped forward to 1m, strict 1m FVG, VWAP on at the zone bar, next-open market fill, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread_pts as round-turn cost. Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. same_bar_target_share uses W04's definition (exits at bars==0, never taken); gap_stop_share and time_exit_share are over train+holdout fills. delta_vs_baseline_R is holdout mean R minus the reproduced W04 mss5_next_open holdout mean R. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here \u2014 same parquet and cut as v1 \u2014 so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.vwap_target Structural finding: 201/201 no_change fills were rejected by the pre-registered fill-bar VWAP-side rule (the zone-bar VWAP filter leaves VWAP on the wrong side of the fill), so this variant is empty by construction, not by post-hoc selection."
+  },
+  {
+    "id": "W07",
+    "topic": "vwap_target",
+    "variant": "vwap_target_then_session",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 0,
+      "train_mean_R": NaN,
+      "holdout_n": 0,
+      "holdout_mean_R": NaN,
+      "holdout_ci_low": NaN,
+      "placebo_p": NaN,
+      "same_bar_target_share": NaN,
+      "gap_stop_share": NaN,
+      "time_exit_share": NaN,
+      "cost_sweep": {
+        "0.5": NaN,
+        "1.0": NaN,
+        "2.0": NaN
+      },
+      "delta_vs_baseline_R": NaN
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/vwap_target.py",
+    "note": "W07 vwap_target_then_session: one of 4 variants tried (3 new pre-registered VWAP-target/reclaim hypotheses plus the W04 no_change attribution control), each run once on the original v1 parquet and 2026-07-14 split; no winner selected and no threshold tuned. target = causal session VWAP at the fill bar; stop = equal distance the other side (exact 1:1); skip when VWAP is on the wrong side; any open trade is force-closed at the 15:30 ET bar close. All baseline machinery is inherited: swing-5 5m MSS usable only at HTF bar close mapped forward to 1m, strict 1m FVG, VWAP on at the zone bar, next-open market fill, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread_pts as round-turn cost. Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. same_bar_target_share uses W04's definition (exits at bars==0, never taken); gap_stop_share and time_exit_share are over train+holdout fills. delta_vs_baseline_R is holdout mean R minus the reproduced W04 mss5_next_open holdout mean R. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here \u2014 same parquet and cut as v1 \u2014 so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.vwap_target Structural finding: 201/201 no_change fills were rejected by the pre-registered fill-bar VWAP-side rule (the zone-bar VWAP filter leaves VWAP on the wrong side of the fill), so this variant is empty by construction, not by post-hoc selection."
+  },
+  {
+    "id": "W07",
+    "topic": "vwap_target",
+    "variant": "vwap_reclaim_stop",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 132,
+      "train_mean_R": -0.05059,
+      "holdout_n": 69,
+      "holdout_mean_R": -0.30097,
+      "holdout_ci_low": -0.52995,
+      "placebo_p": 0.905409,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "time_exit_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.267267,
+        "1.0": -0.30097,
+        "2.0": -0.368374
+      },
+      "delta_vs_baseline_R": -0.004206
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/vwap_target.py",
+    "note": "W07 vwap_reclaim_stop: one of 4 variants tried (3 new pre-registered VWAP-target/reclaim hypotheses plus the W04 no_change attribution control), each run once on the original v1 parquet and 2026-07-14 split; no winner selected and no threshold tuned. target stays 1R from the FVG edge; a close back through causal session VWAP against the position exits at that bar's close; an earlier stop or target always wins. All baseline machinery is inherited: swing-5 5m MSS usable only at HTF bar close mapped forward to 1m, strict 1m FVG, VWAP on at the zone bar, next-open market fill, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread_pts as round-turn cost. Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. same_bar_target_share uses W04's definition (exits at bars==0, never taken); gap_stop_share and time_exit_share are over train+holdout fills. delta_vs_baseline_R is holdout mean R minus the reproduced W04 mss5_next_open holdout mean R. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here \u2014 same parquet and cut as v1 \u2014 so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.vwap_target"
+  },
+  {
+    "id": "W07",
+    "topic": "vwap_target",
+    "variant": "no_change",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 132,
+      "train_mean_R": -0.077561,
+      "holdout_n": 69,
+      "holdout_mean_R": -0.296763,
+      "holdout_ci_low": -0.524713,
+      "placebo_p": 0.90041,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "time_exit_share": 0.004975,
+      "cost_sweep": {
+        "0.5": -0.263061,
+        "1.0": -0.296763,
+        "2.0": -0.364168
+      },
+      "delta_vs_baseline_R": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/vwap_target.py",
+    "note": "W07 no_change: one of 4 variants tried (3 new pre-registered VWAP-target/reclaim hypotheses plus the W04 no_change attribution control), each run once on the original v1 parquet and 2026-07-14 split; no winner selected and no threshold tuned. W04 mss5_next_open reproduced by delegating to F.collect_combo; no rule changed. Attribution control, not a hypothesis. All baseline machinery is inherited: swing-5 5m MSS usable only at HTF bar close mapped forward to 1m, strict 1m FVG, VWAP on at the zone bar, next-open market fill, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread_pts as round-turn cost. Bootstrap 5000 resamples and matched placebo 10000 same-session seeded draws, seed 20261129. same_bar_target_share uses W04's definition (exits at bars==0, never taken); gap_stop_share and time_exit_share are over train+holdout fills. delta_vs_baseline_R is holdout mean R minus the reproduced W04 mss5_next_open holdout mean R. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here \u2014 same parquet and cut as v1 \u2014 so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.vwap_target"
+  }
+]

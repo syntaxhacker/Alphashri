@@ -5,6 +5,11 @@
  *
  * Percentile gates are 0..1 "share of the row's own sector" bounds, so they
  * read as `P/E percentile ≤ 15%` — never as an absolute P/E.
+ *
+ * Two FCF keys, two units: `fcf_yield_pct_min` is a 0..1 percentile (×100
+ * for display below), while `min_fcf_yield` is an absolute value-scan
+ * percent (that backend ships fcf/mcap×100) — neither is the market
+ * snapshot's ratio `fcf_yield_min` wire bound handled in marketFilters.
  */
 export type GateValue = string | number | boolean;
 
@@ -48,6 +53,9 @@ export function valueGateLabel(
 ): string {
   if (typeof value === "boolean") {
     switch (key) {
+      // Why 1.0: `api/value_scan/filters.py` pins `LOW_DE_THRESHOLD = 1.0`
+      // as the canonical ceiling for this boolean gate — the label restates
+      // that constant, it does not compute a threshold of its own.
       case "require_low_de":
         return "D/E ≤ 1.0";
       case "exclude_negative_fcf":

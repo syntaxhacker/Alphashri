@@ -21,9 +21,12 @@ const result: OptionReplayResult = {
       netPnl: -125,
       netDebit: 2400,
       equity: -125,
+      // 77.5 ≠ gross−net (250): proves the tooltip reads the backend field.
+      chargesBooked: 77.5,
+      maxDrawdown: 317,
     },
   ],
-  summary: { realized: 0, unrealized: -125, total: -125, maxDrawdown: 125, costs: 125 },
+  summary: { realized: 0, unrealized: -125, total: -125, maxDrawdown: 125, costs: 125, entryCosts: 88.25 },
   coverage: { frames: 1, first: null, last: null, gaps: 0 },
   payoff: { spots: [80, 85, 90], expiry: [-2400, 100, 2600] },
   breakevens: [84.9],
@@ -70,6 +73,42 @@ describe("options replay charts", () => {
       grid: { right: string };
     };
     expect(wide.grid.right).toBe("16px");
+  });
+
+  test("path y-axis zero tick label is blank so the line-start dot cannot overprint it", () => {
+    const option = pathChartOption(result, "2026-11-17T09:48:00+05:30") as unknown as {
+      yAxis: {
+        axisLabel: { margin: number; hideOverlap: boolean; formatter: (value: number) => string };
+        splitLine: { lineStyle: { color: string } };
+      };
+      series: Array<{ name: string; markPoint?: { label?: { show?: boolean } } }>;
+    };
+    expect(option.yAxis.axisLabel.margin).toBe(14);
+    expect(option.yAxis.axisLabel.hideOverlap).toBe(true);
+    // Empty zero label: no glyphs for the origin dot to strike; the zero
+    // line itself still renders via splitLine (same mechanism as payoff).
+    // Rounded-zero guard also blanks float-epsilon ticks that format as ₹0.
+    expect(option.yAxis.axisLabel.formatter(0)).toBe("");
+    expect(option.yAxis.axisLabel.formatter(1e-9)).toBe("");
+    expect(option.yAxis.axisLabel.formatter(1500)).toBe("₹1.5k");
+    expect(option.yAxis.axisLabel.formatter(-1500)).toBe("-₹1.5k");
+    expect(option.yAxis.splitLine.lineStyle.color).toBeTruthy();
+
+    // Non-zero playhead keeps its value label on the dot.
+    const netSeries = option.series.find((row) => row.name === "net P&L")!;
+    expect(netSeries.markPoint?.label?.show).toBe(true);
+
+    // Zero playhead: dot stays, ₹0 label pill is suppressed entirely.
+    const zeroResult: OptionReplayResult = {
+      ...result,
+      frames: [{ ...result.frames[0], netPnl: 0, grossPnl: 0 }],
+    };
+    const zeroOption = pathChartOption(zeroResult, "2026-11-17T09:48:00+05:30") as unknown as {
+      series: Array<{ name: string; markPoint?: { label?: { show?: boolean } } }>;
+    };
+    const zeroSeries = zeroOption.series.find((row) => row.name === "net P&L")!;
+    expect(zeroSeries.markPoint).toBeDefined();
+    expect(zeroSeries.markPoint?.label?.show).toBe(false);
   });
 
   test("payoff option splits profit/loss and marks spot plus breakevens", () => {
@@ -124,6 +163,8 @@ describe("options replay charts", () => {
           netPnl: -90,
           netDebit: 2400,
           equity: -90,
+          // 44.25 ≠ gross−net (90).
+          chargesBooked: 44.25,
         },
         {
           t: "2026-11-17T09:50:00+05:30",
@@ -135,6 +176,7 @@ describe("options replay charts", () => {
           netPnl: -80,
           netDebit: 2400,
           equity: -80,
+          // No chargesBooked (legacy): tooltip must omit the charges segment.
         },
       ],
     };
@@ -154,12 +196,14 @@ describe("options replay charts", () => {
     expect(tip("2026-11-17T09:48:00+05:30", 0)).not.toContain("Premium move");
     expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain("· priced");
     expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain(
-      "Premium move ₹0 − entry charges booked at 09:49 ₹90",
+      "Premium move ₹0 − entry charges booked at 09:49 ₹44.25",
     );
+    expect(tip("2026-11-17T09:49:00+05:30", -90)).not.toContain("₹90");
     expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain(
       "After entry charges only — exit charges not included.",
     );
     expect(tip("2026-11-17T09:50:00+05:30", -80)).toContain("· last price carried forward");
+    expect(tip("2026-11-17T09:50:00+05:30", -80)).not.toContain("entry charges booked");
   });
 
   test("playhead marker clamps to the displayed frames at or before it", () => {

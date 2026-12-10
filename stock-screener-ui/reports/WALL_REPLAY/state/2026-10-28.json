@@ -1,0 +1,74 @@
+{
+  "date": "2026-10-28",
+  "realized": 0.0,
+  "trades": [],
+  "position": null,
+  "last_at": "2026-10-28T15:01:41.271232+05:30",
+  "last_index": 222,
+  "notes": [
+    {
+      "at": "2026-10-28T11:46:36.550402+05:30",
+      "text": "NO TRADE: at put wall 22600 but max pain == 22600 == wall (0 pts room, needs >=40) -> rule 2 skip. Pin filter rule 8 also blocks: max pain == strike and wall-to-wall 100 < 150. Put OI rising +275k = writers defending (support), so no bearish flush. No two-bar higher low yet. Session compressed 34 pts, RSI 21.2 at session low - wait for confirmation."
+    },
+    {
+      "at": "2026-10-28T12:16:37.729701+05:30",
+      "text": "NO TRADE: spot 22640.8 is 41 pts above put wall 22600 and 59 pts below call wall 22700 -> mid-range, rule 1 forbids. The bounce off 22600 already happened without a 2-bar higher low on any card I saw, so the fade was missed and chasing at EMA9 is exactly the v1 leak (entering away from the wall). Put wall OI still +276k = wall holding, call wall -186k = mild unwinding but no close-through and no confirmation bar."
+    },
+    {
+      "at": "2026-10-28T12:44:36.929894+05:30",
+      "text": "NO TRADE: at call wall 22700 (7.4 pts below) but wall OI -238k/5m = FALLING. v2 fade needs call wall stable/rising -> invalid. Falling OI with price ramping into it + RSI 75.6 is the break-up setup, not a fade. No 1-min close >= 22705 and no confirmation bar yet, so rule 3 not satisfied either. Also note put wall migrated 22600 -> 22500 (-100 pts): the floor moved lower, so any long here has no support behind it. Stand aside and watch for a close-through."
+    },
+    {
+      "at": "2026-10-28T13:14:37.817069+05:30",
+      "text": "NO TRADE: mid-range. Spot 22731 sits 231 pts above put wall 22500 and 269 pts below call wall 23000 -> rule 1. The 22700 break was writers rolling UP to 23000 (call wall migrated 22700->23000), which rule 3 says is explicitly NOT a break. Price spiked 22771.8 then rejected 41 pts; RSI 75.6->29.1 and GEX 20.4->0.18 = gamma collapsed, chop regime, no edge. GEX 0.18 also means walls have little pinning power now."
+    },
+    {
+      "at": "2026-10-28T13:24:40.610797+05:30",
+      "text": "NO TRADE: at call wall 22700 (10.6 below) with OI +63k rising = would-be fade short, but max pain IS 22700 = ZERO room (rule 2 needs >=40). Shorting the pin strike with max pain at the same strike is the exact v1 leak: price gets sucked to your strike and theta bleeds you. Rule 8 does not fire (wall-to-wall 200 >= 150) but rule 2 is decisive. GEX -12.01 = negative gamma, dealers amplify moves, walls unpin-able; RSI 29.8 oversold. Lower-high structure (22771.8 -> 22731 -> 22689) argues down but location is wrong. Watch 22700 close-through for a rule-3 break with next wall 23000 (300 pts away)."
+    },
+    {
+      "at": "2026-10-28T13:54:37.083436+05:30",
+      "text": "NO TRADE: mid-range, spot 22715 is 215 above put wall 22500 / 285 below call wall 23000 -> rule 1. This is a max-pain pin session: price has oscillated 22689-22731 around the 22700 pin since 13:14, EMAs fully converged (2717/2719/2716), RSI 42.4. GEX still negative (-5.44) but OI deltas tiny (+16k/-8k) = no positioning shift. Nothing to fade, nothing to break. Standing flat is the correct v2 action - v1 would have churned 3 trades in this chop."
+    },
+    {
+      "at": "2026-10-28T14:00:36.650594+05:30",
+      "text": "NO TRADE: at call wall 22700 (spot 22699) with OI +102k rising = the OI condition for a fade WOULD pass, but max pain is again exactly 22700 -> 0 pts of room vs the >=40 required (rule 2). Third time today the pin filter blocks the same trade. RSI 20.9 deeply oversold at the pin = shorting here is fading into a mean-reversion snap with no room to travel. Put wall OI -88k (support being withdrawn) argues the real risk is a break DOWN, which is not a call-wall trade at all. Flat."
+    },
+    {
+      "at": "2026-10-28T14:02:37.204233+05:30",
+      "text": "NO TRADE: spot 22697 vs call wall 22700, identical setup to 14:00 (0 room to max pain 22700, rule 2). Call wall OI flipped +102k -> -88k in 2 min = 5-min delta noise per rule 6, not a signal. GEX -11.83 negative gamma. Churn - no new information, no trade."
+    },
+    {
+      "at": "2026-10-28T14:07:37.676718+05:30",
+      "text": "NO TRADE: call wall 22700 OI +288k = strongest writer defence of the day, spot 22698.7 = ideal fade location EXCEPT max pain is 22700 again (0 room, rule 2 needs >=40). Rule deliberately respected: pin at your own strike = theta death. Reverse watch: rule 3 break-up is still live because rising wall OI (underwater writers) is an allowed confirmation once price closes >=22705 and holds, with next wall 23000 = 300 pts away (>80). Price has not closed beyond. Standing flat until one of the two triggers."
+    },
+    {
+      "at": "2026-10-28T14:10:36.696181+05:30",
+      "text": "NO TRADE: unchanged pin. Spot 22695.8 straddles call wall 22700 (OI +250k), max pain 22700 -> 0 room. No close beyond 22705 (no break trigger), no room for a fade. Price is coiling exactly on the pin strike; nothing has changed in 70 minutes. Flat by design."
+    },
+    {
+      "at": "2026-10-28T14:12:36.606334+05:30",
+      "text": "NO TRADE: spot 22699.8 = dead on the 22700 pin, IV bleeding (15.34->15.12). Max pain 22700 -> 0 room. Textbook pinning; any premium here just decays. Flat."
+    },
+    {
+      "at": "2026-10-28T14:16:37.658529+05:30",
+      "text": "NO TRADE: spot 22696.2, call wall 22700 (OI +104k), max pain 22700, RSI 49.5 = perfectly neutral, IV 15.11 still bleeding. Still 0 room to max pain. No trigger."
+    },
+    {
+      "at": "2026-10-28T14:20:40.865674+05:30",
+      "text": "NO TRADE: call wall 22700 stable and building (5.8->6.4M over 8 cards, passes the >=3-card stability rule) but max pain still 22700 = 0 room. Spot 22697.6, GEX -1.02 collapsing toward zero, IV 15.08. No close beyond 22705, no room for a fade. Nothing actionable."
+    },
+    {
+      "at": "2026-10-28T14:25:43.147328+05:30",
+      "text": "NO TRADE: call wall 22700 OI now FALLING -197k (and put wall -257k) = both sides unwinding into the close, walls losing their bite. Fade invalid on OI; room to max pain still 0. Spot 22694.2 sits 6 pts under the pin. Late-day OI decay = no structural edge."
+    },
+    {
+      "at": "2026-10-28T14:29:37.632328+05:30",
+      "text": "NO TRADE: call wall 22700 back to 6.6M (+381k) but the 5-min delta now swings -197k to +381k inside 4 min = pure noise (rule 6: use cumulative vs peak, which is flat ~6.6M, so no break signal). GEX flipped +1.9, IV 15.0. Max pain 22700, spot 22696.8, still 0 room. Nothing."
+    },
+    {
+      "at": "2026-10-28T14:42:37.127123+05:30",
+      "text": "NO TRADE: call wall 22700 keeps building (7.0M) while put wall 22500 drains hard (7.6M, -310k) = bearish OI skew, but price is 190 pts above the put wall with 18 min left - no reachable level, no close-through, and max pain still 22700 (0 room). IV 14.54 decaying into the close. No trade: too late and too far from any wall to matter."
+    }
+  ]
+}

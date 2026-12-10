@@ -42,8 +42,8 @@ const payload = {
   as_of: "2026-10-07T15:30:00+05:30",
   cached: false,
   strategies: [
-    { id: "orb", label: "Opening Range Breakout", trades: 5, win_rate: 0.6, net_pnl: 1200.5, expectancy: 240.1, profit_factor: 2.1, max_dd: 300, avg_hold_days: 2 },
-    { id: "sr_breakout", label: "S/R Breakout", trades: 3, win_rate: 0.3333, net_pnl: -400.25, expectancy: -133.42, profit_factor: 0.4, max_dd: 800, avg_hold_days: 5 },
+    { id: "orb", label: "Opening Range Breakout", trades: 5, win_rate: 60, net_pnl: 1200.5, expectancy: 240.1, profit_factor: 2.1, max_dd: 300, avg_hold_days: 2 },
+    { id: "sr_breakout", label: "S/R Breakout", trades: 3, win_rate: 33.33, net_pnl: -400.25, expectancy: -133.42, profit_factor: 0.4, max_dd: 800, avg_hold_days: 5 },
   ],
   top_signals: [
     { symbol: "RELIANCE", strategy: "orb", entry_date: "2026-09-20", entry: 2850, exit: 2890, net: 900 },

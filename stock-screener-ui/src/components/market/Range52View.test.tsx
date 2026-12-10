@@ -7,6 +7,7 @@ import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { VIZ_SCALE_PNL } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { Week52BulkResponse } from "@/api/levels";
+import { symbolLogoUrl } from "@/config/logos";
 import { Range52View, dotOffsetPct, formatPct, pnlScaleColor } from "./Range52View";
 
 const bulkMock = vi.hoisted(() => ({
@@ -85,8 +86,11 @@ function row(symbol: string, overrides: Partial<MarketRow> = {}): MarketRow {
     high: null,
     low: null,
     valueTraded: null,
-    to52wHighPct: -16.666666666666664,
-    from52wLowPct: 25,
+    // Shipped distances stay null so geometry-driven fixtures recompute
+    // from close/high/low (shipped-first would override those overrides);
+    // rows on the shipped path (ROWS, bulk merge) set them explicitly.
+    to52wHighPct: null,
+    from52wLowPct: null,
     rangeVsAtr: null,
     fno: false,
     etf: false,
@@ -350,7 +354,12 @@ describe("Range52View range lab", () => {
         },
       },
     };
-    await renderView([ROWS[0]!, row("ZZZ", { high52w: 100, low52w: 80, close: 90 })]);
+    // Bulk ships no distance here, so drop ROWS AAA's shipped -25 (its pre-merge
+    // 150/200 geometry): the merged bulk levels 189/210 must drive the 10.0%.
+    await renderView([
+      { ...ROWS[0]!, to52wHighPct: null, from52wLowPct: null },
+      row("ZZZ", { high52w: 100, low52w: 80, close: 90 }),
+    ]);
 
     await waitFor(() =>
       expect(screen.getByTestId("range52-distance-AAA")).toHaveTextContent("10.0% below high"),
@@ -383,6 +392,28 @@ describe("Range52View range lab", () => {
     bulkMock.error = null;
     bulkMock.response = TOUCH_BULK;
     fireEvent.click(screen.getByTestId("range52-retry"));
+    await waitFor(() => expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"));
+    expect(screen.queryByTestId("range52-freshness-warning")).not.toBeInTheDocument();
+    errSpy.mockRestore();
+  });
+
+  test("becoming visible auto-retries a failed bulk load without clicking Retry", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    bulkMock.error = new Error("network down");
+    await renderView([ROWS[0]!, ROWS[1]!]);
+
+    expect(screen.getByTestId("range52-freshness-warning")).toBeInTheDocument();
+    expect(screen.getByTestId("range52-recency-AAA")).toHaveTextContent("No dated high touch");
+
+    // API recovers while the user is away; returning to the tab retries on its own.
+    bulkMock.error = null;
+    bulkMock.response = TOUCH_BULK;
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+
     await waitFor(() => expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"));
     expect(screen.queryByTestId("range52-freshness-warning")).not.toBeInTheDocument();
     errSpy.mockRestore();
@@ -935,6 +966,13 @@ describe("Range52View accessibility", () => {
     // clickable like the chart points.
     const key = screen.getByTestId("range52-quadrant-point-key");
     expect(key).toHaveTextContent("1 BBB");
+    // Per-symbol point-key entries carry a logo avatar (pictorial only);
+    // BBB has no stored logoid in this fixture, so it resolves via the
+    // symbol endpoint. Entries stay capped by quadrantLegendEntries.
+    const pointKeyButton = screen.getByTestId("range52-point-key-1");
+    const avatarImg = pointKeyButton.querySelector('[data-testid="symbol-avatar"] img');
+    expect(avatarImg?.getAttribute("src")).toBe(symbolLogoUrl("BBB"));
+    expect(pointKeyButton.querySelector('[aria-hidden="true"] [data-testid="symbol-avatar"]')).not.toBeNull();
     fireEvent.click(screen.getByTestId("range52-point-key-1"));
     expect(onSymbolClick).toHaveBeenCalledWith("BBB");
     expect(canvas).toHaveAttribute("role", "img");

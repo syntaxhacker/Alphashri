@@ -65,6 +65,7 @@ from api.options_underlying import (
     _spot,
 )
 from api.rate_limit import RATE_LIMIT_DETAIL, analytics_limiter
+from options_paper.structures import ResolvedLeg, analyse_payoff, payoff_at_expiry
 
 router = APIRouter(prefix="/api/options", tags=["options"])
 log = logging.getLogger(__name__)
@@ -161,6 +162,7 @@ class ExpiryAnalytics(BaseModel):
     dealer: Optional[dict[str, Any]] = None
     liquidity: Optional[dict[str, Any]] = None
     rnd: Optional[dict[str, Any]] = None
+    probability: Optional[dict[str, Any]] = None
 
 
 class OptionsAnalyticsResponse(BaseModel):
@@ -173,6 +175,8 @@ class OptionsAnalyticsResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     expiries: list[ExpiryAnalytics] = Field(default_factory=list)
     rv: Optional[dict[str, Any]] = None
+    # Front-expiry probability block, mirrored for DTOs that read it top-level.
+    probability: Optional[dict[str, Any]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +453,254 @@ def _rnd_warnings(entries: list[ExpiryAnalytics]) -> list[str]:
     return []
 
 
-def _expiry_entry(expiry: dict, payload: dict, view: _ChainView) -> ExpiryAnalytics:
+# ---------------------------------------------------------------------------
+# Probability port — mirrors TS `probabilityOfProfit`/`logModel` in
+# src/utils/optionsMath.ts exactly (365-day basis, 15-minute T floor, exact
+# closed-form cell integral over kinks ∪ breakevens ∪ grid; r = 0).
+# CDF difference, documented: TS uses Abramowitz–Stegun 7.1.26 (|ε| < 1.5e-7);
+# Python uses erf (machine precision, precedent `options_paper/greeks.norm_cdf`
+# and `options_rnd._norm_cdf`). Parity tests therefore assert POP within 1e-3
+# (observed agreement is ~1e-7); no caller may depend on tighter equality.
+# ---------------------------------------------------------------------------
+
+_MIN_DTE_YEARS = 15 / (365 * 24 * 60)
+_DEFAULT_WIDTH_PCT = 0.1
+_DEFAULT_POINTS = 241
+
+
+def _norm_cdf(x: float) -> float:
+    if not math.isfinite(x):
+        return 1.0 if x > 0 else 0.0
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _norm_leg(raw: Any) -> Optional[dict[str, Any]]:
+    """One basket leg in the TS `OptionLeg` shape, or None when unusable."""
+    if not isinstance(raw, dict):
+        return None
+    side = str(raw.get("side") or "").strip().lower()
+    otype = str(raw.get("type") or "").strip().upper()
+    if side not in ("buy", "sell") or otype not in ("CE", "PE"):
+        return None
+    strike = _finite(raw.get("strike"))
+    premium = _finite(raw.get("premium"))
+    lots = _finite(raw.get("lots"))
+    lot_size = _finite(raw.get("lotSize", raw.get("lot_size")))
+    if strike is None or premium is None:
+        return None
+    return {
+        "side": side, "type": otype, "strike": strike, "premium": premium,
+        "lots": lots if lots is not None else 1.0,
+        "lotSize": lot_size if lot_size is not None else 1.0,
+        "expiry": str(raw["expiry"]) if raw.get("expiry") else None,
+    }
+
+
+def _leg_sign(leg: dict[str, Any]) -> float:
+    return 1.0 if leg["side"] == "buy" else -1.0
+
+
+def _leg_units(leg: dict[str, Any]) -> float:
+    return float(leg.get("lots", 1.0)) * float(leg.get("lotSize", 1.0))
+
+
+def _resolved_legs(norm_legs: list[dict[str, Any]]) -> list[ResolvedLeg]:
+    """Map TS-shaped basket legs onto ``ResolvedLeg`` for the shared payoff.
+
+    side->action, type->opt, lots*lotSize->qty: the gross payoff formula is
+    identical, only the shape differs. ``qty`` stays a float so a fractional
+    lot keeps its exact units under that formula.
+    """
+    return [
+        ResolvedLeg(
+            action="BUY" if _leg_sign(leg) > 0 else "SELL",
+            opt=str(leg["type"]).strip().upper(),
+            strike=float(leg["strike"]),
+            lots=int(float(leg.get("lots", 1.0))),
+            qty=_leg_units(leg),  # type: ignore[arg-type]
+            entry_premium=float(leg["premium"]),
+        )
+        for leg in norm_legs
+    ]
+
+
+def _unique_sorted(values: list[float]) -> list[float]:
+    out: list[float] = []
+    for value in sorted(v for v in values if math.isfinite(v)):
+        if out and out[-1] == value:
+            continue
+        out.append(value)
+    return out
+
+
+def _log_model(spot: Any, iv: Any, dte_years: Any) -> Optional[tuple[float, float, float]]:
+    """(sigma_log, mu, sigma_pts) or None — TS `logModel` (r = 0, 365-day)."""
+    s = _finite(spot)
+    v = _finite(iv)
+    if s is None or s <= 0 or v is None or v <= 0:
+        return None
+    t = _finite(dte_years)
+    t_years = max(t, _MIN_DTE_YEARS) if t is not None else _MIN_DTE_YEARS
+    sigma_log = v * math.sqrt(t_years)
+    if not (sigma_log > 0) or not math.isfinite(sigma_log):
+        return None
+    return sigma_log, -0.5 * sigma_log * sigma_log, s * sigma_log
+
+
+def _tail_prob(model: tuple[float, float, float], spot: float, x: float) -> float:
+    if x <= 0:
+        return 0.0
+    if not math.isfinite(x):
+        return 1.0
+    sigma_log, mu, _ = model
+    return _norm_cdf((math.log(x / spot) - mu) / sigma_log)
+
+
+def _partial_first_moment(model: tuple[float, float, float], spot: float, x: float) -> float:
+    if x <= 0:
+        return 0.0
+    if not math.isfinite(x):
+        return spot
+    sigma_log, mu, _ = model
+    return spot * _norm_cdf((math.log(x / spot) - mu) / sigma_log - sigma_log)
+
+
+def probability_of_profit(
+    legs: Any, spot: Any, iv: Any, dte_years: Any
+) -> dict[str, Optional[float]]:
+    """Flat-vol POP / expected P&L / sigma for a basket — TS port (no density).
+
+    ``iv`` is a decimal fraction. An unavailable model yields all-None
+    (JSON-safe mirror of the TS NaN contract); no legs yields pop/expected 0.
+    """
+    unavailable: dict[str, Optional[float]] = {
+        "pop": None, "expected_pnl": None, "sigma": None}
+    s = _finite(spot)
+    model = _log_model(spot, iv, dte_years)
+    if s is None or model is None:
+        return unavailable
+    sigma_log, _, sigma_pts = model
+
+    norm_legs = [leg for leg in (_norm_leg(raw) for raw in (legs or [])) if leg]
+    density_span = max(_DEFAULT_WIDTH_PCT, (3.5 * sigma_pts) / s)
+    d_lo = s * (1 - density_span)
+    d_step = (s * (1 + density_span) - d_lo) / (_DEFAULT_POINTS - 1)
+    grid = [d_lo + d_step * i for i in range(_DEFAULT_POINTS)]
+
+    resolved = _resolved_legs(norm_legs)
+    breakevens, tail_slope, kink_nodes = analyse_payoff(resolved, s)
+    nodes = _unique_sorted([*kink_nodes, *breakevens, *grid])
+
+    pop = 0.0
+    expected_pnl = 0.0
+    for i, a in enumerate(nodes):
+        b = math.inf if i == len(nodes) - 1 else nodes[i + 1]
+        mass = _tail_prob(model, s, b) - _tail_prob(model, s, a)
+        f_a = payoff_at_expiry(resolved, a)
+        if math.isinf(b):
+            mid = a + max(a - nodes[i - 1], d_step)
+        else:
+            mid = (a + b) / 2
+        if payoff_at_expiry(resolved, mid) > 0:
+            pop += mass
+        slope = tail_slope if math.isinf(b) else (payoff_at_expiry(resolved, b) - f_a) / (b - a)
+        intercept = f_a - slope * a
+        moment = _partial_first_moment(model, s, b) - _partial_first_moment(model, s, a)
+        expected_pnl += slope * moment + intercept * mass
+
+    return {
+        "pop": _finite(pop),
+        "expected_pnl": _finite(expected_pnl),
+        "sigma": _finite(sigma_pts),
+    }
+
+
+def _skew_pop_from_rnd(
+    legs: list[dict[str, Any]], rnd: Optional[dict[str, Any]]
+) -> Optional[float]:
+    """Skew POP = RND mass on strikes where the basket payoff is positive.
+
+    Discrete over observed strikes only (the RND contract in
+    `api.options_rnd`): kink-crossing interiors are approximated by the
+    strike grid, so this is a model read, never an exact integral.
+    """
+    if not rnd or not legs:
+        return None
+    resolved = _resolved_legs(legs)
+    strikes = rnd.get("strikes") or []
+    density = rnd.get("density") or []
+    total = 0.0
+    pop = 0.0
+    for strike_raw, mass_raw in zip(strikes, density):
+        strike = _finite(strike_raw)
+        mass = _finite(mass_raw)
+        if strike is None or mass is None or mass < 0:
+            continue
+        total += mass
+        if payoff_at_expiry(resolved, strike) > 0:
+            pop += mass
+    if not (total > 0) or not math.isfinite(total):
+        return None
+    return _finite(pop / total)
+
+
+def _probability_block(
+    legs: Optional[list[dict[str, Any]]],
+    spot: Any,
+    atm_iv_volpoints: Any,
+    dte_years: Any,
+    rnd: Optional[dict[str, Any]],
+) -> dict[str, Any]:
+    """Wire block per expiry: snake keys to match the existing DTO reader.
+
+    `sigma` is leg-free (logModel on ATM IV, T floored like TS); the basket
+    fields are null unless legs were supplied for this expiry. `expected_pnl`
+    is the flat-vol expectation (the single field the DTO carries).
+    """
+    atm = _finite(atm_iv_volpoints)
+    iv_decimal = atm / 100.0 if atm is not None else None
+    block: dict[str, Any] = {
+        "model": "flat-lognormal",
+        "flat_pop": None,
+        "skew_pop": None,
+        "expected_pnl": None,
+        "sigma": None,
+    }
+    model = _log_model(spot, iv_decimal, dte_years)
+    if model is None:
+        return block
+    block["sigma"] = _finite(model[2])
+    if not legs:
+        return block
+    flat = probability_of_profit(legs, spot, iv_decimal, dte_years)
+    block["flat_pop"] = flat["pop"]
+    block["expected_pnl"] = flat["expected_pnl"]
+    block["skew_pop"] = _skew_pop_from_rnd(legs, rnd)
+    return block
+
+
+def _parse_legs_param(raw: Optional[str]) -> Optional[list[dict[str, Any]]]:
+    """Optional `?legs=` JSON basket. Invalid payloads degrade to no legs."""
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        log.warning("analytics: legs param is not valid JSON — ignoring")
+        return None
+    if not isinstance(parsed, list):
+        log.warning("analytics: legs param is not a JSON array — ignoring")
+        return None
+    legs = [leg for leg in (_norm_leg(item) for item in parsed) if leg]
+    return legs or None
+
+
+def _expiry_entry(
+    expiry: dict,
+    payload: dict,
+    view: _ChainView,
+    legs: Optional[list[dict[str, Any]]] = None,
+) -> ExpiryAnalytics:
     spot = _spot_or_none(payload.get("spot"))
     chain = payload.get("chain") or []
     iv_rows = view.iv_rows
@@ -475,6 +726,16 @@ def _expiry_entry(expiry: dict, payload: dict, view: _ChainView) -> ExpiryAnalyt
     liquidity = _engine_block("api.options_liquidity", "liquidity_block", chain)
     rnd = _engine_block("api.options_rnd", "risk_neutral_density", chain, spot, dte_days)
 
+    # Basket legs are expiry-dated when the caller stamps them; undated legs
+    # are evaluated against every expiry (the dock's flat-vol what-if does
+    # the same). No legs param → sigma/model only, pops null.
+    entry_legs = [
+        leg for leg in (legs or [])
+        if not leg.get("expiry") or leg["expiry"] == str(expiry.get("date") or "")
+    ]
+    probability = _probability_block(
+        entry_legs or None, spot, atm, dte_years, rnd)
+
     return ExpiryAnalytics(
         date=str(expiry.get("date") or ""),
         dteDays=expiry.get("dte_days"),
@@ -493,6 +754,7 @@ def _expiry_entry(expiry: dict, payload: dict, view: _ChainView) -> ExpiryAnalyt
         dealer=dealer,
         liquidity=liquidity,
         rnd=rnd,
+        probability=probability,
     )
 
 
@@ -567,7 +829,12 @@ def _unavailable() -> HTTPException:
     )
 
 
-async def _load_analytics(symbol: str, expiries: int, session_state: str) -> dict:
+async def _load_analytics(
+    symbol: str,
+    expiries: int,
+    session_state: str,
+    legs: Optional[list[dict[str, Any]]] = None,
+) -> dict:
     from api.options import (
         CHAIN_TTL_CLOSED_SEC,
         CHAIN_TTL_OPEN_SEC,
@@ -609,7 +876,7 @@ async def _load_analytics(symbol: str, expiries: int, session_state: str) -> dic
         chain_payloads.append(payload)
         view = _chain_view(payload.get("chain") or [])
         views.append(view)
-        entries.append(_expiry_entry(expiry, payload, view))
+        entries.append(_expiry_entry(expiry, payload, view, legs=legs))
 
     if not entries:
         log.warning("analytics: no expiries resolved for %s", symbol)
@@ -640,6 +907,7 @@ async def _load_analytics(symbol: str, expiries: int, session_state: str) -> dic
         warnings=warnings,
         expiries=entries,
         rv=rv,
+        probability=entries[0].probability if entries else None,
     ).model_dump()
 
 
@@ -704,6 +972,12 @@ async def get_options_analytics(
         le=ANALYTICS_MAX_EXPIRIES,
         description="Number of nearest expiries (1-6)",
     ),
+    legs: Optional[str] = Query(
+        None,
+        description="Optional JSON array of basket legs "
+        "[{side,type,strike,premium,lots,lotSize,expiry?}] for the "
+        "per-expiry probability block (flat/skew POP, expected P&L)",
+    ),
 ):
     """Nearest ``expiries`` expiries of one underlying, from cache only.
 
@@ -718,7 +992,11 @@ async def get_options_analytics(
     """
     symbol = str(underlying or "").strip().upper()
     session_state = await _session_state_now()
-    key = f"{_ANALYTICS_KEY_PREFIX}{symbol}:{expiries}:{session_state}"
+    parsed_legs = _parse_legs_param(legs)
+    legs_key = (
+        hashlib.sha256(legs.encode("utf-8")).hexdigest()[:12] if legs else "-"
+    )
+    key = f"{_ANALYTICS_KEY_PREFIX}{symbol}:{expiries}:{session_state}:{legs_key}"
 
     # A warm read costs no upstream call, so it must never be throttled. A cold
     # build constructs one chain per expiry (each ~8-10 upstream calls), so the
@@ -737,7 +1015,7 @@ async def get_options_analytics(
     try:
         data = await _cached(
             key,
-            lambda: _load_analytics(symbol, expiries, session_state),
+            lambda: _load_analytics(symbol, expiries, session_state, legs=parsed_legs),
             ttl_open=ANALYTICS_TTL_OPEN_SEC,
             ttl_closed=ANALYTICS_TTL_CLOSED_SEC,
             session_state=session_state,

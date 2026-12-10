@@ -19,8 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from api.options import (
-    get_option_sentiment, 
-    calculate_expected_move, 
+    fractional_years_until_expiry,
+    get_option_sentiment,
+    calculate_expected_move,
     calculate_max_pain,
     transform_option_contract
 )
@@ -50,21 +51,53 @@ class TestOptionsQuantLogic:
         assert get_option_sentiment(100.0, 50)["label"] == "Neutral"
 
     def test_expected_move_calculation(self):
-        """
-        Test that Expected Move calculation uses correct time-decay math.
-        """
+        """Fractional-years basis: 20000 * 0.20 * sqrt(7/365) ~= 553."""
+        import math
+
         spot = 20000
-        iv = 20
-        dte = 7
-        result = calculate_expected_move(spot, iv, dte)
-        
+        result = calculate_expected_move(spot, 20, 7 / 365)
+
         assert result is not None
         assert result["upper"] > spot
         assert result["lower"] < spot
-        assert result["range"] > 0
-        
-        # Expected range approx: 20000 * 0.2 * sqrt(7/365) approx 553
-        assert 500 < result["range"] < 600
+        assert result["range"] == pytest.approx(
+            round(spot * 0.20 * math.sqrt(7 / 365), 2)
+        )
+        assert result["upper"] == pytest.approx(spot + result["range"], abs=0.01)
+        assert result["lower"] == pytest.approx(spot - result["range"], abs=0.01)
+
+    def test_expected_move_fractional_and_floor(self):
+        """Sub-day T is honoured (not rounded up to 1 day); T floors at 15 min."""
+        import math
+        from datetime import datetime, timedelta
+
+        import config
+
+        half_day = calculate_expected_move(20000, 20, 0.5 / 365)
+        assert half_day["range"] == pytest.approx(
+            round(20000 * 0.20 * math.sqrt(0.5 / 365), 2)
+        )
+        # The integer-day basis would have given the 1-day move here.
+        assert half_day["range"] < 20000 * 0.20 * math.sqrt(1 / 365)
+
+        now = datetime(2026, 3, 10, 10, 30, tzinfo=config.IST)
+        expiry = now + timedelta(days=7)
+        assert fractional_years_until_expiry(expiry, now) == pytest.approx(7 / 365)
+        # Past expiry -> floored to 15 minutes, never zero/negative.
+        floor_years = fractional_years_until_expiry(now - timedelta(days=1), now)
+        assert floor_years == pytest.approx((15 * 60) / (365 * 24 * 3600))
+        floored = calculate_expected_move(20000, 20, 0)
+        assert floored["range"] == pytest.approx(
+            round(20000 * 0.20 * math.sqrt(floor_years), 2)
+        )
+        assert floored["range"] > 0
+
+    def test_expected_move_none_without_usable_inputs(self):
+        assert calculate_expected_move(20000, None, 7 / 365) is None
+        assert calculate_expected_move(20000, 0, 7 / 365) is None
+        assert calculate_expected_move(0, 20, 7 / 365) is None
+        assert calculate_expected_move(None, 20, 7 / 365) is None
+        assert calculate_expected_move(20000, 20, None) is None
 
     def test_max_pain_calculation(self):
         """
@@ -77,6 +110,14 @@ class TestOptionsQuantLogic:
         ]
         max_pain = calculate_max_pain(strike_matrix)
         assert max_pain in [100, 110]
+
+    def test_max_pain_none_without_oi(self):
+        """No strikes / no OI -> None, never the 0 sentinel."""
+        assert calculate_max_pain([]) is None
+        assert calculate_max_pain([
+            {"strike": 100, "ce": {"market_data": {"oi": 0}},
+             "pe": {"market_data": {"oi": 0}}},
+        ]) is None
 
     def test_contract_transformation(self):
         """
@@ -149,6 +190,45 @@ class TestOptionsChainFieldPassthrough:
         assert md["bid_qty"] == 0
         assert md["ask_qty"] == 0
         assert transformed["option_greeks"]["pop"] == 0
+
+    def test_transform_oi_change_and_pct(self):
+        raw = {
+            "instrument_key": "NSE_FO|123",
+            "trading_symbol": "NIFTY26MAR25000CE",
+            "market_data": {"ltp": 100, "oi": 5000, "prev_oi": 4000},
+            "option_greeks": {"delta": 0.5, "iv": 15},
+        }
+        out = transform_option_contract(raw, 25000, "CE")
+        assert out["oi_change"] == 1000
+        assert out["oi_change_pct"] == pytest.approx(25.0)
+        assert out["market_data"]["oi_change"] == 1000
+        assert out["market_data"]["oi_change_pct"] == pytest.approx(25.0)
+
+    def test_transform_oi_change_nullable_when_prev_missing(self):
+        """Missing/None prev_oi -> both None; prev_oi=0 -> change only."""
+        base = {
+            "instrument_key": "NSE_FO|123",
+            "trading_symbol": "NIFTY26MAR25000CE",
+            "option_greeks": {"delta": 0.5, "iv": 15},
+        }
+        for md in (
+            {"ltp": 100, "oi": 5000},                       # prev_oi absent
+            {"ltp": 100, "oi": 5000, "prev_oi": None},      # prev_oi None
+        ):
+            out = transform_option_contract(
+                {**base, "market_data": md}, 25000, "CE"
+            )
+            assert out["oi_change"] is None
+            assert out["oi_change_pct"] is None
+            assert out["market_data"]["oi_change"] is None
+            assert out["market_data"]["oi_change_pct"] is None
+
+        out = transform_option_contract(
+            {**base, "market_data": {"ltp": 100, "oi": 5000, "prev_oi": 0}},
+            25000, "CE",
+        )
+        assert out["oi_change"] == 5000
+        assert out["oi_change_pct"] is None
 
     def test_chain_row_carries_per_strike_pcr(self, client: TestClient):
         """Per-strike PCR from Upstox is exposed on each chain row."""
@@ -292,6 +372,127 @@ class TestOptionsEndpoints:
             assert "pcr" in summary
             assert "max_pain" in summary
             assert "expected_move" in summary
+
+
+class TestChainSummarySentinels:
+    """Frozen chain-summary contract: absent data is null, never 0."""
+
+    @staticmethod
+    def _leg(side: str, iv: float, oi: int) -> dict:
+        return {
+            "instrument_key": f"NSE_FO|{side}{oi}",
+            "trading_symbol": f"NIFTY26MAR25000{side}",
+            "expiry": "2026-03-17",
+            "market_data": {
+                "ltp": 100.0, "oi": oi, "prev_oi": oi // 2, "volume": 1000,
+                "bid_price": 99.0, "ask_price": 101.0,
+            },
+            "option_greeks": {
+                "delta": 0.5 if side == "CE" else -0.5,
+                "gamma": 0.01, "vega": 10.0, "theta": -2.0, "iv": iv,
+            },
+        }
+
+    @classmethod
+    def _payload(cls, *, ce_iv: float, pe_iv: float,
+                 ce_oi: int = 1000, pe_oi: int = 1000) -> dict:
+        return {
+            "status": "success",
+            "underlying_spot_price": 25000,
+            "data": [{
+                "strike_price": 25000,
+                "call_options": cls._leg("CE", ce_iv, ce_oi),
+                "put_options": cls._leg("PE", pe_iv, pe_oi),
+            }],
+        }
+
+    def _chain(self, client: TestClient, payload: dict, expiry: str) -> dict:
+        from unittest.mock import AsyncMock, patch
+
+        with patch("api.options.fetch_upstox", new_callable=AsyncMock,
+                   return_value=payload):
+            response = client.get(
+                f"/api/options/chain/NIFTY?expiry={expiry}&refresh=true"
+            )
+        assert response.status_code == 200
+        return response.json()
+
+    def test_null_sentinels_no_ce_oi_no_oi_no_usable_iv(
+        self, client: TestClient
+    ):
+        from datetime import datetime, timedelta
+
+        import config
+
+        expiry = (datetime.now(config.IST).date() + timedelta(days=10)).isoformat()
+        # CE OI 0 -> pcr None; no OI anywhere -> max_pain None; IVs 117/0
+        # are both unusable -> atm_iv/expected_move None (never 0).
+        data = self._chain(
+            client,
+            self._payload(ce_iv=117.0, pe_iv=0.0, ce_oi=0, pe_oi=0),
+            expiry,
+        )
+        summary = data["summary"]
+        for key in ("pcr", "max_pain", "expected_move", "atm_iv"):
+            assert key in summary
+            assert summary[key] is None, key
+        assert data["levels"]["max_pain"] is None
+        # Explicit unknown: no underlying prev close in the chain payload.
+        assert "spot_change_pct" in data
+        assert data["spot_change_pct"] is None
+
+    def test_atm_iv_averages_ce_and_pe_atm_strike(self, client: TestClient):
+        from datetime import datetime, timedelta
+
+        import config
+
+        expiry = (datetime.now(config.IST).date() + timedelta(days=10)).isoformat()
+        data = self._chain(
+            client, self._payload(ce_iv=16.0, pe_iv=14.0), expiry
+        )
+        # CE+PE average at the ATM strike, not the CE-first nearest scan.
+        assert data["summary"]["atm_iv"] == pytest.approx(15.0)
+        assert data["summary"]["pcr"] == pytest.approx(1.0)
+        assert data["summary"]["max_pain"] == 25000
+        assert data["summary"]["expected_move"] is not None
+        assert data["spot_change_pct"] is None
+
+    def test_atm_iv_capped_drops_over_100(self, client: TestClient):
+        from datetime import datetime, timedelta
+
+        import config
+
+        expiry = (datetime.now(config.IST).date() + timedelta(days=10)).isoformat()
+        data = self._chain(
+            client, self._payload(ce_iv=117.0, pe_iv=20.0), expiry
+        )
+        # The 117 CE print is capped out entirely; only the usable PE remains.
+        assert data["summary"]["atm_iv"] == pytest.approx(20.0)
+
+    def test_expected_move_uses_fractional_years(self, client: TestClient):
+        """Endpoint T is (expiry_ts - now)/365d, floored 15 min — not dte days."""
+        import math
+        from datetime import datetime, timedelta
+
+        import config
+
+        expiry = (datetime.now(config.IST).date() + timedelta(days=10)).isoformat()
+        data = self._chain(
+            client, self._payload(ce_iv=16.0, pe_iv=14.0), expiry
+        )
+        assert data["summary"]["atm_iv"] == pytest.approx(15.0)
+        now = datetime.fromisoformat(data["timestamp"])
+        expiry_dt = datetime.strptime(expiry, "%Y-%m-%d").replace(tzinfo=config.IST)
+        seconds = max((expiry_dt - now).total_seconds(), 15 * 60)
+        expected_range = round(
+            25000 * 0.15 * math.sqrt(seconds / (365 * 24 * 3600)), 2
+        )
+        move = data["summary"]["expected_move"]
+        assert move is not None
+        assert set(move) == {"upper", "lower", "range"}
+        assert move["range"] == pytest.approx(expected_range, abs=0.01)
+        assert move["upper"] == pytest.approx(25000 + expected_range, abs=0.02)
+        assert move["lower"] == pytest.approx(25000 - expected_range, abs=0.02)
 
 
 class TestChainResponseContract:

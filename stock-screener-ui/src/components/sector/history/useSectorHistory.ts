@@ -1,6 +1,11 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { fetchSectorHistory } from "../../../api/sectorHistory";
-import type { SectorHistoryMarket, SectorHistoryResponse } from "../../../types/sectorHistory";
+import type {
+  SectorHistoryMarket,
+  SectorHistoryPersistenceBand,
+  SectorHistoryPersistenceBandTransition,
+  SectorHistoryResponse,
+} from "../../../types/sectorHistory";
 
 export interface UseSectorHistoryResult {
   data: () => SectorHistoryResponse | null;
@@ -8,6 +13,10 @@ export interface UseSectorHistoryResult {
   error: () => string | null;
   /** Exact month-to-month rank pairs behind the persistence matrix, when the payload reports it. */
   transitionN: () => number | undefined;
+  /** Rank bands behind the band transitions; empty when an old-cache payload omits them. */
+  bands: () => SectorHistoryPersistenceBand[];
+  /** Aggregate band moves; empty when an old-cache payload omits them. */
+  bandTransitions: () => SectorHistoryPersistenceBandTransition[];
   refresh: () => void;
 }
 
@@ -56,5 +65,17 @@ export function useSectorHistory(
       : undefined;
   });
 
-  return { data, loading, error, transitionN, refresh };
+  // Pass-through only: `series[].compounded_index` rides along on `data`
+  // unchanged — no client-side compounding anywhere in this hook.
+  const bands = createMemo<SectorHistoryPersistenceBand[]>(() => {
+    const value = data()?.persistence?.bands;
+    return Array.isArray(value) ? value : [];
+  });
+
+  const bandTransitions = createMemo<SectorHistoryPersistenceBandTransition[]>(() => {
+    const value = data()?.persistence?.band_transitions;
+    return Array.isArray(value) ? value : [];
+  });
+
+  return { data, loading, error, transitionN, bands, bandTransitions, refresh };
 }

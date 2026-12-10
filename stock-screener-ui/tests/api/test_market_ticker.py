@@ -31,6 +31,8 @@ from api.market_ticker import (
 )
 import time
 
+pytestmark = pytest.mark.unit
+
 
 def _make_ticker(current_price=100.0, prev_close=99.0):
     ticker = MagicMock()
@@ -399,3 +401,58 @@ class TestTickerHelperFunctions:
         assert 'error' in data
         assert 'API Error' in data['error']
         assert data['source'] == 'yahoo'
+
+
+def _make_price_missing_ticker():
+    ticker = MagicMock()
+    ticker.info = {}
+    ticker.history = MagicMock(return_value=None)
+    return ticker
+
+
+class TestPriceMissingErrorShape:
+    """V550: price-missing early return must match the exception-path shape.
+
+    get_all_tickers materialises error rows via data["symbol"] (:157), so an
+    error dict without symbol/name raises KeyError and aborts the whole gather.
+    """
+
+    def test_fetch_ticker_data_price_missing_error_shape(self, mock_yfinance):
+        mock_yfinance.return_value = _make_price_missing_ticker()
+
+        symbol, data = fetch_ticker_data('^NSEI', 'Nifty 50', '^NSEI')
+
+        assert symbol == '^NSEI'
+        assert set(data.keys()) == {'symbol', 'name', 'error', 'source'}
+        assert data['symbol'] == '^NSEI'
+        assert data['name'] == 'Nifty 50'
+        assert 'Could not fetch price for ^NSEI' in data['error']
+        assert data['source'] == 'yahoo'
+
+    @pytest.mark.asyncio
+    async def test_get_all_tickers_price_missing_one_bad_one_good(self, mock_yfinance, clear_cache):
+        def factory(s):
+            if s == 'GC=F':
+                return _make_price_missing_ticker()
+            return _make_ticker()
+
+        mock_yfinance.side_effect = factory
+
+        response = await get_all_tickers_endpoint()
+
+        assert len(response.tickers) == 6
+        gold = response.tickers['GC=F']
+        assert gold.symbol == 'GC=F'
+        assert gold.name == 'Gold'
+        assert gold.price == 0
+        assert gold.change == 0
+        assert gold.change_percent == 0
+        assert gold.error is not None
+        assert 'Could not fetch price for GC=F' in gold.error
+        assert gold.source == 'yahoo'
+
+        nifty = response.tickers['^NSEI']
+        assert nifty.symbol == '^NSEI'
+        assert nifty.name == 'Nifty 50'
+        assert nifty.error is None
+        assert nifty.price == 100.0

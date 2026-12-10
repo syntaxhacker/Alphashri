@@ -20,10 +20,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# Optional: the sim engine (default BACKTEST_ENGINE=sim) registers
+# nautilus_trader.* stand-ins in sys.modules when backtest.strategies is
+# imported below, so no test here needs the real package. A module-level
+# skip would trap the pure-math canonical tests in CI (sim venv).
 try:
     import nautilus_trader
-except ModuleNotFoundError:
-    pytest.skip("nautilus_trader not available", allow_module_level=True)
+except ImportError:
+    nautilus_trader = None
 
 from backtest.strategies.week52_chaser import (
     Week52HighIndicator,
@@ -36,6 +40,8 @@ from backtest.strategies.week52_chaser import (
 )
 from backtest.strategies.base import StrategyParam
 from trading.week52.defaults import ChaserDefaults
+
+pytestmark = pytest.mark.unit
 
 
 def create_mock_candle_data(
@@ -1093,7 +1099,7 @@ class TestFilterLogic:
 class TestShared52WBoilerplate:
     """Parity guards for the helpers extracted into backtest/strategies/base_52w.py."""
 
-    def test_summarize_trades_matches_prior_inline_math(self):
+    def test_summarize_trades_matches_canonical_math(self):
         from backtest.strategies.base_52w import summarize_trades
 
         trades = [
@@ -1104,11 +1110,28 @@ class TestShared52WBoilerplate:
         for include_costs in (True, False):
             gross = sum(t['gross_pnl'] for t in trades)
             costs = sum(t['trading_costs'] for t in trades) if include_costs else 0
-            wins = sum(1 for t in trades if t['net_pnl'] > 0)
-            losses = sum(1 for t in trades if t['net_pnl'] < 0)
-            total = wins + losses
-            profits = sum(t['net_pnl'] for t in trades if t['net_pnl'] > 0)
-            losses_total = abs(sum(t['net_pnl'] for t in trades if t['net_pnl'] < 0))
+            # Canonical (B6 compute_stats): per-trade net is recomputed as
+            # gross-costs under include_costs, never the stored net_pnl. So PF
+            # is 11/4.5 with costs but 12.5/4.0 without; the legacy stored-net
+            # expectation used 11/4.5 for both. total_trades includes the
+            # breakeven trade (3, not wins+losses=2), while win_rate's
+            # denominator is wins+losses only (breakeven excluded).
+            nets = [
+                t['gross_pnl'] - t['trading_costs'] if include_costs else t['gross_pnl']
+                for t in trades
+            ]
+            wins = sum(1 for n in nets if n > 0)
+            losses = sum(1 for n in nets if n < 0)
+            breakeven = len(nets) - wins - losses
+            total = wins + losses + breakeven
+            decided = wins + losses
+            profits = sum(n for n in nets if n > 0)
+            losses_total = abs(sum(n for n in nets if n < 0))
+            profit_factor = (
+                profits / losses_total if losses_total > 0
+                else None if profits > 0
+                else 0.0
+            )
 
             assert summarize_trades(trades, include_costs) == {
                 'gross_pnl': gross,
@@ -1117,24 +1140,27 @@ class TestShared52WBoilerplate:
                 'wins': wins,
                 'losses': losses,
                 'total_trades': total,
-                'win_rate': (wins / total * 100) if total > 0 else 0,
-                'profit_factor': profits / losses_total if losses_total > 0 else float('inf') if profits > 0 else 0,
+                'win_rate': (wins / decided * 100) if decided > 0 else 0.0,
+                'profit_factor': profit_factor,
             }
 
     def test_summarize_trades_empty_and_all_wins(self):
         from backtest.strategies.base_52w import summarize_trades
 
+        # No profits and no losses: canonical PF is 0.0 (None is only for
+        # profits with no losses, below).
         assert summarize_trades([], True) == {
-            'gross_pnl': 0,
-            'total_costs': 0,
-            'net_pnl': 0,
+            'gross_pnl': 0.0,
+            'total_costs': 0.0,
+            'net_pnl': 0.0,
             'wins': 0,
             'losses': 0,
             'total_trades': 0,
-            'win_rate': 0,
-            'profit_factor': 0,
+            'win_rate': 0.0,
+            'profit_factor': 0.0,
         }
-        assert summarize_trades([{'gross_pnl': 1.0, 'trading_costs': 0.0, 'net_pnl': 1.0}], False)['profit_factor'] == float('inf')
+        # Canonical all-win PF is None, not the legacy float('inf').
+        assert summarize_trades([{'gross_pnl': 1.0, 'trading_costs': 0.0, 'net_pnl': 1.0}], False)['profit_factor'] is None
 
     def test_empty_backtest_result_shape(self, monkeypatch):
         from backtest.strategies import base_52w

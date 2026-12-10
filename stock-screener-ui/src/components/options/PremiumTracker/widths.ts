@@ -13,6 +13,3 @@ export const FIELD_W = {
   day: 150,
   exit: 90,
 } as const;
-
-/** Row action buttons sit beside size="sm" inputs (40px tall) — match them. */
-export const ROW_BUTTON_SX = { height: "40px" } as const;

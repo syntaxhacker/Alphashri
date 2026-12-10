@@ -1,4 +1,4 @@
-import { createRoot } from "solid-js";
+import { createRoot, createSignal } from "solid-js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { NiftyReplayMeta } from "@/api/reportNifty";
@@ -43,12 +43,20 @@ vi.mock("@/api/paperTrading", () => ({
   fetchPositions: vi.fn().mockResolvedValue([]),
 }));
 
+const { streamErrorControl } = vi.hoisted(() => ({
+  streamErrorControl: {
+    get: null as (() => string | null) | null,
+    set: null as ((value: string | null) => void) | null,
+  },
+}));
+
 vi.mock("./niftyStreamSolid", () => ({
   useNiftyReportStream: () => ({
     report: () => null,
     tape: () => null,
     sensex: () => null,
     connected: () => false,
+    error: () => streamErrorControl.get?.() ?? null,
   }),
   useNiftyBurstStream: () => undefined,
   useNiftySpotTick: () => () => null,
@@ -160,8 +168,13 @@ function build(): { store: NiftyReportStore; dispose: () => void } {
   return { store, dispose };
 }
 
+const [mockStreamError, setMockStreamError] = createSignal<string | null>(null);
+streamErrorControl.get = mockStreamError;
+streamErrorControl.set = setMockStreamError;
+
 beforeEach(() => {
   window.localStorage.clear();
+  streamErrorControl.set?.(null);
   vi.clearAllMocks();
   showErrorMock.mockClear();
   vi.mocked(api.fetchLiveSensex).mockResolvedValue(
@@ -310,6 +323,51 @@ describe("createNiftyReportStore", () => {
     dispose();
   });
 
+  test("stream handle error mirrors into data.streamError and clears on hook clear, handle swap to null, and dispose", async () => {
+    const { store, dispose } = build();
+    expect(store.data.streamError()).toBeNull();
+
+    // Booted first so the live NIFTY stream handle exists for the bridge.
+    await vi.waitFor(() => {
+      expect(store.data.booted()).toBe(true);
+    });
+
+    streamErrorControl.set?.("websocket closed by server (1008: policy violation)");
+    await vi.waitFor(() => {
+      expect(store.data.streamError()).toBe("websocket closed by server (1008: policy violation)");
+    });
+
+    streamErrorControl.set?.(null);
+    await vi.waitFor(() => {
+      expect(store.data.streamError()).toBeNull();
+    });
+
+    // Re-arm, then swap the handle to null via mode switch while the hook
+    // error is still set: the bridge reads handle?.error() ?? null, so the
+    // mirror must clear even though the hook value never changed.
+    streamErrorControl.set?.("websocket closed by server (1008: policy violation)");
+    await vi.waitFor(() => {
+      expect(store.data.streamError()).toBe("websocket closed by server (1008: policy violation)");
+    });
+
+    store.selection.setMode("eod");
+    await vi.waitFor(() => {
+      expect(store.data.streamError()).toBeNull();
+    });
+    expect(streamErrorControl.get?.()).toBe("websocket closed by server (1008: policy violation)");
+
+    // Returning to live recreates the handle and re-mirrors; dispose then
+    // clears the mirror through the bridge's onCleanup.
+    store.selection.setMode("live");
+    await vi.waitFor(() => {
+      expect(store.data.streamError()).toBe("websocket closed by server (1008: policy violation)");
+    });
+
+    dispose();
+    expect(store.data.streamError()).toBeNull();
+    streamErrorControl.set?.(null);
+  });
+
   test("live Upstox auth failure falls back to EOD with one actionable toast", async () => {
     vi.mocked(api.fetchLiveNifty).mockRejectedValue(
       new Error(
@@ -392,6 +450,350 @@ describe("createNiftyReportStore", () => {
     });
 
     dispose();
+  });
+
+  test("setup TREND gate reads the backend strength EMAs from the report", async () => {
+    const tapeRows = Array.from({ length: 31 }, (_, i) => ({
+      t: `2026-11-20T09:${String(15 + i).padStart(2, "0")}:00+05:30`,
+      spot: 24_400,
+      call_doi: 0,
+      put_doi: 0,
+      net: 0,
+      net_pct: 0,
+      call_tick: 0,
+      put_tick: 0,
+      pcr_vol: 0,
+      pcr_oi: 0,
+      pcr_doi: 0,
+      spot_flip: null,
+      max_pain: 24_500,
+      flip: 0,
+      walls: { call: 24_600, put: 24_300 },
+    }));
+    vi.mocked(api.fetchNiftyTape).mockResolvedValue({
+      date: "2026-11-20",
+      interval_sec: 60,
+      rows: tapeRows,
+    } as unknown as Awaited<ReturnType<typeof api.fetchNiftyTape>>);
+    vi.mocked(api.fetchLiveNifty).mockResolvedValue({
+      ...liveReport(),
+      strength: {
+        verdict: "strong" as const,
+        score: 80,
+        ema9: 24_520,
+        ema20: 24_500,
+        ema50: 24_400,
+        rsi: 60,
+        pos_in_range: 0.8,
+      },
+    } as NiftyReport);
+
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    const trend = () => store.data.setup().gates.find((gate) => gate.key === "TREND");
+    expect(trend()?.pass).toBe(true);
+    dispose();
+
+    // Without the backend strength block the gate stays unknown (no local EMA).
+    vi.mocked(api.fetchLiveNifty).mockResolvedValue(liveReport());
+    const second = build();
+    await vi.waitFor(() => {
+      expect(second.store.data.report()).not.toBeNull();
+    });
+    expect(second.store.data.setup().gates.find((gate) => gate.key === "TREND")?.pass).toBe(false);
+    second.dispose();
+  });
+
+  test("changing chartTf refetches the report at the new timeframe", async () => {
+    const { store, dispose } = build();
+
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    expect(api.fetchLiveNifty).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.fetchLiveNifty).mock.calls.at(-1)?.[2]).toBe("1m");
+
+    store.ui.setChartTf("5m");
+
+    await vi.waitFor(() => {
+      expect(api.fetchLiveNifty).toHaveBeenCalledTimes(2);
+    });
+    expect(vi.mocked(api.fetchLiveNifty).mock.calls.at(-1)?.[2]).toBe("5m");
+
+    dispose();
+  });
+
+  test("generic EOD load threads chartTf into fetchOptionsSnapshot", async () => {
+    vi.mocked(api.fetchOptionsLive).mockResolvedValue(liveReport());
+    vi.mocked(api.fetchOptionsSnapshot).mockResolvedValue(liveReport());
+
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+
+    store.ui.setChartTf("15m");
+    store.selection.handleSymbolChange("SENSEX");
+    store.selection.setDate("2026-11-20");
+    store.selection.setMode("eod");
+
+    await vi.waitFor(() => {
+      expect(api.fetchOptionsSnapshot).toHaveBeenCalled();
+    });
+    const call = vi.mocked(api.fetchOptionsSnapshot).mock.calls.at(-1);
+    expect(call?.[0]).toBe("SENSEX");
+    expect(call?.[1]).toBe("2026-11-20");
+    expect(call?.[3]).toBe("15m");
+
+    dispose();
+  });
+
+  test("manual snapshot threads chartTf into snapshotNifty", async () => {
+    vi.mocked(api.snapshotNifty).mockResolvedValue(liveReport());
+
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+
+    store.ui.setChartTf("5m");
+    await vi.waitFor(() => {
+      expect(vi.mocked(api.fetchLiveNifty).mock.calls.at(-1)?.[2]).toBe("5m");
+    });
+
+    await store.data.snapshot();
+
+    expect(api.snapshotNifty).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(api.snapshotNifty).mock.calls.at(-1);
+    expect(call?.[0]).toBeUndefined();
+    expect(call?.[1]).toBeUndefined();
+    expect(call?.[2]).toBe("5m");
+
+    dispose();
+  });
+
+  test("generic poll sends chartTf and preserves emas from the previous report", async () => {
+    vi.useFakeTimers();
+    try {
+      const emas = [
+        { period: 9, data: [100.2] },
+        { period: 20, data: [99.8] },
+      ];
+      const withEmas = {
+        ...liveReport(),
+        intraday: [
+          {
+            time: "2026-11-19T09:15:00+05:30",
+            open: 100,
+            high: 101,
+            low: 99,
+            close: 100.5,
+          },
+        ],
+        emas,
+      } as NiftyReport;
+      vi.mocked(api.fetchOptionsLive).mockResolvedValueOnce(withEmas);
+      vi.mocked(api.fetchOptionsTape).mockResolvedValue(
+        null as unknown as Awaited<ReturnType<typeof api.fetchOptionsTape>>,
+      );
+      vi.mocked(api.fetchOptionsBursts).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsReplayDates).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsExpiries).mockResolvedValue([]);
+
+      const { store, dispose } = build();
+      store.ui.setChartTf("15m");
+      store.selection.handleSymbolChange("SENSEX");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.data.report()?.intraday).toHaveLength(1);
+      expect(store.data.report()?.emas).toEqual(emas);
+
+      vi.mocked(api.fetchOptionsLive).mockResolvedValue(liveReport());
+      await vi.advanceTimersByTimeAsync(GENERIC_POLL_MS);
+
+      expect(api.fetchOptionsLive).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(api.fetchOptionsLive).mock.calls.at(-1)?.[3]).toBe("15m");
+      expect(store.data.report()?.intraday).toHaveLength(1);
+      expect(store.data.report()?.emas).toEqual(emas);
+
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("generic poll keeps the previous timeframe echo when preserving series", async () => {
+    vi.useFakeTimers();
+    try {
+      const emas = [{ period: 9, data: [100.2] }];
+      const withSeries = {
+        ...liveReport(),
+        timeframe: "5m",
+        intraday: [
+          {
+            time: "2026-11-19T09:15:00+05:30",
+            open: 100,
+            high: 101,
+            low: 99,
+            close: 100.5,
+          },
+        ],
+        emas,
+      } as NiftyReport;
+      vi.mocked(api.fetchOptionsLive).mockResolvedValueOnce(withSeries);
+      vi.mocked(api.fetchOptionsTape).mockResolvedValue(
+        null as unknown as Awaited<ReturnType<typeof api.fetchOptionsTape>>,
+      );
+      vi.mocked(api.fetchOptionsBursts).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsReplayDates).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsExpiries).mockResolvedValue([]);
+
+      const { store, dispose } = build();
+      store.ui.setChartTf("5m");
+      store.selection.handleSymbolChange("SENSEX");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.data.report()?.timeframe).toBe("5m");
+      expect(store.data.report()?.intraday).toHaveLength(1);
+      expect(store.data.report()?.emas).toEqual(emas);
+
+      // Poll frame arrives with a newer grid echo but carries no series:
+      // the preserved candles/EMAs are still on the previous grid, so the
+      // merged report must keep the previous echo, not the poll frame's.
+      vi.mocked(api.fetchOptionsLive).mockResolvedValue({
+        ...liveReport(),
+        timeframe: "15m",
+      });
+      await vi.advanceTimersByTimeAsync(GENERIC_POLL_MS);
+
+      expect(api.fetchOptionsLive).toHaveBeenCalledTimes(2);
+      expect(store.data.report()?.timeframe).toBe("5m");
+      expect(store.data.report()?.intraday).toHaveLength(1);
+      expect(store.data.report()?.emas).toEqual(emas);
+
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("generic poll drops a new timeframe echo when preserving series from a canonical report", async () => {
+    vi.useFakeTimers();
+    try {
+      const emas = [{ period: 9, data: [100.2] }];
+      const withSeries = {
+        ...liveReport(),
+        intraday: [
+          {
+            time: "2026-11-19T09:15:00+05:30",
+            open: 100,
+            high: 101,
+            low: 99,
+            close: 100.5,
+          },
+        ],
+        emas,
+      } as NiftyReport;
+      vi.mocked(api.fetchOptionsLive).mockResolvedValueOnce(withSeries);
+      vi.mocked(api.fetchOptionsTape).mockResolvedValue(
+        null as unknown as Awaited<ReturnType<typeof api.fetchOptionsTape>>,
+      );
+      vi.mocked(api.fetchOptionsBursts).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsReplayDates).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsExpiries).mockResolvedValue([]);
+
+      const { store, dispose } = build();
+      store.selection.handleSymbolChange("SENSEX");
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Canonical 1m prev report: series present, no timeframe echo.
+      expect(store.data.report()?.timeframe).toBeUndefined();
+      expect(store.data.report()?.intraday).toHaveLength(1);
+      expect(store.data.report()?.emas).toEqual(emas);
+
+      // Poll frame carries a wider-grid echo but no series.
+      vi.mocked(api.fetchOptionsLive).mockResolvedValue({
+        ...liveReport(),
+        timeframe: "15m",
+      });
+      await vi.advanceTimersByTimeAsync(GENERIC_POLL_MS);
+
+      expect(api.fetchOptionsLive).toHaveBeenCalledTimes(2);
+      expect("timeframe" in (store.data.report() ?? {})).toBe(false);
+      expect(store.data.report()?.intraday).toHaveLength(1);
+      expect(store.data.report()?.emas).toEqual(emas);
+
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("generic poll with new intraday but preserved emas keeps prev echo (mixed grid)", async () => {
+    vi.useFakeTimers();
+    try {
+      const emas = [{ period: 9, data: [100.2] }];
+      const withSeries = {
+        ...liveReport(),
+        timeframe: "5m",
+        intraday: [
+          {
+            time: "2026-11-19T09:15:00+05:30",
+            open: 100,
+            high: 101,
+            low: 99,
+            close: 100.5,
+          },
+        ],
+        emas,
+      } as NiftyReport;
+      vi.mocked(api.fetchOptionsLive).mockResolvedValueOnce(withSeries);
+      vi.mocked(api.fetchOptionsTape).mockResolvedValue(
+        null as unknown as Awaited<ReturnType<typeof api.fetchOptionsTape>>,
+      );
+      vi.mocked(api.fetchOptionsBursts).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsReplayDates).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsExpiries).mockResolvedValue([]);
+
+      const { store, dispose } = build();
+      store.ui.setChartTf("5m");
+      store.selection.handleSymbolChange("SENSEX");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.data.report()?.timeframe).toBe("5m");
+      expect(store.data.report()?.emas).toEqual(emas);
+
+      // Poll frame brings new-grid intraday but no emas. Deliberate mixed
+      // state: new intraday + preserved prev emas + prev echo (the panel
+      // length-gates emas against the candle count, so a stale overlay
+      // hides instead of misdrawing).
+      const newIntraday = [
+        {
+          time: "2026-11-19T09:20:00+05:30",
+          open: 100.5,
+          high: 102,
+          low: 100,
+          close: 101.5,
+        },
+      ];
+      vi.mocked(api.fetchOptionsLive).mockResolvedValue({
+        ...liveReport(),
+        timeframe: "15m",
+        intraday: newIntraday,
+      });
+      await vi.advanceTimersByTimeAsync(GENERIC_POLL_MS);
+
+      expect(api.fetchOptionsLive).toHaveBeenCalledTimes(2);
+      expect(store.data.report()?.intraday).toEqual(newIntraday);
+      expect(store.data.report()?.emas).toEqual(emas);
+      expect(store.data.report()?.timeframe).toBe("5m");
+
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("generic poll keeps the last candle series when the chain frame has none", async () => {
@@ -516,6 +918,9 @@ describe("createNiftyReportStore", () => {
 
   test("arming trail caps at 50 and keeps newest first", async () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: the ~9h of fake advances below must stay on one IST
+    // date, or the session-keyed trail resets at IST midnight.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       const { store, dispose } = build();
       // Fresh report objects per refresh so `setReport` always marks the
@@ -560,6 +965,8 @@ describe("createNiftyReportStore", () => {
 
   test("down arming trail appends one side:down entry after 2 consecutive armed reads", async () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: the IST session key must not flip mid-test and clear the trail.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       vi.mocked(scorePreMove).mockImplementation(() => ({ ...quietUpScore }));
       vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
@@ -596,6 +1003,8 @@ describe("createNiftyReportStore", () => {
 
   test("down cooldown is separate: an up event within 10m does not suppress a down event", async () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: the IST session key must not flip mid-test and clear the trail.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       vi.mocked(scorePreMove).mockImplementation(() => ({ ...quietUpScore }));
       vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
@@ -626,6 +1035,8 @@ describe("createNiftyReportStore", () => {
 
   test("up spell: 2-poll dip merges and fires on the second armed poll after the dip", async () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: the IST session key must not flip mid-test and clear the trail.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       // Const-returning mocks (the module default): a fresh object per call
       // would let the bootstrap recompute count a spurious second poll.
@@ -659,6 +1070,8 @@ describe("createNiftyReportStore", () => {
 
   test("up spell: 4-poll dip splits, so one armed poll after the dip does not fire", async () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: the IST session key must not flip mid-test and clear the trail.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       // Const-returning mocks (the module default): a fresh object per call
       // would let the bootstrap recompute count a spurious second poll.
@@ -691,6 +1104,9 @@ describe("createNiftyReportStore", () => {
 
   test("up spell completing inside cooldown fires at the first armed poll after expiry", async () => {
     vi.useFakeTimers();
+    // Pin the clock so the cooldown advance cannot cross IST midnight and
+    // reset the session-keyed trail.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       // Const-returning mocks (the module default): a fresh object per call
       // would let the bootstrap recompute count a spurious second poll.
@@ -727,6 +1143,8 @@ describe("createNiftyReportStore", () => {
 
   test("arming entry carries ignition from 3m spot velocity: >=10pts true, below false", async () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: the IST session key must not flip mid-test and clear the trail.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
       const rowsFor = (spots: number[]) =>
@@ -764,6 +1182,8 @@ describe("createNiftyReportStore", () => {
 
   test("down arming effect does not append in EOD mode", async () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: the IST session key must not flip mid-test and clear the trail.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       vi.mocked(scorePreMove).mockImplementation(() => ({ ...quietUpScore }));
       // Const-returning mocks (the module default): a fresh object per call
@@ -793,6 +1213,9 @@ describe("createNiftyReportStore", () => {
 
   test("blast trail keeps the newest 100 and resets with the report context", async () => {
     vi.useFakeTimers();
+    // Pin the clock: ~26min of fake advances must stay on one IST date, or
+    // the session-keyed blast trail resets at IST midnight.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       const { store, dispose } = build();
       // Boot + first blast poll primes the hook against an empty tape.
@@ -1324,6 +1747,8 @@ describe("createNiftyReportStore", () => {
 
   test("blast trail persists per session key, restores on a new store, and clears from storage", async () => {
     vi.useFakeTimers();
+    // Pin to 09:30 IST: the IST session key must not flip between stores and lose the trail.
+    vi.setSystemTime(new Date("2026-11-20T04:00:00Z"));
     try {
       // Empty seed first: a leftover mock from an earlier test would prime
       // the trail before the blast under test is installed below.

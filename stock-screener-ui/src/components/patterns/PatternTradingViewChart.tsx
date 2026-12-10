@@ -1379,20 +1379,29 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       upperPoints.push({ time: lastTime as Time, value: spot });
       lowerPoints.push({ time: lastTime as Time, value: spot });
 
-      // Add points for each day to expiry
+      // Daily steps inherit the last bar's time-of-day, which can fall after
+      // the 15:30 IST expiry instant (a post-close 15:38 IST last 1m bar puts
+      // the final daily step past expiry). Appending the expiry point then
+      // breaks lightweight-charts' strict ascending-time order, and a step
+      // landing exactly on expiry duplicates its time. Stop before expiry;
+      // the expiry point (full width, same value as the dropped step) closes
+      // the cone.
+      const expiryEpoch = expiryDate.getTime() / 1000;
       for (let i = 1; i <= dte; i++) {
         const progress = i / dte;
         const coneWidth = pts * Math.sqrt(progress);
         const time = lastTime + i * 24 * 60 * 60; // Add one day in seconds
+        if (time >= expiryEpoch) break;
         upperPoints.push({ time: time as Time, value: spot + coneWidth });
         lowerPoints.push({ time: time as Time, value: spot - coneWidth });
       }
 
-      // Add final expiry point at 15:30 IST
-      const finalProgress = 1;
-      const finalConeWidth = pts * Math.sqrt(finalProgress);
-      upperPoints.push({ time: (expiryDate.getTime() / 1000) as Time, value: spot + finalConeWidth });
-      lowerPoints.push({ time: (expiryDate.getTime() / 1000) as Time, value: spot - finalConeWidth });
+      // Add final expiry point at 15:30 IST (only when it extends the cone).
+      if (expiryEpoch > (upperPoints.at(-1)?.time as number)) {
+        const finalConeWidth = pts * Math.sqrt(1);
+        upperPoints.push({ time: expiryEpoch as Time, value: spot + finalConeWidth });
+        lowerPoints.push({ time: expiryEpoch as Time, value: spot - finalConeWidth });
+      }
 
       const upperSeries = chartInstance.addSeries(LineSeries, {
         color: palette.WARNING,

@@ -582,6 +582,79 @@ class TestSnapshot:
             await oh.get_options_snapshot(SYM, date=DATE)
         assert exc.value.status_code == 404
 
+    def _report_with_1m_intraday(self, n=45):
+        bars = [{"time": _t(f"09:{15 + i:02d}"), "open": 2900.0 + i,
+                 "high": 2901.0 + i, "low": 2899.0 + i,
+                 "close": 2900.0 + i, "volume": 10} for i in range(n)]
+        # Analytics blocks present so the read skips legacy enrichment.
+        return {**_report(), "intraday": bars,
+                "vix": {"ltp": 12.5}, "control": {"verdict": "x"},
+                "regime": {"verdict": "x"}, "strength": {"verdict": "x"}}
+
+    async def test_snapshot_tf5m_resamples_echoes_and_keeps_file_1m(self, data_root):
+        _write(data_root, oh.SNAPSHOTS_DIR, DATE,
+               self._report_with_1m_intraday(), suffix=".json")
+        out = await oh.get_options_snapshot(SYM, date=DATE, tf="5m")
+        assert out["timeframe"] == "5m"
+        assert len(out["intraday"]) == 9
+        assert out["intraday"][0]["time"].startswith(f"{DATE}T09:15")
+        assert [e["period"] for e in out["emas"]] == [9, 20]
+        assert len(out["emas"][0]["data"]) == 9
+        bin_closes = [2904.0 + 5 * k for k in range(9)]
+        assert out["emas"][0]["data"][-1] == pytest.approx(sum(bin_closes) / 9)
+        stored = oh._last_snapshot(SYM, DATE)
+        assert len(stored["intraday"]) == 45 and "timeframe" not in stored
+
+    async def test_snapshot_tf_invalid_is_400(self, data_root):
+        _write(data_root, oh.SNAPSHOTS_DIR, DATE, _report(), suffix=".json")
+        with pytest.raises(HTTPException) as exc:
+            await oh.get_options_snapshot(SYM, date=DATE, tf="3m")
+        assert exc.value.status_code == 400
+
+    async def test_snapshot_default_tf_is_unchanged(self, data_root):
+        _write(data_root, oh.SNAPSHOTS_DIR, DATE,
+               self._report_with_1m_intraday(), suffix=".json")
+        # tf omitted entirely: the Query Param default unwraps to 1m.
+        out = await oh.get_options_snapshot(SYM, date=DATE)
+        assert len(out["intraday"]) == 45
+        assert "timeframe" not in out
+
+    def test_project_snapshot_tf_fallback_on_build_failure(self, monkeypatch):
+        # _project_snapshot_tf imports build_emas_block locally from
+        # nifty_verdicts, so that module (not oh) is the patch target.
+        from api.reports_api import nifty_verdicts as nv
+
+        def _raise(*a, **k):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(nv, "build_emas_block", _raise)
+        report = self._report_with_1m_intraday()
+        out = oh._project_snapshot_tf(report, "5m")
+        assert out is report
+        assert "timeframe" not in out
+        assert len(out["intraday"]) == 45
+
+    def test_project_snapshot_tf_canonicalizes_5M_direct(self):
+        # Direct call (sole prod caller passes canonical): the projection
+        # canonicalizes inside, so the echo is "5m" on the 5m grid.
+        report = self._report_with_1m_intraday()
+        out = oh._project_snapshot_tf(report, "5M")
+        assert out["timeframe"] == "5m"
+        assert len(out["intraday"]) == 9
+        assert out["intraday"][0]["time"].startswith(f"{DATE}T09:15")
+        assert [e["period"] for e in out["emas"]] == [9, 20]
+        assert len(out["emas"][0]["data"]) == 9
+        assert len(report["intraday"]) == 45 and "timeframe" not in report
+
+    def test_project_snapshot_tf_invalid_direct_returns_original(self):
+        # Never-raises fallback: an invalid direct tf serves the stored
+        # report unchanged instead of raising the resolver's 400.
+        report = self._report_with_1m_intraday()
+        out = oh._project_snapshot_tf(report, "3m")
+        assert out is report
+        assert "timeframe" not in out
+        assert len(out["intraday"]) == 45
+
 
 # --------------------------------------------------------------- 8. status
 

@@ -3,7 +3,7 @@ import { Box, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { formatNumber, formatNumberIN } from "@/utils/ui-helpers";
-import { expectedMove, payoffCurve, probabilityOfProfit } from "@/utils/optionsMath";
+import { payoffCurve, probabilityOfProfit } from "@/utils/optionsMath";
 import type { DockLeg } from "@/state/optionsDock";
 import {
   AXIS_LINE,
@@ -57,8 +57,12 @@ export const PAYOFF_GRID_TOP = 26;
 /**
  * The strike caption and the ±1σ caption can share an x when the guide sits at
  * the band edge. Give them separate rows instead of fighting over the same one.
+ * 40 (not the 26 grid top) puts ±1σ below the top:2 (flat-vol) and top:16
+ * (density) legend rows — at 26 its glyphs shared a row with them and stacked
+ * under the DOM Prob title with ~6px leading. V286 measured ink: 6 blank
+ * rows between density and σ (anchor offsets alone are not glyph gaps).
  */
-export const SIGMA_LABEL_OFFSET_Y = 26;
+export const SIGMA_LABEL_OFFSET_Y = 40;
 /** Tick-label band under the plot. */
 export const PAYOFF_GRID_BOTTOM = 20;
 /**
@@ -208,6 +212,19 @@ export interface PayoffVisuals {
   sigmaBand?: [number, number] | null;
 }
 
+/**
+ * Plot captions sit over stacked translucent fills (POS@0.22 + density
+ * INFO@0.10 + σ-band INFO@0.08 — the stacked POS/density/σ-band composite), where INFO/WARNING/
+ * PRIMARY/MUTED ink falls below 4.5:1. The smile/surface/replay markLabel
+ * pattern backs every caption with SURFACE so the ink reads on the panel;
+ * small padding keeps the guide line visible beside the box.
+ */
+const CAPTION_BACKING = {
+  backgroundColor: palette.SURFACE,
+  padding: [1, 3] as [number, number],
+  borderRadius: 4,
+};
+
 function buildOption(
   snapshot: PayoffSnapshot,
   spot: number,
@@ -279,6 +296,7 @@ function buildOption(
               color: mutedInk,
               fontSize: CHART_LABEL_FONT_SIZE,
               fontFamily: palette.MONO,
+              ...CAPTION_BACKING,
               // Inside the plot: `end` painted the caption above the canvas when
               // the guide sat near the top of a short payoff band. Horizontal:
               // ECharts rotates an x-markLine caption 90°, which printed it over
@@ -359,6 +377,7 @@ function buildOption(
       color,
       fontSize: CHART_LABEL_FONT_SIZE,
       fontFamily: palette.MONO,
+      ...CAPTION_BACKING,
       position: "insideEndTop" as const,
       rotate: 0,
       align: placed.align,
@@ -416,6 +435,7 @@ function buildOption(
           color: mutedInk,
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
+          ...CAPTION_BACKING,
           // A markArea with only x bounds spans the canvas including the grid
           // margin, so anchor below the top margin instead of at y=0 where the
           // caption was half-clipped at 1600.
@@ -554,14 +574,19 @@ function buildOption(
           fill: mutedInk,
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
+          ...CAPTION_BACKING,
         },
       },
       ...(showDensity
         ? [
             {
               type: "text",
-              left: 48,
-              top: 2,
+              // Top-right, not left:48: at left:48 the caption overlapped the
+              // top y tick (₹40.9K glyphs obscured, x≈265-440 y≈285 in
+              // /tmp/opencode/final-evidence8/1600-analytics-positioning.png).
+              right: 8,
+              // Own row below the top:2 flat-vol row (same right edge).
+              top: 16,
               style: {
                 // A probability density shares the rupee axis, so it must be
                 // named as scaled rather than read as a second P&L series.
@@ -569,6 +594,7 @@ function buildOption(
                 fill: palette.INFO,
                 fontSize: CHART_LABEL_FONT_SIZE,
                 fontFamily: palette.MONO,
+                ...CAPTION_BACKING,
               },
             },
           ]
@@ -601,6 +627,13 @@ export function PayoffChartCore(props: {
   shadeProfitLoss?: boolean;
   breakevens?: number[];
   sigmaBand?: [number, number] | null;
+  /**
+   * Backend ±1σ range in points for the loaded chain (from
+   * `OptionDockChain.expectedMove`). Wins over the local snapshot σ
+   * (lane-10 backend-wins precedence); the snapshot σ is the fallback only
+   * when this is absent/NaN/non-positive.
+   */
+  expectedMove?: number | null;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -805,6 +838,14 @@ export function PayoffChartCore(props: {
 
   const showSigma = () => props.dteYears != null && Number.isFinite(props.dteYears);
 
+  /** Backend expectedMove first (backend-wins precedence); local snapshot σ only when backend absent/NaN. */
+  const footerSigma = (): number => {
+    const backend = props.expectedMove;
+    if (backend != null && Number.isFinite(backend) && backend > 0) return backend;
+    const snap = snapshot();
+    return snap && Number.isFinite(snap.sigma) ? snap.sigma : Number.NaN;
+  };
+
   return (
     <>
       <Box
@@ -834,8 +875,9 @@ export function PayoffChartCore(props: {
         </Show>
       </Box>
       <Show when={props.footer ?? true}>
+        {/* pb-1: glyphs clip at the viewport edge in the maximised dock, where this footer sits flush at the bottom (V416 inner-diagnostics). */}
         <Box
-          className="flex min-h-[28px] items-stretch border-t border-fin-border"
+          className="flex min-h-[28px] items-stretch border-t border-fin-border pb-1"
           data-testid="options-payoff-footer"
         >
           <PayoffMetric label="BE" testId="options-breakevens" value={beText()} />
@@ -867,8 +909,8 @@ export function PayoffChartCore(props: {
               testId="options-expected-move"
               bordered
               value={
-                snapshot()
-                  ? Math.round(expectedMove(props.spot, ivDecimal(), dteYears())).toLocaleString("en-IN")
+                Number.isFinite(footerSigma())
+                  ? Math.round(footerSigma()).toLocaleString("en-IN")
                   : "—"
               }
             />

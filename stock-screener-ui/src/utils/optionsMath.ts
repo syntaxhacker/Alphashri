@@ -66,10 +66,12 @@ function intrinsic(spot: number, strike: number, type: OptionType): number {
 }
 
 /**
- * Credit-positive net premium. A sold leg collects, a bought leg pays, so an
- * iron condor shows the credit it actually received (₹3 536 on the §4.1 set).
+ * Canonical credit-positive net premium. A sold leg collects, a bought leg
+ * pays, so an iron condor shows the credit it actually received (₹3 536 on
+ * the §4.1 set). Debit-positive consumers use `-netPremiumOf(legs)` — this is
+ * the one premium sum; `payoffMatrix` must not re-derive it leg by leg.
  */
-function netPremiumOf(legs: readonly OptionLeg[]): number {
+export function netPremiumOf(legs: readonly OptionLeg[]): number {
   let net = 0;
   for (let i = 0; i < legs.length; i++) {
     const leg = legs[i];
@@ -153,7 +155,11 @@ interface PayoffShape {
   /** Min / max over the kink set — the payoff is linear between kinks, so this is exact. */
   finiteMin: number;
   finiteMax: number;
-  /** dPnL/dS as S → ∞, from the CE legs only. Non-zero ⇒ one bound is unbounded. */
+  /**
+   * dPnL/dS as S → ∞ (right tail only), from the CE legs only. Non-zero ⇒ one
+   * bound is unbounded. There is no left-tail slope: spot is floored at 0, so
+   * the left tail is always bounded and its extremum sits at payoff(0)/a kink.
+   */
   tailSlope: number;
   /** Kink partition `{0, strikes, past-the-last-strike}` used by the probability integral. */
   nodes: Float64Array;
@@ -187,7 +193,17 @@ function analysePayoff(legs: readonly OptionLeg[], spot: number): PayoffShape {
     if (Number.isFinite(legs[i].strike)) maxStrike = Math.max(maxStrike, Math.abs(legs[i].strike));
   }
   const span = Math.max(lastK - firstK, maxStrike, spot, maxPremium * 2, SENTINEL_SPAN);
-  const rightEdge = Math.max(lastK, spot, maxStrike) + span;
+  let rightEdge = Math.max(lastK, spot, maxStrike) + span;
+  // Exact bound for the final segment: beyond the last strike the payoff is
+  // `f(lastK) + tailSlope·(S − lastK)`, so a root ahead of lastK is known
+  // exactly. The heuristic span can fall short when gross CE units nearly
+  // cancel (e.g. a 100:101 ratio), silently dropping that far root.
+  if (tailSlope !== 0 && ks.length > 0) {
+    const rootBeyond = lastK - payoffAt(lastK, legs) / tailSlope;
+    if (Number.isFinite(rootBeyond) && rootBeyond > lastK) {
+      rightEdge = Math.max(rightEdge, rootBeyond + span);
+    }
+  }
 
   const kinks: number[] = [0, ...ks, rightEdge];
   const pnlAt = new Float64Array(kinks.length);
@@ -241,9 +257,12 @@ export function payoffAt(spot: number, legs: readonly OptionLeg[]): number {
 /**
  * Payoff curve plus the analytic basket facts.
  *
- * `maxProfit` / `maxLoss` are `null` when that side is unbounded (a long call's
- * upside, a short call's downside) — the UI renders "∞", never a number that
- * came from truncating the chart window.
+ * `maxProfit` / `maxLoss` are `null` only when the *right* tail (S → ∞) is
+ * unbounded in that direction (a long call's upside, a short call's downside)
+ * — the UI renders "∞", never a number truncated from the chart window. The
+ * left tail is never unbounded: spot is floored at 0, so a long put's max
+ * profit and a short put's max loss are finite, attained at payoff(0) or a
+ * kink. This mirrors the backend analytic payoff in `options_paper/structures.py`.
  */
 export function payoffCurve(
   legs: readonly OptionLeg[],
@@ -283,7 +302,8 @@ export function payoffCurve(
   return {
     points,
     breakevens: shape.breakevens,
-    // tailSlope > 0 ⇒ profit grows without bound as S → ∞; < 0 ⇒ loss does.
+    // Right tail only: tailSlope > 0 ⇒ profit unbounded as S → ∞; < 0 ⇒ loss is.
+    // The left tail contributes finite extrema (kink set includes spot 0).
     maxProfit: shape.tailSlope > 0 ? null : snapMoney(max),
     maxLoss: shape.tailSlope < 0 ? null : snapMoney(min),
     netPremium: snapMoney(netPremium),

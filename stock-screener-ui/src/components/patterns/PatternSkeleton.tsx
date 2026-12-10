@@ -48,6 +48,28 @@ export function PatternGridSkeleton() {
   );
 }
 
+/**
+ * Chart-region placeholder shown while the docked/modal chart suspends (its
+ * LevelBook resource). Deliberately distinct from the full-page skeleton: a
+ * row selection must never unmount the toolbar or the results behind it.
+ */
+export function PatternChartSkeleton() {
+  return (
+    <div
+      data-testid="patterns-chart-loading"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading chart"
+      className="flex h-full min-h-0 flex-1 flex-col gap-2 overflow-hidden p-2"
+    >
+      <Bar width="45%" height="12px" />
+      <div className="min-h-0 flex-1 animate-pulse rounded-fin bg-fin-surface-alt" />
+      <Bar width="60%" height="10px" />
+      <Bar width="35%" height="10px" />
+    </div>
+  );
+}
+
 export function PatternSkeleton() {
   return (
     <div

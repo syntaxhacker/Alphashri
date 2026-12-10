@@ -1,10 +1,13 @@
 {
   "feature": "s1-foundation",
   "route": "/options?view=positions",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
-  "viewports": [1600, 390],
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
+  "viewports": [
+    1600,
+    390
+  ],
   "sha256": {
-    "s1-foundation-sidebar-1600.png": "9bfd9f1ba99aae029a3f902fdb0e77d2d17db90f12a60e2b2415ff7d47ec7844",
+    "s1-foundation-sidebar-1600.png": "d8a45f69c5d5f6e6271d0c2ffb54a1addc5f798dbef624c377903cdacfaaf6b2",
     "s1-foundation-sidebar-390.png": "8ba4b72f4af28bfa3f2b058e900631dad7d057c66af8001c7fb7e419f49b2c45"
   },
   "states": [

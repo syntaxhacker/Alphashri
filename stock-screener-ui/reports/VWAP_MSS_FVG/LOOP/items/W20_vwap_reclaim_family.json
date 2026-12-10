@@ -1,0 +1,74 @@
+[
+  {
+    "id": "W20",
+    "topic": "vwap_reclaim_family",
+    "variant": "reclaim_close",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 96,
+      "train_mean_R": -0.421533,
+      "holdout_n": 40,
+      "holdout_mean_R": -0.206254,
+      "holdout_ci_low": -0.516114,
+      "placebo_p": 0.619238,
+      "same_bar_target_share": 0.110294,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.170177,
+        "1.0": -0.206254,
+        "2.0": -0.278406
+      },
+      "nifty_confirm": "not run"
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/vwap_reclaim_family.py",
+    "note": "W20 reclaim_close: 3 variants tried, all PRE-REGISTERED (reclaim_close, retest_close, reclaim_next_open), each run once; no winner selected. DIFFERENT STRATEGY FAMILY (VWAP reclaim/rejection, no MSS/FVG event). Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Signal: first 1m close after 10:00 ET crossing session VWAP from the other side, one trade per session, no entry after 15:30 ET; stop = VWAP -/+ 0.2x ATR14 at the signal bar, target 1:1. reclaim_close enters at the cross close; retest_close waits for a return within 0.1x ATR14 and a close back on the new side; reclaim_next_open enters at the next bar's open. Fill honesty inherited from strategy.simulate: stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread as round-turn cost; would-be same-bar target touches are disclosed, never taken. Bootstrap 5000 resamples and matched same-session placebo 10000 seeded draws, seed 20261129. Primary (a,b,c,e,f) = FAIL; gate (d) NOT RUN (primary gates a,b,c,e,f not all passed); final verdict FAIL. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.vwap_reclaim_family"
+  },
+  {
+    "id": "W20",
+    "topic": "vwap_reclaim_family",
+    "variant": "retest_close",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 90,
+      "train_mean_R": -0.438304,
+      "holdout_n": 39,
+      "holdout_mean_R": -0.321757,
+      "holdout_ci_low": -0.631624,
+      "placebo_p": 0.757124,
+      "same_bar_target_share": 0.217054,
+      "gap_stop_share": 0.023256,
+      "cost_sweep": {
+        "0.5": -0.276263,
+        "1.0": -0.321757,
+        "2.0": -0.412744
+      },
+      "nifty_confirm": "not run"
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/vwap_reclaim_family.py",
+    "note": "W20 retest_close: 3 variants tried, all PRE-REGISTERED (reclaim_close, retest_close, reclaim_next_open), each run once; no winner selected. DIFFERENT STRATEGY FAMILY (VWAP reclaim/rejection, no MSS/FVG event). Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Signal: first 1m close after 10:00 ET crossing session VWAP from the other side, one trade per session, no entry after 15:30 ET; stop = VWAP -/+ 0.2x ATR14 at the signal bar, target 1:1. reclaim_close enters at the cross close; retest_close waits for a return within 0.1x ATR14 and a close back on the new side; reclaim_next_open enters at the next bar's open. Fill honesty inherited from strategy.simulate: stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread as round-turn cost; would-be same-bar target touches are disclosed, never taken. Bootstrap 5000 resamples and matched same-session placebo 10000 seeded draws, seed 20261129. Primary (a,b,c,e,f) = FAIL; gate (d) NOT RUN (primary gates a,b,c,e,f not all passed); final verdict FAIL. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.vwap_reclaim_family"
+  },
+  {
+    "id": "W20",
+    "topic": "vwap_reclaim_family",
+    "variant": "reclaim_next_open",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 96,
+      "train_mean_R": -0.397601,
+      "holdout_n": 40,
+      "holdout_mean_R": -0.205568,
+      "holdout_ci_low": -0.51579,
+      "placebo_p": 0.620338,
+      "same_bar_target_share": 0.352941,
+      "gap_stop_share": 0.0,
+      "cost_sweep": {
+        "0.5": -0.169899,
+        "1.0": -0.205568,
+        "2.0": -0.276906
+      },
+      "nifty_confirm": "not run"
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/vwap_reclaim_family.py",
+    "note": "W20 reclaim_next_open: 3 variants tried, all PRE-REGISTERED (reclaim_close, retest_close, reclaim_next_open), each run once; no winner selected. DIFFERENT STRATEGY FAMILY (VWAP reclaim/rejection, no MSS/FVG event). Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Signal: first 1m close after 10:00 ET crossing session VWAP from the other side, one trade per session, no entry after 15:30 ET; stop = VWAP -/+ 0.2x ATR14 at the signal bar, target 1:1. reclaim_close enters at the cross close; retest_close waits for a return within 0.1x ATR14 and a close back on the new side; reclaim_next_open enters at the next bar's open. Fill honesty inherited from strategy.simulate: stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread as round-turn cost; would-be same-bar target touches are disclosed, never taken. Bootstrap 5000 resamples and matched same-session placebo 10000 seeded draws, seed 20261129. Primary (a,b,c,e,f) = FAIL; gate (d) NOT RUN (primary gates a,b,c,e,f not all passed); final verdict FAIL. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.vwap_reclaim_family"
+  }
+]

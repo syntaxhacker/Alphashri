@@ -105,6 +105,14 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
       // Sticky headers need an edge that survives rows scrolling underneath:
       // the hairline plus a soft drop, both from existing tokens.
       th.style.boxShadow = props.stickyHeader ? STICKY_HEADER_SHADOW : "";
+      // An inline shadow overrides the ring's box-shadow wholesale, so focus
+      // hands the property to the ring and blur restores the sticky edge.
+      th.onfocus = () => {
+        th.style.boxShadow = "";
+      };
+      th.onblur = () => {
+        th.style.boxShadow = props.stickyHeader ? STICKY_HEADER_SHADOW : "";
+      };
     }
   });
   const sort = useSorting(props);

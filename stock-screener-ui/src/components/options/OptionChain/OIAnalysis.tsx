@@ -16,6 +16,28 @@ interface OIAnalysisProps {
   summary?: { pcr?: number | null } | null;
 }
 
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+/**
+ * Backend oi_change/oi_change_pct are preferred when the leg carries them
+ * (null = prev_oi was not served, so the change is unknown — no fallback).
+ * The oi-prevOi subtraction is a legacy-payload fallback only (field absent);
+ * it is just two backend fields, and the backend value wins when present.
+ */
+function resolveOiChange(contract: any): { change: number | null; changePct: number | null } {
+  const md = contract?.market_data;
+  const rawChange = contract?.oi_change !== undefined ? contract.oi_change : md?.oi_change;
+  const rawPct = contract?.oi_change_pct !== undefined ? contract.oi_change_pct : md?.oi_change_pct;
+  if (rawChange !== undefined || rawPct !== undefined) {
+    return { change: finiteOrNull(rawChange), changePct: finiteOrNull(rawPct) };
+  }
+  const oi = md?.oi ?? 0;
+  const prevOi = md?.prev_oi ?? 0;
+  const change = oi - prevOi;
+  return { change, changePct: prevOi > 0 ? (change / prevOi) * 100 : null };
+}
+
 export function OIAnalysis(props: OIAnalysisProps) {
   let chartEl: HTMLDivElement | undefined;
   let chart: ECharts.ECharts | undefined;
@@ -32,23 +54,22 @@ export function OIAnalysis(props: OIAnalysisProps) {
     const spikes = allOptions
       .map((opt) => {
         const oi = opt.contract.market_data?.oi ?? 0;
-        const prevOi = opt.contract.market_data?.prev_oi ?? 0;
         const volume = opt.contract.market_data?.volume ?? 0;
-        const change = oi - prevOi;
-        const changePct = prevOi > 0 ? (change / prevOi) * 100 : 0;
-        const volOiRatio = change !== 0 ? volume / Math.abs(change) : volume;
+        const { change, changePct } = resolveOiChange(opt.contract);
+        const volOiRatio = change ? volume / Math.abs(change) : volume;
         const activityType = volOiRatio > HIGH_TURNOVER_VOL_OI_RATIO ? "High churn" : "OI build";
         return { ...opt, change, changePct, oi, activityType };
       })
-      .filter((opt) => opt.change > 0)
-      .sort((a, b) => b.changePct - a.changePct)
+      .filter((opt) => opt.change != null && opt.change > 0)
+      .sort((a, b) => (b.changePct ?? -Infinity) - (a.changePct ?? -Infinity))
       .slice(0, 6);
 
     const chartData = props.strikeMatrix
       .map(({ strike, ce, pe }) => ({
         strike,
-        ceChange: (ce?.market_data?.oi ?? 0) - (ce?.market_data?.prev_oi ?? 0),
-        peChange: (pe?.market_data?.oi ?? 0) - (pe?.market_data?.prev_oi ?? 0),
+        // Unknown (null) change plots as no bar, never a fabricated zero delta.
+        ceChange: resolveOiChange(ce).change ?? 0,
+        peChange: resolveOiChange(pe).change ?? 0,
       }))
       .filter((d) => Math.abs(d.ceChange) > 100 || Math.abs(d.peChange) > 100);
 
@@ -189,10 +210,10 @@ export function OIAnalysis(props: OIAnalysisProps) {
                       </Stack>
                       <Stack spacing={0} className="items-end">
                         <Text size="sm" fw={800} c="warning">
-                          +{s.changePct.toFixed(1)}%
+                          {s.changePct != null ? `+${s.changePct.toFixed(1)}%` : "—"}
                         </Text>
                         <Text size="sm" c="dimmed">
-                          +{Math.round(s.change / 1000)}k
+                          +{Math.round((s.change ?? 0) / 1000)}k
                         </Text>
                       </Stack>
                     </Box>

@@ -128,8 +128,8 @@ def run_single_stock_backtest(args):
         win_rate = (wins / total_trades * 100) if total_trades else 0
         gross_profits = sum(t['net_pnl'] for t in trades if t['net_pnl'] > 0)
         gross_losses = abs(sum(t['net_pnl'] for t in trades if t['net_pnl'] < 0))
-        profit_factor = gross_profits / gross_losses if gross_losses > 0 else float('inf') if gross_profits > 0 else 0
-        result = {'symbol': symbol, 'trades': total_trades, 'wins': wins, 'losses': losses, 'win_rate': round(win_rate,1), 'gross_pnl': round(gross_pnl,2), 'total_costs': round(total_costs,2), 'net_pnl': round(net_pnl,2), 'pf': round(profit_factor,2)}
+        profit_factor = gross_profits / gross_losses if gross_losses > 0 else (None if gross_profits > 0 else 0.0)
+        result = {'symbol': symbol, 'trades': total_trades, 'wins': wins, 'losses': losses, 'win_rate': round(win_rate,1), 'gross_pnl': round(gross_pnl,2), 'total_costs': round(total_costs,2), 'net_pnl': round(net_pnl,2), 'pf': round(profit_factor,2) if profit_factor is not None else None, 'profit_factor': round(profit_factor,2) if profit_factor is not None else None}
         return {'symbol': symbol, 'success': True, 'trades': total_trades, 'result': result, 'candles': candle_data, 'trade_list': trades}
     except Exception as e:
         return {'symbol': symbol, 'success': False, 'error': str(e)}
@@ -281,9 +281,9 @@ if _NAUTILUS_AVAILABLE:
             qty = int(float(position.quantity)) if position.quantity else 0
             pnl = self._calc_pnl_and_costs(self._entry_price, cur, qty, self._position_side)
             hold = self._calc_hold_minutes(self._current_entry_time, bar_time)
-            self.trades.append({'entry_price': self._entry_price, 'exit_price': cur, 'entry_time': self._current_entry_time.strftime('%Y-%m-%dT%H:%M') if self._current_entry_time else None, 'exit_time': bar_time.strftime('%Y-%m-%dT%H:%M') if bar_time else None, 'quantity': abs(qty), 'gross_pnl': pnl['gross_pnl'], 'gross_pnl_pct': pnl['gross_pnl_pct'], 'trading_costs': pnl['trading_costs'], 'net_pnl': pnl['net_pnl'], 'net_pnl_pct': pnl['net_pnl_pct'], 'exit_reason': reason, 'hold_duration_minutes': hold, 'date': self._current_entry_time.strftime('%Y-%m-%d') if self._current_entry_time else None, 'side': self._position_side, 'peak_price': round(self._position_peak,2) if self._position_peak else cur, 'low_price': round(self._position_low,2) if self._position_low else cur, 'note': getattr(self, '_note','')})
+            self.trades.append({'entry_price': self._entry_price, 'exit_price': cur, 'entry_time': self._current_entry_time.strftime('%Y-%m-%dT%H:%M') if self._current_entry_time else None, 'exit_time': bar_time.strftime('%Y-%m-%dT%H:%M') if bar_time else None, 'quantity': abs(qty), 'gross_pnl': pnl['gross_pnl'], 'gross_pnl_pct': pnl['gross_pnl_pct'], 'trading_costs': pnl['trading_costs'], 'net_pnl': pnl['net_pnl'], 'net_pnl_pct': pnl['net_pnl_pct'], 'exit_reason': reason, 'hold_duration_minutes': hold, 'date': self._current_entry_time.strftime('%Y-%m-%d') if self._current_entry_time else None, 'side': self._position_side, 'peak_price': round(self._position_peak,2) if self._position_peak else cur, 'low_price': round(self._position_low,2) if self._position_low else cur, 'sl_price': round(getattr(self, '_sl', getattr(self, '_sl_price', None)), 2) if isinstance(getattr(self, '_sl', getattr(self, '_sl_price', None)), (int, float)) else None, 'tp_price': round(getattr(self, '_tp', getattr(self, '_tp_price', None)), 2) if isinstance(getattr(self, '_tp', getattr(self, '_tp_price', None)), (int, float)) else None, 'note': getattr(self, '_note','')})
             self.close_all_positions(self._instrument_id)
-            self._position_side = None; self._entry_price = None; self._current_entry_time = None; self._last_exit_bar = self._bar_number; self._position_peak = None; self._position_low = None
+            self._position_side = None; self._entry_price = None; self._current_entry_time = None; self._last_exit_bar = self._bar_number; self._position_peak = None; self._position_low = None; self._sl = None; self._tp = None
 
         def on_stop(self): pass
         def on_reset(self): self._highs.clear(); self._lows.clear(); self._closes.clear(); self._candles.clear(); self._current_date=None; self._position_side=None; self._entry_price=None

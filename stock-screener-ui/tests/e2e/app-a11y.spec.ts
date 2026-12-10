@@ -27,6 +27,7 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   loginAsTestUser,
   setupApiMocks,
+  setupMarketSnapshotMocks,
   setupHomeDeskMocks,
   setupNiftyReportMocks,
   setupOptionDockMocks,
@@ -189,11 +190,19 @@ const THEME_GROUPS = [
 
 const DRONE_SYMBOLS = ["DATAPATTNS", "IDEAFORGE", "ASTRAMICRO", "MTARTECH", "PARAS", "ZENTEC"];
 
-function themeSnapshotBody(): string {
+// Both snapshot feeds below delegate to setupMarketSnapshotMocks with
+// `recomputeFacets` (F62): facets derive from the fixture rows, aggregates
+// stay at the shared-fixture values (neither the theme board nor range52
+// reads aggregates; both render from rows). `above_sma*` are strict
+// close > sma. The helper supports asOf/updateMode (F76); both call sites
+// pin them to the prior local literals (`2026-12-04T09:15:00+05:30` /
+// `"intraday"`; theme via THEME_AS_OF) rather than the fixture defaults.
+function themeSnapshotRows() {
   const row = (symbol: string, name: string, change: number | null, relVol: number | null, cap: number) => ({
     symbol, name, sector: "Technology", exchange: "NSE", currency: "INR", close: 100, change,
     high_52w: 140, low_52w: 70, pos_52w: 55, to_52w_high_pct: -28.6, from_52w_low_pct: 42.9,
     relative_volume: relVol, market_cap_cr: cap, cap_tier: "mid", volume: 1000, avg_volume: 1000, fno: false, etf: false,
+    sma20: 98, sma50: 102, sma200: 95, above_sma20: true, above_sma50: false, above_sma200: true, sma_count: 2,
   });
   const rows = [
     row("DATAPATTNS", "Data Patterns (India) Ltd", 3.42, 2.6, 8500),
@@ -209,14 +218,12 @@ function themeSnapshotBody(): string {
     row("ONGC", "ONGC Ltd", 0.8, 2.1, 248000),
     row("COALINDIA", "Coal India Ltd", 0.2, 0.9, 231000),
   ];
-  return JSON.stringify({ as_of: THEME_AS_OF, universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
+  return rows;
 }
 
 async function setupThemeBoardMocks(page: Page): Promise<void> {
   await setupUserConfigMocks(page);
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: themeSnapshotBody() }),
-  );
+  await setupMarketSnapshotMocks(page, { rows: themeSnapshotRows(), recomputeFacets: true, asOf: THEME_AS_OF, updateMode: "intraday" });
   await page.route(apiRoute("sector/groups"), (route) => {
     if (!route.request().url().includes("classify=theme")) return route.fallback();
     return route.fulfill({
@@ -268,14 +275,15 @@ const RANGE52_BULK_ENTRIES: Array<[string, number, string, number, string]> = [
   ["POWERGRID", 21, "2026-11-13", 0, "2026-12-04"],
 ];
 
-function range52SnapshotBody(): string {
-  const rows = RANGE52_SNAPSHOT_ROWS.map((s) => ({
+function range52SnapshotRows() {
+  return RANGE52_SNAPSHOT_ROWS.map((s) => ({
     symbol: s.symbol, name: s.name, sector: s.sector, exchange: "NSE", currency: "INR",
     close: s.close, change: s.change, high_52w: s.high, low_52w: s.low, pos_52w: s.pos,
     to_52w_high_pct: s.toHigh, from_52w_low_pct: s.fromLow, market_cap_cr: s.cap,
     cap_tier: "large", volume: 1000, avg_volume: 1000, fno: false, etf: s.symbol.includes("ETF"),
+    sma20: s.close - 2, sma50: s.close + 3, sma200: s.close - 5,
+    above_sma20: true, above_sma50: false, above_sma200: true, sma_count: 2,
   }));
-  return JSON.stringify({ as_of: "2026-12-04T09:15:00+05:30", universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
 }
 
 function range52BulkBody(): string {
@@ -294,9 +302,7 @@ function range52BulkBody(): string {
 
 async function setupRange52Mocks(page: Page): Promise<void> {
   await setupUserConfigMocks(page);
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: range52SnapshotBody() }),
-  );
+  await setupMarketSnapshotMocks(page, { rows: range52SnapshotRows(), recomputeFacets: true, asOf: "2026-12-04T09:15:00+05:30", updateMode: "intraday" });
   await page.route(/levels\/bulk\/week52/, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: range52BulkBody() }),
   );

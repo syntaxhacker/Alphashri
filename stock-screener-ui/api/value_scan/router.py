@@ -83,6 +83,7 @@ def _shape_row(row: dict[str, Any]) -> dict[str, Any]:
         "subscores": row.get("subscores"),
         "peer": row.get("peer"),
         "flags": row.get("flags"),
+        "flag_explanations": row.get("flag_explanations") or {},
         "derived": row.get("derived"),
     }
     return shaped

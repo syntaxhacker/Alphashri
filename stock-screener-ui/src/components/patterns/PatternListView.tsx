@@ -14,7 +14,6 @@ import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { triggerDistancePct } from "./triggerDistance";
 import { directionGlyph, directionTone } from "./symbolMatrix";
 import { qualityBadgeTone, qualityInfo, qualityLabel, titleCase } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
@@ -30,8 +29,6 @@ export interface PatternListViewProps {
   activeHit?: PatternHitDTO | null;
   /** Emits the rows in rendered (post-sort) order for prev/next navigation. */
   onOrderChange?: (hits: PatternHitDTO[]) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -148,7 +145,7 @@ export function PatternListView(props: PatternListViewProps) {
         const canShowMembers = Boolean(props.onShowMembers && hasIndexMembers(symbol));
         return (
           // Not the kit's `SymbolCell`: this identity column also carries the
-          // TradingView link, hover preview, F&O tag and members trigger.
+          // TradingView link, F&O tag and members trigger.
           <Box className="flex min-w-0 items-center gap-[2px]">
             <SymbolAvatar symbol={symbol} name={hit.name ?? undefined} logo={symbolLogoUrl(symbol)} size={18} />
             <SymbolLink
@@ -158,8 +155,6 @@ export function PatternListView(props: PatternListViewProps) {
               showOptions={hasTag(hit, "F&O")}
               onOpen={props.onSymbolOpen}
               onChartPrefetch={props.onChartPrefetch}
-              onPreview={props.onSymbolPreview}
-              onPreviewEnd={props.onSymbolPreviewEnd}
               showCopy
               size="xs"
               weight={600}
@@ -330,13 +325,13 @@ export function PatternListView(props: PatternListViewProps) {
     {
       id: "to_trigger",
       header: "To trigger",
-      accessorFn: (hit) => (isBaseHit(hit) ? triggerDistancePct(hit) : null),
+      // Backend-computed `pct_to_trigger`, rendered verbatim (null = no trigger).
+      accessorFn: (hit) => hit.pct_to_trigger ?? null,
       size: 100,
       meta: { align: "right" },
       cell: (ctx) => {
-        const distance = isBaseHit(ctx.row.original)
-          ? triggerDistancePct(ctx.row.original)
-          : null;
+        const raw = ctx.row.original.pct_to_trigger;
+        const distance = raw != null && Number.isFinite(raw) ? raw : null;
         return (
           <NumCell
             value={distance}

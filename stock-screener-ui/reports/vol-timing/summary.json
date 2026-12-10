@@ -1,0 +1,4172 @@
+{
+  "pre_registration": {
+    "labels": {
+      "vol15_ge25_15m": "excursion >=25pts either direction within 15m (PRIMARY)",
+      "vol30_ge40_15m": "excursion >=40pts either direction within 15m (SECONDARY)"
+    },
+    "flags": {
+      "mp_below_lt_m50": "spot - max_pain < -50 (tape prefix row <= t on main; hist row at t)",
+      "bigabs_dce120_ge500k": "|dCE120| >= 500k",
+      "bigabs_dce120_ge1M": "|dCE120| >= 1M",
+      "bigabs_dpe120_ge500k": "|dPE120| >= 500k",
+      "bigabs_dpe120_ge1M": "|dPE120| >= 1M",
+      "bigabs_either_ge500k": "|dCE120|>=500k OR |dPE120|>=500k",
+      "bigabs_either_ge1M": "|dCE120|>=1M OR |dPE120|>=1M",
+      "bigabs_dnet120_ge1M": "|dPE120-dCE120| >= 1M",
+      "combo_mp_below_and_bigabs_either_ge500k": "mp_below_lt_m50 AND (|dCE120|>=500k OR |dPE120|>=500k)",
+      "mp_below_lt_m50_and_flat": "(mp_below_lt_m50) AND |vel180| < 5",
+      "bigabs_dce120_ge500k_and_flat": "(bigabs_dce120_ge500k) AND |vel180| < 5",
+      "bigabs_dce120_ge1M_and_flat": "(bigabs_dce120_ge1M) AND |vel180| < 5",
+      "bigabs_dpe120_ge500k_and_flat": "(bigabs_dpe120_ge500k) AND |vel180| < 5",
+      "bigabs_dpe120_ge1M_and_flat": "(bigabs_dpe120_ge1M) AND |vel180| < 5",
+      "bigabs_either_ge500k_and_flat": "(bigabs_either_ge500k) AND |vel180| < 5",
+      "bigabs_either_ge1M_and_flat": "(bigabs_either_ge1M) AND |vel180| < 5",
+      "bigabs_dnet120_ge1M_and_flat": "(bigabs_dnet120_ge1M) AND |vel180| < 5",
+      "combo_mp_below_and_bigabs_either_ge500k_and_flat": "(combo_mp_below_and_bigabs_either_ge500k) AND |vel180| < 5"
+    },
+    "verdict_gates": {
+      "primary_label": "vol15_ge25_15m",
+      "lift_gate": 1.3,
+      "race_band_pct": [
+        40.0,
+        60.0
+      ],
+      "race_min_vol_hits_per_cell": 30,
+      "episode_lift_void_below": 1.0,
+      "cells": [
+        "main_chain10s_tape/discovery",
+        "main_chain10s_tape/holdout",
+        "nifty_hist/discovery",
+        "nifty_hist/holdout"
+      ]
+    },
+    "docstring": "thresholds fixed a priori in module docstring before evaluation"
+  },
+  "corpora": {
+    "main_chain10s_tape": {
+      "corpus": "main_chain10s_tape",
+      "n_dates": 29,
+      "dates_first": "2026-10-26",
+      "dates_last": "2026-12-09",
+      "discovery_dates": [
+        "2026-10-26",
+        "2026-10-27",
+        "2026-10-28",
+        "2026-10-29",
+        "2026-10-30",
+        "2026-11-02",
+        "2026-11-03",
+        "2026-11-04",
+        "2026-11-05",
+        "2026-11-06",
+        "2026-11-09",
+        "2026-11-11",
+        "2026-11-13",
+        "2026-11-16",
+        "2026-11-17",
+        "2026-11-18",
+        "2026-11-19",
+        "2026-11-23",
+        "2026-11-25",
+        "2026-11-26"
+      ],
+      "holdout_dates": [
+        "2026-11-27",
+        "2026-11-30",
+        "2026-12-01",
+        "2026-12-02",
+        "2026-12-03",
+        "2026-12-04",
+        "2026-12-07",
+        "2026-12-08",
+        "2026-12-09"
+      ],
+      "sample_sec": 30.0,
+      "sampled_attempted": 17392,
+      "kept_samples": 16150,
+      "kept_by_split": {
+        "discovery": 11088,
+        "holdout": 5062
+      },
+      "exclusions_by_reason": {
+        "beyond_series_end_15m": 561,
+        "stale_endpoint_15m": 270,
+        "stale_gap_in_15m_window": 410,
+        "no_points_in_15m_window": 1
+      },
+      "base_rates": {
+        "discovery": {
+          "vol15_ge25_15m": {
+            "n": 11088,
+            "hits": 7096,
+            "rate_pct": 64.0,
+            "lift": null,
+            "n_vol": 7096,
+            "race_up_first": 3740,
+            "race_down_first": 3356,
+            "race_neither": 0,
+            "race_up_first_pct_of_vol": 52.71
+          },
+          "vol30_ge40_15m": {
+            "n": 11088,
+            "hits": 3474,
+            "rate_pct": 31.33,
+            "lift": null,
+            "n_vol": 3474,
+            "race_up_first": 1839,
+            "race_down_first": 1635,
+            "race_neither": 0,
+            "race_up_first_pct_of_vol": 52.94
+          },
+          "episode_base_n": 407,
+          "episode_base": {
+            "vol15_ge25_15m": {
+              "n": 407,
+              "hits": 251,
+              "rate_pct": 61.67,
+              "lift": null,
+              "n_vol": 251,
+              "race_up_first": 132,
+              "race_down_first": 119,
+              "race_neither": 0,
+              "race_up_first_pct_of_vol": 52.59
+            },
+            "vol30_ge40_15m": {
+              "n": 407,
+              "hits": 127,
+              "rate_pct": 31.2,
+              "lift": null,
+              "n_vol": 127,
+              "race_up_first": 69,
+              "race_down_first": 58,
+              "race_neither": 0,
+              "race_up_first_pct_of_vol": 54.33
+            }
+          }
+        },
+        "holdout": {
+          "vol15_ge25_15m": {
+            "n": 5062,
+            "hits": 3149,
+            "rate_pct": 62.21,
+            "lift": null,
+            "n_vol": 3149,
+            "race_up_first": 1505,
+            "race_down_first": 1644,
+            "race_neither": 0,
+            "race_up_first_pct_of_vol": 47.79
+          },
+          "vol30_ge40_15m": {
+            "n": 5062,
+            "hits": 1545,
+            "rate_pct": 30.52,
+            "lift": null,
+            "n_vol": 1545,
+            "race_up_first": 710,
+            "race_down_first": 835,
+            "race_neither": 0,
+            "race_up_first_pct_of_vol": 45.95
+          },
+          "episode_base_n": 187,
+          "episode_base": {
+            "vol15_ge25_15m": {
+              "n": 187,
+              "hits": 123,
+              "rate_pct": 65.78,
+              "lift": null,
+              "n_vol": 123,
+              "race_up_first": 66,
+              "race_down_first": 57,
+              "race_neither": 0,
+              "race_up_first_pct_of_vol": 53.66
+            },
+            "vol30_ge40_15m": {
+              "n": 187,
+              "hits": 56,
+              "rate_pct": 29.95,
+              "lift": null,
+              "n_vol": 56,
+              "race_up_first": 28,
+              "race_down_first": 28,
+              "race_neither": 0,
+              "race_up_first_pct_of_vol": 50.0
+            }
+          }
+        }
+      },
+      "base_rate_fractions": {
+        "discovery": {
+          "vol15_ge25_15m": 0.63997113997114,
+          "vol30_ge40_15m": 0.3133116883116883
+        },
+        "holdout": {
+          "vol15_ge25_15m": 0.6220861319636507,
+          "vol30_ge40_15m": 0.3052153299091268
+        }
+      },
+      "episode_base_rate_fractions": {
+        "discovery": {
+          "vol15_ge25_15m": 0.6167076167076168,
+          "vol30_ge40_15m": 0.31203931203931207
+        },
+        "holdout": {
+          "vol15_ge25_15m": 0.6577540106951871,
+          "vol30_ge40_15m": 0.2994652406417112
+        }
+      },
+      "by_flag": {
+        "mp_below_lt_m50": {
+          "definition": "spot - max_pain < -50 (tape prefix row <= t on main; hist row at t)",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 425,
+                "hits": 362,
+                "rate_pct": 85.18,
+                "lift": 1.3309,
+                "n_vol": 362,
+                "race_up_first": 218,
+                "race_down_first": 144,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 60.22
+              },
+              "vol30_ge40_15m": {
+                "n": 425,
+                "hits": 221,
+                "rate_pct": 52.0,
+                "lift": 1.6597,
+                "n_vol": 221,
+                "race_up_first": 128,
+                "race_down_first": 93,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 57.92
+              },
+              "episodes": {
+                "n_episodes": 26,
+                "vol15_ge25_15m": {
+                  "n_episodes": 26,
+                  "hits": 20,
+                  "rate_pct": 76.92,
+                  "lift_vs_sample_base": 1.202,
+                  "lift_vs_episode_base": 1.2473,
+                  "n_vol": 20,
+                  "race_up_first_pct_of_vol": 65.0
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 26,
+                  "hits": 12,
+                  "rate_pct": 46.15,
+                  "lift_vs_sample_base": 1.4731,
+                  "lift_vs_episode_base": 1.4791,
+                  "n_vol": 12,
+                  "race_up_first_pct_of_vol": 58.33
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 1491,
+                "hits": 947,
+                "rate_pct": 63.51,
+                "lift": 1.021,
+                "n_vol": 947,
+                "race_up_first": 433,
+                "race_down_first": 514,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.72
+              },
+              "vol30_ge40_15m": {
+                "n": 1491,
+                "hits": 405,
+                "rate_pct": 27.16,
+                "lift": 0.89,
+                "n_vol": 405,
+                "race_up_first": 208,
+                "race_down_first": 197,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 51.36
+              },
+              "episodes": {
+                "n_episodes": 63,
+                "vol15_ge25_15m": {
+                  "n_episodes": 63,
+                  "hits": 40,
+                  "rate_pct": 63.49,
+                  "lift_vs_sample_base": 1.0206,
+                  "lift_vs_episode_base": 0.9653,
+                  "n_vol": 40,
+                  "race_up_first_pct_of_vol": 40.0
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 63,
+                  "hits": 18,
+                  "rate_pct": 28.57,
+                  "lift_vs_sample_base": 0.9361,
+                  "lift_vs_episode_base": 0.9541,
+                  "n_vol": 18,
+                  "race_up_first_pct_of_vol": 50.0
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dce120_ge500k": {
+          "definition": "|dCE120| >= 500k",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 5527,
+                "hits": 3577,
+                "rate_pct": 64.72,
+                "lift": 1.0113,
+                "n_vol": 3577,
+                "race_up_first": 1901,
+                "race_down_first": 1676,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 53.15
+              },
+              "vol30_ge40_15m": {
+                "n": 5527,
+                "hits": 1799,
+                "rate_pct": 32.55,
+                "lift": 1.0389,
+                "n_vol": 1799,
+                "race_up_first": 976,
+                "race_down_first": 823,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 54.25
+              },
+              "episodes": {
+                "n_episodes": 342,
+                "vol15_ge25_15m": {
+                  "n_episodes": 342,
+                  "hits": 229,
+                  "rate_pct": 66.96,
+                  "lift_vs_sample_base": 1.0463,
+                  "lift_vs_episode_base": 1.0858,
+                  "n_vol": 229,
+                  "race_up_first_pct_of_vol": 54.15
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 342,
+                  "hits": 108,
+                  "rate_pct": 31.58,
+                  "lift_vs_sample_base": 1.0079,
+                  "lift_vs_episode_base": 1.012,
+                  "n_vol": 108,
+                  "race_up_first_pct_of_vol": 57.41
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 3197,
+                "hits": 2021,
+                "rate_pct": 63.22,
+                "lift": 1.0162,
+                "n_vol": 2021,
+                "race_up_first": 980,
+                "race_down_first": 1041,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.49
+              },
+              "vol30_ge40_15m": {
+                "n": 3197,
+                "hits": 1011,
+                "rate_pct": 31.62,
+                "lift": 1.0361,
+                "n_vol": 1011,
+                "race_up_first": 464,
+                "race_down_first": 547,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.9
+              },
+              "episodes": {
+                "n_episodes": 170,
+                "vol15_ge25_15m": {
+                  "n_episodes": 170,
+                  "hits": 104,
+                  "rate_pct": 61.18,
+                  "lift_vs_sample_base": 0.9834,
+                  "lift_vs_episode_base": 0.9301,
+                  "n_vol": 104,
+                  "race_up_first_pct_of_vol": 46.15
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 170,
+                  "hits": 57,
+                  "rate_pct": 33.53,
+                  "lift_vs_sample_base": 1.0985,
+                  "lift_vs_episode_base": 1.1196,
+                  "n_vol": 57,
+                  "race_up_first_pct_of_vol": 45.61
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dce120_ge1M": {
+          "definition": "|dCE120| >= 1M",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 3248,
+                "hits": 2120,
+                "rate_pct": 65.27,
+                "lift": 1.0199,
+                "n_vol": 2120,
+                "race_up_first": 1118,
+                "race_down_first": 1002,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.74
+              },
+              "vol30_ge40_15m": {
+                "n": 3248,
+                "hits": 1116,
+                "rate_pct": 34.36,
+                "lift": 1.0967,
+                "n_vol": 1116,
+                "race_up_first": 595,
+                "race_down_first": 521,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 53.32
+              },
+              "episodes": {
+                "n_episodes": 267,
+                "vol15_ge25_15m": {
+                  "n_episodes": 267,
+                  "hits": 178,
+                  "rate_pct": 66.67,
+                  "lift_vs_sample_base": 1.0417,
+                  "lift_vs_episode_base": 1.081,
+                  "n_vol": 178,
+                  "race_up_first_pct_of_vol": 52.81
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 267,
+                  "hits": 94,
+                  "rate_pct": 35.21,
+                  "lift_vs_sample_base": 1.1237,
+                  "lift_vs_episode_base": 1.1283,
+                  "n_vol": 94,
+                  "race_up_first_pct_of_vol": 58.51
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 1980,
+                "hits": 1304,
+                "rate_pct": 65.86,
+                "lift": 1.0587,
+                "n_vol": 1304,
+                "race_up_first": 638,
+                "race_down_first": 666,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.93
+              },
+              "vol30_ge40_15m": {
+                "n": 1980,
+                "hits": 677,
+                "rate_pct": 34.19,
+                "lift": 1.1203,
+                "n_vol": 677,
+                "race_up_first": 322,
+                "race_down_first": 355,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.56
+              },
+              "episodes": {
+                "n_episodes": 145,
+                "vol15_ge25_15m": {
+                  "n_episodes": 145,
+                  "hits": 95,
+                  "rate_pct": 65.52,
+                  "lift_vs_sample_base": 1.0532,
+                  "lift_vs_episode_base": 0.9961,
+                  "n_vol": 95,
+                  "race_up_first_pct_of_vol": 48.42
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 145,
+                  "hits": 47,
+                  "rate_pct": 32.41,
+                  "lift_vs_sample_base": 1.062,
+                  "lift_vs_episode_base": 1.0824,
+                  "n_vol": 47,
+                  "race_up_first_pct_of_vol": 46.81
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dpe120_ge500k": {
+          "definition": "|dPE120| >= 500k",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 5477,
+                "hits": 3584,
+                "rate_pct": 65.44,
+                "lift": 1.0225,
+                "n_vol": 3584,
+                "race_up_first": 1913,
+                "race_down_first": 1671,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 53.38
+              },
+              "vol30_ge40_15m": {
+                "n": 5477,
+                "hits": 1832,
+                "rate_pct": 33.45,
+                "lift": 1.0676,
+                "n_vol": 1832,
+                "race_up_first": 1000,
+                "race_down_first": 832,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 54.59
+              },
+              "episodes": {
+                "n_episodes": 337,
+                "vol15_ge25_15m": {
+                  "n_episodes": 337,
+                  "hits": 211,
+                  "rate_pct": 62.61,
+                  "lift_vs_sample_base": 0.9783,
+                  "lift_vs_episode_base": 1.0153,
+                  "n_vol": 211,
+                  "race_up_first_pct_of_vol": 52.13
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 337,
+                  "hits": 98,
+                  "rate_pct": 29.08,
+                  "lift_vs_sample_base": 0.9282,
+                  "lift_vs_episode_base": 0.9319,
+                  "n_vol": 98,
+                  "race_up_first_pct_of_vol": 56.12
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 3077,
+                "hits": 1883,
+                "rate_pct": 61.2,
+                "lift": 0.9837,
+                "n_vol": 1883,
+                "race_up_first": 897,
+                "race_down_first": 986,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.64
+              },
+              "vol30_ge40_15m": {
+                "n": 3077,
+                "hits": 937,
+                "rate_pct": 30.45,
+                "lift": 0.9977,
+                "n_vol": 937,
+                "race_up_first": 403,
+                "race_down_first": 534,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 43.01
+              },
+              "episodes": {
+                "n_episodes": 171,
+                "vol15_ge25_15m": {
+                  "n_episodes": 171,
+                  "hits": 105,
+                  "rate_pct": 61.4,
+                  "lift_vs_sample_base": 0.9871,
+                  "lift_vs_episode_base": 0.9335,
+                  "n_vol": 105,
+                  "race_up_first_pct_of_vol": 45.71
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 171,
+                  "hits": 51,
+                  "rate_pct": 29.82,
+                  "lift_vs_sample_base": 0.9772,
+                  "lift_vs_episode_base": 0.9959,
+                  "n_vol": 51,
+                  "race_up_first_pct_of_vol": 41.18
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dpe120_ge1M": {
+          "definition": "|dPE120| >= 1M",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 3072,
+                "hits": 2023,
+                "rate_pct": 65.85,
+                "lift": 1.029,
+                "n_vol": 2023,
+                "race_up_first": 1055,
+                "race_down_first": 968,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.15
+              },
+              "vol30_ge40_15m": {
+                "n": 3072,
+                "hits": 1078,
+                "rate_pct": 35.09,
+                "lift": 1.12,
+                "n_vol": 1078,
+                "race_up_first": 564,
+                "race_down_first": 514,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.32
+              },
+              "episodes": {
+                "n_episodes": 248,
+                "vol15_ge25_15m": {
+                  "n_episodes": 248,
+                  "hits": 160,
+                  "rate_pct": 64.52,
+                  "lift_vs_sample_base": 1.0081,
+                  "lift_vs_episode_base": 1.0461,
+                  "n_vol": 160,
+                  "race_up_first_pct_of_vol": 55.62
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 248,
+                  "hits": 81,
+                  "rate_pct": 32.66,
+                  "lift_vs_sample_base": 1.0425,
+                  "lift_vs_episode_base": 1.0467,
+                  "n_vol": 81,
+                  "race_up_first_pct_of_vol": 58.02
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 1951,
+                "hits": 1232,
+                "rate_pct": 63.15,
+                "lift": 1.0151,
+                "n_vol": 1232,
+                "race_up_first": 587,
+                "race_down_first": 645,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.65
+              },
+              "vol30_ge40_15m": {
+                "n": 1951,
+                "hits": 640,
+                "rate_pct": 32.8,
+                "lift": 1.0748,
+                "n_vol": 640,
+                "race_up_first": 278,
+                "race_down_first": 362,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 43.44
+              },
+              "episodes": {
+                "n_episodes": 144,
+                "vol15_ge25_15m": {
+                  "n_episodes": 144,
+                  "hits": 97,
+                  "rate_pct": 67.36,
+                  "lift_vs_sample_base": 1.0828,
+                  "lift_vs_episode_base": 1.0241,
+                  "n_vol": 97,
+                  "race_up_first_pct_of_vol": 47.42
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 144,
+                  "hits": 43,
+                  "rate_pct": 29.86,
+                  "lift_vs_sample_base": 0.9784,
+                  "lift_vs_episode_base": 0.9971,
+                  "n_vol": 43,
+                  "race_up_first_pct_of_vol": 39.53
+                }
+              }
+            }
+          }
+        },
+        "bigabs_either_ge500k": {
+          "definition": "|dCE120|>=500k OR |dPE120|>=500k",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 7380,
+                "hits": 4810,
+                "rate_pct": 65.18,
+                "lift": 1.0184,
+                "n_vol": 4810,
+                "race_up_first": 2583,
+                "race_down_first": 2227,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 53.7
+              },
+              "vol30_ge40_15m": {
+                "n": 7380,
+                "hits": 2379,
+                "rate_pct": 32.24,
+                "lift": 1.0289,
+                "n_vol": 2379,
+                "race_up_first": 1304,
+                "race_down_first": 1075,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 54.81
+              },
+              "episodes": {
+                "n_episodes": 363,
+                "vol15_ge25_15m": {
+                  "n_episodes": 363,
+                  "hits": 233,
+                  "rate_pct": 64.19,
+                  "lift_vs_sample_base": 1.003,
+                  "lift_vs_episode_base": 1.0408,
+                  "n_vol": 233,
+                  "race_up_first_pct_of_vol": 52.36
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 363,
+                  "hits": 111,
+                  "rate_pct": 30.58,
+                  "lift_vs_sample_base": 0.976,
+                  "lift_vs_episode_base": 0.98,
+                  "n_vol": 111,
+                  "race_up_first_pct_of_vol": 56.76
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 4029,
+                "hits": 2490,
+                "rate_pct": 61.8,
+                "lift": 0.9935,
+                "n_vol": 2490,
+                "race_up_first": 1192,
+                "race_down_first": 1298,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.87
+              },
+              "vol30_ge40_15m": {
+                "n": 4029,
+                "hits": 1219,
+                "rate_pct": 30.26,
+                "lift": 0.9913,
+                "n_vol": 1219,
+                "race_up_first": 539,
+                "race_down_first": 680,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 44.22
+              },
+              "episodes": {
+                "n_episodes": 182,
+                "vol15_ge25_15m": {
+                  "n_episodes": 182,
+                  "hits": 107,
+                  "rate_pct": 58.79,
+                  "lift_vs_sample_base": 0.9451,
+                  "lift_vs_episode_base": 0.8938,
+                  "n_vol": 107,
+                  "race_up_first_pct_of_vol": 46.73
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 182,
+                  "hits": 57,
+                  "rate_pct": 31.32,
+                  "lift_vs_sample_base": 1.0261,
+                  "lift_vs_episode_base": 1.0458,
+                  "n_vol": 57,
+                  "race_up_first_pct_of_vol": 49.12
+                }
+              }
+            }
+          }
+        },
+        "bigabs_either_ge1M": {
+          "definition": "|dCE120|>=1M OR |dPE120|>=1M",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 4666,
+                "hits": 3061,
+                "rate_pct": 65.6,
+                "lift": 1.0251,
+                "n_vol": 3061,
+                "race_up_first": 1611,
+                "race_down_first": 1450,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.63
+              },
+              "vol30_ge40_15m": {
+                "n": 4666,
+                "hits": 1573,
+                "rate_pct": 33.71,
+                "lift": 1.076,
+                "n_vol": 1573,
+                "race_up_first": 826,
+                "race_down_first": 747,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.51
+              },
+              "episodes": {
+                "n_episodes": 294,
+                "vol15_ge25_15m": {
+                  "n_episodes": 294,
+                  "hits": 198,
+                  "rate_pct": 67.35,
+                  "lift_vs_sample_base": 1.0523,
+                  "lift_vs_episode_base": 1.092,
+                  "n_vol": 198,
+                  "race_up_first_pct_of_vol": 55.56
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 294,
+                  "hits": 95,
+                  "rate_pct": 32.31,
+                  "lift_vs_sample_base": 1.0313,
+                  "lift_vs_episode_base": 1.0355,
+                  "n_vol": 95,
+                  "race_up_first_pct_of_vol": 58.95
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 2758,
+                "hits": 1761,
+                "rate_pct": 63.85,
+                "lift": 1.0264,
+                "n_vol": 1761,
+                "race_up_first": 849,
+                "race_down_first": 912,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.21
+              },
+              "vol30_ge40_15m": {
+                "n": 2758,
+                "hits": 897,
+                "rate_pct": 32.52,
+                "lift": 1.0656,
+                "n_vol": 897,
+                "race_up_first": 401,
+                "race_down_first": 496,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 44.7
+              },
+              "episodes": {
+                "n_episodes": 155,
+                "vol15_ge25_15m": {
+                  "n_episodes": 155,
+                  "hits": 100,
+                  "rate_pct": 64.52,
+                  "lift_vs_sample_base": 1.0371,
+                  "lift_vs_episode_base": 0.9809,
+                  "n_vol": 100,
+                  "race_up_first_pct_of_vol": 51.0
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 155,
+                  "hits": 44,
+                  "rate_pct": 28.39,
+                  "lift_vs_sample_base": 0.9301,
+                  "lift_vs_episode_base": 0.9479,
+                  "n_vol": 44,
+                  "race_up_first_pct_of_vol": 45.45
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dnet120_ge1M": {
+          "definition": "|dPE120-dCE120| >= 1M",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 4391,
+                "hits": 2848,
+                "rate_pct": 64.86,
+                "lift": 1.0135,
+                "n_vol": 2848,
+                "race_up_first": 1517,
+                "race_down_first": 1331,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 53.27
+              },
+              "vol30_ge40_15m": {
+                "n": 4391,
+                "hits": 1407,
+                "rate_pct": 32.04,
+                "lift": 1.0227,
+                "n_vol": 1407,
+                "race_up_first": 739,
+                "race_down_first": 668,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.52
+              },
+              "episodes": {
+                "n_episodes": 303,
+                "vol15_ge25_15m": {
+                  "n_episodes": 303,
+                  "hits": 192,
+                  "rate_pct": 63.37,
+                  "lift_vs_sample_base": 0.9901,
+                  "lift_vs_episode_base": 1.0275,
+                  "n_vol": 192,
+                  "race_up_first_pct_of_vol": 54.17
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 303,
+                  "hits": 98,
+                  "rate_pct": 32.34,
+                  "lift_vs_sample_base": 1.0323,
+                  "lift_vs_episode_base": 1.0365,
+                  "n_vol": 98,
+                  "race_up_first_pct_of_vol": 58.16
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 2507,
+                "hits": 1566,
+                "rate_pct": 62.47,
+                "lift": 1.0041,
+                "n_vol": 1566,
+                "race_up_first": 745,
+                "race_down_first": 821,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.57
+              },
+              "vol30_ge40_15m": {
+                "n": 2507,
+                "hits": 768,
+                "rate_pct": 30.63,
+                "lift": 1.0037,
+                "n_vol": 768,
+                "race_up_first": 341,
+                "race_down_first": 427,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 44.4
+              },
+              "episodes": {
+                "n_episodes": 164,
+                "vol15_ge25_15m": {
+                  "n_episodes": 164,
+                  "hits": 111,
+                  "rate_pct": 67.68,
+                  "lift_vs_sample_base": 1.088,
+                  "lift_vs_episode_base": 1.029,
+                  "n_vol": 111,
+                  "race_up_first_pct_of_vol": 44.14
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 164,
+                  "hits": 49,
+                  "rate_pct": 29.88,
+                  "lift_vs_sample_base": 0.9789,
+                  "lift_vs_episode_base": 0.9977,
+                  "n_vol": 49,
+                  "race_up_first_pct_of_vol": 40.82
+                }
+              }
+            }
+          }
+        },
+        "combo_mp_below_and_bigabs_either_ge500k": {
+          "definition": "mp_below_lt_m50 AND (|dCE120|>=500k OR |dPE120|>=500k)",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 390,
+                "hits": 334,
+                "rate_pct": 85.64,
+                "lift": 1.3382,
+                "n_vol": 334,
+                "race_up_first": 205,
+                "race_down_first": 129,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 61.38
+              },
+              "vol30_ge40_15m": {
+                "n": 390,
+                "hits": 209,
+                "rate_pct": 53.59,
+                "lift": 1.7104,
+                "n_vol": 209,
+                "race_up_first": 123,
+                "race_down_first": 86,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 58.85
+              },
+              "episodes": {
+                "n_episodes": 26,
+                "vol15_ge25_15m": {
+                  "n_episodes": 26,
+                  "hits": 20,
+                  "rate_pct": 76.92,
+                  "lift_vs_sample_base": 1.202,
+                  "lift_vs_episode_base": 1.2473,
+                  "n_vol": 20,
+                  "race_up_first_pct_of_vol": 70.0
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 26,
+                  "hits": 13,
+                  "rate_pct": 50.0,
+                  "lift_vs_sample_base": 1.5959,
+                  "lift_vs_episode_base": 1.6024,
+                  "n_vol": 13,
+                  "race_up_first_pct_of_vol": 53.85
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 871,
+                "hits": 541,
+                "rate_pct": 62.11,
+                "lift": 0.9985,
+                "n_vol": 541,
+                "race_up_first": 246,
+                "race_down_first": 295,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.47
+              },
+              "vol30_ge40_15m": {
+                "n": 871,
+                "hits": 219,
+                "rate_pct": 25.14,
+                "lift": 0.8238,
+                "n_vol": 219,
+                "race_up_first": 95,
+                "race_down_first": 124,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 43.38
+              },
+              "episodes": {
+                "n_episodes": 60,
+                "vol15_ge25_15m": {
+                  "n_episodes": 60,
+                  "hits": 34,
+                  "rate_pct": 56.67,
+                  "lift_vs_sample_base": 0.9109,
+                  "lift_vs_episode_base": 0.8615,
+                  "n_vol": 34,
+                  "race_up_first_pct_of_vol": 44.12
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 60,
+                  "hits": 16,
+                  "rate_pct": 26.67,
+                  "lift_vs_sample_base": 0.8737,
+                  "lift_vs_episode_base": 0.8905,
+                  "n_vol": 16,
+                  "race_up_first_pct_of_vol": 50.0
+                }
+              }
+            }
+          }
+        },
+        "mp_below_lt_m50_and_flat": {
+          "definition": "(mp_below_lt_m50) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 100,
+                "hits": 90,
+                "rate_pct": 90.0,
+                "lift": 1.4063,
+                "n_vol": 90,
+                "race_up_first": 56,
+                "race_down_first": 34,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 62.22
+              },
+              "vol30_ge40_15m": {
+                "n": 100,
+                "hits": 45,
+                "rate_pct": 45.0,
+                "lift": 1.4363,
+                "n_vol": 45,
+                "race_up_first": 25,
+                "race_down_first": 20,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 55.56
+              },
+              "episodes": {
+                "n_episodes": 16,
+                "vol15_ge25_15m": {
+                  "n_episodes": 16,
+                  "hits": 15,
+                  "rate_pct": 93.75,
+                  "lift_vs_sample_base": 1.4649,
+                  "lift_vs_episode_base": 1.5202,
+                  "n_vol": 15,
+                  "race_up_first_pct_of_vol": 66.67
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 16,
+                  "hits": 7,
+                  "rate_pct": 43.75,
+                  "lift_vs_sample_base": 1.3964,
+                  "lift_vs_episode_base": 1.4021,
+                  "n_vol": 7,
+                  "race_up_first_pct_of_vol": 71.43
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 479,
+                "hits": 313,
+                "rate_pct": 65.34,
+                "lift": 1.0504,
+                "n_vol": 313,
+                "race_up_first": 156,
+                "race_down_first": 157,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.84
+              },
+              "vol30_ge40_15m": {
+                "n": 479,
+                "hits": 144,
+                "rate_pct": 30.06,
+                "lift": 0.985,
+                "n_vol": 144,
+                "race_up_first": 85,
+                "race_down_first": 59,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 59.03
+              },
+              "episodes": {
+                "n_episodes": 51,
+                "vol15_ge25_15m": {
+                  "n_episodes": 51,
+                  "hits": 35,
+                  "rate_pct": 68.63,
+                  "lift_vs_sample_base": 1.1032,
+                  "lift_vs_episode_base": 1.0434,
+                  "n_vol": 35,
+                  "race_up_first_pct_of_vol": 45.71
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 51,
+                  "hits": 13,
+                  "rate_pct": 25.49,
+                  "lift_vs_sample_base": 0.8352,
+                  "lift_vs_episode_base": 0.8512,
+                  "n_vol": 13,
+                  "race_up_first_pct_of_vol": 53.85
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dce120_ge500k_and_flat": {
+          "definition": "(bigabs_dce120_ge500k) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 1665,
+                "hits": 993,
+                "rate_pct": 59.64,
+                "lift": 0.9319,
+                "n_vol": 993,
+                "race_up_first": 500,
+                "race_down_first": 493,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.35
+              },
+              "vol30_ge40_15m": {
+                "n": 1665,
+                "hits": 452,
+                "rate_pct": 27.15,
+                "lift": 0.8665,
+                "n_vol": 452,
+                "race_up_first": 227,
+                "race_down_first": 225,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.22
+              },
+              "episodes": {
+                "n_episodes": 280,
+                "vol15_ge25_15m": {
+                  "n_episodes": 280,
+                  "hits": 168,
+                  "rate_pct": 60.0,
+                  "lift_vs_sample_base": 0.9375,
+                  "lift_vs_episode_base": 0.9729,
+                  "n_vol": 168,
+                  "race_up_first_pct_of_vol": 52.38
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 280,
+                  "hits": 77,
+                  "rate_pct": 27.5,
+                  "lift_vs_sample_base": 0.8777,
+                  "lift_vs_episode_base": 0.8813,
+                  "n_vol": 77,
+                  "race_up_first_pct_of_vol": 53.25
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 1013,
+                "hits": 605,
+                "rate_pct": 59.72,
+                "lift": 0.9601,
+                "n_vol": 605,
+                "race_up_first": 315,
+                "race_down_first": 290,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.07
+              },
+              "vol30_ge40_15m": {
+                "n": 1013,
+                "hits": 306,
+                "rate_pct": 30.21,
+                "lift": 0.9897,
+                "n_vol": 306,
+                "race_up_first": 141,
+                "race_down_first": 165,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 46.08
+              },
+              "episodes": {
+                "n_episodes": 142,
+                "vol15_ge25_15m": {
+                  "n_episodes": 142,
+                  "hits": 88,
+                  "rate_pct": 61.97,
+                  "lift_vs_sample_base": 0.9962,
+                  "lift_vs_episode_base": 0.9422,
+                  "n_vol": 88,
+                  "race_up_first_pct_of_vol": 47.73
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 142,
+                  "hits": 35,
+                  "rate_pct": 24.65,
+                  "lift_vs_sample_base": 0.8076,
+                  "lift_vs_episode_base": 0.8231,
+                  "n_vol": 35,
+                  "race_up_first_pct_of_vol": 40.0
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dce120_ge1M_and_flat": {
+          "definition": "(bigabs_dce120_ge1M) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 942,
+                "hits": 565,
+                "rate_pct": 59.98,
+                "lift": 0.9372,
+                "n_vol": 565,
+                "race_up_first": 272,
+                "race_down_first": 293,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.14
+              },
+              "vol30_ge40_15m": {
+                "n": 942,
+                "hits": 272,
+                "rate_pct": 28.87,
+                "lift": 0.9216,
+                "n_vol": 272,
+                "race_up_first": 124,
+                "race_down_first": 148,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.59
+              },
+              "episodes": {
+                "n_episodes": 203,
+                "vol15_ge25_15m": {
+                  "n_episodes": 203,
+                  "hits": 127,
+                  "rate_pct": 62.56,
+                  "lift_vs_sample_base": 0.9776,
+                  "lift_vs_episode_base": 1.0144,
+                  "n_vol": 127,
+                  "race_up_first_pct_of_vol": 53.54
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 203,
+                  "hits": 59,
+                  "rate_pct": 29.06,
+                  "lift_vs_sample_base": 0.9276,
+                  "lift_vs_episode_base": 0.9314,
+                  "n_vol": 59,
+                  "race_up_first_pct_of_vol": 52.54
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 602,
+                "hits": 369,
+                "rate_pct": 61.3,
+                "lift": 0.9853,
+                "n_vol": 369,
+                "race_up_first": 185,
+                "race_down_first": 184,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.14
+              },
+              "vol30_ge40_15m": {
+                "n": 602,
+                "hits": 187,
+                "rate_pct": 31.06,
+                "lift": 1.0177,
+                "n_vol": 187,
+                "race_up_first": 78,
+                "race_down_first": 109,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 41.71
+              },
+              "episodes": {
+                "n_episodes": 119,
+                "vol15_ge25_15m": {
+                  "n_episodes": 119,
+                  "hits": 78,
+                  "rate_pct": 65.55,
+                  "lift_vs_sample_base": 1.0537,
+                  "lift_vs_episode_base": 0.9965,
+                  "n_vol": 78,
+                  "race_up_first_pct_of_vol": 50.0
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 119,
+                  "hits": 36,
+                  "rate_pct": 30.25,
+                  "lift_vs_sample_base": 0.9912,
+                  "lift_vs_episode_base": 1.0102,
+                  "n_vol": 36,
+                  "race_up_first_pct_of_vol": 41.67
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dpe120_ge500k_and_flat": {
+          "definition": "(bigabs_dpe120_ge500k) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 1656,
+                "hits": 1003,
+                "rate_pct": 60.57,
+                "lift": 0.9464,
+                "n_vol": 1003,
+                "race_up_first": 527,
+                "race_down_first": 476,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.54
+              },
+              "vol30_ge40_15m": {
+                "n": 1656,
+                "hits": 446,
+                "rate_pct": 26.93,
+                "lift": 0.8596,
+                "n_vol": 446,
+                "race_up_first": 242,
+                "race_down_first": 204,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 54.26
+              },
+              "episodes": {
+                "n_episodes": 272,
+                "vol15_ge25_15m": {
+                  "n_episodes": 272,
+                  "hits": 163,
+                  "rate_pct": 59.93,
+                  "lift_vs_sample_base": 0.9364,
+                  "lift_vs_episode_base": 0.9717,
+                  "n_vol": 163,
+                  "race_up_first_pct_of_vol": 50.92
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 272,
+                  "hits": 73,
+                  "rate_pct": 26.84,
+                  "lift_vs_sample_base": 0.8566,
+                  "lift_vs_episode_base": 0.8601,
+                  "n_vol": 73,
+                  "race_up_first_pct_of_vol": 52.05
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 1008,
+                "hits": 563,
+                "rate_pct": 55.85,
+                "lift": 0.8978,
+                "n_vol": 563,
+                "race_up_first": 295,
+                "race_down_first": 268,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.4
+              },
+              "vol30_ge40_15m": {
+                "n": 1008,
+                "hits": 282,
+                "rate_pct": 27.98,
+                "lift": 0.9166,
+                "n_vol": 282,
+                "race_up_first": 123,
+                "race_down_first": 159,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 43.62
+              },
+              "episodes": {
+                "n_episodes": 143,
+                "vol15_ge25_15m": {
+                  "n_episodes": 143,
+                  "hits": 83,
+                  "rate_pct": 58.04,
+                  "lift_vs_sample_base": 0.933,
+                  "lift_vs_episode_base": 0.8824,
+                  "n_vol": 83,
+                  "race_up_first_pct_of_vol": 49.4
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 143,
+                  "hits": 41,
+                  "rate_pct": 28.67,
+                  "lift_vs_sample_base": 0.9394,
+                  "lift_vs_episode_base": 0.9574,
+                  "n_vol": 41,
+                  "race_up_first_pct_of_vol": 34.15
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dpe120_ge1M_and_flat": {
+          "definition": "(bigabs_dpe120_ge1M) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 883,
+                "hits": 534,
+                "rate_pct": 60.48,
+                "lift": 0.945,
+                "n_vol": 534,
+                "race_up_first": 264,
+                "race_down_first": 270,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.44
+              },
+              "vol30_ge40_15m": {
+                "n": 883,
+                "hits": 242,
+                "rate_pct": 27.41,
+                "lift": 0.8747,
+                "n_vol": 242,
+                "race_up_first": 125,
+                "race_down_first": 117,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 51.65
+              },
+              "episodes": {
+                "n_episodes": 177,
+                "vol15_ge25_15m": {
+                  "n_episodes": 177,
+                  "hits": 113,
+                  "rate_pct": 63.84,
+                  "lift_vs_sample_base": 0.9976,
+                  "lift_vs_episode_base": 1.0352,
+                  "n_vol": 113,
+                  "race_up_first_pct_of_vol": 53.1
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 177,
+                  "hits": 59,
+                  "rate_pct": 33.33,
+                  "lift_vs_sample_base": 1.0639,
+                  "lift_vs_episode_base": 1.0682,
+                  "n_vol": 59,
+                  "race_up_first_pct_of_vol": 54.24
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 607,
+                "hits": 344,
+                "rate_pct": 56.67,
+                "lift": 0.911,
+                "n_vol": 344,
+                "race_up_first": 175,
+                "race_down_first": 169,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.87
+              },
+              "vol30_ge40_15m": {
+                "n": 607,
+                "hits": 178,
+                "rate_pct": 29.32,
+                "lift": 0.9608,
+                "n_vol": 178,
+                "race_up_first": 74,
+                "race_down_first": 104,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 41.57
+              },
+              "episodes": {
+                "n_episodes": 114,
+                "vol15_ge25_15m": {
+                  "n_episodes": 114,
+                  "hits": 70,
+                  "rate_pct": 61.4,
+                  "lift_vs_sample_base": 0.9871,
+                  "lift_vs_episode_base": 0.9335,
+                  "n_vol": 70,
+                  "race_up_first_pct_of_vol": 51.43
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 114,
+                  "hits": 32,
+                  "rate_pct": 28.07,
+                  "lift_vs_sample_base": 0.9197,
+                  "lift_vs_episode_base": 0.9373,
+                  "n_vol": 32,
+                  "race_up_first_pct_of_vol": 43.75
+                }
+              }
+            }
+          }
+        },
+        "bigabs_either_ge500k_and_flat": {
+          "definition": "(bigabs_either_ge500k) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 2278,
+                "hits": 1371,
+                "rate_pct": 60.18,
+                "lift": 0.9404,
+                "n_vol": 1371,
+                "race_up_first": 715,
+                "race_down_first": 656,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.15
+              },
+              "vol30_ge40_15m": {
+                "n": 2278,
+                "hits": 595,
+                "rate_pct": 26.12,
+                "lift": 0.8337,
+                "n_vol": 595,
+                "race_up_first": 317,
+                "race_down_first": 278,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 53.28
+              },
+              "episodes": {
+                "n_episodes": 308,
+                "vol15_ge25_15m": {
+                  "n_episodes": 308,
+                  "hits": 187,
+                  "rate_pct": 60.71,
+                  "lift_vs_sample_base": 0.9487,
+                  "lift_vs_episode_base": 0.9845,
+                  "n_vol": 187,
+                  "race_up_first_pct_of_vol": 51.34
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 308,
+                  "hits": 88,
+                  "rate_pct": 28.57,
+                  "lift_vs_sample_base": 0.9119,
+                  "lift_vs_episode_base": 0.9156,
+                  "n_vol": 88,
+                  "race_up_first_pct_of_vol": 54.55
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 1314,
+                "hits": 754,
+                "rate_pct": 57.38,
+                "lift": 0.9224,
+                "n_vol": 754,
+                "race_up_first": 390,
+                "race_down_first": 364,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 51.72
+              },
+              "vol30_ge40_15m": {
+                "n": 1314,
+                "hits": 369,
+                "rate_pct": 28.08,
+                "lift": 0.9201,
+                "n_vol": 369,
+                "race_up_first": 164,
+                "race_down_first": 205,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 44.44
+              },
+              "episodes": {
+                "n_episodes": 154,
+                "vol15_ge25_15m": {
+                  "n_episodes": 154,
+                  "hits": 91,
+                  "rate_pct": 59.09,
+                  "lift_vs_sample_base": 0.9499,
+                  "lift_vs_episode_base": 0.8984,
+                  "n_vol": 91,
+                  "race_up_first_pct_of_vol": 47.25
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 154,
+                  "hits": 39,
+                  "rate_pct": 25.32,
+                  "lift_vs_sample_base": 0.8297,
+                  "lift_vs_episode_base": 0.8457,
+                  "n_vol": 39,
+                  "race_up_first_pct_of_vol": 33.33
+                }
+              }
+            }
+          }
+        },
+        "bigabs_either_ge1M_and_flat": {
+          "definition": "(bigabs_either_ge1M) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 1354,
+                "hits": 822,
+                "rate_pct": 60.71,
+                "lift": 0.9486,
+                "n_vol": 822,
+                "race_up_first": 407,
+                "race_down_first": 415,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.51
+              },
+              "vol30_ge40_15m": {
+                "n": 1354,
+                "hits": 372,
+                "rate_pct": 27.47,
+                "lift": 0.8769,
+                "n_vol": 372,
+                "race_up_first": 177,
+                "race_down_first": 195,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.58
+              },
+              "episodes": {
+                "n_episodes": 234,
+                "vol15_ge25_15m": {
+                  "n_episodes": 234,
+                  "hits": 145,
+                  "rate_pct": 61.97,
+                  "lift_vs_sample_base": 0.9683,
+                  "lift_vs_episode_base": 1.0048,
+                  "n_vol": 145,
+                  "race_up_first_pct_of_vol": 53.1
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 234,
+                  "hits": 64,
+                  "rate_pct": 27.35,
+                  "lift_vs_sample_base": 0.8729,
+                  "lift_vs_episode_base": 0.8765,
+                  "n_vol": 64,
+                  "race_up_first_pct_of_vol": 50.0
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 870,
+                "hits": 503,
+                "rate_pct": 57.82,
+                "lift": 0.9294,
+                "n_vol": 503,
+                "race_up_first": 257,
+                "race_down_first": 246,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 51.09
+              },
+              "vol30_ge40_15m": {
+                "n": 870,
+                "hits": 249,
+                "rate_pct": 28.62,
+                "lift": 0.9377,
+                "n_vol": 249,
+                "race_up_first": 102,
+                "race_down_first": 147,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 40.96
+              },
+              "episodes": {
+                "n_episodes": 130,
+                "vol15_ge25_15m": {
+                  "n_episodes": 130,
+                  "hits": 79,
+                  "rate_pct": 60.77,
+                  "lift_vs_sample_base": 0.9769,
+                  "lift_vs_episode_base": 0.9239,
+                  "n_vol": 79,
+                  "race_up_first_pct_of_vol": 50.63
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 130,
+                  "hits": 34,
+                  "rate_pct": 26.15,
+                  "lift_vs_sample_base": 0.8569,
+                  "lift_vs_episode_base": 0.8734,
+                  "n_vol": 34,
+                  "race_up_first_pct_of_vol": 41.18
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dnet120_ge1M_and_flat": {
+          "definition": "(bigabs_dnet120_ge1M) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 1211,
+                "hits": 733,
+                "rate_pct": 60.53,
+                "lift": 0.9458,
+                "n_vol": 733,
+                "race_up_first": 379,
+                "race_down_first": 354,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 51.71
+              },
+              "vol30_ge40_15m": {
+                "n": 1211,
+                "hits": 312,
+                "rate_pct": 25.76,
+                "lift": 0.8223,
+                "n_vol": 312,
+                "race_up_first": 153,
+                "race_down_first": 159,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.04
+              },
+              "episodes": {
+                "n_episodes": 241,
+                "vol15_ge25_15m": {
+                  "n_episodes": 241,
+                  "hits": 151,
+                  "rate_pct": 62.66,
+                  "lift_vs_sample_base": 0.979,
+                  "lift_vs_episode_base": 1.016,
+                  "n_vol": 151,
+                  "race_up_first_pct_of_vol": 52.98
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 241,
+                  "hits": 66,
+                  "rate_pct": 27.39,
+                  "lift_vs_sample_base": 0.8741,
+                  "lift_vs_episode_base": 0.8776,
+                  "n_vol": 66,
+                  "race_up_first_pct_of_vol": 53.03
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 730,
+                "hits": 397,
+                "rate_pct": 54.38,
+                "lift": 0.8742,
+                "n_vol": 397,
+                "race_up_first": 200,
+                "race_down_first": 197,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.38
+              },
+              "vol30_ge40_15m": {
+                "n": 730,
+                "hits": 181,
+                "rate_pct": 24.79,
+                "lift": 0.8124,
+                "n_vol": 181,
+                "race_up_first": 73,
+                "race_down_first": 108,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 40.33
+              },
+              "episodes": {
+                "n_episodes": 130,
+                "vol15_ge25_15m": {
+                  "n_episodes": 130,
+                  "hits": 78,
+                  "rate_pct": 60.0,
+                  "lift_vs_sample_base": 0.9645,
+                  "lift_vs_episode_base": 0.9122,
+                  "n_vol": 78,
+                  "race_up_first_pct_of_vol": 51.28
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 130,
+                  "hits": 36,
+                  "rate_pct": 27.69,
+                  "lift_vs_sample_base": 0.9073,
+                  "lift_vs_episode_base": 0.9247,
+                  "n_vol": 36,
+                  "race_up_first_pct_of_vol": 44.44
+                }
+              }
+            }
+          }
+        },
+        "combo_mp_below_and_bigabs_either_ge500k_and_flat": {
+          "definition": "(combo_mp_below_and_bigabs_either_ge500k) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 94,
+                "hits": 85,
+                "rate_pct": 90.43,
+                "lift": 1.413,
+                "n_vol": 85,
+                "race_up_first": 51,
+                "race_down_first": 34,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 60.0
+              },
+              "vol30_ge40_15m": {
+                "n": 94,
+                "hits": 44,
+                "rate_pct": 46.81,
+                "lift": 1.494,
+                "n_vol": 44,
+                "race_up_first": 24,
+                "race_down_first": 20,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 54.55
+              },
+              "episodes": {
+                "n_episodes": 16,
+                "vol15_ge25_15m": {
+                  "n_episodes": 16,
+                  "hits": 15,
+                  "rate_pct": 93.75,
+                  "lift_vs_sample_base": 1.4649,
+                  "lift_vs_episode_base": 1.5202,
+                  "n_vol": 15,
+                  "race_up_first_pct_of_vol": 66.67
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 16,
+                  "hits": 7,
+                  "rate_pct": 43.75,
+                  "lift_vs_sample_base": 1.3964,
+                  "lift_vs_episode_base": 1.4021,
+                  "n_vol": 7,
+                  "race_up_first_pct_of_vol": 71.43
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 270,
+                "hits": 177,
+                "rate_pct": 65.56,
+                "lift": 1.0538,
+                "n_vol": 177,
+                "race_up_first": 87,
+                "race_down_first": 90,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.15
+              },
+              "vol30_ge40_15m": {
+                "n": 270,
+                "hits": 78,
+                "rate_pct": 28.89,
+                "lift": 0.9465,
+                "n_vol": 78,
+                "race_up_first": 40,
+                "race_down_first": 38,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 51.28
+              },
+              "episodes": {
+                "n_episodes": 43,
+                "vol15_ge25_15m": {
+                  "n_episodes": 43,
+                  "hits": 28,
+                  "rate_pct": 65.12,
+                  "lift_vs_sample_base": 1.0467,
+                  "lift_vs_episode_base": 0.99,
+                  "n_vol": 28,
+                  "race_up_first_pct_of_vol": 50.0
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 43,
+                  "hits": 10,
+                  "rate_pct": 23.26,
+                  "lift_vs_sample_base": 0.7619,
+                  "lift_vs_episode_base": 0.7766,
+                  "n_vol": 10,
+                  "race_up_first_pct_of_vol": 20.0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "nifty_hist": {
+      "corpus": "nifty_hist",
+      "n_dates": 340,
+      "dates_first": "2024-09-27",
+      "dates_last": "2026-03-24",
+      "discovery_dates": [
+        "2024-09-27",
+        "2024-09-30",
+        "2024-10-01",
+        "2024-10-03",
+        "2024-10-04",
+        "2024-10-07",
+        "2024-10-08",
+        "2024-10-09",
+        "2024-10-10",
+        "2024-10-11",
+        "2024-10-14",
+        "2024-10-15",
+        "2024-10-16",
+        "2024-10-17",
+        "2024-10-18",
+        "2024-10-21",
+        "2024-10-22",
+        "2024-10-23",
+        "2024-10-24",
+        "2024-10-25",
+        "2024-10-28",
+        "2024-10-29",
+        "2024-10-30",
+        "2024-10-31",
+        "2024-11-04",
+        "2024-11-05",
+        "2024-11-06",
+        "2024-11-07",
+        "2024-11-08",
+        "2024-11-11",
+        "2024-11-12",
+        "2024-11-13",
+        "2024-11-14",
+        "2024-11-18",
+        "2024-11-19",
+        "2024-11-21",
+        "2024-11-22",
+        "2024-11-25",
+        "2024-11-26",
+        "2024-11-27",
+        "2024-11-28",
+        "2024-11-29",
+        "2024-12-02",
+        "2024-12-03",
+        "2024-12-04",
+        "2024-12-05",
+        "2024-12-06",
+        "2024-12-09",
+        "2024-12-10",
+        "2024-12-11",
+        "2024-12-12",
+        "2024-12-13",
+        "2024-12-16",
+        "2024-12-17",
+        "2024-12-18",
+        "2024-12-19",
+        "2024-12-27",
+        "2024-12-30",
+        "2024-12-31",
+        "2025-01-01",
+        "2025-01-02",
+        "2025-01-03",
+        "2025-01-06",
+        "2025-01-07",
+        "2025-01-08",
+        "2025-01-09",
+        "2025-01-10",
+        "2025-01-13",
+        "2025-01-14",
+        "2025-01-15",
+        "2025-01-16",
+        "2025-01-17",
+        "2025-01-20",
+        "2025-01-21",
+        "2025-01-22",
+        "2025-01-23",
+        "2025-01-31",
+        "2025-02-03",
+        "2025-02-04",
+        "2025-02-05",
+        "2025-02-06",
+        "2025-02-07",
+        "2025-02-10",
+        "2025-02-11",
+        "2025-02-12",
+        "2025-02-13",
+        "2025-02-14",
+        "2025-02-17",
+        "2025-02-18",
+        "2025-02-19",
+        "2025-02-20",
+        "2025-02-24",
+        "2025-02-25",
+        "2025-02-27",
+        "2025-03-05",
+        "2025-03-07",
+        "2025-03-10",
+        "2025-03-11",
+        "2025-03-12",
+        "2025-03-13",
+        "2025-03-17",
+        "2025-03-18",
+        "2025-03-19",
+        "2025-03-20",
+        "2025-03-28",
+        "2025-04-01",
+        "2025-04-02",
+        "2025-04-03",
+        "2025-04-04",
+        "2025-04-07",
+        "2025-04-08",
+        "2025-04-09",
+        "2025-04-11",
+        "2025-04-15",
+        "2025-04-16",
+        "2025-04-17",
+        "2025-04-23",
+        "2025-04-25",
+        "2025-04-28",
+        "2025-04-29",
+        "2025-04-30",
+        "2025-05-02",
+        "2025-05-05",
+        "2025-05-06",
+        "2025-05-07",
+        "2025-05-08",
+        "2025-05-09",
+        "2025-05-12",
+        "2025-05-13",
+        "2025-05-14",
+        "2025-05-15",
+        "2025-05-16",
+        "2025-05-19",
+        "2025-05-20",
+        "2025-05-21",
+        "2025-05-22",
+        "2025-05-30",
+        "2025-06-02",
+        "2025-06-03",
+        "2025-06-04",
+        "2025-06-05",
+        "2025-06-06",
+        "2025-06-09",
+        "2025-06-10",
+        "2025-06-11",
+        "2025-06-12",
+        "2025-06-13",
+        "2025-06-16",
+        "2025-06-17",
+        "2025-06-18",
+        "2025-06-19",
+        "2025-06-20",
+        "2025-06-23",
+        "2025-06-24",
+        "2025-06-25",
+        "2025-06-26",
+        "2025-06-27",
+        "2025-06-30",
+        "2025-07-01",
+        "2025-07-02",
+        "2025-07-03",
+        "2025-07-04",
+        "2025-07-07",
+        "2025-07-08",
+        "2025-07-09",
+        "2025-07-10",
+        "2025-07-11",
+        "2025-07-14",
+        "2025-07-15",
+        "2025-07-16",
+        "2025-07-17",
+        "2025-07-18",
+        "2025-07-21",
+        "2025-07-22",
+        "2025-07-23",
+        "2025-07-24",
+        "2025-07-25",
+        "2025-07-28",
+        "2025-07-29",
+        "2025-07-30",
+        "2025-07-31",
+        "2025-08-01",
+        "2025-08-04",
+        "2025-08-05",
+        "2025-08-06",
+        "2025-08-07",
+        "2025-08-08",
+        "2025-08-11",
+        "2025-08-12",
+        "2025-08-13",
+        "2025-08-14",
+        "2025-08-18",
+        "2025-08-19",
+        "2025-08-20",
+        "2025-08-21",
+        "2025-08-22",
+        "2025-08-25",
+        "2025-08-26",
+        "2025-08-28",
+        "2025-08-29",
+        "2025-09-01",
+        "2025-09-02",
+        "2025-09-03",
+        "2025-09-04",
+        "2025-09-05",
+        "2025-09-08",
+        "2025-09-09",
+        "2025-09-10",
+        "2025-09-11",
+        "2025-09-12",
+        "2025-09-15",
+        "2025-09-16",
+        "2025-09-17",
+        "2025-09-18",
+        "2025-09-19",
+        "2025-09-22",
+        "2025-09-23",
+        "2025-09-24",
+        "2025-09-25",
+        "2025-09-26",
+        "2025-09-29",
+        "2025-09-30",
+        "2025-10-01",
+        "2025-10-03",
+        "2025-10-06",
+        "2025-10-07",
+        "2025-10-08",
+        "2025-10-09",
+        "2025-10-10",
+        "2025-10-13",
+        "2025-10-14",
+        "2025-10-15",
+        "2025-10-16",
+        "2025-10-17",
+        "2025-10-20",
+        "2025-10-21",
+        "2025-10-23"
+      ],
+      "holdout_dates": [
+        "2025-10-24",
+        "2025-10-27",
+        "2025-10-28",
+        "2025-10-29",
+        "2025-10-30",
+        "2025-10-31",
+        "2025-11-03",
+        "2025-11-04",
+        "2025-11-06",
+        "2025-11-07",
+        "2025-11-10",
+        "2025-11-11",
+        "2025-11-12",
+        "2025-11-13",
+        "2025-11-14",
+        "2025-11-17",
+        "2025-11-18",
+        "2025-11-19",
+        "2025-11-20",
+        "2025-11-21",
+        "2025-11-24",
+        "2025-11-25",
+        "2025-11-26",
+        "2025-11-27",
+        "2025-11-28",
+        "2025-12-01",
+        "2025-12-02",
+        "2025-12-03",
+        "2025-12-04",
+        "2025-12-05",
+        "2025-12-08",
+        "2025-12-09",
+        "2025-12-10",
+        "2025-12-11",
+        "2025-12-12",
+        "2025-12-15",
+        "2025-12-16",
+        "2025-12-17",
+        "2025-12-18",
+        "2025-12-19",
+        "2025-12-22",
+        "2025-12-23",
+        "2025-12-24",
+        "2025-12-26",
+        "2025-12-29",
+        "2025-12-30",
+        "2025-12-31",
+        "2026-01-01",
+        "2026-01-02",
+        "2026-01-05",
+        "2026-01-06",
+        "2026-01-07",
+        "2026-01-08",
+        "2026-01-09",
+        "2026-01-12",
+        "2026-01-13",
+        "2026-01-14",
+        "2026-01-16",
+        "2026-01-19",
+        "2026-01-20",
+        "2026-01-21",
+        "2026-01-22",
+        "2026-01-23",
+        "2026-01-27",
+        "2026-01-28",
+        "2026-01-29",
+        "2026-01-30",
+        "2026-02-02",
+        "2026-02-03",
+        "2026-02-04",
+        "2026-02-05",
+        "2026-02-06",
+        "2026-02-09",
+        "2026-02-10",
+        "2026-02-11",
+        "2026-02-12",
+        "2026-02-13",
+        "2026-02-16",
+        "2026-02-17",
+        "2026-02-18",
+        "2026-02-19",
+        "2026-02-20",
+        "2026-02-23",
+        "2026-02-24",
+        "2026-02-25",
+        "2026-02-26",
+        "2026-02-27",
+        "2026-03-02",
+        "2026-03-04",
+        "2026-03-05",
+        "2026-03-06",
+        "2026-03-09",
+        "2026-03-10",
+        "2026-03-11",
+        "2026-03-12",
+        "2026-03-13",
+        "2026-03-16",
+        "2026-03-17",
+        "2026-03-18",
+        "2026-03-19",
+        "2026-03-20",
+        "2026-03-23",
+        "2026-03-24"
+      ],
+      "sample_sec": 30.0,
+      "sampled_attempted": 123632,
+      "kept_samples": 118549,
+      "kept_by_split": {
+        "discovery": 81829,
+        "holdout": 36720
+      },
+      "exclusions_by_reason": {
+        "beyond_series_end_15m": 5070,
+        "too_few_rows": 2,
+        "stale_endpoint_15m": 12,
+        "no_points_in_15m_window": 1
+      },
+      "base_rates": {
+        "discovery": {
+          "vol15_ge25_15m": {
+            "n": 81829,
+            "hits": 31407,
+            "rate_pct": 38.38,
+            "lift": null,
+            "n_vol": 31407,
+            "race_up_first": 15267,
+            "race_down_first": 16140,
+            "race_neither": 0,
+            "race_up_first_pct_of_vol": 48.61
+          },
+          "vol30_ge40_15m": {
+            "n": 81829,
+            "hits": 14998,
+            "rate_pct": 18.33,
+            "lift": null,
+            "n_vol": 14998,
+            "race_up_first": 7345,
+            "race_down_first": 7653,
+            "race_neither": 0,
+            "race_up_first_pct_of_vol": 48.97
+          },
+          "episode_base_n": 5476,
+          "episode_base": {
+            "vol15_ge25_15m": {
+              "n": 5476,
+              "hits": 2182,
+              "rate_pct": 39.85,
+              "lift": null,
+              "n_vol": 2182,
+              "race_up_first": 1054,
+              "race_down_first": 1128,
+              "race_neither": 0,
+              "race_up_first_pct_of_vol": 48.3
+            },
+            "vol30_ge40_15m": {
+              "n": 5476,
+              "hits": 1045,
+              "rate_pct": 19.08,
+              "lift": null,
+              "n_vol": 1045,
+              "race_up_first": 502,
+              "race_down_first": 543,
+              "race_neither": 0,
+              "race_up_first_pct_of_vol": 48.04
+            }
+          }
+        },
+        "holdout": {
+          "vol15_ge25_15m": {
+            "n": 36720,
+            "hits": 16796,
+            "rate_pct": 45.74,
+            "lift": null,
+            "n_vol": 16796,
+            "race_up_first": 7873,
+            "race_down_first": 8923,
+            "race_neither": 0,
+            "race_up_first_pct_of_vol": 46.87
+          },
+          "vol30_ge40_15m": {
+            "n": 36720,
+            "hits": 8029,
+            "rate_pct": 21.87,
+            "lift": null,
+            "n_vol": 8029,
+            "race_up_first": 3743,
+            "race_down_first": 4286,
+            "race_neither": 0,
+            "race_up_first_pct_of_vol": 46.62
+          },
+          "episode_base_n": 2448,
+          "episode_base": {
+            "vol15_ge25_15m": {
+              "n": 2448,
+              "hits": 1130,
+              "rate_pct": 46.16,
+              "lift": null,
+              "n_vol": 1130,
+              "race_up_first": 540,
+              "race_down_first": 590,
+              "race_neither": 0,
+              "race_up_first_pct_of_vol": 47.79
+            },
+            "vol30_ge40_15m": {
+              "n": 2448,
+              "hits": 591,
+              "rate_pct": 24.14,
+              "lift": null,
+              "n_vol": 591,
+              "race_up_first": 281,
+              "race_down_first": 310,
+              "race_neither": 0,
+              "race_up_first_pct_of_vol": 47.55
+            }
+          }
+        }
+      },
+      "base_rate_fractions": {
+        "discovery": {
+          "vol15_ge25_15m": 0.3838125847804568,
+          "vol30_ge40_15m": 0.18328465458456047
+        },
+        "holdout": {
+          "vol15_ge25_15m": 0.45740740740740743,
+          "vol30_ge40_15m": 0.21865468409586056
+        }
+      },
+      "episode_base_rate_fractions": {
+        "discovery": {
+          "vol15_ge25_15m": 0.3984660336011687,
+          "vol30_ge40_15m": 0.1908327246165084
+        },
+        "holdout": {
+          "vol15_ge25_15m": 0.4616013071895425,
+          "vol30_ge40_15m": 0.24142156862745098
+        }
+      },
+      "by_flag": {
+        "mp_below_lt_m50": {
+          "definition": "spot - max_pain < -50 (tape prefix row <= t on main; hist row at t)",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 25961,
+                "hits": 12334,
+                "rate_pct": 47.51,
+                "lift": 1.2378,
+                "n_vol": 12334,
+                "race_up_first": 6057,
+                "race_down_first": 6277,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.11
+              },
+              "vol30_ge40_15m": {
+                "n": 25961,
+                "hits": 6662,
+                "rate_pct": 25.66,
+                "lift": 1.4001,
+                "n_vol": 6662,
+                "race_up_first": 3338,
+                "race_down_first": 3324,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.11
+              },
+              "episodes": {
+                "n_episodes": 1981,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1981,
+                  "hits": 974,
+                  "rate_pct": 49.17,
+                  "lift_vs_sample_base": 1.281,
+                  "lift_vs_episode_base": 1.2339,
+                  "n_vol": 974,
+                  "race_up_first_pct_of_vol": 46.71
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1981,
+                  "hits": 543,
+                  "rate_pct": 27.41,
+                  "lift_vs_sample_base": 1.4955,
+                  "lift_vs_episode_base": 1.4364,
+                  "n_vol": 543,
+                  "race_up_first_pct_of_vol": 46.22
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 8655,
+                "hits": 5369,
+                "rate_pct": 62.03,
+                "lift": 1.3562,
+                "n_vol": 5369,
+                "race_up_first": 2515,
+                "race_down_first": 2854,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 46.84
+              },
+              "vol30_ge40_15m": {
+                "n": 8655,
+                "hits": 3009,
+                "rate_pct": 34.77,
+                "lift": 1.59,
+                "n_vol": 3009,
+                "race_up_first": 1423,
+                "race_down_first": 1586,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.29
+              },
+              "episodes": {
+                "n_episodes": 775,
+                "vol15_ge25_15m": {
+                  "n_episodes": 775,
+                  "hits": 475,
+                  "rate_pct": 61.29,
+                  "lift_vs_sample_base": 1.34,
+                  "lift_vs_episode_base": 1.3278,
+                  "n_vol": 475,
+                  "race_up_first_pct_of_vol": 49.05
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 775,
+                  "hits": 267,
+                  "rate_pct": 34.45,
+                  "lift_vs_sample_base": 1.5756,
+                  "lift_vs_episode_base": 1.427,
+                  "n_vol": 267,
+                  "race_up_first_pct_of_vol": 48.31
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dce120_ge500k": {
+          "definition": "|dCE120| >= 500k",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 18377,
+                "hits": 7489,
+                "rate_pct": 40.75,
+                "lift": 1.0618,
+                "n_vol": 7489,
+                "race_up_first": 3568,
+                "race_down_first": 3921,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.64
+              },
+              "vol30_ge40_15m": {
+                "n": 18377,
+                "hits": 3667,
+                "rate_pct": 19.95,
+                "lift": 1.0887,
+                "n_vol": 3667,
+                "race_up_first": 1750,
+                "race_down_first": 1917,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.72
+              },
+              "episodes": {
+                "n_episodes": 2846,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2846,
+                  "hits": 1140,
+                  "rate_pct": 40.06,
+                  "lift_vs_sample_base": 1.0436,
+                  "lift_vs_episode_base": 1.0053,
+                  "n_vol": 1140,
+                  "race_up_first_pct_of_vol": 47.02
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2846,
+                  "hits": 587,
+                  "rate_pct": 20.63,
+                  "lift_vs_sample_base": 1.1253,
+                  "lift_vs_episode_base": 1.0808,
+                  "n_vol": 587,
+                  "race_up_first_pct_of_vol": 45.32
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 18222,
+                "hits": 8881,
+                "rate_pct": 48.74,
+                "lift": 1.0655,
+                "n_vol": 8881,
+                "race_up_first": 4196,
+                "race_down_first": 4685,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.25
+              },
+              "vol30_ge40_15m": {
+                "n": 18222,
+                "hits": 4366,
+                "rate_pct": 23.96,
+                "lift": 1.0958,
+                "n_vol": 4366,
+                "race_up_first": 2093,
+                "race_down_first": 2273,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.94
+              },
+              "episodes": {
+                "n_episodes": 2186,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2186,
+                  "hits": 1025,
+                  "rate_pct": 46.89,
+                  "lift_vs_sample_base": 1.0251,
+                  "lift_vs_episode_base": 1.0158,
+                  "n_vol": 1025,
+                  "race_up_first_pct_of_vol": 47.51
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2186,
+                  "hits": 500,
+                  "rate_pct": 22.87,
+                  "lift_vs_sample_base": 1.0461,
+                  "lift_vs_episode_base": 0.9474,
+                  "n_vol": 500,
+                  "race_up_first_pct_of_vol": 47.0
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dce120_ge1M": {
+          "definition": "|dCE120| >= 1M",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 9733,
+                "hits": 4140,
+                "rate_pct": 42.54,
+                "lift": 1.1082,
+                "n_vol": 4140,
+                "race_up_first": 2016,
+                "race_down_first": 2124,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.7
+              },
+              "vol30_ge40_15m": {
+                "n": 9733,
+                "hits": 2084,
+                "rate_pct": 21.41,
+                "lift": 1.1682,
+                "n_vol": 2084,
+                "race_up_first": 992,
+                "race_down_first": 1092,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.6
+              },
+              "episodes": {
+                "n_episodes": 1740,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1740,
+                  "hits": 705,
+                  "rate_pct": 40.52,
+                  "lift_vs_sample_base": 1.0557,
+                  "lift_vs_episode_base": 1.0168,
+                  "n_vol": 705,
+                  "race_up_first_pct_of_vol": 49.93
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1740,
+                  "hits": 356,
+                  "rate_pct": 20.46,
+                  "lift_vs_sample_base": 1.1163,
+                  "lift_vs_episode_base": 1.0721,
+                  "n_vol": 356,
+                  "race_up_first_pct_of_vol": 46.91
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 11614,
+                "hits": 5903,
+                "rate_pct": 50.83,
+                "lift": 1.1112,
+                "n_vol": 5903,
+                "race_up_first": 2795,
+                "race_down_first": 3108,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.35
+              },
+              "vol30_ge40_15m": {
+                "n": 11614,
+                "hits": 2941,
+                "rate_pct": 25.32,
+                "lift": 1.1581,
+                "n_vol": 2941,
+                "race_up_first": 1422,
+                "race_down_first": 1519,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.35
+              },
+              "episodes": {
+                "n_episodes": 1734,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1734,
+                  "hits": 832,
+                  "rate_pct": 47.98,
+                  "lift_vs_sample_base": 1.049,
+                  "lift_vs_episode_base": 1.0395,
+                  "n_vol": 832,
+                  "race_up_first_pct_of_vol": 46.75
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1734,
+                  "hits": 404,
+                  "rate_pct": 23.3,
+                  "lift_vs_sample_base": 1.0655,
+                  "lift_vs_episode_base": 0.9651,
+                  "n_vol": 404,
+                  "race_up_first_pct_of_vol": 47.52
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dpe120_ge500k": {
+          "definition": "|dPE120| >= 500k",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 17230,
+                "hits": 6861,
+                "rate_pct": 39.82,
+                "lift": 1.0375,
+                "n_vol": 6861,
+                "race_up_first": 3375,
+                "race_down_first": 3486,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.19
+              },
+              "vol30_ge40_15m": {
+                "n": 17230,
+                "hits": 3275,
+                "rate_pct": 19.01,
+                "lift": 1.0371,
+                "n_vol": 3275,
+                "race_up_first": 1597,
+                "race_down_first": 1678,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.76
+              },
+              "episodes": {
+                "n_episodes": 2688,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2688,
+                  "hits": 1015,
+                  "rate_pct": 37.76,
+                  "lift_vs_sample_base": 0.9838,
+                  "lift_vs_episode_base": 0.9476,
+                  "n_vol": 1015,
+                  "race_up_first_pct_of_vol": 47.49
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2688,
+                  "hits": 500,
+                  "rate_pct": 18.6,
+                  "lift_vs_sample_base": 1.0149,
+                  "lift_vs_episode_base": 0.9747,
+                  "n_vol": 500,
+                  "race_up_first_pct_of_vol": 45.8
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 17996,
+                "hits": 8745,
+                "rate_pct": 48.59,
+                "lift": 1.0624,
+                "n_vol": 8745,
+                "race_up_first": 4151,
+                "race_down_first": 4594,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.47
+              },
+              "vol30_ge40_15m": {
+                "n": 17996,
+                "hits": 4327,
+                "rate_pct": 24.04,
+                "lift": 1.0996,
+                "n_vol": 4327,
+                "race_up_first": 2086,
+                "race_down_first": 2241,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.21
+              },
+              "episodes": {
+                "n_episodes": 2183,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2183,
+                  "hits": 1038,
+                  "rate_pct": 47.55,
+                  "lift_vs_sample_base": 1.0395,
+                  "lift_vs_episode_base": 1.0301,
+                  "n_vol": 1038,
+                  "race_up_first_pct_of_vol": 44.8
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2183,
+                  "hits": 511,
+                  "rate_pct": 23.41,
+                  "lift_vs_sample_base": 1.0706,
+                  "lift_vs_episode_base": 0.9696,
+                  "n_vol": 511,
+                  "race_up_first_pct_of_vol": 46.77
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dpe120_ge1M": {
+          "definition": "|dPE120| >= 1M",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 9024,
+                "hits": 3946,
+                "rate_pct": 43.73,
+                "lift": 1.1393,
+                "n_vol": 3946,
+                "race_up_first": 2013,
+                "race_down_first": 1933,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 51.01
+              },
+              "vol30_ge40_15m": {
+                "n": 9024,
+                "hits": 1905,
+                "rate_pct": 21.11,
+                "lift": 1.1518,
+                "n_vol": 1905,
+                "race_up_first": 959,
+                "race_down_first": 946,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.34
+              },
+              "episodes": {
+                "n_episodes": 1623,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1623,
+                  "hits": 646,
+                  "rate_pct": 39.8,
+                  "lift_vs_sample_base": 1.037,
+                  "lift_vs_episode_base": 0.9989,
+                  "n_vol": 646,
+                  "race_up_first_pct_of_vol": 46.59
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1623,
+                  "hits": 326,
+                  "rate_pct": 20.09,
+                  "lift_vs_sample_base": 1.0959,
+                  "lift_vs_episode_base": 1.0526,
+                  "n_vol": 326,
+                  "race_up_first_pct_of_vol": 45.71
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 11429,
+                "hits": 5832,
+                "rate_pct": 51.03,
+                "lift": 1.1156,
+                "n_vol": 5832,
+                "race_up_first": 2818,
+                "race_down_first": 3014,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.32
+              },
+              "vol30_ge40_15m": {
+                "n": 11429,
+                "hits": 3003,
+                "rate_pct": 26.28,
+                "lift": 1.2017,
+                "n_vol": 3003,
+                "race_up_first": 1478,
+                "race_down_first": 1525,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.22
+              },
+              "episodes": {
+                "n_episodes": 1754,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1754,
+                  "hits": 830,
+                  "rate_pct": 47.32,
+                  "lift_vs_sample_base": 1.0345,
+                  "lift_vs_episode_base": 1.0251,
+                  "n_vol": 830,
+                  "race_up_first_pct_of_vol": 47.83
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1754,
+                  "hits": 428,
+                  "rate_pct": 24.4,
+                  "lift_vs_sample_base": 1.116,
+                  "lift_vs_episode_base": 1.0107,
+                  "n_vol": 428,
+                  "race_up_first_pct_of_vol": 48.13
+                }
+              }
+            }
+          }
+        },
+        "bigabs_either_ge500k": {
+          "definition": "|dCE120|>=500k OR |dPE120|>=500k",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 25536,
+                "hits": 10053,
+                "rate_pct": 39.37,
+                "lift": 1.0257,
+                "n_vol": 10053,
+                "race_up_first": 4833,
+                "race_down_first": 5220,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.08
+              },
+              "vol30_ge40_15m": {
+                "n": 25536,
+                "hits": 4789,
+                "rate_pct": 18.75,
+                "lift": 1.0232,
+                "n_vol": 4789,
+                "race_up_first": 2282,
+                "race_down_first": 2507,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.65
+              },
+              "episodes": {
+                "n_episodes": 3401,
+                "vol15_ge25_15m": {
+                  "n_episodes": 3401,
+                  "hits": 1327,
+                  "rate_pct": 39.02,
+                  "lift_vs_sample_base": 1.0166,
+                  "lift_vs_episode_base": 0.9792,
+                  "n_vol": 1327,
+                  "race_up_first_pct_of_vol": 47.78
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 3401,
+                  "hits": 647,
+                  "rate_pct": 19.02,
+                  "lift_vs_sample_base": 1.0379,
+                  "lift_vs_episode_base": 0.9969,
+                  "n_vol": 647,
+                  "race_up_first_pct_of_vol": 45.9
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 23635,
+                "hits": 11259,
+                "rate_pct": 47.64,
+                "lift": 1.0415,
+                "n_vol": 11259,
+                "race_up_first": 5303,
+                "race_down_first": 5956,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.1
+              },
+              "vol30_ge40_15m": {
+                "n": 23635,
+                "hits": 5499,
+                "rate_pct": 23.27,
+                "lift": 1.0641,
+                "n_vol": 5499,
+                "race_up_first": 2621,
+                "race_down_first": 2878,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.66
+              },
+              "episodes": {
+                "n_episodes": 2355,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2355,
+                  "hits": 1109,
+                  "rate_pct": 47.09,
+                  "lift_vs_sample_base": 1.0295,
+                  "lift_vs_episode_base": 1.0202,
+                  "n_vol": 1109,
+                  "race_up_first_pct_of_vol": 46.17
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2355,
+                  "hits": 537,
+                  "rate_pct": 22.8,
+                  "lift_vs_sample_base": 1.0429,
+                  "lift_vs_episode_base": 0.9445,
+                  "n_vol": 537,
+                  "race_up_first_pct_of_vol": 48.23
+                }
+              }
+            }
+          }
+        },
+        "bigabs_either_ge1M": {
+          "definition": "|dCE120|>=1M OR |dPE120|>=1M",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 14165,
+                "hits": 5937,
+                "rate_pct": 41.91,
+                "lift": 1.092,
+                "n_vol": 5937,
+                "race_up_first": 2950,
+                "race_down_first": 2987,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.69
+              },
+              "vol30_ge40_15m": {
+                "n": 14165,
+                "hits": 2881,
+                "rate_pct": 20.34,
+                "lift": 1.1097,
+                "n_vol": 2881,
+                "race_up_first": 1408,
+                "race_down_first": 1473,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.87
+              },
+              "episodes": {
+                "n_episodes": 2167,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2167,
+                  "hits": 849,
+                  "rate_pct": 39.18,
+                  "lift_vs_sample_base": 1.0208,
+                  "lift_vs_episode_base": 0.9832,
+                  "n_vol": 849,
+                  "race_up_first_pct_of_vol": 47.35
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2167,
+                  "hits": 420,
+                  "rate_pct": 19.38,
+                  "lift_vs_sample_base": 1.0575,
+                  "lift_vs_episode_base": 1.0156,
+                  "n_vol": 420,
+                  "race_up_first_pct_of_vol": 46.19
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 16312,
+                "hits": 8125,
+                "rate_pct": 49.81,
+                "lift": 1.089,
+                "n_vol": 8125,
+                "race_up_first": 3877,
+                "race_down_first": 4248,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.72
+              },
+              "vol30_ge40_15m": {
+                "n": 16312,
+                "hits": 4065,
+                "rate_pct": 24.92,
+                "lift": 1.1397,
+                "n_vol": 4065,
+                "race_up_first": 1963,
+                "race_down_first": 2102,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.29
+              },
+              "episodes": {
+                "n_episodes": 2009,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2009,
+                  "hits": 960,
+                  "rate_pct": 47.78,
+                  "lift_vs_sample_base": 1.0447,
+                  "lift_vs_episode_base": 1.0352,
+                  "n_vol": 960,
+                  "race_up_first_pct_of_vol": 45.21
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2009,
+                  "hits": 488,
+                  "rate_pct": 24.29,
+                  "lift_vs_sample_base": 1.1109,
+                  "lift_vs_episode_base": 1.0062,
+                  "n_vol": 488,
+                  "race_up_first_pct_of_vol": 45.7
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dnet120_ge1M": {
+          "definition": "|dPE120-dCE120| >= 1M",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 13269,
+                "hits": 5331,
+                "rate_pct": 40.18,
+                "lift": 1.0468,
+                "n_vol": 5331,
+                "race_up_first": 2669,
+                "race_down_first": 2662,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.07
+              },
+              "vol30_ge40_15m": {
+                "n": 13269,
+                "hits": 2526,
+                "rate_pct": 19.04,
+                "lift": 1.0386,
+                "n_vol": 2526,
+                "race_up_first": 1231,
+                "race_down_first": 1295,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.73
+              },
+              "episodes": {
+                "n_episodes": 2305,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2305,
+                  "hits": 924,
+                  "rate_pct": 40.09,
+                  "lift_vs_sample_base": 1.0444,
+                  "lift_vs_episode_base": 1.006,
+                  "n_vol": 924,
+                  "race_up_first_pct_of_vol": 48.81
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2305,
+                  "hits": 439,
+                  "rate_pct": 19.05,
+                  "lift_vs_sample_base": 1.0391,
+                  "lift_vs_episode_base": 0.998,
+                  "n_vol": 439,
+                  "race_up_first_pct_of_vol": 46.24
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 15163,
+                "hits": 7344,
+                "rate_pct": 48.43,
+                "lift": 1.0589,
+                "n_vol": 7344,
+                "race_up_first": 3567,
+                "race_down_first": 3777,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.57
+              },
+              "vol30_ge40_15m": {
+                "n": 15163,
+                "hits": 3600,
+                "rate_pct": 23.74,
+                "lift": 1.0858,
+                "n_vol": 3600,
+                "race_up_first": 1785,
+                "race_down_first": 1815,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.58
+              },
+              "episodes": {
+                "n_episodes": 2061,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2061,
+                  "hits": 963,
+                  "rate_pct": 46.72,
+                  "lift_vs_sample_base": 1.0215,
+                  "lift_vs_episode_base": 1.0122,
+                  "n_vol": 963,
+                  "race_up_first_pct_of_vol": 47.35
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2061,
+                  "hits": 476,
+                  "rate_pct": 23.1,
+                  "lift_vs_sample_base": 1.0563,
+                  "lift_vs_episode_base": 0.9566,
+                  "n_vol": 476,
+                  "race_up_first_pct_of_vol": 46.64
+                }
+              }
+            }
+          }
+        },
+        "combo_mp_below_and_bigabs_either_ge500k": {
+          "definition": "mp_below_lt_m50 AND (|dCE120|>=500k OR |dPE120|>=500k)",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 4986,
+                "hits": 2609,
+                "rate_pct": 52.33,
+                "lift": 1.3633,
+                "n_vol": 2609,
+                "race_up_first": 1211,
+                "race_down_first": 1398,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 46.42
+              },
+              "vol30_ge40_15m": {
+                "n": 4986,
+                "hits": 1509,
+                "rate_pct": 30.26,
+                "lift": 1.6512,
+                "n_vol": 1509,
+                "race_up_first": 712,
+                "race_down_first": 797,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.18
+              },
+              "episodes": {
+                "n_episodes": 963,
+                "vol15_ge25_15m": {
+                  "n_episodes": 963,
+                  "hits": 486,
+                  "rate_pct": 50.47,
+                  "lift_vs_sample_base": 1.3149,
+                  "lift_vs_episode_base": 1.2665,
+                  "n_vol": 486,
+                  "race_up_first_pct_of_vol": 45.27
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 963,
+                  "hits": 286,
+                  "rate_pct": 29.7,
+                  "lift_vs_sample_base": 1.6204,
+                  "lift_vs_episode_base": 1.5563,
+                  "n_vol": 286,
+                  "race_up_first_pct_of_vol": 45.45
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 5053,
+                "hits": 3190,
+                "rate_pct": 63.13,
+                "lift": 1.3802,
+                "n_vol": 3190,
+                "race_up_first": 1517,
+                "race_down_first": 1673,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.55
+              },
+              "vol30_ge40_15m": {
+                "n": 5053,
+                "hits": 1824,
+                "rate_pct": 36.1,
+                "lift": 1.6509,
+                "n_vol": 1824,
+                "race_up_first": 890,
+                "race_down_first": 934,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.79
+              },
+              "episodes": {
+                "n_episodes": 716,
+                "vol15_ge25_15m": {
+                  "n_episodes": 716,
+                  "hits": 449,
+                  "rate_pct": 62.71,
+                  "lift_vs_sample_base": 1.371,
+                  "lift_vs_episode_base": 1.3585,
+                  "n_vol": 449,
+                  "race_up_first_pct_of_vol": 48.78
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 716,
+                  "hits": 255,
+                  "rate_pct": 35.61,
+                  "lift_vs_sample_base": 1.6288,
+                  "lift_vs_episode_base": 1.4752,
+                  "n_vol": 255,
+                  "race_up_first_pct_of_vol": 48.63
+                }
+              }
+            }
+          }
+        },
+        "mp_below_lt_m50_and_flat": {
+          "definition": "(mp_below_lt_m50) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 11662,
+                "hits": 3919,
+                "rate_pct": 33.6,
+                "lift": 0.8756,
+                "n_vol": 3919,
+                "race_up_first": 2012,
+                "race_down_first": 1907,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 51.34
+              },
+              "vol30_ge40_15m": {
+                "n": 11662,
+                "hits": 1956,
+                "rate_pct": 16.77,
+                "lift": 0.9151,
+                "n_vol": 1956,
+                "race_up_first": 1044,
+                "race_down_first": 912,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 53.37
+              },
+              "episodes": {
+                "n_episodes": 1634,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1634,
+                  "hits": 720,
+                  "rate_pct": 44.06,
+                  "lift_vs_sample_base": 1.1481,
+                  "lift_vs_episode_base": 1.1058,
+                  "n_vol": 720,
+                  "race_up_first_pct_of_vol": 48.75
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1634,
+                  "hits": 379,
+                  "rate_pct": 23.19,
+                  "lift_vs_sample_base": 1.2655,
+                  "lift_vs_episode_base": 1.2154,
+                  "n_vol": 379,
+                  "race_up_first_pct_of_vol": 50.13
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 2726,
+                "hits": 1444,
+                "rate_pct": 52.97,
+                "lift": 1.1581,
+                "n_vol": 1444,
+                "race_up_first": 663,
+                "race_down_first": 781,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.91
+              },
+              "vol30_ge40_15m": {
+                "n": 2726,
+                "hits": 770,
+                "rate_pct": 28.25,
+                "lift": 1.2918,
+                "n_vol": 770,
+                "race_up_first": 348,
+                "race_down_first": 422,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.19
+              },
+              "episodes": {
+                "n_episodes": 563,
+                "vol15_ge25_15m": {
+                  "n_episodes": 563,
+                  "hits": 321,
+                  "rate_pct": 57.02,
+                  "lift_vs_sample_base": 1.2465,
+                  "lift_vs_episode_base": 1.2352,
+                  "n_vol": 321,
+                  "race_up_first_pct_of_vol": 47.35
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 563,
+                  "hits": 169,
+                  "rate_pct": 30.02,
+                  "lift_vs_sample_base": 1.3728,
+                  "lift_vs_episode_base": 1.2434,
+                  "n_vol": 169,
+                  "race_up_first_pct_of_vol": 48.52
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dce120_ge500k_and_flat": {
+          "definition": "(bigabs_dce120_ge500k) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 7963,
+                "hits": 2397,
+                "rate_pct": 30.1,
+                "lift": 0.7843,
+                "n_vol": 2397,
+                "race_up_first": 1134,
+                "race_down_first": 1263,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.31
+              },
+              "vol30_ge40_15m": {
+                "n": 7963,
+                "hits": 1020,
+                "rate_pct": 12.81,
+                "lift": 0.6989,
+                "n_vol": 1020,
+                "race_up_first": 494,
+                "race_down_first": 526,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.43
+              },
+              "episodes": {
+                "n_episodes": 2247,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2247,
+                  "hits": 823,
+                  "rate_pct": 36.63,
+                  "lift_vs_sample_base": 0.9543,
+                  "lift_vs_episode_base": 0.9192,
+                  "n_vol": 823,
+                  "race_up_first_pct_of_vol": 46.42
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2247,
+                  "hits": 381,
+                  "rate_pct": 16.96,
+                  "lift_vs_sample_base": 0.9251,
+                  "lift_vs_episode_base": 0.8885,
+                  "n_vol": 381,
+                  "race_up_first_pct_of_vol": 48.82
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 6836,
+                "hits": 2709,
+                "rate_pct": 39.63,
+                "lift": 0.8664,
+                "n_vol": 2709,
+                "race_up_first": 1250,
+                "race_down_first": 1459,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 46.14
+              },
+              "vol30_ge40_15m": {
+                "n": 6836,
+                "hits": 1191,
+                "rate_pct": 17.42,
+                "lift": 0.7968,
+                "n_vol": 1191,
+                "race_up_first": 560,
+                "race_down_first": 631,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.02
+              },
+              "episodes": {
+                "n_episodes": 1771,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1771,
+                  "hits": 784,
+                  "rate_pct": 44.27,
+                  "lift_vs_sample_base": 0.9678,
+                  "lift_vs_episode_base": 0.959,
+                  "n_vol": 784,
+                  "race_up_first_pct_of_vol": 47.83
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1771,
+                  "hits": 376,
+                  "rate_pct": 21.23,
+                  "lift_vs_sample_base": 0.971,
+                  "lift_vs_episode_base": 0.8794,
+                  "n_vol": 376,
+                  "race_up_first_pct_of_vol": 46.54
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dce120_ge1M_and_flat": {
+          "definition": "(bigabs_dce120_ge1M) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 3926,
+                "hits": 1207,
+                "rate_pct": 30.74,
+                "lift": 0.801,
+                "n_vol": 1207,
+                "race_up_first": 588,
+                "race_down_first": 619,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.72
+              },
+              "vol30_ge40_15m": {
+                "n": 3926,
+                "hits": 538,
+                "rate_pct": 13.7,
+                "lift": 0.7477,
+                "n_vol": 538,
+                "race_up_first": 253,
+                "race_down_first": 285,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.03
+              },
+              "episodes": {
+                "n_episodes": 1314,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1314,
+                  "hits": 497,
+                  "rate_pct": 37.82,
+                  "lift_vs_sample_base": 0.9855,
+                  "lift_vs_episode_base": 0.9492,
+                  "n_vol": 497,
+                  "race_up_first_pct_of_vol": 51.11
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1314,
+                  "hits": 242,
+                  "rate_pct": 18.42,
+                  "lift_vs_sample_base": 1.0048,
+                  "lift_vs_episode_base": 0.9651,
+                  "n_vol": 242,
+                  "race_up_first_pct_of_vol": 50.0
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 4088,
+                "hits": 1711,
+                "rate_pct": 41.85,
+                "lift": 0.915,
+                "n_vol": 1711,
+                "race_up_first": 783,
+                "race_down_first": 928,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.76
+              },
+              "vol30_ge40_15m": {
+                "n": 4088,
+                "hits": 765,
+                "rate_pct": 18.71,
+                "lift": 0.8558,
+                "n_vol": 765,
+                "race_up_first": 366,
+                "race_down_first": 399,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.84
+              },
+              "episodes": {
+                "n_episodes": 1282,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1282,
+                  "hits": 573,
+                  "rate_pct": 44.7,
+                  "lift_vs_sample_base": 0.9772,
+                  "lift_vs_episode_base": 0.9683,
+                  "n_vol": 573,
+                  "race_up_first_pct_of_vol": 48.17
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1282,
+                  "hits": 277,
+                  "rate_pct": 21.61,
+                  "lift_vs_sample_base": 0.9882,
+                  "lift_vs_episode_base": 0.895,
+                  "n_vol": 277,
+                  "race_up_first_pct_of_vol": 48.01
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dpe120_ge500k_and_flat": {
+          "definition": "(bigabs_dpe120_ge500k) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 7427,
+                "hits": 2161,
+                "rate_pct": 29.1,
+                "lift": 0.7581,
+                "n_vol": 2161,
+                "race_up_first": 1088,
+                "race_down_first": 1073,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.35
+              },
+              "vol30_ge40_15m": {
+                "n": 7427,
+                "hits": 888,
+                "rate_pct": 11.96,
+                "lift": 0.6523,
+                "n_vol": 888,
+                "race_up_first": 465,
+                "race_down_first": 423,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.36
+              },
+              "episodes": {
+                "n_episodes": 2072,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2072,
+                  "hits": 731,
+                  "rate_pct": 35.28,
+                  "lift_vs_sample_base": 0.9192,
+                  "lift_vs_episode_base": 0.8854,
+                  "n_vol": 731,
+                  "race_up_first_pct_of_vol": 51.16
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2072,
+                  "hits": 321,
+                  "rate_pct": 15.49,
+                  "lift_vs_sample_base": 0.8453,
+                  "lift_vs_episode_base": 0.8118,
+                  "n_vol": 321,
+                  "race_up_first_pct_of_vol": 54.52
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 6908,
+                "hits": 2656,
+                "rate_pct": 38.45,
+                "lift": 0.8406,
+                "n_vol": 2656,
+                "race_up_first": 1269,
+                "race_down_first": 1387,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.78
+              },
+              "vol30_ge40_15m": {
+                "n": 6908,
+                "hits": 1164,
+                "rate_pct": 16.85,
+                "lift": 0.7706,
+                "n_vol": 1164,
+                "race_up_first": 567,
+                "race_down_first": 597,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.71
+              },
+              "episodes": {
+                "n_episodes": 1758,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1758,
+                  "hits": 778,
+                  "rate_pct": 44.25,
+                  "lift_vs_sample_base": 0.9675,
+                  "lift_vs_episode_base": 0.9587,
+                  "n_vol": 778,
+                  "race_up_first_pct_of_vol": 46.02
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1758,
+                  "hits": 365,
+                  "rate_pct": 20.76,
+                  "lift_vs_sample_base": 0.9495,
+                  "lift_vs_episode_base": 0.86,
+                  "n_vol": 365,
+                  "race_up_first_pct_of_vol": 45.75
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dpe120_ge1M_and_flat": {
+          "definition": "(bigabs_dpe120_ge1M) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 3600,
+                "hits": 1179,
+                "rate_pct": 32.75,
+                "lift": 0.8533,
+                "n_vol": 1179,
+                "race_up_first": 615,
+                "race_down_first": 564,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 52.16
+              },
+              "vol30_ge40_15m": {
+                "n": 3600,
+                "hits": 489,
+                "rate_pct": 13.58,
+                "lift": 0.7411,
+                "n_vol": 489,
+                "race_up_first": 266,
+                "race_down_first": 223,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 54.4
+              },
+              "episodes": {
+                "n_episodes": 1202,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1202,
+                  "hits": 445,
+                  "rate_pct": 37.02,
+                  "lift_vs_sample_base": 0.9646,
+                  "lift_vs_episode_base": 0.9291,
+                  "n_vol": 445,
+                  "race_up_first_pct_of_vol": 53.03
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1202,
+                  "hits": 208,
+                  "rate_pct": 17.3,
+                  "lift_vs_sample_base": 0.9441,
+                  "lift_vs_episode_base": 0.9068,
+                  "n_vol": 208,
+                  "race_up_first_pct_of_vol": 55.29
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 4114,
+                "hits": 1683,
+                "rate_pct": 40.91,
+                "lift": 0.8944,
+                "n_vol": 1683,
+                "race_up_first": 827,
+                "race_down_first": 856,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.14
+              },
+              "vol30_ge40_15m": {
+                "n": 4114,
+                "hits": 767,
+                "rate_pct": 18.64,
+                "lift": 0.8527,
+                "n_vol": 767,
+                "race_up_first": 389,
+                "race_down_first": 378,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.72
+              },
+              "episodes": {
+                "n_episodes": 1322,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1322,
+                  "hits": 600,
+                  "rate_pct": 45.39,
+                  "lift_vs_sample_base": 0.9922,
+                  "lift_vs_episode_base": 0.9832,
+                  "n_vol": 600,
+                  "race_up_first_pct_of_vol": 49.33
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1322,
+                  "hits": 278,
+                  "rate_pct": 21.03,
+                  "lift_vs_sample_base": 0.9617,
+                  "lift_vs_episode_base": 0.871,
+                  "n_vol": 278,
+                  "race_up_first_pct_of_vol": 49.64
+                }
+              }
+            }
+          }
+        },
+        "bigabs_either_ge500k_and_flat": {
+          "definition": "(bigabs_either_ge500k) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 11287,
+                "hits": 3288,
+                "rate_pct": 29.13,
+                "lift": 0.759,
+                "n_vol": 3288,
+                "race_up_first": 1574,
+                "race_down_first": 1714,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.87
+              },
+              "vol30_ge40_15m": {
+                "n": 11287,
+                "hits": 1355,
+                "rate_pct": 12.0,
+                "lift": 0.655,
+                "n_vol": 1355,
+                "race_up_first": 668,
+                "race_down_first": 687,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.3
+              },
+              "episodes": {
+                "n_episodes": 2729,
+                "vol15_ge25_15m": {
+                  "n_episodes": 2729,
+                  "hits": 974,
+                  "rate_pct": 35.69,
+                  "lift_vs_sample_base": 0.9299,
+                  "lift_vs_episode_base": 0.8957,
+                  "n_vol": 974,
+                  "race_up_first_pct_of_vol": 48.77
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 2729,
+                  "hits": 437,
+                  "rate_pct": 16.01,
+                  "lift_vs_sample_base": 0.8737,
+                  "lift_vs_episode_base": 0.8391,
+                  "n_vol": 437,
+                  "race_up_first_pct_of_vol": 50.8
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 9250,
+                "hits": 3531,
+                "rate_pct": 38.17,
+                "lift": 0.8346,
+                "n_vol": 3531,
+                "race_up_first": 1656,
+                "race_down_first": 1875,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 46.9
+              },
+              "vol30_ge40_15m": {
+                "n": 9250,
+                "hits": 1530,
+                "rate_pct": 16.54,
+                "lift": 0.7565,
+                "n_vol": 1530,
+                "race_up_first": 724,
+                "race_down_first": 806,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.32
+              },
+              "episodes": {
+                "n_episodes": 1985,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1985,
+                  "hits": 868,
+                  "rate_pct": 43.73,
+                  "lift_vs_sample_base": 0.956,
+                  "lift_vs_episode_base": 0.9473,
+                  "n_vol": 868,
+                  "race_up_first_pct_of_vol": 47.7
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1985,
+                  "hits": 410,
+                  "rate_pct": 20.65,
+                  "lift_vs_sample_base": 0.9446,
+                  "lift_vs_episode_base": 0.8556,
+                  "n_vol": 410,
+                  "race_up_first_pct_of_vol": 45.12
+                }
+              }
+            }
+          }
+        },
+        "bigabs_either_ge1M_and_flat": {
+          "definition": "(bigabs_either_ge1M) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 5855,
+                "hits": 1820,
+                "rate_pct": 31.08,
+                "lift": 0.8099,
+                "n_vol": 1820,
+                "race_up_first": 900,
+                "race_down_first": 920,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.45
+              },
+              "vol30_ge40_15m": {
+                "n": 5855,
+                "hits": 774,
+                "rate_pct": 13.22,
+                "lift": 0.7213,
+                "n_vol": 774,
+                "race_up_first": 384,
+                "race_down_first": 390,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.61
+              },
+              "episodes": {
+                "n_episodes": 1677,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1677,
+                  "hits": 632,
+                  "rate_pct": 37.69,
+                  "lift_vs_sample_base": 0.9819,
+                  "lift_vs_episode_base": 0.9458,
+                  "n_vol": 632,
+                  "race_up_first_pct_of_vol": 51.42
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1677,
+                  "hits": 296,
+                  "rate_pct": 17.65,
+                  "lift_vs_sample_base": 0.963,
+                  "lift_vs_episode_base": 0.9249,
+                  "n_vol": 296,
+                  "race_up_first_pct_of_vol": 53.72
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 5984,
+                "hits": 2418,
+                "rate_pct": 40.41,
+                "lift": 0.8834,
+                "n_vol": 2418,
+                "race_up_first": 1150,
+                "race_down_first": 1268,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.56
+              },
+              "vol30_ge40_15m": {
+                "n": 5984,
+                "hits": 1068,
+                "rate_pct": 17.85,
+                "lift": 0.8162,
+                "n_vol": 1068,
+                "race_up_first": 520,
+                "race_down_first": 548,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.69
+              },
+              "episodes": {
+                "n_episodes": 1583,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1583,
+                  "hits": 717,
+                  "rate_pct": 45.29,
+                  "lift_vs_sample_base": 0.9902,
+                  "lift_vs_episode_base": 0.9812,
+                  "n_vol": 717,
+                  "race_up_first_pct_of_vol": 50.77
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1583,
+                  "hits": 329,
+                  "rate_pct": 20.78,
+                  "lift_vs_sample_base": 0.9505,
+                  "lift_vs_episode_base": 0.8609,
+                  "n_vol": 329,
+                  "race_up_first_pct_of_vol": 48.02
+                }
+              }
+            }
+          }
+        },
+        "bigabs_dnet120_ge1M_and_flat": {
+          "definition": "(bigabs_dnet120_ge1M) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 5382,
+                "hits": 1573,
+                "rate_pct": 29.23,
+                "lift": 0.7615,
+                "n_vol": 1573,
+                "race_up_first": 781,
+                "race_down_first": 792,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.65
+              },
+              "vol30_ge40_15m": {
+                "n": 5382,
+                "hits": 649,
+                "rate_pct": 12.06,
+                "lift": 0.6579,
+                "n_vol": 649,
+                "race_up_first": 325,
+                "race_down_first": 324,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 50.08
+              },
+              "episodes": {
+                "n_episodes": 1695,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1695,
+                  "hits": 595,
+                  "rate_pct": 35.1,
+                  "lift_vs_sample_base": 0.9146,
+                  "lift_vs_episode_base": 0.881,
+                  "n_vol": 595,
+                  "race_up_first_pct_of_vol": 50.25
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1695,
+                  "hits": 271,
+                  "rate_pct": 15.99,
+                  "lift_vs_sample_base": 0.8723,
+                  "lift_vs_episode_base": 0.8378,
+                  "n_vol": 271,
+                  "race_up_first_pct_of_vol": 52.4
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 5598,
+                "hits": 2197,
+                "rate_pct": 39.25,
+                "lift": 0.858,
+                "n_vol": 2197,
+                "race_up_first": 1061,
+                "race_down_first": 1136,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 48.29
+              },
+              "vol30_ge40_15m": {
+                "n": 5598,
+                "hits": 926,
+                "rate_pct": 16.54,
+                "lift": 0.7565,
+                "n_vol": 926,
+                "race_up_first": 460,
+                "race_down_first": 466,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 49.68
+              },
+              "episodes": {
+                "n_episodes": 1592,
+                "vol15_ge25_15m": {
+                  "n_episodes": 1592,
+                  "hits": 703,
+                  "rate_pct": 44.16,
+                  "lift_vs_sample_base": 0.9654,
+                  "lift_vs_episode_base": 0.9566,
+                  "n_vol": 703,
+                  "race_up_first_pct_of_vol": 49.64
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 1592,
+                  "hits": 330,
+                  "rate_pct": 20.73,
+                  "lift_vs_sample_base": 0.948,
+                  "lift_vs_episode_base": 0.8586,
+                  "n_vol": 330,
+                  "race_up_first_pct_of_vol": 50.91
+                }
+              }
+            }
+          }
+        },
+        "combo_mp_below_and_bigabs_either_ge500k_and_flat": {
+          "definition": "(combo_mp_below_and_bigabs_either_ge500k) AND |vel180| < 5",
+          "splits": {
+            "discovery": {
+              "vol15_ge25_15m": {
+                "n": 1801,
+                "hits": 691,
+                "rate_pct": 38.37,
+                "lift": 0.9996,
+                "n_vol": 691,
+                "race_up_first": 313,
+                "race_down_first": 378,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.3
+              },
+              "vol30_ge40_15m": {
+                "n": 1801,
+                "hits": 357,
+                "rate_pct": 19.82,
+                "lift": 1.0815,
+                "n_vol": 357,
+                "race_up_first": 164,
+                "race_down_first": 193,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 45.94
+              },
+              "episodes": {
+                "n_episodes": 655,
+                "vol15_ge25_15m": {
+                  "n_episodes": 655,
+                  "hits": 301,
+                  "rate_pct": 45.95,
+                  "lift_vs_sample_base": 1.1973,
+                  "lift_vs_episode_base": 1.1533,
+                  "n_vol": 301,
+                  "race_up_first_pct_of_vol": 46.18
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 655,
+                  "hits": 158,
+                  "rate_pct": 24.12,
+                  "lift_vs_sample_base": 1.3161,
+                  "lift_vs_episode_base": 1.264,
+                  "n_vol": 158,
+                  "race_up_first_pct_of_vol": 44.94
+                }
+              }
+            },
+            "holdout": {
+              "vol15_ge25_15m": {
+                "n": 1501,
+                "hits": 826,
+                "rate_pct": 55.03,
+                "lift": 1.2031,
+                "n_vol": 826,
+                "race_up_first": 385,
+                "race_down_first": 441,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 46.61
+              },
+              "vol30_ge40_15m": {
+                "n": 1501,
+                "hits": 451,
+                "rate_pct": 30.05,
+                "lift": 1.3742,
+                "n_vol": 451,
+                "race_up_first": 212,
+                "race_down_first": 239,
+                "race_neither": 0,
+                "race_up_first_pct_of_vol": 47.01
+              },
+              "episodes": {
+                "n_episodes": 479,
+                "vol15_ge25_15m": {
+                  "n_episodes": 479,
+                  "hits": 278,
+                  "rate_pct": 58.04,
+                  "lift_vs_sample_base": 1.2688,
+                  "lift_vs_episode_base": 1.2573,
+                  "n_vol": 278,
+                  "race_up_first_pct_of_vol": 48.56
+                },
+                "vol30_ge40_15m": {
+                  "n_episodes": 479,
+                  "hits": 154,
+                  "rate_pct": 32.15,
+                  "lift_vs_sample_base": 1.4704,
+                  "lift_vs_episode_base": 1.3317,
+                  "n_vol": 154,
+                  "race_up_first_pct_of_vol": 48.7
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "verdict": {
+    "gates": {
+      "primary_label": "vol15_ge25_15m",
+      "lift_gate": 1.3,
+      "race_band_pct": [
+        40.0,
+        60.0
+      ],
+      "race_min_vol_hits_per_cell": 30,
+      "episode_lift_void_below": 1.0,
+      "cells": [
+        "main_chain10s_tape/discovery",
+        "main_chain10s_tape/holdout",
+        "nifty_hist/discovery",
+        "nifty_hist/holdout"
+      ]
+    },
+    "per_label": {
+      "vol15_ge25_15m": {
+        "lift_gate_flags": [],
+        "validated_flags": []
+      },
+      "vol30_ge40_15m": {
+        "lift_gate_flags": [],
+        "validated_flags": []
+      }
+    },
+    "primary_validated_flags": [],
+    "move_likely_spec": null,
+    "plain_verdict": "no"
+  },
+  "runtime_sec": 68.21,
+  "gitignore": {
+    "path": "reports/vol-timing/summary.json",
+    "ignored_by_reports_rule": true,
+    "gitignore_file": ".gitignore",
+    "note": "reports/ in stock-screener-ui/.gitignore ignores this output; it is a generated local artifact."
+  },
+  "notes": [
+    "VOL15 = vol15_ge25_15m (>=25 within 15m); VOL30 = vol30_ge40_15m (>=40 within 15m).",
+    "Race = first touch of +/-label threshold in (t, t+900s]; race_up_first_pct_of_vol is conditional on the VOL hit.",
+    "Episode lifts: lift_vs_sample_base uses the split sample base; lift_vs_episode_base uses the greedy >=900s-apart deduped base of the same cell.",
+    "Flag False when its inputs are unavailable/out-of-tolerance; sample remains in base.",
+    "Main-corpus points_for_date summarise is mildly non-causal (premove caveat).",
+    "Both corpora are the premove discovery corpora/splits; not fresh out-of-sample."
+  ]
+}

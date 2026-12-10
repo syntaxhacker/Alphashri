@@ -8,7 +8,7 @@ import {
   IconX,
 } from "@/ui/icons";
 import { IconCheck, IconCopy, IconExternalLink, IconChartArea } from "../common/Icons";
-import { displaySymbol, tradingViewChartUrl } from "@/config/tvSymbols";
+import { displaySymbol, stripExchange, tradingViewChartUrl } from "@/config/tvSymbols";
 import type {
   ChartCandle,
   ChartIndicators,
@@ -70,6 +70,8 @@ export interface PatternFullscreenViewProps {
   /** Live quote from the market snapshot; the LTP line is omitted when null. */
   livePrice?: number | null;
   liveChange?: number | null;
+  /** Session gate for the quote label; forwarded so hosts/tests can pin it. */
+  marketOpen?: boolean;
   /** Exchange whose session defines axis/session dates (India by default). */
   market?: ChartMarket;
   /** Re-fetch the symbol chart, bypassing the in-memory chart cache. */
@@ -162,6 +164,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       patternsLoading={props.patternsLoading ?? false}
       livePrice={props.livePrice}
       liveChange={props.liveChange}
+      marketOpen={props.marketOpen}
       market={props.market}
       symbol={fallbackSymbol()}
       impliedMoveRefreshKey={impliedMoveRefreshKey()}
@@ -232,7 +235,14 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
   const dockSymbol = () => props.hit?.symbol ?? props.symbol ?? "";
   const dockTvUrl = () => {
     const raw = dockSymbol();
-    return raw ? tradingViewChartUrl(raw, props.market) : "";
+    if (!raw) return "";
+    // `tradingViewChartUrl(raw, "usa")` would emit the invalid `USA:` prefix;
+    // a bare ticker lets TradingView resolve the listing exchange itself.
+    if (props.market === "usa") {
+      const bare = stripExchange(raw);
+      return bare ? `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(bare)}` : "";
+    }
+    return tradingViewChartUrl(raw, props.market);
   };
 
   const openChartPageHref = () =>
@@ -282,7 +292,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
                           aria-label={`Open ${label} on TradingView`}
                           title={`View ${label} on TradingView`}
                           data-testid="patterns-dock-tv"
-                          className="mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+                          className="pattern-tv-link mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
                         >
                           <IconExternalLink size={14} />
                         </Box>

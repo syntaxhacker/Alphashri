@@ -66,8 +66,8 @@ interface TooltipFrame {
   t?: string;
   priced?: boolean;
   active?: Record<string, boolean>;
-  grossPnl?: number;
-  netPnl?: number;
+  grossPnl?: number | null;
+  chargesBooked?: number | null;
 }
 
 /** Axis-trigger tooltip: names the figure instead of dumping a raw series key. */
@@ -104,12 +104,13 @@ export function replayPathTooltipHtml(raw: unknown, frame?: TooltipFrame | null,
     (anyActive === true || (fillIso != null && typeof frame.t === "string" && frame.t >= fillIso));
   if (atOrAfterFill && frame) {
     const gross = finite(frame.grossPnl);
-    const net = finite(frame.netPnl);
-    if (gross !== null && net !== null) {
+    const charges = finite(frame.chargesBooked);
+    // Charges come only from the backend field; absent on legacy frames the
+    // charges segment is omitted rather than derived from gross/net.
+    if (charges !== null) {
       const bookedClock = fillIso ? fillIso.slice(11, 16) : "";
-      lines.push(
-        `<div>Premium move ${inr(gross)} − entry charges booked at ${bookedClock} ${inr(gross - net)}</div>`,
-      );
+      const move = gross !== null ? `Premium move ${inr(gross)} − entry charges booked at ${bookedClock} ${inr(charges)}` : `Entry charges booked at ${bookedClock} ${inr(charges)}`;
+      lines.push(`<div>${move}</div>`);
     }
   }
   lines.push(`<div style="color:${palette.CHART_MUTED}">After entry charges only — exit charges not included.</div>`);
@@ -224,7 +225,7 @@ export function pathChartOption(
     yAxis: {
       type: "value",
       scale: true,
-      axisLabel: { ...axisLabel, formatter: (value: number) => inr(value) },
+      axisLabel: { ...axisLabel, margin: 14, formatter: (value: number) => (Math.round(value * 100) === 0 ? "" : inr(value)) },
       axisLine: { lineStyle: { color: palette.AXIS_LINE } },
       splitLine: { lineStyle: { color: palette.AXIS_SPLIT } },
     },
@@ -263,7 +264,9 @@ export function pathChartOption(
                 itemStyle: { color: palette.PRIMARY, borderColor: palette.SURFACE, borderWidth: 2 },
                 label: {
                   ...markLabel,
-                  show: true,
+                  // A ₹0 value label renders on the dot itself at the origin;
+                  // the dot and zero splitLine carry the meaning there.
+                  show: Math.round(active[1] * 100) !== 0,
                   position: activeAtRightEdge ? "left" : "top",
                   color: palette.TEXT,
                   formatter: inr(active[1]),

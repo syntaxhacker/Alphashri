@@ -192,6 +192,76 @@ describe("getOptionChain", () => {
   });
 });
 
+describe("getOptionChain backend nulls, oi_change and levels", () => {
+  it("passes through null summary sentinels, per-leg oi_change and levels walls", async () => {
+    const response = {
+      status: "ok",
+      underlying: "NIFTY",
+      expiry: "2024-02-29",
+      spot: 22000,
+      chain: [
+        {
+          strike: 22000,
+          ce: {
+            instrument_key: "key",
+            trading_symbol: "NIFTY22000CE",
+            strike_price: 22000,
+            expiry: "2024-02-29",
+            instrument_type: "CE",
+            oi_change: 1234,
+            oi_change_pct: 12.5,
+            market_data: {
+              ltp: 100, volume: 1000, oi: 5000, bid_price: 99, ask_price: 101,
+              prev_oi: 4000, oi_change: 1234, oi_change_pct: 12.5,
+            },
+            option_greeks: { delta: 0.5, gamma: 0.01, vega: 10, theta: -2, iv: 15 },
+          },
+          pe: {
+            instrument_key: "key2",
+            trading_symbol: "NIFTY22000PE",
+            strike_price: 22000,
+            expiry: "2024-02-29",
+            instrument_type: "PE",
+            oi_change: null,
+            oi_change_pct: null,
+            market_data: {
+              ltp: 90, volume: 500, oi: 3000, bid_price: 89, ask_price: 91,
+              prev_oi: 0, oi_change: null, oi_change_pct: null,
+            },
+            option_greeks: null,
+          },
+        },
+      ],
+      summary: {
+        pcr: null, max_pain: null, expected_move: null,
+        total_ce_oi: 5000, total_pe_oi: 3000, dte: 7, atm_iv: null,
+      },
+      levels: {
+        call_walls: [{ strike: 22500, side: "above", strength: 0.4, oi: 9000 }],
+        put_walls: [{ strike: 21500, side: "below", strength: 0.3, oi: 7000 }],
+        max_pain: null,
+      },
+    };
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => response,
+    } as Response);
+
+    const result = await getOptionChain("NIFTY", "2024-02-29");
+
+    expect(result.summary?.pcr).toBeNull();
+    expect(result.summary?.max_pain).toBeNull();
+    expect(result.summary?.atm_iv).toBeNull();
+    expect(result.chain[0].ce?.oi_change).toBe(1234);
+    expect(result.chain[0].ce?.market_data?.oi_change_pct).toBe(12.5);
+    expect(result.chain[0].pe?.oi_change).toBeNull();
+    expect(result.chain[0].pe?.market_data?.oi_change).toBeNull();
+    expect(result.levels?.call_walls?.[0]?.strike).toBe(22500);
+    expect(result.levels?.put_walls?.[0]?.strike).toBe(21500);
+    expect(result.levels?.max_pain).toBeNull();
+  });
+});
+
 describe("getSpotPrice", () => {
   it("includes underlying in URL path", async () => {
     mockedFetch.mockResolvedValue({

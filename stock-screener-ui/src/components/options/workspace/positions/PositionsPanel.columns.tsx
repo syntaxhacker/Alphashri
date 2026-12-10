@@ -7,17 +7,22 @@ import { OPTIONS_ACCENT, OPTIONS_MUTED, OPTIONS_TEXT, OPTIONS_WARN } from "@/ui/
 import type { OptionPaperPosition } from "@/types/optionsPaper";
 
 /** Exact signed rupee amount, matching the replay desk (never `+1.2K`). */
-function exactSigned(value: number): string {
+export function exactSigned(value: number): string {
   const sign = value > 0 ? "+" : "";
   return `${sign}₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 }
 
-function legSummary(position: OptionPaperPosition): string {
+export function legSummary(position: OptionPaperPosition): string {
   if (position.legs.length === 0) return "—";
   const count = position.legs.length;
   return `${count} ${count === 1 ? "leg" : "legs"} · ${position.legs
     .map((leg) => `${leg.action} ${leg.optType} ${leg.strike.toLocaleString("en-IN")}`)
     .join(" / ")}`;
+}
+
+/** "DEBIT ₹473" / "CREDIT …" net-premium label, shared by cell and confirm. */
+export function netPremiumText(position: Pick<OptionPaperPosition, "netDebit">): string {
+  return `${position.netDebit < 0 ? "CREDIT" : "DEBIT"} ${formatCurrencyCompact(Math.abs(position.netDebit))}`;
 }
 
 const OFFSET_SUFFIX = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
@@ -51,9 +56,11 @@ function istDayKey(ms: number): string {
 }
 
 /**
- * "as of HH:MM" (IST) of the stalest mark, only when a mark is >60s old.
- * A mark from a different IST day is date-qualified ("as of 16 Nov 22:27"):
- * a bare clock next to a "Today" header would read as today/future.
+ * "Stale · as of HH:MM" (IST) of the stalest mark, only when a mark is
+ * >60s old. A mark from a different IST day is date-qualified
+ * ("Stale · as of 16 Nov 22:27"): a bare clock next to a "Today" tab
+ * would read as today/future. Short form everywhere: even this needs
+ * ~190px at 12px mono, far wider than a numeric P&L column.
  */
 export function staleMarkCaption(
   rows: readonly OptionPaperPosition[],
@@ -73,13 +80,42 @@ export function staleMarkCaption(
     minute: "2-digit",
     hourCycle: "h23",
   }).format(new Date(oldest));
-  if (istDayKey(oldest) === istDayKey(nowMs)) return `as of ${clock}`;
+  if (istDayKey(oldest) === istDayKey(nowMs)) return `Stale · as of ${clock}`;
   const day = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
     day: "numeric",
     month: "short",
   }).format(new Date(oldest));
-  return `as of ${day} ${clock}`;
+  return `Stale · as of ${day} ${clock}`;
+}
+
+/**
+ * Booked identity for a row: "#7 · 2026-11-22 09:15" (IST) from `entryTs`,
+ * falling back to `createdAt`, then to the bare "#7" — never a fabricated
+ * time. Compact drops the year ("#7 · 22 Nov 09:15") so the line still fits
+ * the narrow structure column. Both formats read the same parsed instant,
+ * so a `Z` entry converts to IST exactly like the desktop label.
+ */
+export function bookedLabel(
+  position: Pick<OptionPaperPosition, "id" | "entryTs" | "createdAt">,
+  compact = false,
+): string {
+  const raw = position.entryTs?.trim() ? position.entryTs : position.createdAt;
+  const ts = raw ? parseMarkTs(raw) : Number.NaN;
+  if (!Number.isFinite(ts)) return `#${position.id}`;
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(ts));
+  if (!compact) return `#${position.id} · ${istDayKey(ts)} ${clock}`;
+  const day = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+  }).format(new Date(ts));
+  return `#${position.id} · ${day} ${clock}`;
 }
 
 function replayHref(position: OptionPaperPosition): string {
@@ -90,12 +126,11 @@ function replayHref(position: OptionPaperPosition): string {
 export interface PositionsColumnsOptions {
   /** The host decides whether to intercept the replay link. */
   onReplay: (event: MouseEvent, position: OptionPaperPosition) => void;
-  close: (position: OptionPaperPosition) => void;
+  /** Row CLOSE pressed: the panel confirms before anything is closed. */
+  requestClose: (position: OptionPaperPosition) => void;
   closing: () => number | null;
   /** Narrow viewport: keep the P&L and the action reachable without scrolling. */
   compact?: boolean;
-  /** Stale-mark caption ("as of HH:MM") shown under the P&L header; null hides it. */
-  pnlHeaderNote?: () => string | null;
 }
 
 /** Column definitions only; the panel owns selection, filtering and fetching. */
@@ -105,15 +140,26 @@ export function createPositionsColumns(
   const columns: TableColumnDef<OptionPaperPosition>[] = [
     {
       id: "structure",
-      header: "UNDERLYING / EXPIRY",
+      // Compact width is collision-bound (see the filter below), so its
+      // header drops "/ EXPIRY" — the expiry line still renders in-cell.
+      header: options.compact ? "UNDERLYING" : "UNDERLYING / EXPIRY",
       accessorKey: "underlying",
       meta: { align: "left" },
-      size: 150,
+      size: options.compact ? 148 : 192,
       cell: ({ row }) => (
         <Box className="flex min-w-0 flex-col">
           <Text size="xs" fw={600} className="truncate">{row.original.underlying}</Text>
           <Text component="span" size="xs" c={OPTIONS_MUTED} className="truncate font-mono tabular-nums">
             {row.original.expiry}
+          </Text>
+          <Text
+            component="span"
+            size="xs"
+            c={OPTIONS_MUTED}
+            className="truncate font-mono tabular-nums"
+            data-testid={`positions-booked-${row.original.id}`}
+          >
+            {bookedLabel(row.original, options.compact)}
           </Text>
         </Box>
       ),
@@ -125,7 +171,7 @@ export function createPositionsColumns(
       meta: { align: "center" },
       size: 82,
       cell: ({ row }) => (
-        <Badge size="sm" variant="outline" color={row.original.status === "open" ? "success" : "neutral"}>
+        <Badge size="xs" variant="outline" color={row.original.status === "open" ? "success" : "neutral"}>
           {row.original.status.toUpperCase()}
         </Badge>
       ),
@@ -147,54 +193,56 @@ export function createPositionsColumns(
       meta: { align: "right" },
       size: 96,
       cell: ({ row }) => (
-        <Text size="xs" className="font-mono tabular-nums whitespace-nowrap">
-          {row.original.netDebit < 0 ? "CREDIT " : "DEBIT "}
-          {formatCurrencyCompact(Math.abs(row.original.netDebit))}
+        <Text size="xs" c={OPTIONS_MUTED} className="font-mono tabular-nums whitespace-nowrap">
+          {netPremiumText(row.original)}
         </Text>
       ),
     },
     {
       id: "pnl",
-      // Block children, one per line: at 390px the fixed-height nowrap header
-      // cell must never let the caption share (or overlap) the P&L line, and
-      // the caption wraps inside its cell instead of overflowing nowrap.
+      // The stale caption renders on its own line above the table (panel):
+      // at 12px mono even "Stale · as of 16 Nov 22:27" is 26ch ≈ 187px,
+      // wider than this numeric column can ever be at 390px.
       header: () => (
         <span className="block text-right">
           <span className="block" data-testid="positions-pnl-header-label">
             P&L
           </span>
-          <Show when={options.pnlHeaderNote?.()}>
-            {(note) => (
-              <span
-                data-testid="positions-pnl-as-of"
-                className="block whitespace-normal break-words font-mono text-ui-micro font-normal normal-case"
-                style={{ color: OPTIONS_MUTED }}
-              >
-                {note()}
-              </span>
-            )}
-          </Show>
         </span>
       ),
       accessorKey: "totalPnl",
       meta: { align: "right" },
       size: 96,
+      // Prominent on purpose: body tier (13px) semibold via PnlText's default
+      // weight — the largest numbers in the row. No `size` prop: it would
+      // stamp text-ui-micro over the explicit text-ui-body class.
       cell: ({ row }) => (
-        <PnlText value={row.original.totalPnl} size="xs">{exactSigned(row.original.totalPnl)}</PnlText>
+        <PnlText value={row.original.totalPnl} className="text-ui-body">
+          {exactSigned(row.original.totalPnl)}
+        </PnlText>
       ),
     },
     {
       id: "actions",
       header: "ACTION",
       meta: { align: "center" },
-      size: 104,
+      // 12px mono: REPLAY (6ch) + gap 4 + CLOSE (5ch) ≈ 83px of content, so
+      // desktop needs ≥112 once cell padding is counted. Compact stacks the
+      // two labels (REPLAY ≈ 43px) instead of shrinking them, per the budget
+      // at the filter below — nowrap + shrink-0 keeps either form unclipable.
+      size: options.compact ? 76 : 112,
       cell: ({ row }) => (
-        <ToolbarRow gap={4} justify="center" className="min-w-0">
+        <ToolbarRow
+          gap={4}
+          justify="center"
+          wrap={false}
+          className={options.compact ? "flex-col shrink-0" : "shrink-0"}
+        >
           <a
             href={replayHref(row.original)}
             data-testid={`positions-replay-${row.original.id}`}
             onClick={(event) => options.onReplay(event, row.original)}
-            className="font-mono text-ui-micro uppercase hover:underline"
+            className="shrink-0 whitespace-nowrap font-mono text-ui-micro uppercase hover:underline"
             style={{ color: OPTIONS_ACCENT }}
           >
             Replay
@@ -204,8 +252,8 @@ export function createPositionsColumns(
               type="button"
               data-testid={`positions-close-${row.original.id}`}
               disabled={options.closing() === row.original.id}
-              onClick={() => options.close(row.original)}
-              className="cursor-pointer border-0 bg-transparent p-0 font-mono text-ui-micro uppercase hover:underline disabled:opacity-50"
+              onClick={() => options.requestClose(row.original)}
+              className="shrink-0 cursor-pointer whitespace-nowrap border-0 bg-transparent p-0 font-mono text-ui-micro uppercase hover:underline disabled:opacity-50"
               style={{ color: OPTIONS_WARN }}
             >
               Close
@@ -216,7 +264,14 @@ export function createPositionsColumns(
     },
   ];
   if (!options.compact) return columns;
-  // At 390 every other column is a sideways scroll away, so the two the
-  // trader acts on (P&L, CLOSE/REPLAY) stay next to the underlying instead.
+  // 390px budget (panel uses the dense `paper` metrics: 16px cell padding;
+  // usable ≈340px inside the shell px-4 + panel p-2): structure 148 (booked
+  // "#19 · 8 Dec 09:40" = 17ch ≈ 122px ≤ 132px content) + P&L 96 (body-tier
+  // 13px mono = 7.8px/ch, values ≤10ch ≈ 78px ≤ 80px content) + ACTION 76
+  // stacked (REPLAY ≈ 43px ≤ 60px content) = 320px — the table's min-width —
+  // so nothing scrolls sideways.
+  // STATUS is redundant with the Open/Closed filter tab, and LEGS/NET PREM
+  // stay reachable via the row's replay page; even a shortened LEGS cell
+  // (≥109px) would push ACTION off-screen.
   return columns.filter((column) => column.id === "structure" || column.id === "pnl" || column.id === "actions");
 }

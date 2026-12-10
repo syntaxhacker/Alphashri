@@ -11,7 +11,7 @@ import type {
   SectorHistorySeries,
 } from "../../../types/sectorHistory";
 import { RiskTable } from "./RiskTable";
-import { buildRiskRows, cumulativeReturn } from "./RiskTable.columns";
+import { buildRiskRows } from "./RiskTable.columns";
 import { CHART_MUTED, CHART_NEGATIVE, CHART_POSITIVE } from "./visuals/chartPalette";
 
 const SERIES: SectorHistorySeries[] = [
@@ -19,18 +19,21 @@ const SERIES: SectorHistorySeries[] = [
     name: "Technology",
     is_benchmark: false,
     monthly_returns: [2.1, -1.2, 3.4],
+    compounded_index: [102.1, 100.9, 104.3],
     ranks: [1, 3, 2],
   },
   {
     name: "Banking",
     is_benchmark: false,
     monthly_returns: [-2, 0.5, null],
+    compounded_index: [98, 98.5, null],
     ranks: [2, 1, 3],
   },
   {
     name: "Energy",
     is_benchmark: false,
     monthly_returns: [],
+    compounded_index: [],
     ranks: [3, 2, 1],
   },
 ];
@@ -151,11 +154,27 @@ describe("RiskTable", () => {
     expect(technologyTrack).toContainElement(technologyBar);
   });
 
-  test("compounds monthly returns and shows the cumulative value beside its sparkline", () => {
-    expect(cumulativeReturn([2.1, -1.2, 3.4])).toBeCloseTo(4.3045, 3);
-    expect(cumulativeReturn([])).toBeNull();
-    expect(cumulativeReturn([null, Number.NaN])).toBeNull();
-    expect(cumulativeReturn([-150])).toBe(-100);
+  test("derives cumulative from the last finite compounded_index beside its sparkline", () => {
+    const model = buildRiskRows(RISK, SERIES);
+    // Last finite index minus 100; Banking's trailing null falls back to 98.5.
+    expect(model.rows[0].cumulative).toBeCloseTo(4.3, 6);
+    expect(model.rows[0].spark).toEqual(SERIES[0].compounded_index);
+    expect(model.rows[1].cumulative).toBeCloseTo(-1.5, 6);
+    expect(model.rows[1].spark).toEqual(SERIES[1].compounded_index);
+    expect(model.rows[2].cumulative).toBeNull();
+
+    const sparse = buildRiskRows(
+      [
+        { name: "Sparse", max_drawdown: -1, current_drawdown: null, recovery_days: null, sharpe: null, volatility: null },
+        { name: "Empty", max_drawdown: -2, current_drawdown: null, recovery_days: null, sharpe: null, volatility: null },
+      ],
+      [
+        { name: "Sparse", is_benchmark: false, monthly_returns: [], compounded_index: [null, Number.NaN, 90.5], ranks: [] },
+        { name: "Empty", is_benchmark: false, monthly_returns: [], compounded_index: [null, Number.NaN], ranks: [] },
+      ],
+    );
+    expect(sparse.rows.find((row) => row.name === "Sparse")?.cumulative).toBeCloseTo(-9.5, 6);
+    expect(sparse.rows.find((row) => row.name === "Empty")?.cumulative).toBeNull();
 
     renderPanel();
     const technology = screen.getByTestId("sector-history-risk-spark-Technology");

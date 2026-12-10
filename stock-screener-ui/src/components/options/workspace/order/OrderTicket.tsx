@@ -4,8 +4,8 @@ import {
   OPTIONS_ACCENT,
   OPTIONS_BORDER,
   OPTIONS_CALL,
-  OPTIONS_LOSS,
   OPTIONS_MUTED,
+  OPTIONS_PROFIT,
   OPTIONS_PUT,
   OPTIONS_TEXT,
   OPTIONS_WARN,
@@ -212,51 +212,64 @@ export function OrderTicket(props: OrderTicketProps) {
         </Text>
       }
     >
-      <Box className="flex min-h-0 min-w-0 flex-col gap-2">
-        <ToolbarRow gap={8} data-testid="order-ticket-controls" className="min-w-0">
-          <Box className="min-w-[88px] flex-1">
-            <Select
-              size="sm"
-              w="100%"
-              label="PRICE"
-              data={PRICE_MODES.map((entry) => ({ value: entry.value, label: entry.label }))}
-              value={mode()}
-              onChange={(value) => setMode(value === "mid" || value === "bid-ask" ? value : "ltp")}
-              disabled={submitting()}
-              data-testid="order-price-mode"
-              aria-label="Price mode"
-            />
+      <Box className="flex h-full min-h-0 min-w-0 flex-col gap-2">
+        <ToolbarRow gap={8} data-testid="order-ticket-controls" className="min-w-0 shrink-0">
+          <Box className="flex min-w-0 flex-[1.25] items-center gap-1">
+            <Text component="span" size="xs" c={OPTIONS_MUTED} className="shrink-0">
+              Price
+            </Text>
+            <Box className="min-w-0 flex-1">
+              <Select
+                size="sm"
+                w="100%"
+                data={PRICE_MODES.map((entry) => ({ value: entry.value, label: entry.label }))}
+                value={mode()}
+                onChange={(value) => setMode(value === "mid" || value === "bid-ask" ? value : "ltp")}
+                disabled={submitting()}
+                data-testid="order-price-mode"
+                aria-label="Price mode"
+              />
+            </Box>
           </Box>
-          <Box className="min-w-[72px] flex-1">
-            <NumberInput
-              size="sm"
-              w="100%"
-              label="LOTS"
-              min={1}
-              hideControls
-              value={lots()}
-              onChange={(value) => setLots(typeof value === "number" && value >= 1 ? Math.floor(value) : 1)}
-              disabled={submitting()}
-              data-testid="order-lots"
-              aria-label="Lots"
-            />
+          <Box className="flex min-w-0 flex-1 items-center gap-1">
+            <Text component="span" size="xs" c={OPTIONS_MUTED} className="shrink-0">
+              Lots
+            </Text>
+            <Box className="min-w-0 flex-1">
+              <NumberInput
+                size="sm"
+                w="100%"
+                min={1}
+                hideControls
+                value={lots()}
+                onChange={(value) => setLots(typeof value === "number" && value >= 1 ? Math.floor(value) : 1)}
+                disabled={submitting()}
+                data-testid="order-lots"
+                aria-label="Lots"
+              />
+            </Box>
           </Box>
-          <Box className="min-w-[72px] flex-1">
-            <NumberInput
-              size="sm"
-              w="100%"
-              label="SLIP TICKS"
-              min={0}
-              hideControls
-              value={slippage()}
-              onChange={(value) => setSlippage(typeof value === "number" && value >= 0 ? Math.floor(value) : 0)}
-              disabled={submitting()}
-              data-testid="order-slippage"
-              aria-label="Slippage ticks"
-            />
+          <Box className="flex min-w-0 flex-1 items-center gap-1">
+            <Text component="span" size="xs" c={OPTIONS_MUTED} className="shrink-0">
+              Slip
+            </Text>
+            <Box className="min-w-0 flex-1">
+              <NumberInput
+                size="sm"
+                w="100%"
+                min={0}
+                hideControls
+                value={slippage()}
+                onChange={(value) => setSlippage(typeof value === "number" && value >= 0 ? Math.floor(value) : 0)}
+                disabled={submitting()}
+                data-testid="order-slippage"
+                aria-label="Slippage ticks"
+              />
+            </Box>
           </Box>
         </ToolbarRow>
 
+        <Box data-testid="order-ticket-legs-scroll" className="min-h-0 flex-1 overflow-y-auto">
         <Show
           when={legs().length > 0}
           fallback={
@@ -287,9 +300,9 @@ export function OrderTicket(props: OrderTicketProps) {
                   </Text>
                   <Text
                     component="span"
-                    size="xs"
-                    c={OPTIONS_MUTED}
-                    className="min-w-0 flex-1 truncate text-right font-mono tabular-nums"
+                    size="md"
+                    c={OPTIONS_TEXT}
+                    className="min-w-0 flex-1 truncate text-right font-mono tabular-nums text-ui-label"
                     data-testid={`order-leg-price-${leg.id}`}
                   >
                     {quoteLabel(leg)} × {leg.qty}
@@ -299,19 +312,25 @@ export function OrderTicket(props: OrderTicketProps) {
             </For>
           </Box>
         </Show>
+        </Box>
 
+        <Box
+          className="flex shrink-0 flex-col gap-1.5 border-t pt-2"
+          style={{ "border-color": OPTIONS_BORDER }}
+        >
         <ToolbarRow gap={8} data-testid="order-ticket-summary" className="min-w-0 wrap">
           <Text
             component="span"
-            size="xs"
-            c={estimate().debit >= 0 ? OPTIONS_ACCENT : OPTIONS_LOSS}
-            className="font-mono tabular-nums"
+            fw="semibold"
+            size="md"
+            c={estimate().debit < 0 ? OPTIONS_PROFIT : OPTIONS_ACCENT}
+            className="font-mono tabular-nums text-ui-title"
             data-testid="order-estimate"
           >
             {estimate().debit >= 0 ? "NET DEBIT " : "NET CREDIT "}
             {inr(estimate().debit)}
           </Text>
-          <Text component="span" size="xs" c={OPTIONS_MUTED} className="font-mono tabular-nums" data-testid="order-costs">
+          <Text component="span" size="md" c={OPTIONS_MUTED} className="font-mono tabular-nums text-ui-body" data-testid="order-costs">
             COSTS {inr(estimate().costs)}
           </Text>
         </ToolbarRow>
@@ -324,7 +343,7 @@ export function OrderTicket(props: OrderTicketProps) {
 
         <Show when={error()}>
           {(message) => (
-            <WorkspaceState kind="error" message={message()} data-testid="order-ticket-error" className="break-words" />
+            <WorkspaceState kind="error" message={message()} actionLabel="Retry" onAction={() => void submit()} data-testid="order-ticket-error" className="break-words" />
           )}
         </Show>
 
@@ -335,7 +354,7 @@ export function OrderTicket(props: OrderTicketProps) {
         </Show>
 
         <Button
-          size="sm"
+          size="md"
           variant={blocked() ? "outline" : "filled"}
           fullWidth
           loading={submitting()}
@@ -346,6 +365,7 @@ export function OrderTicket(props: OrderTicketProps) {
         >
           Submit order
         </Button>
+        </Box>
       </Box>
     </WorkspacePanel>
   );

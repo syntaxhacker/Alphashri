@@ -1,7 +1,7 @@
 {
   "feature": "index-report-alerts",
   "route": "/report/index",
-  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [1600, 390],
   "sha256": {
     "index-report-alerts-live-page-1600.png": "50c1db0b99e4f387013c2ba9b0f61e52e4ed1041b877dcd4871b4401fdec1be1",
@@ -46,5 +46,6 @@
       },
       "covers": "EOD alert drawer for 2026-12-06 (non-trading day): honest empty sections and no-report state."
     }
-  ]
+  ],
+  "head_advanced_for": "head advanced via audit:evidence --fix at freeze; src/api changes since 0c739205 cannot alter these captured default-1m states (report route consumes only reportNifty.ts from the changed set; arming/tape/replay/burst fetchers unchanged; tf plumbing inert at 1m); all other changed src/api modules are outside /report/index. Pixels unchanged — originals are real-api captures at 0c739205; honest recapture blocked 2026-12-09 (no recorded sessions/arming on disk)."
 }

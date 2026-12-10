@@ -6,10 +6,11 @@ import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { parseColor } from "@/utils/contrast";
 import { VIZ_SCALE_PNL } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
+import type { MarketSnapshotAggregates } from "./marketTreemap";
 import {
   breadthBarColor,
-  computeSectorBreadth,
   Sector52BreadthView,
+  sectorBreadthFromAggregates,
 } from "./Sector52BreadthView";
 
 const EMPTY_ROW: MarketRow = {
@@ -62,7 +63,11 @@ const EMPTY_ROW: MarketRow = {
 
 const row = (overrides: Partial<MarketRow>): MarketRow => ({ ...EMPTY_ROW, ...overrides });
 
-/** Alpha: 2/3 near high, 1/3 near low. Beta: 1/3 near high, 2/3 near low. */
+/**
+ * Contradictory rows (Alpha 2/3 near high, Beta 1/3): recomputing from
+ * these gives different shares/order than the aggregates below, so every
+ * rendered bar proves it consumed `aggregates.sector_52w`, not the rows.
+ */
 const ROWS = [
   row({ symbol: "A1", sector: "Alpha", change: 1, to52wHighPct: -2, from52wLowPct: 5 }),
   row({ symbol: "A2", sector: "Alpha", change: -1, to52wHighPct: -7, from52wLowPct: 20 }),
@@ -72,57 +77,91 @@ const ROWS = [
   row({ symbol: "B3", sector: "Beta", change: 2, to52wHighPct: -6, from52wLowPct: 12 }),
 ];
 
-const renderView = (rows: MarketRow[], onSymbolClick = vi.fn()) => {
+const AGGREGATE_ROWS = [
+  { sector: "Alpha", n: 300, near_high_pct: 12.5, near_low_pct: 40, median_change: -0.75 },
+  { sector: "Beta", n: 200, near_high_pct: 55, near_low_pct: 5, median_change: 2.25 },
+];
+
+const AGGREGATES: MarketSnapshotAggregates = { sector_52w: AGGREGATE_ROWS };
+
+const renderView = (
+  aggregates: MarketSnapshotAggregates | null | undefined = AGGREGATES,
+  rows: MarketRow[] = ROWS,
+  onSymbolClick = vi.fn(),
+) => {
   renderWithProviders(() => (
-    <Sector52BreadthView rows={rows} onSymbolClick={onSymbolClick} />
+    <Sector52BreadthView rows={rows} aggregates={aggregates} onSymbolClick={onSymbolClick} />
   ));
   return onSymbolClick;
 };
 
 afterEach(cleanup);
 
-describe("Sector52BreadthView — 52-week breadth bars", () => {
-  test("groups by sector and computes both shares, n and median, ranked by near-high", () => {
-    const breadth = computeSectorBreadth(ROWS);
-    expect(breadth.map((entry) => entry.sector)).toEqual(["Alpha", "Beta"]);
+describe("Sector52BreadthView — 52-week breadth bars (backend aggregates)", () => {
+  test("passthrough: shipped shares/n/median map verbatim, ranked by shipped near-high", () => {
+    const breadth = sectorBreadthFromAggregates(AGGREGATES);
+    expect(breadth.map((entry) => entry.sector)).toEqual(["Beta", "Alpha"]);
     expect(breadth[0]).toEqual({
-      sector: "Alpha",
-      n: 3,
-      nearHighPct: (2 / 3) * 100,
-      nearLowPct: (1 / 3) * 100,
-      medianChange: 1,
+      sector: "Beta",
+      n: 200,
+      nearHighPct: 55,
+      nearLowPct: 5,
+      medianChange: 2.25,
     });
     expect(breadth[1]).toEqual({
-      sector: "Beta",
-      n: 3,
-      nearHighPct: (1 / 3) * 100,
-      nearLowPct: (2 / 3) * 100,
-      medianChange: 0.5,
+      sector: "Alpha",
+      n: 300,
+      nearHighPct: 12.5,
+      nearLowPct: 40,
+      medianChange: -0.75,
     });
+    // Bare array and camelCase spellings parse identically.
+    expect(sectorBreadthFromAggregates(AGGREGATE_ROWS)).toEqual(breadth);
+    expect(
+      sectorBreadthFromAggregates([
+        { sector: "Beta", n: 200, nearHighPct: 55, nearLowPct: 5, medianChange: 2.25 },
+      ]),
+    ).toEqual([breadth[0]]);
   });
 
-  test("renders one labelled bar per sector in ranked order with both percentages and a numeric title", () => {
-    renderView(ROWS);
+  test("parser hygiene: blank sectors and share-less rows are skipped, junk yields no rows", () => {
+    const breadth = sectorBreadthFromAggregates([
+      { sector: "  ", n: 9, near_high_pct: 90, near_low_pct: 90, median_change: 9 },
+      { sector: "NoShare", n: 3, near_high_pct: null, near_low_pct: null, median_change: 1 },
+      { sector: "OneSide", n: 4, near_high_pct: 25, near_low_pct: null, median_change: null },
+      null,
+      "junk",
+    ]);
+    expect(breadth).toEqual([
+      { sector: "OneSide", n: 4, nearHighPct: 25, nearLowPct: 0, medianChange: null },
+    ]);
+    expect(sectorBreadthFromAggregates(null)).toEqual([]);
+    expect(sectorBreadthFromAggregates(undefined)).toEqual([]);
+    expect(sectorBreadthFromAggregates("junk")).toEqual([]);
+  });
+
+  test("renders one labelled bar per sector in shipped ranked order with both percentages and a numeric title", () => {
+    renderView();
     const names = screen
       .getAllByTestId(/^sector-52w-row-/)
       .map((element) => element.getAttribute("data-testid"));
-    expect(names).toEqual(["sector-52w-row-alpha", "sector-52w-row-beta"]);
+    expect(names).toEqual(["sector-52w-row-beta", "sector-52w-row-alpha"]);
 
     const alpha = screen.getByTestId("sector-52w-row-alpha");
     expect(alpha).toHaveTextContent("Alpha");
-    expect(screen.getByTestId("sector-52w-pct-alpha")).toHaveTextContent("66.7%");
-    expect(alpha).toHaveTextContent("3 · near-low 33.3%");
-    expect(alpha.getAttribute("title")).toContain("near high 66.7%");
-    expect(alpha.getAttribute("title")).toContain("near low 33.3%");
-    expect(alpha.getAttribute("title")).toContain("median +1.00%");
+    expect(screen.getByTestId("sector-52w-pct-alpha")).toHaveTextContent("12.5%");
+    expect(alpha).toHaveTextContent("300 · near-low 40.0%");
+    expect(alpha.getAttribute("title")).toContain("near high 12.5%");
+    expect(alpha.getAttribute("title")).toContain("near low 40.0%");
+    expect(alpha.getAttribute("title")).toContain("median -0.75%");
 
-    expect(screen.getByTestId("sector-52w-pct-beta")).toHaveTextContent("33.3%");
-    expect(screen.getByTestId("sector-52w-row-beta")).toHaveTextContent("near-low 66.7%");
+    expect(screen.getByTestId("sector-52w-pct-beta")).toHaveTextContent("55.0%");
+    expect(screen.getByTestId("sector-52w-row-beta")).toHaveTextContent("near-low 5.0%");
     expect(screen.getByTestId("sector-52w-breadth-count")).toHaveTextContent("2 sectors");
   });
 
   test("toggle switches the plotted measure and recolours bars green → red via VIZ_SCALE_PNL", () => {
-    renderView(ROWS);
+    renderView();
     const bar = screen.getByTestId("sector-52w-bar-alpha");
     const nearHigh = parseColor(bar.style.getPropertyValue("background-color"));
     expect(nearHigh.g).toBeGreaterThan(nearHigh.r);
@@ -130,7 +169,7 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
     const toggle = screen.getByTestId("sector-52w-breadth-toggle");
     fireEvent.click(toggle.querySelector('[data-value="low"]') as HTMLButtonElement);
 
-    expect(screen.getByTestId("sector-52w-pct-alpha")).toHaveTextContent("33.3%");
+    expect(screen.getByTestId("sector-52w-pct-alpha")).toHaveTextContent("40.0%");
     const nearLow = parseColor(bar.style.getPropertyValue("background-color"));
     expect(nearLow.r).toBeGreaterThan(nearLow.g);
     expect(breadthBarColor("high", 1)).toBe(VIZ_SCALE_PNL[8]);
@@ -138,16 +177,26 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
   });
 
   test("a -0.001 median renders 0.00% in the row title, never -0.00%", () => {
-    renderView([
-      row({ symbol: "FLAT", sector: "Flat", change: -0.001, to52wHighPct: -2, from52wLowPct: 5 }),
-    ]);
+    renderView({
+      sector_52w: [
+        { sector: "Flat", n: 10, near_high_pct: 20, near_low_pct: 5, median_change: -0.001 },
+      ],
+    });
     const title = screen.getByTestId("sector-52w-row-flat").getAttribute("title") ?? "";
     expect(title).toContain("median 0.00%");
     expect(title).not.toContain("-0.00%");
   });
 
+  test("sector-aggregate rows render no company logo (no single symbol to brand)", () => {
+    renderView();
+    const breadth = screen.getByTestId("sector-52w-breadth");
+    expect(breadth.querySelectorAll('[data-testid="symbol-avatar"]')).toHaveLength(0);
+    expect(breadth.querySelectorAll("img")).toHaveLength(0);
+    expect(screen.queryAllByTestId("symbol-avatar")).toHaveLength(0);
+  });
+
   test("sector rows are non-clickable and never forward a sector name to onSymbolClick", () => {
-    const onSymbolClick = renderView(ROWS);
+    const onSymbolClick = renderView();
     const alpha = screen.getByTestId("sector-52w-row-alpha");
     expect(alpha.tagName).toBe("DIV");
     fireEvent.click(alpha);
@@ -155,8 +204,8 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
     expect(onSymbolClick).not.toHaveBeenCalled();
   });
 
-  test("empty input shows a collapsed explicit empty state", () => {
-    renderView([]);
+  test("absent aggregates show the empty state even when rows carry data (no recompute fallback)", () => {
+    renderView(null);
     const empty = screen.getByTestId("sector-52w-breadth-empty");
     expect(empty).toHaveTextContent("No 52-week breadth data.");
     expect(empty).toHaveClass("flex-none", "py-6");
@@ -164,17 +213,18 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
     expect(screen.queryAllByTestId(/^sector-52w-row-/)).toHaveLength(0);
   });
 
-  test("a sector whose names all lack a day change reports no median, never a fabricated 0.00%", () => {
-    const noChange = [
-      row({ symbol: "A1", sector: "Alpha", change: null, to52wHighPct: -2, from52wLowPct: 5 }),
-      row({ symbol: "A2", sector: "Alpha", change: Number.NaN, to52wHighPct: -3, from52wLowPct: 5 }),
-    ];
-    const breadth = computeSectorBreadth(noChange);
+  test("a shipped null median reports no median, never a fabricated 0.00%", () => {
+    const aggregates: MarketSnapshotAggregates = {
+      sector_52w: [
+        { sector: "Alpha", n: 2, near_high_pct: 100, near_low_pct: 0, median_change: null },
+      ],
+    };
+    const breadth = sectorBreadthFromAggregates(aggregates);
     expect(breadth).toHaveLength(1);
     expect(breadth[0]!.medianChange).toBeNull();
     expect(breadth[0]!.nearHighPct).toBe(100);
 
-    renderView(noChange);
+    renderView(aggregates);
     const title = screen.getByTestId("sector-52w-row-alpha").getAttribute("title") ?? "";
     expect(title).toContain("median —");
     expect(title).not.toContain("median 0.00%");
@@ -182,13 +232,19 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
     expect(document.body.textContent).not.toContain("NaN");
   });
 
-  test("single-stock sector in near-low mode renders an honest 0.0% with a zero-width bar", () => {
-    renderView([
-      row({ symbol: "ONLY", sector: "Solo", change: 1, to52wHighPct: -2, from52wLowPct: 50 }),
-      null as unknown as MarketRow,
-      row({ symbol: "NOSEC", sector: null, change: 1, to52wHighPct: -1, from52wLowPct: 1 }),
-      row({ symbol: "NANROW", sector: "Solo", change: 1, to52wHighPct: Number.NaN, from52wLowPct: 1 }),
-    ]);
+  test("single-stock shipped sector in near-low mode renders an honest 0.0% with a zero-width bar", () => {
+    renderView(
+      {
+        sector_52w: [
+          { sector: "Solo", n: 1, near_high_pct: 100, near_low_pct: 0, median_change: 1 },
+        ],
+      },
+      [
+        ...ROWS,
+        null as unknown as MarketRow,
+        row({ symbol: "NOSEC", sector: null, change: 1, to52wHighPct: -1, from52wLowPct: 1 }),
+      ],
+    );
     expect(screen.getByTestId("sector-52w-breadth-count")).toHaveTextContent("1 sectors");
     expect(screen.getByTestId("sector-52w-pct-solo")).toHaveTextContent("100.0%");
     expect(screen.getByTestId("sector-52w-row-solo")).toHaveTextContent("n=1");
@@ -201,14 +257,12 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
     expect(document.body.innerHTML).not.toContain("NaN");
   });
 
-  test("all-null readings yield no bars and no NaN anywhere in the DOM", () => {
-    const nullRows = ROWS.map((source) => ({
-      ...source,
-      to52wHighPct: null,
-      from52wLowPct: null,
-      change: null,
-    }));
-    renderView(nullRows);
+  test("share-less aggregates yield no bars and no NaN anywhere in the DOM", () => {
+    renderView({
+      sector_52w: [
+        { sector: "Alpha", n: 3, near_high_pct: null, near_low_pct: null, median_change: null },
+      ],
+    });
     expect(screen.queryAllByTestId(/^sector-52w-row-/)).toHaveLength(0);
     expect(screen.getByTestId("sector-52w-breadth-empty")).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("NaN");
@@ -218,7 +272,7 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
 
 describe("Sector52BreadthView — narrow-viewport bar preservation", () => {
   test("sector label wraps inside its column instead of truncating at 390px", () => {
-    renderView(ROWS);
+    renderView();
     const alpha = screen.getByTestId("sector-52w-row-alpha");
     const label = alpha.querySelector('[title="Alpha"]');
     expect(label).not.toBeNull();
@@ -231,19 +285,19 @@ describe("Sector52BreadthView — narrow-viewport bar preservation", () => {
   });
 
   test("F3: n= and near-low share stay on screen at 390 on a second wrapped line", () => {
-    renderView(ROWS);
+    renderView();
     const detail = screen.getByTestId("sector-52w-detail-alpha");
     expect(detail.className).not.toMatch(/\bhidden\b/);
     expect(detail).toHaveClass("basis-full", "sm:basis-auto");
-    expect(detail).toHaveTextContent("n=3");
-    expect(detail).toHaveTextContent("near-low 33.3%");
+    expect(detail).toHaveTextContent("n=300");
+    expect(detail).toHaveTextContent("near-low 40.0%");
     expect(screen.getByTestId("sector-52w-row-alpha")).toHaveClass("flex-wrap");
     expect(detail).toHaveAttribute("title");
-    expect(detail.getAttribute("title")).toContain("near low 33.3%");
+    expect(detail.getAttribute("title")).toContain("near low 40.0%");
   });
 
   test("the bar keeps a minimum width so it cannot collapse at 390px", () => {
-    renderView(ROWS);
+    renderView();
     const barWrap = screen.getByTestId("sector-52w-bar-alpha").parentElement;
     expect(barWrap).not.toBeNull();
     expect(barWrap).toHaveClass("flex-1");
@@ -253,13 +307,13 @@ describe("Sector52BreadthView — narrow-viewport bar preservation", () => {
   });
 
   test("the toolbar never clips its controls", () => {
-    renderView(ROWS);
+    renderView();
     const toolbar = screen.getByTestId("sector-52w-breadth-toolbar");
     expect(toolbar).not.toHaveClass("overflow-hidden");
   });
 
   test("segment labels use the short form and keep cutoffs in the group aria-label", () => {
-    renderView(ROWS);
+    renderView();
     const toggle = screen.getByTestId("sector-52w-breadth-toggle");
     const visibleLabels = Array.from(toggle.querySelectorAll("button")).map(
       (button) => button.textContent,

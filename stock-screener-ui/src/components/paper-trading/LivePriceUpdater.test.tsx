@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@solidjs/testing-library";
-import { LivePriceUpdater, SSE_RECONNECT_BASE_MS } from "./LivePriceUpdater";
+import { LivePriceUpdater, SSE_RECONNECT_BASE_MS, computeLivePositionPnl } from "./LivePriceUpdater";
 import { fetchHolidays } from "../../api/holidays_api";
 import { loadHolidays, resetHolidays } from "../../state/holidays";
 
@@ -92,6 +92,71 @@ async function setHoliday(date: string, description: string) {
   resetHolidays();
   await loadHolidays();
 }
+
+describe("computeLivePositionPnl — backend parity fixtures", () => {
+  it("long: gross, net with costs_est_entry, and pct", () => {
+    const r = computeLivePositionPnl({
+      side: "BUY",
+      entry_price: 100,
+      quantity: 10,
+      current_price: 110,
+      costs_est_entry: 15,
+    });
+    expect(r.pnl_gross).toBe(100);
+    expect(r.pnl).toBe(100);
+    expect(r.pnl_net_unrealized).toBe(85);
+    expect(r.pnl_pct).toBeCloseTo(10, 5);
+  });
+
+  it("short side: price drop is a gain, price rise is a loss, costs deducted either way", () => {
+    const gain = computeLivePositionPnl({
+      side: "SELL",
+      entry_price: 1600,
+      quantity: 10,
+      current_price: 1550,
+      costs_est_entry: 50,
+    });
+    expect(gain.pnl_gross).toBe(500);
+    expect(gain.pnl).toBe(500);
+    expect(gain.pnl_net_unrealized).toBe(450);
+    expect(gain.pnl_pct).toBeCloseTo(3.125, 5);
+
+    const loss = computeLivePositionPnl({
+      side: "SELL",
+      entry_price: 1600,
+      quantity: 10,
+      current_price: 1650,
+      costs_est_entry: 50,
+    });
+    expect(loss.pnl_gross).toBe(-500);
+    expect(loss.pnl).toBe(-500);
+    expect(loss.pnl_net_unrealized).toBe(-550);
+    expect(loss.pnl_pct).toBeCloseTo(-3.125, 5);
+  });
+
+  it("zero entry: pct is 0, not Infinity", () => {
+    const r = computeLivePositionPnl({
+      side: "BUY",
+      entry_price: 0,
+      quantity: 10,
+      current_price: 50,
+    });
+    expect(r.pnl).toBe(500);
+    expect(r.pnl_pct).toBe(0);
+    expect(Number.isFinite(r.pnl_pct)).toBe(true);
+  });
+
+  it("no costs_est_entry: net equals gross", () => {
+    const r = computeLivePositionPnl({
+      side: "BUY",
+      entry_price: 1600,
+      quantity: 10,
+      current_price: 1650,
+    });
+    expect(r.pnl_gross).toBe(500);
+    expect(r.pnl).toBe(500);
+  });
+});
 
 describe("LivePriceUpdater", () => {
   beforeEach(() => {
@@ -392,7 +457,7 @@ describe("LivePriceUpdater", () => {
     expect(pos.pnl_pct).toBeCloseTo(3.125, 1);
   });
 
-  test("handles zero entry price (pnl_pct becomes Infinity, no crash)", async () => {
+  test("handles zero entry price (pnl_pct is 0, not Infinity)", async () => {
     setState({
       positions: [
         {
@@ -419,7 +484,76 @@ describe("LivePriceUpdater", () => {
     const updated = (vi.mocked(setPositions) as any).mock.calls[0][0];
     const pos = updated.find((p: any) => p.symbol === "RELIANCE");
     expect(pos.pnl).toBe(500);
-    expect(pos.pnl_pct).toBe(Infinity);
+    expect(pos.pnl_pct).toBe(0);
+    expect(Number.isFinite(pos.pnl_pct)).toBe(true);
+  });
+
+  test("tick deducts costs_est_entry from gross (net with costs)", async () => {
+    setState({
+      positions: [
+        {
+          symbol: "RELIANCE",
+          side: "BUY",
+          quantity: 10,
+          entry_price: 100,
+          current_price: 100,
+          pnl: 0,
+          pnl_pct: 0,
+          costs_est_entry: 15,
+          entry_time: new Date().toISOString(),
+          stop_loss: 90,
+          take_profit: 120,
+        },
+      ],
+    });
+    const { setPositions } = await import("../../state/paperTrading");
+    render(() => <LivePriceUpdater />);
+    await waitForStreamAttached();
+    notifyLivePrices({ RELIANCE: { symbol: "RELIANCE", ltp: 110 } });
+    await vi.waitFor(() => {
+      expect(setPositions).toHaveBeenCalled();
+    });
+    const updated = (vi.mocked(setPositions) as any).mock.calls[0][0];
+    const pos = updated.find((p: any) => p.symbol === "RELIANCE");
+    expect(pos.current_price).toBe(110);
+    expect(pos.pnl_gross).toBe(100);
+    expect(pos.pnl).toBe(100);
+    expect(pos.pnl_net_unrealized).toBe(85);
+    expect(pos.pnl_pct).toBeCloseTo(10, 5);
+  });
+
+  test("tick prev_close/day_change_pct are typed but ignored (no behavior change)", async () => {
+    setState({
+      positions: [
+        {
+          symbol: "RELIANCE",
+          side: "BUY",
+          quantity: 10,
+          entry_price: 100,
+          current_price: 100,
+          pnl: 0,
+          pnl_pct: 0,
+          entry_time: new Date().toISOString(),
+          stop_loss: 90,
+          take_profit: 120,
+        },
+      ],
+    });
+    const { setPositions } = await import("../../state/paperTrading");
+    render(() => <LivePriceUpdater />);
+    await waitForStreamAttached();
+    notifyLivePrices({
+      RELIANCE: { symbol: "RELIANCE", ltp: 110, prev_close: 100, day_change_pct: 10 },
+    });
+    await vi.waitFor(() => {
+      expect(setPositions).toHaveBeenCalled();
+    });
+    const updated = (vi.mocked(setPositions) as any).mock.calls[0][0];
+    const pos = updated.find((p: any) => p.symbol === "RELIANCE");
+    expect(pos.current_price).toBe(110);
+    expect(pos.pnl).toBe(100);
+    expect(pos.prev_close).toBeUndefined();
+    expect(pos.day_change_pct).toBeUndefined();
   });
 
   test("does not crash with very large P&L values (1 billion+)", async () => {

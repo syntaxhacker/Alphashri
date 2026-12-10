@@ -169,7 +169,8 @@ def test_row_values_are_sanitised_to_the_documented_types(client, db, session_fa
 
     for row in rows.values():
         assert set(row) == {
-            "high", "low", "close", "days_ago", "low_days_ago",
+            "high", "low", "close", "as_of", "distance_to_high_pct",
+            "distance_from_low_pct", "pos_pct", "days_ago", "low_days_ago",
             "high_touches", "low_touches", "high_last_touch", "low_last_touch",
             "updated_at",
         }
@@ -230,14 +231,46 @@ def test_rows_written_through_the_write_boundary_keep_the_range_invariant(
     assert row["high"] > row["low"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TODO(52w-read-honesty): load_week52_bulk swallows a DB failure into "
-        "HTTP 200 {as_of: null, rows: {}}; AGENTS.md failure-modes requires a "
-        "failure to stay observable instead of looking like 'no data'."
-    ),
-)
+def test_rows_carry_their_own_as_of_and_derived_percentages(client, db, session_factory):
+    _seed(
+        db,
+        _row("RELIANCE", as_of="2026-12-02"),
+        _row("TCS", as_of="2026-12-04", high_52w=200.0, low_52w=50.0, close_52w=50.0),
+    )
+
+    rows = client.get(f"{ROUTER_PREFIX}/bulk/week52").json()["rows"]
+
+    # Each row keeps its own session date, not the global oldest stamp.
+    assert rows["RELIANCE"]["as_of"] == "2026-12-02"
+    assert rows["TCS"]["as_of"] == "2026-12-04"
+    reliance = rows["RELIANCE"]
+    # Percentages are rounded to 4dp in the payload.
+    assert reliance["distance_to_high_pct"] == round(
+        (120.0 - 100.0) / 120.0 * 100, 4
+    )
+    assert reliance["distance_from_low_pct"] == pytest.approx(
+        (100.0 - 80.0) / 80.0 * 100
+    )
+    assert reliance["pos_pct"] == pytest.approx(50.0)
+    # Close on the low: 0% from low, 0 in-range, full distance to high.
+    assert rows["TCS"]["distance_from_low_pct"] == 0.0
+    assert rows["TCS"]["pos_pct"] == 0.0
+    assert rows["TCS"]["distance_to_high_pct"] == pytest.approx(75.0)
+
+
+def test_week52_derived_guards_degenerate_ranges():
+    from api.levels_api.service import _week52_derived
+
+    assert _week52_derived(100.0, 100.0, 100.0) == (None, None, None)
+    assert _week52_derived(80.0, 120.0, 100.0) == (None, None, None)
+    assert _week52_derived(120.0, 80.0, 0.0) == (None, None, None)
+    assert _week52_derived(120.0, 0.0, 100.0) == (None, None, None)
+    assert _week52_derived("bad", 80.0, 100.0) == (None, None, None)
+    assert _week52_derived(120.0, 80.0, 100.0) == (
+        round(20.0 / 120.0 * 100, 4), 25.0, 50.0,
+    )
+
+
 def test_db_failure_is_not_reported_as_an_empty_200(client, monkeypatch):
     def broken_session():
         raise RuntimeError("database is down")
@@ -246,17 +279,10 @@ def test_db_failure_is_not_reported_as_an_empty_200(client, monkeypatch):
 
     response = client.get(f"{ROUTER_PREFIX}/bulk/week52")
 
-    assert response.status_code >= 500
+    assert response.status_code == 503
+    assert response.json()["detail"] == "52W range store unavailable"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TODO(52w-read-honesty): _load_week52 swallows a DB failure and the "
-        "overlay answers 404 'no synced 52W range', conflating 'absent' with "
-        "'could not read'."
-    ),
-)
 def test_overlay_db_failure_is_not_a_404(client, monkeypatch):
     def broken_session():
         raise RuntimeError("database is down")
@@ -265,4 +291,5 @@ def test_overlay_db_failure_is_not_a_404(client, monkeypatch):
 
     response = client.get(f"{ROUTER_PREFIX}/RELIANCE/week52")
 
-    assert response.status_code >= 500
+    assert response.status_code == 503
+    assert response.json()["detail"] == "52W range store unavailable"

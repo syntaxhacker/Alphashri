@@ -1188,6 +1188,9 @@ describe("TanStackTable — row states (selected / hovered / focused)", () => {
     const th = screen.getByTestId("kb-sort").querySelector<HTMLElement>("th")!;
 
     expect(th).toHaveAttribute("tabindex", "0");
+    expect(th.className).toContain("focus-visible:ring-2");
+    expect(th.className).toContain("focus-visible:ring-inset");
+    expect(th.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
     expect(th).toHaveAttribute("aria-sort", "none");
 
     fireEvent.keyDown(th, { key: "Enter" });
@@ -1862,6 +1865,9 @@ describe("TanStackTable — horizontal scroll region", () => {
 
     await waitFor(() => expect(scroll).toHaveAttribute("role", "region"));
     expect(scroll).toHaveAttribute("tabindex", "0");
+    expect(scroll.className).toContain("focus-visible:ring-2");
+    expect(scroll.className).toContain("focus-visible:ring-inset");
+    expect(scroll.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
     expect(scroll).toHaveAttribute("aria-label", "Market results — scroll sideways for all columns");
     expect(scroll).toHaveAttribute("data-scroll", "horizontal");
 
@@ -2040,6 +2046,12 @@ describe("TanStackTable — body states and header edge", () => {
     const stickyTh = screen.getByTestId("sticky").querySelector("th") as HTMLElement;
     expect(stickyTh.style.boxShadow).toContain("var(--color-fin-border)");
     expect(stickyTh.style.boxShadow).toContain("rgba(");
+    // The inline sticky shadow would override the ring's box-shadow, so focus
+    // hands the shadow property to the ring and blur restores it.
+    stickyTh.focus();
+    expect(stickyTh.style.boxShadow).toBe("");
+    stickyTh.blur();
+    expect(stickyTh.style.boxShadow).toContain("var(--color-fin-border)");
     unmount();
 
     render(() => <TanStackTable<TestItem> data={data} columns={columns} dataTestId="flat" />);

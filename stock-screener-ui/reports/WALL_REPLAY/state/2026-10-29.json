@@ -1,0 +1,70 @@
+{
+  "date": "2026-10-29",
+  "realized": 0.0,
+  "trades": [],
+  "position": null,
+  "last_at": "2026-10-29T15:00:42.891716+05:30",
+  "last_index": 326,
+  "notes": [
+    {
+      "at": "2026-10-29T09:17:52.285362+05:30",
+      "text": "NO TRADE: card #1 only (09:17, 3min of tape). Put wall 22700 crossed up with OI rising +1.61M but no two-bar higher low exists yet and wall stability is unproven (v2 rule 7 needs >=3 cards). max pain 22700 == wall -> rule 2 skip (needs >=40pts room, has 0). Session range is 28pts wide, nothing structural to lean on."
+    },
+    {
+      "at": "2026-10-29T09:21:45.231632+05:30",
+      "text": "NO TRADE: spot 22703.7 pinned ON the put wall 22700 with max pain exactly 22700 -> v2 rule 2 hard skip (max pain within 15pts of wall). Both walls adding OI (PE +2.18M, CE +1.32M) = classic pin, not a fade. Card #2, stability still unproven."
+    },
+    {
+      "at": "2026-10-29T09:22:45.569668+05:30",
+      "text": "NO TRADE: spot 22682.8 closed below put wall 22700 but the call wall FLIPPED 23000->22700, so wall-to-wall is 0pts (<150) with max pain == 22700 -> v2 rule 8 bans the fade outright and only allows a break with wall OI falling >=300k/5min; PE OI is +561k (rising). Rule 7 also fails: the 22700 call wall is a 1-card wall. No edge either way."
+    },
+    {
+      "at": "2026-10-29T09:23:45.190873+05:30",
+      "text": "NO TRADE: 4th straight touch of 22700 (touch->cross below->back above in 2 min). Wall 22700 is now stable >=3 cards on the put side, but max pain == 22700 == wall -> rule 2 skip holds, and wall-to-wall 300pts gives no corridor edge at 5pts from the wall. This is magnet churn, not a fade or a break. The 22700 call wall at 09:22 was confirmed noise."
+    },
+    {
+      "at": "2026-10-29T09:30:45.199170+05:30",
+      "text": "NO TRADE: still max pain 22700 == put wall, spot 6.6pts above it -> rule 2 skip. Put wall OI 7.9M and adding (+634k) while call wall growth stalls (+105k), which is mildly bullish, but with max pain sitting on the strike there is no >=40pts room to any level; a long CE here is buying the pin."
+    },
+    {
+      "at": "2026-10-29T10:00:45.357389+05:30",
+      "text": "NO TRADE: mid-range. Spot 22759.5 is 59.5pts above the put wall and 240pts below the call wall -> rule 1 (only at a wall) fails. Trend is up (RSI 64.8, EMA stack bullish) but there is no wall to trade against or through; chasing a 60pt-old breakout with the next resistance 240pts away is a v1 leak, not a setup."
+    },
+    {
+      "at": "2026-10-29T10:30:45.695528+05:30",
+      "text": "NO TRADE: mid-range again, spot 22869 is 131pts short of the only wall left (call 23000). Notable: call-wall OI is bleeding -932k in 5min (9.7M->8.0M) and max pain lifted 22700->22800, i.e. writers are retreating/rolling up, not defending. RSI 83.2 = extended; I will not buy into that. Waiting to see whether 23000 is a real break (close >=5pts beyond + hold + OI still falling, next wall >80pts) or a roll-up trap."
+    },
+    {
+      "at": "2026-10-29T11:00:45.469879+05:30",
+      "text": "NO TRADE: failed push at 22869 (still session high), now 22830.9 = 131pts off the put wall, 169pts off the call wall. Mid-range, rule 1 fails. RSI collapsed 83->31 in 30min and GEX flipped +3.2 -> -24.25 (short-gamma), which means moves extend \u2014 but there is no wall within 10pts to anchor a stop. No trade in the void."
+    },
+    {
+      "at": "2026-10-29T11:30:46.091311+05:30",
+      "text": "NO TRADE: dead centre of the corridor \u2014 149pts above put wall 22700, 151pts below call wall 23000, max pain 22800 in the middle. EMAs fused (22842/22840/22835), RSI 52.8, GEX ~0: textbook chop with zero wall contact. Rule 1 fails."
+    },
+    {
+      "at": "2026-10-29T12:00:53.028140+05:30",
+      "text": "NO TRADE: same corridor, 152pts from put wall / 148pts from call wall, max pain 22800 unchanged, both walls flat (PE +2k, CE +17k). RSI 47.1. No wall contact, no OI event. Stand down."
+    },
+    {
+      "at": "2026-10-29T12:30:32.501374+05:30",
+      "text": "NO TRADE: 2h of 22830-22869 chop, spot 22849.2, 149pts from the put wall and 151pts from the call wall. RSI 37.1 with EMAs flat = drift, not trend. Nothing at a wall."
+    },
+    {
+      "at": "2026-10-29T13:00:27.448254+05:30",
+      "text": "NO TRADE: 22833.8, 134pts above put wall, 166pts below call wall, max pain 22800 unchanged. Put wall gave back 220k (10.3M) and call wall added 81k \u2014 mild downside lean but spot is nowhere near either strike. Mid-range, no trade."
+    },
+    {
+      "at": "2026-10-29T13:31:03.902182+05:30",
+      "text": "NO TRADE: 22847.8, unchanged corridor. Both walls stable but 148/152pts away. max pain 22800 for the 4th hour = expiry pin in progress. No wall contact."
+    },
+    {
+      "at": "2026-10-29T14:02:54.377993+05:30",
+      "text": "NO TRADE: new session high 22899 but still 106pts under the call wall 23000 \u2014 not at a wall, and no 1-min close >=5pts beyond it. max pain pinned at 22800 all session. Put wall 22700 +350k (writers selling deep-ITM puts into expiry). I am not pre-positioning 100pts early for a 23000 break on expiry afternoon with the wall still 8.6M; if it closes through and holds I will look at rule 3/11."
+    },
+    {
+      "at": "2026-10-29T14:37:53.989044+05:30",
+      "text": "NO TRADE: grinding to 22947, 53pts under the call wall 23000 with 22min to the 15:00 flat. Call wall OI 8.3M and no longer falling (-932k at 10:30 -> +20k now), i.e. writers re-defending 23000 \u2014 this now looks like the expiry pin ceiling rather than a wall about to give. Rule 1 still fails (53pts away). Watching for an actual touch/close-through; not chasing."
+    }
+  ]
+}

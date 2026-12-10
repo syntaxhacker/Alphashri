@@ -206,7 +206,9 @@ export function isFyersUnderlying(symbol: string): boolean {
 }
 
 export interface CandleFeed {
-  report: Pick<NiftyReport, "intraday" | "candles">;
+  // `timeframe` is the backend `?tf=` echo (present only when tf != 1m);
+  // carried structurally here until `NiftyReport` itself gains the field.
+  report: Pick<NiftyReport, "intraday" | "candles"> & { timeframe?: string };
   tape: Pick<NiftyTape, "rows"> | null;
   spot: readonly SpotPoint[] | null;
 }
