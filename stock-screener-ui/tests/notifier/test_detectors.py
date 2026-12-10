@@ -28,6 +28,7 @@ from api.notifier.detectors import (  # noqa: E402
     detect_index_move,
     detect_index_level_cross,
     detect_pattern_transitions,
+    detect_pattern_trigger_cross,
     detect_price_move,
     detect_watch_pct_move,
     detect_watch_price,
@@ -1304,6 +1305,119 @@ def test_pattern_identity_fuzz_band_and_new_confirmed_no_emit():
     )
     assert events == []  # brand-new identity: no transition baseline
     assert pattern_identity(pattern_hit("confirmed", pct_to_trigger=1.0)) == seen
+
+
+def test_pattern_trigger_cross_directions_and_equality():
+    # Bullish: only a below -> above flip crosses.
+    assert detect_pattern_trigger_cross(2490.0, 2510.0, 2500.0, "bullish") == (True, "above")
+    assert detect_pattern_trigger_cross(2510.0, 2520.0, 2500.0, "bullish") == (False, "above")
+    assert detect_pattern_trigger_cross(2490.0, 2480.0, 2500.0, "bullish") == (False, "below")
+    assert detect_pattern_trigger_cross(2510.0, 2490.0, 2500.0, "bullish") == (False, "below")
+    # Bearish mirror: only above -> below crosses (down through the level).
+    assert detect_pattern_trigger_cross(2510.0, 2490.0, 2500.0, "bearish") == (True, "below")
+    assert detect_pattern_trigger_cross(2490.0, 2510.0, 2500.0, "bearish") == (False, "above")
+    assert detect_pattern_trigger_cross(2510.0, 2520.0, 2500.0, "bearish") == (False, "above")
+    # Neutral is treated as the bullish upper-edge breakout
+    # (chart_patterns/detectors/common.py _status_from_close else-branch).
+    assert detect_pattern_trigger_cross(2490.0, 2510.0, 2500.0, "neutral") == (True, "above")
+    # Equality is "inside" and never flips (_watch_flip convention): a prev
+    # side must be established, and landing exactly on the level holds it.
+    assert detect_pattern_trigger_cross(2500.0, 2510.0, 2500.0, "bullish") == (False, "above")
+    assert detect_pattern_trigger_cross(2490.0, 2500.0, 2500.0, "bullish") == (False, "below")
+    assert detect_pattern_trigger_cross(2510.0, 2500.0, 2500.0, "bearish") == (False, "above")
+    assert detect_pattern_trigger_cross(2500.0, 2500.0, 2500.0, "bullish") == (False, "inside")
+
+
+def test_pattern_trigger_cross_emitted_and_invalid_inputs():
+    # already_emitted blocks re-emission of the same crossing.
+    assert detect_pattern_trigger_cross(
+        2490.0, 2510.0, 2500.0, "bullish", already_emitted=True
+    ) == (False, "above")
+    # No prev close seeds silently from the curr side.
+    assert detect_pattern_trigger_cross(None, 2510.0, 2500.0, "bullish") == (False, "above")
+    assert detect_pattern_trigger_cross(None, 2500.0, 2500.0, "bearish") == (False, "inside")
+    assert detect_pattern_trigger_cross(float("nan"), 2490.0, 2500.0, "bullish") == (
+        False,
+        "below",
+    )
+    # Invalid curr close / level fail closed.
+    assert detect_pattern_trigger_cross(2490.0, None, 2500.0, "bullish") == (False, None)
+    assert detect_pattern_trigger_cross(2490.0, 2510.0, None, "bullish") == (False, None)
+    assert detect_pattern_trigger_cross(2490.0, 2510.0, 0.0, "bullish") == (False, None)
+    # Unknown direction never crosses.
+    assert detect_pattern_trigger_cross(2490.0, 2510.0, 2500.0, "sideways") == (False, "above")
+
+
+def test_pattern_job_state_persists_score_last_close_and_trigger_flag():
+    # The snapshot-tick trigger monitor needs score/last_close/level per
+    # identity; the job diff persists them at job time (option (a)).
+    hit = pattern_hit("confirmed", last_close=2480.0, trigger_upper=2500.0)
+    state = seed_pattern_state(hit)
+    rec = state["identities"][pattern_identity(hit)]
+    assert rec["breakout_score"] >= 70
+    assert rec["last_close"] == pytest.approx(2480.0)
+    assert rec["trigger_upper"] == pytest.approx(2500.0)
+    assert rec["trigger_emitted"] is False
+
+    forming = pattern_hit("forming")
+    state = seed_pattern_state(forming)
+    rec = state["identities"][pattern_identity(forming)]
+    assert rec["last_close"] is None
+    assert rec["trigger_emitted"] is False
+
+
+def test_pattern_transition_emit_marks_trigger_emitted_and_prunes_on_vanish():
+    # Existing forming -> confirmed emit is unchanged (no tick-trigger key),
+    # but it marks the identity so the snapshot tick never re-fires it.
+    state = seed_pattern_state(pattern_hit("forming", last_close=2490.0))
+    ident = pattern_identity(pattern_hit("forming"))
+    state, events = detect_pattern_transitions(
+        state,
+        [pattern_hit("confirmed", pct_to_trigger=1.2, last_close=2510.0)],
+        {"job_id": "job2", "total": 100, "done": 100},
+        at(10, 15),
+    )
+    assert len(events) == 1
+    assert events[0]["event_type"] == "pattern_breakout"
+    assert "trigger" not in events[0]["payload"]
+    assert events[0]["payload"]["pct_to_trigger"] == pytest.approx(1.2)
+    assert state["identities"][ident]["trigger_emitted"] is True
+    assert state["identities"][ident]["last_close"] == pytest.approx(2510.0)
+
+    # Flag + last_close carry forward on the next job rebuild.
+    state, events = detect_pattern_transitions(
+        state,
+        [pattern_hit("confirmed", pct_to_trigger=1.5, last_close=2520.0)],
+        {"job_id": "job3", "total": 100, "done": 100},
+        at(10, 30),
+    )
+    assert events == []
+    assert state["identities"][ident]["trigger_emitted"] is True
+    assert state["identities"][ident]["last_close"] == pytest.approx(2520.0)
+
+    # Vanishing prunes flag/last_close with the identity (rebuild from curr).
+    state, events = detect_pattern_transitions(
+        state, [], {"job_id": "job4", "total": 100, "done": 100}, at(10, 45)
+    )
+    assert len(events) == 1
+    assert events[0]["payload"]["failure_kind"] == "vanished"
+    assert ident not in state["identities"]
+
+
+def test_pattern_transition_skipped_when_trigger_already_emitted():
+    # A tick-emitted identity (flag persisted into the DB job state by the
+    # snapshot limb) must not double-emit when the job diff later sees it.
+    state = seed_pattern_state(pattern_hit("forming"))
+    ident = pattern_identity(pattern_hit("forming"))
+    state["identities"][ident]["trigger_emitted"] = True
+    state, events = detect_pattern_transitions(
+        state,
+        [pattern_hit("confirmed", pct_to_trigger=1.2)],
+        {"job_id": "job2", "total": 100, "done": 100},
+        at(10, 15),
+    )
+    assert events == []
+    assert state["identities"][ident]["trigger_emitted"] is True
 
 
 # --------------------------------------------------------------------------- #
