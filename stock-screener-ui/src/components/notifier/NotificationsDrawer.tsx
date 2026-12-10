@@ -706,6 +706,33 @@ function eventMetric(event: NotifierEventItem): string {
   return "";
 }
 
+function eventDetailChips(event: NotifierEventItem): string[] {
+  const chips: string[] = [];
+  const add = (value: string | undefined) => {
+    if (value && !chips.includes(value)) chips.push(value);
+  };
+  const move = eventMove(event);
+  if (move) add(move.text);
+  add(eventMetric(event) || undefined);
+  const trigger = payloadString(event, "trigger_kind");
+  if (trigger) add(triggerKindLabel(trigger, trigger));
+  const thresholdPct = payloadNumber(event, "threshold_pct");
+  if (thresholdPct != null) add(`thr ${formatPercentage(thresholdPct, 1, false)}`);
+  const threshold = payloadNumber(event, "threshold");
+  if (threshold != null) add(`thr ${formatPriceValue(threshold)}`);
+  const level = payloadNumber(event, "level", "level_price");
+  if (level != null) add(`level ${formatPriceValue(level)}`);
+  const signedTurnover = payloadNumber(event, "signed_turnover");
+  if (signedTurnover != null) add(`turnover ${moneyValue(event, signedTurnover, true)}`);
+  const turnover = payloadNumber(event, "turnover");
+  if (turnover != null) add(`turnover ${moneyValue(event, turnover)}`);
+  const relvol = payloadNumber(event, "relative_volume", "turnover_relvol");
+  if (relvol != null) add(`relvol ${relvol.toFixed(1)}x`);
+  add(payloadText(event, "pattern_name", "pattern"));
+  add(payloadText(event, "timeframe", "tf"));
+  return chips;
+}
+
 // Line 2 shows the metric when one exists; body is only the fallback (and never restates the move).
 function bodyShows(event: NotifierEventItem, metric: string, move: RowMove | null): boolean {
   const body = event.body?.trim() ?? "";
@@ -768,6 +795,7 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   const [clearedWatermark, setClearedWatermark] = createSignal<number | null>(null);
   const [groupMode, setGroupMode] = createSignal<"symbol" | "chronological">("symbol");
   const [expandedGroups, setExpandedGroups] = createSignal<ReadonlySet<string>>(new Set());
+  const [expandedIds, setExpandedIds] = createSignal<ReadonlySet<number | string>>(new Set());
 
   const allEvents = () => props.events ?? notifier.store.events;
   const isLoading = () => props.loading ?? (storeMode() ? notifier.store.loading : false);
@@ -974,6 +1002,14 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
       setClearedWatermark(prevWatermark);
     }
   };
+  const toggleExpanded = (id: number | string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   const toggleGroup = (symbol: string) => {
     setExpandedGroups((prev) => {
       const next = new Set(prev);
@@ -1100,17 +1136,53 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     });
   });
 
-  const rowActionLabel = (event: NotifierEventItem, route: NotifierRoute) => {
-    const entity = entityLabel(event);
-    const what =
-      route.kind === "navigate"
-        ? route.href.startsWith("/screener/market?sector=")
-          ? `Open ${entity} sector stocks`
-          : route.href.startsWith("/sector")
-            ? `Open ${entity} sector page`
-            : `Open ${entity} chart`
-        : `Open ${entity} chart`;
-    return `${event.title}. ${notifierTypeLabel(notifierEventType(event))}. ${what}`;
+  const openLabel = (route: NotifierRoute) =>
+    route.kind === "dock"
+      ? "Open chart"
+      : route.href.startsWith("/screener/market?sector=") || route.href.startsWith("/sector")
+        ? "View sector"
+        : "Open";
+
+  const eventDetail = (event: NotifierEventItem) => {
+    const route = resolveNotifierRoute(event);
+    const body = event.body?.trim();
+    const chips = eventDetailChips(event);
+    return (
+      <div data-testid={`notifier-row-detail-${event.id}`} className="border-t border-fin-border px-3 py-2">
+        <Show when={body}>
+          <Text size="sm" className="whitespace-pre-wrap">
+            {body}
+          </Text>
+        </Show>
+        <Show when={chips.length > 0}>
+          <div className="mt-1 flex flex-wrap gap-1">
+            <For each={chips}>
+              {(chip) => (
+                <span className="border border-fin-border px-1">
+                  <Text size="xs" c="secondary" className="font-mono tabular-nums">
+                    {chip}
+                  </Text>
+                </span>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={route}>
+          {(activeRoute) => (
+            <div className="mt-2">
+              <Button
+                variant="filled"
+                size="xs"
+                onClick={() => activate(event)}
+                data-testid={`notifier-row-open-${event.id}`}
+              >
+                {openLabel(activeRoute())}
+              </Button>
+            </div>
+          )}
+        </Show>
+      </div>
+    );
   };
 
   const SEVERITY_TICK: Record<string, string> = {
@@ -1202,7 +1274,6 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   };
 
   const eventRow = (event: NotifierEventItem) => {
-    const route = resolveNotifierRoute(event);
     const body = rowBody(event);
     return (
       <li
@@ -1214,25 +1285,20 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
             : "relative mb-1 overflow-hidden border border-fin-border bg-fin-surface-alt rounded-fin"
         }
       >
-        <Show
-          when={route}
-          fallback={<div>{body}</div>}
+        <button
+          type="button"
+          onClick={() => toggleExpanded(event.id)}
+          aria-expanded={expandedIds().has(event.id)}
+          aria-label={`${event.title}. ${notifierTypeLabel(notifierEventType(event))}. Details`}
+          data-testid={`notifier-row-action-${event.id}`}
+          className="w-full cursor-pointer border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
         >
-          {(activeRoute) => (
-            <button
-              type="button"
-              onClick={() => activate(event)}
-              aria-label={rowActionLabel(event, activeRoute())}
-              data-testid={`notifier-row-action-${event.id}`}
-              className="w-full cursor-pointer border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
-            >
-              {body}
-            </button>
-          )}
-        </Show>
+          {body}
+        </button>
+        <Show when={expandedIds().has(event.id)}>{eventDetail(event)}</Show>
         {/* Sibling of the row-action button (never nested in it): the ✕ keeps
             its row padding clear via pr-7 in rowBody; stopPropagation keeps a
-            click here from activating the row. */}
+            click here from expanding the row. */}
         <ActionIcon
           variant="subtle"
           size="xs"
@@ -1277,23 +1343,19 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
         </Text>
       </>
     );
-    const route = resolveNotifierRoute(event);
-    return route ? (
-      <button
-        type="button"
-        onClick={() => activate(event)}
-        aria-label={rowActionLabel(event, route)}
-        data-testid={`notifier-group-row-${groupSymbolKeyOf(event)}-${event.id}`}
-        className="flex w-full items-center gap-1 border-0 bg-transparent px-1 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
-      >
-        {content}
-      </button>
-    ) : (
-      <div
-        data-testid={`notifier-group-row-${groupSymbolKeyOf(event)}-${event.id}`}
-        className="flex items-center gap-1 px-1 py-1"
-      >
-        {content}
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => toggleExpanded(event.id)}
+          aria-expanded={expandedIds().has(event.id)}
+          aria-label={`${entityLabel(event)}. ${event.title}. Details`}
+          data-testid={`notifier-group-row-${groupSymbolKeyOf(event)}-${event.id}`}
+          className="flex w-full items-center gap-1 border-0 bg-transparent px-1 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+        >
+          {content}
+        </button>
+        <Show when={expandedIds().has(event.id)}>{eventDetail(event)}</Show>
       </div>
     );
   };
