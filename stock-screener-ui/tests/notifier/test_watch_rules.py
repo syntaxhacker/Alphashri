@@ -17,7 +17,7 @@ from pydantic import ValidationError
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from api.notifier.detectors import PRICE_MOVE_5M_PCT, PRICE_MOVE_COOLDOWN_SEC, PRICE_MOVE_DAY_PCT  # noqa: E402
+from api.notifier.detectors import PRICE_MOVE_1M_COOLDOWN_SEC, PRICE_MOVE_1M_PCT, PRICE_MOVE_5M_PCT, PRICE_MOVE_COOLDOWN_SEC, PRICE_MOVE_DAY_PCT  # noqa: E402
 from api.notifier.watch_rules import (  # noqa: E402
     ALL_KINDS,
     KIND_ALIASES,
@@ -55,6 +55,7 @@ def _alert(kind="price_above", params=None, **extra):
             "price_crosses": {"threshold": 2500.0},
             "pct_move_5m": {"threshold_pct": 2.0},
             "pct_move_day": {"threshold_pct": 4.0},
+            "pct_move_1m": {"threshold_pct": 0.5},
             "sma_cross": {"timeframe": "1D", "direction": "above"},
         }[kind]
     return {"id": _aid(), "kind": kind, "params": params, **extra}
@@ -127,6 +128,7 @@ class TestWatchlistKindRegistry:
             "price_crosses",
             "pct_move_5m",
             "pct_move_day",
+            "pct_move_1m",
             "sma_cross",
         }
         assert set(PHASE_A_KINDS) == set(ALL_KINDS)
@@ -139,6 +141,9 @@ class TestWatchlistKindRegistry:
             assert KIND_REGISTRY[kind].default_cooldown_sec == PRICE_MOVE_COOLDOWN_SEC
         assert KIND_REGISTRY["pct_move_5m"].default_threshold_pct == PRICE_MOVE_5M_PCT
         assert KIND_REGISTRY["pct_move_day"].default_threshold_pct == PRICE_MOVE_DAY_PCT
+        assert KIND_REGISTRY["pct_move_1m"].default_threshold_pct == PRICE_MOVE_1M_PCT == 0.5
+        # 1m moves fast: shorter default cooldown than the 5m/day 900s.
+        assert KIND_REGISTRY["pct_move_1m"].default_cooldown_sec == PRICE_MOVE_1M_COOLDOWN_SEC == 300
 
     def test_is_known_kind_is_alias_aware(self):
         assert is_known_kind("price_above")
@@ -176,6 +181,7 @@ class TestWatchlistKindParityWithFrontend:
             "price_crosses": "watch_price_cross",
             "pct_move_5m": "price_move_spike",
             "pct_move_day": "price_move_spike",
+            "pct_move_1m": "price_move_spike",
             "sma_cross": "watch_sma_cross",
         }
         assert {s.event_type for s in KIND_REGISTRY.values()} <= set(CATALOG_BY_ID)
@@ -216,6 +222,8 @@ class TestWatchlistStrictWrite:
             ("price_crosses", {"threshold": 2500.0}),
             ("pct_move_5m", {"threshold_pct": 2.0, "direction": "up"}),
             ("pct_move_5m", {"threshold_pct": None}),
+            ("pct_move_1m", {"threshold_pct": 0.5, "direction": "any"}),
+            ("pct_move_1m", {"threshold_pct": None}),
             ("pct_move_day", {}),
             ("sma_cross", {"timeframe": "1D", "direction": "below"}),
         ],
@@ -324,6 +332,7 @@ class TestWatchlistStrictWrite:
             pytest.param("price_above", {"threshold": float("nan")}, id="nan_threshold"),
             pytest.param("price_above", {"threshold": 1.0, "hysteresis_pct": -0.1}, id="negative_hysteresis"),
             pytest.param("pct_move_5m", {"threshold_pct": 0.05}, id="pct_below_range"),
+            pytest.param("pct_move_1m", {"threshold_pct": 0.05}, id="pct_1m_below_range"),
             pytest.param("pct_move_day", {"threshold_pct": 50.1}, id="pct_above_range"),
             pytest.param("pct_move_5m", {"direction": "sideways"}, id="bad_pct_direction"),
             pytest.param("sma_cross", {"timeframe": "1D", "direction": "sideways"}, id="bad_sma_direction"),
@@ -346,6 +355,7 @@ class TestWatchlistStrictWrite:
         "kind,params,key,expected",
         [
             ("pct_move_5m", {"threshold_pct": 0.1}, "threshold_pct", 0.1),
+            ("pct_move_1m", {"threshold_pct": 0.1}, "threshold_pct", 0.1),
             ("pct_move_day", {"threshold_pct": 50}, "threshold_pct", 50.0),
             ("sma_cross", {"timeframe": "1D", "direction": "above", "period": 20}, "period", 20),
             ("sma_cross", {"timeframe": "1D", "direction": "above", "period": 50}, "period", 50),
@@ -398,6 +408,9 @@ class TestWatchlistStrictWrite:
         assert effective_threshold_pct(null_5m) == PRICE_MOVE_5M_PCT
         null_day = AlertRuleV1.model_validate(_alert("pct_move_day", {}))
         assert effective_threshold_pct(null_day) == PRICE_MOVE_DAY_PCT
+        null_1m = AlertRuleV1.model_validate(_alert("pct_move_1m", {"threshold_pct": None}))
+        assert effective_threshold_pct(null_1m) == PRICE_MOVE_1M_PCT
+        assert effective_cooldown_sec(null_1m) == PRICE_MOVE_1M_COOLDOWN_SEC
         explicit = AlertRuleV1.model_validate(_alert("pct_move_5m", {"threshold_pct": 2.5}))
         assert effective_threshold_pct(explicit) == 2.5
         assert effective_threshold_pct(AlertRuleV1.model_validate(_alert())) is None

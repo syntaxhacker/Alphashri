@@ -21,6 +21,7 @@ import json
 import logging
 import math
 import re
+import time
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
@@ -829,7 +830,7 @@ def put_prefs(
 # --------------------------------------------------------------------------- #
 
 _WATCH_PRICE_KINDS = frozenset({"price_above", "price_below", "price_crosses"})
-_WATCH_PCT_KINDS = frozenset({"pct_move_5m", "pct_move_day"})
+_WATCH_PCT_KINDS = frozenset({"pct_move_1m", "pct_move_5m", "pct_move_day"})
 _WATCH_ACTIVE_KINDS = _WATCH_PRICE_KINDS | _WATCH_PCT_KINDS | frozenset({"sma_cross"})
 # Fallback only (no watch_rules module): no kind is phase-rejected since
 # the Phase-B flip (V850) — sma_cross now fires on 1D daily fields and on
@@ -939,6 +940,13 @@ def _watch_revision_matches(candidate: str, row: Optional[UserSavedConfig]) -> b
     return sent is not None and sent == stored
 
 
+# Identity keys are stable for the real loaders but distinct per test fake,
+# so a monkeypatched seam can never hit a stale entry; failures never cache.
+_india_universe_cache: Optional[tuple[Any, int, set[str]]] = None
+_USA_UNIVERSE_TTL_SEC = 30.0
+_usa_universe_cache: Optional[tuple[Any, float, set[str]]] = None
+
+
 def _india_universe_symbols() -> Optional[set[str]]:
     """India (NSE_EQ) trading symbols; ``None`` = universe unavailable.
 
@@ -947,6 +955,7 @@ def _india_universe_symbols() -> Optional[set[str]]:
     a blanket ``unknown_symbol``. USA items use ``_usa_universe_symbols``
     (the TV ``us`` snapshot — no US source exists in ``api/symbols.py``).
     """
+    global _india_universe_cache
     try:
         from api import symbols as _symbols
 
@@ -955,12 +964,18 @@ def _india_universe_symbols() -> Optional[set[str]]:
         return None
     if not instruments:
         return None
+    cache = _india_universe_cache
+    if cache is not None and cache[0] is instruments and cache[1] == len(instruments):
+        return set(cache[2])
     universe = {
         str(inst.get("trading_symbol") or "").strip().upper()
         for inst in instruments
         if isinstance(inst, dict) and inst.get("segment") == "NSE_EQ"
     }
     universe.discard("")
+    if universe:
+        _india_universe_cache = (instruments, len(instruments), universe)
+        return set(universe)
     return universe or None
 
 
@@ -981,9 +996,17 @@ def _usa_universe_symbols() -> Optional[set[str]]:
     empty/non-dict envelope is ``instruments_unavailable`` (503), never a
     blanket ``unknown_symbol``, and no exception escapes this seam.
     """
+    global _usa_universe_cache
     try:
         from api.market_screen.snapshot import MAX_LIMIT, build_snapshot
 
+        cache = _usa_universe_cache
+        if (
+            cache is not None
+            and cache[0] is build_snapshot
+            and time.monotonic() - cache[1] < _USA_UNIVERSE_TTL_SEC
+        ):
+            return set(cache[2])
         envelope = build_snapshot("us", MAX_LIMIT, False, None)
         if not isinstance(envelope, dict):
             return None
@@ -996,6 +1019,9 @@ def _usa_universe_symbols() -> Optional[set[str]]:
             if isinstance(row, dict)
         }
         universe.discard("")
+        if universe:
+            _usa_universe_cache = (build_snapshot, time.monotonic(), universe)
+            return set(universe)
         return universe or None
     except Exception:
         return None

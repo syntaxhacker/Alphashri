@@ -19,6 +19,7 @@ import {
   Box,
   Button,
   Badge,
+  Checkbox,
   Paper,
   SegmentedControl,
   Select,
@@ -102,6 +103,7 @@ import { useSymbolDock } from "../common/symbolDockContext";
 import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./useMarketConfig";
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { useSectionsConfig } from "../../state/sections/config";
+import { useWatchlistStore } from "../../state/watchlistStore";
 
 // Value owns its own scan pipeline; load it only when the Value view is opened.
 const ValueView = lazy(() =>
@@ -802,6 +804,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // component's signals, so switching back restores the table as it was.
   const showMarketChrome = () => viewMode() !== "value" && !sectionsActive();
   const [selectedSymbol, setSelectedSymbol] = createSignal<string | null>(null);
+  const watchlist = useWatchlistStore();
+  const [bulkSelected, setBulkSelected] = createSignal<string[]>([]);
+  const [bulkDialogOpen, setBulkDialogOpen] = createSignal(false);
+  const [bulkUse1m, setBulkUse1m] = createSignal(false);
+  const [bulkThreshold, setBulkThreshold] = createSignal("0.5");
+  const [bulkDirection, setBulkDirection] = createSignal<"any" | "up" | "down">("any");
+  const [bulkBusy, setBulkBusy] = createSignal(false);
+  const [bulkMessage, setBulkMessage] = createSignal<string | null>(null);
+  const [bulkError, setBulkError] = createSignal<string | null>(null);
   const dock = useSymbolDock();
   const navigate = useNavigate();
   // Shares the same ref-counted store instance as MarketGrid. The table's
@@ -1043,6 +1054,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       setFilters((f) => resetUniverseSpecificFilters(f, u));
       setSearch("");
       setSearchTokens([]);
+      setBulkSelected([]);
       clearSearchSuggestions();
     }
   });
@@ -1175,6 +1187,81 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // directly in the columns memo rebuilt all 16 column defs on every bound
   // keystroke, which re-ran the table's sort/window/prefs memos and re-rendered
   // the visible rows even though the column set had not changed.
+  const toggleBulkSelected = (symbol: string, checked: boolean) =>
+    setBulkSelected((current) =>
+      checked
+        ? current.includes(symbol)
+          ? current
+          : [...current, symbol]
+        : current.filter((candidate) => candidate !== symbol),
+    );
+  const toggleSelectAllVisible = (checked: boolean) => {
+    const page = visibleRows().map((row) => row.symbol);
+    setBulkSelected((current) =>
+      checked
+        ? [...new Set([...current, ...page])]
+        : current.filter((symbol) => !page.includes(symbol)),
+    );
+  };
+  const closeBulkDialog = () => {
+    if (!bulkBusy()) {
+      setBulkDialogOpen(false);
+      setBulkError(null);
+    }
+  };
+  const confirmBulkAdd = async () => {
+    if (bulkBusy()) return;
+    let thresholdPct: number | undefined;
+    if (bulkUse1m()) {
+      const parsed = Number(bulkThreshold());
+      if (!Number.isFinite(parsed) || parsed < 0.1 || parsed > 50) {
+        setBulkError("Enter a 1m threshold between 0.1 and 50");
+        return;
+      }
+      thresholdPct = parsed;
+    }
+    setBulkBusy(true);
+    setBulkError(null);
+    try {
+      const market = marketUniverseToValueMarket(universe()) ?? "india";
+      const result = await watchlist.bulkAdd(
+        bulkSelected().map((symbol) => ({
+          symbol,
+          market,
+          ...(thresholdPct !== undefined
+            ? {
+                alerts: [
+                  {
+                    kind: "pct_move_1m" as const,
+                    params: { threshold_pct: thresholdPct, direction: bulkDirection() },
+                  },
+                ],
+              }
+            : {}),
+        })),
+      );
+      if (!result.saved) {
+        setBulkError(result.error ?? watchlist.store.error ?? "Could not add to watchlist");
+        return;
+      }
+      setBulkMessage(
+        `Added ${result.added} to watchlist${result.skipped > 0 ? ` (${result.skipped} already present)` : ""}`,
+      );
+      setBulkSelected([]);
+      setBulkDialogOpen(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+  createEffect(() => {
+    if (!bulkDialogOpen()) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeBulkDialog();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    onCleanup(() => document.removeEventListener("keydown", onKeyDown));
+    return undefined;
+  });
   const hideSector = createMemo(() => filters().sectors.length > 0);
   const columns = createMemo(() => {
     const built = buildMarketColumns({
@@ -1189,7 +1276,42 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       universe: universe(),
       narrow: narrow(),
     });
-    return applyMarketNarrowLayout(narrowMarketColumns(built, narrow()), narrow());
+    const pageSymbols = () => visibleRows().map((row) => row.symbol);
+    const selectColumn: ColumnDef<MarketRow> = {
+      id: "__bulk_select",
+      header: () => {
+        const page = pageSymbols();
+        const selected = bulkSelected();
+        const all = page.length > 0 && page.every((symbol) => selected.includes(symbol));
+        const some = page.some((symbol) => selected.includes(symbol));
+        return (
+          <Checkbox
+            size="xs"
+            aria-label="Select all visible rows"
+            data-testid="market-bulk-select-all"
+            checked={all}
+            indeterminate={some && !all}
+            onChange={(checked) => toggleSelectAllVisible(checked)}
+          />
+        );
+      },
+      size: 36,
+      enableSorting: false,
+      accessorFn: (row) => row.symbol,
+      meta: { align: "center" },
+      cell: ({ row }) => (
+        <Box className="flex justify-center" onClick={(event: MouseEvent) => event.stopPropagation()}>
+          <Checkbox
+            size="xs"
+            aria-label={`Select ${row.original.symbol} for watchlist`}
+            data-testid={`market-bulk-select-${row.original.symbol}`}
+            checked={bulkSelected().includes(row.original.symbol)}
+            onChange={(checked) => toggleBulkSelected(row.original.symbol, checked)}
+          />
+        </Box>
+      ),
+    };
+    return [selectColumn, ...applyMarketNarrowLayout(narrowMarketColumns(built, narrow()), narrow())];
   });
   const stale = createMemo(() => cachedStale() || isSnapshotStale(asOf(), nowMs()));
   const staleHint = () => {
@@ -1786,8 +1908,41 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             <span class={dockCompact() ? "hidden" : undefined}>Reset</span>
           </Button>
         </Show>
+        <Show when={bulkSelected().length > 0}>
+          <Button
+            size="xs"
+            variant="light"
+            aria-label="Add selected rows to watchlist"
+            data-testid="market-bulk-add-watchlist"
+            onClick={() => {
+              setBulkError(null);
+              setBulkDialogOpen(true);
+            }}
+          >
+            Add to watchlist ({bulkSelected().length})
+          </Button>
+        </Show>
       </Paper>
       </Box>
+
+      <Show when={bulkMessage()}>
+        <Box
+          role="status"
+          data-testid="market-bulk-add-result"
+          className="flex flex-shrink-0 items-center gap-2 rounded-sm border border-fin-border bg-fin-surface px-2 py-1"
+        >
+          <Text size="xs">{bulkMessage()}</Text>
+          <Button
+            size="xs"
+            variant="subtle"
+            aria-label="Dismiss watchlist message"
+            data-testid="market-bulk-add-result-dismiss"
+            onClick={() => setBulkMessage(null)}
+          >
+            <IconX size={12} />
+          </Button>
+        </Box>
+      </Show>
 
       {/* Committed search tokens (exact-symbol filter). The command bar is a
           fixed 40px row, so the removable token chips live in their own band
@@ -2240,6 +2395,95 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           {visLegend()}
         </Box>
       </Box>
+
+      <Show when={bulkDialogOpen()}>
+        <Box
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add selected rows to watchlist"
+          data-testid="market-bulk-add-dialog"
+          className="fixed inset-0 z-[1400] flex items-center justify-center"
+          onClick={closeBulkDialog}
+        >
+          <Box className="absolute inset-0 bg-fin-bg/70" />
+          <Paper
+            elevation={0}
+            className="relative w-[340px] max-w-[92vw] rounded-sm border border-fin-border bg-fin-surface p-3"
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+          >
+            <Box className="flex flex-col gap-2">
+              <Text size="sm" fw={700} data-testid="market-bulk-add-title">
+                Add {bulkSelected().length} to watchlist
+              </Text>
+              <Checkbox
+                size="sm"
+                label="Add 1m alert ≥ 0.5%"
+                aria-label="Add 1m alert"
+                data-testid="market-bulk-add-1m-alert"
+                checked={bulkUse1m()}
+                onChange={(checked) => setBulkUse1m(checked)}
+              />
+              <Show when={bulkUse1m()}>
+                <Box className="flex items-center gap-2">
+                  <Text size="xs" c="dimmed">
+                    Move ≥
+                  </Text>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    max="50"
+                    value={bulkThreshold()}
+                    aria-label="1m move threshold percent"
+                    data-testid="market-bulk-add-threshold"
+                    className="h-[28px] w-20 rounded-sm border border-fin-border bg-fin-surface-alt px-1 text-fin-text"
+                    onInput={(event) => setBulkThreshold(event.currentTarget.value)}
+                  />
+                  <Text size="xs" c="dimmed">
+                    %
+                  </Text>
+                  <select
+                    value={bulkDirection()}
+                    aria-label="1m move direction"
+                    data-testid="market-bulk-add-direction"
+                    className="h-[28px] rounded-sm border border-fin-border bg-fin-surface-alt px-1 text-fin-text"
+                    onChange={(event) => setBulkDirection(event.currentTarget.value as "any" | "up" | "down")}
+                  >
+                    <option value="any">Any</option>
+                    <option value="up">Up</option>
+                    <option value="down">Down</option>
+                  </select>
+                </Box>
+              </Show>
+              <Show when={bulkError()}>
+                <Text size="xs" c="error" data-testid="market-bulk-add-error">
+                  {bulkError()}
+                </Text>
+              </Show>
+              <Box className="flex items-center justify-end gap-2">
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  data-testid="market-bulk-add-cancel"
+                  disabled={bulkBusy()}
+                  onClick={closeBulkDialog}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="xs"
+                  variant="light"
+                  data-testid="market-bulk-add-confirm"
+                  disabled={bulkBusy() || bulkSelected().length === 0}
+                  onClick={() => void confirmBulkAdd()}
+                >
+                  Add to watchlist
+                </Button>
+              </Box>
+            </Box>
+          </Paper>
+        </Box>
+      </Show>
 
       <Show when={isNarrow() && drawerOpen()}>
         <Box

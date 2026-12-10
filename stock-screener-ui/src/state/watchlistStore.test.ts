@@ -11,6 +11,7 @@ vi.mock("../api/watchlist", () => ({
   fetchWatchlist: (...args: unknown[]) => mockFetchWatchlist(...args),
   saveWatchlist: (...args: unknown[]) => mockSaveWatchlist(...args),
   resetWatchlistApiCache: (...args: unknown[]) => mockResetWatchlistApiCache(...args),
+  WATCHLIST_MAX_ITEMS: 100,
   isWatchlistConflictError: (error: unknown) =>
     Boolean(
       error !== null && typeof error === "object" && (error as { status?: unknown }).status === 409,
@@ -29,17 +30,21 @@ import type {
 import {
   __resetWatchlistStore,
   addRule,
+  addRuleOptimistic,
   addSymbol,
+  bulkAdd,
   loadWatchlist,
   newItemId,
   newRuleId,
   removeRule,
+  removeRules,
   removeSymbol,
   resolveConflictReload,
   ruleSummary,
   symbolKey,
   toggleRuleEnabled,
   updateRule,
+  updateRuleOptimistic,
   useWatchlistStore,
   watchlistStore,
   type WatchlistRulePatch,
@@ -291,6 +296,80 @@ describe("symbol mutations", () => {
   });
 });
 
+describe("bulkAdd", () => {
+  it("adds fresh symbols in exactly one PUT, skips existing ones, and shapes alerts", async () => {
+    server.items = [
+      makeItem(),
+      makeItem({ id: "item-tcs", symbol: "TCS" }),
+    ];
+    await loadWatchlist();
+
+    const result = await bulkAdd([
+      { symbol: "RELIANCE", market: "india" },
+      {
+        symbol: "INFY",
+        market: "india",
+        alerts: [
+          { kind: "pct_move_1m", params: { threshold_pct: 0.5, direction: "any" } },
+        ],
+      },
+      { symbol: "ONGC", market: "india" },
+      { symbol: "TCS", market: "india" },
+      { symbol: "SBIN", market: "india" },
+    ]);
+
+    expect(result).toEqual({ added: 3, skipped: 2, saved: true, error: null });
+    expect(mockSaveWatchlist).toHaveBeenCalledTimes(1);
+    expect(server.saveCalls).toHaveLength(1);
+    expect(symbols()).toEqual(["RELIANCE", "TCS", "INFY", "ONGC", "SBIN"]);
+    const infy = server.saveCalls[0].items.find((item) => item.symbol === "INFY");
+    expect(infy?.alerts).toHaveLength(1);
+    expect(infy?.alerts[0]).toMatchObject({
+      kind: "pct_move_1m",
+      enabled: true,
+      cooldown_sec: null,
+      params: { threshold_pct: 0.5, direction: "any" },
+    });
+    expect(infy?.alerts[0].id).toBeTruthy();
+  });
+
+  it("refuses the whole batch (no PUT) when it would exceed the 100-symbol cap", async () => {
+    server.items = Array.from({ length: 98 }, (_, n) =>
+      makeItem({ id: `item-${n}`, symbol: `SYM${n}` }),
+    );
+    await loadWatchlist();
+
+    const result = await bulkAdd([
+      { symbol: "NEW1", market: "india" },
+      { symbol: "NEW2", market: "india" },
+      { symbol: "NEW3", market: "india" },
+      { symbol: "NEW4", market: "india" },
+      { symbol: "NEW5", market: "india" },
+    ]);
+
+    expect(result.added).toBe(0);
+    expect(result.skipped).toBe(0);
+    expect(result.saved).toBe(false);
+    expect(result.error).toContain("100");
+    expect(server.saveCalls).toHaveLength(0);
+    expect(watchlistStore.items).toHaveLength(98);
+    expect(watchlistStore.error).toContain("100");
+  });
+
+  it("rolls back and reports saved:false when the bulk PUT fails", async () => {
+    server.items = [makeItem()];
+    await loadWatchlist();
+    mockSaveWatchlist.mockRejectedValue(new ApiError("save exploded", 500));
+
+    const result = await bulkAdd([{ symbol: "INFY", market: "india" }]);
+
+    expect(result).toMatchObject({ added: 0, skipped: 0, saved: false });
+    expect(result.error).toContain("save exploded");
+    expect(symbols()).toEqual(["RELIANCE"]);
+    expect(watchlistStore.saving).toBe(false);
+  });
+});
+
 describe("409 conflict", () => {
   it("rolls back, refetches the server copy into conflict, and resolveConflictReload adopts it", async () => {
     server.items = [makeItem()];
@@ -404,6 +483,125 @@ describe("rule mutations", () => {
     expect(updated.params).toEqual({ period: 50, timeframe: "15m", direction: "above" });
   });
 
+  it("removeRules clears all listed rules in exactly one PUT and keeps the symbol", async () => {
+    const rules = [
+      priceRule({ id: "rule-1" }),
+      priceRule({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+      priceRule({ id: "rule-3", kind: "price_crosses", params: { threshold: 1500 } }),
+    ];
+    server.items = [makeItem({ alerts: rules })];
+    await loadWatchlist();
+
+    await expect(removeRules("item-reliance", ["rule-1", "rule-2", "rule-3"])).resolves.toBe(true);
+
+    expect(mockSaveWatchlist).toHaveBeenCalledTimes(1);
+    expect(server.saveCalls).toHaveLength(1);
+    expect(server.saveCalls[0].items[0].alerts).toEqual([]);
+    expect(watchlistStore.items).toHaveLength(1);
+    expect(watchlistStore.items[0].symbol).toBe("RELIANCE");
+    expect(watchlistStore.items[0].alerts).toEqual([]);
+  });
+
+  it("removeRules with an empty list resolves true without a PUT", async () => {
+    server.items = [makeItem({ alerts: [priceRule()] })];
+    await loadWatchlist();
+
+    await expect(removeRules("item-reliance", [])).resolves.toBe(true);
+
+    expect(server.saveCalls).toHaveLength(0);
+    expect(watchlistStore.items[0].alerts).toHaveLength(1);
+  });
+
+  it("removeRules rolls back all listed rules when the PUT fails", async () => {
+    const rules = [
+      priceRule({ id: "rule-1" }),
+      priceRule({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+      priceRule({ id: "rule-3", kind: "price_crosses", params: { threshold: 1500 } }),
+    ];
+    server.items = [makeItem({ alerts: rules })];
+    await loadWatchlist();
+    mockSaveWatchlist.mockImplementation(
+      async (items: WatchlistItem[], baseRevision?: string | null) => {
+        server.saveCalls.push({ items: clone(items), baseRevision: baseRevision ?? null });
+        throw new ApiError("save exploded", 500);
+      },
+    );
+
+    await expect(removeRules("item-reliance", ["rule-1", "rule-2", "rule-3"])).resolves.toBe(false);
+
+    expect(server.saveCalls).toHaveLength(1);
+    expect(watchlistStore.items[0].alerts.map((alert) => alert.id)).toEqual([
+      "rule-1",
+      "rule-2",
+      "rule-3",
+    ]);
+    expect(watchlistStore.error).toContain("save exploded");
+    expect(watchlistStore.saving).toBe(false);
+  });
+
+  it("addRuleOptimistic resolves on optimistic apply while the PUT is pending, then rolls back + errors on PUT failure", async () => {
+    server.items = [makeItem()];
+    await loadWatchlist();
+
+    const gate = deferred<WatchlistResponse>();
+    mockSaveWatchlist.mockImplementation(
+      async (items: WatchlistItem[], baseRevision?: string | null) => {
+        server.saveCalls.push({ items: clone(items), baseRevision: baseRevision ?? null });
+        return gate.promise;
+      },
+    );
+
+    const optimistic = addRuleOptimistic("item-reliance", {
+      kind: "price_above",
+      params: { threshold: 2500 },
+    });
+
+    expect(watchlistStore.items[0].alerts).toHaveLength(1);
+    await expect(optimistic).resolves.toBe(true);
+    expect(watchlistStore.saving).toBe(true);
+    expect(server.saveCalls).toHaveLength(1);
+
+    gate.reject(new ApiError("save exploded", 500));
+    await flush();
+    await flush();
+
+    expect(watchlistStore.items[0].alerts).toEqual([]);
+    expect(watchlistStore.error).toContain("save exploded");
+    expect(watchlistStore.saving).toBe(false);
+  });
+
+  it("updateRuleOptimistic applies synchronously and resolves true before ack; missing rule/item is a no-PUT false", async () => {
+    server.items = [makeItem({ alerts: [priceRule()] })];
+    await loadWatchlist();
+
+    const gate = deferred<WatchlistResponse>();
+    mockSaveWatchlist.mockImplementation(
+      async (items: WatchlistItem[], baseRevision?: string | null) => {
+        server.saveCalls.push({ items: clone(items), baseRevision: baseRevision ?? null });
+        return gate.promise;
+      },
+    );
+
+    const optimistic = updateRuleOptimistic("item-reliance", "rule-1", {
+      params: { threshold: 3000 },
+    });
+    expect((watchlistStore.items[0].alerts[0].params as { threshold: number }).threshold).toBe(3000);
+    await expect(optimistic).resolves.toBe(true);
+    expect(watchlistStore.saving).toBe(true);
+
+    gate.resolve({ items: clone(server.saveCalls[0].items), revision: "r2" });
+    for (let i = 0; i < 10 && watchlistStore.saving; i += 1) await flush();
+    expect(watchlistStore.saving).toBe(false);
+
+    await expect(
+      updateRuleOptimistic("item-reliance", "missing-rule", { params: { threshold: 1 } }),
+    ).resolves.toBe(false);
+    await expect(
+      addRuleOptimistic("missing-item", { kind: "price_above", params: { threshold: 1 } }),
+    ).resolves.toBe(false);
+    expect(server.saveCalls).toHaveLength(1);
+  });
+
   it("removeRule of the last alert keeps the symbol item with alerts: []", async () => {
     const rule = priceRule();
     server.items = [makeItem({ alerts: [rule] })];
@@ -515,9 +713,13 @@ describe("lifecycle", () => {
     expect(first.load).toBe(loadWatchlist);
     expect(first.addSymbol).toBe(addSymbol);
     expect(first.removeSymbol).toBe(removeSymbol);
+    expect(first.bulkAdd).toBe(bulkAdd);
     expect(first.addRule).toBe(addRule);
+    expect(first.addRuleOptimistic).toBe(addRuleOptimistic);
     expect(first.updateRule).toBe(updateRule);
+    expect(first.updateRuleOptimistic).toBe(updateRuleOptimistic);
     expect(first.removeRule).toBe(removeRule);
+    expect(first.removeRules).toBe(removeRules);
     expect(first.toggleRuleEnabled).toBe(toggleRuleEnabled);
     expect(first.resolveConflictReload).toBe(resolveConflictReload);
   });

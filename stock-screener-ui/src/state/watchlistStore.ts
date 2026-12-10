@@ -29,6 +29,7 @@ import {
   isWatchlistConflictError,
   resetWatchlistApiCache,
   saveWatchlist as saveWatchlistApi,
+  WATCHLIST_MAX_ITEMS,
   type WatchAlertKind,
   type WatchPctParams,
   type WatchPriceParams,
@@ -80,6 +81,20 @@ export interface WatchlistAddOptions {
   id?: string;
 }
 
+export interface BulkAddItemInput {
+  symbol: string;
+  market: WatchlistMarket;
+  alerts?: WatchlistRuleDraft[];
+}
+
+export interface BulkAddResult {
+  added: number;
+  /** Inputs skipped as already-present (or empty/duplicated within the batch). */
+  skipped: number;
+  saved: boolean;
+  error: string | null;
+}
+
 export interface WatchlistConflict {
   /** Server's current list (refetched on 409; BACKEND.md §3.1's 409 body carries no items). */
   serverItems: WatchlistItem[];
@@ -106,13 +121,26 @@ export interface WatchlistStoreHandle {
     options?: WatchlistAddOptions,
   ) => Promise<boolean>;
   removeSymbol: (id: string) => Promise<boolean>;
+  bulkAdd: (items: BulkAddItemInput[]) => Promise<BulkAddResult>;
   addRule: (itemId: string, ruleDraft: WatchlistRuleDraft) => Promise<boolean>;
+  /**
+   * Resolves at optimistic apply (not server ack), `false` for a local
+   * no-op. A later PUT failure rolls back and sets `error`, which is how
+   * callers that close on this signal surface the failure.
+   */
+  addRuleOptimistic: (itemId: string, ruleDraft: WatchlistRuleDraft) => Promise<boolean>;
   updateRule: (
     itemId: string,
     rule: WatchlistRuleRef,
     patch: WatchlistRulePatch,
   ) => Promise<boolean>;
+  updateRuleOptimistic: (
+    itemId: string,
+    rule: WatchlistRuleRef,
+    patch: WatchlistRulePatch,
+  ) => Promise<boolean>;
   removeRule: (itemId: string, rule: WatchlistRuleRef) => Promise<boolean>;
+  removeRules: (itemId: string, ruleIds: string[]) => Promise<boolean>;
   toggleRuleEnabled: (
     itemId: string,
     rule: WatchlistRuleRef,
@@ -230,6 +258,8 @@ export function ruleSummary(rule: WatchlistAlert, currency?: string): string {
       if (rule.kind === "price_below") return `Price crosses below ${cur}${threshold}`;
       return `Price crosses ${cur}${threshold} · either direction`;
     }
+    case "pct_move_1m":
+      return pctMoveSummary("1m", rule.params);
     case "pct_move_5m":
       return pctMoveSummary("5m", rule.params);
     case "pct_move_day":
@@ -498,6 +528,55 @@ export function addSymbol(
   return commitMutation([...draftItems(), item]);
 }
 
+/**
+ * Append several symbols in one optimistic apply + one queued PUT.
+ * Already-present (and intra-batch duplicate) symbols are skipped, not
+ * errors. A batch that would exceed the item cap is refused whole — no
+ * PUT, `error` set — mirroring the panel's at-cap refusal instead of
+ * silently truncating the user's selection.
+ */
+export async function bulkAdd(items: BulkAddItemInput[]): Promise<BulkAddResult> {
+  const existing = draftItems();
+  const known = new Set(existing.map((item) => symbolKey(item)));
+  const fresh: WatchlistItem[] = [];
+  let skipped = 0;
+  for (const input of items) {
+    const cleanSymbol = input.symbol.trim().toUpperCase();
+    const key = cleanSymbol ? symbolKey({ symbol: cleanSymbol, market: input.market }) : null;
+    if (!key || known.has(key)) {
+      skipped += 1;
+      continue;
+    }
+    known.add(key);
+    fresh.push({
+      id: newItemId(),
+      symbol: cleanSymbol,
+      market: input.market,
+      alerts: (input.alerts ?? []).map(
+        (draft) =>
+          ({
+            id: draft.id ?? newRuleId(),
+            kind: draft.kind,
+            enabled: draft.enabled ?? true,
+            cooldown_sec: draft.cooldown_sec ?? null,
+            severity_floor: draft.severity_floor ?? null,
+            telegram: draft.telegram ?? false,
+            params: { ...draft.params },
+          }) as unknown as WatchlistAlert,
+      ),
+    });
+  }
+  if (fresh.length === 0) return { added: 0, skipped, saved: true, error: null };
+  if (existing.length + fresh.length > WATCHLIST_MAX_ITEMS) {
+    const error = `Adding ${fresh.length} symbols would exceed the ${WATCHLIST_MAX_ITEMS} symbol limit`;
+    setWatchlistStore("error", error);
+    return { added: 0, skipped, saved: false, error };
+  }
+  const saved = await commitMutation([...existing, ...fresh]);
+  if (!saved) return { added: 0, skipped, saved: false, error: watchlistStore.error };
+  return { added: fresh.length, skipped, saved: true, error: null };
+}
+
 export function removeSymbol(id: string): Promise<boolean> {
   const items = draftItems();
   const index = items.findIndex((item) => item.id === id);
@@ -506,10 +585,15 @@ export function removeSymbol(id: string): Promise<boolean> {
   return commitMutation(items);
 }
 
-export function addRule(itemId: string, ruleDraft: WatchlistRuleDraft): Promise<boolean> {
+interface MutationOutcome {
+  applied: boolean;
+  saved: Promise<boolean>;
+}
+
+function addRuleOutcome(itemId: string, ruleDraft: WatchlistRuleDraft): MutationOutcome {
   const items = draftItems();
   const item = items.find((candidate) => candidate.id === itemId);
-  if (item === undefined) return Promise.resolve(false);
+  if (item === undefined) return { applied: false, saved: Promise.resolve(false) };
   const rule = {
     id: ruleDraft.id ?? newRuleId(),
     kind: ruleDraft.kind,
@@ -520,20 +604,32 @@ export function addRule(itemId: string, ruleDraft: WatchlistRuleDraft): Promise<
     params: { ...ruleDraft.params },
   } as unknown as WatchlistAlert;
   item.alerts = [...(item.alerts ?? []), rule];
-  return commitMutation(items);
+  return { applied: true, saved: commitMutation(items) };
 }
 
-export function updateRule(
+export function addRule(itemId: string, ruleDraft: WatchlistRuleDraft): Promise<boolean> {
+  return addRuleOutcome(itemId, ruleDraft).saved;
+}
+
+// commitMutation applies synchronously, so `applied` is already settled here.
+export function addRuleOptimistic(
+  itemId: string,
+  ruleDraft: WatchlistRuleDraft,
+): Promise<boolean> {
+  return Promise.resolve(addRuleOutcome(itemId, ruleDraft).applied);
+}
+
+function updateRuleOutcome(
   itemId: string,
   rule: WatchlistRuleRef,
   patch: WatchlistRulePatch,
-): Promise<boolean> {
+): MutationOutcome {
   const items = draftItems();
   const item = items.find((candidate) => candidate.id === itemId);
-  if (item === undefined) return Promise.resolve(false);
+  if (item === undefined) return { applied: false, saved: Promise.resolve(false) };
   const ruleId = ruleIdOf(rule);
   const index = item.alerts.findIndex((candidate) => candidate.id === ruleId);
-  if (index < 0) return Promise.resolve(false);
+  if (index < 0) return { applied: false, saved: Promise.resolve(false) };
   const current = item.alerts[index];
   const updated = {
     ...current,
@@ -542,7 +638,23 @@ export function updateRule(
     params: { ...(current.params as Record<string, unknown>), ...patch.params },
   } as unknown as WatchlistAlert;
   item.alerts[index] = updated;
-  return commitMutation(items);
+  return { applied: true, saved: commitMutation(items) };
+}
+
+export function updateRule(
+  itemId: string,
+  rule: WatchlistRuleRef,
+  patch: WatchlistRulePatch,
+): Promise<boolean> {
+  return updateRuleOutcome(itemId, rule, patch).saved;
+}
+
+export function updateRuleOptimistic(
+  itemId: string,
+  rule: WatchlistRuleRef,
+  patch: WatchlistRulePatch,
+): Promise<boolean> {
+  return Promise.resolve(updateRuleOutcome(itemId, rule, patch).applied);
 }
 
 /** Removing the last rule keeps the symbol item with `alerts: []` (schema-legal). */
@@ -552,6 +664,23 @@ export function removeRule(itemId: string, rule: WatchlistRuleRef): Promise<bool
   if (item === undefined) return Promise.resolve(false);
   const ruleId = ruleIdOf(rule);
   const alerts = (item.alerts ?? []).filter((candidate) => candidate.id !== ruleId);
+  if (alerts.length === item.alerts.length) return Promise.resolve(false);
+  item.alerts = alerts;
+  return commitMutation(items);
+}
+
+/**
+ * Remove several rules in one optimistic apply + one queued PUT (same
+ * rollback semantics as `removeRule`). An empty list is a no-op resolving
+ * `true` without a PUT; unknown item / no matching ids resolve `false`.
+ */
+export function removeRules(itemId: string, ruleIds: string[]): Promise<boolean> {
+  if (ruleIds.length === 0) return Promise.resolve(true);
+  const items = draftItems();
+  const item = items.find((candidate) => candidate.id === itemId);
+  if (item === undefined) return Promise.resolve(false);
+  const ids = new Set(ruleIds);
+  const alerts = (item.alerts ?? []).filter((candidate) => !ids.has(candidate.id));
   if (alerts.length === item.alerts.length) return Promise.resolve(false);
   item.alerts = alerts;
   return commitMutation(items);
@@ -613,9 +742,13 @@ const HANDLE: WatchlistStoreHandle = {
   load: loadWatchlist,
   addSymbol,
   removeSymbol,
+  bulkAdd,
   addRule,
+  addRuleOptimistic,
   updateRule,
+  updateRuleOptimistic,
   removeRule,
+  removeRules,
   toggleRuleEnabled,
   resolveConflictReload,
 };
