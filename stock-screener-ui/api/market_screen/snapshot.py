@@ -1269,15 +1269,27 @@ def _breadth(rows: list[dict[str, Any]]) -> dict[str, Any]:
         )
         to_high = _finite_num(row.get("to_52w_high_pct"))
         from_low = _finite_num(row.get("from_52w_low_pct"))
+        # NH/NL are SESSION touches of the snapshot's session, not closes at
+        # the level: the row's day high/low describe that session even when
+        # the frame is served pre-open (prior session's EOD), and intraday
+        # they only accumulate, so a touch stays counted after a pullback.
+        # `day_high >= high_52w` works whether TV's 52W field already
+        # includes today (equality = today's high set it) or not (breakout).
+        day_high = _finite_num(row.get("high"))
+        day_low = _finite_num(row.get("low"))
         if raw_high or to_high is not None:
             high52_covered += 1
-            if (raw_high and close >= high52) or (to_high is not None and to_high >= 0):
+            if not inverted and day_high is not None:
+                if high52 is not None and day_high >= high52:
+                    new_highs += 1
+            elif to_high is not None and to_high >= 0:
                 new_highs += 1
         if raw_low or from_low is not None:
             low52_covered += 1
-            if (raw_low and close <= low52) or (
-                from_low is not None and from_low <= 0
-            ):
+            if not inverted and day_low is not None:
+                if low52 is not None and day_low <= low52:
+                    new_lows += 1
+            elif from_low is not None and from_low <= 0:
                 new_lows += 1
         volume = _finite_num(row.get("volume"))
         avg_volume = _finite_num(row.get("avg_volume"))
