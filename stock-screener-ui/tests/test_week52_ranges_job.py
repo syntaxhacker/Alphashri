@@ -10,6 +10,8 @@ import pytest
 
 from trading.week52 import keys
 
+pytestmark = pytest.mark.unit
+
 
 class TestSanitizeEntry:
     def test_valid_entry(self):
@@ -212,18 +214,77 @@ class TestGet52wRange:
 
 
 class TestLoadAllRanges:
-    def test_bulk_key_hit_returns_sanitized(self):
+    def test_bulk_hit_is_overlaid_with_db_rows(self):
+        # New contract: the bulk snapshot is a cache overlaid with DB rows
+        # (DB is the source of truth) — a DB row whose stamp is newer than
+        # (or equal to) the bulk entry's wins, DB-only symbols are included,
+        # and bulk-only symbols are retained. Sanitization still applies.
         from trading.week52 import ranges
 
-        stamp = "2026-11-27"
-        bulk = {"AAA": {"high": 2, "low": 1, "close": 1.5, "updated_at": stamp}, "BAD": {"high": None}}
+        stamp = "2026-11-27T00:00:00"
+        newer = datetime(2026, 12, 11, 1, 24, 1)
+        bulk = {
+            # Stale: DB row below carries a newer stamp and must win.
+            "AAA": {"high": 2, "low": 1, "close": 1.5, "updated_at": stamp},
+            # Equal stamp: DB row below must also win.
+            "EQWIN": {"high": 3, "low": 1, "close": 2, "updated_at": stamp},
+            # Bulk-only (no complete DB row): retained as-is.
+            "OLDONLY": {"high": 30, "low": 10, "close": 20, "updated_at": stamp},
+            "BAD": {"high": None},
+        }
+
+        class _Row:
+            def __init__(self, symbol, high, low, close, stamp):
+                self.symbol = symbol
+                self.high_52w, self.low_52w, self.close_52w = high, low, close
+                self.days_ago_52w = None
+                self.updated_at = stamp
+
+        class _Query:
+            def filter(self, *a, **k):
+                return self
+
+            def all(self):
+                return [
+                    _Row("AAA", 20.0, 4.0, 17.0, newer),
+                    _Row("EQWIN", 9.0, 1.0, 8.0, datetime(2026, 11, 27)),
+                    _Row("NEWONE", 50.0, 40.0, 45.0, newer),
+                ]
+
+        class _DB:
+            def query(self, *a, **k):
+                return _Query()
+
+            def close(self):
+                pass
+
         with patch("cache.redis_client.cache_get", return_value=bulk) as cg, patch(
-            "trading.week52.ranges.SessionLocal"
+            "trading.week52.ranges.SessionLocal", return_value=_DB()
         ) as sl:
             out = ranges.load_all_52w_ranges()
-        assert out == {"AAA": {"high": 2.0, "low": 1.0, "close": 1.5, "updated_at": stamp}}
+
+        # Sanitized bulk remains the base; invalid entries are dropped.
+        assert "BAD" not in out
+        assert out["OLDONLY"] == {
+            "high": 30.0, "low": 10.0, "close": 20.0, "updated_at": stamp
+        }
+        # Newer-stamp and equal-stamp DB rows win over the bulk entries.
+        assert out["AAA"] == {
+            "high": 20.0, "low": 4.0, "close": 17.0,
+            "updated_at": newer.isoformat(),
+        }
+        assert out["EQWIN"] == {
+            "high": 9.0, "low": 1.0, "close": 8.0,
+            "updated_at": datetime(2026, 11, 27).isoformat(),
+        }
+        # DB-only symbol is included (the skeleton-miss regression).
+        assert out["NEWONE"] == {
+            "high": 50.0, "low": 40.0, "close": 45.0,
+            "updated_at": newer.isoformat(),
+        }
         cg.assert_called_once_with(keys.BULK)
-        sl.assert_not_called()
+        # Overlay semantics: the DB read always happens on a bulk hit.
+        sl.assert_called_once()
 
     def test_db_fallback_when_bulk_empty(self):
         from trading.week52 import ranges
