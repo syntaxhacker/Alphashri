@@ -790,6 +790,56 @@ def test_snapshot_pattern_trigger_flag_blocks_even_with_fresh_cache(
     assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is True
 
 
+def test_snapshot_pattern_trigger_exact_level_touch_then_cross_emits_once(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(store, _pattern_trigger_identity())
+
+    # Job-time close 2480 (below) -> tick lands exactly on the level: no
+    # emit, but the held below side must survive in the cache.
+    summary = _pattern_cross_tick(session, store, 2500.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert summary["pattern_trigger_evaluated"] == 1
+    # Intermediate exact-level tick: still no emit, side still held.
+    summary = _pattern_cross_tick(session, store, 2500.0, at(9, 10, 30))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert db_count(session) == 0
+    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is False
+
+    # Next tick above the level fires the continuous cross exactly once.
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 11, 0))
+    assert summary["pattern_trigger_candidates"] == 1
+    assert event_types(session) == ["pattern_breakout"]
+    payload = json.loads(session.query(NotifierEvent).one().payload_json)
+    assert payload["trigger"] == "continuous_cross"
+    assert payload["previous_close"] == pytest.approx(2500.0)
+    assert payload["close"] == pytest.approx(2510.0)
+    assert payload["pct_to_trigger"] == pytest.approx(0.4)
+    persisted = store.get("pattern:nifty500:1D")["identities"][ident]
+    assert persisted["trigger_emitted"] is True
+    assert persisted["last_close"] == pytest.approx(2510.0)
+
+    summary = _pattern_cross_tick(session, store, 2520.0, at(9, 11, 30))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert db_count(session) == 1
+
+
+def test_snapshot_pattern_trigger_persisted_exact_level_seeds_without_prev_side(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(
+        store, _pattern_trigger_identity(last_close=2500.0)
+    )
+
+    # Persisted fallback carries no side: equal -> above seeds silently.
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is False
+    assert db_count(session) == 0
+
+
 def test_notifier_loop_threads_snapshot_close_into_pattern_tick(monkeypatch):
     captured = {}
 
