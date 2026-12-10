@@ -790,6 +790,56 @@ def test_snapshot_pattern_trigger_flag_blocks_even_with_fresh_cache(
     assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is True
 
 
+def test_snapshot_pattern_trigger_exact_level_touch_then_cross_emits_once(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(store, _pattern_trigger_identity())
+
+    # Job-time close 2480 (below) -> tick lands exactly on the level: no
+    # emit, but the held below side must survive in the cache.
+    summary = _pattern_cross_tick(session, store, 2500.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert summary["pattern_trigger_evaluated"] == 1
+    # Intermediate exact-level tick: still no emit, side still held.
+    summary = _pattern_cross_tick(session, store, 2500.0, at(9, 10, 30))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert db_count(session) == 0
+    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is False
+
+    # Next tick above the level fires the continuous cross exactly once.
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 11, 0))
+    assert summary["pattern_trigger_candidates"] == 1
+    assert event_types(session) == ["pattern_breakout"]
+    payload = json.loads(session.query(NotifierEvent).one().payload_json)
+    assert payload["trigger"] == "continuous_cross"
+    assert payload["previous_close"] == pytest.approx(2500.0)
+    assert payload["close"] == pytest.approx(2510.0)
+    assert payload["pct_to_trigger"] == pytest.approx(0.4)
+    persisted = store.get("pattern:nifty500:1D")["identities"][ident]
+    assert persisted["trigger_emitted"] is True
+    assert persisted["last_close"] == pytest.approx(2510.0)
+
+    summary = _pattern_cross_tick(session, store, 2520.0, at(9, 11, 30))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert db_count(session) == 1
+
+
+def test_snapshot_pattern_trigger_persisted_exact_level_seeds_without_prev_side(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(
+        store, _pattern_trigger_identity(last_close=2500.0)
+    )
+
+    # Persisted fallback carries no side: equal -> above seeds silently.
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is False
+    assert db_count(session) == 0
+
+
 def test_notifier_loop_threads_snapshot_close_into_pattern_tick(monkeypatch):
     captured = {}
 
@@ -2516,6 +2566,49 @@ def test_watch_pct_other_user_isolation_diff_thresholds(session):
     assert len(_watch_events(session, uid_a)) == 1
 
 
+def test_watch_pct_move_1m_tick_storm_cooldown_bound_exact(session):
+    uid = _watch_user(session, "watch-1m-storm@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1m",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "a1m",
+                    "pct_move_1m",
+                    {"threshold_pct": 0.5, "direction": "any"},
+                    cooldown_sec=None,
+                )
+            ],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2500.0, change_1m=0.4)])
+    assert _watch_events(session, uid) == []
+    # 10 ticks, 60s apart, alternating +/-0.8% with distinct closes.
+    # Emit at +60s (cooldown until +360s), re-arm on cooldown expiry at
+    # +360s, next eligible +660s is beyond the storm -> exactly 2 emits.
+    for i in range(1, 11):
+        move = 0.8 if i % 2 == 1 else -0.8
+        _watch_tick(
+            session,
+            store,
+            t0 + timedelta(seconds=60 * i),
+            [_watch_row(2500.0 + i, change_1m=move)],
+        )
+    rows = _watch_events(session, uid)
+    assert len(rows) == 2
+    assert all(r.event_type == "price_move_spike" for r in rows)
+    assert all(r.user_id == uid for r in rows)
+    payloads = [json.loads(r.payload_json) for r in rows]
+    assert [p["trigger_kind"] for p in payloads] == ["1m", "1m"]
+    assert all(p["kind"] == "pct_move_1m" for p in payloads)
+    assert len({r.dedupe_key for r in rows}) == 2
+
+
 def test_watch_global_breaker_priority_watch_first(session):
     uid = _watch_user(session, "watch-d@test.com")
     _seed_watchlist(
@@ -3678,3 +3771,244 @@ def test_tick_index_level_loader_failure_does_not_break_index_move(session, monk
     assert session.query(NotifierEvent).filter(
         NotifierEvent.event_type == "index_level_cross"
     ).count() == 0
+
+
+def test_notifier_loop_us_failure_does_not_block_india_index_or_pattern(monkeypatch):
+    captured = {}
+    calls = []
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    def fake_snapshot(_db, **kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("universe") == "us":
+            raise RuntimeError("us snapshot down")
+        return {"skipped": False, "last_close_by_symbol": {"INFY": 1020.0}}
+
+    def fake_index(*_a, **_k):
+        calls.append({"index_tick": True})
+        return {"skipped": False}
+
+    def fake_pattern(_db, *, last_close_by_symbol=None):
+        captured["last_close_by_symbol"] = last_close_by_symbol
+        return {"skipped": False}
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    monkeypatch.setattr(notifier_service, "tick_snapshot_detectors", fake_snapshot)
+    monkeypatch.setattr(notifier_service, "tick_pattern_detectors", fake_pattern)
+    monkeypatch.setattr(notifier_service, "tick_index_detectors", fake_index)
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", lambda _db: {"skipped": False})
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", lambda _db: {"skipped": True})
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value={}))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+    monkeypatch.delenv("NOTIFIER_US_WATCH_ENABLED", raising=False)
+
+    with pytest.raises(_LoopDone):
+        asyncio.run(
+            notifier_loop(
+                session_factory=_FakeDb,
+                snapshot_tick_sec=1,
+                pattern_poll_sec=1,
+                eod_poll_sec=1,
+            )
+        )
+    assert {"universe": "us", "watch_only": True} in calls
+    assert {"index_tick": True} in calls  # index limb still ran same iteration
+    assert captured["last_close_by_symbol"] == {"INFY": 1020.0}  # India closes only
+
+
+def test_watch_evaluated_cap_follows_snapshot_row_order(session):
+    uid = _watch_user(session, "watch-cap-order@test.com")
+    items = [
+        _watch_items(
+            f"item-{sym.lower()}",
+            sym,
+            [_watch_alert(f"a-{sym.lower()}", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+        )[0]
+        for sym in ("AAA", "BBB", "CCC")
+    ]
+    _seed_watchlist(session, uid, items)
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(
+        session, store, t0,
+        [_watch_row(2400.0, symbol=sym) for sym in ("AAA", "BBB", "CCC")],
+    )
+    capped = _watch_tick(
+        session, store, t0 + timedelta(seconds=30),
+        [_watch_row(2600.0, symbol=sym) for sym in ("CCC", "AAA", "BBB")],
+        watch_max_evaluated=2,
+    )
+    assert capped["watch_evaluated"] == 2
+    assert [e.symbol for e in _watch_events(session, uid)] == ["CCC", "AAA"]
+    # BBB was seeded below but never evaluated on the capped tick.
+    assert store.get(f"watch:{uid}:a-bbb:price_cross")["side"] == "below"
+
+
+def test_watch_breaker_priority_with_partial_recent_headroom(session):
+    uid = _watch_user(session, "watch-partial-headroom@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [_watch_alert("a1", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])
+    for i in range(55):
+        create_event(
+            session, candidate(f"recent:{i}", occurred_at=t0 + timedelta(seconds=40))
+        )
+    session.commit()
+    flood = [
+        {
+            "symbol": f"SYM{i:03d}", "sector": "MISC", "change": 0.0,
+            "change_5m": 0.0, "close": 2000.0, "high": 2100.0, "low": 1900.0,
+        }
+        for i in range(10)
+    ]
+    refs = {r["symbol"]: {"high": 2000.0, "low": 1000.0} for r in flood}
+    summary = _watch_tick(
+        session, store, t0 + timedelta(seconds=60), [_watch_row(2600.0)] + flood,
+        week52_refs=refs,
+    )
+    # 55 recent leave 5 slots: watch (first) plus 4 of 10 globals fit.
+    assert summary["watch_emitted"] == 1
+    assert summary["watch_suppressed"] == 0
+    assert summary["emitted"] == 5
+    assert summary["suppressed"] == 6
+    assert db_count(session) == 60
+    assert len(_watch_events(session, uid)) == 1
+
+
+def test_tick_index_injected_loader_failure_flags_and_leaves_no_level_state(session):
+    uid = _watch_user(session, "idxlevel-injected-fail@test.com")
+    store = InMemoryDetectorStateStore()
+
+    def _boom(_db, _now):
+        raise RuntimeError("injected index alerts load down")
+
+    failed = tick_index_detectors(
+        session, store, now=at(9, 10, 0), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25785.0)}, index_alert_load_fn=_boom,
+    )
+    assert failed["index_level_load_failed"] is True
+    assert failed["index_alert_load_failed"] is True
+    assert failed["index_level_evaluated"] == 0
+    assert failed["emitted"] == 0
+    assert store.get(f"indexlevel:{uid}:idx-alert-1") is None
+
+    entries = [{
+        "user_id": uid, "alert_id": "idx-alert-1", "index": "NIFTY",
+        "level": 25790.0, "direction": "any", "cooldown_sec": 60,
+    }]
+    seeded = tick_index_detectors(
+        session, store, now=at(9, 10, 30), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)}, index_alerts=entries,
+    )
+    assert seeded["emitted"] == 0  # no phantom state from the failed tick
+    crossed = tick_index_detectors(
+        session, store, now=at(9, 11, 0), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25785.0)}, index_alerts=entries,
+    )
+    assert crossed["index_level_candidates"] == 1
+    assert event_types(session) == ["index_level_cross"]
+    assert _watch_events(session, uid)[0].dedupe_key == f"indexlevel:{uid}:idx-alert-1:1"
+
+
+def test_snapshot_pattern_trigger_missing_and_corrupt_state_keys_are_inert(
+    session, _reset_pattern_trigger_cache, caplog
+):
+    refs = {"RELIANCE": {"high": 2500.0, "low": 2000.0}}
+
+    def _tick(store, when):
+        return tick_snapshot_detectors(
+            session, store, now=when,
+            snapshot_fn=lambda _u, _l: snapshot_envelope([_sr_row(2510.0)]),
+            week52_refs=refs, session_open=True,
+        )
+
+    missing = _tick(InMemoryDetectorStateStore(), at(9, 10, 0))
+    assert missing["pattern_trigger_candidates"] == 0
+    assert missing["pattern_trigger_evaluated"] == 0
+    assert missing["emitted"] == 1  # global limb still emits
+    assert event_types(session) == ["stock_52w_high_touch"]
+
+    from db.models.notifier import NotifierDetectorState
+
+    session.add(
+        NotifierDetectorState(
+            state_key="pattern:nifty500:1D", payload_json="{corrupt", expires_at=None
+        )
+    )
+    session.commit()
+    with caplog.at_level(logging.WARNING, logger="api.notifier.service"):
+        corrupt = _tick(DbDetectorStateStore(session), at(9, 10, 30))
+    assert corrupt["pattern_trigger_candidates"] == 0
+    assert corrupt["pattern_trigger_evaluated"] == 0
+    assert "payload corrupt" in caplog.text
+    assert db_count(session) == 1
+
+def test_snapshot_pattern_trigger_exact_level_touch_then_cross_emits_once(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(store, _pattern_trigger_identity())
+
+    # Job-time close 2480 (below) -> tick lands exactly on the level: no
+    # emit, but the held below side must survive in the cache.
+    summary = _pattern_cross_tick(session, store, 2500.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert summary["pattern_trigger_evaluated"] == 1
+    # Intermediate exact-level tick: still no emit, side still held.
+    summary = _pattern_cross_tick(session, store, 2500.0, at(9, 10, 30))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert db_count(session) == 0
+    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is False
+
+    # Next tick above the level fires the continuous cross exactly once.
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 11, 0))
+    assert summary["pattern_trigger_candidates"] == 1
+    assert event_types(session) == ["pattern_breakout"]
+    payload = json.loads(session.query(NotifierEvent).one().payload_json)
+    assert payload["trigger"] == "continuous_cross"
+    assert payload["previous_close"] == pytest.approx(2500.0)
+    assert payload["close"] == pytest.approx(2510.0)
+    assert payload["pct_to_trigger"] == pytest.approx(0.4)
+    persisted = store.get("pattern:nifty500:1D")["identities"][ident]
+    assert persisted["trigger_emitted"] is True
+    assert persisted["last_close"] == pytest.approx(2510.0)
+
+    summary = _pattern_cross_tick(session, store, 2520.0, at(9, 11, 30))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert db_count(session) == 1
+
+
+
+def test_snapshot_pattern_trigger_persisted_exact_level_seeds_without_prev_side(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(
+        store, _pattern_trigger_identity(last_close=2500.0)
+    )
+
+    # Persisted fallback carries no side: equal -> above seeds silently.
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is False
+    assert db_count(session) == 0
+
+

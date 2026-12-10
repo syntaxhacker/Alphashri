@@ -16,6 +16,7 @@ import config  # noqa: E402
 from api.notifier.detectors import (  # noqa: E402
     INDEX_MOVE_CONFIRM_TICKS,
     INDEX_MOVE_SAMPLE_CAP,
+    PRICE_MOVE_MAX_EMITS_PER_DAY,
     PRICE_MOVE_MIN_VALUE_TRADED_INR,
     VELOCITY_CONFIRM_TICKS,
     VELOCITY_TURNOVER_RATIO_MIN,
@@ -1348,6 +1349,41 @@ def test_pattern_trigger_cross_emitted_and_invalid_inputs():
     assert detect_pattern_trigger_cross(2490.0, 2510.0, 2500.0, "sideways") == (False, "above")
 
 
+def test_pattern_trigger_cross_prev_side_through_exact_level():
+    # below -> equal (held below) -> above emits when side is threaded.
+    assert detect_pattern_trigger_cross(2490.0, 2500.0, 2500.0, "bullish") == (False, "below")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side="below"
+    ) == (True, "above")
+    # above -> equal (held above) -> below emits for bearish.
+    assert detect_pattern_trigger_cross(2510.0, 2500.0, 2500.0, "bearish") == (False, "above")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2490.0, 2500.0, "bearish", prev_side="above"
+    ) == (True, "below")
+    # No established side at equality: seeding semantics unchanged.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side=None
+    ) == (False, "above")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side="inside"
+    ) == (False, "above")
+    # Equal -> equal holds the threaded established side.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2500.0, 2500.0, "bullish", prev_side="below"
+    ) == (False, "below")
+    # Threaded side does not invent a wrong-direction cross.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2490.0, 2500.0, "bullish", prev_side="above"
+    ) == (False, "below")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bearish", prev_side="below"
+    ) == (False, "above")
+    # already_emitted still blocks a threaded-side cross.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", already_emitted=True, prev_side="below"
+    ) == (False, "above")
+
+
 def test_pattern_job_state_persists_score_last_close_and_trigger_flag():
     # The snapshot-tick trigger monitor needs score/last_close/level per
     # identity; the job diff persists them at job time (option (a)).
@@ -2333,6 +2369,55 @@ def test_watch_pct_move_null_threshold_uses_catalog_default():
     assert len(events) == 1 and events[0]["payload"]["threshold_pct"] == 3.0
 
 
+def test_watch_pct_move_1m_fires_at_0_6_not_0_4_and_trigger_kind_1m():
+    rule = w_pct_rule(kind="pct_move_1m")
+    rule["params"] = {"threshold_pct": 0.5, "direction": "any"}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_1m": 0.0, "close": 100.0}, rule, w_at(0)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.4, "close": 100.4}, rule, w_at(30)
+    )
+    assert events == []
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.6, "close": 100.6}, rule, w_at(60)
+    )
+    assert len(events) == 1
+    p = events[0]["payload"]
+    assert events[0]["event_type"] == "price_move_spike"
+    assert p["trigger_kind"] == "1m" and p["kind"] == "pct_move_1m"
+    assert p["change_1m"] == 0.6 and p["threshold_pct"] == 0.5
+
+
+def test_watch_pct_move_1m_null_threshold_defaults_to_0_5():
+    rule = w_pct_rule(kind="pct_move_1m")
+    rule["params"] = {"threshold_pct": None, "direction": "any"}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_1m": 0.0}, rule, w_at(0)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.4}, rule, w_at(30)
+    )
+    assert events == []
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.6}, rule, w_at(60)
+    )
+    assert len(events) == 1 and events[0]["payload"]["threshold_pct"] == 0.5
+    assert events[0]["payload"]["global_threshold_pct"] == 0.5
+
+
+def test_watch_pct_move_1m_direction_up_blocks_negative_move():
+    rule = w_pct_rule(kind="pct_move_1m")
+    rule["params"] = {"threshold_pct": 0.5, "direction": "up"}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_1m": 0.0}, rule, w_at(0)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_1m": -0.8}, rule, w_at(30)
+    )
+    assert events == []
+
+
 def test_watch_pct_move_direction_filter_down_only_drops_bullish_consumed():
     rule = w_pct_rule()
     rule["params"] = {"threshold_pct": 1.0, "direction": "down"}
@@ -2831,3 +2916,371 @@ def test_index_level_two_alerts_same_index_evaluate_independently():
     assert len(high_events) == 1 and high_events[0]["direction"] == "bullish"
     assert low_events[0]["dedupe_key"] != high_events[0]["dedupe_key"]
     assert low_state["emit_count"] == 2 and high_state["emit_count"] == 1
+
+
+# V877 gap additions: exact-boundary, rearm, and dedupe branches with no prior test.
+def test_sector_velocity_ratio_exactly_at_floor_fires():
+    # |delta5|=1000cr with turnover delta 100cr: ratio == 0.10 and relvol == 1.0
+    # (both median turnover deltas are 100cr) — both gates are inclusive (>=).
+    samples = velocity_samples()
+    t1 = at(9, 45)
+    state, events = detect_sector_velocity_spike(
+        {"date": "2026-12-09", "samples": samples}, vel_row(samples, -10, 1000, 100), t1
+    )
+    assert events == [] and state["vel_pending"]["count"] == 1
+    state, events = detect_sector_velocity_spike(
+        state, vel_row(samples, -9, 1000, 100), t1 + timedelta(seconds=30)
+    )
+    assert len(events) == 1
+    assert events[0]["payload"]["turnover_ratio"] == pytest.approx(VELOCITY_TURNOVER_RATIO_MIN)
+    assert events[0]["payload"]["turnover_relvol"] == pytest.approx(VELOCITY_TURNOVER_RELVOL_MIN)
+
+
+def test_sector_velocity_rearm_on_retreat_still_cooldown_blocked():
+    samples = velocity_samples()
+    t1 = at(9, 45)
+    state, _ = detect_sector_velocity_spike(
+        {"date": "2026-12-09", "samples": samples}, vel_row(samples, -10, 120, 300), t1
+    )
+    state, events = detect_sector_velocity_spike(
+        state, vel_row(samples, -9, 120, 300), t1 + timedelta(seconds=30)
+    )
+    assert len(events) == 1 and state["velocity_armed"] is False
+    cooldown_until = state["velocity_cooldown_until"]
+    # A retreat tick (1cr < 1.5x median) re-arms but does not clear cooldown.
+    state, events = detect_sector_velocity_spike(
+        state, vel_row(samples, -8, 1, 10), t1 + timedelta(seconds=60)
+    )
+    assert events == []
+    assert state["velocity_armed"] is True
+    assert state["velocity_cooldown_until"] == cooldown_until
+    # A qualifying spike inside cooldown is still blocked and builds no pending.
+    state, events = detect_sector_velocity_spike(
+        state, vel_row(samples, -7, 120, 300), t1 + timedelta(seconds=90)
+    )
+    assert events == [] and state["vel_pending"] == {}
+
+
+def test_sector_turn_high_severity_at_high_thresholds():
+    state, nxt = confirmed_sector_state(sign=-1)
+    state, events = run_sector(
+        state, [(sector(600), nxt + timedelta(seconds=30 * i)) for i in range(3)]
+    )
+    assert len(events) == 1
+    assert events[0]["event_type"] == "sector_turn_bullish"
+    # 600cr >= 500cr high-signed and 6000cr turnover >= 5000cr high-turnover.
+    assert events[0]["severity"] == "high"
+
+
+def test_price_move_stale_close_int_float_equality_and_missing_close():
+    legacy = {
+        "armed": True, "cooldown_until": None, "seen": True,
+        "date": "2026-12-09", "last_emit_close": 36,  # stored as int
+    }
+    hot = {"symbol": "ONYX", "change": -4.9, "change_5m": -4.9, "close": 36.0,
+           "value_traded": 2 * CR}
+    state, events = detect_price_move(legacy, hot, at(10, 0))
+    assert events == []  # float 36.0 == int 36: stale guard suppresses
+    assert state["armed"] is True and state["cooldown_until"] is None
+    assert state["last_emit_close"] == 36
+    # A missing close never matches the guard and does not overwrite the key.
+    no_close = {"symbol": "ONYX", "change": -4.9, "change_5m": -4.9, "value_traded": 2 * CR}
+    state, events = detect_price_move(state, no_close, at(10, 1))
+    assert len(events) == 1
+    assert state["last_emit_close"] == 36
+    # Emitting with no close at all leaves a legacy state without the key.
+    legacy2 = {"armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09"}
+    state2, events2 = detect_price_move(legacy2, no_close, at(10, 0))
+    assert len(events2) == 1 and "last_emit_close" not in state2
+
+
+def test_price_move_1m_leg_retreat_blocks_rearm():
+    # With only the 1m leg enabled, re-arm needs the 1m itself below
+    # 0.6 * 0.5% = 0.3%; a 0.4% print is under trigger but not a retreat.
+    kw = {"threshold_1m_pct": 0.5, "threshold_5m_pct": None,
+          "threshold_day_pct": None, "cooldown_sec": 120}
+    state, _ = detect_price_move(
+        None, {"symbol": "RELIANCE", "change_1m": 0.0, "close": 100.0}, at(10, 0), **kw
+    )
+    state, events = detect_price_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.6, "close": 100.1}, at(10, 0, 30), **kw
+    )
+    assert len(events) == 1 and events[0]["payload"]["trigger_kind"] == "1m"
+    assert state["armed"] is False
+    state, _ = detect_price_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.4, "close": 100.2}, at(10, 1), **kw
+    )
+    assert state["armed"] is False  # 0.4 >= 0.3: not a retreat
+    state, _ = detect_price_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.29, "close": 100.2}, at(10, 1, 30), **kw
+    )
+    assert state["armed"] is True  # 0.29 < 0.3: retreat complete
+    state, events = detect_price_move(
+        state, {"symbol": "RELIANCE", "change_1m": 0.6, "close": 100.6}, at(10, 3), **kw
+    )
+    assert len(events) == 1  # re-armed and past the 120s cooldown
+
+
+def _pm_hot(symbol, pct, close):
+    return {"symbol": symbol, "change": pct, "change_5m": pct,
+            "close": close, "value_traded": 2 * CR}
+
+
+def _pm_calm(symbol, close):
+    return {"symbol": symbol, "change": 0.5, "change_5m": 0.5,
+            "close": close, "value_traded": 2 * CR}
+
+
+def _pm_whipsaw(state, symbol, pct, close, when):
+    state, events = detect_price_move(state, _pm_hot(symbol, pct, close), when)
+    state, _ = detect_price_move(state, _pm_calm(symbol, close), when + timedelta(minutes=1))
+    return state, events
+
+
+def test_price_move_daily_cap_whipsaw_emits_three_then_suppresses():
+    assert PRICE_MOVE_MAX_EMITS_PER_DAY == 3
+    state, _ = detect_price_move(None, _pm_calm("SEPC", 100.0), at(10, 0))
+    assert state["emit_date"] == "2026-12-09" and state["emit_today"] == 0
+    attempts = [
+        (4.0, 100.0, at(10, 1)), (-4.0, 101.0, at(10, 18)),
+        (4.0, 102.0, at(10, 35)), (-4.0, 103.0, at(10, 52)),
+        (4.0, 104.0, at(11, 9)),
+    ]
+    lengths, counts = [], []
+    for pct, close, when in attempts:
+        state, events = _pm_whipsaw(state, "SEPC", pct, close, when)
+        lengths.append(len(events))
+        counts.append(state["emit_today"])
+    assert lengths == [1, 1, 1, 0, 0]
+    assert counts == [1, 2, 3, 3, 3]
+    assert state["emit_date"] == "2026-12-09"
+    assert state["last_emit_close"] == 102.0
+    assert state["armed"] is True and state["cooldown_until"] is None
+
+
+def test_price_move_daily_cap_resets_next_day():
+    state, _ = detect_price_move(None, _pm_calm("SEPC", 100.0), at(10, 0))
+    for pct, close, when in [
+        (4.0, 100.0, at(10, 1)), (-4.0, 101.0, at(10, 18)),
+        (4.0, 102.0, at(10, 35)), (-4.0, 103.0, at(10, 52)),
+    ]:
+        state, _ = _pm_whipsaw(state, "SEPC", pct, close, when)
+    assert state["emit_today"] == 3
+    day2 = datetime(2026, 12, 10, 10, 0, tzinfo=IST)
+    state, events = detect_price_move(state, _pm_hot("SEPC", 4.0, 105.0), day2)
+    assert events == []  # date-rollover seed tick
+    assert state["date"] == "2026-12-10"
+    assert state["emit_date"] == "2026-12-10" and state["emit_today"] == 0
+    state, events = detect_price_move(
+        state, _pm_hot("SEPC", -4.0, 106.0), day2 + timedelta(minutes=1)
+    )
+    assert len(events) == 1
+    assert state["emit_date"] == "2026-12-10" and state["emit_today"] == 1
+
+
+def test_price_move_daily_cap_legacy_state_without_emit_keys():
+    legacy = {"armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09"}
+    assert "emit_today" not in legacy and "emit_date" not in legacy
+    attempts = [
+        (4.0, 50.0, at(10, 0)), (-4.0, 51.0, at(10, 17)),
+        (4.0, 52.0, at(10, 34)), (-4.0, 53.0, at(10, 51)),
+    ]
+    lengths = []
+    state = legacy
+    for pct, close, when in attempts:
+        state, events = _pm_whipsaw(state, "VMARCIND", pct, close, when)
+        lengths.append(len(events))
+        if len(lengths) == 1:
+            assert state["emit_today"] == 1 and state["emit_date"] == "2026-12-09"
+    assert lengths == [1, 1, 1, 0]
+    assert state["emit_today"] == 3 and state["last_emit_close"] == 52.0
+    assert state["armed"] is True and state["cooldown_until"] is None
+
+
+def test_price_move_daily_cap_emit_date_mismatch_resets_on_emit():
+    state = {
+        "armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09",
+        "emit_date": "2026-12-08", "emit_today": 3, "last_emit_close": 100.0,
+    }
+    state, events = detect_price_move(state, _pm_hot("EMAMIREAL", 4.0, 101.0), at(10, 0))
+    assert len(events) == 1
+    assert state["emit_date"] == "2026-12-09" and state["emit_today"] == 1
+
+
+def test_price_move_stale_suppression_does_not_consume_daily_cap():
+    state = {
+        "armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09",
+        "emit_date": "2026-12-09", "emit_today": 0, "last_emit_close": 100.0,
+    }
+    for minute in (0, 1):
+        state, events = detect_price_move(state, _pm_hot("SEPC", 4.0, 100.0), at(10, minute))
+        assert events == []
+        assert state["emit_today"] == 0 and state["last_emit_close"] == 100.0
+        assert state["armed"] is True and state["cooldown_until"] is None
+    attempts = [
+        (4.0, 101.0, at(10, 2)), (-4.0, 102.0, at(10, 19)),
+        (4.0, 103.0, at(10, 36)), (-4.0, 104.0, at(10, 53)),
+    ]
+    lengths = []
+    for pct, close, when in attempts:
+        state, events = _pm_whipsaw(state, "SEPC", pct, close, when)
+        lengths.append(len(events))
+    assert lengths == [1, 1, 1, 0]
+    assert state["emit_today"] == 3 and state["last_emit_close"] == 103.0
+
+
+def test_watch_pct_move_not_capped_by_global_daily_cap():
+    rule = w_pct_rule()
+    state, _ = detect_watch_pct_move(
+        None,
+        {"symbol": "RELIANCE", "change_5m": 0.0, "change": 0.0, "close": 100.0},
+        rule, w_at(0),
+    )
+    lengths = []
+    for i, pct in enumerate([1.5, -1.5, 1.5, -1.5]):
+        state, events = detect_watch_pct_move(
+            state,
+            {"symbol": "RELIANCE", "change": pct, "change_5m": pct,
+             "close": 101.0 + i, "value_traded": 2 * CR},
+            rule, w_at(30 + i * 120),
+        )
+        lengths.append(len(events))
+    assert lengths == [1, 1, 1, 1]
+
+
+def test_52w_exact_equality_touch_and_nonpositive_refs():
+    ref = {"high": 2500.0, "low": 2000.0}
+    # Day high exactly at the reference (and close exactly there) is a broke touch.
+    events = detect_52w_touch(
+        {"symbol": "AAA", "high": 2500.0, "low": 2100.0, "close": 2500.0}, ref, at(11, 0)
+    )
+    assert len(events) == 1
+    assert events[0]["payload"]["broke"] is True and events[0]["severity"] == "high"
+    # Mirror for the low reference.
+    events = detect_52w_touch(
+        {"symbol": "AAA", "high": 2400.0, "low": 2000.0, "close": 2000.0}, ref, at(11, 0)
+    )
+    assert len(events) == 1
+    assert events[0]["payload"]["broke"] is True and events[0]["severity"] == "high"
+    # Exact touch with no close: warning, not broke.
+    events = detect_52w_touch(
+        {"symbol": "AAA", "high": 2500.0, "low": 3000.0, "close": None}, ref, at(11, 0)
+    )
+    assert len(events) == 1 and events[0]["payload"]["broke"] is False
+    assert events[0]["severity"] == "warning"
+    # Non-positive references never fire, however extreme the day range.
+    assert detect_52w_touch(
+        {"symbol": "AAA", "high": 10.0, "low": 1.0, "close": 5.0},
+        {"high": 0.0, "low": -5.0}, at(11, 0),
+    ) == []
+
+
+def test_index_move_baseline_tolerance_exact_boundary():
+    # Baseline age <= 300s window + 90s tolerance is inclusive: a sample
+    # exactly 390s old yields a delta; 391s yields none (no candidate).
+    for age_sec, expected_count in ((390, 1), (391, 0)):
+        state, _ = detect_index_move(None, index_row(0.0), at(10, 0))
+        state, events = detect_index_move(
+            state, index_row(0.5), at(10, 0) + timedelta(seconds=age_sec)
+        )
+        assert events == []
+        assert state["candidate_count"] == expected_count
+
+
+def test_pattern_breakout_exact_score_and_pct_gate():
+    state = seed_pattern_state(pattern_hit("forming"))
+    # Score = 0.45*0 + 0.25*80 + 0.20*100 (confirmed) + 0.10*100 (bullish) == 50,
+    # and pct_to_trigger == 0: both breakout gates are inclusive (>=).
+    hit = pattern_hit("confirmed", pct_to_trigger=0.0, confidence=80.0, range_pos=0.0)
+    _state, events = detect_pattern_transitions(
+        state, [hit], {"job_id": "job2", "total": 100, "done": 100}, at(10, 15)
+    )
+    assert len(events) == 1
+    assert events[0]["event_type"] == "pattern_breakout"
+    assert events[0]["payload"]["breakout_score"] == pytest.approx(50.0)
+    assert events[0]["payload"]["pct_to_trigger"] == pytest.approx(0.0)
+    assert events[0]["severity"] == "warning"  # below the 70 high tier
+
+
+def test_sr_break_from_outside_near_origin():
+    # Neutral-kind zone (either-direction break gate): band [97.902, 99.099],
+    # beyond_up at 99.2475. A beyond tick whose prev class is outside_near
+    # (not inside) still qualifies as break_from_inside.
+    zone = dict(SR_ZONE_SUP, level_key="lvlZonePivot", kind="pivot", label="Pivot")
+    state = seeded_sr(98.5, levels=[zone])  # seeded inside the band
+    state, events = run_sr(state, [(99.2, sr_at(30))], [zone])
+    assert events == []
+    entry = state["levels"]["lvlZonePivot"]
+    assert entry["last_class"] == "outside_near"
+    state, events = run_sr(state, [(99.3, sr_at(60))], [zone])
+    assert events == []  # first beyond tick: count 1 of 2
+    entry = state["levels"]["lvlZonePivot"]
+    assert entry["break_count"] == 1 and entry["break_from_inside"] is True
+    state, events = run_sr(state, [(99.4, sr_at(90))], [zone])
+    assert len(events) == 1
+    assert events[0]["event_type"] == "sr_level_break"
+    assert events[0]["direction"] == "bullish"
+    assert events[0]["payload"]["side_crossed"] == "up"
+
+
+def test_watch_sma_completed_duplicate_bar_time_last_wins():
+    rule = _sma_completed_rule(period=3)
+    state, _ = detect_watch_sma_completed(
+        None, _sma_completed_bars([10, 10, 9]), rule, _sma_completed_at(9, 30)
+    )
+    assert state["side"] == "below"
+    # The 09:30 bar arrives twice; the later close (8) replaces the earlier
+    # (12). First-wins would cross above SMA3 and emit; last-wins must not.
+    dup_t = _sma_completed_at(9, 30).isoformat()
+    bars = _sma_completed_bars([10, 10, 9]) + [
+        {"t": dup_t, "c": 12.0},
+        {"t": dup_t, "c": 8.0},
+    ]
+    state, events = detect_watch_sma_completed(state, bars, rule, _sma_completed_at(9, 35))
+    assert events == []
+    assert state["last_close"] == 8.0
+    assert state["sma3"] == pytest.approx(9.0)  # (10 + 9 + 8) / 3, deduped
+    assert state["side"] == "below"
+    # The next completed bar crosses from the deduped state and emits once.
+    state, events = detect_watch_sma_completed(
+        state, bars + [{"t": _sma_completed_at(9, 35).isoformat(), "c": 15.0}],
+        rule, _sma_completed_at(9, 40),
+    )
+    assert len(events) == 1 and events[0]["direction"] == "bullish"
+    assert events[0]["dedupe_key"] == "smacross:RELIANCE:5m:bullish:1"
+
+def test_pattern_trigger_cross_prev_side_through_exact_level():
+    # below -> equal (held below) -> above emits when side is threaded.
+    assert detect_pattern_trigger_cross(2490.0, 2500.0, 2500.0, "bullish") == (False, "below")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side="below"
+    ) == (True, "above")
+    # above -> equal (held above) -> below emits for bearish.
+    assert detect_pattern_trigger_cross(2510.0, 2500.0, 2500.0, "bearish") == (False, "above")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2490.0, 2500.0, "bearish", prev_side="above"
+    ) == (True, "below")
+    # No established side at equality: seeding semantics unchanged.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side=None
+    ) == (False, "above")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", prev_side="inside"
+    ) == (False, "above")
+    # Equal -> equal holds the threaded established side.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2500.0, 2500.0, "bullish", prev_side="below"
+    ) == (False, "below")
+    # Threaded side does not invent a wrong-direction cross.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2490.0, 2500.0, "bullish", prev_side="above"
+    ) == (False, "below")
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bearish", prev_side="below"
+    ) == (False, "above")
+    # already_emitted still blocks a threaded-side cross.
+    assert detect_pattern_trigger_cross(
+        2500.0, 2510.0, 2500.0, "bullish", already_emitted=True, prev_side="below"
+    ) == (False, "above")
+
+

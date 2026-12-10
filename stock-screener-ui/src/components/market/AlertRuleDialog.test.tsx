@@ -73,7 +73,7 @@ describe("AlertRuleDialog", () => {
     // Pct kind: threshold becomes a percentage.
     setSelect("alert-rule-kind", "pct_move_5m");
     expect(thresholdInput()).toBeInTheDocument();
-    expect(screen.getByText(/Enter a percentage above 0%/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter a percentage between 0\.1% and 50%/)).toBeInTheDocument();
     expect(screen.getByTestId("alert-rule-threshold").textContent).toContain("%");
 
     setSelect("alert-rule-kind", "pct_move_day");
@@ -94,6 +94,19 @@ describe("AlertRuleDialog", () => {
     setSelect("alert-rule-kind", "price_below");
     expect(thresholdInput()).toBeInTheDocument();
     expect(screen.queryByTestId("alert-rule-direction")).toBeNull();
+  });
+
+  it("defaults pct_move_1m threshold to 0.5 and saves it as a pct draft", async () => {
+    const { onSave, onClose } = renderDialog();
+
+    setSelect("alert-rule-kind", "pct_move_1m");
+    expect(thresholdInput()).toHaveValue(0.5);
+    expect(saveButton()).not.toBeDisabled();
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ kind: "pct_move_1m", threshold: 0.5 });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it("validates threshold (empty/0/negative) with aria-describedby and disables Save", async () => {
@@ -121,6 +134,35 @@ describe("AlertRuleDialog", () => {
     setThreshold("2500");
     await waitFor(() => expect(saveButton()).not.toBeDisabled());
     expect(screen.queryByText(/Enter a price above ₹0/)).toBeNull();
+  });
+
+  it("enforces 0.1-50% bounds for every pct kind (0.09/50.1 block, 0.1/50 save)", async () => {
+    const { onSave } = renderDialog();
+    const cases: Array<[string, boolean]> = [
+      ["0", false],
+      ["0.09", false],
+      ["0.1", true],
+      ["50", true],
+      ["50.1", false],
+    ];
+    for (const kind of ["pct_move_1m", "pct_move_5m", "pct_move_day"]) {
+      setSelect("alert-rule-kind", kind);
+      for (const [value, valid] of cases) {
+        setThreshold(value);
+        if (valid) {
+          await waitFor(() => expect(saveButton()).not.toBeDisabled());
+        } else {
+          await waitFor(() => expect(saveButton()).toBeDisabled());
+        }
+      }
+    }
+    expect(screen.getByText(/Enter a percentage between 0\.1% and 50%/)).toBeInTheDocument();
+
+    setThreshold("0.1");
+    await waitFor(() => expect(saveButton()).not.toBeDisabled());
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ kind: "pct_move_day", threshold: 0.1 });
   });
 
   it("renders $ prefix and $0 error copy for usa market", () => {
@@ -236,6 +278,28 @@ describe("AlertRuleDialog", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("closes as soon as onSave resolves (the panel's optimistic-apply signal), without waiting for the underlying server save", async () => {
+    let serverSettled = false;
+    const serverGate = new Promise<boolean>((resolve) => {
+      void resolve;
+    });
+    void serverGate.then(() => {
+      serverSettled = true;
+    });
+    const onSave = vi.fn(async () => {
+      await Promise.resolve();
+    });
+    const onClose = vi.fn();
+    renderDialog({ onSave: onSave as AlertRuleDialogProps["onSave"], onClose });
+
+    setThreshold("2500");
+    await waitFor(() => expect(saveButton()).not.toBeDisabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(serverSettled).toBe(false);
   });
 
   it("keeps the dialog open with the error when onSave rejects", async () => {

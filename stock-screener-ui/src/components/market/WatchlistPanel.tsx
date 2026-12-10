@@ -66,8 +66,9 @@ export interface WatchlistPanelProps {
    * Alert-management opener for hosts that own the dialog themselves. When
    * absent (the ScreenerPage wiring), the panel opens the W9
    * `AlertRuleDialog` directly, same folder: creates save through
-   * `store.addRule`, per-rule edits through `store.updateRule` (id preserved),
-   * and per-rule deletes / clear-all live in the alerts cell.
+   * `store.addRuleOptimistic`, per-rule edits through
+   * `store.updateRuleOptimistic` (id preserved), and per-rule deletes /
+   * clear-all live in the alerts cell.
    */
   onManageAlerts?: (item: WatchlistItem) => void;
   /** Symbol cap override; defaults to `WATCHLIST_MAX_SYMBOLS` (api/watchlist). */
@@ -148,7 +149,7 @@ export function alertRuleDraftToStoreDraft(rule: AlertRuleDraft): WatchlistRuleD
       },
     };
   }
-  if (rule.kind === "pct_move_5m" || rule.kind === "pct_move_day") {
+  if (rule.kind === "pct_move_1m" || rule.kind === "pct_move_5m" || rule.kind === "pct_move_day") {
     return { ...base, kind: rule.kind, params: { threshold_pct: rule.threshold ?? null } };
   }
   return { ...base, kind: rule.kind, params: { threshold: rule.threshold ?? 0 } };
@@ -163,13 +164,9 @@ export interface WatchlistRuleDialogSeed {
   excludedReason: string | null;
 }
 
-/**
- * Effective cooldown for a stored `cooldown_sec: null` (BACKEND/watch_rules:
- * every kind default is 900 today — price/sma registry defaults and
- * `PRICE_MOVE_COOLDOWN_SEC`). Seeding the effective value preserves firing
- * behaviour; seeding the dialog's 300 create-default would silently tighten it.
- */
+/** Seeding a null cooldown must preserve each kind's effective default (1m: 300s, others: 900s). */
 const EFFECTIVE_DEFAULT_COOLDOWN_SEC = 900;
+const EFFECTIVE_1M_COOLDOWN_SEC = 300;
 
 /** The lowest severity floor; seeding it for a stored `severity_floor: null` ("no floor") emits identically. */
 const NO_FLOOR_SEVERITY = "info" as const;
@@ -188,7 +185,7 @@ const SEVERITY_VALUES = ["info", "warning", "high", "critical"] as const;
  * high/critical floor, and out-of-bounds stored values.
  *
  * Two nulls are coerce-on-seed (documented, semantics-preserving): a null
- * cooldown seeds its effective kind default (900), a null severity floor
+ * cooldown seeds its effective kind default (900; 300 for pct_move_1m), a null severity floor
  * seeds `info` (the minimum floor, equivalent to "no floor"). Both change
  * only the stored spelling on save, never the effective behaviour.
  */
@@ -220,7 +217,9 @@ export function watchlistRuleToDialogDraft(rule: WatchlistAlert): WatchlistRuleD
   ) {
     return excluded(`Cooldown ${rule.cooldown_sec}s is outside the supported 60–86400s range.`);
   }
-  const cooldownSec = rule.cooldown_sec ?? EFFECTIVE_DEFAULT_COOLDOWN_SEC;
+  const cooldownSec =
+    rule.cooldown_sec ??
+    (rule.kind === "pct_move_1m" ? EFFECTIVE_1M_COOLDOWN_SEC : EFFECTIVE_DEFAULT_COOLDOWN_SEC);
   if (rule.telegram && severity !== "high" && severity !== "critical") {
     return excluded("Telegram is on below a high/critical severity floor — the dialog cannot represent that.");
   }
@@ -245,6 +244,7 @@ export function watchlistRuleToDialogDraft(rule: WatchlistAlert): WatchlistRuleD
       }
       return seeded({ ...base, kind: rule.kind, threshold: rule.params.threshold });
     }
+    case "pct_move_1m":
     case "pct_move_5m":
     case "pct_move_day": {
       const direction = rule.params.direction ?? "any";
@@ -530,13 +530,12 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     setClearingAllItem(item.id);
     setAlertDeleteError(null);
     try {
-      // The store has no remove-all: each removeRule applies optimistically
-      // and enqueues one serialised PUT of the full list, so invoking them
-      // up-front drafts each call from the latest optimistic state.
-      const results = await Promise.all(
-        rules.map((rule) => storeHandle().removeRule(item.id, rule.id)),
+      // Bulk = one queued PUT; per-rule removes serialised to one PUT each.
+      const saved = await storeHandle().removeRules(
+        item.id,
+        rules.map((rule) => rule.id),
       );
-      if (results.some((saved) => !saved)) {
+      if (!saved) {
         setAlertDeleteError("Could not delete all alerts.");
         return;
       }
@@ -557,6 +556,9 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
 
   const saveAlertRule = async (item: WatchlistItem, rule: AlertRuleDraft, editRuleId: string | null) => {
     const draft = alertRuleDraftToStoreDraft(rule);
+    // Resolving at optimistic apply (not server ack) is what closes the
+    // dialog immediately; a later PUT failure rolls back in the store queue
+    // and surfaces via storeError in the banner below.
     if (editRuleId) {
       const patch: WatchlistRulePatch = {
         kind: draft.kind,
@@ -566,12 +568,12 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
         telegram: draft.telegram,
         params: draft.params,
       };
-      const saved = await storeHandle().updateRule(item.id, editRuleId, patch);
-      if (!saved) throw new Error("Could not save the alert.");
+      const applied = await storeHandle().updateRuleOptimistic(item.id, editRuleId, patch);
+      if (!applied) throw new Error("Could not save the alert.");
       return;
     }
-    const saved = await storeHandle().addRule(item.id, draft);
-    if (!saved) throw new Error("Could not save the alert.");
+    const applied = await storeHandle().addRuleOptimistic(item.id, draft);
+    if (!applied) throw new Error("Could not save the alert.");
   };
 
   // The Show `when` value itself is the dialog target — a boolean `when`
@@ -1185,20 +1187,23 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
       </Show>
 
       <Show when={alertTarget()}>
-        {(target) => (
-          <Suspense fallback={null}>
-            <AlertRuleDialog
-              opened
-              onClose={() => setAlertDialogTarget(null)}
-              symbol={target().item.symbol}
-              market={target().item.market}
-              initialRule={
-                target().rule ? watchlistRuleToDialogDraft(target().rule!).draft : null
-              }
-              onSave={(rule) => saveAlertRule(target().item, rule, target().rule?.id ?? null)}
-            />
-          </Suspense>
-        )}
+        {(target) => {
+          // Capture once: reading the accessor in reactive child props
+          // re-runs after disposal and throws stale-<Show> access on close.
+          const { item, rule } = target();
+          return (
+            <Suspense fallback={null}>
+              <AlertRuleDialog
+                opened
+                onClose={() => setAlertDialogTarget(null)}
+                symbol={item.symbol}
+                market={item.market}
+                initialRule={rule ? watchlistRuleToDialogDraft(rule).draft : null}
+                onSave={(draft) => saveAlertRule(item, draft, rule?.id ?? null)}
+              />
+            </Suspense>
+          );
+        }}
       </Show>
     </div>
   );

@@ -1225,3 +1225,97 @@ describe("NotificationsDrawer clear/dismiss (V850clear)", () => {
     expect(screen.getByTestId("notifier-clear-all")).toBeInTheDocument();
   });
 });
+
+describe("NotificationsDrawer clear-all/dismiss edges (V879)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(notifierMock.store, {
+      events: [],
+      unreadCount: 0,
+      todayCount: 0,
+      cursor: null,
+      loading: false,
+      error: null,
+      prefs: null,
+      prefsLoading: false,
+      prefsError: null,
+    });
+    notifierMock.pollOnce.mockResolvedValue(undefined);
+    notifierMock.ackOne.mockResolvedValue(true);
+    notifierMock.ackAll.mockResolvedValue(0);
+    notifierMock.loadMore.mockResolvedValue(false);
+    notifierMock.loadPrefs.mockResolvedValue(null);
+    notifierMock.savePrefs.mockResolvedValue(null);
+  });
+
+  afterEach(() => cleanup());
+
+  it("watermark equality: re-merged id == watermark stays hidden, watermark+1 shows", async () => {
+    const [events, setEvents] = createSignal([makeEvent({ id: 2 }), makeEvent({ id: 1 })]);
+    render(() => (
+      <UIProvider>
+        <NotificationsDrawer
+          opened
+          onClose={vi.fn()}
+          events={events()}
+          unreadCount={events().filter((e) => !e.read).length}
+          onMarkAllRead={vi.fn()}
+        />
+      </UIProvider>
+    ));
+    await screen.findByTestId("notifier-row-2");
+    await fireEvent.click(screen.getByTestId("notifier-clear-all"));
+    await waitFor(() => expect(screen.queryByTestId("notifier-row-2")).not.toBeInTheDocument());
+
+    setEvents([makeEvent({ id: 3, title: "Boundary arrival" }), makeEvent({ id: 2 }), makeEvent({ id: 1 })]);
+    expect(await screen.findByTestId("notifier-row-3")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-1")).not.toBeInTheDocument();
+  });
+
+  it("dismiss failure restores the row without wiping sibling rows", async () => {
+    const onClearEvent = vi.fn(async (_id: number | string) => false);
+    renderDrawer({
+      events: [
+        makeEvent({ id: 1 }),
+        makeEvent({ id: 2, entity_id: "INFY", symbol: "INFY", title: "INFY moved" }),
+        makeEvent({ id: 3, entity_id: "TCS", symbol: "TCS", title: "TCS moved" }),
+      ],
+      unreadCount: 3,
+      onClearEvent,
+    });
+    await screen.findByTestId("notifier-row-2");
+    await fireEvent.click(screen.getByTestId("notifier-clear-2"));
+
+    await waitFor(() => expect(onClearEvent).toHaveBeenCalledWith(2));
+    expect(screen.getByTestId("notifier-row-1")).toBeInTheDocument();
+    expect(screen.getByTestId("notifier-row-2")).toBeInTheDocument();
+    expect(screen.getByTestId("notifier-row-3")).toBeInTheDocument();
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("Escape with dirty prefs closes without saving prefs", async () => {
+    const onClose = vi.fn();
+    const onSavePrefs = vi.fn();
+    renderDrawer({
+      onClose,
+      onSavePrefs,
+      telegramConfigured: false,
+      prefs: [
+        { type: "pattern_breakout", label: "Pattern breakout", enabled: true, min_severity: "high", toast: true, telegram: false },
+      ],
+    });
+    await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-prefs-toggle"));
+    expect(await screen.findByTestId("notifier-prefs")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("notifier-pref-enabled-pattern_breakout"));
+    await waitFor(() =>
+      expect(screen.getByTestId("notifier-prefs-save")).not.toBeDisabled(),
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSavePrefs).not.toHaveBeenCalled();
+  });
+});
