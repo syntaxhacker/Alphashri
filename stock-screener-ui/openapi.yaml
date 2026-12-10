@@ -618,6 +618,10 @@ components:
           $ref: '#/components/schemas/CatalystCounts'
         market:
           $ref: '#/components/schemas/MarketIndices'
+        market_id:
+          default: india
+          title: Market Id
+          type: string
         rows:
           items:
             $ref: '#/components/schemas/CatalystRow'
@@ -1703,6 +1707,11 @@ components:
       type: object
     MarketIndices:
       properties:
+        indices:
+          items:
+            $ref: '#/components/schemas/NamedIndexQuote'
+          title: Indices
+          type: array
         nifty:
           anyOf:
           - $ref: '#/components/schemas/IndexQuote'
@@ -1717,6 +1726,29 @@ components:
           - type: 'null'
           title: Vix
       title: MarketIndices
+      type: object
+    NamedIndexQuote:
+      properties:
+        change_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Change Pct
+        id:
+          title: Id
+          type: string
+        label:
+          title: Label
+          type: string
+        last:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Last
+      required:
+      - id
+      - label
+      title: NamedIndexQuote
       type: object
     NewsQueueEnqueueRequest:
       properties:
@@ -7134,13 +7166,13 @@ paths:
       description: Sector-level catalyst read for the Home Monitor. The NIFTY Auto constituents and their live move/relative volume/52-week state come from the existing market snapshot; headlines come from Google News RSS. A dead source is reported in `warnings` -- the endpoint still returns whatever it can verify and never fabricates a row.
       operationId: catalysts_today_api_catalysts_today_get
       parameters:
-      - description: Market id. v1 supports `india`.
+      - description: 'Market id: india or america (usa alias accepted).'
         in: query
         name: market
         required: false
         schema:
           default: india
-          description: Market id. v1 supports `india`.
+          description: 'Market id: india or america (usa alias accepted).'
           title: Market
           type: string
       - description: '`all` or any sector id returned in `available_sectors`.'
