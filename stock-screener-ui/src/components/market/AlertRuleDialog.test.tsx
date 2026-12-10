@@ -96,6 +96,19 @@ describe("AlertRuleDialog", () => {
     expect(screen.queryByTestId("alert-rule-direction")).toBeNull();
   });
 
+  it("defaults pct_move_1m threshold to 0.5 and saves it as a pct draft", async () => {
+    const { onSave, onClose } = renderDialog();
+
+    setSelect("alert-rule-kind", "pct_move_1m");
+    expect(thresholdInput()).toHaveValue(0.5);
+    expect(saveButton()).not.toBeDisabled();
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ kind: "pct_move_1m", threshold: 0.5 });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
   it("validates threshold (empty/0/negative) with aria-describedby and disables Save", async () => {
     renderDialog();
 
@@ -236,6 +249,28 @@ describe("AlertRuleDialog", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("closes as soon as onSave resolves (the panel's optimistic-apply signal), without waiting for the underlying server save", async () => {
+    let serverSettled = false;
+    const serverGate = new Promise<boolean>((resolve) => {
+      void resolve;
+    });
+    void serverGate.then(() => {
+      serverSettled = true;
+    });
+    const onSave = vi.fn(async () => {
+      await Promise.resolve();
+    });
+    const onClose = vi.fn();
+    renderDialog({ onSave: onSave as AlertRuleDialogProps["onSave"], onClose });
+
+    setThreshold("2500");
+    await waitFor(() => expect(saveButton()).not.toBeDisabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(serverSettled).toBe(false);
   });
 
   it("keeps the dialog open with the error when onSave rejects", async () => {

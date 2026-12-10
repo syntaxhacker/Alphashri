@@ -130,6 +130,7 @@ class TestNotifierCatalog:
             PATTERN_BREAKOUT_HIGH_SCORE,
             PATTERN_BREAKOUT_MIN_SCORE,
             PATTERN_VANISHED_MIN_COVERAGE,
+            PRICE_MOVE_1M_PCT,
             PRICE_MOVE_5M_PCT,
             PRICE_MOVE_COOLDOWN_SEC,
             PRICE_MOVE_DAY_PCT,
@@ -206,6 +207,7 @@ class TestNotifierCatalog:
         assert type(vol_spike["cooldown_sec"]) is int
 
         price_move = CATALOG_BY_ID["price_move_spike"].thresholds
+        assert price_move["change_1m_pct"] == PRICE_MOVE_1M_PCT == 0.5
         assert price_move["change_5m_pct"] == PRICE_MOVE_5M_PCT
         assert price_move["day_change_pct"] == PRICE_MOVE_DAY_PCT
         assert price_move["retreat_fraction"] == PRICE_MOVE_RETREAT_FRACTION

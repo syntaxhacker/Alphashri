@@ -1072,6 +1072,59 @@ def test_watchlist_config_too_large_rechecked_after_canonicalisation(
     assert auth_client.get(WATCHLIST_URL).json()["items"] == []
 
 
+def test_watchlist_bulk_100_items_one_1m_alert_each_under_byte_cap(
+    auth_client, monkeypatch
+):
+    from api.notifier import router as notifier_router
+    from api.notifier.watch_rules import watchlist_payload_bytes
+
+    symbols = {f"BULK{n:03d}" for n in range(100)}
+    monkeypatch.setattr(notifier_router, "_india_universe_symbols", lambda: symbols)
+    items = [
+        _watch_item(
+            symbol=f"BULK{n:03d}",
+            item_id=f"item-{n:03d}",
+            alerts=[
+                _watch_alert(
+                    alert_id=f"a{n:03d}",
+                    kind="pct_move_1m",
+                    params={"threshold_pct": 0.5, "direction": "any"},
+                )
+            ],
+        )
+        for n in range(100)
+    ]
+    assert watchlist_payload_bytes({"items": items}) < 64 * 1024
+    response = auth_client.put(WATCHLIST_URL, json={"items": items})
+    assert response.status_code == 200
+    stored = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert len(stored) == 100
+    assert stored[0]["alerts"][0]["kind"] == "pct_move_1m"
+    assert stored[0]["alerts"][0]["params"] == {"threshold_pct": 0.5, "direction": "any"}
+
+
+def test_watchlist_bulk_101_items_rejected_422(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+
+    symbols = {f"BULK{n:03d}" for n in range(101)}
+    monkeypatch.setattr(notifier_router, "_india_universe_symbols", lambda: symbols)
+    items = [
+        _watch_item(
+            symbol=f"BULK{n:03d}",
+            item_id=f"item-{n:03d}",
+            alerts=[
+                _watch_alert(
+                    alert_id=f"a{n:03d}",
+                    kind="pct_move_1m",
+                    params={"threshold_pct": 0.5, "direction": "any"},
+                )
+            ],
+        )
+        for n in range(101)
+    ]
+    assert auth_client.put(WATCHLIST_URL, json={"items": items}).status_code == 422
+
+
 def test_watchlist_get_version_mismatch_and_non_dict_config_return_empty_with_revision(
     auth_client, db
 ):
@@ -1200,6 +1253,55 @@ def test_usa_universe_symbols_normal_rows_still_return_set(monkeypatch):
 
     monkeypatch.setattr(snapshot_mod, "build_snapshot", fake_build_snapshot)
     assert notifier_router._usa_universe_symbols() == {"AAPL", "BRKB"}
+
+
+def test_usa_universe_symbols_memoizes_success_per_loader(monkeypatch):
+    from api.market_screen import snapshot as snapshot_mod
+    from api.notifier import router as notifier_router
+
+    calls = []
+
+    def fake_build_snapshot(*args):
+        calls.append(args)
+        return {"rows": [{"symbol": "AAPL"}]}
+
+    monkeypatch.setattr(snapshot_mod, "build_snapshot", fake_build_snapshot)
+    assert notifier_router._usa_universe_symbols() == {"AAPL"}
+    assert notifier_router._usa_universe_symbols() == {"AAPL"}
+    assert len(calls) == 1
+
+    def _boom(*args):
+        calls.append(args)
+        raise RuntimeError("tv scan down")
+
+    monkeypatch.setattr(snapshot_mod, "build_snapshot", _boom)
+    assert notifier_router._usa_universe_symbols() is None
+    assert notifier_router._usa_universe_symbols() is None
+    assert len(calls) == 3
+
+
+def test_india_universe_symbols_memoizes_per_instruments_list(monkeypatch):
+    from api import symbols as symbols_mod
+    from api.notifier import router as notifier_router
+
+    class CountingList(list):
+        iter_count = 0
+
+        def __iter__(self):
+            self.iter_count += 1
+            return super().__iter__()
+
+    instruments = CountingList(
+        [{"trading_symbol": "reliance", "segment": "NSE_EQ"}]
+    )
+    monkeypatch.setattr(symbols_mod, "_current_instruments", lambda: instruments)
+    assert notifier_router._india_universe_symbols() == {"RELIANCE"}
+    assert notifier_router._india_universe_symbols() == {"RELIANCE"}
+    assert instruments.iter_count == 1
+
+    other = [{"trading_symbol": "TCS", "segment": "NSE_EQ"}]
+    monkeypatch.setattr(symbols_mod, "_current_instruments", lambda: other)
+    assert notifier_router._india_universe_symbols() == {"TCS"}
 
 
 def test_watchlist_usa_symbol_key_raises_returns_503(

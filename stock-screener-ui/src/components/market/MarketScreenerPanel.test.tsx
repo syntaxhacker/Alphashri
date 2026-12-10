@@ -65,6 +65,15 @@ const mockDeleteUserConfig = vi.mocked(deleteUserConfig);
 const mockUseMarketSnapshot = vi.mocked(useMarketSnapshotSolid);
 const mockIsLiveUniverse = vi.mocked(isLiveUniverse);
 
+const watchlistMocks = vi.hoisted(() => ({ bulkAdd: vi.fn() }));
+
+vi.mock("../../state/watchlistStore", () => ({
+  useWatchlistStore: () => ({
+    bulkAdd: watchlistMocks.bulkAdd,
+    store: { error: null, items: [] },
+  }),
+}));
+
 const mockLookupPatterns = vi.hoisted(() => vi.fn());
 vi.mock("../../api/patternLookup", () => ({
   PATTERN_LOOKUP_MAX_SYMBOLS: 500,
@@ -3912,6 +3921,71 @@ describe("MarketScreenerPanel — search tokens & autocomplete", () => {
     expect(latestSnapshotFilterParams()).not.toHaveProperty("q");
     expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
     expect(await screen.findByText("No rows match the current filters")).toBeInTheDocument();
+  });
+});
+
+describe("MarketScreenerPanel — bulk add to watchlist", () => {
+  test("selecting 3 rows and confirming with the 1m alert calls bulkAdd once, clears selection, shows the count", async () => {
+    watchlistMocks.bulkAdd.mockResolvedValue({ added: 3, skipped: 0, saved: true, error: null });
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({ rows: [row("RELIANCE"), row("MPHASIS"), row("ONGC")] }),
+    );
+    renderPanel();
+
+    fireEvent.click(await screen.findByTestId("market-bulk-select-RELIANCE"));
+    fireEvent.click(screen.getByTestId("market-bulk-select-MPHASIS"));
+    fireEvent.click(screen.getByTestId("market-bulk-select-ONGC"));
+    expect(screen.getByTestId("market-bulk-add-watchlist")).toHaveTextContent("Add to watchlist (3)");
+
+    fireEvent.click(screen.getByTestId("market-bulk-add-watchlist"));
+    expect(await screen.findByTestId("market-bulk-add-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-bulk-add-1m-alert"));
+    fireEvent.input(screen.getByTestId("market-bulk-add-threshold"), { target: { value: "0.8" } });
+    fireEvent.change(screen.getByTestId("market-bulk-add-direction"), { target: { value: "up" } });
+    fireEvent.click(screen.getByTestId("market-bulk-add-confirm"));
+
+    await waitFor(() => expect(watchlistMocks.bulkAdd).toHaveBeenCalledTimes(1));
+    expect(watchlistMocks.bulkAdd).toHaveBeenCalledWith([
+      {
+        symbol: "RELIANCE",
+        market: "india",
+        alerts: [{ kind: "pct_move_1m", params: { threshold_pct: 0.8, direction: "up" } }],
+      },
+      {
+        symbol: "MPHASIS",
+        market: "india",
+        alerts: [{ kind: "pct_move_1m", params: { threshold_pct: 0.8, direction: "up" } }],
+      },
+      {
+        symbol: "ONGC",
+        market: "india",
+        alerts: [{ kind: "pct_move_1m", params: { threshold_pct: 0.8, direction: "up" } }],
+      },
+    ]);
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-bulk-add-watchlist")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-bulk-add-result")).toHaveTextContent("Added 3 to watchlist");
+    expect(screen.queryByTestId("market-bulk-add-dialog")).not.toBeInTheDocument();
+  });
+
+  test("without the 1m opt-in, bulk items carry no alerts; ESC cancels the dialog", async () => {
+    watchlistMocks.bulkAdd.mockResolvedValue({ added: 1, skipped: 0, saved: true, error: null });
+    renderPanel();
+
+    fireEvent.click(await screen.findByTestId("market-bulk-select-RELIANCE"));
+    fireEvent.click(screen.getByTestId("market-bulk-add-watchlist"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-bulk-add-dialog")).not.toBeInTheDocument(),
+    );
+    expect(watchlistMocks.bulkAdd).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("market-bulk-add-watchlist"));
+    expect(await screen.findByTestId("market-bulk-add-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-bulk-add-confirm"));
+    await waitFor(() => expect(watchlistMocks.bulkAdd).toHaveBeenCalledTimes(1));
+    expect(watchlistMocks.bulkAdd).toHaveBeenCalledWith([{ symbol: "RELIANCE", market: "india" }]);
   });
 });
 
