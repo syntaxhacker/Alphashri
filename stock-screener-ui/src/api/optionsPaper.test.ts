@@ -24,6 +24,20 @@ const ok = (payload: unknown) =>
 const httpError = (status: number, body: string) =>
   ({ ok: false, status, text: async () => body }) as unknown as Response;
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const sessionPayload = {
+  sessions: [{ underlying: "IRFC", expiry: "2026-11-23", date: "2026-11-17", source: "snapshot", frames: 20 }],
+};
+
 const request: OptionPaperOrderRequest = {
   underlying: "IRFC",
   expiry: "2026-11-23",

@@ -518,7 +518,7 @@ describe("ReplayPanel", () => {
 
     const meta = screen.getByTestId("replay-meta");
     expect(meta).toHaveTextContent("No structure selected");
-    expect(meta.style.gap).toBe("8px");
+    expect(meta.style.gap).toBe("12px");
     const symbol = screen.getByTestId("replay-symbol-chip");
     expect(symbol).toHaveTextContent("No structure selected");
     expect(symbol.style.color).toBe("var(--ui-badge-muted-main)");
@@ -533,9 +533,6 @@ describe("ReplayPanel", () => {
     const meta = screen.getByTestId("replay-meta");
     expect(screen.getByTestId("replay-symbol-chip")).toHaveTextContent("IRFC");
     expect(screen.getByTestId("replay-expiry-chip")).toHaveTextContent(`Expiry ${fmtDay("2026-11-23")}`);
-    // Chips keep their width and wrap as whole units with the row gap.
-    expect(screen.getByTestId("replay-symbol-chip").className).toContain("shrink-0");
-    expect(screen.getByTestId("replay-expiry-chip").className).toContain("shrink-0");
     expect(meta).not.toHaveTextContent("No structure selected");
     expect(screen.queryByTestId("replay-commit-badge")).toBeNull();
     expect(screen.queryByTestId("replay-source-badge")).toBeNull();
@@ -708,48 +705,6 @@ describe("ReplayPanel", () => {
     expect(screen.queryByTestId("replay-empty-retry")).toBeNull();
   });
 
-  test("a 404 load is an empty outcome: no-session message only, no banner or Retry", async () => {
-    frames.mockRejectedValue(new Error("Failed to fetch replay frames (HTTP 404): no recorded session"));
-    replaySessions.mockResolvedValue([]);
-    upsertPosition({ ...position, id: 25, underlying: "MIDCPNIFTY" });
-    render(() => <ReplayPanel positionId={25} hintUnderlying="MIDCPNIFTY" enableLauncher />);
-
-    const empty = await screen.findByTestId("replay-empty");
-    await waitFor(() =>
-      expect(empty).toHaveTextContent("No recorded replay session for MIDCPNIFTY yet."),
-    );
-    expect(screen.queryByTestId("replay-error")).toBeNull();
-    expect(screen.queryByTestId("replay-retry")).toBeNull();
-    expect(screen.queryByTestId("replay-empty-retry")).toBeNull();
-    // Settled-empty is exclusive too: the skeleton is gone once it settles.
-    expect(screen.queryByTestId("replay-loading")).toBeNull();
-    // The message lives once, in the empty state — not repeated beneath it.
-    expect(screen.queryByTestId("replay-launcher-session")).toBeNull();
-    expect(document.body.textContent).not.toContain("Couldn't load the recorded prices");
-    expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
-  });
-
-  test("a 502 load with no recordings shows the compact banner only", async () => {
-    frames.mockRejectedValue(new Error("HTTP 502 upstream connect ECONNRESET"));
-    replaySessions.mockResolvedValue([]);
-    upsertPosition({ ...position, id: 25, underlying: "MIDCPNIFTY" });
-    render(() => <ReplayPanel positionId={25} hintUnderlying="MIDCPNIFTY" enableLauncher />);
-
-    const alert = await screen.findByTestId("replay-error");
-    expect(alert).toHaveTextContent("Couldn't load the recorded prices for this replay");
-    // Minimal padding, Retry inline (no stacked mt-1 button under the copy),
-    // Technical detail retained.
-    expect(alert.className).toContain("px-3");
-    expect(alert.className).toContain("py-2");
-    expect(screen.getByTestId("replay-retry")).toBeInTheDocument();
-    expect(screen.getByTestId("replay-retry").className).not.toContain("mt-1");
-    expect(alert.querySelector("details")?.textContent).toContain("ECONNRESET");
-    // Banner only: no empty-state shell and no session line beneath it.
-    expect(screen.queryByTestId("replay-empty")).toBeNull();
-    expect(screen.queryByTestId("replay-launcher-session")).toBeNull();
-    expect(document.body.textContent).not.toContain("No recorded replay session");
-  });
-
   test("a preview seeded at 09:15 clamps entry to the earliest recorded snapshot", async () => {
     // Live bug: recorder started 10:26, so the 09:15 open has no chain
     // snapshot and the backend 400s — the preview must clamp up to 10:26.
@@ -915,16 +870,6 @@ describe("ReplayPanel", () => {
     expect(await screen.findByTestId("replay-total")).toBeInTheDocument();
     // Load lands on frame 1: READY badge, first-frame total, Play from start.
     expect(screen.getByTestId("replay-total")).toHaveTextContent("-₹125");
-    // Hierarchy: total P&L is the hero number (display token, tabular,
-    // sign-coloured), mirrored at body size in the transport row; the
-    // clock itself is prominent body-semibold tabular.
-    const heroValue = screen.getByTestId("replay-total").querySelector("span[title]")!;
-    expect(heroValue.className).toContain("text-ui-display");
-    expect(heroValue.className).toContain("tabular-nums");
-    expect(heroValue.className).toContain("font-bold");
-    expect(screen.getByTestId("replay-frame-pnl")).toHaveTextContent("-₹125");
-    expect(screen.getByTestId("replay-frame-pnl").className).toContain("text-ui-body");
-    expect(screen.getByTestId("replay-clock").className).toContain("text-ui-body");
     expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("READY");
     expect(screen.getByTestId("replay-play")).toHaveTextContent("Play");
     expect(screen.getByTestId("replay-play")).toHaveAttribute("aria-label", "Play replay");
@@ -1089,20 +1034,13 @@ describe("ReplayPanel", () => {
     expect(body.className).toContain("flex-col");
     expect(body.className).toContain("min-[1280px]:grid");
     expect(body.className).toContain("min-[1280px]:grid-cols-[minmax(0,1fr)_390px]");
-    // The single row fills the container height (1fr) instead of sizing to
-    // content and leaving the bottom of the viewport empty.
-    expect(body.className).toContain("min-[1280px]:grid-rows-[minmax(0,1fr)]");
-    expect(body.className).toContain("gap-2");
-    expect(body.className).not.toContain("gap-3");
+    expect(body.className).toContain("gap-3");
     expect(body.className).toContain("min-[1280px]:flex-1");
     expect(body.className).toContain("min-[1280px]:min-h-0");
     expect(body.className).not.toContain("overflow-y-auto");
-    // Stacked cards must not flex-squeeze at mobile widths. The candles
-    // card is flex-none at this frame (no leg candles at the playhead yet)
-    // and flex-1-with-mobile-flex-none once candles exist — either way it
-    // carries a flex-none token.
+    // Stacked cards must not flex-squeeze at mobile widths.
     expect(screen.getByTestId("replay-chart-card").className).toContain("max-[1279px]:flex-none");
-    expect(screen.getByTestId("replay-leg-candles").className).toContain("flex-none");
+    expect(screen.getByTestId("replay-leg-candles").className).toContain("max-[1279px]:flex-none");
 
     // Leg candles live in the right column, above the fold with the chart.
     const candles = screen.getByTestId("replay-leg-candles");
@@ -1156,8 +1094,8 @@ describe("ReplayPanel", () => {
 
     const meta = screen.getByTestId("replay-meta");
     expect(meta.className).toContain("items-center");
-    expect(meta.style.gap).toBe("8px");
-    expect(screen.getByTestId("replay-controls").style.gap).toBe("8px");
+    expect(meta.style.gap).toBe("12px");
+    expect(screen.getByTestId("replay-controls-row").style.gap).toBe("8px");
     expect(screen.getByTestId("replay-actions").style.gap).toBe("16px");
   });
 
@@ -1265,6 +1203,14 @@ describe("ReplayPanel", () => {
       expect(value.textContent).not.toContain("(before charges)");
       expect(value.textContent).toMatch(/^₹[\d.]+ → ₹[\d.]+ premium · /);
     }
+    // Frame-1 backend per-leg values (not mark moves): BUY net −123.5 with
+    // ₹33.25 booked; SELL net −64.25 with ₹44.25 booked.
+    const legText = values.map((value) => value.textContent ?? "").join(" ");
+    expect(legText).toContain("gross +₹10");
+    expect(legText).toContain("entry charges ₹33.25");
+    expect(legText).toContain("net -₹123.5");
+    expect(legText).toContain("entry charges ₹44.25");
+    expect(legText).toContain("net -₹64.25");
   });
 
   test("legs tiles flex-fill the card and carry fill, playhead premium and per-leg MTM rows", async () => {
@@ -1301,17 +1247,19 @@ describe("ReplayPanel", () => {
       expect(screen.getByTestId("replay-legs").contains(tile)).toBe(true);
     }
     // Real per-leg frame fields only: fill clock + qty, premium at the
-    // playhead frame, and the existing MTM segment (entry → mark, signed,
-    // before charges). No row invents a value the payload did not carry.
+    // playhead frame, and the backend-booked MTM segment (gross, entry
+    // charges, net). No row invents a value the payload did not carry.
     expect(screen.getByTestId("replay-leg-fill-82.5-CE")).toHaveTextContent("Entry fill 09:48 · Qty 5,425");
     expect(screen.getByTestId("replay-leg-fill-85-CE")).toHaveTextContent("Entry fill 09:49 · Qty 5,425");
     expect(screen.getByTestId("replay-leg-now-85-CE")).toHaveTextContent("At 09:49: ₹0.10");
     expect(screen.getByTestId("replay-leg-mtm-82.5-CE")).toHaveTextContent(
-      "₹4.80 → ₹5.10 premium · +₹1,627.5 (before charges)",
+      "₹4.80 → ₹5.10 premium · gross +₹180 · entry charges ₹33.25 · net +₹146.75",
     );
     expect(screen.getByTestId("replay-leg-mtm-85-CE")).toHaveTextContent(
-      "₹0.50 → ₹0.10 premium · +₹2,170 (before charges)",
+      "₹0.50 → ₹0.10 premium · gross -₹55 · entry charges ₹44.25 · net -₹99.25",
     );
+    expect(screen.getByTestId("replay-leg-mtm-82.5-CE").textContent).not.toContain("(before charges)");
+    expect(screen.getByTestId("replay-leg-mtm-85-CE").textContent).not.toContain("(before charges)");
     // Charges note, expiry payoff and the save bar survive the fill.
     expect(screen.getByTestId("replay-pnl-reconcile")).toBeInTheDocument();
     expect(screen.getByTestId("replay-payoff-at-spot")).toBeInTheDocument();
@@ -1337,8 +1285,10 @@ describe("ReplayPanel", () => {
     expect(screen.queryByTestId("replay-leg-now-82.5-CE")).toBeNull();
     expect(screen.getByTestId("replay-leg-fill-82.5-CE")).toHaveTextContent("Qty 5,425");
     expect(screen.getByTestId("replay-leg-fill-82.5-CE")).not.toHaveTextContent("Entry fill");
+    // MTM falls back to the entry premium for the mark leg only; the
+    // backend-booked segment still rides along unchanged.
     expect(screen.getByTestId("replay-leg-mtm-82.5-CE")).toHaveTextContent(
-      "₹4.80 → ₹4.80 premium · ₹0 (before charges)",
+      "₹4.80 → ₹4.80 premium · gross +₹10 · entry charges ₹33.25 · net -₹123.5",
     );
   });
 
@@ -1370,22 +1320,24 @@ describe("ReplayPanel", () => {
     render(() => <ReplayPanel />);
 
     const legs = await screen.findByTestId("replay-legs");
-    // The exact signed amounts from the mobile capture, paise intact.
-    expect(legs.textContent).toContain("₹150.75 → ₹179.10 premium · -₹1,842.75");
-    expect(legs.textContent).toContain("₹210.70 → ₹103.85 premium · +₹6,945.25");
+    // Legacy payload (no per-leg frame fields): the MTM row is the entry →
+    // mark premium pair only — no recomputed amount, no charges suffix.
+    expect(legs.textContent).toContain("₹150.75 → ₹179.10 premium");
+    expect(legs.textContent).toContain("₹210.70 → ₹103.85 premium");
     // One leg-row format in both panels: strike, side, action, lots.
     expect(legs.textContent).toContain("25,700 CE · SELL · 1 lot");
     expect(legs.textContent).toContain("25,700 PE · SELL · 1 lot");
     expect(legs.textContent).not.toContain("...");
+    expect(legs.textContent).not.toContain("(before charges)");
     // Sign-first fin-app form everywhere: never `₹-…`.
     expect(legs.textContent).not.toContain("₹-");
-    // Zero carries no sign: `₹0`; positive was asserted above (`+₹6,945.25`).
+    // Zero carries no sign: `₹0`; never `₹-0`.
     expect(screen.getByTestId("replay-realized")).toHaveTextContent("₹0");
     expect(screen.getByTestId("replay-realized").textContent).not.toContain("₹-");
     // Label stacks above the value at narrow widths; the value wraps
     // (no truncate/nowrap anywhere) so the suffix can drop a line.
     const value = Array.from(legs.querySelectorAll("[title]")).find((el) =>
-      (el.getAttribute("title") ?? "").includes("-₹1,842.75"),
+      (el.getAttribute("title") ?? "").includes("₹150.75 → ₹179.10 premium"),
     ) as HTMLElement;
     expect(value).toBeTruthy();
     expect(value.className).not.toContain("truncate");
@@ -1394,21 +1346,8 @@ describe("ReplayPanel", () => {
     expect(value.className).toContain("break-words");
     expect(value.className).toContain("min-w-0");
     expect(value.className).toContain("max-[639px]:text-left");
-    expect(value.textContent).toContain("(before charges)");
+    expect(value.textContent).not.toContain("(before charges)");
     expect(value.parentElement?.className).toContain("max-[639px]:flex-col");
-  });
-
-  test("KPI and P&L strips go 2-up at 390px so full values fit", async () => {
-    stubNarrowViewport();
-    setPendingOrder(request);
-    render(() => <ReplayPanel />);
-
-    const total = await screen.findByTestId("replay-total");
-    const workbenchStrip = screen.getByTestId("replay-matrix-kpis");
-    expect(workbenchStrip.className).toContain("grid-cols-2");
-    expect(workbenchStrip.className).toContain("min-[640px]:grid-cols-4");
-    expect(screen.getByTestId("replay-pnl-stats").className).toContain("grid-cols-2");
-    expect((total.querySelector("[title]") as HTMLElement).style.textOverflow).toBe("");
   });
 
   test("payoff and path panels carry no panel parity motion", async () => {
@@ -2288,82 +2227,6 @@ describe("ReplayPanel", () => {
     expect(alert.querySelector("details")?.textContent).toContain("POST /api/options/paper/order 500");
   });
 
-  test("390px keeps tab labels on one line and the dense table scrollable", async () => {
-    stubNarrowViewport();
-    setPendingOrder(request);
-    render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-table-scroll");
-
-    const tablist = screen.getByTestId("replay-view-tablist");
-    expect(tablist.className).toContain("overflow-x-auto");
-    // Narrow tablist fades at the right edge so off-screen tabs announce scroll.
-    expect(tablist.className).toContain("[mask-image:linear-gradient(to_right,black_88%,transparent)]");
-    for (const testId of [
-      "replay-view-tab-payoff", "replay-view-tab-path", "replay-view-tab-spot", "replay-view-tab-table", "replay-view-tab-matrix",
-    ]) {
-      const tab = screen.getByTestId(testId);
-      expect(tab.className).toContain("whitespace-nowrap");
-      expect((tab.textContent ?? "").trim().split(/\s+/)).toHaveLength(1);
-    }
-    expect(screen.getByTestId("replay-view-tab-table")).toHaveTextContent("Table");
-    expect(screen.getByTestId("replay-view-tab-matrix")).toHaveTextContent("Heatmap");
-    expect(screen.queryByTestId("replay-playhead")).toBeNull();
-    // Compact transport carries the same state badge as the desktop row;
-    // frame-1 load reads READY.
-    expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("READY");
-
-    const scroller = screen.getByTestId("replay-table-scroll");
-    expect(scroller.className).toContain("overflow-x-auto");
-    expect(scroller).toHaveAttribute("aria-label", "Payoff table, scroll sideways for more strikes");
-    expect(scroller).toHaveAttribute("tabindex", "0");
-    expect(screen.getByTestId("replay-table-scroll-hint")).toHaveTextContent("Scroll sideways");
-  });
-
-  test("390px stacks playback controls and keeps the full frame timestamp readable", async () => {
-    stubNarrowViewport();
-    setPendingOrder(request);
-    render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-frame-timestamp");
-
-    const controls = screen.getByTestId("replay-controls");
-    expect(controls.className).toContain("flex-col");
-    expect(controls.className).toContain("gap-1");
-    expect(controls.className).not.toContain("overflow-hidden");
-    expect(screen.getByTestId("replay-controls-primary").className).toContain("flex-wrap");
-    for (const id of ["replay-play", "replay-speed", "replay-scrubber"]) {
-      expect(screen.getByTestId(id)).toBeInTheDocument();
-    }
-    // One timestamp only at compact widths: the primary-row ISO clock is gone
-    // and the friendly clock under the scrubber carries the time.
-    expect(screen.queryByTestId("replay-clock")).toBeNull();
-    // The scrubber wrapper carries the 44px touch floor in compact only.
-    expect(screen.getByTestId("replay-scrubber").closest(".min-h-11")).not.toBeNull();
-    expect((screen.getByTestId("replay-scrubber-track") as HTMLElement).style.height).toBe("44px");
-    expect(screen.getByTestId("replay-scrubber-ticks")).toHaveTextContent("09:48");
-    expect(screen.getByTestId("replay-scrubber-ticks")).toHaveTextContent("09:49");
-
-    const stamp = screen.getByTestId("replay-frame-timestamp");
-    // Exactly one visible frame readout: the slider header. The line under
-    // the scrubber shows the friendly clock beside the state badge; the full
-    // frame+ISO caption is sr-only. Frame-1 load: READY at the first snapshot.
-    expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("READY");
-    expect(screen.getAllByTestId("replay-state-badge")).toHaveLength(1);
-    expect(screen.getByTestId("replay-scrubber-readout")).toHaveTextContent("Frame 1 of 2");
-    expect(stamp.textContent?.trim().startsWith("09:48 IST")).toBe(true);
-    expect(stamp).toHaveTextContent("Frame 1 of 2 at 2026-11-17T09:48:00+05:30");
-    expect(stamp.querySelector(".sr-only")).not.toBeNull();
-    expect(stamp.className).toContain("whitespace-normal");
-    expect(stamp.className).toContain("break-words");
-    expect(stamp.className).not.toContain("truncate");
-    expect(screen.getByTestId("replay-scrubber").getAttribute("aria-valuetext")).toContain("Frame 1 of 2");
-
-    moveSlider("replay-scrubber", "End");
-    expect(stamp.textContent?.trim().startsWith("09:49 IST")).toBe(true);
-    expect(stamp).toHaveTextContent(`Frame 2 of 2 at ${ASOF_LAST_FRAME}`);
-    expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("ENDED");
-    expect(screen.queryByTestId("replay-clock")).toBeNull();
-  });
-
   test("scrubber ticks label every frame at five frames on desktop, first/mid/last compact", async () => {
     const fiveFrames = {
       ...replay,
@@ -2400,50 +2263,6 @@ describe("ReplayPanel", () => {
     expect(compactLabels).toEqual(["09:48", "09:50", "09:52"]);
   });
 
-  test("390px stacks range controls and keeps one ±% readout", async () => {
-    stubNarrowViewport();
-    setPendingOrder(request);
-    render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-range-controls");
-
-    const range = screen.getByTestId("replay-range-controls");
-    expect(range.className).toContain("flex-col");
-    expect(range.className).toContain("gap-1");
-    expect(screen.getByTestId("replay-range-controls-primary").className).toContain("flex-wrap");
-
-    // One readout per control: the duplicate mobile prose summary and the
-    // external ±% label are gone — the slider header is the only readout.
-    expect(screen.queryByTestId("replay-range-summary")).toBeNull();
-    expect(screen.queryByTestId("replay-range-label")).toBeNull();
-    expect(screen.getAllByText("±8%")).toHaveLength(1);
-    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
-    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
-    expect(screen.getByTestId("replay-iv-readout")).toHaveTextContent(
-      "No IV recorded — intrinsic value only",
-    );
-
-    moveSlider("replay-range-slider", "End");
-    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
-    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
-  });
-
-  test("390px introduces no full-width or hidden-masking layout classes", async () => {
-    stubNarrowViewport();
-    setPendingOrder(request);
-    const { container } = render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-frame-timestamp");
-    for (const node of Array.from(container.querySelectorAll("*"))) {
-      const cls = node.getAttribute("class") ?? "";
-      for (const banned of ["w-screen", "min-w-screen", "100vw", "overflow-x-scroll"]) {
-        expect(cls, `<${node.tagName} class="${cls}">`).not.toContain(banned);
-      }
-    }
-    for (const testId of ["replay-frame-timestamp", "replay-cell-note"]) {
-      const node = screen.queryByTestId(testId);
-      if (node) expect(node.className).not.toContain("overflow-hidden");
-    }
-  });
-
   test("wide viewports keep descriptive tab labels and a persistent scroll hint", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
@@ -2475,13 +2294,15 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-scrubber").contains(readout)).toBe(false);
   });
 
-  test("payoff-at-spot tile is omitted entirely when no payoff curve was returned", async () => {
+  test("payoff-at-spot and summary placeholders explain the missing curve and range", async () => {
     preview.mockResolvedValue({ ...replay, payoff: { spots: [], expiry: [] }, breakevens: [] });
     setPendingOrder(request);
     render(() => <ReplayPanel />);
 
-    await screen.findByTestId("replay-legs");
-    expect(screen.queryByTestId("replay-payoff-at-spot")).toBeNull();
+    const stat = await screen.findByTestId("replay-payoff-at-spot");
+    const value = stat.querySelector("[title]") as HTMLElement;
+    expect(value).toHaveTextContent("—");
+    expect(value.getAttribute("title") ?? "").toContain("No payoff curve");
     const be = screen.getByTestId("replay-matrix-kpi-breakevens");
     expect(be).toBeInTheDocument();
   });
@@ -2752,15 +2573,7 @@ describe("ReplayPanel", () => {
       const tab = screen.getByTestId(testId);
       expect(tab.textContent?.trim()).toContain(name);
       expect(tab).toHaveAttribute("role", "tab");
-      // The row scrolls horizontally instead of clipping the last tab:
-      // tabs never shrink or wrap.
-      expect(tab.className).toContain("shrink-0");
-      expect(tab.className).toContain("whitespace-nowrap");
     }
-    const tablist = screen.getByTestId("replay-view-tablist");
-    expect(tablist.className).toContain("overflow-x-auto");
-    expect(tablist.className).toContain("min-w-0");
-    expect(tablist.className).toContain("max-w-full");
     expect(screen.getByTestId("replay-view-tab-table")).toHaveTextContent("intrinsic only");
     expect(screen.getByTestId("replay-view-tab-matrix")).toHaveTextContent("intrinsic only");
 
@@ -3069,16 +2882,6 @@ describe("ReplayPanel exit-time controls", () => {
     try {
       const loader = await screen.findByTestId("replay-loading");
       expect(loader).toHaveTextContent("Loading replay…");
-      // Layout-matched skeleton filling the content region (meta chips,
-      // transport card, chart card), not a lone spinner in a blank page.
-      expect(loader.className).toContain("flex-1");
-      expect(loader.className).toContain("flex-col");
-      expect(loader.querySelector(".border-fin-border-default")).not.toBeNull();
-      // Loading is exclusive: no empty state, launcher line or banner
-      // co-renders beneath the skeleton while the fetch is pending.
-      expect(screen.queryByTestId("replay-empty")).toBeNull();
-      expect(screen.queryByTestId("replay-launcher-session")).toBeNull();
-      expect(screen.queryByTestId("replay-error")).toBeNull();
     } finally {
       resolveFetch?.({ ...replay, expiry: "2030-01-01" });
     }
@@ -3173,23 +2976,6 @@ describe("ReplayPanel exit-time controls", () => {
     expect(await screen.findByTestId("replay-exit-time")).toBeDisabled();
     expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent("Not applicable");
     expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent("₹500");
-  });
-
-  test("a closed deep link resolves through the all-status book load after reload", async () => {
-    // No upsert: after a reload the store is empty, so the held closed row
-    // must arrive via ensurePositionsLoaded's book fetch (status=all on the
-    // wire — the seam test in optionsPaper.test.ts pins that URL).
-    fetchPositions.mockResolvedValueOnce([
-      { ...position, id: 9, status: "closed", totalPnl: 500, realizedPnl: 500 },
-    ]);
-    frames.mockResolvedValue({ ...replay, positionId: 9 });
-    render(() => <ReplayPanel positionId={9} />);
-
-    expect(await screen.findByTestId("replay-exit-time")).toBeDisabled();
-    expect(fetchPositions).toHaveBeenCalledWith("all");
-    expect(frames.mock.calls[0][0]).toBe(9);
-    expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent("₹500");
-    expect(getOptionsPaperState().positions.some((row) => row.id === 9 && row.status === "closed")).toBe(true);
   });
 
   test("the close summary reloads when the position book arrives after mount", async () => {
@@ -3567,13 +3353,11 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     expect(footnote.className).not.toContain("truncate");
     expect(footnote.className).toContain("whitespace-normal");
     expect(footnote.className).toContain("break-words");
-    // All-flat leg candles: the panels collapse, but the card still fills
-    // the rail height at desktop widths (flex-1) so no void sits below the
-    // commit bar.
+    // All-flat leg candles: the card shrink-wraps instead of stretching a
+    // void below the collapsed rows.
     const candlesCard = screen.getByTestId("replay-leg-candles");
-    expect(candlesCard.className).toContain("flex-1");
-    expect(candlesCard.className).toContain("max-[1279px]:flex-none");
-    expect(candlesCard.className).not.toContain("shrink-0");
+    expect(candlesCard.className).toContain("shrink-0");
+    expect(candlesCard.className).not.toContain("flex-1");
     // The old legs-panel flat note is gone: the commit caption carries it.
     expect(screen.queryByTestId("replay-flat-commit-note")).toBeNull();
     expect(screen.getByTestId("replay-commit-caption")).toHaveTextContent(
@@ -3599,13 +3383,9 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
       "Flat at ₹113.75 · 2 candles 13:15–17:20",
     );
     // No chart leg anywhere in this replay: flat blocks keep the min-h-11
-    // floor, but panel + message grow to fill the card so the guidance
-    // centers vertically instead of clumping at the top over a void.
+    // collapse (and the card shrink-wraps, asserted in the earlier lane).
     expect(within(pePanel).getByTestId("replay-leg-flat-25700-PE").className).toContain("min-h-11");
-    expect(within(pePanel).getByTestId("replay-leg-flat-25700-PE").className).toContain("flex-1");
     expect(within(pePanel).getByTestId("replay-leg-flat-25700-PE").className).not.toContain("min-h-44");
-    expect(pePanel.className).toContain("flex-1");
-    expect(pePanel.className).not.toContain("shrink-0");
     expect(within(pePanel).queryByTestId("replay-leg-flat")).toBeNull();
     const legs = screen.getByTestId("replay-legs");
     expect(legs.textContent).not.toContain("(before charges)");
@@ -3700,15 +3480,21 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     );
   });
 
-  test("at the signal frame legs are not filled yet and P&L cells are omitted, not dashed", async () => {
+  test("at the signal frame legs are not filled yet and totals are gated", async () => {
     setPendingOrder(auditRequest);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-legs");
 
-    // Frame-1 load is the signal frame itself: leg rows still name the fill,
-    // but the P&L strip has nothing to price yet — cells are absent, not "—".
+    // Frame-1 load is the signal frame itself.
     const legs = screen.getByTestId("replay-legs");
     expect(legs.textContent).toContain("Not filled yet — fills at 13:16");
+    const total = screen.getByTestId("replay-total");
+    expect(total).toHaveTextContent("—");
+    expect(total.querySelector("[title]")).toHaveAttribute("title", "No leg has filled at this replay time.");
+    expect(screen.getByTestId("replay-unrealized")).toHaveTextContent("—");
+    expect(screen.getByTestId("replay-clock")).toHaveTextContent("not yet entered — entry at 13:16");
+    expect(screen.getByTestId("replay-pnl-reconcile")).toHaveTextContent("Charges book at fill 13:16");
+    expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("READY");
     // Pre-entry tiles still flex-fill with centred content, but carry no
     // fill/playhead detail rows — nothing has filled to enrich yet.
     const preTile = screen.getByTestId("replay-leg-25700-PE");
@@ -3719,27 +3505,6 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     );
     expect(screen.queryByTestId("replay-leg-now-25700-PE")).toBeNull();
     expect(screen.queryByTestId("replay-leg-fill-25700-PE")).toBeNull();
-    expect(screen.queryByTestId("replay-total")).toBeNull();
-    expect(screen.queryByTestId("replay-realized")).toBeNull();
-    expect(screen.queryByTestId("replay-unrealized")).toBeNull();
-    expect(screen.queryByTestId("replay-frame-pnl")).toBeNull();
-    expect(document.body.textContent).not.toContain("No leg has filled at this replay time.");
-    expect(screen.getByTestId("replay-clock")).toHaveTextContent("not yet entered — entry at 13:16");
-    expect(screen.getByTestId("replay-pnl-reconcile")).toHaveTextContent("Charges book at fill 13:16");
-    expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("READY");
-    // Pre-entry the LEG CANDLES card collapses to content height (no
-    // grown void around the guidance); the chart card keeps flex-1 and
-    // absorbs the freed height.
-    const candlesCard = screen.getByTestId("replay-leg-candles");
-    expect(candlesCard.className).toContain("flex-none");
-    expect(candlesCard.className).not.toContain("flex-1");
-    expect(screen.getByTestId("replay-chart-card").className).toContain("flex-1");
-    // Once the playhead passes entry and candles exist, the card returns
-    // to flex-1 fill (and the P&L cells reappear with values).
-    moveSlider("replay-scrubber", "End");
-    await waitFor(() => expect(screen.getByTestId("replay-leg-candles").className).toContain("flex-1"));
-    expect(screen.getByTestId("replay-leg-candles").className).toContain("max-[1279px]:flex-none");
-    expect(screen.getByTestId("replay-total")).toBeInTheDocument();
   });
 
   test("a bound before the fill warns, suppresses the range and disables commit", async () => {

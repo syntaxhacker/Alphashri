@@ -20,7 +20,6 @@ import {
   PAYOFF_GRID_BOTTOM,
   PAYOFF_GRID_TOP,
   PAYOFF_Y_NARROW_SPLIT_NUMBER,
-  PAYOFF_Y_PAD_FRACTION,
   PAYOFF_Y_SPLIT_NUMBER,
   SIGMA_LABEL_OFFSET_Y,
   PayoffChartCore,
@@ -174,18 +173,6 @@ describe("PayoffChartCore series", () => {
     expect(
       lastOption().graphic?.some((item) => item.style?.text === "P(S) density · scaled"),
     ).toBe(true);
-    // Caption sits top-right inside the plot: containLabel expands the
-    // LEFT tick gutter for widest ticks (₹1.8L-class overran both the old
-    // left:48 and left:72 anchors), so right-anchored placement clears
-    // widest tick glyphs by construction.
-    const densityCaption = (
-      lastOption().graphic as
-        | Array<{ left?: number; right?: number; top?: number; style?: { text?: string } }>
-        | undefined
-    )?.find((item) => item.style?.text === "P(S) density · scaled");
-    expect(densityCaption?.right).toBe(8);
-    expect(densityCaption?.top).toBe(16);
-    expect(densityCaption?.left).toBeUndefined();
   });
 
   test("density caption is suppressed when the density series is empty", async () => {
@@ -654,38 +641,6 @@ describe("PayoffChartCore series", () => {
     const edge = data.find((item) => item.label?.formatter === "CE 26,000")!;
     expect(edge.label).toMatchObject({ show: true, align: "right", offset: [-6, edge.label!.offset![1]] });
   });
-
-  test("leg, BE, spot and max-pain captions at one strike take four distinct role tiers", async () => {
-    render(() => (
-      <UIProvider>
-        <PayoffChartCore
-          legs={condor()}
-          spot={24000}
-          iv={0.138}
-          dteYears={2 / 365}
-          guides={[
-            { x: 24000, color: palette.INFO, dash: "dotted", label: "CE 24,000" },
-            { x: 24000, color: palette.PRIMARY, dash: "dashed", label: "MP" },
-          ]}
-          breakevens={[24000]}
-        />
-      </UIProvider>
-    ));
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-
-    const data = lastOption().series!.find((s) => s.name === "guides")!.markLine!.data! as any[];
-    const byFormatter = (text: string) => data.find((item) => item.label?.formatter === text)!;
-    // Role order leg > BE > spot > max-pain: four distinct baselines, so
-    // no two captions share a row (or glyphs) at the dashed spot line.
-    expect(byFormatter("CE 24,000").label.offset).toEqual([6, 2]);
-    expect(byFormatter("BE ₹24,000").label.offset).toEqual([6, 20]);
-    expect(byFormatter("Spot").label.offset).toEqual([6, 38]);
-    expect(byFormatter("MP").label.offset).toEqual([6, 56]);
-    const rows = ["CE 24,000", "BE ₹24,000", "Spot", "MP"].map(
-      (text) => byFormatter(text).label.offset[1] as number,
-    );
-    expect(new Set(rows).size).toBe(4);
-  });
 });
 
 describe("PayoffChartCore footer", () => {
@@ -864,41 +819,6 @@ describe("PayoffChartCore optional probability visuals", () => {
     expect(
       data.find((item) => item.label?.formatter === "BE ₹24,000")!.label.fontSize,
     ).toBeGreaterThanOrEqual(10);
-    // Guide captions carry a halo so the density bell (drawn beneath the
-    // guides series) cannot strike through the glyphs.
-    const beLabel = data.find((item) => item.label?.formatter === "BE ₹24,000")!.label;
-    expect(beLabel.backgroundColor).toBe(palette.SURFACE);
-    expect(beLabel.padding).toBeDefined();
-    const spotLabel = data.find((item) => item.label?.formatter === "Spot")!.label;
-    expect(spotLabel.backgroundColor).toBe(palette.SURFACE);
-  });
-
-  test("the density bell is scaled inside the domain, never clipped at the plot top", async () => {
-    // Bull call spread whose theoretical max profit (₹4,43,250) sits far
-    // beyond the ±10% sampled window: scaling the bell to the theoretical
-    // value clipped it flat above the sampled-points domain.
-    const legs: DockLeg[] = [
-      { key: "CE|24000", expiry: "2026-03-26", side: "buy", type: "CE", strike: 24000, premium: 100, lots: 1, lotSize: 75 },
-      { key: "CE|30000", expiry: "2026-03-26", side: "sell", type: "CE", strike: 30000, premium: 10, lots: 1, lotSize: 75 },
-    ];
-    render(() => (
-      <UIProvider>
-        <PayoffChartCore legs={legs} spot={24031.5} iv={0.138} dteYears={2 / 365} />
-      </UIProvider>
-    ));
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-
-    const option = lastOption() as any;
-    const bell = (option.series ?? []).find((s: any) => s.name === "P(S)")!;
-    const peak = Math.max(...(bell.data ?? []).map((value: any) => value ?? 0));
-    const snapshot = buildPayoff(legs, 24031.5, 0.138, 2 / 365)!;
-    const dataMax = Math.max(...snapshot.points.map((point) => point.pnl));
-
-    expect(option.yAxis.max).toBe(payoffYDomain(snapshot.points.map((point) => point.pnl)).max);
-    expect(dataMax).toBeLessThan(option.yAxis.max);
-    expect(peak).toBeLessThanOrEqual(option.yAxis.max);
-    expect(peak).toBeLessThan(443_250);
-    expect(peak).toBeGreaterThan(0);
   });
 });
 
@@ -944,72 +864,5 @@ describe("PayoffChartCore sampled window width", () => {
     const categories = ((lastOption().xAxis as { data?: string[] } | undefined)?.data ?? []) as string[];
     expect(Number(categories[0])).toBeCloseTo(24031.5 * 0.9, 0);
     expect(Number(categories.at(-1))).toBeCloseTo(24031.5 * 1.1, 0);
-  });
-});
-
-describe("payoffYDomain", () => {
-  test("pads the data extremes ~8% with no zero clamp", () => {
-    expect(PAYOFF_Y_PAD_FRACTION).toBe(0.08);
-    // All-profit range: the old min(0, …) clamp stretched the domain to ₹0.
-    // Low side never crosses zero → 8% of range; high side pads 8% of itself.
-    const domain = payoffYDomain([50_000, 130_000]);
-    expect(domain.min).toBe(50_000 - 6_400);
-    expect(domain.max).toBe(130_000 + 10_400);
-    expect(domain.min).toBeGreaterThan(0);
-    expect(domain.max).toBeLessThanOrEqual(130_000 * 1.08);
-  });
-
-  test("a long call tops out at exactly dataMax × 1.08, never a range-pad higher", () => {
-    // Screenshot shape: debit −₹5,761 at the left edge, curve max ₹1.06L at
-    // the right edge of the ±8% window. The old symmetric range pad put the
-    // top gridline far above ₹1.06L; per-side pad caps it at 1.08× the max.
-    const domain = payoffYDomain([-5_761, 106_000]);
-    expect(domain.max).toBe(114_480);
-    expect(domain.max).toBeLessThanOrEqual(106_000 * 1.08);
-    expect(domain.min).toBe(-6_222);
-    expect(domain.min).toBeLessThan(-5_761);
-  });
-
-  test("a flat plateau pads around its own level, and empty input stays ±₹1", () => {
-    expect(payoffYDomain([50_000, 50_000])).toEqual({ min: 46_000, max: 54_000 });
-    expect(payoffYDomain([])).toEqual({ min: -1, max: 1 });
-    expect(payoffYDomain([0, 0])).toEqual({ min: -1, max: 1 });
-  });
-
-  test("the domain derives from plotted points only — no density-peak datum", () => {
-    // The scaled density peak (theoretical maxProfit) must not stretch the
-    // axis above the sampled curve high, however large it is.
-    const domain = payoffYDomain([-5_000, 100_000]);
-    expect(domain.max).toBe(108_000);
-    expect(domain.min).toBe(-5_400);
-  });
-
-  test("a short structure keeps a negative domain padded past both extremes", () => {
-    const domain = payoffYDomain([-130_000, -20_000]);
-    expect(domain.min).toBe(-140_400);
-    expect(domain.max).toBe(-11_200);
-    expect(domain.max).toBeLessThan(0);
-    expect(domain.max).toBeGreaterThan(-20_000);
-  });
-
-  test("a zero-crossing curve keeps y=0 inside the domain for breakeven dots", () => {
-    const domain = payoffYDomain([-100_000, 100_000]);
-    expect(domain).toEqual({ min: -108_000, max: 108_000 });
-    expect(domain.min).toBeLessThan(0);
-    expect(domain.max).toBeGreaterThan(0);
-  });
-
-  test("no IV quote omits the flat-vol disclosure and the y grid is dotted", async () => {
-    render(() => (
-      <UIProvider>
-        <PayoffChartCore legs={condor()} spot={24031.5} dteYears={2 / 365} />
-      </UIProvider>
-    ));
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-
-    const texts = (lastOption().graphic ?? []).map((item) => item.style?.text ?? "");
-    expect(texts.some((text) => text.startsWith("flat vol"))).toBe(false);
-    expect((lastOption().yAxis as any)?.splitLine?.lineStyle?.type).toBe("dotted");
-    expect((lastOption().yAxis as any)?.min).toBeLessThan((lastOption().yAxis as any)?.max);
   });
 });

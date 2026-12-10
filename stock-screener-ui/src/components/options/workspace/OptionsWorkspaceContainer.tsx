@@ -28,12 +28,7 @@ import type {
   OptionPaperPendingOrder,
   ReplaySession,
 } from "@/types/optionsPaper";
-import {
-  createDefaultOptionsWorkspaceState,
-  type OptionLeg,
-  type OptionsView,
-  type OptionsWorkspaceStore,
-} from "@/types/optionsWorkspace";
+import type { OptionLeg, OptionsView, OptionsWorkspaceStore } from "@/types/optionsWorkspace";
 import type { DockLeg } from "@/state/optionsDock";
 import type { ChainRow as StrategyChainRow } from "@/utils/optionsStrategies";
 import {
@@ -62,8 +57,6 @@ const OrderTicket = lazy(() => import("./order/OrderTicket").then((m) => ({ defa
 
 /** Tabs shown until (or unless) the fetched underlyings list replaces them. */
 const FALLBACK_UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY"] as const;
-/** Name a cleared structure carries — the store default, never a stale preset label. */
-const DEFAULT_STRUCTURE_NAME = createDefaultOptionsWorkspaceState().strategy.name;
 const DEFAULT_LOT_SIZE = 75;
 const DEFAULT_TICK_SIZE = 0.05;
 const REPLAY_ENTRY_TIME = "09:15:00+05:30";
@@ -219,15 +212,6 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
   let workspaceSeeded = false;
   const [replayLookup, setReplayLookup] = createSignal<ReplayLookup | null>(null);
 
-  /**
-   * A structure's strikes belong to one underlying: reset legs/name/selection
-   * before any switch. `store.setUnderlying` alone retags leg symbols in
-   * place, which mixed strikes from two underlyings in one ticket.
-   */
-  function resetStructure(): void {
-    store.applyPreset({ name: DEFAULT_STRUCTURE_NAME, legs: [] });
-  }
-
   // URL wins over the saved workspace. Do this before any effect reads state,
   // so the first URL mirror cannot overwrite the incoming deep link.
   if (typeof window !== "undefined") {
@@ -235,12 +219,10 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     const hydrated = encoded ? store.hydrate(encoded) : false;
     const link = readDeepLink(window.location.search);
     if (!hydrated) {
-      if (link.underlying) {
-        // Saved legs belong to the saved underlying; a different deep-linked
-        // underlying starts clean instead of retagging those strikes.
-        if (link.underlying !== store.state().strategy.underlying) resetStructure();
-        store.setUnderlying(link.underlying);
-      }
+      // Legs-clear on an underlying switch is the store's `setUnderlying`
+      // seam (the store lane clears the structure); the container must not
+      // pre-clear here or deep-link expiry/view hydration loses its legs.
+      if (link.underlying) store.setUnderlying(link.underlying);
       if (link.view) store.setView(link.view);
     }
     // An explicit expiry outranks a saved leg's expiry; `?s=` still owns a
@@ -371,11 +353,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       setFrameSpot(frame?.spot ?? 0);
       setFrameIv(frame?.atmIv ?? null);
       setFrameSpotChangePct(frame?.spotChangePct ?? null);
-      // This tree's OptionDockChain predates `expectedMove` (develop's
-      // normalizer adds it); read defensively so it stays null until then.
-      setFrameExpectedMove(
-        (frame as { expectedMove?: { range?: number } | null } | null)?.expectedMove?.range ?? null,
-      );
+      setFrameExpectedMove(frame?.expectedMove?.range ?? null);
       setAsOf(frame?.asOf ?? undefined);
       setStatus("ready");
     } catch (error) {
@@ -565,7 +543,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     sessionsCache = null;
     setReplayLookup(null);
     clearWorkspaceSeed();
-    resetStructure();
+    // Legs-clear is the store's `setUnderlying` seam — no container preset reset.
     store.setUnderlying(next);
     setExpiry("");
     setFrameRows([]);
@@ -612,10 +590,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       return;
     }
 
-    if (link.underlying) {
-      if (link.underlying !== store.state().strategy.underlying) resetStructure();
-      store.setUnderlying(link.underlying);
-    }
+    if (link.underlying) store.setUnderlying(link.underlying);
     if (link.view) store.setView(link.view);
     const hasLegs = store.state().strategy.legs.length > 0;
     if (link.expiry && !hasLegs) {
