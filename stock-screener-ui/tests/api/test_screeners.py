@@ -1550,7 +1550,11 @@ class Test52wSkeletonTruthfulness:
             'RELIANCE': {'high': 1611.8, 'low': 1290.0, 'close': 1580.0},
         })
 
-        data = build_52w_skeleton_data(profile_filters={'max_52w_gap': 10})
+        # Explicit turnover gate (the default floor is now 0, so an omitted
+        # filter no longer reports min_turnover_cr as pending).
+        data = build_52w_skeleton_data(
+            profile_filters={'max_52w_gap': 10, 'min_turnover_cr': 0.5}
+        )
 
         row = next(s for s in data['approaching'] + data['touched'] if s['symbol'] == 'RELIANCE')
         assert row['volume_m'] is None
