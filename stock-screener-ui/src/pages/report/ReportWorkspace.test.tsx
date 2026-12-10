@@ -12,6 +12,7 @@ const [report, setReport] = createSignal<any>(null);
 const [desk, setDesk] = createSignal(false);
 const [mode, setMode] = createSignal("live");
 const [tapeError, setTapeError] = createSignal<string | null>(null);
+const refreshSpy = vi.fn();
 
 const mockStore = {
   data: {
