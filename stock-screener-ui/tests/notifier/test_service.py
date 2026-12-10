@@ -2516,6 +2516,49 @@ def test_watch_pct_other_user_isolation_diff_thresholds(session):
     assert len(_watch_events(session, uid_a)) == 1
 
 
+def test_watch_pct_move_1m_tick_storm_cooldown_bound_exact(session):
+    uid = _watch_user(session, "watch-1m-storm@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1m",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "a1m",
+                    "pct_move_1m",
+                    {"threshold_pct": 0.5, "direction": "any"},
+                    cooldown_sec=None,
+                )
+            ],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2500.0, change_1m=0.4)])
+    assert _watch_events(session, uid) == []
+    # 10 ticks, 60s apart, alternating +/-0.8% with distinct closes.
+    # Emit at +60s (cooldown until +360s), re-arm on cooldown expiry at
+    # +360s, next eligible +660s is beyond the storm -> exactly 2 emits.
+    for i in range(1, 11):
+        move = 0.8 if i % 2 == 1 else -0.8
+        _watch_tick(
+            session,
+            store,
+            t0 + timedelta(seconds=60 * i),
+            [_watch_row(2500.0 + i, change_1m=move)],
+        )
+    rows = _watch_events(session, uid)
+    assert len(rows) == 2
+    assert all(r.event_type == "price_move_spike" for r in rows)
+    assert all(r.user_id == uid for r in rows)
+    payloads = [json.loads(r.payload_json) for r in rows]
+    assert [p["trigger_kind"] for p in payloads] == ["1m", "1m"]
+    assert all(p["kind"] == "pct_move_1m" for p in payloads)
+    assert len({r.dedupe_key for r in rows}) == 2
+
+
 def test_watch_global_breaker_priority_watch_first(session):
     uid = _watch_user(session, "watch-d@test.com")
     _seed_watchlist(

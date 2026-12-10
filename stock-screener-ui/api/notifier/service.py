@@ -39,6 +39,8 @@ from sqlalchemy.exc import IntegrityError
 from .detectors import (
     PATTERN_BREAKOUT_HIGH_SCORE,
     PATTERN_BREAKOUT_MIN_SCORE,
+    PRICE_MOVE_1M_COOLDOWN_SEC,
+    PRICE_MOVE_1M_PCT,
     PRICE_MOVE_5M_PCT,
     PRICE_MOVE_COOLDOWN_SEC,
     PRICE_MOVE_DAY_PCT,
@@ -145,7 +147,14 @@ INDEX_ALERT_MAX_EVALUATED_PER_TICK = INDEX_LEVEL_MAX_EVALUATED_PER_TICK
 _INDEX_ALERT_CACHE: dict[str, Any] = {"failure_logged": False}
 _WATCH_SEVERITY_RANK = {"info": 0, "warning": 1, "high": 2, "critical": 3}
 _WATCH_PRICE_KINDS = frozenset({"price_above", "price_below", "price_crosses"})
-_WATCH_PCT_KINDS = frozenset({"pct_move_5m", "pct_move_day"})
+_WATCH_PCT_KINDS = frozenset({"pct_move_1m", "pct_move_5m", "pct_move_day"})
+_WATCH_PCT_DEFAULT_THRESHOLD = {
+    "pct_move_1m": PRICE_MOVE_1M_PCT,
+    "pct_move_5m": PRICE_MOVE_5M_PCT,
+    "pct_move_day": PRICE_MOVE_DAY_PCT,
+}
+_WATCH_PCT_TRIGGER_KIND = {"pct_move_1m": "1m", "pct_move_5m": "5m", "pct_move_day": "day"}
+_WATCH_PCT_ROW_KEY = {"pct_move_1m": "change_1m", "pct_move_5m": "change_5m"}
 _WATCH_SMA_KINDS = frozenset({"sma_cross"})
 _WATCH_KIND_ALIASES = {
     "price_cross": "price_crosses",
@@ -776,7 +785,7 @@ def _watch_effective_params(
     if kind in _WATCH_PCT_KINDS:
         raw_threshold = params.get("threshold_pct")
         if raw_threshold is None:
-            threshold_pct = PRICE_MOVE_5M_PCT if kind == "pct_move_5m" else PRICE_MOVE_DAY_PCT
+            threshold_pct = _WATCH_PCT_DEFAULT_THRESHOLD[kind]
         else:
             threshold_pct = _watch_finite(raw_threshold)
             if threshold_pct is None or threshold_pct < 0.1 or threshold_pct > 50:
@@ -853,7 +862,11 @@ def _normalise_watch_alert(
     raw_cooldown = raw_alert.get("cooldown_sec")
     if raw_cooldown is None:
         cooldown_sec = (
-            PRICE_MOVE_COOLDOWN_SEC if kind in _WATCH_PCT_KINDS else 900
+            PRICE_MOVE_1M_COOLDOWN_SEC
+            if kind == "pct_move_1m"
+            else PRICE_MOVE_COOLDOWN_SEC
+            if kind in _WATCH_PCT_KINDS
+            else 900
         )
     else:
         cooldown_value = _watch_finite(raw_cooldown)
@@ -1336,7 +1349,7 @@ def _watch_fingerprint_mismatch(state: Any, fingerprint: str) -> bool:
 
 def _near_watch_price_move(row: Mapping[str, Any], kind: str, threshold_pct: float) -> bool:
     """Pct seed-persistence guard (``_near_price_move`` at rule thresholds)."""
-    key = "change_5m" if kind == "pct_move_5m" else "change"
+    key = _WATCH_PCT_ROW_KEY.get(kind, "change")
     value = _watch_finite(row.get(key))
     return (
         value is not None
@@ -1481,7 +1494,7 @@ def _evaluate_watch_alert(
         store.put(key, state_to_put, expires_at=expires)
         return out
 
-    # pct_move_5m / pct_move_day: threaded detect_price_move via W3 wrapper.
+    # pct_move_1m / pct_move_5m / pct_move_day: threaded detect_price_move via W3 wrapper.
     if pct_fn is None:
         _log_watch_fn_missing(kind)
         return []
@@ -1494,8 +1507,8 @@ def _evaluate_watch_alert(
     found_list = [found] if isinstance(found, Mapping) else list(found or [])
     threshold_pct = float(entry["params"]["threshold_pct"])
     direction_param = entry["params"].get("direction", "any")
-    expected_trigger = "5m" if kind == "pct_move_5m" else "day"
-    global_threshold = PRICE_MOVE_5M_PCT if kind == "pct_move_5m" else PRICE_MOVE_DAY_PCT
+    expected_trigger = _WATCH_PCT_TRIGGER_KIND[kind]
+    global_threshold = _WATCH_PCT_DEFAULT_THRESHOLD[kind]
     out = []
     for cand in found_list:
         if not isinstance(cand, Mapping):

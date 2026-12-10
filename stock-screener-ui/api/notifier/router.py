@@ -830,7 +830,7 @@ def put_prefs(
 # --------------------------------------------------------------------------- #
 
 _WATCH_PRICE_KINDS = frozenset({"price_above", "price_below", "price_crosses"})
-_WATCH_PCT_KINDS = frozenset({"pct_move_5m", "pct_move_day"})
+_WATCH_PCT_KINDS = frozenset({"pct_move_1m", "pct_move_5m", "pct_move_day"})
 _WATCH_ACTIVE_KINDS = _WATCH_PRICE_KINDS | _WATCH_PCT_KINDS | frozenset({"sma_cross"})
 # Fallback only (no watch_rules module): no kind is phase-rejected since
 # the Phase-B flip (V850) — sma_cross now fires on 1D daily fields and on
