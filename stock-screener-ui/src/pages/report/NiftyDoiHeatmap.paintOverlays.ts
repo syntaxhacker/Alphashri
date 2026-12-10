@@ -206,7 +206,8 @@ interface CalloutPick {
   l2: string;
 }
 
-/** Tiered placement (tiers 0–2, then ±12px x-slides ≤6) vs placed rects. */
+/** Tiered placement vs placed rects; null when no candidate clears them, so
+ *  the box is suppressed instead of painted over a seeded pill/wall rect. */
 function pickCalloutRect(
   ctx: Ctx,
   g: DoiGeom,
@@ -214,7 +215,7 @@ function pickCalloutRect(
   epi: number,
   pt: { x: number; y: number },
   placedRects: readonly BoxRect[],
-): CalloutPick {
+): CalloutPick | null {
   const l1 = `${ep.type} ${ep.endT}`;
   const l2 = `${ep.verdict} ${fmtSignedPts(ep.after15)} pts · +15m`;
   ctx.save();
@@ -228,30 +229,52 @@ function pickCalloutRect(
   const step = coH + 18;
   if (dir < 0 && pt.y - base - coH / 2 < g.top + 1) dir = 1;
   if (dir > 0 && pt.y + base + coH / 2 > g.bottom - 1) dir = -1;
-  const cand = (cx: number, tier: number): BoxRect => {
-    const cy = clamp(pt.y + dir * (base + tier * step), g.top + coH / 2 + 1, g.bottom - coH / 2 - 1);
+  const cand = (cx: number, dy: number): BoxRect => {
+    const cy = clamp(pt.y + dy, g.top + coH / 2 + 1, g.bottom - coH / 2 - 1);
     return { x0: cx - coW / 2, y0: cy - coH / 2, x1: cx + coW / 2, y1: cy + coH / 2 };
   };
   const free = (rc: BoxRect) =>
     !placedRects.some(
       (p) => !(rc.x1 + 8 <= p.x0 || p.x1 + 8 <= rc.x0) && !(rc.y1 + 18 <= p.y0 || p.y1 + 18 <= rc.y0),
     );
+  const seen = new Set<string>();
+  const tryPick = (cx: number, dy: number): BoxRect | null => {
+    const c = cand(cx, dy);
+    const key = `${Math.round(c.x0)},${Math.round(c.y0)}`;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    return free(c) ? c : null;
+  };
   let pick: BoxRect | null = null;
-  for (let t = 0; t < 3 && !pick; t++) {
-    const c = cand(cx0, t);
-    if (free(c)) pick = c;
-  }
+  for (let t = 0; t < 3 && !pick; t++) pick = tryPick(cx0, dir * (base + t * step));
   for (let s = 1; s <= 6 && !pick; s++) {
     for (const sg of [-1, 1]) {
       const cxS = clamp(cx0 + sg * 12 * s, g.left + coW / 2 + 1, g.right - coW / 2 - 1);
-      for (let t = 0; t < 3 && !pick; t++) {
-        const c = cand(cxS, t);
-        if (free(c)) pick = c;
-      }
+      for (let t = 0; t < 3 && !pick; t++) pick = tryPick(cxS, dir * (base + t * step));
       if (pick) break;
     }
   }
-  return { rect: pick ?? cand(cx0, 0), w: coW, h: coH, l1, l2 };
+  // Wider net before suppressing: opposite side, half-tier vertical steps and
+  // x-slides out to both plot edges (clamped candidates dedupe via `seen`).
+  if (!pick) {
+    const xs: number[] = [];
+    for (let s = 0; s <= 16; s++) {
+      xs.push(clamp(cx0 - 12 * s, g.left + coW / 2 + 1, g.right - coW / 2 - 1));
+      xs.push(clamp(cx0 + 12 * s, g.left + coW / 2 + 1, g.right - coW / 2 - 1));
+    }
+    xs.push(g.left + coW / 2 + 1, g.right - coW / 2 - 1);
+    for (let k = 0; k <= 10 && !pick; k++) {
+      for (const sign of [-dir, dir]) {
+        const dy = sign * (base + k * (step / 2));
+        for (const cx of xs) {
+          pick = tryPick(cx, dy);
+          if (pick) break;
+        }
+        if (pick) break;
+      }
+    }
+  }
+  return pick ? { rect: pick, w: coW, h: coH, l1, l2 } : null;
 }
 
 function drawCalloutLeader(ctx: Ctx, ep: DoiEpisode, pt: { x: number; y: number }, pick: CalloutPick) {
@@ -291,7 +314,8 @@ function drawCalloutBox(ctx: Ctx, ep: DoiEpisode, pick: CalloutPick) {
 export interface CalloutItem {
   ep: DoiEpisode;
   pt: { x: number; y: number };
-  pick: CalloutPick;
+  /** Null when suppressed: glyph still paints, box + leader do not. */
+  pick: CalloutPick | null;
 }
 
 /** Callout placement only (no drawing) so leaders can paint under pills. */
@@ -309,7 +333,7 @@ export function planEpisodeCallouts(
     if (!pt) return;
     const pick = pickCalloutRect(ctx, g, ep, epi, pt, placedRects);
     items.push({ ep, pt, pick });
-    placedRects.push(pick.rect);
+    if (pick) placedRects.push(pick.rect);
   });
   return items;
 }
@@ -318,13 +342,13 @@ export function planEpisodeCallouts(
 export function drawCalloutLeaders(ctx: Ctx, items: readonly CalloutItem[]) {
   for (const it of items) {
     drawAftermathGlyph(ctx, it.pt.x, it.pt.y, it.ep);
-    drawCalloutLeader(ctx, it.ep, it.pt, it.pick);
+    if (it.pick) drawCalloutLeader(ctx, it.ep, it.pt, it.pick);
   }
 }
 
 /** Pass 2: callout boxes over the leaders. */
 export function drawCalloutBoxes(ctx: Ctx, items: readonly CalloutItem[]) {
-  for (const it of items) drawCalloutBox(ctx, it.ep, it.pick);
+  for (const it of items) if (it.pick) drawCalloutBox(ctx, it.ep, it.pick);
 }
 
 /* Playhead line + HH:MM pill (line early, pill last). */

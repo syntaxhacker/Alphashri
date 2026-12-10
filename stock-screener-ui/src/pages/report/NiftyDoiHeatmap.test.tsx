@@ -16,7 +16,7 @@ import {
   prepareDoiDisplay,
 } from "./NiftyDoiHeatmap";
 import { doiGeom, doiHeatGradientCss, heatPosForFrac, paintDoiHeatmap, type DoiPaintInput } from "./NiftyDoiHeatmap.paint";
-import { drawSpotLabel } from "./NiftyDoiHeatmap.paintOverlays";
+import { drawCalloutBoxes, drawCalloutLeaders, drawSpotLabel, planEpisodeCallouts } from "./NiftyDoiHeatmap.paintOverlays";
 import { chainAt, isoAt, r } from "./reportTestFixtures";
 
 afterEach(() => {
@@ -322,6 +322,16 @@ describe("NiftyDoiHeatmap playhead guide", () => {
       walls: { call: 10_200, put: 10_000 },
       chain: chainOf({ 10_000: [i * i * 1_000, 5_000], 10_100: [10_000, 0], 10_200: [0, 0] }),
     }));
+  // CE tape-total drops 2M/frame from frame 6 → CALL_COVERING episode ending frame 10.
+  const coveringRows = (): DoiTapeRow[] =>
+    Array.from({ length: 12 }, (_, i) => ({
+      t: isoAt(i),
+      spot: 10_100 + i * 10,
+      ce_oi: i < 6 ? 12_000_000 : 12_000_000 - (i - 5) * 2_000_000,
+      pe_oi: 0,
+      walls: { call: 10_200, put: 10_000 },
+      chain: chainOf({ 10_000: [i * 10_000, 5_000], 10_100: [10_000, 0], 10_200: [0, 0] }),
+    }));
 
   test("bold amber line + HH:MM pill drawn after extreme pills", () => {
     type Ev =
@@ -625,5 +635,85 @@ describe("NiftyDoiHeatmap playhead guide", () => {
     expect(leaderStrokeIdx).toBeGreaterThanOrEqual(0);
     expect(leaderStrokeIdx).toBeLessThan(pillIdx);
     expect(boxIdx).toBeGreaterThan(pillIdx);
+  });
+
+  test("callout suppressed when seeded avoid rects block every placement; aftermath glyph still drawn", () => {
+    const model = buildDoiHeatmap(coveringRows());
+    const input = {
+      model,
+      mode: "d5",
+      prepared: prepareDoiDisplay(model, "d5", false),
+      width: 900,
+      height: 400,
+      playheadIdx: 10,
+      callWalls: model.frames.map(() => 10_200),
+      putWalls: model.frames.map(() => 10_000),
+      hover: null,
+    } as unknown as DoiPaintInput;
+    const g = doiGeom(900, 400, 3, 12, false);
+    const { ctx, events } = recordingCtx();
+    // Whole-plot seed stands in for the seeded extreme/moment/wall rects
+    // collectively blocking every candidate (an extreme pill alone is
+    // ≤200×19 and cannot block the extended vertically-slid placements).
+    const items = planEpisodeCallouts(ctx, g, input, [{ x0: g.left, y0: g.top, x1: g.right, y1: g.bottom }]);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((it) => it.pick === null)).toBe(true);
+    drawCalloutLeaders(ctx, items);
+    drawCalloutBoxes(ctx, items);
+    // FLAT aftermath glyph ◆ still drawn; no box title painted over the seed.
+    expect(
+      events.some((e) => e.kind === "call" && e.name === "fillText" && e.args[0] === "◆"),
+    ).toBe(true);
+    expect(
+      events.some(
+        (e) => e.kind === "call" && e.name === "fillText" && String(e.args[0]).startsWith("CALL_COVERING"),
+      ),
+    ).toBe(false);
+  });
+
+  test("SPOT label never lands on a callout box (paint integration, playhead at episode end)", () => {
+    const { ctx, events } = recordingCtx();
+    const canvas = {
+      getContext: () => ctx,
+      width: 0,
+      height: 0,
+      style: {},
+    } as unknown as HTMLCanvasElement;
+    const model = buildDoiHeatmap(coveringRows());
+    const prepared = prepareDoiDisplay(model, "d5", false);
+    paintDoiHeatmap(canvas, {
+      model,
+      mode: "d5",
+      prepared,
+      width: 500,
+      height: 400,
+      playheadIdx: 10,
+      // Mid-plot walls keep tier-0 box clear of wall rects so it sits under the spot point.
+      callWalls: model.frames.map(() => 10_100),
+      putWalls: model.frames.map(() => 10_100),
+      hover: null,
+    });
+    const titleEv = events.find(
+      (e) => e.kind === "call" && e.name === "fillText" && e.args[0] === "CALL_COVERING 09:25",
+    );
+    expect(titleEv).toBeTruthy();
+    const pillEv = events.find(
+      (e) => e.kind === "call" && e.name === "fillText" && e.args[0] === "+50k",
+    );
+    expect(pillEv).toBeTruthy();
+    const spotEv = events.find(
+      (e) => e.kind === "call" && e.name === "fillText" && e.args[0] === "SPOT",
+    );
+    if (titleEv?.kind === "call" && spotEv?.kind === "call") {
+      // Box centre: title at (ccx, ccy-7); mock measureText w=126 ("CALL_COVERING 09:25"=19 chars).
+      const ccx = Number(titleEv.args[1]);
+      const ccy = Number(titleEv.args[2]) + 7;
+      const dx = Math.abs(Number(spotEv.args[1]) - ccx);
+      const dy = Math.abs(Number(spotEv.args[2]) - ccy);
+      expect(
+        dx >= (30 + 126) / 2 + 8 || dy >= (16 + 34) / 2 + 8,
+        `SPOT at ${spotEv.args[1]},${spotEv.args[2]} vs box centre ${ccx},${ccy}`,
+      ).toBe(true);
+    }
   });
 });
