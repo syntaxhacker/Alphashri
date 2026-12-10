@@ -10,6 +10,8 @@ import types
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
@@ -27,6 +29,7 @@ from api.screener_api.screener_models import (
 )
 from api.screener_api.screener_scan import _process_single_stock
 
+pytestmark = pytest.mark.unit
 
 ETF_SYMBOLS = [
     'LIQUIDBEES',
