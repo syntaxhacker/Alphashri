@@ -1,7 +1,7 @@
 {
   "feature": "bar-race",
   "route": "/screener?view=vis&vis=race",
-  "head": "55d6ec3e91a08c9439e6d704cb555731939cb43e",
+  "head": "5633ecc37461adc47716fb6aa5ad800c8ca27759",
   "viewports": [
     1600,
     390

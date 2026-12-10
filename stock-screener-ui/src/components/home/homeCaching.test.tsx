@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalystToday } from "@/api/catalysts";
+import { homeMarketDescriptor } from "@/config/homeMarket";
 import { __resetCatalystStore } from "@/state/catalystStore";
 import { clearHomeDerivedCache } from "./homeDerivedCache";
 import { HomeMonitorView } from "./HomeMonitorView";
@@ -40,10 +41,12 @@ vi.mock("@/components/window/panelRegistry", async () => {
 
 const SNAPSHOT: CatalystToday = {
   as_of: "2026-11-22T11:13:00+05:30",
+  market_id: "india",
   market: {
     nifty: { last: 25304.2, change_pct: 0.3 },
     sensex: { last: 82300, change_pct: 0.4 },
     vix: 16.31,
+    indices: [],
   },
   sector: {
     id: "all",
@@ -123,7 +126,7 @@ afterEach(() => {
 
 describe("Home Monitor cache lifetime", () => {
   it("reflows the layout without re-fetching the unchanged catalyst snapshot", async () => {
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
     await waitFor(() => expect(catalystFetches).toBe(1));
     expect(screen.getByTestId("home-monitor-view")).toHaveAttribute("data-columns", "3");
     expect(media.radarMounts).toBe(1);

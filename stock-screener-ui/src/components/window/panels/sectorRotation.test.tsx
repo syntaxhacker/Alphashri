@@ -326,4 +326,19 @@ describe("sector.rotation window panel", () => {
 
     expect(ctl.dockOpen).toHaveBeenCalledWith("TCS", "chart", "india");
   });
+
+  it("(f) an america ctx fetches with america and opens the chart dock with usa", async () => {
+    renderTwoRotations([{ market: "america" }]);
+    await waitFor(() =>
+      expect(screen.getByTestId(IT_LABEL)).toHaveTextContent("Information Technology"),
+    );
+    expect(ctl.fetchRotationOverview.mock.calls.map((c) => c[0]?.market)).toEqual(["america"]);
+
+    const datum = chartCtl.option.series[0].data.find(
+      (item: { id: string }) => item.id === "sector-it",
+    );
+    chartCtl.onEvents?.click({ data: datum });
+
+    expect(ctl.dockOpen).toHaveBeenCalledWith("TCS", "chart", "usa");
+  });
 });

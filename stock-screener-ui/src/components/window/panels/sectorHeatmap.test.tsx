@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { createMemo, createSignal, Show, type Accessor } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
-import { getSectorState, resetSectorState, setMarket } from "@/state/sector";
+import { getSectorState, resetSectorState } from "@/state/sector";
 import type { DockPanelContext } from "../../dock/types";
 import { getPanelSpec, WINDOW_PANEL_TYPES } from "../panelRegistry";
 
@@ -106,21 +106,23 @@ const SECTOR_RESPONSE = {
 };
 
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
+const AMERICA_CTX: Accessor<DockPanelContext> = () => ({ market: "america" });
 
-function MountSpec() {
+function MountSpec(props?: { ctx?: Accessor<DockPanelContext> }) {
+  const ctx = props?.ctx ?? CTX;
   const spec = getPanelSpec("sector.heatmap");
-  const data = createMemo(() => spec?.data?.(CTX));
+  const data = createMemo(() => spec?.data?.(ctx));
   return (
     <>
-      {spec ? spec.mount(CTX, { data, commands: spec.commands ?? {} }) : <div data-testid="missing-spec" />}
+      {spec ? spec.mount(ctx, { data, commands: spec.commands ?? {} }) : <div data-testid="missing-spec" />}
     </>
   );
 }
 
-function renderPanel() {
+function renderPanel(ctx?: Accessor<DockPanelContext>) {
   return render(() => (
     <UIProvider>
-      <MountSpec />
+      <MountSpec ctx={ctx} />
     </UIProvider>
   ));
 }
@@ -223,13 +225,12 @@ describe("sector.heatmap window panel", () => {
   });
 
   it("(e-america) stock click opens the dock with the \"usa\" provider label", async () => {
-    setMarket("america");
     ctl.fetchSectorPerformance.mockResolvedValueOnce({
       ...SECTOR_RESPONSE,
       top_stock_movers: [{ symbol: "AAPL", change: 1.5 }],
       market: "america",
     });
-    renderPanel();
+    renderPanel(AMERICA_CTX);
     await waitFor(() => expect(screen.getByTestId("sector-tile-Energy")).toBeInTheDocument());
     expect(ctl.fetchSectorPerformance).toHaveBeenCalledWith("america");
 

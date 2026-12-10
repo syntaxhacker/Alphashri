@@ -2,7 +2,7 @@
  * `GET /api/catalysts/today` — the Home Monitor's single catalyst feed.
  *
  * Transport + normalization only: no polling, no caching, no advice text. The
- * payload names the market it was built for (the contract pins `india`), so the
+ * payload names the market it was built for, so the
  * URL carries it explicitly rather than leaning on a backend default.
  */
 
@@ -13,16 +13,23 @@ import { API_BASE } from "./config";
 export type CatalystScore = "high" | "medium" | "low";
 export type CatalystState = "scheduled" | "breaking" | "confirmed" | "fading";
 export type CatalystKind = "news" | "event" | "positioning";
+export type CatalystApiMarket = "india" | "america";
 
 export interface CatalystIndexQuote {
   last: number | null;
   change_pct: number | null;
 }
 
+export interface CatalystNamedIndexQuote extends CatalystIndexQuote {
+  id: string;
+  label: string;
+}
+
 export interface CatalystMarket {
   nifty: CatalystIndexQuote | null;
   sensex: CatalystIndexQuote | null;
   vix: number | null;
+  indices: CatalystNamedIndexQuote[];
 }
 
 export interface CatalystBreadth {
@@ -76,6 +83,7 @@ export interface CatalystCounts {
 
 export interface CatalystToday {
   as_of: string | null;
+  market_id: CatalystApiMarket | null;
   market: CatalystMarket | null;
   sector: CatalystSector | null;
   available_sectors: CatalystSectorOption[];
@@ -89,9 +97,12 @@ export interface CatalystToday {
 export const CATALYST_MARKET = "india";
 export const CATALYST_DEFAULT_SECTOR = "all";
 
-function catalystsTodayUrl(sector: string): string {
+function catalystsTodayUrl(
+  sector: string,
+  market: CatalystApiMarket = "india",
+): string {
   const params = new URLSearchParams({
-    market: CATALYST_MARKET,
+    market,
     sector: sector || CATALYST_DEFAULT_SECTOR,
   });
   return `${API_BASE}/api/catalysts/today?${params.toString()}`;
@@ -166,6 +177,24 @@ function normalizeQuote(raw: unknown): CatalystIndexQuote | null {
   };
 }
 
+function normalizeIndices(raw: unknown): CatalystNamedIndexQuote[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const quote = asObject(entry);
+    const id = text(quote?.id);
+    const label = text(quote?.label);
+    if (!id || !label) return [];
+    return [
+      {
+        id,
+        label,
+        last: num(quote?.last),
+        change_pct: num(quote?.change_pct ?? quote?.changePct),
+      },
+    ];
+  });
+}
+
 function normalizeMarket(raw: unknown): CatalystMarket | null {
   const market = asObject(raw);
   if (!market) return null;
@@ -173,7 +202,12 @@ function normalizeMarket(raw: unknown): CatalystMarket | null {
     nifty: normalizeQuote(market.nifty),
     sensex: normalizeQuote(market.sensex),
     vix: num(market.vix),
+    indices: normalizeIndices(market.indices),
   };
+}
+
+function normalizeMarketId(value: unknown): CatalystApiMarket | null {
+  return value === "india" || value === "america" ? value : null;
 }
 
 function normalizeSector(raw: unknown): CatalystSector | null {
@@ -262,6 +296,7 @@ export function normalizeCatalystToday(raw: unknown): CatalystToday {
   }
   return {
     as_of: text(payload.as_of ?? payload.asOf),
+    market_id: normalizeMarketId(payload.market_id ?? payload.marketId),
     market: normalizeMarket(payload.market),
     sector: normalizeSector(payload.sector),
     available_sectors: normalizeSectorOptions(
@@ -282,8 +317,9 @@ export function normalizeCatalystToday(raw: unknown): CatalystToday {
 export async function fetchCatalystsToday(
   signal?: AbortSignal,
   sector: string = CATALYST_DEFAULT_SECTOR,
+  market: CatalystApiMarket = "india",
 ): Promise<CatalystToday> {
-  const response = await fetchWithAuth(catalystsTodayUrl(sector), { signal });
+  const response = await fetchWithAuth(catalystsTodayUrl(sector, market), { signal });
   if (!response.ok) {
     throw await apiErrorFromResponse(response, "Failed to load today's catalysts");
   }

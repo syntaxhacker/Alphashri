@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalystToday } from "@/api/catalysts";
+import { homeMarketDescriptor } from "@/config/homeMarket";
 import { HomeMonitorView } from "./HomeMonitorView";
 
 const store = vi.hoisted(() => ({
@@ -36,10 +37,12 @@ vi.mock("@/components/window/panelRegistry", () => ({
 function snapshot(overrides: Partial<CatalystToday> = {}): CatalystToday {
   return {
     as_of: "2026-11-19T11:13:00+05:30",
+    market_id: "india",
     market: {
       nifty: { last: 25304.2, change_pct: 0.3 },
       sensex: { last: 82300, change_pct: 0.4 },
       vix: 16.31,
+      indices: [],
     },
     sector: {
       id: "auto",
@@ -113,7 +116,7 @@ afterEach(() => {
 describe("HomeMonitorView", () => {
   it("(3 columns) a 1600px monitor renders the radar once with the auto pulse and plan beside it", () => {
     stubWidth(1600);
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     const view = screen.getByTestId("home-monitor-view");
     expect(columns()).toBe("3");
@@ -124,6 +127,8 @@ describe("HomeMonitorView", () => {
     expect(screen.getAllByTestId("catalyst.radar-panel")).toHaveLength(1);
     expect(registry.catalystMounts).toBe(1);
     expect(screen.getByTestId("monitor-auto-pulse")).toHaveTextContent("NIFTY AUTO");
+    expect(screen.getByTestId("monitor-auto-pulse")).toHaveTextContent("INDIA VIX");
+    expect(screen.getByTestId("monitor-auto-vix")).toHaveTextContent("16.31");
     expect(screen.getByTestId("home-session-plan")).toBeInTheDocument();
     expect(screen.getByTestId("monitor-auto-leaders")).toBeInTheDocument();
     expect(screen.getByTestId("monitor-catalyst-news")).toBeInTheDocument();
@@ -131,7 +136,7 @@ describe("HomeMonitorView", () => {
 
   it("(2 columns) a 900px monitor collapses to two columns without losing a region", () => {
     stubWidth(900);
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     expect(columns()).toBe("2");
     expect(screen.getByTestId("catalyst.radar-panel")).toBeInTheDocument();
@@ -142,7 +147,7 @@ describe("HomeMonitorView", () => {
 
   it("(plan) six checks carry values and explicit pass/fail; a missing volume is pending, not a pass", () => {
     stubWidth(1600);
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     for (const id of ["scheduled", "demand", "positioning", "relative-strength", "breadth", "volume"]) {
       expect(screen.getByTestId(`session-check-${id}`)).toBeInTheDocument();
@@ -160,7 +165,7 @@ describe("HomeMonitorView", () => {
     stubWidth(1600);
     store.data = null;
     store.loading = true;
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("monitor-auto-loading")).toHaveTextContent("LOADING…");
     expect(screen.getByTestId("session-plan-loading")).toHaveTextContent("LOADING…");
@@ -171,7 +176,7 @@ describe("HomeMonitorView", () => {
     stubWidth(1600);
     store.data = null;
     store.error = "Catalyst feed unavailable";
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     const autoError = screen.getByTestId("monitor-auto-error");
     expect(autoError).toHaveTextContent("Catalyst feed unavailable");
@@ -184,7 +189,7 @@ describe("HomeMonitorView", () => {
   it("(empty sector) a snapshot without a sector marks the sector checks pending instead of inventing values", () => {
     stubWidth(1600);
     store.data = snapshot({ sector: null });
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("monitor-auto-empty")).toHaveTextContent("NO SECTOR DATA");
     for (const id of ["demand", "relative-strength", "breadth"]) {
@@ -196,7 +201,7 @@ describe("HomeMonitorView", () => {
   it("(unregistered panel) a missing radar spec is an explicit gap", () => {
     stubWidth(1600);
     registry.specs.delete("catalyst.radar");
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("monitor-region-catalyst-missing")).toHaveTextContent(
       "CATALYST RADAR panel is not registered",
@@ -206,7 +211,7 @@ describe("HomeMonitorView", () => {
 
   it("(empty copy) empty regions are one terse line, not explanatory prose", () => {
     stubWidth(1600);
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("monitor-leaders-empty")).toHaveTextContent("NO LEADERS");
     expect(screen.getByTestId("monitor-news-empty")).toHaveTextContent("NO HEADLINES");
@@ -217,7 +222,7 @@ describe("HomeMonitorView", () => {
   it("(empty copy) a snapshot that never arrived is one line", () => {
     stubWidth(1600);
     store.data = null;
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("session-plan-empty")).toHaveTextContent("NO SNAPSHOT");
     expect(screen.queryByText(/Waiting for the first catalyst snapshot/i)).not.toBeInTheDocument();
@@ -242,11 +247,49 @@ describe("HomeMonitorView", () => {
         },
       ] as never,
     });
-    render(() => <HomeMonitorView />);
+    render(() => <HomeMonitorView market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("monitor-auto-change")).not.toHaveTextContent("-0.00%");
     expect(screen.getByTestId("monitor-auto-change")).toHaveTextContent("0.00%");
     expect(screen.getByTestId("session-check-demand-value")).not.toHaveTextContent("-0.00%");
     expect(screen.getByTestId("monitor-leader-TINY")).not.toHaveTextContent("-0.00%");
+  });
+
+  it("(usa) the sector pulse shows the descriptor VIX label, not INDIA VIX", () => {
+    stubWidth(1600);
+    store.data = snapshot({
+      market_id: "america",
+      market: {
+        nifty: null,
+        sensex: null,
+        vix: 15.2,
+        indices: [{ id: "spx", label: "S&P 500", last: 6000, change_pct: 0.5 }],
+      },
+    });
+    render(() => <HomeMonitorView market={homeMarketDescriptor("usa")} />);
+
+    const pulse = screen.getByTestId("monitor-auto-pulse");
+    expect(pulse).toHaveTextContent("VIX");
+    expect(pulse).not.toHaveTextContent("INDIA VIX");
+    expect(screen.getByTestId("monitor-auto-vix")).toHaveTextContent("15.20");
+  });
+
+  it("(usa context) the radar panel receives the descriptor symbol and api market", () => {
+    stubWidth(1600);
+    let seen: { symbol?: string; market?: string; timeframe?: string } | undefined;
+    registry.specs.set("catalyst.radar", {
+      ...spec("catalyst.radar", "CATALYST RADAR", "catalystMounts"),
+      mount: (ctx: () => { symbol?: string; market?: string; timeframe?: string }) => {
+        seen = ctx();
+        registry.catalystMounts += 1;
+        return <div data-testid="catalyst.radar-panel">CATALYST RADAR</div>;
+      },
+    });
+    render(() => <HomeMonitorView market={homeMarketDescriptor("usa")} />);
+
+    expect(registry.catalystMounts).toBe(1);
+    expect(seen?.market).toBe("america");
+    expect(seen?.timeframe).toBe("1m");
+    expect(seen?.symbol).toBe(homeMarketDescriptor("usa").defaultSymbol);
   });
 });

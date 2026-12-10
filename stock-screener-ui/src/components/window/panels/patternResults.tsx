@@ -1,4 +1,5 @@
-import { createMemo, onMount, Show } from "solid-js";
+import { createEffect, createMemo, onMount, Show, type Accessor } from "solid-js";
+import { homeMarketDescriptor, normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
 import { Box, Button, Loader, Select, Text, ToolbarRow } from "@/ui";
 import { useStoreSubscription } from "@/hooks/useStoreSubscription";
 import {
@@ -11,10 +12,20 @@ import {
 } from "@/state/chartPatterns";
 import { useSymbolDock } from "../../common/symbolDockContext";
 import { PatternListView } from "../../patterns/PatternListView";
-import type { DockPanelSpec } from "../../dock/types";
+import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
 
-function PatternResultsPanel() {
+function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
   const dock = useSymbolDock();
+  // The host desk supplies its market through ctx; a standalone window supplies
+  // none and keeps its own universe control (unchanged behaviour).
+  const chartMarket = createMemo<HomeMarket | undefined>(() => {
+    const market = props.context?.().market;
+    return market === undefined ? undefined : homeMarketDescriptor(normalizeHomeMarket(market)).chartMarket;
+  });
+  const ctxDescriptor = createMemo(() => {
+    const market = chartMarket();
+    return market === undefined ? undefined : homeMarketDescriptor(market);
+  });
   const version = useStoreSubscription(subscribe);
   const state = createMemo(() => {
     version();
@@ -30,6 +41,36 @@ function PatternResultsPanel() {
   const registryReady = createMemo(
     () => state().timeframes.length > 0 && state().universes.length > 0,
   );
+
+  // A ctx market owns the scope, but market universes and pattern universes
+  // are different registries — never conflate them. India resolves to the
+  // pattern registry's own default id; USA resolves to the descriptor
+  // universe ("us"), which the pattern registry does not carry yet. Sync via
+  // `selectUniverse` (the store's only scope setter) on mount and whenever
+  // the desk market flips, but only an id the loaded registry actually
+  // carries — the backend rejects unknown ids, so an unregistered target
+  // reads as unavailable below instead of querying a bogus scope.
+  const targetPatternUniverse = createMemo(() => {
+    const descriptor = ctxDescriptor();
+    if (!descriptor) return undefined;
+    if (descriptor.chartMarket === "usa") return descriptor.universe;
+    return state().defaultUniverse || undefined;
+  });
+  createEffect(() => {
+    if (!ctxDescriptor() || !registryReady()) return;
+    const target = targetPatternUniverse();
+    if (!target) return;
+    if (!state().universes.some((universe) => universe.id === target)) return;
+    if (state().universe !== target) selectUniverse(target);
+  });
+  const marketUniverseMissing = createMemo(() => {
+    if (!ctxDescriptor() || !registryReady()) return false;
+    const target = targetPatternUniverse();
+    return (
+      target !== undefined &&
+      !state().universes.some((universe) => universe.id === target)
+    );
+  });
 
   // Both selects read the store's own registries — a new timeframe or universe
   // appears here without this panel knowing its id.
@@ -71,20 +112,22 @@ function PatternResultsPanel() {
               aria-label="Pattern timeframe"
               data-testid="patterns-results-timeframe"
             />
-            <Select
-              size="xs"
-              w={128}
-              value={state().universe}
-              onChange={(value) => value && selectUniverse(value)}
-              data={universeOptions()}
-              aria-label="Pattern universe"
-              data-testid="patterns-results-universe"
-            />
+            <Show when={chartMarket() === undefined}>
+              <Select
+                size="xs"
+                w={128}
+                value={state().universe}
+                onChange={(value) => value && selectUniverse(value)}
+                data={universeOptions()}
+                aria-label="Pattern universe"
+                data-testid="patterns-results-universe"
+              />
+            </Show>
           </Show>
           <Button
             size="xs"
             variant="default"
-            disabled={!registryReady()}
+            disabled={!registryReady() || marketUniverseMissing()}
             onClick={() => void triggerScan()}
             data-testid="patterns-results-scan"
           >
@@ -106,7 +149,21 @@ function PatternResultsPanel() {
 
       <Box className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Show
-          when={!state().error}
+          when={!marketUniverseMissing()}
+          fallback={
+            <Box
+              data-testid="patterns-results-unavailable"
+              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 p-3 text-center"
+            >
+              <Text size="xs" fw={600}>Patterns unavailable</Text>
+              <Text size="xs" c="dimmed">
+                Pattern scans are not available for {ctxDescriptor()?.label} yet.
+              </Text>
+            </Box>
+          }
+        >
+          <Show
+            when={!state().error}
           fallback={
             <Box
               data-testid="patterns-results-error"
@@ -166,6 +223,7 @@ function PatternResultsPanel() {
               />
             </Show>
           </Show>
+          </Show>
         </Show>
       </Box>
     </Box>
@@ -180,5 +238,5 @@ export const PATTERN_RESULTS_PANEL: DockPanelSpec = {
   minWidth: 360,
   singleton: true,
   requires: [],
-  mount: () => <PatternResultsPanel />,
+  mount: (ctx) => <PatternResultsPanel context={ctx} />,
 };

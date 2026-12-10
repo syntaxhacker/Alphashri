@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalystToday } from "@/api/catalysts";
+import { homeMarketDescriptor } from "@/config/homeMarket";
 import { SessionPulseBar } from "./SessionPulseBar";
 
 const store = vi.hoisted(() => ({
@@ -27,10 +28,12 @@ vi.mock("@/state/catalystStore", () => ({
 function snapshot(overrides: Partial<CatalystToday> = {}): CatalystToday {
   return {
     as_of: "2026-11-19T11:13:00+05:30",
+    market_id: "india",
     market: {
       nifty: { last: 25304.2, change_pct: 0.3 },
       sensex: { last: 82300, change_pct: 0.4 },
       vix: 16.31,
+      indices: [],
     },
     sector: {
       id: "auto",
@@ -64,12 +67,14 @@ afterEach(cleanup);
 describe("SessionPulseBar", () => {
   it("(values) renders the snapshot clock, indices, auto pulse, breadth and counts", () => {
     store.data = snapshot();
-    render(() => <SessionPulseBar />);
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("pulse-clock")).toHaveTextContent("11:13 IST");
     expect(screen.getByTestId("pulse-nifty")).toHaveTextContent("25,304.20");
     expect(screen.getByTestId("pulse-nifty")).toHaveTextContent("+0.30%");
     expect(screen.getByTestId("pulse-sensex")).toHaveTextContent("82,300.00");
+    expect(screen.getByTestId("pulse-vix")).toHaveTextContent("INDIA VIX");
+    expect(screen.getByTestId("pulse-vix")).toHaveTextContent("16.31");
     expect(screen.getByTestId("pulse-sector")).toHaveTextContent("NIFTY AUTO");
     expect(screen.getByTestId("pulse-sector")).toHaveTextContent("+3.75%");
     expect(screen.getByTestId("pulse-sector")).toHaveTextContent("+3.45%");
@@ -81,7 +86,7 @@ describe("SessionPulseBar", () => {
 
   it("(alerts) zero high-priority catalysts reads Quiet instead of a zero", () => {
     store.data = snapshot({ counts: { high: 0, medium: 1, low: 0, total: 1 } });
-    render(() => <SessionPulseBar />);
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
     const alerts = screen.getByTestId("pulse-alerts");
     expect(alerts).toHaveTextContent("Quiet");
@@ -95,7 +100,7 @@ describe("SessionPulseBar", () => {
       sector: null,
       counts: null,
     });
-    render(() => <SessionPulseBar />);
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("pulse-clock")).toHaveTextContent("—");
     expect(screen.getByTestId("pulse-nifty")).toHaveTextContent("—");
@@ -108,7 +113,7 @@ describe("SessionPulseBar", () => {
 
   it("(loading) the first load is explicit while prices stay blank", () => {
     store.loading = true;
-    render(() => <SessionPulseBar />);
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
     expect(pulse()).toHaveTextContent("LOADING");
     expect(screen.getByTestId("pulse-nifty")).toHaveTextContent("—");
@@ -118,7 +123,7 @@ describe("SessionPulseBar", () => {
     store.data = snapshot();
     store.error = "Feed unavailable";
     store.loading = true;
-    render(() => <SessionPulseBar />);
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("pulse-refresh")).toHaveTextContent("LAST GOOD");
     expect(screen.getByTestId("pulse-nifty")).toHaveTextContent("25,304.20");
@@ -126,7 +131,7 @@ describe("SessionPulseBar", () => {
 
   it("(warnings) partial sources are surfaced, not hidden behind LIVE", () => {
     store.data = snapshot({ warnings: ["event_source_unavailable", "wire_timeout"] });
-    render(() => <SessionPulseBar />);
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
     const refresh = screen.getByTestId("pulse-refresh");
     expect(refresh).toHaveTextContent("PARTIAL");
@@ -137,7 +142,7 @@ describe("SessionPulseBar", () => {
 
   it("(aria) only alert and feed status changes are announced, not price ticks", () => {
     store.data = snapshot();
-    render(() => <SessionPulseBar />);
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
     expect(screen.getByTestId("pulse-alerts")).toHaveAttribute("aria-live", "polite");
     expect(screen.getByTestId("pulse-refresh")).toHaveAttribute("aria-live", "polite");
@@ -151,10 +156,44 @@ describe("SessionPulseBar", () => {
       market: { ...base.market!, nifty: { last: 25304.2, change_pct: -0.001 } },
       sector: { ...base.sector!, change_pct: -0.002, relative_strength_pct: -0.003 },
     });
-    render(() => <SessionPulseBar />);
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
     expect(pulse()).not.toHaveTextContent("-0.00%");
     expect(screen.getByTestId("pulse-nifty")).toHaveTextContent("0.00%");
     expect(screen.getByTestId("pulse-sector")).toHaveTextContent("0.00%");
+  });
+
+  it("(usa) renders generic payload indices in order, the VIX label and the ET clock", () => {
+    store.data = snapshot({
+      market_id: "america",
+      market: {
+        nifty: null,
+        sensex: null,
+        vix: 15.2,
+        indices: [
+          { id: "spx", label: "S&P 500", last: 6000, change_pct: 0.5 },
+          { id: "ndx", label: "NASDAQ 100", last: 21000, change_pct: -0.2 },
+        ],
+      },
+    });
+    render(() => <SessionPulseBar market={homeMarketDescriptor("usa")} />);
+
+    const spx = screen.getByTestId("pulse-index-spx");
+    expect(spx).toHaveTextContent("S&P 500");
+    expect(spx).toHaveTextContent("6,000.00");
+    expect(spx).toHaveTextContent("+0.50%");
+    const ndx = screen.getByTestId("pulse-index-ndx");
+    expect(ndx).toHaveTextContent("NASDAQ 100");
+    expect(ndx).toHaveTextContent("21,000.00");
+    expect(ndx).toHaveTextContent("-0.20%");
+    const text = pulse().textContent ?? "";
+    expect(text.indexOf("S&P 500")).toBeLessThan(text.indexOf("NASDAQ 100"));
+
+    expect(screen.getByTestId("pulse-vix")).toHaveTextContent("VIX");
+    expect(screen.getByTestId("pulse-vix")).toHaveTextContent("15.20");
+    expect(pulse()).not.toHaveTextContent("INDIA VIX");
+    // 11:13 IST is 00:43 EST on 2026-11-19.
+    expect(screen.getByTestId("pulse-clock")).toHaveTextContent("00:43 ET");
+    expect(screen.getByTestId("pulse-clock")).not.toHaveTextContent("IST");
   });
 });
