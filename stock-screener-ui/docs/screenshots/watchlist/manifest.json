@@ -23,7 +23,7 @@
     "watchlist-alert-sma-daily-1600.png": "95cf54b57ee563f8089ef39546cb80988a807598eda9795495725940f33d9d9f",
     "watchlist-alert-dialog-save-error-1600.png": "45b2891419acfd13d70246793f9aee994fcf5bc2d01f7bf9999d23a4c7ccdb97",
     "watchlist-edit-excluded-1600.png": "67f3cd5af9c49b38e7793ee0d777c8cfc235957e70adeff870fad06bd69d2035",
-    "watchlist-drawer-watch-1600.png": "d67dbabc8f021243bf6b57a861e2382a085e4df6794c670d1b453630d8e58a70"
+    "watchlist-drawer-watch-1600.png": "8a4d7ee96c9cfad4a784138fc4ce98143eb0209d37fad69be3b44aecc4404d6d"
   },
   "states": [
     {
@@ -155,7 +155,7 @@
       "files": {
         "1600": "watchlist-drawer-watch-1600.png"
       },
-      "covers": "Route-mocked pose (ack-on-view held: read-all and single-read POSTs held unresolved until after the shot, stream held): Notifications drawer over the watchlist tab shows Notifications (1) with the watch_sma_cross row labelled 'Watch SMA cross', detector title 'RELIANCE crossed above SMA20', warning severity, Unread label, and 10m time-ago.",
+      "covers": "Route-mocked pose (ack-on-view held: read-all and single-read POSTs held unresolved until after the shot, stream held): Notifications drawer over the watchlist tab shows Notifications (1) with the watch_sma_cross row labelled 'Watch SMA cross', detector title 'RELIANCE crossed above SMA20', warning severity, Unread label, and 10m time-ago. Drawer is the V852 right slide-over (420px panel docked at x1180-1600, full height, backdrop dimming the watchlist grid to its left; V862 recapture, panel geometry asserted pre-shoot).",
       "mock": true
     }
   ],
