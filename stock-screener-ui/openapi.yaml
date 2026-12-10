@@ -4956,6 +4956,181 @@ components:
       - type
       title: ValidationError
       type: object
+    WatchAlertIn:
+      additionalProperties: false
+      properties:
+        cooldown_sec:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Cooldown Sec
+        enabled:
+          default: true
+          title: Enabled
+          type: boolean
+        id:
+          anyOf:
+          - maxLength: 36
+            type: string
+          - type: 'null'
+          title: Id
+        kind:
+          maxLength: 64
+          minLength: 1
+          title: Kind
+          type: string
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+        severity_floor:
+          anyOf:
+          - enum:
+            - info
+            - warning
+            - high
+            - critical
+            type: string
+          - type: 'null'
+          title: Severity Floor
+        telegram:
+          default: false
+          title: Telegram
+          type: boolean
+      required:
+      - kind
+      title: WatchAlertIn
+      type: object
+    WatchAlertOut:
+      properties:
+        cooldown_sec:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Cooldown Sec
+        enabled:
+          default: true
+          title: Enabled
+          type: boolean
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        kind:
+          title: Kind
+          type: string
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+        severity_floor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Severity Floor
+        telegram:
+          default: false
+          title: Telegram
+          type: boolean
+      required:
+      - kind
+      title: WatchAlertOut
+      type: object
+    WatchItemIn:
+      additionalProperties: false
+      properties:
+        alerts:
+          items:
+            $ref: '#/components/schemas/WatchAlertIn'
+          maxItems: 10
+          title: Alerts
+          type: array
+        id:
+          anyOf:
+          - maxLength: 36
+            type: string
+          - type: 'null'
+          title: Id
+        market:
+          default: india
+          maxLength: 16
+          title: Market
+          type: string
+        symbol:
+          maxLength: 32
+          minLength: 1
+          title: Symbol
+          type: string
+      required:
+      - symbol
+      title: WatchItemIn
+      type: object
+    WatchItemOut:
+      properties:
+        alerts:
+          items:
+            $ref: '#/components/schemas/WatchAlertOut'
+          title: Alerts
+          type: array
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        market:
+          default: india
+          title: Market
+          type: string
+        symbol:
+          title: Symbol
+          type: string
+      required:
+      - symbol
+      title: WatchItemOut
+      type: object
+    WatchlistIn:
+      additionalProperties: false
+      properties:
+        base_revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Revision
+        items:
+          items:
+            $ref: '#/components/schemas/WatchItemIn'
+          maxItems: 100
+          title: Items
+          type: array
+        revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revision
+      title: WatchlistIn
+      type: object
+    WatchlistOut:
+      properties:
+        base_revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Revision
+        items:
+          items:
+            $ref: '#/components/schemas/WatchItemOut'
+          title: Items
+          type: array
+        revision:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revision
+      required:
+      - items
+      title: WatchlistOut
+      type: object
   securitySchemes:
     bearerAuth:
       description: 'JWT access token from POST /api/auth/login (sent as ''Authorization: Bearer <token>'').'
@@ -10228,6 +10403,47 @@ paths:
       security:
       - bearerAuth: []
       summary: Unread notifier count for the bell badge
+      tags:
+      - Notifications
+  /api/notifications/watchlist:
+    get:
+      operationId: get_watchlist_api_notifications_watchlist_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistOut'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Read user watchlist
+      tags:
+      - Notifications
+    put:
+      operationId: put_watchlist_api_notifications_watchlist_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WatchlistIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistOut'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Save user watchlist
       tags:
       - Notifications
   /api/options-paper/chain-at:
