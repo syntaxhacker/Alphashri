@@ -21,6 +21,7 @@ import asyncio
 import base64
 import json
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -273,17 +274,38 @@ def test_events_accepts_legacy_cursor(auth_client, db):
 # HTTP integration smokes (finite streams)
 # --------------------------------------------------------------------------- #
 def test_stream_connected_first_headers_and_no_replay_without_cursor(
-    auth_client, db, finite_stream
+    auth_client, db, finite_stream, monkeypatch
 ):
     seeded = [_seed_event(db, n, minutes_ago=20 - n * 10) for n in range(2)]
 
-    response = auth_client.get("/api/notifications/stream")
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    assert response.headers["cache-control"] == "no-cache"
-    assert response.headers["x-accel-buffering"] == "no"
+    # finite_stream's 0.08s lifetime leaves only ~2 heartbeat slots
+    # (0.03s apart); if the loop/TestClient wake is delayed past the
+    # deadline under CI load, stream.py's timeout branch yields
+    # resync/max_lifetime before any heartbeat (PR608 shard4 flake).
+    # Widen the server window for this test and collect frames by
+    # wall-clock deadline (10s) until the resync frame, so a heartbeat
+    # has ample slots in which to land regardless of scheduling jitter.
+    monkeypatch.setattr(notifier_stream, "STREAM_MAX_SEC", 2.0)
+    deadline = time.monotonic() + 10.0
+    text = ""
+    frames = []
+    with auth_client.stream("GET", "/api/notifications/stream") as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        assert response.headers["cache-control"] == "no-cache"
+        assert response.headers["x-accel-buffering"] == "no"
+        for line in response.iter_lines():
+            if isinstance(line, bytes):
+                line = line.decode("utf-8")
+            text += line + "\n"
+            if line:
+                continue  # blank line completes an SSE frame
+            frames = _parse_frames(text)
+            if frames and frames[-1][0] == "resync":
+                break
+            if time.monotonic() >= deadline:
+                break
 
-    frames = _parse_frames(response.text)
     assert frames[0][0] == "connected"
     assert frames[0][2]["cursor"] == notifier_stream.encode_cursor_id(seeded[-1].id)
     assert frames[0][1] == frames[0][2]["cursor"]  # id: line carries the head cursor
@@ -371,7 +393,9 @@ def test_event_stream_live_publish_filters_and_dedupes():
         sub = notifier_stream.subscribe(1, effective)
         gen = notifier_stream.event_stream(
             sub, head_id=100, replay_events=[], cursor_id=100,
-            heartbeat_sec=0.05, max_sec=0.3,
+            # max_sec widened from 0.3: a wake delayed past max_sec yields
+            # resync before heartbeat (see connected-first test above).
+            heartbeat_sec=0.05, max_sec=1.0,
         )
         frames = []
 
@@ -423,7 +447,9 @@ def test_event_stream_heartbeat_then_max_lifetime_resync():
         sub = notifier_stream.subscribe(1, {})
         gen = notifier_stream.event_stream(
             sub, head_id=None, replay_events=[], cursor_id=None,
-            heartbeat_sec=0.03, max_sec=0.12,
+            # max_sec widened from 0.12 (only ~4 heartbeat slots): a wake
+            # delayed past max_sec yields resync before heartbeat.
+            heartbeat_sec=0.03, max_sec=1.0,
         )
         return [frame async for frame in gen]
 
