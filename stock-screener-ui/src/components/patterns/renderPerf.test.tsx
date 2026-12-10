@@ -191,8 +191,6 @@ describe("render perf — patterns", () => {
         onSelect={cb}
         onExpand={cb}
         onShowMembers={cb}
-        onSymbolPreview={cb}
-        onSymbolPreviewEnd={cb}
         onSymbolOpen={cb}
         activeHit={null}
       />

@@ -121,7 +121,7 @@ describe("PatternsPage chart args stay live after mount", () => {
     expect(screen.getByTestId("patterns-fullscreen-market")).toHaveTextContent("");
   });
 
-  test("a hover preview after lookback/TF changes fetches the current frame", async () => {
+  test("a chart icon opened after lookback/TF changes fetches the current frame", async () => {
     vi.stubGlobal("matchMedia", dockMatchMedia);
     try {
       r(() => (
@@ -131,7 +131,7 @@ describe("PatternsPage chart args stay live after mount", () => {
       controls.setLookbackBars(250);
       controls.setTimeframe("15m");
 
-      fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-IRCON-wrap/));
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
       expect(
         await screen.findByTestId("patterns-chart-dock", {}, { timeout: 3000 }),
       ).toBeInTheDocument();

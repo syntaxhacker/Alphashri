@@ -22,8 +22,6 @@ export type ResultsViewModel = Pick<
   | "setMatrixOrder"
   | "setListOrder"
   | "filteredLatest"
-  | "requestSymbolPreview"
-  | "endSymbolPreview"
   | "openSymbolPinned"
   | "prefetchSymbolChart"
   | "showRefresh"
@@ -32,7 +30,6 @@ export type ResultsViewModel = Pick<
   | "chartMaximized"
   | "chartViewProps"
   | "pinFullscreen"
-  | "cancelPreviewClose"
   | "stepChart"
   | "activeIndex"
   | "dockSequence"
@@ -87,8 +84,6 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             onShowMembers={m.changeMembers}
             activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
             onRowsChange={m.setMatrixOrder}
-            onSymbolPreview={m.requestSymbolPreview}
-            onSymbolPreviewEnd={m.endSymbolPreview}
             onSymbolOpen={m.openSymbolPinned}
             onChartPrefetch={m.prefetchSymbolChart}
           />
@@ -100,8 +95,6 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             sort={m.filters().sort}
             activeHit={m.fullscreen()?.hit ?? null}
             onOrderChange={m.setListOrder}
-            onSymbolPreview={m.requestSymbolPreview}
-            onSymbolPreviewEnd={m.endSymbolPreview}
             onSymbolOpen={m.openSymbolPinned}
             onChartPrefetch={m.prefetchSymbolChart}
           />
@@ -123,8 +116,6 @@ export function ResultsView(props: { model: ResultsViewModel }) {
               }}
               onShowMembers={m.changeMembers}
               activeHit={m.fullscreen()?.hit ?? null}
-              onSymbolPreview={m.requestSymbolPreview}
-              onSymbolPreviewEnd={m.endSymbolPreview}
               onSymbolOpen={m.openSymbolPinned}
               onChartPrefetch={m.prefetchSymbolChart}
             />
@@ -151,8 +142,6 @@ export function ResultsView(props: { model: ResultsViewModel }) {
       {m.isDesktop() && m.activeTab() === "scan" && m.fullscreen() && !m.chartMaximized() ? (
         <Box
           data-testid="patterns-chart-dock-shell"
-          onMouseEnter={m.cancelPreviewClose}
-          onMouseLeave={m.endSymbolPreview}
           onMouseDown={m.pinFullscreen}
           className="flex h-full min-h-0 min-w-0 shrink-0 flex-col self-stretch overflow-hidden lg:w-[460px] xl:w-[620px]"
         >
