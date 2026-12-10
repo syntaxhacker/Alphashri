@@ -545,3 +545,141 @@ def test_tick_index_post_commit_publishes_to_subscriber(session, monkeypatch):
             notifier_stream.unsubscribe(sub)
 
     asyncio.run(_scenario())
+
+# W5: user-scoped prefs exemption (BACKEND §2.6 site 2 — stream mirror)
+# Covers live publish + buffered drain recheck only. HTTP replay is
+# router-side (``_apply_prefs_filter``/``_visible_query`` in router.py,
+# W2 lane): the replay loop in ``event_stream`` trusts router-filtered
+# rows, so user-scoped disabled-type inclusion there depends on W2.
+# --------------------------------------------------------------------------- #
+_EXEMPT_PREFS = {
+    "types": {
+        "pattern_breakout": {"enabled": False, "min_severity": "info"},
+        "price_move_spike": {"enabled": True, "min_severity": "critical"},
+    }
+}
+
+
+def test_prefs_filter_user_scoped_exemption_unit():
+    # Disabled type, user-scoped -> exempt (pure exemption, and owner-arg).
+    disabled_user = _ev(1, event_type="pattern_breakout", severity="critical", user_id=5)
+    assert notifier_stream.passes_prefs_filter(disabled_user, _EXEMPT_PREFS) is True
+    assert notifier_stream.passes_prefs_filter(disabled_user, _EXEMPT_PREFS, 5) is True
+    # Same event for a different subscriber -> scope still applies.
+    assert notifier_stream.passes_prefs_filter(disabled_user, _EXEMPT_PREFS, 6) is False
+    # Below-floor severity, user-scoped -> exempt from the floor too.
+    below_floor_user = _ev(2, severity="info", user_id=5)
+    assert notifier_stream.passes_prefs_filter(below_floor_user, _EXEMPT_PREFS) is True
+    assert notifier_stream.passes_prefs_filter(below_floor_user, _EXEMPT_PREFS, 5) is True
+    # Global events keep unchanged semantics: disabled type / below floor hidden.
+    assert notifier_stream.passes_prefs_filter(
+        _ev(3, event_type="pattern_breakout", severity="critical", user_id=None), _EXEMPT_PREFS
+    ) is False
+    assert notifier_stream.passes_prefs_filter(
+        _ev(4, severity="warning", user_id=None), _EXEMPT_PREFS
+    ) is False
+    # Absent user_id = global, so no exemption.
+    absent = _ev(5, event_type="pattern_breakout", severity="critical")
+    del absent["user_id"]
+    assert notifier_stream.passes_prefs_filter(absent, _EXEMPT_PREFS) is False
+
+
+def test_live_user_scoped_disabled_type_reaches_owner_not_other_subscriber():
+    async def _scenario():
+        owner = notifier_stream.subscribe(5, _EXEMPT_PREFS)
+        other = notifier_stream.subscribe(6, _EXEMPT_PREFS)
+
+        async def _collect(sub):
+            gen = notifier_stream.event_stream(
+                sub, head_id=100, replay_events=[], cursor_id=100,
+                heartbeat_sec=0.05, max_sec=0.35,
+            )
+            return [frame async for frame in gen]
+
+        owner_task = asyncio.create_task(_collect(owner))
+        other_task = asyncio.create_task(_collect(other))
+        await asyncio.sleep(0.05)
+        scheduled = notifier_stream.publish_created([
+            _ev(101, event_type="pattern_breakout", severity="critical", user_id=5),
+            _ev(102, severity="info", user_id=5),  # below the critical floor
+            _ev(103, event_type="pattern_breakout", severity="critical", user_id=None),
+            _ev(104, severity="warning", user_id=None),  # global, below floor
+        ])
+        owner_frames, other_frames = await asyncio.gather(owner_task, other_task)
+        return scheduled, owner_frames, other_frames
+
+    scheduled, owner_frames, other_frames = asyncio.run(_scenario())
+    # Only the owner's two user-scoped events were scheduled for delivery.
+    assert scheduled == 2
+    owner_notifiers = [data for name, _, data in _parse_frames("".join(owner_frames)) if name == "notifier"]
+    assert [data["id"] for data in owner_notifiers] == [101, 102]
+    assert all("user_id" not in data for data in owner_notifiers)
+    other_notifiers = [data for name, _, data in _parse_frames("".join(other_frames)) if name == "notifier"]
+    assert other_notifiers == []
+
+
+def test_drain_recheck_user_scoped_exemption_and_scope():
+    # Direct-queue items bypass publish_created, so only the drain-time
+    # recheck in event_stream (buffered-before-replay path) can filter them.
+    async def _scenario():
+        sub = notifier_stream.subscribe(5, _EXEMPT_PREFS)
+        sub.queue.put_nowait(("event", _ev(201, event_type="pattern_breakout", severity="critical", user_id=5)))
+        sub.queue.put_nowait(("event", _ev(202, severity="info", user_id=5)))  # below floor, exempt
+        sub.queue.put_nowait(("event", _ev(203, event_type="pattern_breakout", severity="critical", user_id=None)))
+        sub.queue.put_nowait(("event", _ev(204, event_type="pattern_breakout", severity="critical", user_id=6)))
+        gen = notifier_stream.event_stream(
+            sub, head_id=200, replay_events=[], cursor_id=200,
+            heartbeat_sec=0.05, max_sec=0.3,
+        )
+        return [frame async for frame in gen]
+
+    frames = _parse_frames("".join(asyncio.run(_scenario())))
+    assert [data["id"] for name, _, data in frames if name == "notifier"] == [201, 202]
+
+
+# --------------------------------------------------------------------------- #
+# W5fix (V742 D1/D2): malformed owner/subscriber fail closed, never raise
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("bad_owner", [True, False, 5.9, "abc", [], {}])
+def test_malformed_owner_rejected_in_scope_and_prefs(bad_owner):
+    event = _ev(1, event_type="pattern_breakout", severity="critical", user_id=bad_owner)
+    for subscriber in (0, 1, 5):
+        # bool must not alias 0/1 and 5.9 must not truncate to 5.
+        assert notifier_stream.passes_user_scope(event, subscriber) is False
+        assert notifier_stream.passes_prefs_filter(event, _EXEMPT_PREFS, subscriber) is False
+
+
+@pytest.mark.parametrize("bad_subscriber", [True, False, 5.9, "abc", [], {}])
+def test_malformed_subscriber_rejected_in_scope_and_prefs(bad_subscriber):
+    for owner in (0, 1, 5):
+        event = _ev(1, user_id=owner)
+        assert notifier_stream.passes_user_scope(event, bad_subscriber) is False
+        assert notifier_stream.passes_prefs_filter(event, _EXEMPT_PREFS, bad_subscriber) is False
+
+
+def test_int_and_decimal_str_owner_accepted():
+    assert notifier_stream.passes_user_scope(_ev(1, user_id=5), 5) is True
+    assert notifier_stream.passes_user_scope(_ev(1, user_id="5"), 5) is True
+    assert notifier_stream.passes_user_scope(_ev(1, user_id=5), "5") is True
+    assert notifier_stream.passes_user_scope(_ev(1, user_id=None), 5) is True
+    disabled = _ev(1, event_type="pattern_breakout", severity="critical", user_id="5")
+    assert notifier_stream.passes_prefs_filter(disabled, _EXEMPT_PREFS, 5) is True
+    assert notifier_stream.passes_prefs_filter(disabled, _EXEMPT_PREFS, "5") is True
+
+
+def test_drain_malformed_owner_skipped_no_crash_then_good_delivered():
+    async def _scenario():
+        sub = notifier_stream.subscribe(5, {})
+        sub.queue.put_nowait(("event", _ev(301, user_id="abc")))
+        sub.queue.put_nowait(("event", _ev(302, user_id=True)))
+        sub.queue.put_nowait(("event", _ev(303, user_id=5)))
+        gen = notifier_stream.event_stream(
+            sub, head_id=300, replay_events=[], cursor_id=300,
+            heartbeat_sec=0.05, max_sec=0.3,
+        )
+        return [frame async for frame in gen]
+
+    frames = _parse_frames("".join(asyncio.run(_scenario())))
+    assert frames[0][0] == "connected"
+    assert [data["id"] for name, _, data in frames if name == "notifier"] == [303]
+    assert frames[-1] == ("resync", None, {"reason": "max_lifetime"})

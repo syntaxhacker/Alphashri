@@ -452,3 +452,770 @@ def test_to_dict_occurred_at_naive_is_ist_created_at_naive_is_utc():
     assert data["occurred_at"] == "2026-01-15T10:02:17+05:30"
     assert data["created_at"] == "2026-01-15T10:02:17+05:30"
     assert data["updated_at"] == "2026-01-15T10:02:17+05:30"
+
+
+# --------------------------------------------------------------------------- #
+# Watchlist (W2): GET/PUT /api/notifications/watchlist + prefs exemption.
+# The India/USA universe loaders are monkeypatched so tests never depend on
+# the instruments table/file or a live TV snapshot of the running machine.
+# --------------------------------------------------------------------------- #
+
+WATCHLIST_URL = "/api/notifications/watchlist"
+
+
+@pytest.fixture
+def watch_universe(monkeypatch):
+    from api.notifier import router as notifier_router
+
+    monkeypatch.setattr(
+        notifier_router,
+        "_india_universe_symbols",
+        lambda: {"RELIANCE", "TCS", "INFY"},
+    )
+
+
+@pytest.fixture
+def watch_usa_universe(monkeypatch):
+    from api.notifier import router as notifier_router
+
+    monkeypatch.setattr(
+        notifier_router,
+        "_usa_universe_symbols",
+        lambda: {"AAPL", "NVDA", "BRKB"},
+    )
+
+
+def _watch_alert(alert_id="alert-1", kind="price_above", params=None, **overrides):
+    alert = {
+        "id": alert_id,
+        "kind": kind,
+        "enabled": True,
+        "cooldown_sec": None,
+        "severity_floor": None,
+        "telegram": False,
+        "params": {"threshold": 2500.0, "hysteresis_pct": 0} if params is None else params,
+    }
+    alert.update(overrides)
+    return alert
+
+
+def _watch_item(symbol="RELIANCE", item_id="item-1", alerts=None, **overrides):
+    item = {
+        "id": item_id,
+        "symbol": symbol,
+        "market": "india",
+        "alerts": [_watch_alert()] if alerts is None else alerts,
+    }
+    item.update(overrides)
+    return item
+
+
+def test_watchlist_unauth_requests_return_401(anon_client):
+    assert anon_client.get(WATCHLIST_URL).status_code == 401
+    put = anon_client.put(WATCHLIST_URL, json={"items": [_watch_item()]})
+    assert put.status_code == 401
+
+
+def test_watchlist_empty_default_get(auth_client):
+    response = auth_client.get(WATCHLIST_URL)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["items"] == []
+    assert body["revision"] is None
+    assert body["base_revision"] is None
+
+
+def test_watchlist_put_roundtrip_and_revision_bump(auth_client, watch_universe):
+    item = _watch_item()
+    saved = auth_client.put(WATCHLIST_URL, json={"items": [item]})
+    assert saved.status_code == 200
+    saved_body = saved.json()
+    assert saved_body["items"] == [item]
+    assert saved_body["revision"]
+    assert saved_body["base_revision"] == saved_body["revision"]
+
+    reread = auth_client.get(WATCHLIST_URL).json()
+    assert reread["items"] == [item]
+    assert reread["revision"] == saved_body["revision"]
+
+    # A second write in the same second still advances the µs revision.
+    second_item = _watch_item(alerts=[_watch_alert(params={"threshold": 2600.0, "hysteresis_pct": 0})])
+    second = auth_client.put(WATCHLIST_URL, json={"items": [second_item]})
+    assert second.status_code == 200
+    assert second.json()["revision"] != saved_body["revision"]
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == [second_item]
+
+
+def test_watchlist_base_revision_mismatch_returns_409(auth_client, watch_universe):
+    saved = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()]})
+    revision = saved.json()["revision"]
+
+    # Correct base_revision is accepted.
+    ok = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()], "base_revision": revision})
+    assert ok.status_code == 200
+    new_revision = ok.json()["revision"]
+    assert new_revision != revision
+
+    # The now-stale revision (and any bogus one) conflicts with the current.
+    for stale in (revision, "2000-01-01T00:00:00+00:00"):
+        conflict = auth_client.put(
+            WATCHLIST_URL, json={"items": [_watch_item()], "base_revision": stale}
+        )
+        assert conflict.status_code == 409
+        body = conflict.json()
+        assert body["detail"] == "watchlist_conflict"
+        assert body["revision"] == new_revision
+        assert body["base_revision"] == new_revision
+
+
+def test_watchlist_base_revision_without_row_returns_409(auth_client, watch_universe):
+    conflict = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item()], "base_revision": "2026-01-01T00:00:00+00:00"},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"] == "watchlist_conflict"
+    assert conflict.json()["revision"] is None
+
+
+def test_watchlist_absent_revision_overwrites(auth_client, watch_universe):
+    assert auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()]}).status_code == 200
+    replacement = _watch_item(symbol="TCS", item_id="item-2", alerts=[])
+    saved = auth_client.put(WATCHLIST_URL, json={"items": [replacement]})
+    assert saved.status_code == 200
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == [replacement]
+
+
+def test_watchlist_unknown_symbol_422(auth_client, watch_universe):
+    response = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item(symbol="NOPEXYZ")]})
+    assert response.status_code == 422
+    body = response.json()
+    assert body["detail"] == "unknown_symbol"
+    assert body["symbol"] == "NOPEXYZ"
+
+
+def test_watchlist_instruments_unavailable_503(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+
+    monkeypatch.setattr(notifier_router, "_india_universe_symbols", lambda: None)
+    response = auth_client.put(WATCHLIST_URL, json={"items": [_watch_item()]})
+    assert response.status_code == 503
+    assert response.json()["detail"] == "instruments_unavailable"
+
+
+def test_watchlist_caps_and_shape_rejected_via_schema(auth_client, watch_universe):
+    too_many_items = [
+        _watch_item(symbol="RELIANCE", item_id=f"item-{n}") for n in range(101)
+    ]
+    assert auth_client.put(WATCHLIST_URL, json={"items": too_many_items}).status_code == 422
+
+    too_many_alerts = _watch_item(
+        alerts=[
+            _watch_alert(alert_id=f"a-{n}", params={"threshold": 1000.0 + n, "hysteresis_pct": 0})
+            for n in range(11)
+        ]
+    )
+    assert auth_client.put(WATCHLIST_URL, json={"items": [too_many_alerts]}).status_code == 422
+
+    # extra="forbid" at every level.
+    assert auth_client.put(WATCHLIST_URL, json={"items": [], "bogus": 1}).status_code == 422
+    assert (
+        auth_client.put(WATCHLIST_URL, json={"items": [_watch_item(bogus=1)]}).status_code == 422
+    )
+    assert (
+        auth_client.put(
+            WATCHLIST_URL, json={"items": [_watch_item(alerts=[_watch_alert(bogus=1)])]}
+        ).status_code
+        == 422
+    )
+
+
+def test_watchlist_semantic_validation_codes(auth_client, watch_universe):
+    duplicate_symbol = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(), _watch_item(item_id="item-2")]},
+    )
+    assert duplicate_symbol.status_code == 422
+    assert duplicate_symbol.json()["detail"] == "duplicate_symbol"
+
+    bad_params = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(alerts=[_watch_alert(params={"threshold": 0})])]},
+    )
+    assert bad_params.status_code == 422
+    assert bad_params.json()["detail"] == "invalid_alert_params"
+
+    unknown_kind = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(alerts=[_watch_alert(kind="rsi_cross", params={})])]},
+    )
+    assert unknown_kind.status_code == 422
+    assert unknown_kind.json()["detail"] == "unknown_alert_kind"
+
+    # sma_cross intraday is Phase-B (W1 registry admits 1D only in Phase A).
+    sma_intraday = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(
+                    alerts=[
+                        _watch_alert(
+                            kind="sma_cross",
+                            params={"period": 20, "timeframe": "5m", "direction": "above"},
+                        )
+                    ]
+                )
+            ]
+        },
+    )
+    assert sma_intraday.status_code == 422
+    assert sma_intraday.json()["detail"] == "invalid_alert_params"
+
+    sma_daily = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(
+                    alerts=[
+                        _watch_alert(
+                            kind="sma_cross",
+                            params={"period": 20, "timeframe": "1D", "direction": "above"},
+                        )
+                    ]
+                )
+            ]
+        },
+    )
+    assert sma_daily.status_code == 200
+
+    unsupported = auth_client.put(
+        WATCHLIST_URL, json={"items": [_watch_item(market="mars")]}
+    )
+    assert unsupported.status_code == 422
+    assert unsupported.json()["detail"] == "unsupported_market"
+
+
+def test_watchlist_usa_unknown_symbol_422(auth_client, watch_usa_universe):
+    response = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(symbol="BOGUSXYZ", market="usa", alerts=[])]},
+    )
+    assert response.status_code == 422
+    body = response.json()
+    assert body["detail"] == "unknown_symbol"
+    assert body["symbol"] == "BOGUSXYZ"
+
+
+def test_watchlist_usa_brk_b_accepted_and_stored_normalized(auth_client, watch_usa_universe):
+    # Snapshot rows carry BRKB (tv_name_to_symbol deletes the dot), so the
+    # candidate is membership-tested and stored under that normalized key.
+    item = _watch_item(symbol="BRK.B", market="usa", alerts=[])
+    saved = auth_client.put(WATCHLIST_URL, json={"items": [item]})
+    assert saved.status_code == 200
+    stored = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert len(stored) == 1
+    assert stored[0]["symbol"] == "BRKB"
+    assert stored[0]["market"] == "usa"
+
+
+def test_watchlist_usa_us_alias_accepted(auth_client, watch_usa_universe):
+    item = _watch_item(symbol="NVDA", market="us", alerts=[])
+    saved = auth_client.put(WATCHLIST_URL, json={"items": [item]})
+    assert saved.status_code == 200
+    stored = auth_client.get(WATCHLIST_URL).json()["items"]
+    assert len(stored) == 1
+    assert stored[0]["symbol"] == "NVDA"
+    assert stored[0]["market"] == "usa"
+
+
+def test_watchlist_usa_universe_none_503(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+
+    monkeypatch.setattr(notifier_router, "_usa_universe_symbols", lambda: None)
+    response = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(symbol="AAPL", market="usa", alerts=[])]},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "instruments_unavailable"
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+
+def test_watchlist_usa_universe_raises_503(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+
+    def _boom():
+        raise RuntimeError("snapshot unavailable")
+
+    monkeypatch.setattr(notifier_router, "_usa_universe_symbols", _boom)
+    response = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(symbol="AAPL", market="usa", alerts=[])]},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "instruments_unavailable"
+
+
+def test_usa_universe_symbols_reads_us_snapshot_rows(monkeypatch):
+    from api.market_screen import snapshot as snapshot_mod
+    from api.market_screen.snapshot import MAX_LIMIT
+    from api.notifier import router as notifier_router
+
+    calls = []
+
+    def fake_build_snapshot(*args):
+        calls.append(args)
+        return {
+            "rows": [
+                {"symbol": "aapl"},
+                {"symbol": "BRKB"},
+                {"symbol": ""},
+                {"name": "no-symbol-key"},
+                "junk-row",
+            ]
+        }
+
+    monkeypatch.setattr(snapshot_mod, "build_snapshot", fake_build_snapshot)
+    assert notifier_router._usa_universe_symbols() == {"AAPL", "BRKB"}
+    assert calls == [("us", MAX_LIMIT, False, None)]
+
+
+def test_usa_universe_symbols_swallows_snapshot_error(monkeypatch):
+    from api.market_screen import snapshot as snapshot_mod
+    from api.notifier import router as notifier_router
+
+    def _boom(*args):
+        raise RuntimeError("tv scan down")
+
+    monkeypatch.setattr(snapshot_mod, "build_snapshot", _boom)
+    assert notifier_router._usa_universe_symbols() is None
+
+
+def test_watchlist_unsupported_market_eu_before_universe_load(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+
+    calls = []
+
+    def _record(name, symbols):
+        def _loader():
+            calls.append(name)
+            return symbols
+
+        return _loader
+
+    monkeypatch.setattr(
+        notifier_router, "_india_universe_symbols", _record("india", {"RELIANCE"})
+    )
+    monkeypatch.setattr(
+        notifier_router, "_usa_universe_symbols", _record("usa", {"AAPL"})
+    )
+    response = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(symbol="AAPL", market="eu", alerts=[])]},
+    )
+    assert response.status_code == 422
+    body = response.json()
+    assert body["detail"] == "unsupported_market"
+    assert body["market"] == "eu"
+    assert calls == []
+
+
+def test_watchlist_validation_order_unknown_duplicate_unsupported(auth_client, watch_universe):
+    # BACKEND §3.2 global phases: unknown (2) before duplicate (3) before
+    # unsupported_market (4), regardless of item position.
+    unknown_first = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(symbol="RELIANCE", item_id="item-1", alerts=[]),
+                _watch_item(symbol="RELIANCE", item_id="item-2", alerts=[]),
+                _watch_item(symbol="NOPEXYZ", item_id="item-3", alerts=[]),
+            ]
+        },
+    )
+    assert unknown_first.status_code == 422
+    assert unknown_first.json()["detail"] == "unknown_symbol"
+    assert unknown_first.json()["symbol"] == "NOPEXYZ"
+
+    duplicate_before_unsupported = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(symbol="AAPL", item_id="item-1", market="eu", alerts=[]),
+                _watch_item(symbol="RELIANCE", item_id="item-2", alerts=[]),
+                _watch_item(symbol="RELIANCE", item_id="item-3", alerts=[]),
+            ]
+        },
+    )
+    assert duplicate_before_unsupported.status_code == 422
+    assert duplicate_before_unsupported.json()["detail"] == "duplicate_symbol"
+
+    unsupported_before_kind = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(alerts=[_watch_alert(kind="rsi_cross", params={})]),
+                _watch_item(symbol="AAPL", item_id="item-2", market="eu", alerts=[]),
+            ]
+        },
+    )
+    assert unsupported_before_kind.status_code == 422
+    assert unsupported_before_kind.json()["detail"] == "unsupported_market"
+
+    unknown_before_unsupported = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(symbol="AAPL", item_id="item-1", market="eu", alerts=[]),
+                _watch_item(symbol="NOPEXYZ", item_id="item-2", alerts=[]),
+            ]
+        },
+    )
+    assert unknown_before_unsupported.status_code == 422
+    assert unknown_before_unsupported.json()["detail"] == "unknown_symbol"
+
+
+def test_watchlist_validation_order_kind_params_before_duplicate_alert(auth_client, watch_universe):
+    # kind/params (phase 5) beats duplicate_alert (phase 6), even when the
+    # duplicate pair sits on earlier alerts of the same item.
+    unknown_kind = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(
+                    alerts=[
+                        _watch_alert(alert_id="a-1"),
+                        _watch_alert(alert_id="a-2"),
+                        _watch_alert(alert_id="a-3", kind="rsi_cross", params={}),
+                    ]
+                )
+            ]
+        },
+    )
+    assert unknown_kind.status_code == 422
+    assert unknown_kind.json()["detail"] == "unknown_alert_kind"
+
+    # An intraday sma_cross on item 1 is no longer masked by item 2's
+    # unknown kind (sma_cross is validated in the phase-5 loop, in order).
+    sma_first = auth_client.put(
+        WATCHLIST_URL,
+        json={
+            "items": [
+                _watch_item(
+                    alerts=[
+                        _watch_alert(
+                            alert_id="sma-1",
+                            kind="sma_cross",
+                            params={"period": 20, "timeframe": "5m", "direction": "above"},
+                        )
+                    ]
+                ),
+                _watch_item(
+                    symbol="TCS",
+                    item_id="item-2",
+                    alerts=[_watch_alert(alert_id="bad-1", kind="rsi_cross", params={})],
+                ),
+            ]
+        },
+    )
+    assert sma_first.status_code == 422
+    body = sma_first.json()
+    assert body["detail"] == "invalid_alert_params"
+    assert body["alert_id"] == "sma-1"
+
+
+def test_watchlist_validation_order_duplicate_alert_before_too_many(auth_client, monkeypatch):
+    from api.notifier import router as notifier_router
+
+    monkeypatch.setattr(
+        notifier_router,
+        "_india_universe_symbols",
+        lambda: {f"SYM{n}" for n in range(22)},
+    )
+    items = []
+    seq = 0
+    for n in range(20):
+        alerts = []
+        for _ in range(10):
+            alerts.append(
+                _watch_alert(
+                    alert_id=f"a-{seq}", params={"threshold": 1000.0 + seq, "hysteresis_pct": 0}
+                )
+            )
+            seq += 1
+        items.append(_watch_item(symbol=f"SYM{n}", item_id=f"item-{n}", alerts=alerts))
+    # 201st alert crosses the total cap here; the duplicate pair in the next
+    # item must still win because too_many_alerts is the last phase.
+    items.append(
+        _watch_item(
+            symbol="SYM20",
+            item_id="item-20",
+            alerts=[
+                _watch_alert(
+                    alert_id=f"a-{seq}", params={"threshold": 1000.0 + seq, "hysteresis_pct": 0}
+                )
+            ],
+        )
+    )
+    dup_params = {"threshold": 9999.0, "hysteresis_pct": 0}
+    items.append(
+        _watch_item(
+            symbol="SYM21",
+            item_id="item-21",
+            alerts=[
+                _watch_alert(alert_id="dup-1", params=dict(dup_params)),
+                _watch_alert(alert_id="dup-2", params=dict(dup_params)),
+            ],
+        )
+    )
+    response = auth_client.put(WATCHLIST_URL, json={"items": items})
+    assert response.status_code == 422
+    body = response.json()
+    assert body["detail"] == "duplicate_alert"
+    assert body["alert_id"] == "dup-2"
+
+
+def test_watchlist_sma_period_restricted_to_snapshot_fields(auth_client, watch_universe):
+    for period in (30, 2):
+        rejected = auth_client.put(
+            WATCHLIST_URL,
+            json={
+                "items": [
+                    _watch_item(
+                        alerts=[
+                            _watch_alert(
+                                kind="sma_cross",
+                                params={"period": period, "timeframe": "1D", "direction": "above"},
+                            )
+                        ]
+                    )
+                ]
+            },
+        )
+        assert rejected.status_code == 422
+        assert rejected.json()["detail"] == "invalid_alert_params"
+
+    for period in (50, 200):
+        accepted = auth_client.put(
+            WATCHLIST_URL,
+            json={
+                "items": [
+                    _watch_item(
+                        alerts=[
+                            _watch_alert(
+                                kind="sma_cross",
+                                params={"period": period, "timeframe": "1D", "direction": "above"},
+                            )
+                        ]
+                    )
+                ]
+            },
+        )
+        assert accepted.status_code == 200
+        stored = auth_client.get(WATCHLIST_URL).json()["items"]
+        assert stored[0]["alerts"][0]["params"]["period"] == period
+
+
+def test_watchlist_config_too_large_rechecked_after_canonicalisation(
+    auth_client, watch_universe, monkeypatch
+):
+    from api.notifier import watch_rules
+
+    # At the caps (100 items x 2 pct alerts, max-length ids/symbol, empty
+    # params) the measured sizes are pre 42511 -> canonical 50111 bytes:
+    # defaults alone cannot cross 64 KB under current caps, so the
+    # post-canonical branch is pinned via a byte fn that only trips on the
+    # default-filled (canonical) payload shape.
+    max_items = [
+        _watch_item(
+            symbol=(f"SYM{n:03d}" + "X" * 26)[:32],
+            item_id=(f"item-{n:03d}" + "i" * 31)[:36],
+            alerts=[
+                _watch_alert(
+                    alert_id=(f"a{n:03d}-0" + "a" * 31)[:36], kind="pct_move_5m", params={}
+                ),
+                _watch_alert(
+                    alert_id=(f"a{n:03d}-1" + "a" * 31)[:36], kind="pct_move_day", params={}
+                ),
+            ],
+        )
+        for n in range(100)
+    ]
+    cap = watch_rules.WATCHLIST_MAX_BYTES
+    pre = watch_rules.watchlist_payload_bytes({"items": max_items})
+    canonical = watch_rules.validate_watchlist_payload({"items": max_items}).model_dump()
+    post = watch_rules.watchlist_payload_bytes(canonical)
+    assert pre < cap
+    assert post < cap
+    assert post > pre
+
+    real_bytes = watch_rules.watchlist_payload_bytes
+
+    def fake_bytes(payload):
+        filled = any(
+            "threshold_pct" in alert.get("params", {})
+            for item in payload.get("items", [])
+            for alert in item.get("alerts", [])
+        )
+        return cap + 1 if filled else real_bytes(payload)
+
+    monkeypatch.setattr(watch_rules, "watchlist_payload_bytes", fake_bytes)
+    response = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(alerts=[_watch_alert(kind="pct_move_5m", params={})])]},
+    )
+    assert response.status_code == 422
+    body = response.json()
+    assert body["detail"] == "config_too_large"
+    assert body["max_bytes"] == cap
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+
+
+def test_watchlist_get_version_mismatch_and_non_dict_config_return_empty_with_revision(
+    auth_client, db
+):
+    from db.models import UserSavedConfig
+
+    row = UserSavedConfig(
+        user_id=1,
+        scope="notifier.watchlist",
+        name="",
+        config={"items": [_watch_item()]},
+        version=99,
+        updated_at=datetime(2026, 1, 2, 3, 4, 5),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+
+    body = auth_client.get(WATCHLIST_URL).json()
+    assert body["items"] == []
+    assert body["revision"] is not None
+    assert body["base_revision"] == body["revision"]
+    # The row's stored updated_at (DB default may override the seed value).
+    assert body["revision"].startswith(row.updated_at.strftime("%Y-%m-%dT%H:%M:%S"))
+
+    row.version = 1
+    row.config = ["not-a-dict"]
+    db.commit()
+    db.expire_all()
+
+    body = auth_client.get(WATCHLIST_URL).json()
+    assert body["items"] == []
+    assert body["revision"] is not None
+    assert body["base_revision"] == body["revision"]
+
+
+def test_watchlist_other_user_isolation(auth_client, db, watch_universe):
+    from db.models import User
+
+    item_a = _watch_item()
+    assert auth_client.put(WATCHLIST_URL, json={"items": [item_a]}).status_code == 200
+    own_event = _seed_event(db, 1, minutes_ago=5, user_id=1)
+
+    user_b = User(
+        email="watch-b@example.com",
+        hashed_password="hashed",
+        display_name="User B",
+        is_active=True,
+        id=2,
+    )
+    db.add(user_b)
+    db.commit()
+
+    app.dependency_overrides[get_current_user] = lambda: user_b
+    try:
+        assert auth_client.get(WATCHLIST_URL).json()["items"] == []
+        listed_b = auth_client.get("/api/notifications/events").json()
+        assert all(e["id"] != own_event.id for e in listed_b["events"])
+        assert auth_client.get("/api/notifications/unread-count").json()["unread"] == 0
+        # B's PUT never touches A's blob.
+        item_b = _watch_item(symbol="TCS", item_id="item-b", alerts=[])
+        assert auth_client.put(WATCHLIST_URL, json={"items": [item_b]}).status_code == 200
+    finally:
+        user_a = db.query(User).filter(User.id == 1).one()
+        app.dependency_overrides[get_current_user] = lambda: user_a
+
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == [item_a]
+
+
+def test_user_scoped_event_exempt_from_prefs_filter(auth_client, db):
+    # Disabled-type GLOBAL row stays hidden; a user-scoped row of the same
+    # type (explicit opt-in, BACKEND §2.6) stays visible in list + unread.
+    global_event = _seed_event(db, 1, minutes_ago=5)
+    user_event = _seed_event(db, 2, minutes_ago=4, user_id=1)
+
+    saved = auth_client.put(
+        "/api/notifications/prefs",
+        json={"types": {"price_move_spike": {"enabled": False}}},
+    )
+    assert saved.status_code == 200
+
+    listed = auth_client.get("/api/notifications/events").json()
+    listed_ids = [e["id"] for e in listed["events"]]
+    assert user_event.id in listed_ids
+    assert global_event.id not in listed_ids
+    assert listed["unread_count"] == 1
+    assert auth_client.get("/api/notifications/unread-count").json()["unread"] == 1
+
+    # Severity-floor clause exempts user-scoped rows the same way.
+    floored = auth_client.put(
+        "/api/notifications/prefs",
+        json={"types": {"price_move_spike": {"enabled": True, "min_severity": "critical"}}},
+    )
+    assert floored.status_code == 200
+    listed = auth_client.get("/api/notifications/events").json()
+    listed_ids = [e["id"] for e in listed["events"]]
+    assert user_event.id in listed_ids  # warning-severity user row still visible
+    assert global_event.id not in listed_ids
+    assert auth_client.get("/api/notifications/unread-count").json()["unread"] == 1
+
+
+def test_usa_universe_symbols_evil_symbol_str_returns_none(monkeypatch):
+    # V809/D-USAV-1: no exception may escape the seam, including from the
+    # post-import extraction block (row["symbol"] str()/upper()).
+    from api.market_screen import snapshot as snapshot_mod
+    from api.notifier import router as notifier_router
+
+    class EvilStr:
+        def __str__(self):
+            raise RuntimeError("evil str")
+
+        __repr__ = __str__
+
+    def fake_build_snapshot(*args):
+        return {"rows": [{"symbol": "AAPL"}, {"symbol": EvilStr()}]}
+
+    monkeypatch.setattr(snapshot_mod, "build_snapshot", fake_build_snapshot)
+    assert notifier_router._usa_universe_symbols() is None
+
+
+def test_usa_universe_symbols_normal_rows_still_return_set(monkeypatch):
+    from api.market_screen import snapshot as snapshot_mod
+    from api.notifier import router as notifier_router
+
+    def fake_build_snapshot(*args):
+        return {"rows": [{"symbol": "aapl"}, {"symbol": "BRKB"}]}
+
+    monkeypatch.setattr(snapshot_mod, "build_snapshot", fake_build_snapshot)
+    assert notifier_router._usa_universe_symbols() == {"AAPL", "BRKB"}
+
+
+def test_watchlist_usa_symbol_key_raises_returns_503(
+    auth_client, watch_usa_universe, monkeypatch
+):
+    # _usa_symbol_key imports api.tv.tv_name_to_symbol locally, so patching
+    # that attribute is the seam the PUT branch must fail closed on.
+    from api import tv as tv_mod
+
+    def _boom(name):
+        raise RuntimeError("tv normalize down")
+
+    monkeypatch.setattr(tv_mod, "tv_name_to_symbol", _boom)
+    response = auth_client.put(
+        WATCHLIST_URL,
+        json={"items": [_watch_item(symbol="AAPL", market="usa", alerts=[])]},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "instruments_unavailable"
+    assert auth_client.get(WATCHLIST_URL).json()["items"] == []

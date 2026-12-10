@@ -1,5 +1,6 @@
 """Pure-detector fixture-series tests (PLAN §5: fixture series per detector)."""
 
+import copy
 import inspect
 import sys
 from datetime import datetime, timedelta
@@ -16,12 +17,17 @@ from api.notifier.detectors import (  # noqa: E402
     INDEX_MOVE_CONFIRM_TICKS,
     INDEX_MOVE_SAMPLE_CAP,
     VELOCITY_CONFIRM_TICKS,
+    WATCH_PRICE_COOLDOWN_SEC,
+    WATCH_SMA_COOLDOWN_SEC,
     canonical_index_id,
     detect_52w_eod_reconcile,
     detect_52w_touch,
     detect_index_move,
     detect_pattern_transitions,
     detect_price_move,
+    detect_watch_pct_move,
+    detect_watch_price,
+    detect_watch_sma_daily,
     detect_sr_break,
     detect_sr_levels,
     detect_sr_touch,
@@ -1729,3 +1735,521 @@ def test_sr_candidate_shape_matches_service_contract():
     assert ev["occurred_at"] == sr_at(30)
     assert len(ev["title"]) <= 200 and len(ev["body"]) <= 500
     assert ev["payload"]["level_key"] == "lvlR100"
+
+
+# --------------------------------------------------------------------------- #
+# Watchlist pure detectors (V738 §2.3/§2.4)
+# --------------------------------------------------------------------------- #
+def w_at(seconds: int = 0) -> datetime:
+    return datetime(2026, 12, 9, 10, 0, tzinfo=IST) + timedelta(seconds=seconds)
+
+
+def w_price_rule(kind="price_crosses", threshold=100.0, **overrides):
+    rule = {
+        "id": "alert-price-1",
+        "kind": kind,
+        "symbol": "RELIANCE",
+        "market": "india",
+        "cooldown_sec": 60,
+        "params": {"threshold": threshold, "hysteresis_pct": 0.0},
+    }
+    rule.update(overrides)
+    return rule
+
+
+def w_row(close, **overrides):
+    row = {"symbol": "RELIANCE", "sector": "ENERGY", "close": close}
+    row.update(overrides)
+    return row
+
+
+def run_watch_price(state, steps, rule):
+    """steps: list of (close|row, when). Returns (state, events)."""
+    events = []
+    for payload, when in steps:
+        r = payload if isinstance(payload, dict) else w_row(payload)
+        state, found = detect_watch_price(state, r, rule, when)
+        events.extend(found)
+    return state, events
+
+
+def seeded_watch_price(close=99.0, rule=None):
+    rule = rule or w_price_rule()
+    state, events = detect_watch_price(None, w_row(close), rule, w_at(0))
+    assert events == []  # first sight seeds silently
+    return state, rule
+
+
+def test_watch_price_seed_no_emit_then_cross_emits_once():
+    state, rule = seeded_watch_price(99.0)
+    assert state["side"] == "below" and state["emit_count"] == 0
+    state, events = run_watch_price(
+        state, [(99.5, w_at(30)), (101.0, w_at(60)), (102.0, w_at(90))], rule
+    )
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["event_type"] == "watch_price_cross"
+    assert ev["direction"] == "bullish"
+    assert ev["dedupe_key"] == "pcross:RELIANCE:bullish:1"
+    assert state["side"] == "above" and state["emit_count"] == 1
+
+
+def test_watch_price_above_and_below_kinds_fire_only_their_direction():
+    rule = w_price_rule(kind="price_above")
+    state, _ = seeded_watch_price(99.0, rule)
+    state, events = run_watch_price(state, [(101.0, w_at(30))], rule)
+    assert [e["direction"] for e in events] == ["bullish"]
+    # Down-flip does not fire a price_above rule (and starts no cooldown).
+    state, events = run_watch_price(state, [(99.0, w_at(120))], rule)
+    assert events == [] and state["side"] == "below"
+
+    rule = w_price_rule(kind="price_below")
+    state, _ = seeded_watch_price(101.0, rule)
+    state, events = run_watch_price(state, [(99.0, w_at(30))], rule)
+    assert [e["direction"] for e in events] == ["bearish"]
+    state, events = run_watch_price(state, [(101.0, w_at(120))], rule)
+    assert events == [] and state["side"] == "above"
+
+
+def test_watch_price_cooldown_consumes_reflip_and_recross_after_emits():
+    # cooldown_sec=60 in w_price_rule.
+    state, rule = seeded_watch_price(99.0)
+    state, events = run_watch_price(state, [(101.0, w_at(30))], rule)
+    assert len(events) == 1  # up-cross emits; cooldown until w_at(90)
+    # Flips during cooldown update the side but emit nothing (consumed).
+    state, events = run_watch_price(
+        state, [(99.0, w_at(60)), (101.0, w_at(80))], rule
+    )
+    assert events == [] and state["side"] == "above"
+    assert state["emit_count"] == 1  # consumed flips never increment
+    # After cooldown expiry a flat tick emits nothing; a fresh cross does.
+    state, events = run_watch_price(
+        state,
+        [(101.0, w_at(100)), (99.0, w_at(110)), (101.0, w_at(180))],
+        rule,
+    )
+    assert [e["direction"] for e in events] == ["bearish", "bullish"]
+    assert events[1]["dedupe_key"] == "pcross:RELIANCE:bullish:3"  # per-rule emit_count
+    assert state["emit_count"] == 3
+
+
+def test_watch_price_hysteresis_band_holds_side_no_flap():
+    rule = w_price_rule()
+    rule["cooldown_sec"] = 30
+    rule["params"]["hysteresis_pct"] = 1.0  # band [99, 101] at threshold 100
+    state, _ = seeded_watch_price(98.0, rule)
+    state, events = run_watch_price(
+        state,
+        [
+            (100.5, w_at(30)),  # inside band: side holds below, no emit
+            (101.5, w_at(60)),  # band exit up: emit
+            (100.2, w_at(120)),  # inside band: side holds above
+            (99.5, w_at(150)),  # still inside band: holds above
+            (98.5, w_at(180)),  # band exit down: emit
+        ],
+        rule,
+    )
+    assert [e["direction"] for e in events] == ["bullish", "bearish"]
+    assert state["side"] == "below"
+
+
+def test_watch_price_exact_threshold_holds_side_at_zero_hysteresis():
+    state, rule = seeded_watch_price(99.0)
+    state, events = run_watch_price(state, [(100.0, w_at(30))], rule)
+    assert events == [] and state["side"] == "below"  # == threshold holds
+    state, events = run_watch_price(state, [(100.5, w_at(60))], rule)
+    assert len(events) == 1 and events[0]["direction"] == "bullish"
+
+
+def test_watch_price_missing_or_nan_close_fails_closed_without_advancing():
+    state, rule = seeded_watch_price(99.0)
+    before = dict(state)
+    for bad in [
+        w_row(float("nan")),
+        w_row(None),
+        w_row("abc"),
+        w_row(-5.0),
+        {"symbol": "RELIANCE"},  # no close/last/last_close at all
+    ]:
+        new_state, events = detect_watch_price(state, bad, rule, w_at(30))
+        assert events == []
+        assert new_state == before
+    # State was not advanced by the bad ticks: the real cross still fires.
+    state, events = run_watch_price(state, [(101.0, w_at(60))], rule)
+    assert len(events) == 1
+
+
+def test_watch_price_threshold_edit_reseeds_silently():
+    state, rule = seeded_watch_price(99.0)
+    edited = w_price_rule(threshold=90.0)  # 99 is now above the threshold
+    state, events = run_watch_price(state, [(99.0, w_at(30))], edited)
+    assert events == [] and state["side"] == "above"
+    state, events = run_watch_price(state, [(89.0, w_at(60))], edited)
+    assert [e["direction"] for e in events] == ["bearish"]
+
+
+def test_watch_price_disabled_and_invalid_rules_fail_closed():
+    state, rule = seeded_watch_price(99.0)
+    disabled = w_price_rule(enabled=False)
+    new_state, events = detect_watch_price(state, w_row(101.0), disabled, w_at(30))
+    assert events == [] and new_state == state  # no advance for a disabled rule
+
+    bogus = w_price_rule(threshold=float("nan"))
+    new_state, events = detect_watch_price(state, w_row(101.0), bogus, w_at(30))
+    assert events == [] and new_state == state
+    bogus_kind = w_price_rule(kind="volume_spike")
+    new_state, events = detect_watch_price(state, w_row(101.0), bogus_kind, w_at(30))
+    assert events == [] and new_state == state
+
+
+def test_watch_price_candidate_payload_shape_and_severity_from_rule():
+    rule = w_price_rule(severity="high")
+    rule["params"] = {"threshold": 100.0}  # hysteresis absent -> 0.0
+    state, _ = seeded_watch_price(99.0, rule)
+    state, events = run_watch_price(
+        state, [(w_row(101.0, as_of="2026-12-09T10:01:00+05:30"), w_at(60))], rule
+    )
+    assert len(events) == 1
+    ev = events[0]
+    assert set(ev) == {
+        "event_type", "entity_kind", "entity_id", "symbol", "sector",
+        "direction", "severity", "title", "body", "payload", "dedupe_key",
+        "source_job_id", "occurred_at",
+    }
+    assert ev["entity_kind"] == "symbol" and ev["entity_id"] == "RELIANCE"
+    assert ev["symbol"] == "RELIANCE" and ev["sector"] == "ENERGY"
+    assert ev["severity"] == "high"  # explicit rule severity wins
+    assert ev["occurred_at"] == w_at(60)
+    assert WATCH_PRICE_COOLDOWN_SEC == 900
+    p = ev["payload"]
+    assert p["watch"] is True and p["alert_id"] == "alert-price-1"
+    assert p["symbol"] == "RELIANCE" and p["market"] == "india"
+    assert p["kind"] == "price_crosses" and p["threshold"] == 100.0
+    assert p["hysteresis_pct"] == 0.0
+    assert p["prev_side"] == "below" and p["side"] == "above"
+    assert p["prev_price"] == 99.0 and p["price"] == 101.0 and p["close"] == 101.0
+    assert p["distance_pct"] == pytest.approx(1.0)
+    assert p["emit_count"] == 1 and p["cooldown_until"]
+    assert p["as_of"] == "2026-12-09T10:01:00+05:30"
+    assert p["frame_as_of"] == p["as_of"]
+    assert p["watch_rule"]["id"] == "alert-price-1"
+    assert p["watch_rule"]["kind"] == "price_crosses"
+    assert p["watch_rule"]["params"] == {"threshold": 100.0, "hysteresis_pct": 0.0}
+
+
+def test_watch_price_default_severity_is_warning():
+    state, rule = seeded_watch_price(99.0)
+    state, events = run_watch_price(state, [(101.0, w_at(30))], rule)
+    assert events[0]["severity"] == "warning"
+
+
+def test_price_move_threaded_thresholds_emit_where_default_would_not():
+    seed_row = {"symbol": "RELIANCE", "change": 0.0, "change_5m": 0.0, "close": 100.0}
+    hot_row = {"symbol": "RELIANCE", "change": 0.5, "change_5m": 1.5, "close": 100.0}
+    # Default 3% 5m threshold: 1.5% never fires.
+    state, _ = detect_price_move(None, seed_row, w_at(0))
+    _, events = detect_price_move(state, hot_row, w_at(30))
+    assert events == []
+    # Threaded 1%: same series fires with the effective threshold in payload.
+    state, _ = detect_price_move(None, seed_row, w_at(0))
+    _, events = detect_price_move(
+        state, hot_row, w_at(30), threshold_5m_pct=1.0, threshold_day_pct=None
+    )
+    assert len(events) == 1
+    assert events[0]["payload"]["trigger_kind"] == "5m"
+    assert events[0]["payload"]["threshold_pct"] == 1.0
+
+
+def test_price_move_none_leg_disables_and_custom_cooldown_applies():
+    hot_row = {"symbol": "RELIANCE", "change": 9.0, "change_5m": 9.0, "close": 100.0}
+    state, _ = detect_price_move(
+        None, {"symbol": "RELIANCE", "change": 0.0, "change_5m": 0.0}, w_at(0)
+    )
+    _, events = detect_price_move(
+        state, hot_row, w_at(3600), threshold_5m_pct=None, threshold_day_pct=None
+    )
+    assert events == []  # both legs disabled: never fires
+
+    # Custom 60s cooldown (vs 900s default): retreat + re-cross after 60s refires.
+    rule_kwargs = {"threshold_5m_pct": 1.0, "threshold_day_pct": None, "cooldown_sec": 60}
+    state, _ = detect_price_move(None, {"symbol": "RELIANCE", "change_5m": 0.0}, w_at(0), **rule_kwargs)
+    state, events = detect_price_move(
+        state, {"symbol": "RELIANCE", "change_5m": 1.5}, w_at(30), **rule_kwargs
+    )
+    assert len(events) == 1
+    state, _ = detect_price_move(
+        state, {"symbol": "RELIANCE", "change_5m": 0.1}, w_at(60), **rule_kwargs
+    )
+    state, events = detect_price_move(
+        state, {"symbol": "RELIANCE", "change_5m": 1.5}, w_at(120), **rule_kwargs
+    )
+    assert len(events) == 1  # would still be cooling down under the 900s default
+
+
+def test_price_move_day_exempt_overridable_via_kwargs():
+    state, _ = detect_price_move(
+        None, {"symbol": "INFY", "change": 0.0, "change_5m": 0.0}, at(9, 16)
+    )
+    row = {"symbol": "INFY", "change": 2.5, "change_5m": 0.0}
+    _, events = detect_price_move(
+        state, row, at(9, 20), threshold_day_pct=2.0, threshold_5m_pct=None
+    )
+    assert events == []  # default 30 min exemption still applies
+    _, events = detect_price_move(
+        state, row, at(9, 20), threshold_day_pct=2.0, threshold_5m_pct=None,
+        day_exempt_min=0,
+    )
+    assert len(events) == 1 and events[0]["payload"]["trigger_kind"] == "day"
+    assert events[0]["payload"]["threshold_pct"] == 2.0
+
+
+def w_pct_rule(kind="pct_move_5m", **overrides):
+    rule = {
+        "id": "alert-pct-1",
+        "kind": kind,
+        "symbol": "RELIANCE",
+        "market": "india",
+        "cooldown_sec": 60,
+        "params": {"threshold_pct": 1.0, "direction": "any"},
+    }
+    rule.update(overrides)
+    return rule
+
+
+def test_watch_pct_move_wrapper_stamps_watch_payload():
+    rule = w_pct_rule()
+    state, events = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_5m": 0.0, "change": 0.0}, rule, w_at(0)
+    )
+    assert events == []
+    state, events = detect_watch_pct_move(
+        state,
+        {"symbol": "RELIANCE", "change_5m": 1.5, "change": 0.5, "close": 101.0},
+        rule, w_at(30),
+    )
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["event_type"] == "price_move_spike"  # pct rules reuse the global type
+    assert ev["dedupe_key"].startswith("move:RELIANCE:bullish:")
+    p = ev["payload"]
+    assert p["watch"] is True and p["alert_id"] == "alert-pct-1"
+    assert p["kind"] == "pct_move_5m" and p["symbol"] == "RELIANCE"
+    assert p["market"] == "india"
+    assert p["threshold_pct"] == 1.0  # effective per-rule threshold
+    assert p["global_threshold_pct"] == 3.0  # catalog default recorded too
+    assert p["watch_rule"]["params"]["threshold_pct"] == 1.0
+
+
+def test_watch_pct_move_null_threshold_uses_catalog_default():
+    rule = w_pct_rule()
+    rule["params"] = {"threshold_pct": None}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_5m": 0.0}, rule, w_at(0)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_5m": 2.0}, rule, w_at(30)
+    )
+    assert events == []  # below the 3% catalog default
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_5m": 3.5}, rule, w_at(120)
+    )
+    assert len(events) == 1 and events[0]["payload"]["threshold_pct"] == 3.0
+
+
+def test_watch_pct_move_direction_filter_down_only_drops_bullish_consumed():
+    rule = w_pct_rule()
+    rule["params"] = {"threshold_pct": 1.0, "direction": "down"}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change_5m": 0.0}, rule, w_at(0)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_5m": 1.5}, rule, w_at(30)
+    )
+    assert events == []  # bullish dropped by the direction filter
+    # The drop consumed the trigger: the same move cannot refire next tick.
+    _s, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change_5m": 1.5}, rule, w_at(300)
+    )
+    assert events == []
+
+
+def test_watch_pct_move_day_leg_inherits_open_exemption():
+    rule = w_pct_rule(kind="pct_move_day")
+    rule["params"] = {"threshold_pct": 2.0, "direction": "any"}
+    state, _ = detect_watch_pct_move(
+        None, {"symbol": "RELIANCE", "change": 0.0, "change_5m": 0.0}, rule, at(9, 16)
+    )
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change": 2.5, "change_5m": 0.0}, rule, at(9, 20)
+    )
+    assert events == []  # first-30-min exempt, inherited from the global detector
+    state, events = detect_watch_pct_move(
+        state, {"symbol": "RELIANCE", "change": 2.5, "change_5m": 0.0}, rule, at(9, 50)
+    )
+    assert len(events) == 1
+    assert events[0]["payload"]["trigger_kind"] == "day"
+    assert events[0]["payload"]["global_threshold_pct"] == 5.0
+
+
+def w_sma_rule(direction="above", **params_overrides):
+    params = {"period": 20, "timeframe": "1D", "direction": direction,
+              "hysteresis_pct": 0.0}
+    params.update(params_overrides)
+    return {
+        "id": "alert-sma-1",
+        "kind": "sma_cross",
+        "symbol": "RELIANCE",
+        "market": "india",
+        "cooldown_sec": 60,
+        "params": params,
+    }
+
+
+def w_sma_row(close, sma20=100.0, above=None, **overrides):
+    if above is None:
+        above = (
+            close > sma20
+            if isinstance(sma20, (int, float)) and sma20 == sma20
+            else None
+        )
+    row = {
+        "symbol": "RELIANCE",
+        "sector": "ENERGY",
+        "close": close,
+        "sma20": sma20,
+        "above_sma20": above,
+    }
+    row.update(overrides)
+    return row
+
+
+def run_watch_sma(state, steps, rule):
+    events = []
+    for payload, when in steps:
+        r = payload if isinstance(payload, dict) else w_sma_row(payload)
+        state, found = detect_watch_sma_daily(state, r, rule, when)
+        events.extend(found)
+    return state, events
+
+
+def seeded_watch_sma(close=99.0, rule=None):
+    rule = rule or w_sma_rule()
+    state, events = detect_watch_sma_daily(None, w_sma_row(close), rule, w_at(0))
+    assert events == []  # first sight seeds silently
+    return state, rule
+
+
+def test_watch_sma_daily_cross_up_emits_and_stores_prev_fields():
+    state, rule = seeded_watch_sma(99.0)
+    assert state["side"] == "below" and state["above"] is False
+    state, events = run_watch_sma(
+        state,
+        [(99.5, w_at(30)), (101.0, w_at(60)), (102.0, w_at(90))],
+        rule,
+    )
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["event_type"] == "watch_sma_cross"
+    assert ev["entity_kind"] == "symbol" and ev["entity_id"] == "RELIANCE"
+    assert ev["direction"] == "bullish" and ev["severity"] == "warning"
+    assert ev["dedupe_key"] == "smacross:RELIANCE:1D:bullish:1"
+    p = ev["payload"]
+    assert p["watch"] is True and p["alert_id"] == "alert-sma-1"
+    assert p["sma20"] == 100.0 and p["close"] == 101.0
+    assert p["prev_close"] == 99.5 and p["prev_sma20"] == 100.0
+    assert p["prev_above"] is False and p["above_sma20"] is True
+    assert p["period"] == 20 and p["timeframe"] == "1D"
+    assert p["sma_source"] == "tv_snapshot_daily"
+    assert p["distance_pct"] == pytest.approx(1.0)
+    assert WATCH_SMA_COOLDOWN_SEC == 900
+
+
+def test_watch_sma_daily_cross_down_and_direction_mismatch():
+    rule = w_sma_rule(direction="below")
+    state, _ = seeded_watch_sma(101.0, rule)
+    state, events = run_watch_sma(state, [(99.0, w_at(30))], rule)
+    assert len(events) == 1 and events[0]["direction"] == "bearish"
+    assert events[0]["payload"]["prev_above"] is True
+
+    # An up-flip does not fire a direction=below rule.
+    rule = w_sma_rule(direction="below")
+    state, _ = seeded_watch_sma(99.0, rule)
+    state, events = run_watch_sma(state, [(101.0, w_at(30))], rule)
+    assert events == [] and state["side"] == "above"
+
+
+def test_watch_sma_daily_no_cross_no_emit():
+    state, rule = seeded_watch_sma(99.0)
+    state, events = run_watch_sma(state, [(98.0, w_at(30)), (97.0, w_at(60))], rule)
+    assert events == [] and state["side"] == "below"
+
+
+def test_watch_sma_daily_missing_sma20_fails_closed_without_advancing():
+    state, rule = seeded_watch_sma(99.0)
+    before = dict(state)
+    for bad in [
+        w_sma_row(150.0, sma20=None, above=None),
+        {"symbol": "RELIANCE", "close": 150.0},  # no sma20 field at all
+        w_sma_row(float("nan")),
+        w_sma_row(150.0, sma20=float("nan"), above=None),
+    ]:
+        new_state, events = detect_watch_sma_daily(state, bad, rule, w_at(30))
+        assert events == []
+        assert new_state == before
+    # The valid cross still fires afterwards (bad ticks did not consume it).
+    state, events = run_watch_sma(state, [(101.0, w_at(60))], rule)
+    assert len(events) == 1 and events[0]["direction"] == "bullish"
+
+
+def test_watch_sma_daily_generic_sma_only_fails_closed_without_advancing():
+    state, rule = seeded_watch_sma(99.0)
+    before = copy.deepcopy(state)
+    # Only generic "sma" (would cross up if used as sma20) — no sma20 field.
+    generic_only = {"symbol": "RELIANCE", "close": 101.0, "sma": 100.0}
+    new_state, events = detect_watch_sma_daily(state, generic_only, rule, w_at(30))
+    assert events == []
+    assert new_state == before
+    # Unseeded: generic-only row must not seed state either.
+    new_state, events = detect_watch_sma_daily(None, generic_only, rule, w_at(30))
+    assert events == []
+    assert new_state == {}
+    # Valid sma20 cross still fires afterwards (generic tick did not consume it).
+    state, events = run_watch_sma(state, [(101.0, w_at(60))], rule)
+    assert len(events) == 1 and events[0]["direction"] == "bullish"
+
+
+def test_watch_sma_daily_hysteresis_holds_until_band_exit():
+    rule = w_sma_rule(hysteresis_pct=1.0)  # band [99, 101] around SMA20=100
+    state, _ = seeded_watch_sma(98.0, rule)
+    state, events = run_watch_sma(
+        state,
+        [
+            (100.5, w_at(30)),  # above flag flips, but inside the band: no emit
+            (101.5, w_at(60)),  # band exit up: emit
+        ],
+        rule,
+    )
+    assert len(events) == 1 and events[0]["direction"] == "bullish"
+    assert events[0]["payload"]["above_sma20"] is True
+
+
+def test_watch_sma_daily_period_50_reads_sma50_field():
+    rule = w_sma_rule(period=50)
+    seed = {"symbol": "RELIANCE", "close": 99.0, "sma50": 100.0, "above_sma50": False}
+    state, events = detect_watch_sma_daily(None, seed, rule, w_at(0))
+    assert events == [] and state["side"] == "below"
+    hot = {"symbol": "RELIANCE", "close": 101.0, "sma50": 100.0, "above_sma50": True}
+    state, events = detect_watch_sma_daily(state, hot, rule, w_at(30))
+    assert len(events) == 1
+    assert events[0]["payload"]["sma50"] == 100.0
+    assert events[0]["payload"]["period"] == 50
+
+
+def test_watch_sma_daily_non_daily_timeframe_and_bad_direction_fail_closed():
+    state, rule = seeded_watch_sma(99.0)
+    intraday = w_sma_rule(timeframe="5m")
+    new_state, events = detect_watch_sma_daily(state, w_sma_row(150.0), intraday, w_at(30))
+    assert events == [] and new_state == state
+    bad_dir = w_sma_rule(direction="sideways")
+    new_state, events = detect_watch_sma_daily(state, w_sma_row(150.0), bad_dir, w_at(30))
+    assert events == [] and new_state == state
