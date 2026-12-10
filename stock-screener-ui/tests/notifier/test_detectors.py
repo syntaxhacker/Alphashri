@@ -17,6 +17,8 @@ from api.notifier.detectors import (  # noqa: E402
     INDEX_MOVE_CONFIRM_TICKS,
     INDEX_MOVE_SAMPLE_CAP,
     VELOCITY_CONFIRM_TICKS,
+    VELOCITY_TURNOVER_RATIO_MIN,
+    VELOCITY_TURNOVER_RELVOL_MIN,
     WATCH_PRICE_COOLDOWN_SEC,
     WATCH_SMA_COOLDOWN_SEC,
     canonical_index_id,
@@ -280,6 +282,7 @@ def test_sector_velocity_spike_threshold_emits():
     assert events[0]["severity"] == "high"  # 120cr >= 100cr and 12x >= 5x
     assert events[0]["payload"]["delta_signed_5m"] == pytest.approx(120 * CR)
     assert events[0]["payload"]["turnover_relvol"] == pytest.approx(3.0)
+    assert events[0]["payload"]["turnover_ratio"] == pytest.approx(2.5)
     assert events[0]["payload"]["confirm_ticks"] == VELOCITY_CONFIRM_TICKS == 2
     assert events[0]["payload"]["pending_count"] == 2
     assert events[0]["payload"]["pending_since"] == spike_time.isoformat()
@@ -671,9 +674,40 @@ def test_us_velocity_floors_and_severity_tiers():
     _state, events = _us_vel_sequence(500, 3000)
     assert len(events) == 1 and events[0]["severity"] == "high"  # >=5x median, >=$400M
 
-    state, events = _us_vel_sequence(500, 1000)  # turnover relvol ~1.0: co-gate blocks
+    state, events = _us_vel_sequence(500, 900)  # turnover relvol 0.9 < 1.0: co-gate blocks
     assert events == []
     assert state["vel_pending"] == {}
+
+
+def test_sector_velocity_ratio_floor_blocks_step_profile():
+    # Step candidate: |delta5|=2000cr, td5=100cr -> relvol 1.0 passes the
+    # lowered gate, but ratio 100/2000=0.05 < 0.10 blocks both ticks.
+    assert VELOCITY_TURNOVER_RELVOL_MIN == 1.0
+    assert VELOCITY_TURNOVER_RATIO_MIN == 0.10
+    samples = velocity_samples()
+    t1 = at(9, 45)
+    state, events = detect_sector_velocity_spike(
+        {"date": "2026-12-09", "samples": samples}, vel_row(samples, -10, 2000, 100), t1
+    )
+    assert events == [] and state["vel_pending"] == {}
+    t2 = t1 + timedelta(seconds=30)
+    state, events = detect_sector_velocity_spike(state, vel_row(samples, -9, 2000, 100), t2)
+    assert events == [] and state["vel_pending"] == {}
+
+
+def test_sector_velocity_genuine_ratio_fires_at_relvol_1_2():
+    # Genuine-shaped: |delta5|=250cr, td5=120cr -> relvol 1.2, ratio 0.48.
+    samples = velocity_samples()
+    t1 = at(9, 45)
+    state, events = detect_sector_velocity_spike(
+        {"date": "2026-12-09", "samples": samples}, vel_row(samples, -10, 250, 120), t1
+    )
+    assert events == [] and state["vel_pending"]["count"] == 1
+    t2 = t1 + timedelta(seconds=30)
+    state, events = detect_sector_velocity_spike(state, vel_row(samples, -9, 250, 120), t2)
+    assert len(events) == 1
+    assert events[0]["payload"]["turnover_relvol"] == pytest.approx(1.2)
+    assert events[0]["payload"]["turnover_ratio"] == pytest.approx(0.48)
 
 
 def test_us_resolver_failsafe():
