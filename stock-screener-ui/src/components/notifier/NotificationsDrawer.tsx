@@ -285,9 +285,11 @@ export function resolveNotifierRoute(event: NotifierEventItem): NotifierRoute | 
   if (kind === "sector" || type.startsWith("sector_")) {
     // Sector events carry the name in the payload, the `sector` column, or
     // the entity (DB writes entity_id = sector shard name) — first hit wins.
-    const sectorName =
-      payloadString(event, "sector") ?? event.sector ?? event.entity_id;
-    const sector = sectorName?.trim() ? sectorName.trim() : undefined;
+    // Whitespace-only values fall through rather than short-circuiting: a
+    // blank payload sector must not mask a real column/entity name.
+    const sector = [payloadString(event, "sector"), event.sector, event.entity_id]
+      .find((value): value is string => typeof value === "string" && value.trim().length > 0)
+      ?.trim();
     return sector
       ? { kind: "navigate", href: `/screener/market?sector=${encodeURIComponent(sector)}` }
       : { kind: "navigate", href: "/sector#overview" };
