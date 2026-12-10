@@ -1789,22 +1789,27 @@ def detect_pattern_trigger_cross(
     direction: Any,
     *,
     already_emitted: bool = False,
+    prev_side: Any = None,
 ) -> tuple[bool, Optional[str]]:
     """Pure trigger-cross check for one confirmed pattern identity.
 
     Returns ``(crossed, new_side)`` where ``new_side`` is the curr close's
-    side of ``level`` (``"above"``/``"below"``/``"inside"``; ``None`` when
+    established side of ``level`` (``"above"``/``"below"``, the held prev
+    side when the curr close is exactly on the level, or ``"inside"`` when
+    seeding from equality with no established side; ``None`` when
     close/level are unusable). Side/equality conventions mirror
     :func:`_watch_flip` at zero hysteresis: a close exactly on the level is
-    ``inside`` and never flips, and the prev side must be established
-    (``prev_close`` strictly above/below) — an inside/missing prev seeds
-    silently. Bullish/neutral patterns cross on below->above; bearish
-    patterns cross on above->below (down through ``breakout_level``, the
-    direction-aware distance in ``chart_patterns/detectors/common.py``
-    ``_status_from_close``). Note the store ``pct_to_trigger`` is
-    direction-agnostic vs ``trigger_upper``, which is why this fn compares
-    closes against the breakout level directly. ``already_emitted`` blocks
-    any re-emission of the same identity's crossing.
+    ``inside`` and never flips itself, and the prev side must be established
+    (``prev_close`` strictly above/below, or a threaded ``prev_side`` when
+    ``prev_close`` is exactly on the level) — an inside/missing prev with
+    no established side seeds silently. Bullish/neutral patterns cross on
+    below->above; bearish patterns cross on above->below (down through
+    ``breakout_level``, the direction-aware distance in
+    ``chart_patterns/detectors/common.py`` ``_status_from_close``). Note
+    the store ``pct_to_trigger`` is direction-agnostic vs
+    ``trigger_upper``, which is why this fn compares closes against the
+    breakout level directly. ``already_emitted`` blocks any re-emission of
+    the same identity's crossing.
     """
     level_f = _finite(level)
     close_f = _finite(close)
@@ -1814,18 +1819,24 @@ def detect_pattern_trigger_cross(
     prev_f = _finite(prev_close)
     if prev_f is None:
         return False, curr_side
-    prev_side = _pattern_level_side(prev_f, level_f)
+    established_prev_side = _pattern_level_side(prev_f, level_f)
+    if established_prev_side == "inside" and prev_side in ("above", "below"):
+        established_prev_side = prev_side
     if close_f == level_f:
         # Exactly on the level: inside holds the established prev side.
-        curr_side = prev_side if prev_side in ("above", "below") else "inside"
+        curr_side = (
+            established_prev_side
+            if established_prev_side in ("above", "below")
+            else "inside"
+        )
         return False, curr_side
-    if already_emitted or prev_side not in ("above", "below"):
+    if already_emitted or established_prev_side not in ("above", "below"):
         return False, curr_side
     kind = str(direction or "").strip().lower()
     if kind == "bearish":
-        crossed = prev_side == "above" and curr_side == "below"
+        crossed = established_prev_side == "above" and curr_side == "below"
     elif kind in ("bullish", "neutral"):
-        crossed = prev_side == "below" and curr_side == "above"
+        crossed = established_prev_side == "below" and curr_side == "above"
     else:
         crossed = False
     return crossed, curr_side

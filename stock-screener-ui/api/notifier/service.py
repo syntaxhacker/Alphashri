@@ -202,7 +202,7 @@ WATCH_SMA_CACHE_KEEP_BARS = 260  # > max period (200) + prior-bar evidence
 # retained for rollback/tests monkeypatch). The pure detector requires
 # 2 consecutive qualifying ticks before it emits.
 VELOCITY_ENABLED = True
-# Pattern trigger monitor (snapshot tick): last tick close per
+# Pattern trigger monitor (snapshot tick): last tick (close, side) per
 # (pattern state key, identity), tagged with the job id that seeded it.
 # In-memory only — a job rebuild re-seeds from the persisted job-time
 # last_close, and trigger_emitted persists at emit time — so a restart
@@ -1965,10 +1965,11 @@ def _evaluate_pattern_trigger_crosses(
     extra fetches). Only identities persisted by the last completed job
     with status confirmed, job-time ``breakout_score >=`` the breakout
     minimum, a finite level, and no ``trigger_emitted`` flag are
-    evaluated. Prev close: the in-memory cache when it was seeded under
-    the same job id, else the persisted job-time ``last_close`` (``None``
-    seeds silently this tick). On a cross, ``trigger_emitted`` is merged
-    into the persisted job state (get/put that one key, emit-time only)
+    evaluated. Prev close/side: the in-memory cache when it was seeded
+    under the same job id, else the persisted job-time ``last_close``
+    with no side (``None`` seeds silently this tick). On a cross,
+    ``trigger_emitted`` is merged into the persisted job state (get/put
+    that one key, emit-time only)
     so restarts and the next job diff never re-fire the same crossing;
     the dedupe key is the second guard.
     """
@@ -2021,19 +2022,23 @@ def _evaluate_pattern_trigger_crosses(
             entry = _PATTERN_TRIGGER_CLOSE_CACHE.get(cache_key)
             if entry is not None and str(entry.get("job_id") or "") == state_job_id:
                 prev_close = _finite_float_or_none(entry.get("close"))
+                prev_side = entry.get("side")
             else:
                 prev_close = _finite_float_or_none(rec.get("last_close"))
+                prev_side = None
             direction = str(rec.get("direction") or "")
-            crossed, _new_side = detect_pattern_trigger_cross(
+            crossed, new_side = detect_pattern_trigger_cross(
                 prev_close,
                 close,
                 level,
                 direction,
                 already_emitted=bool(rec.get("trigger_emitted")),
+                prev_side=prev_side,
             )
             _PATTERN_TRIGGER_CLOSE_CACHE[cache_key] = {
                 "job_id": state_job_id,
                 "close": close,
+                "side": new_side,
             }
             if not crossed:
                 continue
