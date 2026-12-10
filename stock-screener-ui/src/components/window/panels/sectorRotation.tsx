@@ -20,6 +20,7 @@ import type {
 import { ROTATION_PERIOD_OPTIONS } from "@/types/rotation";
 import { RotationRrg } from "../../sector/RotationRrg";
 import { useSymbolDock } from "../../common/symbolDockContext";
+import { homeMarketDescriptor, normalizeHomeMarket } from "@/config/homeMarket";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
 
 /** Values are constrained by the API client's own types, not free-form strings.
@@ -33,7 +34,10 @@ const KIND_OPTIONS: { value: RotationKind; label: string }[] = [
 
 function SectorRotationPanel(props: { ctx: Accessor<DockPanelContext> }) {
   const dock = useSymbolDock();
-  const market = () => props.ctx().market ?? "india";
+  // Fetch takes the api vocabulary ("america"); the chart dock takes the FE
+  // chart vocabulary ("usa"). Both come from the one descriptor.
+  const apiMarket = () => homeMarketDescriptor(normalizeHomeMarket(props.ctx().market)).apiMarket;
+  const chartMarket = () => homeMarketDescriptor(props.ctx().market).chartMarket;
   const [kind, setKind] = createSignal<RotationKind>("sector");
   // The client has no `period` parameter — the backend sorts rows by it, so the
   // panel applies the same ordering locally from the returned period returns.
@@ -45,7 +49,7 @@ function SectorRotationPanel(props: { ctx: Accessor<DockPanelContext> }) {
   const [retryTick, setRetryTick] = createSignal(0);
 
   createEffect(() => {
-    const m = market();
+    const m = apiMarket();
     const k = kind();
     // Retry re-runs this effect without changing the group selector.
     retryTick();
@@ -95,7 +99,7 @@ function SectorRotationPanel(props: { ctx: Accessor<DockPanelContext> }) {
     // leading constituent; the theme `slug` is deliberately not passed to the
     // chart dock, which expects a ticker.
     const symbol = rows().find((row) => row.id === id)?.top_movers?.[0]?.symbol?.trim();
-    if (symbol) dock.open(symbol, "chart", market());
+    if (symbol) dock.open(symbol, "chart", chartMarket());
   };
 
   return (

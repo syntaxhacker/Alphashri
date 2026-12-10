@@ -76,7 +76,9 @@ describe("fetchCatalystsToday", () => {
     expect(mockedFetch).toHaveBeenCalledTimes(1);
     expect(mockedFetch.mock.calls[0][0]).toContain("/api/catalysts/today?market=india");
     expect(result.as_of).toBe("2026-11-19T11:13:00+05:30");
+    expect(result.market_id).toBeNull();
     expect(result.market?.nifty).toEqual({ last: 25304.2, change_pct: 0.3 });
+    expect(result.market?.indices).toEqual([]);
     expect(result.market?.vix).toBe(16.31);
     expect(result.sector?.breadth).toEqual({ advancing: 12, declining: 3, total: 15 });
     expect(result.available_sectors).toEqual([
@@ -114,6 +116,17 @@ describe("fetchCatalystsToday", () => {
     await fetchCatalystsToday(undefined, "it");
 
     expect(mockedFetch.mock.calls[0][0]).toContain("sector=it");
+  });
+
+  it("passes the selected market to the endpoint", async () => {
+    mockedFetch.mockResolvedValue(jsonResponse(payload({ market_id: "america" })));
+
+    const result = await fetchCatalystsToday(undefined, "all", "america");
+
+    expect(mockedFetch.mock.calls[0][0]).toContain(
+      "/api/catalysts/today?market=america&sector=all",
+    );
+    expect(result.market_id).toBe("america");
   });
 
   it("keeps an explicitly empty rows list as a successful payload", async () => {
@@ -223,6 +236,49 @@ describe("normalizeCatalystToday", () => {
       invalidates: [],
       reasons: ["upgrade"],
     });
+  });
+
+  it("normalizes named indices and skips entries without id or label", () => {
+    const normalized = normalizeCatalystToday({
+      rows: [],
+      market_id: "america",
+      market: {
+        nifty: { last: 25304.2, change_pct: 0.3 },
+        sensex: null,
+        vix: 16.31,
+        indices: [
+          { id: "spx", label: "S&P 500", last: "5900.5", change_pct: -0.2 },
+          { id: "ndx", label: "Nasdaq 100", last: 21000, changePct: 0.5 },
+          { id: "", label: "Missing id", last: 1, change_pct: 1 },
+          { id: "dji", label: "", last: 2, change_pct: 2 },
+          { label: "No id at all", last: 3, change_pct: 3 },
+          "junk",
+          null,
+        ],
+      },
+    });
+
+    expect(normalized.market_id).toBe("america");
+    expect(normalized.market?.nifty).toEqual({ last: 25304.2, change_pct: 0.3 });
+    expect(normalized.market?.indices).toEqual([
+      { id: "spx", label: "S&P 500", last: 5900.5, change_pct: -0.2 },
+      { id: "ndx", label: "Nasdaq 100", last: 21000, change_pct: 0.5 },
+    ]);
+  });
+
+  it("validates market_id from either spelling and nulls anything else", () => {
+    expect(normalizeCatalystToday({ rows: [], market_id: "india" }).market_id).toBe(
+      "india",
+    );
+    expect(normalizeCatalystToday({ rows: [], marketId: "america" }).market_id).toBe(
+      "america",
+    );
+    expect(normalizeCatalystToday({ rows: [], market_id: "usa" }).market_id).toBeNull();
+    expect(normalizeCatalystToday({ rows: [], market_id: "europe" }).market_id).toBeNull();
+    expect(normalizeCatalystToday({ rows: [] }).market_id).toBeNull();
+    expect(normalizeCatalystToday({ rows: [], market: { indices: "nope" } }).market?.indices).toEqual(
+      [],
+    );
   });
 
   it("rejects a non-object payload", () => {

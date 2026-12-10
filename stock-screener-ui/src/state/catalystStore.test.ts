@@ -9,7 +9,7 @@ vi.mock("../api/catalysts", () => ({
   fetchCatalystsToday: (...args: unknown[]) => mockFetch(...args),
 }));
 
-import type { CatalystToday } from "../api/catalysts";
+import type { CatalystApiMarket, CatalystToday } from "../api/catalysts";
 import {
   CATALYST_POLL_MS,
   __resetCatalystStore,
@@ -18,6 +18,7 @@ import {
 
 const PAYLOAD: CatalystToday = {
   as_of: "2026-11-19T11:13:00+05:30",
+  market_id: "india",
   market: null,
   sector: null,
   available_sectors: [],
@@ -27,6 +28,12 @@ const PAYLOAD: CatalystToday = {
 };
 
 const OTHER: CatalystToday = { ...PAYLOAD, as_of: "2026-11-19T11:14:00+05:30" };
+
+const AMERICA: CatalystToday = {
+  ...PAYLOAD,
+  as_of: "2026-11-19T16:43:00-05:00",
+  market_id: "america",
+};
 
 function setHidden(hidden: boolean): void {
   Object.defineProperty(document, "hidden", {
@@ -86,6 +93,101 @@ describe("useCatalystToday", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0][1]).toBe("it");
     dispose();
+  });
+
+  it("switching market clears data and refetches for the new market", async () => {
+    let catalyst!: ReturnType<typeof useCatalystToday>;
+    const dispose = createRoot((root) => {
+      catalyst = useCatalystToday();
+      return root;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(catalyst.market()).toBe("india");
+    expect(catalyst.data()).toBe(PAYLOAD);
+    expect(mockFetch.mock.calls[0][2]).toBe("india");
+
+    catalyst.setSector("it");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(catalyst.data()).toBe(PAYLOAD);
+
+    mockFetch.mockClear();
+    catalyst.setMarket("america");
+    // The stale india payload must not render under the new market.
+    expect(catalyst.data()).toBeNull();
+    expect(catalyst.market()).toBe("america");
+    expect(catalyst.sector()).toBe("all");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][1]).toBe("all");
+    expect(mockFetch.mock.calls[0][2]).toBe("america");
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(catalyst.data()).toBe(PAYLOAD);
+
+    // Re-selecting the current market is a no-op.
+    mockFetch.mockClear();
+    catalyst.setMarket("america");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(catalyst.data()).toBe(PAYLOAD);
+    dispose();
+  });
+
+  it("normalizes market aliases and unknowns back to india", async () => {
+    const store = useCatalystToday();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.market()).toBe("india");
+
+    store.setMarket("usa" as unknown as CatalystApiMarket);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.market()).toBe("america");
+    expect(mockFetch.mock.calls.at(-1)?.[2]).toBe("america");
+
+    store.setMarket("europe" as unknown as CatalystApiMarket);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.market()).toBe("india");
+    expect(mockFetch.mock.calls.at(-1)?.[2]).toBe("india");
+
+    store.setMarket(" US " as unknown as CatalystApiMarket);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.market()).toBe("america");
+    expect(mockFetch.mock.calls.at(-1)?.[2]).toBe("america");
+  });
+
+  it("does not let a late india response overwrite a switched america payload", async () => {
+    let resolveIndia!: (value: CatalystToday) => void;
+    let resolveAmerica!: (value: CatalystToday) => void;
+    mockFetch.mockReset();
+    mockFetch.mockImplementation(
+      (_signal?: AbortSignal, _sector?: string, marketArg?: string) =>
+        new Promise<CatalystToday>((done) => {
+          if (marketArg === "america") {
+            resolveAmerica = done;
+          } else {
+            resolveIndia = done;
+          }
+        }),
+    );
+
+    const store = useCatalystToday();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][2]).toBe("india");
+
+    store.setMarket("america");
+    expect(store.market()).toBe("america");
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[1][2]).toBe("america");
+
+    // The aborted india request resolves late; it must be ignored.
+    resolveIndia(PAYLOAD);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.data()).toBeNull();
+
+    // The america response is the one that lands.
+    resolveAmerica(AMERICA);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.data()).toBe(AMERICA);
+    expect(store.data()?.market_id).toBe("america");
+    expect(store.loading()).toBe(false);
   });
 
   it("polls at the 30s floor, not faster", async () => {

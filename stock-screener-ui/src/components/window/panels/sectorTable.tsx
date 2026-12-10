@@ -1,4 +1,4 @@
-import { createMemo, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js";
 import type { Accessor } from "solid-js";
 import { Box, Loader, Text, ToolbarRow } from "@/ui";
 import { loadSectorData } from "@/state/sector";
@@ -9,6 +9,7 @@ import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
 import {
   attachSectorPanel,
   detachSectorPanel,
+  sectorMarketFromContext,
   switchSectorMarket,
   useSectorPanelState,
 } from "./sectorPanelStore";
@@ -20,9 +21,17 @@ const MARKET_OPTIONS = [
   { value: "america", label: "America" },
 ] as const;
 
-function SectorTablePanel() {
+function SectorTablePanel(props: { ctx: Accessor<DockPanelContext> }) {
   const state = useSectorPanelState();
   const sectors = createMemo(() => state().data?.sectors ?? []);
+  const hasCtxMarket = () => props.ctx().market !== undefined;
+
+  // Registered before onMount(attach) so a host market switch lands before the
+  // first attach-triggered load, avoiding an india-then-america double fetch.
+  createEffect(() => {
+    const market = sectorMarketFromContext(props.ctx().market);
+    if (market !== undefined) switchSectorMarket(market);
+  });
 
   onMount(attachSectorPanel);
   onCleanup(detachSectorPanel);
@@ -30,15 +39,17 @@ function SectorTablePanel() {
   return (
     <Box data-testid="sector-table-panel" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       <ToolbarRow className="shrink-0 gap-2 border-b border-fin-border px-2">
-        <CompactToggle
-          testId="sector-market-toggle"
-          label="Sector market"
-          value={state().market}
-          options={MARKET_OPTIONS}
-          onChange={(value) => switchSectorMarket(value as SectorMarket)}
-        />
+        <Show when={!hasCtxMarket()}>
+          <CompactToggle
+            testId="sector-market-toggle"
+            label="Sector market"
+            value={state().market}
+            options={MARKET_OPTIONS}
+            onChange={(value) => switchSectorMarket(value as SectorMarket)}
+          />
+        </Show>
         <Text size="xs" c="dimmed" className="min-w-0 truncate">
-          {state().market} · {sectors().length} sectors
+          {`${state().market} · ${sectors().length} ${sectors().length === 1 ? "sector" : "sectors"}`}
         </Text>
       </ToolbarRow>
 
@@ -100,5 +111,5 @@ export const SECTOR_TABLE_PANEL: DockPanelSpec = {
   minWidth: 320,
   singleton: false,
   requires: [],
-  mount: (_ctx: Accessor<DockPanelContext>) => <SectorTablePanel />,
+  mount: (ctx: Accessor<DockPanelContext>) => <SectorTablePanel ctx={ctx} />,
 };
