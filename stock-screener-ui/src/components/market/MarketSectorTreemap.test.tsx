@@ -25,19 +25,65 @@ import type { MarketRow } from "@/types/marketScreener";
 const captured = vi.hoisted(() => ({
   option: null as any,
   clickHandler: null as ((params: any) => void) | null,
+  chart: null as any,
+  setOptionCalls: [] as Array<{ option: any; opts: any }>,
+  dispatchActions: [] as any[],
 }));
 vi.mock("@/utils/loadEcharts", () => ({
   loadEcharts: async () => ({
-    init: () => ({
-      setOption: (option: any) => {
-        captured.option = option;
-      },
-      on: (event: string, handler: (params: any) => void) => {
-        if (event === "click") captured.clickHandler = handler;
-      },
-      resize: () => {},
-      dispose: () => {},
-    }),
+    init: () => {
+      const trees: any[] = [];
+      const viewRoots: any[] = [];
+      const buildNode = (datum: any, parentNode: any): any => {
+        const node: any = { name: datum?.name, value: datum?.value, parentNode, children: undefined };
+        if (Array.isArray(datum?.children)) {
+          node.children = datum.children.map((child: any) => buildNode(child, node));
+        }
+        return node;
+      };
+      // Fake ECharts tree mirroring the last option's nesting, so view-root
+      // paths and treemapRootToNode targets are identity-checkable in tests.
+      const buildTree = (data: any[]) => {
+        const root: any = { name: "", parentNode: null, children: [] as any[] };
+        root.children = (data ?? []).map((datum: any) => buildNode(datum, root));
+        return { root };
+      };
+      const chart: any = {
+        setOption: (option: any, opts?: any) => {
+          captured.option = option;
+          captured.setOptionCalls.push({ option, opts });
+          trees.length = 0;
+          viewRoots.length = 0;
+          (option?.series ?? []).forEach((series: any, index: number) => {
+            const tree = buildTree(series?.data ?? []);
+            trees[index] = tree;
+            viewRoots[index] = tree.root;
+          });
+        },
+        on: (event: string, handler: (params: any) => void) => {
+          if (event === "click") captured.clickHandler = handler;
+        },
+        resize: () => {},
+        dispose: () => {},
+        dispatchAction: (action: any) => {
+          captured.dispatchActions.push(action);
+          if (action?.type === "treemapRootToNode" && typeof action?.seriesIndex === "number") {
+            viewRoots[action.seriesIndex] = action.targetNode;
+          }
+        },
+        getModel: () => ({
+          getSeriesByIndex: (seriesIndex: number) => ({
+            getViewRoot: () => viewRoots[seriesIndex] ?? trees[seriesIndex]?.root ?? null,
+            getData: () => ({ tree: trees[seriesIndex] ?? { root: { name: "", parentNode: null, children: [] } } }),
+          }),
+        }),
+        __setViewRoot: (seriesIndex: number, node: any) => {
+          viewRoots[seriesIndex] = node;
+        },
+      };
+      captured.chart = chart;
+      return chart;
+    },
   }),
 }));
 
@@ -111,9 +157,26 @@ async function renderTreemap(
   return onSymbolClick;
 }
 
+// Fake-tree helpers for the drill-restore tests: walk the mock chart's
+// current tree for a series and find its "Other (n)" node by identity.
+const treeRootFor = (seriesIndex: number) =>
+  captured.chart.getModel().getSeriesByIndex(seriesIndex).getData().tree.root;
+const findOtherNode = (node: any): any => {
+  if (!node) return null;
+  if (typeof node.name === "string" && node.name.startsWith("Other (")) return node;
+  for (const child of node.children ?? []) {
+    const found = findOtherNode(child);
+    if (found) return found;
+  }
+  return null;
+};
+
 beforeEach(() => {
   captured.option = null;
   captured.clickHandler = null;
+  captured.chart = null;
+  captured.setOptionCalls.length = 0;
+  captured.dispatchActions.length = 0;
 });
 afterEach(cleanup);
 
@@ -178,6 +241,70 @@ describe("MarketSectorTreemap", () => {
     expect(onSymbolClick).not.toHaveBeenCalled();
     captured.clickHandler?.({ data: tail });
     expect(onSymbolClick).toHaveBeenCalledWith("S0");
+  });
+
+  test("poll updates restore the drilled Other root on both series, even when the tail count changes", async () => {
+    const initial = Array.from({ length: 15 }, (_, i) => row(`S${i}`, "Energy", i + 1));
+    const [rows, setRows] = createSignal<MarketRow[]>(initial);
+    render(() => (
+      <UIProvider>
+        <MarketSectorTreemap rows={rows()} />
+      </UIProvider>
+    ));
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    await vi.waitFor(() => expect(findOtherNode(treeRootFor(0))?.name).toBe("Other (3)"));
+
+    // Simulate the native drill into Other on both series.
+    captured.chart.__setViewRoot(0, findOtherNode(treeRootFor(0)));
+    captured.chart.__setViewRoot(1, findOtherNode(treeRootFor(1)));
+    captured.dispatchActions.length = 0;
+    captured.setOptionCalls.length = 0;
+
+    // Poll with one stock removed: the tail shrinks from 3 to 2.
+    setRows(initial.slice(1));
+    await vi.waitFor(() =>
+      expect(
+        captured.dispatchActions.some(
+          (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+        ),
+      ).toBe(true),
+    );
+    expect(captured.setOptionCalls.some((c: any) => c.opts?.notMerge === true)).toBe(true);
+
+    const mainRestore = captured.dispatchActions.find(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+    );
+    expect(mainRestore.targetNode.name).toBe("Other (2)");
+    expect(mainRestore.targetNode).toBe(findOtherNode(treeRootFor(0)));
+
+    const overlayRestore = captured.dispatchActions.find(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 1,
+    );
+    expect(overlayRestore).toBeTruthy();
+    expect(overlayRestore.targetNode.name).toBe("Other (2)");
+    expect(overlayRestore.targetNode).toBe(findOtherNode(treeRootFor(1)));
+  });
+
+  test("poll updates at the root dispatch no treemapRootToNode restore", async () => {
+    const initial = Array.from({ length: 15 }, (_, i) => row(`S${i}`, "Energy", i + 1));
+    const [rows, setRows] = createSignal<MarketRow[]>(initial);
+    render(() => (
+      <UIProvider>
+        <MarketSectorTreemap rows={rows()} />
+      </UIProvider>
+    ));
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    captured.dispatchActions.length = 0;
+    captured.setOptionCalls.length = 0;
+    setRows(initial.slice(1));
+    await vi.waitFor(() =>
+      expect(captured.setOptionCalls.some((c: any) => c.opts?.notMerge === true)).toBe(true),
+    );
+    expect(
+      captured.dispatchActions.some(
+        (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+      ),
+    ).toBe(false);
   });
 
   test("expanding opens the fullscreen overlay and Escape closes it", async () => {
@@ -669,6 +796,34 @@ describe("MarketSectorTreemap — stock tile logos", () => {
     expect(other.label.show).toBe(false);
     expect(other.label.rich).toBeUndefined();
     expect(other.label.rich?.logo?.backgroundColor?.image).toBeUndefined();
+  });
+
+  test("tail stocks under Other carry logo badges and the overlay mirrors leafDepth 2", async () => {
+    // Comparable values (~10 each): tail tiles pass the builder label gate
+    // against Other's own total, and plain symbols resolve via the endpoint.
+    const rows = Array.from({ length: 14 }, (_, i) => row(`T${i}`, "Energy", 10));
+    await renderTreemap(rows);
+    const otherOverlay = () =>
+      (captured.option.series[1].data as any[])
+        .flatMap((p: any) => p.children ?? [])
+        .find((c: any) => c.isOther);
+    await vi.waitFor(() =>
+      expect((otherOverlay()?.children ?? []).some((c: any) => c.label?.show === true)).toBe(true),
+    );
+    expect(captured.option.series[1].leafDepth).toBe(2);
+    const other = otherOverlay();
+    expect(other.name).toBe("Other (2)");
+    // The rollup itself never gets a badge; its drilled tail stocks do.
+    expect(other.label.show).toBe(false);
+    const tailLogo = other.children.find((c: any) => c.label?.show === true);
+    expect(tailLogo).toBeTruthy();
+    expect(tailLogo.label.formatter).toBe("{logo|}");
+    expect(tailLogo.label.position).toBe("insideTop");
+    expect(tailLogo.label.padding).toBe(SECTOR_TREEMAP_LOGO_TOP_PADDING_PX);
+    expect(tailLogo.label.rich.logo.width).toBeGreaterThan(0);
+    expect(tailLogo.label.rich.logo.height).toBe(tailLogo.label.rich.logo.width);
+    expect(tailLogo.label.rich.logo.backgroundColor.image).toBeTruthy();
+    expect(tailLogo.label.rich.logo.backgroundColor.image).toContain("/api/logos/symbol/");
   });
 
   test("badges are capped at the 24 largest eligible tiles by area", async () => {

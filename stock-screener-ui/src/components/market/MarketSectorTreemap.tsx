@@ -273,6 +273,62 @@ function SectorTreemapCanvas(props: {
       .slice(0, SECTOR_TREEMAP_LOGO_MAX_TILES);
     const largestLogoArea = topEntries[0]?.value ?? 0;
     const logoByChild = new Map(topEntries.map((entry) => [`${entry.parentIndex}:${entry.childIndex}`, entry]));
+    // Tail stocks under an Other rollup are a separate logo pool: they only
+    // paint once the overlay is rooted at that Other, so they must not eat
+    // the direct-child cap. Sizing is per-rollup (see logoData below).
+    const tailCandidates: {
+      key: string;
+      parentIndex: number;
+      childIndex: number;
+      grandchildIndex: number;
+      flatIndex: number;
+      value: number;
+      url: string;
+      mainLabelShown: boolean;
+    }[] = [];
+    let tailFlatIndex = 0;
+    data.forEach((sector, parentIndex) => {
+      sector.children?.forEach((child, childIndex) => {
+        if (!child.isOther) return;
+        child.children?.forEach((grandchild, grandchildIndex) => {
+          const index = tailFlatIndex++;
+          const label = grandchild.label as Record<string, unknown> | undefined;
+          if (label?.show === false) return;
+          const url = sectorTileLogoUrl(grandchild);
+          if (!url) return;
+          const value = Number(grandchild.value) || 0;
+          if (!(value > 0)) return;
+          tailCandidates.push({
+            key: `${parentIndex}:${childIndex}:${grandchildIndex}`,
+            parentIndex,
+            childIndex,
+            grandchildIndex,
+            flatIndex: index,
+            value,
+            url,
+            mainLabelShown: label?.show !== false,
+          });
+        });
+      });
+    });
+    const largestTailByOther = new Map<string, number>();
+    for (const candidate of tailCandidates) {
+      const otherKey = `${candidate.parentIndex}:${candidate.childIndex}`;
+      largestTailByOther.set(otherKey, Math.max(largestTailByOther.get(otherKey) ?? 0, candidate.value));
+    }
+    const tailEntries = tailCandidates
+      .sort((a, b) => b.value - a.value || a.flatIndex - b.flatIndex)
+      .slice(0, SECTOR_TREEMAP_LOGO_MAX_TILES);
+    const tailByKey = new Map(
+      tailEntries.map((entry) => [
+        entry.key,
+        {
+          ...entry,
+          largestTailArea:
+            largestTailByOther.get(`${entry.parentIndex}:${entry.childIndex}`) ?? entry.value,
+        },
+      ]),
+    );
     const logoData = data.map((sector, parentIndex) => {
       const { itemStyle: _sectorItemStyle, label: _sectorLabel, children: _sectorChildren, ...sectorBase } =
         sector as typeof sector & Record<string, unknown>;
@@ -281,14 +337,45 @@ function SectorTreemapCanvas(props: {
         label: { show: false },
         children: sector.children?.map((child, childIndex) => {
           const { itemStyle: _itemStyle, label: _label, children: childChildren, ...base } = child;
-          // Overlay tiles are transparent and label-less; the Other rollup's
-          // nested tail stocks must not repaint their labels through here.
+          // Overlay tiles are transparent; a tail stock repaints only its
+          // badge through here, never its main-series label.
           const overlayBase = {
             ...base,
             ...(childChildren
               ? {
-                  children: childChildren.map((grandchild) => {
+                  children: childChildren.map((grandchild, grandchildIndex) => {
                     const { itemStyle: _gItemStyle, label: _gLabel, ...gBase } = grandchild;
+                    const tailEntry = tailByKey.get(`${parentIndex}:${childIndex}:${grandchildIndex}`);
+                    if (ready && tailEntry) {
+                      // Tail sizing mirrors the builder's tail-label gate:
+                      // measured against this Other rollup's own total.
+                      const size = sectorTileLogoSizePx({
+                        area: tailEntry.value,
+                        largestLogoArea: tailEntry.largestTailArea,
+                        totalArea: Number(child.value) || 0,
+                        widthPx: props.chartWidth,
+                        heightPx: props.chartHeight,
+                        mainLabelShown: tailEntry.mainLabelShown,
+                      });
+                      if (size != null) {
+                        return {
+                          ...gBase,
+                          label: {
+                            show: true,
+                            position: "insideTop",
+                            padding: SECTOR_TREEMAP_LOGO_TOP_PADDING_PX,
+                            formatter: "{logo|}",
+                            rich: {
+                              logo: {
+                                backgroundColor: { image: tailEntry.url },
+                                width: size,
+                                height: size,
+                              },
+                            },
+                          },
+                        };
+                      }
+                    }
                     return { ...gBase, label: { show: false } };
                   }),
                 }
@@ -341,6 +428,10 @@ function SectorTreemapCanvas(props: {
       bottom: 0,
       roam: false,
       nodeClick: false,
+      // Mirror the main series: leafDepth is relative to the view root, so at
+      // the sector root grandchildren stay hidden inside Other, and once the
+      // overlay is rooted at Other its tail stocks become leaves and paint.
+      leafDepth: 2,
       squareRatio: 1,
       silent: true,
       tooltip: { show: false },
@@ -393,33 +484,45 @@ function SectorTreemapCanvas(props: {
   // a native re-root of the main series would strand its badges at the
   // initial layout. Mirror the root onto it by tree path, read back from
   // the main model after the native click settles.
-  const overlayNodeByPath = (segments: string[]) => {
-    const overlayTree = chart
-      ?.getModel?.()
-      ?.getSeriesByIndex?.(1)
-      ?.getData?.()?.tree;
-    let node = overlayTree?.root;
+  const viewRootPath = (seriesIndex: number): string[] => {
+    const node = chart?.getModel?.()?.getSeriesByIndex?.(seriesIndex)?.getViewRoot?.();
+    const names: string[] = [];
+    for (let current = node; current?.parentNode; current = current.parentNode) {
+      names.unshift(String(current?.name ?? ""));
+    }
+    return names;
+  };
+  // TreeNode exposes only `name`, and the Other count changes between polls
+  // as the tail size changes — match any "Other (n)" segment flexibly.
+  const isOtherName = (name: unknown): boolean =>
+    typeof name === "string" && name.startsWith("Other (");
+  const nodeByPath = (seriesIndex: number, segments: string[]) => {
+    let node = chart?.getModel?.()?.getSeriesByIndex?.(seriesIndex)?.getData?.()?.tree?.root;
+    if (!node) return null;
     for (const segment of segments) {
-      node = node?.children?.find((child: { name?: string }) => child.name === segment);
+      node = node?.children?.find(
+        (child: { name?: unknown }) =>
+          child?.name === segment || (isOtherName(segment) && isOtherName(child?.name)),
+      );
       if (!node) return null;
     }
     return node ?? null;
   };
+  const restoreRoot = (seriesIndex: number, segments: string[]) => {
+    if (!segments.length || typeof chart?.dispatchAction !== "function") return;
+    for (let length = segments.length; length >= 1; length--) {
+      const node = nodeByPath(seriesIndex, segments.slice(0, length));
+      if (!node) continue;
+      chart.dispatchAction({ type: "treemapRootToNode", seriesIndex, targetNode: node });
+      return;
+    }
+  };
   const syncOverlayRoot = () => {
-    const main = chart?.getModel?.()?.getSeriesByIndex?.(0);
-    const overlay = chart?.getModel?.()?.getSeriesByIndex?.(1);
-    const namesOf = (node: any): string[] => {
-      const names: string[] = [];
-      for (let current = node; current?.parentNode; current = current.parentNode) {
-        names.unshift(String(current.name ?? ""));
-      }
-      return names;
-    };
-    const mainPath = namesOf(main?.getViewRoot?.());
-    const overlayPath = namesOf(overlay?.getViewRoot?.());
+    const mainPath = viewRootPath(0);
+    const overlayPath = viewRootPath(1);
     if (mainPath.join("\u0001") === overlayPath.join("\u0001")) return;
-    const target = overlayNodeByPath(mainPath);
-    if (target && typeof chart.dispatchAction === "function") {
+    const target = nodeByPath(1, mainPath);
+    if (target && typeof chart?.dispatchAction === "function") {
       chart.dispatchAction({ type: "treemapRootToNode", seriesIndex: 1, targetNode: target });
     }
   };
@@ -477,7 +580,12 @@ function SectorTreemapCanvas(props: {
 
   createEffect(() => {
     const next = coloredOption();
+    // Every setOption rebuilds the tree and resets the view root to it, so a
+    // drill into Other would auto-return on the next poll without this.
+    const drilled = viewRootPath(0);
     chart?.setOption(next, { notMerge: true });
+    if (drilled.length) restoreRoot(0, drilled);
+    syncOverlayRoot();
   });
 
   onCleanup(() => {
