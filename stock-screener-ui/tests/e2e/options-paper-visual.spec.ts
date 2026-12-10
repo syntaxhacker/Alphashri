@@ -81,14 +81,25 @@ const TABLE_VIEW_IDS = [
   "table", "graph", "pnl-usd", "pnl-pct", "contract-value", "pct-max-risk",
 ] as const;
 
-/** The single KPI strip must render finite, non-empty values in every data state. */
-async function kpiStripHealthy(page: Page): Promise<void> {
+/**
+ * The single KPI strip must render finite, non-empty values in every data
+ * state — except POP on a bare replay route with no recorded IV: the
+ * workbench omits unavailable stats entirely (PayoffWorkbench `hasPop`,
+ * pinned by PayoffWorkbench.test "null IV omits the chance-of-profit …
+ * cells entirely"), so `popMayBeAbsent` asserts that omission instead of a
+ * visible value. Dock/preview flows supply IV and keep the strict check.
+ */
+async function kpiStripHealthy(page: Page, opts?: { popMayBeAbsent?: boolean }): Promise<void> {
   await expect
     .soft(page.getByTestId("replay-matrix-kpis"), "exactly one KPI strip")
     .toHaveCount(1);
   await visible(page, "replay-matrix-kpis");
   for (const id of MATRIX_KPI_IDS) {
     const el = page.getByTestId(id);
+    if (id === "replay-matrix-kpi-pop" && opts?.popMayBeAbsent) {
+      await expect.soft(el, "POP omitted without a recorded IV").toHaveCount(0);
+      continue;
+    }
     await expect.soft(el, `${id} visible`).toBeVisible();
     const text = (await el.textContent() ?? "").trim();
     expect.soft(text.length, `${id} non-empty`).toBeGreaterThan(0);
@@ -101,7 +112,11 @@ async function kpiStripHealthy(page: Page): Promise<void> {
  * view that moves during the day). Selecting PAYOFF then shows the dock-style
  * PayoffWorkbench with a single payoff chart canvas and one KPI strip.
  */
-async function workbenchDefaultVisible(page: Page, defaultTab: "path" | "payoff" = "path"): Promise<void> {
+async function workbenchDefaultVisible(
+  page: Page,
+  defaultTab: "path" | "payoff" = "path",
+  opts?: { popMayBeAbsent?: boolean },
+): Promise<void> {
   // Preview/launcher mounts default to PATH; a committed positionId route
   // defaults to the expiry PAYOFF (ReplayPanel viewTab initialiser).
   await expect
@@ -117,7 +132,7 @@ async function workbenchDefaultVisible(page: Page, defaultTab: "path" | "payoff"
   await expect
     .soft(page.getByTestId("replay-payoff-chart").locator("canvas").first(), "payoff canvas renders")
     .toBeVisible();
-  await kpiStripHealthy(page);
+  await kpiStripHealthy(page, opts);
   // The projected-expiry disclosure belongs to the table/matrix tabs; on the
   // payoff tab it used to be an out-of-flow row over the BE / MAX P/L strip.
   await expect
@@ -728,7 +743,7 @@ for (const viewport of VIEWPORTS) {
       await visible(page, "replay-playback");
       await visible(page, "replay-controls");
       await replayHeader(page, "RELIANCE", "2026-11-26");
-      await workbenchDefaultVisible(page, "payoff");
+      await workbenchDefaultVisible(page, "payoff", { popMayBeAbsent: true });
       await intrinsicOnlyBadge(page, true); // bare replay route has no dock chain IV
       await capture(page, "replay-workbench-committed", viewport);
       await denseTableVisible(page, false);
