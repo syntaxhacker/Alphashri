@@ -543,9 +543,12 @@ describe("PayoffChartCore series", () => {
     const flatVol = graphics.find((item) => item.style?.text?.startsWith("flat vol"))!;
 
     // Anchors only: flat-vol top:2, density top:16 (+14 vs the top:2
-    // intermediate staging baseline; see source comment for guide row 0).
+    // intermediate staging baseline). Density is right:8, not left:48:
+    // at left:48 the caption overlapped the top y tick ₹40.9K (glyphs
+    // obscured, x≈265-440 y≈285 in
+    // /tmp/opencode/final-evidence8/1600-analytics-positioning.png).
     expect(flatVol).toMatchObject({ right: 8, top: 2 });
-    expect(density).toMatchObject({ left: 48, top: 16 });
+    expect(density).toMatchObject({ right: 8, top: 16 });
     // Anchor delta >=12, not glyph separation: V286 measured 4 blank ink
     // rows flat-vol->density (6 rows σ->density).
     expect(density.top! - flatVol.top!).toBeGreaterThanOrEqual(12);
