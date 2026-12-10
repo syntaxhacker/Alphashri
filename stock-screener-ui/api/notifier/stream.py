@@ -143,22 +143,72 @@ def resolve_resume_cursor(
 # --------------------------------------------------------------------------- #
 # Visibility mirrors (router._visible_query semantics, in-memory form)
 # --------------------------------------------------------------------------- #
+def _coerce_user_id(value: Any) -> Optional[int]:
+    """Strict id coercion mirroring the cursor codec's bool rejection.
+
+    Only a non-bool ``int`` or a decimal string is accepted; bool, float
+    (even integral), and every other type return ``None`` (invalid) so
+    callers fail closed instead of aliasing/truncating via ``int()``.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        digits = text[1:] if text[:1] in ("+", "-") else text
+        if digits and digits.isascii() and digits.isdigit():
+            return int(text, 10)
+    return None
+
+
 def passes_user_scope(event: Mapping[str, Any], user_id: Optional[int]) -> bool:
     """Visible iff ``user_id IS NULL OR user_id = :me`` (absent = global)."""
     if user_id is None:
         return True
+    subscriber_id = _coerce_user_id(user_id)
+    if subscriber_id is None:
+        return False
     owner = event.get("user_id")
     if owner is None:
         return True
-    return int(owner) == int(user_id)
+    owner_id = _coerce_user_id(owner)
+    if owner_id is None:
+        return False
+    return owner_id == subscriber_id
 
 
-def passes_prefs_filter(event: Mapping[str, Any], effective_prefs: Optional[Mapping[str, Any]]) -> bool:
+def passes_prefs_filter(
+    event: Mapping[str, Any],
+    effective_prefs: Optional[Mapping[str, Any]],
+    user_id: Optional[int] = None,
+) -> bool:
     """Mirror ``router._apply_prefs_filter`` for one in-memory event.
 
     A type absent from prefs passes (the SQL filter only constrains known
     types); a disabled type or a severity below its floor is hidden.
+
+    Exemption (BACKEND §2.6 site 2): a user-scoped event (internal
+    ``user_id`` non-null; present at filter time, stripped only from the
+    wire frame) bypasses the enabled/severity prefs — an explicit
+    per-user rule implies enabled. Scope is not waived: callers
+    scope-check via :func:`passes_user_scope` first, and stream callers
+    pass the subscriber's ``user_id`` so a non-owner is rejected here
+    too. A two-arg caller (scope already checked by the caller) gets
+    the pure prefs exemption. Global events (``user_id`` null/absent)
+    keep the unchanged prefs semantics.
     """
+    owner = event.get("user_id")
+    if owner is not None:
+        owner_id = _coerce_user_id(owner)
+        if owner_id is None:
+            return False
+        if user_id is None:
+            return True
+        subscriber_id = _coerce_user_id(user_id)
+        if subscriber_id is None:
+            return False
+        return owner_id == subscriber_id
     if not effective_prefs:
         return True
     types = effective_prefs.get("types") or {}
@@ -292,7 +342,7 @@ def publish_created(events: Sequence[Mapping[str, Any]]) -> int:
                     continue
                 if not passes_user_scope(event, sub.user_id):
                     continue
-                if not passes_prefs_filter(event, sub.effective_prefs):
+                if not passes_prefs_filter(event, sub.effective_prefs, sub.user_id):
                     continue
                 sub.loop.call_soon_threadsafe(_offer, sub, ("event", dict(event)))
                 scheduled += 1
@@ -383,9 +433,11 @@ async def event_stream(
                 continue
             # Re-check scope/prefs at drain time too (snapshot prefs): the
             # publisher already filtered, this keeps direct-queue use safe.
+            # The user-scoped prefs exemption lives in passes_prefs_filter;
+            # the scope check above still confines it to its owner.
             if not passes_user_scope(event, sub.user_id):
                 continue
-            if not passes_prefs_filter(event, sub.effective_prefs):
+            if not passes_prefs_filter(event, sub.effective_prefs, sub.user_id):
                 continue
             seen.add(event_id)
             last_sent_id = event_id

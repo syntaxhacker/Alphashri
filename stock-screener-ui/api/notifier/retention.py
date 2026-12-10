@@ -29,9 +29,9 @@ Semantics (defined here, pinned by ``tests/notifier/test_retention.py``):
   the selected events are always removed with them.
 
 The core takes a session and ``now`` for testability and commits on
-success / rolls back on error (``purge_old_snapshots`` idiom). Wired via
-``service.tick_retention_prune``, run by ``notifier_loop`` in the EOD
-slot in its own session after reconcile committed in its own.
+success / rolls back on error (``purge_old_snapshots`` idiom). Called
+from ``service.tick_retention_prune`` in ``notifier_loop`` (gated to
+≥16:00 IST, after the EOD reconcile tick, in its own session).
 """
 
 from __future__ import annotations
