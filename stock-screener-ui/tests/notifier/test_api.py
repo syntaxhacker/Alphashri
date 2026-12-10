@@ -652,7 +652,8 @@ def test_watchlist_semantic_validation_codes(auth_client, watch_universe):
     assert unknown_kind.status_code == 422
     assert unknown_kind.json()["detail"] == "unknown_alert_kind"
 
-    # sma_cross intraday is Phase-B (W1 registry admits 1D only in Phase A).
+    # sma_cross intraday is admitted since Phase B (V850): SMA computed
+    # from completed intraday candles, any period 2..200.
     sma_intraday = auth_client.put(
         WATCHLIST_URL,
         json={
@@ -661,15 +662,14 @@ def test_watchlist_semantic_validation_codes(auth_client, watch_universe):
                     alerts=[
                         _watch_alert(
                             kind="sma_cross",
-                            params={"period": 20, "timeframe": "5m", "direction": "above"},
+                            params={"period": 9, "timeframe": "5m", "direction": "above"},
                         )
                     ]
                 )
             ]
         },
     )
-    assert sma_intraday.status_code == 422
-    assert sma_intraday.json()["detail"] == "invalid_alert_params"
+    assert sma_intraday.status_code == 200
 
     sma_daily = auth_client.put(
         WATCHLIST_URL,
@@ -895,8 +895,9 @@ def test_watchlist_validation_order_kind_params_before_duplicate_alert(auth_clie
     assert unknown_kind.status_code == 422
     assert unknown_kind.json()["detail"] == "unknown_alert_kind"
 
-    # An intraday sma_cross on item 1 is no longer masked by item 2's
-    # unknown kind (sma_cross is validated in the phase-5 loop, in order).
+    # An invalid sma_cross on item 1 (1D period outside {20,50,200}) is no
+    # longer masked by item 2's unknown kind (sma params validate in the
+    # phase-5 loop, in order).
     sma_first = auth_client.put(
         WATCHLIST_URL,
         json={
@@ -906,7 +907,7 @@ def test_watchlist_validation_order_kind_params_before_duplicate_alert(auth_clie
                         _watch_alert(
                             alert_id="sma-1",
                             kind="sma_cross",
-                            params={"period": 20, "timeframe": "5m", "direction": "above"},
+                            params={"period": 30, "timeframe": "1D", "direction": "above"},
                         )
                     ]
                 ),

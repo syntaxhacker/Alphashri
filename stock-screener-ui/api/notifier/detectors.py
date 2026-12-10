@@ -149,6 +149,10 @@ __all__ = [
     "detect_watch_price",
     "detect_watch_pct_move",
     "detect_watch_sma_daily",
+    "WATCH_SMA_COMPLETED_SOURCE",
+    "WATCH_SMA_TIMEFRAME_MINUTES",
+    "watch_sma_completed_bars",
+    "detect_watch_sma_completed",
 ]
 
 # --------------------------------------------------------------------------- #
@@ -2437,6 +2441,10 @@ WATCH_PRICE_DEFAULT_SEVERITY = "warning"
 WATCH_SMA_DEFAULT_SEVERITY = "warning"
 WATCH_SMA_DEFAULT_PERIOD = 20
 WATCH_SMA_DEFAULT_HYSTERESIS_PCT = 0.1
+# Completed-candle SMA (V737): the honest label for an SMA computed only over
+# finished bars. Never reuse the daily snapshot source string for this path.
+WATCH_SMA_COMPLETED_SOURCE = "completed_candles"
+WATCH_SMA_TIMEFRAME_MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1D": 1440}
 
 _WATCH_SEVERITIES = frozenset({"info", "warning", "high", "critical"})
 _WATCH_PRICE_KINDS = {
@@ -3134,6 +3142,477 @@ def detect_watch_sma_daily(
                 ),
                 payload=payload,
                 dedupe_key=f"smacross:{symbol}:1D:{direction}:{emit_count}",
+            )
+        )
+    return state, candidates
+
+
+# --------------------------------------------------------------------------- #
+# Watchlist completed-candle SMA (V737 decision: FRESHNESS option B over
+# BACKEND §2.4 snapshot-bucket synthesis D — see artifact README. The forming
+# bar is dropped here, so a repainting intrabar cross can never emit.)
+# --------------------------------------------------------------------------- #
+_WATCH_SMA_TIME_KEYS = ("t", "time", "timestamp", "ts", "bar_time", "start", "datetime", "date", "index")
+_WATCH_SMA_CLOSE_KEYS = ("c", "close", "Close", "last_close", "last")
+_WATCH_SMA_PARTIAL_KEYS = ("is_partial", "partial", "is_forming", "forming")
+
+
+def _watch_sma_tf_norm(value: Any) -> Optional[str]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    low = text.lower()
+    if low in ("1d", "daily", "day", "1day"):
+        return "1D"
+    return text if low in ("1m", "5m", "15m") else None
+
+
+def _watch_sma_bar_dt(value: Any) -> Optional[datetime]:
+    if value is None or isinstance(value, bool):
+        return None
+    to_pydatetime = getattr(value, "to_pydatetime", None)
+    if callable(to_pydatetime):
+        try:
+            value = to_pydatetime()
+        except Exception:
+            return None
+    if isinstance(value, datetime):
+        return _ist_dt(value)
+    # pandas Timestamp is a datetime subclass; a plain date is IST midnight.
+    date_attr = getattr(value, "date", None)
+    if not isinstance(value, str) and callable(date_attr) and not hasattr(value, "hour"):
+        try:
+            day = value.date()  # type: ignore[operator]
+        except Exception:
+            return None
+        return datetime(day.year, day.month, day.day, tzinfo=IST)
+    if isinstance(value, (int, float)):
+        stamp = float(value)
+        if stamp > 1e11:  # epoch milliseconds
+            stamp /= 1000.0
+        if stamp <= 1e9:
+            return None
+        try:
+            return datetime.fromtimestamp(stamp, tz=IST)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str) and value.strip():
+        text = value.strip()
+        parsed = _parse_iso(text)
+        if parsed is not None:
+            return parsed
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(text, fmt).replace(tzinfo=IST)
+            except ValueError:
+                continue
+    return None
+
+
+def _watch_sma_partial_flag(value: Any) -> bool:
+    if value is True:
+        return True
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "partial", "forming")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return bool(value)
+    return type(value).__name__ == "bool_" and bool(value)
+
+
+def _watch_sma_candle_parts(item: Any) -> tuple[Any, Any, bool]:
+    """(bar_time, close, partial) from a mapping / tuple / number / object."""
+    if item is None or isinstance(item, bool):
+        return None, None, False
+    if isinstance(item, (int, float)):
+        return None, item, False
+    getter = item.get if isinstance(item, Mapping) or callable(getattr(item, "get", None)) else None
+    if getter is not None:
+        raw_time = next((getter(k) for k in _WATCH_SMA_TIME_KEYS if getter(k) is not None), None)
+        raw_close = next((getter(k) for k in _WATCH_SMA_CLOSE_KEYS if getter(k) is not None), None)
+        partial = any(_watch_sma_partial_flag(getter(k)) for k in _WATCH_SMA_PARTIAL_KEYS)
+        return raw_time, raw_close, partial
+    if isinstance(item, (tuple, list)):
+        if len(item) == 2:
+            return item[0], item[1], False
+        if len(item) >= 5:  # (time, o, h, l, c, ...)
+            return item[0], item[4], False
+        if item:
+            return item[0], item[-1], False
+        return None, None, False
+    raw_time = next(
+        (getattr(item, k) for k in _WATCH_SMA_TIME_KEYS if getattr(item, k, None) is not None),
+        None,
+    )
+    raw_close = next(
+        (getattr(item, k) for k in _WATCH_SMA_CLOSE_KEYS if getattr(item, k, None) is not None),
+        None,
+    )
+    partial = any(_watch_sma_partial_flag(getattr(item, k, None)) for k in _WATCH_SMA_PARTIAL_KEYS)
+    return raw_time, raw_close, partial
+
+
+def _watch_sma_completed_bars(
+    candles: Any, timeframe: str, now: datetime
+) -> list[tuple[Optional[datetime], Optional[str], float]]:
+    """Completed bars only, deduped by bar_time (last wins), chronological.
+
+    A bar is completed when it is not flagged partial/forming and its end
+    (start + timeframe minutes; 15:30 IST same-day for 1D) is <= ``now``.
+    Untimed closes keep input order with ``bar_time=None`` (direct-call
+    convenience only — the service feeds timed frames)."""
+    tf = _watch_sma_tf_norm(timeframe)
+    if tf is None or candles is None:
+        return []
+    now_ist = _ist_dt(now)
+    minutes = WATCH_SMA_TIMEFRAME_MINUTES[tf]
+
+    raw_items = candles
+    drop_last_partial_today = False
+    iterrows = getattr(candles, "iterrows", None)
+    columns = getattr(candles, "columns", None)
+    if callable(iterrows) and columns is not None:
+        raw_items = []
+        try:
+            attrs = getattr(candles, "attrs", {}) or {}
+            drop_last_partial_today = bool(attrs.get("partial_today"))
+        except Exception:
+            drop_last_partial_today = False
+        try:
+            for idx, row in iterrows():
+                raw_items.append((idx, row))
+        except Exception:
+            return []
+    elif isinstance(candles, Mapping):
+        raw_items = [candles]
+    else:
+        try:
+            raw_items = list(candles)
+        except TypeError:
+            return []
+
+    parsed: list[tuple[Optional[datetime], Optional[str], float]] = []
+    for position, item in enumerate(raw_items):
+        if isinstance(item, tuple) and len(item) == 2 and hasattr(item[1], "get"):
+            bar_time, row, _partial = item
+            raw_time, raw_close, partial = _watch_sma_candle_parts(row)
+            if raw_time is None:
+                raw_time = bar_time
+        else:
+            raw_time, raw_close, partial = _watch_sma_candle_parts(item)
+        close = _finite(raw_close)
+        if close is None or close <= 0 or partial:
+            continue
+        if drop_last_partial_today and position == len(raw_items) - 1:
+            continue
+        bar_dt = _watch_sma_bar_dt(raw_time)
+        if bar_dt is not None:
+            if tf == "1D":
+                bar_date = bar_dt.date()
+                today = now_ist.date()
+                if bar_date > today:
+                    continue
+                if bar_date == today and (now_ist.hour, now_ist.minute) < (15, 30):
+                    continue
+            elif bar_dt + timedelta(minutes=minutes) > now_ist:
+                continue
+        parsed.append((bar_dt, _iso(bar_dt) if bar_dt is not None else None, close))
+
+    timed = [bar for bar in parsed if bar[0] is not None]
+    untimed = [bar for bar in parsed if bar[0] is None]
+    by_time: dict[str, tuple[Optional[datetime], Optional[str], float]] = {}
+    order: list[str] = []
+    for bar in timed:
+        key = bar[1] or ""
+        if key not in by_time:
+            order.append(key)
+        by_time[key] = bar
+    completed = [by_time[key] for key in order]
+    completed.sort(key=lambda bar: bar[0] or datetime.min.replace(tzinfo=IST))
+    return completed + untimed
+
+
+def watch_sma_completed_bars(
+    candles_completed: Any, timeframe: Any, now: datetime
+) -> list[dict]:
+    """Public completed-bar view for the service limb: ``[{bar_time, close}]``."""
+    tf = _watch_sma_tf_norm(timeframe)
+    if tf is None:
+        return []
+    return [
+        {"bar_time": bar_time, "close": close}
+        for _dt, bar_time, close in _watch_sma_completed_bars(candles_completed, tf, now)
+    ]
+
+
+def detect_watch_sma_completed(
+    prev_state: Optional[Mapping[str, Any]],
+    candles_completed: Any,
+    rule: Any,
+    now: datetime,
+) -> tuple[dict, list[dict]]:
+    """Completed-candle SMA cross watch rule (FRESHNESS option B).
+
+    ``rule``: ``{id/alert_id, kind: sma_cross, period=20 (2..200),
+    timeframe: 1m|5m|15m|1D (absent = 5m), direction: above|below|any
+    (absent = above), hysteresis_pct=0.1, cooldown_sec=900, severity?,
+    symbol?, market?}``. SMA is the mean of the last ``period`` *completed*
+    closes (last close included); the prior-bar SMA (when ``period+1``
+    bars exist) is evidence only — the cross decision is the shared
+    ``_watch_side_for``/``_watch_flip`` side machine, so at ``h=0`` an
+    up-cross is exactly ``prev_close <= prev_sma`` and ``close > sma``
+    with an established ``below`` side. First sight / fingerprint change
+    seeds silently (``emit_count`` is carried over, never reset, so dedupe
+    suffixes stay monotonic across edits); a flip during cooldown advances
+    the side but emits nothing (consumed); re-evaluating the same
+    ``bar_time`` is a no-op.
+    Insufficient history, a forming/partial trailing bar (dropped, never
+    evaluated), and invalid rules fail closed without advancing state.
+    """
+    now_ist = _ist_dt(now)
+    state = dict(prev_state) if isinstance(prev_state, Mapping) else {}
+    if _watch_kind(rule) not in _WATCH_SMA_KINDS or not _watch_enabled(rule):
+        return state, []
+    symbol = _watch_symbol({}, rule)
+    if not symbol and isinstance(candles_completed, (list, tuple)):
+        for item in candles_completed:
+            if isinstance(item, Mapping) and str(item.get("symbol") or "").strip():
+                symbol = str(item["symbol"]).strip().upper()
+                break
+    if not symbol:
+        return state, []
+    timeframe_raw = _rule_get(rule, "timeframe")
+    timeframe = "5m" if timeframe_raw is None else _watch_sma_tf_norm(timeframe_raw)
+    if timeframe is None:
+        return state, []
+    period_value = _finite(_rule_get(rule, "period"))
+    if period_value is None:
+        period = WATCH_SMA_DEFAULT_PERIOD
+    elif period_value < 2 or period_value > 200 or period_value != int(period_value):
+        return state, []
+    else:
+        period = int(period_value)
+    direction_raw = _rule_get(rule, "direction")
+    if direction_raw is None or (isinstance(direction_raw, str) and not direction_raw.strip()):
+        dir_norm = "above"
+    else:
+        dir_map = {
+            "above": "above", "up": "above", "bullish": "above",
+            "below": "below", "down": "below", "bearish": "below",
+            "any": "any", "crosses": "any", "both": "any",
+        }
+        dir_norm = dir_map.get(str(direction_raw).strip().lower())
+        if dir_norm is None:
+            return state, []
+    hysteresis = _finite(_rule_get(rule, "hysteresis_pct"))
+    if hysteresis is None:
+        hysteresis = float(WATCH_SMA_DEFAULT_HYSTERESIS_PCT)
+    elif hysteresis < 0:
+        hysteresis = 0.0
+
+    bars = _watch_sma_completed_bars(candles_completed, timeframe, now_ist)
+    if len(bars) < period:
+        return state, []
+    sma_field = f"sma{period}"
+    above_field = f"above_sma{period}"
+    curr_close = bars[-1][2]
+    curr_bar_time = bars[-1][1]
+    sma = sum(bar[2] for bar in bars[-period:]) / period
+    prev_bar_close = bars[-2][2] if len(bars) >= 2 else None
+    prev_bar_sma = (
+        sum(bar[2] for bar in bars[-(period + 1):-1]) / period
+        if len(bars) >= period + 1
+        else None
+    )
+
+    cooldown_sec = _watch_cooldown(rule, WATCH_SMA_COOLDOWN_SEC)
+    seeded = (
+        state.get("symbol") == symbol
+        and state.get("kind") == "sma_cross"
+        and state.get("period") == period
+        and state.get("timeframe") == timeframe
+        and state.get("direction") == dir_norm
+        and _finite(state.get("hysteresis_pct")) == hysteresis
+        and state.get("side") in ("above", "below", "inside")
+        and state.get("sma_source") == WATCH_SMA_COMPLETED_SOURCE
+        and "last_bar_time" in state
+    )
+    if not seeded:
+        side, _, _ = _watch_side_for(curr_close, sma, hysteresis, None)
+        fresh: dict[str, Any] = {
+            "symbol": symbol,
+            "kind": "sma_cross",
+            "period": period,
+            "timeframe": timeframe,
+            "direction": dir_norm,
+            "hysteresis_pct": hysteresis,
+            "side": side,
+            "above": side == "above",
+            "prev_above": None,
+            "prev_close": prev_bar_close,
+            f"prev_{sma_field}": prev_bar_sma,
+            "prev_sma": prev_bar_sma,
+            "last_close": curr_close,
+            "last_price": curr_close,
+            sma_field: sma,
+            "sma": sma,
+            "last_sma": sma,
+            "last_bar_time": curr_bar_time,
+            "bar_time": curr_bar_time,
+            "sma_source": WATCH_SMA_COMPLETED_SOURCE,
+            "evaluation": "completed_bar",
+            "armed": True,
+            "cooldown_until": None,
+            # Preserve across a reseed (W4 service monotonicity, detector-side):
+            # resetting to 0 would reuse the service dedupe suffix on the
+            # next genuine cross and the DB would silently suppress it.
+            "emit_count": _watch_emit_count(state),
+            "seen": True,
+        }
+        if period == WATCH_SMA_DEFAULT_PERIOD:
+            fresh["prev_sma20"] = prev_bar_sma
+            fresh["last_sma20"] = sma
+        return fresh, []
+
+    if curr_bar_time is not None and state.get("last_bar_time") == curr_bar_time:
+        return state, []
+
+    prev_side = state["side"]
+    prev_close = _finite(state.get("last_close"))
+    if prev_close is None:
+        prev_close = prev_bar_close
+    prev_sma = _finite(state.get("last_sma"))
+    if prev_sma is None:
+        prev_sma = _finite(state.get(sma_field))
+    if prev_sma is None:
+        prev_sma = prev_bar_sma
+    side, band_hi, band_lo = _watch_side_for(curr_close, sma, hysteresis, prev_side)
+    in_cooldown, cooldown_until = _watch_cooldown_active(state, now_ist)
+    emit_count = _watch_emit_count(state)
+    flip, up_flip = _watch_flip(prev_side, side)
+    matches = flip and (
+        dir_norm == "any"
+        or (dir_norm == "above" and up_flip)
+        or (dir_norm == "below" and not up_flip)
+    )
+    prev_above = prev_side == "above" if prev_side in ("above", "below") else None
+
+    state.update(
+        {
+            "symbol": symbol,
+            "kind": "sma_cross",
+            "period": period,
+            "timeframe": timeframe,
+            "direction": dir_norm,
+            "hysteresis_pct": hysteresis,
+            "side": side,
+            "above": side == "above",
+            "prev_above": prev_above,
+            "prev_close": prev_close,
+            f"prev_{sma_field}": prev_sma,
+            "prev_sma": prev_sma,
+            "last_close": curr_close,
+            "last_price": curr_close,
+            sma_field: sma,
+            "sma": sma,
+            "last_sma": sma,
+            "last_bar_time": curr_bar_time,
+            "bar_time": curr_bar_time,
+            "sma_source": WATCH_SMA_COMPLETED_SOURCE,
+            "evaluation": "completed_bar",
+            "armed": not in_cooldown,
+            "cooldown_until": _iso(cooldown_until) if cooldown_until else None,
+            "emit_count": emit_count,
+            "seen": True,
+        }
+    )
+    if period == WATCH_SMA_DEFAULT_PERIOD:
+        state["prev_sma20"] = prev_sma
+        state["last_sma20"] = sma
+
+    candidates: list[dict] = []
+    if matches and not in_cooldown:
+        emit_count += 1
+        state["emit_count"] = emit_count
+        state["armed"] = False
+        new_cooldown = now_ist + timedelta(seconds=cooldown_sec)
+        state["cooldown_until"] = _iso(new_cooldown)
+        direction = "bullish" if up_flip else "bearish"
+        alert_id = _watch_alert_id(rule)
+        market = _watch_market({}, rule)
+        sector_raw = _rule_get(rule, "sector")
+        distance_pct = (curr_close - sma) / sma * 100.0 if sma else 0.0
+        payload: dict[str, Any] = {
+            "watch": True,
+            "watch_rule": _watch_rule_summary(
+                rule,
+                alert_id=alert_id,
+                kind="sma_cross",
+                symbol=symbol,
+                market=market,
+                cooldown_sec=cooldown_sec,
+                effective_params={
+                    "period": period,
+                    "timeframe": timeframe,
+                    "direction": dir_norm,
+                    "hysteresis_pct": hysteresis,
+                },
+            ),
+            "alert_id": alert_id,
+            "symbol": symbol,
+            "market": market,
+            "kind": "sma_cross",
+            "period": period,
+            "timeframe": timeframe,
+            "direction": dir_norm,
+            "cross_direction": "up" if up_flip else "down",
+            sma_field: sma,
+            "sma": sma,
+            "close": curr_close,
+            "prev_close": prev_close,
+            f"prev_{sma_field}": prev_sma,
+            "prev_sma": prev_sma,
+            above_field: curr_close > sma,
+            "above": side == "above",
+            "prev_above": prev_above,
+            "side": side,
+            "prev_side": prev_side,
+            "band_hi": band_hi,
+            "band_lo": band_lo,
+            "distance_pct": distance_pct,
+            "sma_source": WATCH_SMA_COMPLETED_SOURCE,
+            "evaluation": "completed_bar",
+            "bar_time": curr_bar_time,
+            "last_bar_time": curr_bar_time,
+            "emit_count": emit_count,
+            "cooldown_until": _iso(new_cooldown),
+            "as_of": curr_bar_time or _iso(now_ist),
+            "frame_as_of": curr_bar_time or _iso(now_ist),
+        }
+        if period == WATCH_SMA_DEFAULT_PERIOD:
+            payload["sma20"] = sma
+            payload["prev_sma20"] = prev_sma
+            payload["above_sma20"] = curr_close > sma
+        candidates.append(
+            _candidate(
+                now=now_ist,
+                event_type="watch_sma_cross",
+                entity_kind="symbol",
+                entity_id=symbol,
+                symbol=symbol,
+                sector=str(sector_raw).strip() or None if isinstance(sector_raw, str) else None,
+                direction=direction,
+                severity=_watch_severity(rule, WATCH_SMA_DEFAULT_SEVERITY),
+                title=(
+                    f"{symbol} crossed {'above' if up_flip else 'below'} "
+                    f"SMA{period} ({timeframe} completed)"
+                ),
+                body=(
+                    f"{symbol} completed {timeframe} close {curr_close:,.2f} crossed "
+                    f"{'above' if up_flip else 'below'} SMA{period} "
+                    f"{sma:,.2f} ({distance_pct:+.2f}%; bar {curr_bar_time})."
+                ),
+                payload=payload,
+                dedupe_key=f"smacross:{symbol}:{timeframe}:{direction}:{emit_count}",
             )
         )
     return state, candidates
