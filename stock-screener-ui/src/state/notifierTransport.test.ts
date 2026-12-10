@@ -9,6 +9,7 @@ vi.mock("./auth", () => ({
   fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args),
 }));
 
+import type { NotifierEvent } from "../api/notifier";
 import {
   NOTIFIER_POLL_INTERVAL_MS,
   NOTIFIER_SSE_BASE_BACKOFF_MS,
@@ -17,7 +18,6 @@ import {
   NOTIFIER_SSE_MAX_BACKOFF_MS,
   PollingTransport,
   SseTransport,
-  type NotifierEvent,
   type NotifierTransportStatus,
 } from "./notifierTransport";
 
@@ -358,11 +358,13 @@ describe("PollingTransport", () => {
 
   it("polls on the interval, skips while hidden or in flight, and stops cleanly", async () => {
     let hidden = false;
-    let resolvePoll: (() => void) | null = null;
+    // Holder object, not a bare `let`: TS narrows a closure-assigned
+    // `let x: (() => void) | null = null` to `never` at the call sites.
+    const pollControl: { resolve: (() => void) | null } = { resolve: null };
     const pollOnce = vi.fn(
       () =>
         new Promise<void>((resolve) => {
-          resolvePoll = resolve;
+          pollControl.resolve = resolve;
         }),
     );
     const transport = new PollingTransport({
@@ -380,7 +382,7 @@ describe("PollingTransport", () => {
     // In flight: the next tick is skipped, not queued.
     await vi.advanceTimersByTimeAsync(15_000);
     expect(pollOnce).toHaveBeenCalledTimes(1);
-    resolvePoll?.();
+    pollControl.resolve?.();
     await flush();
 
     // Hidden: ticks are paused.
@@ -391,7 +393,7 @@ describe("PollingTransport", () => {
     hidden = false;
     await vi.advanceTimersByTimeAsync(15_000);
     expect(pollOnce).toHaveBeenCalledTimes(2);
-    resolvePoll?.();
+    pollControl.resolve?.();
     await flush();
 
     transport.stop();
