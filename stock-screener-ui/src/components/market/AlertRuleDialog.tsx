@@ -39,7 +39,7 @@ export interface AlertRuleDraft {
   id?: string;
   kind: AlertRuleKind;
   enabled: true;
-  /** Price (₹) for `price_*` kinds, percent for `pct_move_*` kinds. */
+  /** Price (market currency) for `price_*` kinds, percent for `pct_move_*` kinds. */
   threshold?: number;
   /** Only for `sma20_daily_cross`. */
   operator?: AlertRuleOperator;
@@ -174,12 +174,15 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
     ),
   );
 
+  const pricePrefix = () =>
+    props.market?.trim().toLowerCase() === "usa" ? "$" : "₹";
+
   const thresholdError = createMemo(() => {
     if (isSmaKind()) return undefined;
     const value = threshold();
     const message = isPctKind()
       ? "Enter a percentage above 0%."
-      : "Enter a price above ₹0.";
+      : `Enter a price above ${pricePrefix()}0.`;
     if (value === "") return message;
     const numeric = typeof value === "number" ? value : Number(value);
     return Number.isFinite(numeric) && numeric > 0 ? undefined : message;
@@ -281,7 +284,7 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
               label="Threshold"
               size="sm"
               required
-              prefix={isPctKind() ? undefined : "₹"}
+              prefix={isPctKind() ? undefined : pricePrefix()}
               suffix={isPctKind() ? "%" : undefined}
               placeholder={isPctKind() ? "e.g. 3" : "e.g. 2500"}
               value={threshold()}

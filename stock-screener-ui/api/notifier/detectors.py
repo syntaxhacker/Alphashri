@@ -101,6 +101,7 @@ __all__ = [
     "VELOCITY_HIGH_MIN_DELTA_INR",
     "VELOCITY_HIGH_MIN_DELTA_BY_UNIVERSE",
     "VELOCITY_TURNOVER_RELVOL_MIN",
+    "VELOCITY_TURNOVER_RATIO_MIN",
     "VELOCITY_COOLDOWN_SEC",
     "VELOCITY_DISABLE_FIRST_SEC",
     "VELOCITY_CONFIRM_TICKS",
@@ -334,7 +335,8 @@ VELOCITY_MULT = 3.0
 VELOCITY_REARM_MULT = 1.5
 VELOCITY_MIN_DELTA_INR = VELOCITY_MIN_DELTA_BY_UNIVERSE["india"]  # ₹25 cr
 VELOCITY_HIGH_MIN_DELTA_INR = VELOCITY_HIGH_MIN_DELTA_BY_UNIVERSE["india"]  # ₹100 cr
-VELOCITY_TURNOVER_RELVOL_MIN = 2.0
+VELOCITY_TURNOVER_RELVOL_MIN = 1.0  # turnover pace at/above its trailing median (V702; was 2.0)
+VELOCITY_TURNOVER_RATIO_MIN = 0.10  # turnover_delta5 / |delta5| floor: blocks signed level-steps with negligible turnover corroboration
 VELOCITY_COOLDOWN_SEC = 1800  # 30 min
 VELOCITY_DISABLE_FIRST_SEC = 1800  # first 30 min of session: no baseline
 VELOCITY_CONFIRM_TICKS = 2  # consecutive qualifying 30 s ticks before emit (~60 s)
@@ -703,7 +705,10 @@ def detect_sector_velocity_spike(
     the same direction (pending state in ``vel_pending``); a non-qualifying
     tick, a direction flip, stale pending, or a warm-up tick resets the
     count. The turnover relvol is the current 5 min turnover delta over the
-    median prior 5 min turnover delta. Disabled for the first 30 min of the
+    median prior 5 min turnover delta; qualifying also needs
+    turnover_delta5 / |delta5| >= VELOCITY_TURNOVER_RATIO_MIN, so a signed
+    level step with negligible turnover corroboration cannot confirm.
+    Disabled for the first 30 min of the
     session and until >= 20 trailing 5 min deltas exist; pending counts
     only post-warm-up ticks. The absolute min-delta floor and high-severity
     floor resolve per universe (₹25 cr / ₹100 cr india, $100M / $400M us).
@@ -753,6 +758,7 @@ def detect_sector_velocity_spike(
         _reset_vel_pending(state)
         return state, []
     turnover_relvol = turnover_delta5 / statistics.median(turnover_deltas)
+    turnover_ratio = turnover_delta5 / abs(delta5) if delta5 else 0.0
 
     armed = bool(state.get("velocity_armed", True))
     if not armed and abs(delta5) < VELOCITY_REARM_MULT * median_abs:
@@ -771,6 +777,7 @@ def detect_sector_velocity_spike(
         and abs(delta5) >= VELOCITY_MULT * median_abs
         and abs(delta5) >= params.velocity_min_delta
         and turnover_relvol >= VELOCITY_TURNOVER_RELVOL_MIN
+        and turnover_ratio >= VELOCITY_TURNOVER_RATIO_MIN
     )
     if not qualifying:
         _reset_vel_pending(state)
@@ -825,6 +832,7 @@ def detect_sector_velocity_spike(
                 "median_abs_delta_5m": median_abs,
                 "velocity_mult": abs(delta5) / median_abs,
                 "turnover_relvol": turnover_relvol,
+                "turnover_ratio": turnover_ratio,
                 "signed_turnover": signed,
                 "turnover": turnover,
                 "universe": params.key,

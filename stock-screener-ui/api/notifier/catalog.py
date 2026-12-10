@@ -61,6 +61,7 @@ from .detectors import (
     VELOCITY_MULT,
     VELOCITY_PENDING_TTL_SEC,
     VELOCITY_REARM_MULT,
+    VELOCITY_TURNOVER_RATIO_MIN,
     VELOCITY_TURNOVER_RELVOL_MIN,
     VELOCITY_WINDOW_SEC,
     VOLUME_SPIKE_COOLDOWN_SEC,
@@ -146,7 +147,8 @@ EVENT_TYPES: tuple[EventType, ...] = (
         default_severity="warning",
         description=(
             "Sector signed-turnover velocity over 5 min spikes to at least 3x "
-            "the trailing median with turnover relative volume at least 2.0 "
+            "the trailing median with turnover relative volume at least 1.0 "
+            "and turnover-to-signed-move ratio at least 0.10 "
             "on 2 consecutive 30s ticks."
         ),
         thresholds={
@@ -156,6 +158,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "rearm_multiple": VELOCITY_REARM_MULT,
             "min_delta_signed_inr": VELOCITY_MIN_DELTA_INR,
             "turnover_relvol_min": VELOCITY_TURNOVER_RELVOL_MIN,
+            "turnover_ratio_min": VELOCITY_TURNOVER_RATIO_MIN,
             "cooldown_sec": VELOCITY_COOLDOWN_SEC,
             "disable_first_sec": VELOCITY_DISABLE_FIRST_SEC,
             "confirm_ticks": VELOCITY_CONFIRM_TICKS,

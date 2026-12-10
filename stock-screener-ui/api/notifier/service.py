@@ -131,6 +131,15 @@ _WATCH_KIND_ALIASES = {
     "sma_daily_cross": "sma_cross",
     "watch_sma_cross": "sma_cross",
 }
+_WATCH_SUPPORTED_MARKETS = frozenset({"india", "usa"})
+_WATCH_MARKET_BY_UNIVERSE_KEY = {"india": "india", "us": "usa"}
+
+
+def _canonical_watch_market(raw: Any) -> str:
+    market = str(raw or "india").strip().lower() or "india"
+    return "usa" if market in ("us", "usa", "america") else market
+
+
 _WATCH_SYMBOL_RE = re.compile(r"^[A-Z0-9&._-]{1,32}$")
 _WATCH_CACHE: dict[str, Any] = {
     "grouped": None,
@@ -649,13 +658,13 @@ def _resolve_week52_refs(
 
 
 # --- Watchlist rules (BACKEND §2.1 loader, §2.3 clone layer, §2.5 dedupe) ----
-# Loader output is grouped by symbol: ``{symbol: [entry, ...]}`` where each
+# Loader output is grouped by (market, symbol): ``{(market, symbol): [entry]}``
 # entry is a normalised dict ``{user_id, item_id, symbol, market, alert_id,
 # kind, params (effective), cooldown_sec (effective), severity_floor,
 # telegram, fingerprint}``. Bounds/fingerprints come from the
 # ``watch_rules`` registry (single source); this module only re-applies the
 # loader-level rules the registry leaves to it: disabled alerts drop,
-# non-india items drop (engine ticks india only), and the global
+# unsupported-market items drop (india + usa admit), and the global
 # 5,000-evaluated-per-tick deterministic truncation.
 
 
@@ -897,17 +906,17 @@ def _normalise_watch_entry(entry: Any, symbol_hint: Optional[str]) -> Optional[d
     symbol = str(symbol_raw or "").strip().upper()
     if not _WATCH_SYMBOL_RE.fullmatch(symbol):
         return None
-    market = str(market_raw or "india").strip().lower() or "india"
-    if market != "india":
+    market = _canonical_watch_market(market_raw)
+    if market not in _WATCH_SUPPORTED_MARKETS:
         return None
     return _normalise_watch_alert(
         alert_raw, user_id=user_id, item_id=item_id, symbol=symbol, market=market
     )
 
 
-def _normalise_watch_grouped(raw: Any) -> dict[str, list[dict]]:
-    """Grouped-by-symbol mapping (or flat entry list) -> normalised entries."""
-    grouped: dict[str, list[dict]] = {}
+def _normalise_watch_grouped(raw: Any) -> dict[tuple[str, str], list[dict]]:
+    """Grouped-by-(market, symbol) mapping (or flat list) -> normalised entries."""
+    grouped: dict[tuple[str, str], list[dict]] = {}
     if raw is None:
         return grouped
     pairs: list[tuple[Any, Any]] = []
@@ -934,12 +943,16 @@ def _normalise_watch_grouped(raw: Any) -> dict[str, list[dict]]:
         for entry in entries_iter:
             normalised = _normalise_watch_entry(entry, hint)
             if normalised is not None:
-                grouped.setdefault(normalised["symbol"], []).append(normalised)
+                grouped.setdefault(
+                    (normalised["market"], normalised["symbol"]), []
+                ).append(normalised)
     return grouped
 
 
-def load_watch_items(db: Any, now: Optional[datetime] = None) -> dict[str, list[dict]]:
-    """All users' ``notifier.watchlist`` rules, grouped by symbol (BACKEND §2.1).
+def load_watch_items(
+    db: Any, now: Optional[datetime] = None
+) -> dict[tuple[str, str], list[dict]]:
+    """All users' ``notifier.watchlist`` rules, grouped by (market, symbol).
 
     One indexed sweep over the ``user_saved_configs`` default slots, parsed
     tolerantly through the ``watch_rules`` normaliser (wrong version /
@@ -1005,8 +1018,8 @@ def load_watch_items(db: Any, now: Optional[datetime] = None) -> dict[str, list[
             if not isinstance(item, Mapping):
                 counts["bad_item"] = counts.get("bad_item", 0) + 1
                 continue
-            market = str(item.get("market") or "india").strip().lower()
-            if market != "india":
+            market = _canonical_watch_market(item.get("market"))
+            if market not in _WATCH_SUPPORTED_MARKETS:
                 counts["unsupported_market"] = counts.get("unsupported_market", 0) + 1
                 continue
             symbol = str(item.get("symbol") or "").strip().upper()
@@ -1040,9 +1053,9 @@ def load_watch_items(db: Any, now: Optional[datetime] = None) -> dict[str, list[
     if counts:
         logger.warning("notifier watchlist load dropped counts=%s", counts)
 
-    grouped: dict[str, list[dict]] = {}
+    grouped: dict[tuple[str, str], list[dict]] = {}
     for entry in entries:
-        grouped.setdefault(entry["symbol"], []).append(entry)
+        grouped.setdefault((entry["market"], entry["symbol"]), []).append(entry)
     _WATCH_CACHE.update(
         {
             "grouped": grouped,
@@ -1061,7 +1074,7 @@ def _resolve_watch_grouped(
     now: datetime,
     watch_items: Optional[Any],
     watch_load_fn: Optional[Callable[..., Any]],
-) -> tuple[dict[str, list[dict]], bool]:
+) -> tuple[dict[tuple[str, str], list[dict]], bool]:
     """Resolve + normalise the tick's watch rules; ``(grouped, load_failed)``."""
     try:
         if watch_items is not None:
@@ -1693,11 +1706,15 @@ def tick_snapshot_detectors(
     watch_pct_fn: Optional[Callable[..., Any]] = None,
     watch_sma_fn: Optional[Callable[..., Any]] = None,
     watch_max_evaluated: Optional[int] = None,
+    watch_only: bool = False,
 ) -> dict:
     """One 30 s snapshot tick: sector turn (#1), price move (#5), 52W (#3), volume spike (#4, India universes only), S/R (#9/#10), watchlist rules (per-user, per-row after the globals; watch candidates emit first under the shared breaker).
 
     Sector samples are collected every tick (velocity baselines, PLAN §5.1);
-    velocity candidates emit only when ``VELOCITY_ENABLED`` is on. The returned
+    velocity candidates emit only when ``VELOCITY_ENABLED`` is on.
+    ``watch_only=True`` (US prod limb) skips every global limb (sector/
+    velocity, price-move, volume, 52W, S/R) and runs only the watch limb,
+    so US rows never enter the universe-less global state keys. The returned
     summary carries ``last_close_by_symbol`` derived from this tick's rows
     (empty when skipped/stale) so the pattern tick in the same cycle can
     use server closes for read-time ``pct_to_trigger``.
@@ -1771,22 +1788,23 @@ def tick_snapshot_detectors(
     sector_flow = aggregates.get("sector_flow") or [] if isinstance(aggregates, Mapping) else []
     # 52W references are an India-only source today; the explicit
     # week52_enabled gate (not reference-set absence) decides the no-op.
+    run_globals = not watch_only
     refs = (
         _resolve_week52_refs(now_ist, week52_refs, week52_bulk_fn)
-        if params.week52_enabled
+        if params.week52_enabled and run_globals
         else {}
     )
     expires = _session_state_expires_at(now_ist)
     # Volume-spike value gate is INR-denominated: India tick universes only.
     # params.key is the canonical key ("india"/"us") already resolved (and
     # validated) once at tick entry above, so "india" literals resolve here.
-    vol_india = params.key == "india"
+    vol_india = run_globals and params.key == "india"
 
     # S/R universe (R5): India-only via the resolved universe params (no US
     # LevelBook source, V503), allowlist-first then F&O by value_traded desc,
     # capped (default 300). Built from this tick's rows; books load lazily
     # per universe symbol via the session cache (never HTTP/live).
-    sr_india = params.key == "india"
+    sr_india = run_globals and params.key == "india"
     sr_universe: set[str] = set()
     sr_dropped = 0
     sr_cap = _sr_resolve_cap(sr_max_symbols)
@@ -1809,11 +1827,12 @@ def tick_snapshot_detectors(
     sr_candidate_count = 0
     sr_missing_count = 0
 
-    # Watchlist limb (BACKEND §2.1/§2.2): india ticks only; a loader failure
-    # skips the limb (log-once inside the loader) and never the globals.
-    watch_grouped: dict[str, list[dict]] = {}
+    # Watchlist limb (BACKEND §2.1/§2.2): india + us watches, market-keyed;
+    # a loader failure skips the limb and never the globals.
+    watch_grouped: dict[tuple[str, str], list[dict]] = {}
     watch_load_failed = False
-    if params.key == "india":
+    watch_market = _WATCH_MARKET_BY_UNIVERSE_KEY.get(params.key)
+    if params.key in _WATCH_MARKET_BY_UNIVERSE_KEY:
         watch_grouped, watch_load_failed = _resolve_watch_grouped(
             db, now_ist, watch_items, watch_load_fn
         )
@@ -1830,7 +1849,7 @@ def tick_snapshot_detectors(
     watch_cap_logged = False
 
     candidates: list[dict] = []
-    for sector_row in sector_flow:
+    for sector_row in (sector_flow if run_globals else ()):
         if not isinstance(sector_row, Mapping):
             continue
         sector = str(sector_row.get("sector") or "").strip()
@@ -1868,16 +1887,17 @@ def tick_snapshot_detectors(
         if not symbol:
             continue
         key = f"symbol:{symbol}"
-        prev = store.get(key)
-        try:
-            new_state, found = detect_price_move(prev, row, now_ist, universe=params.key)
-        except Exception:
-            logger.warning("notifier price-move detector failed symbol=%s", symbol, exc_info=True)
-            found = []
-            new_state = None
-        if new_state is not None and (prev is not None or found or _near_price_move(row)):
-            store.put(key, new_state, expires_at=expires)
-        candidates.extend(found)
+        if run_globals:
+            prev = store.get(key)
+            try:
+                new_state, found = detect_price_move(prev, row, now_ist, universe=params.key)
+            except Exception:
+                logger.warning("notifier price-move detector failed symbol=%s", symbol, exc_info=True)
+                found = []
+                new_state = None
+            if new_state is not None and (prev is not None or found or _near_price_move(row)):
+                store.put(key, new_state, expires_at=expires)
+            candidates.extend(found)
         if vol_india:
             vol_key = f"symbol:{symbol}:vol_spike"
             vol_prev = store.get(vol_key)
@@ -1896,7 +1916,7 @@ def tick_snapshot_detectors(
                 store.put(vol_key, vol_state, expires_at=expires)
             candidates.extend(vol_found)
         reference = refs.get(symbol)
-        if reference is not None and params.week52_enabled:
+        if reference is not None and params.week52_enabled and run_globals:
             try:
                 candidates.extend(detect_52w_touch(row, reference, now_ist))
             except Exception:
@@ -1937,7 +1957,9 @@ def tick_snapshot_detectors(
         # (BACKEND §2.2 placement; own try/except per alert so one bad rule
         # never blocks the row or other rules. Candidates collect separately
         # and emit FIRST under the shared breaker, §2.5.)
-        watch_entries = watch_grouped.get(symbol) if params.key == "india" else None
+        watch_entries = (
+            watch_grouped.get((watch_market, symbol)) if watch_market else None
+        )
         if watch_entries:
             for watch_entry in watch_entries:
                 if watch_evaluated >= watch_cap:
@@ -2497,6 +2519,17 @@ def _env_int(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
+US_WATCH_ENABLED_ENV = "NOTIFIER_US_WATCH_ENABLED"
+_US_WATCH_DISABLED_VALUES = frozenset({"0", "false", "no", "off"})
+
+
+def _us_watch_enabled() -> bool:
+    raw = os.getenv(US_WATCH_ENABLED_ENV)
+    if raw is None:
+        return True
+    return str(raw).strip().lower() not in _US_WATCH_DISABLED_VALUES
+
+
 def _session_factory_or_default(factory: Optional[Callable[[], Any]]) -> Callable[[], Any]:
     if factory is not None:
         return factory
@@ -2522,7 +2555,9 @@ async def notifier_loop(
 ) -> None:
     """Single-task loop with internal cadence timers (PLAN §2.2).
 
-    Snapshot tick every ``NOTIFIER_SNAPSHOT_TICK_SEC`` (default 30), index
+    Snapshot tick every ``NOTIFIER_SNAPSHOT_TICK_SEC`` (default 30), US
+    watch-only tick on the same cadence (``NOTIFIER_US_WATCH_ENABLED``,
+    default ON), index
     tick on the same cadence (one awaited ``get_all_tickers()`` mapped to
     whitelisted rows, then the sync tick in its own session), pattern
     poll every 60 s, EOD reconcile poll every 1800 s (gated to after 16:00
@@ -2553,6 +2588,21 @@ async def notifier_loop(
                 derived = snapshot_summary.get("last_close_by_symbol")
                 if isinstance(derived, Mapping):
                     last_close_by_symbol = dict(derived)
+            # US watch limb only (V807): own session + own isolation, like
+            # the index limb below. Its summary is deliberately discarded:
+            # US closes must never feed tick_pattern_detectors (india
+            # last_close_by_symbol above stays the pattern tick's input).
+            if _us_watch_enabled():
+                try:
+                    await asyncio.to_thread(
+                        _run_tick_in_session,
+                        factory,
+                        lambda db: tick_snapshot_detectors(
+                            db, universe="us", watch_only=True
+                        ),
+                    )
+                except Exception:
+                    logger.warning("notifier US watch tick failed", exc_info=True)
             # Index limb (#6): one awaited ticker fetch per tick -> sync tick
             # in its own session. Isolated like retention: a provider failure
             # (incl. the pre-V550 market_ticker KeyError shape) must not skip

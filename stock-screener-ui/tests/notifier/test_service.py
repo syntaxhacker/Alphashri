@@ -2160,8 +2160,8 @@ def _watch_alert(alert_id, kind, params, **overrides):
     return alert
 
 
-def _watch_items(item_id, symbol, alerts):
-    return [{"id": item_id, "symbol": symbol, "market": "india", "alerts": alerts}]
+def _watch_items(item_id, symbol, alerts, market="india"):
+    return [{"id": item_id, "symbol": symbol, "market": market, "alerts": alerts}]
 
 
 def _watch_row(close, **overrides):
@@ -2822,3 +2822,257 @@ def test_watch_sim_failure_fallback_counts_only_watch_breaker_drops(session, mon
         f"watch:{uid}:a1:pcross:1",
         f"watch:{uid}:a3:pcross:1",
     ]
+
+
+def test_watch_loader_admits_usa_grouped_by_market(session):
+    uid_in = _watch_user(session, "watch-us-in@test.com")
+    uid_us = _watch_user(session, "watch-us-us@test.com")
+    _seed_watchlist(
+        session,
+        uid_in,
+        _watch_items(
+            "item-in",
+            "AAA",
+            [_watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+    _seed_watchlist(
+        session,
+        uid_us,
+        _watch_items(
+            "item-us",
+            "AAA",
+            [_watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})],
+            market="usa",
+        ),
+    )
+    notifier_service.bust_watch_cache()
+    grouped = notifier_service.load_watch_items(session)
+    assert set(grouped.keys()) == {("india", "AAA"), ("usa", "AAA")}
+    assert [e["user_id"] for e in grouped[("india", "AAA")]] == [uid_in]
+    assert grouped[("india", "AAA")][0]["market"] == "india"
+    assert [e["user_id"] for e in grouped[("usa", "AAA")]] == [uid_us]
+    assert grouped[("usa", "AAA")][0]["market"] == "usa"
+
+
+def test_watch_normalise_entry_admits_usa_alias_rejects_eu():
+    alert = _watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})
+    entry = {"user_id": 7, "symbol": "AAPL", "market": "us", "alert": alert}
+    normalised = notifier_service._normalise_watch_entry(entry, None)
+    assert normalised is not None and normalised["market"] == "usa"
+    entry_eu = {**entry, "market": "eu"}
+    assert notifier_service._normalise_watch_entry(entry_eu, None) is None
+
+
+def test_watch_us_tick_price_cross_seeds_then_fires(session):
+    uid = _watch_user(session, "watch-us-price@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "AAPL",
+            [_watch_alert("a1", "price_above", {"threshold": 200.0, "hysteresis_pct": 0.0})],
+            market="usa",
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at_et(10, 0)
+    seeded = _watch_tick(
+        session, store, t0, [_watch_row(190.0, symbol="AAPL")],
+        universe="us", watch_only=True,
+    )
+    assert seeded["watch_emitted"] == 0 and _watch_events(session) == []
+    crossed = _watch_tick(
+        session, store, t0 + timedelta(seconds=30), [_watch_row(210.0, symbol="AAPL")],
+        universe="us", watch_only=True,
+    )
+    assert crossed["watch_emitted"] == 1
+    rows = _watch_events(session, uid)
+    assert len(rows) == 1 and rows[0].event_type == "watch_price_cross"
+    assert rows[0].dedupe_key == f"watch:{uid}:a1:pcross:1"
+    payload = json.loads(rows[0].payload_json)
+    assert payload["market"] == "usa"
+
+
+def test_watch_us_tick_sma_cross_fires(session):
+    uid = _watch_user(session, "watch-us-sma@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "AAPL",
+            [
+                _watch_alert(
+                    "sma1",
+                    "sma_cross",
+                    {"period": 20, "timeframe": "1D", "direction": "above", "hysteresis_pct": 0.1},
+                )
+            ],
+            market="usa",
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at_et(10, 0)
+    _watch_tick(
+        session, store, t0, [_watch_row(180.0, symbol="AAPL", sma20=200.0, above_sma20=False)],
+        universe="us", watch_only=True,
+    )
+    crossed = _watch_tick(
+        session, store, t0 + timedelta(seconds=30),
+        [_watch_row(210.0, symbol="AAPL", sma20=200.0, above_sma20=True)],
+        universe="us", watch_only=True,
+    )
+    assert crossed["watch_emitted"] == 1
+    rows = _watch_events(session, uid)
+    assert len(rows) == 1 and rows[0].event_type == "watch_sma_cross"
+    assert rows[0].dedupe_key == f"watch:{uid}:sma1:smacross:1"
+
+
+def test_watch_tick_market_collision_isolation(session):
+    uid_in = _watch_user(session, "watch-coll-in@test.com")
+    uid_us = _watch_user(session, "watch-coll-us@test.com")
+    _seed_watchlist(
+        session, uid_in,
+        _watch_items("item-in", "AAA", [_watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})]),
+    )
+    _seed_watchlist(
+        session, uid_us,
+        _watch_items(
+            "item-us", "AAA",
+            [_watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})],
+            market="usa",
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t_in = at(9, 10, 0)
+    _watch_tick(session, store, t_in, [_watch_row(90.0, symbol="AAA")])
+    _watch_tick(session, store, t_in + timedelta(seconds=30), [_watch_row(110.0, symbol="AAA")])
+    assert len(_watch_events(session, uid_in)) == 1
+    assert _watch_events(session, uid_us) == []
+    assert store.get(f"watch:{uid_us}:a1:price_cross") is None  # india tick never seeds US rule
+
+    t_us = at_et(10, 0)
+    _watch_tick(
+        session, store, t_us, [_watch_row(90.0, symbol="AAA")],
+        universe="us", watch_only=True,
+    )
+    assert len(_watch_events(session, uid_in)) == 1  # US row did not flip india rule back
+    assert store.get(f"watch:{uid_in}:a1:price_cross")["side"] == "above"
+    assert _watch_events(session, uid_us) == []
+    crossed = _watch_tick(
+        session, store, t_us + timedelta(seconds=30), [_watch_row(110.0, symbol="AAA")],
+        universe="us", watch_only=True,
+    )
+    assert crossed["watch_emitted"] == 1
+    assert len(_watch_events(session, uid_us)) == 1
+    assert len(_watch_events(session)) == 2
+
+
+def test_watch_us_tick_watch_only_suppresses_globals(session):
+    uid = _watch_user(session, "watch-us-glob@test.com")
+    _seed_watchlist(
+        session, uid,
+        _watch_items(
+            "item-1", "AAPL",
+            [_watch_alert("a1", "price_above", {"threshold": 200.0, "hysteresis_pct": 0.0})],
+            market="usa",
+        ),
+    )
+    seeded_global = {"armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09"}
+    store = InMemoryDetectorStateStore({"symbol:AAPL": dict(seeded_global)})
+    sector_flow = [
+        {
+            "sector": "Finance",
+            "signed_turnover": 500 * M,
+            "turnover": 6000 * M,
+            "median_change": 0.5,
+        }
+    ]
+
+    def _snap(_u, _l):
+        return snapshot_envelope(_rows, sector_flow=sector_flow)
+
+    t0 = at_et(10, 5)
+    _rows = [_watch_row(190.0, symbol="AAPL", change=6.0, change_5m=0.5)]
+    seeded = _watch_tick(session, store, t0, _rows, universe="us", watch_only=True, snapshot_fn=_snap)
+    assert seeded["watch_emitted"] == 0 and seeded["emitted"] == 0
+    _rows = [_watch_row(210.0, symbol="AAPL", change=6.0, change_5m=0.5)]
+    crossed = _watch_tick(
+        session, store, t0 + timedelta(seconds=30), _rows,
+        universe="us", watch_only=True, snapshot_fn=_snap,
+    )
+    assert crossed["watch_emitted"] == 1
+    assert crossed["by_type"] == {"watch_price_cross": 1}
+    assert event_types(session) == ["watch_price_cross"]
+    assert store.get("symbol:AAPL") == seeded_global  # global price-move state untouched
+    assert store.get("sector:Finance") is None  # sector loop never ran
+
+
+def test_us_watch_enabled_env_gate(monkeypatch):
+    monkeypatch.delenv("NOTIFIER_US_WATCH_ENABLED", raising=False)
+    assert notifier_service._us_watch_enabled() is True
+    for raw in ("0", "false", "no", "off", " OFF "):
+        monkeypatch.setenv("NOTIFIER_US_WATCH_ENABLED", raw)
+        assert notifier_service._us_watch_enabled() is False
+    for raw in ("1", "true", "anything"):
+        monkeypatch.setenv("NOTIFIER_US_WATCH_ENABLED", raw)
+        assert notifier_service._us_watch_enabled() is True
+
+
+def test_notifier_loop_us_watch_tick_gating(monkeypatch):
+    calls = []
+    captured = {}
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    def fake_snapshot(_db, **kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("universe") == "us":
+            return {"skipped": False, "last_close_by_symbol": {"AAPL": 300.0}}
+        return {"skipped": False, "last_close_by_symbol": {"INFY": 1020.0}}
+
+    def fake_pattern(_db, *, last_close_by_symbol=None):
+        captured["last_close_by_symbol"] = last_close_by_symbol
+        return {"skipped": False}
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    monkeypatch.setattr(notifier_service, "tick_snapshot_detectors", fake_snapshot)
+    monkeypatch.setattr(notifier_service, "tick_pattern_detectors", fake_pattern)
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", lambda _db: {"skipped": False})
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", lambda _db: {"skipped": True})
+    monkeypatch.setattr(
+        notifier_service, "tick_index_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value={}))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+    monkeypatch.delenv("NOTIFIER_US_WATCH_ENABLED", raising=False)
+
+    def _run_loop():
+        with pytest.raises(_LoopDone):
+            asyncio.run(
+                notifier_loop(
+                    session_factory=_FakeDb,
+                    snapshot_tick_sec=1,
+                    pattern_poll_sec=1,
+                    eod_poll_sec=1,
+                )
+            )
+
+    _run_loop()
+    assert calls == [{}, {"universe": "us", "watch_only": True}]
+    assert captured["last_close_by_symbol"] == {"INFY": 1020.0}  # US closes discarded
+
+    calls.clear()
+    monkeypatch.setenv("NOTIFIER_US_WATCH_ENABLED", "0")
+    _run_loop()
+    assert calls == [{}]  # env gate off: US tick skipped
