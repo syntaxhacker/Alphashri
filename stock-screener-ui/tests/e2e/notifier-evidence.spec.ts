@@ -321,7 +321,7 @@ test.describe("notifier evidence", () => {
     await expect(page.getByTestId("notifier-pref-telegram-pattern_breakout")).toBeVisible();
     await expect(page.getByTestId("notifier-prefs-save")).toBeVisible();
     // Scrolled pose: last pref rows fully painted inside the bounded
-    // prefs scrollport (10 rows exceed one frame — see manifest wording).
+    // prefs scrollport (13 rows exceed one frame — see manifest wording).
     await page.getByTestId("notifier-prefs-scroll").evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
