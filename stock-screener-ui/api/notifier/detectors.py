@@ -141,6 +141,7 @@ __all__ = [
     "detect_52w_eod_reconcile",
     "pattern_identity",
     "detect_pattern_transitions",
+    "detect_pattern_trigger_cross",
     "WATCH_PRICE_COOLDOWN_SEC",
     "WATCH_SMA_COOLDOWN_SEC",
     "WATCH_PRICE_DEFAULT_SEVERITY",
@@ -1717,6 +1718,11 @@ def pattern_identity(hit: Mapping[str, Any]) -> str:
 
 
 def _hit_summary(hit: Mapping[str, Any], was_confirmed: bool) -> dict:
+    # breakout_score / last_close / trigger_emitted feed the snapshot-tick
+    # trigger monitor (service._evaluate_pattern_trigger_crosses): the tick
+    # gates on the job-time score and seeds its prev side from the job-time
+    # server close; trigger_emitted is filled in by build_state (carried
+    # from prev, or set when this job's transition emit fires).
     return {
         "status": str(hit.get("status") or ""),
         "was_confirmed": bool(was_confirmed),
@@ -1726,6 +1732,10 @@ def _hit_summary(hit: Mapping[str, Any], was_confirmed: bool) -> dict:
         "pattern_name": str(hit.get("pattern_name") or ""),
         "direction": str(hit.get("direction") or ""),
         "breakout_level": _finite(hit.get("breakout_level")),
+        "trigger_upper": _finite(hit.get("trigger_upper")),
+        "breakout_score": _breakout_score_for(hit),
+        "last_close": _finite(hit.get("last_close")),
+        "trigger_emitted": False,
         "start_date": str(hit.get("start_date") or ""),
         "end_date": str(hit.get("end_date") or ""),
     }
@@ -1741,6 +1751,63 @@ def _coverage(job: Optional[Mapping[str, Any]]) -> Optional[float]:
     return done / total
 
 
+def _pattern_level_side(value: float, level: float) -> str:
+    if value > level:
+        return "above"
+    if value < level:
+        return "below"
+    return "inside"
+
+
+def detect_pattern_trigger_cross(
+    prev_close: Any,
+    close: Any,
+    level: Any,
+    direction: Any,
+    *,
+    already_emitted: bool = False,
+) -> tuple[bool, Optional[str]]:
+    """Pure trigger-cross check for one confirmed pattern identity.
+
+    Returns ``(crossed, new_side)`` where ``new_side`` is the curr close's
+    side of ``level`` (``"above"``/``"below"``/``"inside"``; ``None`` when
+    close/level are unusable). Side/equality conventions mirror
+    :func:`_watch_flip` at zero hysteresis: a close exactly on the level is
+    ``inside`` and never flips, and the prev side must be established
+    (``prev_close`` strictly above/below) — an inside/missing prev seeds
+    silently. Bullish/neutral patterns cross on below->above; bearish
+    patterns cross on above->below (down through ``breakout_level``, the
+    direction-aware distance in ``chart_patterns/detectors/common.py``
+    ``_status_from_close``). Note the store ``pct_to_trigger`` is
+    direction-agnostic vs ``trigger_upper``, which is why this fn compares
+    closes against the breakout level directly. ``already_emitted`` blocks
+    any re-emission of the same identity's crossing.
+    """
+    level_f = _finite(level)
+    close_f = _finite(close)
+    if level_f is None or level_f <= 0 or close_f is None:
+        return False, None
+    curr_side = _pattern_level_side(close_f, level_f)
+    prev_f = _finite(prev_close)
+    if prev_f is None:
+        return False, curr_side
+    prev_side = _pattern_level_side(prev_f, level_f)
+    if close_f == level_f:
+        # Exactly on the level: inside holds the established prev side.
+        curr_side = prev_side if prev_side in ("above", "below") else "inside"
+        return False, curr_side
+    if already_emitted or prev_side not in ("above", "below"):
+        return False, curr_side
+    kind = str(direction or "").strip().lower()
+    if kind == "bearish":
+        crossed = prev_side == "above" and curr_side == "below"
+    elif kind in ("bullish", "neutral"):
+        crossed = prev_side == "below" and curr_side == "above"
+    else:
+        crossed = False
+    return crossed, curr_side
+
+
 def detect_pattern_transitions(
     prev_state: Optional[Mapping[str, Any]],
     curr_hits: list[Mapping[str, Any]],
@@ -1753,7 +1820,11 @@ def detect_pattern_transitions(
     Breakout requires forming -> confirmed *and* ``breakout_score >= 50``
     *and* read-time ``pct_to_trigger >= 0`` (server last_close; never the
     stored end_price, never a stored display_status). Vanished-confirmed
-    fires only when both jobs show >= 95% coverage.
+    fires only when both jobs show >= 95% coverage. Each identity summary
+    also persists breakout_score/last_close and carries trigger_emitted
+    forward (set here when the transition emit fires, or by the snapshot
+    tick on a continuous cross) so the tick monitor can gate on score and
+    never double-emit a crossing this diff already alerted on.
     """
     now_ist = _ist_dt(now)
     curr_job_id = str(curr_job.get("job_id") or curr_job.get("id") or "")
@@ -1764,6 +1835,8 @@ def detect_pattern_transitions(
         if isinstance(hit, Mapping):
             curr_by_identity[pattern_identity(hit)] = hit
 
+    trigger_emitted_idents: set[str] = set()
+
     def build_state(prev_ids: Mapping[str, Any]) -> dict:
         identities = {}
         for ident, hit in curr_by_identity.items():
@@ -1773,7 +1846,13 @@ def detect_pattern_transitions(
                 or prev.get("status") == "confirmed"
                 or hit.get("status") == "confirmed"
             )
-            identities[ident] = _hit_summary(hit, was)
+            summary = _hit_summary(hit, was)
+            # Marker lifecycle = identity lifecycle: rebuilt from curr hits
+            # every job, so a vanished identity's flag is pruned with it.
+            summary["trigger_emitted"] = bool(prev.get("trigger_emitted")) or (
+                ident in trigger_emitted_idents
+            )
+            identities[ident] = summary
         return {
             "job_id": curr_job_id,
             "coverage": curr_coverage,
@@ -1840,7 +1919,13 @@ def detect_pattern_transitions(
         elif prev_status == "forming" and curr_status == "confirmed":
             score = _breakout_score_for(hit)
             pct = _pct_to_trigger_readtime(hit)
-            if score >= PATTERN_BREAKOUT_MIN_SCORE and pct is not None and pct >= 0:
+            if (
+                score >= PATTERN_BREAKOUT_MIN_SCORE
+                and pct is not None
+                and pct >= 0
+                and not prev.get("trigger_emitted")
+            ):
+                trigger_emitted_idents.add(ident)
                 candidates.append(
                     _candidate(
                         now=now_ist,
