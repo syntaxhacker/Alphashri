@@ -8,6 +8,8 @@ import { IconMenu2 } from "../common/Icons";
 import { NavbarNested } from "./NavbarNested";
 import { SidebarHeader } from "./SidebarHeader";
 import { NotificationsPanel, useSurgeAlertTotal } from "../notifications/NotificationsPanel";
+import { NotificationsDrawer } from "../notifier/NotificationsDrawer";
+import { useNotifierStore } from "@/state/notifierStore";
 import { useOrderFlowFeedHealth } from "@/hooks/useOrderFlowFeedHealth";
 
 interface AppLayoutProps {
@@ -30,9 +32,13 @@ export function AppLayout(props: AppLayoutProps) {
   // used to keep all 19 links (and the news poller) alive on phones.
   const isDesktop = useMediaQuery(MD_BREAKPOINT, undefined, { noSsr: true });
   const [notifOpen, setNotifOpen] = createSignal(false);
+  const [surgeOpen, setSurgeOpen] = createSignal(false);
   const [notifRefreshKey, setNotifRefreshKey] = createSignal(0);
   // Read-through accessor: the surge total refetches when the key bumps.
   const surgeTotal = useSurgeAlertTotal(notifRefreshKey);
+  // Global notifier: first shell consumer starts the 15 s bell poll; the
+  // drawer mounting below joins the same refcount (plan §3.1).
+  const notifier = useNotifierStore();
   // Global order-flow feed health: surfaces socket/feed failures even when the
   // user is not on /orderflow. Runs for the whole authenticated shell.
   useOrderFlowFeedHealth();
@@ -55,6 +61,16 @@ export function AppLayout(props: AppLayoutProps) {
   const handleNotifOpen = () => setNotifOpen(true);
   const handleNotifClose = () => {
     setNotifOpen(false);
+    setNotifRefreshKey((key) => key + 1);
+  };
+  // Transitional surge bridge (decision a): the legacy panel stays reachable
+  // from the drawer until the phase-2 #11 surge cutover (PLAN §5.2/§6.10).
+  const handleOpenSurgeAlerts = () => {
+    setNotifOpen(false);
+    setSurgeOpen(true);
+  };
+  const handleSurgeClose = () => {
+    setSurgeOpen(false);
     setNotifRefreshKey((key) => key + 1);
   };
 
@@ -82,7 +98,12 @@ export function AppLayout(props: AppLayoutProps) {
       id="app-shell"
       data-testid="app-shell"
     >
-      <NotificationsPanel opened={notifOpen()} onClose={handleNotifClose} />
+      <NotificationsDrawer
+        opened={notifOpen()}
+        onClose={handleNotifClose}
+        onOpenSurgeAlerts={handleOpenSurgeAlerts}
+      />
+      <NotificationsPanel opened={surgeOpen()} onClose={handleSurgeClose} />
 
       <Show when={!isDesktop()}>
         <>
@@ -128,6 +149,8 @@ export function AppLayout(props: AppLayoutProps) {
           <SidebarHeader
             mobile
             surgeTotal={surgeTotal()}
+            notifierUnread={notifier.store.unreadCount}
+            notificationsOpen={notifOpen()}
             onToggleCollapse={toggleDesktop}
             onOpenNotifications={handleNotifOpen}
           />
@@ -154,6 +177,8 @@ export function AppLayout(props: AppLayoutProps) {
           <SidebarHeader
             rail={desktopCollapsed()}
             surgeTotal={surgeTotal()}
+            notifierUnread={notifier.store.unreadCount}
+            notificationsOpen={notifOpen()}
             onToggleCollapse={toggleDesktop}
             onOpenNotifications={handleNotifOpen}
           />

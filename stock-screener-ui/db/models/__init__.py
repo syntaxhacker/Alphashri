@@ -21,6 +21,7 @@ from .stock_logo import StockLogo
 from .stock_symbol_logo import StockSymbolLogo
 from .screener import Screener
 from .price_surge import PriceSurgeEvent
+from .notifier import NotifierEvent, NotifierRead, NotifierDetectorState
 from .chat import ChatConversation, ChatMessage
 from .replay_saved_config import ReplaySavedConfig
 from .user_saved_config import UserSavedConfig
@@ -65,6 +66,9 @@ __all__ = [
     "StockSymbolLogo",
     "Screener",
     "PriceSurgeEvent",
+    "NotifierEvent",
+    "NotifierRead",
+    "NotifierDetectorState",
     "ChatConversation",
     "ChatMessage",
     "ReplaySavedConfig",
