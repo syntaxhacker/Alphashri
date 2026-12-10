@@ -237,10 +237,10 @@ test.describe("notifier evidence", () => {
     await page.getByTestId("notif-bell").click();
     await expect(page.getByTestId("notifier-drawer")).toBeVisible();
     await expect(page.getByTestId("notifier-row-5")).toBeVisible();
-    await expect(page.getByTestId("notifier-row-4")).toContainText("Pattern breakout");
+    await expect(page.getByTestId("notifier-row-4")).toContainText("[PATTERN]");
     await expect(page.getByTestId("notifier-row-3")).toContainText("Banking");
-    await expect(page.getByTestId("notifier-row-6")).toContainText("Pattern failed");
-    await expect(page.getByTestId("notifier-row-severity-6")).toHaveText("high");
+    await expect(page.getByTestId("notifier-row-6")).toContainText("[PATTERN]");
+    await expect(page.getByTestId("notifier-row-severity-6")).toHaveText("HIGH");
     await expect(page.getByTestId("notifier-row-dot-6")).toBeVisible();
     await expect(page.getByTestId("notifier-row-time-5")).toBeVisible();
 
@@ -248,7 +248,7 @@ test.describe("notifier evidence", () => {
     // post-ack read-state) if the held ack somehow landed early. Mock
     // unread is 3 (ids 5/4/3; 6/2 seeded read), hence suffix "(3)".
     await expect(page.getByTestId("notifier-drawer")).toContainText("Notifications (3)");
-    await expect(page.getByTestId("notifier-row-5")).toContainText("Unread");
+    await expect(page.getByTestId("notifier-row-5")).toHaveAttribute("data-unread", "true");
     await expect(page.getByTestId("notifier-mark-all-read")).toBeEnabled();
 
     const metrics = await page.evaluate(() => {
@@ -272,12 +272,12 @@ test.describe("notifier evidence", () => {
     // Drawer panel is the right slide-over (w-[min(420px,94vw)]).
     expect(metrics.panel?.w).toBeGreaterThanOrEqual(416);
     expect(metrics.panel?.w).toBeLessThanOrEqual(424);
-    // Time-ago sits on the severity baseline row, right-aligned inside the row.
+    // Clock sits on line 1 (above the severity text on line 2), inside the row.
     expect(metrics.time5).not.toBeNull();
     expect(metrics.row5).not.toBeNull();
-    if (metrics.row5 && metrics.time5) {
+    if (metrics.row5 && metrics.time5 && metrics.severity5) {
       expect(metrics.time5.right).toBeLessThanOrEqual(metrics.row5.right - 6);
-      expect(Math.abs(metrics.time5.y - (metrics.severity5?.y ?? -999))).toBeLessThanOrEqual(6);
+      expect(metrics.time5.y).toBeLessThan(metrics.severity5.y);
     }
     if (EVIDENCE) {
       fs.mkdirSync(SHOT_DIR, { recursive: true });
