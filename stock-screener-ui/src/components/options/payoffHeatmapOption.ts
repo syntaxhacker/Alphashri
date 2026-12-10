@@ -321,18 +321,33 @@ export function payoffTooltipHtml(
 }
 
 /**
+ * Ramp cap, mirroring the workspace heatmap precedent (PayoffPanel
+ * HEATMAP_FILL_ALPHA_MAX): at 0.55 the most saturated fill composited over
+ * SURFACE still clears 4.5:1 with the light ink (≈5.7:1 POSITIVE, ≈6.1:1
+ * NEGATIVE), so no intensity lands in the crossover band where neither ink
+ * reaches 4.5:1 — the old 0.92 ends dipped to ≈4.14:1 near max intensity.
+ */
+export const HEATMAP_FILL_ALPHA_MAX = 0.55;
+
+/**
  * Fill used for the per-cell label ink decision; visualMap owns the paint.
- * The ink must follow the mapped fill, not the sign alone: a near-zero cell
- * sits on the 0.16 neutral tint (dark ink ≈1.7:1), while the saturated
- * extremes need the dark anchor (light ink ≈3.1:1). Interpolate the same
- * five stops the visualMap paints, at the cell's domain position.
+ * The ink must follow the mapped fill, not the sign alone: interpolate the
+ * same five stops the visualMap paints, at the cell's domain position, and
+ * composite over SURFACE — the panel token the transparent-background chart
+ * sits on (ReplayPanel `bg-fin-surface`), not BG. (At the capped 0.55 ends
+ * the light ink wins everywhere; the develop-era dark-anchor-at-extremes
+ * rule applied only to the uncapped 0.92 ramp, where light ink was ≈3.1:1.)
+ * `labelInk` returns a static string baked into each datum at build time
+ * (see `buildPayoffOption`), so the ECharts 6 string-only label-colour
+ * constraint (a callback colour is copied verbatim into the ZRender fill)
+ * does not apply here; no series-level callback is used.
  */
 const INK_STOPS: ReadonlyArray<{ at: number; tone: string; alpha: number }> = [
-  { at: 0, tone: palette.NEGATIVE, alpha: 0.92 },
+  { at: 0, tone: palette.NEGATIVE, alpha: HEATMAP_FILL_ALPHA_MAX },
   { at: 0.25, tone: palette.NEGATIVE, alpha: 0.38 },
   { at: 0.5, tone: palette.NEUTRAL, alpha: 0.16 },
   { at: 0.75, tone: palette.POSITIVE, alpha: 0.38 },
-  { at: 1, tone: palette.POSITIVE, alpha: 0.92 },
+  { at: 1, tone: palette.POSITIVE, alpha: HEATMAP_FILL_ALPHA_MAX },
 ];
 
 function labelInk(pnl: unknown, domain: PnlDomain): string {
@@ -357,7 +372,7 @@ function labelInk(pnl: unknown, domain: PnlDomain): string {
   const tone = `#${[mix(rgbLo.r, rgbHi.r), mix(rgbLo.g, rgbHi.g), mix(rgbLo.b, rgbHi.b)]
     .map((v) => v.toString(16).padStart(2, "0"))
     .join("")}`;
-  return pickTextColor(compositeOver(tone, palette.BG, lo.alpha + (hi.alpha - lo.alpha) * t));
+  return pickTextColor(compositeOver(tone, palette.SURFACE, lo.alpha + (hi.alpha - lo.alpha) * t));
 }
 
 export interface PayoffCellDatum {
@@ -595,11 +610,11 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
       textStyle: { color: palette.CHART_MUTED, fontSize: PAYOFF_LABEL_FONT_SIZE },
       inRange: {
         color: [
-          palette.alpha(palette.NEGATIVE, 0.92),
+          palette.alpha(palette.NEGATIVE, HEATMAP_FILL_ALPHA_MAX),
           palette.alpha(palette.NEGATIVE, 0.38),
           palette.alpha(palette.NEUTRAL, 0.16),
           palette.alpha(palette.POSITIVE, 0.38),
-          palette.alpha(palette.POSITIVE, 0.92),
+          palette.alpha(palette.POSITIVE, HEATMAP_FILL_ALPHA_MAX),
         ],
       },
     },

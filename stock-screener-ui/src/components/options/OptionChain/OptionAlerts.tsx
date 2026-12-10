@@ -13,6 +13,13 @@ interface OptionAlertsProps {
 const finiteOrNull = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
+const ALERT_TONE: Record<string, string> = {
+  error: palette.NEGATIVE,
+  success: palette.POSITIVE,
+  info: palette.INFO,
+  secondary: palette.TEXT_MUTED,
+};
+
 // Backend oi_change is preferred when present (null = unknown, never a
 // fabricated delta); oi-prevOi arithmetic is the legacy-payload fallback.
 function resolveOiChange(contract: any): { change: number | null; changePct: number | null } {
@@ -97,7 +104,8 @@ export function OptionAlerts(props: OptionAlertsProps) {
       <Box className="flex items-center justify-center gap-[8px] p-[8px] w-full alerts-header" data-testid="options-alerts-header">
         <Box className="flex items-center gap-[8px]">
           <Box
-            className="inline-flex size-8 items-center justify-center rounded-md bg-amber-400/10 text-amber-400"
+            className="inline-flex size-8 items-center justify-center rounded-md"
+            style={{ "background-color": palette.alpha(palette.WARNING, 0.1), color: palette.WARNING }}
             aria-hidden="true"
           >
             <IconBellRinging size={18} />
@@ -131,11 +139,10 @@ export function OptionAlerts(props: OptionAlertsProps) {
                 <Box className="flex flex-col items-center">
                   <Box
                     className="inline-flex size-7 items-center justify-center rounded-full border-2"
-                    classList={{
-                      "border-rose-500 text-rose-500": alert.color === "error",
-                      "border-emerald-400 text-emerald-400": alert.color === "success",
-                      "border-sky-400 text-sky-400": alert.color === "info",
-                      "border-neutral-400 text-neutral-400": alert.color === "secondary",
+                    style={{
+                      "border-color": ALERT_TONE[alert.color] ?? palette.TEXT_MUTED,
+                      color: ALERT_TONE[alert.color] ?? palette.TEXT_MUTED,
+                      "background-color": palette.alpha(ALERT_TONE[alert.color] ?? palette.TEXT_MUTED, 0.1),
                     }}
                     aria-hidden="true"
                   >

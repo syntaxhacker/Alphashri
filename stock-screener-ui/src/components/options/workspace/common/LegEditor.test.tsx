@@ -111,6 +111,26 @@ describe("LegEditor", () => {
     });
   });
 
+  it("offers Add leg in the empty state through the same handler as the toolbar Add", () => {
+    const store = mockStore();
+    renderEditor(store, []);
+
+    const action = screen.getByTestId("workspace-state-action");
+    expect(action).toHaveTextContent("Add leg");
+    fireEvent.click(action);
+
+    expect(store.addLeg).toHaveBeenCalledTimes(1);
+    expect(store.addLeg).toHaveBeenCalledWith({
+      symbol: "NIFTY",
+      expiry: EXPIRY,
+      strike: 24800,
+      right: "C",
+      side: "buy",
+      qty: 1,
+      multiplier: 75,
+    });
+  });
+
   it("disables Add when there is no strike source instead of adding a strike-0 leg", () => {
     const store = mockStore();
     renderWithProviders(() => (

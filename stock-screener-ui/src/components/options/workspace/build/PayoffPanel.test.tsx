@@ -576,6 +576,64 @@ describe("PayoffPanel — one surface, store-owned controls", () => {
     expect(screen.queryByTestId("payoff-empty")).toBeNull();
   });
 
+  it("empty state renders an Add a leg CTA that adds the LegEditor-default leg via the store", () => {
+    const { store } = renderPanel([], undefined, { expiries: [EXP_A] });
+    const cta = screen.getByTestId("payoff-empty-add-leg");
+    expect(cta).toHaveTextContent("Add a leg");
+    expect(cta).not.toBeDisabled();
+    // Spot strip and copy stay (W4-A keeps the existing empty-state content).
+    expect(screen.getByTestId("payoff-empty-spot-strip")).toBeInTheDocument();
+
+    const addSpy = vi.spyOn(store, "addLeg");
+    fireEvent.click(cta);
+    // Same payload LegEditor.addLeg builds: ATM strike rounded to the NIFTY
+    // step (spot 105 → 100), buy call, one lot-unit.
+    expect(addSpy).toHaveBeenCalledTimes(1);
+    expect(addSpy).toHaveBeenCalledWith({
+      symbol: "NIFTY",
+      expiry: EXP_A,
+      strike: 100,
+      right: "C",
+      side: "buy",
+      qty: 1,
+      multiplier: 1,
+    });
+    expect(store.state().strategy.legs).toHaveLength(1);
+    // The added leg replaces the empty state with the payoff surface.
+    expect(screen.queryByTestId("payoff-empty-add-leg")).toBeNull();
+    expect(screen.getByTestId("payoff-surface-payoff")).toBeInTheDocument();
+  });
+
+  it("non-empty states render no payoff-empty-add-leg CTA", () => {
+    renderPanel();
+    expect(screen.queryByTestId("payoff-empty-add-leg")).toBeNull();
+    fireEvent.click(screen.getByTestId("payoff-toggle-heatmap"));
+    expect(screen.queryByTestId("payoff-empty-add-leg")).toBeNull();
+    fireEvent.click(screen.getByTestId("payoff-toggle-table"));
+    expect(screen.queryByTestId("payoff-empty-add-leg")).toBeNull();
+  });
+
+  it("empty CTA is disabled without a spot or expiry instead of adding a fabricated leg", () => {
+    const noSpot = renderPanel([], undefined, { spot: 0, expiries: [EXP_A] });
+    const noSpotSpy = vi.spyOn(noSpot.store, "addLeg");
+    const spotCta = screen.getByTestId("payoff-empty-add-leg");
+    expect(spotCta).toBeDisabled();
+    expect(spotCta).toHaveAttribute("title", "Load a chain or spot first");
+    fireEvent.click(spotCta);
+    expect(noSpotSpy).not.toHaveBeenCalled();
+    expect(noSpot.store.state().strategy.legs).toHaveLength(0);
+    cleanup();
+
+    const noExpiry = renderPanel([], undefined, { spot: 200 });
+    const noExpirySpy = vi.spyOn(noExpiry.store, "addLeg");
+    const expiryCta = screen.getByTestId("payoff-empty-add-leg");
+    expect(expiryCta).toBeDisabled();
+    expect(expiryCta).toHaveAttribute("title", "Select an expiry first");
+    fireEvent.click(expiryCta);
+    expect(noExpirySpy).not.toHaveBeenCalled();
+    expect(noExpiry.store.state().strategy.legs).toHaveLength(0);
+  });
+
   it("discloses a missing entry price instead of implying a free leg", () => {
     renderPanel([{ ...leg("p1", "buy", "P", 110, 6), entryPrice: undefined }]);
     expect(screen.getByTestId("payoff-assumptions").textContent).toContain("entry price missing");

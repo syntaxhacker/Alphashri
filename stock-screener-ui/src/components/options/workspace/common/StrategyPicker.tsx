@@ -261,7 +261,13 @@ export function StrategyPicker(props: StrategyPickerProps) {
         }}
       >
         <Show when={matches().length === 0}>
-          <WorkspaceState kind="empty" message="No matches" data-testid="strategy-empty" />
+          <WorkspaceState
+            kind="empty"
+            message={CATALOG.length === 0 ? "No strategies available" : "No matches"}
+            actionLabel={CATALOG.length === 0 ? undefined : "Clear search"}
+            onAction={CATALOG.length === 0 ? undefined : () => setQuery("")}
+            data-testid="strategy-empty"
+          />
         </Show>
         <For each={TIERS}>
           {(tier) => (

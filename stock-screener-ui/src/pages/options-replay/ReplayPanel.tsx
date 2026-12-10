@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
-  Alert, Badge, Box, Button, Paper, Select, Slider, Tab, Tabs, TabsList, TabsPanel, Text,
+  Alert, Badge, Box, Button, Paper, Select, Slider, Stack, Tab, Tabs, TabsList, TabsPanel, Text,
   TextInput, ToolbarRow, useMediaQuery, TYPE_CLASS, typeStyle,
 } from "@/ui";
 import { showNotification } from "@/ui/notifications";
@@ -57,6 +57,7 @@ import { fetchChartPreview, previewDaysForDate } from "@/api/chartPreview";
 import { IconChartBar } from "@/ui/icons";
 import { pathChartOption, spotFallbackCandles as toFallbackCandles, toSpotChartCandles } from "./replayCharts";
 import { prefersReducedMotion, reducedMotionClass, transitionClass } from "./replayMotion";
+import { FOCUS_RING_INSET } from "@/ui/selection";
 
 export interface ReplayPanelProps {
   positionId?: number | null;
@@ -510,7 +511,7 @@ function WorkstationPanel(props: {
     >
       {/* Inset rules are intentionally fainter than the section's own boundary:
           a full-contrast rule here would read as a second border-on-border. */}
-      <Box className="flex items-center shrink-0 min-w-0 px-3 py-1.5 border-b border-fin-border-subtle">
+      <ToolbarRow gap={8} wrap={false} className="shrink-0 px-3 py-1.5 border-b border-fin-border-subtle">
         <Text
           fw={700}
           className="uppercase truncate"
@@ -525,10 +526,10 @@ function WorkstationPanel(props: {
         >
           {props.title}
         </Text>
-      </Box>
-      <Box className="flex flex-col flex-1 min-h-0 min-w-0 p-2 gap-2">
+      </ToolbarRow>
+      <Stack spacing="sm" className="flex-1 min-h-0 min-w-0 p-2">
         {props.children}
-      </Box>
+      </Stack>
     </Paper>
   );
 }
@@ -669,6 +670,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
     strike: number;
     lots: number;
   } | null>(null);
+  // Focus bookkeeping for the confirm box: the panel root scopes every
+  // lookup, and the invoking session button is where focus returns on
+  // cancel (its row is disabled while the session opens, which drops
+  // focus to <body> — the confirm must claim it instead).
+  let panelRootEl: HTMLDivElement | undefined;
+  let launcherConfirmInvoker: HTMLElement | null = null;
+  let launcherConfirmInvokerTestId: string | null = null;
   const openSession = async (session: ReplaySession) => {
     if (openingSession() !== null) return;
     setOpeningSession(sessionKeyOf(session));
@@ -729,6 +737,32 @@ export function ReplayPanel(props: ReplayPanelProps) {
     setPendingOrder(pending.order);
     loadReplay();
   };
+  /** Cancel restores focus to the session button that opened the confirm. */
+  const cancelLauncherConfirm = () => {
+    if (!launcherConfirm()) return;
+    setLauncherConfirm(null);
+    const restoreFocus = () => {
+      const stored = launcherConfirmInvoker;
+      const byTestId = launcherConfirmInvokerTestId
+        ? panelRootEl?.querySelector<HTMLElement>(`[data-testid="${launcherConfirmInvokerTestId}"]`)
+        : null;
+      const target = byTestId ?? (stored?.isConnected ? stored : null);
+      if (target && !(target instanceof HTMLButtonElement && target.disabled)) target.focus();
+    };
+    restoreFocus();
+    queueMicrotask(restoreFocus);
+  };
+  // Land focus on Start when the confirm opens; the session rows are
+  // disabled while a session is opening, so none of them can hold it.
+  createEffect(() => {
+    if (!launcherConfirm()) return;
+    queueMicrotask(() => {
+      if (!launcherConfirm()) return;
+      panelRootEl
+        ?.querySelector<HTMLElement>('[data-testid="replay-launcher-confirm-start"]')
+        ?.focus();
+    });
+  });
 
   /** The paper row behind the replay, when the book has loaded it. */
   const heldPosition = () => {
@@ -812,6 +846,17 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const asOf = () => frames()[Math.min(index(), Math.max(0, frames().length - 1))]?.t ?? null;
   const view = createMemo(() => optionsReplayViewAt(result(), asOf()));
   const spot = () => view().current?.spot ?? 0;
+  /** Value-bearing name for the path chart canvas: playhead P&L, series
+      range and span, mirroring the visible legend sentence. */
+  const pathChartAriaLabel = (): string => {
+    const list = frames();
+    if (list.length === 0) return "Profit/loss over time: no recorded frames yet";
+    const at = list[Math.min(index(), list.length - 1)]!;
+    const values = list.map((frame) => (Number.isFinite(frame.netPnl) ? frame.netPnl : 0));
+    const range = `range ${signed(Math.min(...values))} to ${signed(Math.max(...values))}`;
+    const span = `${clockOf(list[0]!.t) ?? "—"} to ${clockOf(list[list.length - 1]!.t) ?? "—"}`;
+    return `Profit/loss over time. Net P&L ${signed(Number.isFinite(at.netPnl) ? at.netPnl : 0)} at ${clockOf(at.t) ?? "—"} (replay playhead); ${range} over ${list.length} recorded frames, ${span}. Shaded = profit/loss · dashed = before entry fill · pale = rest of the day`;
+  };
 
   /**
    * SPOT tab data: fetched lazily on first activation, then refetched only
@@ -1134,6 +1179,23 @@ export function ReplayPanel(props: ReplayPanelProps) {
   };
   /** Exact entryTs the preview was loaded with; commit reuses it verbatim. */
   let previewEntryTs: string | null = null;
+  /**
+   * Legs/entry identity of the loaded replay, recorded when a result is
+   * published. A bound move may be served by the local clamp only when this
+   * still matches the live pending order (preview) or the mounted position
+   * (book): different legs or a different entry need fresh frames even when
+   * the new bound sits inside the loaded window.
+   */
+  let loadedStructureKey: string | null = null;
+  const structureKeyOf = (): string | null => {
+    if (props.positionId != null) return `position:${props.positionId}`;
+    const pending = getOptionsPaperState().pendingOrder;
+    if (!pending) return null;
+    const legs = pending.legs
+      .map((leg) => `${leg.action}:${leg.opt}:${Number(leg.strike)}:${leg.lots}`)
+      .join(",");
+    return `preview:${pending.underlying.toUpperCase()}|${pending.expiry.slice(0, 10)}|${pending.source}|${pending.entryTs ?? ""}|${legs}`;
+  };
 
   /**
    * The id-backed path needs the held position's entry day before the first
@@ -1185,6 +1247,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       // Keep an entryTs already stored by this mount's own preview load; a
       // cached preview from an earlier mount only contributes pending's own.
       previewEntryTs = pending?.entryTs ?? previewEntryTs;
+      loadedStructureKey = structureKeyOf();
       setReplayResult(store.replay);
       applyDefaultSpeed(
         store.replay.frames.filter((frame) => frame.t <= loadedEndTs!).length,
@@ -1213,23 +1276,62 @@ export function ReplayPanel(props: ReplayPanelProps) {
           // failure leaves the request untouched — the backend decides.
           // The clamped instant becomes previewEntryTs (commit reuses the
           // exact entry the preview was priced at).
-          let entryTs = previewTs!;
-          try {
-            const sessions = await fetchReplaySessions();
-            entryTs = clampEntryTs(
+          //
+          // Sessions and preview now start together instead of sessions
+          // blocking the dispatch: a one-microtask race lets an already-
+          // settled (cached) sessions result clamp before dispatch, keeping
+          // the common case to a single preview. When sessions is still in
+          // flight the preview goes out with the requested entry; if the
+          // clamp then moves the entry later, the preview is refetched once
+          // with the clamped instant (a rejected first dispatch is absorbed
+          // into that refetch rather than surfaced).
+          const requestedEntryTs = previewTs!;
+          const sessionsClamp: Promise<string> = fetchReplaySessions().then(
+            (sessions) =>
+              clampEntryTs(
+                requestedEntryTs,
+                earliestSnapshotTs(
+                  sessions,
+                  pending!.underlying,
+                  pending!.expiry,
+                  requestedEntryTs.slice(0, 10),
+                ),
+              ),
+            () => requestedEntryTs,
+          );
+          const dispatchPreview = (entryTs: string) => {
+            if (seq === loadSeq) previewEntryTs = entryTs;
+            return previewOptionPaperOrder({
+              ...pending!,
+              source: "replay",
               entryTs,
-              earliestSnapshotTs(sessions, pending!.underlying, pending!.expiry, entryTs.slice(0, 10)),
-            );
-          } catch {
-            // fall through with the requested entryTs unchanged
+              endTs: endTsIso(),
+            });
+          };
+          const earlyClamp = await Promise.race([
+            sessionsClamp,
+            Promise.resolve().then(() => null),
+          ]);
+          let entryTs = earlyClamp ?? requestedEntryTs;
+          let previewPromise = dispatchPreview(entryTs);
+          if (earlyClamp === null) {
+            const [outcome, clampedEntryTs] = await Promise.all([
+              previewPromise.then(
+                (value) => ({ ok: true as const, value }),
+                (error: unknown) => ({ ok: false as const, error }),
+              ),
+              sessionsClamp,
+            ]);
+            if (clampedEntryTs !== entryTs) {
+              if (seq === loadSeq) {
+                entryTs = clampedEntryTs;
+                previewPromise = dispatchPreview(entryTs);
+              }
+            } else if (!outcome.ok) {
+              throw outcome.error;
+            }
           }
-          if (seq === loadSeq) previewEntryTs = entryTs;
-          return previewOptionPaperOrder({
-            ...pending!,
-            source: "replay",
-            entryTs,
-            endTs: endTsIso(),
-          });
+          return previewPromise;
         })();
     task
       .then((next) => {
@@ -1237,6 +1339,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
         // Re-sync before publishing: the reload effect then sees the derived
         // display bound equal to loadedEndTs instead of refiring backward.
         loadedEndTs = settledBoundFor(next);
+        loadedStructureKey = structureKeyOf();
         setReplay(next);
         setReplayResult(next);
         applyDefaultSpeed(
@@ -1268,14 +1371,45 @@ export function ReplayPanel(props: ReplayPanelProps) {
   });
 
   // The paper book can arrive after the first request (a deep link mounts
-  // before positions load), which moves the effective bound. Frames are clamped
-  // locally, so a stale summary would otherwise describe a different bound than
-  // the coverage line. Reload once per distinct bound; the load is untracked so
-  // its own store writes cannot retrigger this effect.
+  // before positions load), which moves the effective bound, and the exit-time
+  // picker moves it directly. Frames are clamped locally (`frames()`), so a
+  // bound that stays within what was already loaded — at or before the last
+  // request's horizon (`loadedEndTs`, which the backend already searched) on
+  // the loaded session day, with the same legs/entry — needs no refetch: the
+  // clamp alone moves the display bound. Only a bound past that horizon, a
+  // different session day, empty frames, or a changed structure reloads.
+  // `loadedEndTs` deliberately keeps the request horizon in the local case,
+  // so moving back out past it still reloads exactly once. The whole check
+  // and load are untracked so their own store writes cannot retrigger this
+  // effect, and the in-flight load keeps its loadSeq/abort semantics.
   createEffect(() => {
     const bound = endTsIso();
     if (loadedEndTs === null || bound === loadedEndTs) return;
-    untrack(() => loadReplay());
+    untrack(() => {
+      const loaded = result();
+      const lastFrameTs = loaded?.frames.at(-1)?.t ?? null;
+      const horizon =
+        loadedEndTs && lastFrameTs
+          ? loadedEndTs > lastFrameTs
+            ? loadedEndTs
+            : lastFrameTs
+          : (loadedEndTs ?? lastFrameTs);
+      const withinLoaded =
+        loaded !== null &&
+        lastFrameTs !== null &&
+        horizon !== null &&
+        bound.slice(0, 10) === lastFrameTs.slice(0, 10) &&
+        bound <= horizon &&
+        loadedStructureKey !== null &&
+        loadedStructureKey === structureKeyOf();
+      if (!withinLoaded) {
+        loadReplay();
+        return;
+      }
+      // Local clamp only: keep the playhead inside the trimmed window.
+      const lastIndex = Math.max(0, frames().length - 1);
+      if (index() > lastIndex) setIndex(lastIndex);
+    });
   });
 
   createEffect(() => {
@@ -1445,6 +1579,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
     );
     return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null;
   };
+  /**
+   * The backend close-bound summary is priced at the last frame it returned.
+   * It describes the screen only while the bounded window still ends on that
+   * frame; a locally clamped earlier bound ends on an older frame, so the
+   * summary would mislabel a later mark as this bound's close.
+   */
+  const summaryAtDisplayedLast = (): boolean => {
+    const displayedLast = frames().at(-1)?.t;
+    return displayedLast !== undefined && displayedLast === rawFrames().at(-1)?.t;
+  };
   /** "If closed at 15:00" line from the backend close-bound summary. */
   const exitSummary = (): string | null => {
     const summary = result()?.summary;
@@ -1455,7 +1599,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       summary.netIfClosed != null && Number.isFinite(summary.netIfClosed)
         ? summary.netIfClosed
         : sumByLeg(summary.netIfClosedByLeg);
-    if (netIfClosed !== null) {
+    if (netIfClosed !== null && summaryAtDisplayedLast()) {
       const exitCosts =
         summary.exitCosts != null && Number.isFinite(summary.exitCosts)
           ? summary.exitCosts
@@ -1463,9 +1607,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
       const costs = exitCosts !== null ? ` · exit costs ${inr(exitCosts)}` : "";
       return `If closed at ${boundClock} · net ${signed(netIfClosed)}${costs}${warn}`;
     }
-    // A preview has no close valuation yet: show the bounded last frame
-    // honestly instead of inventing exit costs. Charges come only from the
-    // backend field; absent on legacy frames the segment is omitted.
+    // No applicable close valuation (a preview, or a bound locally clamped
+    // before the summary's mark): show the bounded last frame honestly
+    // instead of inventing exit costs. Charges come only from the backend
+    // field; absent on legacy frames the segment is omitted.
     const last = frames().at(-1);
     if (last) {
       const gross = Number.isFinite(last.grossPnl) ? last.grossPnl : 0;
@@ -1480,6 +1625,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const exitSummaryTitle = (): string | undefined => {
     const text = exitSummary();
     if (!text) return undefined;
+    if (!summaryAtDisplayedLast()) return text;
     const mark = clockOf(result()?.summary?.markAt);
     return mark ? `Mark ${mark} · ${text}` : text;
   };
@@ -1588,6 +1734,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
     setPlaying(!playing());
   };
   const onPanelKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && launcherConfirm()) {
+      event.preventDefault();
+      cancelLauncherConfirm();
+      return;
+    }
     const isSpace =
       event.key === " " || event.key === "Spacebar" || event.key === "Space" || event.code === "Space";
     if (!isSpace || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1595,7 +1746,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (target) {
       const tag = target.tagName?.toLowerCase();
       if (tag === "input" || tag === "select" || tag === "textarea" || tag === "button") return;
-      if (target.closest?.("button")) return;
+      // Grids, sliders, scroll regions and links own Space themselves
+      // (select / scroll / activate); toggling playback on top of their
+      // handler double-fires — heatmaps preventDefault without stopping
+      // propagation, so the bail has to happen here via closest().
+      if (
+        target.closest?.(
+          'button, a, [role="grid"], [role="gridcell"], [role="slider"], [role="region"]',
+        )
+      )
+        return;
       if (target.isContentEditable) return;
     }
     if (frames().length < 2) return;
@@ -1641,7 +1801,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   const speedControl = () => (
     <Box className="flex min-w-0 max-w-[180px] shrink-0 flex-col gap-1" data-testid="replay-speed-control">
-      <Box className="flex shrink-0 items-center gap-1.5">
+      <ToolbarRow gap={8} wrap={false} className="shrink-0">
         <Text size="xs" c="dimmed" className="shrink-0">
           Speed
         </Text>
@@ -1662,8 +1822,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
           }))}
           aria-label="Replay speed"
         />
-      </Box>
+      </ToolbarRow>
       <Show when={speedAutoApplied()}>
+        {/* The long auto-speed sentence wraps visibly below the select in
+            the capped box; the AUTO badge hugs its text, never stretches. */}
         <Text
           size="xs"
           c="dimmed"
@@ -1672,6 +1834,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
         >
           {`Set to ${speed()}× automatically for this long recording — change anytime.`}
         </Text>
+        <Badge
+          size="xs"
+          variant="outline"
+          color="neutral"
+          className="w-fit shrink-0 self-start"
+          data-testid="replay-speed-auto-badge"
+          title={`Set to ${speed()}× automatically for this long recording — change anytime.`}
+        >
+          auto
+        </Badge>
       </Show>
     </Box>
   );
@@ -1701,7 +1873,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       />
       <Show when={scrubberTickLabels().length > 0}>
         <div
-          className="flex items-center justify-between text-ui-micro font-mono tabular-nums text-fin-text-muted"
+          className="flex min-w-0 overflow-hidden items-center justify-between text-ui-micro font-mono tabular-nums text-fin-text-muted"
           data-testid="replay-scrubber-ticks"
           aria-hidden="true"
         >
@@ -1726,17 +1898,23 @@ export function ReplayPanel(props: ReplayPanelProps) {
       // A host without WAAPI support simply skips the pulse.
     }
   });
-  const clockControl = () => (
-    <span ref={(el) => (clockPulseEl = el)} className="shrink-0">
-      <Text
-        size="xs"
-        className={`font-mono tabular-nums shrink-0 ${transitionClass("flow")} ${reducedMotionClass()} ${playheadMotion()}`}
-        data-testid="replay-clock"
-      >
-        {asOf() ? `${asOf()!.replace("T", " ").slice(0, 16)}${playheadSignalSuffix()}` : "no priced frame"}
-      </Text>
-    </span>
-  );
+  const clockControl = () => {
+    const label = asOf()
+      ? `${asOf()!.replace("T", " ").slice(0, 16)}${playheadSignalSuffix()}`
+      : "no priced frame";
+    return (
+      <span ref={(el) => (clockPulseEl = el)} className="min-w-0">
+        <Text
+          size="xs"
+          className={`block min-w-0 truncate font-mono tabular-nums ${transitionClass("flow")} ${reducedMotionClass()} ${playheadMotion()}`}
+          data-testid="replay-clock"
+          title={label}
+        >
+          {label}
+        </Text>
+      </span>
+    );
+  };
 
   // Desktop readout group: frame position directly beside the clock at the
   // row's right edge, so the row reads Play | speed | scrubber | readout —
@@ -1764,13 +1942,38 @@ export function ReplayPanel(props: ReplayPanelProps) {
   );
 
   const frameClockControl = () => (
-    <Box className="flex shrink-0 items-center gap-2">
-      <Text size="xs" className="shrink-0 font-mono tabular-nums" data-testid="replay-scrubber-readout">
+    <ToolbarRow gap={8} wrap={false} className="min-w-0" data-testid="replay-frame-clock-row">
+      <Text
+        size="xs"
+        className="min-w-0 truncate font-mono tabular-nums"
+        data-testid="replay-scrubber-readout"
+        title={framePosition()}
+      >
         {framePosition()}
       </Text>
       {clockControl()}
       <Show when={!isNarrow()}>{stateBadgeControl()}</Show>
-    </Box>
+    </ToolbarRow>
+  );
+
+  /** Prominent frame net P&L at the transport row's right edge. */
+  const netPnlControl = () => (
+    <ToolbarRow gap={8} wrap={false} className="shrink-0" data-testid="replay-transport-net">
+      <Text size="xs" c="dimmed" className="shrink-0 whitespace-nowrap uppercase">
+        Net P&amp;L
+      </Text>
+      <Text
+        span
+        className={`shrink-0 whitespace-nowrap font-mono tabular-nums ${TYPE_CLASS.heading}`}
+        style={{
+          color: noLegFilledAtPlayhead() ? palette.TEXT_MUTED : tone(view().total),
+        }}
+        data-testid="replay-transport-netpnl"
+        title={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : "Net profit/loss at the replay time"}
+      >
+        {noLegFilledAtPlayhead() ? "—" : signed(view().total)}
+      </Text>
+    </ToolbarRow>
   );
 
   const rangeSliderControl = () => (
@@ -1806,7 +2009,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       <Text
         size="xs"
         c="warning"
-        className="font-mono tabular-nums shrink-0"
+        className="font-mono tabular-nums min-w-0 max-w-44 truncate"
         data-testid="replay-iv-readout"
         title={IV_BANNER_TEXT}
       >
@@ -1815,22 +2018,14 @@ export function ReplayPanel(props: ReplayPanelProps) {
     </Show>
   );
 
-  // With a load error or a live launcher list, the banner/heading already
-  // say what to do next — the empty state's own title would only repeat it.
-  const emptyCopySuppressed = () =>
-    errorCopy() !== null || (!missingFrames() && launcherRows().length > 0);
-
-  // Launcher rows come FIRST in the empty state (heading + list), with the
-  // divider + Dock button below them; in every other empty state the Dock
-  // button stays in the EmptyState action. The two sites are mutually
-  // exclusive, so the shared testids never duplicate in the DOM.
-  const launcherRowsCase = () =>
-    !missingFrames() && props.enableLauncher && launcherRows().length > 0;
-  const dockButton = () => (
+  // One Dock CTA definition for both empty branches (centred panel action
+  // and launcher-grid CTA card) — the branches are mutually exclusive, so
+  // the shared testid never duplicates in the DOM.
+  const dockButton = (extraClass = "") => (
     <Button
       size="sm"
       variant={!missingFrames() && launcherRows().length > 0 ? "outline" : "filled"}
-      className={buttonMotion()}
+      className={`${buttonMotion()} ${extraClass}`}
       data-testid="replay-open-dock"
       onClick={() =>
         navigate(
@@ -1862,26 +2057,32 @@ export function ReplayPanel(props: ReplayPanelProps) {
     // <1280px: this root is the scrollport's last flow content, so at max
     // scroll the final cards sit 76px above the viewport bottom, readable
     // clear of the bar. Desktop resets it (the bar is static there).
+    // Height contract: definite (h-full, no internal scroll) only at
+    // >=1280px. Below that the panel is content-height and the page/shell
+    // scrolls — except the 1024-1279px embed band, where the workspace
+    // shell is overflow-hidden: there the panel fills its definite host
+    // slot and scrolls internally so nothing clips unreachable. On the
+    // full page in that band the host height is indefinite, so h-full
+    // resolves to auto and the page still scrolls.
     <div
-      className="flex min-h-0 w-full flex-col gap-2 pb-[76px] min-[1280px]:pb-0 min-[1280px]:h-full"
+      ref={(el) => (panelRootEl = el)}
+      className="flex h-auto min-h-0 w-full flex-col gap-2 pb-[76px] min-[1280px]:h-full min-[1280px]:pb-0 min-[1024px]:max-[1279px]:h-full min-[1024px]:max-[1279px]:overflow-y-auto"
       data-testid="options-replay-panel"
       onKeyDown={onPanelKeyDown}
     >
-      <Box className="shrink-0">
+      {/* One compact header row (~36px): back link | structure badges |
+          coverage (truncate-safe, full text in title) | Value-at exit and
+          its net summary pinned right. */}
+      <ToolbarRow gap={8} data-testid="replay-meta" className="shrink-0 min-h-9 flex-nowrap px-2" wrap={false}>
         <Button
           size="xs"
           variant="subtle"
+          className="shrink-0"
           data-testid="replay-back-to-positions"
           onClick={() => navigate("/options?view=positions")}
         >
           ← Positions
         </Button>
-      </Box>
-
-      {/* One meta line: structure chips | coverage | exit pricing | committed
-          note. At desktop widths this is a single 24px row; it wraps instead
-          of pushing the workbench down when the viewport narrows. */}
-      <ToolbarRow gap={12} data-testid="replay-meta" className="shrink-0 min-h-6 flex-wrap">
         {/* The error banner already names the failure; a second "no structure"
             chip beside it is noise. */}
         <Show when={hasStructure() || errorCopy() === null}>
@@ -1889,7 +2090,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
             size="xs"
             variant="outline"
             color="neutral"
-            className="truncate"
+            className="min-w-0 truncate"
             title={`Underlying · ${symbolLabel()}`}
             data-testid="replay-symbol-chip"
           >
@@ -1897,7 +2098,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
           </Badge>
         </Show>
         <Show when={expiryLabel()}>
-          <Badge size="xs" variant="outline" className="truncate" data-testid="replay-expiry-chip">
+          <Badge size="xs" variant="outline" className="min-w-0 truncate" data-testid="replay-expiry-chip">
             {`Expiry ${fmtDay(expiryLabel())}`}
           </Badge>
         </Show>
@@ -1906,7 +2107,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
             size="xs"
             variant="outline"
             color="neutral"
-            className={`truncate ${stateMotion()}`}
+            className={`min-w-0 truncate ${stateMotion()}`}
             data-testid="replay-commit-badge"
           >
             {isCommitted()
@@ -1915,7 +2116,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 : `Saved to paper book — viewing exit at ${exitClock()}`
               : "Preview — not saved"}
           </Badge>
-          <Badge size="xs" variant="outline" color="neutral" data-testid="replay-source-badge">
+          <Badge size="xs" variant="outline" color="neutral" className="shrink-0" data-testid="replay-source-badge">
             {sourceBadgeLabel()}
           </Badge>
         </Show>
@@ -1924,45 +2125,47 @@ export function ReplayPanel(props: ReplayPanelProps) {
             size="xs"
             c={snapshotNoteText() ? "warning" : "dimmed"}
             data-testid="replay-coverage"
-            className={`font-mono tabular-nums ${isCompact() ? "basis-full whitespace-normal break-words" : "min-w-0 whitespace-normal break-words"}`}
+            className="min-w-0 flex-1 truncate font-mono tabular-nums"
             title={coverageLine(coverage()!, frames())}
           >
             {coverageLine(coverage()!, frames())}
           </Text>
-          <Box className="flex min-w-0 flex-col gap-1" data-testid="replay-exit-row">
-            <Box className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Text size="xs" c="dimmed" data-testid="replay-exit-label">
+          <ToolbarRow gap={8} wrap={false} className="ml-auto min-w-0" data-testid="replay-exit-row">
+            <Text size="xs" c="dimmed" className="shrink-0" data-testid="replay-exit-label">
               Value at
             </Text>
-            <TextInput
-              type="time"
-              size="xs"
-              w={112}
-              value={exitClock()}
-              onChange={changeExit}
-              disabled={!exitApplicable()}
-              data-testid="replay-exit-time"
-              aria-label="Replay exit time"
-              {...({ lang: "en-GB" } as Record<string, string>)}
-            />
+            {/* The time pill never shrinks below its 112px content width;
+                the exit summary beside it truncates first. */}
+            <Box className="shrink-0 whitespace-nowrap" data-testid="replay-exit-time-pill">
+              <TextInput
+                type="time"
+                size="xs"
+                w={112}
+                value={exitClock()}
+                onChange={changeExit}
+                disabled={!exitApplicable()}
+                data-testid="replay-exit-time"
+                aria-label="Replay exit time"
+                {...({ lang: "en-GB" } as Record<string, string>)}
+              />
+            </Box>
             <Text
               size="xs"
               c={closedState() ? "dimmed" : exitBeyondRecorded() ? "warning" : "primary"}
-              className={`font-mono tabular-nums ${isCompact() ? "basis-full min-w-0 whitespace-normal break-words" : "min-w-0 whitespace-normal break-words"}`}
+              className="min-w-0 max-w-80 truncate font-mono tabular-nums"
               data-testid="replay-exit-summary"
               title={closedState() ? `Not applicable · ${closedCopy()}` : exitSummaryTitle()}
             >
               {closedState() ? `Not applicable · ${closedCopy()}` : exitSummary()}
             </Text>
-            </Box>
-          </Box>
+          </ToolbarRow>
         </Show>
       </ToolbarRow>
 
       <Show when={positionComment()}>
         <Box
           data-testid="replay-comment"
-          className="flex min-w-0 shrink-0 flex-wrap items-baseline gap-2 whitespace-normal [overflow-wrap:anywhere]"
+          className="flex min-w-0 shrink-0 flex-wrap items-baseline gap-2 px-2 whitespace-normal [overflow-wrap:anywhere]"
         >
           <Text span size="xs" c="dimmed" className="shrink-0 font-mono uppercase">
             Comment
@@ -1995,7 +2198,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
             size="xs"
             c="dimmed"
             data-testid="replay-snapshot-note"
-            className="shrink-0 whitespace-normal break-words"
+            className="shrink-0 px-2 whitespace-normal break-words"
           >
             {snapshotNoteText()}
           </Text>
@@ -2005,7 +2208,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
             size="xs"
             c="warning"
             data-testid="replay-bound-before-fill"
-            className="shrink-0 whitespace-normal break-words"
+            className="shrink-0 px-2 whitespace-normal break-words"
           >
             {boundBeforeFillWarning()}
           </Text>
@@ -2013,7 +2216,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       </Show>
 
       <Show when={errorCopy()}>
-        <Alert color="error" data-testid="replay-error" className="shrink-0">
+        <Alert color="error" data-testid="replay-error" className="shrink-0 px-2">
           <Text size="sm" title={errorDetail() ?? undefined}>{errorCopy()}</Text>
           <ErrorDetail detail={errorDetail()} />
           <Show when={storeError() !== null || localError() !== null}>
@@ -2031,141 +2234,177 @@ export function ReplayPanel(props: ReplayPanelProps) {
         </Alert>
       </Show>
       <Show when={skippedCopy()}>
-        <Alert color="warning" data-testid="replay-skipped" className="shrink-0">
+        <Alert color="warning" data-testid="replay-skipped" className="shrink-0 px-2">
           <span title={skippedRaw() ?? undefined}>{skippedCopy()}</span>
         </Alert>
       </Show>
       <Show when={chartError()}>
-        <Alert color="error" data-testid="replay-chart-error" className="shrink-0">
+        <Alert color="error" data-testid="replay-chart-error" className="shrink-0 px-2">
           <Text size="sm" title={chartError() ?? undefined}>{CHART_ERROR_COPY}</Text>
           <ErrorDetail detail={chartError()} />
         </Alert>
       </Show>
       <Show when={loading() && !result()}>
-        <InlineLoader data-testid="replay-loading" message="Loading replay…" />
+        <Box className="flex flex-1 min-h-0 items-center justify-center px-2">
+          <InlineLoader data-testid="replay-loading" message="Loading replay…" />
+        </Box>
       </Show>
 
       <Show
         when={result() && frames().length > 0}
         fallback={
-          <Box className="flex-1 min-h-0 w-full flex items-center justify-center">
-            <div className="flex flex-col items-center gap-2 max-w-[420px] py-8">
-              {/* With launcher rows the heading + list lead and the Dock
-                  follows below them; the EmptyState shell (glyph included)
-                  would otherwise sit above the heading, so it yields. */}
-              <Show when={!launcherRowsCase()}>
-              <EmptyState
-                data-testid="replay-empty"
-                title={emptyCopySuppressed()
-                  ? undefined
-                  : missingFrames()
-                    ? closedState() === "closed"
-                      ? "Closed position"
-                      : closedState() === "expired"
-                        ? "Expired position"
-                        : "No recorded prices to replay"
-                    : props.hintUnderlying
-                      ? `Replay ${symbolLabel()}`
-                      : "No replay to show"}
-                description={emptyCopySuppressed()
-                  ? undefined
-                  : missingFrames()
-                    ? closedState() === "expired"
-                      ? "This position is expired, so there is no price path left to replay."
-                      : closedState() === "closed"
-                        ? "This position is closed, so there is no price path left to replay."
-                        : "No recorded prices for this day."
-                    : props.hintUnderlying || props.enableLauncher
-                      ? "Pick a recorded day to replay it as a buy call at the 09:15 ATM strike, or build your own structure in the Options Dock."
-                      : "Open a structure in the Options Dock to see its payoff path here."}
-                action={
-                  <div className="flex flex-col items-center gap-2">
-                    {/* Launcher rows case: heading/list render first (below in
-                        DOM order after this suppressed EmptyState), and the
-                        divider + Dock render there instead — see
-                        launcherRowsCase. A load error already offers Retry
-                        above, so the Dock CTA hides instead of duplicating;
-                        an id-backed retry likewise shows only once. */}
-                    <Show when={!launcherRowsCase()}>
-                      <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
-                        <Show when={errorCopy() === null}>{dockButton()}</Show>
-                        <Show when={emptyRetryVisible()}>{emptyRetryButton()}</Show>
-                      </ToolbarRow>
+          <Show
+            when={!missingFrames() && props.enableLauncher}
+            fallback={
+              // No-structure / no-frames states (workspace embed included):
+              // one bordered panel filling the slot, content centred.
+              <Box className="flex flex-1 min-h-0 w-full items-center justify-center px-2 pb-2">
+                <Paper className="flex w-full max-w-[480px] flex-col items-center overflow-hidden rounded-fin border border-fin-border-default bg-fin-surface">
+                  <div className="flex flex-col items-center gap-2 py-8">
+                    <EmptyState
+                      data-testid="replay-empty"
+                      title={errorCopy() !== null
+                        ? undefined
+                        : missingFrames()
+                          ? closedState() === "closed"
+                            ? "Closed position"
+                            : closedState() === "expired"
+                              ? "Expired position"
+                              : "No recorded prices to replay"
+                          : props.hintUnderlying
+                            ? `Replay ${symbolLabel()}`
+                            : "No replay to show"}
+                      description={errorCopy() !== null
+                        ? undefined
+                        : missingFrames()
+                          ? closedState() === "expired"
+                            ? "This position is expired, so there is no price path left to replay."
+                            : closedState() === "closed"
+                              ? "This position is closed, so there is no price path left to replay."
+                              : "No recorded prices for this day."
+                          : props.hintUnderlying || props.enableLauncher
+                            ? "Pick a recorded day to replay it as a buy call at the 09:15 ATM strike, or build your own structure in the Options Dock."
+                            : "Open a structure in the Options Dock to see its payoff path here."}
+                      action={
+                        <div className="flex flex-col items-center gap-2">
+                          <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
+                            <Show when={errorCopy() === null}>{dockButton()}</Show>
+                            <Show when={emptyRetryVisible()}>{emptyRetryButton()}</Show>
+                          </ToolbarRow>
+                        </div>
+                      }
+                    />
+                    <Show when={missingFrames()}>
+                      <Text
+                        size="xs"
+                        c={closedState() ? "dimmed" : "warning"}
+                        data-testid={closedState() ? "replay-expired" : "replay-missing-frames"}
+                        className="shrink-0 text-center"
+                      >
+                        {closedState()
+                          ? closedOutcome()
+                            ? `${closedState() === "closed" ? "Closed" : "Expired"} · ${closedOutcome()}.`
+                            : closedState() === "closed"
+                              ? "Closed without a priced close."
+                              : "Expired without a priced close."
+                          : "No prices came back for this expiry. Go to the Options Dock and try another expiry date."}
+                      </Text>
                     </Show>
                   </div>
-                }
-              />
-              </Show>
-              <Show when={missingFrames()}>
-                <Text
-                  size="xs"
-                  c={closedState() ? "dimmed" : "warning"}
-                  data-testid={closedState() ? "replay-expired" : "replay-missing-frames"}
-                  className="shrink-0 text-center"
-                >
-                  {closedState()
-                    ? closedOutcome()
-                      ? `${closedState() === "closed" ? "Closed" : "Expired"} · ${closedOutcome()}.`
-                      : closedState() === "closed"
-                        ? "Closed without a priced close."
-                        : "Expired without a priced close."
-                    : "No prices came back for this expiry. Go to the Options Dock and try another expiry date."}
-                </Text>
-              </Show>
-              <Show when={!missingFrames() && props.enableLauncher}>
-                <Show
-                  when={launcherRows().length > 0}
-                  fallback={(
-                    <Text
-                      size="xs"
-                      c="dimmed"
-                      data-testid="replay-launcher-session"
-                      className="shrink-0 text-center"
-                    >
-                      {launcherCopy()}
-                    </Text>
-                  )}
-                >
+                </Paper>
+              </Box>
+            }
+          >
+            {/* Launcher: sessions fill the panel (list left, guidance + CTA
+                right) at every width; below 1280 the columns stack and the
+                page scrolls. The list owns the panel height and scrolls
+                internally — no capped-height void. */}
+            <Box
+              data-testid="replay-launcher-grid"
+              className="flex flex-1 min-h-0 w-full flex-col gap-2 px-2 pb-2 min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_360px]"
+            >
+              <Paper className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-fin border border-fin-border-default bg-fin-surface max-[1279px]:flex-none">
+                <ToolbarRow gap={8} wrap={false} className="shrink-0 border-b border-fin-border-subtle px-3 py-1.5">
                   <Text
                     size="xs"
                     c="dimmed"
+                    fw={700}
                     data-testid="replay-launcher-heading"
-                    className="shrink-0 text-center"
+                    className="min-w-0 font-mono uppercase"
                   >
                     {errorCopy() !== null ? "Pick a different recording:" : "1 · Pick a recorded day"}
                   </Text>
-                  <div
-                    data-testid="replay-launcher-list"
-                    className="flex max-h-56 min-h-0 w-full shrink-0 flex-col gap-1 overflow-y-auto pr-1"
-                  >
-                    <For each={launcherRows()}>
-                      {(session) => (
-                        <Button
-                          size="sm"
-                          variant="light"
-                          className="flex w-full shrink-0 flex-col items-start justify-start whitespace-normal text-left py-2 min-h-[52px]"
-                          style={{ height: "auto" }}
-                          data-testid={sessionTestId(session)}
-                          disabled={openingSession() !== null}
-                          onClick={() => void openSession(session)}
+                  <Show when={launcherRows().length > 0}>
+                    <Text
+                      size="xs"
+                      c="dimmed"
+                      data-testid="replay-launcher-count"
+                      className="ml-auto shrink-0 font-mono tabular-nums"
+                    >
+                      {`${launcherRows().length} recorded session${launcherRows().length === 1 ? "" : "s"}`}
+                    </Text>
+                  </Show>
+                </ToolbarRow>
+                <Stack spacing="sm" className="flex-1 min-h-0 min-w-0 p-2">
+                  <Show
+                    when={launcherRows().length > 0}
+                    fallback={(
+                      <Box className="flex flex-1 min-h-0 items-center justify-center">
+                        <Text
+                          size="xs"
+                          c="dimmed"
+                          data-testid="replay-launcher-session"
+                          className="shrink-0 text-center whitespace-normal break-words"
                         >
-                          <span className="block w-full whitespace-normal break-words text-left">
-                            {sessionRowLine1(session)}
-                          </span>
-                          <span className="block w-full whitespace-normal break-words text-left text-ui-micro text-fin-text-muted">
-                            {openingSession() === sessionKeyOf(session)
-                              ? `${SESSION_ROW_LINE2} · opening…`
-                              : SESSION_ROW_LINE2}
-                          </span>
-                        </Button>
-                      )}
-                    </For>
-                  </div>
+                          {launcherCopy()}
+                        </Text>
+                      </Box>
+                    )}
+                  >
+                    <Stack spacing="xs"
+                      data-testid="replay-launcher-list"
+                      role="region"
+                      aria-label="Recorded sessions, scroll for all"
+                      tabIndex={0}
+                      className={`flex-1 min-h-0 overflow-y-auto ${FOCUS_RING_INSET} max-[1279px]:flex-none max-[1279px]:max-h-80`}
+                    >
+                      <For each={launcherRows()}>
+                        {(session) => (
+                          <Button
+                            size="sm"
+                            variant="light"
+                            className="flex w-full shrink-0 flex-col items-start justify-start whitespace-normal text-left py-2 min-h-13"
+                            style={{ height: "auto" }}
+                            data-testid={sessionTestId(session)}
+                            disabled={openingSession() !== null}
+                            onClick={(event) => {
+                              // Captured before the row disables (which drops
+                              // focus): cancel/Escape returns focus here.
+                              launcherConfirmInvoker = event.currentTarget as HTMLElement;
+                              launcherConfirmInvokerTestId = sessionTestId(session);
+                              void openSession(session);
+                            }}
+                          >
+                            <span className="block w-full whitespace-normal break-words text-left">
+                              {sessionRowLine1(session)}
+                            </span>
+                            <span className="block w-full whitespace-normal break-words text-left text-ui-micro text-fin-text-muted">
+                              {openingSession() === sessionKeyOf(session)
+                                ? `${SESSION_ROW_LINE2} · opening…`
+                                : SESSION_ROW_LINE2}
+                            </span>
+                          </Button>
+                        )}
+                      </For>
+                    </Stack>
+                  </Show>
                   <Show when={launcherConfirm()}>
                     {(confirm) => (
-                      <div
+                      <Stack spacing="sm"
                         data-testid="replay-launcher-confirm"
-                        className="flex w-full shrink-0 flex-col gap-2 rounded-fin border border-fin-border-default p-2"
+                        role="alertdialog"
+                        aria-label="Confirm replay start"
+                        className="w-full shrink-0 rounded-fin border border-fin-border-default p-2"
                       >
                         <Text size="xs" className="whitespace-normal break-words text-center">
                           {`This starts a paper BUY of ATM ${confirm().strike.toLocaleString("en-IN")} CE ×${confirm().lots} lot from the ${fmtDay(confirm().session.date)} recording (entry 09:15). Your current Dock structure won't be used.`}
@@ -2183,86 +2422,124 @@ export function ReplayPanel(props: ReplayPanelProps) {
                             size="sm"
                             variant="outline"
                             data-testid="replay-launcher-confirm-cancel"
-                            onClick={() => setLauncherConfirm(null)}
+                            onClick={cancelLauncherConfirm}
                           >
                             Cancel
                           </Button>
                         </ToolbarRow>
-                      </div>
+                      </Stack>
                     )}
                   </Show>
-                </Show>
-                <Show when={launcherError()}>
-                  <Text
-                    size="xs"
-                    c="warning"
-                    data-testid="replay-launcher-error"
-                    className="shrink-0 text-center whitespace-normal break-words"
-                  >
-                    {launcherError()}
-                  </Text>
-                </Show>
-                {/* Second step, below the list: divider + Dock (and any
-                    id-backed retry). Hidden with a load error, whose banner
-                    already offers Retry. */}
-                <Show when={launcherRows().length > 0}>
-                  <Show when={errorCopy() === null}>
+                  <Show when={launcherError()}>
+                    <Text
+                      size="xs"
+                      c="warning"
+                      data-testid="replay-launcher-error"
+                      className="shrink-0 whitespace-normal break-words"
+                    >
+                      {launcherError()}
+                    </Text>
+                  </Show>
+                </Stack>
+              </Paper>
+              {/* One full-height rail panel matching the session panel's
+                  bottom edge; steps and CTA are sections inside it. Below
+                  1280 the rail is auto-height in the stacked column. */}
+              <Paper
+                data-testid="replay-launcher-rail"
+                className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-fin border border-fin-border-default bg-fin-surface max-[1279px]:h-auto"
+              >
+                <Box data-testid="replay-launcher-steps" className="shrink-0">
+                  <ToolbarRow gap={8} wrap={false} className="shrink-0 border-b border-fin-border-subtle px-3 py-1.5">
+                    <Text
+                      fw={700}
+                      className="uppercase"
+                      title="How replay works"
+                      style={{
+                        ...typeStyle("label"),
+                        "font-family": palette.MONO,
+                        "letter-spacing": "0.08em",
+                        "line-height": "1.2",
+                        color: "var(--color-fin-text-muted)",
+                      }}
+                    >
+                      How replay works
+                    </Text>
+                  </ToolbarRow>
+                  <Stack spacing="xs" className="p-2">
+                    <Text size="xs" className="whitespace-normal break-words">
+                      Pick a recorded day — replay it as a buy call at the 09:15 ATM strike.
+                    </Text>
+                    <Text size="xs" className="whitespace-normal break-words">
+                      Confirm the start — your current Dock structure won't be used.
+                    </Text>
+                    <Text size="xs" className="whitespace-normal break-words">
+                      Press Play or scrub to any recorded time to watch the P&amp;L move.
+                    </Text>
+                  </Stack>
+                </Box>
+                {/* Hidden with a load error, whose banner already offers
+                    Retry — the Dock CTA must not duplicate it. */}
+                <Show when={errorCopy() === null}>
+                  <Stack spacing="sm" className="shrink-0 border-t border-fin-border-subtle p-2">
                     <Text size="xs" c="dimmed" data-testid="replay-launcher-divider" className="mt-1 shrink-0">
                       2 · Or build your own structure
                     </Text>
-                  </Show>
-                  <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
-                    <Show when={errorCopy() === null}>{dockButton()}</Show>
-                    <Show when={emptyRetryVisible()}>{emptyRetryButton()}</Show>
-                  </ToolbarRow>
+                    <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
+                      {dockButton("w-full")}
+                      <Show when={emptyRetryVisible()}>{emptyRetryButton()}</Show>
+                    </ToolbarRow>
+                    <Text size="xs" c="dimmed" className="whitespace-normal break-words">
+                      Saved positions open their replay from the Positions tab.
+                    </Text>
+                  </Stack>
                 </Show>
-              </Show>
-            </div>
-          </Box>
+              </Paper>
+            </Box>
+          </Show>
         }
       >
         {/* Below 1280px this is a plain stacked column at content height —
             no grid, no flex-1 — so the page root scrolls and every card
             keeps its natural height. The two-column grid exists only where
             the viewport can actually fill it. */}
-        <div
-          className="flex flex-col gap-3 min-[1280px]:grid min-[1280px]:flex-1 min-[1280px]:min-h-0 min-[1280px]:grid-cols-[minmax(0,1fr)_390px]"
+        <Box
+          className="flex flex-col gap-2 px-2 pb-2 min-[1280px]:grid min-[1280px]:flex-1 min-[1280px]:min-h-0 min-[1280px]:grid-cols-[minmax(0,1fr)_400px]"
           data-testid="replay-body"
         >
-          <div className="flex min-h-0 min-w-0 flex-col gap-3">
-            {/* Fixed-height transport strip: play/speed/scrubber/clock on one
-                row, spot-range + IV status on the next. No title row — the
-                controls name themselves. */}
+          <Stack spacing="sm" className="min-h-0 min-w-0">
+            {/* One-row transport (~48px): play, speed, scrubber, frame+clock
+                and the prominent net P&L. Spot range + IV live in the chart
+                header row (compact viewports keep them here, stacked).
+                No title row — the controls name themselves. */}
             <Paper
               data-testid="replay-playback"
               className="sticky top-0 z-20 min-w-0 shrink-0 overflow-hidden rounded-fin border border-fin-border-default bg-fin-surface min-[1280px]:static"
             >
-              <div className="flex flex-col gap-2 px-3 py-2">
+              <Stack spacing="sm" className="px-3 py-2">
                 <Show
                   when={isCompact()}
                   fallback={
-                /* The frame/clock readout gets its own row below the scrubber:
-                    on the slider line its full ISO timestamp read as a track
-                    label and the state badge clipped at the card edge. */
-                <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-controls">
-                  <ToolbarRow gap={8} data-testid="replay-controls-row" className="shrink-0 min-w-0">
+                /* One transport row: play, speed, scrubber, the frame+clock
+                    readout and the prominent net P&L share the line. */
+                <Stack spacing="sm" className="shrink-0 min-w-0" data-testid="replay-controls">
+                  <ToolbarRow gap={8} data-testid="replay-controls-row" className="shrink-0 min-w-0" wrap={false}>
                     {playControl()}
                     {speedControl()}
                     {scrubberControl()}
-                  </ToolbarRow>
-                  <Box className="flex min-w-0 flex-wrap items-center gap-2" data-testid="replay-frame-clock-row">
                     {frameClockControl()}
-                  </Box>
-                </div>
+                    {netPnlControl()}
+                  </ToolbarRow>
+                </Stack>
               }
             >
-              <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-controls">
+              <Stack spacing="sm" className="shrink-0 min-w-0" data-testid="replay-controls">
                 <ToolbarRow gap={8} data-testid="replay-controls-primary" className="shrink-0 min-w-0">
                   {playControl()}
                   {speedControl()}
                 </ToolbarRow>
                 {scrubberControl()}
-                <Box className="flex min-w-0 flex-wrap items-center gap-2">
+                <ToolbarRow gap={8} className="min-w-0">
                   <Text
                     size="xs"
                     c="dimmed"
@@ -2273,11 +2550,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     <span className="sr-only"> — {fullFrameText()}</span>
                   </Text>
                   {stateBadgeControl()}
-                </Box>
-              </div>
+                  {netPnlControl()}
+                </ToolbarRow>
+              </Stack>
             </Show>
 
-            <Text size="xs" c="dimmed" data-testid="replay-transport-status" className="shrink-0 whitespace-normal break-words">
+            <Text size="xs" c="dimmed" data-testid="replay-transport-status" className="sr-only">
               {transportStatusText()}
             </Text>
 
@@ -2293,28 +2571,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
               </Text>
             </Show>
 
-            {/* Range and IV controls are shared by the workbench, table and heatmap
-                so a single pair of testids moves every payoff view together. */}
-            <Show
-              when={isCompact()}
-              fallback={
-                /* Box, not ToolbarRow: the IV readout must align with the
-                    slider's header row (items-start), not centre on its
-                    track where it read as a second slider value. */
-                <Box className="flex shrink-0 flex-wrap items-start gap-2" data-testid="replay-range-controls">
-                  {rangeSliderControl()}
-                  {ivReadout()}
-                </Box>
-              }
-            >
-              <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-range-controls">
+            {/* Range + IV are shared by the workbench, table and heatmap, so a
+                single pair of testids moves every payoff view together. On
+                desktop they sit in the chart header's right segment (below);
+                only the compact stacked transport keeps them here. */}
+            <Show when={isCompact()}>
+              <Stack spacing="sm" className="shrink-0 min-w-0" data-testid="replay-range-controls">
                 {rangeSliderControl()}
                 <ToolbarRow gap={8} data-testid="replay-range-controls-primary" className="shrink-0 min-w-0 flex-wrap">
                   {ivReadout()}
                 </ToolbarRow>
-              </div>
+              </Stack>
             </Show>
-              </div>
+              </Stack>
             </Paper>
 
             {/* Chart card: the tabs are the card header; the active view
@@ -2334,10 +2603,14 @@ export function ReplayPanel(props: ReplayPanelProps) {
               className="flex flex-1 min-h-0 flex-col max-[1279px]:flex-none"
               data-testid="replay-view-tabs"
             >
+              <ToolbarRow gap={8} wrap={false}
+                className="shrink-0 border-b border-fin-border-subtle"
+                data-testid="replay-chart-header"
+              >
               <TabsList
-                className={`shrink-0 overflow-x-auto ${isNarrow() ? "[mask-image:linear-gradient(to_right,black_88%,transparent)] [-webkit-mask-image:linear-gradient(to_right,black_88%,transparent)]" : ""}`}
+                className={`min-w-0 flex-1 overflow-x-auto border-b-0 ${isNarrow() ? "[mask-image:linear-gradient(to_right,black_88%,transparent)] [-webkit-mask-image:linear-gradient(to_right,black_88%,transparent)]" : ""}`}
                 data-testid="replay-view-tablist"
-                style={{ "border-bottom-color": "var(--color-fin-border-subtle)" }}
+                style={{ "border-bottom-width": "0" }}
               >
                 <Tab value="payoff" data-testid="replay-view-tab-payoff" className="shrink-0 whitespace-nowrap">
                   {isNarrow() ? "Payoff" : "Expiry payoff"}
@@ -2355,9 +2628,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   {isNarrow() ? "Heatmap" : `Payoff heatmap (advanced)${ivUnavailable() ? " · intrinsic only" : ""}`}
                 </Tab>
               </TabsList>
+              <Show when={!isCompact()}>
+                <ToolbarRow gap={8} wrap={false} className="shrink-0 py-1 pr-2" data-testid="replay-range-controls">
+                  {rangeSliderControl()}
+                  {ivReadout()}
+                </ToolbarRow>
+              </Show>
+              </ToolbarRow>
 
               <TabsPanel value="table" keepMounted className="flex flex-1 min-h-0 flex-col" data-testid="replay-table-panel">
-                <div className="flex h-full flex-1 flex-col min-w-0 gap-2 p-2 max-[1279px]:min-h-[320px]">
+                <div className="flex h-full flex-1 flex-col min-w-0 gap-2 p-2 max-[1279px]:min-h-80">
                   {/* The payoff grid has a natural floor wider than 390px; give it a
                       scroll container instead of letting columns clip. The hint
                       sits above the grid (and a fade+arrow marks the cut edge)
@@ -2375,7 +2655,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       tabIndex={0}
                       className="h-full w-full overflow-x-auto overflow-y-hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
                     >
-                      <div className="h-full min-w-[520px]">
+                      <div className="h-full min-w-130">
                         <PayoffTable
                           legs={matrixLegs()}
                           spot={spot()}
@@ -2398,7 +2678,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               </TabsPanel>
 
               <TabsPanel value="matrix" keepMounted className="flex flex-1 min-h-0 flex-col" data-testid="replay-matrix-panel">
-                <div className="flex h-full min-w-0 flex-1 flex-col gap-2 p-2 max-[1279px]:min-h-[400px]">
+                <div className="flex h-full min-w-0 flex-1 flex-col gap-2 p-2 max-[1279px]:min-h-100">
                   <Text size="xs" c="dimmed" data-testid="replay-keyboard-hint" className="shrink-0">
                     Keyboard: arrow keys move the cursor, Enter jumps the replay time to that expiry's recorded snapshot (or the last snapshot if that date wasn't recorded).
                   </Text>
@@ -2426,17 +2706,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
               {/* The tabs already name these views — no second internal label. */}
               <TabsPanel value="path" keepMounted className="flex flex-1 min-h-0 flex-col" data-testid="replay-path-panel">
-                <Text size="xs" c="dimmed" data-testid="replay-path-legend" className="shrink-0 px-2 pt-2">
+                <Text size="xs" c="dimmed" data-testid="replay-path-legend" className="shrink-0 pt-2">
                   Shaded = profit/loss · dashed = before entry fill · pale = rest of the day
                 </Text>
                 <div
                   ref={pathChart.ref}
                   data-testid="replay-path-chart"
-                  className="min-h-0 w-full min-w-0 flex-1 p-2 max-[1279px]:min-h-[240px]"
+                  role="img"
+                  aria-label={pathChartAriaLabel()}
+                  className="min-h-0 w-full min-w-0 flex-1 p-2 max-[1279px]:min-h-60"
                 />
               </TabsPanel>
               <TabsPanel value="spot" keepMounted className="flex flex-1 min-h-0 flex-col" data-testid="replay-spot-panel">
-                <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 max-[1279px]:min-h-[240px]">
+                <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 max-[1279px]:min-h-60">
                   <Text
                     size="xs"
                     c="dimmed"
@@ -2553,20 +2835,24 @@ export function ReplayPanel(props: ReplayPanelProps) {
               </TabsPanel>
             </Tabs>
 
-            <div className="flex shrink-0 flex-col gap-1 px-3 pb-2">
-              {/* Shared across the table and heatmap: a click on either surface
-                  announces through the same live region. */}
+            {/* Pinned one-row footer strip: cell note (table/heatmap clicks
+                announce through the same live region), matrix-only projected
+                disclosure, then the payoff footnote — all truncate-safe with
+                full text in their titles. BE / MAX P&L / payoff-at-spot stay
+                in the payoff workbench's own KPI strip above this row. */}
+            <ToolbarRow gap={8} wrap={false}
+              className="shrink-0 border-t border-fin-border-subtle px-3 py-1.5"
+              data-testid="replay-chart-footer"
+            >
               <Show when={cellNote()}>
-                <div role="status" aria-live="polite" className="shrink-0 min-w-0">
-                  <Text size="xs" c="info" data-testid="replay-cell-note" className={`${flowTextClass()}`} title={cellNote()!}>
+                <div role="status" aria-live="polite" className="min-w-0 flex-1">
+                  <Text size="xs" c="info" data-testid="replay-cell-note" className="block min-w-0 truncate" title={cellNote()!}>
                     {cellNote()}
                   </Text>
                 </div>
               </Show>
-              {/* Matrix-only disclosure: on the payoff/path tabs it would be an
-                  out-of-flow row over the BE / MAX P/L strip. */}
               <Show when={projectedNote() && (viewTab() === "table" || viewTab() === "matrix")}>
-                <Text size="xs" c="dimmed" data-testid="replay-projected-note" className={`${flowTextClass()} shrink-0`}>
+                <Text size="xs" c="dimmed" data-testid="replay-projected-note" className="min-w-0 flex-1 truncate" title={`Expiry dates after ${expiryLabel()} (${expiries().filter((entry) => entry.projected).map((entry) => entry.date).join(", ")}) are estimated as the same weekday each month — no prices are invented for them.`}>
                   {`Expiry dates after ${expiryLabel()} (${expiries().filter((entry) => entry.projected).map((entry) => entry.date).join(", ")}) are estimated as the same weekday each month — no prices are invented for them.`}
                 </Text>
               </Show>
@@ -2574,29 +2860,29 @@ export function ReplayPanel(props: ReplayPanelProps) {
               <Text
                 size="xs"
                 c="dimmed"
-                className="shrink-0 whitespace-normal break-words"
+                className="min-w-0 flex-1 truncate"
                 data-testid="replay-footnote"
                 title={footnote()}
               >
                 {footnote()}
               </Text>
-            </div>
+            </ToolbarRow>
             </Paper>
-          </div>
+          </Stack>
 
-          <div className="flex min-h-0 min-w-0 flex-col gap-3">
+          <Stack spacing="sm" className="min-h-0 min-w-0">
 
-          {/* Right column, top: one candle panel per leg. With ≤2 legs the
-              panels fill the card; with 3+ legs they keep a real minimum
-              height and the grid scrolls inside the card instead of
-              squeezing every chart unreadable. Each panel names its
-              contract on the left and its entry/exit prints on the right;
-              markers on the chart carry the same two prints. */}
+          {/* Right column, top: one candle panel per leg at content height
+              (shrink-0) so its leftover space flows to the legs card below;
+              with 3+ legs the list caps at max-h and scrolls inside the card
+              instead of squeezing every chart unreadable. Each panel names
+              its contract on the left and its entry/exit prints on the
+              right; markers on the chart carry the same two prints. */}
           <WorkstationPanel
             title="LEG CANDLES"
             titleTone="neutral"
             testId="replay-leg-candles"
-            className={anyChartLeg() ? "flex-1 max-[1279px]:flex-none" : "shrink-0 max-[1279px]:flex-none"}
+            className="shrink-0 max-[1279px]:flex-none"
           >
             <Show when={(result()?.legs.length ?? 0) >= 3}>
               <Text
@@ -2608,9 +2894,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 Scroll for all legs
               </Text>
             </Show>
-            <div
-              className={`flex min-h-0 flex-1 flex-col gap-2 max-[1279px]:flex-none ${
-                (result()?.legs.length ?? 0) >= 3 ? "overflow-y-auto max-[1279px]:overflow-visible" : ""
+            <Stack spacing="sm"
+              className={`min-h-0 ${FOCUS_RING_INSET} max-[1279px]:flex-none ${
+                (result()?.legs.length ?? 0) >= 3 ? "max-h-96 overflow-y-auto max-[1279px]:max-h-none max-[1279px]:overflow-visible" : ""
               }`}
               data-testid="replay-leg-candles-grid"
               role={(result()?.legs.length ?? 0) >= 3 ? "region" : undefined}
@@ -2654,12 +2940,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   // min-h-56 void — so the sibling cards absorb the freed space.
                   const collapsed = () => candles().length === 0 || isFlatLegSeries(candles());
                   return (
-                    <div
-                      className={`flex min-w-0 flex-col gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2 ${
+                    <Stack spacing="xs"
+                      className={`min-w-0 rounded-sm bg-fin-surface-alt/40 p-2 ${
                         collapsed()
                           ? "shrink-0"
                           : (result()?.legs.length ?? 0) >= 3
-                            ? "shrink-0 min-h-[160px] max-[1279px]:min-h-56"
+                            ? "shrink-0 min-h-40 max-[1279px]:min-h-56"
                             : "min-h-0 flex-1 max-[1279px]:flex-none max-[1279px]:min-h-56"
                       }`}
                       data-testid={`replay-leg-candle-${key}`}
@@ -2720,7 +3006,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                             // is the panel's only time axis — a second custom
                             // tick row below it duplicated the same clocks.
                             <div
-                              className="min-h-[110px] flex-1 max-[1279px]:min-h-44"
+                              className="min-h-28 flex-1 max-[1279px]:min-h-44"
                               data-testid={`replay-leg-candle-chart-${key}`}
                             >
                               <TradingViewChart
@@ -2745,27 +3031,30 @@ export function ReplayPanel(props: ReplayPanelProps) {
                           </div>
                         </Show>
                       </Show>
-                    </div>
+                    </Stack>
                   );
                 }}
               </For>
-            </div>
+            </Stack>
           </WorkstationPanel>
 
           {/* Right column, bottom: one framed tile per leg, then the playhead
               P&L strip under a single divider. The tiles list is flex-1 and
-              each tile flex-1, so the card's leftover rail height lands
-              inside the tiles (content centred) instead of as one void
-              block below top-clumped rows. */}
+              each tile flex-1 with justify-between, so the card's leftover
+              rail height lands inside the tiles (header top, fill/now
+              middle, MTM bottom) instead of as one void block. */}
           <WorkstationPanel
             title="Legs at replay time"
             titleTone="neutral"
             testId="replay-legs"
             className="flex-1 max-[1279px]:flex-none"
           >
-            <div
-              className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 max-[1279px]:flex-none"
+            <Stack spacing="sm"
+              className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${FOCUS_RING_INSET} max-[1279px]:flex-none max-[1279px]:overflow-visible`}
               data-testid="replay-legs-list"
+              role="region"
+              aria-label="Legs at replay time, scroll for all legs"
+              tabIndex={0}
             >
             <For each={result()!.legs}>
               {(leg) => {
@@ -2834,56 +3123,72 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   return `At ${at}: ₹${value.toFixed(2)}`;
                 };
                 return (
-                  <div
+                  <Stack spacing="xs" justify="space-between"
                     data-testid={`replay-leg-${key}`}
-                    className={`flex min-h-0 min-w-0 flex-1 flex-col justify-center gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2 max-[1279px]:flex-none ${tileMotion()}`}
+                    className={`min-h-23 min-w-0 flex-1 rounded-sm border border-fin-border-subtle bg-fin-surface-alt/40 p-2 max-[1279px]:flex-none ${tileMotion()}`}
                   >
-                    {/* Desktop: one aligned row, but the value wraps within its
-                        min-w-0 cell — in the ~356px rail the gross/charges/net
-                        suffix drops to a second line instead of clipping.
-                        Narrow: label above, value below. This row is also
-                        the per-leg MTM contribution. */}
-                    <div
-                      className="flex items-baseline justify-between gap-2 max-[639px]:flex-col max-[639px]:items-start max-[639px]:gap-1"
-                    >
+                    {/* Distributed tile: header (contract + side/lots) pinned
+                        top, fill/now rows in the middle, MTM line at the
+                        bottom — a 1-leg tile fills the card with no void
+                        reading as empty space. Pre-entry the MTM-slot text
+                        ("Not filled yet …") is the centred middle instead. */}
+                    <div className="flex items-baseline justify-between gap-2">
                       <Text size="xs" fw={700} className="shrink-0">
                         {legCandleLabel(leg.strike, leg.opt, leg.action, leg.lots)}
                       </Text>
+                    </div>
+                    <Show
+                      when={inactive()}
+                      fallback={(
+                        <Stack spacing="xs">
+                          <Show when={fillText()}>
+                            <Text
+                              size="xs"
+                              c="dimmed"
+                              data-testid={`replay-leg-fill-${key}`}
+                              className="block whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
+                            >
+                              {fillText()}
+                            </Text>
+                          </Show>
+                          <Show when={nowText()}>
+                            <Text
+                              size="xs"
+                              c="dimmed"
+                              data-testid={`replay-leg-now-${key}`}
+                              className="block whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
+                            >
+                              {nowText()}
+                            </Text>
+                          </Show>
+                        </Stack>
+                      )}
+                    >
                       <Text
                         size="xs"
                         data-testid={`replay-leg-mtm-${key}`}
-                        className="min-w-0 whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
-                        style={{ color: inactive() ? undefined : tone(toneValue()) }}
+                        className="min-w-0 whitespace-normal break-words text-center font-mono tabular-nums"
                         title={valueText()}
                       >
                         {valueText()}
                       </Text>
-                    </div>
-                    <Show when={fillText()}>
+                    </Show>
+                    <Show when={!inactive()}>
                       <Text
                         size="xs"
-                        c="dimmed"
-                        data-testid={`replay-leg-fill-${key}`}
-                        className="block whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
+                        data-testid={`replay-leg-mtm-${key}`}
+                        className="min-w-0 whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
+                        style={{ color: tone(toneValue()) }}
+                        title={valueText()}
                       >
-                        {fillText()}
+                        {valueText()}
                       </Text>
                     </Show>
-                    <Show when={nowText()}>
-                      <Text
-                        size="xs"
-                        c="dimmed"
-                        data-testid={`replay-leg-now-${key}`}
-                        className="block whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
-                      >
-                        {nowText()}
-                      </Text>
-                    </Show>
-                  </div>
+                  </Stack>
                 );
               }}
             </For>
-            </div>
+            </Stack>
             <Show when={reconcileText()}>
               <Text
                 size="xs"
@@ -2895,11 +3200,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 {reconcileText()}
               </Text>
             </Show>
-            <div
-              className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-fin-border-subtle pt-2"
+            <Box
+              className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-2 border-t border-fin-border-subtle pt-2"
               data-testid="replay-pnl-stats"
             >
-              <div className={`${tileMotion()} min-w-0`} data-testid="replay-realized">
+              <Box className={`${tileMotion()} min-w-0`} data-testid="replay-realized">
                 <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   {view().realized === 0 && (!isCommitted() || closedState() === null)
                     ? "Realised (still open)"
@@ -2909,8 +3214,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   text={noLegFilledAtPlayhead() ? "—" : signed(view().realized)}
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : undefined}
                 />
-              </div>
-              <div className={`${tileMotion()} min-w-0`} data-testid="replay-unrealized">
+              </Box>
+              <Box className={`${tileMotion()} min-w-0`} data-testid="replay-unrealized">
                 <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Unrealised
                 </Text>
@@ -2919,8 +3224,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   color={noLegFilledAtPlayhead() ? undefined : tone(view().unrealized)}
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : undefined}
                 />
-              </div>
-              <div className={`${tileMotion()} min-w-0`} data-testid="replay-total">
+              </Box>
+              <Box className={`${tileMotion()} min-w-0`} data-testid="replay-total">
                 <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Total profit/loss
                 </Text>
@@ -2929,8 +3234,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   color={noLegFilledAtPlayhead() ? undefined : tone(view().total)}
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : "Unrealised plus any realised profit/loss"}
                 />
-              </div>
-              <div className={`${tileMotion()} min-w-0`} data-testid="replay-payoff-at-spot">
+              </Box>
+              <Box className={`${tileMotion()} min-w-0`} data-testid="replay-payoff-at-spot">
                 <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Expiry payoff at current underlying price
                 </Text>
@@ -2938,10 +3243,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   text={expiryValue() === null ? "—" : signed(expiryValue()!)}
                   tooltip={expiryValue() === null ? NO_PAYOFF_NOTE : undefined}
                 />
-              </div>
-            </div>
+              </Box>
+            </Box>
           </WorkstationPanel>
-          <div
+          <Box
             data-testid="replay-commit-bar"
             className="sticky bottom-0 z-10 shrink-0 bg-fin-surface py-2 min-[1280px]:static min-[1280px]:p-0"
           >
@@ -2993,9 +3298,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 {`Saved to paper book — this view only values an exit at ${exitClock()}.`}
               </Text>
             </Show>
-          </div>
-          </div>
-        </div>
+          </Box>
+          </Stack>
+        </Box>
       </Show>
     </div>
   );

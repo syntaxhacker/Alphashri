@@ -255,12 +255,46 @@ describe("OptionsWorkspaceShell", () => {
         expect(classes).toContain("py-2");
         expect(classes).toContain("gap-2");
         expect(classes).not.toContain("gap-4");
+        // One scroll owner below xl: the content grid scrolls (base +
+        // lg:overflow-y-auto) and only ≥1280px hides overflow, matching
+        // ReplayPanel's own min-[1280px] definite-height switch.
+        expect(classes).toContain("overflow-y-auto");
+        expect(classes).toContain("lg:overflow-y-auto");
+        expect(classes).toContain("xl:overflow-hidden");
+        expect(classes).not.toContain("lg:overflow-hidden");
 
         const center = screen.getByTestId("options-workspace-center-slot");
         const centerClasses = center.className.split(/\s+/);
-        expect(centerClasses).toContain("h-full");
-        expect(centerClasses).toContain("self-stretch");
-        expect(centerClasses).toContain("min-h-[420px]");
+        // Replay is content-height below 1280px (ReplayPanel h-auto +
+        // max-[1279px] floors), so its centre must not stretch to a definite
+        // track height or the panel clips inside its overflow-hidden frame:
+        // h-auto + self-start sizes to content and the grid scroller above
+        // owns the scroll. xl: restores the definite contract exactly.
+        // Positions/Analytics keep the definite h-full centre: their own
+        // internal scrollers (positions table, analytics tabpanel) own the
+        // scroll and their flex-1 min-h-0 charts need a definite height.
+        if (view === "replay") {
+          expect(centerClasses).toContain("h-auto");
+          expect(centerClasses).not.toContain("h-full");
+          expect(centerClasses).toContain("self-start");
+          expect(centerClasses).not.toContain("self-stretch");
+          expect(centerClasses).toContain("min-h-[420px]");
+          expect(centerClasses).not.toContain("lg:min-h-0");
+          expect(centerClasses).toContain("lg:overflow-visible");
+          expect(centerClasses).not.toContain("lg:overflow-hidden");
+          expect(centerClasses).toContain("xl:h-full");
+          expect(centerClasses).toContain("xl:min-h-0");
+          expect(centerClasses).toContain("xl:overflow-hidden");
+        } else {
+          expect(centerClasses).toContain("h-full");
+          expect(centerClasses).toContain("self-stretch");
+          expect(centerClasses).toContain("min-h-[420px]");
+          expect(centerClasses).toContain("lg:min-h-0");
+          expect(centerClasses).toContain("lg:overflow-hidden");
+          expect(centerClasses).not.toContain("h-auto");
+          expect(centerClasses).not.toContain("lg:overflow-visible");
+          expect(centerClasses).not.toContain("xl:h-full");
+        }
         expect(center).toContainElement(screen.getByTestId("slot-center"));
 
         for (const id of ["options-workspace-left-slot", "options-workspace-right-slot"]) {
@@ -270,6 +304,16 @@ describe("OptionsWorkspaceShell", () => {
       }
     },
   );
+
+  it("keeps the build content on its lg:overflow-hidden contract at every width", () => {
+    renderShell();
+    const classes = screen.getByTestId("options-workspace-content").className.split(/\s+/);
+
+    expect(classes).toContain("overflow-y-auto");
+    expect(classes).toContain("lg:overflow-hidden");
+    expect(classes).not.toContain("lg:overflow-y-auto");
+    expect(classes).not.toContain("xl:overflow-hidden");
+  });
 
   it("switches between the three-column grid and the single pane with the controlled view", () => {
     let setView: (view: OptionsView) => void = () => undefined;

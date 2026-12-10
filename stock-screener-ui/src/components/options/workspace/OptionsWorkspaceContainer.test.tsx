@@ -458,7 +458,16 @@ describe("OptionsWorkspaceContainer", () => {
 
     await waitFor(() => expect(mocks.fetchChain).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId("workspace-chain-loading")).toHaveTextContent("Loading chain");
-    expect(screen.queryByTestId("chain-grid-wide")).not.toBeInTheDocument();
+    // The chain slot keeps its ready box geometry with skeleton rows inside
+    // it, instead of a banner-only swap that shifts legs and the ticket.
+    const box = screen.getByTestId("workspace-chain-box");
+    for (const cls of ["h-[360px]", "lg:h-auto", "lg:flex-1", "order-3", "lg:order-1"]) {
+      expect(box.className).toContain(cls);
+    }
+    expect(box).toContainElement(screen.getByTestId("workspace-chain-loading"));
+    expect(box.querySelectorAll('[data-testid^="chain-skeleton-row-"]')).toHaveLength(8);
+    expect(screen.queryByTestId("chain-row-25000")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chain-25000-CE-last")).not.toBeInTheDocument();
   });
 
   it("shows the chain error with a retry action, then recovers", async () => {
@@ -471,7 +480,21 @@ describe("OptionsWorkspaceContainer", () => {
     expect(screen.getByTestId("workspace-chain-error").className).toContain("whitespace-normal");
     // Retry stays pinned right regardless of message length.
     expect(screen.getByTestId("workspace-chain-error").className).toContain("[&>span]:flex-1");
-    fireEvent.click(screen.getByTestId("workspace-state-action"));
+    // No-data error keeps the reserved chain box: the message fills the same
+    // ready geometry instead of collapsing to a banner and jumping on retry.
+    const box = screen.getByTestId("workspace-chain-box");
+    expect(box).toContainElement(screen.getByTestId("workspace-chain-error"));
+    for (const cls of ["h-[360px]", "lg:h-auto", "lg:flex-1", "order-3", "lg:order-1"]) {
+      expect(box.className).toContain(cls);
+    }
+    expect(screen.getByTestId("workspace-chain-error").className).toContain("h-full");
+    expect(screen.queryByTestId("option-chain-grid")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chain-skeleton-row-0")).not.toBeInTheDocument();
+    // Scoped to the error: LegEditor's empty state renders its own
+    // workspace-state-action ("Add leg") in the same rail.
+    fireEvent.click(
+      within(screen.getByTestId("workspace-chain-error")).getByTestId("workspace-state-action"),
+    );
     await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
   });
 
@@ -711,6 +734,13 @@ describe("OptionsWorkspaceContainer", () => {
       }
     }
     const chainBox = screen.getByTestId("option-chain-grid").parentElement?.className ?? "";
+    // Ready state is byte-identical apart from the box testid: same element
+    // the loading/error branches reserve, and no skeleton/loading surface.
+    expect(screen.getByTestId("workspace-chain-box")).toBe(
+      screen.getByTestId("option-chain-grid").parentElement,
+    );
+    expect(screen.queryByTestId("chain-skeleton-row-0")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("workspace-chain-loading")).not.toBeInTheDocument();
     expect(chainBox).toContain("h-[360px]");
     expect(chainBox).toContain("lg:h-auto");
     expect(chainBox).toContain("lg:flex-1");
@@ -1216,8 +1246,10 @@ describe("OptionsWorkspaceContainer", () => {
     // Container seeding fetch once; ReplayPanel's mount clamp lookup is separate.
     expect(containerSessionCalls()).toBe(1);
     await waitFor(() => expect(screen.getByTestId("options-replay-panel")).toBeInTheDocument());
-    expect(mocks.previewReplay).toHaveBeenCalledWith(
-      expect.objectContaining({ source: "replay", entryTs: "2026-11-17T09:15:00+05:30" }),
+    await waitFor(() =>
+      expect(mocks.previewReplay).toHaveBeenCalledWith(
+        expect.objectContaining({ source: "replay", entryTs: "2026-11-17T09:15:00+05:30" }),
+      ),
     );
   });
 
