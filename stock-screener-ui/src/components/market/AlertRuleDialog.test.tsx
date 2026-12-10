@@ -123,6 +123,14 @@ describe("AlertRuleDialog", () => {
     expect(screen.queryByText(/Enter a price above ₹0/)).toBeNull();
   });
 
+  it("renders $ prefix and $0 error copy for usa market", () => {
+    renderDialog({ symbol: "AAPL", market: "usa" });
+    const text = screen.getByTestId("alert-rule-threshold").textContent ?? "";
+    expect(text).toContain("$");
+    expect(text).not.toContain("₹");
+    expect(screen.getByText(/Enter a price above \$0\./)).toBeInTheDocument();
+  });
+
   it("gates the Telegram switch to high+ severity and clears it below the floor", async () => {
     renderDialog();
     setThreshold("2500");

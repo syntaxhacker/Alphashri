@@ -144,6 +144,7 @@ class TestNotifierCatalog:
             VELOCITY_MIN_DELTA_INR,
             VELOCITY_MULT,
             VELOCITY_PENDING_TTL_SEC,
+            VELOCITY_TURNOVER_RATIO_MIN,
             VELOCITY_TURNOVER_RELVOL_MIN,
             VELOCITY_WINDOW_SEC,
             VOLUME_SPIKE_COOLDOWN_SEC,
@@ -178,6 +179,10 @@ class TestNotifierCatalog:
         assert velocity["velocity_multiple"] == VELOCITY_MULT
         assert velocity["min_delta_signed_inr"] == VELOCITY_MIN_DELTA_INR
         assert velocity["turnover_relvol_min"] == VELOCITY_TURNOVER_RELVOL_MIN
+        assert velocity["turnover_ratio_min"] == VELOCITY_TURNOVER_RATIO_MIN
+        velocity_desc = CATALOG_BY_ID["sector_velocity_spike"].description
+        assert "at least 1.0" in velocity_desc
+        assert "turnover-to-signed-move ratio at least 0.10" in velocity_desc
         assert velocity["cooldown_sec"] == VELOCITY_COOLDOWN_SEC
         assert velocity["confirm_ticks"] == VELOCITY_CONFIRM_TICKS
         assert velocity["pending_ttl_sec"] == VELOCITY_PENDING_TTL_SEC

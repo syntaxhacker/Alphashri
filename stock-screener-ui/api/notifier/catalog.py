@@ -61,6 +61,7 @@ from .detectors import (
     VELOCITY_MULT,
     VELOCITY_PENDING_TTL_SEC,
     VELOCITY_REARM_MULT,
+    VELOCITY_TURNOVER_RATIO_MIN,
     VELOCITY_TURNOVER_RELVOL_MIN,
     VELOCITY_WINDOW_SEC,
     VOLUME_SPIKE_COOLDOWN_SEC,
@@ -146,7 +147,8 @@ EVENT_TYPES: tuple[EventType, ...] = (
         default_severity="warning",
         description=(
             "Sector signed-turnover velocity over 5 min spikes to at least 3x "
-            "the trailing median with turnover relative volume at least 2.0 "
+            "the trailing median with turnover relative volume at least 1.0 "
+            "and turnover-to-signed-move ratio at least 0.10 "
             "on 2 consecutive 30s ticks."
         ),
         thresholds={
@@ -156,6 +158,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "rearm_multiple": VELOCITY_REARM_MULT,
             "min_delta_signed_inr": VELOCITY_MIN_DELTA_INR,
             "turnover_relvol_min": VELOCITY_TURNOVER_RELVOL_MIN,
+            "turnover_ratio_min": VELOCITY_TURNOVER_RATIO_MIN,
             "cooldown_sec": VELOCITY_COOLDOWN_SEC,
             "disable_first_sec": VELOCITY_DISABLE_FIRST_SEC,
             "confirm_ticks": VELOCITY_CONFIRM_TICKS,
@@ -345,7 +348,7 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "high_min_strength": SR_HIGH_MIN_STRENGTH,
         },
     ),
-    # Watchlist per-user daily-SMA rules (V738; after the S/R level rows).
+    # Watchlist per-user daily + intraday SMA rules (V738/V850; after S/R rows).
     EventType(
         id="watch_sma_cross",
         label="Watch SMA cross",
@@ -355,7 +358,11 @@ EVENT_TYPES: tuple[EventType, ...] = (
         description=(
             "Watchlist daily SMA cross from snapshot fields; per-user events "
             "when the close crosses the rule's daily SMA (default SMA20 "
-            "with 0.1% hysteresis). (default SMA20; rules may use SMA50/200 daily fields)"
+            "with 0.1% hysteresis). (default SMA20; rules may use SMA50/200 daily fields). "
+            "Intraday rules (1m/5m/15m, any period 2..200) evaluate the SMA "
+            "over completed candles only — e.g. SMA20 · completed 5m candles, "
+            "with the last completed bar stamped on the event; forming bars "
+            "never fire."
         ),
         thresholds={
             "period": WATCH_SMA_DEFAULT_PERIOD,

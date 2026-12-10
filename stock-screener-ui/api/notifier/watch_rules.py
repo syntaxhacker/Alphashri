@@ -23,9 +23,10 @@ so both client spellings land in one stored form):
   ``params`` (a conflicting duplicate in both places is an error);
 * ``severity`` is the alias of ``severity_floor``;
 * kind ``sma20_daily_cross`` is ``sma_cross`` with ``timeframe="1D"`` /
-  ``period=20`` defaults. Phase A admits ``sma_cross`` on the 1D
-  timeframe only (on 1D, period must be 20/50/200); intraday
-  timeframes are the Phase B limb.
+  ``period=20`` defaults. ``sma_cross`` admits the 1D timeframe (period
+  must be 20/50/200 — the daily-snapshot fields) and, since Phase B
+  (V850), intraday timeframes with any period 2..200 (SMA computed from
+  completed candles).
 
 ``market`` admits ``india``/``usa`` at this storage layer and the
 dedicated PUT universe-checks both (router); the engine/loader tick
@@ -147,16 +148,14 @@ class PctMoveParams(BaseModel):
 
 
 class SmaCrossParams(BaseModel):
-    """``sma_cross`` engines (Phase A: 1D only, enforced on the alert).
+    """``sma_cross`` engines (1D daily-snapshot and intraday completed-candle).
 
     ``period`` is any integer 2..200, except on ``timeframe="1D"`` where
     it must be one of the daily-snapshot SMA fields (20/50/200): any
     other 1D period would be saved-but-inert because the snapshot
     supplies no such field. Intraday timeframes compute the SMA from
-    completed bars (Phase B), so any period 2..200 is meaningful
-    there; Phase A still rejects intraday at the alert/helper gates
-    (``AlertRuleV1`` / ``validate_alert_params``), not in this model,
-    so the model is Phase-B-ready without changing Phase-A writes.
+    completed bars (Phase B, V850), so any period 2..200 is meaningful
+    there.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -211,10 +210,10 @@ KIND_REGISTRY: dict[str, KindSpec] = {
 }
 
 ALL_KINDS: tuple[str, ...] = tuple(KIND_REGISTRY)
-#: Kinds a Phase A write may store. ``sma_cross`` is admitted on 1D only
+#: Kinds a Phase A write may store. ``sma_cross`` is admitted on 1D
 #: (periods 20/50/200 — the snapshot fields; the ``sma20_daily_cross``
-#: alias defaults period=20); the intraday restriction lives in the
-#: alert validator and flips with the Phase B limb.
+#: alias defaults period=20) and, since Phase B (V850), on intraday
+#: timeframes with any period 2..200.
 PHASE_A_KINDS: tuple[str, ...] = ALL_KINDS
 
 KIND_ALIASES: dict[str, str] = {"sma20_daily_cross": "sma_cross"}
@@ -376,13 +375,7 @@ class AlertRuleV1(BaseModel):
                 for err in exc.errors()
             )
             raise ValueError(f"invalid params for kind {kind}: {detail}") from exc
-        dumped = validated.model_dump()
-        if kind == "sma_cross" and dumped.get("timeframe") != "1D":
-            raise ValueError(
-                "sma_cross intraday timeframes are Phase B; Phase A admits "
-                "timeframe '1D' only (sma20_daily_cross)"
-            )
-        return dumped
+        return validated.model_dump()
 
     @property
     def severity(self) -> Optional[str]:
@@ -509,8 +502,8 @@ def validate_alert_params(kind: str, params: Optional[Any]) -> BaseModel:
     enforce the same rules as ``AlertRuleV1`` instantiation: the
     ``sma20_daily_cross`` alias defaults ``timeframe="1D"`` /
     ``period=20`` when absent (``direction`` stays required, as in
-    ``SmaCrossParams``), and ``sma_cross`` admits ``timeframe="1D"``
-    only in Phase A.
+    ``SmaCrossParams``). ``sma_cross`` admits 1D (period 20/50/200) and
+    intraday timeframes (any period 2..200) since Phase B (V850).
     """
     canonical = canonical_kind(kind)
     if canonical is None:
@@ -521,28 +514,7 @@ def validate_alert_params(kind: str, params: Optional[Any]) -> BaseModel:
     if isinstance(kind, str) and kind.strip() == "sma20_daily_cross":
         params_dict.setdefault("timeframe", "1D")
         params_dict.setdefault("period", 20)
-    validated = KIND_REGISTRY[canonical].params_model.model_validate(params_dict)
-    if canonical == "sma_cross" and getattr(validated, "timeframe", None) != "1D":
-        # Mirror AlertRuleV1._params_for_kind's Phase-A restriction, surfaced
-        # as this helper's ValidationError (itself a ValueError) carrying the
-        # same message as the schema path.
-        message = (
-            "sma_cross intraday timeframes are Phase B; Phase A admits "
-            "timeframe '1D' only (sma20_daily_cross)"
-        )
-        raise ValidationError.from_exception_data(
-            type(validated).__name__,
-            [
-                {
-                    "type": "value_error",
-                    "loc": ("timeframe",),
-                    "msg": message,
-                    "input": getattr(validated, "timeframe", None),
-                    "ctx": {"error": ValueError(message)},
-                }
-            ],
-        )
-    return validated
+    return KIND_REGISTRY[canonical].params_model.model_validate(params_dict)
 
 
 def validate_watchlist_payload(payload: Any) -> WatchlistPayloadV1:

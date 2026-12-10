@@ -2160,8 +2160,8 @@ def _watch_alert(alert_id, kind, params, **overrides):
     return alert
 
 
-def _watch_items(item_id, symbol, alerts):
-    return [{"id": item_id, "symbol": symbol, "market": "india", "alerts": alerts}]
+def _watch_items(item_id, symbol, alerts, market="india"):
+    return [{"id": item_id, "symbol": symbol, "market": market, "alerts": alerts}]
 
 
 def _watch_row(close, **overrides):
@@ -2822,3 +2822,562 @@ def test_watch_sim_failure_fallback_counts_only_watch_breaker_drops(session, mon
         f"watch:{uid}:a1:pcross:1",
         f"watch:{uid}:a3:pcross:1",
     ]
+
+
+def test_watch_loader_admits_usa_grouped_by_market(session):
+    uid_in = _watch_user(session, "watch-us-in@test.com")
+    uid_us = _watch_user(session, "watch-us-us@test.com")
+    _seed_watchlist(
+        session,
+        uid_in,
+        _watch_items(
+            "item-in",
+            "AAA",
+            [_watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+    _seed_watchlist(
+        session,
+        uid_us,
+        _watch_items(
+            "item-us",
+            "AAA",
+            [_watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})],
+            market="usa",
+        ),
+    )
+    notifier_service.bust_watch_cache()
+    grouped = notifier_service.load_watch_items(session)
+    assert set(grouped.keys()) == {("india", "AAA"), ("usa", "AAA")}
+    assert [e["user_id"] for e in grouped[("india", "AAA")]] == [uid_in]
+    assert grouped[("india", "AAA")][0]["market"] == "india"
+    assert [e["user_id"] for e in grouped[("usa", "AAA")]] == [uid_us]
+    assert grouped[("usa", "AAA")][0]["market"] == "usa"
+
+
+def test_watch_normalise_entry_admits_usa_alias_rejects_eu():
+    alert = _watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})
+    entry = {"user_id": 7, "symbol": "AAPL", "market": "us", "alert": alert}
+    normalised = notifier_service._normalise_watch_entry(entry, None)
+    assert normalised is not None and normalised["market"] == "usa"
+    entry_eu = {**entry, "market": "eu"}
+    assert notifier_service._normalise_watch_entry(entry_eu, None) is None
+
+
+def test_watch_us_tick_price_cross_seeds_then_fires(session):
+    uid = _watch_user(session, "watch-us-price@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "AAPL",
+            [_watch_alert("a1", "price_above", {"threshold": 200.0, "hysteresis_pct": 0.0})],
+            market="usa",
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at_et(10, 0)
+    seeded = _watch_tick(
+        session, store, t0, [_watch_row(190.0, symbol="AAPL")],
+        universe="us", watch_only=True,
+    )
+    assert seeded["watch_emitted"] == 0 and _watch_events(session) == []
+    crossed = _watch_tick(
+        session, store, t0 + timedelta(seconds=30), [_watch_row(210.0, symbol="AAPL")],
+        universe="us", watch_only=True,
+    )
+    assert crossed["watch_emitted"] == 1
+    rows = _watch_events(session, uid)
+    assert len(rows) == 1 and rows[0].event_type == "watch_price_cross"
+    assert rows[0].dedupe_key == f"watch:{uid}:a1:pcross:1"
+    payload = json.loads(rows[0].payload_json)
+    assert payload["market"] == "usa"
+
+
+def test_watch_us_tick_sma_cross_fires(session):
+    uid = _watch_user(session, "watch-us-sma@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "AAPL",
+            [
+                _watch_alert(
+                    "sma1",
+                    "sma_cross",
+                    {"period": 20, "timeframe": "1D", "direction": "above", "hysteresis_pct": 0.1},
+                )
+            ],
+            market="usa",
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at_et(10, 0)
+    _watch_tick(
+        session, store, t0, [_watch_row(180.0, symbol="AAPL", sma20=200.0, above_sma20=False)],
+        universe="us", watch_only=True,
+    )
+    crossed = _watch_tick(
+        session, store, t0 + timedelta(seconds=30),
+        [_watch_row(210.0, symbol="AAPL", sma20=200.0, above_sma20=True)],
+        universe="us", watch_only=True,
+    )
+    assert crossed["watch_emitted"] == 1
+    rows = _watch_events(session, uid)
+    assert len(rows) == 1 and rows[0].event_type == "watch_sma_cross"
+    assert rows[0].dedupe_key == f"watch:{uid}:sma1:smacross:1"
+
+
+def test_watch_tick_market_collision_isolation(session):
+    uid_in = _watch_user(session, "watch-coll-in@test.com")
+    uid_us = _watch_user(session, "watch-coll-us@test.com")
+    _seed_watchlist(
+        session, uid_in,
+        _watch_items("item-in", "AAA", [_watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})]),
+    )
+    _seed_watchlist(
+        session, uid_us,
+        _watch_items(
+            "item-us", "AAA",
+            [_watch_alert("a1", "price_above", {"threshold": 100.0, "hysteresis_pct": 0.0})],
+            market="usa",
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t_in = at(9, 10, 0)
+    _watch_tick(session, store, t_in, [_watch_row(90.0, symbol="AAA")])
+    _watch_tick(session, store, t_in + timedelta(seconds=30), [_watch_row(110.0, symbol="AAA")])
+    assert len(_watch_events(session, uid_in)) == 1
+    assert _watch_events(session, uid_us) == []
+    assert store.get(f"watch:{uid_us}:a1:price_cross") is None  # india tick never seeds US rule
+
+    t_us = at_et(10, 0)
+    _watch_tick(
+        session, store, t_us, [_watch_row(90.0, symbol="AAA")],
+        universe="us", watch_only=True,
+    )
+    assert len(_watch_events(session, uid_in)) == 1  # US row did not flip india rule back
+    assert store.get(f"watch:{uid_in}:a1:price_cross")["side"] == "above"
+    assert _watch_events(session, uid_us) == []
+    crossed = _watch_tick(
+        session, store, t_us + timedelta(seconds=30), [_watch_row(110.0, symbol="AAA")],
+        universe="us", watch_only=True,
+    )
+    assert crossed["watch_emitted"] == 1
+    assert len(_watch_events(session, uid_us)) == 1
+    assert len(_watch_events(session)) == 2
+
+
+def test_watch_us_tick_watch_only_suppresses_globals(session):
+    uid = _watch_user(session, "watch-us-glob@test.com")
+    _seed_watchlist(
+        session, uid,
+        _watch_items(
+            "item-1", "AAPL",
+            [_watch_alert("a1", "price_above", {"threshold": 200.0, "hysteresis_pct": 0.0})],
+            market="usa",
+        ),
+    )
+    seeded_global = {"armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09"}
+    store = InMemoryDetectorStateStore({"symbol:AAPL": dict(seeded_global)})
+    sector_flow = [
+        {
+            "sector": "Finance",
+            "signed_turnover": 500 * M,
+            "turnover": 6000 * M,
+            "median_change": 0.5,
+        }
+    ]
+
+    def _snap(_u, _l):
+        return snapshot_envelope(_rows, sector_flow=sector_flow)
+
+    t0 = at_et(10, 5)
+    _rows = [_watch_row(190.0, symbol="AAPL", change=6.0, change_5m=0.5)]
+    seeded = _watch_tick(session, store, t0, _rows, universe="us", watch_only=True, snapshot_fn=_snap)
+    assert seeded["watch_emitted"] == 0 and seeded["emitted"] == 0
+    _rows = [_watch_row(210.0, symbol="AAPL", change=6.0, change_5m=0.5)]
+    crossed = _watch_tick(
+        session, store, t0 + timedelta(seconds=30), _rows,
+        universe="us", watch_only=True, snapshot_fn=_snap,
+    )
+    assert crossed["watch_emitted"] == 1
+    assert crossed["by_type"] == {"watch_price_cross": 1}
+    assert event_types(session) == ["watch_price_cross"]
+    assert store.get("symbol:AAPL") == seeded_global  # global price-move state untouched
+    assert store.get("sector:Finance") is None  # sector loop never ran
+
+
+def test_us_watch_enabled_env_gate(monkeypatch):
+    monkeypatch.delenv("NOTIFIER_US_WATCH_ENABLED", raising=False)
+    assert notifier_service._us_watch_enabled() is True
+    for raw in ("0", "false", "no", "off", " OFF "):
+        monkeypatch.setenv("NOTIFIER_US_WATCH_ENABLED", raw)
+        assert notifier_service._us_watch_enabled() is False
+    for raw in ("1", "true", "anything"):
+        monkeypatch.setenv("NOTIFIER_US_WATCH_ENABLED", raw)
+        assert notifier_service._us_watch_enabled() is True
+
+
+def test_notifier_loop_us_watch_tick_gating(monkeypatch):
+    calls = []
+    captured = {}
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    def fake_snapshot(_db, **kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("universe") == "us":
+            return {"skipped": False, "last_close_by_symbol": {"AAPL": 300.0}}
+        return {"skipped": False, "last_close_by_symbol": {"INFY": 1020.0}}
+
+    def fake_pattern(_db, *, last_close_by_symbol=None):
+        captured["last_close_by_symbol"] = last_close_by_symbol
+        return {"skipped": False}
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    monkeypatch.setattr(notifier_service, "tick_snapshot_detectors", fake_snapshot)
+    monkeypatch.setattr(notifier_service, "tick_pattern_detectors", fake_pattern)
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", lambda _db: {"skipped": False})
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", lambda _db: {"skipped": True})
+    monkeypatch.setattr(
+        notifier_service, "tick_index_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value={}))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+    monkeypatch.delenv("NOTIFIER_US_WATCH_ENABLED", raising=False)
+
+    def _run_loop():
+        with pytest.raises(_LoopDone):
+            asyncio.run(
+                notifier_loop(
+                    session_factory=_FakeDb,
+                    snapshot_tick_sec=1,
+                    pattern_poll_sec=1,
+                    eod_poll_sec=1,
+                )
+            )
+
+    _run_loop()
+    assert calls == [{}, {"universe": "us", "watch_only": True}]
+    assert captured["last_close_by_symbol"] == {"INFY": 1020.0}  # US closes discarded
+
+    calls.clear()
+    monkeypatch.setenv("NOTIFIER_US_WATCH_ENABLED", "0")
+    _run_loop()
+    assert calls == [{}]  # env gate off: US tick skipped
+# --------------------------------------------------------------------------- #
+# Phase-B intraday SMA limb (V850): tick_watch_sma_detectors with a fake
+# candle_fn only (never a live fetch); scenarios ported from validate.py.
+# --------------------------------------------------------------------------- #
+@pytest.fixture(autouse=True)
+def _watch_sma_pair_cache_isolation():
+    def _reset():
+        notifier_service._WATCH_SMA_PAIR_CACHE.update(
+            {"date": None, "pairs": {}, "missing_at": {}, "logged_missing": set()}
+        )
+
+    _reset()
+    yield
+    _reset()
+
+
+def _sma_bars(closes, tf_min=5):
+    start = at(9, 9, 15)
+    return [
+        {"t": (start + timedelta(minutes=tf_min * i)).isoformat(), "c": float(c)}
+        for i, c in enumerate(closes)
+    ]
+
+
+class _FakeCandles:
+    """Call-logging fake candle_fn (test-only; never the live fetcher)."""
+
+    def __init__(self, data):
+        self.data = data
+        self.calls = []
+        self.fail = False
+
+    def __call__(self, symbol, tf):
+        self.calls.append((symbol, tf))
+        if self.fail:
+            raise RuntimeError("candle fetch boom")
+        return self.data.get((symbol, tf))
+
+
+def _seed_intraday_sma(session, uid, *, symbol="RELIANCE", alert_id="a1", period=3,
+                        timeframe="5m", severity_floor=None):
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            symbol,
+            [
+                _watch_alert(
+                    alert_id,
+                    "sma_cross",
+                    {
+                        "period": period,
+                        "timeframe": timeframe,
+                        "direction": "above",
+                        "hysteresis_pct": 0.0,
+                    },
+                    cooldown_sec=900,
+                    severity_floor=severity_floor,
+                )
+            ],
+        ),
+    )
+
+
+def _sma_tick(session, store, when, rows, candle_fn):
+    return notifier_service.tick_watch_sma_detectors(
+        session, store, now=when, snapshot_rows=rows, candle_fn=candle_fn, session_open=True
+    )
+
+
+def _expire_sma_backoff(pair):
+    missing = notifier_service._WATCH_SMA_PAIR_CACHE["missing_at"]
+    if pair in missing:
+        missing[pair] -= notifier_service.WATCH_SMA_SEED_RETRY_SEC + 1
+
+
+def test_watch_sma_completed_seed_cross_emits_once(session):
+    uid = _watch_user(session, "sma-completed-a@test.com")
+    _seed_intraday_sma(session, uid)
+    store = InMemoryDetectorStateStore()
+    candles = _FakeCandles({("RELIANCE", "5m"): _sma_bars([10, 10, 9])})
+    rows = [{"symbol": "RELIANCE", "close": 9.0}]
+    s = _sma_tick(session, store, at(9, 9, 30), rows, candles)
+    assert s["watch_sma_seeded"] == 1 and s["watch_sma_evaluated"] == 1 and s["emitted"] == 0
+    state = store.get(f"watch-sma:{uid}:a1")
+    assert state is not None and state["side"] == "below"
+    s = _sma_tick(session, store, at(9, 9, 30), rows, candles)
+    assert s["watch_sma_evaluated"] == 0 and s["emitted"] == 0  # same bar: no re-eval
+    candles.data[("RELIANCE", "5m")] = _sma_bars([10, 10, 9, 12])
+    s = _sma_tick(session, store, at(9, 9, 35), rows, candles)
+    assert s["emitted"] == 1 and s["watch_sma_candidates"] == 1
+    events = _watch_events(session, uid)
+    assert len(events) == 1
+    row = events[0]
+    assert row.event_type == "watch_sma_cross"
+    assert row.user_id == uid
+    assert row.dedupe_key == f"watch:{uid}:a1:smacross:1"
+    payload = json.loads(row.payload_json)
+    assert payload["sma_source"] == "completed_candles"
+    assert payload["watch"] is True
+    assert payload["bar_time"] == "2026-12-09T09:30:00+05:30"
+    s = _sma_tick(session, store, at(9, 9, 35), rows, candles)
+    assert s["emitted"] == 0 and len(_watch_events(session, uid)) == 1
+
+
+def test_watch_sma_completed_forming_bar_never_evaluates(session):
+    uid = _watch_user(session, "sma-completed-b@test.com")
+    _seed_intraday_sma(session, uid)
+    store = InMemoryDetectorStateStore()
+    candles = _FakeCandles({("RELIANCE", "5m"): _sma_bars([10, 10, 9])})
+    rows = [{"symbol": "RELIANCE", "close": 9.0}]
+    _sma_tick(session, store, at(9, 9, 30), rows, candles)
+    before = store.get(f"watch-sma:{uid}:a1")
+    candles.data[("RELIANCE", "5m")] = _sma_bars([10, 10, 9]) + [
+        {"t": at(9, 9, 30).isoformat(), "c": 999.0}
+    ]
+    s = _sma_tick(session, store, at(9, 9, 32), rows, candles)
+    assert s["watch_sma_evaluated"] == 0 and s["emitted"] == 0
+    assert store.get(f"watch-sma:{uid}:a1") == before
+    assert _watch_events(session, uid) == []
+
+
+def test_watch_sma_completed_period_edit_preserves_dedupe_counter(session):
+    # V763-D1 (service level): 20->21 edit reseeds silently; next cross :2.
+    uid = _watch_user(session, "sma-completed-c@test.com")
+    _seed_intraday_sma(session, uid, period=20)
+    store = InMemoryDetectorStateStore()
+    candles = _FakeCandles({("RELIANCE", "5m"): _sma_bars([100.0] * 20)})
+    rows = [{"symbol": "RELIANCE", "close": 100.0}]
+    s = _sma_tick(session, store, at(9, 11, 0), rows, candles)
+    assert s["watch_sma_seeded"] == 1 and s["emitted"] == 0
+    candles.data[("RELIANCE", "5m")] = _sma_bars([100.0] * 20 + [99.0])
+    _sma_tick(session, store, at(9, 11, 5), rows, candles)
+    candles.data[("RELIANCE", "5m")] = _sma_bars([100.0] * 20 + [99.0, 110.0])
+    s = _sma_tick(session, store, at(9, 11, 10), rows, candles)
+    assert s["emitted"] == 1
+    assert _watch_events(session, uid)[-1].dedupe_key == f"watch:{uid}:a1:smacross:1"
+    # Param edit in place (same alert id): period 20 -> 21.
+    cfg = (
+        session.query(UserSavedConfig)
+        .filter(
+            UserSavedConfig.user_id == uid,
+            UserSavedConfig.scope == "notifier.watchlist",
+        )
+        .one()
+    )
+    cfg.config = {
+        "items": _watch_items(
+            "item-1",
+            "RELIANCE",
+            [
+                _watch_alert(
+                    "a1",
+                    "sma_cross",
+                    {
+                        "period": 21,
+                        "timeframe": "5m",
+                        "direction": "above",
+                        "hysteresis_pct": 0.0,
+                    },
+                    cooldown_sec=900,
+                )
+            ],
+        )
+    }
+    session.commit()
+    candles.data[("RELIANCE", "5m")] = _sma_bars([100.0] * 20 + [99.0, 110.0, 90.0])
+    s = _sma_tick(session, store, at(9, 11, 15), rows, candles)
+    state = store.get(f"watch-sma:{uid}:a1") or {}
+    assert s["emitted"] == 0 and len(_watch_events(session, uid)) == 1
+    assert state["period"] == 21 and state["emit_count"] == 1 and state["side"] == "below"
+    candles.data[("RELIANCE", "5m")] = _sma_bars([100.0] * 20 + [99.0, 110.0, 90.0, 120.0])
+    s = _sma_tick(session, store, at(9, 11, 20), rows, candles)
+    assert s["emitted"] == 1
+    last = _watch_events(session, uid)[-1]
+    assert last.dedupe_key == f"watch:{uid}:a1:smacross:2"
+    assert json.loads(last.payload_json)["emit_count"] == 2
+
+
+def test_watch_sma_insufficient_seed_backoff_no_refetch_300s(session):
+    # V763-D2: <period seed caches bars but paces refetch for 300 s.
+    uid = _watch_user(session, "sma-completed-d@test.com")
+    _seed_intraday_sma(session, uid, period=20)
+    store = InMemoryDetectorStateStore()
+    pair = ("RELIANCE", "5m")
+    candles = _FakeCandles({pair: _sma_bars([100.0, 100.0])})
+    rows = [{"symbol": "RELIANCE", "close": 100.0}]
+    s = _sma_tick(session, store, at(9, 9, 30), rows, candles)
+    assert len(candles.calls) == 1 and pair in notifier_service._WATCH_SMA_PAIR_CACHE["missing_at"]
+    assert s["emitted"] == 0
+    s = _sma_tick(session, store, at(9, 9, 35), rows, candles)
+    assert len(candles.calls) == 1 and s["watch_sma_seed_backoff"] == 1
+    _expire_sma_backoff(pair)
+    candles.data[pair] = _sma_bars([100.0] * 20)
+    _sma_tick(session, store, at(9, 11, 0), rows, candles)
+    assert len(candles.calls) == 2
+    assert pair not in notifier_service._WATCH_SMA_PAIR_CACHE["missing_at"]
+    assert (store.get(f"watch-sma:{uid}:a1") or {}).get("side") == "inside"
+
+
+def test_watch_sma_seed_failure_backoff_no_refetch_300s(session):
+    # V763-D2: a raising candle_fn backs off; immediate retick does not refetch.
+    uid = _watch_user(session, "sma-completed-e@test.com")
+    _seed_intraday_sma(session, uid)
+    store = InMemoryDetectorStateStore()
+    candles = _FakeCandles({("RELIANCE", "5m"): _sma_bars([10, 10, 9])})
+    candles.fail = True
+    rows = [{"symbol": "RELIANCE", "close": 9.0}]
+    s = _sma_tick(session, store, at(9, 9, 30), rows, candles)
+    assert len(candles.calls) == 1 and s["watch_sma_seed_failed"] == 1 and s["emitted"] == 0
+    s = _sma_tick(session, store, at(9, 9, 35), rows, candles)
+    assert len(candles.calls) == 1 and s["watch_sma_seed_backoff"] == 1
+    assert _watch_events(session, uid) == []
+
+
+def test_watch_sma_refresh_failure_backoff_then_cross(session):
+    # V763-D2 refresh path: raise backs off; after expiry the cross fires.
+    uid = _watch_user(session, "sma-completed-f@test.com")
+    _seed_intraday_sma(session, uid)
+    store = InMemoryDetectorStateStore()
+    pair = ("RELIANCE", "5m")
+    candles = _FakeCandles({pair: _sma_bars([10, 10, 9])})
+    rows = [{"symbol": "RELIANCE", "close": 9.0}]
+    _sma_tick(session, store, at(9, 9, 30), rows, candles)
+    assert len(candles.calls) == 1
+    candles.fail = True
+    s = _sma_tick(session, store, at(9, 9, 35), rows, candles)
+    assert len(candles.calls) == 2 and s["watch_sma_refresh_failed"] == 1
+    assert pair in notifier_service._WATCH_SMA_PAIR_CACHE["missing_at"]
+    s = _sma_tick(session, store, at(9, 9, 40), rows, candles)
+    assert len(candles.calls) == 2 and s["watch_sma_seed_backoff"] == 1
+    _expire_sma_backoff(pair)
+    candles.fail = False
+    candles.data[pair] = _sma_bars([10, 10, 9, 12])
+    s = _sma_tick(session, store, at(9, 9, 45), rows, candles)
+    assert len(candles.calls) == 3 and s["emitted"] == 1
+    assert pair not in notifier_service._WATCH_SMA_PAIR_CACHE["missing_at"]
+    assert _watch_events(session, uid)[-1].dedupe_key == f"watch:{uid}:a1:smacross:1"
+
+
+def test_watch_sma_intraday_skips_snapshot_daily_limb(session):
+    # Routing split (V850): intraday sma_cross is retained by the loader but
+    # never evaluated by the per-row daily limb (exactly one owner per tf).
+    uid = _watch_user(session, "sma-completed-g@test.com")
+    _seed_intraday_sma(session, uid, period=9)
+    notifier_service.bust_watch_cache()
+    grouped = notifier_service.load_watch_items(session)
+    entry = grouped[("india", "RELIANCE")][0]
+    assert entry["kind"] == "sma_cross" and entry["params"]["timeframe"] == "5m"
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0, sma20=2500.0, above_sma20=False)])
+    crossed = _watch_tick(
+        session, store, t0 + timedelta(seconds=30),
+        [_watch_row(2600.0, sma20=2500.0, above_sma20=True)],
+    )
+    assert crossed["watch_candidates"] == 0 and crossed["watch_emitted"] == 0
+    assert crossed["watch_evaluated"] == 0
+    assert store.get(f"watch:{uid}:a1:sma_cross") is None
+    assert _watch_events(session, uid) == []
+
+
+def test_watch_sma_limb_ignores_1d_rules(session):
+    # 1D stays owned by detect_watch_sma_daily; the completed limb load-drops it.
+    uid = _watch_user(session, "sma-completed-h@test.com")
+    _seed_intraday_sma(session, uid, period=20, timeframe="1D")
+    store = InMemoryDetectorStateStore()
+    candles = _FakeCandles({("RELIANCE", "1D"): _sma_bars([100.0] * 20)})
+    rows = [{"symbol": "RELIANCE", "close": 100.0}]
+    s = _sma_tick(session, store, at(9, 11, 0), rows, candles)
+    assert s["rules"] == 0 and candles.calls == [] and s["emitted"] == 0
+
+
+def test_run_notifier_tick_watch_sma_key_with_fake_candle_fn(session):
+    # Wiring smoke: run_notifier_tick exposes watch_sma; a raising candle_fn
+    # is isolated inside the limb (snapshot result still present).
+    uid = _watch_user(session, "sma-completed-i@test.com")
+    _seed_intraday_sma(session, uid)
+    store = InMemoryDetectorStateStore()
+    candles = _FakeCandles({("RELIANCE", "5m"): _sma_bars([10, 10, 9])})
+    envelope = snapshot_envelope([_watch_row(9.0)])
+    results = run_notifier_tick(
+        session,
+        store,
+        now=at(9, 9, 30),
+        snapshot_fn=lambda _u, _l: envelope,
+        session_open=True,
+        watch_snapshot_rows=[{"symbol": "RELIANCE", "close": 9.0}],
+        watch_candle_fn=candles,
+    )
+    assert results["watch_sma"]["watch_sma_seeded"] == 1
+    assert "snapshot" in results
+    candles.fail = True
+    results = run_notifier_tick(
+        session,
+        store,
+        now=at(9, 9, 35),
+        snapshot_fn=lambda _u, _l: envelope,
+        session_open=True,
+        watch_snapshot_rows=[{"symbol": "RELIANCE", "close": 9.0}],
+        watch_candle_fn=candles,
+    )
+    assert results["watch_sma"]["skipped"] is False  # limb absorbed the failure
+    assert "snapshot" in results
