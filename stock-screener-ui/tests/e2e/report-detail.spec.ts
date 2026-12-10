@@ -156,7 +156,13 @@ for (const [width, height] of [
       gutter: el.getAttribute("data-mobile-left-gutter"),
       candles: el.getAttribute("data-pinned-candles"),
     }));
-    expect.soft(page.getByTestId("nifty-chain-signal-key")).toBeVisible();
+    // Desktop rail is heatmap-only since 795a6406b (ΔOI heatmap replaced the
+    // rail chain tab): the chain panel — and with it the SIG colour key —
+    // now mounts only in the drawer/windowed desk and the mobile slot
+    // (ReportWorkspace `showChain`), so at 1600 it must be absent, not visible.
+    await expect
+      .soft(page.getByTestId("nifty-chain-signal-key"), "chain SIG key stays off the desktop rail")
+      .toHaveCount(0);
     const boundaryLabel = await page
       .getByTestId("nifty-chart-last-data-boundary")
       .locator("span")
