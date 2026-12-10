@@ -2,7 +2,7 @@ import { Suspense, batch, createMemo, type JSX } from "solid-js";
 import { Tabs } from "@/ui";
 import { IndexMembersDrawer } from "@/components/patterns/IndexMembersDrawer";
 import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
-import { PatternSkeleton } from "@/components/patterns/PatternSkeleton";
+import { PatternChartSkeleton, PatternSkeleton } from "@/components/patterns/PatternSkeleton";
 import { usePatternsPage } from "./page/usePatternsPage";
 import { PageShell } from "./page/PageShell";
 import { PageHeader } from "./page/PageHeader";
@@ -116,25 +116,38 @@ function PatternsWorkspace(props: PatternsPageProps) {
             onClose={() => vm.changeMembers(null)}
             onScanMembers={vm.selectSymbols}
           />
-          <PatternFullscreenView
-            {...vm.chartViewProps}
-            opened={
-              !!vm.fullscreen() &&
-              (!vm.isDesktop() || vm.chartMaximized() || vm.activeTab() !== "scan")
+          {/* Same confinement as the dock: this instance's LevelBook resource
+              suspends on selection changes and must not reach the page-level
+              skeleton boundary. */}
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-[1300] flex items-center justify-center bg-fin-bg/70 p-4">
+                <div className="h-[min(70vh,560px)] w-[min(720px,92vw)]">
+                  <PatternChartSkeleton />
+                </div>
+              </div>
             }
-            onClose={
-              vm.isDesktop() && vm.chartMaximized() && vm.activeTab() === "scan"
-                ? () => vm.setChartMaximized(false)
-                : vm.closeChart
-            }
-            onPrev={() => vm.stepChart(-1)}
-            onNext={() => vm.stepChart(1)}
-            positionLabel={
-              vm.activeIndex() >= 0
-                ? `${vm.activeIndex() + 1} / ${vm.dockSequence().length}`
-                : undefined
-            }
-          />
+          >
+            <PatternFullscreenView
+              {...vm.chartViewProps}
+              opened={
+                !!vm.fullscreen() &&
+                (!vm.isDesktop() || vm.chartMaximized() || vm.activeTab() !== "scan")
+              }
+              onClose={
+                vm.isDesktop() && vm.chartMaximized() && vm.activeTab() === "scan"
+                  ? () => vm.setChartMaximized(false)
+                  : vm.closeChart
+              }
+              onPrev={() => vm.stepChart(-1)}
+              onNext={() => vm.stepChart(1)}
+              positionLabel={
+                vm.activeIndex() >= 0
+                  ? `${vm.activeIndex() + 1} / ${vm.dockSequence().length}`
+                  : undefined
+              }
+            />
+          </Suspense>
         </>
       }
     />

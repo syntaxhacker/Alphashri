@@ -1,4 +1,4 @@
-import { Show, createEffect } from "solid-js";
+import { Show, Suspense, createEffect } from "solid-js";
 import { Box, Loader, Text } from "@/ui";
 import { PatternGrid } from "@/components/patterns/PatternGrid";
 import { PatternListView } from "@/components/patterns/PatternListView";
@@ -6,6 +6,7 @@ import { PatternNarrowResults } from "@/components/patterns/PatternNarrowResults
 import { PatternSymbolMatrix } from "@/components/patterns/PatternSymbolMatrix";
 import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
+import { PatternChartSkeleton } from "@/components/patterns/PatternSkeleton";
 import type { PatternsPageModel } from "./usePatternsPage";
 
 export type ResultsViewModel = Pick<
@@ -155,22 +156,27 @@ export function ResultsView(props: { model: ResultsViewModel }) {
           onMouseDown={m.pinFullscreen}
           className="flex h-full min-h-0 min-w-0 shrink-0 flex-col self-stretch overflow-hidden lg:w-[460px] xl:w-[620px]"
         >
-          <PatternFullscreenView
-            {...m.chartViewProps}
-            opened
-            docked
-            onAsOfChange={undefined}
-            onLive={() => m.changeFullscreenAsOf(null, null)}
-            onPrev={() => m.stepChart(-1)}
-            onNext={() => m.stepChart(1)}
-            positionLabel={
-              m.activeIndex() >= 0
-                ? `${m.activeIndex() + 1} / ${m.dockSequence().length}`
-                : undefined
-            }
-            onClose={m.closeChart}
-            onMaximize={() => m.setChartMaximized(true)}
-          />
+          {/* The chart's LevelBook resource suspends on every symbol change;
+              confine it to the dock so a row click never flashes the
+              full-page skeleton over the toolbar and results. */}
+          <Suspense fallback={<PatternChartSkeleton />}>
+            <PatternFullscreenView
+              {...m.chartViewProps}
+              opened
+              docked
+              onAsOfChange={undefined}
+              onLive={() => m.changeFullscreenAsOf(null, null)}
+              onPrev={() => m.stepChart(-1)}
+              onNext={() => m.stepChart(1)}
+              positionLabel={
+                m.activeIndex() >= 0
+                  ? `${m.activeIndex() + 1} / ${m.dockSequence().length}`
+                  : undefined
+              }
+              onClose={m.closeChart}
+              onMaximize={() => m.setChartMaximized(true)}
+            />
+          </Suspense>
         </Box>
       ) : null}
     </Box>
