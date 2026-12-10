@@ -130,12 +130,21 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
 
   const data = () => optionsAnalyticsState.data;
   const ready = () => optionsAnalyticsState.status === "ready" && data() != null;
-  const bf25 = () => data()?.expiries.find((entry) => entry.date === expiry())?.bf25 ?? null;
-  const rr25 = () => data()?.expiries.find((entry) => entry.date === expiry())?.rr25 ?? null;
+  const isError = () => optionsAnalyticsState.status === "error";
+  // Dock semantics (options-dock AnalyticsPanel): a retained frame left in
+  // the store by a failed refresh is never handed to the chain/local panels
+  // as if live — they get only a ready frame and fall back to chain/local
+  // reads under the stale caption. IV panels cannot derive Term/Surface
+  // from the chain, so their retained frame is the only paintable read on
+  // error; it is shown only with that caption (never behind a spinner).
+  const liveData = () => (ready() ? data() : null);
+  const ivData = () => (ready() ? data() : isError() ? data() : null);
+  const bf25 = () => liveData()?.expiries.find((entry) => entry.date === expiry())?.bf25 ?? null;
+  const rr25 = () => liveData()?.expiries.find((entry) => entry.date === expiry())?.rr25 ?? null;
   // Per-expiry probability: the selected expiry's backend block wins over the
   // payload's top-level (front-expiry) probability; no block → front as today.
   const probData = createMemo(() => {
-    const payload = data();
+    const payload = liveData();
     if (!payload) return null;
     const selected = expiry();
     const entry = selected ? payload.expiries.find((candidate) => candidate.date === selected) : undefined;
@@ -212,53 +221,103 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
           >
             <Switch>
               <Match when={active() === "skew"}>
-                <SmilePanel
-                  rows={rows()}
-                  spot={spot()}
-                  atmIv={atmIv()}
-                  legs={legs()}
-                  bf25={bf25()}
-                  rr25={rr25()}
-                  data={data()}
-                />
+                {/* Single-panel stack: inherited dock internals already
+                    shrink correctly — caption/wings/footer are shrink-0
+                    (~75px fixed) and the chart slot is flex-1 above its own
+                    160px floor, so at a 420px tabpanel the chart keeps
+                    ~345px and the footer is never pushed out. No host floor
+                    is duplicated here. The host column owns the fill so the
+                    error-only stale caption is a shrink-0 row inside it:
+                    SmilePanel's flex-1 root shrinks by that row instead of
+                    the caption pushing the footer past the tabpanel. */}
+                <Box className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  <Show when={isError()}>
+                    <AnalyticsStaleCaption text="Stale — refresh failed · Showing chain data — analytics unavailable" />
+                  </Show>
+                  <SmilePanel
+                    rows={rows()}
+                    spot={spot()}
+                    atmIv={atmIv()}
+                    legs={legs()}
+                    bf25={bf25()}
+                    rr25={rr25()}
+                    data={liveData()}
+                  />
+                </Box>
               </Match>
               <Match when={active() === "iv"}>
-                <Show
-                  when={ready()}
-                  fallback={<WorkspaceState kind="loading" message="Loading analytics" data-testid="analytics-workspace-loading" />}
-                >
-                  <Box className="flex h-full min-h-0 min-w-0 w-full flex-col gap-1 overflow-hidden">
-                    {/* No scroll region in the IV stack (M1): wrappers share
-                        the stack height (flex-1 min-h-0, no px floors) and
-                        clip internally, so each panel's chart area shrinks
-                        (min-h-0) while its shrink-0 footer stays pinned as a
-                        sibling above the panel bottom — never scroll content
-                        below the fold. Below lg the tabpanel itself scrolls. */}
-                    <Box className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden">
+                <Switch>
+                  <Match when={ivData()}>
+                    <Box className="flex h-full min-h-0 min-w-0 w-full flex-col gap-1 overflow-x-hidden overflow-y-auto">
+                    <Show when={isError()}>
+                      <AnalyticsStaleCaption text="Stale — refresh failed · Showing retained analytics" />
+                    </Show>
+                    {/* Height budget (tabpanel): fixed rows are ~146px total
+                        (2×16px host labels, ~20px header/caption, ~35px
+                        footers, 4px gap), so at 420px two 240px panels need
+                        484px — shrinking both charts into 420px would leave
+                        ~137px charts inside ~194px panels. The stack is
+                        therefore the explicit scroll owner below 484px and
+                        each wrapper keeps a 240px floor (panel ~224px, chart
+                        ~169px, above the smile chart's 160px floor); at
+                        >=484px flex-1 wrappers stretch to fill with no
+                        scrollbar, so tall layouts are unchanged. Wrappers
+                        still clip internally, keeping each shrink-0 footer
+                        pinned inside its panel — scrollable here is never
+                        clipped by the tabpanel's lg:overflow-hidden. On
+                        error the stale caption is a shrink-0 first row of
+                        this same stack, so it adds scroll height only and
+                        the 240px wrapper floors are untouched. */}
+                    <Box className="flex min-h-[240px] min-w-0 w-full flex-1 flex-col overflow-hidden">
                       <Text component="span" size="xs" c={OPTIONS_MUTED} className="uppercase">By expiry</Text>
-                      <TermPanel data={data()!} selectedExpiry={expiry()} />
+                      <TermPanel data={ivData()!} selectedExpiry={expiry()} />
                     </Box>
-                    <Box className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden border-t" style={{ "border-color": OPTIONS_BORDER }}>
+                    <Box className="flex min-h-[240px] min-w-0 w-full flex-1 flex-col overflow-hidden border-t" style={{ "border-color": OPTIONS_BORDER }}>
                       <Text component="span" size="xs" c={OPTIONS_MUTED} className="uppercase">By strike × expiry</Text>
-                      <SurfacePanel data={data()!} selectedExpiry={expiry()} />
+                      <SurfacePanel data={ivData()!} selectedExpiry={expiry()} />
                     </Box>
-                  </Box>
-                </Show>
+                    </Box>
+                  </Match>
+                  <Match when={isError()}>
+                    {/* No action here: the banner above the tabpanel owns
+                        Retry, so this panel row never duplicates its
+                        workspace-state-action button. */}
+                    <WorkspaceState
+                      kind="error"
+                      message={optionsAnalyticsState.error?.message ?? "Analytics unavailable."}
+                      data-testid="analytics-workspace-iv-error"
+                    />
+                  </Match>
+                  <Match when={!ready()}>
+                    <WorkspaceState kind="loading" message="Loading analytics" data-testid="analytics-workspace-loading" />
+                  </Match>
+                </Switch>
               </Match>
               <Match when={active() === "positioning"}>
                 {/* h-full is load-bearing: the tabpanel is a block box, so
                     flex-1 alone is inert and the wrapper collapsed to its
-                    260px floor, voiding the rest of tall panels. The host
+                    content height, voiding the rest of tall panels. The host
                     owns the fill because develop ProbPanel's root is only
                     `flex-1 min-h-0` (no h-full, no className prop): this
                     definite-height column stretches it, its flex-1 chart
                     grows/shrinks inside, and the shrink-0 scenario/footer
-                    rows stay pinned at the wrapper bottom. */}
+                    rows stay pinned at the wrapper bottom. No host px floor
+                    (was 260px): at a 420px tabpanel the fixed rows (24px DTE
+                    label + ~41px scenario + ~35px footer) leave a ~320px
+                    chart and ProbPanel's own 96px canvas floor is the only
+                    internal minimum — a host floor would force overflow past
+                    a shorter tabpanel and clip the footer under its
+                    lg:overflow-hidden. On error the stale caption is a
+                    shrink-0 first row inside this same column, so ProbPanel
+                    shrinks by that row and its footer stays pinned. */}
                 <Box
-                  className="flex h-full min-h-[260px] min-w-0 w-full flex-1 flex-col overflow-hidden"
+                  className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden"
                   role="group"
                   aria-label="Probability of profit analysis"
                 >
+                  <Show when={isError()}>
+                    <AnalyticsStaleCaption text="Stale — refresh failed · Showing chain data — analytics unavailable" />
+                  </Show>
                   <Text
                     component="span"
                     size="xs"
@@ -282,6 +341,20 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
         </Box>
       </Show>
     </WorkspacePanel>
+  );
+}
+
+function AnalyticsStaleCaption(props: { text: string }): JSX.Element {
+  return (
+    <Box
+      className="flex h-[18px] shrink-0 items-center border-b px-2"
+      style={{ "border-color": OPTIONS_BORDER }}
+      data-testid="analytics-workspace-stale-caption"
+    >
+      <Text component="span" size="xs" c={OPTIONS_MUTED} className="truncate font-mono uppercase">
+        {props.text}
+      </Text>
+    </Box>
   );
 }
 

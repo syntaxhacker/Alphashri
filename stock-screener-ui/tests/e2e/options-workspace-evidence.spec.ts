@@ -1214,9 +1214,31 @@ evidenceTest("loading", async (page, control) => {
       control.hold = null;
       control.release = null;
     },
-    verify: async (activePage) => {
+    verify: async (activePage, width) => {
+      const grid = activePage.getByTestId("option-chain-grid");
+      await expect(activePage.getByTestId("workspace-chain-box")).toBeVisible();
+      await expect(activePage.getByTestId("workspace-chain-loading")).toBeVisible();
       await expect(activePage.getByTestId("workspace-chain-loading")).toContainText("Loading chain");
-      await expect(activePage.getByTestId("option-chain-grid")).toHaveCount(0);
+      // Loading keeps the ready box mounted: the grid paints 8 skeleton rows
+      // (wide ladder at desktop width, narrow ladder at 390) instead of
+      // unmounting, so legs/ticket never jump when the frame arrives.
+      const skeletonPrefix = width === 390 ? "chain-narrow-skeleton-row-" : "chain-skeleton-row-";
+      const skeletons = activePage.locator(`[data-testid^="${skeletonPrefix}"]`);
+      await expect(skeletons).toHaveCount(8);
+      await expect(skeletons.first()).toBeVisible();
+      await expect(grid).toHaveAttribute("aria-busy", "true");
+      // No data rows yet, so no quote button can add a leg while loading.
+      await expect(activePage.locator('[data-testid^="chain-row-"]')).toHaveCount(0);
+      await expect(activePage.locator('[data-testid^="chain-narrow-row-"]')).toHaveCount(0);
+      const enabledLegAddButtons = await grid
+        .locator('button[data-testid^="chain-"]')
+        .evaluateAll((buttons) =>
+          buttons.filter((button) => {
+            const testId = button.getAttribute("data-testid") ?? "";
+            return /^chain-(?:narrow-)?(?:strike-)?\d/.test(testId) && !button.hasAttribute("disabled");
+          }).length,
+        );
+      expect(enabledLegAddButtons, "loading grid must expose no enabled leg-add quote buttons").toBe(0);
       await expect(activePage.getByTestId("workspace-chain-error")).toHaveCount(0);
     },
   });

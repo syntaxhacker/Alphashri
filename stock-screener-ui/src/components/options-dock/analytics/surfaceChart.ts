@@ -245,8 +245,10 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
         data: cells.quotes.map((cell) => [cell.x, cell.y, Number(cell.iv.toFixed(1))]),
         itemStyle: { borderColor: palette.BG, borderWidth: 0.5 },
         // Every cell prints its own IV: the colour ramp supports the value, it
-        // never carries it. A dark backing keeps the label readable on the
-        // light orange end of the scale as well as the blue end.
+        // never carries it. Solid SURFACE backing (alpha 1) keeps the label
+        // readable on both ramp ends; with the ATM halo pinned below chip
+        // labels in z-order (markLine below), the backing occludes the dash.
+        // The former BG@0.72 let it strike through at any z.
         label: {
           show: true,
           position: "inside",
@@ -254,7 +256,7 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
             typeof params.value?.[2] === "number" ? params.value[2].toFixed(1) : "",
           color: palette.TEXT,
           fontSize: CHART_LABEL_FONT_SIZE,
-          backgroundColor: palette.alpha(palette.BG, 0.72),
+          backgroundColor: palette.SURFACE,
           padding: [1, 2],
           borderRadius: 2,
         },
@@ -279,7 +281,9 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
             dashArrayX: [1, 5],
             dashArrayY: [1, 0],
             rotation: Math.PI / 4,
-            color: palette.BORDER,
+            // TEXT_MUTED clears 3:1 on SURFACE_ALT (5.60:1, as in
+            // payoffHeatmapOption); BORDER measured only 1.19:1 here.
+            color: palette.TEXT_MUTED,
           },
         },
         emphasis: { itemStyle: { color: palette.SURFACE_ALT, borderColor: palette.TEXT } },
@@ -293,12 +297,28 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
           silent: true,
           symbol: "none",
           label: { show: true },
+          // Z-order slot: heatmap series z=2 (cells z2=0, chip labels lifted
+          // to z2=2) vs markLine default z=5. Matching z=2 and per-item z2=1
+          // keeps the halo above cells but below chips, so chip backings
+          // occlude it at glyphs instead of the dash striking through them.
+          z: 2,
+          // Two-tone halo: no single ink clears 3:1 over both the light and
+          // dark ramp ends (PRIMARY vanished over light cells at 1.11:1), so a
+          // wide SURFACE underlay frames a TEXT dash — the underlay carries it
+          // on light cells, the dash itself carries it on dark cells.
           data:
             atmStrike != null
               ? [
                   {
                     xAxis: strikeLabel(atmStrike),
-                    lineStyle: { color: palette.PRIMARY, width: 1, type: "dashed" as const },
+                    z2: 1,
+                    lineStyle: { color: palette.SURFACE, width: 4, type: "solid" as const },
+                    label: { show: false },
+                  },
+                  {
+                    xAxis: strikeLabel(atmStrike),
+                    z2: 1,
+                    lineStyle: { color: palette.TEXT, width: 2, type: "dashed" as const },
                     label: {
                       show: true,
                       // ECharts rotates xAxis markLine captions 90° by default;

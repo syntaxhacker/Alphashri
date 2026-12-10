@@ -294,6 +294,9 @@ describe("PayoffTable — keyboard, callbacks and safety", () => {
     mount();
     const first = screen.getByTestId("payoff-cell-2-0");
     expect(first).toHaveAttribute("tabindex", "0");
+    expect(first.className).toContain("focus-visible:ring-2");
+    expect(first.className).toContain("focus-visible:ring-inset");
+    expect(first.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
     expect(screen.getByTestId("payoff-cell-0-0")).toHaveAttribute("tabindex", "-1");
 
     first.focus();

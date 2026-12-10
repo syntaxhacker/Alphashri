@@ -98,6 +98,30 @@ function istWallClock(date: Date): string {
   return `${pick("year")}-${pick("month")}-${pick("day")}T${pick("hour")}:${pick("minute")}:${pick("second")}`;
 }
 
+/** Mirrors staleMarkCaption: time-only on the same IST day, date-qualified otherwise. */
+function expectedStaleCaption(mark: Date): string {
+  const dayKey = (date: Date) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(mark);
+  if (dayKey(mark) === dayKey(new Date())) return `Stale · as of ${clock}`;
+  const day = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+  }).format(mark);
+  return `Stale · as of ${day} ${clock}`;
+}
+
 beforeEach(() => {
   resetOptionsPaper();
   vi.clearAllMocks();
@@ -144,8 +168,10 @@ describe("PositionsPanel", () => {
     ));
     const caption = screen.getByTestId("positions-pnl-as-of");
     // Naive wire time is IST wall-clock: the caption keeps its exact digits in
-    // any runner TZ (no double shift through a UTC parse + IST format).
-    expect(caption).toHaveTextContent(`Stale · as of ${stale.slice(11, 16)}`);
+    // any runner TZ (no double shift through a UTC parse + IST format). The
+    // now−5min mark is date-qualified when it falls on the previous IST day
+    // (e.g. a run just after midnight), per the product's same-day rule.
+    expect(caption).toHaveTextContent(expectedStaleCaption(staleDate));
     // Caption is one nowrap segment inside the totals strip — not inside the
     // P&L header cell, whose numeric column cannot hold it. Single instance.
     expect(caption.className).toContain("whitespace-nowrap");
@@ -228,6 +254,26 @@ describe("PositionsPanel", () => {
     renderWithProviders(() => <PositionsPanel />);
     await waitFor(() => expect(screen.getByTestId("positions-error")).toHaveTextContent("HTTP 503"));
     expect(screen.queryByTestId("positions-table")).not.toBeInTheDocument();
+  });
+
+  it("suppresses the empty state on a load error and retries the current filter on demand", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("Positions unavailable (HTTP 503)"));
+    fetchMock.mockResolvedValueOnce([position(7)]);
+    renderWithProviders(() => <PositionsPanel />);
+
+    await waitFor(() => expect(screen.getByTestId("positions-error")).toHaveTextContent("HTTP 503"));
+    // The error owns the slot: no stacked "No open positions." empty state.
+    expect(screen.queryByTestId("positions-empty")).not.toBeInTheDocument();
+    // WorkspaceState's action button has a fixed testid (no override prop).
+    const retry = screen.getByTestId("workspace-state-action");
+    expect(retry).toHaveTextContent("Retry");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(retry);
+    expect(await screen.findByTestId("positions-row-7")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith("open", expect.any(AbortSignal));
+    expect(screen.queryByTestId("positions-error")).not.toBeInTheDocument();
   });
 
   it("filters open and closed rows and keeps a real replay link", () => {

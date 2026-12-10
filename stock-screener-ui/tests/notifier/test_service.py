@@ -46,12 +46,24 @@ CR = 10_000_000
 M = 1_000_000
 
 
+# Seed-day anchor: the suite was authored with 2026-12-09 as "today", so
+# day=9 means real IST today and larger days are offsets from it (10 =
+# tomorrow). A fixed past date broke once real IST passed Dec 11: session
+# state expiry (tick date + 2d) is compared to the real clock in
+# _is_expired, so seeded state expired between ticks and detectors
+# re-seeded forever instead of emitting. Weekday-pinned fixtures (the
+# Sunday gates) stay absolute datetimes at their call sites.
+_SEED_DAY = 9
+
+
 def at(day: int, hour: int, minute: int, second: int = 0) -> datetime:
-    return datetime(2026, 12, day, hour, minute, second, tzinfo=IST)
+    date = datetime.now(IST).date() + timedelta(days=day - _SEED_DAY)
+    return datetime(date.year, date.month, date.day, hour, minute, second, tzinfo=IST)
 
 
 def at_et(hour: int, minute: int, second: int = 0) -> datetime:
-    return datetime(2026, 12, 9, hour, minute, second, tzinfo=ET)
+    date = datetime.now(ET).date()
+    return datetime(date.year, date.month, date.day, hour, minute, second, tzinfo=ET)
 
 
 @pytest.fixture
@@ -169,7 +181,7 @@ def test_db_reloaded_naive_ist_expiry_expires_at_intended_instant(session):
 
 
 def test_session_gates_india_and_us_helpers():
-    sunday = at(13, 10, 0)  # 2026-12-13 is a Sunday
+    sunday = datetime(2026, 12, 13, 10, 0, tzinfo=IST)  # 2026-12-13 is a Sunday
     assert is_universe_open("all_equity", sunday) is False
     assert is_universe_open("us", sunday) is False
     # Wednesday 15:00 UTC == 10:00 ET, inside the US session (no DB needed).
@@ -285,7 +297,7 @@ def test_tick_snapshot_closed_market_is_noop(session):
 
     store = InMemoryDetectorStateStore()
     summary = tick_snapshot_detectors(
-        session, store, now=at(13, 10, 0), snapshot_fn=exploding_snapshot
+        session, store, now=datetime(2026, 12, 13, 10, 0, tzinfo=IST), snapshot_fn=exploding_snapshot
     )
     assert summary["skipped"] is True
     assert summary["reason"] == "market_closed"
@@ -513,7 +525,7 @@ def test_tick_eod_reconcile_after_16_once_per_day(session):
             "high": 2500.0,
             "low": 2000.0,
             "close": 2520.0,
-            "high_last_touch": "2026-12-09",
+            "high_last_touch": at(9, 16, 30).date().isoformat(),
             "low_last_touch": "2026-12-01",
         }
     }
@@ -1351,7 +1363,7 @@ def test_tick_snapshot_us_price_move_threading(session):
                 "armed": True,
                 "cooldown_until": None,
                 "seen": True,
-                "date": "2026-12-09",
+                "date": at_et(9, 45).date().isoformat(),
             }
         }
     )
@@ -1435,7 +1447,7 @@ def _velocity_seed_samples():
 
 def _velocity_store():
     return InMemoryDetectorStateStore(
-        {"sector:BANKING": {"date": "2026-12-09", "samples": _velocity_seed_samples()}}
+        {"sector:BANKING": {"date": at(9, 9, 15).date().isoformat(), "samples": _velocity_seed_samples()}}
     )
 
 
@@ -1751,7 +1763,7 @@ def test_tick_index_closed_session_skips_without_touching_rows(session):
 
     # Real India session gate (Sunday) via session_open=None.
     sunday = tick_index_detectors(
-        session, store, now=at(13, 10, 0), ticker_fn=exploding_ticker_fn,
+        session, store, now=datetime(2026, 12, 13, 10, 0, tzinfo=IST), ticker_fn=exploding_ticker_fn,
     )
     assert sunday["skipped"] is True and sunday["reason"] == "market_closed"
     assert calls == []
@@ -2215,9 +2227,9 @@ def test_tick_snapshot_sr_week52_double_fire_accepted_r3(session):
     assert "sr_level_touch" in types
     assert "sr_level_break" in types
     keys = {row.dedupe_key for row in session.query(NotifierEvent).all()}
-    assert "52w_touch:RELIANCE:high:2026-12-09" in keys
-    assert "sr_touch:RELIANCE:lvlR100:2026-12-09:1D" in keys
-    assert "sr_break:RELIANCE:lvlR100:2026-12-09:1D" in keys
+    assert f"52w_touch:RELIANCE:high:{t0.date().isoformat()}" in keys
+    assert f"sr_touch:RELIANCE:lvlR100:{t0.date().isoformat()}:1D" in keys
+    assert f"sr_break:RELIANCE:lvlR100:{t0.date().isoformat()}:1D" in keys
 
 
 def test_tick_snapshot_sr_same_day_dedupe_caps_refire_r4(session):
@@ -3233,7 +3245,7 @@ def test_watch_us_tick_watch_only_suppresses_globals(session):
             market="usa",
         ),
     )
-    seeded_global = {"armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09"}
+    seeded_global = {"armed": True, "cooldown_until": None, "seen": True, "date": at_et(10, 5).date().isoformat()}
     store = InMemoryDetectorStateStore({"symbol:AAPL": dict(seeded_global)})
     sector_flow = [
         {
@@ -3430,7 +3442,7 @@ def test_watch_sma_completed_seed_cross_emits_once(session):
     payload = json.loads(row.payload_json)
     assert payload["sma_source"] == "completed_candles"
     assert payload["watch"] is True
-    assert payload["bar_time"] == "2026-12-09T09:30:00+05:30"
+    assert payload["bar_time"] == at(9, 9, 30).isoformat()
     s = _sma_tick(session, store, at(9, 9, 35), rows, candles)
     assert s["emitted"] == 0 and len(_watch_events(session, uid)) == 1
 

@@ -1,7 +1,7 @@
 {
   "feature": "fno-put-mode",
   "route": "/screener/fno",
-  "head": "d817e0830ad20cc72439a3311a544359ed33692e",
+  "head": "55d6ec3e91a08c9439e6d704cb555731939cb43e",
   "viewports": [
     1600,
     390

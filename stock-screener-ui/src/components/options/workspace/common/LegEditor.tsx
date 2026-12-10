@@ -240,7 +240,7 @@ export function LegEditor(props: LegEditorProps) {
         when={selected()}
         fallback={
           <Box className="my-auto flex min-h-0 flex-1 items-center justify-center px-2 py-1">
-            <WorkspaceState kind="empty" message="No legs" data-testid="leg-empty" />
+            <WorkspaceState kind="empty" message="No legs" actionLabel="Add leg" onAction={() => addLeg()} data-testid="leg-empty" />
           </Box>
         }
       >

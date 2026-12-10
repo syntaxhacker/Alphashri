@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Box } from "@/ui";
 import { Badge, Button, ScrollArea, Select, Text, ToolbarRow, useMediaQuery } from "@/ui";
-import { FIELD_W, ROW_BUTTON_SX } from "./widths";
+import { FIELD_W } from "./widths";
 import { SetupCard } from "./SetupCard";
 import {
   BUY_STRATEGIES,
@@ -89,7 +89,6 @@ export function StrategyRow(props: StrategyRowProps) {
           />
           <Button
             size="sm"
-            style={{ ...ROW_BUTTON_SX }}
             onClick={addSetup}
             data-testid={`strategy-row-add-${props.side}`}
           >

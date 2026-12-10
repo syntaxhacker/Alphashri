@@ -143,6 +143,22 @@ describe("StrategyPicker", () => {
     expect(screen.getByTestId("strategy-empty")).toHaveTextContent("No matches");
   });
 
+  it("offers Clear search in the no-matches state and restores the catalogue", () => {
+    renderPicker({ applyPreset: vi.fn() });
+    const search = screen.getByTestId("strategy-search");
+
+    fireEvent.input(search, { target: { value: "zzz-nothing" } });
+    expect(screen.getByTestId("strategy-empty")).toHaveTextContent("No matches");
+
+    const action = screen.getByTestId("workspace-state-action");
+    expect(action).toHaveTextContent("Clear search");
+    fireEvent.click(action);
+
+    expect(screen.queryByTestId("strategy-empty")).not.toBeInTheDocument();
+    expect(screen.getByTestId("strategy-search")).toHaveValue("");
+    expect(screen.getByTestId("strategy-long_call")).toBeInTheDocument();
+  });
+
   it("tier sections collapse and keyboard-reachable apply buttons carry native semantics", () => {
     const store: StrategyPickerStore = { applyPreset: vi.fn() };
     renderPicker(store);

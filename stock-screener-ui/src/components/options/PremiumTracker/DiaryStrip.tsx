@@ -14,7 +14,7 @@ import {
   type PaperTrade,
 } from "./paperTrades";
 import type { TableColumnDef } from "../../common/TanStackTable";
-import { FIELD_W, ROW_BUTTON_SX } from "./widths";
+import { FIELD_W } from "./widths";
 
 interface DiaryStripProps {
   trades: PaperTrade[];
@@ -92,7 +92,6 @@ export function DiaryStrip(props: DiaryStripProps) {
             />
             <Button
               size="sm"
-              style={{ ...ROW_BUTTON_SX }}
               onClick={() => {
                 const raw = draftExits()[trade.id];
                 if (raw === undefined || raw === "") return;
@@ -151,7 +150,6 @@ export function DiaryStrip(props: DiaryStripProps) {
         <ToolbarRow gap={4}>
           <Button
             size="sm"
-            style={{ ...ROW_BUTTON_SX }}
             onClick={() => {
               const t = ctx.row.original;
               setReviewId((prev) => (prev === t.id ? null : t.id));
@@ -164,7 +162,6 @@ export function DiaryStrip(props: DiaryStripProps) {
           </Button>
           <Button
             size="sm"
-            style={{ ...ROW_BUTTON_SX }}
             onClick={() => props.onDelete(ctx.row.original.id)}
             data-testid={`diary-delete-${ctx.row.original.id}`}
           >
@@ -251,7 +248,6 @@ export function DiaryStrip(props: DiaryStripProps) {
             <ToolbarRow gap={8}>
               <Button
                 size="sm"
-                style={{ ...ROW_BUTTON_SX }}
                 onClick={() => {
                   props.onUpdateTrade(rt().id, { review: reviewText(), conviction: reviewConviction() });
                   setReviewId(null);
