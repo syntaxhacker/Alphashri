@@ -461,15 +461,15 @@ function replayResultRaw(overrides: Raw = {}): Raw {
 }
 
 /**
- * Position #4's replay: the 2026-12-04 session. A bound on that session day
- * carries the verified close summary (the panel's first fetch uses the
- * past-day 23:59 superset bound and settles its display bound to the last
- * frame without refetching); a bound on any other day answers with the
- * stale 2026-12-05 10:03 numbers the audit found.
+ * Position #4's replay: the 2026-12-04 session. The backend clamps an
+ * end_ts past the last frame to that frame, so the panel's through-today
+ * 23:59 bound (and the exact 15:00 deep link) carry the verified close
+ * summary; an earlier bound answers with the stale 2026-12-05 10:03
+ * numbers the audit found.
  */
 function exitBoundReplayRaw(url: URL): Raw {
   const endTs = url.searchParams.get("endTs") ?? "";
-  const fresh = endTs.startsWith("2026-12-04");
+  const fresh = !endTs || endTs >= "2026-12-04T15:00:00+05:30";
   const frames = [
     frame("2026-12-04T09:15:00+05:30", 1417.4, 0, 12.5, 8.0),
     frame("2026-12-04T15:00:00+05:30", 1423.1, 340, 14.1, 11.0),
@@ -847,9 +847,23 @@ for (const viewport of VIEWPORTS) {
           });
 
     test("replay empty (no pending structure, no positionId)", async ({ page }) => {
-      await openReplayRoute(page, "/options/replay");
+      await openReplayRoute(page, "/options/replay", async (target) => {
+        await target.route(apiRoute("options-paper/replay/sessions"), async (route) => {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ sessions: [] }),
+          });
+        });
+      });
 
-      await expect(page.getByTestId("replay-empty")).toBeVisible();
+      // The bare route enables the launcher, which replaces the empty state.
+      await expect(page.getByTestId("replay-empty")).toHaveCount(0);
+      await visible(page, "replay-launcher-grid");
+      await expect(page.getByTestId("replay-launcher-heading")).toContainText("1 · Pick a recorded day");
+      await expect(page.getByTestId("replay-launcher-session")).toContainText(
+        "No recorded replay sessions yet.",
+      );
       await expect(page.getByTestId("replay-error")).toHaveCount(0);
       await visible(page, "options-replay-title");
       await visible(page, "replay-meta");
@@ -868,7 +882,10 @@ for (const viewport of VIEWPORTS) {
         mockReplayFrames(target, {}, 500));
 
       await expect(page.getByTestId("replay-error")).toContainText("HTTP 500");
-      await expect(page.getByTestId("replay-empty")).toBeVisible();
+      await expect(page.getByTestId("replay-empty")).toHaveCount(0);
+      await expect(page.getByTestId("replay-launcher-heading")).toContainText(
+        "Pick a different recording:",
+      );
       await visible(page, "options-replay-title");
       // With an error banner up, the "no structure" chip is suppressed as
       // noise beside it (44cf7672) — the banner names the failure instead.

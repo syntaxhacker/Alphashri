@@ -409,4 +409,58 @@ describe("OptionChainGrid", () => {
     );
     expect(document.querySelectorAll("button button")).toHaveLength(0);
   });
+
+  it("renders reserved skeleton rows under the ready headers while loading", () => {
+    renderWithProviders(() => (
+      <OptionChainGrid rows={[]} spot={0} onPick={vi.fn()} loading data-testid="loading-chain" />
+    ));
+
+    const root = screen.getByTestId("loading-chain");
+    expect(root).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByTestId("option-chain-grid-summary")).toHaveTextContent(
+      "Option chain: loading.",
+    );
+    // No spot quote exists yet: a skeleton bar reserves the header height
+    // instead of painting a fake "0".
+    expect(screen.getByTestId("chain-skeleton-spot")).toBeInTheDocument();
+
+    // The ready column headers stay mounted, so ready paints into the same box.
+    const wide = screen.getByTestId("chain-grid-wide");
+    const headerText = Array.from(
+      screen.getByTestId("chain-wide-table").querySelectorAll("thead th"),
+    ).map((th) => th.textContent);
+    expect(headerText).toContain("CE");
+    expect(headerText).toContain("Strike");
+    expect(headerText).toContain("Bid");
+    expect(headerText).toContain("PE");
+
+    expect(wide.querySelectorAll('[data-testid^="chain-skeleton-row-"]')).toHaveLength(8);
+    expect(
+      screen.getByTestId("chain-grid-narrow").querySelectorAll('[data-testid^="chain-narrow-skeleton-row-"]'),
+    ).toHaveLength(8);
+    // Skeleton rows carry no fake quotes, buttons or the empty state.
+    expect(screen.queryByTestId("chain-empty")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chain-24800-CE-bid")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chain-row-24800")).not.toBeInTheDocument();
+  });
+
+  it("keeps the retained spot text while loading when a spot is known", () => {
+    renderWithProviders(() => (
+      <OptionChainGrid rows={[]} spot={24850} onPick={vi.fn()} loading data-testid="loading-spot-chain" />
+    ));
+
+    expect(screen.queryByTestId("chain-skeleton-spot")).not.toBeInTheDocument();
+    expect(screen.getByTestId("loading-spot-chain")).toHaveTextContent("24,850");
+    expect(screen.getAllByTestId(/^chain-skeleton-row-/)).toHaveLength(8);
+  });
+
+  it("renders no skeleton rows or busy state in the ready grid", () => {
+    renderGrid();
+
+    expect(screen.getByTestId("chain")).not.toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByTestId("chain-skeleton-spot")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chain-skeleton-row-0")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chain-narrow-skeleton-row-0")).not.toBeInTheDocument();
+    expect(screen.getByTestId("chain-24800-CE-bid")).toHaveTextContent("110");
+  });
 });

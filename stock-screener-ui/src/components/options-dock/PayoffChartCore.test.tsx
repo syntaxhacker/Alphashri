@@ -67,11 +67,23 @@ type MarkLineDatum = {
     align?: string;
     rotate?: number;
     offset?: [number, number];
+    backgroundColor?: string;
+    padding?: [number, number] | number[];
+    borderRadius?: number;
   };
 };
 type MarkAreaDatum = {
   itemStyle?: { color?: string };
-  label?: { show?: boolean; formatter?: string; fontSize?: number; position?: string; offset?: [number, number] };
+  label?: {
+    show?: boolean;
+    formatter?: string;
+    fontSize?: number;
+    position?: string;
+    offset?: [number, number];
+    backgroundColor?: string;
+    padding?: [number, number] | number[];
+    borderRadius?: number;
+  };
   xAxis?: string;
 };
 type AxisLabel = {
@@ -89,7 +101,14 @@ type ChartOption = {
     left?: number;
     right?: number;
     top?: number;
-    style?: { text?: string; fontSize?: number };
+    style?: {
+      text?: string;
+      fontSize?: number;
+      fill?: string;
+      backgroundColor?: string;
+      padding?: [number, number] | number[];
+      borderRadius?: number;
+    };
   }[];
 };
 
@@ -336,10 +355,21 @@ describe("PayoffChartCore series", () => {
     // Breakeven, spot and strike guides are all captioned on the canvas.
     expect(captions.map((item) => item.label!.formatter)).toEqual(["BE ₹24,250", "Spot", "CE 1420"]);
     for (const caption of captions) expect(caption.label!.position).toBe("insideEndTop");
+    // Captions sit over stacked translucent fills where INFO/WARNING/MUTED
+    // fall below 4.5:1; SURFACE backing (smile/surface markLabel pattern)
+    // puts the ink back on the panel surface instead.
+    for (const caption of captions) {
+      expect(caption.label!.backgroundColor).toBe(palette.SURFACE);
+      expect(caption.label!.padding).toEqual([1, 3]);
+      expect(caption.label!.borderRadius).toBe(4);
+    }
 
     const bands = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!;
     const sigma = bands.find((entry) => entry[0].label?.formatter === "±1σ")![0];
     expect(sigma.label!.position).toBe("insideTopLeft");
+    expect(sigma.label!.backgroundColor).toBe(palette.SURFACE);
+    expect(sigma.label!.padding).toEqual([1, 3]);
+    expect(sigma.label!.borderRadius).toBe(4);
   });
 
   test("the 390 option places no two guide captions in the same column", async () => {
@@ -552,6 +582,13 @@ describe("PayoffChartCore series", () => {
     // Anchor delta >=12, not glyph separation: V286 measured 4 blank ink
     // rows flat-vol->density (6 rows σ->density).
     expect(density.top! - flatVol.top!).toBeGreaterThanOrEqual(12);
+    // Both graphic captions ride the same SURFACE backing over the fills;
+    // anchors stay right:8/top:2 and right:8/top:16 (asserted above).
+    for (const caption of [flatVol, density]) {
+      expect(caption.style?.backgroundColor).toBe(palette.SURFACE);
+      expect(caption.style?.padding).toEqual([1, 3]);
+      expect(caption.style?.borderRadius).toBe(4);
+    }
   });
 
   test("zero, breakeven and spot guides ride their own empty series", async () => {

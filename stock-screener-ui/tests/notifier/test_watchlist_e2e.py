@@ -168,8 +168,14 @@ def _hdr(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _at(hour, minute, second=0, *, day=9):
-    return datetime(2026, 12, day, hour, minute, second, tzinfo=IST)
+def _at(hour, minute, second=0, *, day=None):
+    # Default: real IST today. A fixed past date expires seeded watch
+    # state against the real clock between ticks (see test_service.at).
+    if day is None:
+        date = datetime.now(IST).date()
+    else:
+        date = datetime(2026, 12, day, tzinfo=IST).date()
+    return datetime(date.year, date.month, date.day, hour, minute, second, tzinfo=IST)
 
 
 def _alert(**overrides) -> dict:

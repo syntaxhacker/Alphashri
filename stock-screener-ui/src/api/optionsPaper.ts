@@ -614,32 +614,32 @@ export async function closeOptionPaperPosition(
   );
 }
 
+const SESSIONS_TTL_MS = 30_000;
+
 let sessionsInFlight: Promise<ReplaySession[]> | null = null;
+let sessionsCache: { rows: ReplaySession[]; expiresAt: number } | null = null;
+
+/** Drops the memoized sessions list; the next call goes to the network. */
+export function resetReplaySessionsCache(): void {
+  sessionsCache = null;
+}
 
 /**
- * Single-flight: concurrent callers (container seed + panel clamp load in
- * the same mount cycle) share one request; the flight evicts on settle, so
- * sequential callers always refetch fresh. The shared request carries no
- * caller's signal — an aborting caller races its own signal against the
- * flight and rejects alone, leaving the fetch running for other waiters.
+ * An aborting caller races its own signal against a shared source and rejects
+ * alone, leaving the underlying work running for other waiters. With no
+ * signal the source passes through untouched.
  */
-export function fetchReplaySessions(signal?: AbortSignal): Promise<ReplaySession[]> {
-  if (signal?.aborted) return Promise.reject(signal.reason);
-  sessionsInFlight ??= get("/replay/sessions", "Failed to fetch replay sessions", normalizeSessionList).finally(
-    () => {
-      sessionsInFlight = null;
-    },
-  );
-  if (!signal) return sessionsInFlight;
-  const flight = sessionsInFlight;
-  return new Promise<ReplaySession[]>((resolve, reject) => {
+function withAbortRace<T>(source: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return source;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
-    flight.then(
-      (rows) => {
+    source.then(
+      (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve(rows);
+        resolve(value);
       },
       (failure: unknown) => {
         signal.removeEventListener("abort", onAbort);
@@ -647,6 +647,30 @@ export function fetchReplaySessions(signal?: AbortSignal): Promise<ReplaySession
       },
     );
   });
+}
+
+/**
+ * Single-flight plus a 30s TTL memo: concurrent callers (container seed +
+ * panel clamp load in the same mount cycle) share one request, and remounts
+ * or tab switches within the TTL reuse the settled list instead of
+ * refetching. The flight evicts on settle; failures are never memoized, so
+ * the next call retries. The shared request carries no caller's signal.
+ */
+export function fetchReplaySessions(signal?: AbortSignal): Promise<ReplaySession[]> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (sessionsCache && Date.now() < sessionsCache.expiresAt) {
+    return withAbortRace(Promise.resolve(sessionsCache.rows), signal);
+  }
+  sessionsCache = null;
+  sessionsInFlight ??= get("/replay/sessions", "Failed to fetch replay sessions", normalizeSessionList)
+    .then((rows) => {
+      sessionsCache = { rows, expiresAt: Date.now() + SESSIONS_TTL_MS };
+      return rows;
+    })
+    .finally(() => {
+      sessionsInFlight = null;
+    });
+  return withAbortRace(sessionsInFlight, signal);
 }
 
 export async function fetchReplayFrames(
@@ -665,12 +689,32 @@ export async function fetchReplayFrames(
   );
 }
 
-export async function fetchChainAt(
+const chainAtInFlight = new Map<string, Promise<ChainSnapshot>>();
+
+/**
+ * Single-flight per underlying|date|time: identical concurrent lookups (the
+ * launcher pricing one recorded session, however many legs the preset picks
+ * from it) share one request, which evicts on settle. An aborting caller
+ * races its own signal and rejects alone; the shared fetch carries no
+ * caller's signal.
+ */
+export function fetchChainAt(
   underlying: string,
   date: string,
   time: string,
   signal?: AbortSignal,
 ): Promise<ChainSnapshot> {
-  const query = new URLSearchParams({ underlying, date, time });
-  return get(`/chain-at?${query.toString()}`, "Failed to fetch chain snapshot", normalizeChainSnapshot, signal);
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  const key = `${underlying}|${date}|${time}`;
+  let flight = chainAtInFlight.get(key);
+  if (!flight) {
+    const query = new URLSearchParams({ underlying, date, time });
+    flight = get(`/chain-at?${query.toString()}`, "Failed to fetch chain snapshot", normalizeChainSnapshot).finally(
+      () => {
+        if (chainAtInFlight.get(key) === flight) chainAtInFlight.delete(key);
+      },
+    );
+    chainAtInFlight.set(key, flight);
+  }
+  return withAbortRace(flight, signal);
 }

@@ -13,10 +13,12 @@ import math
 import re
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
-from sqlalchemy import or_
+from sqlalchemy import case, func, or_
 
 import config
 
@@ -26,12 +28,14 @@ from db.models.options_paper import OptionPaperLeg, OptionPaperPosition
 from db.models.trade import Trade
 from options_paper import structures
 from options_paper.costs import COSTS_VERSION, option_entry_cost, option_round_trip_cost
-from options_paper.multi_day_replay import ReplayResult, build_replay
+from options_paper.multi_day_replay import ReplayResult, _coverage, build_replay
 from options_paper.replay_data import (
     MAX_ROWS,
+    MAX_WINDOW,
     CompositeChainProvider,
     FileChainProvider,
     SnapshotChainProvider,
+    _file_sessions,
     UpstoxChainProvider,
     available_sessions,
     safe_underlying,
@@ -91,6 +95,285 @@ def _clear_sessions_cache() -> None:
         _SESSIONS_REFRESHING.clear()
         _SESSIONS_REFRESH_THREADS.clear()
         _SESSIONS_GENERATION += 1
+
+
+# Replay result cache for ``replay_for_position`` and dry-run preview pricing
+# (``_replay_pricing``). A build re-materialises a whole day of snapshot rows
+# and rescans the recorded chain per leg per frame (~250ms measured warm on
+# position 24), and the frontend re-asks for the same position/end on every
+# poll and mode switch. The key therefore fingerprints everything a build
+# reads: the session bind (one entry per database, so a fresh test engine can
+# never inherit another test's entry), the legs/position identity, the lot
+# and the costs version — never an end bound: the stored value is the full
+# build to ``_now()`` and bounded requests truncate it — plus a data fingerprint
+# — per-day chain-file (mtime_ns, size) stats over the provider window
+# (series window plus the providers' 5-day lookback) and one aggregate
+# snapshot probe (count / max ts / summed ltp) over the same window. A leg
+# edit, a status change, a recorder append or a new snapshot row changes the
+# fingerprint and misses; nothing is served stale by time. When the probe
+# cannot run (fake sessions in unit tests) or Upstox history is enabled
+# (network prints carry no local fingerprint), the key is ``None`` and the
+# caller computes exactly as before. Only successful (non-skipped) results
+# are stored, so a transient provider failure is never cached. Values are
+# deep-copied in and out — a caller mutating a returned payload cannot
+# poison the cache. LRU-bounded; ``_clear_replay_cache`` is the test hook.
+_REPLAY_CACHE_MAX = 32
+_REPLAY_CACHE: "OrderedDict[tuple, object]" = OrderedDict()
+_REPLAY_INFLIGHT: dict[tuple, threading.Event] = {}
+_REPLAY_CACHE_LOCK = threading.Lock()
+_REPLAY_CACHE_GENERATION = 0
+
+
+def _clear_replay_cache() -> None:
+    """Drop every cached replay/preview entry (test isolation hook)."""
+    global _REPLAY_CACHE_GENERATION
+    with _REPLAY_CACHE_LOCK:
+        _REPLAY_CACHE.clear()
+        _REPLAY_INFLIGHT.clear()
+        _REPLAY_CACHE_GENERATION += 1
+
+
+def _replay_cache_get(key):
+    with _REPLAY_CACHE_LOCK:
+        hit = _REPLAY_CACHE.get(key)
+        if hit is None:
+            return None
+        _REPLAY_CACHE.move_to_end(key)
+    return copy.deepcopy(hit)
+
+
+def _replay_cache_put(key, value) -> None:
+    with _REPLAY_CACHE_LOCK:
+        _REPLAY_CACHE[key] = copy.deepcopy(value)
+        _REPLAY_CACHE.move_to_end(key)
+        while len(_REPLAY_CACHE) > _REPLAY_CACHE_MAX:
+            _REPLAY_CACHE.popitem(last=False)
+
+
+def _replay_cache_get_or_build(key, builder):
+    """Single-flight cache read: ``builder() -> (value, cacheable)``.
+
+    One caller per key builds; concurrent callers wait and then take the
+    cached deepcopy. The leader returns its own built value (the stored
+    master is a separate deepcopy); a builder exception is never cached —
+    waiters re-elect a leader and surface the failure on their own call.
+    """
+    while True:
+        hit = _replay_cache_get(key)
+        if hit is not None:
+            return hit
+        with _REPLAY_CACHE_LOCK:
+            event = _REPLAY_INFLIGHT.get(key)
+            if event is None:
+                event = threading.Event()
+                _REPLAY_INFLIGHT[key] = event
+                generation = _REPLAY_CACHE_GENERATION
+                leader = True
+            else:
+                leader = False
+        if leader:
+            break
+        event.wait()
+
+    try:
+        value, cacheable = builder()
+    except BaseException:
+        with _REPLAY_CACHE_LOCK:
+            if _REPLAY_INFLIGHT.get(key) is event:
+                del _REPLAY_INFLIGHT[key]
+            event.set()
+        raise
+    with _REPLAY_CACHE_LOCK:
+        if _REPLAY_INFLIGHT.get(key) is event:
+            del _REPLAY_INFLIGHT[key]
+        if cacheable and generation == _REPLAY_CACHE_GENERATION:
+            _REPLAY_CACHE[key] = copy.deepcopy(value)
+            _REPLAY_CACHE.move_to_end(key)
+            while len(_REPLAY_CACHE) > _REPLAY_CACHE_MAX:
+                _REPLAY_CACHE.popitem(last=False)
+        event.set()
+    return value
+
+
+def _snapshot_probe(db, underlying, expiry, lo_wall, hi_wall):
+    """``(count, max_ts, round(sum ltp, 2))`` for the window, or ``None``."""
+    try:
+        count, max_ts, sum_ltp = (
+            db.query(
+                func.count(OptionChainSnapshot.id),
+                func.max(OptionChainSnapshot.ts),
+                func.sum(OptionChainSnapshot.ltp),
+            )
+            .filter(
+                OptionChainSnapshot.underlying == underlying,
+                OptionChainSnapshot.expiry == expiry,
+                OptionChainSnapshot.ts >= lo_wall,
+                OptionChainSnapshot.ts <= hi_wall,
+            )
+            .one()
+        )
+    except Exception:
+        return None
+    return (
+        int(count or 0),
+        max_ts.isoformat() if max_ts is not None else None,
+        round(float(sum_ltp or 0.0), 2),
+    )
+
+
+def _data_fingerprint(db, underlying, expiry, earliest, end):
+    """File-stat + snapshot-probe fingerprint for a replay window, or ``None``.
+
+    ``None`` (unprobeable) disables the result cache for the caller — the
+    build then runs uncached exactly as before.
+    """
+    try:
+        symbol = safe_underlying(underlying)
+        root = getattr(FileChainProvider(), "root", None)
+        if root is None:
+            return None
+        root = Path(root)
+    except Exception:
+        return None
+    lo = max(_as_ist(earliest), _as_ist(end) - MAX_WINDOW) - timedelta(days=5)
+    hi = _as_ist(end)
+    stats: list = []
+    day = lo.date()
+    last_day = hi.date()
+    while day <= last_day:
+        candidates = [
+            root / "options_chain10s" / symbol / f"{day.isoformat()}.jsonl"
+        ]
+        if symbol == "NIFTY":
+            candidates.append(
+                root / "nifty_chain10s" / f"{day.isoformat()}.jsonl"
+            )
+        for path in candidates:
+            try:
+                st = path.stat()
+                stats.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                stats.append(None)
+        day += timedelta(days=1)
+    probe = _snapshot_probe(db, underlying, expiry, _wall(lo), _wall(hi))
+    if probe is None:
+        return None
+    return (str(root), tuple(stats), probe)
+
+
+def _bind_key(db):
+    """The session's bind as a cache-key component (``None`` when unknown).
+
+    Holding the bind object in the key also pins its identity: a recycled
+    ``id()`` can never alias a different database's entry.
+    """
+    get_bind = getattr(db, "get_bind", None)
+    if callable(get_bind):
+        try:
+            return get_bind()
+        except Exception:
+            return None
+    return None
+
+
+def _position_legs_fingerprint(position) -> tuple:
+    parts = []
+    for leg in position.legs or []:
+        ts = _leg_entry_time(position, leg)
+        parts.append((
+            getattr(leg, "id", None),
+            str(getattr(leg, "action", "") or ""),
+            str(getattr(leg, "opt_type", "") or ""),
+            float(getattr(leg, "strike", 0.0) or 0.0),
+            int(getattr(leg, "lots", 0) or 0),
+            int(getattr(leg, "qty", 0) or 0),
+            float(getattr(leg, "entry_premium", 0.0) or 0.0),
+            ts.isoformat() if ts else None,
+            str(getattr(leg, "instrument_key", "") or ""),
+        ))
+    return tuple(parts)
+
+
+def _position_replay_cache_key(db, position):
+    """Cache key for one FULL position replay, or ``None`` when unsafe.
+
+    The key deliberately carries no end bound: the stored value is the
+    build to ``_now()`` and bounded requests truncate it (see
+    ``_truncate_replay``), so a scrubbed endTs never misses. The data
+    fingerprint window likewise ends at ``_now()``.
+    """
+    try:
+        if upstox_history_enabled():
+            return None
+        legs = list(position.legs or [])
+        if not legs:
+            return None
+        end = _now()
+        entry = _as_ist(position.entry_ts) if position.entry_ts else end
+        earliest = min((_leg_entry_time(position, leg) or entry) for leg in legs)
+        data_fp = _data_fingerprint(
+            db, position.underlying, position.expiry, earliest, end
+        )
+        if data_fp is None:
+            return None
+        return (
+            _bind_key(db),
+            "pos",
+            position.id,
+            (
+                str(getattr(position, "user_id", "")),
+                str(position.underlying),
+                str(position.expiry),
+                entry.isoformat(),
+                str(getattr(position, "source", "")),
+                str(getattr(position, "status", "")),
+            ),
+            _position_legs_fingerprint(position),
+            _lot_size(db, position.underlying),
+            COSTS_VERSION,
+            data_fp,
+        )
+    except Exception:
+        return None
+
+
+def _preview_cache_key(
+    db, specs, underlying, expiry, entry_ts, end_ts, slippage_ticks, lot_size
+):
+    """Cache key for one dry-run replay preview, or ``None`` when unsafe."""
+    try:
+        if upstox_history_enabled():
+            return None
+        # Full-build key (to ``_now()``): no end component, so bounded
+        # previews truncate the cached build instead of missing per endTs.
+        # ``end_ts`` stays a parameter only for the caller's signature.
+        data_fp = _data_fingerprint(
+            db, underlying, expiry, _as_ist(entry_ts), _now())
+        if data_fp is None:
+            return None
+        specs_fp = tuple(
+            (
+                str(getattr(spec, "action", "") or ""),
+                str(getattr(spec, "opt", "") or ""),
+                str(getattr(spec, "strike", "") or ""),
+                int(getattr(spec, "lots", 0) or 0),
+            )
+            for spec in specs
+        )
+        return (
+            _bind_key(db),
+            "preview",
+            str(underlying),
+            str(expiry),
+            _as_ist(entry_ts).isoformat(),
+            float(slippage_ticks or 0.0),
+            specs_fp,
+            int(lot_size or 0),
+            COSTS_VERSION,
+            data_fp,
+        )
+    except Exception:
+        return None
 _MAX_SNAPSHOT_ROWS = 2000
 _MAX_EXPIRY_PAST = timedelta(days=365)
 _MAX_EXPIRY_FUTURE = timedelta(days=365 * 3)
@@ -283,6 +566,89 @@ def _spec_identity(spec) -> tuple:
     return (spec.action, spec.opt, ref)
 
 
+# Bounded replay requests truncate a cached FULL build (see
+# ``_truncate_replay``) instead of keying on the raw requested end; the
+# cache itself lives with the sessions cache at the top of this module.
+def _parse_iso(value) -> datetime | None:
+    if isinstance(value, datetime):
+        return _as_ist(value)
+    if isinstance(value, str) and value:
+        try:
+            return _as_ist(datetime.fromisoformat(value))
+        except ValueError:
+            return None
+    return None
+
+
+def _truncate_replay(result: ReplayResult, end: datetime,
+                     *, owned: bool = False) -> ReplayResult | None:
+    """A full result cut to ``end`` — or ``None`` when the cut would not
+    reproduce a direct build (caller then builds with ``end``).
+
+    Frames/legs/candles are prefixes of the full build, so truncation is
+    exact whenever every leg has filled by ``end`` and a priced mark after
+    a fill survives the cut (the engine's two refusal conditions). Summary
+    unrealised/total and coverage are recomputed from the kept prefix.
+    ``owned`` marks a caller-private copy (cache hit/leader value) that may
+    be sliced in place instead of deep-copied first.
+    """
+    if result is None or result.skipped or not result.frames:
+        return None
+    end = _as_ist(end)
+    fill_by_key: dict[str, datetime] = {}
+    latest_fill: datetime | None = None
+    for leg in result.legs or []:
+        fill_at = _parse_iso(leg.get("fillTime"))
+        if fill_at is None:
+            return None
+        fill_by_key[str(leg.get("key") or "")] = fill_at
+        if latest_fill is None or fill_at > latest_fill:
+            latest_fill = fill_at
+    if latest_fill is not None and end < latest_fill:
+        return None
+    kept = 0
+    priced_after_fill = False
+    for frame in result.frames:
+        frame_t = _parse_iso(frame.get("t"))
+        if frame_t is None:
+            return None
+        if frame_t > end:
+            break
+        kept += 1
+        if frame.get("priced"):
+            for key, active in (frame.get("active") or {}).items():
+                if active and key in fill_by_key and frame_t > fill_by_key[key]:
+                    priced_after_fill = True
+    if kept == 0 or not priced_after_fill:
+        return None
+
+    out = result if owned else copy.deepcopy(result)
+    out.frames = out.frames[:kept]
+    out.path = [
+        point for point in out.path
+        if (_parse_iso(point.get("t")) or end) <= end
+    ]
+    out.leg_candles = {
+        key: [c for c in candles if (_parse_iso(c.get("t")) or end) <= end]
+        for key, candles in (out.leg_candles or {}).items()
+    }
+    last_pnl = _finite(out.frames[-1].get("netPnl"))
+    out.unrealized = _r2(last_pnl)
+    out.total = out.unrealized
+    effective = _parse_iso(result.effective_end)
+    out.effective_end = end if (effective is None or effective > end) else effective
+    frame_times = [_parse_iso(frame.get("t")) for frame in out.frames]
+    gaps = [
+        frame["t"] for frame in out.frames
+        if not frame.get("priced") and any((frame.get("active") or {}).values())
+    ]
+    out.coverage = _coverage(
+        frame_times, gaps,
+        (result.coverage or {}).get("source") or result.source or "",
+    )
+    return out
+
+
 def _shape_replay(result: ReplayResult, position_id: int | None = None) -> dict:
     """JSON payload matching ``normalizeOptionReplayResult`` in the client."""
     payload = result.as_dict()
@@ -322,13 +688,28 @@ def _shape_replay(result: ReplayResult, position_id: int | None = None) -> dict:
     ):
         coverage.setdefault(key, default)
     payload["coverage"] = coverage
-    summary["coverage"] = coverage
     payload.setdefault("payoff", {"spots": [], "expiry": []})
     payload.setdefault("breakevens", [])
     payload.setdefault("legCandles", {})
     payload.setdefault("skipped", None)
     payload.setdefault("skippedCode", None)
     payload.setdefault("source", "")
+    # Wire slimming: the engine keeps every field, but the payload drops
+    # what the client normaliser ignores — the per-frame equity curve
+    # (``path`` duplicates ``frames[].netPnl``), observed-at stamps, the
+    # frame-constant ``netDebit`` and frame ``equity`` (== ``netPnl``),
+    # the summary's duplicate coverage, ``stats``, and the top-level
+    # money duplicates (canonical values stay in ``summary``).
+    payload.pop("path", None)
+    payload.pop("stats", None)
+    for duplicate in ("costsTotal", "realized", "unrealized", "total"):
+        payload.pop(duplicate, None)
+    summary.pop("coverage", None)
+    for frame in payload.get("frames") or []:
+        frame.pop("spotObservedAt", None)
+        frame.pop("markObservedAt", None)
+        frame.pop("equity", None)
+        frame.pop("netDebit", None)
     return payload
 
 
@@ -401,29 +782,78 @@ def _replay_pricing(
     nothing keep their existing behaviour.
     """
     lot_size = _lot_size(db, underlying)
-    provider = make_provider(db)
-    try:
-        quote = provider.chain_at(underlying, expiry, entry_ts)
-    except Exception as exc:  # provider must never turn an order into a 500
-        raise OrderError(f"entryTs: chain data unavailable ({exc})") from None
-    if quote is None:
-        raise OrderError(
-            f"entryTs: no chain snapshot for {underlying} {expiry} at "
-            f"{_as_ist(entry_ts).isoformat()}"
+    requested_end = _as_ist(end_ts) if end_ts is not None else None
+    now = _now()
+    # The cache stores the FULL build (to ``now``); a bound beyond the
+    # clock cannot be truncated to, so it (and any uncacheable window —
+    # unprobeable fingerprint, Upstox tier) builds exactly as requested.
+    cache_key = None
+    if requested_end is None or requested_end <= now:
+        cache_key = _preview_cache_key(
+            db, specs, underlying, expiry, entry_ts, None,
+            slippage_ticks, lot_size,
         )
-    _require_same_session(
-        quote, entry_ts, "entryTs", f"{underlying} {expiry}"
-    )
 
-    spot = _require_spot(
-        quote.spot,
-        f"{underlying} {expiry} at {_as_ist(entry_ts).isoformat()}",
-    )
-    try:
-        resolved = structures.resolve_legs(specs, spot, quote.ladder, lot_size)
-    except ValueError as exc:
-        raise OrderError(f"legs: {exc}") from None
+    def _resolve_and_build(build_end):
+        provider = make_provider(db)
+        try:
+            quote = provider.chain_at(underlying, expiry, entry_ts)
+        except Exception as exc:  # provider must never turn an order into a 500
+            raise OrderError(f"entryTs: chain data unavailable ({exc})") from None
+        if quote is None:
+            raise OrderError(
+                f"entryTs: no chain snapshot for {underlying} {expiry} at "
+                f"{_as_ist(entry_ts).isoformat()}"
+            )
+        _require_same_session(
+            quote, entry_ts, "entryTs", f"{underlying} {expiry}"
+        )
+        spot = _require_spot(
+            quote.spot,
+            f"{underlying} {expiry} at {_as_ist(entry_ts).isoformat()}",
+        )
+        try:
+            resolved = structures.resolve_legs(
+                specs, spot, quote.ladder, lot_size)
+        except ValueError as exc:
+            raise OrderError(f"legs: {exc}") from None
+        duck = [
+            ReplayLeg(
+                action=leg.action, opt=leg.opt, strike=leg.strike,
+                lots=leg.lots, qty=leg.qty,
+                underlying=underlying, expiry=expiry,
+            )
+            for leg in resolved
+        ]
+        replay = build_replay(
+            legs=duck,
+            entry_ts=_as_ist(entry_ts),
+            end_ts=build_end,
+            provider=provider,
+            lot_size=lot_size,
+            slippage_ticks=slippage_ticks,
+            costs=True,
+            underlying=underlying,
+            expiry=expiry,
+        )
+        return spot, resolved, replay
 
+    if cache_key is None:
+        return _resolve_and_build(
+            requested_end if requested_end is not None else now)
+
+    def _build_full():
+        spot_, resolved_, replay_ = _resolve_and_build(now)
+        return (spot_, resolved_, replay_), not replay_.skipped
+
+    spot, resolved, full = _replay_cache_get_or_build(cache_key, _build_full)
+    if requested_end is None:
+        return spot, resolved, full
+    truncated = _truncate_replay(full, requested_end, owned=True)
+    if truncated is not None:
+        return spot, resolved, truncated
+    # The cut cannot reproduce a direct build (before a fill / no priced
+    # mark after it): build exactly to the bound from the resolved legs.
     duck_legs = [
         ReplayLeg(
             action=leg.action, opt=leg.opt, strike=leg.strike, lots=leg.lots,
@@ -434,8 +864,8 @@ def _replay_pricing(
     replay = build_replay(
         legs=duck_legs,
         entry_ts=_as_ist(entry_ts),
-        end_ts=_as_ist(end_ts) if end_ts is not None else _now(),
-        provider=provider,
+        end_ts=requested_end,
+        provider=make_provider(db),
         lot_size=lot_size,
         slippage_ticks=slippage_ticks,
         costs=True,
@@ -563,18 +993,15 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
     )
 
     if order.source == "replay":
-        if upstox_history_enabled():
-            # The async Upstox seams use asyncio.run(); keep them off the
-            # event-loop thread. Flag-off keeps the original in-thread path.
-            entry_spot, resolved, replay = await asyncio.to_thread(
-                _replay_pricing, db, specs, underlying, expiry, entry_ts,
-                slippage, requested_end,
-            )
-        else:
-            entry_spot, resolved, replay = _replay_pricing(
-                db, specs, underlying, expiry, entry_ts, slippage,
-                requested_end,
-            )
+        # Replay pricing is a provider scan — always off the event-loop
+        # thread (the Upstox seams need it for asyncio.run, and flag-off
+        # previews blocked the loop for the whole build). The providers'
+        # shared caches are lock-guarded and each call builds its own
+        # provider instance, so the worker thread is safe here.
+        entry_spot, resolved, replay = await asyncio.to_thread(
+            _replay_pricing, db, specs, underlying, expiry, entry_ts,
+            slippage, requested_end,
+        )
         if replay.skipped:
             payload = _shape_replay(replay)
             if order.dry_run:
@@ -612,7 +1039,9 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
         )
         replay = None
 
-    metrics = _metrics(filled)
+    # A replay preview renders the engine result itself; computing payoff
+    # metrics from the fills just to discard them was pure waste.
+    metrics = None if (order.dry_run and replay is not None) else _metrics(filled)
     if order.dry_run:
         preview = replay if replay is not None else ReplayResult(
             underlying=underlying,
@@ -1294,11 +1723,16 @@ def replay_for_position(
         empty.skipped = "no legs"
         empty.skipped_code = "no_legs"
         return _shape_replay(empty, position.id)
-    try:
-        result = build_replay(
+    build_now = _now()
+    cache_key = None
+    if not explicit_end or end <= build_now:
+        cache_key = _position_replay_cache_key(db, position)
+
+    def _direct(bound):
+        return build_replay(
             legs=legs,
             entry_ts=_as_ist(position.entry_ts),
-            end_ts=end,
+            end_ts=bound,
             provider=make_provider(db),
             lot_size=_lot_size(db, position.underlying),
             slippage_ticks=0.0,
@@ -1306,6 +1740,20 @@ def replay_for_position(
             underlying=position.underlying,
             expiry=position.expiry,
         )
+
+    try:
+        if cache_key is None:
+            result = _direct(end)
+        else:
+            def _build_full():
+                built = _direct(build_now)
+                return built, not built.skipped
+
+            full = _replay_cache_get_or_build(cache_key, _build_full)
+            if explicit_end:
+                result = _truncate_replay(full, end, owned=True) or _direct(end)
+            else:
+                result = full
     except Exception as exc:
         if explicit_end:
             raise OrderError(
@@ -1333,8 +1781,9 @@ def replay_for_position(
                 effective_end = clamped
         payload["endTs"] = effective_end.isoformat()
         payload["summary"].update(_closed_at_view(result, effective_end))
-        return payload
-    return _shape_replay(result, position.id)
+    else:
+        payload = _shape_replay(result, position.id)
+    return payload
 
 
 def _session_replayable(marks: dict[str, bool]) -> bool:
@@ -1508,21 +1957,94 @@ def _compute_replay_sessions(db, underlying: str | None = None) -> list[dict]:
     away, which a filtered request can still surface.
     """
     provider = FileChainProvider()
+    # One grouped snapshot scan replaces the per-underlying newest-5000 ORM
+    # materialisations (up to 80 x 5000 full entities plus a Python row loop).
+    # The window subquery keeps exactly the rows the old per-underlying
+    # ORDER BY ts DESC LIMIT MAX_ROWS returned — id DESC is the tiebreak
+    # SQLite's reverse (underlying, ts) index scan applied — and the outer
+    # GROUP BY collapses each (underlying, session_date, ts, expiry) ladder
+    # to its priced flag (finite ltp > 0, the old _finite check in SQL).
+    # The rollup below is the old row loop over those groups, so by_date /
+    # marks / usable derive identically; day still falls back to the IST
+    # wall date of ts when session_date is empty.
+    snap_inner = db.query(
+        OptionChainSnapshot.underlying.label("underlying"),
+        OptionChainSnapshot.session_date.label("session_date"),
+        OptionChainSnapshot.ts.label("ts"),
+        OptionChainSnapshot.expiry.label("expiry"),
+        OptionChainSnapshot.ltp.label("ltp"),
+        func.row_number().over(
+            partition_by=OptionChainSnapshot.underlying,
+            order_by=(
+                OptionChainSnapshot.ts.desc(),
+                OptionChainSnapshot.id.desc(),
+            ),
+        ).label("rn"),
+    )
+    if underlying:
+        snap_inner = snap_inner.filter(
+            OptionChainSnapshot.underlying == underlying
+        )
+    snap_subq = snap_inner.subquery()
+    grouped = (
+        db.query(
+            snap_subq.c.underlying,
+            snap_subq.c.session_date,
+            snap_subq.c.ts,
+            snap_subq.c.expiry,
+            func.max(
+                case(
+                    (
+                        (snap_subq.c.ltp > 0) & (snap_subq.c.ltp < float("inf")),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("priced"),
+        )
+        .filter(snap_subq.c.rn <= MAX_ROWS)
+        .group_by(
+            snap_subq.c.underlying,
+            snap_subq.c.session_date,
+            snap_subq.c.ts,
+            snap_subq.c.expiry,
+        )
+        .all()
+    )
+    raw_underlyings: set[str] = set()
+    snap_by_date: dict[str, dict[str, set[str]]] = {}
+    snap_marks: dict[str, dict[str, dict[str, bool]]] = {}
+    snap_usable: dict[str, dict[str, dict[str, set[datetime]]]] = {}
+    for raw_underlying, session_date, ts, expiry, priced_any in grouped:
+        if raw_underlying:
+            raw_underlyings.add(raw_underlying)
+        day = session_date or (_wall(ts).date().isoformat() if ts else "")
+        if not day:
+            continue
+        expiry_key = str(expiry or "")
+        snap_by_date.setdefault(raw_underlying, {}).setdefault(day, set()).add(
+            expiry_key
+        )
+        if ts is None:
+            continue
+        priced = bool(priced_any)
+        day_marks = snap_marks.setdefault(raw_underlying, {}).setdefault(day, {})
+        ts_key = ts.isoformat()
+        day_marks[ts_key] = day_marks.get(ts_key, False) or priced
+        if priced:
+            snap_usable.setdefault(raw_underlying, {}).setdefault(day, {}).setdefault(
+                expiry_key, set()
+            ).add(_as_ist(ts))
+
     if underlying:
         underlyings = {underlying}
     else:
         underlyings = set()
-        for (name,) in (
-            db.query(OptionChainSnapshot.underlying)
-            .distinct()
-            .limit(_MAX_SNAPSHOT_ROWS)
-            .all()
-        ):
-            if name:
-                try:
-                    underlyings.add(safe_underlying(name))
-                except ValueError:
-                    continue
+        for name in raw_underlyings:
+            try:
+                underlyings.add(safe_underlying(name))
+            except ValueError:
+                continue
         file_root = provider.root / "options_chain10s"
         if file_root.is_dir():
             for child in file_root.iterdir():
@@ -1536,33 +2058,15 @@ def _compute_replay_sessions(db, underlying: str | None = None) -> list[dict]:
 
     sessions: list[dict] = []
     for underlying in sorted(underlyings)[:MAX_UNDERLYINGS]:
-        rows = (
-            db.query(OptionChainSnapshot)
-            .filter(OptionChainSnapshot.underlying == underlying)
-            .order_by(OptionChainSnapshot.ts.desc())
-            .limit(MAX_ROWS)
-            .all()
-        )
-        by_date: dict[str, set[str]] = {}
-        marks: dict[str, dict[str, bool]] = {}
-        usable_by_day_expiry: dict[str, dict[str, set[datetime]]] = {}
-        for row in rows:
-            day = row.session_date or (_wall(row.ts).date().isoformat() if row.ts else "")
-            if not day:
-                continue
-            by_date.setdefault(day, set()).add(str(row.expiry or ""))
-            ts_key = row.ts.isoformat() if row.ts else ""
-            if ts_key:
-                priced = _finite(row.ltp) > 0
-                day_marks = marks.setdefault(day, {})
-                day_marks[ts_key] = day_marks.get(ts_key, False) or priced
-                if priced:
-                    usable_by_day_expiry.setdefault(day, {}).setdefault(
-                        str(row.expiry or ""), set()
-                    ).add(_as_ist(row.ts))
+        by_date = snap_by_date.get(underlying, {})
+        marks = snap_marks.get(underlying, {})
+        usable_by_day_expiry = snap_usable.get(underlying, {})
 
-        dates = available_sessions(
-            underlying, session_factory=lambda: _BorrowedSession(db)
+        # Dates from the grouped snapshot scan above — the same
+        # newest-5000-per-underlying slice — unioned with the
+        # recorded-file days.
+        dates = sorted(
+            set(by_date) | set(_file_sessions(provider.root, underlying))
         )
         for day in dates:
             usable_by_expiry: dict[str, list[str]] = {}

@@ -45,6 +45,14 @@ def anon_client(db):
 
 def _seed_event(db, n: int, minutes_ago: int, **overrides) -> NotifierEvent:
     now_utc_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    # today_count counts created_at from IST midnight (router); a seed
+    # minutes_ago crossing that midnight counts as yesterday, so clamp
+    # base seeds into today (explicit overrides below still win).
+    ist_now = datetime.now(config.IST)
+    ist_midnight = ist_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    created_floor = ist_midnight.astimezone(timezone.utc).replace(tzinfo=None)
+    created_at = max(now_utc_naive - timedelta(minutes=minutes_ago), created_floor)
+    occurred_at = max(ist_now - timedelta(minutes=minutes_ago), ist_midnight)
     fields = {
         "event_type": "price_move_spike",
         "entity_kind": "symbol",
@@ -59,8 +67,8 @@ def _seed_event(db, n: int, minutes_ago: int, **overrides) -> NotifierEvent:
         "dedupe_key": f"test:{n}",
         "user_id": None,
         "source_job_id": None,
-        "occurred_at": datetime.now(config.IST) - timedelta(minutes=minutes_ago),
-        "created_at": now_utc_naive - timedelta(minutes=minutes_ago),
+        "occurred_at": occurred_at,
+        "created_at": created_at,
     }
     fields.update(overrides)
     event = NotifierEvent(**fields)
@@ -68,6 +76,18 @@ def _seed_event(db, n: int, minutes_ago: int, **overrides) -> NotifierEvent:
     db.commit()
     db.refresh(event)
     return event
+
+
+def _seed_today_event(db, n: int, minute_offset: int, **overrides) -> NotifierEvent:
+    # Anchored to IST today: "minutes ago" seeds cross IST midnight in the
+    # first minutes of the day and silently fall out of today_count.
+    midnight = datetime.now(config.IST).replace(hour=0, minute=0, second=0, microsecond=0)
+    occurred = midnight + timedelta(minutes=minute_offset)
+    overrides.setdefault("occurred_at", occurred)
+    overrides.setdefault(
+        "created_at", occurred.astimezone(timezone.utc).replace(tzinfo=None)
+    )
+    return _seed_event(db, n, minutes_ago=0, **overrides)
 
 
 def test_unauth_requests_return_401(anon_client):
@@ -187,8 +207,8 @@ def test_list_type_and_entity_filters(auth_client, db):
 
 
 def test_ack_marks_read_and_unread_count_drops(auth_client, db):
-    first = _seed_event(db, 1, minutes_ago=5)
-    second = _seed_event(db, 2, minutes_ago=4)
+    first = _seed_today_event(db, 1, minute_offset=1)
+    second = _seed_today_event(db, 2, minute_offset=2)
 
     before = auth_client.get("/api/notifications/unread-count").json()
     assert before == {"unread": 2, "today_count": 2}
@@ -2139,7 +2159,7 @@ def test_prefs_put_top_level_partial_merge_and_chat_clear(auth_client):
 def test_unread_count_consistent_under_sequential_acks(auth_client, db):
     # Simulated ack races, run sequentially: single ack, idempotent
     # re-ack, read-all up to a middle id, repeated read-all, then beyond.
-    seeded = [_seed_event(db, n, minutes_ago=30 - n * 5) for n in range(3)]
+    seeded = [_seed_today_event(db, n, minute_offset=1 + n) for n in range(3)]
 
     def counts():
         endpoint = auth_client.get("/api/notifications/unread-count").json()

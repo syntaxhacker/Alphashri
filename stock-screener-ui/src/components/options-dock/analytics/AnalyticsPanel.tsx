@@ -160,7 +160,7 @@ export function AnalyticsPanel(props: {
             aria-label="Retry analytics"
             data-testid="analytics-retry"
             onClick={() => void refreshAnalytics()}
-            className="inline-flex h-[20px] shrink-0 cursor-pointer items-center border-0 bg-transparent p-0 font-mono text-ui-micro font-semibold hover:underline"
+            className="inline-flex min-h-6 shrink-0 cursor-pointer items-center border-0 bg-transparent p-0 font-mono text-ui-micro font-semibold hover:underline"
             style={{ color: "var(--color-fin-negative)" }}
           >
             Retry

@@ -25,6 +25,32 @@ vi.mock("../layout/MarketTicker", () => ({
   MarketTicker: () => <div data-testid="market-ticker-mock" />,
 }));
 
+vi.mock("../window/panels/marketSnapshotHub", async () => {
+  const { createSignal } = await import("solid-js");
+  const [snapshot] = createSignal<any>(null);
+  return {
+    acquireMarketSnapshot: () => ({
+      refs: 1,
+      dispose: () => {},
+      hook: {
+        snapshot,
+        rows: () => snapshot()?.rows ?? [],
+        total: () => snapshot()?.total ?? 0,
+        updateMode: () => snapshot()?.updateMode ?? null,
+        asOf: () => snapshot()?.asOf ?? null,
+        isLoading: () => false,
+        error: () => null,
+        refresh: () => {},
+        lastUpdated: () => snapshot()?.asOf ?? null,
+        stale: () => false,
+        ageSec: () => null,
+        warming: () => false,
+      },
+    }),
+    releaseMarketSnapshot: () => {},
+  };
+});
+
 const mockedFetchSurges = vi.mocked(fetchSurges);
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;

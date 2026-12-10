@@ -275,7 +275,19 @@ export function PositionsPanel(props: PositionsPanelProps) {
 
         <Show when={message()}>
           {(text) => (
-            <WorkspaceState kind="error" message={text()} className="shrink-0" data-testid="positions-error" />
+            <WorkspaceState
+              kind="error"
+              message={text()}
+              actionLabel="Retry"
+              onAction={() => {
+                // loadList clears the store error; a close-failure (local)
+                // banner needs clearing too or Retry would leave it up.
+                setLocalError(null);
+                void loadList(filter());
+              }}
+              className="shrink-0"
+              data-testid="positions-error"
+            />
           )}
         </Show>
 
@@ -288,7 +300,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
           />
         </Show>
 
-        <Show when={!isPending() && visible().length === 0}>
+        <Show when={!isPending() && visible().length === 0 && !message()}>
           <WorkspaceState
             kind="empty"
             message={filter() === "open" ? "No open positions." : "No closed positions."}

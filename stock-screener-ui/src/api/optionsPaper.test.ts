@@ -10,6 +10,7 @@ import {
   normalizeOptionPaperPosition,
   placeOptionPaperOrder,
   previewOptionPaperOrder,
+  resetReplaySessionsCache,
 } from "./optionsPaper";
 import { fetchWithAuth } from "../state/auth";
 import type { OptionPaperOrderRequest } from "../types/optionsPaper";
@@ -185,7 +186,10 @@ const replayPayload = {
 };
 
 describe("options paper API client", () => {
-  beforeEach(() => mockedFetch.mockReset());
+  beforeEach(() => {
+    mockedFetch.mockReset();
+    resetReplaySessionsCache();
+  });
 
   test("placeOptionPaperOrder posts the order and normalizes the position", async () => {
     mockedFetch.mockResolvedValueOnce(ok({ dry_run: false, position: positionPayload, replay: null }));
@@ -533,16 +537,62 @@ describe("options paper API client", () => {
     expect(a[0].source).toBe("snapshot");
   });
 
-  test("fetchReplaySessions refetches sequential calls (flight evicts on settle)", async () => {
-    mockedFetch
-      .mockResolvedValueOnce(ok({ sessions: [] }))
-      .mockResolvedValueOnce(ok(sessionPayload));
+  test("fetchReplaySessions serves sequential calls from the 30s TTL cache, then refetches after expiry", async () => {
+    const now = vi.spyOn(Date, "now");
+    let tick = 1_700_000_000_000;
+    now.mockImplementation(() => tick);
+    try {
+      mockedFetch
+        .mockResolvedValueOnce(ok({ sessions: [] }))
+        .mockResolvedValueOnce(ok(sessionPayload));
 
-    const first = await fetchReplaySessions();
-    const second = await fetchReplaySessions();
+      const first = await fetchReplaySessions();
+      const second = await fetchReplaySessions();
 
-    expect(first).toHaveLength(0);
-    expect(second).toHaveLength(1);
+      expect(first).toHaveLength(0);
+      expect(second).toBe(first);
+      expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+      tick += 29_000;
+      expect(await fetchReplaySessions()).toBe(first);
+      expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+      tick += 2_000;
+      const third = await fetchReplaySessions();
+      expect(third).toHaveLength(1);
+      expect(mockedFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("fetchReplaySessions cache hit still rejects a caller whose signal aborts", async () => {
+    mockedFetch.mockResolvedValueOnce(ok(sessionPayload));
+    await fetchReplaySessions();
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    const controller = new AbortController();
+    const hit = fetchReplaySessions(controller.signal);
+    const rejection = expect(hit).rejects.toThrow();
+    controller.abort();
+    await rejection;
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+  });
+
+  test("fetchChainAt single-flights identical concurrent calls but not different times", async () => {
+    const pending = deferred<Response>();
+    mockedFetch.mockReturnValueOnce(pending.promise);
+
+    const first = fetchChainAt("IRFC", "2026-11-17", "09:47");
+    const second = fetchChainAt("IRFC", "2026-11-17", "09:47");
+    pending.resolve(ok({ t: "2026-11-17T09:47:00+05:30", spot: 82.4, expiry: "2026-11-23", source: "snapshot", rows: [[82.5, 4.8, 100, 0, 0, 50, 0]] }));
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(b).toBe(a);
+
+    mockedFetch.mockResolvedValueOnce(ok({ t: "2026-11-17T09:48:00+05:30", spot: 82.5, expiry: "2026-11-23", source: "snapshot", rows: [] }));
+    await fetchChainAt("IRFC", "2026-11-17", "09:48");
     expect(mockedFetch).toHaveBeenCalledTimes(2);
   });
 

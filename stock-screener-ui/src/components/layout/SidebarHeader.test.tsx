@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
+import type { MarketSnapshot } from "@/types/marketScreener";
 import { SidebarHeader, type SidebarHeaderProps } from "./SidebarHeader";
 
 vi.mock("../news/NewsPanel", () => ({
@@ -13,6 +14,53 @@ vi.mock("./MarketTicker", () => ({
   MarketStatus: () => <div data-testid="market-status-mock" />,
   MarketTicker: () => <div data-testid="market-ticker-mock" />,
 }));
+
+const hubCtl = vi.hoisted(() => ({
+  acquire: vi.fn(),
+  release: vi.fn(),
+  setSnapshot: null as ((snapshot: MarketSnapshot | null) => void) | null,
+}));
+
+vi.mock("../window/panels/marketSnapshotHub", async () => {
+  const { createSignal } = await import("solid-js");
+  const [snapshot, setSnapshot] = createSignal<MarketSnapshot | null>(null);
+  hubCtl.setSnapshot = setSnapshot;
+  return {
+    acquireMarketSnapshot: (universe: string) => {
+      hubCtl.acquire(universe);
+      return {
+        refs: 1,
+        dispose: () => {},
+        hook: {
+          snapshot,
+          rows: () => snapshot()?.rows ?? [],
+          total: () => snapshot()?.total ?? 0,
+          updateMode: () => snapshot()?.updateMode ?? null,
+          asOf: () => snapshot()?.asOf ?? null,
+          isLoading: () => false,
+          error: () => null,
+          refresh: () => {},
+          lastUpdated: () => snapshot()?.asOf ?? null,
+          stale: () => false,
+          ageSec: () => null,
+          warming: () => false,
+        },
+      };
+    },
+    releaseMarketSnapshot: (entry: unknown) => hubCtl.release(entry),
+  };
+});
+
+function breadthSnapshot(advances: number, declines: number): MarketSnapshot {
+  return {
+    asOf: "2026-12-10T09:41:07+05:30",
+    universe: "all_equity",
+    total: advances + declines,
+    updateMode: "streaming",
+    rows: [],
+    aggregates: { breadth: { advances, declines } },
+  };
+}
 
 function renderHeader(props: Partial<SidebarHeaderProps> = {}) {
   const onOpenNotifications = props.onOpenNotifications ?? vi.fn();
@@ -31,6 +79,12 @@ function renderHeader(props: Partial<SidebarHeaderProps> = {}) {
 }
 
 describe("SidebarHeader notifier bell (V503)", () => {
+  beforeEach(() => {
+    hubCtl.acquire.mockClear();
+    hubCtl.release.mockClear();
+    hubCtl.setSnapshot?.(null);
+  });
+
   afterEach(() => cleanup());
 
   it("expanded rail: combined surge + notifier badge with generalised aria-label", async () => {
@@ -80,5 +134,40 @@ describe("SidebarHeader notifier bell (V503)", () => {
     expect(bell).toHaveAttribute("aria-expanded", "true");
     await fireEvent.click(bell);
     expect(onOpenNotifications).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SidebarHeader breadth pill (V902)", () => {
+  beforeEach(() => {
+    hubCtl.acquire.mockClear();
+    hubCtl.release.mockClear();
+    hubCtl.setSnapshot?.(null);
+  });
+
+  afterEach(() => cleanup());
+
+  it("expanded rail shows the pill from the hub snapshot beside the bell row", async () => {
+    hubCtl.setSnapshot?.(breadthSnapshot(62, 38));
+    renderHeader({ surgeTotal: 0, notifierUnread: 0 });
+    const pill = await screen.findByTestId("market-breadth-pill");
+    expect(pill).toHaveTextContent("▲ 62% advancing");
+    expect(screen.getByTestId("notif-bell")).toBeInTheDocument();
+    expect(hubCtl.acquire).toHaveBeenCalledWith("all_equity");
+  });
+
+  it("collapsed rail hides the pill (and never acquires the hub) but keeps the bell", async () => {
+    hubCtl.setSnapshot?.(breadthSnapshot(62, 38));
+    renderHeader({ rail: true, surgeTotal: 0, notifierUnread: 2 });
+    expect(await screen.findByTestId("notif-bell")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-breadth-pill")).not.toBeInTheDocument();
+    expect(hubCtl.acquire).not.toHaveBeenCalledWith("all_equity");
+  });
+
+  it("mobile drawer shows the pill under the mobile test id", async () => {
+    hubCtl.setSnapshot?.(breadthSnapshot(30, 70));
+    renderHeader({ mobile: true, surgeTotal: 0, notifierUnread: 0 });
+    expect(await screen.findByTestId("market-breadth-pill-mobile")).toHaveTextContent(
+      "▼ 30% advancing",
+    );
   });
 });

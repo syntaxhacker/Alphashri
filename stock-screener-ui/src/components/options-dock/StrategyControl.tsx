@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, untrack } from "solid-js";
 import { Badge, Box, Text, Tooltip, typeSize } from "@/ui";
 import { DIALOG_SHADOW } from "@/ui/palette";
 import {
@@ -39,6 +39,12 @@ interface PanelPosition {
   maxHeight: number;
 }
 
+interface OptionEntry {
+  id: string | null;
+  label: string;
+  disabled: boolean;
+}
+
 /**
  * Strategy picker above the leg strip.
  *
@@ -52,9 +58,12 @@ interface PanelPosition {
 export function StrategyControl() {
   const [open, setOpen] = createSignal(false);
   const [position, setPosition] = createSignal<PanelPosition>({ top: 0, left: 0, maxHeight: 360 });
+  const [activeIndex, setActiveIndex] = createSignal(0);
+  const listboxId = `options-strategy-listbox-${createUniqueId()}`;
 
   let triggerEl: HTMLElement | undefined;
   let panelEl: HTMLElement | undefined;
+  let optionEls: (HTMLElement | undefined)[] = [];
 
   const PANEL_GAP = 4;
   const PANEL_MIN_WIDTH = 200;
@@ -75,16 +84,6 @@ export function StrategyControl() {
     });
   };
 
-  const close = () => setOpen(false);
-  const toggle = () => {
-    if (open()) {
-      close();
-      return;
-    }
-    measure();
-    setOpen(true);
-  };
-
   const context = createMemo(() => presetContext());
   /** preset id → why it cannot be built (null when it builds fine). */
   const availability = createMemo(() => {
@@ -102,10 +101,107 @@ export function StrategyControl() {
   const unavailable = () =>
     optionsDockState.presetUnavailable || (active() != null && optionsDockState.legs.length === 0);
 
-  const choose = (id: string | null) => {
-    close();
-    setStrategy(id);
+  /** Flat option order matching the rendered list: "No strategy", then each outlook's presets. */
+  const entries = createMemo<OptionEntry[]>(() => {
+    const avail = availability();
+    const list: OptionEntry[] = [{ id: null, label: "No strategy", disabled: false }];
+    for (const outlook of OUTLOOKS) {
+      for (const preset of strategiesFor(outlook.id)) {
+        list.push({ id: preset.id, label: preset.name, disabled: avail.get(preset.id) != null });
+      }
+    }
+    return list;
+  });
+
+  /** Flat index of each outlook's first preset ("No strategy" is index 0). */
+  const outlookOffset = (outlookId: Outlook) => {
+    let offset = 1;
+    for (const outlook of OUTLOOKS) {
+      if (outlook.id === outlookId) return offset;
+      offset += strategiesFor(outlook.id).length;
+    }
+    return offset;
   };
+
+  const enabledIndices = () => entries().flatMap((entry, i) => (entry.disabled ? [] : [i]));
+  const firstEnabled = () => enabledIndices()[0] ?? 0;
+  const lastEnabled = () => {
+    const enabled = enabledIndices();
+    return enabled[enabled.length - 1] ?? 0;
+  };
+  const selectedIndex = () => {
+    const list = entries();
+    const index = list.findIndex((entry) => entry.id === optionsDockState.activePreset);
+    return index >= 0 && !list[index].disabled ? index : firstEnabled();
+  };
+  const stepIndex = (from: number, dir: 1 | -1) => {
+    const enabled = enabledIndices();
+    if (enabled.length === 0) return from;
+    const pos = enabled.indexOf(from);
+    if (pos < 0) return dir > 0 ? enabled[0] : enabled[enabled.length - 1];
+    return enabled[(pos + dir + enabled.length) % enabled.length];
+  };
+  const typeaheadIndex = (from: number, key: string) => {
+    const list = entries();
+    const needle = key.toLowerCase();
+    for (let step = 1; step <= list.length; step++) {
+      const i = (from + step) % list.length;
+      if (!list[i].disabled && list[i].label.toLowerCase().startsWith(needle)) return i;
+    }
+    return from;
+  };
+
+  const focusTrigger = () => triggerEl?.focus({ preventScroll: true });
+  const focusOption = (index: number) => {
+    setActiveIndex(index);
+    optionEls[index]?.focus({ preventScroll: true });
+  };
+  const currentIndex = () => {
+    if (typeof document === "undefined") return activeIndex();
+    const index = optionEls.indexOf(document.activeElement as HTMLElement);
+    return index >= 0 ? index : activeIndex();
+  };
+
+  const close = (refocus = false) => {
+    setOpen(false);
+    if (refocus) focusTrigger();
+  };
+  const openPanel = (index: number = selectedIndex()) => {
+    setActiveIndex(index);
+    measure();
+    setOpen(true);
+  };
+  const toggle = () => {
+    if (open()) {
+      close(true);
+      return;
+    }
+    openPanel();
+  };
+
+  const choose = (id: string | null) => {
+    setStrategy(id);
+    close(true);
+  };
+
+  // The listbox owns Escape while it is open: a capture listener stops the
+  // dock's bubble-phase handler from treating it as "close the whole dock".
+  createEffect(
+    on(open, (isOpen) => {
+      if (!isOpen) return;
+      const onEscape = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        close(true);
+      };
+      window.addEventListener("keydown", onEscape, true);
+      queueMicrotask(() => {
+        if (open()) focusOption(untrack(() => activeIndex()));
+      });
+      onCleanup(() => window.removeEventListener("keydown", onEscape, true));
+    }),
+  );
 
   if (typeof document !== "undefined") {
     const onPointerDown = (event: MouseEvent) => {
@@ -115,18 +211,60 @@ export function StrategyControl() {
       if (triggerEl?.contains(target) || panelEl?.contains(target)) return;
       close();
     };
-    const onKeydown = (event: KeyboardEvent) => {
-      if (open() && event.key === "Escape") close();
-    };
     // Pointerdown, not click: the press must not both close the panel and land
     // on whatever happens to sit underneath it.
     document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeydown);
-    onCleanup(() => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeydown);
-    });
+    onCleanup(() => document.removeEventListener("mousedown", onPointerDown));
   }
+
+  const onTriggerKeyDown = (event: KeyboardEvent) => {
+    if (open()) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      openPanel(selectedIndex());
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      openPanel(lastEnabled());
+    }
+  };
+
+  const onPanelKeyDown = (event: KeyboardEvent) => {
+    const from = currentIndex();
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        focusOption(stepIndex(from, 1));
+        return;
+      case "ArrowUp":
+        event.preventDefault();
+        focusOption(stepIndex(from, -1));
+        return;
+      case "Home":
+        event.preventDefault();
+        focusOption(firstEnabled());
+        return;
+      case "End":
+        event.preventDefault();
+        focusOption(lastEnabled());
+        return;
+      case "Enter":
+      case " ": {
+        event.preventDefault();
+        const entry = entries()[from];
+        if (entry && !entry.disabled) choose(entry.id);
+        return;
+      }
+      case "Tab":
+        // Tabbing away is not a selection: close without committing or refocusing.
+        close();
+        return;
+      default:
+        break;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      focusOption(typeaheadIndex(from, event.key));
+    }
+  };
 
   return (
     <DockSection
@@ -167,9 +305,11 @@ export function StrategyControl() {
           ref={(el: HTMLElement) => (triggerEl = el)}
           aria-haspopup="listbox"
           aria-expanded={open()}
-          aria-label="Option strategy"
+          aria-controls={listboxId}
+          aria-label={`${active()?.name ?? "No strategy"}, option strategy`}
           data-testid="options-strategy"
           onClick={toggle}
+          onKeyDown={onTriggerKeyDown}
           className="inline-flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1 border border-fin-border bg-fin-surface px-1 font-mono text-ui-micro text-fin-text hover:border-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
           style={{ "border-radius": "4px" }}
         >
@@ -200,8 +340,10 @@ export function StrategyControl() {
       <Show when={open()}>
         <Box
           ref={(el: HTMLElement) => (panelEl = el)}
+          id={listboxId}
           role="listbox"
           aria-label="Option strategies"
+          onKeyDown={onPanelKeyDown}
           data-testid="options-strategy-menu"
           className="fixed z-[1300] flex flex-col overflow-y-auto border border-fin-border bg-fin-surface py-1 text-fin-text"
           style={{
@@ -216,11 +358,13 @@ export function StrategyControl() {
           <Box
             component="button"
             type="button"
+            ref={(el: HTMLElement) => (optionEls[0] = el)}
             role="option"
+            tabIndex={activeIndex() === 0 ? 0 : -1}
             aria-selected={optionsDockState.activePreset == null}
             data-testid="options-strategy-none"
             onClick={() => choose(null)}
-            className="w-full cursor-pointer border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+            className="w-full cursor-pointer border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text focus-visible:ring-inset"
           >
             No strategy
           </Box>
@@ -237,13 +381,16 @@ export function StrategyControl() {
                   {outlook.label}
                 </Box>
                 <For each={strategiesFor(outlook.id)}>
-                  {(preset) => {
+                  {(preset, index) => {
                     const reason = () => availability().get(preset.id) ?? null;
+                    const flatIndex = () => outlookOffset(outlook.id) + index();
                     return (
                       <Box
                         component="button"
                         type="button"
+                        ref={(el: HTMLElement) => (optionEls[flatIndex()] = el)}
                         role="option"
+                        tabIndex={activeIndex() === flatIndex() ? 0 : -1}
                         aria-selected={optionsDockState.activePreset === preset.id}
                         aria-disabled={reason() != null || undefined}
                         disabled={reason() != null}
@@ -253,7 +400,7 @@ export function StrategyControl() {
                         className={
                           reason() != null
                             ? "w-full cursor-default whitespace-nowrap border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text-muted"
-                            : "w-full cursor-pointer border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+                            : "w-full cursor-pointer border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text focus-visible:ring-inset"
                         }
                       >
                         {preset.name}
