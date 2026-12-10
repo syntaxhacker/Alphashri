@@ -20,6 +20,8 @@ from trading.week52 import (
     is_within_52w_touch_gap,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestGapPct:
     def test_basic_gap_below_high(self):

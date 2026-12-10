@@ -9,6 +9,8 @@ when a floor is set explicitly or via SCREENER_52W_MIN_TURNOVER_CR.
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
@@ -17,6 +19,8 @@ from api.screener_api.screener_models import (
     min_52w_volume_m,
 )
 from api.screener_api.screener_scan import _passes_profile_filters
+
+pytestmark = pytest.mark.unit
 
 
 def _row(volume_m=0.0, turnover_cr=0.0):
