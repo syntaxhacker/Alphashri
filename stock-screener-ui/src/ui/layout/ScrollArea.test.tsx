@@ -44,6 +44,15 @@ describe("ScrollArea", () => {
     expect(screen.getByTestId("sa").className).toContain("[scrollbar-gutter:stable]");
   });
 
+  it("carries the shared inset focus ring as a keyboard scroll region", () => {
+    render(() => <ScrollArea data-testid="sa" tabIndex={0} role="region" aria-label="Rows" />);
+    const sa = screen.getByTestId("sa");
+    expect(sa).toHaveAttribute("tabindex", "0");
+    expect(sa.className).toContain("focus-visible:ring-2");
+    expect(sa.className).toContain("focus-visible:ring-inset");
+    expect(sa.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+  });
+
   it("reports which axis actually overflows from the live box", () => {
     render(() => <ScrollArea data-testid="sa" />);
     const sa = screen.getByTestId("sa");

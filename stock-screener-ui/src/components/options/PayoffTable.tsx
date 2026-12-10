@@ -10,6 +10,7 @@ import {
   type Setter,
 } from "solid-js";
 import { Box, Flex, Slider, typeSize } from "@/ui";
+import { FOCUS_RING_INSET } from "@/ui/selection";
 import { useValueFlash, type ValueFlash } from "@/utils/valueFlash";
 import * as palette from "@/ui/palette";
 import { TanStackTable } from "../common/TanStackTable";
@@ -268,7 +269,7 @@ export function PayoffTable(props: PayoffTableProps) {
           data-flash-key={flash.key()}
           data-flash-direction={flash.direction()}
           tabIndex={active() ? 0 : -1}
-          className={`payoff-cell-gridcell font-mono tabular-nums ${flash.className()}`}
+          className={`payoff-cell-gridcell font-mono tabular-nums ${FOCUS_RING_INSET} ${flash.className()}`}
           style={{ color: inkColor(), "font-size": `${typeSize("micro")}px`, "justify-content": "flex-end" }}
           ref={(node: HTMLElement) => { cellRefs.set(`${rowIndex}:${colIndex}`, node); }}
           onClick={() => selectCell(rowIndex, colIndex)}

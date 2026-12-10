@@ -522,6 +522,36 @@ def test_shape_replay_and_schema_derive_unbounded_from_none():
     assert explicit.maxLossUnbounded is True
 
 
+def test_shape_replay_drops_wire_duplicates_only():
+    """Slimming lives in the wire shape; the engine result keeps its fields."""
+    from options_paper.multi_day_replay import ReplayResult
+
+    result = ReplayResult(
+        frames=[{
+            "t": f"{SESSION}T09:50:00+05:30", "spot": 83.0, "marks": {},
+            "active": {}, "priced": True, "netPnl": 1.5,
+            "spotObservedAt": f"{SESSION}T09:50:00+05:30",
+            "markObservedAt": {}, "equity": 1.5, "netDebit": 10.0,
+        }],
+        path=[{"t": f"{SESSION}T09:50:00+05:30", "pnl": 1.5}],
+        coverage={"frames": 1},
+        payoff={"spots": [80.0, 90.0], "expiry": [-5.0, 5.0]},
+    )
+    payload = service._shape_replay(result)
+
+    for dropped in ("path", "stats", "costsTotal", "realized", "unrealized", "total"):
+        assert dropped not in payload
+    assert "coverage" not in payload["summary"]
+    frame = payload["frames"][0]
+    for dropped in ("spotObservedAt", "markObservedAt", "equity", "netDebit"):
+        assert dropped not in frame
+    # Canonical values survive: summary money, payoff spots/expiry, coverage.
+    assert payload["summary"]["total"] == pytest.approx(0.0)
+    assert payload["payoff"]["spots"] == [80.0, 90.0]
+    assert payload["coverage"]["frames"] == 1
+    assert frame["netPnl"] == 1.5
+
+
 def test_replay_end_ts_clamps_frames_and_marks(auth_client, chain, db):
     position = _place(auth_client, _replay_order())["position"]
     db.add(OptionChainSnapshot(

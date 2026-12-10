@@ -970,6 +970,105 @@ describe("OptionsDockPanel — maximize a11y", () => {
 
     expect(document.body.style.overflow).not.toBe("hidden");
   });
+
+  // Same tabbable-only set the trap cycles: `-1`/disabled/hidden controls out.
+  const tabbablesOf = (root: HTMLElement) =>
+    Array.from(
+      root.querySelectorAll<HTMLElement>(
+        "a[href],button:not([disabled]),input:not([disabled]):not([type='hidden']),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex='-1'])",
+      ),
+    ).filter((el) => {
+      if (el.getAttribute("tabindex") === "-1" || el.hasAttribute("disabled")) return false;
+      if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
+      if (el.closest("[inert]")) return false;
+      const computed = window.getComputedStyle(el);
+      return computed.display !== "none" && computed.visibility !== "hidden";
+    });
+
+  test("Tab wraps from the last dock control to the first while maximized", async () => {
+    await renderWithChain();
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+
+    const tabbables = tabbablesOf(screen.getByTestId("options-dock"));
+    expect(tabbables.length).toBeGreaterThan(1);
+    const first = tabbables[0];
+    const last = tabbables[tabbables.length - 1];
+    last.focus();
+    expect(document.activeElement).toBe(last);
+
+    fireEvent.keyDown(last, { key: "Tab" });
+
+    expect(document.activeElement).toBe(first);
+    expect(screen.getByTestId("options-dock")).toHaveAttribute("aria-modal", "true");
+  });
+
+  test("Shift+Tab wraps from the first dock control to the last while maximized", async () => {
+    await renderWithChain();
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+
+    const tabbables = tabbablesOf(screen.getByTestId("options-dock"));
+    expect(tabbables.length).toBeGreaterThan(1);
+    const first = tabbables[0];
+    const last = tabbables[tabbables.length - 1];
+    first.focus();
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+
+    expect(document.activeElement).toBe(last);
+  });
+
+  test("Tab from the dialog root itself enters the cycle at the first control", async () => {
+    await renderWithChain();
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+
+    const root = screen.getByTestId("options-dock");
+    const first = tabbablesOf(root)[0];
+    root.focus();
+    expect(document.activeElement).toBe(root);
+
+    fireEvent.keyDown(root, { key: "Tab" });
+
+    expect(document.activeElement).toBe(first);
+  });
+
+  test("Tab with focus outside the maximized dock re-enters at the cycle edges", async () => {
+    await renderWithChain();
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+
+    const tabbables = tabbablesOf(screen.getByTestId("options-dock"));
+    const first = tabbables[0];
+    const last = tabbables[tabbables.length - 1];
+
+    // Focus lost to the page behind the modal: Tab pulls it back to the first
+    // control, Shift+Tab to the last — never onward through the background.
+    (document.activeElement as HTMLElement)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+
+    (document.activeElement as HTMLElement)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+
+  test("Tab is not trapped while the dock is not maximized", async () => {
+    await renderWithChain();
+
+    const lastBefore = tabbablesOf(screen.getByTestId("options-dock")).at(-1)!;
+    lastBefore.focus();
+    fireEvent.keyDown(lastBefore, { key: "Tab" });
+    expect(document.activeElement).toBe(lastBefore);
+
+    // Restore detaches the trap again: the last control keeps focus on Tab.
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+    const lastAfter = tabbablesOf(screen.getByTestId("options-dock")).at(-1)!;
+    lastAfter.focus();
+    fireEvent.keyDown(lastAfter, { key: "Tab" });
+    expect(document.activeElement).toBe(lastAfter);
+  });
 });
 
 describe("OptionsDockPanel — spot tone", () => {

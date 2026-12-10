@@ -1,95 +1,141 @@
 {
   "feature": "options-workspace-redesign",
   "route": "/options",
-  "head": "b0521e6357a6a3ad957924e2cb2427e5da5d68b3",
-  "viewports": [1600],
+  "head": "55d6ec3e91a08c9439e6d704cb555731939cb43e",
+  "viewports": [
+    1600
+  ],
   "sha256": {
-    "options-redesign-loaded-1600.png": "c1c6256e5289e42e8297da0961fbc29a80142af294fc1e0d7c45d1c329f83178",
+    "options-redesign-loaded-1600.png": "323a17bb026f3fbdd76b5266e52ef378ef1b3112d67a033868a1d77aac5de1e1",
     "options-redesign-payoff-1600.png": "194012821324ce1e064ca78ae37f33b57bcdf5d627b64dc7a266ec8b1e904169",
     "options-redesign-heatmap-1600.png": "0af71f0832b69bc5311649bb83a0e158d3bfb1010a7c874c020013160c473b12",
     "options-redesign-table-1600.png": "5be3ef9fad442e5dd70a2510e77c28b80d5e256c51b744786d02902973855431",
     "options-redesign-positions-1600.png": "3f0a80faa51de9d57614dd66398e826283a0d679bd3f5fce8f596216184427dc",
-    "options-redesign-replay-seeded-1600.png": "d78229f200251261c39f4c369afd1c8d244400a4f29f2e98788629b545a9cf31",
-    "options-redesign-replay-fullpage-1600.png": "a7a94653855b7a38ad66b460d72c7c6ca1608f9272668bf5b379f89446c1df5d",
-    "options-redesign-analytics-skew-1600.png": "13fc79f53d1dfb33c29444f755145db148323c83e5527cdc74a7a270614c9b1b",
-    "options-redesign-analytics-iv-1600.png": "0659193612592cffcd0e63b34001d26677ef8f7881b3d9e9b565757eaa10a807",
-    "options-redesign-analytics-positioning-1600.png": "305635a199aa2d76cb1039ad65f8c5d7fbc57e77226a60f54eaa8be72c59b8e1",
+    "options-redesign-replay-seeded-1600.png": "93fccec4e5766fcd8987d2035c517e817cb6da3cfa56040b699fe65f3da4be87",
+    "options-redesign-replay-fullpage-1600.png": "e295c96ac047cd6d88fb65f9b7a8b03e9f9f17caba5282f3008d097394a32f6b",
+    "options-redesign-analytics-skew-1600.png": "3cc387353d42b1251c5d6aa795793b47c1b7212379400b02a0a90be32a80f07e",
+    "options-redesign-analytics-iv-1600.png": "bb2bc7be4781a6cdaa9c7f536ee11dc4e9974bd3994393188f159e7a548c1f2d",
+    "options-redesign-analytics-positioning-1600.png": "2c4f278818c787f01da216decbaffa6d4dfe9499707960a799616b15f963ab48",
     "options-redesign-reliance-1600.png": "4d4c36e8b4838964344741b1711f538ceee2ef94a9077615a29aa42612e5c87b",
     "options-redesign-sensex-hero-1600.png": "e73ddf86f9b73db636991b056a63b77849ffdd27177304bdf100b8ef29c67bfc",
-    "options-redesign-loading-1600.png": "d7b6285a1215bc8c4cd3c77760d8799f08198807d25ac046416250cc736e82d1",
-    "options-redesign-error-1600.png": "8bf25e7631ea5f797fca1c751c733ac2ad1e292b8f250fe050226686c0083b10"
+    "options-redesign-loading-1600.png": "e4cd7b9ae62117c5e0d2bc313dd5fe90d6db7ef0ac2cd5a813b7d36feadf2e98",
+    "options-redesign-error-1600.png": "8bf25e7631ea5f797fca1c751c733ac2ad1e292b8f250fe050226686c0083b10",
+    "options-redesign-launcher-fullpage-1600.png": "62d770341cbd13fcf63a8b44c59ce82e40e693f5d7a7e3cdfe1a8c29cbad4806",
+    "options-redesign-launcher-embed-1600.png": "f11e8694ae88b9a37d7aafb979dae1adc3a96c39ee88221e85c1a6a4586fe060"
   },
   "states": [
     {
       "id": "loaded",
-      "files": { "1600": "options-redesign-loaded-1600.png" },
-      "covers": "Build view loaded, empty legs (NIFTY): hero with spot + EXPIRY · DTE · IV · ±1σ, five index tabs + F&O search, payoff empty state, chain → legs → order rail."
+      "files": {
+        "1600": "options-redesign-loaded-1600.png"
+      },
+      "covers": "Build view loaded, empty legs (NIFTY): hero with spot + EXPIRY \u00b7 DTE \u00b7 IV \u00b7 \u00b11\u03c3, five index tabs + F&O search, payoff empty state, chain \u2192 legs \u2192 order rail."
     },
     {
       "id": "payoff",
-      "files": { "1600": "options-redesign-payoff-1600.png" },
+      "files": {
+        "1600": "options-redesign-payoff-1600.png"
+      },
       "covers": "Short straddle applied: multi-curve payoff (Today solid / Target dashed clamped / Expiry split), legend chips, footer risk grid, leg editor, order ticket in right rail."
     },
     {
       "id": "heatmap",
-      "files": { "1600": "options-redesign-heatmap-1600.png" },
+      "files": {
+        "1600": "options-redesign-heatmap-1600.png"
+      },
       "covers": "Heatmap tab single-column (leg expiries only): readable cell values, spot guide, LOSS/PROFIT legend."
     },
     {
       "id": "table",
-      "files": { "1600": "options-redesign-table-1600.png" },
+      "files": {
+        "1600": "options-redesign-table-1600.png"
+      },
       "covers": "Table tab single-column with scroll affordance caption and footer stats."
     },
     {
       "id": "positions",
-      "files": { "1600": "options-redesign-positions-1600.png" },
-      "covers": "Positions (Open): booked #id · date labels, stale caption single-line, STATUS/LEGS/NET PREM/P&L/ACTION columns, panel fills height with internal scroll."
+      "files": {
+        "1600": "options-redesign-positions-1600.png"
+      },
+      "covers": "Positions (Open): booked #id \u00b7 date labels, stale caption single-line, STATUS/LEGS/NET PREM/P&L/ACTION columns, panel fills height with internal scroll."
     },
     {
       "id": "replay-seeded",
-      "files": { "1600": "options-redesign-replay-seeded-1600.png" },
+      "files": {
+        "1600": "options-redesign-replay-seeded-1600.png"
+      },
       "covers": "Options replay tab seeded from the built structure via Replay CTA."
     },
     {
       "id": "replay-fullpage",
-      "files": { "1600": "options-redesign-replay-fullpage-1600.png" },
+      "files": {
+        "1600": "options-redesign-replay-fullpage-1600.png"
+      },
       "covers": "Full-page replay of saved SENSEX paper position: transport controls, expiry payoff chart filling height, leg candles + legs-at-replay-time rail, tab row fully visible."
     },
     {
       "id": "analytics-skew",
-      "files": { "1600": "options-redesign-analytics-skew-1600.png" },
+      "files": {
+        "1600": "options-redesign-analytics-skew-1600.png"
+      },
       "covers": "Analytics SKEW: IV smile with spot/max-pain markers, footer stats with null segments omitted."
     },
     {
       "id": "analytics-iv",
-      "files": { "1600": "options-redesign-analytics-iv-1600.png" },
-      "covers": "Analytics IV: term curve + strike×expiry IV grid, FRONT/BACK/SLOPE stats, panel fills height."
+      "files": {
+        "1600": "options-redesign-analytics-iv-1600.png"
+      },
+      "covers": "Analytics IV: term curve + strike\u00d7expiry IV grid, FRONT/BACK/SLOPE stats, panel fills height."
     },
     {
       "id": "analytics-positioning",
-      "files": { "1600": "options-redesign-analytics-positioning-1600.png" },
+      "files": {
+        "1600": "options-redesign-analytics-positioning-1600.png"
+      },
       "covers": "Analytics POSITIONING with legs: probability fan + payoff filling height, staggered BE/Spot/MP labels, stats pinned at bottom."
     },
     {
       "id": "reliance",
-      "files": { "1600": "options-redesign-reliance-1600.png" },
+      "files": {
+        "1600": "options-redesign-reliance-1600.png"
+      },
       "covers": "F&O stock underlying via search (RELIANCE): hero symbol/spot/meta, index tabs unpressed, search shows stock, chain loaded. Mobile waived by user for this task."
     },
     {
       "id": "sensex-hero",
-      "files": { "1600": "options-redesign-sensex-hero-1600.png" },
+      "files": {
+        "1600": "options-redesign-sensex-hero-1600.png"
+      },
       "covers": "SENSEX tab active (one of five backend index tabs): hero meta legible with AS-OF truncated cleanly, no overlap."
     },
     {
       "id": "loading",
-      "files": { "1600": "options-redesign-loading-1600.png" },
+      "files": {
+        "1600": "options-redesign-loading-1600.png"
+      },
       "covers": "Chain loading: shell chrome with Loading chain indicator (fetch delayed artificially for capture), empty legs/ticket disabled states."
     },
     {
       "id": "error",
-      "files": { "1600": "options-redesign-error-1600.png" },
+      "files": {
+        "1600": "options-redesign-error-1600.png"
+      },
       "covers": "Chain refresh failure (fetch overridden to reject, then Refresh): compact error banner with Retry over the retained last-good chain/hero frame (keep-frame on refresh failure), submit state per retained legs."
+    },
+    {
+      "id": "launcher-fullpage",
+      "files": {
+        "1600": "options-redesign-launcher-fullpage-1600.png"
+      },
+      "covers": "Replay launcher (no structure selected): full-height recorded-session list (102 sessions, internal scroll) beside bordered How-replay-works / Build-in-Dock rail panel."
+    },
+    {
+      "id": "launcher-embed",
+      "files": {
+        "1600": "options-redesign-launcher-embed-1600.png"
+      },
+      "covers": "Workspace Options replay tab empty state (no legs): bordered filled panel, Build a structure to replay with Build action."
     }
   ],
-  "notes": "Captured via chrome-devtools (agent-created page, live dev server, 2026-12-10) at the working-tree head plus uncommitted /options redesign lanes 1–7a, QA-fix lanes V1–V4, density and polish follow-ups; transplanted onto origin/develop by plumbing for the PR (manifest head refreshed then). Mobile evidence waived by user for this task — desktop 1600×1000 only. Independent verifier grades this set before merge."
+  "notes": "Captured via chrome-devtools (agent-created page, live dev server, 2026-12-10) at the working-tree head plus uncommitted /options redesign lanes 1\u20137a, QA-fix lanes V1\u2013V4, density and polish follow-ups; transplanted onto origin/develop by plumbing for the PR (manifest head refreshed then). Mobile evidence waived by user for this task \u2014 desktop 1600\u00d71000 only. Independent verifier grades this set before merge."
 }

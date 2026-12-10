@@ -264,6 +264,138 @@ describe("SymbolAutocomplete — portalled list", () => {
 });
 
 /**
+ * Combobox keyboard + ARIA wiring, mirroring the Select pattern
+ * (`src/ui/inputs/Select.tsx`): role/expanded/controls/activedescendant on the
+ * input, clamped ArrowUp/Down, Home/End, Enter on the active option.
+ */
+describe("SymbolAutocomplete — combobox keyboard", () => {
+  test("wires combobox ARIA to the listbox and its options", async () => {
+    render(() => (<SymbolAutocomplete value="" onChange={vi.fn()} extraOptions={["NIFTY", "BANKNIFTY"]} testid="combo-aria" />));
+
+    const combo = screen.getByRole("combobox", { name: "Symbol" });
+    expect(combo).toHaveAttribute("aria-expanded", "false");
+    expect(combo).toHaveAttribute("aria-haspopup", "listbox");
+    expect(combo).toHaveAttribute("aria-autocomplete", "list");
+    expect(combo).not.toHaveAttribute("aria-activedescendant");
+
+    await fireEvent.focus(combo);
+    await screen.findByText("NIFTY");
+
+    expect(combo).toHaveAttribute("aria-expanded", "true");
+    const list = listbox()!;
+    expect(combo).toHaveAttribute("aria-controls", list.id);
+    expect(list.id).toBeTruthy();
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(2);
+    for (const option of options) {
+      expect(option.id).toBe(optionIdFor(list, option));
+      expect(option).toHaveAttribute("aria-selected", "false");
+    }
+    expect(combo).not.toHaveAttribute("aria-activedescendant");
+  });
+
+  test("compact mode names the combobox from the visible placeholder text", () => {
+    render(() => (<SymbolAutocomplete value="" onChange={vi.fn()} compact testid="combo-compact" />));
+
+    const combo = screen.getByRole("combobox", { name: /Index or F&O stock/ });
+    expect(combo).toHaveAttribute("aria-label", expect.stringContaining("Index or F&O stock"));
+    expect(screen.getByPlaceholderText("Index or F&O stock")).toBe(combo);
+    // The hidden label must not resurrect as the exact accessible name.
+    expect(screen.queryByLabelText("Symbol")).not.toBeInTheDocument();
+  });
+
+  test("ArrowDown/ArrowUp move aria-activedescendant and clamp at both ends; Home/End jump", async () => {
+    render(() => (<SymbolAutocomplete value="" onChange={vi.fn()} extraOptions={["NIFTY", "BANKNIFTY"]} />));
+
+    const combo = screen.getByRole("combobox");
+    await fireEvent.focus(combo);
+    const options = await screen.findAllByRole("option");
+    expect(options).toHaveLength(2);
+    const [first, second] = options;
+
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    expect(combo).toHaveAttribute("aria-activedescendant", first.id);
+    expect(first).toHaveAttribute("aria-selected", "true");
+    expect(second).toHaveAttribute("aria-selected", "false");
+
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    expect(combo).toHaveAttribute("aria-activedescendant", second.id);
+    expect(second).toHaveAttribute("aria-selected", "true");
+    expect(first).toHaveAttribute("aria-selected", "false");
+
+    // Clamp, per Select: no wrap past the last option.
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    expect(combo).toHaveAttribute("aria-activedescendant", second.id);
+
+    fireEvent.keyDown(combo, { key: "ArrowUp" });
+    expect(combo).toHaveAttribute("aria-activedescendant", first.id);
+
+    fireEvent.keyDown(combo, { key: "ArrowUp" });
+    expect(combo).toHaveAttribute("aria-activedescendant", first.id);
+
+    fireEvent.keyDown(combo, { key: "End" });
+    expect(combo).toHaveAttribute("aria-activedescendant", second.id);
+
+    fireEvent.keyDown(combo, { key: "Home" });
+    expect(combo).toHaveAttribute("aria-activedescendant", first.id);
+  });
+
+  test("ArrowDown reopens a list closed with Escape (Select pattern)", async () => {
+    render(() => (<SymbolAutocomplete value="" onChange={vi.fn()} extraOptions={["NIFTY"]} />));
+
+    const combo = screen.getByRole("combobox");
+    await fireEvent.focus(combo);
+    await screen.findByText("NIFTY");
+
+    fireEvent.keyDown(combo, { key: "Escape" });
+    expect(listbox()).toBeNull();
+    expect(combo).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    expect(combo).toHaveAttribute("aria-expanded", "true");
+    await screen.findByText("NIFTY");
+    expect(listbox()).not.toBeNull();
+  });
+
+  test("Enter picks the second option after two ArrowDowns", async () => {
+    const onChange = vi.fn();
+    render(() => (<SymbolAutocomplete value="" onChange={onChange} extraOptions={["NIFTY", "BANKNIFTY"]} />));
+
+    const combo = screen.getByRole("combobox");
+    await fireEvent.focus(combo);
+    await screen.findByText("NIFTY");
+
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    fireEvent.keyDown(combo, { key: "Enter" });
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith("BANKNIFTY");
+    expect(listbox()).toBeNull();
+    expect(combo).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("Enter with the list open and no highlight falls back to the first option", async () => {
+    const onChange = vi.fn();
+    render(() => (<SymbolAutocomplete value="" onChange={onChange} extraOptions={["NIFTY", "BANKNIFTY"]} />));
+
+    const combo = screen.getByRole("combobox");
+    await fireEvent.focus(combo);
+    await screen.findByText("NIFTY");
+
+    fireEvent.keyDown(combo, { key: "Enter" });
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith("NIFTY");
+  });
+});
+
+// Option ids follow the listbox id (`<listboxId>-option-<index>`, Select pattern).
+function optionIdFor(list: HTMLElement, option: HTMLElement) {
+  return `${list.id}-option-${screen.getAllByRole("option").indexOf(option)}`;
+}
+
+/**
  * Geometry cannot be measured in happy-dom (every rect is zero), so the
  * placement maths is asserted directly. A real browser is still needed for the
  * rendered rects — see the report.
