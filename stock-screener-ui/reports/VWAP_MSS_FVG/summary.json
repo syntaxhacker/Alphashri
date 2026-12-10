@@ -1,0 +1,3320 @@
+{
+  "study": "HTF MSS -> 1m FVG in HTF bias, NY VWAP filter, fixed 1:1 R:R",
+  "data": {
+    "file": "experiments/data/duka_cache/usatechidxusd_1m.parquet",
+    "bars": 178117,
+    "sessions": 143,
+    "first_session": "2025-07-03",
+    "last_session": "2026-09-14",
+    "cut_date": "2026-07-14",
+    "train_sessions": 100,
+    "holdout_sessions": 43,
+    "dropped_tail_bars": 40
+  },
+  "rules": {
+    "timezone": "America/New_York",
+    "rth": [
+      570,
+      960
+    ],
+    "last_entry": 930,
+    "eod": 955,
+    "max_hold_bars": 240,
+    "rr": 1.0,
+    "cost": "full spread_pts of the fill bar, round turn",
+    "zone_height_floor": "max(spread_pts, 0.25 * ATR14)",
+    "mss_source": "compute_ict(...).structure.mss on resampled HTF",
+    "fvg_source": "ict_pine.imbalance.fvg on 1m bars",
+    "bootstrap": {
+      "resamples": 2000,
+      "seed": 20261129,
+      "level": 0.95
+    },
+    "baseline": {
+      "risk_rule": "median risk_points of all best-by-train cell trades (train + holdout)",
+      "matched_risk_points": 11.837,
+      "entry_rule": "same seeded entry times and sides as the original baseline; fixed risk unit",
+      "cost": "same full spread_pts of the fill bar",
+      "unmatched_baseline_reported": false,
+      "cost_ratio": "median(spread_pts / matched risk_points) over baseline trades"
+    }
+  },
+  "grid_size": 48,
+  "cells_tested_bonferroni_alpha": 0.001042,
+  "grid": [
+    {
+      "cell_id": "sl3_htf5_strict_edge_vwapon",
+      "swing_length": 3,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 147,
+        "expectancy_R": -0.37467,
+        "mean_R": -0.37467,
+        "win_rate": 38.776,
+        "profit_factor": 0.478,
+        "max_drawdown_R": 55.98769,
+        "total_R": -55.0769,
+        "binomial_p": 0.008088,
+        "ci_exp": [
+          -0.5325434747965575,
+          -0.20660289163442147
+        ],
+        "ci_win": [
+          0.3129251700680272,
+          0.46938775510204084
+        ]
+      },
+      "holdout": {
+        "n": 78,
+        "expectancy_R": -0.26545,
+        "mean_R": -0.26545,
+        "win_rate": 42.308,
+        "profit_factor": 0.592,
+        "max_drawdown_R": 23.37217,
+        "total_R": -20.7048,
+        "binomial_p": 0.212683,
+        "ci_exp": [
+          -0.4838550888440856,
+          -0.033861169741490234
+        ],
+        "ci_win": [
+          0.32051282051282054,
+          0.5384615384615384
+        ]
+      },
+      "random_baseline": {
+        "n": 78,
+        "expectancy_R": -0.19779,
+        "mean_R": -0.19779,
+        "win_rate": 46.154,
+        "profit_factor": 0.683,
+        "max_drawdown_R": 17.27119,
+        "total_R": -15.4274,
+        "binomial_p": 0.571587,
+        "ci_exp": [
+          -0.4451913316219996,
+          0.0495783140362859
+        ],
+        "ci_win": [
+          0.358974358974359,
+          0.5769230769230769
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07855
+      }
+    },
+    {
+      "cell_id": "sl3_htf5_strict_edge_vwapoff",
+      "swing_length": 3,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 197,
+        "expectancy_R": -0.3744,
+        "mean_R": -0.3744,
+        "win_rate": 39.086,
+        "profit_factor": 0.477,
+        "max_drawdown_R": 74.46398,
+        "total_R": -73.7559,
+        "binomial_p": 0.002677,
+        "ci_exp": [
+          -0.5154969581554566,
+          -0.23385353299691733
+        ],
+        "ci_win": [
+          0.3248730964467005,
+          0.45685279187817257
+        ]
+      },
+      "holdout": {
+        "n": 90,
+        "expectancy_R": -0.31824,
+        "mean_R": -0.31824,
+        "win_rate": 40.0,
+        "profit_factor": 0.533,
+        "max_drawdown_R": 31.26927,
+        "total_R": -28.6416,
+        "binomial_p": 0.07255,
+        "ci_exp": [
+          -0.5343026409339808,
+          -0.11634604613206134
+        ],
+        "ci_win": [
+          0.28888888888888886,
+          0.5
+        ]
+      },
+      "random_baseline": {
+        "n": 90,
+        "expectancy_R": -0.2041,
+        "mean_R": -0.2041,
+        "win_rate": 45.556,
+        "profit_factor": 0.673,
+        "max_drawdown_R": 21.13446,
+        "total_R": -18.369,
+        "binomial_p": 0.460792,
+        "ci_exp": [
+          -0.4407248438265729,
+          0.010436884823411643
+        ],
+        "ci_win": [
+          0.35555555555555557,
+          0.5555555555555556
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07854
+      }
+    },
+    {
+      "cell_id": "sl3_htf5_strict_next_open_vwapon",
+      "swing_length": 3,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 147,
+        "expectancy_R": -0.57966,
+        "mean_R": -0.57966,
+        "win_rate": 25.17,
+        "profit_factor": 0.287,
+        "max_drawdown_R": 86.15548,
+        "total_R": -85.2106,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.7180694129831641,
+          -0.43126377947007843
+        ],
+        "ci_win": [
+          0.1836734693877551,
+          0.32653061224489793
+        ]
+      },
+      "holdout": {
+        "n": 78,
+        "expectancy_R": -0.60979,
+        "mean_R": -0.60979,
+        "win_rate": 23.077,
+        "profit_factor": 0.264,
+        "max_drawdown_R": 48.51171,
+        "total_R": -47.5635,
+        "binomial_p": 2e-06,
+        "ci_exp": [
+          -0.7942698491336941,
+          -0.4118169227030812
+        ],
+        "ci_win": [
+          0.14102564102564102,
+          0.3333333333333333
+        ]
+      },
+      "random_baseline": {
+        "n": 78,
+        "expectancy_R": -0.19779,
+        "mean_R": -0.19779,
+        "win_rate": 46.154,
+        "profit_factor": 0.683,
+        "max_drawdown_R": 17.27119,
+        "total_R": -15.4274,
+        "binomial_p": 0.571587,
+        "ci_exp": [
+          -0.4451913316219996,
+          0.0495783140362859
+        ],
+        "ci_win": [
+          0.358974358974359,
+          0.5769230769230769
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07855
+      }
+    },
+    {
+      "cell_id": "sl3_htf5_strict_next_open_vwapoff",
+      "swing_length": 3,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 197,
+        "expectancy_R": -0.58906,
+        "mean_R": -0.58906,
+        "win_rate": 24.873,
+        "profit_factor": 0.279,
+        "max_drawdown_R": 116.86865,
+        "total_R": -116.0443,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.7077096683206732,
+          -0.4739600666120678
+        ],
+        "ci_win": [
+          0.18781725888324874,
+          0.30456852791878175
+        ]
+      },
+      "holdout": {
+        "n": 90,
+        "expectancy_R": -0.58715,
+        "mean_R": -0.58715,
+        "win_rate": 24.444,
+        "profit_factor": 0.281,
+        "max_drawdown_R": 53.59678,
+        "total_R": -52.8432,
+        "binomial_p": 1e-06,
+        "ci_exp": [
+          -0.7644267304199764,
+          -0.4014908761795378
+        ],
+        "ci_win": [
+          0.15555555555555556,
+          0.3333333333333333
+        ]
+      },
+      "random_baseline": {
+        "n": 90,
+        "expectancy_R": -0.2041,
+        "mean_R": -0.2041,
+        "win_rate": 45.556,
+        "profit_factor": 0.673,
+        "max_drawdown_R": 21.13446,
+        "total_R": -18.369,
+        "binomial_p": 0.460792,
+        "ci_exp": [
+          -0.4407248438265729,
+          0.010436884823411643
+        ],
+        "ci_win": [
+          0.35555555555555557,
+          0.5555555555555556
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07854
+      }
+    },
+    {
+      "cell_id": "sl3_htf5_bare_edge_vwapon",
+      "swing_length": 3,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 153,
+        "expectancy_R": -0.42039,
+        "mean_R": -0.42039,
+        "win_rate": 37.255,
+        "profit_factor": 0.437,
+        "max_drawdown_R": 65.2299,
+        "total_R": -64.3191,
+        "binomial_p": 0.002025,
+        "ci_exp": [
+          -0.582410534601267,
+          -0.2556566689306138
+        ],
+        "ci_win": [
+          0.29411764705882354,
+          0.45098039215686275
+        ]
+      },
+      "holdout": {
+        "n": 78,
+        "expectancy_R": -0.30184,
+        "mean_R": -0.30184,
+        "win_rate": 41.026,
+        "profit_factor": 0.55,
+        "max_drawdown_R": 26.18075,
+        "total_R": -23.5435,
+        "binomial_p": 0.140538,
+        "ci_exp": [
+          -0.5273826702403636,
+          -0.06919718389294724
+        ],
+        "ci_win": [
+          0.2948717948717949,
+          0.5256410256410257
+        ]
+      },
+      "random_baseline": {
+        "n": 78,
+        "expectancy_R": -0.19779,
+        "mean_R": -0.19779,
+        "win_rate": 46.154,
+        "profit_factor": 0.683,
+        "max_drawdown_R": 17.27119,
+        "total_R": -15.4274,
+        "binomial_p": 0.571587,
+        "ci_exp": [
+          -0.4451913316219996,
+          0.0495783140362859
+        ],
+        "ci_win": [
+          0.358974358974359,
+          0.5769230769230769
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07855
+      }
+    },
+    {
+      "cell_id": "sl3_htf5_bare_edge_vwapoff",
+      "swing_length": 3,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 206,
+        "expectancy_R": -0.3565,
+        "mean_R": -0.3565,
+        "win_rate": 40.777,
+        "profit_factor": 0.498,
+        "max_drawdown_R": 73.43809,
+        "total_R": -73.4381,
+        "binomial_p": 0.00977,
+        "ci_exp": [
+          -0.4989430178242721,
+          -0.21561640208292332
+        ],
+        "ci_win": [
+          0.33980582524271846,
+          0.47572815533980584
+        ]
+      },
+      "holdout": {
+        "n": 95,
+        "expectancy_R": -0.33031,
+        "mean_R": -0.33031,
+        "win_rate": 40.0,
+        "profit_factor": 0.521,
+        "max_drawdown_R": 34.00731,
+        "total_R": -31.3796,
+        "binomial_p": 0.064213,
+        "ci_exp": [
+          -0.5208815475352447,
+          -0.11446235248595617
+        ],
+        "ci_win": [
+          0.30526315789473685,
+          0.5052631578947369
+        ]
+      },
+      "random_baseline": {
+        "n": 95,
+        "expectancy_R": -0.1101,
+        "mean_R": -0.1101,
+        "win_rate": 48.421,
+        "profit_factor": 0.802,
+        "max_drawdown_R": 15.65644,
+        "total_R": -10.4597,
+        "binomial_p": 0.837556,
+        "ci_exp": [
+          -0.29961240841817055,
+          0.07940703994677326
+        ],
+        "ci_win": [
+          0.3894736842105263,
+          0.5789473684210527
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07852
+      }
+    },
+    {
+      "cell_id": "sl3_htf5_bare_next_open_vwapon",
+      "swing_length": 3,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 153,
+        "expectancy_R": -0.60259,
+        "mean_R": -0.60259,
+        "win_rate": 24.183,
+        "profit_factor": 0.271,
+        "max_drawdown_R": 93.14188,
+        "total_R": -92.197,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.742483580527329,
+          -0.46014999170077314
+        ],
+        "ci_win": [
+          0.16993464052287582,
+          0.3137254901960784
+        ]
+      },
+      "holdout": {
+        "n": 78,
+        "expectancy_R": -0.63226,
+        "mean_R": -0.63226,
+        "win_rate": 21.795,
+        "profit_factor": 0.246,
+        "max_drawdown_R": 50.26471,
+        "total_R": -49.3165,
+        "binomial_p": 1e-06,
+        "ci_exp": [
+          -0.8129744381088212,
+          -0.44775981947420074
+        ],
+        "ci_win": [
+          0.1282051282051282,
+          0.3076923076923077
+        ]
+      },
+      "random_baseline": {
+        "n": 78,
+        "expectancy_R": -0.19779,
+        "mean_R": -0.19779,
+        "win_rate": 46.154,
+        "profit_factor": 0.683,
+        "max_drawdown_R": 17.27119,
+        "total_R": -15.4274,
+        "binomial_p": 0.571587,
+        "ci_exp": [
+          -0.4451913316219996,
+          0.0495783140362859
+        ],
+        "ci_win": [
+          0.358974358974359,
+          0.5769230769230769
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07855
+      }
+    },
+    {
+      "cell_id": "sl3_htf5_bare_next_open_vwapoff",
+      "swing_length": 3,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 206,
+        "expectancy_R": -0.58523,
+        "mean_R": -0.58523,
+        "win_rate": 25.243,
+        "profit_factor": 0.284,
+        "max_drawdown_R": 120.55832,
+        "total_R": -120.5583,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.7049719413834233,
+          -0.4628812786718781
+        ],
+        "ci_win": [
+          0.1941747572815534,
+          0.3108009708737857
+        ]
+      },
+      "holdout": {
+        "n": 95,
+        "expectancy_R": -0.60537,
+        "mean_R": -0.60537,
+        "win_rate": 23.158,
+        "profit_factor": 0.264,
+        "max_drawdown_R": 58.26364,
+        "total_R": -57.5101,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.7664713287691375,
+          -0.4348453073817574
+        ],
+        "ci_win": [
+          0.14736842105263157,
+          0.3157894736842105
+        ]
+      },
+      "random_baseline": {
+        "n": 95,
+        "expectancy_R": -0.1101,
+        "mean_R": -0.1101,
+        "win_rate": 48.421,
+        "profit_factor": 0.802,
+        "max_drawdown_R": 15.65644,
+        "total_R": -10.4597,
+        "binomial_p": 0.837556,
+        "ci_exp": [
+          -0.29961240841817055,
+          0.07940703994677326
+        ],
+        "ci_win": [
+          0.3894736842105263,
+          0.5789473684210527
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07852
+      }
+    },
+    {
+      "cell_id": "sl3_htf15_strict_edge_vwapon",
+      "swing_length": 3,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 73,
+        "expectancy_R": -0.20566,
+        "mean_R": -0.20566,
+        "win_rate": 45.205,
+        "profit_factor": 0.666,
+        "max_drawdown_R": 19.21377,
+        "total_R": -15.0131,
+        "binomial_p": 0.482789,
+        "ci_exp": [
+          -0.4382362181214482,
+          0.03681900659823128
+        ],
+        "ci_win": [
+          0.3424657534246575,
+          0.5753424657534246
+        ]
+      },
+      "holdout": {
+        "n": 26,
+        "expectancy_R": -0.17782,
+        "mean_R": -0.17782,
+        "win_rate": 46.154,
+        "profit_factor": 0.703,
+        "max_drawdown_R": 5.69805,
+        "total_R": -4.6233,
+        "binomial_p": 0.845019,
+        "ci_exp": [
+          -0.5701338087602583,
+          0.2149801226295126
+        ],
+        "ci_win": [
+          0.2692307692307692,
+          0.6538461538461539
+        ]
+      },
+      "random_baseline": {
+        "n": 26,
+        "expectancy_R": -0.66697,
+        "mean_R": -0.66697,
+        "win_rate": 26.923,
+        "profit_factor": 0.271,
+        "max_drawdown_R": 18.26328,
+        "total_R": -17.3412,
+        "binomial_p": 0.028959,
+        "ci_exp": [
+          -1.1015322043925275,
+          -0.23242773058417324
+        ],
+        "ci_win": [
+          0.11538461538461539,
+          0.46153846153846156
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07849
+      }
+    },
+    {
+      "cell_id": "sl3_htf15_strict_edge_vwapoff",
+      "swing_length": 3,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 82,
+        "expectancy_R": -0.25419,
+        "mean_R": -0.25419,
+        "win_rate": 42.683,
+        "profit_factor": 0.603,
+        "max_drawdown_R": 24.31168,
+        "total_R": -20.8433,
+        "binomial_p": 0.224245,
+        "ci_exp": [
+          -0.47490934221729864,
+          -0.03624799233015654
+        ],
+        "ci_win": [
+          0.3170731707317073,
+          0.5365853658536586
+        ]
+      },
+      "holdout": {
+        "n": 30,
+        "expectancy_R": -0.16766,
+        "mean_R": -0.16766,
+        "win_rate": 46.667,
+        "profit_factor": 0.716,
+        "max_drawdown_R": 5.0298,
+        "total_R": -5.0298,
+        "binomial_p": 0.855536,
+        "ci_exp": [
+          -0.5054613501381784,
+          0.21368650840381284
+        ],
+        "ci_win": [
+          0.3,
+          0.6666666666666666
+        ]
+      },
+      "random_baseline": {
+        "n": 30,
+        "expectancy_R": -0.27851,
+        "mean_R": -0.27851,
+        "win_rate": 40.0,
+        "profit_factor": 0.57,
+        "max_drawdown_R": 10.96287,
+        "total_R": -8.3554,
+        "binomial_p": 0.361595,
+        "ci_exp": [
+          -0.6119046630975271,
+          0.054851007877152864
+        ],
+        "ci_win": [
+          0.23333333333333334,
+          0.5666666666666667
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl3_htf15_strict_next_open_vwapon",
+      "swing_length": 3,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 73,
+        "expectancy_R": -0.43329,
+        "mean_R": -0.43329,
+        "win_rate": 31.507,
+        "profit_factor": 0.406,
+        "max_drawdown_R": 33.40097,
+        "total_R": -31.63,
+        "binomial_p": 0.002118,
+        "ci_exp": [
+          -0.648279356594996,
+          -0.20687153992598262
+        ],
+        "ci_win": [
+          0.2054794520547945,
+          0.4246575342465753
+        ]
+      },
+      "holdout": {
+        "n": 26,
+        "expectancy_R": -0.44543,
+        "mean_R": -0.44543,
+        "win_rate": 30.769,
+        "profit_factor": 0.397,
+        "max_drawdown_R": 11.58127,
+        "total_R": -11.5813,
+        "binomial_p": 0.075519,
+        "ci_exp": [
+          -0.7704161178978752,
+          -0.06066402270425275
+        ],
+        "ci_win": [
+          0.15384615384615385,
+          0.5
+        ]
+      },
+      "random_baseline": {
+        "n": 26,
+        "expectancy_R": -0.66697,
+        "mean_R": -0.66697,
+        "win_rate": 26.923,
+        "profit_factor": 0.271,
+        "max_drawdown_R": 18.26328,
+        "total_R": -17.3412,
+        "binomial_p": 0.028959,
+        "ci_exp": [
+          -1.1015322043925275,
+          -0.23242773058417324
+        ],
+        "ci_win": [
+          0.11538461538461539,
+          0.46153846153846156
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07849
+      }
+    },
+    {
+      "cell_id": "sl3_htf15_strict_next_open_vwapoff",
+      "swing_length": 3,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 82,
+        "expectancy_R": -0.50055,
+        "mean_R": -0.50055,
+        "win_rate": 28.049,
+        "profit_factor": 0.346,
+        "max_drawdown_R": 42.96081,
+        "total_R": -41.0451,
+        "binomial_p": 8.7e-05,
+        "ci_exp": [
+          -0.6965709634499988,
+          -0.3011401025765909
+        ],
+        "ci_win": [
+          0.18292682926829268,
+          0.3780487804878049
+        ]
+      },
+      "holdout": {
+        "n": 30,
+        "expectancy_R": -0.52489,
+        "mean_R": -0.52489,
+        "win_rate": 26.667,
+        "profit_factor": 0.326,
+        "max_drawdown_R": 15.74684,
+        "total_R": -15.7468,
+        "binomial_p": 0.016125,
+        "ci_exp": [
+          -0.8159449034205118,
+          -0.1899344897008234
+        ],
+        "ci_win": [
+          0.13333333333333333,
+          0.43333333333333335
+        ]
+      },
+      "random_baseline": {
+        "n": 30,
+        "expectancy_R": -0.27851,
+        "mean_R": -0.27851,
+        "win_rate": 40.0,
+        "profit_factor": 0.57,
+        "max_drawdown_R": 10.96287,
+        "total_R": -8.3554,
+        "binomial_p": 0.361595,
+        "ci_exp": [
+          -0.6119046630975271,
+          0.054851007877152864
+        ],
+        "ci_win": [
+          0.23333333333333334,
+          0.5666666666666667
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl3_htf15_bare_edge_vwapon",
+      "swing_length": 3,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 72,
+        "expectancy_R": -0.40394,
+        "mean_R": -0.40394,
+        "win_rate": 36.111,
+        "profit_factor": 0.445,
+        "max_drawdown_R": 30.2102,
+        "total_R": -29.084,
+        "binomial_p": 0.024461,
+        "ci_exp": [
+          -0.6262720764694949,
+          -0.17270417914659936
+        ],
+        "ci_win": [
+          0.25,
+          0.4722222222222222
+        ]
+      },
+      "holdout": {
+        "n": 26,
+        "expectancy_R": -0.26943,
+        "mean_R": -0.26943,
+        "win_rate": 42.308,
+        "profit_factor": 0.588,
+        "max_drawdown_R": 9.60095,
+        "total_R": -7.0053,
+        "binomial_p": 0.557197,
+        "ci_exp": [
+          -0.6552467158035413,
+          0.12097202938404289
+        ],
+        "ci_win": [
+          0.23076923076923078,
+          0.6153846153846154
+        ]
+      },
+      "random_baseline": {
+        "n": 26,
+        "expectancy_R": -0.66697,
+        "mean_R": -0.66697,
+        "win_rate": 26.923,
+        "profit_factor": 0.271,
+        "max_drawdown_R": 18.26328,
+        "total_R": -17.3412,
+        "binomial_p": 0.028959,
+        "ci_exp": [
+          -1.1015322043925275,
+          -0.23242773058417324
+        ],
+        "ci_win": [
+          0.11538461538461539,
+          0.46153846153846156
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07849
+      }
+    },
+    {
+      "cell_id": "sl3_htf15_bare_edge_vwapoff",
+      "swing_length": 3,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 79,
+        "expectancy_R": -0.38965,
+        "mean_R": -0.38965,
+        "win_rate": 36.709,
+        "profit_factor": 0.456,
+        "max_drawdown_R": 31.89138,
+        "total_R": -30.7824,
+        "binomial_p": 0.02382,
+        "ci_exp": [
+          -0.611901159302275,
+          -0.17210942304080598
+        ],
+        "ci_win": [
+          0.25316455696202533,
+          0.46835443037974683
+        ]
+      },
+      "holdout": {
+        "n": 30,
+        "expectancy_R": -0.11178,
+        "mean_R": -0.11178,
+        "win_rate": 50.0,
+        "profit_factor": 0.802,
+        "max_drawdown_R": 6.56691,
+        "total_R": -3.3534,
+        "binomial_p": 1.0,
+        "ci_exp": [
+          -0.46976138577794363,
+          0.23822537602026256
+        ],
+        "ci_win": [
+          0.3333333333333333,
+          0.6666666666666666
+        ]
+      },
+      "random_baseline": {
+        "n": 30,
+        "expectancy_R": -0.27851,
+        "mean_R": -0.27851,
+        "win_rate": 40.0,
+        "profit_factor": 0.57,
+        "max_drawdown_R": 10.96287,
+        "total_R": -8.3554,
+        "binomial_p": 0.361595,
+        "ci_exp": [
+          -0.6119046630975271,
+          0.054851007877152864
+        ],
+        "ci_win": [
+          0.23333333333333334,
+          0.5666666666666667
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl3_htf15_bare_next_open_vwapon",
+      "swing_length": 3,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 72,
+        "expectancy_R": -0.57297,
+        "mean_R": -0.57297,
+        "win_rate": 25.0,
+        "profit_factor": 0.289,
+        "max_drawdown_R": 41.25412,
+        "total_R": -41.2541,
+        "binomial_p": 2.6e-05,
+        "ci_exp": [
+          -0.7667311635396873,
+          -0.37048012750840414
+        ],
+        "ci_win": [
+          0.1527777777777778,
+          0.3472222222222222
+        ]
+      },
+      "holdout": {
+        "n": 26,
+        "expectancy_R": -0.60353,
+        "mean_R": -0.60353,
+        "win_rate": 23.077,
+        "profit_factor": 0.267,
+        "max_drawdown_R": 17.61834,
+        "total_R": -15.6918,
+        "binomial_p": 0.009355,
+        "ci_exp": [
+          -0.9157935095736287,
+          -0.28045733067988143
+        ],
+        "ci_win": [
+          0.07692307692307693,
+          0.38461538461538464
+        ]
+      },
+      "random_baseline": {
+        "n": 26,
+        "expectancy_R": -0.66697,
+        "mean_R": -0.66697,
+        "win_rate": 26.923,
+        "profit_factor": 0.271,
+        "max_drawdown_R": 18.26328,
+        "total_R": -17.3412,
+        "binomial_p": 0.028959,
+        "ci_exp": [
+          -1.1015322043925275,
+          -0.23242773058417324
+        ],
+        "ci_win": [
+          0.11538461538461539,
+          0.46153846153846156
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07849
+      }
+    },
+    {
+      "cell_id": "sl3_htf15_bare_next_open_vwapoff",
+      "swing_length": 3,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 79,
+        "expectancy_R": -0.58996,
+        "mean_R": -0.58996,
+        "win_rate": 24.051,
+        "profit_factor": 0.276,
+        "max_drawdown_R": 46.60701,
+        "total_R": -46.607,
+        "binomial_p": 4e-06,
+        "ci_exp": [
+          -0.7692483784787285,
+          -0.40353347453598504
+        ],
+        "ci_win": [
+          0.1518987341772152,
+          0.3291139240506329
+        ]
+      },
+      "holdout": {
+        "n": 30,
+        "expectancy_R": -0.52733,
+        "mean_R": -0.52733,
+        "win_rate": 26.667,
+        "profit_factor": 0.325,
+        "max_drawdown_R": 17.7465,
+        "total_R": -15.8199,
+        "binomial_p": 0.016125,
+        "ci_exp": [
+          -0.8506826515941965,
+          -0.19455300325652505
+        ],
+        "ci_win": [
+          0.1,
+          0.43333333333333335
+        ]
+      },
+      "random_baseline": {
+        "n": 30,
+        "expectancy_R": -0.27851,
+        "mean_R": -0.27851,
+        "win_rate": 40.0,
+        "profit_factor": 0.57,
+        "max_drawdown_R": 10.96287,
+        "total_R": -8.3554,
+        "binomial_p": 0.361595,
+        "ci_exp": [
+          -0.6119046630975271,
+          0.054851007877152864
+        ],
+        "ci_win": [
+          0.23333333333333334,
+          0.5666666666666667
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl5_htf5_strict_edge_vwapon",
+      "swing_length": 5,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 120,
+        "expectancy_R": -0.30964,
+        "mean_R": -0.30964,
+        "win_rate": 40.833,
+        "profit_factor": 0.538,
+        "max_drawdown_R": 42.48894,
+        "total_R": -37.1574,
+        "binomial_p": 0.05478,
+        "ci_exp": [
+          -0.49068231894744185,
+          -0.13412079709051666
+        ],
+        "ci_win": [
+          0.31666666666666665,
+          0.5
+        ]
+      },
+      "holdout": {
+        "n": 65,
+        "expectancy_R": -0.2546,
+        "mean_R": -0.2546,
+        "win_rate": 43.077,
+        "profit_factor": 0.607,
+        "max_drawdown_R": 19.10981,
+        "total_R": -16.5491,
+        "binomial_p": 0.321084,
+        "ci_exp": [
+          -0.5038846967335588,
+          -0.008663288363101674
+        ],
+        "ci_win": [
+          0.3076923076923077,
+          0.5538461538461539
+        ]
+      },
+      "random_baseline": {
+        "n": 65,
+        "expectancy_R": -0.20624,
+        "mean_R": -0.20624,
+        "win_rate": 46.154,
+        "profit_factor": 0.673,
+        "max_drawdown_R": 17.09029,
+        "total_R": -13.4055,
+        "binomial_p": 0.620145,
+        "ci_exp": [
+          -0.47232830512348084,
+          0.060078945823835314
+        ],
+        "ci_win": [
+          0.35384615384615387,
+          0.5846153846153846
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07854
+      }
+    },
+    {
+      "cell_id": "sl5_htf5_strict_edge_vwapoff",
+      "swing_length": 5,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 137,
+        "expectancy_R": -0.31144,
+        "mean_R": -0.31144,
+        "win_rate": 40.876,
+        "profit_factor": 0.536,
+        "max_drawdown_R": 43.91173,
+        "total_R": -42.6671,
+        "binomial_p": 0.039928,
+        "ci_exp": [
+          -0.47684597964674746,
+          -0.14745156317034352
+        ],
+        "ci_win": [
+          0.3284671532846715,
+          0.48905109489051096
+        ]
+      },
+      "holdout": {
+        "n": 72,
+        "expectancy_R": -0.3456,
+        "mean_R": -0.3456,
+        "win_rate": 38.889,
+        "profit_factor": 0.507,
+        "max_drawdown_R": 26.58592,
+        "total_R": -24.883,
+        "binomial_p": 0.076369,
+        "ci_exp": [
+          -0.5624927129623638,
+          -0.11217337061170937
+        ],
+        "ci_win": [
+          0.2777777777777778,
+          0.5
+        ]
+      },
+      "random_baseline": {
+        "n": 72,
+        "expectancy_R": -0.45773,
+        "mean_R": -0.45773,
+        "win_rate": 33.333,
+        "profit_factor": 0.402,
+        "max_drawdown_R": 32.95685,
+        "total_R": -32.9569,
+        "binomial_p": 0.00631,
+        "ci_exp": [
+          -0.6980455985664366,
+          -0.2174945607526549
+        ],
+        "ci_win": [
+          0.2222222222222222,
+          0.4444444444444444
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07856
+      }
+    },
+    {
+      "cell_id": "sl5_htf5_strict_next_open_vwapon",
+      "swing_length": 5,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 120,
+        "expectancy_R": -0.5159,
+        "mean_R": -0.5159,
+        "win_rate": 27.5,
+        "profit_factor": 0.334,
+        "max_drawdown_R": 64.54159,
+        "total_R": -61.9082,
+        "binomial_p": 1e-06,
+        "ci_exp": [
+          -0.6797566858688386,
+          -0.3533587708167503
+        ],
+        "ci_win": [
+          0.19166666666666668,
+          0.35833333333333334
+        ]
+      },
+      "holdout": {
+        "n": 65,
+        "expectancy_R": -0.58022,
+        "mean_R": -0.58022,
+        "win_rate": 24.615,
+        "profit_factor": 0.286,
+        "max_drawdown_R": 37.714,
+        "total_R": -37.714,
+        "binomial_p": 5.1e-05,
+        "ci_exp": [
+          -0.7866671786959022,
+          -0.3650451101436826
+        ],
+        "ci_win": [
+          0.13846153846153847,
+          0.35384615384615387
+        ]
+      },
+      "random_baseline": {
+        "n": 65,
+        "expectancy_R": -0.20624,
+        "mean_R": -0.20624,
+        "win_rate": 46.154,
+        "profit_factor": 0.673,
+        "max_drawdown_R": 17.09029,
+        "total_R": -13.4055,
+        "binomial_p": 0.620145,
+        "ci_exp": [
+          -0.47232830512348084,
+          0.060078945823835314
+        ],
+        "ci_win": [
+          0.35384615384615387,
+          0.5846153846153846
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07854
+      }
+    },
+    {
+      "cell_id": "sl5_htf5_strict_next_open_vwapoff",
+      "swing_length": 5,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 137,
+        "expectancy_R": -0.54182,
+        "mean_R": -0.54182,
+        "win_rate": 26.277,
+        "profit_factor": 0.312,
+        "max_drawdown_R": 74.22982,
+        "total_R": -74.2298,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.6884079000086811,
+          -0.3993144857879527
+        ],
+        "ci_win": [
+          0.1897810218978102,
+          0.3357664233576642
+        ]
+      },
+      "holdout": {
+        "n": 72,
+        "expectancy_R": -0.66019,
+        "mean_R": -0.66019,
+        "win_rate": 20.833,
+        "profit_factor": 0.229,
+        "max_drawdown_R": 47.53339,
+        "total_R": -47.5334,
+        "binomial_p": 1e-06,
+        "ci_exp": [
+          -0.8367875983501316,
+          -0.46210950208670065
+        ],
+        "ci_win": [
+          0.125,
+          0.3055555555555556
+        ]
+      },
+      "random_baseline": {
+        "n": 72,
+        "expectancy_R": -0.45773,
+        "mean_R": -0.45773,
+        "win_rate": 33.333,
+        "profit_factor": 0.402,
+        "max_drawdown_R": 32.95685,
+        "total_R": -32.9569,
+        "binomial_p": 0.00631,
+        "ci_exp": [
+          -0.6980455985664366,
+          -0.2174945607526549
+        ],
+        "ci_win": [
+          0.2222222222222222,
+          0.4444444444444444
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07856
+      }
+    },
+    {
+      "cell_id": "sl5_htf5_bare_edge_vwapon",
+      "swing_length": 5,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 125,
+        "expectancy_R": -0.39275,
+        "mean_R": -0.39275,
+        "win_rate": 37.6,
+        "profit_factor": 0.455,
+        "max_drawdown_R": 53.39323,
+        "total_R": -49.0936,
+        "binomial_p": 0.007047,
+        "ci_exp": [
+          -0.5661626907536333,
+          -0.21323552277195823
+        ],
+        "ci_win": [
+          0.288,
+          0.464
+        ]
+      },
+      "holdout": {
+        "n": 67,
+        "expectancy_R": -0.34962,
+        "mean_R": -0.34962,
+        "win_rate": 38.806,
+        "profit_factor": 0.501,
+        "max_drawdown_R": 25.12759,
+        "total_R": -23.4246,
+        "binomial_p": 0.086437,
+        "ci_exp": [
+          -0.5830998556609396,
+          -0.12140308010322733
+        ],
+        "ci_win": [
+          0.26865671641791045,
+          0.4925373134328358
+        ]
+      },
+      "random_baseline": {
+        "n": 67,
+        "expectancy_R": -0.21288,
+        "mean_R": -0.21288,
+        "win_rate": 43.284,
+        "profit_factor": 0.652,
+        "max_drawdown_R": 16.55381,
+        "total_R": -14.2627,
+        "binomial_p": 0.328432,
+        "ci_exp": [
+          -0.4516341495224522,
+          0.02585836085752466
+        ],
+        "ci_win": [
+          0.31343283582089554,
+          0.5522388059701493
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07855
+      }
+    },
+    {
+      "cell_id": "sl5_htf5_bare_edge_vwapoff",
+      "swing_length": 5,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 140,
+        "expectancy_R": -0.37672,
+        "mean_R": -0.37672,
+        "win_rate": 38.571,
+        "profit_factor": 0.471,
+        "max_drawdown_R": 55.60957,
+        "total_R": -52.7412,
+        "binomial_p": 0.008557,
+        "ci_exp": [
+          -0.5362751680740232,
+          -0.20777617063520398
+        ],
+        "ci_win": [
+          0.30714285714285716,
+          0.4644642857142848
+        ]
+      },
+      "holdout": {
+        "n": 75,
+        "expectancy_R": -0.27427,
+        "mean_R": -0.27427,
+        "win_rate": 42.667,
+        "profit_factor": 0.584,
+        "max_drawdown_R": 23.16074,
+        "total_R": -20.5706,
+        "binomial_p": 0.248046,
+        "ci_exp": [
+          -0.5043340733811491,
+          -0.047116692782270556
+        ],
+        "ci_win": [
+          0.32,
+          0.5333333333333333
+        ]
+      },
+      "random_baseline": {
+        "n": 75,
+        "expectancy_R": -0.32256,
+        "mean_R": -0.32256,
+        "win_rate": 40.0,
+        "profit_factor": 0.533,
+        "max_drawdown_R": 24.19186,
+        "total_R": -24.1919,
+        "binomial_p": 0.105342,
+        "ci_exp": [
+          -0.5879546501666923,
+          -0.08266772543420554
+        ],
+        "ci_win": [
+          0.29333333333333333,
+          0.5066666666666667
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07855
+      }
+    },
+    {
+      "cell_id": "sl5_htf5_bare_next_open_vwapon",
+      "swing_length": 5,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 125,
+        "expectancy_R": -0.57602,
+        "mean_R": -0.57602,
+        "win_rate": 24.8,
+        "profit_factor": 0.288,
+        "max_drawdown_R": 73.7989,
+        "total_R": -72.0031,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.7308145477515015,
+          -0.4245965982481225
+        ],
+        "ci_win": [
+          0.168,
+          0.32
+        ]
+      },
+      "holdout": {
+        "n": 67,
+        "expectancy_R": -0.71429,
+        "mean_R": -0.71429,
+        "win_rate": 17.91,
+        "profit_factor": 0.191,
+        "max_drawdown_R": 47.85734,
+        "total_R": -47.8573,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.8907604433567666,
+          -0.5191041300826066
+        ],
+        "ci_win": [
+          0.08955223880597014,
+          0.26865671641791045
+        ]
+      },
+      "random_baseline": {
+        "n": 67,
+        "expectancy_R": -0.21288,
+        "mean_R": -0.21288,
+        "win_rate": 43.284,
+        "profit_factor": 0.652,
+        "max_drawdown_R": 16.55381,
+        "total_R": -14.2627,
+        "binomial_p": 0.328432,
+        "ci_exp": [
+          -0.4516341495224522,
+          0.02585836085752466
+        ],
+        "ci_win": [
+          0.31343283582089554,
+          0.5522388059701493
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07855
+      }
+    },
+    {
+      "cell_id": "sl5_htf5_bare_next_open_vwapoff",
+      "swing_length": 5,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 140,
+        "expectancy_R": -0.55843,
+        "mean_R": -0.55843,
+        "win_rate": 25.714,
+        "profit_factor": 0.3,
+        "max_drawdown_R": 78.18051,
+        "total_R": -78.1805,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.6974375641697362,
+          -0.413584557398674
+        ],
+        "ci_win": [
+          0.18571428571428572,
+          0.32857142857142857
+        ]
+      },
+      "holdout": {
+        "n": 75,
+        "expectancy_R": -0.70951,
+        "mean_R": -0.70951,
+        "win_rate": 18.667,
+        "profit_factor": 0.199,
+        "max_drawdown_R": 53.21296,
+        "total_R": -53.213,
+        "binomial_p": 0.0,
+        "ci_exp": [
+          -0.8903829512437742,
+          -0.5282869817366866
+        ],
+        "ci_win": [
+          0.09333333333333334,
+          0.28
+        ]
+      },
+      "random_baseline": {
+        "n": 75,
+        "expectancy_R": -0.32256,
+        "mean_R": -0.32256,
+        "win_rate": 40.0,
+        "profit_factor": 0.533,
+        "max_drawdown_R": 24.19186,
+        "total_R": -24.1919,
+        "binomial_p": 0.105342,
+        "ci_exp": [
+          -0.5879546501666923,
+          -0.08266772543420554
+        ],
+        "ci_win": [
+          0.29333333333333333,
+          0.5066666666666667
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07851,
+        "cost_risk_ratio_mean": 0.07855
+      }
+    },
+    {
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "swing_length": 5,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 60,
+        "expectancy_R": -0.08157,
+        "mean_R": -0.08157,
+        "win_rate": 51.667,
+        "profit_factor": 0.851,
+        "max_drawdown_R": 10.86186,
+        "total_R": -4.894,
+        "binomial_p": 0.897422,
+        "ci_exp": [
+          -0.35444735717354453,
+          0.1895285287192621
+        ],
+        "ci_win": [
+          0.38333333333333336,
+          0.65
+        ]
+      },
+      "holdout": {
+        "n": 20,
+        "expectancy_R": 0.11661,
+        "mean_R": 0.11661,
+        "win_rate": 60.0,
+        "profit_factor": 1.269,
+        "max_drawdown_R": 2.38803,
+        "total_R": 2.3323,
+        "binomial_p": 0.503445,
+        "ci_exp": [
+          -0.29180485130664924,
+          0.5218649939404343
+        ],
+        "ci_win": [
+          0.4,
+          0.8
+        ]
+      },
+      "random_baseline": {
+        "n": 20,
+        "expectancy_R": -0.37853,
+        "mean_R": -0.37853,
+        "win_rate": 35.0,
+        "profit_factor": 0.46,
+        "max_drawdown_R": 8.17825,
+        "total_R": -7.5707,
+        "binomial_p": 0.263176,
+        "ci_exp": [
+          -0.7785677782140953,
+          0.1214376844610358
+        ],
+        "ci_win": [
+          0.15,
+          0.6
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07853
+      }
+    },
+    {
+      "cell_id": "sl5_htf15_strict_edge_vwapoff",
+      "swing_length": 5,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 68,
+        "expectancy_R": -0.11272,
+        "mean_R": -0.11272,
+        "win_rate": 50.0,
+        "profit_factor": 0.8,
+        "max_drawdown_R": 13.84101,
+        "total_R": -7.6647,
+        "binomial_p": 1.0,
+        "ci_exp": [
+          -0.344248338427905,
+          0.13168434380453486
+        ],
+        "ci_win": [
+          0.38235294117647056,
+          0.6176470588235294
+        ]
+      },
+      "holdout": {
+        "n": 24,
+        "expectancy_R": 0.16525,
+        "mean_R": 0.16525,
+        "win_rate": 62.5,
+        "profit_factor": 1.41,
+        "max_drawdown_R": 2.52644,
+        "total_R": 3.966,
+        "binomial_p": 0.307456,
+        "ci_exp": [
+          -0.24469101652288153,
+          0.5131224006988775
+        ],
+        "ci_win": [
+          0.4166666666666667,
+          0.7916666666666666
+        ]
+      },
+      "random_baseline": {
+        "n": 24,
+        "expectancy_R": -0.46603,
+        "mean_R": -0.46603,
+        "win_rate": 37.5,
+        "profit_factor": 0.426,
+        "max_drawdown_R": 12.87195,
+        "total_R": -11.1847,
+        "binomial_p": 0.307456,
+        "ci_exp": [
+          -0.9911316250416129,
+          0.004943735003339487
+        ],
+        "ci_win": [
+          0.16666666666666666,
+          0.5833333333333334
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl5_htf15_strict_next_open_vwapon",
+      "swing_length": 5,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 60,
+        "expectancy_R": -0.29526,
+        "mean_R": -0.29526,
+        "win_rate": 38.333,
+        "profit_factor": 0.55,
+        "max_drawdown_R": 19.82218,
+        "total_R": -17.7154,
+        "binomial_p": 0.092461,
+        "ci_exp": [
+          -0.5332770997192499,
+          -0.026807136204848196
+        ],
+        "ci_win": [
+          0.26666666666666666,
+          0.5166666666666667
+        ]
+      },
+      "holdout": {
+        "n": 20,
+        "expectancy_R": -0.04867,
+        "mean_R": -0.04867,
+        "win_rate": 50.0,
+        "profit_factor": 0.908,
+        "max_drawdown_R": 3.53028,
+        "total_R": -0.9733,
+        "binomial_p": 1.0,
+        "ci_exp": [
+          -0.4531214622201547,
+          0.3554852262247039
+        ],
+        "ci_win": [
+          0.3,
+          0.7
+        ]
+      },
+      "random_baseline": {
+        "n": 20,
+        "expectancy_R": -0.37853,
+        "mean_R": -0.37853,
+        "win_rate": 35.0,
+        "profit_factor": 0.46,
+        "max_drawdown_R": 8.17825,
+        "total_R": -7.5707,
+        "binomial_p": 0.263176,
+        "ci_exp": [
+          -0.7785677782140953,
+          0.1214376844610358
+        ],
+        "ci_win": [
+          0.15,
+          0.6
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07853
+      }
+    },
+    {
+      "cell_id": "sl5_htf15_strict_next_open_vwapoff",
+      "swing_length": 5,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 68,
+        "expectancy_R": -0.29558,
+        "mean_R": -0.29558,
+        "win_rate": 38.235,
+        "profit_factor": 0.55,
+        "max_drawdown_R": 23.98109,
+        "total_R": -20.0991,
+        "binomial_p": 0.068119,
+        "ci_exp": [
+          -0.5079031913410716,
+          -0.05572525632444958
+        ],
+        "ci_win": [
+          0.27941176470588236,
+          0.5
+        ]
+      },
+      "holdout": {
+        "n": 24,
+        "expectancy_R": -0.21449,
+        "mean_R": -0.21449,
+        "win_rate": 41.667,
+        "profit_factor": 0.65,
+        "max_drawdown_R": 7.07426,
+        "total_R": -5.1477,
+        "binomial_p": 0.541256,
+        "ci_exp": [
+          -0.5560026806034917,
+          0.20228960423395784
+        ],
+        "ci_win": [
+          0.25,
+          0.625
+        ]
+      },
+      "random_baseline": {
+        "n": 24,
+        "expectancy_R": -0.46603,
+        "mean_R": -0.46603,
+        "win_rate": 37.5,
+        "profit_factor": 0.426,
+        "max_drawdown_R": 12.87195,
+        "total_R": -11.1847,
+        "binomial_p": 0.307456,
+        "ci_exp": [
+          -0.9911316250416129,
+          0.004943735003339487
+        ],
+        "ci_win": [
+          0.16666666666666666,
+          0.5833333333333334
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl5_htf15_bare_edge_vwapon",
+      "swing_length": 5,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 62,
+        "expectancy_R": -0.329,
+        "mean_R": -0.329,
+        "win_rate": 40.323,
+        "profit_factor": 0.518,
+        "max_drawdown_R": 21.11373,
+        "total_R": -20.3983,
+        "binomial_p": 0.161881,
+        "ci_exp": [
+          -0.5749293909143678,
+          -0.07143430726209049
+        ],
+        "ci_win": [
+          0.28991935483870973,
+          0.532258064516129
+        ]
+      },
+      "holdout": {
+        "n": 20,
+        "expectancy_R": -0.19288,
+        "mean_R": -0.19288,
+        "win_rate": 45.0,
+        "profit_factor": 0.682,
+        "max_drawdown_R": 5.69698,
+        "total_R": -3.8575,
+        "binomial_p": 0.823803,
+        "ci_exp": [
+          -0.6149875756783033,
+          0.21955897787516035
+        ],
+        "ci_win": [
+          0.25,
+          0.65
+        ]
+      },
+      "random_baseline": {
+        "n": 20,
+        "expectancy_R": -0.37853,
+        "mean_R": -0.37853,
+        "win_rate": 35.0,
+        "profit_factor": 0.46,
+        "max_drawdown_R": 8.17825,
+        "total_R": -7.5707,
+        "binomial_p": 0.263176,
+        "ci_exp": [
+          -0.7785677782140953,
+          0.1214376844610358
+        ],
+        "ci_win": [
+          0.15,
+          0.6
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07853
+      }
+    },
+    {
+      "cell_id": "sl5_htf15_bare_edge_vwapoff",
+      "swing_length": 5,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 68,
+        "expectancy_R": -0.33538,
+        "mean_R": -0.33538,
+        "win_rate": 39.706,
+        "profit_factor": 0.511,
+        "max_drawdown_R": 23.52123,
+        "total_R": -22.8058,
+        "binomial_p": 0.114254,
+        "ci_exp": [
+          -0.5665068366481267,
+          -0.11072049408470293
+        ],
+        "ci_win": [
+          0.27941176470588236,
+          0.5003676470588215
+        ]
+      },
+      "holdout": {
+        "n": 24,
+        "expectancy_R": -0.00857,
+        "mean_R": -0.00857,
+        "win_rate": 54.167,
+        "profit_factor": 0.983,
+        "max_drawdown_R": 5.57845,
+        "total_R": -0.2056,
+        "binomial_p": 0.83882,
+        "ci_exp": [
+          -0.4274820481804473,
+          0.4065746641981208
+        ],
+        "ci_win": [
+          0.3333333333333333,
+          0.75
+        ]
+      },
+      "random_baseline": {
+        "n": 24,
+        "expectancy_R": -0.46603,
+        "mean_R": -0.46603,
+        "win_rate": 37.5,
+        "profit_factor": 0.426,
+        "max_drawdown_R": 12.87195,
+        "total_R": -11.1847,
+        "binomial_p": 0.307456,
+        "ci_exp": [
+          -0.9911316250416129,
+          0.004943735003339487
+        ],
+        "ci_win": [
+          0.16666666666666666,
+          0.5833333333333334
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl5_htf15_bare_next_open_vwapon",
+      "swing_length": 5,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 62,
+        "expectancy_R": -0.52504,
+        "mean_R": -0.52504,
+        "win_rate": 27.419,
+        "profit_factor": 0.329,
+        "max_drawdown_R": 32.55271,
+        "total_R": -32.5527,
+        "binomial_p": 0.000497,
+        "ci_exp": [
+          -0.7508093396141837,
+          -0.27885383102026184
+        ],
+        "ci_win": [
+          0.16129032258064516,
+          0.4032258064516129
+        ]
+      },
+      "holdout": {
+        "n": 20,
+        "expectancy_R": -0.66742,
+        "mean_R": -0.66742,
+        "win_rate": 25.0,
+        "profit_factor": 0.264,
+        "max_drawdown_R": 15.27495,
+        "total_R": -13.3484,
+        "binomial_p": 0.041389,
+        "ci_exp": [
+          -1.0992133492076739,
+          -0.24312207590717563
+        ],
+        "ci_win": [
+          0.05,
+          0.45
+        ]
+      },
+      "random_baseline": {
+        "n": 20,
+        "expectancy_R": -0.37853,
+        "mean_R": -0.37853,
+        "win_rate": 35.0,
+        "profit_factor": 0.46,
+        "max_drawdown_R": 8.17825,
+        "total_R": -7.5707,
+        "binomial_p": 0.263176,
+        "ci_exp": [
+          -0.7785677782140953,
+          0.1214376844610358
+        ],
+        "ci_win": [
+          0.15,
+          0.6
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07853
+      }
+    },
+    {
+      "cell_id": "sl5_htf15_bare_next_open_vwapoff",
+      "swing_length": 5,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 68,
+        "expectancy_R": -0.51198,
+        "mean_R": -0.51198,
+        "win_rate": 27.941,
+        "profit_factor": 0.34,
+        "max_drawdown_R": 34.81464,
+        "total_R": -34.8146,
+        "binomial_p": 0.000358,
+        "ci_exp": [
+          -0.7186844289454837,
+          -0.3070690578020774
+        ],
+        "ci_win": [
+          0.17647058823529413,
+          0.38235294117647056
+        ]
+      },
+      "holdout": {
+        "n": 24,
+        "expectancy_R": -0.56152,
+        "mean_R": -0.56152,
+        "win_rate": 29.167,
+        "profit_factor": 0.332,
+        "max_drawdown_R": 15.40311,
+        "total_R": -13.4765,
+        "binomial_p": 0.063915,
+        "ci_exp": [
+          -0.9968616474981506,
+          -0.13395059313527927
+        ],
+        "ci_win": [
+          0.125,
+          0.4593749999999943
+        ]
+      },
+      "random_baseline": {
+        "n": 24,
+        "expectancy_R": -0.46603,
+        "mean_R": -0.46603,
+        "win_rate": 37.5,
+        "profit_factor": 0.426,
+        "max_drawdown_R": 12.87195,
+        "total_R": -11.1847,
+        "binomial_p": 0.307456,
+        "ci_exp": [
+          -0.9911316250416129,
+          0.004943735003339487
+        ],
+        "ci_win": [
+          0.16666666666666666,
+          0.5833333333333334
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07836,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl7_htf5_strict_edge_vwapon",
+      "swing_length": 7,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 101,
+        "expectancy_R": -0.31096,
+        "mean_R": -0.31096,
+        "win_rate": 40.594,
+        "profit_factor": 0.539,
+        "max_drawdown_R": 36.35518,
+        "total_R": -31.4071,
+        "binomial_p": 0.072757,
+        "ci_exp": [
+          -0.5093644014637683,
+          -0.11984415986025296
+        ],
+        "ci_win": [
+          0.3069306930693069,
+          0.49504950495049505
+        ]
+      },
+      "holdout": {
+        "n": 51,
+        "expectancy_R": -0.2064,
+        "mean_R": -0.2064,
+        "win_rate": 45.098,
+        "profit_factor": 0.667,
+        "max_drawdown_R": 12.60398,
+        "total_R": -10.5263,
+        "binomial_p": 0.575849,
+        "ci_exp": [
+          -0.48752567193956103,
+          0.07008549643711325
+        ],
+        "ci_win": [
+          0.3137254901960784,
+          0.5882352941176471
+        ]
+      },
+      "random_baseline": {
+        "n": 51,
+        "expectancy_R": -0.25497,
+        "mean_R": -0.25497,
+        "win_rate": 41.176,
+        "profit_factor": 0.598,
+        "max_drawdown_R": 16.53224,
+        "total_R": -13.0036,
+        "binomial_p": 0.262438,
+        "ci_exp": [
+          -0.49136728053521317,
+          0.01957310824951292
+        ],
+        "ci_win": [
+          0.29362745098039217,
+          0.5490196078431373
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07845,
+        "cost_risk_ratio_mean": 0.0785
+      }
+    },
+    {
+      "cell_id": "sl7_htf5_strict_edge_vwapoff",
+      "swing_length": 7,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 110,
+        "expectancy_R": -0.30253,
+        "mean_R": -0.30253,
+        "win_rate": 40.909,
+        "profit_factor": 0.546,
+        "max_drawdown_R": 35.80737,
+        "total_R": -33.2785,
+        "binomial_p": 0.069565,
+        "ci_exp": [
+          -0.48302014007918354,
+          -0.11110594953651474
+        ],
+        "ci_win": [
+          0.3181818181818182,
+          0.509090909090909
+        ]
+      },
+      "holdout": {
+        "n": 55,
+        "expectancy_R": -0.23699,
+        "mean_R": -0.23699,
+        "win_rate": 43.636,
+        "profit_factor": 0.629,
+        "max_drawdown_R": 13.03455,
+        "total_R": -13.0345,
+        "binomial_p": 0.418754,
+        "ci_exp": [
+          -0.49113102658076324,
+          0.032068188788635606
+        ],
+        "ci_win": [
+          0.3090909090909091,
+          0.5636363636363636
+        ]
+      },
+      "random_baseline": {
+        "n": 55,
+        "expectancy_R": -0.4967,
+        "mean_R": -0.4967,
+        "win_rate": 29.091,
+        "profit_factor": 0.35,
+        "max_drawdown_R": 28.24001,
+        "total_R": -27.3186,
+        "binomial_p": 0.002667,
+        "ci_exp": [
+          -0.7148710887458556,
+          -0.24219981009192232
+        ],
+        "ci_win": [
+          0.18181818181818182,
+          0.41818181818181815
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07852
+      }
+    },
+    {
+      "cell_id": "sl7_htf5_strict_next_open_vwapon",
+      "swing_length": 7,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 101,
+        "expectancy_R": -0.48947,
+        "mean_R": -0.48947,
+        "win_rate": 28.713,
+        "profit_factor": 0.355,
+        "max_drawdown_R": 51.21879,
+        "total_R": -49.4363,
+        "binomial_p": 2.2e-05,
+        "ci_exp": [
+          -0.6661734672666959,
+          -0.31030749874147184
+        ],
+        "ci_win": [
+          0.19801980198019803,
+          0.37623762376237624
+        ]
+      },
+      "holdout": {
+        "n": 51,
+        "expectancy_R": -0.56102,
+        "mean_R": -0.56102,
+        "win_rate": 25.49,
+        "profit_factor": 0.302,
+        "max_drawdown_R": 28.61201,
+        "total_R": -28.612,
+        "binomial_p": 0.000621,
+        "ci_exp": [
+          -0.7883753372492296,
+          -0.3183089871507223
+        ],
+        "ci_win": [
+          0.13725490196078433,
+          0.37254901960784315
+        ]
+      },
+      "random_baseline": {
+        "n": 51,
+        "expectancy_R": -0.25497,
+        "mean_R": -0.25497,
+        "win_rate": 41.176,
+        "profit_factor": 0.598,
+        "max_drawdown_R": 16.53224,
+        "total_R": -13.0036,
+        "binomial_p": 0.262438,
+        "ci_exp": [
+          -0.49136728053521317,
+          0.01957310824951292
+        ],
+        "ci_win": [
+          0.29362745098039217,
+          0.5490196078431373
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07845,
+        "cost_risk_ratio_mean": 0.0785
+      }
+    },
+    {
+      "cell_id": "sl7_htf5_strict_next_open_vwapoff",
+      "swing_length": 7,
+      "htf_min": 5,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 110,
+        "expectancy_R": -0.51973,
+        "mean_R": -0.51973,
+        "win_rate": 27.273,
+        "profit_factor": 0.329,
+        "max_drawdown_R": 58.11567,
+        "total_R": -57.1708,
+        "binomial_p": 2e-06,
+        "ci_exp": [
+          -0.6837459955070031,
+          -0.3521737977460029
+        ],
+        "ci_win": [
+          0.19090909090909092,
+          0.35454545454545455
+        ]
+      },
+      "holdout": {
+        "n": 55,
+        "expectancy_R": -0.60101,
+        "mean_R": -0.60101,
+        "win_rate": 23.636,
+        "profit_factor": 0.272,
+        "max_drawdown_R": 33.0553,
+        "total_R": -33.0553,
+        "binomial_p": 0.000114,
+        "ci_exp": [
+          -0.8218915052221822,
+          -0.3646643602177444
+        ],
+        "ci_win": [
+          0.12727272727272726,
+          0.34545454545454546
+        ]
+      },
+      "random_baseline": {
+        "n": 55,
+        "expectancy_R": -0.4967,
+        "mean_R": -0.4967,
+        "win_rate": 29.091,
+        "profit_factor": 0.35,
+        "max_drawdown_R": 28.24001,
+        "total_R": -27.3186,
+        "binomial_p": 0.002667,
+        "ci_exp": [
+          -0.7148710887458556,
+          -0.24219981009192232
+        ],
+        "ci_win": [
+          0.18181818181818182,
+          0.41818181818181815
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07852
+      }
+    },
+    {
+      "cell_id": "sl7_htf5_bare_edge_vwapon",
+      "swing_length": 7,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 103,
+        "expectancy_R": -0.36582,
+        "mean_R": -0.36582,
+        "win_rate": 38.835,
+        "profit_factor": 0.484,
+        "max_drawdown_R": 41.71291,
+        "total_R": -37.6799,
+        "binomial_p": 0.029682,
+        "ci_exp": [
+          -0.5573347084436644,
+          -0.16808552911922162
+        ],
+        "ci_win": [
+          0.2912621359223301,
+          0.4854368932038835
+        ]
+      },
+      "holdout": {
+        "n": 53,
+        "expectancy_R": -0.33199,
+        "mean_R": -0.33199,
+        "win_rate": 39.623,
+        "profit_factor": 0.518,
+        "max_drawdown_R": 20.07088,
+        "total_R": -17.5953,
+        "binomial_p": 0.168978,
+        "ci_exp": [
+          -0.6041321445829808,
+          -0.04668470567250877
+        ],
+        "ci_win": [
+          0.2641509433962264,
+          0.5283018867924528
+        ]
+      },
+      "random_baseline": {
+        "n": 53,
+        "expectancy_R": -0.08418,
+        "mean_R": -0.08418,
+        "win_rate": 52.83,
+        "profit_factor": 0.853,
+        "max_drawdown_R": 9.10062,
+        "total_R": -4.4615,
+        "binomial_p": 0.783846,
+        "ci_exp": [
+          -0.3974103896816238,
+          0.20454961575562983
+        ],
+        "ci_win": [
+          0.39622641509433965,
+          0.660377358490566
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07846,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl7_htf5_bare_edge_vwapoff",
+      "swing_length": 7,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 112,
+        "expectancy_R": -0.33712,
+        "mean_R": -0.33712,
+        "win_rate": 40.179,
+        "profit_factor": 0.511,
+        "max_drawdown_R": 42.36982,
+        "total_R": -37.7571,
+        "binomial_p": 0.046735,
+        "ci_exp": [
+          -0.5215263025510948,
+          -0.15152553701460802
+        ],
+        "ci_win": [
+          0.3125,
+          0.49107142857142855
+        ]
+      },
+      "holdout": {
+        "n": 57,
+        "expectancy_R": -0.242,
+        "mean_R": -0.242,
+        "win_rate": 43.86,
+        "profit_factor": 0.62,
+        "max_drawdown_R": 16.72899,
+        "total_R": -13.7941,
+        "binomial_p": 0.427043,
+        "ci_exp": [
+          -0.5081009107830563,
+          0.030942552007484643
+        ],
+        "ci_win": [
+          0.3157894736842105,
+          0.5789473684210527
+        ]
+      },
+      "random_baseline": {
+        "n": 57,
+        "expectancy_R": -0.32941,
+        "mean_R": -0.32941,
+        "win_rate": 40.351,
+        "profit_factor": 0.53,
+        "max_drawdown_R": 22.5976,
+        "total_R": -18.7761,
+        "binomial_p": 0.18485,
+        "ci_exp": [
+          -0.6101066216759248,
+          -0.025910063012449563
+        ],
+        "ci_win": [
+          0.2807017543859649,
+          0.543859649122807
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07852
+      }
+    },
+    {
+      "cell_id": "sl7_htf5_bare_next_open_vwapon",
+      "swing_length": 7,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 103,
+        "expectancy_R": -0.54713,
+        "mean_R": -0.54713,
+        "win_rate": 26.214,
+        "profit_factor": 0.31,
+        "max_drawdown_R": 57.29935,
+        "total_R": -56.3544,
+        "binomial_p": 1e-06,
+        "ci_exp": [
+          -0.7204917754231968,
+          -0.37135305987418166
+        ],
+        "ci_win": [
+          0.17475728155339806,
+          0.34951456310679613
+        ]
+      },
+      "holdout": {
+        "n": 53,
+        "expectancy_R": -0.69449,
+        "mean_R": -0.69449,
+        "win_rate": 18.868,
+        "profit_factor": 0.205,
+        "max_drawdown_R": 36.80803,
+        "total_R": -36.808,
+        "binomial_p": 6e-06,
+        "ci_exp": [
+          -0.8922247410842851,
+          -0.46130659942682795
+        ],
+        "ci_win": [
+          0.09433962264150944,
+          0.3018867924528302
+        ]
+      },
+      "random_baseline": {
+        "n": 53,
+        "expectancy_R": -0.08418,
+        "mean_R": -0.08418,
+        "win_rate": 52.83,
+        "profit_factor": 0.853,
+        "max_drawdown_R": 9.10062,
+        "total_R": -4.4615,
+        "binomial_p": 0.783846,
+        "ci_exp": [
+          -0.3974103896816238,
+          0.20454961575562983
+        ],
+        "ci_win": [
+          0.39622641509433965,
+          0.660377358490566
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07846,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl7_htf5_bare_next_open_vwapoff",
+      "swing_length": 7,
+      "htf_min": 5,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 112,
+        "expectancy_R": -0.53639,
+        "mean_R": -0.53639,
+        "win_rate": 26.786,
+        "profit_factor": 0.317,
+        "max_drawdown_R": 61.02105,
+        "total_R": -60.0761,
+        "binomial_p": 1e-06,
+        "ci_exp": [
+          -0.697603719829166,
+          -0.3671495606193653
+        ],
+        "ci_win": [
+          0.1875,
+          0.35714285714285715
+        ]
+      },
+      "holdout": {
+        "n": 57,
+        "expectancy_R": -0.69765,
+        "mean_R": -0.69765,
+        "win_rate": 19.298,
+        "profit_factor": 0.208,
+        "max_drawdown_R": 39.766,
+        "total_R": -39.766,
+        "binomial_p": 3e-06,
+        "ci_exp": [
+          -0.8966636229002898,
+          -0.4905959993310432
+        ],
+        "ci_win": [
+          0.10482456140350879,
+          0.2982456140350877
+        ]
+      },
+      "random_baseline": {
+        "n": 57,
+        "expectancy_R": -0.32941,
+        "mean_R": -0.32941,
+        "win_rate": 40.351,
+        "profit_factor": 0.53,
+        "max_drawdown_R": 22.5976,
+        "total_R": -18.7761,
+        "binomial_p": 0.18485,
+        "ci_exp": [
+          -0.6101066216759248,
+          -0.025910063012449563
+        ],
+        "ci_win": [
+          0.2807017543859649,
+          0.543859649122807
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.0785,
+        "cost_risk_ratio_mean": 0.07852
+      }
+    },
+    {
+      "cell_id": "sl7_htf15_strict_edge_vwapon",
+      "swing_length": 7,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 56,
+        "expectancy_R": -0.11161,
+        "mean_R": -0.11161,
+        "win_rate": 50.0,
+        "profit_factor": 0.8,
+        "max_drawdown_R": 13.41238,
+        "total_R": -6.2501,
+        "binomial_p": 1.0,
+        "ci_exp": [
+          -0.38426641537623896,
+          0.14706467581425392
+        ],
+        "ci_win": [
+          0.37455357142857143,
+          0.625
+        ]
+      },
+      "holdout": {
+        "n": 17,
+        "expectancy_R": -0.01711,
+        "mean_R": -0.01711,
+        "win_rate": 52.941,
+        "profit_factor": 0.966,
+        "max_drawdown_R": 3.45426,
+        "total_R": -0.2908,
+        "binomial_p": 1.0,
+        "ci_exp": [
+          -0.4870048086522464,
+          0.4585866917345578
+        ],
+        "ci_win": [
+          0.29411764705882354,
+          0.7647058823529411
+        ]
+      },
+      "random_baseline": {
+        "n": 17,
+        "expectancy_R": -0.60797,
+        "mean_R": -0.60797,
+        "win_rate": 23.529,
+        "profit_factor": 0.263,
+        "max_drawdown_R": 10.33553,
+        "total_R": -10.3355,
+        "binomial_p": 0.049042,
+        "ci_exp": [
+          -0.9610360132119476,
+          -0.13741867424996357
+        ],
+        "ci_win": [
+          0.058823529411764705,
+          0.47058823529411764
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07838,
+        "cost_risk_ratio_mean": 0.07856
+      }
+    },
+    {
+      "cell_id": "sl7_htf15_strict_edge_vwapoff",
+      "swing_length": 7,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 65,
+        "expectancy_R": -0.12584,
+        "mean_R": -0.12584,
+        "win_rate": 49.231,
+        "profit_factor": 0.778,
+        "max_drawdown_R": 16.10114,
+        "total_R": -8.1793,
+        "binomial_p": 1.0,
+        "ci_exp": [
+          -0.370322014270921,
+          0.12510406999592877
+        ],
+        "ci_win": [
+          0.36923076923076925,
+          0.6153846153846154
+        ]
+      },
+      "holdout": {
+        "n": 21,
+        "expectancy_R": 0.06803,
+        "mean_R": 0.06803,
+        "win_rate": 57.143,
+        "profit_factor": 1.148,
+        "max_drawdown_R": 3.75015,
+        "total_R": 1.4286,
+        "binomial_p": 0.663624,
+        "ci_exp": [
+          -0.32178366769347727,
+          0.4514084592998013
+        ],
+        "ci_win": [
+          0.38095238095238093,
+          0.7619047619047619
+        ]
+      },
+      "random_baseline": {
+        "n": 21,
+        "expectancy_R": -0.22136,
+        "mean_R": -0.22136,
+        "win_rate": 42.857,
+        "profit_factor": 0.641,
+        "max_drawdown_R": 9.25686,
+        "total_R": -4.6486,
+        "binomial_p": 0.663624,
+        "ci_exp": [
+          -0.6024154062129888,
+          0.25459557089313
+        ],
+        "ci_win": [
+          0.23809523809523808,
+          0.6666666666666666
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07835,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl7_htf15_strict_next_open_vwapon",
+      "swing_length": 7,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 56,
+        "expectancy_R": -0.37968,
+        "mean_R": -0.37968,
+        "win_rate": 33.929,
+        "profit_factor": 0.457,
+        "max_drawdown_R": 24.08808,
+        "total_R": -21.262,
+        "binomial_p": 0.022241,
+        "ci_exp": [
+          -0.6310489567593267,
+          -0.1319645746636134
+        ],
+        "ci_win": [
+          0.21428571428571427,
+          0.4642857142857143
+        ]
+      },
+      "holdout": {
+        "n": 17,
+        "expectancy_R": -0.22134,
+        "mean_R": -0.22134,
+        "win_rate": 41.176,
+        "profit_factor": 0.639,
+        "max_drawdown_R": 6.53215,
+        "total_R": -3.7627,
+        "binomial_p": 0.629059,
+        "ci_exp": [
+          -0.6896031313169311,
+          0.25202895322745367
+        ],
+        "ci_win": [
+          0.17647058823529413,
+          0.6470588235294118
+        ]
+      },
+      "random_baseline": {
+        "n": 17,
+        "expectancy_R": -0.60797,
+        "mean_R": -0.60797,
+        "win_rate": 23.529,
+        "profit_factor": 0.263,
+        "max_drawdown_R": 10.33553,
+        "total_R": -10.3355,
+        "binomial_p": 0.049042,
+        "ci_exp": [
+          -0.9610360132119476,
+          -0.13741867424996357
+        ],
+        "ci_win": [
+          0.058823529411764705,
+          0.47058823529411764
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07838,
+        "cost_risk_ratio_mean": 0.07856
+      }
+    },
+    {
+      "cell_id": "sl7_htf15_strict_next_open_vwapoff",
+      "swing_length": 7,
+      "htf_min": 15,
+      "strict_fvg": true,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 65,
+        "expectancy_R": -0.38009,
+        "mean_R": -0.38009,
+        "win_rate": 33.846,
+        "profit_factor": 0.457,
+        "max_drawdown_R": 28.51455,
+        "total_R": -24.7062,
+        "binomial_p": 0.012503,
+        "ci_exp": [
+          -0.6212709320821423,
+          -0.13775231469098834
+        ],
+        "ci_win": [
+          0.2153846153846154,
+          0.46153846153846156
+        ]
+      },
+      "holdout": {
+        "n": 21,
+        "expectancy_R": -0.28171,
+        "mean_R": -0.28171,
+        "win_rate": 38.095,
+        "profit_factor": 0.563,
+        "max_drawdown_R": 8.68532,
+        "total_R": -5.9159,
+        "binomial_p": 0.38331,
+        "ci_exp": [
+          -0.6647638141374421,
+          0.18549380222911932
+        ],
+        "ci_win": [
+          0.19047619047619047,
+          0.6190476190476191
+        ]
+      },
+      "random_baseline": {
+        "n": 21,
+        "expectancy_R": -0.22136,
+        "mean_R": -0.22136,
+        "win_rate": 42.857,
+        "profit_factor": 0.641,
+        "max_drawdown_R": 9.25686,
+        "total_R": -4.6486,
+        "binomial_p": 0.663624,
+        "ci_exp": [
+          -0.6024154062129888,
+          0.25459557089313
+        ],
+        "ci_win": [
+          0.23809523809523808,
+          0.6666666666666666
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07835,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl7_htf15_bare_edge_vwapon",
+      "swing_length": 7,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "on",
+      "train": {
+        "n": 57,
+        "expectancy_R": -0.3596,
+        "mean_R": -0.3596,
+        "win_rate": 38.596,
+        "profit_factor": 0.485,
+        "max_drawdown_R": 21.41233,
+        "total_R": -20.497,
+        "binomial_p": 0.111161,
+        "ci_exp": [
+          -0.6187982939559354,
+          -0.10174385792015947
+        ],
+        "ci_win": [
+          0.2631578947368421,
+          0.5087719298245614
+        ]
+      },
+      "holdout": {
+        "n": 17,
+        "expectancy_R": -0.39353,
+        "mean_R": -0.39353,
+        "win_rate": 35.294,
+        "profit_factor": 0.449,
+        "max_drawdown_R": 8.52952,
+        "total_R": -6.6901,
+        "binomial_p": 0.332306,
+        "ci_exp": [
+          -0.8553289478754768,
+          0.08319479869878688
+        ],
+        "ci_win": [
+          0.11764705882352941,
+          0.5882352941176471
+        ]
+      },
+      "random_baseline": {
+        "n": 17,
+        "expectancy_R": -0.60797,
+        "mean_R": -0.60797,
+        "win_rate": 23.529,
+        "profit_factor": 0.263,
+        "max_drawdown_R": 10.33553,
+        "total_R": -10.3355,
+        "binomial_p": 0.049042,
+        "ci_exp": [
+          -0.9610360132119476,
+          -0.13741867424996357
+        ],
+        "ci_win": [
+          0.058823529411764705,
+          0.47058823529411764
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07838,
+        "cost_risk_ratio_mean": 0.07856
+      }
+    },
+    {
+      "cell_id": "sl7_htf15_bare_edge_vwapoff",
+      "swing_length": 7,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "edge",
+      "vwap_filter": "off",
+      "train": {
+        "n": 64,
+        "expectancy_R": -0.3453,
+        "mean_R": -0.3453,
+        "win_rate": 39.062,
+        "profit_factor": 0.5,
+        "max_drawdown_R": 23.01456,
+        "total_R": -22.0992,
+        "binomial_p": 0.103422,
+        "ci_exp": [
+          -0.5868319802655672,
+          -0.09281979888598865
+        ],
+        "ci_win": [
+          0.265625,
+          0.515625
+        ]
+      },
+      "holdout": {
+        "n": 21,
+        "expectancy_R": -0.14187,
+        "mean_R": -0.14187,
+        "win_rate": 47.619,
+        "profit_factor": 0.753,
+        "max_drawdown_R": 6.78451,
+        "total_R": -2.9793,
+        "binomial_p": 1.0,
+        "ci_exp": [
+          -0.5371767498012606,
+          0.3239609955944066
+        ],
+        "ci_win": [
+          0.2857142857142857,
+          0.7142857142857143
+        ]
+      },
+      "random_baseline": {
+        "n": 21,
+        "expectancy_R": -0.22136,
+        "mean_R": -0.22136,
+        "win_rate": 42.857,
+        "profit_factor": 0.641,
+        "max_drawdown_R": 9.25686,
+        "total_R": -4.6486,
+        "binomial_p": 0.663624,
+        "ci_exp": [
+          -0.6024154062129888,
+          0.25459557089313
+        ],
+        "ci_win": [
+          0.23809523809523808,
+          0.6666666666666666
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07835,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    },
+    {
+      "cell_id": "sl7_htf15_bare_next_open_vwapon",
+      "swing_length": 7,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "on",
+      "train": {
+        "n": 57,
+        "expectancy_R": -0.5104,
+        "mean_R": -0.5104,
+        "win_rate": 28.07,
+        "profit_factor": 0.34,
+        "max_drawdown_R": 30.03079,
+        "total_R": -29.0927,
+        "binomial_p": 0.001264,
+        "ci_exp": [
+          -0.7470041559654428,
+          -0.26898277923389025
+        ],
+        "ci_win": [
+          0.15789473684210525,
+          0.40350877192982454
+        ]
+      },
+      "holdout": {
+        "n": 17,
+        "expectancy_R": -0.57959,
+        "mean_R": -0.57959,
+        "win_rate": 23.529,
+        "profit_factor": 0.279,
+        "max_drawdown_R": 11.77961,
+        "total_R": -9.853,
+        "binomial_p": 0.049042,
+        "ci_exp": [
+          -0.9363425036891825,
+          -0.11632938215496563
+        ],
+        "ci_win": [
+          0.058823529411764705,
+          0.47058823529411764
+        ]
+      },
+      "random_baseline": {
+        "n": 17,
+        "expectancy_R": -0.60797,
+        "mean_R": -0.60797,
+        "win_rate": 23.529,
+        "profit_factor": 0.263,
+        "max_drawdown_R": 10.33553,
+        "total_R": -10.3355,
+        "binomial_p": 0.049042,
+        "ci_exp": [
+          -0.9610360132119476,
+          -0.13741867424996357
+        ],
+        "ci_win": [
+          0.058823529411764705,
+          0.47058823529411764
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07838,
+        "cost_risk_ratio_mean": 0.07856
+      }
+    },
+    {
+      "cell_id": "sl7_htf15_bare_next_open_vwapoff",
+      "swing_length": 7,
+      "htf_min": 15,
+      "strict_fvg": false,
+      "fill_mode": "next_open",
+      "vwap_filter": "off",
+      "train": {
+        "n": 64,
+        "expectancy_R": -0.50682,
+        "mean_R": -0.50682,
+        "win_rate": 28.125,
+        "profit_factor": 0.343,
+        "max_drawdown_R": 33.37475,
+        "total_R": -32.4367,
+        "binomial_p": 0.000617,
+        "ci_exp": [
+          -0.7286519285814533,
+          -0.2792732245930847
+        ],
+        "ci_win": [
+          0.171875,
+          0.390625
+        ]
+      },
+      "holdout": {
+        "n": 21,
+        "expectancy_R": -0.47621,
+        "mean_R": -0.47621,
+        "win_rate": 28.571,
+        "profit_factor": 0.364,
+        "max_drawdown_R": 11.92703,
+        "total_R": -10.0004,
+        "binomial_p": 0.078354,
+        "ci_exp": [
+          -0.8563170602719247,
+          -0.09217882118018059
+        ],
+        "ci_win": [
+          0.09523809523809523,
+          0.47619047619047616
+        ]
+      },
+      "random_baseline": {
+        "n": 21,
+        "expectancy_R": -0.22136,
+        "mean_R": -0.22136,
+        "win_rate": 42.857,
+        "profit_factor": 0.641,
+        "max_drawdown_R": 9.25686,
+        "total_R": -4.6486,
+        "binomial_p": 0.663624,
+        "ci_exp": [
+          -0.6024154062129888,
+          0.25459557089313
+        ],
+        "ci_win": [
+          0.23809523809523808,
+          0.6666666666666666
+        ],
+        "seed": 20261129,
+        "matched_risk_points": 11.837000000003172,
+        "cost_risk_ratio": 0.07835,
+        "cost_risk_ratio_mean": 0.07851
+      }
+    }
+  ],
+  "best_by_train": {
+    "cell_id": "sl5_htf15_strict_edge_vwapon",
+    "swing_length": 5,
+    "htf_min": 15,
+    "strict_fvg": true,
+    "fill_mode": "edge",
+    "vwap_filter": "on",
+    "train": {
+      "n": 60,
+      "expectancy_R": -0.08157,
+      "mean_R": -0.08157,
+      "win_rate": 51.667,
+      "profit_factor": 0.851,
+      "max_drawdown_R": 10.86186,
+      "total_R": -4.894,
+      "binomial_p": 0.897422,
+      "ci_exp": [
+        -0.35444735717354453,
+        0.1895285287192621
+      ],
+      "ci_win": [
+        0.38333333333333336,
+        0.65
+      ]
+    },
+    "holdout": {
+      "n": 20,
+      "expectancy_R": 0.11661,
+      "mean_R": 0.11661,
+      "win_rate": 60.0,
+      "profit_factor": 1.269,
+      "max_drawdown_R": 2.38803,
+      "total_R": 2.3323,
+      "binomial_p": 0.503445,
+      "ci_exp": [
+        -0.29180485130664924,
+        0.5218649939404343
+      ],
+      "ci_win": [
+        0.4,
+        0.8
+      ]
+    },
+    "random_baseline": {
+      "n": 20,
+      "expectancy_R": -0.37853,
+      "mean_R": -0.37853,
+      "win_rate": 35.0,
+      "profit_factor": 0.46,
+      "max_drawdown_R": 8.17825,
+      "total_R": -7.5707,
+      "binomial_p": 0.263176,
+      "ci_exp": [
+        -0.7785677782140953,
+        0.1214376844610358
+      ],
+      "ci_win": [
+        0.15,
+        0.6
+      ],
+      "seed": 20261129,
+      "matched_risk_points": 11.837000000003172,
+      "cost_risk_ratio": 0.07836,
+      "cost_risk_ratio_mean": 0.07853
+    }
+  },
+  "matched_risk_baseline": {
+    "cell_id": "sl5_htf15_strict_edge_vwapon",
+    "n": 20,
+    "expectancy_R": -0.37853,
+    "mean_R": -0.37853,
+    "win_rate": 35.0,
+    "profit_factor": 0.46,
+    "max_drawdown_R": 8.17825,
+    "total_R": -7.5707,
+    "binomial_p": 0.263176,
+    "ci_exp": [
+      -0.7785677782140953,
+      0.1214376844610358
+    ],
+    "ci_win": [
+      0.15,
+      0.6
+    ],
+    "seed": 20261129,
+    "matched_risk_points": 11.837000000003172,
+    "cost_risk_ratio": 0.07836,
+    "cost_risk_ratio_mean": 0.07853
+  },
+  "promising_cells": [],
+  "verdict": {
+    "cells_tested": 48,
+    "best_cell": "sl5_htf15_strict_edge_vwapon",
+    "best_train_expectancy_R": -0.08157,
+    "best_holdout_expectancy_R": 0.11661,
+    "best_holdout_win_rate": 60.0,
+    "best_holdout_n": 20,
+    "best_holdout_ci_exp": [
+      -0.29180485130664924,
+      0.5218649939404343
+    ],
+    "best_holdout_binomial_p": 0.503445,
+    "promising_cells": [],
+    "classification": "NO EDGE",
+    "text": "Answer: no usable edge in this specification. no cell had positive train and holdout expectancy with a 95% CI above zero at n>=30; 48 cells were tested. The best-by-train cell sl5_htf15_strict_edge_vwapon scored -0.0816R on train but +0.1166R on holdout (n=20, win 60.0%, 95% CI [-0.2918, +0.5219]R, binomial p=0.5034). After the round-turn spread cost the expectancy does not clear zero with confidence, so the probability/edge question is answered in the negative for this data and rule set. The seeded random-entry 1:1 baseline keeps the same entry times and sides, uses a risk unit matched to the best cell's median trade risk (11.837 pts; median cost/risk 0.0784), and has n=20: expectancy -0.3785R, win 35.0%. The strategy holdout is above that risk-matched baseline. The unmatched-risk baseline is not reported as a comparator. 48/48 cells had negative train expectancy. "
+  }
+}

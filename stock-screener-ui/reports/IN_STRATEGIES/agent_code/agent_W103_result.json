@@ -1,0 +1,331 @@
+{
+ "concept": "W1-03 expiry-day structure: (A) ORB+momentum conditioned on day type (E/E-1/N), (B) last-hour expiry-close pin mean-reversion (VWAP proxy / round-100), ATR risk w in {1,2}, TP 1.5/2R. Expiry weekday from NSE circular FAOP/68747 (Thu<=Aug2025, Tue from Sep2025).",
+ "verdict": "works_thin",
+ "best_config": {
+  "family": "orb",
+  "range_key": "OR15",
+  "buf_mode": "atr25",
+  "first_only": true,
+  "sides": "both",
+  "tp_mult": 2.0,
+  "day_filter": "E-1",
+  "cap": null
+ },
+ "day_type_breakdown": {
+  "orb_all": {
+   "IS": {
+    "E": {
+     "n": 84,
+     "avgR": -0.043,
+     "t": -0.57
+    },
+    "E-1": {
+     "n": 86,
+     "avgR": 0.024,
+     "t": 0.36
+    },
+    "N": {
+     "n": 252,
+     "avgR": -0.033,
+     "t": -0.73
+    }
+   },
+   "OOS": {
+    "E": {
+     "n": 121,
+     "avgR": -0.033,
+     "t": -0.41
+    },
+    "E-1": {
+     "n": 120,
+     "avgR": 0.092,
+     "t": 1.24
+    },
+    "N": {
+     "n": 349,
+     "avgR": -0.037,
+     "t": -0.95
+    }
+   }
+  },
+  "momo_all": {
+   "IS": {
+    "E": {
+     "n": 19,
+     "avgR": 0.499,
+     "t": 1.26
+    },
+    "E-1": {
+     "n": 26,
+     "avgR": 0.323,
+     "t": 1.01
+    },
+    "N": {
+     "n": 69,
+     "avgR": -0.472,
+     "t": -2.75
+    }
+   },
+   "OOS": {
+    "E": {
+     "n": 31,
+     "avgR": -0.318,
+     "t": -1.28
+    },
+    "E-1": {
+     "n": 20,
+     "avgR": -0.437,
+     "t": -1.27
+    },
+    "N": {
+     "n": 66,
+     "avgR": -0.071,
+     "t": -0.37
+    }
+   }
+  },
+  "pin_fade_vwap_w1": {
+   "IS_E": {
+    "n": 1,
+    "avgR": 0.063,
+    "t": 0.0,
+    "win%": 100.0,
+    "PF": "inf",
+    "net_pts": 21.5,
+    "exit_mix": {
+     "time": 1
+    },
+    "gap_stop%": 0.0
+   },
+   "IS_N": {
+    "n": 2,
+    "avgR": -0.205,
+    "t": -1.21,
+    "win%": 0.0,
+    "PF": 0.0,
+    "net_pts": -99.1,
+    "exit_mix": {
+     "time": 2
+    },
+    "gap_stop%": 0.0
+   },
+   "OOS_E": {
+    "n": 0,
+    "avgR": null,
+    "t": null,
+    "win%": 0.0,
+    "PF": null,
+    "net_pts": 0.0,
+    "exit_mix": {},
+    "gap_stop%": 0.0
+   },
+   "OOS_N": {
+    "n": 4,
+    "avgR": 0.131,
+    "t": 1.0,
+    "win%": 75.0,
+    "PF": 9.47,
+    "net_pts": 121.3,
+    "exit_mix": {
+     "time": 4
+    },
+    "gap_stop%": 0.0
+   }
+  }
+ },
+ "IS": {
+  "n": 86,
+  "avgR": 0.031,
+  "t": 0.45,
+  "win%": 54.7,
+  "PF": 0.94,
+  "net_pts": -237.0,
+  "exit_mix": {
+   "time": 77,
+   "stop": 8,
+   "target": 1
+  },
+  "gap_stop%": 0.0
+ },
+ "OOS": {
+  "n": 120,
+  "avgR": 0.084,
+  "t": 1.17,
+  "win%": 57.5,
+  "PF": 1.66,
+  "net_pts": 2273.8,
+  "exit_mix": {
+   "time": 97,
+   "stop": 17,
+   "target": 6
+  },
+  "gap_stop%": 0.0
+ },
+ "attribution": {
+  "orb_day_filter_IS": {
+   "all": -0.036,
+   "E": -0.054,
+   "E-1": 0.028,
+   "N": -0.038,
+   "notE": -0.02
+  },
+  "orb_day_filter_OOS": {
+   "all": -0.004,
+   "E": 0.016,
+   "E-1": 0.088,
+   "N": -0.037,
+   "notE": -0.005
+  },
+  "momo_day_filter_IS": {
+   "all": -0.202,
+   "E": 0.343,
+   "E-1": 0.019,
+   "N": -0.488,
+   "notE": -0.312
+  },
+  "momo_day_filter_OOS": {
+   "all": -0.211,
+   "E": -0.324,
+   "E-1": -0.383,
+   "N": -0.111,
+   "notE": -0.209
+  },
+  "pin_fade_E_vs_N_IS": {
+   "E": 0.063,
+   "N": -0.205
+  },
+  "pin_fade_E_vs_N_OOS": {
+   "E": null,
+   "N": 0.131
+  }
+ },
+ "placebo_IS": {
+  "mean_avgR": -0.087,
+  "reps": [
+   -0.0,
+   -0.21,
+   -0.065,
+   -0.134,
+   -0.095,
+   -0.254,
+   -0.109,
+   0.101,
+   -0.013,
+   -0.106,
+   -0.042,
+   -0.147,
+   -0.208,
+   0.09,
+   -0.236,
+   -0.035,
+   -0.123,
+   0.022,
+   0.011,
+   -0.187
+  ]
+ },
+ "placebo_OOS": {
+  "mean_avgR": -0.034,
+  "reps": [
+   -0.069,
+   -0.048,
+   0.007,
+   0.055,
+   -0.061,
+   0.0,
+   0.0,
+   -0.107,
+   -0.021,
+   -0.063,
+   -0.139,
+   -0.046,
+   -0.064,
+   -0.006,
+   -0.011,
+   -0.011,
+   0.041,
+   0.026,
+   -0.011,
+   -0.152
+  ]
+ },
+ "cost_sweep": {
+  "IS": {
+   "x0.0": 0.093,
+   "x0.5": 0.062,
+   "x1.0": 0.031,
+   "x2.0": -0.031,
+   "breakeven_mult": 0.7
+  },
+  "OOS": {
+   "x0.0": 0.146,
+   "x0.5": 0.115,
+   "x1.0": 0.084,
+   "x2.0": 0.021,
+   "breakeven_mult": 3.56
+  }
+ },
+ "variants_tried": 72,
+ "n_positive_both_IS_OOS": 2,
+ "wins_where": {
+  "yr": {
+   "2022": {
+    "avgR": 0.191,
+    "n": 48
+   },
+   "2023": {
+    "avgR": -0.093,
+    "n": 47
+   },
+   "2024": {
+    "avgR": 0.209,
+    "n": 25
+   }
+  },
+  "side": {
+   "-1": {
+    "avgR": 0.148,
+    "n": 56
+   },
+   "1": {
+    "avgR": 0.027,
+    "n": 64
+   }
+  },
+  "day_type": {
+   "E-1": {
+    "avgR": 0.084,
+    "n": 120
+   }
+  }
+ },
+ "loses_where": {
+  "yr": {
+   "2025": {
+    "avgR": 0.052,
+    "n": 48
+   },
+   "2026": {
+    "avgR": 0.004,
+    "n": 38
+   }
+  },
+  "side": {
+   "-1": {
+    "avgR": -0.013,
+    "n": 44
+   },
+   "1": {
+    "avgR": 0.077,
+    "n": 42
+   }
+  },
+  "day_type": {
+   "E-1": {
+    "avgR": 0.031,
+    "n": 86
+   }
+  }
+ },
+ "notes": "Day type causal (weekday known before open; E=expiry Thu pre-Sep25 / Tue post-Sep25, E-1=prev trading day, N=other). ORB native SL=opposite extreme+/-0.25ATR first-only both; Momo native SL=pullback extreme+5pt long micro R3 cap12. Pin: entry 14:30-15:00 (engine blocks >=15:00), fade if |close-pin|>thresh*ATR, SL=w*ATR, TP=tp_mult*R, force-flat 15:15. VWAP proxy=cumulative typical price (volume=0 in data). Per-trade engine.simulate, one position. Costs via backtest/costs.py lot65. Elapsed 234s."
+}

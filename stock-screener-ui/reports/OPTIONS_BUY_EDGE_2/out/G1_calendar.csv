@@ -1,0 +1,7 @@
+structure,condition,n,mean,median,win,cost3x_mean,r2020_2021,r2022_2023,r2024_2025,be_ratio_median,passes_gate
+CE calendar,unconditional,1237,-4.14,-3.68,0.46,-9.02,-6.22,-2.55,-3.82,0.9579,False
+CE calendar,|gap|>=1.5%,38,-12.75,-9.72,0.4211,-19.2,-15.09,-16.52,7.22,0.896,False
+CE calendar,iv_rank<=0.20,639,-4.77,-2.85,0.457,-8.98,-4.24,-4.06,-9.98,0.9619,False
+PE calendar,unconditional,1237,-4.17,-4.19,0.4559,-8.29,-3.91,-4.86,-3.48,0.943,False
+PE calendar,|gap|>=1.5%,38,-8.75,-7.22,0.4211,-14.79,-12.31,-12.01,13.81,0.9149,False
+PE calendar,iv_rank<=0.20,639,-5.24,-4.37,0.4523,-8.77,-1.63,-7.56,-11.54,0.9225,False

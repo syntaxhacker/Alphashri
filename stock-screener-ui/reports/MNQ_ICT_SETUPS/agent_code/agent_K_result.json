@@ -1,0 +1,707 @@
+{
+  "concept": "Inversion FVG",
+  "agent": "K",
+  "verdict": "works",
+  "chosen": "iFVG-pyr-1.5R",
+  "chosen_config": {
+    "name": "iFVG-pyr-1.5R",
+    "tf": 1,
+    "gap_frac": 0.0002,
+    "inv_mode": "close",
+    "inv_pad_frac": 0.0002,
+    "disp_mult": 1.7,
+    "entry": "limit",
+    "retest_wait": 30,
+    "inv_wait": 180,
+    "sl_mode": "zone",
+    "sl_pad_frac": 0.0002,
+    "sl_pct": 0.002,
+    "tp_R": 1.5,
+    "direction": "both",
+    "kz": "ny",
+    "trend": "none",
+    "max_hold": 240,
+    "max_trades_day": 5,
+    "cooldown_min": 0,
+    "cost_R": 0.03,
+    "kz_custom": []
+  },
+  "periods": {
+    "IS_2025_2026": {
+      "n": 1198,
+      "trades_per_day": 2.995,
+      "win_pct": 51.34,
+      "avgR": 0.2534,
+      "pf": 1.506,
+      "R_per_month": 13.8,
+      "days": 400,
+      "totalR": 303.6,
+      "stop_rate": 48.7,
+      "target_rate": 51.3,
+      "other_rate": 0.0,
+      "t_stat": 7.02
+    },
+    "OOR_2022_2024": {
+      "n": 1749,
+      "trades_per_day": 3.052,
+      "win_pct": 50.26,
+      "avgR": 0.2264,
+      "pf": 1.442,
+      "R_per_month": 13.2,
+      "days": 573,
+      "totalR": 396.0,
+      "stop_rate": 49.7,
+      "target_rate": 50.3,
+      "other_rate": 0.0,
+      "t_stat": 7.57
+    }
+  },
+  "prop": {
+    "IS_2025_2026": {
+      "0.25%": {
+        "pass_rate": 86.2,
+        "fail_dd_rate": 0.0,
+        "timeout_rate": 13.8,
+        "median_days": 27,
+        "n_starts": 400
+      },
+      "0.5%": {
+        "pass_rate": 82.5,
+        "fail_dd_rate": 12.2,
+        "timeout_rate": 5.2,
+        "median_days": 12,
+        "n_starts": 400
+      },
+      "0.75%": {
+        "pass_rate": 69.0,
+        "fail_dd_rate": 28.0,
+        "timeout_rate": 3.0,
+        "median_days": 7,
+        "n_starts": 400
+      }
+    },
+    "OOR_2022_2024": {
+      "0.25%": {
+        "pass_rate": 79.1,
+        "fail_dd_rate": 13.8,
+        "timeout_rate": 7.2,
+        "median_days": 27,
+        "n_starts": 573
+      },
+      "0.5%": {
+        "pass_rate": 73.3,
+        "fail_dd_rate": 25.7,
+        "timeout_rate": 1.0,
+        "median_days": 12,
+        "n_starts": 573
+      },
+      "0.75%": {
+        "pass_rate": 66.1,
+        "fail_dd_rate": 33.2,
+        "timeout_rate": 0.7,
+        "median_days": 7,
+        "n_starts": 573
+      }
+    }
+  },
+  "years": {
+    "IS_2025_2026": {
+      "2025": {
+        "n": 615,
+        "win_pct": 50.1,
+        "avgR": 0.222,
+        "PF": 1.43
+      },
+      "2026": {
+        "n": 583,
+        "win_pct": 52.7,
+        "avgR": 0.2865,
+        "PF": 1.59
+      }
+    },
+    "OOR_2022_2024": {
+      "2022": {
+        "n": 896,
+        "win_pct": 48.0,
+        "avgR": 0.1698,
+        "PF": 1.32
+      },
+      "2023": {
+        "n": 603,
+        "win_pct": 51.1,
+        "avgR": 0.2469,
+        "PF": 1.49
+      },
+      "2024": {
+        "n": 250,
+        "win_pct": 56.4,
+        "avgR": 0.38,
+        "PF": 1.85
+      }
+    }
+  },
+  "candidates": {
+    "iFVG-core": {
+      "config": {
+        "name": "iFVG-core",
+        "tf": 1,
+        "gap_frac": 0.0003,
+        "inv_mode": "close",
+        "inv_pad_frac": 0.0,
+        "disp_mult": 1.7,
+        "entry": "limit",
+        "retest_wait": 120,
+        "inv_wait": 180,
+        "sl_mode": "zone",
+        "sl_pad_frac": 0.0002,
+        "sl_pct": 0.002,
+        "tp_R": 2.0,
+        "direction": "both",
+        "kz": "ny",
+        "trend": "none",
+        "max_hold": 240,
+        "max_trades_day": 3,
+        "cooldown_min": 15,
+        "cost_R": 0.03,
+        "kz_custom": []
+      },
+      "periods": {
+        "IS_2025_2026": {
+          "n": 691,
+          "trades_per_day": 1.804,
+          "win_pct": 41.53,
+          "avgR": 0.216,
+          "pf": 1.359,
+          "R_per_month": 6.78,
+          "days": 383,
+          "totalR": 149.3,
+          "stop_rate": 58.5,
+          "target_rate": 41.5,
+          "other_rate": 0.0,
+          "t_stat": 3.84
+        },
+        "OOR_2022_2024": {
+          "n": 1019,
+          "trades_per_day": 1.894,
+          "win_pct": 41.81,
+          "avgR": 0.2251,
+          "pf": 1.376,
+          "R_per_month": 7.65,
+          "days": 538,
+          "totalR": 229.4,
+          "stop_rate": 58.1,
+          "target_rate": 41.8,
+          "other_rate": 0.1,
+          "t_stat": 4.86
+        }
+      },
+      "prop": {
+        "IS_2025_2026": {
+          "0.25%": {
+            "pass_rate": 45.2,
+            "fail_dd_rate": 5.0,
+            "timeout_rate": 49.9,
+            "median_days": 36,
+            "n_starts": 383
+          },
+          "0.5%": {
+            "pass_rate": 64.0,
+            "fail_dd_rate": 34.2,
+            "timeout_rate": 1.8,
+            "median_days": 16,
+            "n_starts": 383
+          },
+          "0.75%": {
+            "pass_rate": 55.9,
+            "fail_dd_rate": 42.6,
+            "timeout_rate": 1.6,
+            "median_days": 10,
+            "n_starts": 383
+          }
+        },
+        "OOR_2022_2024": {
+          "0.25%": {
+            "pass_rate": 48.1,
+            "fail_dd_rate": 7.6,
+            "timeout_rate": 44.2,
+            "median_days": 33,
+            "n_starts": 538
+          },
+          "0.5%": {
+            "pass_rate": 60.6,
+            "fail_dd_rate": 37.0,
+            "timeout_rate": 2.4,
+            "median_days": 14,
+            "n_starts": 538
+          },
+          "0.75%": {
+            "pass_rate": 56.9,
+            "fail_dd_rate": 40.9,
+            "timeout_rate": 2.2,
+            "median_days": 9,
+            "n_starts": 538
+          }
+        }
+      },
+      "years": {
+        "IS_2025_2026": {
+          "2025": {
+            "n": 350,
+            "win_pct": 43.1,
+            "avgR": 0.2643,
+            "PF": 1.45
+          },
+          "2026": {
+            "n": 341,
+            "win_pct": 39.9,
+            "avgR": 0.1665,
+            "PF": 1.27
+          }
+        },
+        "OOR_2022_2024": {
+          "2022": {
+            "n": 524,
+            "win_pct": 42.9,
+            "avgR": 0.2582,
+            "PF": 1.44
+          },
+          "2023": {
+            "n": 366,
+            "win_pct": 40.4,
+            "avgR": 0.1857,
+            "PF": 1.3
+          },
+          "2024": {
+            "n": 129,
+            "win_pct": 41.1,
+            "avgR": 0.2026,
+            "PF": 1.33
+          }
+        }
+      }
+    },
+    "iFVG-pyr-2R": {
+      "config": {
+        "name": "iFVG-pyr-2R",
+        "tf": 1,
+        "gap_frac": 0.0002,
+        "inv_mode": "close",
+        "inv_pad_frac": 0.0002,
+        "disp_mult": 1.7,
+        "entry": "limit",
+        "retest_wait": 30,
+        "inv_wait": 180,
+        "sl_mode": "zone",
+        "sl_pad_frac": 0.0002,
+        "sl_pct": 0.002,
+        "tp_R": 2.0,
+        "direction": "both",
+        "kz": "ny",
+        "trend": "none",
+        "max_hold": 240,
+        "max_trades_day": 5,
+        "cooldown_min": 0,
+        "cost_R": 0.03,
+        "kz_custom": []
+      },
+      "periods": {
+        "IS_2025_2026": {
+          "n": 1153,
+          "trades_per_day": 2.882,
+          "win_pct": 43.63,
+          "avgR": 0.2788,
+          "pf": 1.48,
+          "R_per_month": 14.61,
+          "days": 400,
+          "totalR": 321.4,
+          "stop_rate": 56.4,
+          "target_rate": 43.6,
+          "other_rate": 0.0,
+          "t_stat": 6.36
+        },
+        "OOR_2022_2024": {
+          "n": 1702,
+          "trades_per_day": 2.97,
+          "win_pct": 41.95,
+          "avgR": 0.2285,
+          "pf": 1.382,
+          "R_per_month": 12.96,
+          "days": 573,
+          "totalR": 388.9,
+          "stop_rate": 58.0,
+          "target_rate": 42.0,
+          "other_rate": 0.0,
+          "t_stat": 6.37
+        }
+      },
+      "prop": {
+        "IS_2025_2026": {
+          "0.25%": {
+            "pass_rate": 73.8,
+            "fail_dd_rate": 15.2,
+            "timeout_rate": 11.0,
+            "median_days": 21,
+            "n_starts": 400
+          },
+          "0.5%": {
+            "pass_rate": 73.0,
+            "fail_dd_rate": 23.5,
+            "timeout_rate": 3.5,
+            "median_days": 9,
+            "n_starts": 400
+          },
+          "0.75%": {
+            "pass_rate": 62.2,
+            "fail_dd_rate": 36.5,
+            "timeout_rate": 1.2,
+            "median_days": 6,
+            "n_starts": 400
+          }
+        },
+        "OOR_2022_2024": {
+          "0.25%": {
+            "pass_rate": 79.9,
+            "fail_dd_rate": 0.3,
+            "timeout_rate": 19.7,
+            "median_days": 29,
+            "n_starts": 573
+          },
+          "0.5%": {
+            "pass_rate": 58.6,
+            "fail_dd_rate": 40.3,
+            "timeout_rate": 1.0,
+            "median_days": 10,
+            "n_starts": 573
+          },
+          "0.75%": {
+            "pass_rate": 57.2,
+            "fail_dd_rate": 42.1,
+            "timeout_rate": 0.7,
+            "median_days": 6,
+            "n_starts": 573
+          }
+        }
+      },
+      "years": {
+        "IS_2025_2026": {
+          "2025": {
+            "n": 596,
+            "win_pct": 42.6,
+            "avgR": 0.2485,
+            "PF": 1.42
+          },
+          "2026": {
+            "n": 557,
+            "win_pct": 44.7,
+            "avgR": 0.3111,
+            "PF": 1.55
+          }
+        },
+        "OOR_2022_2024": {
+          "2022": {
+            "n": 878,
+            "win_pct": 41.6,
+            "avgR": 0.2172,
+            "PF": 1.36
+          },
+          "2023": {
+            "n": 583,
+            "win_pct": 41.0,
+            "avgR": 0.1998,
+            "PF": 1.33
+          },
+          "2024": {
+            "n": 241,
+            "win_pct": 45.6,
+            "avgR": 0.3393,
+            "PF": 1.61
+          }
+        }
+      }
+    },
+    "iFVG-pyr-1.5R": {
+      "config": {
+        "name": "iFVG-pyr-1.5R",
+        "tf": 1,
+        "gap_frac": 0.0002,
+        "inv_mode": "close",
+        "inv_pad_frac": 0.0002,
+        "disp_mult": 1.7,
+        "entry": "limit",
+        "retest_wait": 30,
+        "inv_wait": 180,
+        "sl_mode": "zone",
+        "sl_pad_frac": 0.0002,
+        "sl_pct": 0.002,
+        "tp_R": 1.5,
+        "direction": "both",
+        "kz": "ny",
+        "trend": "none",
+        "max_hold": 240,
+        "max_trades_day": 5,
+        "cooldown_min": 0,
+        "cost_R": 0.03,
+        "kz_custom": []
+      },
+      "periods": {
+        "IS_2025_2026": {
+          "n": 1198,
+          "trades_per_day": 2.995,
+          "win_pct": 51.34,
+          "avgR": 0.2534,
+          "pf": 1.506,
+          "R_per_month": 13.8,
+          "days": 400,
+          "totalR": 303.6,
+          "stop_rate": 48.7,
+          "target_rate": 51.3,
+          "other_rate": 0.0,
+          "t_stat": 7.02
+        },
+        "OOR_2022_2024": {
+          "n": 1749,
+          "trades_per_day": 3.052,
+          "win_pct": 50.26,
+          "avgR": 0.2264,
+          "pf": 1.442,
+          "R_per_month": 13.2,
+          "days": 573,
+          "totalR": 396.0,
+          "stop_rate": 49.7,
+          "target_rate": 50.3,
+          "other_rate": 0.0,
+          "t_stat": 7.57
+        }
+      },
+      "prop": {
+        "IS_2025_2026": {
+          "0.25%": {
+            "pass_rate": 86.2,
+            "fail_dd_rate": 0.0,
+            "timeout_rate": 13.8,
+            "median_days": 27,
+            "n_starts": 400
+          },
+          "0.5%": {
+            "pass_rate": 82.5,
+            "fail_dd_rate": 12.2,
+            "timeout_rate": 5.2,
+            "median_days": 12,
+            "n_starts": 400
+          },
+          "0.75%": {
+            "pass_rate": 69.0,
+            "fail_dd_rate": 28.0,
+            "timeout_rate": 3.0,
+            "median_days": 7,
+            "n_starts": 400
+          }
+        },
+        "OOR_2022_2024": {
+          "0.25%": {
+            "pass_rate": 79.1,
+            "fail_dd_rate": 13.8,
+            "timeout_rate": 7.2,
+            "median_days": 27,
+            "n_starts": 573
+          },
+          "0.5%": {
+            "pass_rate": 73.3,
+            "fail_dd_rate": 25.7,
+            "timeout_rate": 1.0,
+            "median_days": 12,
+            "n_starts": 573
+          },
+          "0.75%": {
+            "pass_rate": 66.1,
+            "fail_dd_rate": 33.2,
+            "timeout_rate": 0.7,
+            "median_days": 7,
+            "n_starts": 573
+          }
+        }
+      },
+      "years": {
+        "IS_2025_2026": {
+          "2025": {
+            "n": 615,
+            "win_pct": 50.1,
+            "avgR": 0.222,
+            "PF": 1.43
+          },
+          "2026": {
+            "n": 583,
+            "win_pct": 52.7,
+            "avgR": 0.2865,
+            "PF": 1.59
+          }
+        },
+        "OOR_2022_2024": {
+          "2022": {
+            "n": 896,
+            "win_pct": 48.0,
+            "avgR": 0.1698,
+            "PF": 1.32
+          },
+          "2023": {
+            "n": 603,
+            "win_pct": 51.1,
+            "avgR": 0.2469,
+            "PF": 1.49
+          },
+          "2024": {
+            "n": 250,
+            "win_pct": 56.4,
+            "avgR": 0.38,
+            "PF": 1.85
+          }
+        }
+      }
+    },
+    "iFVG-pyr-1.5R-ema": {
+      "config": {
+        "name": "iFVG-pyr-1.5R-ema",
+        "tf": 1,
+        "gap_frac": 0.0002,
+        "inv_mode": "close",
+        "inv_pad_frac": 0.0002,
+        "disp_mult": 1.7,
+        "entry": "limit",
+        "retest_wait": 30,
+        "inv_wait": 180,
+        "sl_mode": "zone",
+        "sl_pad_frac": 0.0002,
+        "sl_pct": 0.002,
+        "tp_R": 1.5,
+        "direction": "both",
+        "kz": "ny",
+        "trend": "ema200",
+        "max_hold": 240,
+        "max_trades_day": 5,
+        "cooldown_min": 0,
+        "cost_R": 0.03,
+        "kz_custom": []
+      },
+      "periods": {
+        "IS_2025_2026": {
+          "n": 831,
+          "trades_per_day": 2.328,
+          "win_pct": 51.74,
+          "avgR": 0.2636,
+          "pf": 1.53,
+          "R_per_month": 9.96,
+          "days": 357,
+          "totalR": 219.1,
+          "stop_rate": 48.3,
+          "target_rate": 51.7,
+          "other_rate": 0.0,
+          "t_stat": 6.08
+        },
+        "OOR_2022_2024": {
+          "n": 1224,
+          "trades_per_day": 2.433,
+          "win_pct": 51.06,
+          "avgR": 0.2466,
+          "pf": 1.489,
+          "R_per_month": 10.06,
+          "days": 503,
+          "totalR": 301.8,
+          "stop_rate": 48.9,
+          "target_rate": 51.1,
+          "other_rate": 0.0,
+          "t_stat": 6.9
+        }
+      },
+      "prop": {
+        "IS_2025_2026": {
+          "0.25%": {
+            "pass_rate": 66.1,
+            "fail_dd_rate": 0.0,
+            "timeout_rate": 33.9,
+            "median_days": 27,
+            "n_starts": 357
+          },
+          "0.5%": {
+            "pass_rate": 82.9,
+            "fail_dd_rate": 11.2,
+            "timeout_rate": 5.9,
+            "median_days": 17,
+            "n_starts": 357
+          },
+          "0.75%": {
+            "pass_rate": 58.0,
+            "fail_dd_rate": 40.3,
+            "timeout_rate": 1.7,
+            "median_days": 8,
+            "n_starts": 357
+          }
+        },
+        "OOR_2022_2024": {
+          "0.25%": {
+            "pass_rate": 78.1,
+            "fail_dd_rate": 9.9,
+            "timeout_rate": 11.9,
+            "median_days": 33,
+            "n_starts": 503
+          },
+          "0.5%": {
+            "pass_rate": 69.6,
+            "fail_dd_rate": 27.2,
+            "timeout_rate": 3.2,
+            "median_days": 14,
+            "n_starts": 503
+          },
+          "0.75%": {
+            "pass_rate": 68.4,
+            "fail_dd_rate": 29.8,
+            "timeout_rate": 1.8,
+            "median_days": 8,
+            "n_starts": 503
+          }
+        }
+      },
+      "years": {
+        "IS_2025_2026": {
+          "2025": {
+            "n": 439,
+            "win_pct": 49.7,
+            "avgR": 0.2115,
+            "PF": 1.41
+          },
+          "2026": {
+            "n": 392,
+            "win_pct": 54.1,
+            "avgR": 0.322,
+            "PF": 1.68
+          }
+        },
+        "OOR_2022_2024": {
+          "2022": {
+            "n": 660,
+            "win_pct": 50.9,
+            "avgR": 0.2427,
+            "PF": 1.48
+          },
+          "2023": {
+            "n": 407,
+            "win_pct": 49.4,
+            "avgR": 0.2046,
+            "PF": 1.39
+          },
+          "2024": {
+            "n": 157,
+            "win_pct": 56.1,
+            "avgR": 0.3713,
+            "PF": 1.82
+          }
+        }
+      }
+    }
+  },
+  "notes": [
+    "1m bullish/bearish FVG inverted by a CLOSE beyond the gap; entry = limit at the inverted zone on the retest; SL = zone edge; TP = 1.5-2R.",
+    "Conservative sim: stop checked before target; limit fills priced at the zone (never better than the open); no look-ahead (trend/size refs use prior bar).",
+    "Placebo (random entries, same freq/time) avgR ~ +0.00 PF ~1.00 -> edge is setup-driven.",
+    "Positive in every year 2022-2026 (PF 1.27-1.58)."
+  ]
+}

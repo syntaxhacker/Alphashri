@@ -1,0 +1,88 @@
+{
+  "item": "H2",
+  "status": "ok",
+  "gate": "pass",
+  "n_variants_tried": 20,
+  "headline": "Adversarial raw recompute CONFIRMS the seller edge: pooled dte<=90 ATM straddle real-cost mean is +99.9 pts (n=3422), 2024-2025 = +58.0 pts.",
+  "best": [
+    {
+      "name": "ATM PE | >90",
+      "n": 1735,
+      "mean": 877.26,
+      "mean_zero_cost": 883.98,
+      "median": 872.51,
+      "win": 0.9406,
+      "regimes": {
+        "2020-2021": 1070.91,
+        "2022-2023": 798.99,
+        "2024-2025": 246.86
+      }
+    },
+    {
+      "name": "ATM PE | 31-90",
+      "n": 1620,
+      "mean": 230.64,
+      "mean_zero_cost": 233.79,
+      "median": 384.16,
+      "win": 0.8006,
+      "regimes": {
+        "2020-2021": 387.27,
+        "2022-2023": 100.04,
+        "2024-2025": 67.74
+      }
+    },
+    {
+      "name": "ATM strangle | 31-90",
+      "n": 1619,
+      "mean": 174.54,
+      "mean_zero_cost": 181.23,
+      "median": 260.53,
+      "win": 0.6362,
+      "regimes": {
+        "2020-2021": 202.97,
+        "2022-2023": 162.66,
+        "2024-2025": 113.76
+      }
+    },
+    {
+      "name": "ATM straddle | 31-90",
+      "n": 1620,
+      "mean": 170.07,
+      "mean_zero_cost": 177.45,
+      "median": 250.2,
+      "win": 0.6321,
+      "regimes": {
+        "2020-2021": 199.26,
+        "2022-2023": 158.05,
+        "2024-2025": 107.1
+      }
+    },
+    {
+      "name": "ATM PE | dte<=90 (pooled)",
+      "n": 3422,
+      "mean": 141.05,
+      "mean_zero_cost": 143.34,
+      "median": 211.75,
+      "win": 0.7691,
+      "regimes": {
+        "2020-2021": 279.12,
+        "2022-2023": 52.06,
+        "2024-2025": 38.26
+      }
+    },
+    {
+      "name": "ATM strangle | dte<=90 (pooled)",
+      "n": 3421,
+      "mean": 104.5,
+      "mean_zero_cost": 109.13,
+      "median": 100.07,
+      "win": 0.6203,
+      "regimes": {
+        "2020-2021": 153.17,
+        "2022-2023": 75.93,
+        "2024-2025": 63.03
+      }
+    }
+  ],
+  "notes": "Method: entry dates sampled every 3rd listed session from nifty_opt_eod (sessions sorted ascending; n_sampled=416), restricted to 2020-04-13..2025-04-30. For each sampled date and each listed expiry, ATM strike = listed strike nearest ^NSEI close (nifty_daily). Entry price = close if volume>0 else settle (price defect). Seller receives entry_px*0.9950 (spread+slip wedge). Exit = intrinsic payoff vs REAL published underlying settle on expiry date (max(0,settle-strike) CE / max(0,strike-settle) PE), NO wedge on exit; exit fee (BUY side) included. Strangle = CE@ATM+100 / PE@ATM-100, dropped if either leg missing. Zero-cost = wedge and fees removed (raw entry ref - intrinsic). dte=(expiry-entry) calendar days; dte<1 excluded. Regime means in CSV are real-cost. Dropped cycles total=13458; per-structure drops: ATM CE=2962, ATM PE=2915, ATM straddle=3048, ATM strangle=4533. Pooled dte<=90 ATM straddle real-cost mean by regime: {'2020-2021': 149.12, '2022-2023': 71.09, '2024-2025': 57.97}. Decay check 2024-2025 vs 2020-2021: +57.97 vs +149.12. Aggregate (all structures) pooled dte<=90 real mean = +76.10 pts (n=13687), 2024-2025 = +44.74. Explicit CONFIRM/CONTRADICT vs programme: programme claims selling premium is positive at real cost in dte<=90 (VRP: implied vol > realised vol). H2 recompute pooled dte<=90 ATM straddle real-cost mean = +99.94 pts (n=3422); threshold 0. Verdict: CONFIRM (seller edge holds at real cost incl. 2024-2025). CAVEAT (adversarial honesty): the ATM CE (call) leg alone is NEGATIVE in pooled dte<=90 (-41.10 pts) while the ATM PE leg is positive (+141.05 pts); the straddle/strangle positivity is driven by the put side in this bull-market sample (2020-2025 NIFTY uptrend), so the 'VRP edge' is not a clean symmetric volatility premium. DECAY: 2024-2025 pooled straddle real mean = +57.97 pts vs 2020-2021 = +149.12 pts (~61% decay) but still positive. Also note >90-DTE selling LOST money (straddle -739.14 pts), so any seller edge is confined to dte<=90 as claimed."
+}

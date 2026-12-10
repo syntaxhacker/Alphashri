@@ -1,0 +1,338 @@
+<section style="background:#0B1220;color:#E2E8F0;padding:32px 24px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7;max-width:900px;margin:0 auto;border-radius:12px;">
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:28px;margin-bottom:24px;">
+    <p style="color:#94A3B8;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px;">Chapter 4 &bull; Beginner Options Course</p>
+    <h1 style="font-size:32px;margin:0 0 12px;color:#E2E8F0;">When buying is RIGHT &mdash; timing, events, and staying alive</h1>
+    <p style="color:#94A3B8;font-size:16px;margin:0;">Buying options loses money most days. A few days pay for everything. This chapter teaches you how to tell those days apart.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:16px;">
+      <span style="background:#0B1220;border:1px solid #1E3A5F;border-radius:20px;padding:6px 14px;font-size:13px;color:#94A3B8;">⏱ 25 min read</span>
+      <span style="background:#0B1220;border:1px solid #1E3A5F;border-radius:20px;padding:6px 14px;font-size:13px;color:#94A3B8;">📊 <span data-count="3">3</span> real case studies</span>
+      <span style="background:#0B1220;border:1px solid #1E3A5F;border-radius:20px;padding:6px 14px;font-size:13px;color:#94A3B8;">📝 10-question exam</span>
+    </div>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">1. The big idea: most days you should NOT buy</h2>
+    <p style="color:#94A3B8;margin:0 0 12px;">An option buyer pays every minute. Time decay eats the price. So buying is only right when something big is about to move the price <b style="color:#E2E8F0;">more than the price already expects</b>.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px;">
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:32px;font-weight:800;color:#DC2626;"><span data-count="80">80</span>%</div>
+        <div style="color:#94A3B8;font-size:13px;">of buy-and-hold option days lose money to decay</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:32px;font-weight:800;color:#16A34A;">+<span data-count="152">152</span>%</div>
+        <div style="color:#94A3B8;font-size:13px;">what one right day paid (Sep 24 put)</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:32px;font-weight:800;color:#E2E8F0;"><span data-count="20">20</span>%</div>
+        <div style="color:#94A3B8;font-size:13px;">average pain on a wrong trade before you must exit</div>
+      </div>
+    </div>
+    <p style="background:#0B1220;border-left:4px solid #16A34A;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:16px 0 0;">Simple rule. No setup, no trade. Waiting <b>is</b> the strategy. Professionals skip 4 days out of 5.</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">2. Cheap vs expensive: the 5 checks</h2>
+    <p style="color:#94A3B8;margin:0 0 16px;">Before you buy, run these 5 checks. They take 5 minutes. They save you from most bad trades.</p>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 1 &mdash; Straddle vs average range</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">Add the ATM call price + ATM put price. That is the <b style="color:#E2E8F0;">straddle</b>. It tells you what move the market expects today, in points. Compare it to the average daily range of the last 10 days.</p>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li>Straddle cost 120 points, average range 100 points &rarr; market expects a <b style="color:#E2E8F0;">big</b> day. Only buy if you agree a big day is coming (event day).</li>
+        <li>Straddle cost 60 points, average range 100 points &rarr; market expects a <b style="color:#E2E8F0;">small</b> day. Options are cheap. A surprise move pays well.</li>
+      </ul>
+      <p style="color:#94A3B8;margin:8px 0 0;">Formula: <code style="background:#111C33;border:1px solid #1E3A5F;border-radius:6px;padding:2px 8px;color:#E2E8F0;">straddle % = (call + put) / spot &times; 100</code></p>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 2 &mdash; IV vs HV with the 1.1x / 0.9x rules</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">IV</b> (implied volatility) is what the market expects. <b style="color:#E2E8F0;">HV</b> (historical volatility) is what actually happened. Divide them: <code style="background:#111C33;border:1px solid #1E3A5F;border-radius:6px;padding:2px 8px;color:#E2E8F0;">IV / HV</code>.</p>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li>Ratio above <b style="color:#DC2626;">1.1x</b> &rarr; options are <b style="color:#DC2626;">EXPENSIVE</b>. Sellers have the edge. Do not buy unless a real event is coming.</li>
+        <li>Ratio below <b style="color:#16A34A;">0.9x</b> &rarr; options are <b style="color:#16A34A;">CHEAP</b>. Buyers have the edge. Good time to buy.</li>
+        <li>Ratio between 0.9x and 1.1x &rarr; <b style="color:#E2E8F0;">FAIR</b>. No edge. Buy only with a strong directional trigger.</li>
+      </ul>
+      <p style="color:#94A3B8;margin:8px 0 0;">Real example. Nifty IV/HV read <b style="color:#DC2626;">2.10x</b> one week and <b style="color:#DC2626;">2.73x</b> another week. Both verdicts: <b style="color:#DC2626;">EXPENSIVE</b>. Buying naked calls or puts those weeks was a losing game. Only event-day spikes or spreads made sense.</p>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 3 &mdash; IV rank diary (your own history book)</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">Write down today's ATM IV every day in a small diary. After 20 days you can see if today is high or low <b style="color:#E2E8F0;">compared to its own past</b>.</p>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li>Today's IV is the highest in 20 days &rarr; expensive. Be careful buying.</li>
+        <li>Today's IV is the lowest in 20 days &rarr; cheap. Good for buying.</li>
+        <li>IV jumps into an event and crashes after &rarr; that crash is called <b style="color:#E2E8F0;">IV crush</b>. Never buy just before the news if IV already jumped.</li>
+      </ul>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 4 &mdash; Events on the calendar</h3>
+      <p style="color:#94A3B8;margin:0;">Ask: is there an RBI policy, budget, election result, US Fed meeting, or big earnings in the next 48 hours? If yes, IV is high for a reason. Only buy if you have a plan for <b style="color:#E2E8F0;">which side</b> and <b style="color:#E2E8F0;">when to exit</b> &mdash; never buy just because "something will happen".</p>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:16px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Check 5 &mdash; Skew glance (which side is scared?)</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">Compare the IV of an OTM put and an OTM call at the same distance. If puts cost much more than calls, the market fears a fall. If calls cost more, it fears missing a rally.</p>
+      <ul style="color:#94A3B8;margin:8px 0 0;padding-left:20px;">
+        <li>Puts much costlier &rarr; crowd is hedged for a fall. A fall may already be priced in. Prefer buying calls on support, or sell put spreads.</li>
+        <li>Both sides same &rarr; no fear direction. Follow the trend trigger instead.</li>
+      </ul>
+    </div>
+
+    <h3 style="color:#E2E8F0;font-size:17px;margin:16px 0 8px;">Verdict table example (copy this into your diary)</h3>
+    <div style="overflow-x:auto;">
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+      <thead>
+        <tr style="background:#0B1220;">
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:left;">Date</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:right;">Straddle%</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:right;">HV daily</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:right;">IV/HV</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:center;">Verdict</th>
+          <th style="border:1px solid #1E3A5F;padding:8px 10px;color:#94A3B8;text-align:center;">Right side</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;">Sep 23</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.55%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.42%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">2.10x</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#DC2626;">EXPENSIVE</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#94A3B8;">sell-side / wait</td>
+        </tr>
+        <tr>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;">Sep 24</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.48%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.61%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.82x</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#16A34A;">CHEAP</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#94A3B8;">buy puts on breakdown</td>
+        </tr>
+        <tr>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;">Oct 6</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.60%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.58%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">1.02x</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#E2E8F0;">FAIR</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#94A3B8;">buy with trend trigger</td>
+        </tr>
+        <tr>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;">Oct 7 (RBI)</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.71%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">0.40%</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;color:#E2E8F0;text-align:right;">2.73x</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#DC2626;">EXPENSIVE</td>
+          <td style="border:1px solid #1E3A5F;padding:8px 10px;text-align:center;color:#94A3B8;">fade the spike, no chasing</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <p style="color:#94A3B8;font-size:13px;margin:12px 0 0;">How to read it. Green CHEAP rows are buyer days. Red EXPENSIVE rows are seller or wait days. The "right side" column is your plan before the market opens.</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">3. Event playbook: RBI, opening range, expiry</h2>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">RBI announcement at 10:00 &mdash; the +<span data-count="64">64</span> point vertical</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">On Oct 7 the RBI statement hit at 10:00. Between <b style="color:#E2E8F0;">10:16 and 10:18</b> Nifty ripped up about <b style="color:#16A34A;">+64 points</b> in almost a straight line. If you watched options, calls doubled in seconds. Why did it move like that? Four forces joined at once:</p>
+      <ol style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li><b style="color:#E2E8F0;">Trapped shorts.</b> Traders who shorted before the event rushed to cover. Covering means buying. Buying pushes price up.</li>
+        <li><b style="color:#E2E8F0;">Thin book.</b> Market makers pull orders around big news. Few sellers are standing. Even small buying jumps the price.</li>
+        <li><b style="color:#E2E8F0;">Gamma.</b> Dealers who sold options must hedge. When price rises, they must buy more futures. That buying pushes price higher, which forces more buying. A loop.</li>
+        <li><b style="color:#E2E8F0;">Momentum algos.</b> Computer programs see the jump and pile in for the next 30 seconds. They add fuel, then leave.</li>
+      </ol>
+      <p style="background:#0B1220;border-left:4px solid #DC2626;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:12px 0 0;">Why chasing bar 4+ fails. By the 4th one-minute candle the algos are already selling, the book refills, and IV crushes the option price. You buy the top. The spike retraces. Late longs lost on Oct 7.</p>
+      <p style="color:#94A3B8;margin:12px 0 0;">Second window: <b style="color:#E2E8F0;">12:00 press conference</b>. The governor speaks again. A second spike or reversal often comes. Do not hold through it hoping. Either be flat, or have a stop and half-profit already booked.</p>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;margin-bottom:12px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Opening-range-break: the 09:47 rule</h3>
+      <p style="color:#94A3B8;margin:0 0 8px;">The first 15&ndash;30 minutes are noise. Let the market draw its range from 09:15 to about 09:45. Then:</p>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li>Wait for a full candle to <b style="color:#E2E8F0;">close</b> outside the range, after <b style="color:#E2E8F0;">09:47</b>.</li>
+        <li>Buy the option only on that close, not on a wick poking out.</li>
+        <li>If price falls back inside the range, exit fast. It was a fake breakout.</li>
+        <li>No breakout by 10:30? Do nothing. Flat is a position.</li>
+      </ul>
+    </div>
+
+    <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:18px;">
+      <h3 style="color:#E2E8F0;font-size:17px;margin:0 0 8px;">Expiry-day rules (read twice)</h3>
+      <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+        <li><b style="color:#E2E8F0;">Square off by 13:30&ndash;15:25.</b> Never carry expiry options into settlement hoping for magic. Time decay goes vertical in the last hour.</li>
+        <li><b style="color:#DC2626;">STT trap.</b> If your option expires in-the-money and you forget to sell, a penalty tax (STT) can eat the whole profit. Always sell before close.</li>
+        <li><b style="color:#E2E8F0;">Max 2 attempts.</b> Expiry tempts revenge trades. Two tries, then stop. The third trade is always emotion.</li>
+        <li>Position size stays small. Expiry moves are fast both ways. A <span data-count="40">40</span>% stop can trigger in one candle.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">4. Case study 1 &mdash; Sep 24 crash: the put that rose +<span data-count="152">152</span>%</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <span style="background:rgba(220,38,38,.15);border:1px solid #DC2626;border-radius:20px;padding:4px 12px;font-size:12px;color:#DC2626;">Nifty &minus;1% that day</span>
+      <span style="background:rgba(22,163,74,.15);border:1px solid #16A34A;border-radius:20px;padding:4px 12px;font-size:12px;color:#16A34A;">22800 PE +152%</span>
+    </div>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Setup.</b> Nifty had rallied for days. IV/HV was cheap the day before (0.82x). The diary said buyers had the edge. The plan written pre-market: "buy puts only on a breakdown below support, never before."</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Trigger.</b> Morning dip broke the opening range to the downside after 09:47. Sellers took control. The ATM 22800 put was chosen &mdash; close to price, so delta was strong.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Entry.</b> Bought the 22800 PE on the breakdown confirmation. One lot only. Risk fixed at 1% of capital.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Exits.</b> At +50%, half sold (rule: take half at +50%). Rest trailed with a stop at cost. Nifty kept falling to &minus;1%. The put finished up <b style="color:#16A34A;">+152%</b>. Full exit before 15:00. No holding into close.</p>
+    <p style="background:#0B1220;border-left:4px solid #16A34A;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:12px 0 0;"><b>Diary lesson:</b> "Cheap options + breakdown trigger + ATM strike = the only buy I need. I waited 3 days for this. Waiting paid."</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">5. Case study 2 &mdash; Oct 6 trend: the call that rose +<span data-count="206">206</span>%</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <span style="background:rgba(22,163,74,.15);border:1px solid #16A34A;border-radius:20px;padding:4px 12px;font-size:12px;color:#16A34A;">22600 CE +206% held from morning dip</span>
+      <span style="background:rgba(220,38,38,.15);border:1px solid #DC2626;border-radius:20px;padding:4px 12px;font-size:12px;color:#DC2626;">OTM lottery tickets died</span>
+    </div>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Setup.</b> Verdict was FAIR (1.02x). No event. So the plan was: only a clean trend-breakout buy, ATM or ITM strike, held the whole day if the trend lived.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Trigger.</b> Morning dip found support. Price reclaimed the opening range after 09:47 and held. That was the long trigger &mdash; dip bought by the market, not by hope.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Entry.</b> Bought the 22600 CE near the dip-reclaim. Not the cheapest far-OTM lottery &mdash; the strike close to price. OTM lottery buyers that day watched their options die even as Nifty rose, because delta was too weak and decay too strong.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Exits.</b> Half at +50%. Stop moved to cost. Trend continued all session. Final gain <b style="color:#16A34A;">+206%</b>. Exit before 15:25 per the square-off rule.</p>
+    <p style="background:#0B1220;border-left:4px solid #16A34A;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:12px 0 0;"><b>Diary lesson:</b> "Strike choice is the trade. ATM/ITM rides the trend. Far OTM needs a miracle. I will never buy far OTM on a normal day again."</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">6. Case study 3 &mdash; Oct 7 RBI fade: the spike that retraced</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <span style="background:rgba(220,38,38,.15);border:1px solid #DC2626;border-radius:20px;padding:4px 12px;font-size:12px;color:#DC2626;">+64pt spike fully retraced</span>
+      <span style="background:rgba(22,163,74,.15);border:1px solid #16A34A;border-radius:20px;padding:4px 12px;font-size:12px;color:#16A34A;">short-the-rip toward gap fill won</span>
+    </div>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Setup.</b> RBI day. IV/HV was 2.73x &mdash; very expensive. Diary verdict: do NOT chase. Plan written pre-market: "Let the 10:00 spike happen. Fade the rip toward gap fill. No buying after bar 3."</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Trigger.</b> 10:16&ndash;10:18 vertical +64 points. Calls doubled. Then momentum stalled &mdash; wicks on top, no follow-through. That stall was the short trigger.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Entry.</b> Short-the-rip toward the gap fill (buying puts / selling the spike, defined-risk only). Late longs who bought calls on bar 4+ were the exit liquidity.</p>
+    <p style="color:#94A3B8;margin:0 0 8px;"><b style="color:#E2E8F0;">Exits.</b> Spike fully retraced through the session. Fade position covered into weakness. Late longs lost to IV crush + retrace. Flat before the 12:00 presser second window, then re-assessed.</p>
+    <p style="background:#0B1220;border-left:4px solid #DC2626;border-radius:0 8px 8px 0;padding:12px 16px;color:#E2E8F0;margin:12px 0 0;"><b>Diary lesson:</b> "On event days the spike is the trap, not the gift. My edge is after the spike, not inside it. Chasing bar 4+ is donating."</p>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">7. Risk management: how to stay alive</h2>
+    <p style="color:#94A3B8;margin:0 0 16px;">Options forgive small mistakes. They punish big ones. These 8 rules keep you alive long enough to learn.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="font-size:24px;font-weight:800;color:#E2E8F0;"><span data-count="2">2</span>% max</div>
+        <div style="color:#E2E8F0;font-size:14px;font-weight:700;margin:4px 0;">Risk only 1&ndash;2% per trade</div>
+        <div style="color:#94A3B8;font-size:13px;">With ₹1,00,000 capital, risk ₹1,000&ndash;₹2,000 per trade. Ten losses in a row still leaves you standing.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="font-size:24px;font-weight:800;color:#DC2626;">&minus;<span data-count="40">40</span>% stop</div>
+        <div style="color:#E2E8F0;font-size:14px;font-weight:700;margin:4px 0;">Stop on premium, always</div>
+        <div style="color:#94A3B8;font-size:13px;">Why &minus;40%? Average pain on a wrong trade is about &minus;20%. If it reaches &minus;40%, your read was wrong. Exit. No debate.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="font-size:24px;font-weight:800;color:#16A34A;">+<span data-count="50">50</span>% half</div>
+        <div style="color:#E2E8F0;font-size:14px;font-weight:700;margin:4px 0;">Take half at +50%</div>
+        <div style="color:#94A3B8;font-size:13px;">Sell half at +50%. Move stop to cost. Now it is a free trade. Winners like +152% and +206% only happen if you stay in the game.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="font-size:24px;font-weight:800;color:#E2E8F0;"><span data-count="2">2</span> trades</div>
+        <div style="color:#E2E8F0;font-size:14px;font-weight:700;margin:4px 0;">Max 2 trades per day</div>
+        <div style="color:#94A3B8;font-size:13px;">Two attempts, then done &mdash; win or lose. Trade 3 is always revenge.</div>
+      </div>
+    </div>
+    <ul style="color:#94A3B8;margin:16px 0 0;padding-left:20px;">
+      <li><b style="color:#E2E8F0;">Never hold into settlement</b> hoping for a miracle. Square off by 13:30&ndash;15:25 on expiry.</li>
+      <li><b style="color:#E2E8F0;">Never sell naked as a beginner.</b> Selling a call or put without protection can lose unlimited money. Use <b style="color:#E2E8F0;">spreads only</b> (buy + sell together so loss is capped).</li>
+      <li><b style="color:#DC2626;">STT trap warning:</b> letting an in-the-money option expire can trigger penalty tax bigger than your profit. Always sell first.</li>
+      <li><b style="color:#E2E8F0;">Charges eat ~10% of small trades.</b> Brokerage + STT + GST + stamp on both legs can take about a tenth of a small option trade. Tiny profits are not profits. Aim for +50% moves, not +5%.</li>
+    </ul>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">8. The 4-phase roadmap</h2>
+    <p style="color:#94A3B8;margin:0 0 16px;">Do not rush. Each phase has one job. Move on only when the job is done.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+      <div style="background:#0B1220;border:1px solid #16A34A;border-radius:10px;padding:16px;">
+        <div style="color:#16A34A;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Phase 1 &bull; Paper &bull; <span data-count="2">2</span> weeks</div>
+        <div style="color:#E2E8F0;font-weight:700;margin:6px 0;">Paper trade only</div>
+        <div style="color:#94A3B8;font-size:13px;">Fill the verdict table daily. Take only 09:47-break and event-fade paper trades. Goal: 10 logged trades with entry, exit, lesson.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="color:#94A3B8;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Phase 2 &bull; Buyer small &bull; <span data-count="4">4</span> weeks</div>
+        <div style="color:#E2E8F0;font-weight:700;margin:6px 0;">Buy with tiny size</div>
+        <div style="color:#94A3B8;font-size:13px;">One lot. ATM only. 1% risk. &minus;40% stop, +50% half rule every time. Goal: follow rules 20 trades in a row.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="color:#94A3B8;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Phase 3 &bull; Spreads &bull; Month <span data-count="3">3</span></div>
+        <div style="color:#E2E8F0;font-weight:700;margin:6px 0;">Learn defined risk</div>
+        <div style="color:#94A3B8;font-size:13px;">Vertical spreads on expensive-IV days (2.10x/2.73x weeks). Goal: profit on days when naked buying loses.</div>
+      </div>
+      <div style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:16px;">
+        <div style="color:#94A3B8;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Phase 4 &bull; Both sides &bull; Month <span data-count="4">4</span>+</div>
+        <div style="color:#E2E8F0;font-weight:700;margin:6px 0;">Buy cheap, spread expensive</div>
+        <div style="color:#94A3B8;font-size:13px;">Read the verdict, pick the side. Cheap days you buy. Expensive days you spread or wait. Goal: one full expiry cycle green.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:24px;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">9. Chapter cheat sheet</h2>
+    <ul style="color:#94A3B8;margin:8px 0;padding-left:20px;">
+      <li>Run the 5 checks: straddle vs range, IV/HV 1.1x/0.9x, IV diary, events, skew.</li>
+      <li>RBI 10:00 spikes fade &mdash; never chase bar 4+. Watch 12:00 presser too.</li>
+      <li>Breakouts count only after 09:47 on a candle close.</li>
+      <li>Expiry: out by 13:30&ndash;15:25, max 2 tries, beware STT.</li>
+      <li>Risk 1&ndash;2%, stop &minus;40%, half at +50%, max 2/day, spreads only for selling.</li>
+    </ul>
+  </div>
+
+  <div class="reveal" style="background:#111C33;border:1px solid #1E3A5F;border-radius:12px;padding:24px;margin-bottom:0;">
+    <h2 style="color:#E2E8F0;font-size:22px;margin:0 0 8px;">10. Final exam &mdash; <span data-count="10">10</span> questions</h2>
+    <p style="color:#94A3B8;margin:0 0 16px;">Answer first, then open each answer. Pass mark: 8 out of 10.</p>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q1. IV/HV is 2.10x. Cheap or expensive? What should a buyer do?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#DC2626;">Answer: EXPENSIVE</b> (above 1.1x). Do not buy naked. Wait, or use a spread. This was the real Nifty reading &mdash; buyers lost those weeks.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q2. IV/HV is 0.82x. Cheap or expensive? What is the edge?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#16A34A;">Answer: CHEAP</b> (below 0.9x). Buyers have the edge &mdash; like Sep 24, when the 22800 PE rose +152%.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q3. Why did the Oct 7 RBI spike (+64pt in 10:16&ndash;10:18) happen so fast?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> four forces &mdash; trapped shorts covering + thin order book + dealer gamma hedging loop + momentum algos. All four fired in the same 2 minutes.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q4. Why does chasing the spike on bar 4+ usually fail?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> algos exit, the book refills, and IV crushes the premium. You buy the top and the spike retraces &mdash; late longs lost on Oct 7.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q5. What is the 09:47 opening-range-break rule?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> let the 09:15&ndash;09:45 range form. Buy only on a full candle close outside the range after 09:47. Fall back inside = exit fast.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q6. The 22800 PE gained +152% while Nifty fell only &minus;1%. How is that possible?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> leverage + rising IV. An ATM put has strong delta, and fear pushed IV up. Small index move &times; leverage + IV boost = +152%. (Sep 24 case study.)</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q7. On Oct 6 the 22600 CE rose +206% but OTM lottery calls died. Why?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> strike choice. ATM/ITM has real delta and rides the trend. Far OTM has weak delta and heavy decay &mdash; it needs a miracle move, which did not come.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q8. Why is the stop &minus;40% on premium (not &minus;10% or &minus;80%)?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> average pain on a wrong trade is about &minus;20% from normal wiggle. &minus;40% means your read was actually wrong. &minus;10% exits noise; &minus;80% lets small losses become big ones.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;margin-bottom:10px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q9. Name three expiry-day rules.</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> any three &mdash; square off by 13:30&ndash;15:25; never hold into settlement; beware the STT trap (always sell ITM options); max 2 attempts; keep size small.</p>
+    </details>
+
+    <details style="background:#0B1220;border:1px solid #1E3A5F;border-radius:10px;padding:14px 16px;">
+      <summary style="color:#E2E8F0;cursor:pointer;font-weight:700;">Q10. Why must a beginner never sell naked options, and what should they do instead?</summary>
+      <p style="color:#94A3B8;margin:10px 0 0;"><b style="color:#E2E8F0;">Answer:</b> naked selling has unlimited loss &mdash; one spike can wipe out the account. Beginners should use spreads only (buy + sell together), which cap the loss, starting in month 3 of the roadmap.</p>
+    </details>
+  </div>
+
+</section>

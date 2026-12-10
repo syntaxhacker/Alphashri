@@ -1,0 +1,29 @@
+loaded IS: 610285 bars 2025-01-01 18:00:00-05:00 .. 2026-10-14 20:00:00-04:00
+loaded OOS: 853329 bars 2022-01-02 18:00:00-05:00 .. 2024-06-30 20:00:00-04:00
+loaded HOLDOUT: 172636 bars 2024-06-30 19:00:00-04:00 .. 2024-12-31 16:13:00-05:00
+== IS ==
+  [J IS] spec-opt n=379 ref-opt n=379 identical=True
+  [X IS] spec-opt n=516 ref-opt n=516 identical=True
+  [K IS] spec-opt n=1198 ref-opt n=1198 identical=True
+  [AK IS] spec-opt n=1269 ref-opt n=1269 identical=True
+  [AG IS] spec-opt n=1368 ref-opt n=1368 identical=True
+  [AH IS] spec-opt n=1900 ref-opt n=1900 identical=True
+  [G IS] n=83 avgR=+0.3774 [M IS] n=77 avgR=+0.4190
+== OOS ==
+  [J OOS] spec-opt n=614 ref-opt n=614 identical=True
+  [X OOS] spec-opt n=782 ref-opt n=782 identical=True
+  [K OOS] spec-opt n=1749 ref-opt n=1749 identical=True
+  [AK OOS] spec-opt n=1791 ref-opt n=1791 identical=True
+  [AG OOS] spec-opt n=1989 ref-opt n=1989 identical=True
+  [AH OOS] spec-opt n=2901 ref-opt n=2901 identical=True
+  [G OOS] n=88 avgR=+0.3203 [M OOS] n=188 avgR=+0.3146
+== HOLDOUT ==
+  [J HOLDOUT] spec-opt n=126 ref-opt n=126 identical=True
+  [X HOLDOUT] spec-opt n=160 ref-opt n=160 identical=True
+  [K HOLDOUT] spec-opt n=336 ref-opt n=336 identical=True
+  [AK HOLDOUT] spec-opt n=374 ref-opt n=374 identical=True
+  [AG HOLDOUT] spec-opt n=397 ref-opt n=397 identical=True
+  [AH HOLDOUT] spec-opt n=538 ref-opt n=538 identical=True
+  [G HOLDOUT] n=18 avgR=+0.2806 [M HOLDOUT] n=41 avgR=+0.0328
+extract done: 18387 specs, sample 150 days (union 1235), identical=True, 123s
+EXIT:0

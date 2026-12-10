@@ -1,0 +1,601 @@
+{
+  "study": "Yahoo NQ=F OOS check of the train-frozen strict-v2 filter",
+  "cell_id": "sl5_htf15_strict_edge_vwapon",
+  "cell_config": {
+    "swing_length": 5,
+    "htf_min": 15,
+    "strict_fvg": true,
+    "fill_mode": "edge",
+    "vwap_filter": "on"
+  },
+  "cell_id_rule": "v1 best-by-train cell, unchanged; no cell selection on OOS data",
+  "data_source": {
+    "symbol": "NQ=F",
+    "interval": "1m",
+    "vendor": "Yahoo Finance via yfinance.download",
+    "target_window": [
+      "2026-10-23",
+      "2026-11-27"
+    ],
+    "end_exclusive": "2026-11-28",
+    "chunk_days": 7,
+    "chunks": [
+      {
+        "chunk": [
+          "2026-10-23",
+          "2026-10-30"
+        ],
+        "status": "empty",
+        "rows": 0,
+        "upstream_note": "$NQ=F: 1m data not available for startTime=1792728000 and endTime=1793332800. The requested range must be within the last 30 days. 1 Failed download: ['NQ=F']: 1m data not available for startTime=1792728000 and endTime=1793332800. The requested range must be within the last 30 days."
+      },
+      {
+        "chunk": [
+          "2026-10-30",
+          "2026-11-06"
+        ],
+        "status": "empty",
+        "rows": 0,
+        "upstream_note": "$NQ=F: 1m data not available for startTime=1793332800 and endTime=1793941200. The requested range must be within the last 30 days. 1 Failed download: ['NQ=F']: 1m data not available for startTime=1793332800 and endTime=1793941200. The requested range must be within the last 30 days."
+      },
+      {
+        "chunk": [
+          "2026-11-06",
+          "2026-11-13"
+        ],
+        "status": "ok",
+        "rows": 6841,
+        "first_bar_utc": "2026-11-06 05:09:00+00:00",
+        "last_bar_utc": "2026-11-13 04:58:00+00:00"
+      },
+      {
+        "chunk": [
+          "2026-11-13",
+          "2026-11-20"
+        ],
+        "status": "ok",
+        "rows": 6849,
+        "first_bar_utc": "2026-11-13 05:09:00+00:00",
+        "last_bar_utc": "2026-11-20 04:58:00+00:00"
+      },
+      {
+        "chunk": [
+          "2026-11-20",
+          "2026-11-27"
+        ],
+        "status": "ok",
+        "rows": 5462,
+        "first_bar_utc": "2026-11-20 05:09:00+00:00",
+        "last_bar_utc": "2026-11-26 04:58:00+00:00"
+      },
+      {
+        "chunk": [
+          "2026-11-27",
+          "2026-11-28"
+        ],
+        "status": "ok",
+        "rows": 210,
+        "first_bar_utc": "2026-11-27 14:30:00+00:00",
+        "last_bar_utc": "2026-11-27 17:59:00+00:00"
+      }
+    ],
+    "sessions": [
+      "2026-11-06",
+      "2026-11-08",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13",
+      "2026-11-15",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-22",
+      "2026-11-23",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-27"
+    ],
+    "coverage_note": "Requested window 2026-10-23 -> 2026-11-27; obtained 18 sessions 2026-11-06 -> 2026-11-27. Yahoo serves 1m bars only for the last ~30 days, so windows outside that availability range returned no data; their upstream notes are kept in the chunk log. No missing session was fabricated.",
+    "bars": 19362,
+    "first_bar_utc": "2026-11-06 05:09:00+00:00",
+    "last_bar_utc": "2026-11-27 17:59:00+00:00",
+    "ok_chunks": 4,
+    "error_chunks": 0,
+    "empty_chunks": 2
+  },
+  "cost_assumption": {
+    "source": "Frozen median of RTH spread_pts from the original Dukascopy parquet, training sessions only (date < 2026-07-14)",
+    "cut_date": "2026-07-14",
+    "spread_pts": 1.1223217391305957,
+    "ticks": "1 per bar; unused by the strategy",
+    "note": "Yahoo NQ=F has no bid/ask quotes. spread_pts is a FROZEN CONSTANT: the median of RTH spread_pts from the original Dukascopy parquet on training sessions with date < 2026-07-14. It is not a per-bar quoted spread, so the cost model is comparable only approximately with v1/v2. ticks = 1 per bar (unused by the strategy)."
+  },
+  "instrument_caveat": "Different instrument feed and different cost source: Yahoo NQ=F futures versus the Dukascopy US Tech 100 CFD used by v1/v2, with a frozen median cost instead of per-bar quoted spreads. A positive result here is WEAKER EVIDENCE than a same-feed replication and is not a confirmation of the original hypothesis.",
+  "tests_use_injected_downloader": true,
+  "tests_offline_note": "The script itself fetches Yahoo NQ=F over the network; every test injects a fake downloader and never calls yfinance.download.",
+  "bar_contract": [
+    "o",
+    "h",
+    "l",
+    "c",
+    "vol",
+    "ticks",
+    "spread_pts"
+  ],
+  "parquet": {
+    "file": "experiments/data/duka_cache/usatechidxusd_1m.parquet",
+    "last_bar_utc": "2026-09-15 03:59:00+00:00",
+    "end_date_used_as_cutoff": "2026-09-15"
+  },
+  "overlap_check": "passed \u2014 every new session is strictly after the study parquet (min > parquet end and max > 2026-09-15); no shared session dates",
+  "thresholds": {
+    "source": "train only \u2014 trades with date < cut_date; no holdout row was read",
+    "cut_date": "2026-07-14",
+    "train_n": 60,
+    "rule": "short only (side == -1); FVG_ATR >= train median; cost/risk <= train median; close < VWAP at the fill bar",
+    "side": "short only (side == -1)",
+    "fvg_atr_min": 0.6009911963204518,
+    "cost_risk_max": 0.10009547066807306,
+    "vwap_condition": "close < VWAP at the fill bar (dist_atr < 0)",
+    "frozen_before_holdout": true
+  },
+  "unfiltered": {
+    "n": 9,
+    "wins": 4,
+    "win_rate_pct": 44.44444444444444,
+    "win_rate_wilson95": [
+      0.18877852109766452,
+      0.733348706504507
+    ],
+    "mean_R": -0.1909023897750433,
+    "total_R": -1.7181215079753898,
+    "mean_R_boot95": [
+      -0.8780573084887909,
+      0.5026121240526511
+    ]
+  },
+  "filtered": {
+    "n": 2,
+    "wins": 2,
+    "win_rate_pct": 100.0,
+    "win_rate_wilson95": [
+      0.34238022750665303,
+      1.0
+    ],
+    "mean_R": 0.9652173014732254,
+    "total_R": 1.9304346029464508,
+    "mean_R_boot95": [
+      0.9489853754940639,
+      0.9814492274523868
+    ]
+  },
+  "removed_by_filter": 7,
+  "wilson_95_wr": [
+    0.34238022750665303,
+    1.0
+  ],
+  "bootstrap_95_mean_R": [
+    0.9489853754940639,
+    0.9814492274523868
+  ],
+  "degenerate_bootstrap": true,
+  "bootstrap_caveat": "With n=2 the bootstrap interval is degenerate (min/max of the two observed trades), not a confidence interval; no inference may be drawn.",
+  "permutation": 0.07999200079992001,
+  "permutation_resolution": {
+    "exact_p": 0.08333333333333333,
+    "count": 3,
+    "total": 36,
+    "mc_p": 0.07999200079992001,
+    "mc_draws": 10000,
+    "note": "exact p = 3/36 = 0.08333 (filtered pair is not even the top-2 \u2014 2026-11-06 R=+0.97674 outranks 2026-11-11 R=+0.94899 but fails the filter). The 10000-draw seeded MC p=0.079992 is consistent with the exact p. These p-values are descriptive only \u2014 with n=2 no inference may be drawn."
+  },
+  "bootstrap_resamples": 5000,
+  "permutation_resamples": 10000,
+  "seed": 20261129,
+  "sensitivity": [
+    {
+      "multiplier": 0.5,
+      "spread_pts": 0.5611608695652979,
+      "n": 2,
+      "wins": 2,
+      "win_rate_pct": 100.0,
+      "win_rate_wilson95": [
+        0.34238022750665303,
+        1.0
+      ],
+      "mean_R": 0.9826086507366126,
+      "total_R": 1.9652173014732253,
+      "mean_R_boot95": [
+        0.9744926877470319,
+        0.9907246137261934
+      ]
+    },
+    {
+      "multiplier": 1.0,
+      "spread_pts": 1.1223217391305957,
+      "n": 2,
+      "wins": 2,
+      "win_rate_pct": 100.0,
+      "win_rate_wilson95": [
+        0.34238022750665303,
+        1.0
+      ],
+      "mean_R": 0.9652173014732254,
+      "total_R": 1.9304346029464508,
+      "mean_R_boot95": [
+        0.9489853754940639,
+        0.9814492274523868
+      ]
+    },
+    {
+      "multiplier": 2.0,
+      "spread_pts": 2.2446434782611915,
+      "n": 1,
+      "wins": 1,
+      "win_rate_pct": 100.0,
+      "win_rate_wilson95": [
+        0.20654931437723745,
+        1.0
+      ],
+      "mean_R": 0.9628984549047738,
+      "total_R": 0.9628984549047738,
+      "mean_R_boot95": [
+        0.9628984549047738,
+        0.9628984549047738
+      ]
+    }
+  ],
+  "sensitivity_disclosure": "At 2x the frozen spread only 1 trade survives the filter (vs 2 at 1x); the sensitivity rows have unequal support and no inference may be drawn from them.",
+  "sunday_sessions": [
+    "2026-11-08",
+    "2026-11-15",
+    "2026-11-22"
+  ],
+  "sunday_session_note": "3 of 18 sessions are Sunday-evening Globex bars (2026-11-08, 2026-11-15, 2026-11-22) with no RTH trades; they are not independent RTH sessions and must not be counted as such.",
+  "source_manifest": {
+    "manifest_version": 1,
+    "purpose": "Independently reproducible provenance for the Yahoo NQ=F OOS bars; raw HTTP responses are not archived.",
+    "generated_by": "scripts/research/vwap_mss_fvg/oos_yf.py",
+    "symbol": "NQ=F",
+    "interval": "1m",
+    "vendor": "Yahoo Finance via yfinance.download",
+    "request": {
+      "start": "2026-10-23",
+      "end_exclusive": "2026-11-28",
+      "chunk_days": 7,
+      "auto_adjust": false,
+      "url_basis": "Reconstructed from the exact period1/period2 request parameters (midnight ET of each window edge), not from a captured HTTP log."
+    },
+    "raw_bars_archived": false,
+    "archive_note": "Raw Yahoo responses are not archived. This manifest records each chunk's request URL, row count and date range, plus a deterministic sha256 of the de-duplicated contract frame used by the report.",
+    "chunks": [
+      {
+        "chunk": [
+          "2026-10-23",
+          "2026-10-30"
+        ],
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF?period1=1792728000&period2=1793332800&interval=1m",
+        "status": "empty",
+        "rows": 0,
+        "date_range_utc": null,
+        "upstream_note": "$NQ=F: 1m data not available for startTime=1792728000 and endTime=1793332800. The requested range must be within the last 30 days. 1 Failed download: ['NQ=F']: 1m data not available for startTime=1792728000 and endTime=1793332800. The requested range must be within the last 30 days."
+      },
+      {
+        "chunk": [
+          "2026-10-30",
+          "2026-11-06"
+        ],
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF?period1=1793332800&period2=1793941200&interval=1m",
+        "status": "empty",
+        "rows": 0,
+        "date_range_utc": null,
+        "upstream_note": "$NQ=F: 1m data not available for startTime=1793332800 and endTime=1793941200. The requested range must be within the last 30 days. 1 Failed download: ['NQ=F']: 1m data not available for startTime=1793332800 and endTime=1793941200. The requested range must be within the last 30 days."
+      },
+      {
+        "chunk": [
+          "2026-11-06",
+          "2026-11-13"
+        ],
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF?period1=1793941200&period2=1794546000&interval=1m",
+        "status": "ok",
+        "rows": 6841,
+        "date_range_utc": [
+          "2026-11-06 05:09:00+00:00",
+          "2026-11-13 04:58:00+00:00"
+        ]
+      },
+      {
+        "chunk": [
+          "2026-11-13",
+          "2026-11-20"
+        ],
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF?period1=1794546000&period2=1795150800&interval=1m",
+        "status": "ok",
+        "rows": 6849,
+        "date_range_utc": [
+          "2026-11-13 05:09:00+00:00",
+          "2026-11-20 04:58:00+00:00"
+        ]
+      },
+      {
+        "chunk": [
+          "2026-11-20",
+          "2026-11-27"
+        ],
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF?period1=1795150800&period2=1795755600&interval=1m",
+        "status": "ok",
+        "rows": 5462,
+        "date_range_utc": [
+          "2026-11-20 05:09:00+00:00",
+          "2026-11-26 04:58:00+00:00"
+        ]
+      },
+      {
+        "chunk": [
+          "2026-11-27",
+          "2026-11-28"
+        ],
+        "url": "https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF?period1=1795755600&period2=1795842000&interval=1m",
+        "status": "ok",
+        "rows": 210,
+        "date_range_utc": [
+          "2026-11-27 14:30:00+00:00",
+          "2026-11-27 17:59:00+00:00"
+        ]
+      }
+    ],
+    "concatenated_frame": {
+      "rows": 19362,
+      "columns": [
+        "o",
+        "h",
+        "l",
+        "c",
+        "vol",
+        "ticks",
+        "spread_pts"
+      ],
+      "index_tz": "UTC",
+      "first_bar_utc": "2026-11-06 05:09:00+00:00",
+      "last_bar_utc": "2026-11-27 17:59:00+00:00",
+      "spread_pts": 1.1223217391305957,
+      "sha256": "03926c8bed350f5b1473ccdd8b76e900b5c9a1ac94ada3070e97a50c46a1241d",
+      "hash_method": "sha256 of UTF-8 bytes of frame.to_csv(index=True, lineterminator='\\n') for the sorted, de-duplicated contract frame (spread_pts already set to the frozen cost constant).",
+      "csv_bytes": 1645532
+    }
+  },
+  "verdict_rule": "PROMISING only if holdout n >= 30 AND bootstrap 95% mean-R CI lower > 0 AND permutation p < 0.05; otherwise NOT PROMISING; with n < 30: INSUFFICIENT DATA \u2014 hypothesis not tested",
+  "verdict": {
+    "n": 2,
+    "mean_ci_low": 0.9489853754940639,
+    "permutation_p": 0.07999200079992001,
+    "min_n": 30,
+    "alpha": 0.05,
+    "rule": "PROMISING only if holdout n >= 30 AND bootstrap 95% mean-R CI lower > 0 AND permutation p < 0.05; otherwise NOT PROMISING; with n < 30: INSUFFICIENT DATA \u2014 hypothesis not tested",
+    "classification": "INSUFFICIENT DATA \u2014 hypothesis not tested",
+    "text": "Holdout n=2 < 30 pre-registered minimum. The hypothesis was not tested; no claim is made regardless of the observed mean R, CI or p-value."
+  },
+  "R_formula": "R = (gross - frozen spread_pts) / risk_points; unchanged from v1/v2",
+  "trades": [
+    {
+      "R": 0.9767394458211275,
+      "gross": 48.25,
+      "net": 47.1276782608694,
+      "risk": 48.25,
+      "exit": "target",
+      "exit_px": 27371.5,
+      "exit_t": 891,
+      "bars": 1,
+      "date": "2026-11-06",
+      "entry_t": 890,
+      "side": 1,
+      "mss_htf_idx": 38,
+      "fvg_idx": 577,
+      "fill_gap": false,
+      "fvg_atr": 0.6648622047244095,
+      "cost_risk": 0.02326055417887245,
+      "dist_atr": 3.433200651376458,
+      "below_vwap": false,
+      "et_hour": 14,
+      "fill_idx": 581,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    },
+    {
+      "R": -1.1448157082749157,
+      "gross": -7.75,
+      "net": -8.872321739130596,
+      "risk": 7.75,
+      "exit": "stop",
+      "exit_px": 27308.25,
+      "exit_t": 817,
+      "bars": 1,
+      "date": "2026-11-09",
+      "entry_t": 816,
+      "side": 1,
+      "mss_htf_idx": 123,
+      "fvg_idx": 804,
+      "fill_gap": false,
+      "fvg_atr": 0.3857777777777778,
+      "cost_risk": 0.14481570827491558,
+      "dist_atr": 4.434797227121268,
+      "below_vwap": false,
+      "et_hour": 13,
+      "fill_idx": 806,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    },
+    {
+      "R": -1.0337540372670857,
+      "gross": -33.25,
+      "net": -34.3723217391306,
+      "risk": 33.25,
+      "exit": "stop",
+      "exit_px": 28016.75,
+      "exit_t": 903,
+      "bars": 1,
+      "date": "2026-11-10",
+      "entry_t": 902,
+      "side": 1,
+      "mss_htf_idx": 224,
+      "fvg_idx": 891,
+      "fill_gap": false,
+      "fvg_atr": 0.6751269035532995,
+      "cost_risk": 0.03375403726708558,
+      "dist_atr": 4.458177592840583,
+      "below_vwap": false,
+      "et_hour": 15,
+      "fill_idx": 892,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    },
+    {
+      "R": 0.9489853754940639,
+      "gross": 22.0,
+      "net": 20.877678260869406,
+      "risk": 22.0,
+      "exit": "target",
+      "exit_px": 28282.0,
+      "exit_t": 913,
+      "bars": 1,
+      "date": "2026-11-11",
+      "entry_t": 912,
+      "side": -1,
+      "mss_htf_idx": 315,
+      "fvg_idx": 900,
+      "fill_gap": false,
+      "fvg_atr": 0.7372830640335128,
+      "cost_risk": 0.05101462450593617,
+      "dist_atr": -0.9434765093683638,
+      "below_vwap": true,
+      "et_hour": 15,
+      "fill_idx": 902,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    },
+    {
+      "R": -1.0831349436393034,
+      "gross": -13.5,
+      "net": -14.622321739130596,
+      "risk": 13.5,
+      "exit": "stop",
+      "exit_px": 28400.5,
+      "exit_t": 674,
+      "bars": 4,
+      "date": "2026-11-13",
+      "entry_t": 670,
+      "side": 1,
+      "mss_htf_idx": 484,
+      "fvg_idx": 657,
+      "fill_gap": false,
+      "fvg_atr": 1.172093023255814,
+      "cost_risk": 0.08313494363930339,
+      "dist_atr": 4.826779069677286,
+      "below_vwap": false,
+      "et_hour": 11,
+      "fill_idx": 660,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    },
+    {
+      "R": 0.9814492274523868,
+      "gross": 60.5,
+      "net": 59.3776782608694,
+      "risk": 60.5,
+      "exit": "target",
+      "exit_px": 28108.25,
+      "exit_t": 895,
+      "bars": 4,
+      "date": "2026-11-13",
+      "entry_t": 891,
+      "side": -1,
+      "mss_htf_idx": 499,
+      "fvg_idx": 880,
+      "fill_gap": false,
+      "fvg_atr": 1.232,
+      "cost_risk": 0.018550772547613153,
+      "dist_atr": -3.365935928465419,
+      "below_vwap": true,
+      "et_hour": 14,
+      "fill_idx": 881,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    },
+    {
+      "R": -1.1282653416149253,
+      "gross": -8.75,
+      "net": -9.872321739130596,
+      "risk": 8.75,
+      "exit": "stop",
+      "exit_px": 27181.0,
+      "exit_t": 614,
+      "bars": 1,
+      "date": "2026-11-17",
+      "entry_t": 613,
+      "side": -1,
+      "mss_htf_idx": 661,
+      "fvg_idx": 601,
+      "fill_gap": false,
+      "fvg_atr": 0.6657608695652174,
+      "cost_risk": 0.12826534161492523,
+      "dist_atr": 0.5781660532916796,
+      "below_vwap": false,
+      "et_hour": 10,
+      "fill_idx": 603,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    },
+    {
+      "R": -1.1870536231884328,
+      "gross": -6.0,
+      "net": -7.122321739130596,
+      "risk": 6.0,
+      "exit": "stop",
+      "exit_px": 27416.0,
+      "exit_t": 721,
+      "bars": 0,
+      "date": "2026-11-17",
+      "entry_t": 721,
+      "side": 1,
+      "mss_htf_idx": 671,
+      "fvg_idx": 705,
+      "fill_gap": false,
+      "fvg_atr": 0.3037974683544304,
+      "cost_risk": 0.18705362318843263,
+      "dist_atr": 6.3092949611148885,
+      "below_vwap": false,
+      "et_hour": 12,
+      "fill_idx": 711,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    },
+    {
+      "R": 0.9517280972416948,
+      "gross": 23.25,
+      "net": 22.127678260869406,
+      "risk": 23.25,
+      "exit": "target",
+      "exit_px": 27516.25,
+      "exit_t": 918,
+      "bars": 1,
+      "date": "2026-11-19",
+      "entry_t": 917,
+      "side": -1,
+      "mss_htf_idx": 869,
+      "fvg_idx": 906,
+      "fill_gap": false,
+      "fvg_atr": 0.4608849557522124,
+      "cost_risk": 0.048271902758305195,
+      "dist_atr": -3.6803011248188784,
+      "below_vwap": true,
+      "et_hour": 15,
+      "fill_idx": 907,
+      "cell_id": "sl5_htf15_strict_edge_vwapon",
+      "segment": "oos_yf"
+    }
+  ]
+}

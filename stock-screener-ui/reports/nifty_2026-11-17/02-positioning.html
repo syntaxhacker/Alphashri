@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIFTY positioning — 2026-11-17</title>
+<style>
+  :root {
+    --bg: #000000;
+    --panel: #13161C;
+    --raised: #1F242D;
+    --border: #2C313B;
+    --text: #E8E8E8;
+    --muted: #9B9B9B;
+    --primary: #D9902A;
+    --pos: #2FA36B;
+    --neg: #E5606A;
+    --info: #4A8FD8;
+    --warn: #C9912F;
+    --pe: #FF8A3D;
+    --ce: #4F8BFF;
+    --unwind: #6E86AE;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    padding: 24px clamp(12px, 3vw, 40px) 56px;
+  }
+  h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+  h1 { font-size: clamp(22px, 2.6vw, 30px); }
+  h2 { font-size: 16px; }
+  h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  p { margin: 0; }
+  .page { max-width: 1600px; margin: 0 auto; }
+  header.top {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+  }
+  .kicker { color: var(--primary); font-family: var(--mono); font-size: 11px;
+    letter-spacing: .14em; text-transform: uppercase; margin-bottom: 6px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .stamp { font-family: var(--mono); font-size: 11px; color: var(--muted); text-align: right; }
+  .stamp b { color: var(--text); font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 8px; margin-bottom: 20px; }
+  .kpi { background: var(--panel); border: 1px solid var(--border); padding: 12px 14px; }
+  .kpi .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+  .kpi .v { font-family: var(--mono); font-size: 19px; margin-top: 4px; }
+  .kpi .d { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  section.panel { background: var(--panel); border: 1px solid var(--border);
+    padding: 18px clamp(12px, 2vw, 22px) 14px; margin-bottom: 20px; }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: baseline;
+    justify-content: space-between; gap: 8px 20px; margin-bottom: 4px; }
+  .panel-head .note { color: var(--muted); font-size: 12px; max-width: 760px; }
+  .chart { width: 100%; position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center;
+    margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
+  .legend .item { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+  .legend .grad { width: 150px; height: 10px; border-radius: 2px; display: inline-block; }
+  ul.summary { margin: 0; padding: 0; list-style: none; display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 8px; }
+  ul.summary li { background: var(--bg); border: 1px solid var(--border); padding: 14px 16px; font-size: 13.5px; }
+  ul.summary li b { color: var(--text); }
+  ul.summary li .tag { font-family: var(--mono); font-size: 10px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--muted); display: block; margin-bottom: 5px; }
+  .axis text { fill: var(--muted); font-size: 10px; font-family: var(--mono); }
+  .axis path, .axis line { stroke: var(--border); shape-rendering: crispEdges; }
+  .grid line { stroke: var(--border); stroke-opacity: .55; shape-rendering: crispEdges; }
+  .grid .zero { stroke: var(--muted); stroke-opacity: .7; }
+  .hmap-label { fill: var(--muted); font-size: 9.5px; font-family: var(--mono); }
+  .cell { shape-rendering: crispEdges; }
+  .anno { stroke: var(--primary); stroke-dasharray: 3 3; stroke-opacity: .85; }
+  .anno-text { fill: var(--primary); font-size: 10px; font-family: var(--mono); }
+  .spot-line { fill: none; stroke: #F2F2F2; stroke-width: 1.4; opacity: .85; }
+  .fut-price { fill: none; stroke: var(--text); stroke-width: 1.2; }
+  .fut-oi { fill: none; stroke: var(--info); stroke-width: 1.1; opacity: .9; }
+  .bubble { stroke: var(--bg); stroke-width: 1; cursor: pointer; }
+  .bubble-label { fill: var(--text); font-size: 11px; font-family: var(--mono); paint-order: stroke;
+    stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+  .ghost { fill: none; stroke: var(--muted); stroke-width: .8; }
+  .quad { fill: var(--muted); font-size: 10px; letter-spacing: .04em; }
+  .bar { cursor: pointer; }
+  .bar-label { fill: var(--text); font-size: 10px; font-family: var(--mono); }
+  .strike-label { fill: var(--muted); font-size: 10px; font-family: var(--mono); }
+  .strike-label.atm { fill: var(--primary); font-weight: 600; }
+  .strip-cell { stroke: var(--bg); stroke-width: 1; cursor: pointer; }
+  .strip-label { fill: var(--muted); font-size: 10px; }
+  #tip { position: fixed; z-index: 40; pointer-events: none; opacity: 0;
+    background: var(--raised); border: 1px solid var(--border); color: var(--text);
+    padding: 9px 11px; border-radius: 4px; font-size: 12px; line-height: 1.45;
+    min-width: 180px; max-width: 320px; box-shadow: 0 8px 24px rgba(0,0,0,.55); }
+  #tip .t { font-family: var(--mono); color: var(--primary); font-size: 11px;
+    letter-spacing: .06em; margin-bottom: 4px; }
+  #tip .r { display: flex; justify-content: space-between; gap: 16px; }
+  #tip .r span:first-child { color: var(--muted); }
+  #tip .r span:last-child { font-family: var(--mono); }
+  .foot { color: var(--muted); font-size: 12px; border-top: 1px solid var(--border);
+    padding-top: 14px; display: grid; gap: 6px; }
+  .foot code { font-family: var(--mono); color: var(--text); font-size: 11px; }
+  @media (max-width: 700px) {
+    body { padding: 16px 12px 40px; }
+    ul.summary { grid-template-columns: 1fr; }
+    .kpi .v { font-size: 17px; }
+    .panel-head .note { font-size: 11.5px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="top">
+    <div>
+      <div class="kicker">NIFTY · positioning · 17 Nov 2026</div>
+      <h1>Positioning — who built what</h1>
+      <div class="sub" id="subhead"></div>
+    </div>
+    <div class="stamp" id="stamp"></div>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>The read</h2>
+      <div class="note">Every number below is derived from the recorded tape and 10-second chain snapshots; nothing after the tape's last minute is used.</div>
+    </div>
+    <ul class="summary" id="summary"></ul>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>1 · PE OI change by strike over time</h2>
+      <div class="note">Put open interest added (orange) vs squared (blue-grey), 5-minute buckets. The white line is spot; the three marks are the minutes that matter — 11:10 (ITM put volume starts expanding), 11:55 and 12:00 (the build).</div>
+    </div>
+    <div class="chart" id="heatmap"></div>
+    <div class="legend" id="heatmap-legend"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>2 · The 11:45–12:00 window, strike by strike</h2>
+      <div class="note">Puts and calls each get a diverging panel on one shared ±6.7M scale, so bar length is comparable across sides. Puts were added at 25500/25450 while the 25200–25400 puts were closed — the same premium, moved up the ladder.</div>
+    </div>
+    <div class="chart" id="bars"></div>
+    <div class="legend" id="bars-legend"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>3 · Volume vs net OI, same window</h2>
+      <div class="note">A strike far to the right with OI flat near zero is pure churn: size traded through, no position left behind. Size is open interest at 12:00.</div>
+    </div>
+    <div class="chart" id="bubbles"></div>
+    <div class="legend" id="bubble-legend"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>4 · Futures regime, same clock</h2>
+      <div class="note">Price and OI close-to-close per 5-minute block. Long buildup into noon, long unwinding after 12:15 — the futures ledger agrees with the put ladder, with a lag. Four single-minute OI steps near ±100k (10:06, 10:53, 11:56, 12:29) drive those blocks; they are position changes, not gradual accumulation.</div>
+    </div>
+    <div class="chart" id="futures"></div>
+    <div class="legend" id="futures-legend"></div>
+  </section>
+
+  <footer class="foot">
+    <div id="provenance"></div>
+    <div id="sources"></div>
+  </footer>
+</div>
+
+<div id="tip" role="status" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script>
+const DATA = {"meta":{"date":"2026-11-17","symbol":"NIFTY","expiry":"2026-11-17","underlying_note":"0DTE \u2014 the only expiry in the recorded chain","generated":"2026-11-17T20:33:55+05:30","tape_file":"experiments/data/nifty_tape/2026-11-17.jsonl","chain_file":"experiments/data/nifty_chain10s/2026-11-17.jsonl","futures_file":"reports/nifty_2026-11-17/data/futures_1m.json","tape_first":"2026-11-17T09:15:31.271671+05:30","tape_last":"2026-11-17T14:07:49.851148+05:30","chain_first_used":"2026-11-17T09:15:31.230030+05:30","chain_last_used":"2026-11-17T14:07:38.653955+05:30","futures_last":"14:07","session_start_min":0,"session_end_min":292.0,"strike_window":[25200,25800],"bucket_minutes":5,"chain_rows_used":4454,"futures_rows_used":293,"volume_note":"Volumes are the chain feed's cumulative per-leg session volume (as reported), shown in millions/billions of units; increments are window deltas, not lots.","time_ticks":[{"min":0,"label":"09:15"},{"min":60,"label":"10:15"},{"min":120,"label":"11:15"},{"min":180,"label":"12:15"},{"min":240,"label":"13:15"},{"min":292,"label":"14:07"}]},"headline":{"spot_first":25309.45,"spot_last":25466.4,"spot_change":156.95,"atm_first":25300,"atm_close":25450},"summary":[{"kind":"strike","text":"<b>25500 PE was ITM at 11:00 and ATM at 12:00.</b> Spot 25,406.65 at 11:00 put the strike 93.3 pts in the money (premium 107.30). By 12:00 spot was 25,483.70 \u2014 still 16.3 pts below the strike, which makes 25500 the nearest 50-pt strike, i.e. ATM on the grid (premium 48.15). At 12:15 it was only 2.2 pts away. The day's put premium rotated around that line as spot walked up."},{"kind":"window","text":"<b>In 11:45\u201312:00 the put OI was added at the top of the ladder:</b> 25500 (+5.07M) and 25450 (+4.89M) \u2014 while the lower strikes were squared: 25300 (-2.51M), 25250 (-1.86M), 25200 (-1.61M), 25400 (-1.40M). Net across the 13 tracked strikes: +4.38M puts. This is lifting, not fresh downside hedging at the bottom."},{"kind":"top","text":"<b>Biggest books at the tape end (14:07):</b> 25500 (56.0M), 25400 (54.0M), 25450 (49.2M) (combined CE+PE). Heaviest cumulative PE volume: 25400 (1.19B), 25300 (1.10B), 25350 (1.00B). Session PE OI 228.4M vs CE 247.5M."},{"kind":"futures","text":"<b>Futures confirm the bid:</b> 11:45\u201312:00 close +50.5 pts with OI +96,915 lots \u2192 long buildup. After 12:15 it flips: 12:15\u201312:45 -40.9 pts, OI -126,685 \u2192 long unwinding."},{"kind":"decay","text":"<b>Then 0DTE decay took it apart:</b> 25500 PE OI peaked at 24.58M around 12:33 and was 11.93M by 14:07. The position was built, not held."},{"kind":"caveat","text":"<b>Read it as net positioning, not identity.</b> Expiry-day OI is the sum of rolls, hedges and market-maker inventory; it says what was built and where, never who built it."}],"pe_25500":{"strike":25500,"at":{"11:00":{"label":"11:00","time":"11:00","spot":25406.65,"pe_ltp":107.3,"pe_oi":6969495,"pe_vol":65595335,"moneyness_pts":93.3,"itm":true,"intrinsic":93.35},"11:10":{"label":"11:10","time":"11:10","spot":25429.6,"pe_ltp":93.85,"pe_oi":7180225,"pe_vol":71829550,"moneyness_pts":70.4,"itm":true,"intrinsic":70.4},"11:45":{"label":"11:45","time":"11:45","spot":25454.1,"pe_ltp":73.05,"pe_oi":11203530,"pe_vol":108300985,"moneyness_pts":45.9,"itm":true,"intrinsic":45.9},"11:55":{"label":"11:55","time":"11:55","spot":25458.6,"pe_ltp":67.4,"pe_oi":13000715,"pe_vol":123657690,"moneyness_pts":41.4,"itm":true,"intrinsic":41.4},"12:00":{"label":"12:00","time":"12:00","spot":25483.7,"pe_ltp":48.15,"pe_oi":16268850,"pe_vol":146471585,"moneyness_pts":16.3,"itm":true,"intrinsic":16.3},"12:15":{"label":"12:15","time":"12:15","spot":25497.85,"pe_ltp":43.15,"pe_oi":21019375,"pe_vol":199443465,"moneyness_pts":2.2,"itm":true,"intrinsic":2.15},"12:30":{"label":"12:30","time":"12:30","spot":25487.9,"pe_ltp":47.55,"pe_oi":23663575,"pe_vol":238559490,"moneyness_pts":12.1,"itm":true,"intrinsic":12.1},"14:00":{"label":"14:00","time":"14:00","spot":25456.15,"pe_ltp":55.65,"pe_oi":10839790,"pe_vol":486826405,"moneyness_pts":43.8,"itm":true,"intrinsic":43.85},"close":{"label":"close","time":"14:07","spot":25464.65,"pe_ltp":45.7,"pe_oi":11927500,"pe_vol":504945870,"moneyness_pts":35.3,"itm":true,"intrinsic":35.35}},"peak_oi":24575850,"peak_oi_at":"12:33","peak_volume":507867750,"peak_volume_at":"14:07"},"heatmap":{"bucket_minutes":5,"strikes":[25200,25250,25300,25350,25400,25450,25500,25550,25600,25650,25700,25750,25800],"buckets":[{"start_min":0.0,"end_min":5.0,"start":"09:15","end":"09:20","label":"09:20","spot":25344.1,"pe_oi":152215960,"ce_oi":163165730},{"start_min":5.0,"end_min":10.0,"start":"09:20","end":"09:25","label":"09:25","spot":25321.3,"pe_oi":180864190,"ce_oi":188105970},{"start_min":10.0,"end_min":15.0,"start":"09:25","end":"09:30","label":"09:30","spot":25325.15,"pe_oi":191382685,"ce_oi":201737380},{"start_min":15.0,"end_min":20.0,"start":"09:30","end":"09:35","label":"09:35","spot":25303.6,"pe_oi":198891355,"ce_oi":211260595},{"start_min":20.0,"end_min":25.0,"start":"09:35","end":"09:40","label":"09:40","spot":25330.4,"pe_oi":200626010,"ce_oi":220559235},{"start_min":25.0,"end_min":30.0,"start":"09:40","end":"09:45","label":"09:45","spot":25350.8,"pe_oi":205585380,"ce_oi":228277270},{"start_min":30.0,"end_min":35.0,"start":"09:45","end":"09:50","label":"09:50","spot":25361.6,"pe_oi":220737400,"ce_oi":219580465},{"start_min":35.0,"end_min":40.0,"start":"09:50","end":"09:55","label":"09:55","spot":25379.75,"pe_oi":232098100,"ce_oi":215470060},{"start_min":40.0,"end_min":45.0,"start":"09:55","end":"10:00","label":"10:00","spot":25373.9,"pe_oi":242180835,"ce_oi":210823600},{"start_min":45.0,"end_min":50.0,"start":"10:00","end":"10:05","label":"10:05","spot":25366.8,"pe_oi":248938495,"ce_oi":213935605},{"start_min":50.0,"end_min":55.0,"start":"10:05","end":"10:10","label":"10:10","spot":25361.3,"pe_oi":251631835,"ce_oi":215318415},{"start_min":55.0,"end_min":60.0,"start":"10:10","end":"10:15","label":"10:15","spot":25380.75,"pe_oi":257015330,"ce_oi":215844460},{"start_min":60.0,"end_min":65.0,"start":"10:15","end":"10:20","label":"10:20","spot":25397.7,"pe_oi":262161900,"ce_oi":193045385},{"start_min":65.0,"end_min":70.0,"start":"10:20","end":"10:25","label":"10:25","spot":25398.4,"pe_oi":271212890,"ce_oi":193576630},{"start_min":70.0,"end_min":75.0,"start":"10:25","end":"10:30","label":"10:30","spot":25400.3,"pe_oi":269350900,"ce_oi":202928505},{"start_min":75.0,"end_min":80.0,"start":"10:30","end":"10:35","label":"10:35","spot":25384.85,"pe_oi":274676220,"ce_oi":204423050},{"start_min":80.0,"end_min":85.0,"start":"10:35","end":"10:40","label":"10:40","spot":25384.5,"pe_oi":274743170,"ce_oi":210128750},{"start_min":85.0,"end_min":90.0,"start":"10:40","end":"10:45","label":"10:45","spot":25391.15,"pe_oi":275482415,"ce_oi":216524815},{"start_min":90.0,"end_min":95.0,"start":"10:45","end":"10:50","label":"10:50","spot":25401.75,"pe_oi":271130470,"ce_oi":219748100},{"start_min":95.0,"end_min":100.0,"start":"10:50","end":"10:55","label":"10:55","spot":25403.85,"pe_oi":273573950,"ce_oi":221906555},{"start_min":100.0,"end_min":105.0,"start":"10:55","end":"11:00","label":"11:00","spot":25406.65,"pe_oi":276637140,"ce_oi":219270285},{"start_min":105.0,"end_min":110.0,"start":"11:00","end":"11:05","label":"11:05","spot":25413.5,"pe_oi":275353065,"ce_oi":223336295},{"start_min":110.0,"end_min":115.0,"start":"11:05","end":"11:10","label":"11:10","spot":25429.6,"pe_oi":276624140,"ce_oi":221361725},{"start_min":115.0,"end_min":120.0,"start":"11:10","end":"11:15","label":"11:15","spot":25427.7,"pe_oi":283913760,"ce_oi":210667535},{"start_min":120.0,"end_min":125.0,"start":"11:15","end":"11:20","label":"11:20","spot":25447.65,"pe_oi":285358385,"ce_oi":194636780},{"start_min":125.0,"end_min":130.0,"start":"11:20","end":"11:25","label":"11:25","spot":25448.6,"pe_oi":288252380,"ce_oi":197917655},{"start_min":130.0,"end_min":135.0,"start":"11:25","end":"11:30","label":"11:30","spot":25438.85,"pe_oi":289624530,"ce_oi":200722925},{"start_min":135.0,"end_min":140.0,"start":"11:30","end":"11:35","label":"11:35","spot":25444.9,"pe_oi":292993285,"ce_oi":204916205},{"start_min":140.0,"end_min":145.0,"start":"11:35","end":"11:40","label":"11:40","spot":25445.1,"pe_oi":293327905,"ce_oi":207078365},{"start_min":145.0,"end_min":150.0,"start":"11:40","end":"11:45","label":"11:45","spot":25454.1,"pe_oi":281561150,"ce_oi":212997915},{"start_min":150.0,"end_min":155.0,"start":"11:45","end":"11:50","label":"11:50","spot":25453.1,"pe_oi":281200985,"ce_oi":216680360},{"start_min":155.0,"end_min":160.0,"start":"11:50","end":"11:55","label":"11:55","spot":25458.6,"pe_oi":283859160,"ce_oi":218696595},{"start_min":160.0,"end_min":165.0,"start":"11:55","end":"12:00","label":"12:00","spot":25483.7,"pe_oi":284366095,"ce_oi":193483680},{"start_min":165.0,"end_min":170.0,"start":"12:00","end":"12:05","label":"12:05","spot":25485.7,"pe_oi":288175875,"ce_oi":190021520},{"start_min":170.0,"end_min":175.0,"start":"12:05","end":"12:10","label":"12:10","spot":25488.25,"pe_oi":288183675,"ce_oi":195805285},{"start_min":175.0,"end_min":180.0,"start":"12:10","end":"12:15","label":"12:15","spot":25497.85,"pe_oi":289932890,"ce_oi":196447745},{"start_min":180.0,"end_min":185.0,"start":"12:15","end":"12:20","label":"12:20","spot":25494.6,"pe_oi":291856565,"ce_oi":197381535},{"start_min":185.0,"end_min":190.0,"start":"12:20","end":"12:25","label":"12:25","spot":25488.4,"pe_oi":292105385,"ce_oi":199285840},{"start_min":190.0,"end_min":195.0,"start":"12:25","end":"12:30","label":"12:30","spot":25487.9,"pe_oi":293097415,"ce_oi":202768865},{"start_min":195.0,"end_min":200.0,"start":"12:30","end":"12:35","label":"12:35","spot":25478.15,"pe_oi":293322315,"ce_oi":202319910},{"start_min":200.0,"end_min":205.0,"start":"12:35","end":"12:40","label":"12:40","spot":25464.45,"pe_oi":284722425,"ce_oi":208525590},{"start_min":205.0,"end_min":210.0,"start":"12:40","end":"12:45","label":"12:45","spot":25460.85,"pe_oi":282528220,"ce_oi":212486235},{"start_min":210.0,"end_min":215.0,"start":"12:45","end":"12:50","label":"12:50","spot":25460.9,"pe_oi":279028880,"ce_oi":218587200},{"start_min":215.0,"end_min":220.0,"start":"12:50","end":"12:55","label":"12:55","spot":25458.9,"pe_oi":276697005,"ce_oi":223941510},{"start_min":220.0,"end_min":225.0,"start":"12:55","end":"13:00","label":"13:00","spot":25453.0,"pe_oi":277243980,"ce_oi":227014580},{"start_min":225.0,"end_min":230.0,"start":"13:00","end":"13:05","label":"13:05","spot":25429.6,"pe_oi":286474565,"ce_oi":220095850},{"start_min":230.0,"end_min":235.0,"start":"13:05","end":"13:10","label":"13:10","spot":25373.35,"pe_oi":239935280,"ce_oi":227233045},{"start_min":235.0,"end_min":240.0,"start":"13:10","end":"13:15","label":"13:15","spot":25388.5,"pe_oi":222030965,"ce_oi":240708390},{"start_min":240.0,"end_min":245.0,"start":"13:15","end":"13:20","label":"13:20","spot":25377.75,"pe_oi":228392450,"ce_oi":247538980},{"start_min":245.0,"end_min":250.0,"start":"13:20","end":"13:25","label":"13:25","spot":25376.35,"pe_oi":229708310,"ce_oi":249802540},{"start_min":250.0,"end_min":255.0,"start":"13:25","end":"13:30","label":"13:30","spot":25387.05,"pe_oi":227072625,"ce_oi":250208010},{"start_min":255.0,"end_min":260.0,"start":"13:30","end":"13:35","label":"13:35","spot":25388.8,"pe_oi":227151860,"ce_oi":255366540},{"start_min":260.0,"end_min":265.0,"start":"13:35","end":"13:40","label":"13:40","spot":25410.75,"pe_oi":218519275,"ce_oi":251162015},{"start_min":265.0,"end_min":270.0,"start":"13:40","end":"13:45","label":"13:45","spot":25422.25,"pe_oi":221938925,"ce_oi":256668555},{"start_min":270.0,"end_min":275.0,"start":"13:45","end":"13:50","label":"13:50","spot":25427.45,"pe_oi":226170750,"ce_oi":258535225},{"start_min":275.0,"end_min":280.0,"start":"13:50","end":"13:55","label":"13:55","spot":25455.0,"pe_oi":222013415,"ce_oi":244315955},{"start_min":280.0,"end_min":285.0,"start":"13:55","end":"14:00","label":"14:00","spot":25456.15,"pe_oi":226421520,"ce_oi":245397750},{"start_min":285.0,"end_min":290.0,"start":"14:00","end":"14:05","label":"14:05","spot":25453.25,"pe_oi":227911905,"ce_oi":247198900},{"start_min":290.0,"end_min":292.0,"start":"14:05","end":"14:07","label":"14:07","spot":25464.65,"pe_oi":228402720,"ce_oi":247468390}],"values":[[6779175,6075745,12974780,5604755,3133780,645320,900185,58890,97695,20150,15795,6110,8710],[3811860,2626715,5346835,3720535,1272115,571155,317070,62855,13585,16055,7475,-2730,455],[949780,698035,1926860,783640,648050,1030445,104715,46345,36140,-1755,-1950,2535,-1950],[1467440,1164150,870350,316745,-242970,-149435,-177580,-17485,-34775,-520,-7150,-65,-1625],[1436955,-124215,-786695,-1759615,-365300,-537810,-74685,-25870,70655,780,-1755,-520,325],[772135,1468805,3883425,2449460,1460160,317915,254085,38090,126620,5135,5200,1560,1300],[754390,510965,4143945,4743180,2369835,545350,551200,107640,129480,15730,19370,1625,3380],[427375,568425,2695810,3571880,1956890,435565,450905,98410,183495,8775,11635,325,-1365],[635440,519610,2054585,2388490,1928875,329745,487110,111670,63050,21450,11960,-5070,-2665],[114140,551850,981890,1702090,981825,354965,254865,63765,-1300,7410,1950,390,195],[-339235,380575,565240,995410,1056445,330135,274885,-5655,96655,19175,20475,0,260],[320905,391690,1289405,1696175,1000805,144105,204945,73970,18265,11765,30225,-2210,780],[-587275,-222430,358670,224315,2475070,353080,275145,153920,309400,8905,25415,5980,1560],[-569530,-46865,737945,865345,4435860,1296360,919880,89050,174135,33020,57005,10465,8320],[-443300,171990,511810,216775,1480245,424970,174005,76310,1365,-910,16900,1365,16380],[252785,513240,472485,-144820,-608465,-358800,-301665,-77480,-225485,-9035,-30550,3640,-14625],[85670,59280,-455585,46020,-29510,283595,127725,3575,28990,-5720,1300,-2145,-2860],[288275,246025,-304590,222885,32630,29770,167570,45825,124280,21775,5785,-390,-390],[68705,-221715,441415,308685,540345,-229710,247975,36270,153075,4420,19695,195,650],[-54730,66300,652340,294970,1064765,179790,189085,51415,52065,6760,2080,1235,1365],[-694395,-335010,90480,231400,2980575,901420,777855,105755,287495,22490,23725,2145,1885],[-591240,-121680,-32240,133120,441415,-47515,-50635,23205,87230,12220,10270,5460,390],[214305,-446095,-106405,-151775,1102920,865865,261365,65390,95095,14950,46280,-3380,2730],[-277680,-101660,-35035,442845,2895750,2502370,1356160,261235,250900,60840,125905,10075,5850],[-536120,-155870,-1526915,-369395,875160,2637895,1083745,199420,215800,84435,267280,13390,8255],[-1184885,-357500,219245,-138190,1981265,1803750,892970,233610,-36140,20345,-43420,5200,23790],[-941590,-148525,248820,-85085,588965,1023425,541775,164905,1235,-195,27235,390,4030],[-234520,339170,631670,672100,1279720,450840,-25870,-61035,90480,-14755,-170040,-3055,-4550],[80795,65520,-330850,29640,140920,456365,106600,65260,89960,13715,3640,-1170,-2405],[33605,39520,-284765,64805,351065,643240,67925,33280,28795,5590,5720,845,1040],[-464100,-471770,-740935,-1209780,41925,1521715,1362920,191945,259155,47190,223405,1040,29445],[-208130,68640,317005,132535,1043120,1000285,434265,145860,125385,17420,-69615,-1755,-18135],[-940095,-1453010,-2083250,161720,-2488850,2367690,3268135,799175,566605,163345,186355,37440,11830],[-194805,-911625,-1379430,85735,164450,1383200,3614325,879775,619515,40690,119535,17550,27430],[-115635,-44200,-244335,-178685,980005,605605,-416000,-107510,-307320,-35490,-80730,-6955,-1430],[-365495,-73255,-463255,-261560,693290,812175,1552200,384800,244660,72605,250705,7995,13455],[-211575,49660,-291785,-314145,105300,538460,1310075,314210,159315,33800,41795,7800,2665],[-298935,105820,-245700,-190060,176800,195260,692510,173745,162955,10790,-24245,-5460,12155],[146770,-54600,-224575,-115700,140140,641355,641615,89635,212485,11245,-117260,1495,-6175],[-583895,-111865,-366795,-92690,-119925,805415,636610,195585,-10465,10400,-33670,715,88725],[-543465,-31265,42315,-391625,-528775,-1751165,-2936440,-633360,-653965,-94380,-298805,-19175,-98670],[-184405,-444535,43940,449085,765635,-251485,-1062685,-226980,-36660,-28730,-76830,-195,-2275],[-379080,216515,-379600,307580,-339235,201240,-1517750,-260000,-329485,-52325,-79365,-5200,-16900],[-781885,-447655,-1306760,-64870,279175,661115,221455,-200785,-51090,-2860,114530,-8710,-5915],[-525460,-221845,-332605,117065,821275,1100970,910,62595,4225,2210,-12090,260,-2470],[-289965,358345,-649935,-482950,991770,-594555,-982865,-546260,-383565,-92755,-174135,-1820,-12220],[519025,1185795,-2019355,-4939285,-13770315,-12837955,-7794605,-1425580,-1141595,-215800,-186745,-27300,-33085],[1535300,1853150,-1279330,-1917630,-6859515,-4611100,-2962895,-421785,-735410,-60255,10855,-9945,-11635],[-461175,442130,1647100,2546635,2903745,-702390,-927420,-38480,-32240,-8645,32630,-4615,-10075],[259740,747175,2101645,1589900,-1777815,-729690,-197600,-26455,-50960,-3380,-19890,-2145,-195],[102960,-58760,-222430,162370,-949325,-486005,-347620,-7735,-61425,-5525,-28080,-2340,-1820],[72995,248690,208975,-65520,541840,78065,-165750,845,-9555,-4355,2795,-1560,-1755],[-1247350,-964470,-2293005,-756210,1107535,382070,130715,29640,208000,14430,33280,-2405,-2600],[-231595,-995930,-515970,831480,3052465,1389895,832910,17550,26390,23595,5265,1040,6110],[10140,-245570,971360,875680,1882920,610805,212420,39520,63570,-20020,12610,260,2340],[-1237275,-3210870,-2230670,1104285,5571150,5236335,1970735,288145,331175,55315,40040,715,8255],[-521885,-1068600,-1358695,-107510,1700075,4654585,2066090,251745,330525,3120,21060,17160,2860],[268905,-229840,-933855,31785,1429545,1090700,496210,101465,186680,14560,10855,0,845],[10335,-227890,-447850,-301665,27300,735410,591500,166855,85280,9360,15860,845,-1820]],"levels":[[17703855,10725845,18149105,7297095,4612985,862485,1744405,219050,372840,85085,143715,68315,101140],[21515715,13352560,23495940,11017630,5885100,1433640,2061475,281905,386425,101140,151190,65585,101595],[22465495,14050595,25422800,11801270,6533150,2464085,2166190,328250,422565,99385,149240,68120,99645],[23932935,15214745,26293150,12118015,6290180,2314650,1988610,310765,387790,98865,142090,68055,98020],[25369890,15090530,25506455,10358400,5924880,1776840,1913925,284895,458445,99645,140335,67535,98345],[26142025,16559335,29389880,12807860,7385040,2094755,2168010,322985,585065,104780,145535,69095,99645],[26896415,17070300,33533825,17551040,9754875,2640105,2719210,430625,714545,120510,164905,70720,103025],[27323790,17638725,36229635,21122920,11711765,3075670,3170115,529035,898040,129285,176540,71045,101660],[27959230,18158335,38284220,23511410,13640640,3405415,3657225,640705,961090,150735,188500,65975,98995],[28073370,18710185,39266110,25213500,14622465,3760380,3912090,704470,959790,158145,190450,66365,99190],[27734135,19090760,39831350,26208910,15678910,4090515,4186975,698815,1056445,177320,210925,66365,99450],[28055040,19482450,41120755,27905085,16679715,4234620,4391920,772785,1074710,189085,241150,64155,100230],[27467765,19260020,41479425,28129400,19154785,4587700,4667065,926705,1384110,197990,266565,70135,101790],[26898235,19213155,42217370,28994745,23590645,5884060,5586945,1015755,1558245,231010,323570,80600,110110],[26454935,19385145,42729180,29211520,25070890,6309030,5760950,1092065,1559610,230100,340470,81965,126490],[26707720,19898385,43201665,29066700,24462425,5950230,5459285,1014585,1334125,221065,309920,85605,111865],[26793390,19957665,42746080,29112720,24432915,6233825,5587010,1018160,1363115,215345,311220,83460,109005],[27081665,20203690,42441490,29335605,24465545,6263595,5754580,1063985,1487395,237120,317005,83070,108615],[27150370,19981975,42882905,29644290,25005890,6033885,6002555,1100255,1640470,241540,336700,83265,109265],[27095640,20048275,43535245,29939260,26070655,6213675,6191640,1151670,1692535,248300,338780,84500,110630],[26401245,19713265,43625725,30170660,29051230,7115095,6969495,1257425,1980030,270790,362505,86645,112515],[25810005,19591585,43593485,30303780,29492645,7067580,6918860,1280630,2067260,283010,372775,92105,112905],[26024310,19145490,43487080,30152005,30595565,7933445,7180225,1346020,2162355,297960,419055,88725,115635],[25746630,19043830,43452045,30594850,33491315,10435815,8536385,1607255,2413255,358800,544960,98800,121485],[25210510,18887960,41925130,30225455,34366475,13073710,9620130,1806675,2629055,443235,812240,112190,129740],[24025625,18530460,42144375,30087265,36347740,14877460,10513100,2040285,2592915,463580,768820,117390,153530],[23084035,18381935,42393195,30002180,36936705,15900885,11054875,2205190,2594150,463385,796055,117780,157560],[22849515,18721105,43024865,30674280,38216425,16351725,11029005,2144155,2684630,448630,626015,114725,153010],[22930310,18786625,42694015,30703920,38357345,16808090,11135605,2209415,2774590,462345,629655,113555,150605],[22963915,18826145,42409250,30768725,38708410,17451330,11203530,2242695,2803385,467935,635375,114400,151645],[22499815,18354375,41668315,29558945,38750335,18973045,12566450,2434640,3062540,515125,858780,115440,181090],[22291685,18423015,41985320,29691480,39793455,19973330,13000715,2580500,3187925,532545,789165,113685,162955],[21351590,16970005,39902070,29853200,37304605,22341020,16268850,3379675,3754530,695890,975520,151125,174785],[21156785,16058380,38522640,29938935,37469055,23724220,19883175,4259450,4374045,736580,1095055,168675,202215],[21041150,16014180,38278305,29760250,38449060,24329825,19467175,4151940,4066725,701090,1014325,161720,200785],[20675655,15940925,37815050,29498690,39142350,25142000,21019375,4536740,4311385,773695,1265030,169715,214240],[20464080,15990585,37523265,29184545,39247650,25680460,22329450,4850950,4470700,807495,1306825,177515,216905],[20165145,16096405,37277565,28994485,39424450,25875720,23021960,5024695,4633655,818285,1282580,172055,229060],[20311915,16041805,37052990,28878785,39564590,26517075,23663575,5114330,4846140,829530,1165320,173550,222885],[19728020,15929940,36686195,28786095,39444665,27322490,24300185,5309915,4835675,839930,1131650,174265,311610],[19184555,15898675,36728510,28394470,38915890,25571325,21363745,4676555,4181710,745550,832845,155090,212940],[19000150,15454140,36772450,28843555,39681525,25319840,20301060,4449575,4145050,716820,756015,154895,210665],[18621070,15670655,36392850,29151135,39342290,25521080,18783310,4189575,3815565,664495,676650,149695,193765],[17839185,15223000,35086090,29086265,39621465,26182195,19004765,3988790,3764475,661635,791180,140985,187850],[17313725,15001155,34753485,29203330,40442740,27283165,19005675,4051385,3768700,663845,779090,141245,185380],[17023760,15359500,34103550,28720380,41434510,26688610,18022810,3505125,3385135,571090,604955,139425,173160],[17542785,16545295,32084195,23781095,27664195,13850655,10228205,2079545,2243540,355290,418210,112125,140075],[19078085,18398445,30804865,21863465,20804680,9239555,7265310,1657760,1508130,295035,429065,102180,128440],[18616910,18840575,32451965,24410100,23708425,8537165,6337890,1619280,1475890,286390,461695,97565,118365],[18876650,19587750,34553610,26000000,21930610,7807475,6140290,1592825,1424930,283010,441805,95420,118170],[18979610,19528990,34331180,26162370,20981285,7321470,5792670,1585090,1363505,277485,413725,93080,116350],[19052605,19777680,34540155,26096850,21523125,7399535,5626920,1585935,1353950,273130,416520,91520,114595],[17805255,18813210,32247150,25340640,22630660,7781605,5757635,1615575,1561950,287560,449800,89115,111995],[17573660,17817280,31731180,26172120,25683125,9171500,6590545,1633125,1588340,311155,455065,90155,118105],[17583800,17571710,32702540,27047800,27566045,9782305,6802965,1672645,1651910,291135,467675,90415,120445],[16346525,14360840,30471870,28152085,33137195,15018640,8773700,1960790,1983085,346450,507715,91130,128700],[15824640,13292240,29113175,28044575,34837270,19673225,10839790,2212535,2313610,349570,528775,108290,131560],[16093545,13062400,28179320,28076360,36266815,20763925,11336000,2314000,2500290,364130,539630,108290,132405],[16103880,12834510,27731470,27774695,36294115,21499335,11927500,2480855,2585570,373490,555490,109135,130585]],"max_abs":13770315},"window":{"label":"11:45\u201312:00","start":"11:45","end":"12:00","start_min":150,"end_min":165,"spot_start":25454.1,"spot_end":25483.7,"strikes":[{"strike":25200,"d_pe_oi":-1612325,"d_ce_oi":-354640,"d_pe_vol":18374330,"d_ce_vol":2176850,"pe_oi":21351590,"ce_oi":2756520,"pe_vol":330820035,"ce_vol":93005380,"pe_ltp":3.1,"ce_ltp":300.85,"atm_start":false,"atm_end":false},{"strike":25250,"d_pe_oi":-1856140,"d_ce_oi":-218270,"d_pe_vol":23187385,"d_ce_vol":2416440,"pe_oi":16970005,"ce_oi":2174575,"pe_vol":283729485,"ce_vol":118672775,"pe_ltp":3.8,"ce_ltp":251.2,"atm_start":false,"atm_end":false},{"strike":25300,"d_pe_oi":-2507180,"d_ce_oi":-1203930,"d_pe_vol":43963660,"d_ce_vol":11937315,"pe_oi":39902070,"ce_oi":6039670,"pe_vol":573928940,"ce_vol":375143535,"pe_ltp":5.65,"ce_ltp":202.75,"atm_start":false,"atm_end":false},{"strike":25350,"d_pe_oi":-915525,"d_ce_oi":-1614470,"d_pe_vol":38234430,"d_ce_vol":14312220,"pe_oi":29853200,"ce_oi":5824780,"pe_vol":452438155,"ce_vol":458735680,"pe_ltp":8.6,"ce_ltp":155.8,"atm_start":false,"atm_end":false},{"strike":25400,"d_pe_oi":-1403805,"d_ce_oi":-5421325,"d_pe_vol":61254570,"d_ce_vol":41610270,"pe_oi":37304605,"ce_oi":13389285,"pe_vol":468958100,"ce_vol":682659120,"pe_ltp":15.65,"ce_ltp":113.1,"atm_start":false,"atm_end":false},{"strike":25450,"d_pe_oi":4889690,"d_ce_oi":-6099535,"d_pe_vol":54390895,"d_ce_vol":62413455,"pe_oi":22341020,"ce_oi":14075295,"pe_vol":221349895,"ce_vol":520433225,"pe_ltp":27.45,"ce_ltp":74.8,"atm_start":true,"atm_end":false},{"strike":25500,"d_pe_oi":5065320,"d_ce_oi":-3585140,"d_pe_vol":38170600,"d_ce_vol":89688300,"pe_oi":16268850,"ce_oi":26173940,"pe_vol":146471585,"ce_vol":584530440,"pe_ltp":48.15,"ce_ltp":46.05,"atm_start":false,"atm_end":true},{"strike":25550,"d_pe_oi":1136980,"d_ce_oi":-2327910,"d_pe_vol":8890895,"d_ce_vol":57709210,"pe_oi":3379675,"ce_oi":13965380,"pe_vol":32621875,"ce_vol":340962635,"pe_ltp":77.95,"ce_ltp":25.2,"atm_start":false,"atm_end":false},{"strike":25600,"d_pe_oi":951145,"d_ce_oi":-564265,"d_pe_vol":6470555,"d_ce_vol":48187230,"pe_oi":3754530,"ce_oi":20754045,"pe_vol":27488890,"ce_vol":338517400,"pe_ltp":115.75,"ce_ltp":12.5,"atm_start":false,"atm_end":false},{"strike":25650,"d_pe_oi":227955,"d_ce_oi":1450540,"d_pe_vol":1365715,"d_ce_vol":29820960,"pe_oi":695890,"ce_oi":13566085,"pe_vol":4790175,"ce_vol":231702445,"pe_ltp":159.15,"ce_ltp":5.8,"atm_start":false,"atm_end":false},{"strike":25700,"d_pe_oi":340145,"d_ce_oi":-249990,"d_pe_vol":1455740,"d_ce_vol":24223420,"pe_oi":975520,"ce_oi":10750285,"pe_vol":5513170,"ce_vol":167741730,"pe_ltp":206.4,"ce_ltp":3.0,"atm_start":false,"atm_end":false},{"strike":25750,"d_pe_oi":36725,"d_ce_oi":-117260,"d_pe_vol":180115,"d_ce_vol":15488135,"pe_oi":151125,"ce_oi":5494710,"pe_vol":652275,"ce_vol":85577115,"pe_ltp":254.4,"ce_ltp":1.6,"atm_start":false,"atm_end":false},{"strike":25800,"d_pe_oi":23140,"d_ce_oi":702910,"d_pe_vol":200525,"d_ce_vol":9872460,"pe_oi":174785,"ce_oi":8829730,"pe_vol":748735,"ce_vol":80098070,"pe_ltp":303.25,"ce_ltp":1.1,"atm_start":false,"atm_end":false}],"total_d_pe_oi":4376125,"total_d_ce_oi":-19603285},"top":{"at":"14:07","spot":25464.65,"oi":[{"strike":25500,"ce_oi":44025410,"pe_oi":11927500,"oi":55952910},{"strike":25400,"ce_oi":17659590,"pe_oi":36294115,"oi":53953705},{"strike":25450,"ce_oi":27657760,"pe_oi":21499335,"oi":49157095},{"strike":25350,"ce_oi":6522035,"pe_oi":27774695,"oi":34296730},{"strike":25300,"ce_oi":5239520,"pe_oi":27731470,"oi":32970990},{"strike":25550,"ce_oi":24979500,"pe_oi":2480855,"oi":27460355},{"strike":25600,"ce_oi":21462870,"pe_oi":2585570,"oi":24048440},{"strike":25200,"ce_oi":1993680,"pe_oi":16103880,"oi":18097560}],"pe_volume":[{"strike":25400,"pe_vol":1190964645,"ce_vol":1245741055},{"strike":25300,"pe_vol":1103999130,"ce_vol":503530170},{"strike":25350,"pe_vol":999561290,"ce_vol":675037675},{"strike":25450,"pe_vol":719894565,"ce_vol":1134055000},{"strike":25200,"pe_vol":577709665,"ce_vol":116346490},{"strike":25250,"pe_vol":570191505,"ce_vol":148444335},{"strike":25500,"pe_vol":504945870,"ce_vol":1340414660},{"strike":25150,"pe_vol":308052420,"ce_vol":23080135}],"total_pe_oi":228402720,"total_ce_oi":247468390},"futures":{"candles":[{"min":0.0,"label":"09:15","o":25318.0,"h":25362.0,"l":25275.0,"c":25347.0,"v":77480,"oi":11482705},{"min":1.0,"label":"09:16","o":25350.0,"h":25383.2,"l":25340.0,"c":25379.6,"v":50700,"oi":11489855},{"min":2.0,"label":"09:17","o":25380.0,"h":25388.0,"l":25375.0,"c":25380.0,"v":41145,"oi":11511825},{"min":3.0,"label":"09:18","o":25383.0,"h":25393.5,"l":25380.0,"c":25380.0,"v":31850,"oi":11518260},{"min":4.0,"label":"09:19","o":25380.0,"h":25385.2,"l":25373.8,"c":25380.0,"v":25220,"oi":11523265},{"min":5.0,"label":"09:20","o":25379.0,"h":25397.0,"l":25371.3,"c":25388.2,"v":32760,"oi":11522225},{"min":6.0,"label":"09:21","o":25380.2,"h":25384.1,"l":25360.6,"c":25365.3,"v":20670,"oi":11525215},{"min":7.0,"label":"09:22","o":25365.3,"h":25374.9,"l":25360.0,"c":25370.0,"v":15340,"oi":11527360},{"min":8.0,"label":"09:23","o":25372.5,"h":25380.0,"l":25363.0,"c":25380.0,"v":11310,"oi":11525735},{"min":9.0,"label":"09:24","o":25376.8,"h":25380.0,"l":25359.3,"c":25359.5,"v":13455,"oi":11524955},{"min":10.0,"label":"09:25","o":25359.4,"h":25361.8,"l":25349.2,"c":25359.2,"v":22555,"oi":11522745},{"min":11.0,"label":"09:26","o":25363.0,"h":25374.9,"l":25355.0,"c":25367.0,"v":9100,"oi":11512670},{"min":12.0,"label":"09:27","o":25367.0,"h":25373.5,"l":25365.0,"c":25373.5,"v":4940,"oi":11512475},{"min":13.0,"label":"09:28","o":25368.5,"h":25375.0,"l":25363.0,"c":25366.6,"v":6695,"oi":11511045},{"min":14.0,"label":"09:29","o":25373.7,"h":25375.0,"l":25364.0,"c":25364.5,"v":5980,"oi":11514230},{"min":15.0,"label":"09:30","o":25365.2,"h":25371.1,"l":25360.6,"c":25367.1,"v":9230,"oi":11517480},{"min":16.0,"label":"09:31","o":25367.1,"h":25374.9,"l":25367.0,"c":25367.6,"v":8385,"oi":11516960},{"min":17.0,"label":"09:32","o":25371.0,"h":25378.9,"l":25366.0,"c":25371.1,"v":8320,"oi":11519105},{"min":18.0,"label":"09:33","o":25371.1,"h":25371.1,"l":25346.0,"c":25349.5,"v":9425,"oi":11518780},{"min":19.0,"label":"09:34","o":25346.0,"h":25349.5,"l":25334.4,"c":25338.0,"v":15860,"oi":11517870},{"min":20.0,"label":"09:35","o":25341.0,"h":25350.0,"l":25337.5,"c":25342.9,"v":13520,"oi":11515400},{"min":21.0,"label":"09:36","o":25343.7,"h":25350.0,"l":25327.4,"c":25327.4,"v":16250,"oi":11505130},{"min":22.0,"label":"09:37","o":25330.0,"h":25339.6,"l":25326.0,"c":25335.1,"v":23920,"oi":11503895},{"min":23.0,"label":"09:38","o":25335.1,"h":25350.0,"l":25335.1,"c":25348.0,"v":16575,"oi":11490895},{"min":24.0,"label":"09:39","o":25350.0,"h":25368.0,"l":25350.0,"c":25366.0,"v":17030,"oi":11484265},{"min":25.0,"label":"09:40","o":25369.7,"h":25377.0,"l":25365.5,"c":25375.0,"v":10140,"oi":11484460},{"min":26.0,"label":"09:41","o":25374.0,"h":25380.0,"l":25372.2,"c":25375.0,"v":12740,"oi":11490115},{"min":27.0,"label":"09:42","o":25375.7,"h":25381.0,"l":25362.2,"c":25365.1,"v":9815,"oi":11492260},{"min":28.0,"label":"09:43","o":25370.0,"h":25377.1,"l":25367.0,"c":25376.5,"v":8320,"oi":11494080},{"min":29.0,"label":"09:44","o":25378.1,"h":25388.0,"l":25376.1,"c":25386.5,"v":16770,"oi":11495445},{"min":30.0,"label":"09:45","o":25388.5,"h":25400.0,"l":25388.5,"c":25398.0,"v":31915,"oi":11495900},{"min":31.0,"label":"09:46","o":25398.6,"h":25406.6,"l":25393.0,"c":25393.0,"v":29770,"oi":11500060},{"min":32.0,"label":"09:47","o":25390.4,"h":25401.0,"l":25381.9,"c":25395.7,"v":11115,"oi":11498435},{"min":33.0,"label":"09:48","o":25395.4,"h":25406.0,"l":25394.1,"c":25405.8,"v":31980,"oi":11504480},{"min":34.0,"label":"09:49","o":25400.7,"h":25416.5,"l":25400.0,"c":25400.6,"v":31590,"oi":11511630},{"min":35.0,"label":"09:50","o":25406.0,"h":25414.1,"l":25403.1,"c":25405.4,"v":23400,"oi":11511955},{"min":36.0,"label":"09:51","o":25409.7,"h":25415.0,"l":25405.3,"c":25409.4,"v":15535,"oi":11507730},{"min":37.0,"label":"09:52","o":25407.0,"h":25415.0,"l":25403.0,"c":25403.0,"v":7280,"oi":11511630},{"min":38.0,"label":"09:53","o":25402.0,"h":25406.0,"l":25400.0,"c":25403.0,"v":6110,"oi":11512800},{"min":39.0,"label":"09:54","o":25402.7,"h":25417.0,"l":25399.0,"c":25413.4,"v":12090,"oi":11516375},{"min":40.0,"label":"09:55","o":25414.6,"h":25416.9,"l":25409.5,"c":25415.0,"v":12025,"oi":11522875},{"min":41.0,"label":"09:56","o":25415.3,"h":25417.5,"l":25410.0,"c":25417.5,"v":20475,"oi":11526385},{"min":42.0,"label":"09:57","o":25416.5,"h":25418.0,"l":25402.6,"c":25405.1,"v":13130,"oi":11528140},{"min":43.0,"label":"09:58","o":25405.1,"h":25408.2,"l":25402.2,"c":25403.2,"v":11115,"oi":11538020},{"min":44.0,"label":"09:59","o":25404.5,"h":25408.0,"l":25403.0,"c":25405.1,"v":9750,"oi":11544650},{"min":45.0,"label":"10:00","o":25405.0,"h":25410.0,"l":25401.0,"c":25410.0,"v":14430,"oi":11552320},{"min":46.0,"label":"10:01","o":25403.1,"h":25404.3,"l":25395.5,"c":25400.5,"v":13975,"oi":11552320},{"min":47.0,"label":"10:02","o":25402.7,"h":25406.0,"l":25396.5,"c":25399.3,"v":7930,"oi":11555310},{"min":48.0,"label":"10:03","o":25398.1,"h":25403.4,"l":25396.0,"c":25397.5,"v":10855,"oi":11559795},{"min":49.0,"label":"10:04","o":25396.8,"h":25401.2,"l":25394.2,"c":25400.0,"v":11180,"oi":11557585},{"min":50.0,"label":"10:05","o":25400.0,"h":25411.0,"l":25399.6,"c":25411.0,"v":11505,"oi":11560380},{"min":51.0,"label":"10:06","o":25408.8,"h":25414.5,"l":25408.1,"c":25414.5,"v":9945,"oi":11453455},{"min":52.0,"label":"10:07","o":25411.2,"h":25414.7,"l":25402.3,"c":25404.5,"v":21645,"oi":11470225},{"min":53.0,"label":"10:08","o":25404.5,"h":25417.1,"l":25404.0,"c":25406.7,"v":19045,"oi":11470225},{"min":54.0,"label":"10:09","o":25407.3,"h":25407.9,"l":25395.9,"c":25398.9,"v":8320,"oi":11475620},{"min":55.0,"label":"10:10","o":25397.0,"h":25400.4,"l":25395.0,"c":25396.6,"v":8515,"oi":11477050},{"min":56.0,"label":"10:11","o":25396.1,"h":25405.0,"l":25395.0,"c":25401.7,"v":8580,"oi":11477700},{"min":57.0,"label":"10:12","o":25402.6,"h":25410.0,"l":25398.9,"c":25405.3,"v":8710,"oi":11475555},{"min":58.0,"label":"10:13","o":25405.0,"h":25412.0,"l":25404.0,"c":25408.0,"v":6045,"oi":11476660},{"min":59.0,"label":"10:14","o":25414.4,"h":25415.2,"l":25414.0,"c":25414.4,"v":5525,"oi":11480170},{"min":60.0,"label":"10:15","o":25414.9,"h":25420.0,"l":25414.4,"c":25415.0,"v":9815,"oi":11481860},{"min":61.0,"label":"10:16","o":25415.0,"h":25427.0,"l":25414.2,"c":25418.7,"v":23335,"oi":11478675},{"min":62.0,"label":"10:17","o":25414.7,"h":25439.9,"l":25414.7,"c":25433.2,"v":25285,"oi":11479845},{"min":63.0,"label":"10:18","o":25433.3,"h":25454.5,"l":25433.2,"c":25450.0,"v":45110,"oi":11471655},{"min":64.0,"label":"10:19","o":25449.9,"h":25460.0,"l":25441.0,"c":25441.4,"v":20215,"oi":11476465},{"min":65.0,"label":"10:20","o":25444.5,"h":25448.0,"l":25435.1,"c":25440.0,"v":10725,"oi":11480950},{"min":66.0,"label":"10:21","o":25439.8,"h":25460.0,"l":25439.7,"c":25452.9,"v":20540,"oi":11484590},{"min":67.0,"label":"10:22","o":25452.9,"h":25458.1,"l":25452.9,"c":25455.0,"v":9295,"oi":11488035},{"min":68.0,"label":"10:23","o":25455.0,"h":25460.0,"l":25453.0,"c":25453.0,"v":13910,"oi":11492455},{"min":69.0,"label":"10:24","o":25453.1,"h":25453.2,"l":25440.0,"c":25440.0,"v":11765,"oi":11499150},{"min":70.0,"label":"10:25","o":25440.0,"h":25444.3,"l":25440.0,"c":25442.0,"v":9100,"oi":11501295},{"min":71.0,"label":"10:26","o":25441.9,"h":25444.9,"l":25434.0,"c":25434.0,"v":7865,"oi":11504155},{"min":72.0,"label":"10:27","o":25434.0,"h":25443.0,"l":25433.1,"c":25442.0,"v":7085,"oi":11505260},{"min":73.0,"label":"10:28","o":25442.8,"h":25449.0,"l":25441.3,"c":25442.1,"v":9685,"oi":11507080},{"min":74.0,"label":"10:29","o":25444.9,"h":25444.9,"l":25439.5,"c":25439.5,"v":5070,"oi":11510655},{"min":75.0,"label":"10:30","o":25439.0,"h":25444.0,"l":25437.2,"c":25439.3,"v":6955,"oi":11511955},{"min":76.0,"label":"10:31","o":25439.1,"h":25439.2,"l":25424.2,"c":25427.7,"v":8060,"oi":11514880},{"min":77.0,"label":"10:32","o":25427.6,"h":25430.0,"l":25417.0,"c":25420.0,"v":15730,"oi":11513710},{"min":78.0,"label":"10:33","o":25419.8,"h":25424.0,"l":25413.4,"c":25423.6,"v":16510,"oi":11510330},{"min":79.0,"label":"10:34","o":25423.9,"h":25427.5,"l":25419.6,"c":25423.6,"v":13195,"oi":11504675},{"min":80.0,"label":"10:35","o":25424.6,"h":25425.2,"l":25420.9,"c":25421.1,"v":5980,"oi":11504610},{"min":81.0,"label":"10:36","o":25421.1,"h":25425.5,"l":25417.9,"c":25422.3,"v":10920,"oi":11507665},{"min":82.0,"label":"10:37","o":25422.3,"h":25438.2,"l":25422.1,"c":25436.7,"v":13845,"oi":11508445},{"min":83.0,"label":"10:38","o":25437.6,"h":25439.9,"l":25425.7,"c":25429.0,"v":7345,"oi":11510980},{"min":84.0,"label":"10:39","o":25429.0,"h":25434.0,"l":25428.9,"c":25429.0,"v":5395,"oi":11510980},{"min":85.0,"label":"10:40","o":25429.0,"h":25429.0,"l":25420.2,"c":25423.7,"v":6435,"oi":11513970},{"min":86.0,"label":"10:41","o":25421.9,"h":25424.0,"l":25417.5,"c":25424.0,"v":5980,"oi":11517220},{"min":87.0,"label":"10:42","o":25424.2,"h":25430.0,"l":25422.0,"c":25430.0,"v":8385,"oi":11522160},{"min":88.0,"label":"10:43","o":25429.0,"h":25437.9,"l":25428.7,"c":25435.1,"v":6110,"oi":11527555},{"min":89.0,"label":"10:44","o":25435.0,"h":25437.9,"l":25430.4,"c":25435.3,"v":6045,"oi":11529765},{"min":90.0,"label":"10:45","o":25435.3,"h":25438.0,"l":25430.1,"c":25434.9,"v":3510,"oi":11530090},{"min":91.0,"label":"10:46","o":25430.1,"h":25439.0,"l":25430.1,"c":25437.0,"v":4160,"oi":11532495},{"min":92.0,"label":"10:47","o":25436.0,"h":25441.2,"l":25435.4,"c":25440.0,"v":4940,"oi":11533860},{"min":93.0,"label":"10:48","o":25439.1,"h":25445.0,"l":25439.1,"c":25443.3,"v":8190,"oi":11536005},{"min":94.0,"label":"10:49","o":25446.9,"h":25457.8,"l":25445.1,"c":25448.1,"v":15015,"oi":11541400},{"min":95.0,"label":"10:50","o":25448.1,"h":25449.2,"l":25445.0,"c":25445.0,"v":4290,"oi":11548420},{"min":96.0,"label":"10:51","o":25445.0,"h":25448.0,"l":25440.5,"c":25445.1,"v":9490,"oi":11548420},{"min":97.0,"label":"10:52","o":25445.0,"h":25448.0,"l":25440.0,"c":25442.4,"v":4940,"oi":11555830},{"min":98.0,"label":"10:53","o":25445.5,"h":25450.0,"l":25440.5,"c":25448.8,"v":6370,"oi":11456575},{"min":99.0,"label":"10:54","o":25448.0,"h":25458.7,"l":25440.8,"c":25450.0,"v":10140,"oi":11460735},{"min":100.0,"label":"10:55","o":25444.5,"h":25459.9,"l":25444.5,"c":25452.5,"v":8320,"oi":11465740},{"min":101.0,"label":"10:56","o":25448.5,"h":25461.7,"l":25445.3,"c":25455.3,"v":8970,"oi":11470030},{"min":102.0,"label":"10:57","o":25460.0,"h":25465.8,"l":25448.6,"c":25452.0,"v":13910,"oi":11474645},{"min":103.0,"label":"10:58","o":25450.0,"h":25459.0,"l":25449.1,"c":25450.0,"v":3835,"oi":11478025},{"min":104.0,"label":"10:59","o":25456.0,"h":25458.0,"l":25450.5,"c":25451.0,"v":2145,"oi":11478480},{"min":105.0,"label":"11:00","o":25453.0,"h":25455.0,"l":25441.5,"c":25445.0,"v":3640,"oi":11479130},{"min":106.0,"label":"11:01","o":25445.0,"h":25455.0,"l":25443.0,"c":25446.7,"v":910,"oi":11480885},{"min":107.0,"label":"11:02","o":25450.0,"h":25459.0,"l":25448.7,"c":25449.0,"v":3640,"oi":11480170},{"min":108.0,"label":"11:03","o":25448.2,"h":25459.9,"l":25447.9,"c":25454.0,"v":2600,"oi":11480430},{"min":109.0,"label":"11:04","o":25450.0,"h":25460.0,"l":25449.5,"c":25457.9,"v":2600,"oi":11480690},{"min":110.0,"label":"11:05","o":25452.6,"h":25459.0,"l":25450.0,"c":25455.0,"v":1885,"oi":11481470},{"min":111.0,"label":"11:06","o":25459.0,"h":25460.0,"l":25451.0,"c":25452.0,"v":1560,"oi":11482055},{"min":112.0,"label":"11:07","o":25452.0,"h":25459.0,"l":25450.0,"c":25455.0,"v":1625,"oi":11482315},{"min":113.0,"label":"11:08","o":25459.9,"h":25465.0,"l":25454.1,"c":25465.0,"v":13260,"oi":11484265},{"min":114.0,"label":"11:09","o":25457.0,"h":25465.0,"l":25455.5,"c":25464.0,"v":2990,"oi":11482835},{"min":115.0,"label":"11:10","o":25463.0,"h":25466.1,"l":25460.2,"c":25466.1,"v":7605,"oi":11481860},{"min":116.0,"label":"11:11","o":25466.1,"h":25475.0,"l":25466.1,"c":25468.7,"v":16575,"oi":11483030},{"min":117.0,"label":"11:12","o":25467.0,"h":25470.0,"l":25465.0,"c":25468.9,"v":4875,"oi":11483420},{"min":118.0,"label":"11:13","o":25465.6,"h":25469.0,"l":25460.1,"c":25464.0,"v":2925,"oi":11483680},{"min":119.0,"label":"11:14","o":25461.0,"h":25464.0,"l":25452.7,"c":25463.0,"v":4030,"oi":11486280},{"min":120.0,"label":"11:15","o":25459.4,"h":25465.0,"l":25458.7,"c":25463.0,"v":5005,"oi":11486670},{"min":121.0,"label":"11:16","o":25463.0,"h":25479.0,"l":25463.0,"c":25475.0,"v":11635,"oi":11483225},{"min":122.0,"label":"11:17","o":25475.0,"h":25484.2,"l":25475.0,"c":25480.0,"v":10725,"oi":11483420},{"min":123.0,"label":"11:18","o":25480.0,"h":25490.0,"l":25478.6,"c":25488.0,"v":12740,"oi":11484980},{"min":124.0,"label":"11:19","o":25488.9,"h":25495.0,"l":25484.2,"c":25490.3,"v":15405,"oi":11484980},{"min":125.0,"label":"11:20","o":25490.3,"h":25497.0,"l":25485.4,"c":25495.1,"v":10465,"oi":11486475},{"min":126.0,"label":"11:21","o":25495.0,"h":25497.0,"l":25481.9,"c":25482.9,"v":5850,"oi":11490180},{"min":127.0,"label":"11:22","o":25486.0,"h":25490.0,"l":25483.1,"c":25487.3,"v":6305,"oi":11489985},{"min":128.0,"label":"11:23","o":25488.1,"h":25490.8,"l":25480.0,"c":25486.0,"v":4680,"oi":11491415},{"min":129.0,"label":"11:24","o":25482.2,"h":25491.0,"l":25481.7,"c":25485.8,"v":3250,"oi":11492260},{"min":130.0,"label":"11:25","o":25485.3,"h":25495.0,"l":25485.0,"c":25488.0,"v":4030,"oi":11491870},{"min":131.0,"label":"11:26","o":25489.7,"h":25489.7,"l":25483.5,"c":25485.2,"v":2535,"oi":11493040},{"min":132.0,"label":"11:27","o":25485.2,"h":25489.0,"l":25482.0,"c":25482.0,"v":3055,"oi":11493495},{"min":133.0,"label":"11:28","o":25481.9,"h":25494.0,"l":25480.0,"c":25480.0,"v":4810,"oi":11491935},{"min":134.0,"label":"11:29","o":25480.0,"h":25494.9,"l":25471.6,"c":25480.0,"v":5525,"oi":11494210},{"min":135.0,"label":"11:30","o":25480.0,"h":25480.0,"l":25467.0,"c":25470.0,"v":5330,"oi":11493365},{"min":136.0,"label":"11:31","o":25470.0,"h":25485.0,"l":25470.0,"c":25480.0,"v":3250,"oi":11493170},{"min":137.0,"label":"11:32","o":25480.0,"h":25488.6,"l":25480.0,"c":25480.1,"v":2210,"oi":11492130},{"min":138.0,"label":"11:33","o":25481.0,"h":25488.8,"l":25481.0,"c":25485.0,"v":2730,"oi":11492065},{"min":139.0,"label":"11:34","o":25485.0,"h":25485.0,"l":25481.0,"c":25484.0,"v":2925,"oi":11472305},{"min":140.0,"label":"11:35","o":25482.8,"h":25484.0,"l":25481.0,"c":25481.1,"v":2405,"oi":11472370},{"min":141.0,"label":"11:36","o":25481.0,"h":25484.0,"l":25470.9,"c":25472.0,"v":4095,"oi":11471135},{"min":142.0,"label":"11:37","o":25472.3,"h":25478.2,"l":25470.8,"c":25476.0,"v":7410,"oi":11470940},{"min":143.0,"label":"11:38","o":25475.4,"h":25479.8,"l":25473.7,"c":25478.1,"v":4160,"oi":11471590},{"min":144.0,"label":"11:39","o":25479.2,"h":25482.0,"l":25478.0,"c":25480.0,"v":4745,"oi":11471980},{"min":145.0,"label":"11:40","o":25480.0,"h":25481.4,"l":25473.9,"c":25474.3,"v":6695,"oi":11472110},{"min":146.0,"label":"11:41","o":25475.3,"h":25478.0,"l":25473.4,"c":25475.2,"v":9555,"oi":11470550},{"min":147.0,"label":"11:42","o":25475.0,"h":25477.9,"l":25473.6,"c":25475.5,"v":5590,"oi":11472760},{"min":148.0,"label":"11:43","o":25476.0,"h":25485.0,"l":25476.0,"c":25485.0,"v":10465,"oi":11474450},{"min":149.0,"label":"11:44","o":25484.6,"h":25488.0,"l":25481.1,"c":25486.9,"v":6825,"oi":11474775},{"min":150.0,"label":"11:45","o":25487.9,"h":25496.0,"l":25487.8,"c":25495.0,"v":12090,"oi":11479520},{"min":151.0,"label":"11:46","o":25495.0,"h":25497.0,"l":25488.8,"c":25492.0,"v":17485,"oi":11473995},{"min":152.0,"label":"11:47","o":25491.9,"h":25496.5,"l":25487.6,"c":25490.6,"v":5265,"oi":11476140},{"min":153.0,"label":"11:48","o":25490.1,"h":25491.4,"l":25487.6,"c":25488.7,"v":7800,"oi":11477765},{"min":154.0,"label":"11:49","o":25488.3,"h":25489.5,"l":25485.9,"c":25485.9,"v":4290,"oi":11477375},{"min":155.0,"label":"11:50","o":25485.7,"h":25490.0,"l":25484.2,"c":25486.1,"v":5720,"oi":11480300},{"min":156.0,"label":"11:51","o":25486.1,"h":25489.0,"l":25482.9,"c":25489.0,"v":6695,"oi":11480300},{"min":157.0,"label":"11:52","o":25489.0,"h":25499.0,"l":25485.1,"c":25495.8,"v":13260,"oi":11487255},{"min":158.0,"label":"11:53","o":25491.7,"h":25499.2,"l":25485.0,"c":25487.7,"v":6760,"oi":11492585},{"min":159.0,"label":"11:54","o":25499.0,"h":25500.0,"l":25488.7,"c":25492.0,"v":5980,"oi":11493755},{"min":160.0,"label":"11:55","o":25492.1,"h":25550.5,"l":25490.6,"c":25527.0,"v":168545,"oi":11493755},{"min":161.0,"label":"11:56","o":25527.0,"h":25540.0,"l":25522.0,"c":25529.5,"v":36530,"oi":11547575},{"min":162.0,"label":"11:57","o":25527.1,"h":25535.0,"l":25524.0,"c":25530.0,"v":11375,"oi":11561745},{"min":163.0,"label":"11:58","o":25527.1,"h":25531.8,"l":25522.0,"c":25528.7,"v":23270,"oi":11562915},{"min":164.0,"label":"11:59","o":25528.0,"h":25529.1,"l":25525.5,"c":25527.0,"v":8905,"oi":11574810},{"min":165.0,"label":"12:00","o":25527.2,"h":25549.0,"l":25527.0,"c":25545.5,"v":28340,"oi":11576435},{"min":166.0,"label":"12:01","o":25540.7,"h":25550.6,"l":25540.0,"c":25543.6,"v":22815,"oi":11586965},{"min":167.0,"label":"12:02","o":25543.8,"h":25550.0,"l":25536.0,"c":25540.0,"v":15990,"oi":11598145},{"min":168.0,"label":"12:03","o":25540.0,"h":25549.0,"l":25532.1,"c":25532.1,"v":18525,"oi":11608805},{"min":169.0,"label":"12:04","o":25532.3,"h":25538.1,"l":25532.0,"c":25532.1,"v":9425,"oi":11619010},{"min":170.0,"label":"12:05","o":25532.0,"h":25533.8,"l":25522.0,"c":25522.0,"v":12155,"oi":11621935},{"min":171.0,"label":"12:06","o":25522.0,"h":25528.0,"l":25513.6,"c":25521.5,"v":12610,"oi":11627590},{"min":172.0,"label":"12:07","o":25520.3,"h":25533.7,"l":25520.3,"c":25530.1,"v":10725,"oi":11629410},{"min":173.0,"label":"12:08","o":25530.1,"h":25535.0,"l":25529.0,"c":25534.2,"v":6565,"oi":11632075},{"min":174.0,"label":"12:09","o":25526.1,"h":25536.1,"l":25526.1,"c":25534.9,"v":3835,"oi":11632595},{"min":175.0,"label":"12:10","o":25534.9,"h":25537.3,"l":25533.9,"c":25535.9,"v":7865,"oi":11632790},{"min":176.0,"label":"12:11","o":25535.5,"h":25538.5,"l":25530.0,"c":25534.0,"v":3380,"oi":11632140},{"min":177.0,"label":"12:12","o":25531.0,"h":25542.0,"l":25531.0,"c":25536.7,"v":17030,"oi":11631035},{"min":178.0,"label":"12:13","o":25540.6,"h":25550.0,"l":25535.6,"c":25543.0,"v":9425,"oi":11635260},{"min":179.0,"label":"12:14","o":25543.0,"h":25548.0,"l":25537.2,"c":25541.5,"v":5655,"oi":11639485},{"min":180.0,"label":"12:15","o":25538.5,"h":25542.4,"l":25535.3,"c":25542.4,"v":5850,"oi":11642020},{"min":181.0,"label":"12:16","o":25542.0,"h":25545.0,"l":25533.5,"c":25535.4,"v":4680,"oi":11640980},{"min":182.0,"label":"12:17","o":25535.8,"h":25540.0,"l":25530.7,"c":25533.6,"v":29575,"oi":11645400},{"min":183.0,"label":"12:18","o":25533.3,"h":25533.8,"l":25525.0,"c":25526.7,"v":18460,"oi":11651120},{"min":184.0,"label":"12:19","o":25528.0,"h":25543.9,"l":25528.0,"c":25543.6,"v":17745,"oi":11661520},{"min":185.0,"label":"12:20","o":25541.0,"h":25544.9,"l":25529.6,"c":25529.6,"v":7020,"oi":11663600},{"min":186.0,"label":"12:21","o":25530.5,"h":25536.0,"l":25528.9,"c":25532.7,"v":2080,"oi":11661260},{"min":187.0,"label":"12:22","o":25532.6,"h":25534.3,"l":25525.1,"c":25534.3,"v":2080,"oi":11660090},{"min":188.0,"label":"12:23","o":25531.0,"h":25537.4,"l":25522.0,"c":25537.4,"v":6890,"oi":11660675},{"min":189.0,"label":"12:24","o":25523.1,"h":25535.0,"l":25522.7,"c":25528.0,"v":4225,"oi":11663080},{"min":190.0,"label":"12:25","o":25529.0,"h":25541.0,"l":25524.2,"c":25525.0,"v":6630,"oi":11661910},{"min":191.0,"label":"12:26","o":25525.7,"h":25532.0,"l":25523.2,"c":25527.9,"v":5460,"oi":11663145},{"min":192.0,"label":"12:27","o":25529.3,"h":25532.4,"l":25528.0,"c":25528.0,"v":4290,"oi":11663535},{"min":193.0,"label":"12:28","o":25527.7,"h":25528.6,"l":25526.4,"c":25527.0,"v":5135,"oi":11664185},{"min":194.0,"label":"12:29","o":25527.1,"h":25532.0,"l":25526.5,"c":25527.0,"v":6695,"oi":11552970},{"min":195.0,"label":"12:30","o":25528.0,"h":25532.3,"l":25527.6,"c":25529.0,"v":3770,"oi":11553880},{"min":196.0,"label":"12:31","o":25530.0,"h":25540.2,"l":25530.0,"c":25537.8,"v":5785,"oi":11555115},{"min":197.0,"label":"12:32","o":25537.7,"h":25538.3,"l":25523.7,"c":25523.7,"v":5005,"oi":11555765},{"min":198.0,"label":"12:33","o":25525.0,"h":25527.9,"l":25518.0,"c":25519.1,"v":4420,"oi":11555050},{"min":199.0,"label":"12:34","o":25519.7,"h":25524.0,"l":25517.2,"c":25518.2,"v":5005,"oi":11556155},{"min":200.0,"label":"12:35","o":25523.0,"h":25525.0,"l":25520.0,"c":25520.0,"v":2925,"oi":11557065},{"min":201.0,"label":"12:36","o":25520.0,"h":25520.0,"l":25505.6,"c":25506.2,"v":10335,"oi":11556610},{"min":202.0,"label":"12:37","o":25505.6,"h":25514.0,"l":25501.2,"c":25502.9,"v":9815,"oi":11557260},{"min":203.0,"label":"12:38","o":25504.0,"h":25512.0,"l":25503.0,"c":25504.7,"v":4615,"oi":11556545},{"min":204.0,"label":"12:39","o":25504.7,"h":25513.8,"l":25504.4,"c":25511.0,"v":19695,"oi":11555830},{"min":205.0,"label":"12:40","o":25510.0,"h":25513.8,"l":25504.7,"c":25510.0,"v":22165,"oi":11551215},{"min":206.0,"label":"12:41","o":25508.4,"h":25510.0,"l":25503.9,"c":25504.2,"v":7930,"oi":11537955},{"min":207.0,"label":"12:42","o":25503.8,"h":25504.2,"l":25498.6,"c":25499.9,"v":15015,"oi":11531260},{"min":208.0,"label":"12:43","o":25499.9,"h":25500.0,"l":25492.6,"c":25497.8,"v":12935,"oi":11521770},{"min":209.0,"label":"12:44","o":25498.6,"h":25505.0,"l":25498.6,"c":25503.0,"v":5720,"oi":11514945},{"min":210.0,"label":"12:45","o":25503.0,"h":25505.0,"l":25497.2,"c":25501.5,"v":5265,"oi":11515335},{"min":211.0,"label":"12:46","o":25501.1,"h":25501.1,"l":25492.3,"c":25495.6,"v":4875,"oi":11516570},{"min":212.0,"label":"12:47","o":25492.0,"h":25495.6,"l":25489.3,"c":25495.6,"v":5005,"oi":11516115},{"min":213.0,"label":"12:48","o":25492.6,"h":25502.0,"l":25491.0,"c":25500.4,"v":9620,"oi":11512670},{"min":214.0,"label":"12:49","o":25500.3,"h":25507.0,"l":25500.0,"c":25505.1,"v":5460,"oi":11511630},{"min":215.0,"label":"12:50","o":25504.9,"h":25505.7,"l":25496.5,"c":25497.4,"v":4745,"oi":11511500},{"min":216.0,"label":"12:51","o":25496.6,"h":25506.8,"l":25495.5,"c":25502.4,"v":5785,"oi":11513190},{"min":217.0,"label":"12:52","o":25502.9,"h":25509.9,"l":25502.9,"c":25507.5,"v":10400,"oi":11516895},{"min":218.0,"label":"12:53","o":25506.5,"h":25509.8,"l":25497.0,"c":25497.0,"v":6955,"oi":11524305},{"min":219.0,"label":"12:54","o":25496.6,"h":25506.9,"l":25496.0,"c":25502.0,"v":2730,"oi":11525410},{"min":220.0,"label":"12:55","o":25502.5,"h":25506.9,"l":25496.0,"c":25501.7,"v":6500,"oi":11526450},{"min":221.0,"label":"12:56","o":25500.8,"h":25507.3,"l":25497.3,"c":25507.0,"v":5135,"oi":11528205},{"min":222.0,"label":"12:57","o":25506.6,"h":25509.0,"l":25500.0,"c":25502.5,"v":7540,"oi":11531975},{"min":223.0,"label":"12:58","o":25503.5,"h":25509.9,"l":25494.2,"c":25494.2,"v":9230,"oi":11534510},{"min":224.0,"label":"12:59","o":25494.9,"h":25500.0,"l":25494.4,"c":25495.8,"v":4875,"oi":11534770},{"min":225.0,"label":"13:00","o":25496.0,"h":25497.0,"l":25487.5,"c":25489.0,"v":7930,"oi":11537175},{"min":226.0,"label":"13:01","o":25487.6,"h":25492.8,"l":25482.5,"c":25489.0,"v":9165,"oi":11533145},{"min":227.0,"label":"13:02","o":25487.4,"h":25489.0,"l":25485.0,"c":25485.5,"v":3250,"oi":11532040},{"min":228.0,"label":"13:03","o":25485.2,"h":25486.5,"l":25475.0,"c":25475.0,"v":12090,"oi":11532105},{"min":229.0,"label":"13:04","o":25475.0,"h":25482.0,"l":25455.2,"c":25462.0,"v":26455,"oi":11533990},{"min":230.0,"label":"13:05","o":25462.2,"h":25466.4,"l":25440.0,"c":25445.0,"v":26910,"oi":11537500},{"min":231.0,"label":"13:06","o":25444.6,"h":25458.5,"l":25440.0,"c":25455.0,"v":11245,"oi":11537565},{"min":232.0,"label":"13:07","o":25450.0,"h":25454.6,"l":25426.0,"c":25427.0,"v":35945,"oi":11533015},{"min":233.0,"label":"13:08","o":25425.9,"h":25440.0,"l":25411.0,"c":25411.0,"v":39650,"oi":11531650},{"min":234.0,"label":"13:09","o":25412.2,"h":25422.7,"l":25401.0,"c":25405.3,"v":34385,"oi":11520990},{"min":235.0,"label":"13:10","o":25417.8,"h":25417.8,"l":25387.1,"c":25393.0,"v":33540,"oi":11505325},{"min":236.0,"label":"13:11","o":25393.0,"h":25397.5,"l":25380.8,"c":25388.5,"v":27040,"oi":11499995},{"min":237.0,"label":"13:12","o":25385.0,"h":25409.3,"l":25370.0,"c":25406.1,"v":39195,"oi":11495055},{"min":238.0,"label":"13:13","o":25406.1,"h":25416.0,"l":25400.0,"c":25416.0,"v":12350,"oi":11502855},{"min":239.0,"label":"13:14","o":25417.0,"h":25425.0,"l":25415.0,"c":25425.0,"v":8190,"oi":11505845},{"min":240.0,"label":"13:15","o":25424.0,"h":25435.0,"l":25417.0,"c":25435.0,"v":7020,"oi":11504935},{"min":241.0,"label":"13:16","o":25435.0,"h":25444.0,"l":25425.0,"c":25425.0,"v":9425,"oi":11507795},{"min":242.0,"label":"13:17","o":25425.0,"h":25437.1,"l":25420.0,"c":25429.2,"v":5265,"oi":11507470},{"min":243.0,"label":"13:18","o":25426.0,"h":25429.2,"l":25413.0,"c":25413.0,"v":4225,"oi":11508640},{"min":244.0,"label":"13:19","o":25419.5,"h":25422.3,"l":25410.0,"c":25410.0,"v":3445,"oi":11509485},{"min":245.0,"label":"13:20","o":25410.2,"h":25430.0,"l":25410.2,"c":25415.1,"v":10400,"oi":11504025},{"min":246.0,"label":"13:21","o":25417.4,"h":25422.0,"l":25411.1,"c":25415.0,"v":3185,"oi":11505455},{"min":247.0,"label":"13:22","o":25413.0,"h":25425.0,"l":25413.0,"c":25424.5,"v":2665,"oi":11506820},{"min":248.0,"label":"13:23","o":25415.0,"h":25429.9,"l":25415.0,"c":25417.8,"v":5720,"oi":11508640},{"min":249.0,"label":"13:24","o":25417.0,"h":25424.5,"l":25415.0,"c":25415.1,"v":5785,"oi":11513385},{"min":250.0,"label":"13:25","o":25415.1,"h":25428.0,"l":25415.0,"c":25428.0,"v":3250,"oi":11515920},{"min":251.0,"label":"13:26","o":25420.7,"h":25421.0,"l":25410.3,"c":25410.3,"v":5135,"oi":11517090},{"min":252.0,"label":"13:27","o":25410.3,"h":25418.8,"l":25402.0,"c":25407.7,"v":5070,"oi":11520015},{"min":253.0,"label":"13:28","o":25415.0,"h":25419.2,"l":25408.2,"c":25419.2,"v":3120,"oi":11521250},{"min":254.0,"label":"13:29","o":25410.0,"h":25434.7,"l":25410.0,"c":25425.0,"v":3900,"oi":11522810},{"min":255.0,"label":"13:30","o":25428.0,"h":25435.0,"l":25425.0,"c":25425.0,"v":9035,"oi":11524630},{"min":256.0,"label":"13:31","o":25425.0,"h":25430.4,"l":25415.1,"c":25429.6,"v":3380,"oi":11530805},{"min":257.0,"label":"13:32","o":25430.0,"h":25435.0,"l":25416.2,"c":25416.2,"v":3705,"oi":11531130},{"min":258.0,"label":"13:33","o":25416.2,"h":25424.7,"l":25415.0,"c":25415.0,"v":2665,"oi":11532235},{"min":259.0,"label":"13:34","o":25415.2,"h":25427.5,"l":25415.2,"c":25418.3,"v":2145,"oi":11533925},{"min":260.0,"label":"13:35","o":25428.9,"h":25433.9,"l":25415.9,"c":25425.0,"v":2795,"oi":11535550},{"min":261.0,"label":"13:36","o":25424.5,"h":25434.0,"l":25421.0,"c":25424.0,"v":2795,"oi":11536980},{"min":262.0,"label":"13:37","o":25427.2,"h":25444.0,"l":25425.4,"c":25440.0,"v":6305,"oi":11538670},{"min":263.0,"label":"13:38","o":25442.8,"h":25451.2,"l":25435.0,"c":25447.2,"v":12480,"oi":11543935},{"min":264.0,"label":"13:39","o":25450.0,"h":25463.9,"l":25445.0,"c":25445.0,"v":14300,"oi":11554270},{"min":265.0,"label":"13:40","o":25445.0,"h":25450.0,"l":25441.0,"c":25441.0,"v":4355,"oi":11557455},{"min":266.0,"label":"13:41","o":25441.1,"h":25456.0,"l":25441.1,"c":25449.7,"v":6565,"oi":11560705},{"min":267.0,"label":"13:42","o":25449.4,"h":25460.0,"l":25447.0,"c":25447.2,"v":4875,"oi":11563435},{"min":268.0,"label":"13:43","o":25449.5,"h":25460.0,"l":25449.5,"c":25455.0,"v":3055,"oi":11564605},{"min":269.0,"label":"13:44","o":25455.0,"h":25460.0,"l":25450.1,"c":25455.0,"v":4810,"oi":11565840},{"min":270.0,"label":"13:45","o":25454.0,"h":25459.9,"l":25446.0,"c":25446.0,"v":4420,"oi":11568635},{"min":271.0,"label":"13:46","o":25446.1,"h":25451.1,"l":25445.0,"c":25445.6,"v":3705,"oi":11572080},{"min":272.0,"label":"13:47","o":25446.8,"h":25457.5,"l":25446.1,"c":25446.9,"v":1950,"oi":11573640},{"min":273.0,"label":"13:48","o":25445.2,"h":25457.5,"l":25445.2,"c":25456.8,"v":2405,"oi":11575330},{"min":274.0,"label":"13:49","o":25446.9,"h":25456.8,"l":25446.9,"c":25450.0,"v":1820,"oi":11576565},{"min":275.0,"label":"13:50","o":25450.0,"h":25467.0,"l":25450.0,"c":25464.0,"v":3640,"oi":11577020},{"min":276.0,"label":"13:51","o":25464.1,"h":25477.8,"l":25464.0,"c":25477.8,"v":8580,"oi":11578775},{"min":277.0,"label":"13:52","o":25476.3,"h":25480.0,"l":25470.0,"c":25477.2,"v":5525,"oi":11582220},{"min":278.0,"label":"13:53","o":25478.3,"h":25480.0,"l":25470.0,"c":25479.5,"v":10400,"oi":11585210},{"min":279.0,"label":"13:54","o":25479.5,"h":25484.0,"l":25470.0,"c":25484.0,"v":7605,"oi":11589630},{"min":280.0,"label":"13:55","o":25484.0,"h":25495.0,"l":25484.0,"c":25491.0,"v":7865,"oi":11591515},{"min":281.0,"label":"13:56","o":25492.1,"h":25495.0,"l":25490.0,"c":25490.0,"v":7020,"oi":11591190},{"min":282.0,"label":"13:57","o":25490.0,"h":25495.0,"l":25488.0,"c":25492.0,"v":2405,"oi":11593725},{"min":283.0,"label":"13:58","o":25494.9,"h":25494.9,"l":25468.3,"c":25480.0,"v":10010,"oi":11594180},{"min":284.0,"label":"13:59","o":25480.0,"h":25491.0,"l":25480.0,"c":25490.2,"v":10400,"oi":11600615},{"min":285.0,"label":"14:00","o":25488.7,"h":25490.2,"l":25480.0,"c":25480.0,"v":2015,"oi":11603150},{"min":286.0,"label":"14:01","o":25486.1,"h":25486.1,"l":25469.9,"c":25480.0,"v":2145,"oi":11603215},{"min":287.0,"label":"14:02","o":25480.0,"h":25488.4,"l":25475.0,"c":25475.0,"v":1755,"oi":11603280},{"min":288.0,"label":"14:03","o":25475.0,"h":25489.9,"l":25473.3,"c":25489.9,"v":1690,"oi":11602110},{"min":289.0,"label":"14:04","o":25486.9,"h":25490.0,"l":25474.0,"c":25474.0,"v":3770,"oi":11601850},{"min":290.0,"label":"14:05","o":25474.0,"h":25489.8,"l":25470.0,"c":25489.8,"v":5005,"oi":11601460},{"min":291.0,"label":"14:06","o":25489.9,"h":25495.7,"l":25478.6,"c":25495.0,"v":5135,"oi":11601460},{"min":292.0,"label":"14:07","o":25485.1,"h":25498.0,"l":25485.0,"c":25497.4,"v":6435,"oi":11603475}],"segments":[{"start_min":0,"end_min":5,"start":"09:15","end":"09:20","dp":62.0,"doi":40560,"vol":226395,"regime":"long_buildup"},{"start_min":5,"end_min":10,"start":"09:20","end":"09:25","dp":-20.5,"doi":1690,"vol":93535,"regime":"short_buildup"},{"start_min":10,"end_min":15,"start":"09:25","end":"09:30","dp":5.0,"doi":-10725,"vol":49270,"regime":"short_cover"},{"start_min":15,"end_min":20,"start":"09:30","end":"09:35","dp":-26.5,"doi":3640,"vol":51220,"regime":"short_buildup"},{"start_min":20,"end_min":25,"start":"09:35","end":"09:40","dp":28.0,"doi":-33605,"vol":87295,"regime":"short_cover"},{"start_min":25,"end_min":30,"start":"09:40","end":"09:45","dp":20.5,"doi":11180,"vol":57785,"regime":"long_buildup"},{"start_min":30,"end_min":35,"start":"09:45","end":"09:50","dp":14.1,"doi":16185,"vol":136370,"regime":"long_buildup"},{"start_min":35,"end_min":40,"start":"09:50","end":"09:55","dp":12.8,"doi":4745,"vol":64415,"regime":"long_buildup"},{"start_min":40,"end_min":45,"start":"09:55","end":"10:00","dp":-8.3,"doi":28275,"vol":66495,"regime":"short_buildup"},{"start_min":45,"end_min":50,"start":"10:00","end":"10:05","dp":-5.1,"doi":12935,"vol":58370,"regime":"short_buildup"},{"start_min":50,"end_min":55,"start":"10:05","end":"10:10","dp":-1.1,"doi":-81965,"vol":70460,"regime":"long_unwind"},{"start_min":55,"end_min":60,"start":"10:10","end":"10:15","dp":15.5,"doi":4550,"vol":37375,"regime":"long_buildup"},{"start_min":60,"end_min":65,"start":"10:15","end":"10:20","dp":27.0,"doi":-3705,"vol":123760,"regime":"short_cover"},{"start_min":65,"end_min":70,"start":"10:20","end":"10:25","dp":-1.4,"doi":22685,"vol":66235,"regime":"short_buildup"},{"start_min":70,"end_min":75,"start":"10:25","end":"10:30","dp":-0.5,"doi":11505,"vol":38805,"regime":"short_buildup"},{"start_min":75,"end_min":80,"start":"10:30","end":"10:35","dp":-15.9,"doi":-5980,"vol":60450,"regime":"long_unwind"},{"start_min":80,"end_min":85,"start":"10:35","end":"10:40","dp":5.4,"doi":6305,"vol":43485,"regime":"long_buildup"},{"start_min":85,"end_min":90,"start":"10:40","end":"10:45","dp":6.3,"doi":18785,"vol":32955,"regime":"long_buildup"},{"start_min":90,"end_min":95,"start":"10:45","end":"10:50","dp":12.8,"doi":11635,"vol":35815,"regime":"long_buildup"},{"start_min":95,"end_min":100,"start":"10:50","end":"10:55","dp":1.9,"doi":-80665,"vol":35230,"regime":"short_cover"},{"start_min":100,"end_min":105,"start":"10:55","end":"11:00","dp":1.0,"doi":17745,"vol":37180,"regime":"long_buildup"},{"start_min":105,"end_min":110,"start":"11:00","end":"11:05","dp":6.9,"doi":2210,"vol":13390,"regime":"long_buildup"},{"start_min":110,"end_min":115,"start":"11:05","end":"11:10","dp":6.1,"doi":2145,"vol":21320,"regime":"long_buildup"},{"start_min":115,"end_min":120,"start":"11:10","end":"11:15","dp":-1.0,"doi":3445,"vol":36010,"regime":"short_buildup"},{"start_min":120,"end_min":125,"start":"11:15","end":"11:20","dp":27.3,"doi":-1300,"vol":55510,"regime":"short_cover"},{"start_min":125,"end_min":130,"start":"11:20","end":"11:25","dp":-4.5,"doi":7280,"vol":30550,"regime":"short_buildup"},{"start_min":130,"end_min":135,"start":"11:25","end":"11:30","dp":-5.8,"doi":1950,"vol":19955,"regime":"short_buildup"},{"start_min":135,"end_min":140,"start":"11:30","end":"11:35","dp":4.0,"doi":-21905,"vol":16445,"regime":"short_cover"},{"start_min":140,"end_min":145,"start":"11:35","end":"11:40","dp":-4.0,"doi":-325,"vol":22815,"regime":"long_unwind"},{"start_min":145,"end_min":150,"start":"11:40","end":"11:45","dp":6.9,"doi":2795,"vol":39130,"regime":"long_buildup"},{"start_min":150,"end_min":155,"start":"11:45","end":"11:50","dp":-1.0,"doi":2600,"vol":46930,"regime":"short_buildup"},{"start_min":155,"end_min":160,"start":"11:50","end":"11:55","dp":6.1,"doi":16380,"vol":38415,"regime":"long_buildup"},{"start_min":160,"end_min":165,"start":"11:55","end":"12:00","dp":35.0,"doi":81055,"vol":248625,"regime":"long_buildup"},{"start_min":165,"end_min":170,"start":"12:00","end":"12:05","dp":5.1,"doi":44200,"vol":95095,"regime":"long_buildup"},{"start_min":170,"end_min":175,"start":"12:05","end":"12:10","dp":2.8,"doi":13585,"vol":45890,"regime":"long_buildup"},{"start_min":175,"end_min":180,"start":"12:10","end":"12:15","dp":6.6,"doi":6890,"vol":43355,"regime":"long_buildup"},{"start_min":180,"end_min":185,"start":"12:15","end":"12:20","dp":2.1,"doi":22035,"vol":76310,"regime":"long_buildup"},{"start_min":185,"end_min":190,"start":"12:20","end":"12:25","dp":-15.6,"doi":1560,"vol":22295,"regime":"short_buildup"},{"start_min":190,"end_min":195,"start":"12:25","end":"12:30","dp":-1.0,"doi":-110110,"vol":28210,"regime":"long_unwind"},{"start_min":195,"end_min":200,"start":"12:30","end":"12:35","dp":-8.8,"doi":3185,"vol":23985,"regime":"short_buildup"},{"start_min":200,"end_min":205,"start":"12:35","end":"12:40","dp":-7.2,"doi":-325,"vol":47385,"regime":"long_unwind"},{"start_min":205,"end_min":210,"start":"12:40","end":"12:45","dp":-8.0,"doi":-40885,"vol":63765,"regime":"long_unwind"},{"start_min":210,"end_min":215,"start":"12:45","end":"12:50","dp":2.1,"doi":-3315,"vol":30225,"regime":"short_cover"},{"start_min":215,"end_min":220,"start":"12:50","end":"12:55","dp":-3.1,"doi":13780,"vol":30615,"regime":"short_buildup"},{"start_min":220,"end_min":225,"start":"12:55","end":"13:00","dp":-6.2,"doi":9360,"vol":33280,"regime":"short_buildup"},{"start_min":225,"end_min":230,"start":"13:00","end":"13:05","dp":-33.8,"doi":-780,"vol":58890,"regime":"long_unwind"},{"start_min":230,"end_min":235,"start":"13:05","end":"13:10","dp":-56.7,"doi":-13000,"vol":148135,"regime":"long_unwind"},{"start_min":235,"end_min":240,"start":"13:10","end":"13:15","dp":19.7,"doi":-15145,"vol":120315,"regime":"short_cover"},{"start_min":240,"end_min":245,"start":"13:15","end":"13:20","dp":-15.0,"doi":3640,"vol":29380,"regime":"short_buildup"},{"start_min":245,"end_min":250,"start":"13:20","end":"13:25","dp":5.1,"doi":3900,"vol":27755,"regime":"long_buildup"},{"start_min":250,"end_min":255,"start":"13:25","end":"13:30","dp":9.9,"doi":9425,"vol":20475,"regime":"long_buildup"},{"start_min":255,"end_min":260,"start":"13:30","end":"13:35","dp":-6.7,"doi":11115,"vol":20930,"regime":"short_buildup"},{"start_min":260,"end_min":265,"start":"13:35","end":"13:40","dp":26.7,"doi":20345,"vol":38675,"regime":"long_buildup"},{"start_min":265,"end_min":270,"start":"13:40","end":"13:45","dp":10.0,"doi":11570,"vol":23660,"regime":"long_buildup"},{"start_min":270,"end_min":275,"start":"13:45","end":"13:50","dp":-5.0,"doi":10725,"vol":14300,"regime":"short_buildup"},{"start_min":275,"end_min":280,"start":"13:50","end":"13:55","dp":34.0,"doi":13065,"vol":35750,"regime":"long_buildup"},{"start_min":280,"end_min":285,"start":"13:55","end":"14:00","dp":6.2,"doi":10985,"vol":37700,"regime":"long_buildup"},{"start_min":285,"end_min":290,"start":"14:00","end":"14:05","dp":-16.2,"doi":1235,"vol":11375,"regime":"short_buildup"},{"start_min":290,"end_min":292,"start":"14:05","end":"14:06","dp":21.0,"doi":-390,"vol":10140,"regime":"short_cover"}],"aggregates":[{"label":"11:45\u201312:00","start":"11:45","end":"12:00","start_min":150,"end_min":165,"dp":50.5,"doi":96915,"vol":350220,"regime":"long_buildup"},{"label":"12:00\u201312:15","start":"12:00","end":"12:15","start_min":165,"end_min":180,"dp":-3.1,"doi":65585,"vol":161850,"regime":"short_buildup"},{"label":"12:15\u201312:30","start":"12:15","end":"12:30","start_min":180,"end_min":195,"dp":-13.4,"doi":-88140,"vol":124735,"regime":"long_unwind"},{"label":"12:15\u201312:45","start":"12:15","end":"12:45","start_min":180,"end_min":210,"dp":-40.9,"doi":-126685,"vol":261365,"regime":"long_unwind"}]}};
+
+const COL = {
+  bg: "#000000", panel: "#13161C", raised: "#1F242D", border: "#2C313B",
+  text: "#E8E8E8", muted: "#9B9B9B", primary: "#D9902A",
+  pos: "#2FA36B", neg: "#E5606A", info: "#4A8FD8", warn: "#C9912F",
+  pe: "#FF8A3D", ce: "#4F8BFF", unwind: "#6E86AE", neutral: "#20262E",
+  rampGreen: "#1FA76A", rampRed: "#D0454C"
+};
+
+const REGIME = {
+  long_buildup: { label: "long buildup", color: COL.pos },
+  short_buildup: { label: "short buildup", color: COL.neg },
+  long_unwind: { label: "long unwinding", color: COL.warn },
+  short_cover: { label: "short covering", color: COL.info },
+  flat: { label: "flat", color: COL.border }
+};
+
+const M = (v) => (v / 1e6).toFixed(2) + "M";
+const MN = (v) => (v / 1e6).toFixed(1) + "M";
+const signed = (v, digits = 2) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(digits);
+const signedInt = (v) => (v >= 0 ? "+" : "−") + Math.abs(v).toLocaleString("en-IN");
+const inr = d3.format(",.2f");
+
+const tip = document.getElementById("tip");
+function showTip(html, ev) {
+  tip.innerHTML = html;
+  tip.style.opacity = 1;
+  const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + pad, y = ev.clientY + pad;
+  if (x + w > window.innerWidth - 8) x = ev.clientX - w - pad;
+  if (y + h > window.innerHeight - 8) y = ev.clientY - h - pad;
+  tip.style.left = Math.max(8, x) + "px";
+  tip.style.top = Math.max(8, y) + "px";
+}
+function hideTip() { tip.style.opacity = 0; }
+function row(k, v, color) {
+  return `<div class="r"><span>${k}</span><span${color ? ` style="color:${color}"` : ""}>${v}</span></div>`;
+}
+
+// ------------------------------------------------------------------ chrome
+function renderChrome() {
+  const h = DATA.headline, m = DATA.meta, w = DATA.window, f = DATA.futures;
+  const agg = f.aggregates[0];
+  document.getElementById("subhead").textContent =
+    `${m.symbol} ${m.expiry} expiry · spot ${inr(h.spot_last)} (${signed(h.spot_change, 1)} pts on the day) · ` +
+    `expiry-day 0DTE book · window ends ${m.tape_last.slice(11, 16)}`;
+  document.getElementById("stamp").innerHTML =
+    `<b>${m.date}</b> · ${m.chain_rows_used} chain frames · ${m.futures_rows_used} futures 1m<br>` +
+    `built ${m.generated.slice(0, 16).replace("T", " ")}`;
+
+  const k = DATA.pe_25500.at;
+  const kpi = [
+    ["25500 PE at 11:00", inr(k["11:00"].pe_ltp),
+      `${k["11:00"].moneyness_pts.toFixed(0)} pts ITM · OI ${MN(k["11:00"].pe_oi)}`],
+    ["25500 PE at 12:00", inr(k["12:00"].pe_ltp),
+      `strike ${Math.abs(k["12:00"].moneyness_pts).toFixed(0)} pts above spot · OI ${MN(k["12:00"].pe_oi)}`],
+    ["25500 PE OI peak", MN(DATA.pe_25500.peak_oi), `at ${DATA.pe_25500.peak_oi_at}`],
+    ["11:45–12:00 puts", (w.total_d_pe_oi >= 0 ? "+" : "−") + MN(Math.abs(w.total_d_pe_oi)),
+      `calls ${(w.total_d_ce_oi >= 0 ? "+" : "−") + MN(Math.abs(w.total_d_ce_oi))} · 13 strikes`],
+    ["Futures 11:45–12:00", signed(agg.dp, 1) + " pts",
+      `OI ${signedInt(agg.doi)} · ${REGIME[agg.regime].label}`],
+  ];
+  document.getElementById("kpis").innerHTML = kpi.map(([key, val, det]) =>
+    `<div class="kpi"><div class="k">${key}</div><div class="v">${val}</div><div class="d">${det}</div></div>`
+  ).join("");
+
+  document.getElementById("summary").innerHTML = DATA.summary.map(s =>
+    `<li><span class="tag">${s.kind}</span>${s.text}</li>`
+  ).join("");
+
+  document.getElementById("provenance").innerHTML =
+    `<b>Provenance.</b> Chain tuples are <code>[strike, ce_ltp, ce_oi, ce_vol, pe_ltp, pe_oi, pe_vol]</code> ` +
+    `(${m.chain_first_used.slice(11, 19)}–${m.chain_last_used.slice(11, 19)}); ` +
+    `futures are 1-minute candles to ${m.futures_last}. ${m.volume_note}`;
+
+  document.getElementById("sources").innerHTML =
+    `<b>Sources.</b> <code>${m.tape_file}</code> · <code>${m.chain_file}</code> · ` +
+    `<code>${m.futures_file}</code> · colours from <code>src/ui/palette.ts</code>. ` +
+    `Analysis window clipped to the tape: chain snapshots after ${m.tape_last.slice(11, 16)} are excluded.`;
+}
+
+// ------------------------------------------------------------------ heatmap
+function drawHeatmap() {
+  const host = document.getElementById("heatmap");
+  host.innerHTML = "";
+  const H = DATA.heatmap, meta = DATA.meta;
+  const width = Math.max(320, host.clientWidth);
+  const narrow = width < 700;
+  const margin = { top: narrow ? 46 : 54, right: narrow ? 10 : 18, bottom: 28, left: narrow ? 44 : 58 };
+  const innerW = width - margin.left - margin.right;
+  const rowH = narrow ? 17 : 24;
+  const innerH = H.strikes.length * rowH;
+  const height = margin.top + innerH + margin.bottom + (narrow ? 46 : 52);
+
+  const x = d3.scaleLinear().domain([0, meta.session_end_min]).range([0, innerW]);
+  const y = d3.scaleBand().domain(H.strikes.slice().reverse()).range([0, innerH]).paddingInner(0.06);
+  const yLin = d3.scaleLinear()
+    .domain([H.strikes[H.strikes.length - 1] + 25, H.strikes[0] - 25])
+    .range([0, innerH]);
+
+  const maxAbs = Math.max(
+    Math.abs(d3.min(H.values, r => d3.min(r)) ?? 0),
+    Math.abs(d3.max(H.values, r => d3.max(r)) ?? 0)
+  );
+  const intensity = (v) => Math.pow(Math.min(1, Math.abs(v) / maxAbs), 0.55);
+  const fill = (v) => v >= 0
+    ? d3.interpolateRgb(COL.neutral, COL.pe)(intensity(v))
+    : d3.interpolateRgb(COL.neutral, COL.unwind)(intensity(v));
+  const onFill = (v) => d3.hsl(fill(v)).l > 0.42 ? "#000000" : COL.text;
+
+  const svg = d3.select(host).append("svg")
+    .attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("role", "img")
+    .attr("aria-label", "Heatmap of put open-interest change by strike and 5-minute bucket");
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+  const cellGap = narrow ? 0 : 1;
+
+  // grid + cells
+  H.buckets.forEach((b, i) => {
+    const x0 = x(b.start_min);
+    const bw = Math.max(1, x(b.end_min) - x0 - cellGap);
+    H.strikes.forEach((strike, j) => {
+      const v = H.values[i][j];
+      const rect = g.append("rect")
+        .attr("class", "cell")
+        .attr("x", x0).attr("y", y(strike))
+        .attr("width", bw).attr("height", y.bandwidth())
+        .attr("fill", fill(v));
+      rect.on("mousemove", (ev) => {
+        showTip(
+          `<div class="t">${b.start} → ${b.end} · ${strike} PE</div>` +
+          row("Δ PE OI", signedInt(v), v >= 0 ? COL.pe : COL.unwind) +
+          row("PE OI at bucket end", MN(H.levels[i][j])) +
+          row("spot", inr(b.spot)) +
+          row("spot − strike", signed(b.spot - strike, 1) + " pts"),
+          ev
+        );
+      }).on("mouseleave", hideTip);
+
+      if (bw >= 34 && Math.abs(v) >= maxAbs * 0.85) {
+        g.append("text")
+          .attr("x", x0 + bw / 2).attr("y", y(strike) + y.bandwidth() / 2 + 3)
+          .attr("text-anchor", "middle")
+          .attr("class", "hmap-label")
+          .attr("fill", onFill(v))
+          .text((v / 1e6).toFixed(1));
+      }
+    });
+  });
+
+  // spot path
+  const line = d3.line()
+    .x(b => x((b.start_min + b.end_min) / 2))
+    .y(b => yLin(b.spot));
+  g.append("path").datum(H.buckets).attr("class", "spot-line").attr("d", line);
+  const lastB = H.buckets[H.buckets.length - 1];
+  g.append("text")
+    .attr("x", x(lastB.end_min) - 4).attr("y", yLin(lastB.spot) - 7)
+    .attr("text-anchor", "end").attr("class", "hmap-label")
+    .attr("fill", COL.text).text("spot");
+
+  // annotations: three rows above the grid so 11:55 and 12:00 stay legible
+  const annos = [
+    { min: 115, row: 0, label: "11:10", anchor: "start" },
+    { min: 160, row: 1, label: "11:55", anchor: "end" },
+    { min: 165, row: 2, label: "12:00", anchor: "start" },
+  ];
+  annos.forEach(a => {
+    g.append("line").attr("class", "anno")
+      .attr("x1", x(a.min)).attr("x2", x(a.min))
+      .attr("y1", -6).attr("y2", innerH);
+    const ty = -8 - a.row * 12;
+    g.append("text").attr("class", "anno-text")
+      .attr("x", x(a.min) + (a.anchor === "start" ? 4 : -4))
+      .attr("y", ty).attr("text-anchor", a.anchor)
+      .text(a.label);
+  });
+
+  // axes
+  const hmTicks = meta.time_ticks.filter(t => !narrow || t.min % 120 === 0 || t.min === meta.session_end_min);
+  g.append("g").attr("class", "axis").attr("transform", `translate(0,${innerH})`)
+    .call(d3.axisBottom(x).tickValues(hmTicks.map(t => t.min))
+      .tickFormat(m => hmTicks.find(t => t.min === m).label))
+    .call(g2 => {
+      g2.select(".domain").attr("stroke", COL.border);
+      g2.select(".tick:last-of-type text").attr("text-anchor", "end").attr("x", -2);
+    });
+
+  const step = narrow ? 2 : 1;
+  g.append("g").attr("class", "axis")
+    .call(d3.axisLeft(y).tickValues(H.strikes.filter((_, i) => i % step === 0))
+      .tickFormat(d => d));
+  g.selectAll(".axis .tick text").attr("font-family", "ui-monospace, monospace");
+  g.selectAll(".axis .tick").filter(d => d === 25500)
+    .select("text").attr("fill", COL.primary).attr("font-weight", 600);
+
+  // legend
+  const lg = document.getElementById("heatmap-legend");
+  lg.innerHTML =
+    `<span class="item"><span class="grad" style="background:linear-gradient(90deg,${COL.unwind},${COL.neutral},${COL.pe})"></span>` +
+    `puts squared (${(-maxAbs / 1e6).toFixed(1)}M) ↔ puts added (+${(maxAbs / 1e6).toFixed(1)}M)</span>` +
+    `<span class="item"><span class="swatch" style="background:#F2F2F2"></span>spot</span>` +
+    `<span class="item"><span class="swatch" style="background:transparent;border-left:2px dashed ${COL.primary};height:12px;width:2px"></span>annotated minutes</span>` +
+    `<span class="item">cell labels = Δ OI in millions</span>`;
+}
+
+// ------------------------------------------------------------------ bars
+function drawBars() {
+  const host = document.getElementById("bars");
+  host.innerHTML = "";
+  const W = DATA.window;
+  const width = Math.max(320, host.clientWidth);
+  const narrow = width < 700;
+  const strikes = W.strikes.slice().sort((a, b) => b.strike - a.strike);
+  const rowH = narrow ? 22 : 27;
+  const margin = { top: narrow ? 26 : 30, right: narrow ? 8 : 18, bottom: 30, left: narrow ? 46 : 58 };
+  const innerW = width - margin.left - margin.right;
+  const innerH = strikes.length * rowH;
+  const height = margin.top + innerH + margin.bottom;
+
+  const maxAbs = Math.max(
+    Math.abs(d3.max(strikes, s => s.d_pe_oi)),
+    Math.abs(d3.min(strikes, s => s.d_pe_oi)),
+    Math.abs(d3.max(strikes, s => s.d_ce_oi)),
+    Math.abs(d3.min(strikes, s => s.d_ce_oi))
+  ) * 1.08;
+  const gap = narrow ? 14 : 30;
+  const colW = (innerW - gap) / 2;
+  const xPE = d3.scaleLinear().domain([-maxAbs, maxAbs]).range([0, colW]);
+  const xCE = d3.scaleLinear().domain([-maxAbs, maxAbs]).range([colW + gap, innerW]);
+  const y = d3.scaleBand().domain(strikes.map(s => s.strike)).range([0, innerH]).paddingInner(0.28);
+
+  const svg = d3.select(host).append("svg")
+    .attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("role", "img")
+    .attr("aria-label", "Put and call open-interest change by strike, 11:45 to 12:00, on a shared scale");
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+  const panel = (x, colr, title, tks) => {
+    const x0 = x.range()[0];
+    const x1 = x.range()[1];
+    g.append("rect").attr("x", x0).attr("y", -6).attr("width", x1 - x0)
+      .attr("height", innerH + 6).attr("fill", COL.bg);
+    g.append("text").attr("x", x0).attr("y", -10).attr("class", "strip-label")
+      .attr("fill", colr).text(title);
+    g.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", 0).attr("y2", innerH)
+      .attr("stroke", COL.muted).attr("stroke-width", 1);
+    g.append("g").attr("class", "grid")
+      .call(d3.axisTop(x).tickValues(tks).tickSize(-innerH).tickFormat(""))
+      .call(g2 => g2.select(".domain").remove());
+    g.append("g").attr("class", "axis").attr("transform", `translate(0,${innerH})`)
+      .call(d3.axisBottom(x).tickValues(tks)
+        .tickFormat(v => (v / 1e6).toFixed(0) + "M"))
+      .call(g2 => {
+        if (x1 === innerW) g2.select(".tick:last-of-type text").attr("text-anchor", "end").attr("x", -2);
+      });
+    g.append("line").attr("x1", x0).attr("x2", x1).attr("y1", innerH).attr("y2", innerH)
+      .attr("stroke", COL.border);
+  };
+  panel(xPE, COL.pe, "PUTS · Δ OI", [-maxAbs, 0]);
+  panel(xCE, COL.ce, "CALLS · Δ OI", [0, maxAbs]);
+
+  strikes.forEach(s => {
+    const y0 = y(s.strike);
+    [["d_pe_oi", xPE, COL.pe], ["d_ce_oi", xCE, COL.ce]].forEach(([key, x, colr]) => {
+      const v = s[key];
+      const x1 = x(v), x0 = x(0);
+      g.append("rect").attr("class", "bar")
+        .attr("x", Math.min(x0, x1)).attr("y", y0 + 1)
+        .attr("width", Math.max(1, Math.abs(x1 - x0))).attr("height", y.bandwidth() - 2)
+        .attr("fill", colr).attr("opacity", v ? 0.95 : 0.18);
+    });
+    // one hover target per strike row, both panels
+    g.append("rect")
+      .attr("x", xPE.range()[0]).attr("y", y0)
+      .attr("width", xCE.range()[1] - xPE.range()[0]).attr("height", y.bandwidth())
+      .attr("fill", "transparent")
+      .on("mousemove", (ev) => showTip(
+        `<div class="t">${s.strike} · ${W.label}</div>` +
+        row("Δ PE OI", signedInt(s.d_pe_oi), s.d_pe_oi >= 0 ? COL.pe : COL.unwind) +
+        row("Δ CE OI", signedInt(s.d_ce_oi), s.d_ce_oi >= 0 ? COL.ce : COL.unwind) +
+        row("PE / CE OI", `${MN(s.pe_oi)} / ${MN(s.ce_oi)}`) +
+        row("Δ PE volume", M(s.d_pe_vol)) +
+        row("PE premium", inr(s.pe_ltp)), ev))
+      .on("mouseleave", hideTip);
+  });
+
+  // end labels stay off the narrow chart: the axis carries the magnitude
+  if (!narrow) {
+    strikes.forEach(s => {
+      const y0 = y(s.strike);
+      [["d_pe_oi", xPE, COL.text], ["d_ce_oi", xCE, COL.text]].forEach(([key, x, colr]) => {
+        const v = s[key];
+        if (Math.abs(v) < 1e6) return;
+        g.append("text").attr("class", "bar-label")
+          .attr("x", x(v) + (v >= 0 ? 4 : -4))
+          .attr("text-anchor", v >= 0 ? "start" : "end")
+          .attr("y", y0 + y.bandwidth() / 2 + 3)
+          .attr("fill", colr).text(signed(v / 1e6, 1));
+      });
+    });
+  }
+
+  g.append("g").attr("class", "axis")
+    .call(d3.axisLeft(y).tickFormat(d => d))
+    .selectAll("text")
+    .attr("class", d => (W.strikes.find(s => s.strike === d)?.atm_end ? "strike-label atm" : "strike-label"))
+    .attr("fill", d => (W.strikes.find(s => s.strike === d)?.atm_end ? COL.primary : COL.muted));
+
+  document.getElementById("bars-legend").innerHTML =
+    `<span class="item"><span class="swatch" style="background:${COL.pe}"></span>puts (left panel)</span>` +
+    `<span class="item"><span class="swatch" style="background:${COL.ce}"></span>calls (right panel)</span>` +
+    `<span class="item">both panels share a ±${(maxAbs / 1e6).toFixed(0)}M scale · window ${W.start} → ${W.end}</span>` +
+    `<span class="item">spot ${inr(W.spot_start)} → ${inr(W.spot_end)}</span>`;
+}
+
+// ------------------------------------------------------------------ bubbles
+function drawBubbles() {
+  const host = document.getElementById("bubbles");
+  host.innerHTML = "";
+  const W = DATA.window;
+  const pts = W.strikes.filter(s => s.d_pe_vol > 0);
+  const width = Math.max(320, host.clientWidth);
+  const narrow = width < 700;
+  const height = narrow ? 330 : 430;
+  const margin = { top: 18, right: 26, bottom: 46, left: narrow ? 52 : 64 };
+  const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+
+  const x = d3.scaleLinear()
+    .domain([0, d3.max(pts, p => p.d_pe_vol) * 1.1 || 1]).range([0, innerW]).nice();
+  const y = d3.scaleLinear()
+    .domain([d3.min(pts, p => p.d_pe_oi) * 1.15, d3.max(pts, p => p.d_pe_oi) * 1.18 || 1])
+    .range([innerH, 0]).nice();
+  const r = d3.scaleSqrt().domain([0, d3.max(pts, p => p.pe_oi)]).range([4, narrow ? 20 : 30]);
+
+  const svg = d3.select(host).append("svg")
+    .attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("role", "img")
+    .attr("aria-label", "Bubble chart of incremental put volume against put open-interest change, 11:45 to 12:00");
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+  g.append("g").attr("class", "grid")
+    .call(d3.axisLeft(y).ticks(narrow ? 4 : 6).tickSize(-innerW).tickFormat(""))
+    .call(g2 => g2.select(".domain").remove());
+  g.append("g").attr("class", "grid")
+    .call(d3.axisBottom(x).ticks(narrow ? 4 : 6).tickSize(-innerH).tickFormat(""))
+    .call(g2 => g2.select(".domain").remove());
+
+  g.append("line").attr("x1", 0).attr("x2", innerW).attr("y1", y(0)).attr("y2", y(0))
+    .attr("stroke", COL.muted).attr("stroke-width", 1).attr("stroke-dasharray", "4 3");
+  g.append("text").attr("x", innerW).attr("y", y(0) - 6).attr("text-anchor", "end")
+    .attr("class", "quad").text("no net OI change");
+
+  const quad = (txt, tx, ty, anchor) => narrow ? null : g.append("text")
+    .attr("class", "quad").attr("x", tx).attr("y", ty)
+    .attr("text-anchor", anchor || "start").text(txt);
+  quad("PUTS ADDED · heavy volume →", 8, 14);
+  quad("SQUARED · heavy volume →", 8, innerH - 8);
+
+  pts.forEach(p => {
+    const isFocus = p.strike === 25500;
+    const cx = x(p.d_pe_vol), cy = y(p.d_pe_oi);
+    g.append("circle").attr("class", "bubble")
+      .attr("cx", cx).attr("cy", cy).attr("r", r(p.pe_oi))
+      .attr("fill", COL.pe).attr("fill-opacity", isFocus ? 0.5 : 0.3)
+      .attr("stroke", isFocus ? COL.primary : COL.pe)
+      .attr("stroke-width", isFocus ? 2 : 1)
+      .on("mousemove", (ev) => showTip(
+        `<div class="t">${p.strike} PE · ${W.label}</div>` +
+        row("Δ PE volume", M(p.d_pe_vol), COL.pe) +
+        row("Δ PE OI", signedInt(p.d_pe_oi), p.d_pe_oi >= 0 ? COL.pos : COL.warn) +
+        row("PE OI at 12:00", MN(p.pe_oi)) +
+        row("CE OI at 12:00", MN(p.ce_oi)) +
+        row("spot at 12:00", inr(W.spot_end)), ev))
+      .on("mouseleave", hideTip);
+
+    if (isFocus) {
+      g.append("text").attr("class", "bubble-label")
+        .attr("x", cx).attr("y", cy - r(p.pe_oi) - 8).attr("text-anchor", "middle")
+        .text("25500 PE");
+    }
+  });
+
+  // secondary labels, placed clear of the bubble edge
+  const labelled = {
+    25450: { mode: "above" },
+    25400: { mode: "below" },
+    25300: { mode: "left" },
+    25200: { mode: "above" },
+  };
+  Object.entries(labelled).forEach(([strike, o]) => {
+    const p = pts.find(q => q.strike === Number(strike));
+    if (!p) return;
+    const cx = x(p.d_pe_vol), cy = y(p.d_pe_oi), rr = r(p.pe_oi) + 7;
+    const pos = o.mode === "above" ? [cx, cy - rr, "middle"]
+      : o.mode === "below" ? [cx, cy + rr + 12, "middle"]
+      : [cx - rr, cy + 4, "end"];
+    g.append("text").attr("class", "bubble-label")
+      .attr("x", pos[0]).attr("y", pos[1]).attr("text-anchor", pos[2])
+      .attr("opacity", 0.85).text(strike);
+  });
+
+  g.append("g").attr("class", "axis").attr("transform", `translate(0,${innerH})`)
+    .call(d3.axisBottom(x).ticks(narrow ? 4 : 6).tickFormat(v => (v / 1e6).toFixed(0) + "M"));
+  g.append("g").attr("class", "axis")
+    .call(d3.axisLeft(y).ticks(narrow ? 4 : 6).tickFormat(v => (v / 1e6).toFixed(1) + "M"));
+  g.append("text").attr("class", "quad").attr("x", innerW).attr("y", innerH + 34)
+    .attr("text-anchor", "end").text("incremental PE volume →");
+  g.append("text").attr("class", "quad").attr("transform", `rotate(-90) translate(${-innerH / 2},-42)`)
+    .attr("text-anchor", "middle").text("Δ PE OI →");
+
+  const rr = [5e6, 15e6, 30e6];
+  document.getElementById("bubble-legend").innerHTML =
+    `<span class="item">bubble size = PE OI at 12:00</span>` +
+    rr.map(v => `<span class="item"><span class="swatch" style="border-radius:50%;background:${COL.pe};opacity:.35;width:${Math.max(6, r(v) / 1.6)}px;height:${Math.max(6, r(v) / 1.6)}px"></span>${(v / 1e6).toFixed(0)}M</span>`).join("") +
+    `<span class="item">right of the pack + on the zero line = traded, not held</span>`;
+}
+
+// ------------------------------------------------------------------ futures
+function drawFutures() {
+  const host = document.getElementById("futures");
+  host.innerHTML = "";
+  const F = DATA.futures, meta = DATA.meta;
+  const candles = F.candles;
+  const width = Math.max(320, host.clientWidth);
+  const narrow = width < 700;
+  const margin = { top: 14, right: narrow ? 46 : 56, bottom: 34, left: narrow ? 46 : 58 };
+  const priceH = narrow ? 78 : 96;
+  const stripH = narrow ? 16 : 20;
+  const gap = narrow ? 42 : 38;
+  const innerW = width - margin.left - margin.right;
+  const height = margin.top + priceH + gap + stripH + margin.bottom;
+
+  const x = d3.scaleLinear().domain([0, meta.session_end_min]).range([0, innerW]);
+  const yP = d3.scaleLinear()
+    .domain(d3.extent(candles, c => c.c).map((v, i) => i === 0 ? v - 8 : v + 8))
+    .range([priceH, 0]);
+  const yO = d3.scaleLinear()
+    .domain(d3.extent(candles, c => c.oi).map((v, i) => i === 0 ? v - 20000 : v + 20000))
+    .range([priceH, 0]);
+
+  const svg = d3.select(host).append("svg")
+    .attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("role", "img")
+    .attr("aria-label", "Futures price and open interest with a 5-minute long-buildup / unwinding strip");
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+  g.append("g").attr("class", "grid").call(
+    d3.axisLeft(yP).ticks(narrow ? 3 : 4).tickSize(-innerW).tickFormat("")
+  ).call(g2 => g2.select(".domain").remove());
+
+  const lineP = d3.line().x(c => x(c.min)).y(c => yP(c.c));
+  const lineO = d3.line().x(c => x(c.min)).y(c => yO(c.oi));
+  g.append("path").datum(candles).attr("class", "fut-oi").attr("d", lineO);
+  g.append("path").datum(candles).attr("class", "fut-price").attr("d", lineP);
+
+  g.append("g").attr("class", "axis").call(
+    d3.axisLeft(yP).ticks(narrow ? 3 : 4).tickFormat(v => d3.format(",.0f")(v))
+  );
+  g.append("g").attr("class", "axis").attr("transform", `translate(${innerW},0)`).call(
+    d3.axisRight(yO).ticks(narrow ? 3 : 4).tickFormat(v => (v / 1e6).toFixed(1) + "M")
+  );
+
+  // regime strip
+  const stripY = priceH + gap;
+  F.segments.forEach(s => {
+    const x0 = x(s.start_min);
+    const w = Math.max(1, x(s.end_min) - x0 - 1);
+    const reg = REGIME[s.regime];
+    g.append("rect").attr("class", "strip-cell")
+      .attr("x", x0).attr("y", stripY).attr("width", w).attr("height", stripH)
+      .attr("fill", reg.color).attr("opacity", 0.9)
+      .on("mousemove", (ev) => showTip(
+        `<div class="t">${s.start}–${s.end} · futures</div>` +
+        row("Δ price", signed(s.dp, 1) + " pts") +
+        row("Δ OI", signedInt(s.doi)) +
+        row("volume", s.vol.toLocaleString("en-IN")) +
+        row("regime", reg.label, reg.color), ev))
+      .on("mouseleave", hideTip);
+  });
+
+  // marker labels stack upward so the 5-minute spacing cannot collide
+  [{ min: 150, l: "11:45", row: 0 }, { min: 165, l: "12:00", row: 1 }, { min: 180, l: "12:15", row: 2 }].forEach(m => {
+    g.append("line").attr("class", "anno")
+      .attr("x1", x(m.min)).attr("x2", x(m.min)).attr("y1", -4).attr("y2", stripY + stripH);
+    g.append("text").attr("class", "anno-text")
+      .attr("x", x(m.min) + 4).attr("y", stripY - 6 - m.row * 11).text(m.l);
+  });
+
+  const futTicks = meta.time_ticks.filter(t => !narrow || t.min % 120 === 0 || t.min === meta.session_end_min);
+  g.append("g").attr("class", "axis").attr("transform", `translate(0,${stripY + stripH})`)
+    .call(d3.axisBottom(x).tickValues(futTicks.map(t => t.min))
+      .tickFormat(m => futTicks.find(t => t.min === m).label))
+    .call(g2 => g2.select(".tick:last-of-type text").attr("text-anchor", "end").attr("x", -2));
+
+  document.getElementById("futures-legend").innerHTML =
+    `<span class="item"><span class="swatch" style="background:${COL.text}"></span>futures close</span>` +
+    `<span class="item"><span class="swatch" style="background:${COL.info}"></span>open interest (right axis)</span>` +
+    Object.entries(REGIME).map(([, v]) =>
+      `<span class="item"><span class="swatch" style="background:${v.color}"></span>${v.label}</span>`).join("");
+}
+
+// ------------------------------------------------------------------ boot
+function renderAll() {
+  renderChrome();
+  drawHeatmap();
+  drawBars();
+  drawBubbles();
+  drawFutures();
+}
+let raf = null;
+window.addEventListener("resize", () => {
+  if (raf) cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(renderAll);
+});
+renderAll();
+</script>
+</body>
+</html>

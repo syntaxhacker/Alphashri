@@ -1,0 +1,62 @@
+{
+ "item": "B11",
+ "status": "ok",
+ "n_variants_tried": 28,
+ "headline": "The unseen 2026 intraday tape reproduces the mechanism. Every way of buying loses over 96 sessions (straddle 15.2% hit rate, -14.8 pts/contract); the parity split reproduces B9 exactly in sign - the direction leg (CE-PE) is a coin-flip at 44.4% while the VOLATILITY leg wins only 17.1% of the time (-12.8 pts), and the rebuilt CE+PE reproduces the tape's own STRADDLE to 6.91 pts. WARNING ON THE POOLED GRADIENT: `prem_q` is so time-clustered that its cheapest quintile occurs only in the second half of the sample, so the pooled 'rich premium loses more' gradient is a calendar trend. The honest within-session test (rich half minus cheap half of the same session, which cancels every session confound) still shows the effect (worst: prem_q, -19.2pp, t=-7.1, 86% of sessions worse) - so 'buy when the premium is cheap' replicates out of sample.",
+ "gate": "pass",
+ "best": [
+  {
+   "name": "side=STRADDLE (unseen tape)",
+   "n": 11724,
+   "mean": -14.767107692864617,
+   "median": -16.03109479733333,
+   "win": 0.15174002047082907,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "vol leg = STRADDLE (parity split)",
+   "n": 1598,
+   "mean": -12.761007565743785,
+   "median": -15.239323124366674,
+   "win": 0.17146433041301626,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "within-session rich-minus-cheap: prem_q",
+   "n": 35855,
+   "mean": -9.069419221128664,
+   "median": -10.083145428111177,
+   "win": 0.4038939123662486,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "within-session rich-minus-cheap: vixrank_bucket",
+   "n": 35855,
+   "mean": -2.736546697850303,
+   "median": -0.9210685739401345,
+   "win": 0.4674279400815289,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "within-session rich-minus-cheap: iv_minus_rv",
+   "n": 24123,
+   "mean": 2.428746329442376,
+   "median": 0.3517432145982049,
+   "win": 0.4711314043412842,
+   "regimes": {},
+   "cost3x_mean": null
+  }
+ ],
+ "notes": "SAMPLE: the 2026 intraday option tape is the ONLY genuinely unseen price sample available to this programme (the 2020-2025 bhavcopy is the sample every wave-1 rule was selected on). It was built by a different programme; we consume its `net_pts`/`win` columns as published and re-price nothing. dtEs on the tape run 4..140 (the near expiries had not been quoted yet at tape build). CONFOUNDS DISCLOSED: (1) `prem_q` and friends are time-clustered - the pooled reliability of any gradient over 96 sessions is therefore low, and the WITHIN-SESSION split is the only defensible test, which is why it is the headline; (2) the tape has no futures leg, so 'direction' here is CE-PE (a parity pair), not a futures position; (3) the pairing for the dir/vol split requires all three sides on the same (session,time_bucket,expiry,strike), which leaves 1,598 of 1,698 pivots; (4) 96 sessions is one regime, so this is a replication check, not a new sample of regimes. Variant count = 10 richness variables x (pooled + within-session) + 3 sides + 5 legs.",
+ "files": [
+  "B11_replication.py",
+  "out/B11_replication.csv",
+  "out/B11_sessions.csv",
+  "figures/B11_replication.png",
+  "out/B11_result.json"
+ ]
+}

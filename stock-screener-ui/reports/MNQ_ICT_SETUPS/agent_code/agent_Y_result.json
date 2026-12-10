@@ -1,0 +1,4961 @@
+{
+  "concept": "Breaker Block & Mitigation Block (failed-OB polarity flip)",
+  "agent": "Y",
+  "verdict": "failed",
+  "best_config": {
+    "name": "R1_mit_tf5_ce",
+    "arm": "breaker",
+    "tf": 5,
+    "ob_zone": "range",
+    "fail_def": "close",
+    "require_mss": false,
+    "require_fail": true,
+    "mss_w": 2,
+    "break_disp": 0.0,
+    "use_zone": true,
+    "zone_shift": 0.0,
+    "continue_atr": 0.0,
+    "extend_atr": 0.0,
+    "entry_lvl": "ce",
+    "entry_mode": "limit",
+    "fill_mode": "improve",
+    "retrace_wait": 120,
+    "inval_buf": 3.0,
+    "stop_mode": "zone",
+    "sl_buf": 1.0,
+    "min_risk_pts": 2.0,
+    "tp_mode": "rr",
+    "tp_R": 2.0,
+    "struct_minR": 2.0,
+    "struct_look": 60,
+    "tp_maxR": 6.0,
+    "session": "rth",
+    "trend_filter": "none",
+    "ema_span": 50,
+    "max_hold": 240,
+    "max_trades_day": 3,
+    "cooldown_min": 5,
+    "flat_hour": 16,
+    "cost_pts": 1.0,
+    "direction": "both",
+    "slip_pts": 0.0,
+    "entrybar_target": true
+  },
+  "IS": {
+    "n": 1380,
+    "trades_per_day": 3.0,
+    "win_pct": 47.68,
+    "avgR": 0.3323,
+    "gross_avgR": 0.4304,
+    "pf": 1.579,
+    "R_per_month": 20.84,
+    "days": 460,
+    "t_stat": 8.24,
+    "stop_rate": 52.3,
+    "target_rate": 47.7,
+    "other_rate": 0.0,
+    "med_hold_min": 0.0
+  },
+  "OOS": {
+    "n": 1926,
+    "trades_per_day": 3.0,
+    "win_pct": 49.64,
+    "avgR": 0.3507,
+    "gross_avgR": 0.4891,
+    "pf": 1.615,
+    "R_per_month": 22.52,
+    "days": 642,
+    "t_stat": 10.28,
+    "stop_rate": 50.4,
+    "target_rate": 49.6,
+    "other_rate": 0.0,
+    "med_hold_min": 0.0
+  },
+  "IS_strict": {
+    "n": 1380,
+    "trades_per_day": 3.0,
+    "win_pct": 34.86,
+    "avgR": -0.0519,
+    "gross_avgR": 0.0457,
+    "pf": 0.928,
+    "R_per_month": -3.25,
+    "days": 460,
+    "t_stat": -1.34,
+    "stop_rate": 65.1,
+    "target_rate": 34.9,
+    "other_rate": 0.0,
+    "med_hold_min": 1.0
+  },
+  "OOS_strict": {
+    "n": 1926,
+    "trades_per_day": 3.0,
+    "win_pct": 33.8,
+    "avgR": -0.1236,
+    "gross_avgR": 0.014,
+    "pf": 0.836,
+    "R_per_month": -7.93,
+    "days": 642,
+    "t_stat": -3.81,
+    "stop_rate": 66.2,
+    "target_rate": 33.8,
+    "other_rate": 0.0,
+    "med_hold_min": 1.0
+  },
+  "IS_strict_slip1": {
+    "n": 1380,
+    "trades_per_day": 3.0,
+    "win_pct": 34.86,
+    "avgR": -0.1164,
+    "gross_avgR": -0.0189,
+    "pf": 0.851,
+    "R_per_month": -7.3,
+    "days": 460,
+    "t_stat": -2.92,
+    "stop_rate": 65.1,
+    "target_rate": 34.9,
+    "other_rate": 0.0,
+    "med_hold_min": 1.0
+  },
+  "OOS_strict_slip1": {
+    "n": 1926,
+    "trades_per_day": 3.0,
+    "win_pct": 33.8,
+    "avgR": -0.2156,
+    "gross_avgR": -0.0781,
+    "pf": 0.745,
+    "R_per_month": -13.84,
+    "days": 642,
+    "t_stat": -6.34,
+    "stop_rate": 66.2,
+    "target_rate": 33.8,
+    "other_rate": 0.0,
+    "med_hold_min": 1.0
+  },
+  "same_bar_exit_fraction": {
+    "IS": 0.539,
+    "OOS": 0.508
+  },
+  "IS_prop": {
+    "0.25%": {
+      "pass_rate": 88.0,
+      "fail_dd_rate": 5.0,
+      "timeout_rate": 7.0,
+      "median_days": 19,
+      "n_starts": 460,
+      "n_pass": 405
+    },
+    "0.50%": {
+      "pass_rate": 75.2,
+      "fail_dd_rate": 19.3,
+      "timeout_rate": 5.4,
+      "median_days": 8,
+      "n_starts": 460,
+      "n_pass": 346
+    },
+    "0.75%": {
+      "pass_rate": 65.0,
+      "fail_dd_rate": 33.9,
+      "timeout_rate": 1.1,
+      "median_days": 4,
+      "n_starts": 460,
+      "n_pass": 299
+    }
+  },
+  "OOS_prop": {
+    "0.25%": {
+      "pass_rate": 96.9,
+      "fail_dd_rate": 0.0,
+      "timeout_rate": 3.1,
+      "median_days": 22,
+      "n_starts": 642,
+      "n_pass": 622
+    },
+    "0.50%": {
+      "pass_rate": 84.4,
+      "fail_dd_rate": 14.0,
+      "timeout_rate": 1.6,
+      "median_days": 9,
+      "n_starts": 642,
+      "n_pass": 542
+    },
+    "0.75%": {
+      "pass_rate": 74.8,
+      "fail_dd_rate": 23.8,
+      "timeout_rate": 1.4,
+      "median_days": 5,
+      "n_starts": 642,
+      "n_pass": 480
+    }
+  },
+  "IS_prop_strict": {
+    "0.25%": {
+      "pass_rate": 12.8,
+      "fail_dd_rate": 77.0,
+      "timeout_rate": 10.2,
+      "median_days": 34,
+      "n_starts": 460,
+      "n_pass": 59
+    },
+    "0.50%": {
+      "pass_rate": 22.8,
+      "fail_dd_rate": 74.6,
+      "timeout_rate": 2.6,
+      "median_days": 11,
+      "n_starts": 460,
+      "n_pass": 105
+    },
+    "0.75%": {
+      "pass_rate": 23.7,
+      "fail_dd_rate": 75.2,
+      "timeout_rate": 1.1,
+      "median_days": 5,
+      "n_starts": 460,
+      "n_pass": 109
+    }
+  },
+  "OOS_prop_strict": {
+    "0.25%": {
+      "pass_rate": 1.1,
+      "fail_dd_rate": 93.6,
+      "timeout_rate": 5.3,
+      "median_days": 16,
+      "n_starts": 642,
+      "n_pass": 7
+    },
+    "0.50%": {
+      "pass_rate": 9.0,
+      "fail_dd_rate": 89.4,
+      "timeout_rate": 1.6,
+      "median_days": 9,
+      "n_starts": 642,
+      "n_pass": 58
+    },
+    "0.75%": {
+      "pass_rate": 15.3,
+      "fail_dd_rate": 83.3,
+      "timeout_rate": 1.4,
+      "median_days": 6,
+      "n_starts": 642,
+      "n_pass": 98
+    }
+  },
+  "IS_years": {
+    "2025": {
+      "n": 771,
+      "win": 45.4,
+      "avgR": 0.2491,
+      "PF": 1.41
+    },
+    "2026": {
+      "n": 609,
+      "win": 50.6,
+      "avgR": 0.4376,
+      "PF": 1.82
+    }
+  },
+  "OOS_years": {
+    "2022": {
+      "n": 774,
+      "win": 50.5,
+      "avgR": 0.4054,
+      "PF": 1.74
+    },
+    "2023": {
+      "n": 768,
+      "win": 49.0,
+      "avgR": 0.31,
+      "PF": 1.53
+    },
+    "2024": {
+      "n": 384,
+      "win": 49.2,
+      "avgR": 0.3221,
+      "PF": 1.55
+    }
+  },
+  "IS_halves": {
+    "H1": {
+      "n": 690,
+      "avgR": 0.2493,
+      "PF": 1.41
+    },
+    "H2": {
+      "n": 690,
+      "avgR": 0.4153,
+      "PF": 1.77
+    }
+  },
+  "OOS_halves": {
+    "H1": {
+      "n": 963,
+      "avgR": 0.3702,
+      "PF": 1.66
+    },
+    "H2": {
+      "n": 963,
+      "avgR": 0.3313,
+      "PF": 1.57
+    }
+  },
+  "IS_breakdown": {
+    "side": {
+      "long": {
+        "n": 686,
+        "win": 45.9,
+        "avgR": 0.2797,
+        "PF": 1.47
+      },
+      "short": {
+        "n": 694,
+        "win": 49.4,
+        "avgR": 0.3843,
+        "PF": 1.69
+      }
+    },
+    "hour": {
+      "9": {
+        "n": 952,
+        "win": 50.6,
+        "avgR": 0.4118,
+        "PF": 1.75
+      },
+      "10": {
+        "n": 274,
+        "win": 44.2,
+        "avgR": 0.2454,
+        "PF": 1.41
+      },
+      "11": {
+        "n": 115,
+        "win": 34.8,
+        "avgR": -0.0285,
+        "PF": 0.96
+      },
+      "12": {
+        "n": 28,
+        "win": 35.7,
+        "avgR": -0.0179,
+        "PF": 0.97
+      },
+      "13": {
+        "n": 10,
+        "win": 50.0,
+        "avgR": 0.4093,
+        "PF": 1.74
+      },
+      "14": {
+        "n": 1,
+        "win": 0.0,
+        "avgR": -1.0929,
+        "PF": 0.0
+      }
+    },
+    "dow": {
+      "0": {
+        "n": 279,
+        "win": 40.1,
+        "avgR": 0.1003,
+        "PF": 1.15
+      },
+      "1": {
+        "n": 279,
+        "win": 44.8,
+        "avgR": 0.2458,
+        "PF": 1.41
+      },
+      "2": {
+        "n": 279,
+        "win": 51.3,
+        "avgR": 0.4373,
+        "PF": 1.82
+      },
+      "3": {
+        "n": 270,
+        "win": 52.6,
+        "avgR": 0.48,
+        "PF": 1.93
+      },
+      "4": {
+        "n": 273,
+        "win": 49.8,
+        "avgR": 0.4043,
+        "PF": 1.74
+      }
+    },
+    "reason": {
+      "stop": {
+        "n": 722,
+        "win": 0.0,
+        "avgR": -1.0967,
+        "PF": 0.0
+      },
+      "target": {
+        "n": 658,
+        "win": 100.0,
+        "avgR": 1.9002,
+        "PF": 999.0
+      }
+    }
+  },
+  "OOS_breakdown": {
+    "side": {
+      "long": {
+        "n": 934,
+        "win": 51.0,
+        "avgR": 0.3905,
+        "PF": 1.7
+      },
+      "short": {
+        "n": 992,
+        "win": 48.4,
+        "avgR": 0.3133,
+        "PF": 1.54
+      }
+    },
+    "hour": {
+      "9": {
+        "n": 1273,
+        "win": 53.6,
+        "avgR": 0.4568,
+        "PF": 1.86
+      },
+      "10": {
+        "n": 451,
+        "win": 46.6,
+        "avgR": 0.2769,
+        "PF": 1.46
+      },
+      "11": {
+        "n": 134,
+        "win": 33.6,
+        "avgR": -0.0919,
+        "PF": 0.87
+      },
+      "12": {
+        "n": 51,
+        "win": 31.4,
+        "avgR": -0.1631,
+        "PF": 0.79
+      },
+      "13": {
+        "n": 16,
+        "win": 18.8,
+        "avgR": -0.5649,
+        "PF": 0.38
+      },
+      "15": {
+        "n": 1,
+        "win": 0.0,
+        "avgR": -1.1596,
+        "PF": 0.0
+      }
+    },
+    "dow": {
+      "0": {
+        "n": 378,
+        "win": 47.1,
+        "avgR": 0.2599,
+        "PF": 1.43
+      },
+      "1": {
+        "n": 387,
+        "win": 50.4,
+        "avgR": 0.3715,
+        "PF": 1.66
+      },
+      "2": {
+        "n": 390,
+        "win": 46.9,
+        "avgR": 0.2665,
+        "PF": 1.44
+      },
+      "3": {
+        "n": 390,
+        "win": 54.6,
+        "avgR": 0.5065,
+        "PF": 1.98
+      },
+      "4": {
+        "n": 381,
+        "win": 49.1,
+        "avgR": 0.3467,
+        "PF": 1.61
+      }
+    },
+    "reason": {
+      "stop": {
+        "n": 970,
+        "win": 0.0,
+        "avgR": -1.1333,
+        "PF": 0.0
+      },
+      "target": {
+        "n": 956,
+        "win": 100.0,
+        "avgR": 1.8566,
+        "PF": 999.0
+      }
+    }
+  },
+  "attribution": {
+    "BASE": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3323,
+        "gross_avgR": 0.4304,
+        "pf": 1.579,
+        "R_per_month": 20.84,
+        "days": 460,
+        "t_stat": 8.24,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.3507,
+        "gross_avgR": 0.4891,
+        "pf": 1.615,
+        "R_per_month": 22.52,
+        "days": 642,
+        "t_stat": 10.28,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3323
+    },
+    "BASE_STRICT(no fill-bar target)": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 34.86,
+        "avgR": -0.0519,
+        "gross_avgR": 0.0457,
+        "pf": 0.928,
+        "R_per_month": -3.25,
+        "days": 460,
+        "t_stat": -1.34,
+        "stop_rate": 65.1,
+        "target_rate": 34.9,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 33.8,
+        "avgR": -0.1236,
+        "gross_avgR": 0.014,
+        "pf": 0.836,
+        "R_per_month": -7.93,
+        "days": 642,
+        "t_stat": -3.81,
+        "stop_rate": 66.2,
+        "target_rate": 33.8,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.1236
+    },
+    "BASE_STRICT+slip1": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 34.86,
+        "avgR": -0.1164,
+        "gross_avgR": -0.0189,
+        "pf": 0.851,
+        "R_per_month": -7.3,
+        "days": 460,
+        "t_stat": -2.92,
+        "stop_rate": 65.1,
+        "target_rate": 34.9,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 33.8,
+        "avgR": -0.2156,
+        "gross_avgR": -0.0781,
+        "pf": 0.745,
+        "R_per_month": -13.84,
+        "days": 642,
+        "t_stat": -6.34,
+        "stop_rate": 66.2,
+        "target_rate": 33.8,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.2156
+    },
+    "strict+slip1+cost2": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 34.86,
+        "avgR": -0.214,
+        "gross_avgR": -0.0189,
+        "pf": 0.747,
+        "R_per_month": -13.42,
+        "days": 460,
+        "t_stat": -5.34,
+        "stop_rate": 65.1,
+        "target_rate": 34.9,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 33.8,
+        "avgR": -0.3532,
+        "gross_avgR": -0.0781,
+        "pf": 0.624,
+        "R_per_month": -22.68,
+        "days": 642,
+        "t_stat": -10.32,
+        "stop_rate": 66.2,
+        "target_rate": 33.8,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.3532
+    },
+    "no_MSS": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3323,
+        "gross_avgR": 0.4304,
+        "pf": 1.579,
+        "R_per_month": 20.84,
+        "days": 460,
+        "t_stat": 8.24,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.3507,
+        "gross_avgR": 0.4891,
+        "pf": 1.615,
+        "R_per_month": 22.52,
+        "days": 642,
+        "t_stat": 10.28,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3323
+    },
+    "no_FAIL_dip": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 44.71,
+        "avgR": 0.2496,
+        "gross_avgR": 0.3414,
+        "pf": 1.415,
+        "R_per_month": 15.66,
+        "days": 460,
+        "t_stat": 6.23,
+        "stop_rate": 55.1,
+        "target_rate": 44.6,
+        "other_rate": 0.2,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1925,
+        "trades_per_day": 2.998,
+        "win_pct": 46.39,
+        "avgR": 0.2645,
+        "gross_avgR": 0.3898,
+        "pf": 1.439,
+        "R_per_month": 16.97,
+        "days": 642,
+        "t_stat": 7.76,
+        "stop_rate": 53.6,
+        "target_rate": 46.2,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.2496
+    },
+    "NO_ZONE(disp_retrace)": {
+      "IS": {
+        "n": 1376,
+        "trades_per_day": 2.991,
+        "win_pct": 35.1,
+        "avgR": -0.0107,
+        "gross_avgR": 0.0263,
+        "pf": 0.984,
+        "R_per_month": -0.67,
+        "days": 460,
+        "t_stat": -0.28,
+        "stop_rate": 64.0,
+        "target_rate": 32.2,
+        "other_rate": 3.8,
+        "med_hold_min": 11.0
+      },
+      "OOS": {
+        "n": 1919,
+        "trades_per_day": 2.989,
+        "win_pct": 34.65,
+        "avgR": -0.0361,
+        "gross_avgR": 0.0159,
+        "pf": 0.947,
+        "R_per_month": -2.31,
+        "days": 642,
+        "t_stat": -1.13,
+        "stop_rate": 64.7,
+        "target_rate": 32.3,
+        "other_rate": 3.0,
+        "med_hold_min": 12.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.0361
+    },
+    "nozone_STRICT": {
+      "IS": {
+        "n": 1376,
+        "trades_per_day": 2.991,
+        "win_pct": 34.59,
+        "avgR": -0.026,
+        "gross_avgR": 0.0111,
+        "pf": 0.961,
+        "R_per_month": -1.63,
+        "days": 460,
+        "t_stat": -0.69,
+        "stop_rate": 64.5,
+        "target_rate": 31.7,
+        "other_rate": 3.8,
+        "med_hold_min": 11.0
+      },
+      "OOS": {
+        "n": 1919,
+        "trades_per_day": 2.989,
+        "win_pct": 34.13,
+        "avgR": -0.0524,
+        "gross_avgR": -0.0004,
+        "pf": 0.924,
+        "R_per_month": -3.35,
+        "days": 642,
+        "t_stat": -1.65,
+        "stop_rate": 65.2,
+        "target_rate": 31.7,
+        "other_rate": 3.0,
+        "med_hold_min": 12.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.0524
+    },
+    "nofail_STRICT": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 33.99,
+        "avgR": -0.0717,
+        "gross_avgR": 0.0196,
+        "pf": 0.901,
+        "R_per_month": -4.5,
+        "days": 460,
+        "t_stat": -1.87,
+        "stop_rate": 65.9,
+        "target_rate": 33.9,
+        "other_rate": 0.2,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1925,
+        "trades_per_day": 2.998,
+        "win_pct": 34.13,
+        "avgR": -0.1026,
+        "gross_avgR": 0.022,
+        "pf": 0.862,
+        "R_per_month": -6.58,
+        "days": 642,
+        "t_stat": -3.15,
+        "stop_rate": 65.8,
+        "target_rate": 33.9,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.1026
+    },
+    "fail_wick": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 43.26,
+        "avgR": 0.2008,
+        "gross_avgR": 0.2978,
+        "pf": 1.322,
+        "R_per_month": 12.6,
+        "days": 460,
+        "t_stat": 5.01,
+        "stop_rate": 56.7,
+        "target_rate": 43.3,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 43.41,
+        "avgR": 0.166,
+        "gross_avgR": 0.3022,
+        "pf": 1.259,
+        "R_per_month": 10.66,
+        "days": 642,
+        "t_stat": 4.9,
+        "stop_rate": 56.6,
+        "target_rate": 43.4,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.166
+    },
+    "entry_prox": {
+      "IS": {
+        "n": 1374,
+        "trades_per_day": 2.987,
+        "win_pct": 39.59,
+        "avgR": 0.1224,
+        "gross_avgR": 0.1733,
+        "pf": 1.194,
+        "R_per_month": 7.64,
+        "days": 460,
+        "t_stat": 3.12,
+        "stop_rate": 60.0,
+        "target_rate": 38.1,
+        "other_rate": 1.9,
+        "med_hold_min": 3.0
+      },
+      "OOS": {
+        "n": 1923,
+        "trades_per_day": 2.995,
+        "win_pct": 38.74,
+        "avgR": 0.0822,
+        "gross_avgR": 0.1546,
+        "pf": 1.126,
+        "R_per_month": 5.27,
+        "days": 642,
+        "t_stat": 2.49,
+        "stop_rate": 60.7,
+        "target_rate": 38.0,
+        "other_rate": 1.2,
+        "med_hold_min": 4.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.0822
+    },
+    "entry_distal": {
+      "IS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": false,
+      "min_avgR": 0.0
+    },
+    "shift_-0.25": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 48.62,
+        "avgR": 0.2798,
+        "gross_avgR": 0.4587,
+        "pf": 1.463,
+        "R_per_month": 17.55,
+        "days": 460,
+        "t_stat": 6.93,
+        "stop_rate": 51.4,
+        "target_rate": 48.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1925,
+        "trades_per_day": 2.998,
+        "win_pct": 50.34,
+        "avgR": 0.2732,
+        "gross_avgR": 0.5101,
+        "pf": 1.444,
+        "R_per_month": 17.53,
+        "days": 642,
+        "t_stat": 7.96,
+        "stop_rate": 49.7,
+        "target_rate": 50.3,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.2732
+    },
+    "shift_+0.25": {
+      "IS": {
+        "n": 1378,
+        "trades_per_day": 2.996,
+        "win_pct": 44.41,
+        "avgR": 0.2637,
+        "gross_avgR": 0.3306,
+        "pf": 1.447,
+        "R_per_month": 16.52,
+        "days": 460,
+        "t_stat": 6.59,
+        "stop_rate": 55.4,
+        "target_rate": 44.1,
+        "other_rate": 0.5,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1925,
+        "trades_per_day": 2.998,
+        "win_pct": 42.91,
+        "avgR": 0.1882,
+        "gross_avgR": 0.2843,
+        "pf": 1.302,
+        "R_per_month": 12.08,
+        "days": 642,
+        "t_stat": 5.58,
+        "stop_rate": 57.1,
+        "target_rate": 42.6,
+        "other_rate": 0.3,
+        "med_hold_min": 2.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.1882
+    },
+    "stop_extreme": {
+      "IS": {
+        "n": 1346,
+        "trades_per_day": 2.926,
+        "win_pct": 37.96,
+        "avgR": -0.0167,
+        "gross_avgR": 0.0157,
+        "pf": 0.972,
+        "R_per_month": -1.02,
+        "days": 460,
+        "t_stat": -0.47,
+        "stop_rate": 55.9,
+        "target_rate": 25.9,
+        "other_rate": 18.3,
+        "med_hold_min": 19.0
+      },
+      "OOS": {
+        "n": 1872,
+        "trades_per_day": 2.916,
+        "win_pct": 39.21,
+        "avgR": 0.003,
+        "gross_avgR": 0.0474,
+        "pf": 1.005,
+        "R_per_month": 0.19,
+        "days": 642,
+        "t_stat": 0.1,
+        "stop_rate": 55.2,
+        "target_rate": 26.9,
+        "other_rate": 17.9,
+        "med_hold_min": 20.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.0167
+    },
+    "stop_breakext": {
+      "IS": {
+        "n": 1346,
+        "trades_per_day": 2.926,
+        "win_pct": 37.96,
+        "avgR": -0.0167,
+        "gross_avgR": 0.0157,
+        "pf": 0.972,
+        "R_per_month": -1.02,
+        "days": 460,
+        "t_stat": -0.47,
+        "stop_rate": 55.9,
+        "target_rate": 25.9,
+        "other_rate": 18.3,
+        "med_hold_min": 19.0
+      },
+      "OOS": {
+        "n": 1872,
+        "trades_per_day": 2.916,
+        "win_pct": 39.21,
+        "avgR": 0.003,
+        "gross_avgR": 0.0474,
+        "pf": 1.005,
+        "R_per_month": 0.19,
+        "days": 642,
+        "t_stat": 0.1,
+        "stop_rate": 55.2,
+        "target_rate": 26.9,
+        "other_rate": 17.9,
+        "med_hold_min": 20.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.0167
+    },
+    "tp1.5": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 57.17,
+        "avgR": 0.3307,
+        "gross_avgR": 0.4293,
+        "pf": 1.701,
+        "R_per_month": 20.74,
+        "days": 460,
+        "t_stat": 9.9,
+        "stop_rate": 42.8,
+        "target_rate": 57.2,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 59.66,
+        "avgR": 0.353,
+        "gross_avgR": 0.4914,
+        "pf": 1.77,
+        "R_per_month": 22.66,
+        "days": 642,
+        "t_stat": 12.62,
+        "stop_rate": 40.3,
+        "target_rate": 59.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3307
+    },
+    "tp3": {
+      "IS": {
+        "n": 1379,
+        "trades_per_day": 2.998,
+        "win_pct": 35.82,
+        "avgR": 0.3324,
+        "gross_avgR": 0.4302,
+        "pf": 1.473,
+        "R_per_month": 20.83,
+        "days": 460,
+        "t_stat": 6.45,
+        "stop_rate": 64.2,
+        "target_rate": 35.6,
+        "other_rate": 0.2,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1925,
+        "trades_per_day": 2.998,
+        "win_pct": 35.01,
+        "avgR": 0.2624,
+        "gross_avgR": 0.4008,
+        "pf": 1.356,
+        "R_per_month": 16.83,
+        "days": 642,
+        "t_stat": 6.05,
+        "stop_rate": 64.9,
+        "target_rate": 35.0,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.2624
+    },
+    "tp_struct": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.1,
+        "avgR": 0.3418,
+        "gross_avgR": 0.4399,
+        "pf": 1.589,
+        "R_per_month": 21.44,
+        "days": 460,
+        "t_stat": 8.22,
+        "stop_rate": 52.9,
+        "target_rate": 47.1,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 48.91,
+        "avgR": 0.3582,
+        "gross_avgR": 0.4964,
+        "pf": 1.619,
+        "R_per_month": 23.0,
+        "days": 642,
+        "t_stat": 10.15,
+        "stop_rate": 51.1,
+        "target_rate": 48.9,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3418
+    },
+    "tp3_STRICT": {
+      "IS": {
+        "n": 1379,
+        "trades_per_day": 2.998,
+        "win_pct": 28.43,
+        "avgR": 0.0368,
+        "gross_avgR": 0.1344,
+        "pf": 1.047,
+        "R_per_month": 2.31,
+        "days": 460,
+        "t_stat": 0.76,
+        "stop_rate": 71.6,
+        "target_rate": 28.2,
+        "other_rate": 0.2,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1925,
+        "trades_per_day": 2.998,
+        "win_pct": 26.08,
+        "avgR": -0.0943,
+        "gross_avgR": 0.0434,
+        "pf": 0.888,
+        "R_per_month": -6.05,
+        "days": 642,
+        "t_stat": -2.35,
+        "stop_rate": 73.9,
+        "target_rate": 26.1,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.0943
+    },
+    "sess_all": {
+      "IS": {
+        "n": 1385,
+        "trades_per_day": 2.998,
+        "win_pct": 43.61,
+        "avgR": -0.0716,
+        "gross_avgR": 0.0633,
+        "pf": 0.787,
+        "R_per_month": -4.5,
+        "days": 462,
+        "t_stat": -3.39,
+        "stop_rate": 16.0,
+        "target_rate": 6.6,
+        "other_rate": 77.4,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1932,
+        "trades_per_day": 3.0,
+        "win_pct": 33.7,
+        "avgR": -0.2108,
+        "gross_avgR": 0.0101,
+        "pf": 0.405,
+        "R_per_month": -13.14,
+        "days": 644,
+        "t_stat": -14.54,
+        "stop_rate": 11.9,
+        "target_rate": 2.8,
+        "other_rate": 85.3,
+        "med_hold_min": 1.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.2108
+    },
+    "sess_ny": {
+      "IS": {
+        "n": 1359,
+        "trades_per_day": 2.948,
+        "win_pct": 40.91,
+        "avgR": 0.1101,
+        "gross_avgR": 0.2274,
+        "pf": 1.167,
+        "R_per_month": 6.8,
+        "days": 461,
+        "t_stat": 2.75,
+        "stop_rate": 59.1,
+        "target_rate": 40.9,
+        "other_rate": 0.0,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1897,
+        "trades_per_day": 2.959,
+        "win_pct": 41.38,
+        "avgR": 0.0775,
+        "gross_avgR": 0.2414,
+        "pf": 1.114,
+        "R_per_month": 4.9,
+        "days": 641,
+        "t_stat": 2.29,
+        "stop_rate": 58.6,
+        "target_rate": 41.4,
+        "other_rate": 0.0,
+        "med_hold_min": 2.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.0775
+    },
+    "ema_filter": {
+      "IS": {
+        "n": 1378,
+        "trades_per_day": 2.996,
+        "win_pct": 49.06,
+        "avgR": 0.3734,
+        "gross_avgR": 0.4709,
+        "pf": 1.669,
+        "R_per_month": 23.39,
+        "days": 460,
+        "t_stat": 9.25,
+        "stop_rate": 50.9,
+        "target_rate": 49.0,
+        "other_rate": 0.1,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1924,
+        "trades_per_day": 2.997,
+        "win_pct": 50.16,
+        "avgR": 0.368,
+        "gross_avgR": 0.5038,
+        "pf": 1.654,
+        "R_per_month": 23.6,
+        "days": 642,
+        "t_stat": 10.8,
+        "stop_rate": 49.8,
+        "target_rate": 50.1,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.368
+    },
+    "ob_body": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 44.28,
+        "avgR": 0.1359,
+        "gross_avgR": 0.3283,
+        "pf": 1.202,
+        "R_per_month": 8.52,
+        "days": 460,
+        "t_stat": 3.34,
+        "stop_rate": 55.7,
+        "target_rate": 44.3,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.33,
+        "avgR": 0.246,
+        "gross_avgR": 0.4798,
+        "pf": 1.391,
+        "R_per_month": 15.8,
+        "days": 642,
+        "t_stat": 7.14,
+        "stop_rate": 50.7,
+        "target_rate": 49.3,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.1359
+    },
+    "break_disp0.3": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.75,
+        "avgR": 0.3344,
+        "gross_avgR": 0.4326,
+        "pf": 1.584,
+        "R_per_month": 20.98,
+        "days": 460,
+        "t_stat": 8.29,
+        "stop_rate": 52.2,
+        "target_rate": 47.8,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.84,
+        "avgR": 0.3557,
+        "gross_avgR": 0.4945,
+        "pf": 1.626,
+        "R_per_month": 22.83,
+        "days": 642,
+        "t_stat": 10.44,
+        "stop_rate": 50.2,
+        "target_rate": 49.7,
+        "other_rate": 0.1,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3344
+    },
+    "break_disp0.5": {
+      "IS": {
+        "n": 1378,
+        "trades_per_day": 2.996,
+        "win_pct": 48.19,
+        "avgR": 0.3475,
+        "gross_avgR": 0.4456,
+        "pf": 1.612,
+        "R_per_month": 21.77,
+        "days": 460,
+        "t_stat": 8.61,
+        "stop_rate": 51.8,
+        "target_rate": 48.2,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.58,
+        "avgR": 0.3487,
+        "gross_avgR": 0.4874,
+        "pf": 1.611,
+        "R_per_month": 22.39,
+        "days": 642,
+        "t_stat": 10.24,
+        "stop_rate": 50.4,
+        "target_rate": 49.5,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3475
+    },
+    "extend0.4": {
+      "IS": {
+        "n": 1379,
+        "trades_per_day": 2.998,
+        "win_pct": 47.72,
+        "avgR": 0.3299,
+        "gross_avgR": 0.4315,
+        "pf": 1.574,
+        "R_per_month": 20.68,
+        "days": 460,
+        "t_stat": 8.18,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 48.75,
+        "avgR": 0.3218,
+        "gross_avgR": 0.4626,
+        "pf": 1.553,
+        "R_per_month": 20.66,
+        "days": 642,
+        "t_stat": 9.44,
+        "stop_rate": 51.2,
+        "target_rate": 48.8,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3218
+    },
+    "confirm_entry": {
+      "IS": {
+        "n": 1377,
+        "trades_per_day": 2.993,
+        "win_pct": 32.32,
+        "avgR": -0.0891,
+        "gross_avgR": -0.0308,
+        "pf": 0.875,
+        "R_per_month": -5.58,
+        "days": 460,
+        "t_stat": -2.36,
+        "stop_rate": 67.5,
+        "target_rate": 32.2,
+        "other_rate": 0.3,
+        "med_hold_min": 3.0
+      },
+      "OOS": {
+        "n": 1924,
+        "trades_per_day": 2.997,
+        "win_pct": 32.9,
+        "avgR": -0.098,
+        "gross_avgR": -0.0133,
+        "pf": 0.866,
+        "R_per_month": -6.28,
+        "days": 642,
+        "t_stat": -3.04,
+        "stop_rate": 67.0,
+        "target_rate": 32.8,
+        "other_rate": 0.1,
+        "med_hold_min": 3.0
+      },
+      "both_positive": false,
+      "min_avgR": -0.098
+    },
+    "fill_strict_limit": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3324,
+        "gross_avgR": 0.4304,
+        "pf": 1.579,
+        "R_per_month": 20.85,
+        "days": 460,
+        "t_stat": 8.24,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.3508,
+        "gross_avgR": 0.4891,
+        "pf": 1.615,
+        "R_per_month": 22.52,
+        "days": 642,
+        "t_stat": 10.28,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3324
+    },
+    "cost0.5": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3814,
+        "gross_avgR": 0.4304,
+        "pf": 1.695,
+        "R_per_month": 23.92,
+        "days": 460,
+        "t_stat": 9.45,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.4199,
+        "gross_avgR": 0.4891,
+        "pf": 1.782,
+        "R_per_month": 26.96,
+        "days": 642,
+        "t_stat": 12.3,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3814
+    },
+    "cost2.0": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.2341,
+        "gross_avgR": 0.4304,
+        "pf": 1.375,
+        "R_per_month": 14.69,
+        "days": 460,
+        "t_stat": 5.8,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.2124,
+        "gross_avgR": 0.4891,
+        "pf": 1.333,
+        "R_per_month": 13.64,
+        "days": 642,
+        "t_stat": 6.23,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.2124
+    },
+    "slip_1pt": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.2817,
+        "gross_avgR": 0.3798,
+        "pf": 1.451,
+        "R_per_month": 17.67,
+        "days": 460,
+        "t_stat": 6.76,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.2836,
+        "gross_avgR": 0.4219,
+        "pf": 1.445,
+        "R_per_month": 18.21,
+        "days": 642,
+        "t_stat": 7.95,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.2817
+    },
+    "slip_2pt": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.2311,
+        "gross_avgR": 0.3293,
+        "pf": 1.342,
+        "R_per_month": 14.5,
+        "days": 460,
+        "t_stat": 5.37,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.2165,
+        "gross_avgR": 0.3548,
+        "pf": 1.307,
+        "R_per_month": 13.9,
+        "days": 642,
+        "t_stat": 5.8,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.2165
+    },
+    "maxhold60": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3311,
+        "gross_avgR": 0.4292,
+        "pf": 1.577,
+        "R_per_month": 20.77,
+        "days": 460,
+        "t_stat": 8.21,
+        "stop_rate": 52.3,
+        "target_rate": 47.6,
+        "other_rate": 0.1,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.69,
+        "avgR": 0.3507,
+        "gross_avgR": 0.489,
+        "pf": 1.615,
+        "R_per_month": 22.51,
+        "days": 642,
+        "t_stat": 10.29,
+        "stop_rate": 50.3,
+        "target_rate": 49.5,
+        "other_rate": 0.2,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3311
+    },
+    "trades1": {
+      "IS": {
+        "n": 460,
+        "trades_per_day": 1.0,
+        "win_pct": 46.74,
+        "avgR": 0.2962,
+        "gross_avgR": 0.4022,
+        "pf": 1.501,
+        "R_per_month": 6.19,
+        "days": 460,
+        "t_stat": 4.22,
+        "stop_rate": 53.3,
+        "target_rate": 46.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 642,
+        "trades_per_day": 1.0,
+        "win_pct": 48.91,
+        "avgR": 0.3187,
+        "gross_avgR": 0.4673,
+        "pf": 1.542,
+        "R_per_month": 6.82,
+        "days": 642,
+        "t_stat": 5.36,
+        "stop_rate": 51.1,
+        "target_rate": 48.9,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.2962
+    },
+    "trades5": {
+      "IS": {
+        "n": 2300,
+        "trades_per_day": 5.0,
+        "win_pct": 46.65,
+        "avgR": 0.3059,
+        "gross_avgR": 0.3997,
+        "pf": 1.526,
+        "R_per_month": 31.98,
+        "days": 460,
+        "t_stat": 9.81,
+        "stop_rate": 53.3,
+        "target_rate": 46.7,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 3205,
+        "trades_per_day": 4.992,
+        "win_pct": 45.68,
+        "avgR": 0.2391,
+        "gross_avgR": 0.37,
+        "pf": 1.391,
+        "R_per_month": 25.54,
+        "days": 642,
+        "t_stat": 9.09,
+        "stop_rate": 54.3,
+        "target_rate": 45.6,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.2391
+    },
+    "mss_w1": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3323,
+        "gross_avgR": 0.4304,
+        "pf": 1.579,
+        "R_per_month": 20.84,
+        "days": 460,
+        "t_stat": 8.24,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.3507,
+        "gross_avgR": 0.4891,
+        "pf": 1.615,
+        "R_per_month": 22.52,
+        "days": 642,
+        "t_stat": 10.28,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3323
+    },
+    "mss_w3": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3323,
+        "gross_avgR": 0.4304,
+        "pf": 1.579,
+        "R_per_month": 20.84,
+        "days": 460,
+        "t_stat": 8.24,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.3507,
+        "gross_avgR": 0.4891,
+        "pf": 1.615,
+        "R_per_month": 22.52,
+        "days": 642,
+        "t_stat": 10.28,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both_positive": true,
+      "min_avgR": 0.3323
+    }
+  },
+  "prop": {
+    "IS": {
+      "0.25%": {
+        "pass_rate": 88.0,
+        "fail_dd_rate": 5.0,
+        "timeout_rate": 7.0,
+        "median_days": 19,
+        "n_starts": 460,
+        "n_pass": 405
+      },
+      "0.50%": {
+        "pass_rate": 75.2,
+        "fail_dd_rate": 19.3,
+        "timeout_rate": 5.4,
+        "median_days": 8,
+        "n_starts": 460,
+        "n_pass": 346
+      },
+      "0.75%": {
+        "pass_rate": 65.0,
+        "fail_dd_rate": 33.9,
+        "timeout_rate": 1.1,
+        "median_days": 4,
+        "n_starts": 460,
+        "n_pass": 299
+      }
+    },
+    "OOS": {
+      "0.25%": {
+        "pass_rate": 96.9,
+        "fail_dd_rate": 0.0,
+        "timeout_rate": 3.1,
+        "median_days": 22,
+        "n_starts": 642,
+        "n_pass": 622
+      },
+      "0.50%": {
+        "pass_rate": 84.4,
+        "fail_dd_rate": 14.0,
+        "timeout_rate": 1.6,
+        "median_days": 9,
+        "n_starts": 642,
+        "n_pass": 542
+      },
+      "0.75%": {
+        "pass_rate": 74.8,
+        "fail_dd_rate": 23.8,
+        "timeout_rate": 1.4,
+        "median_days": 5,
+        "n_starts": 642,
+        "n_pass": 480
+      }
+    }
+  },
+  "placebo": {
+    "IS": {
+      "avgR": -0.146,
+      "lo": -0.2174,
+      "hi": -0.086,
+      "n": 150
+    },
+    "OOS": {
+      "avgR": -0.1604,
+      "lo": -0.2061,
+      "hi": -0.1023,
+      "n": 150
+    }
+  },
+  "fvg_baseline": {
+    "15m_edge_mt1": {
+      "IS": {
+        "n": 420,
+        "trades_per_day": 1.0,
+        "win_pct": 39.29,
+        "avgR": -0.0654,
+        "pf": 0.883,
+        "t_stat": -1.11
+      },
+      "OOS": {
+        "n": 598,
+        "trades_per_day": 1.0,
+        "win_pct": 34.78,
+        "avgR": -0.1715,
+        "pf": 0.733,
+        "t_stat": -3.39
+      }
+    },
+    "15m_swing_mt2": {
+      "IS": {
+        "n": 708,
+        "trades_per_day": 1.686,
+        "win_pct": 44.07,
+        "avgR": -0.0022,
+        "pf": 0.993,
+        "t_stat": -0.07
+      },
+      "OOS": {
+        "n": 1013,
+        "trades_per_day": 1.694,
+        "win_pct": 42.15,
+        "avgR": -0.0283,
+        "pf": 0.928,
+        "t_stat": -0.92
+      }
+    },
+    "5m_edge_mt2": {
+      "IS": {
+        "n": 921,
+        "trades_per_day": 1.998,
+        "win_pct": 39.85,
+        "avgR": -0.1373,
+        "pf": 0.73,
+        "t_stat": -4.03
+      },
+      "OOS": {
+        "n": 1286,
+        "trades_per_day": 2.0,
+        "win_pct": 33.98,
+        "avgR": -0.28,
+        "pf": 0.486,
+        "t_stat": -10.66
+      }
+    },
+    "15m_edge_prox_mt2": {
+      "IS": {
+        "n": 873,
+        "trades_per_day": 1.923,
+        "win_pct": 38.37,
+        "avgR": -0.0063,
+        "pf": 0.986,
+        "t_stat": -0.17
+      },
+      "OOS": {
+        "n": 1224,
+        "trades_per_day": 1.937,
+        "win_pct": 35.21,
+        "avgR": -0.0411,
+        "pf": 0.92,
+        "t_stat": -1.21
+      }
+    }
+  },
+  "robustness": {
+    "n_both": 28,
+    "n_total": 33,
+    "items": {
+      "base": {
+        "IS_avgR": 0.3323,
+        "OOS_avgR": 0.3507,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "tf1": {
+        "IS_avgR": 0.2301,
+        "OOS_avgR": 0.2577,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "tf5": {
+        "IS_avgR": 0.3323,
+        "OOS_avgR": 0.3507,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "tf15": {
+        "IS_avgR": 0.1971,
+        "OOS_avgR": 0.1888,
+        "n": [
+          1306,
+          1837
+        ],
+        "both_positive": true
+      },
+      "tf30": {
+        "IS_avgR": 0.2064,
+        "OOS_avgR": 0.0874,
+        "n": [
+          1081,
+          1507
+        ],
+        "both_positive": true
+      },
+      "lvl_prox": {
+        "IS_avgR": 0.1224,
+        "OOS_avgR": 0.0822,
+        "n": [
+          1374,
+          1923
+        ],
+        "both_positive": true
+      },
+      "lvl_ce": {
+        "IS_avgR": 0.3323,
+        "OOS_avgR": 0.3507,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "lvl_distal": {
+        "IS_avgR": 0.0,
+        "OOS_avgR": 0.0,
+        "n": [
+          0,
+          0
+        ],
+        "both_positive": false
+      },
+      "tp1.5": {
+        "IS_avgR": 0.3307,
+        "OOS_avgR": 0.353,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "tp2.5": {
+        "IS_avgR": 0.3679,
+        "OOS_avgR": 0.3542,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "tp3.0": {
+        "IS_avgR": 0.3324,
+        "OOS_avgR": 0.2624,
+        "n": [
+          1379,
+          1925
+        ],
+        "both_positive": true
+      },
+      "stop_zone": {
+        "IS_avgR": 0.3323,
+        "OOS_avgR": 0.3507,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "stop_extreme": {
+        "IS_avgR": -0.0167,
+        "OOS_avgR": 0.003,
+        "n": [
+          1346,
+          1872
+        ],
+        "both_positive": false
+      },
+      "stop_breakext": {
+        "IS_avgR": -0.0167,
+        "OOS_avgR": 0.003,
+        "n": [
+          1346,
+          1872
+        ],
+        "both_positive": false
+      },
+      "slbuf0.5": {
+        "IS_avgR": 0.3206,
+        "OOS_avgR": 0.3493,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "slbuf2.0": {
+        "IS_avgR": 0.3584,
+        "OOS_avgR": 0.3236,
+        "n": [
+          1380,
+          1925
+        ],
+        "both_positive": true
+      },
+      "slbuf3.0": {
+        "IS_avgR": 0.3734,
+        "OOS_avgR": 0.2824,
+        "n": [
+          1380,
+          1924
+        ],
+        "both_positive": true
+      },
+      "sess_rth": {
+        "IS_avgR": 0.3323,
+        "OOS_avgR": 0.3507,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "sess_ny": {
+        "IS_avgR": 0.1101,
+        "OOS_avgR": 0.0775,
+        "n": [
+          1359,
+          1897
+        ],
+        "both_positive": true
+      },
+      "sess_all": {
+        "IS_avgR": -0.0716,
+        "OOS_avgR": -0.2108,
+        "n": [
+          1385,
+          1932
+        ],
+        "both_positive": false
+      },
+      "mssw1": {
+        "IS_avgR": 0.3323,
+        "OOS_avgR": 0.3507,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "mssw3": {
+        "IS_avgR": 0.3323,
+        "OOS_avgR": 0.3507,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "wait60": {
+        "IS_avgR": 0.3656,
+        "OOS_avgR": 0.3187,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "wait240": {
+        "IS_avgR": 0.341,
+        "OOS_avgR": 0.3615,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "bdisp0.3": {
+        "IS_avgR": 0.3344,
+        "OOS_avgR": 0.3557,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "bdisp0.5": {
+        "IS_avgR": 0.3475,
+        "OOS_avgR": 0.3487,
+        "n": [
+          1378,
+          1926
+        ],
+        "both_positive": true
+      },
+      "mss_off": {
+        "IS_avgR": 0.3323,
+        "OOS_avgR": 0.3507,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "nofail": {
+        "IS_avgR": 0.2496,
+        "OOS_avgR": 0.2645,
+        "n": [
+          1380,
+          1925
+        ],
+        "both_positive": true
+      },
+      "nozone": {
+        "IS_avgR": -0.0107,
+        "OOS_avgR": -0.0361,
+        "n": [
+          1376,
+          1919
+        ],
+        "both_positive": false
+      },
+      "ema": {
+        "IS_avgR": 0.3734,
+        "OOS_avgR": 0.368,
+        "n": [
+          1378,
+          1924
+        ],
+        "both_positive": true
+      },
+      "body": {
+        "IS_avgR": 0.1359,
+        "OOS_avgR": 0.246,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "cost2": {
+        "IS_avgR": 0.2341,
+        "OOS_avgR": 0.2124,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      },
+      "cost05": {
+        "IS_avgR": 0.3814,
+        "OOS_avgR": 0.4199,
+        "n": [
+          1380,
+          1926
+        ],
+        "both_positive": true
+      }
+    }
+  },
+  "wins_where": {
+    "naive_2R_scalp_looks_strong": {
+      "IS": 0.3323,
+      "OOS": 0.3507
+    },
+    "same_bar_exit_fraction": {
+      "IS": 0.539,
+      "OOS": 0.508
+    },
+    "zone_is_load_bearing_in_naive_regime": true,
+    "fail_dip_adds_in_naive_regime": true,
+    "beat_placebo": {
+      "IS": -0.146,
+      "OOS": -0.1604
+    },
+    "MSS_toggle_inert": true,
+    "survives_cost_2pt_naive": true
+  },
+  "loses_where": {
+    "STRICT_no_fillbar_target": {
+      "IS": -0.0519,
+      "OOS": -0.1236
+    },
+    "STRICT_slip1": {
+      "IS": -0.1164,
+      "OOS": -0.2156
+    },
+    "nozone_naive": {
+      "IS": -0.0107,
+      "OOS": -0.0361
+    },
+    "nozone_STRICT": {
+      "IS": -0.026,
+      "OOS": -0.0524
+    },
+    "nofail_STRICT": {
+      "IS": -0.0717,
+      "OOS": -0.1026
+    },
+    "all_hours_naive": {
+      "IS": -0.0716,
+      "OOS": -0.2108
+    },
+    "confirm_entry": {
+      "IS": -0.0891,
+      "OOS": -0.098
+    },
+    "generic_FVG_baseline": {
+      "15m_edge_mt1": -0.0654,
+      "15m_swing_mt2": -0.0022,
+      "5m_edge_mt2": -0.1373,
+      "15m_edge_prox_mt2": -0.0063
+    }
+  },
+  "n_variants": 70,
+  "n_both_positive": 57,
+  "ranked": [
+    [
+      "R1_mit_tf5_ce",
+      true,
+      0.3323
+    ],
+    [
+      "R2_mit_tf5_ce",
+      true,
+      0.3323
+    ],
+    [
+      "R4_c7",
+      true,
+      0.2709
+    ],
+    [
+      "R2_sess_ny",
+      true,
+      0.263
+    ],
+    [
+      "R4_c3",
+      true,
+      0.263
+    ],
+    [
+      "R2_mt1",
+      true,
+      0.2517
+    ],
+    [
+      "R3_shift-0.25",
+      true,
+      0.2407
+    ],
+    [
+      "R1_mit_tf1_ce",
+      true,
+      0.2301
+    ],
+    [
+      "R2_mit_tf1_ce",
+      true,
+      0.2301
+    ],
+    [
+      "R2_bdisp0.8",
+      true,
+      0.2102
+    ],
+    [
+      "R2_mt2",
+      true,
+      0.2046
+    ],
+    [
+      "R2_ema",
+      true,
+      0.1947
+    ],
+    [
+      "R4_c5",
+      true,
+      0.1947
+    ],
+    [
+      "R2_tp1.5",
+      true,
+      0.1918
+    ],
+    [
+      "R1_mit_tf15_ce",
+      true,
+      0.1888
+    ],
+    [
+      "R2_mit_tf15_ce",
+      true,
+      0.1888
+    ],
+    [
+      "R2_ext0.4",
+      true,
+      0.1801
+    ],
+    [
+      "R2_mssw3",
+      true,
+      0.1731
+    ],
+    [
+      "R4_c9",
+      true,
+      0.166
+    ],
+    [
+      "R2_bdisp0.3",
+      true,
+      0.1645
+    ],
+    [
+      "R4_c2",
+      true,
+      0.1645
+    ],
+    [
+      "R2_bdisp0.5",
+      true,
+      0.164
+    ],
+    [
+      "R1_short_ce",
+      true,
+      0.1618
+    ],
+    [
+      "R4_c10",
+      true,
+      0.1593
+    ],
+    [
+      "R1_mss_tf5_ce",
+      true,
+      0.1566
+    ],
+    [
+      "R2_fail_close",
+      true,
+      0.1566
+    ],
+    [
+      "R2_stop_zone",
+      true,
+      0.1566
+    ],
+    [
+      "R2_sess_rth",
+      true,
+      0.1566
+    ],
+    [
+      "R4_c1",
+      true,
+      0.1566
+    ],
+    [
+      "R4_c6",
+      true,
+      0.1559
+    ],
+    [
+      "R2_ext0.2",
+      true,
+      0.1492
+    ],
+    [
+      "R2_struct",
+      true,
+      0.149
+    ],
+    [
+      "R1_mss_tf1_ce",
+      true,
+      0.1482
+    ],
+    [
+      "R2_mt5",
+      true,
+      0.1398
+    ],
+    [
+      "R2_mssw1",
+      true,
+      0.1332
+    ],
+    [
+      "R1_long_ce",
+      true,
+      0.1243
+    ],
+    [
+      "R2_tp2.5",
+      true,
+      0.1179
+    ],
+    [
+      "R1_mss_tf15_ce",
+      true,
+      0.1169
+    ],
+    [
+      "R4_c8",
+      true,
+      0.1169
+    ],
+    [
+      "R2_body",
+      true,
+      0.1162
+    ],
+    [
+      "R2_fail_wick",
+      true,
+      0.104
+    ],
+    [
+      "R1_mit_tf5_prox",
+      true,
+      0.0822
+    ],
+    [
+      "R2_mit_tf5_prox",
+      true,
+      0.0822
+    ],
+    [
+      "R1_mit_tf1_prox",
+      true,
+      0.0677
+    ],
+    [
+      "R2_mit_tf1_prox",
+      true,
+      0.0677
+    ],
+    [
+      "R3_nofail_tf1",
+      true,
+      0.0666
+    ],
+    [
+      "R3_nofail",
+      true,
+      0.0534
+    ],
+    [
+      "R3_nofail_tf15",
+      true,
+      0.0533
+    ],
+    [
+      "R2_tp3.0",
+      true,
+      0.0465
+    ],
+    [
+      "R1_mit_tf15_prox",
+      true,
+      0.0359
+    ],
+    [
+      "R2_mit_tf15_prox",
+      true,
+      0.0359
+    ],
+    [
+      "R1_mss_tf5_prox",
+      true,
+      0.016
+    ],
+    [
+      "R3_shift0.5",
+      true,
+      0.016
+    ],
+    [
+      "R2_stop_extreme",
+      true,
+      0.0056
+    ],
+    [
+      "R2_stop_breakext",
+      true,
+      0.0056
+    ],
+    [
+      "R4_c4",
+      true,
+      0.0056
+    ],
+    [
+      "R3_shift0.25",
+      true,
+      0.0042
+    ],
+    [
+      "R2_mit_tf1_distal",
+      false,
+      0.0
+    ],
+    [
+      "R2_mit_tf5_distal",
+      false,
+      0.0
+    ],
+    [
+      "R2_mit_tf15_distal",
+      false,
+      0.0
+    ],
+    [
+      "R3_shift-0.5",
+      false,
+      0.0
+    ],
+    [
+      "R1_mss_tf1_prox",
+      false,
+      -0.0031
+    ],
+    [
+      "R2_tp4.0",
+      false,
+      -0.0219
+    ],
+    [
+      "R3_nozone_tf15",
+      false,
+      -0.0319
+    ],
+    [
+      "R3_nofail_nozone",
+      false,
+      -0.0647
+    ],
+    [
+      "R1_mss_tf15_prox",
+      false,
+      -0.0668
+    ],
+    [
+      "R3_nozone",
+      false,
+      -0.0753
+    ],
+    [
+      "R2_confirm",
+      false,
+      -0.1154
+    ],
+    [
+      "R3_nozone_tf1",
+      false,
+      -0.1304
+    ],
+    [
+      "R2_sess_all",
+      false,
+      -0.2032
+    ]
+  ],
+  "all_results": {
+    "R1_mss_tf1_prox": {
+      "IS": {
+        "n": 1378,
+        "trades_per_day": 2.996,
+        "win_pct": 35.85,
+        "avgR": -0.0031,
+        "gross_avgR": 0.0744,
+        "pf": 0.995,
+        "R_per_month": -0.2,
+        "days": 460,
+        "t_stat": -0.08,
+        "stop_rate": 64.1,
+        "target_rate": 35.7,
+        "other_rate": 0.2,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 39.25,
+        "avgR": 0.0706,
+        "gross_avgR": 0.1776,
+        "pf": 1.106,
+        "R_per_month": 4.53,
+        "days": 642,
+        "t_stat": 2.12,
+        "stop_rate": 60.7,
+        "target_rate": 39.3,
+        "other_rate": 0.0,
+        "med_hold_min": 2.0
+      },
+      "both": false
+    },
+    "R1_mit_tf1_prox": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 41.16,
+        "avgR": 0.1497,
+        "gross_avgR": 0.2352,
+        "pf": 1.234,
+        "R_per_month": 9.39,
+        "days": 460,
+        "t_stat": 3.76,
+        "stop_rate": 58.8,
+        "target_rate": 41.2,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 39.56,
+        "avgR": 0.0677,
+        "gross_avgR": 0.1869,
+        "pf": 1.1,
+        "R_per_month": 4.35,
+        "days": 642,
+        "t_stat": 2.03,
+        "stop_rate": 60.4,
+        "target_rate": 39.6,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both": true
+    },
+    "R1_mss_tf1_ce": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 43.19,
+        "avgR": 0.1482,
+        "gross_avgR": 0.2957,
+        "pf": 1.227,
+        "R_per_month": 9.3,
+        "days": 460,
+        "t_stat": 3.69,
+        "stop_rate": 56.8,
+        "target_rate": 43.2,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1925,
+        "trades_per_day": 2.998,
+        "win_pct": 46.65,
+        "avgR": 0.2042,
+        "gross_avgR": 0.3995,
+        "pf": 1.32,
+        "R_per_month": 13.1,
+        "days": 642,
+        "t_stat": 5.97,
+        "stop_rate": 53.4,
+        "target_rate": 46.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    },
+    "R1_mit_tf1_ce": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 46.01,
+        "avgR": 0.2301,
+        "gross_avgR": 0.3804,
+        "pf": 1.369,
+        "R_per_month": 14.44,
+        "days": 460,
+        "t_stat": 5.69,
+        "stop_rate": 54.0,
+        "target_rate": 46.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 48.7,
+        "avgR": 0.2577,
+        "gross_avgR": 0.4611,
+        "pf": 1.417,
+        "R_per_month": 16.54,
+        "days": 642,
+        "t_stat": 7.51,
+        "stop_rate": 51.3,
+        "target_rate": 48.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    },
+    "R1_mss_tf5_prox": {
+      "IS": {
+        "n": 1173,
+        "trades_per_day": 2.584,
+        "win_pct": 37.85,
+        "avgR": 0.0496,
+        "gross_avgR": 0.0957,
+        "pf": 1.077,
+        "R_per_month": 2.64,
+        "days": 454,
+        "t_stat": 1.2,
+        "stop_rate": 61.1,
+        "target_rate": 34.0,
+        "other_rate": 4.9,
+        "med_hold_min": 8.0
+      },
+      "OOS": {
+        "n": 1655,
+        "trades_per_day": 2.631,
+        "win_pct": 36.92,
+        "avgR": 0.016,
+        "gross_avgR": 0.0774,
+        "pf": 1.024,
+        "R_per_month": 0.88,
+        "days": 629,
+        "t_stat": 0.46,
+        "stop_rate": 62.0,
+        "target_rate": 34.1,
+        "other_rate": 3.9,
+        "med_hold_min": 9.0
+      },
+      "both": true
+    },
+    "R1_mit_tf5_prox": {
+      "IS": {
+        "n": 1374,
+        "trades_per_day": 2.987,
+        "win_pct": 39.59,
+        "avgR": 0.1224,
+        "gross_avgR": 0.1733,
+        "pf": 1.194,
+        "R_per_month": 7.64,
+        "days": 460,
+        "t_stat": 3.12,
+        "stop_rate": 60.0,
+        "target_rate": 38.1,
+        "other_rate": 1.9,
+        "med_hold_min": 3.0
+      },
+      "OOS": {
+        "n": 1923,
+        "trades_per_day": 2.995,
+        "win_pct": 38.74,
+        "avgR": 0.0822,
+        "gross_avgR": 0.1546,
+        "pf": 1.126,
+        "R_per_month": 5.27,
+        "days": 642,
+        "t_stat": 2.49,
+        "stop_rate": 60.7,
+        "target_rate": 38.0,
+        "other_rate": 1.2,
+        "med_hold_min": 4.0
+      },
+      "both": true
+    },
+    "R1_mss_tf5_ce": {
+      "IS": {
+        "n": 1151,
+        "trades_per_day": 2.581,
+        "win_pct": 43.79,
+        "avgR": 0.2191,
+        "gross_avgR": 0.3135,
+        "pf": 1.358,
+        "R_per_month": 11.46,
+        "days": 446,
+        "t_stat": 5.01,
+        "stop_rate": 56.0,
+        "target_rate": 43.6,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1631,
+        "trades_per_day": 2.631,
+        "win_pct": 42.86,
+        "avgR": 0.1566,
+        "gross_avgR": 0.2801,
+        "pf": 1.246,
+        "R_per_month": 8.51,
+        "days": 620,
+        "t_stat": 4.29,
+        "stop_rate": 56.8,
+        "target_rate": 42.2,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R1_mit_tf5_ce": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3323,
+        "gross_avgR": 0.4304,
+        "pf": 1.579,
+        "R_per_month": 20.84,
+        "days": 460,
+        "t_stat": 8.24,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.3507,
+        "gross_avgR": 0.4891,
+        "pf": 1.615,
+        "R_per_month": 22.52,
+        "days": 642,
+        "t_stat": 10.28,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    },
+    "R1_mss_tf15_prox": {
+      "IS": {
+        "n": 549,
+        "trades_per_day": 1.669,
+        "win_pct": 36.07,
+        "avgR": -0.053,
+        "gross_avgR": -0.0217,
+        "pf": 0.916,
+        "R_per_month": -1.32,
+        "days": 329,
+        "t_stat": -0.95,
+        "stop_rate": 58.7,
+        "target_rate": 27.0,
+        "other_rate": 14.4,
+        "med_hold_min": 14.0
+      },
+      "OOS": {
+        "n": 803,
+        "trades_per_day": 1.691,
+        "win_pct": 35.12,
+        "avgR": -0.0668,
+        "gross_avgR": -0.0212,
+        "pf": 0.897,
+        "R_per_month": -1.79,
+        "days": 475,
+        "t_stat": -1.43,
+        "stop_rate": 60.3,
+        "target_rate": 27.4,
+        "other_rate": 12.3,
+        "med_hold_min": 15.0
+      },
+      "both": false
+    },
+    "R1_mit_tf15_prox": {
+      "IS": {
+        "n": 1293,
+        "trades_per_day": 2.811,
+        "win_pct": 38.21,
+        "avgR": 0.0542,
+        "gross_avgR": 0.087,
+        "pf": 1.087,
+        "R_per_month": 3.19,
+        "days": 460,
+        "t_stat": 1.41,
+        "stop_rate": 59.2,
+        "target_rate": 32.1,
+        "other_rate": 8.7,
+        "med_hold_min": 10.0
+      },
+      "OOS": {
+        "n": 1834,
+        "trades_per_day": 2.857,
+        "win_pct": 37.57,
+        "avgR": 0.0359,
+        "gross_avgR": 0.0833,
+        "pf": 1.056,
+        "R_per_month": 2.19,
+        "days": 642,
+        "t_stat": 1.1,
+        "stop_rate": 60.0,
+        "target_rate": 32.5,
+        "other_rate": 7.5,
+        "med_hold_min": 11.0
+      },
+      "both": true
+    },
+    "R1_mss_tf15_ce": {
+      "IS": {
+        "n": 525,
+        "trades_per_day": 1.733,
+        "win_pct": 42.67,
+        "avgR": 0.2093,
+        "gross_avgR": 0.279,
+        "pf": 1.348,
+        "R_per_month": 4.99,
+        "days": 303,
+        "t_stat": 3.27,
+        "stop_rate": 55.8,
+        "target_rate": 41.9,
+        "other_rate": 2.3,
+        "med_hold_min": 3.0
+      },
+      "OOS": {
+        "n": 753,
+        "trades_per_day": 1.727,
+        "win_pct": 40.9,
+        "avgR": 0.1169,
+        "gross_avgR": 0.2127,
+        "pf": 1.184,
+        "R_per_month": 2.93,
+        "days": 436,
+        "t_stat": 2.21,
+        "stop_rate": 57.9,
+        "target_rate": 39.0,
+        "other_rate": 3.1,
+        "med_hold_min": 3.0
+      },
+      "both": true
+    },
+    "R1_mit_tf15_ce": {
+      "IS": {
+        "n": 1306,
+        "trades_per_day": 2.845,
+        "win_pct": 42.34,
+        "avgR": 0.1971,
+        "gross_avgR": 0.2648,
+        "pf": 1.322,
+        "R_per_month": 11.7,
+        "days": 459,
+        "t_stat": 4.83,
+        "stop_rate": 57.3,
+        "target_rate": 41.7,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1837,
+        "trades_per_day": 2.866,
+        "win_pct": 43.06,
+        "avgR": 0.1888,
+        "gross_avgR": 0.2851,
+        "pf": 1.305,
+        "R_per_month": 11.56,
+        "days": 641,
+        "t_stat": 5.49,
+        "stop_rate": 56.6,
+        "target_rate": 42.4,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R1_long_ce": {
+      "IS": {
+        "n": 775,
+        "trades_per_day": 1.952,
+        "win_pct": 42.45,
+        "avgR": 0.1731,
+        "gross_avgR": 0.2693,
+        "pf": 1.275,
+        "R_per_month": 6.1,
+        "days": 397,
+        "t_stat": 3.26,
+        "stop_rate": 57.5,
+        "target_rate": 42.1,
+        "other_rate": 0.4,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1111,
+        "trades_per_day": 2.005,
+        "win_pct": 41.67,
+        "avgR": 0.1243,
+        "gross_avgR": 0.2443,
+        "pf": 1.192,
+        "R_per_month": 4.6,
+        "days": 554,
+        "t_stat": 2.82,
+        "stop_rate": 58.1,
+        "target_rate": 41.0,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R1_short_ce": {
+      "IS": {
+        "n": 738,
+        "trades_per_day": 1.912,
+        "win_pct": 43.77,
+        "avgR": 0.2223,
+        "gross_avgR": 0.3127,
+        "pf": 1.366,
+        "R_per_month": 7.46,
+        "days": 386,
+        "t_stat": 4.08,
+        "stop_rate": 55.6,
+        "target_rate": 43.5,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1094,
+        "trades_per_day": 1.982,
+        "win_pct": 42.78,
+        "avgR": 0.1618,
+        "gross_avgR": 0.2787,
+        "pf": 1.256,
+        "R_per_month": 5.9,
+        "days": 552,
+        "t_stat": 3.63,
+        "stop_rate": 56.6,
+        "target_rate": 42.0,
+        "other_rate": 1.4,
+        "med_hold_min": 3.0
+      },
+      "both": true
+    },
+    "R2_fail_wick": {
+      "IS": {
+        "n": 656,
+        "trades_per_day": 1.778,
+        "win_pct": 46.19,
+        "avgR": 0.3011,
+        "gross_avgR": 0.3885,
+        "pf": 1.519,
+        "R_per_month": 8.98,
+        "days": 369,
+        "t_stat": 5.17,
+        "stop_rate": 53.4,
+        "target_rate": 46.0,
+        "other_rate": 0.6,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 949,
+        "trades_per_day": 1.861,
+        "win_pct": 40.46,
+        "avgR": 0.104,
+        "gross_avgR": 0.2125,
+        "pf": 1.159,
+        "R_per_month": 3.29,
+        "days": 510,
+        "t_stat": 2.19,
+        "stop_rate": 59.0,
+        "target_rate": 39.8,
+        "other_rate": 1.2,
+        "med_hold_min": 3.0
+      },
+      "both": true
+    },
+    "R2_fail_close": {
+      "IS": {
+        "n": 1151,
+        "trades_per_day": 2.581,
+        "win_pct": 43.79,
+        "avgR": 0.2191,
+        "gross_avgR": 0.3135,
+        "pf": 1.358,
+        "R_per_month": 11.46,
+        "days": 446,
+        "t_stat": 5.01,
+        "stop_rate": 56.0,
+        "target_rate": 43.6,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1631,
+        "trades_per_day": 2.631,
+        "win_pct": 42.86,
+        "avgR": 0.1566,
+        "gross_avgR": 0.2801,
+        "pf": 1.246,
+        "R_per_month": 8.51,
+        "days": 620,
+        "t_stat": 4.29,
+        "stop_rate": 56.8,
+        "target_rate": 42.2,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_stop_zone": {
+      "IS": {
+        "n": 1151,
+        "trades_per_day": 2.581,
+        "win_pct": 43.79,
+        "avgR": 0.2191,
+        "gross_avgR": 0.3135,
+        "pf": 1.358,
+        "R_per_month": 11.46,
+        "days": 446,
+        "t_stat": 5.01,
+        "stop_rate": 56.0,
+        "target_rate": 43.6,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1631,
+        "trades_per_day": 2.631,
+        "win_pct": 42.86,
+        "avgR": 0.1566,
+        "gross_avgR": 0.2801,
+        "pf": 1.246,
+        "R_per_month": 8.51,
+        "days": 620,
+        "t_stat": 4.29,
+        "stop_rate": 56.8,
+        "target_rate": 42.2,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_stop_extreme": {
+      "IS": {
+        "n": 985,
+        "trades_per_day": 2.209,
+        "win_pct": 39.9,
+        "avgR": 0.0353,
+        "gross_avgR": 0.0662,
+        "pf": 1.062,
+        "R_per_month": 1.58,
+        "days": 446,
+        "t_stat": 0.86,
+        "stop_rate": 52.7,
+        "target_rate": 26.1,
+        "other_rate": 21.2,
+        "med_hold_min": 23.0
+      },
+      "OOS": {
+        "n": 1413,
+        "trades_per_day": 2.279,
+        "win_pct": 39.28,
+        "avgR": 0.0056,
+        "gross_avgR": 0.0439,
+        "pf": 1.01,
+        "R_per_month": 0.26,
+        "days": 620,
+        "t_stat": 0.16,
+        "stop_rate": 53.4,
+        "target_rate": 25.5,
+        "other_rate": 21.1,
+        "med_hold_min": 27.0
+      },
+      "both": true
+    },
+    "R2_stop_breakext": {
+      "IS": {
+        "n": 985,
+        "trades_per_day": 2.209,
+        "win_pct": 39.9,
+        "avgR": 0.0353,
+        "gross_avgR": 0.0662,
+        "pf": 1.062,
+        "R_per_month": 1.58,
+        "days": 446,
+        "t_stat": 0.86,
+        "stop_rate": 52.7,
+        "target_rate": 26.1,
+        "other_rate": 21.2,
+        "med_hold_min": 23.0
+      },
+      "OOS": {
+        "n": 1413,
+        "trades_per_day": 2.279,
+        "win_pct": 39.28,
+        "avgR": 0.0056,
+        "gross_avgR": 0.0439,
+        "pf": 1.01,
+        "R_per_month": 0.26,
+        "days": 620,
+        "t_stat": 0.16,
+        "stop_rate": 53.4,
+        "target_rate": 25.5,
+        "other_rate": 21.1,
+        "med_hold_min": 27.0
+      },
+      "both": true
+    },
+    "R2_tp1.5": {
+      "IS": {
+        "n": 1157,
+        "trades_per_day": 2.594,
+        "win_pct": 53.5,
+        "avgR": 0.2442,
+        "gross_avgR": 0.3384,
+        "pf": 1.482,
+        "R_per_month": 12.84,
+        "days": 446,
+        "t_stat": 6.67,
+        "stop_rate": 46.4,
+        "target_rate": 53.5,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1636,
+        "trades_per_day": 2.639,
+        "win_pct": 52.63,
+        "avgR": 0.1918,
+        "gross_avgR": 0.3153,
+        "pf": 1.363,
+        "R_per_month": 10.46,
+        "days": 620,
+        "t_stat": 6.24,
+        "stop_rate": 47.2,
+        "target_rate": 52.5,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "both": true
+    },
+    "R2_tp2.5": {
+      "IS": {
+        "n": 1144,
+        "trades_per_day": 2.565,
+        "win_pct": 37.15,
+        "avgR": 0.1999,
+        "gross_avgR": 0.2943,
+        "pf": 1.292,
+        "R_per_month": 10.39,
+        "days": 446,
+        "t_stat": 4.02,
+        "stop_rate": 62.6,
+        "target_rate": 36.6,
+        "other_rate": 0.8,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1622,
+        "trades_per_day": 2.616,
+        "win_pct": 35.76,
+        "avgR": 0.1179,
+        "gross_avgR": 0.2413,
+        "pf": 1.164,
+        "R_per_month": 6.37,
+        "days": 620,
+        "t_stat": 2.86,
+        "stop_rate": 63.9,
+        "target_rate": 34.9,
+        "other_rate": 1.2,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_tp3.0": {
+      "IS": {
+        "n": 1143,
+        "trades_per_day": 2.563,
+        "win_pct": 32.63,
+        "avgR": 0.2005,
+        "gross_avgR": 0.2948,
+        "pf": 1.273,
+        "R_per_month": 10.42,
+        "days": 446,
+        "t_stat": 3.64,
+        "stop_rate": 67.2,
+        "target_rate": 31.9,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1613,
+        "trades_per_day": 2.602,
+        "win_pct": 29.57,
+        "avgR": 0.0465,
+        "gross_avgR": 0.1699,
+        "pf": 1.059,
+        "R_per_month": 2.5,
+        "days": 620,
+        "t_stat": 1.04,
+        "stop_rate": 70.0,
+        "target_rate": 28.6,
+        "other_rate": 1.4,
+        "med_hold_min": 3.0
+      },
+      "both": true
+    },
+    "R2_tp4.0": {
+      "IS": {
+        "n": 1132,
+        "trades_per_day": 2.538,
+        "win_pct": 24.56,
+        "avgR": 0.109,
+        "gross_avgR": 0.2034,
+        "pf": 1.133,
+        "R_per_month": 5.61,
+        "days": 446,
+        "t_stat": 1.73,
+        "stop_rate": 75.2,
+        "target_rate": 23.2,
+        "other_rate": 1.6,
+        "med_hold_min": 3.0
+      },
+      "OOS": {
+        "n": 1596,
+        "trades_per_day": 2.574,
+        "win_pct": 22.56,
+        "avgR": -0.0219,
+        "gross_avgR": 0.1013,
+        "pf": 0.975,
+        "R_per_month": -1.16,
+        "days": 620,
+        "t_stat": -0.43,
+        "stop_rate": 77.0,
+        "target_rate": 21.3,
+        "other_rate": 1.7,
+        "med_hold_min": 3.0
+      },
+      "both": false
+    },
+    "R2_struct": {
+      "IS": {
+        "n": 1151,
+        "trades_per_day": 2.581,
+        "win_pct": 42.66,
+        "avgR": 0.2124,
+        "gross_avgR": 0.3068,
+        "pf": 1.34,
+        "R_per_month": 11.11,
+        "days": 446,
+        "t_stat": 4.74,
+        "stop_rate": 57.2,
+        "target_rate": 42.5,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1628,
+        "trades_per_day": 2.626,
+        "win_pct": 42.14,
+        "avgR": 0.149,
+        "gross_avgR": 0.2726,
+        "pf": 1.231,
+        "R_per_month": 8.09,
+        "days": 620,
+        "t_stat": 4.02,
+        "stop_rate": 57.6,
+        "target_rate": 41.5,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_confirm": {
+      "IS": {
+        "n": 996,
+        "trades_per_day": 2.338,
+        "win_pct": 33.33,
+        "avgR": -0.0757,
+        "gross_avgR": -0.0142,
+        "pf": 0.893,
+        "R_per_month": -3.43,
+        "days": 426,
+        "t_stat": -1.71,
+        "stop_rate": 66.4,
+        "target_rate": 32.0,
+        "other_rate": 1.6,
+        "med_hold_min": 5.0
+      },
+      "OOS": {
+        "n": 1449,
+        "trades_per_day": 2.391,
+        "win_pct": 32.51,
+        "avgR": -0.1154,
+        "gross_avgR": -0.036,
+        "pf": 0.841,
+        "R_per_month": -5.57,
+        "days": 606,
+        "t_stat": -3.15,
+        "stop_rate": 67.1,
+        "target_rate": 31.5,
+        "other_rate": 1.4,
+        "med_hold_min": 6.0
+      },
+      "both": false
+    },
+    "R2_sess_rth": {
+      "IS": {
+        "n": 1151,
+        "trades_per_day": 2.581,
+        "win_pct": 43.79,
+        "avgR": 0.2191,
+        "gross_avgR": 0.3135,
+        "pf": 1.358,
+        "R_per_month": 11.46,
+        "days": 446,
+        "t_stat": 5.01,
+        "stop_rate": 56.0,
+        "target_rate": 43.6,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1631,
+        "trades_per_day": 2.631,
+        "win_pct": 42.86,
+        "avgR": 0.1566,
+        "gross_avgR": 0.2801,
+        "pf": 1.246,
+        "R_per_month": 8.51,
+        "days": 620,
+        "t_stat": 4.29,
+        "stop_rate": 56.8,
+        "target_rate": 42.2,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_sess_ny": {
+      "IS": {
+        "n": 799,
+        "trades_per_day": 2.038,
+        "win_pct": 45.93,
+        "avgR": 0.263,
+        "gross_avgR": 0.3784,
+        "pf": 1.436,
+        "R_per_month": 9.55,
+        "days": 392,
+        "t_stat": 4.96,
+        "stop_rate": 53.9,
+        "target_rate": 45.9,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1091,
+        "trades_per_day": 2.055,
+        "win_pct": 48.3,
+        "avgR": 0.2912,
+        "gross_avgR": 0.4491,
+        "pf": 1.486,
+        "R_per_month": 10.59,
+        "days": 531,
+        "t_stat": 6.4,
+        "stop_rate": 51.7,
+        "target_rate": 48.3,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both": true
+    },
+    "R2_sess_all": {
+      "IS": {
+        "n": 1382,
+        "trades_per_day": 2.998,
+        "win_pct": 39.94,
+        "avgR": -0.0807,
+        "gross_avgR": 0.0727,
+        "pf": 0.833,
+        "R_per_month": -5.07,
+        "days": 461,
+        "t_stat": -2.83,
+        "stop_rate": 32.6,
+        "target_rate": 16.6,
+        "other_rate": 50.7,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1930,
+        "trades_per_day": 2.997,
+        "win_pct": 34.35,
+        "avgR": -0.2032,
+        "gross_avgR": 0.0519,
+        "pf": 0.61,
+        "R_per_month": -12.65,
+        "days": 644,
+        "t_stat": -8.93,
+        "stop_rate": 30.4,
+        "target_rate": 14.0,
+        "other_rate": 55.6,
+        "med_hold_min": 1.0
+      },
+      "both": false
+    },
+    "R2_ema": {
+      "IS": {
+        "n": 1025,
+        "trades_per_day": 2.378,
+        "win_pct": 45.07,
+        "avgR": 0.255,
+        "gross_avgR": 0.3508,
+        "pf": 1.426,
+        "R_per_month": 11.88,
+        "days": 431,
+        "t_stat": 5.49,
+        "stop_rate": 54.6,
+        "target_rate": 44.8,
+        "other_rate": 0.6,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1485,
+        "trades_per_day": 2.479,
+        "win_pct": 44.18,
+        "avgR": 0.1947,
+        "gross_avgR": 0.3188,
+        "pf": 1.313,
+        "R_per_month": 9.64,
+        "days": 599,
+        "t_stat": 5.08,
+        "stop_rate": 55.5,
+        "target_rate": 43.5,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_body": {
+      "IS": {
+        "n": 1253,
+        "trades_per_day": 2.766,
+        "win_pct": 43.34,
+        "avgR": 0.1162,
+        "gross_avgR": 0.3001,
+        "pf": 1.173,
+        "R_per_month": 6.62,
+        "days": 453,
+        "t_stat": 2.75,
+        "stop_rate": 56.7,
+        "target_rate": 43.3,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1729,
+        "trades_per_day": 2.766,
+        "win_pct": 45.11,
+        "avgR": 0.1349,
+        "gross_avgR": 0.3529,
+        "pf": 1.202,
+        "R_per_month": 7.77,
+        "days": 625,
+        "t_stat": 3.74,
+        "stop_rate": 54.8,
+        "target_rate": 45.1,
+        "other_rate": 0.2,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    },
+    "R2_mssw1": {
+      "IS": {
+        "n": 1272,
+        "trades_per_day": 2.789,
+        "win_pct": 42.69,
+        "avgR": 0.183,
+        "gross_avgR": 0.2782,
+        "pf": 1.293,
+        "R_per_month": 10.58,
+        "days": 456,
+        "t_stat": 4.42,
+        "stop_rate": 57.2,
+        "target_rate": 42.5,
+        "other_rate": 0.4,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1770,
+        "trades_per_day": 2.801,
+        "win_pct": 42.03,
+        "avgR": 0.1332,
+        "gross_avgR": 0.2574,
+        "pf": 1.206,
+        "R_per_month": 7.86,
+        "days": 632,
+        "t_stat": 3.8,
+        "stop_rate": 57.7,
+        "target_rate": 41.6,
+        "other_rate": 0.6,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_mssw3": {
+      "IS": {
+        "n": 1019,
+        "trades_per_day": 2.364,
+        "win_pct": 43.57,
+        "avgR": 0.2123,
+        "gross_avgR": 0.3061,
+        "pf": 1.347,
+        "R_per_month": 9.84,
+        "days": 431,
+        "t_stat": 4.58,
+        "stop_rate": 56.0,
+        "target_rate": 43.3,
+        "other_rate": 0.7,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1458,
+        "trades_per_day": 2.418,
+        "win_pct": 43.48,
+        "avgR": 0.1731,
+        "gross_avgR": 0.2976,
+        "pf": 1.275,
+        "R_per_month": 8.41,
+        "days": 603,
+        "t_stat": 4.48,
+        "stop_rate": 56.2,
+        "target_rate": 42.7,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_ext0.2": {
+      "IS": {
+        "n": 1141,
+        "trades_per_day": 2.558,
+        "win_pct": 44.0,
+        "avgR": 0.2258,
+        "gross_avgR": 0.3205,
+        "pf": 1.37,
+        "R_per_month": 11.71,
+        "days": 446,
+        "t_stat": 5.13,
+        "stop_rate": 55.8,
+        "target_rate": 43.9,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1626,
+        "trades_per_day": 2.623,
+        "win_pct": 42.62,
+        "avgR": 0.1492,
+        "gross_avgR": 0.2729,
+        "pf": 1.233,
+        "R_per_month": 8.09,
+        "days": 620,
+        "t_stat": 4.08,
+        "stop_rate": 57.1,
+        "target_rate": 42.0,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_ext0.4": {
+      "IS": {
+        "n": 1090,
+        "trades_per_day": 2.483,
+        "win_pct": 43.85,
+        "avgR": 0.2187,
+        "gross_avgR": 0.3148,
+        "pf": 1.358,
+        "R_per_month": 10.84,
+        "days": 439,
+        "t_stat": 4.87,
+        "stop_rate": 56.0,
+        "target_rate": 43.7,
+        "other_rate": 0.4,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1562,
+        "trades_per_day": 2.556,
+        "win_pct": 43.66,
+        "avgR": 0.1801,
+        "gross_avgR": 0.3046,
+        "pf": 1.287,
+        "R_per_month": 9.38,
+        "days": 611,
+        "t_stat": 4.82,
+        "stop_rate": 56.0,
+        "target_rate": 43.1,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_bdisp0.3": {
+      "IS": {
+        "n": 1126,
+        "trades_per_day": 2.525,
+        "win_pct": 44.23,
+        "avgR": 0.2326,
+        "gross_avgR": 0.3266,
+        "pf": 1.383,
+        "R_per_month": 11.9,
+        "days": 446,
+        "t_stat": 5.25,
+        "stop_rate": 55.6,
+        "target_rate": 44.0,
+        "other_rate": 0.4,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1612,
+        "trades_per_day": 2.604,
+        "win_pct": 43.11,
+        "avgR": 0.1645,
+        "gross_avgR": 0.2877,
+        "pf": 1.259,
+        "R_per_month": 8.84,
+        "days": 619,
+        "t_stat": 4.48,
+        "stop_rate": 56.6,
+        "target_rate": 42.5,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_bdisp0.5": {
+      "IS": {
+        "n": 1078,
+        "trades_per_day": 2.456,
+        "win_pct": 44.25,
+        "avgR": 0.2331,
+        "gross_avgR": 0.3281,
+        "pf": 1.384,
+        "R_per_month": 11.42,
+        "days": 439,
+        "t_stat": 5.15,
+        "stop_rate": 55.6,
+        "target_rate": 44.2,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1531,
+        "trades_per_day": 2.51,
+        "win_pct": 43.11,
+        "avgR": 0.164,
+        "gross_avgR": 0.2869,
+        "pf": 1.259,
+        "R_per_month": 8.37,
+        "days": 610,
+        "t_stat": 4.35,
+        "stop_rate": 56.6,
+        "target_rate": 42.4,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_bdisp0.8": {
+      "IS": {
+        "n": 882,
+        "trades_per_day": 2.125,
+        "win_pct": 46.15,
+        "avgR": 0.2852,
+        "gross_avgR": 0.382,
+        "pf": 1.485,
+        "R_per_month": 11.43,
+        "days": 415,
+        "t_stat": 5.68,
+        "stop_rate": 53.7,
+        "target_rate": 45.9,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1299,
+        "trades_per_day": 2.247,
+        "win_pct": 44.65,
+        "avgR": 0.2102,
+        "gross_avgR": 0.334,
+        "pf": 1.34,
+        "R_per_month": 9.1,
+        "days": 578,
+        "t_stat": 5.11,
+        "stop_rate": 55.0,
+        "target_rate": 44.0,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_mt1": {
+      "IS": {
+        "n": 446,
+        "trades_per_day": 1.0,
+        "win_pct": 45.07,
+        "avgR": 0.2517,
+        "gross_avgR": 0.352,
+        "pf": 1.416,
+        "R_per_month": 5.1,
+        "days": 446,
+        "t_stat": 3.55,
+        "stop_rate": 54.9,
+        "target_rate": 45.1,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 620,
+        "trades_per_day": 1.0,
+        "win_pct": 49.52,
+        "avgR": 0.3501,
+        "gross_avgR": 0.4849,
+        "pf": 1.613,
+        "R_per_month": 7.24,
+        "days": 620,
+        "t_stat": 5.81,
+        "stop_rate": 50.5,
+        "target_rate": 49.4,
+        "other_rate": 0.2,
+        "med_hold_min": 1.0
+      },
+      "both": true
+    },
+    "R2_mt2": {
+      "IS": {
+        "n": 843,
+        "trades_per_day": 1.89,
+        "win_pct": 44.72,
+        "avgR": 0.247,
+        "gross_avgR": 0.3433,
+        "pf": 1.41,
+        "R_per_month": 9.47,
+        "days": 446,
+        "t_stat": 4.82,
+        "stop_rate": 55.0,
+        "target_rate": 44.7,
+        "other_rate": 0.2,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1180,
+        "trades_per_day": 1.903,
+        "win_pct": 44.58,
+        "avgR": 0.2046,
+        "gross_avgR": 0.3319,
+        "pf": 1.329,
+        "R_per_month": 8.05,
+        "days": 620,
+        "t_stat": 4.74,
+        "stop_rate": 55.3,
+        "target_rate": 44.1,
+        "other_rate": 0.6,
+        "med_hold_min": 1.0
+      },
+      "both": true
+    },
+    "R2_mt5": {
+      "IS": {
+        "n": 1476,
+        "trades_per_day": 3.309,
+        "win_pct": 42.55,
+        "avgR": 0.1811,
+        "gross_avgR": 0.274,
+        "pf": 1.29,
+        "R_per_month": 12.15,
+        "days": 446,
+        "t_stat": 4.71,
+        "stop_rate": 57.1,
+        "target_rate": 42.1,
+        "other_rate": 0.7,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 2134,
+        "trades_per_day": 3.442,
+        "win_pct": 42.08,
+        "avgR": 0.1398,
+        "gross_avgR": 0.258,
+        "pf": 1.218,
+        "R_per_month": 9.94,
+        "days": 620,
+        "t_stat": 4.39,
+        "stop_rate": 57.5,
+        "target_rate": 41.4,
+        "other_rate": 1.1,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_mit_tf1_prox": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 41.16,
+        "avgR": 0.1497,
+        "gross_avgR": 0.2352,
+        "pf": 1.234,
+        "R_per_month": 9.39,
+        "days": 460,
+        "t_stat": 3.76,
+        "stop_rate": 58.8,
+        "target_rate": 41.2,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 39.56,
+        "avgR": 0.0677,
+        "gross_avgR": 0.1869,
+        "pf": 1.1,
+        "R_per_month": 4.35,
+        "days": 642,
+        "t_stat": 2.03,
+        "stop_rate": 60.4,
+        "target_rate": 39.6,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both": true
+    },
+    "R2_mit_tf1_ce": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 46.01,
+        "avgR": 0.2301,
+        "gross_avgR": 0.3804,
+        "pf": 1.369,
+        "R_per_month": 14.44,
+        "days": 460,
+        "t_stat": 5.69,
+        "stop_rate": 54.0,
+        "target_rate": 46.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 48.7,
+        "avgR": 0.2577,
+        "gross_avgR": 0.4611,
+        "pf": 1.417,
+        "R_per_month": 16.54,
+        "days": 642,
+        "t_stat": 7.51,
+        "stop_rate": 51.3,
+        "target_rate": 48.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    },
+    "R2_mit_tf1_distal": {
+      "IS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": false
+    },
+    "R2_mit_tf5_prox": {
+      "IS": {
+        "n": 1374,
+        "trades_per_day": 2.987,
+        "win_pct": 39.59,
+        "avgR": 0.1224,
+        "gross_avgR": 0.1733,
+        "pf": 1.194,
+        "R_per_month": 7.64,
+        "days": 460,
+        "t_stat": 3.12,
+        "stop_rate": 60.0,
+        "target_rate": 38.1,
+        "other_rate": 1.9,
+        "med_hold_min": 3.0
+      },
+      "OOS": {
+        "n": 1923,
+        "trades_per_day": 2.995,
+        "win_pct": 38.74,
+        "avgR": 0.0822,
+        "gross_avgR": 0.1546,
+        "pf": 1.126,
+        "R_per_month": 5.27,
+        "days": 642,
+        "t_stat": 2.49,
+        "stop_rate": 60.7,
+        "target_rate": 38.0,
+        "other_rate": 1.2,
+        "med_hold_min": 4.0
+      },
+      "both": true
+    },
+    "R2_mit_tf5_ce": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 47.68,
+        "avgR": 0.3323,
+        "gross_avgR": 0.4304,
+        "pf": 1.579,
+        "R_per_month": 20.84,
+        "days": 460,
+        "t_stat": 8.24,
+        "stop_rate": 52.3,
+        "target_rate": 47.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1926,
+        "trades_per_day": 3.0,
+        "win_pct": 49.64,
+        "avgR": 0.3507,
+        "gross_avgR": 0.4891,
+        "pf": 1.615,
+        "R_per_month": 22.52,
+        "days": 642,
+        "t_stat": 10.28,
+        "stop_rate": 50.4,
+        "target_rate": 49.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    },
+    "R2_mit_tf5_distal": {
+      "IS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": false
+    },
+    "R2_mit_tf15_prox": {
+      "IS": {
+        "n": 1293,
+        "trades_per_day": 2.811,
+        "win_pct": 38.21,
+        "avgR": 0.0542,
+        "gross_avgR": 0.087,
+        "pf": 1.087,
+        "R_per_month": 3.19,
+        "days": 460,
+        "t_stat": 1.41,
+        "stop_rate": 59.2,
+        "target_rate": 32.1,
+        "other_rate": 8.7,
+        "med_hold_min": 10.0
+      },
+      "OOS": {
+        "n": 1834,
+        "trades_per_day": 2.857,
+        "win_pct": 37.57,
+        "avgR": 0.0359,
+        "gross_avgR": 0.0833,
+        "pf": 1.056,
+        "R_per_month": 2.19,
+        "days": 642,
+        "t_stat": 1.1,
+        "stop_rate": 60.0,
+        "target_rate": 32.5,
+        "other_rate": 7.5,
+        "med_hold_min": 11.0
+      },
+      "both": true
+    },
+    "R2_mit_tf15_ce": {
+      "IS": {
+        "n": 1306,
+        "trades_per_day": 2.845,
+        "win_pct": 42.34,
+        "avgR": 0.1971,
+        "gross_avgR": 0.2648,
+        "pf": 1.322,
+        "R_per_month": 11.7,
+        "days": 459,
+        "t_stat": 4.83,
+        "stop_rate": 57.3,
+        "target_rate": 41.7,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1837,
+        "trades_per_day": 2.866,
+        "win_pct": 43.06,
+        "avgR": 0.1888,
+        "gross_avgR": 0.2851,
+        "pf": 1.305,
+        "R_per_month": 11.56,
+        "days": 641,
+        "t_stat": 5.49,
+        "stop_rate": 56.6,
+        "target_rate": 42.4,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R2_mit_tf15_distal": {
+      "IS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": false
+    },
+    "R3_nofail": {
+      "IS": {
+        "n": 1070,
+        "trades_per_day": 2.426,
+        "win_pct": 39.91,
+        "avgR": 0.1055,
+        "gross_avgR": 0.1953,
+        "pf": 1.161,
+        "R_per_month": 5.13,
+        "days": 441,
+        "t_stat": 2.35,
+        "stop_rate": 59.9,
+        "target_rate": 39.5,
+        "other_rate": 0.6,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 1539,
+        "trades_per_day": 2.49,
+        "win_pct": 39.05,
+        "avgR": 0.0534,
+        "gross_avgR": 0.1701,
+        "pf": 1.079,
+        "R_per_month": 2.74,
+        "days": 618,
+        "t_stat": 1.44,
+        "stop_rate": 60.4,
+        "target_rate": 38.6,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R3_nozone": {
+      "IS": {
+        "n": 1211,
+        "trades_per_day": 2.633,
+        "win_pct": 36.66,
+        "avgR": 0.0089,
+        "gross_avgR": 0.042,
+        "pf": 1.014,
+        "R_per_month": 0.49,
+        "days": 460,
+        "t_stat": 0.23,
+        "stop_rate": 61.1,
+        "target_rate": 30.6,
+        "other_rate": 8.3,
+        "med_hold_min": 19.0
+      },
+      "OOS": {
+        "n": 1690,
+        "trades_per_day": 2.649,
+        "win_pct": 34.56,
+        "avgR": -0.0753,
+        "gross_avgR": -0.032,
+        "pf": 0.888,
+        "R_per_month": -4.24,
+        "days": 638,
+        "t_stat": -2.3,
+        "stop_rate": 63.4,
+        "target_rate": 28.0,
+        "other_rate": 8.6,
+        "med_hold_min": 22.0
+      },
+      "both": false
+    },
+    "R3_shift-0.5": {
+      "IS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 0,
+        "trades_per_day": 0.0,
+        "win_pct": 0.0,
+        "avgR": 0.0,
+        "pf": 0.0,
+        "R_per_month": 0.0,
+        "days": 0,
+        "t_stat": 0.0,
+        "gross_avgR": 0.0,
+        "stop_rate": 0.0,
+        "target_rate": 0.0,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": false
+    },
+    "R3_shift-0.25": {
+      "IS": {
+        "n": 1138,
+        "trades_per_day": 2.557,
+        "win_pct": 48.07,
+        "avgR": 0.2712,
+        "gross_avgR": 0.442,
+        "pf": 1.446,
+        "R_per_month": 14.03,
+        "days": 445,
+        "t_stat": 6.09,
+        "stop_rate": 51.9,
+        "target_rate": 48.1,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1601,
+        "trades_per_day": 2.629,
+        "win_pct": 48.59,
+        "avgR": 0.2407,
+        "gross_avgR": 0.4578,
+        "pf": 1.386,
+        "R_per_month": 12.85,
+        "days": 609,
+        "t_stat": 6.43,
+        "stop_rate": 51.4,
+        "target_rate": 48.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    },
+    "R3_shift0.25": {
+      "IS": {
+        "n": 1170,
+        "trades_per_day": 2.594,
+        "win_pct": 39.91,
+        "avgR": 0.1234,
+        "gross_avgR": 0.1876,
+        "pf": 1.194,
+        "R_per_month": 6.56,
+        "days": 451,
+        "t_stat": 2.9,
+        "stop_rate": 59.6,
+        "target_rate": 38.7,
+        "other_rate": 1.7,
+        "med_hold_min": 4.0
+      },
+      "OOS": {
+        "n": 1648,
+        "trades_per_day": 2.633,
+        "win_pct": 36.41,
+        "avgR": 0.0042,
+        "gross_avgR": 0.0879,
+        "pf": 1.006,
+        "R_per_month": 0.23,
+        "days": 626,
+        "t_stat": 0.12,
+        "stop_rate": 62.9,
+        "target_rate": 35.7,
+        "other_rate": 1.5,
+        "med_hold_min": 5.0
+      },
+      "both": true
+    },
+    "R3_shift0.5": {
+      "IS": {
+        "n": 1173,
+        "trades_per_day": 2.584,
+        "win_pct": 37.85,
+        "avgR": 0.0496,
+        "gross_avgR": 0.0957,
+        "pf": 1.077,
+        "R_per_month": 2.64,
+        "days": 454,
+        "t_stat": 1.2,
+        "stop_rate": 61.1,
+        "target_rate": 34.0,
+        "other_rate": 4.9,
+        "med_hold_min": 8.0
+      },
+      "OOS": {
+        "n": 1655,
+        "trades_per_day": 2.631,
+        "win_pct": 36.92,
+        "avgR": 0.016,
+        "gross_avgR": 0.0774,
+        "pf": 1.024,
+        "R_per_month": 0.88,
+        "days": 629,
+        "t_stat": 0.46,
+        "stop_rate": 62.0,
+        "target_rate": 34.1,
+        "other_rate": 3.9,
+        "med_hold_min": 9.0
+      },
+      "both": true
+    },
+    "R3_nofail_nozone": {
+      "IS": {
+        "n": 1144,
+        "trades_per_day": 2.498,
+        "win_pct": 37.76,
+        "avgR": 0.0326,
+        "gross_avgR": 0.0659,
+        "pf": 1.052,
+        "R_per_month": 1.69,
+        "days": 458,
+        "t_stat": 0.8,
+        "stop_rate": 60.1,
+        "target_rate": 31.2,
+        "other_rate": 8.7,
+        "med_hold_min": 19.0
+      },
+      "OOS": {
+        "n": 1650,
+        "trades_per_day": 2.594,
+        "win_pct": 35.15,
+        "avgR": -0.0647,
+        "gross_avgR": -0.0209,
+        "pf": 0.903,
+        "R_per_month": -3.56,
+        "days": 636,
+        "t_stat": -1.95,
+        "stop_rate": 63.3,
+        "target_rate": 28.4,
+        "other_rate": 8.3,
+        "med_hold_min": 22.0
+      },
+      "both": false
+    },
+    "R3_nofail_tf1": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 40.14,
+        "avgR": 0.0666,
+        "gross_avgR": 0.2043,
+        "pf": 1.098,
+        "R_per_month": 4.18,
+        "days": 460,
+        "t_stat": 1.67,
+        "stop_rate": 59.9,
+        "target_rate": 40.1,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1923,
+        "trades_per_day": 2.995,
+        "win_pct": 41.71,
+        "avgR": 0.0671,
+        "gross_avgR": 0.2512,
+        "pf": 1.097,
+        "R_per_month": 4.3,
+        "days": 642,
+        "t_stat": 1.98,
+        "stop_rate": 58.3,
+        "target_rate": 41.7,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    },
+    "R3_nozone_tf1": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 32.25,
+        "avgR": -0.0886,
+        "gross_avgR": -0.0352,
+        "pf": 0.876,
+        "R_per_month": -5.56,
+        "days": 460,
+        "t_stat": -2.35,
+        "stop_rate": 67.8,
+        "target_rate": 32.1,
+        "other_rate": 0.1,
+        "med_hold_min": 4.0
+      },
+      "OOS": {
+        "n": 1923,
+        "trades_per_day": 2.995,
+        "win_pct": 31.41,
+        "avgR": -0.1304,
+        "gross_avgR": -0.0581,
+        "pf": 0.822,
+        "R_per_month": -8.36,
+        "days": 642,
+        "t_stat": -4.11,
+        "stop_rate": 68.4,
+        "target_rate": 31.3,
+        "other_rate": 0.4,
+        "med_hold_min": 4.0
+      },
+      "both": false
+    },
+    "R3_nofail_tf15": {
+      "IS": {
+        "n": 441,
+        "trades_per_day": 1.558,
+        "win_pct": 40.14,
+        "avgR": 0.1291,
+        "gross_avgR": 0.1957,
+        "pf": 1.209,
+        "R_per_month": 2.59,
+        "days": 283,
+        "t_stat": 1.88,
+        "stop_rate": 57.4,
+        "target_rate": 38.1,
+        "other_rate": 4.5,
+        "med_hold_min": 4.0
+      },
+      "OOS": {
+        "n": 597,
+        "trades_per_day": 1.496,
+        "win_pct": 38.69,
+        "avgR": 0.0533,
+        "gross_avgR": 0.145,
+        "pf": 1.081,
+        "R_per_month": 1.06,
+        "days": 399,
+        "t_stat": 0.91,
+        "stop_rate": 60.3,
+        "target_rate": 36.9,
+        "other_rate": 2.8,
+        "med_hold_min": 3.0
+      },
+      "both": true
+    },
+    "R3_nozone_tf15": {
+      "IS": {
+        "n": 614,
+        "trades_per_day": 1.562,
+        "win_pct": 42.35,
+        "avgR": 0.0143,
+        "gross_avgR": 0.033,
+        "pf": 1.027,
+        "R_per_month": 0.4,
+        "days": 393,
+        "t_stat": 0.3,
+        "stop_rate": 48.2,
+        "target_rate": 19.4,
+        "other_rate": 32.4,
+        "med_hold_min": 60.0
+      },
+      "OOS": {
+        "n": 874,
+        "trades_per_day": 1.598,
+        "win_pct": 39.47,
+        "avgR": -0.0319,
+        "gross_avgR": -0.0061,
+        "pf": 0.944,
+        "R_per_month": -0.93,
+        "days": 547,
+        "t_stat": -0.78,
+        "stop_rate": 52.1,
+        "target_rate": 19.3,
+        "other_rate": 28.6,
+        "med_hold_min": 55.0
+      },
+      "both": false
+    },
+    "R4_c1": {
+      "IS": {
+        "n": 1151,
+        "trades_per_day": 2.581,
+        "win_pct": 43.79,
+        "avgR": 0.2191,
+        "gross_avgR": 0.3135,
+        "pf": 1.358,
+        "R_per_month": 11.46,
+        "days": 446,
+        "t_stat": 5.01,
+        "stop_rate": 56.0,
+        "target_rate": 43.6,
+        "other_rate": 0.3,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1631,
+        "trades_per_day": 2.631,
+        "win_pct": 42.86,
+        "avgR": 0.1566,
+        "gross_avgR": 0.2801,
+        "pf": 1.246,
+        "R_per_month": 8.51,
+        "days": 620,
+        "t_stat": 4.29,
+        "stop_rate": 56.8,
+        "target_rate": 42.2,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R4_c2": {
+      "IS": {
+        "n": 1126,
+        "trades_per_day": 2.525,
+        "win_pct": 44.23,
+        "avgR": 0.2326,
+        "gross_avgR": 0.3266,
+        "pf": 1.383,
+        "R_per_month": 11.9,
+        "days": 446,
+        "t_stat": 5.25,
+        "stop_rate": 55.6,
+        "target_rate": 44.0,
+        "other_rate": 0.4,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1612,
+        "trades_per_day": 2.604,
+        "win_pct": 43.11,
+        "avgR": 0.1645,
+        "gross_avgR": 0.2877,
+        "pf": 1.259,
+        "R_per_month": 8.84,
+        "days": 619,
+        "t_stat": 4.48,
+        "stop_rate": 56.6,
+        "target_rate": 42.5,
+        "other_rate": 0.9,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R4_c3": {
+      "IS": {
+        "n": 799,
+        "trades_per_day": 2.038,
+        "win_pct": 45.93,
+        "avgR": 0.263,
+        "gross_avgR": 0.3784,
+        "pf": 1.436,
+        "R_per_month": 9.55,
+        "days": 392,
+        "t_stat": 4.96,
+        "stop_rate": 53.9,
+        "target_rate": 45.9,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1091,
+        "trades_per_day": 2.055,
+        "win_pct": 48.3,
+        "avgR": 0.2912,
+        "gross_avgR": 0.4491,
+        "pf": 1.486,
+        "R_per_month": 10.59,
+        "days": 531,
+        "t_stat": 6.4,
+        "stop_rate": 51.7,
+        "target_rate": 48.3,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both": true
+    },
+    "R4_c4": {
+      "IS": {
+        "n": 985,
+        "trades_per_day": 2.209,
+        "win_pct": 39.9,
+        "avgR": 0.0353,
+        "gross_avgR": 0.0662,
+        "pf": 1.062,
+        "R_per_month": 1.58,
+        "days": 446,
+        "t_stat": 0.86,
+        "stop_rate": 52.7,
+        "target_rate": 26.1,
+        "other_rate": 21.2,
+        "med_hold_min": 23.0
+      },
+      "OOS": {
+        "n": 1413,
+        "trades_per_day": 2.279,
+        "win_pct": 39.28,
+        "avgR": 0.0056,
+        "gross_avgR": 0.0439,
+        "pf": 1.01,
+        "R_per_month": 0.26,
+        "days": 620,
+        "t_stat": 0.16,
+        "stop_rate": 53.4,
+        "target_rate": 25.5,
+        "other_rate": 21.1,
+        "med_hold_min": 27.0
+      },
+      "both": true
+    },
+    "R4_c5": {
+      "IS": {
+        "n": 1025,
+        "trades_per_day": 2.378,
+        "win_pct": 45.07,
+        "avgR": 0.255,
+        "gross_avgR": 0.3508,
+        "pf": 1.426,
+        "R_per_month": 11.88,
+        "days": 431,
+        "t_stat": 5.49,
+        "stop_rate": 54.6,
+        "target_rate": 44.8,
+        "other_rate": 0.6,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1485,
+        "trades_per_day": 2.479,
+        "win_pct": 44.18,
+        "avgR": 0.1947,
+        "gross_avgR": 0.3188,
+        "pf": 1.313,
+        "R_per_month": 9.64,
+        "days": 599,
+        "t_stat": 5.08,
+        "stop_rate": 55.5,
+        "target_rate": 43.5,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R4_c6": {
+      "IS": {
+        "n": 1595,
+        "trades_per_day": 3.576,
+        "win_pct": 43.57,
+        "avgR": 0.2115,
+        "gross_avgR": 0.3055,
+        "pf": 1.345,
+        "R_per_month": 15.34,
+        "days": 446,
+        "t_stat": 5.7,
+        "stop_rate": 56.2,
+        "target_rate": 43.3,
+        "other_rate": 0.6,
+        "med_hold_min": 2.0
+      },
+      "OOS": {
+        "n": 2278,
+        "trades_per_day": 3.674,
+        "win_pct": 42.71,
+        "avgR": 0.1559,
+        "gross_avgR": 0.2761,
+        "pf": 1.245,
+        "R_per_month": 11.84,
+        "days": 620,
+        "t_stat": 5.05,
+        "stop_rate": 57.0,
+        "target_rate": 42.1,
+        "other_rate": 1.0,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R4_c7": {
+      "IS": {
+        "n": 790,
+        "trades_per_day": 2.02,
+        "win_pct": 46.2,
+        "avgR": 0.2709,
+        "gross_avgR": 0.3866,
+        "pf": 1.451,
+        "R_per_month": 9.73,
+        "days": 391,
+        "t_stat": 5.08,
+        "stop_rate": 53.7,
+        "target_rate": 46.2,
+        "other_rate": 0.1,
+        "med_hold_min": 1.0
+      },
+      "OOS": {
+        "n": 1070,
+        "trades_per_day": 2.03,
+        "win_pct": 49.07,
+        "avgR": 0.3146,
+        "gross_avgR": 0.472,
+        "pf": 1.534,
+        "R_per_month": 11.22,
+        "days": 527,
+        "t_stat": 6.85,
+        "stop_rate": 50.9,
+        "target_rate": 49.1,
+        "other_rate": 0.0,
+        "med_hold_min": 1.0
+      },
+      "both": true
+    },
+    "R4_c8": {
+      "IS": {
+        "n": 525,
+        "trades_per_day": 1.733,
+        "win_pct": 42.67,
+        "avgR": 0.2093,
+        "gross_avgR": 0.279,
+        "pf": 1.348,
+        "R_per_month": 4.99,
+        "days": 303,
+        "t_stat": 3.27,
+        "stop_rate": 55.8,
+        "target_rate": 41.9,
+        "other_rate": 2.3,
+        "med_hold_min": 3.0
+      },
+      "OOS": {
+        "n": 753,
+        "trades_per_day": 1.727,
+        "win_pct": 40.9,
+        "avgR": 0.1169,
+        "gross_avgR": 0.2127,
+        "pf": 1.184,
+        "R_per_month": 2.93,
+        "days": 436,
+        "t_stat": 2.21,
+        "stop_rate": 57.9,
+        "target_rate": 39.0,
+        "other_rate": 3.1,
+        "med_hold_min": 3.0
+      },
+      "both": true
+    },
+    "R4_c9": {
+      "IS": {
+        "n": 463,
+        "trades_per_day": 1.702,
+        "win_pct": 42.55,
+        "avgR": 0.204,
+        "gross_avgR": 0.2747,
+        "pf": 1.337,
+        "R_per_month": 4.29,
+        "days": 272,
+        "t_stat": 2.99,
+        "stop_rate": 56.4,
+        "target_rate": 41.9,
+        "other_rate": 1.7,
+        "med_hold_min": 3.0
+      },
+      "OOS": {
+        "n": 635,
+        "trades_per_day": 1.671,
+        "win_pct": 42.68,
+        "avgR": 0.166,
+        "gross_avgR": 0.2651,
+        "pf": 1.268,
+        "R_per_month": 3.51,
+        "days": 380,
+        "t_stat": 2.87,
+        "stop_rate": 56.1,
+        "target_rate": 40.6,
+        "other_rate": 3.3,
+        "med_hold_min": 2.0
+      },
+      "both": true
+    },
+    "R4_c10": {
+      "IS": {
+        "n": 1380,
+        "trades_per_day": 3.0,
+        "win_pct": 43.55,
+        "avgR": 0.1593,
+        "gross_avgR": 0.3065,
+        "pf": 1.245,
+        "R_per_month": 9.99,
+        "days": 460,
+        "t_stat": 3.96,
+        "stop_rate": 56.4,
+        "target_rate": 43.6,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "OOS": {
+        "n": 1925,
+        "trades_per_day": 2.998,
+        "win_pct": 46.91,
+        "avgR": 0.2119,
+        "gross_avgR": 0.4073,
+        "pf": 1.334,
+        "R_per_month": 13.6,
+        "days": 642,
+        "t_stat": 6.2,
+        "stop_rate": 53.1,
+        "target_rate": 46.9,
+        "other_rate": 0.0,
+        "med_hold_min": 0.0
+      },
+      "both": true
+    }
+  },
+  "notes": "70 variants run (+33 perturbations). NAIVE (allowing the target to be hit on the SAME 1m bar that fills the limit) looks strong: IS +0.332 / OOS +0.351 R, PF 1.58/1.61, prop 0.5% pass 75.2%/84.4%. BUT 54%/51% of trades resolve on the fill bar; the bar's high may precede the limit fill, so this is intrabar-unverifiable. Requiring the target on a LATER bar (STRICT) collapses it: IS -0.052 / OOS -0.124; adding 1pt stop slippage: -0.116/-0.216. In the naive regime the failed-OB ZONE is load-bearing (nozone -> -0.011/-0.036) and the liquidity-dip adds ~25% (nofail -> +0.250/+0.265), but MSS is inert. Under STRICT intrabar everything is flat/negative (zone -0.026, nofail -0.072). Generic FVG-continuation baseline is negative. Verdict: FAILED - the apparent polarity-flip edge is an intrabar fill artifact, not a tradeable breaker/mitigation effect.",
+  "runtime_sec": 641.0
+}

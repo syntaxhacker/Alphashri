@@ -1,0 +1,109 @@
+{
+ "item": "D2",
+ "tag": "cross-dataset replication of B14's dte 4-7 cell",
+ "rk": "pts",
+ "title": "0. Does the dte 4-7 median flip survive an independent sample?",
+ "outcome": "fail",
+ "headline": "B14's dte 4-7 median flip does NOT replicate on the independent 2020-25 bhavcopy. On the tape, 4 of 40 dte-4-7 cells have a positive median; on the bhavcopy, 0 of 40 do under the conservative stop-first order (0 under optimistic target-first). Of the tape's 4 positive-median cells, 0 replicate and 4 come out NEGATIVE. The disagreement is worst exactly where the anomaly is: the tight +30% put target that is the tape's best put bracket is the bhavcopy's WORST put bracket (median -30.5 pts). The one cell the tape likes is a 228-row, one-sample artefact of a 40-cell search; the largest independent sample available contradicts it.",
+ "n_variants_tried": 240,
+ "status": "ok",
+ "detail": {
+  "bhavcopy_cells": 240,
+  "bhavcopy_dte47_cells": 40,
+  "bhavcopy_dte47_positive_median_stop": 0,
+  "bhavcopy_dte47_positive_median_target": 0,
+  "tape_dte47_cells": 40,
+  "tape_dte47_positive_median": 4,
+  "matched_cells": 40,
+  "matched_median_sign_agree": 36,
+  "matched_mean_sign_agree": 18,
+  "tape_positive_median_cells": 4,
+  "tape_positive_cells_replicated": 0,
+  "tape_positive_cells_negative_on_bhavcopy": 4,
+  "bhavcopy_worst_pe_bracket": {
+   "stop": 0.3,
+   "target": 9.0,
+   "median": -30.512949576409483,
+   "mean": -21.523159874624003,
+   "n": 506
+  },
+  "bhavcopy_best_pe_bracket": {
+   "stop": 1.0,
+   "target": 0.3,
+   "median": -5.485047849239813,
+   "mean": -17.840951630089002
+  },
+  "tape_flagged_cell": {
+   "side": "PE",
+   "stop": 1.0,
+   "target": 0.3,
+   "n": 228,
+   "mean": 8.685043787695319,
+   "median": 27.2209667900704,
+   "median_ci": [
+    -9.135288822759408,
+    26.505376398150048
+   ]
+  },
+  "bhavcopy_twin": {
+   "side": "PE",
+   "stop": 1.0,
+   "target": 0.3,
+   "n": 506,
+   "mean": -17.840951630089002,
+   "median": -5.485047849239813,
+   "median_order_targetfirst_mean": -17.840951630089002
+  },
+  "per_bucket_positive_median": {
+   "4-7": 0,
+   "1-3": 2,
+   "8-14": 0
+  }
+ },
+ "best": [
+  {
+   "name": "TA PE | stop -30% / target +30%  [tape median +27.2 \u2192 bhavcopy median -29.4]",
+   "n": 228,
+   "mean": 10.030601245328857,
+   "median": 27.2209667900704,
+   "win": 0.6359649122807017,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "TA PE | stop -50% / target +30%  [tape median +27.2 \u2192 bhavcopy median -8.7]",
+   "n": 228,
+   "mean": 8.25758016801004,
+   "median": 27.2209667900704,
+   "win": 0.6359649122807017,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "TA PE | stop -100% / target +30%  [tape median +27.2 \u2192 bhavcopy median -5.5]",
+   "n": 228,
+   "mean": 8.685043787695319,
+   "median": 27.2209667900704,
+   "win": 0.6359649122807017,
+   "regimes": {},
+   "cost3x_mean": null
+  },
+  {
+   "name": "TA PE | stop -20% / target +30%  [tape median +27.1 \u2192 bhavcopy median -26.6]",
+   "n": 228,
+   "mean": 10.741486858356552,
+   "median": 27.142479074555112,
+   "win": 0.631578947368421,
+   "regimes": {},
+   "cost3x_mean": null
+  }
+ ],
+ "files": [
+  "D2_replicate.py",
+  "out/D2_bracket.csv",
+  "out/D2_matched.csv",
+  "figures/D2_replicate.png",
+  "out/D2_result.json"
+ ],
+ "notes": "WHAT THIS CAN AND CANNOT SETTLE. It CAN settle whether the trade SHAPE (ATM option, dte 4-7, tight stop/target) has a positive median on an independent 5-year sample: it does not -- the medians are negative and mostly large in magnitude. It CANNOT be a tick-for-tick replication, because the bhavcopy records only daily OHLC, so (a) the entry is the day's OPEN rather than an intraday signal time, and (b) the path order within the day is unknown so both bounds are reported (the conservative stop-first order is the headline, matching B13). The tape's dte-4-7 bucket also has a different maturity mix of contracts. For all those reasons this is reported as a SIGN agreement/disagreement between two samples of the same shape, not as a paired test. The one thing it clearly shows: a single 228-row cell from a 40-cell search on one sample is not evidence, and the largest independent sample available disagrees with it."
+}

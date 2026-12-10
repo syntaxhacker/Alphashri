@@ -1,0 +1,30 @@
+{
+  "date": "2026-10-16",
+  "realized": 0.0,
+  "trades": [],
+  "position": {
+    "opt": "CE",
+    "strike": 23000.0,
+    "direction": "LONG",
+    "lots": 1,
+    "qty": 65,
+    "entry_time": "2026-10-16T09:58:35.513634+05:30",
+    "entry_premium": 105.15,
+    "entry_spot": 23014.3,
+    "stop": 89.38,
+    "target": 130.0,
+    "best": 105.2,
+    "reason": "BREAK: first 1-min close beyond the 23,000 call wall (23,007.0) with wall OI +883k in 5m (rising = underwater writers trapped). Next wall up 23,100 = 93 pts (>=50, not skipped). Stop back inside the wall via 15% of fill.",
+    "trail_arm": 0.15,
+    "trail_pct": 0.2,
+    "fill_index": 28
+  },
+  "last_at": "2026-10-16T11:23:12.290307+05:30",
+  "last_index": 99,
+  "notes": [
+    {
+      "at": "2026-10-16T09:35:46.812835+05:30",
+      "text": "NO TRADE: spot 22,930.8 sits inside the 22,900/23,000 corridor, 69 pts below the call wall. No close beyond a wall, so neither BREAK nor FADE qualifies (fade also needs 3 cards of top-OI history we do not have yet)."
+    }
+  ]
+}
