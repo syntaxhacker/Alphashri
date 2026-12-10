@@ -37,6 +37,8 @@ import config
 from sqlalchemy.exc import IntegrityError
 
 from .detectors import (
+    PATTERN_BREAKOUT_HIGH_SCORE,
+    PATTERN_BREAKOUT_MIN_SCORE,
     PRICE_MOVE_5M_PCT,
     PRICE_MOVE_COOLDOWN_SEC,
     PRICE_MOVE_DAY_PCT,
@@ -53,6 +55,7 @@ from .detectors import (
     detect_index_level_cross,
     index_level_fingerprint,
     detect_pattern_transitions,
+    detect_pattern_trigger_cross,
     detect_price_move,
     detect_sector_turn,
     detect_sector_velocity_spike,
@@ -190,6 +193,13 @@ WATCH_SMA_CACHE_KEEP_BARS = 260  # > max period (200) + prior-bar evidence
 # retained for rollback/tests monkeypatch). The pure detector requires
 # 2 consecutive qualifying ticks before it emits.
 VELOCITY_ENABLED = True
+# Pattern trigger monitor (snapshot tick): last tick close per
+# (pattern state key, identity), tagged with the job id that seeded it.
+# In-memory only — a job rebuild re-seeds from the persisted job-time
+# last_close, and trigger_emitted persists at emit time — so a restart
+# can miss at most the cross between the last job and the first tick
+# after restart, never double-fire (side + dedupe + flag are layered).
+_PATTERN_TRIGGER_CLOSE_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 
 _IST = config.IST
 
@@ -1882,6 +1892,215 @@ def _near_vol_spike(row: Mapping[str, Any]) -> bool:
     )
 
 
+def _pattern_state_keys(db: Any) -> list[str]:
+    """Pattern job-diff state keys to monitor on the snapshot tick.
+
+    Known scan universes at 1D (the seeded-store fallback) unioned with
+    the distinct completed ``(universe, timeframe)`` combos the job diff
+    actually persists (``tick_pattern_detectors``), pattern-disabled
+    universes excluded. Discovery failures degrade to the known keys.
+    """
+    keys = {
+        f"pattern:{universe}:1D"
+        for universe in ("nifty50", "nifty100", "nifty200", "nifty500", "all_equity")
+    }
+    try:
+        from db.models.chart_patterns import PatternComputeJob
+
+        combos = (
+            db.query(PatternComputeJob.universe, PatternComputeJob.timeframe)
+            .filter(PatternComputeJob.status == "completed")
+            .distinct()
+            .all()
+        )
+        for universe, timeframe in combos:
+            if not universe or not timeframe:
+                continue
+            try:
+                if not params_for_universe(universe).patterns_enabled:
+                    continue
+            except ValueError:
+                pass  # unknown combo ids keep the historical proceed behaviour
+            keys.add(f"pattern:{universe}:{timeframe}")
+    except Exception:
+        logger.warning(
+            "notifier pattern-trigger state discovery failed; using known keys",
+            exc_info=True,
+        )
+    return sorted(keys)
+
+
+def _finite_float_or_none(value: Any) -> Optional[float]:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _evaluate_pattern_trigger_crosses(
+    db: Any,
+    store: DetectorStateStore,
+    closes_by_symbol: Mapping[str, float],
+    now_ist: datetime,
+) -> tuple[list[dict], int]:
+    """Continuous trigger monitoring for confirmed pattern identities.
+
+    Runs post-loop on the snapshot tick with this tick's closes (zero
+    extra fetches). Only identities persisted by the last completed job
+    with status confirmed, job-time ``breakout_score >=`` the breakout
+    minimum, a finite level, and no ``trigger_emitted`` flag are
+    evaluated. Prev close: the in-memory cache when it was seeded under
+    the same job id, else the persisted job-time ``last_close`` (``None``
+    seeds silently this tick). On a cross, ``trigger_emitted`` is merged
+    into the persisted job state (get/put that one key, emit-time only)
+    so restarts and the next job diff never re-fire the same crossing;
+    the dedupe key is the second guard.
+    """
+    candidates: list[dict] = []
+    evaluated = 0
+    if not closes_by_symbol:
+        return candidates, evaluated
+    # Match tick_pattern_detectors' 7-day pattern-state expiry.
+    expires = now_ist + timedelta(days=7)
+    for state_key in _pattern_state_keys(db):
+        try:
+            state = store.get(state_key)
+        except Exception:
+            logger.warning(
+                "notifier pattern-trigger state load failed key=%s", state_key, exc_info=True
+            )
+            continue
+        if not isinstance(state, Mapping):
+            continue
+        identities = state.get("identities")
+        if not isinstance(identities, Mapping) or not identities:
+            continue
+        for cache_key in [
+            key
+            for key in _PATTERN_TRIGGER_CLOSE_CACHE
+            if key[0] == state_key and key[1] not in identities
+        ]:
+            del _PATTERN_TRIGGER_CLOSE_CACHE[cache_key]
+        state_job_id = str(state.get("job_id") or "")
+        emitted: dict[str, float] = {}
+        for ident, rec in identities.items():
+            if not isinstance(rec, Mapping):
+                continue
+            if str(rec.get("status") or "") != "confirmed":
+                continue
+            if rec.get("trigger_emitted"):
+                continue
+            score = _finite_float_or_none(rec.get("breakout_score"))
+            if score is None or score < PATTERN_BREAKOUT_MIN_SCORE:
+                continue
+            level = _finite_float_or_none(rec.get("breakout_level"))
+            if level is None or level <= 0:
+                continue
+            symbol = str(rec.get("symbol") or "").strip().upper()
+            close = _finite_float_or_none(closes_by_symbol.get(symbol)) if symbol else None
+            if close is None or close <= 0:
+                continue
+            evaluated += 1
+            cache_key = (state_key, str(ident))
+            entry = _PATTERN_TRIGGER_CLOSE_CACHE.get(cache_key)
+            if entry is not None and str(entry.get("job_id") or "") == state_job_id:
+                prev_close = _finite_float_or_none(entry.get("close"))
+            else:
+                prev_close = _finite_float_or_none(rec.get("last_close"))
+            direction = str(rec.get("direction") or "")
+            crossed, _new_side = detect_pattern_trigger_cross(
+                prev_close,
+                close,
+                level,
+                direction,
+                already_emitted=bool(rec.get("trigger_emitted")),
+            )
+            _PATTERN_TRIGGER_CLOSE_CACHE[cache_key] = {
+                "job_id": state_job_id,
+                "close": close,
+            }
+            if not crossed:
+                continue
+            # Direction-aware signed pct vs the level (bullish close above
+            # is positive; bearish close below is positive), mirroring
+            # _status_from_close distance in chart_patterns detectors.
+            if direction.strip().lower() == "bearish":
+                pct = (level - close) / level * 100.0
+            else:
+                pct = (close - level) / level * 100.0
+            pattern_name = str(rec.get("pattern_name") or "pattern")
+            timeframe = str(rec.get("timeframe") or "")
+            severity = "high" if score >= PATTERN_BREAKOUT_HIGH_SCORE else "warning"
+            candidates.append(
+                {
+                    "event_type": "pattern_breakout",
+                    "entity_kind": "pattern",
+                    "entity_id": symbol,
+                    "symbol": symbol,
+                    "sector": None,
+                    "direction": direction or None,
+                    "severity": severity,
+                    "title": f"{symbol} {pattern_name} breakout"[:200],
+                    "body": (
+                        f"{symbol} {pattern_name} ({timeframe}) confirmed "
+                        f"with breakout score {score:.1f} "
+                        f"(pct_to_trigger {pct:+.2f}%)."
+                    )[:500],
+                    "payload": {
+                        "identity_hash": str(ident),
+                        "pattern_id": rec.get("pattern_id"),
+                        "pattern_name": pattern_name,
+                        "timeframe": timeframe,
+                        "direction": rec.get("direction"),
+                        "previous_status": "confirmed",
+                        "status": "confirmed",
+                        "breakout_level": level,
+                        "trigger_upper": _finite_float_or_none(rec.get("trigger_upper")),
+                        "start_date": rec.get("start_date"),
+                        "breakout_score": score,
+                        "pct_to_trigger": pct,
+                        "previous_job_id": state_job_id or None,
+                        "curr_job_id": None,
+                        "trigger": "continuous_cross",
+                        "previous_close": prev_close,
+                        "close": close,
+                    },
+                    "dedupe_key": f"pattern_breakout:{ident}:trigger:{level:g}",
+                    "source_job_id": state_job_id or None,
+                    "occurred_at": now_ist,
+                }
+            )
+            emitted[str(ident)] = close
+        if emitted:
+            try:
+                fresh = store.get(state_key)
+                if isinstance(fresh, Mapping) and isinstance(fresh.get("identities"), Mapping):
+                    fresh_ids = {
+                        key: (dict(value) if isinstance(value, Mapping) else value)
+                        for key, value in fresh["identities"].items()
+                    }
+                    changed = False
+                    for ident, close in emitted.items():
+                        if isinstance(fresh_ids.get(ident), dict):
+                            fresh_ids[ident]["trigger_emitted"] = True
+                            fresh_ids[ident]["last_close"] = close
+                            changed = True
+                    if changed:
+                        merged = dict(fresh)
+                        merged["identities"] = fresh_ids
+                        store.put(state_key, merged, expires_at=expires)
+            except Exception:
+                logger.warning(
+                    "notifier pattern-trigger flag persist failed key=%s",
+                    state_key,
+                    exc_info=True,
+                )
+    return candidates, evaluated
+
+
 # --------------------------------------------------------------------------- #
 # Ticks
 # --------------------------------------------------------------------------- #
@@ -1907,7 +2126,7 @@ def tick_snapshot_detectors(
     watch_max_evaluated: Optional[int] = None,
     watch_only: bool = False,
 ) -> dict:
-    """One 30 s snapshot tick: sector turn (#1), price move (#5), 52W (#3), volume spike (#4, India universes only), S/R (#9/#10), watchlist rules (per-user, per-row after the globals; watch candidates emit first under the shared breaker).
+    """One 30 s snapshot tick: sector turn (#1), price move (#5), 52W (#3), volume spike (#4, India universes only), S/R (#9/#10), watchlist rules (per-user, per-row after the globals; watch candidates emit first under the shared breaker), pattern trigger crosses (post-loop, confirmed job identities vs this tick's closes).
 
     Sector samples are collected every tick (velocity baselines, PLAN §5.1);
     velocity candidates emit only when ``VELOCITY_ENABLED`` is on.
@@ -1941,6 +2160,8 @@ def tick_snapshot_detectors(
         "watch_suppressed": 0,
         "watch_evaluated": 0,
         "watch_load_failed": False,
+        "pattern_trigger_candidates": 0,
+        "pattern_trigger_evaluated": 0,
     }
     # Resolve (and validate) the tick's universe parameters once. An unknown
     # universe is a clean skip here — never a per-sector detector exception
@@ -2205,6 +2426,25 @@ def tick_snapshot_detectors(
                         exc_info=True,
                     )
 
+    # Pattern trigger monitor (continuous cross): post-loop over the
+    # confirmed identities persisted by the last completed pattern jobs,
+    # using this tick's closes. India globals only (US watch_only ticks
+    # carry no india pattern closes); own isolation — a failure here
+    # never blocks the tick's other limbs or its emit/commit.
+    pattern_trigger_candidates: list[dict] = []
+    pattern_trigger_evaluated = 0
+    if run_globals and params.key == "india":
+        try:
+            pattern_trigger_candidates, pattern_trigger_evaluated = (
+                _evaluate_pattern_trigger_crosses(
+                    db, store, last_close_by_symbol, now_ist
+                )
+            )
+        except Exception:
+            logger.warning("notifier pattern-trigger limb failed", exc_info=True)
+            pattern_trigger_candidates, pattern_trigger_evaluated = [], 0
+        candidates.extend(pattern_trigger_candidates)
+
     emit_candidates = watch_candidates + candidates
     # Watch emit/suppress accounting mirrors _emit_candidates' breaker walk
     # (watch-first order) so the summary can attribute both counts exactly.
@@ -2303,6 +2543,8 @@ def tick_snapshot_detectors(
             "watch_suppressed": watch_suppressed,
             "watch_evaluated": watch_evaluated,
             "watch_load_failed": watch_load_failed,
+            "pattern_trigger_candidates": len(pattern_trigger_candidates),
+            "pattern_trigger_evaluated": pattern_trigger_evaluated,
         }
     )
     return summary

@@ -630,6 +630,166 @@ def test_run_notifier_tick_stale_snapshot_blocks_breakout(session):
     assert event_types(session) == []
 
 
+
+@pytest.fixture
+def _reset_pattern_trigger_cache():
+    notifier_service._PATTERN_TRIGGER_CLOSE_CACHE.clear()
+    yield
+    notifier_service._PATTERN_TRIGGER_CLOSE_CACHE.clear()
+
+
+def _pattern_trigger_identity(**overrides):
+    identity = {
+        "status": "confirmed",
+        "was_confirmed": True,
+        "symbol": "RELIANCE",
+        "timeframe": "1D",
+        "pattern_id": "double_bottom",
+        "pattern_name": "Double Bottom",
+        "direction": "bullish",
+        "breakout_level": 2500.0,
+        "trigger_upper": 2500.0,
+        "start_date": "2026-11-03",
+        "end_date": "2026-12-09",
+        "breakout_score": 80.0,
+        "last_close": 2480.0,
+        "trigger_emitted": False,
+    }
+    identity.update(overrides)
+    return identity
+
+
+def _seed_pattern_trigger_state(store, identity, *, ident="abc123def4567890"):
+    store.put(
+        "pattern:nifty500:1D",
+        {"job_id": "job1", "coverage": 1.0, "identities": {ident: identity}},
+    )
+    return ident
+
+
+def _pattern_cross_tick(session, store, close, when):
+    return tick_snapshot_detectors(
+        session,
+        store,
+        now=when,
+        snapshot_fn=lambda _u, _l: snapshot_envelope([_sr_row(close)]),
+        week52_refs={},
+        session_open=True,
+    )
+
+
+def test_snapshot_pattern_trigger_cross_emits_once_and_persists_flag(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(store, _pattern_trigger_identity())
+
+    # Persisted job-time close 2480 (below 2500) -> tick close 2510 crosses.
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 1
+    assert summary["pattern_trigger_evaluated"] == 1
+    assert summary["emitted"] == 1
+    assert event_types(session) == ["pattern_breakout"]
+    row = session.query(NotifierEvent).one()
+    assert row.dedupe_key == f"pattern_breakout:{ident}:trigger:2500"
+    assert row.source_job_id == "job1"
+    payload = json.loads(row.payload_json)
+    assert payload["trigger"] == "continuous_cross"
+    assert payload["pct_to_trigger"] == pytest.approx(0.4)
+    assert payload["breakout_score"] == pytest.approx(80.0)
+    assert payload["previous_close"] == pytest.approx(2480.0)
+    assert payload["close"] == pytest.approx(2510.0)
+    # Flag persisted into the job state at emit time (rare whole-state put).
+    persisted = store.get("pattern:nifty500:1D")["identities"][ident]
+    assert persisted["trigger_emitted"] is True
+    assert persisted["last_close"] == pytest.approx(2510.0)
+
+    # Same side next tick, and even a dip-and-recross, never re-emit.
+    for close, when in ((2520.0, at(9, 10, 30)), (2490.0, at(9, 11, 0)), (2515.0, at(9, 11, 30))):
+        summary = _pattern_cross_tick(session, store, close, when)
+        assert summary["pattern_trigger_candidates"] == 0
+    assert db_count(session) == 1
+
+
+def test_snapshot_pattern_trigger_seeds_silently_without_last_close(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(
+        store, _pattern_trigger_identity(last_close=None)
+    )
+
+    # First tick has no established prev side: silent seed (in-memory cache).
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    summary = _pattern_cross_tick(session, store, 2520.0, at(9, 10, 30))
+    assert summary["pattern_trigger_candidates"] == 0
+    # Wrong-way flip (bullish pattern falling through) does not emit...
+    summary = _pattern_cross_tick(session, store, 2490.0, at(9, 11, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    # ...but the tracked side now lets a later up-cross fire exactly once.
+    summary = _pattern_cross_tick(session, store, 2515.0, at(9, 11, 30))
+    assert summary["pattern_trigger_candidates"] == 1
+    assert event_types(session) == ["pattern_breakout"]
+    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is True
+
+
+def test_snapshot_pattern_trigger_bearish_and_score_gate(
+    session, _reset_pattern_trigger_cache
+):
+    # Bearish mirror: above the level at job time, tick closes below it.
+    store = InMemoryDetectorStateStore()
+    _seed_pattern_trigger_state(
+        store,
+        _pattern_trigger_identity(
+            direction="bearish",
+            pattern_id="double_top",
+            pattern_name="Double Top",
+            last_close=2530.0,
+        ),
+        ident="bear000000000001",
+    )
+    summary = _pattern_cross_tick(session, store, 2490.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 1
+    payload = json.loads(session.query(NotifierEvent).one().payload_json)
+    assert payload["direction"] == "bearish"
+    # Direction-aware signed pct vs level: (2500-2490)/2500*100.
+    assert payload["pct_to_trigger"] == pytest.approx(0.4)
+
+    # Score below PATTERN_BREAKOUT_MIN_SCORE (and legacy no-score states)
+    # are not monitored at all.
+    session.query(NotifierEvent).delete()
+    session.commit()
+    notifier_service._PATTERN_TRIGGER_CLOSE_CACHE.clear()
+    store = InMemoryDetectorStateStore()
+    _seed_pattern_trigger_state(store, _pattern_trigger_identity(breakout_score=40.0))
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert summary["pattern_trigger_evaluated"] == 0
+    assert db_count(session) == 0
+
+    legacy = _pattern_trigger_identity()
+    del legacy["breakout_score"]
+    _seed_pattern_trigger_state(store, legacy)
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 10, 30))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert db_count(session) == 0
+
+
+def test_snapshot_pattern_trigger_flag_blocks_even_with_fresh_cache(
+    session, _reset_pattern_trigger_cache
+):
+    store = InMemoryDetectorStateStore()
+    ident = _seed_pattern_trigger_state(
+        store, _pattern_trigger_identity(trigger_emitted=True)
+    )
+    summary = _pattern_cross_tick(session, store, 2510.0, at(9, 10, 0))
+    assert summary["pattern_trigger_candidates"] == 0
+    assert summary["pattern_trigger_evaluated"] == 0
+    assert db_count(session) == 0
+    assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is True
+
+
 def test_notifier_loop_threads_snapshot_close_into_pattern_tick(monkeypatch):
     captured = {}
 
