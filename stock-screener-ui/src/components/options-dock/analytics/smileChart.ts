@@ -6,11 +6,7 @@ import { typeSize } from "@/ui/typography";
  */
 
 import * as palette from "@/ui/palette";
-import type { OptionSide, SmilePoint } from "@/utils/optionsAnalyticsMath";
-import { formatVp } from "@/utils/optionsAnalyticsMath";
-import { buildSmileAxes, buildSmileLineSeries, formatStrike } from "@/utils/chart/smileOption";
-
-export { formatStrike };
+import { formatVp, type OptionSide, type SmilePoint } from "@/utils/optionsAnalyticsMath";
 
 export interface Wing {
   strike: number;
@@ -53,12 +49,11 @@ export function wingVerdict(vp: number | null): string {
   return vp > 0 ? "CALLS RICH" : "FLAT";
 }
 
-/**
- * One-line plain-language read, never a bare dash when a wing is missing.
- * `rr` is the backend `rr25` value — the marker legs only name where the
- * wings sit; their IV difference is never computed here.
- */
-export function wingAnnotation(call: Wing | null, put: Wing | null, rr: number | null): string {
+/** Canonical implementation is `optionsAnalyticsMath.formatVp`; re-exported for existing smile imports. */
+export { formatVp };
+
+/** One-line plain-language read, never a bare dash when a wing is missing. */
+export function wingAnnotation(call: Wing | null, put: Wing | null): string {
   const missing: string[] = [];
   if (!put) missing.push("25Δ put missing");
   if (!call) missing.push("25Δ call missing");
@@ -180,7 +175,14 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     const strike = Array.isArray(pricedValue) ? Number(pricedValue[0]) : NaN;
     if (!Number.isFinite(strike)) return "";
     const pct = spot > 0 ? (strike / spot - 1) * 100 : Number.NaN;
-    const pctText = Number.isFinite(pct) ? `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%` : "—";
+    // Same signed-zero guard as formatVp: a sub-0.05% offset from spot must
+    // read "0.0%", never "+0.0%" / "-0.0%".
+    const pctAbs = Number.isFinite(pct) ? Math.abs(pct).toFixed(1) : "";
+    const pctText = !Number.isFinite(pct)
+      ? "—"
+      : Number(pctAbs) === 0
+        ? "0.0%"
+        : `${pct >= 0 ? "+" : "-"}${pctAbs}%`;
     const lines = [
       `<div><b>₹${formatStrike(strike)}</b> · ${pctText} from spot</div>`,
     ];
@@ -198,10 +200,26 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     return lines.join("");
   };
 
-  const wingPoint = (wing: Wing, name: string, color: string) => ({
+  // Per-point label distance staggers the two wings onto different tiers:
+  // on a narrow chain both wing strikes sit near spot, and one shared
+  // baseline stacked "25ΔP25ΔC" into a single illegible string at 390px.
+  const wingPoint = (wing: Wing, name: string, color: string, distance: number, escapeX: number) => ({
     value: [wing.strike, roundIv(wing.iv)],
     name,
     itemStyle: { color },
+    // Explicit halo per point: with only the series' 1px padding, an
+    // abutting level token concatenated with the wing glyphs ("25ΔP·SPOT").
+    // 5px horizontal padding here + 6px on the level halo = ≥6px of
+    // SURFACE between abutting glyph runs. offset[0] escapes the dashed
+    // MP guide sideways when the wing strike sits on it (n8 graze).
+    label: {
+      position: "top" as const,
+      distance,
+      offset: [escapeX, 0],
+      backgroundColor: palette.SURFACE,
+      padding: [3, 5],
+      borderRadius: 2,
+    },
   });
 
   /**
@@ -232,23 +250,55 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
       ? [{ x: pain, name: "MAX PAIN", symbol: "diamond" as const, symbolSize: 10, color: palette.WARNING }]
       : []),
   ];
-  // Spot, ATM and max pain frequently share one strike. Three co-located
-  // markers + hideOverlap used to leave only SPOT visible, so the legend lied.
-  // Merge them into one named marker listing every level at that strike.
-  const byStrike = new Map<number, typeof seeds>();
-  for (const seed of seeds) {
-    const group = byStrike.get(seed.x);
-    if (group) group.push(seed);
-    else byStrike.set(seed.x, [seed]);
+  // Spot, ATM and max pain frequently share one strike — and even when
+  // their strikes differ by a step or two, they sit a few pixels apart on
+  // a real plot, where separate markers overprinted each other's symbols
+  // and captions. Merge seeds within 2% of the quoted strike span into
+  // one named marker anchored at the spot strike when present.
+  const levelStrikes = allPoints.map((point) => point.strike);
+  const strikeSpan = levelStrikes.length
+    ? Math.max(...levelStrikes) - Math.min(...levelStrikes)
+    : 0;
+  const mergeGap = strikeSpan > 0 ? strikeSpan * 0.02 : 0;
+  // n8: a wing caption whose strike sits on the dashed MP guide grazes the
+  // dashes. Within ~3% of the quoted span (≈24px on an ~800px plot) of the
+  // guide, shift the caption 14px away from it, by side.
+  const wingEscapeX = (wing: Wing, dir: 1 | -1): number =>
+    pain != null && strikeSpan > 0 && Math.abs(wing.strike - pain) <= strikeSpan * 0.03
+      ? dir * 14
+      : 0;
+  const seedGroups: (typeof seeds)[] = [];
+  for (const seed of [...seeds].sort((a, b) => a.x - b.x)) {
+    const group = seedGroups[seedGroups.length - 1];
+    if (group && seed.x - group[0].x <= mergeGap) group.push(seed);
+    else seedGroups.push([seed]);
   }
-  const levelMarkers = [...byStrike.entries()].map(([x, group]) => ({
-    name: group.map((seed) => seed.name).join(" · "),
-    value: [x, levelY],
-    symbol: group[0].symbol,
-    symbolSize: group[0].symbolSize,
-    itemStyle: { color: group[0].color },
-    label: { color: group[0].color },
-  }));
+  // Labels stagger upward in 28px tiers by strike order and sit above the
+  // markers (inside the plot), never in the strike-axis band. At most three
+  // groups exist (spot/ATM/pain), so the top tier sits 62px above the level
+  // point — inside even the 220px slot floor, and below wing captions in
+  // any smile whose wings price above the minimum IV.
+  const levelMarkers = seedGroups.map((group, tier) => {
+    const ordered = seeds.filter((seed) => group.includes(seed));
+    const lead = ordered.find((seed) => seed.name === "SPOT") ?? ordered[0];
+    return {
+      name: ordered.map((seed) => seed.name).join(" · "),
+      value: [lead.x, levelY],
+      symbol: lead.symbol,
+      symbolSize: lead.symbolSize,
+      itemStyle: { color: lead.color },
+      // Explicit halo (Core guide-caption idiom) on the merged marker:
+      // spaced tokens with breathing room, never a concatenated run.
+      label: {
+        color: lead.color,
+        position: "top" as const,
+        distance: 6 + tier * 28,
+        backgroundColor: palette.SURFACE,
+        padding: [3, 6],
+        borderRadius: 3,
+      },
+    };
+  });
 
   // Axis names are not painted: `containLabel` does not reserve room for them,
   // so a name row would either eat the plot or overlap the tick labels in a
@@ -260,9 +310,9 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     backgroundColor: "transparent",
     // More vertical padding than the old 16/2: a 390px plot packed the wing
     // captions and strike ticks into the same few pixels. The right gutter
-    // reserves room for the CALLS/PUTS end labels and the final full strike
-    // tick so neither is clipped at 390.
-    grid: { left: 2, right: 46, top: 24, bottom: 24, containLabel: true },
+    // reserves room for the final full strike tick so it is not clipped at
+    // 390; the series carry no end labels (see below).
+    grid: { left: 2, right: 46, top: 24, bottom: 8, containLabel: true },
     tooltip: {
       trigger: "axis",
       backgroundColor: palette.TOOLTIP_BG,
@@ -272,22 +322,28 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     },
     ...buildSmileAxes({ mode: "value", ink, yMin, yMax, axisInterval }),
     series: [
-      // Direct label on the line itself: the legend alone is not a readable
-      // name once the two curves are close together in a 390px band.
-      buildSmileLineSeries({
+      // No end labels: the puts line ends at ATM/spot and the calls line at
+      // the last strike, so ECharts parked PUTS/CALLS on the level/wing
+      // cluster at centre-bottom. The caption legend above the canvas
+      // already names both colours, so nothing is lost by dropping them.
+      {
         name: "Calls",
         color: palette.INFO,
         data: ce.map((point) => [point.strike, roundIv(point.iv)]),
-        lineWidth: 1.5,
-        wing: { mode: "endLabel", formatter: "CALLS" },
-      }),
-      buildSmileLineSeries({
+        showSymbol: true,
+        symbolSize: 3,
+        lineStyle: { width: 1.5, color: palette.INFO },
+        itemStyle: { color: palette.INFO },
+      },
+      {
         name: "Puts",
         color: palette.WARNING,
         data: pe.map((point) => [point.strike, roundIv(point.iv)]),
-        lineWidth: 1.5,
-        wing: { mode: "endLabel", formatter: "PUTS" },
-      }),
+        showSymbol: true,
+        symbolSize: 3,
+        lineStyle: { width: 1.5, color: palette.WARNING },
+        itemStyle: { color: palette.WARNING },
+      },
       {
         name: "Levels",
         type: "scatter",
@@ -297,14 +353,14 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
         labelLayout: { hideOverlap: true },
         label: {
           show: true,
-          position: "bottom" as const,
-          distance: 3,
+          position: "top" as const,
+          distance: 6,
           formatter: "{b}",
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
           backgroundColor: palette.SURFACE,
-          padding: [0, 1],
-          borderRadius: 2,
+          padding: [3, 6],
+          borderRadius: 3,
         },
         data: levelMarkers,
       },
@@ -317,20 +373,20 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
         label: {
           show: true,
           position: "top",
-          distance: 2,
+          distance: 6,
           formatter: "{b}",
           color: palette.TEXT,
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
           backgroundColor: palette.SURFACE,
-          padding: [0, 1],
+          padding: [3, 5],
           borderRadius: 2,
         },
         // Wing captions must never be laid over the strike axis or each other.
         labelLayout: { hideOverlap: true },
         data: [
-          ...(callWing ? [wingPoint(callWing, "25ΔC", palette.INFO)] : []),
-          ...(putWing ? [wingPoint(putWing, "25ΔP", palette.WARNING)] : []),
+          ...(callWing ? [wingPoint(callWing, "25ΔC", palette.INFO, 44, wingEscapeX(callWing, 1))] : []),
+          ...(putWing ? [wingPoint(putWing, "25ΔP", palette.WARNING, 16, wingEscapeX(putWing, -1))] : []),
         ],
       },
       {

@@ -100,9 +100,9 @@ describe("ProbPanel payoff canvas", () => {
         (guide) => guide.xAxis === "100" && guide.lineStyle?.color === palette.PRIMARY && guide.lineStyle?.type === "dashed",
       ),
     ).toBe(true);
-    // Spot and max pain share x=100, so their captions stagger onto different
-    // rows (spot takes the first free row, MP the next) instead of the old
-    // rotated stack; every leg strike is captioned in its guide colour.
+    // Spot and max pain share x=100, so their captions stagger onto their
+    // role tiers (spot tier 2, MP tier 3 in the core allocator) instead of
+    // the old rotated stack; every leg strike is captioned in its guide colour.
     const byFormatter = (text: string) => guides.find((guide) => guide.label?.formatter === text)!;
     expect(byFormatter("CE 105")).toMatchObject({
       xAxis: "105",
@@ -143,8 +143,8 @@ describe("ProbPanel payoff canvas", () => {
         rotate: 0,
       },
     });
-    expect(spotGuide.label.offset).toEqual([6, 1]);
-    expect(mpGuide.label.offset).toEqual([6, 16]);
+    expect(spotGuide.label.offset).toEqual([6, 38]);
+    expect(mpGuide.label.offset).toEqual([6, 56]);
 
     const bands = option().series!.find((series) => series.name === "prob-bands");
     expect(bands?.markArea?.data).toHaveLength(3); // profit wash, loss wash, ±1σ band
@@ -155,6 +155,41 @@ describe("ProbPanel payoff canvas", () => {
     view();
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
     expect(option().graphic?.[0]?.style?.text).toBe("flat vol 13.8%");
+  });
+
+  test("omits the flat-vol disclosure entirely when no IV quote feeds it", async () => {
+    view({ iv: null });
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+    const texts = (option().graphic ?? []).map((item) => item.style?.text ?? "");
+    expect(texts.some((text) => text.startsWith("flat vol"))).toBe(false);
+    expect(texts.some((text) => text.includes("—%"))).toBe(false);
+  });
+
+  test("chart slot flex-fills the panel height instead of hugging the top", async () => {
+    view();
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const root = screen.getByTestId("analytics-prob");
+    expect(root.className).toContain("h-full");
+    expect(root.className).toContain("flex-1");
+    const slot = screen.getByTestId("prob-chart-slot");
+    expect(slot.className).toContain("flex-1");
+    expect(slot.className).toContain("min-h-[220px]");
+    expect(slot.contains(screen.getByTestId("prob-chart"))).toBe(true);
+    // PayoffChartCore root link: its fragment-root box is the slot's flex
+    // item and the canvas div fills it absolutely (AnalyticsChartCore idiom).
+    const coreRoot = screen.getByTestId("prob-chart").parentElement!;
+    expect(slot.contains(coreRoot)).toBe(true);
+    expect(coreRoot.className).toContain("relative");
+    expect(coreRoot.className).toContain("flex-1");
+    expect(coreRoot.className).toContain("min-h-0");
+    // Mirrors the smile slot contract: no fixed pixel height anywhere
+    // between the panel root and the canvas, so a tall panel hands its
+    // spare height to the chart (and 390 keeps its floor, then scrolls).
+    for (let node: HTMLElement | null = screen.getByTestId("prob-chart"); node && node !== root; ) {
+      expect(node.style.height).not.toMatch(/^\d+px$/);
+      node = node.parentElement as HTMLElement | null;
+    }
   });
 
   test("labels a long put's breakeven at strike − premium", async () => {
@@ -191,16 +226,12 @@ describe("ProbPanel scenario row", () => {
       expect(cell.getAttribute("title")).toBe(`${label} ${value}`);
     }
     expect(screen.getAllByTestId(/^prob-scenario-\d+$/)).toHaveLength(5);
-    expect(screen.getByTestId("prob-scenario-1").className).toContain("border-l");
-    expect(screen.getByTestId("prob-scenario-0").className).not.toContain("border-l");
-    // The ladder is chart-adjacent text: 12px is the readability floor.
-    const valueEl = screen.getByTestId("prob-scenario-0").children[1] as HTMLElement;
-    expect(valueEl.style.fontSize).toBe("12px");
-    // Footer band: two 12px lines need 28px, and phone row two is divided.
-    const footer = screen.getByTestId("prob-footer");
-    expect(footer.className).toContain("sm:min-h-[28px]");
-    expect(footer.className).not.toContain("sm:h-[24px]");
-    expect(screen.getByTestId("prob-metric-pnl").parentElement!.className).toContain("border-t");
+    // Compact density: scenario strip hugs the chart/footer at the 2px step.
+    expect(row.className).toContain("px-1.5");
+    expect(row.className).toContain("py-0.5");
+    expect(row.className).not.toContain("py-1 ");
+    // The ladder is chart-adjacent text: 10px is the readability floor.
+    expect((screen.getByTestId("prob-scenario-0") as HTMLElement).style.fontSize).toBe("12px");
   });
 });
 
@@ -221,33 +252,73 @@ describe("ProbPanel metrics", () => {
     expect(screen.getByTestId("prob-metric-sigma-value")).toHaveTextContent("₹39");
   });
 
-  test("names a missing skew model instead of printing a bare slash", async () => {
+  test("keeps the flat POP value and puts the skew note on its own line, dash-free", async () => {
     view({ data: analytics({ skewPop: null }) });
     await waitFor(() =>
-      expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent(
-        "Skew POP unavailable",
-      ),
+      expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("61.0%"),
     );
-    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("/ —");
-    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("for stocks");
-  });
 
-  // Legs-aware backend pops are absent on leg-free payloads: POP/σ must come
-  // from the local flat-vol snapshot, never the fixture's backend numbers.
-  test("uses the local flat-vol snapshot when backend pops are null", async () => {
-    view({ data: analytics({ flatPop: null, skewPop: null, expectedPnl: null, sigma: null }) });
-    await waitFor(() => expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("%"));
-    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("61.0%");
-    expect(screen.getByTestId("prob-metric-sigma-value")).not.toHaveTextContent("₹39");
-    expect(screen.getByTestId("prob-metric-sigma-value")).toHaveTextContent("₹");
+    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("—");
+    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("unavailable");
+    const note = screen.getByTestId("prob-skew-note");
+    // Neutral wording: this panel has no instrument-type signal, and the
+    // note also renders on indices where "for stocks" is wrong context.
+    expect(note).toHaveTextContent("Skew POP unavailable");
+    expect(note).not.toHaveTextContent("for stocks");
+    expect((note as HTMLElement).style.fontSize).toBe("12px");
   });
 
   test("falls back to flat-vol wording without an analytics payload", async () => {
     view({ data: null });
     await waitFor(() => expect(screen.getByTestId("prob-metric-density-value")).toHaveTextContent("flat vol"));
-    expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent(
-      "Skew POP unavailable",
-    );
+    await waitFor(() => expect(screen.getByTestId("prob-skew-note")).toBeInTheDocument());
+    expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent(/\d+\.\d+%/);
+    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("—");
+  });
+
+  test("omits POP / EXPECTED P&L / 1σ segments entirely when every input is absent", async () => {
+    view({
+      iv: null,
+      data: analytics({ flatPop: null, skewPop: null, expectedPnl: null, sigma: null }),
+    });
+    await waitFor(() => expect(screen.getByTestId("prob-scenarios")).toBeInTheDocument());
+
+    expect(screen.queryByTestId("prob-metric-pop")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("prob-metric-pnl")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("prob-metric-sigma")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("prob-skew-note")).not.toBeInTheDocument();
+    const footer = screen.getByTestId("prob-footer");
+    expect(footer.textContent).not.toContain("—");
+    // Only MODEL remains, and as the sole cell it spans the phone row
+    // instead of stranding a half-width orphan (AnalyticsFooter pattern).
+    expect(footer.children).toHaveLength(1);
+    expect(footer.children[0].className).toContain("w-full");
+  });
+
+  test("ProbFooter mirrors AnalyticsFooter: min-height (not fixed) plus bottom clearance", async () => {
+    view();
+    await waitFor(() => expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("61.0% / 58.0%"));
+
+    const footer = screen.getByTestId("prob-footer");
+    const tokens = footer.className.split(" ");
+    // Fixed sm:h-[24px] clipped label+value glyphs (~28px) against
+    // overflow-hidden ancestors; AnalyticsFooter uses min-height + pb-1.5
+    // so glyphs clear the panel bottom edge (verifier minor, IV lane).
+    expect(tokens).toContain("sm:min-h-[24px]");
+    expect(tokens).not.toContain("sm:h-[24px]");
+    expect(tokens).toContain("pb-1.5");
+    expect(tokens).toContain("sm:flex-nowrap");
+  });
+
+  test("omits the whole footer when MODEL has no source either (all-null)", async () => {
+    view({
+      iv: null,
+      data: analytics({ model: null, flatPop: null, skewPop: null, expectedPnl: null, sigma: null }),
+    });
+    await waitFor(() => expect(screen.getByTestId("prob-scenarios")).toBeInTheDocument());
+
+    expect(screen.queryByTestId("prob-footer")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("prob-metric-density")).not.toBeInTheDocument();
   });
 
   // With a selected expiry the per-expiry block wins over both the top-level

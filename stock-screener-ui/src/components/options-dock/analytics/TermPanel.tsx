@@ -7,7 +7,7 @@ import { AnalyticsChartCore } from "./AnalyticsChartCore";
 import { AnalyticsFooter } from "./AnalyticsFooter";
 import { useChartInk } from "./chartInk";
 import { buildTermOption, buildTermVM, TERM_HINT, type TermShape } from "./termChart";
-import type { AnalyticsMetricVM } from "./types";
+import type { AnalyticsMetricVM, AnalyticsTone } from "./types";
 
 const BADGE_COLOR: Record<TermShape, string> = {
   backwardation: palette.NEGATIVE,
@@ -27,43 +27,70 @@ export function TermPanel(props: { data: OptionsAnalytics; selectedExpiry: strin
     return `${view.points.map((point) => `${point.label}|${point.dte}|${point.iv.toFixed(2)}`).join(";")}|sel${view.selected?.label ?? "x"}`;
   });
 
+  // Absent stats omit their segment (the FRONT reason note above the strip
+  // still names a missing front); all-absent empties the strip entirely.
   const metrics = (): AnalyticsMetricVM[] => {
     const view = vm();
     const slope = view.slope;
     return [
-      {
-        label: `FRONT (${view.frontLabel})`,
-        value: view.front ? view.front.iv.toFixed(1) : "—",
-        testId: "term-metric-front",
-      },
-      {
-        label: `BACK (${view.backLabel})`,
-        value: view.back ? view.back.iv.toFixed(1) : "—",
-        testId: "term-metric-back",
-      },
-      {
-        label: "SLOPE (vp per expiry)",
-        value: formatVp(slope),
-        testId: "term-metric-slope",
-        tone: slope == null ? undefined : slope > 0 ? "positive" : "negative",
-      },
-      {
-        label: view.selectedLabel ? `SELECTED (${view.selectedLabel})` : "SELECTED",
-        value: view.selected ? view.selected.iv.toFixed(1) : "—",
-        testId: "term-metric-selected",
-      },
+      ...(view.front
+        ? [
+            {
+              label: `FRONT (${view.frontLabel})`,
+              value: view.front.iv.toFixed(1),
+              testId: "term-metric-front",
+            },
+          ]
+        : []),
+      ...(view.back
+        ? [
+            {
+              label: `BACK (${view.backLabel})`,
+              value: view.back.iv.toFixed(1),
+              testId: "term-metric-back",
+            },
+          ]
+        : []),
+      ...(slope != null && Number.isFinite(slope)
+        ? [
+            {
+              label: "SLOPE (vp per expiry)",
+              value: formatVp(slope),
+              testId: "term-metric-slope",
+              tone: (slope > 0 ? "positive" : "negative") as AnalyticsTone,
+            },
+          ]
+        : []),
+      // Selected expiry outside the IV curve — or duplicating FRONT — gets
+      // no segment (the band/marker still draw at that category).
+      ...(view.selected && view.selected.dte !== view.front?.dte
+        ? [
+            {
+              label: view.selectedLabel
+                ? `SELECTED (${view.selectedLabel})`
+                : "SELECTED",
+              value: view.selected.iv.toFixed(1),
+              testId: "term-metric-selected",
+            },
+          ]
+        : []),
     ];
   };
 
   return (
-    <Box className="flex min-h-0 flex-1 flex-col" data-testid="analytics-term">
-      <Show when={vm().badge}>
-        {(badge) => (
-          <Box className="shrink-0 px-2 pt-1">
+    <Box className="flex h-full min-h-0 flex-1 flex-col" data-testid="analytics-term">
+      {/* One-line header: badge + selected legend + hint share the row
+          instead of the hint owning a second line above the footer. */}
+      <Box
+        className="flex shrink-0 items-center gap-2 px-1.5 py-0.5"
+        data-testid="term-header-row"
+      >
+        <Show when={vm().badge}>
+          {(badge) => (
             <Text
               size="xs"
               fw={700}
-              className="uppercase"
+              className="shrink-0 uppercase"
               style={{
                 "font-size": `${typeSize("micro")}px`,
                 "letter-spacing": "0.04em",
@@ -73,9 +100,39 @@ export function TermPanel(props: { data: OptionsAnalytics; selectedExpiry: strin
             >
               {badge().text}
             </Text>
+          )}
+        </Show>
+        {/* The selected-expiry band spans the full plot height; without a
+            legend entry it read as an unlabelled block. */}
+        <Show when={vm().selected}>
+          <Box className="flex shrink-0 items-center gap-1" data-testid="term-selected-legend">
+            <span
+              className="inline-block h-2.5 w-2.5"
+              style={{
+                "background-color": palette.alpha(palette.PRIMARY, 0.14),
+                border: `1px solid ${palette.PRIMARY}`,
+              }}
+            />
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0"
+              style={{ "font-size": `${typeSize("micro")}px` }}
+            >
+              Selected expiry
+            </Text>
           </Box>
-        )}
-      </Show>
+        </Show>
+        <Text
+          size="xs"
+          c="dimmed"
+          className="min-w-0 flex-1 truncate"
+          style={{ "font-size": `${typeSize("micro")}px` }}
+          data-testid="term-hint"
+        >
+          {TERM_HINT}
+        </Text>
+      </Box>
       <AnalyticsChartCore
         option={option()}
         optionKey={optionKey()}
@@ -85,17 +142,12 @@ export function TermPanel(props: { data: OptionsAnalytics; selectedExpiry: strin
         testId="term-chart"
       />
       <Show when={vm().frontMissing}>
-        <Box className="shrink-0 px-2 pb-0.5">
+        <Box className="shrink-0 px-1.5 pb-0.5">
           <Text size="xs" c="dimmed" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="term-front-reason">
             FRONT ({vm().frontLabel}) · no IV quotes
           </Text>
         </Box>
       </Show>
-      <Box className="shrink-0 px-2 pb-1">
-        <Text size="xs" c="dimmed" className="truncate" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="term-hint">
-          {TERM_HINT}
-        </Text>
-      </Box>
       <AnalyticsFooter metrics={metrics()} testId="term-footer" />
     </Box>
   );

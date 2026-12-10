@@ -6,7 +6,6 @@ import type { AnalyticsIvPoint, OptionsAnalytics } from "@/api/optionsAnalytics"
 import type { DockLeg } from "@/state/optionsDock";
 import { maxPain } from "@/utils/optionsMath";
 import {
-  formatVp,
   ivSignature,
   smilePoints,
   type OptionSide,
@@ -18,10 +17,11 @@ import {
   atmStrikeOf,
   buildSmileOption,
   findWing,
+  formatVp,
   wingAnnotation,
   wingVerdict,
 } from "./smileChart";
-import type { AnalyticsMetricVM } from "./types";
+import type { AnalyticsMetricVM, AnalyticsTone } from "./types";
 
 function ivPoints(rows: readonly ChainRow[], side: OptionSide): AnalyticsIvPoint[] {
   return rows.map((row) => {
@@ -121,40 +121,52 @@ export function SmilePanel(props: {
       ? strike.toLocaleString("en-IN")
       : strike.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-  // Canonical backend ATM IV (normalized chain `atmIv`, CE+PE average capped
-  // at 100) only — never the nearest leg's IV, which is a different definition.
-  const canonicalAtmIv = (): number | null =>
-    props.atmIv != null && Number.isFinite(props.atmIv) && props.atmIv > 0 && props.atmIv <= 100
-      ? props.atmIv
-      : null;
-  const metrics = (): AnalyticsMetricVM[] => [
-    {
-      label: "ATM IV",
-      value: canonicalAtmIv() != null ? `${canonicalAtmIv()!.toFixed(1)}%` : "—",
-      testId: "smile-metric-atm",
-    },
-    {
-      label: rrHint() ? `25Δ RR · ${rrHint()}` : "25Δ RR",
-      value: formatVp(rr()),
-      testId: "smile-metric-rr",
-      tone: rr() == null ? undefined : (rr() as number) > 0 ? "positive" : "negative",
-    },
-    {
-      label: "WINGS VS ATM",
-      value: formatVp(props.bf25 ?? null),
-      testId: "smile-metric-wings",
-    },
-    {
-      label: "MAX PAIN",
-      value: pain() != null ? `₹${groupStrike(pain() as number)}` : "—",
-      testId: "smile-metric-max-pain",
-    },
-  ];
+  // Absent stats omit their segment (null/undefined/NaN alike): on an
+  // all-null chain the strip empties out and AnalyticsFooter drops it,
+  // instead of rendering a row of "—" cells.
+  const metrics = (): AnalyticsMetricVM[] => {
+    const atmIv = props.atmIv;
+    const rrValue = rr();
+    const painValue = pain();
+    return [
+      ...(atmIv != null && Number.isFinite(atmIv)
+        ? [{ label: "ATM IV", value: `${atmIv.toFixed(1)}%`, testId: "smile-metric-atm" }]
+        : []),
+      ...(rrValue != null && Number.isFinite(rrValue)
+        ? [
+            {
+              label: rrHint() ? `25Δ RR · ${rrHint()}` : "25Δ RR",
+              value: formatVp(rrValue),
+              testId: "smile-metric-rr",
+              tone: (rrValue > 0 ? "positive" : "negative") as AnalyticsTone,
+            },
+          ]
+        : []),
+      ...(props.bf25 != null && Number.isFinite(props.bf25)
+        ? [
+            {
+              label: "WINGS VS ATM",
+              value: formatVp(props.bf25),
+              testId: "smile-metric-wings",
+            },
+          ]
+        : []),
+      ...(painValue != null
+        ? [
+            {
+              label: "MAX PAIN",
+              value: `₹${groupStrike(painValue)}`,
+              testId: "smile-metric-max-pain",
+            },
+          ]
+        : []),
+    ];
+  };
 
   return (
     <Box className="flex h-full min-h-0 flex-1 flex-col" data-testid="analytics-smile">
       <Box
-        className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-2 py-0.5"
+        className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1.5 py-0.5"
         data-testid="smile-caption-row"
       >
         <Text
@@ -166,7 +178,7 @@ export function SmilePanel(props: {
           IV by strike{props.expiryLabel ? ` · ${props.expiryLabel}` : ""}
         </Text>
         <Box
-          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
           data-testid="smile-legend"
         >
           <Text size="xs" className="shrink-0 font-mono" style={INK_STYLE}>
@@ -183,7 +195,7 @@ export function SmilePanel(props: {
           </Text>
           <Text
             size="xs"
-            className="shrink-0 font-mono tabular-nums"
+            className="min-w-0 truncate font-mono tabular-nums"
             style={INK_STYLE}
             data-testid="smile-sample"
           >
@@ -203,7 +215,7 @@ export function SmilePanel(props: {
       </Box>
       <Show when={!empty()}>
         <Box
-          className="flex min-h-[16px] shrink-0 flex-wrap items-center px-2 py-0.5"
+          className="flex min-h-[16px] shrink-0 flex-wrap items-center px-1.5 py-0.5"
           data-testid="smile-wings"
         >
           <Text size="xs" className="break-words font-mono tabular-nums" style={INK_STYLE}>

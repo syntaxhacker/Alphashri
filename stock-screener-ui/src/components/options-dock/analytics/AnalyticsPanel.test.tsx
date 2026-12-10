@@ -205,7 +205,8 @@ describe("AnalyticsPanel", () => {
     expect(screen.getByTestId("analytics-stale-caption")).toHaveTextContent(
       "Showing chain data — analytics unavailable",
     );
-    expect(screen.getByTestId("smile-metric-wings-value")).toHaveTextContent("—");
+    // No analytics frame, no butterfly: the wings segment is omitted, not dashed.
+    expect(screen.queryByTestId("smile-metric-wings")).not.toBeInTheDocument();
   });
 
   test("each tab has its own empty state", async () => {

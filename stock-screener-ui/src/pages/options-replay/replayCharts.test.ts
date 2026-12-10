@@ -75,6 +75,42 @@ describe("options replay charts", () => {
     expect(wide.grid.right).toBe("16px");
   });
 
+  test("path y-axis zero tick label is blank so the line-start dot cannot overprint it", () => {
+    const option = pathChartOption(result, "2026-11-17T09:48:00+05:30") as unknown as {
+      yAxis: {
+        axisLabel: { margin: number; hideOverlap: boolean; formatter: (value: number) => string };
+        splitLine: { lineStyle: { color: string } };
+      };
+      series: Array<{ name: string; markPoint?: { label?: { show?: boolean } } }>;
+    };
+    expect(option.yAxis.axisLabel.margin).toBe(14);
+    expect(option.yAxis.axisLabel.hideOverlap).toBe(true);
+    // Empty zero label: no glyphs for the origin dot to strike; the zero
+    // line itself still renders via splitLine (same mechanism as payoff).
+    // Rounded-zero guard also blanks float-epsilon ticks that format as ₹0.
+    expect(option.yAxis.axisLabel.formatter(0)).toBe("");
+    expect(option.yAxis.axisLabel.formatter(1e-9)).toBe("");
+    expect(option.yAxis.axisLabel.formatter(1500)).toBe("₹1.5k");
+    expect(option.yAxis.axisLabel.formatter(-1500)).toBe("-₹1.5k");
+    expect(option.yAxis.splitLine.lineStyle.color).toBeTruthy();
+
+    // Non-zero playhead keeps its value label on the dot.
+    const netSeries = option.series.find((row) => row.name === "net P&L")!;
+    expect(netSeries.markPoint?.label?.show).toBe(true);
+
+    // Zero playhead: dot stays, ₹0 label pill is suppressed entirely.
+    const zeroResult: OptionReplayResult = {
+      ...result,
+      frames: [{ ...result.frames[0], netPnl: 0, grossPnl: 0 }],
+    };
+    const zeroOption = pathChartOption(zeroResult, "2026-11-17T09:48:00+05:30") as unknown as {
+      series: Array<{ name: string; markPoint?: { label?: { show?: boolean } } }>;
+    };
+    const zeroSeries = zeroOption.series.find((row) => row.name === "net P&L")!;
+    expect(zeroSeries.markPoint).toBeDefined();
+    expect(zeroSeries.markPoint?.label?.show).toBe(false);
+  });
+
   test("payoff option splits profit/loss and marks spot plus breakevens", () => {
     const option = payoffChartOption(result, 82.5);
     const rows = series(option);

@@ -330,6 +330,57 @@ function netTimeValue(
   return total;
 }
 
+/** MatrixLeg[] → optionsMath legs, sanitised exactly as buildPayoffMatrix does. */
+function toOptionLegs(sourceLegs: readonly MatrixLeg[]): OptionLeg[] {
+  const pureLegs: OptionLeg[] = [];
+  for (let i = 0; i < sourceLegs.length; i++) {
+    const raw = sourceLegs[i];
+    if (!raw || typeof raw !== "object") continue;
+    const side = raw.action === "BUY" ? "buy" : raw.action === "SELL" ? "sell" : null;
+    const type = raw.opt === "CE" ? "CE" : raw.opt === "PE" ? "PE" : null;
+    if (!side || !type || !(Number.isFinite(raw.strike) && raw.strike > 0)) continue;
+    const qty = Math.max(0, finite(raw.qty, 0));
+    if (qty === 0) continue;
+    const premium = finite(raw.premium, 0);
+    // lots × lotSize = qty, so payoffAt / payoffCurve scale every leg correctly.
+    pureLegs.push({ side, type, strike: raw.strike, premium, lots: 1, lotSize: qty });
+  }
+  return pureLegs;
+}
+
+/**
+ * Mark-to-model P&L per scenario spot at `tYears` to expiry — the same
+ * intrinsic + signed-timeValue sum (and snapping) a matrix cell computes, so a
+ * chart series built from this cannot disagree with the heatmap/table.
+ * Null when no model exists (IV missing/invalid, negative T, no usable legs);
+ * per-spot nulls for non-positive scenario spots. At T = 0 time value is
+ * exactly 0, so the series collapses onto the expiry payoff (`payoffAt`).
+ */
+export function markToModelSeries(
+  legs: readonly MatrixLeg[],
+  spots: readonly number[],
+  tYears: number,
+  iv: number | null | undefined,
+  rate?: number,
+): (number | null)[] | null {
+  if (typeof iv !== "number" || !Number.isFinite(iv) || iv <= 0) return null;
+  if (typeof tYears !== "number" || !Number.isFinite(tYears) || tYears < 0) return null;
+  if (!Array.isArray(spots) || !Array.isArray(legs)) return null;
+  const pureLegs = toOptionLegs(legs);
+  if (pureLegs.length === 0) return null;
+  const resolvedRate = Number.isFinite(rate) ? (rate as number) : DEFAULT_RATE;
+  return spots.map((scenarioSpot) => {
+    if (typeof scenarioSpot !== "number" || !Number.isFinite(scenarioSpot) || scenarioSpot <= 0) {
+      return null;
+    }
+    const intrinsic = snap(payoffAt(scenarioSpot, pureLegs));
+    const rawTimeValue = netTimeValue(scenarioSpot, tYears, iv, resolvedRate, pureLegs);
+    if (!Number.isFinite(rawTimeValue)) return null;
+    const pnl = snap(intrinsic + snap(rawTimeValue));
+    return Number.isFinite(pnl) ? pnl : null;
+  });
+}
+
 function emptyMatrix(expiries: string[]): PayoffMatrix {
   return {
     strikes: [],
@@ -343,20 +394,7 @@ function emptyMatrix(expiries: string[]): PayoffMatrix {
 export function buildPayoffMatrix(input: PayoffMatrixInput): PayoffMatrix {
   const expiries = sanitizeExpiries(input?.expiries);
   const sourceLegs = Array.isArray(input?.legs) ? input.legs : [];
-  const pureLegs: OptionLeg[] = [];
-
-  for (let i = 0; i < sourceLegs.length; i++) {
-    const raw = sourceLegs[i];
-    if (!raw || typeof raw !== "object") continue;
-    const side = raw.action === "BUY" ? "buy" : raw.action === "SELL" ? "sell" : null;
-    const type = raw.opt === "CE" ? "CE" : raw.opt === "PE" ? "PE" : null;
-    if (!side || !type || !(Number.isFinite(raw.strike) && raw.strike > 0)) continue;
-    const qty = Math.max(0, finite(raw.qty, 0));
-    if (qty === 0) continue;
-    const premium = finite(raw.premium, 0);
-    // lots × lotSize = qty, so payoffAt / payoffCurve scale every leg correctly.
-    pureLegs.push({ side, type, strike: raw.strike, premium, lots: 1, lotSize: qty });
-  }
+  const pureLegs = toOptionLegs(sourceLegs);
 
   if (pureLegs.length === 0) return emptyMatrix(expiries);
 
