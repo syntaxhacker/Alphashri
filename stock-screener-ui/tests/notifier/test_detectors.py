@@ -16,6 +16,7 @@ import config  # noqa: E402
 from api.notifier.detectors import (  # noqa: E402
     INDEX_MOVE_CONFIRM_TICKS,
     INDEX_MOVE_SAMPLE_CAP,
+    PRICE_MOVE_MAX_EMITS_PER_DAY,
     PRICE_MOVE_MIN_VALUE_TRADED_INR,
     VELOCITY_CONFIRM_TICKS,
     VELOCITY_TURNOVER_RATIO_MIN,
@@ -3018,6 +3019,133 @@ def test_price_move_1m_leg_retreat_blocks_rearm():
         state, {"symbol": "RELIANCE", "change_1m": 0.6, "close": 100.6}, at(10, 3), **kw
     )
     assert len(events) == 1  # re-armed and past the 120s cooldown
+
+
+def _pm_hot(symbol, pct, close):
+    return {"symbol": symbol, "change": pct, "change_5m": pct,
+            "close": close, "value_traded": 2 * CR}
+
+
+def _pm_calm(symbol, close):
+    return {"symbol": symbol, "change": 0.5, "change_5m": 0.5,
+            "close": close, "value_traded": 2 * CR}
+
+
+def _pm_whipsaw(state, symbol, pct, close, when):
+    state, events = detect_price_move(state, _pm_hot(symbol, pct, close), when)
+    state, _ = detect_price_move(state, _pm_calm(symbol, close), when + timedelta(minutes=1))
+    return state, events
+
+
+def test_price_move_daily_cap_whipsaw_emits_three_then_suppresses():
+    assert PRICE_MOVE_MAX_EMITS_PER_DAY == 3
+    state, _ = detect_price_move(None, _pm_calm("SEPC", 100.0), at(10, 0))
+    assert state["emit_date"] == "2026-12-09" and state["emit_today"] == 0
+    attempts = [
+        (4.0, 100.0, at(10, 1)), (-4.0, 101.0, at(10, 18)),
+        (4.0, 102.0, at(10, 35)), (-4.0, 103.0, at(10, 52)),
+        (4.0, 104.0, at(11, 9)),
+    ]
+    lengths, counts = [], []
+    for pct, close, when in attempts:
+        state, events = _pm_whipsaw(state, "SEPC", pct, close, when)
+        lengths.append(len(events))
+        counts.append(state["emit_today"])
+    assert lengths == [1, 1, 1, 0, 0]
+    assert counts == [1, 2, 3, 3, 3]
+    assert state["emit_date"] == "2026-12-09"
+    assert state["last_emit_close"] == 102.0
+    assert state["armed"] is True and state["cooldown_until"] is None
+
+
+def test_price_move_daily_cap_resets_next_day():
+    state, _ = detect_price_move(None, _pm_calm("SEPC", 100.0), at(10, 0))
+    for pct, close, when in [
+        (4.0, 100.0, at(10, 1)), (-4.0, 101.0, at(10, 18)),
+        (4.0, 102.0, at(10, 35)), (-4.0, 103.0, at(10, 52)),
+    ]:
+        state, _ = _pm_whipsaw(state, "SEPC", pct, close, when)
+    assert state["emit_today"] == 3
+    day2 = datetime(2026, 12, 10, 10, 0, tzinfo=IST)
+    state, events = detect_price_move(state, _pm_hot("SEPC", 4.0, 105.0), day2)
+    assert events == []  # date-rollover seed tick
+    assert state["date"] == "2026-12-10"
+    assert state["emit_date"] == "2026-12-10" and state["emit_today"] == 0
+    state, events = detect_price_move(
+        state, _pm_hot("SEPC", -4.0, 106.0), day2 + timedelta(minutes=1)
+    )
+    assert len(events) == 1
+    assert state["emit_date"] == "2026-12-10" and state["emit_today"] == 1
+
+
+def test_price_move_daily_cap_legacy_state_without_emit_keys():
+    legacy = {"armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09"}
+    assert "emit_today" not in legacy and "emit_date" not in legacy
+    attempts = [
+        (4.0, 50.0, at(10, 0)), (-4.0, 51.0, at(10, 17)),
+        (4.0, 52.0, at(10, 34)), (-4.0, 53.0, at(10, 51)),
+    ]
+    lengths = []
+    state = legacy
+    for pct, close, when in attempts:
+        state, events = _pm_whipsaw(state, "VMARCIND", pct, close, when)
+        lengths.append(len(events))
+        if len(lengths) == 1:
+            assert state["emit_today"] == 1 and state["emit_date"] == "2026-12-09"
+    assert lengths == [1, 1, 1, 0]
+    assert state["emit_today"] == 3 and state["last_emit_close"] == 52.0
+    assert state["armed"] is True and state["cooldown_until"] is None
+
+
+def test_price_move_daily_cap_emit_date_mismatch_resets_on_emit():
+    state = {
+        "armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09",
+        "emit_date": "2026-12-08", "emit_today": 3, "last_emit_close": 100.0,
+    }
+    state, events = detect_price_move(state, _pm_hot("EMAMIREAL", 4.0, 101.0), at(10, 0))
+    assert len(events) == 1
+    assert state["emit_date"] == "2026-12-09" and state["emit_today"] == 1
+
+
+def test_price_move_stale_suppression_does_not_consume_daily_cap():
+    state = {
+        "armed": True, "cooldown_until": None, "seen": True, "date": "2026-12-09",
+        "emit_date": "2026-12-09", "emit_today": 0, "last_emit_close": 100.0,
+    }
+    for minute in (0, 1):
+        state, events = detect_price_move(state, _pm_hot("SEPC", 4.0, 100.0), at(10, minute))
+        assert events == []
+        assert state["emit_today"] == 0 and state["last_emit_close"] == 100.0
+        assert state["armed"] is True and state["cooldown_until"] is None
+    attempts = [
+        (4.0, 101.0, at(10, 2)), (-4.0, 102.0, at(10, 19)),
+        (4.0, 103.0, at(10, 36)), (-4.0, 104.0, at(10, 53)),
+    ]
+    lengths = []
+    for pct, close, when in attempts:
+        state, events = _pm_whipsaw(state, "SEPC", pct, close, when)
+        lengths.append(len(events))
+    assert lengths == [1, 1, 1, 0]
+    assert state["emit_today"] == 3 and state["last_emit_close"] == 103.0
+
+
+def test_watch_pct_move_not_capped_by_global_daily_cap():
+    rule = w_pct_rule()
+    state, _ = detect_watch_pct_move(
+        None,
+        {"symbol": "RELIANCE", "change_5m": 0.0, "change": 0.0, "close": 100.0},
+        rule, w_at(0),
+    )
+    lengths = []
+    for i, pct in enumerate([1.5, -1.5, 1.5, -1.5]):
+        state, events = detect_watch_pct_move(
+            state,
+            {"symbol": "RELIANCE", "change": pct, "change_5m": pct,
+             "close": 101.0 + i, "value_traded": 2 * CR},
+            rule, w_at(30 + i * 120),
+        )
+        lengths.append(len(events))
+    assert lengths == [1, 1, 1, 1]
 
 
 def test_52w_exact_equality_touch_and_nonpositive_refs():
