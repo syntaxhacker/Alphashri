@@ -3,7 +3,8 @@
  *
  * Plain module store over a Solid `createStore` (notificationsSlice idiom),
  * deliberately separate from the legacy surge slice so its contracts stay
- * untouched. The bell polls `unread-count` every 15 s while visible
+ * untouched. Transport is SSE-first (`notifierTransport.ts`) with the 15 s
+ * poll as fallback and a 60 s `unread-count` tombstone while SSE is live
  * (hidden pause + catch-up and in-flight skip mirror
  * `useMarketSnapshotSolid.ts:140-182`); each poll also refreshes the newest
  * events page so high-severity arrivals can toast through the existing
@@ -16,6 +17,13 @@ import { createStore, produce } from "solid-js/store";
 import { showNotification } from "@/ui/notifications";
 import { isAbortError } from "../api/apiError";
 import { getAccessToken } from "./auth";
+import {
+  PollingTransport,
+  SseTransport,
+  type NotifierTransport,
+  type NotifierTransportOpts,
+  type NotifierTransportStatus,
+} from "./notifierTransport";
 import {
   ackAllNotifierEvents as ackAllNotifierEventsApi,
   ackNotifierEvent as ackNotifierEventApi,
@@ -31,6 +39,8 @@ import {
 
 /** Bell poll cadence while visible (plan §3.1: 15 s, detector tick is 30 s). */
 export const NOTIFIER_POLL_MS = 15_000;
+/** Unread-count tombstone cadence while SSE is live (authoritative badge). */
+export const NOTIFIER_TOMBSTONE_MS = 60_000;
 /** Newest-events page fetched per poll / per drawer load (plan §2.4 default). */
 export const NOTIFIER_EVENTS_PAGE_SIZE = 50;
 
@@ -91,10 +101,20 @@ let loadMoreInFlight: Promise<boolean> | null = null;
 let hasSeededEvents = false;
 const toastedEventIds = new Set<number>();
 
-let timer: ReturnType<typeof setInterval> | null = null;
 let pollingStarted = false;
 let consumers = 0;
 let unownedStarted = false;
+
+// Transport manager state (SSE first, polling fallback; see notifierTransport).
+let activeTransport: NotifierTransport | null = null;
+let sseTransport: SseTransport | null = null;
+let transportMode: "none" | "sse" | "polling" = "none";
+let streamCursor: string | null = null;
+let sseLive = false;
+let tombstoneTimer: ReturnType<typeof setInterval> | null = null;
+let tombstoneInFlight: Promise<void> | null = null;
+let tombstoneController: AbortController | null = null;
+let lastPollStartedAt = 0;
 
 function isHidden(): boolean {
   // Same predicate as useMarketSnapshotSolid.ts:58-63.
@@ -182,6 +202,7 @@ export function pollNotifierOnce(): Promise<void> {
 
   const request = new AbortController();
   pollController = request;
+  lastPollStartedAt = Date.now();
   if (!hasSeededEvents && notifierStore.events.length === 0) {
     setNotifierStore("loading", true);
   }
@@ -381,6 +402,9 @@ export async function saveNotifierPrefs(
     } catch {
       // The save landed; the next poll reconciles the badge.
     }
+    // Server snapshots prefs per connection; restart a live stream so the
+    // new prefs apply to pushed frames without waiting for a reconnect.
+    if (transportMode === "sse") restartSseTransport();
     return saved;
   } catch (error) {
     if (!isAbortError(error)) setNotifierStore("prefsError", errorMessage(error));
@@ -390,33 +414,151 @@ export async function saveNotifierPrefs(
   }
 }
 
-function stopTimer(): void {
-  if (timer === null) return;
-  clearInterval(timer);
-  timer = null;
+/** Merge one SSE frame through the same dedupe/toast path as a poll page. */
+function mergeStreamEvent(event: NotifierEvent, frameCursor?: string | null): void {
+  const known = notifierStore.events.some((candidate) => candidate.id === event.id);
+  mergePollPage([event]);
+  // Optimistic badge only; the tombstone unread-count stays authoritative.
+  if (!known && !event.read) {
+    setNotifierStore("unreadCount", boundedUnread(notifierStore.unreadCount + 1));
+  }
+  if (frameCursor) streamCursor = frameCursor;
 }
 
-function startTimer(): void {
-  if (timer !== null || !pollingStarted) return;
-  timer = setInterval(() => {
+/** Tombstone tick / visibility catch-up: authoritative unread count only. */
+function pollUnreadCountOnly(): Promise<void> {
+  if (tombstoneInFlight !== null) return tombstoneInFlight;
+  if (isHidden()) return Promise.resolve();
+  const request = new AbortController();
+  tombstoneController = request;
+  const task = (async () => {
+    try {
+      const unread = await fetchNotifierUnreadCountApi(request.signal);
+      if (request.signal.aborted) return;
+      setNotifierStore("unreadCount", boundedUnread(unread.unread));
+      setNotifierStore("todayCount", boundedUnread(unread.today_count));
+    } catch {
+      // Background reconciliation: the next tick retries silently.
+    } finally {
+      if (tombstoneController === request) tombstoneController = null;
+    }
+  })();
+  tombstoneInFlight = task;
+  void task.finally(() => {
+    if (tombstoneInFlight === task) tombstoneInFlight = null;
+  });
+  return task;
+}
+
+function stopTombstone(): void {
+  if (tombstoneTimer === null) return;
+  clearInterval(tombstoneTimer);
+  tombstoneTimer = null;
+}
+
+function startTombstone(): void {
+  if (tombstoneTimer !== null || !pollingStarted || transportMode !== "sse") return;
+  tombstoneTimer = setInterval(() => {
+    void pollUnreadCountOnly();
+  }, NOTIFIER_TOMBSTONE_MS);
+}
+
+function handleTransportStatus(
+  transport: NotifierTransport,
+  status: NotifierTransportStatus,
+): void {
+  if (activeTransport !== transport) return;
+  if (status === "fallback" && transportMode === "sse") {
+    switchToPollingTransport(transport);
+  }
+}
+
+function transportOptsFor(transport: NotifierTransport): NotifierTransportOpts {
+  return {
+    cursor: streamCursor,
+    onEvent: (evt, frameCursor) => mergeStreamEvent(evt, frameCursor),
+    onConnected: (cursor) => {
+      if (activeTransport !== transport) return;
+      if (cursor) streamCursor = cursor;
+      sseLive = true;
+      startTombstone();
+    },
+    onResyncNeeded: () => {
+      if (activeTransport !== transport) return;
+      // Catch up from the newest page; the transport reconnects itself
+      // from its last frame cursor and replay dedupes against this merge.
+      void pollNotifierOnce();
+    },
+    onStatus: (status) => handleTransportStatus(transport, status),
+  };
+}
+
+function startSseTransport(): void {
+  stopTombstone();
+  sseLive = false;
+  transportMode = "sse";
+  const transport = new SseTransport({ pollOnce: () => pollNotifierOnce() });
+  sseTransport = transport;
+  activeTransport = transport;
+  transport.start(transportOptsFor(transport));
+}
+
+function stopActiveTransport(): void {
+  const transport = activeTransport;
+  // Clear first so the outgoing transport's "stopped" status is ignored.
+  activeTransport = null;
+  sseTransport = null;
+  transportMode = "none";
+  sseLive = false;
+  transport?.stop();
+}
+
+function restartSseTransport(): void {
+  stopActiveTransport();
+  startSseTransport();
+}
+
+function switchToPollingTransport(from: NotifierTransport): void {
+  transportMode = "polling";
+  sseLive = false;
+  stopTombstone();
+  const transport = new PollingTransport({
+    pollOnce: () => pollNotifierOnce(),
+    intervalMs: NOTIFIER_POLL_MS,
+    isHidden,
+  });
+  activeTransport = transport;
+  if (sseTransport === from) sseTransport = null;
+  from.stop();
+  transport.start(transportOptsFor(transport));
+  // Catch up unless a poll seeded moments ago (the immediate-404 path).
+  if (Date.now() - lastPollStartedAt >= 5_000) {
     void pollNotifierOnce();
-  }, NOTIFIER_POLL_MS);
+  }
 }
 
 function onVisibilityChange(): void {
-  // Pause-on-hidden with catch-up on visible (catalystStore.ts:137-144):
-  // hidden clears the timer; visible polls at once, then re-arms.
+  // Pause-on-hidden with catch-up on visible (catalystStore.ts:137-144).
+  // Hidden pauses polling/tombstone only; an SSE socket stays open on
+  // server heartbeats. Visible polls (polling) or tombstones (SSE) at once.
   if (isHidden()) {
-    stopTimer();
+    stopTombstone();
     return;
   }
-  void pollNotifierOnce();
-  startTimer();
+  if (transportMode === "polling") {
+    void pollNotifierOnce();
+  } else if (transportMode === "sse") {
+    void pollUnreadCountOnly();
+    if (sseLive) startTombstone();
+  } else {
+    void pollNotifierOnce();
+  }
 }
 
 /**
- * Start the 15 s bell poll (idempotent). Returns the stop function;
- * `useNotifierStore` refcounts this per owner for the common case.
+ * Start the notifier transport (idempotent): seed poll first, then SSE;
+ * polling takes over if SSE is gated off or exhausts its reconnects.
+ * Returns the stop function; `useNotifierStore` refcounts this per owner.
  */
 export function startNotifierPolling(): () => void {
   if (!pollingStarted) {
@@ -425,17 +567,22 @@ export function startNotifierPolling(): () => void {
       document.addEventListener("visibilitychange", onVisibilityChange);
     }
     void pollNotifierOnce();
-    startTimer();
+    startSseTransport();
   }
   return stopNotifierPolling;
 }
 
 export function stopNotifierPolling(): void {
   pollingStarted = false;
-  stopTimer();
+  stopTombstone();
   if (typeof document !== "undefined") {
     document.removeEventListener("visibilitychange", onVisibilityChange);
   }
+  stopActiveTransport();
+  streamCursor = null;
+  tombstoneController?.abort();
+  tombstoneController = null;
+  tombstoneInFlight = null;
   abortInFlightPoll();
 }
 
@@ -478,6 +625,7 @@ export function __resetNotifierStore(): void {
   unownedStarted = false;
   prefsInFlight = null;
   loadMoreInFlight = null;
+  lastPollStartedAt = 0;
   hasSeededEvents = false;
   toastedEventIds.clear();
   resetNotifierApiCache();
