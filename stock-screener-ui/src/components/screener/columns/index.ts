@@ -8,6 +8,7 @@ import { getHighMomentumColumns } from "./highMomentum";
 import { getNear52wBreakoutColumns } from "./near52wBreakout";
 import { getTouched52wColumns } from "./touched52wHigh";
 import { get52wHighColumns } from "./52wHigh";
+import { get52wLowColumns } from "./52wLow";
 import { getUndervaluedColumns } from "./undervalued";
 import { getIntraday5mColumns, getIntraday10mColumns, getIntraday15mColumns } from "./intraday";
 
@@ -38,6 +39,8 @@ export function getColumnsForScreener(
       return getTrendingColumns();
     case "52w_high":
       return get52wHighColumns(section ?? "approaching");
+    case "52w_low":
+      return get52wLowColumns(section ?? "approaching");
     case "near_52w_breakout":
       return getNear52wBreakoutColumns();
     case "touched_52w_high":
