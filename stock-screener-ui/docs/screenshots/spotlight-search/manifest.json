@@ -1,0 +1,38 @@
+{
+  "feature": "spotlight-search",
+  "route": "/screener/market?view=vis",
+  "head": "265e1c64ae24ffbc29dc612a320cf069478304dc",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "spotlight-open-1600.png": "d05eb3abc5cf4f1735ddec36a9583adfb1362d7fe53d65eff654c51dca69185f",
+    "spotlight-filtered-1600.png": "aeb12d63671454f63599adb7c4a561d0559a0a3e8bba115e3eceee3747e0ca58",
+    "spotlight-sector-applied-1600.png": "7554db75475950418a573930e70f348a28a75955ff6df7e45f156d57f086a730"
+  },
+  "states": [
+    {
+      "id": "spotlight-open",
+      "files": {
+        "1600": "spotlight-open-1600.png"
+      },
+      "covers": "Real Market Screener (India, All NSE, Vis/Heatmap, night, live snapshot 3,614 rows): SpotlightPalette opened with Cmd+K at empty query over the heatmap — Stocks, ETFs, Sectors, Themes and Indices groups (8 rows each, 40 total; no Recent group on a fresh profile with an empty recents store), real logo avatars with initials fallback, single active RELIANCE row, India footer. Palette opened exactly once via the composed hotkey."
+    },
+    {
+      "id": "spotlight-filtered",
+      "files": {
+        "1600": "spotlight-filtered-1600.png"
+      },
+      "covers": "Real Market Screener (India, Vis/Heatmap): palette after typing 'bank' — results narrowed to 22 rows (Stocks 8, ETFs 8 bank ETFs, Themes 2 Private Banks/PSU Banks, Indices 4 BANKEX/BANKNIFTY/NIFTYPSUBANK/NIFTYPVTBANK) with Bank of Baroda active; most stock logos are still in flight at the capture instant and show their placeholder discs."
+    },
+    {
+      "id": "spotlight-sector-applied",
+      "files": {
+        "1600": "spotlight-sector-applied-1600.png"
+      },
+      "covers": "Real Market Screener (India, Vis/Heatmap) after applying the Finance sector from the palette: palette closed, focus restored to the Search trigger (visible focus outline), 'Sector: Finance' chip in the toolbar, result count narrowed 3,614 -> 378, and the heatmap repainted over Finance rows only (378 stocks). Money-flow probe on the same filter showed a single Finance bar."
+    }
+  ],
+  "source": "spotlight-search lane: own headless Playwright captures (capture-spotlight-integrated.mjs, night theme pinned via localStorage color-scheme=dark + colorScheme dark, 1600x1000 viewport) against the real app at 127.0.0.1:5173 with a real QA login through the UI form and live API data, no mocks; preceded by the shared storybook/CPU-idle>=30%x3 gate. Theme, index, Esc and USA-universe probes ran in the same session after the delivered PNGs and produced no delivered PNGs.",
+  "withheld_states": []
+}
