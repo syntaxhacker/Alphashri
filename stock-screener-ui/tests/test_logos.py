@@ -15,13 +15,18 @@ from api.logo_store import (
     clear_symbol_logo_cache,
     get_or_fetch_logo,
     get_symbol_logoid,
+    get_symbol_logoid_cached,
     is_valid_logoid,
     placeholder_svg,
+    put_symbol_logoid_cached,
     upsert_logo,
     upsert_symbol_logo,
+    warm_symbol_logoids,
 )
 from db.database import Base, get_db
 from db.models import StockLogo  # noqa: F401
+
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -464,3 +469,157 @@ def test_run_sync_threads_first_symbol_per_logoid(tmp_path, monkeypatch):
     finally:
         db.close()
         engine.dispose()
+
+
+def test_warm_symbol_logoids_writes_pairs_once(api_env):
+    from db.models import StockSymbolLogo
+
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        clear_symbol_logo_cache()
+        pairs = [
+            ("AAPL", "apple"),
+            ("RELIANCE", "reliance-industrial-infrastructure"),
+        ]
+        assert warm_symbol_logoids(pairs, db=db) == 2
+        rows = {
+            row.symbol: row.logoid
+            for row in db.query(StockSymbolLogo).all()
+        }
+        assert rows == {
+            "AAPL": "apple",
+            "RELIANCE": "reliance-industrial-infrastructure",
+        }
+
+        # Second warm: in-memory cache already maps both symbols -> no writes.
+        assert warm_symbol_logoids(pairs, db=db) == 0
+
+        # A changed logoid is not a cache hit, so it is written through.
+        assert warm_symbol_logoids([("AAPL", "apple-2")], db=db) == 1
+        db.expire_all()
+        assert (
+            db.query(StockSymbolLogo)
+            .filter(StockSymbolLogo.symbol == "AAPL")
+            .first()
+            .logoid
+            == "apple-2"
+        )
+    finally:
+        db.close()
+
+
+def test_warm_symbol_logoids_cache_hit_opens_no_session(monkeypatch):
+    clear_symbol_logo_cache()
+    put_symbol_logoid_cached("AAPL", "apple")
+
+    def boom():
+        raise AssertionError("SessionLocal must not be called on all-cache-hits")
+
+    monkeypatch.setattr("api.logo_store.SessionLocal", boom)
+    assert warm_symbol_logoids([("AAPL", "apple")]) == 0
+
+
+def test_warm_symbol_logoids_does_not_close_caller_session():
+    clear_symbol_logo_cache()
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
+    assert warm_symbol_logoids([("AAPL", "apple")], db=db) == 1
+    db.commit.assert_called_once()
+    db.close.assert_not_called()
+
+
+def test_warm_symbol_logoids_own_session_is_closed(api_env, monkeypatch):
+    from db.models import StockSymbolLogo
+
+    factory = api_env["factory"]
+    write_db = factory()
+    monkeypatch.setattr("api.logo_store.SessionLocal", lambda: write_db)
+    close_calls = {"n": 0}
+    real_close = write_db.close
+
+    def counting_close():
+        close_calls["n"] += 1
+        return real_close()
+
+    write_db.close = counting_close
+    clear_symbol_logo_cache()
+    try:
+        assert warm_symbol_logoids([("MSFT", "microsoft")]) == 1
+        assert close_calls["n"] == 1
+        row = (
+            write_db.query(StockSymbolLogo)
+            .filter(StockSymbolLogo.symbol == "MSFT")
+            .first()
+        )
+        assert row is not None
+        assert row.logoid == "microsoft"
+    finally:
+        write_db.close()
+
+
+def test_warm_symbol_logoids_skips_invalid_pairs(api_env):
+    from db.models import StockSymbolLogo
+
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        clear_symbol_logo_cache()
+        written = warm_symbol_logoids(
+            [
+                ("", "apple"),
+                ("   ", "apple"),
+                (None, "apple"),
+                ("AAPL", None),
+                ("AAPL", ""),
+                ("AAPL", "bad slug"),
+                ("MSFT", "microsoft"),
+            ],
+            db=db,
+        )
+        assert written == 1
+        rows = db.query(StockSymbolLogo).all()
+        assert [(row.symbol, row.logoid) for row in rows] == [("MSFT", "microsoft")]
+    finally:
+        db.close()
+
+
+def test_warm_symbol_logoids_normalises_and_dedupes(api_env):
+    from db.models import StockSymbolLogo
+
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        clear_symbol_logo_cache()
+        # Symbol endpoint looks up upper-case; duplicates collapse, last wins.
+        assert warm_symbol_logoids(
+            [("aapl", "apple"), (" AAPL ", "apple"), ("AAPL", "apple-2")], db=db
+        ) == 1
+        db.expire_all()
+        rows = db.query(StockSymbolLogo).all()
+        assert [(row.symbol, row.logoid) for row in rows] == [("AAPL", "apple-2")]
+    finally:
+        db.close()
+
+
+def test_warm_symbol_logoids_db_exception_returns_zero_without_raising():
+    clear_symbol_logo_cache()
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
+    db.commit.side_effect = RuntimeError("boom")
+    assert warm_symbol_logoids([("AAPL", "apple")], db=db) == 0
+    db.rollback.assert_called_once()
+    db.close.assert_not_called()
+    # Rolled-back mappings must not linger in the in-memory cache.
+    assert get_symbol_logoid_cached("AAPL") == (False, None)
+
+
+def test_warm_symbol_logoids_session_failure_returns_zero(monkeypatch):
+    clear_symbol_logo_cache()
+
+    def boom():
+        raise RuntimeError("no db")
+
+    monkeypatch.setattr("api.logo_store.SessionLocal", boom)
+    assert warm_symbol_logoids([("AAPL", "apple")]) == 0
+    assert warm_symbol_logoids(None) == 0
