@@ -1996,7 +1996,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             variant="subtle"
             style={{ height: "28px" }}
             onClick={() => setPaletteOpen(true)}
-            aria-label="Open spotlight search (Command K)"
+            aria-label="Search ⌘K — spotlight search (Command K)"
             data-testid="spotlight-trigger"
           >
             Search
