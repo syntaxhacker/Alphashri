@@ -1356,9 +1356,10 @@ def test_401_self_heal_refreshes_cookies_and_retries_once():
 
 
 def test_delayed_feed_self_heal_retries_once():
-    """Delayed feed -> refresh cookies once + retry once; still reports delayed."""
+    """Genuinely delayed surfaced frame -> refresh once + retry once."""
+    delayed_row = dict(RELIANCE_ROW, update_mode="delayed_streaming_900")
     with patch("api.market_screen.snapshot.scan_frame",
-               return_value=_frame([RELIANCE_ROW])) as scan, \
+               return_value=_frame([delayed_row])) as scan, \
             patch("api.market_screen.snapshot.tv_feed_status",
                   return_value={"mode": "delayed_streaming_900"}), \
             patch("api.market_screen.snapshot.refresh_tv_cookies") as refresh:
@@ -1380,6 +1381,52 @@ def test_streaming_feed_triggers_no_cookie_heal():
     assert scan.call_count == 1
     assert refresh.call_count == 0
     assert out["cached"] is False and out["stale"] is False
+
+
+def test_us_surfaced_streaming_mode_ignores_dropped_otc_delayed_rows():
+    """OTC delayed rows dropped by US hygiene must not poison update_mode.
+
+    The raw america frame mixes OTC ``delayed_streaming_900`` with NASDAQ/NYSE
+    ``streaming``, so the global feed status is the mixed string. The surfaced
+    (post-filter) frame is all streaming, so the snapshot reports ``streaming``
+    and no cookie heal / rescan fires.
+    """
+    raw = _us_frame([
+        dict(_us_row("OTCCO", "OTC", 1e10), update_mode="delayed_streaming_900"),
+        _us_row("AAPL", "NASDAQ", 2e12),
+        _us_row("MSFT", "NYSE", 1e12),
+    ])
+    with patch("api.market_screen.snapshot.scan_frame",
+               return_value=raw) as scan, \
+            patch("api.market_screen.snapshot.tv_feed_status",
+                  return_value={"mode": "delayed_streaming_900,streaming"}), \
+            patch("api.market_screen.snapshot.refresh_tv_cookies") as refresh:
+        out = build_snapshot("us", MAX_LIMIT)
+
+    assert scan.call_count == 1
+    assert refresh.call_count == 0
+    assert out["update_mode"] == "streaming"
+    assert [r["symbol"] for r in out["rows"]] == ["AAPL", "MSFT"]
+
+
+def test_frame_update_mode_derives_from_surfaced_frame():
+    """Helper joins a genuinely mixed surfaced frame; empty/missing -> None."""
+    streaming = dict(RELIANCE_ROW)
+    delayed = dict(RELIANCE_ROW, update_mode="delayed_streaming_900")
+    assert snapshot_mod._frame_update_mode(_frame([streaming])) == "streaming"
+    assert snapshot_mod._frame_update_mode(_frame([delayed])) == "delayed_streaming_900"
+    assert snapshot_mod._frame_update_mode(
+        _frame([streaming, delayed])
+    ) == "delayed_streaming_900,streaming"
+    assert snapshot_mod._frame_update_mode(
+        pd.DataFrame({"update_mode": [None, float("nan")]})
+    ) is None
+    assert snapshot_mod._frame_update_mode(
+        pd.DataFrame({"update_mode": []})
+    ) is None
+    assert snapshot_mod._frame_update_mode(
+        pd.DataFrame({"close": [1.0]})
+    ) is None
 
 
 
