@@ -3,6 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
+import { logoUrl, symbolLogoUrl } from "@/config/logos";
+import { displaySymbol } from "@/config/tvSymbols";
 import { VIZ_DOWN, VIZ_MUTED, VIZ_UP } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
@@ -197,6 +199,44 @@ describe("TrendAlignmentView", () => {
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(onClick).toHaveBeenCalledWith("NSE:RELIANCE");
+  });
+
+  test("a row with a valid logoid renders the stored-logo URL, not the symbol endpoint", () => {
+    renderView([
+      row("AAPL", { close: 130, sma20: 120, sma50: 110, sma200: 100, logoid: "apple" }),
+      row("NSE:RELIANCE", {
+        close: 120,
+        sma20: 110,
+        sma50: 100,
+        sma200: 90,
+        logoid: "reliance-industries",
+      }),
+    ]);
+
+    const aaplImg = findRow("AAPL").querySelector('[data-testid="symbol-avatar"] img');
+    expect(aaplImg?.getAttribute("src")).toBe(logoUrl("apple"));
+    expect(aaplImg?.getAttribute("src")).not.toBe(symbolLogoUrl(displaySymbol("AAPL")));
+
+    const relianceImg = findRow("NSE:RELIANCE").querySelector('[data-testid="symbol-avatar"] img');
+    expect(relianceImg?.getAttribute("src")).toBe(logoUrl("reliance-industries"));
+    expect(relianceImg?.getAttribute("src")).not.toBe(
+      symbolLogoUrl(displaySymbol("NSE:RELIANCE")),
+    );
+  });
+
+  test("a row without a logoid falls back to the symbol logo endpoint", () => {
+    renderView([
+      row("AAA", { close: 130, sma20: 120, sma50: 110, sma200: 100, logoid: null }),
+      // logoid absent entirely (legacy payloads omit the optional field).
+      row("NSE:TCS", { close: 120, sma20: 110, sma50: 100, sma200: 90 }),
+    ]);
+
+    expect(findRow("AAA").querySelector('[data-testid="symbol-avatar"] img')?.getAttribute("src")).toBe(
+      symbolLogoUrl(displaySymbol("AAA")),
+    );
+    expect(
+      findRow("NSE:TCS").querySelector('[data-testid="symbol-avatar"] img')?.getAttribute("src"),
+    ).toBe(symbolLogoUrl(displaySymbol("NSE:TCS")));
   });
 
   test("row buttons expose a keyboard focus ring like the other vis lists", () => {
@@ -421,8 +461,14 @@ describe("TrendAlignmentView", () => {
 });
 
 describe("trend alignment helpers", () => {
-  const aligned = (symbol: string, count: number, change: number | null): TrendAlignmentRow => ({
+  const aligned = (
+    symbol: string,
+    count: number,
+    change: number | null,
+    logoid: string | null = null,
+  ): TrendAlignmentRow => ({
     symbol,
+    logoid,
     change,
     count,
     label: `${count}/3`,
@@ -449,6 +495,14 @@ describe("trend alignment helpers", () => {
     expect(withNull.hasData).toBe(true);
     expect(withNull.change).toBeNull();
     expect(toAlignmentRow(row("Y", {})).hasData).toBe(false);
+  });
+
+  test("toAlignmentRow preserves logoid and maps absent/non-string logoids to null", () => {
+    expect(toAlignmentRow(row("X", { logoid: "apple" })).logoid).toBe("apple");
+    expect(toAlignmentRow(row("X", { logoid: null })).logoid).toBeNull();
+    expect(toAlignmentRow(row("X", {})).logoid).toBeNull();
+    expect(toAlignmentRow(row("X", { logoid: 123 as unknown as string })).logoid).toBeNull();
+    expect(toAlignmentRow(null as unknown as MarketRow).logoid).toBeNull();
   });
 
   test("pure sort/filter helpers agree with the rendered result", () => {
