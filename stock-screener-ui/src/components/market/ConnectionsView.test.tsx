@@ -9,9 +9,13 @@ import {
   buildConnectionsSankey,
   buildConnectionsSourceTree,
   chordSelectionFromParams,
+  connectionsWeightMode,
   ConnectionsView,
   formatMcapCr,
+  formatMcapUsdB,
+  formatMemberMcap,
   intersectionMembers,
+  isCountWeightedConnections,
   sankeyNodeGap,
   sankeySideMargin,
 } from "./ConnectionsView";
@@ -47,6 +51,7 @@ import { fetchMarketConnections } from "@/api/marketConnections";
 const mockedFetch = vi.mocked(fetchMarketConnections);
 
 const m = (symbol: string, sector: string, mcap_cr: number | null) => ({ symbol, sector, mcap_cr });
+const mu = (symbol: string, sector: string, mcap_usd_b: number | null) => ({ symbol, sector, mcap_cr: null, mcap_usd_b });
 
 const GRAPH: MarketConnectionsResponse = {
   meta: { generated_at: "2026-12-11T01:58:56+05:30", snapshot_as_of: "2026-12-11T01:43:36+05:30" },
@@ -101,8 +106,8 @@ const GRAPH: MarketConnectionsResponse = {
   ],
 };
 
-// US payload shape: every member mcap_cr is null and edge shared_mcap_cr is 0/null
-// (backend carries marketCapUsdB, deliberately not converted to ₹Cr).
+// Pure-count US payload: neither mcap_cr nor mcap_usd_b is present anywhere
+// (cap-less rows / old cached payloads), so weighting must fall back to counts.
 const US_GRAPH: MarketConnectionsResponse = {
   meta: { universe: "us", snapshot_as_of: "2026-12-11" },
   nodes: [
@@ -156,6 +161,61 @@ const US_GRAPH: MarketConnectionsResponse = {
   ],
 };
 
+// USD-weighted US payload: mcap_cr stays null, caps ride in mcap_usd_b / shared_usd_b
+// (values mirror GRAPH x0.1 so the expected flows/scores are easy to audit).
+const USD_GRAPH: MarketConnectionsResponse = {
+  meta: { universe: "us", snapshot_as_of: "2026-12-11" },
+  nodes: [
+    {
+      id: "SP500",
+      label: "S&P 500",
+      kind: "index",
+      members_count: 4,
+      in_snapshot_count: 4,
+      mcap_cr: null,
+      empty: false,
+      members: [mu("AAA", "Energy", 10), mu("BBB", "Energy", 30), mu("CCC", "Finance", 20), mu("DDD", "Finance", 40)],
+    },
+    {
+      id: "Energy",
+      label: "Energy",
+      kind: "sector",
+      members_count: 3,
+      in_snapshot_count: 3,
+      mcap_cr: null,
+      empty: false,
+      members: [mu("AAA", "Energy", 10), mu("BBB", "Energy", 30), mu("EEE", "Energy", 99)],
+    },
+    {
+      id: "Finance",
+      label: "Finance",
+      kind: "sector",
+      members_count: 2,
+      in_snapshot_count: 2,
+      mcap_cr: null,
+      empty: false,
+      members: [mu("CCC", "Finance", 20), mu("DDD", "Finance", 40)],
+    },
+    {
+      id: "NASDAQ100",
+      label: "NASDAQ 100",
+      kind: "index",
+      members_count: 3,
+      in_snapshot_count: 3,
+      mcap_cr: null,
+      empty: false,
+      members: [mu("AAA", "Energy", 10), mu("CCC", "Finance", 20), mu("XXX", "Finance", 5)],
+    },
+  ],
+  edges: [
+    { source: "SP500", target: "Energy", pair: "index-sector", shared_symbols: 2, shared_mcap_cr: null, shared_usd_b: 40, top_symbols: ["AAA", "BBB"] },
+    { source: "SP500", target: "Finance", pair: "index-sector", shared_symbols: 2, shared_mcap_cr: 0, shared_usd_b: 60, top_symbols: ["CCC", "DDD"] },
+    { source: "SP500", target: "NASDAQ100", pair: "index-index", shared_symbols: 2, shared_mcap_cr: null, shared_usd_b: 30, top_symbols: ["AAA", "CCC"] },
+    { source: "Energy", target: "NASDAQ100", pair: "sector-index", shared_symbols: 1, shared_mcap_cr: 0, shared_usd_b: 10, top_symbols: ["AAA"] },
+    { source: "Finance", target: "NASDAQ100", pair: "sector-index", shared_symbols: 1, shared_mcap_cr: null, shared_usd_b: 20, top_symbols: ["CCC"] },
+  ],
+};
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -166,9 +226,9 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function renderView(props: { currency?: "INR" | "USD"; onSymbolClick?: (symbol: string) => void } = {}) {
+function renderView(props: { currency?: "INR" | "USD"; hasActiveFilters?: boolean; onSymbolClick?: (symbol: string) => void } = {}) {
   return renderWithProviders(() => (
-    <ConnectionsView rows={[]} currency={props.currency} onSymbolClick={props.onSymbolClick} />
+    <ConnectionsView rows={[]} currency={props.currency} hasActiveFilters={props.hasActiveFilters} onSymbolClick={props.onSymbolClick} />
   ));
 }
 
@@ -214,7 +274,7 @@ describe("ConnectionsView", () => {
     expect(screen.queryByTestId("connections-sankey")).not.toBeInTheDocument();
   });
 
-  test("fetches and renders the USA universe with universe=us (no theme nodes)", async () => {
+  test("fetches and renders the USA universe with universe=us (pure count fallback)", async () => {
     mockedFetch.mockResolvedValue(US_GRAPH);
     renderView({ currency: "USD" });
 
@@ -223,12 +283,83 @@ describe("ConnectionsView", () => {
       expect.objectContaining({ minShared: 1, universe: "us" }),
     );
     expect(screen.getByTestId("connections-toolbar")).toBeInTheDocument();
-    // Null-mcap US payload must still produce count-weighted flows, not a blank canvas.
+    // Neither ₹Cr nor USD caps anywhere: count-weighted flows, not a blank canvas.
     expect(sankeySeries().links.length).toBeGreaterThan(0);
     expect(sankeySeries().links.every((link: any) => link.value > 0)).toBe(true);
     const note = screen.getByTestId("connections-sankey-note");
     expect(note).toHaveTextContent("Flow = shared members (count)");
     expect(note).not.toHaveTextContent("shared market cap (₹Cr)");
+  });
+
+  test("renders the USA universe in USD B when caps ride in mcap_usd_b", async () => {
+    mockedFetch.mockResolvedValue(USD_GRAPH);
+    renderView({ currency: "USD" });
+
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.objectContaining({ minShared: 1, universe: "us" }),
+    );
+    // Sankey flows are USD B sums (AAA10+BBB30, CCC20+DDD40), not counts or ₹Cr.
+    const byTitle = new Map(sankeySeries().links.map((link: any) => [link.drillTitle, link] as const));
+    expect(byTitle.get("S&P 500 ∩ Energy")?.value).toBe(40);
+    expect(byTitle.get("S&P 500 ∩ Finance")?.value).toBe(60);
+    expect(byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100")?.value).toBe(10);
+    const note = screen.getByTestId("connections-sankey-note");
+    expect(note.textContent?.trim()).toBe(
+      "Flow = shared market cap (USD B); members split across overlapping groups. Click a node or flow for members.",
+    );
+    expect(note).not.toHaveTextContent("(count)");
+    expect(note).not.toHaveTextContent("₹Cr");
+
+    // Tooltip and drill panel format the USD values as $B, never ₹Cr.
+    const formatter = (captured.option as any).tooltip.formatter as (p: unknown) => string;
+    expect(formatter({ data: byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100") })).toBe(
+      "S&P 500 ∩ Energy ∩ NASDAQ 100<br/>shared mcap $10B",
+    );
+    captured.onEvents.click({ data: byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100"), dataType: "edge" });
+    await waitFor(() => expect(drillRows()).toEqual(["AAA"]));
+    expect(screen.getByTestId("connections-drill")).toHaveTextContent("$10B");
+    expect(screen.getByTestId("connections-drill")).not.toHaveTextContent("₹");
+
+    // Chord mode carries the USD ribbon note and shared_usd_b edge values.
+    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Chord"));
+    await waitFor(() => expect(screen.getByTestId("connections-chord")).toBeInTheDocument());
+    expect(sankeySeries().edges).toContainEqual({ source: "SP500", target: "NASDAQ100", value: 30 });
+    const chordNote = screen.getByTestId("connections-chord-note");
+    expect(chordNote.textContent?.trim()).toBe(
+      "Ribbon width = shared market cap (USD B). Click a segment or ribbon for members.",
+    );
+    expect(chordNote).not.toHaveTextContent("(count)");
+    expect(chordNote).not.toHaveTextContent("₹Cr");
+  });
+
+  test("shows the whole-market filter-scope note only when filters are active", async () => {
+    mockedFetch.mockResolvedValue(GRAPH);
+    renderView({ hasActiveFilters: true });
+
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    expect(screen.getByTestId("connections-filter-scope-note")).toHaveTextContent(
+      "Whole-market graph — left filters don't apply.",
+    );
+    // Graph data/weighting are unchanged; the note only discloses scope.
+    expect(screen.getByTestId("connections-sankey-note")).toHaveTextContent(
+      "Flow = shared market cap (₹Cr)",
+    );
+
+    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Chord"));
+    await waitFor(() => expect(screen.getByTestId("connections-chord")).toBeInTheDocument());
+    expect(screen.getByTestId("connections-filter-scope-note")).toBeInTheDocument();
+    expect(screen.getByTestId("connections-chord-note")).toHaveTextContent(
+      "Ribbon width = shared market cap (₹Cr)",
+    );
+  });
+
+  test("omits the filter-scope note when hasActiveFilters is false", async () => {
+    mockedFetch.mockResolvedValue(GRAPH);
+    renderView({ hasActiveFilters: false });
+
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    expect(screen.queryByTestId("connections-filter-scope-note")).not.toBeInTheDocument();
   });
 
   test("fetches the India universe with universe=all_equity", async () => {
@@ -260,6 +391,8 @@ describe("ConnectionsView", () => {
     expect(screen.getByTestId("connections-sankey-note")).toHaveTextContent(
       "Flow = shared market cap (₹Cr)",
     );
+    // hasActiveFilters undefined: no filter-scope disclosure.
+    expect(screen.queryByTestId("connections-filter-scope-note")).not.toBeInTheDocument();
     expect(screen.queryByTestId("connections-source-search")).not.toBeInTheDocument();
     expect(screen.queryByTestId("connections-source").querySelector("select")).toBeNull();
   });
@@ -562,7 +695,7 @@ describe("ConnectionsView builders", () => {
     expect(formatMcapCr(Number.NaN)).toBe("—");
   });
 
-  test("sankey falls back to shared-member counts when all US mcap values are null", () => {
+  test("sankey falls back to shared-member counts when both cap units are absent", () => {
     const { links, nodes } = buildConnectionsSankey(US_GRAPH, "SP500");
     expect(links.length).toBeGreaterThan(0);
     expect(links.every((link) => link.value > 0)).toBe(true);
@@ -575,7 +708,7 @@ describe("ConnectionsView builders", () => {
     expect(nodes.map((node) => node.displayLabel)).toContain("NASDAQ 100");
   });
 
-  test("chord falls back to shared_symbols when shared_mcap_cr is 0/null", () => {
+  test("chord falls back to shared_symbols when neither shared cap unit is present", () => {
     const { nodes, matrix, option } = buildConnectionsChord(US_GRAPH, 20);
     expect(nodes.map((node) => node.id)).toEqual(["SP500", "NASDAQ100", "Energy", "Finance"]);
     expect(nodes[0]?.score).toBe(6);
@@ -603,5 +736,97 @@ describe("ConnectionsView builders", () => {
     // AAA now weighs 1 instead of 100: Energy intersection = AAA(1) + BBB(300).
     expect(byTitle.get("NIFTY 500 ∩ Energy")?.value).toBe(301);
     expect(byTitle.get("NIFTY 500 ∩ Finance")?.value).toBe(600);
+  });
+
+  test("USD caps weight sankey flows and chord scores in USD B, not counts", () => {
+    const { links, nodes } = buildConnectionsSankey(USD_GRAPH, "SP500");
+    const byTitle = new Map(links.map((link) => [link.drillTitle, link] as const));
+    expect(byTitle.get("S&P 500 ∩ Energy")?.value).toBe(40);
+    expect(byTitle.get("S&P 500 ∩ Finance")?.value).toBe(60);
+    expect(byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100")?.value).toBe(10);
+    expect(byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100")?.drillSymbols).toEqual(["AAA"]);
+    // Source drill symbols sort by USD cap desc (DDD40, BBB30, CCC20, AAA10).
+    expect(nodes.find((node) => node.displayLabel === "S&P 500")?.drillSymbols).toEqual([
+      "DDD",
+      "BBB",
+      "CCC",
+      "AAA",
+    ]);
+    expect(intersectionMembers(USD_GRAPH, ["SP500", "NASDAQ100"]).map((member) => member.symbol)).toEqual([
+      "CCC",
+      "AAA",
+    ]);
+
+    const chord = buildConnectionsChord(USD_GRAPH, 20);
+    expect(chord.nodes.map((node) => node.id)).toEqual(["SP500", "Finance", "NASDAQ100", "Energy"]);
+    expect(chord.nodes.map((node) => node.score)).toEqual([130, 80, 60, 50]);
+    const i = chord.nodes.findIndex((node) => node.id === "SP500");
+    const j = chord.nodes.findIndex((node) => node.id === "NASDAQ100");
+    expect(chord.matrix[i]![j]).toBe(30);
+    expect(chord.matrix[j]![i]).toBe(30);
+    const edges = (chord.option as any).series[0].edges;
+    expect(edges).toHaveLength(5);
+    expect(edges).toContainEqual({ source: "SP500", target: "NASDAQ100", value: 30 });
+  });
+
+  test("weight mode picks ₹Cr, then USD B, then count; USD formatting never prints ₹Cr", () => {
+    expect(connectionsWeightMode(GRAPH)).toBe("inr");
+    expect(isCountWeightedConnections(GRAPH)).toBe(false);
+    expect(connectionsWeightMode(USD_GRAPH)).toBe("usd");
+    expect(isCountWeightedConnections(USD_GRAPH)).toBe(false);
+    expect(connectionsWeightMode(US_GRAPH)).toBe("count");
+    expect(isCountWeightedConnections(US_GRAPH)).toBe(true);
+    expect(isCountWeightedConnections({ meta: {}, nodes: [], edges: [] })).toBe(false);
+    expect(isCountWeightedConnections(null)).toBe(false);
+
+    expect(formatMcapUsdB(40)).toBe("$40B");
+    expect(formatMcapUsdB(12.5)).toBe("$12.5B");
+    expect(formatMcapUsdB(null)).toBe("—");
+    expect(formatMcapUsdB(Number.NaN)).toBe("—");
+    expect(formatMemberMcap({ symbol: "AAA", sector: "Energy", mcap_cr: null, mcap_usd_b: 10 })).toBe("$10B");
+    expect(formatMemberMcap({ symbol: "AAA", sector: "Energy", mcap_cr: 100, mcap_usd_b: null })).toBe("₹100 Cr");
+    expect(formatMemberMcap({ symbol: "AAA", sector: "Energy", mcap_cr: null })).toBe("—");
+
+    // Sankey tooltip unit follows the payload mode in all three modes.
+    const tooltipOf = (graph: MarketConnectionsResponse, sourceId: string) =>
+      (buildConnectionsSankey(graph, sourceId).option as any).tooltip.formatter as (p: unknown) => string;
+    expect(tooltipOf(GRAPH, "NIFTY500")({ data: { drillTitle: "X", value: 400 } })).toBe(
+      "X<br/>shared mcap ₹400 Cr",
+    );
+    expect(tooltipOf(USD_GRAPH, "SP500")({ data: { drillTitle: "X", value: 40 } })).toBe(
+      "X<br/>shared mcap $40B",
+    );
+    expect(tooltipOf(US_GRAPH, "SP500")({ data: { drillTitle: "X", value: 2 } })).toBe(
+      "X<br/>shared members 2",
+    );
+  });
+
+  test("₹Cr wins over USD B when both caps are present on a member or edge", () => {
+    const mixed: MarketConnectionsResponse = {
+      ...GRAPH,
+      nodes: GRAPH.nodes.map((node, index) =>
+        index === 0
+          ? {
+              ...node,
+              members: node.members.map((member) =>
+                member.symbol === "AAA" ? { ...member, mcap_cr: null, mcap_usd_b: 100 } : member,
+              ),
+            }
+          : node,
+      ),
+      edges: GRAPH.edges.map((edge) =>
+        edge.source === "NIFTY500" && edge.target === "NIFTY50" ? { ...edge, shared_usd_b: 999 } : edge,
+      ),
+    };
+    const { links } = buildConnectionsSankey(mixed, "NIFTY500");
+    const byTitle = new Map(links.map((link) => [link.drillTitle, link] as const));
+    // AAA weighs its USD B (100) once ₹Cr is null: Energy = 100 + BBB(300).
+    expect(byTitle.get("NIFTY 500 ∩ Energy")?.value).toBe(400);
+
+    const { nodes, matrix } = buildConnectionsChord(mixed, 20);
+    const i = nodes.findIndex((node) => node.id === "NIFTY500");
+    const j = nodes.findIndex((node) => node.id === "NIFTY50");
+    // Edge keeps shared_mcap_cr (300) ahead of shared_usd_b (999).
+    expect(matrix[i]![j]).toBe(300);
   });
 });
