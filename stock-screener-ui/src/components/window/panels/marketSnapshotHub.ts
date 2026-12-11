@@ -1,5 +1,8 @@
 import { createEffect, createRoot, createSignal, onCleanup } from "solid-js";
 import type { MarketUniverse } from "@/types/marketScreener";
+import { API_BASE } from "@/api/config";
+import { readSseStream } from "@/api/sse";
+import { fetchWithAuth } from "@/state/auth";
 import {
   useMarketSnapshotSolid,
   type UseMarketSnapshotResult,
@@ -93,6 +96,90 @@ export function acquireMarketSnapshot(
           backoffTimer = null;
           setBackedOff(false);
         }, delay);
+      });
+
+      // One version-notify stream per entry, started with the root and aborted
+      // on dispose (last release). A `snapshot` frame only nudges the hook's
+      // existing conditional fetch (ETag revalidation, zero body on 304); the
+      // poll cadence stays as the safety net, so a dead stream costs nothing.
+      let streamStopped = false;
+      let streamController: AbortController | null = null;
+      let lastSeenVersion: string | null = null;
+      let streamFallbackLogged = false;
+      const logStreamFallbackOnce = (reason: string) => {
+        if (streamFallbackLogged) return;
+        streamFallbackLogged = true;
+        console.debug(
+          `[marketSnapshotHub] snapshot stream unavailable (${reason}); continuing on poll for ${universe}`,
+        );
+      };
+      const frameVersion = (data: string): string | null => {
+        try {
+          const parsed = JSON.parse(data) as { version?: unknown };
+          return typeof parsed.version === "string" && parsed.version !== "" ? parsed.version : null;
+        } catch {
+          return null;
+        }
+      };
+      const runStream = async (): Promise<void> => {
+        const url = `${API_BASE}/api/market/snapshot/stream?universe=${encodeURIComponent(universe)}`;
+        while (!streamStopped) {
+          const connection = new AbortController();
+          streamController = connection;
+          let resync = false;
+          let failed = false;
+          try {
+            const response = await fetchWithAuth(url, {
+              headers: { Accept: "text/event-stream" },
+              signal: connection.signal,
+            });
+            if (streamStopped || connection.signal.aborted) return;
+            if (response.status === 404) {
+              // Gate off / old server: poll-only for this entry's lifetime.
+              logStreamFallbackOnce("HTTP 404");
+              return;
+            }
+            if (!response.ok || !response.body) {
+              throw new Error(`snapshot SSE failed: HTTP ${response.status}`);
+            }
+            await readSseStream(
+              response,
+              (frame) => {
+                if (streamStopped) return;
+                if (frame.event === "connected") {
+                  lastSeenVersion = frameVersion(frame.data);
+                } else if (frame.event === "snapshot") {
+                  const version = frameVersion(frame.data);
+                  if (!version) return;
+                  const alreadySeen = version === lastSeenVersion || version === hook.asOf();
+                  lastSeenVersion = version;
+                  if (!alreadySeen) hook.refresh(false);
+                } else if (frame.event === "resync") {
+                  resync = true;
+                  connection.abort();
+                }
+                // heartbeat: liveness only — the poll below is the safety net.
+              },
+              { signal: connection.signal },
+            );
+          } catch {
+            failed = true;
+          }
+          if (streamStopped) return;
+          if (resync) {
+            // Terminal server close: resync once, then reconnect; the new
+            // `connected` frame reseeds the version.
+            hook.refresh(false);
+            continue;
+          }
+          logStreamFallbackOnce(failed ? "stream error" : "stream ended");
+          return;
+        }
+      };
+      void runStream();
+      onCleanup(() => {
+        streamStopped = true;
+        streamController?.abort();
       });
 
       created = { hook, refs: 0, dispose: done };
