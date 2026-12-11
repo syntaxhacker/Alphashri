@@ -1,4 +1,4 @@
-import { createMemo, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, Text } from "@/ui";
 import { alpha, PRIMARY } from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
@@ -43,20 +43,64 @@ function sortingFor(sort?: string): { id: string; desc: boolean }[] {
   return [{ id: "confidence", desc: true }];
 }
 
+/**
+ * Responsive tiers measured from this table's own column widths. Through the
+ * Status column the wide layout sums 216+210+70+52+44+110=702px, so a 678px
+ * desk panel clipped Status mid-badge. Hiding BO+DIR (`size: 0` — the table
+ * treats size-0 as a non-declared spacer: no header/cell renders, but the
+ * column stays in `props.columns` so its sort key keeps resolving) drops that
+ * to 606px. Below 620px Symbol/Pattern/Status shrink (through-Status 530px)
+ * and below 560px again (464px), so Symbol+Pattern+Score+Status fit the
+ * resting frame at any container ≥480px; trailing columns stay sideways-
+ * scrollable. `undefined` width (jsdom / no ResizeObserver) stays `wide`.
+ */
+type PatternListLayoutTier = "wide" | "narrow" | "compact" | "micro";
+
+const PATTERN_LIST_NARROW_WIDTH = 720;
+const PATTERN_LIST_COMPACT_WIDTH = 620;
+const PATTERN_LIST_MICRO_WIDTH = 560;
+
+function tierForWidth(width: number): PatternListLayoutTier {
+  if (width >= PATTERN_LIST_NARROW_WIDTH) return "wide";
+  if (width >= PATTERN_LIST_COMPACT_WIDTH) return "narrow";
+  if (width >= PATTERN_LIST_MICRO_WIDTH) return "compact";
+  return "micro";
+}
+
+const PATTERN_LIST_TIER_SIZES: Record<
+  PatternListLayoutTier,
+  { symbol: number; pattern: number; score: number; breakout: number; direction: number; status: number }
+> = {
+  wide: { symbol: 216, pattern: 210, score: 70, breakout: 52, direction: 44, status: 110 },
+  narrow: { symbol: 216, pattern: 210, score: 70, breakout: 0, direction: 0, status: 110 },
+  compact: { symbol: 200, pattern: 164, score: 70, breakout: 0, direction: 0, status: 96 },
+  micro: { symbol: 176, pattern: 128, score: 64, breakout: 0, direction: 0, status: 96 },
+};
+
 function gapPct(value: number): string {
   return `${Number.isInteger(value) ? String(value) : value.toFixed(1)}%`;
 }
 
-function StatusCell(props: { hit: PatternHitDTO }) {
+function StatusCell(props: { hit: PatternHitDTO; compact?: boolean }) {
   const display = () => displayStatusForHit(props.hit);
   const label = () => titleCase(display().label);
-  return (
+  const badge = (
     <BadgeCell
       label={label()}
       color={display().tone === "neutral" ? "default" : display().tone}
-      title={display().tooltip}
+      // Compact badges can ellipsise, so the title carries the full label.
+      title={props.compact ? `${label()}: ${display().tooltip}` : display().tooltip}
       testId={`patterns-status-${String(props.hit.status ?? "").toLowerCase() || "unknown"}`}
     />
+  );
+  if (!props.compact) return badge;
+  // Let the pill shrink into its cell instead of spilling past it: BadgeCell's
+  // badge is shrink-0/nowrap, so the wrapper opts the badge and its text span
+  // back into min-w-0/truncate.
+  return (
+    <Box className="flex min-w-0 max-w-full items-center justify-center overflow-hidden [&>div]:min-w-0 [&>div]:max-w-full [&>div>span]:min-w-0 [&>div>span]:max-w-full [&>div>span]:shrink [&>div>span>span]:min-w-0 [&>div>span>span]:truncate">
+      {badge}
+    </Box>
   );
 }
 
@@ -117,6 +161,30 @@ export function PatternListView(props: PatternListViewProps) {
   // identity three times, so a highlight move rebuilt 200×3 keys for nothing.
   const activeKey = createMemo(() => (props.activeHit ? fullscreenDedupeKey(props.activeHit) : null));
 
+  // Measure the scroll region (not the table, whose min-width would feed back
+  // into the measurement) and bucket it into a layout tier; the tier signal
+  // only changes at breakpoints, so a panel drag does not rebuild columns per
+  // pixel. Mirrors ScreenerTable's scrollport ResizeObserver.
+  let rootEl: HTMLDivElement | undefined;
+  const [layoutTier, setLayoutTier] = createSignal<PatternListLayoutTier>("wide");
+  onMount(() => {
+    const target =
+      rootEl?.querySelector<HTMLElement>('[data-testid="patterns-list-scroll-region"]') ?? rootEl;
+    if (!target) return;
+    const measure = () => {
+      if (target.clientWidth > 0) setLayoutTier(tierForWidth(target.clientWidth));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width;
+      if (typeof width === "number" && width > 0) setLayoutTier(tierForWidth(width));
+      else measure();
+    });
+    observer.observe(target);
+    onCleanup(() => observer.disconnect());
+  });
+
   // A hit's identity fields are immutable, so join each row once and reuse the
   // key across the style and attribute callbacks for that instance's lifetime.
   const rowKeyCache = new WeakMap<PatternHitDTO, string>();
@@ -129,15 +197,20 @@ export function PatternListView(props: PatternListViewProps) {
     return key;
   };
 
-  const columns: TableColumnDef<PatternHitDTO>[] = [
+  const columns = createMemo<TableColumnDef<PatternHitDTO>[]>(() => {
+    const tier = layoutTier();
+    const sizes = PATTERN_LIST_TIER_SIZES[tier];
+    const compactStatus = tier === "compact" || tier === "micro";
+    return [
     {
       id: "symbol",
       header: "Symbol",
       accessorKey: "symbol",
-      // 216 = dense padding (12) + avatar/copy/chart/options (~76) + row badges
+      // 216 (wide/narrow) = dense padding (12) + avatar/copy/chart/options (~76) + row badges
       // (F&O/No-chart/members) + symbol text; at 176 the triple-badge row left
       // the symbol 0px and even a plain F&O row ellipsized past ~8 chars.
-      size: 216,
+      // Smaller tiers trade that headroom so the primary columns fit.
+      size: sizes.symbol,
       meta: { align: "left" },
       cell: (ctx) => {
         const hit = ctx.row.original;
@@ -185,7 +258,7 @@ export function PatternListView(props: PatternListViewProps) {
       id: "pattern",
       header: "Pattern",
       accessorKey: "pattern_name",
-      size: 210,
+      size: sizes.pattern,
       meta: { align: "left" },
       cell: (ctx) => (
         <TextCell value={ctx.row.original.pattern_name} title={ctx.row.original.pattern_name ?? undefined} />
@@ -202,7 +275,7 @@ export function PatternListView(props: PatternListViewProps) {
         </abbr>
       ),
       accessorKey: "confidence",
-      size: 70,
+      size: sizes.score,
       meta: { align: "right" },
       cell: (ctx) => (
         // Confidence policy: one decimal via `formatScore`, no "%" suffix.
@@ -217,7 +290,8 @@ export function PatternListView(props: PatternListViewProps) {
         </span>
       ),
       accessorKey: "breakout_score",
-      size: 52,
+      // 0 below the narrow breakpoint hides the column (see tier comment).
+      size: sizes.breakout,
       meta: { align: "right" },
       cell: (ctx) => (
         <NumCell value={ctx.row.original.breakout_score} signed format={(v) => v.toFixed(1)} />
@@ -227,7 +301,7 @@ export function PatternListView(props: PatternListViewProps) {
       id: "direction",
       header: "Dir",
       accessorKey: "direction",
-      size: 44,
+      size: sizes.direction,
       meta: { align: "center" },
       cell: (ctx) => <DirectionGlyph direction={ctx.row.original.direction} />,
     },
@@ -235,9 +309,9 @@ export function PatternListView(props: PatternListViewProps) {
       id: "status",
       header: "Status",
       accessorKey: "status",
-      size: 110,
+      size: sizes.status,
       meta: { align: "center" },
-      cell: (ctx) => <StatusCell hit={ctx.row.original} />,
+      cell: (ctx) => <StatusCell hit={ctx.row.original} compact={compactStatus} />,
     },
     {
       id: "quality",
@@ -342,9 +416,11 @@ export function PatternListView(props: PatternListViewProps) {
         );
       },
     },
-  ];
+    ];
+  });
 
   return (
+    <div ref={(el) => (rootEl = el)} className="flex min-h-0 min-w-0 flex-1 flex-col">
     <PatternScrollRegion
       testId="patterns-list-scroll-region"
       cueTestId="patterns-list-scroll-cue"
@@ -355,7 +431,7 @@ export function PatternListView(props: PatternListViewProps) {
       <Show when={props.sort || "default"} keyed>
         <TanStackTable
           data={props.hits}
-          columns={columns}
+          columns={columns()}
           dataTestId="patterns-list"
           dense
           fillContainer
@@ -384,5 +460,6 @@ export function PatternListView(props: PatternListViewProps) {
         />
       </Show>
     </PatternScrollRegion>
+    </div>
   );
 }

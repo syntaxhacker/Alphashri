@@ -1,13 +1,13 @@
 {
   "feature": "swing-desk",
   "route": "/home",
-  "head": "944c603fb0e5d8d1e1722f56051f3f0b3d9d5785",
+  "head": "6f02842acf278ebaa2c2d9bdbfd39680799e2709",
   "viewports": [
     1600
   ],
   "sha256": {
-    "swing-india-1600.png": "98a157b8cfefe43aaeb05265c04c4cf44819a4eeeeaad20c9ab7b1e63d9877bb",
-    "swing-usa-1600.png": "6ec870d274a1438dbabdd5e2bcc39756f48223898c9749438cb4416f1fea0d15"
+    "swing-india-1600.png": "bb37730c784dd118fc293dfd0081b8852acbeba06de552dd9a9a896c0dc98cbd",
+    "swing-usa-1600.png": "810a2085e5b7c1018dc2250525dee913d59d0dcdb272d04703e063942c4ea7ff"
   },
   "states": [
     {
@@ -15,16 +15,16 @@
       "files": {
         "1600": "swing-india-1600.png"
       },
-      "covers": "Home Desk, INDIA market, after applying the Swing preset through the preset menu (home-preset-swing, night): the Swing layout tab is active with PATTERNS left full-height (48 hits, Data through 2026-12-11, 1D timeframe, scored rows ICICIBANK/NTPC/TATACONSUM/ITC… with STATUS badges), SECTOR ROTATION top-right (RRG, Sectors 1M, Indian sector heads labelled across IMPROVING/LEADING/WEAKENING/LAGGING quadrants), and MARKET HEATMAP bottom-right (All NSE universe, Size & Colour = Day Change, 3,607 stocks · 368 ETFs painted). No loading, skeleton, error, or empty panes in any panel."
+      "covers": "Home Desk, INDIA market, after applying the Swing preset (round 4, columns 0.5/0.5) through the preset menu (home-preset-swing, night; applied tab named Swing 5 on the shared QA account, which already carried Swing/Swing 2/Swing 3/Swing 4 from earlier captures): PATTERNS left full-height (680px window, 678px panel, 48 hits, Data through 2026-12-11, 1D timeframe) in the PatternListView narrow responsive tier for this container width — BO and DIR columns hidden by design (size:0 spacers, sort keys preserved), SCORE visible, STATUS column fully inside the panel with CONFIRMED/ARMED/FAILED/FORMING badges fully readable and unclipped (trailing Q/52W-gap columns remain sideways-scrollable by design, their headers partially at the edge); SECTOR ROTATION top-right (679px, RRG painted, Sectors 1M, Indian sector heads across IMPROVING/LEADING/WEAKENING/LAGGING); SWING SETUP BOARD bottom-right (679x416 window, 677x386 panel; All (873) / Near-high breakout (301) / Pullback to SMA20 (396) / RS leaders (279), 873 setups counter on All with stale badge, subtitle 'All NSE · Ranked by 1M percentile desc · ≥4 of 6 criteria pass · 3,614 rows scanned' untruncated, 60 of 873 capped rows legible). No MARKET HEATMAP window, no overlaps, loading, skeleton, or error panes."
     },
     {
       "id": "usa-swing",
       "files": {
         "1600": "swing-usa-1600.png"
       },
-      "covers": "Home Desk, USA market, after switching the Home market to USA and applying the same Swing preset through the preset menu (verified present for USA before clicking; the preset declares no markets, so it is offered in both): identical Swing geometry with the Swing tab active — SECTOR ROTATION top-right (RRG, Sectors 1M, US sector heads for the america market), MARKET HEATMAP bottom-right (USA universe, Size & Colour = Day Change, 2,338 stocks · 0 ETFs painted, stale-data badge shown), and PATTERNS left full-height in its designed unavailable state ('Patterns unavailable — Pattern scans are not available for USA yet.', Scan disabled; the toolbar still carries the previous India total of 48 hits). No loading, skeleton, or error panes; the patterns panel is present but honestly unavailable for USA."
+      "covers": "Home Desk, USA market, after switching the Home market to USA and applying the same Swing preset (round 3, columns 0.5/0.5) through the preset menu (verified present for USA before clicking; the preset declares no markets, so it is offered in both; Swing tab active, USA scope): identical geometry (PATTERNS window 680px, right column 679px) — SECTOR ROTATION top-right (RRG painted, Sectors 1M, US sector heads for the america market), SWING SETUP BOARD bottom-right populated from the USA snapshot (All (438) / Near-high breakout (134) / Pullback to SMA20 (220) / RS leaders (164), 438 setups with stale-data badge, subtitle 'USA · Ranked by 1M percentile desc · ≥4 of 6 criteria pass · 2,336 rows scanned' untruncated at 677px panel width, 60 of 438 capped rows MOD/SLS/CBIO/NTSK… with legible chips and Off52H/ExtSMA20 figures), no MARKET HEATMAP window, and PATTERNS left full-height in its designed unavailable state ('Patterns unavailable — Pattern scans are not available for USA yet.', Scan disabled; the toolbar still carries the previous India total of 48 hits). No overlaps, loading, skeleton, or error panes; the patterns panel is present but honestly unavailable for USA."
     }
   ],
-  "source": "real-app http://127.0.0.1:5173 served by vite HMR (uncommitted Swing preset in the working tree), own headless Playwright page with a real QA login through the UI form (qa@test.com), no API mocks — live APIs; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots; preset applied only via the UI preset menu in each market; servers untouched. Capture script: /workspaces/codespaces-blank/.artifacts-pr658/capture-swing-desk.mjs",
+  "source": "Independent verifier recapture (round 4, Swing preset columns 0.5/0.5 unchanged; PatternListView responsive container tiers landed in the working tree), real-app http://127.0.0.1:5173 served by vite HMR, own headless Playwright page with a real QA login through the UI form (qa@test.com), no API mocks — live APIs; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots; preset applied only via the UI preset menu (applied tab may be named Swing N on the shared QA account); CPU gate >=30% idle x3 consecutive before Chromium launch (final run attempt 3 at 72.5% idle); servers untouched. Script DOM-probes the frame before shooting (window titles exactly PATTERNS/SECTOR ROTATION/SWING SETUP BOARD, zero overlaps, left column share 0.50, setupboard settled with rows, no heatmap panel, no skeletons; patterns tier waited-out web-first, then SCORE/BO/Dir/Status header rects vs the patterns panel rect logged with the shot — India round 4 at scroll-region clientW 678 (narrow tier 620-719): BO found=false, Dir found=false (hidden by design), Score x628 w70 rightGap 181 fullyVisible, Status x698 w110 right 808 vs panelRight 879 rightGap +71 fullyVisible, scroll region scrollW 1221 with trailing columns sideways-scrollable by design). Round 4 ran the script india-only: the USA PNG was not recaptured and its sha256 below is byte-identical before and after the run (verified by checksum). Capture script: /workspaces/codespaces-blank/.artifacts-pr658/capture-swing-desk.mjs",
   "withheld_states": []
 }
