@@ -1,0 +1,22 @@
+{
+  "feature": "heatmap-other-chunks",
+  "route": "/screener/market",
+  "head": "cb20ca34d23e599d839bf488658ece2d08121d91",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "heatmap-other-chunks-1600.png": "02afe7c2d3843065bf936ba9fc8894be9ee7f743ece498b9859eb50e1383e2b8"
+  },
+  "states": [
+    {
+      "id": "usa-heatmap-other",
+      "files": {
+        "1600": "heatmap-other-chunks-1600.png"
+      },
+      "covers": "Market → Vis Sector treemap, USA universe, sized by Market Cap: per-sector stock cap 20 with Other rollup chunked to largest-tile size (Finance tail previously one 54%-of-sector tile at cap 12; here the Finance block shows its 20 named tiles — BRKA $1193.8B, BRKB, JPM, V, MA, BAC, MS … — beside five dark chunk tiles, none larger than BRKA, the largest shown Finance tile). Chunk badges paint per-chunk counts (Finance +11/+16/+27/+68/+261, tooltip-verified as Other 1–5 and summing to the 383 tail in this frame; Health Technology +49/+194; Consumer Services +10/+25; single-chunk sectors keep their tail count, e.g. +239 Technology Services, +162 Electronic Technology, +65 Retail Trade). Full US frame: 2,344 stocks · 20 sectors, LIVE badge, sector labels (Finance, Technology Services, Electronic Technology, Retail Trade …) and the Market Cap legend."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no mocks for market data — live US snapshot from the running API; market.filters config isolated in-page to the backend unsaved-defaults envelope, GET served locally and autosave PUTs acknowledged locally with no DB write, so the QA saved Mega-cap filter cannot narrow the frame to 61 rows; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched)",
+  "withheld_states": []
+}
