@@ -1,6 +1,7 @@
 """GET /api/market/connections — in-memory loader fixtures, no network/DB."""
 
 import copy
+import json
 import logging
 import sys
 import threading
@@ -60,6 +61,8 @@ def mock_loaders(monkeypatch):
         return copy.deepcopy(THEME_INFO), {k: set(v) for k, v in THEME_MEMBERS.items()}
 
     mc._clear_cache()
+    monkeypatch.setenv("MARKET_CONNECTIONS_DISK_CACHE", "0")
+    monkeypatch.delenv("MARKET_CONNECTIONS_DISK_MAX_AGE_SEC", raising=False)
     monkeypatch.setattr(mc, "_load_snapshot", fake_snapshot)
     monkeypatch.setattr(mc, "_load_index_defs", lambda: copy.deepcopy(INDEX_DEFS))
     monkeypatch.setattr(mc, "_load_index_members", fake_index)
@@ -91,6 +94,22 @@ def _wait_for_building_false(timeout=5.0):
                 return True
         time.sleep(0.01)
     return False
+
+
+def _enable_disk(monkeypatch, tmp_path):
+    path = tmp_path / "market_connections_cache.json"
+    monkeypatch.setenv("MARKET_CONNECTIONS_DISK_CACHE", str(path))
+    return path
+
+
+def _wait_for_fresh(auth_client, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        body = auth_client.get("/api/market/connections").json()
+        if not body["meta"].get("stale"):
+            return body
+        time.sleep(0.02)
+    return None
 
 
 def test_nodes_kinds_counts_meta_and_empty_index(auth_client, mock_loaders):
@@ -388,3 +407,109 @@ def test_prebuild_bg_failure_logged_not_raised(monkeypatch, caplog):
     assert "prebuild failed" in caplog.text
     assert "RuntimeError" in caplog.text
     assert "prebuild-secret" not in caplog.text
+
+
+def test_disk_seed_served_stale_on_cold_and_rebuild_triggered(auth_client, mock_loaders, monkeypatch, tmp_path):
+    path = _enable_disk(monkeypatch, tmp_path)
+    first = auth_client.get("/api/market/connections").json()
+    assert not first["meta"].get("stale")
+    assert path.exists()
+    assert mock_loaders["snapshot"] == 1
+
+    mc._clear_cache()
+    entered = threading.Event()
+    release = threading.Event()
+    entries = {"n": 0}
+
+    def gated_snapshot():
+        entries["n"] += 1
+        entered.set()
+        release.wait(timeout=10)
+        mock_loaders["snapshot"] += 1
+        return {
+            "as_of": "2026-12-11T01:35:09+05:30",
+            "total": len(ROWS),
+            "stale": False,
+            "rows": copy.deepcopy(ROWS),
+        }
+
+    monkeypatch.setattr(mc, "_load_snapshot", gated_snapshot)
+    try:
+        resp = auth_client.get("/api/market/connections?min_shared=2")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["meta"].get("stale") is True
+        assert body["meta"]["generated_at"] == first["meta"]["generated_at"]
+        assert len(body["nodes"]) == len(first["nodes"])
+        assert {(e["source"], e["target"]) for e in body["edges"]} == {
+            ("NIFTY", "Finance"), ("BANKNIFTY", "Finance"),
+        }
+        assert entered.wait(timeout=5), "seeded stale must trigger one background rebuild"
+        assert entries["n"] == 1
+        assert auth_client.get("/api/market/connections").json()["meta"].get("stale") is True
+        assert entries["n"] == 1
+    finally:
+        release.set()
+    fresh = _wait_for_fresh(auth_client)
+    assert fresh is not None
+    assert mock_loaders["snapshot"] == 2
+
+
+def test_corrupt_disk_file_ignored_blocking_build(auth_client, mock_loaders, monkeypatch, tmp_path):
+    path = _enable_disk(monkeypatch, tmp_path)
+    path.write_text("not json{{{", encoding="utf-8")
+    resp = auth_client.get("/api/market/connections")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert not body["meta"].get("stale")
+    assert len(body["nodes"]) == 6
+    assert mock_loaders["snapshot"] == 1
+    assert json.loads(path.read_text(encoding="utf-8"))["cache_schema"] == 1
+
+
+def test_too_old_disk_seed_ignored(auth_client, mock_loaders, monkeypatch, tmp_path):
+    path = _enable_disk(monkeypatch, tmp_path)
+    first = auth_client.get("/api/market/connections").json()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["saved_at"] = time.time() - 90_000
+    path.write_text(json.dumps(data), encoding="utf-8")
+    mc._clear_cache()
+    resp = auth_client.get("/api/market/connections")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert not body["meta"].get("stale")
+    assert len(body["nodes"]) == len(first["nodes"])
+    assert len(body["edges"]) == len(first["edges"])
+    assert mock_loaders["snapshot"] == 2
+
+
+def test_disk_write_failure_does_not_break_build(auth_client, mock_loaders, monkeypatch, tmp_path, caplog):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("MARKET_CONNECTIONS_DISK_CACHE", str(blocker / "cache.json"))
+    with caplog.at_level(logging.WARNING, logger="api.market_connections"):
+        resp = auth_client.get("/api/market/connections")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert len(body["nodes"]) == 6
+    assert mock_loaders["snapshot"] == 1
+    assert "disk cache write failed" in caplog.text
+
+
+def test_disk_roundtrip_equality(auth_client, mock_loaders, monkeypatch, tmp_path):
+    path = _enable_disk(monkeypatch, tmp_path)
+    before = time.time()
+    body = auth_client.get("/api/market/connections").json()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["cache_schema"] == 1
+    assert before <= data["saved_at"] <= time.time()
+    assert data["payload"]["meta"]["min_shared"] == 1
+    assert data["payload"]["nodes"] == body["nodes"]
+    assert data["payload"]["edges"] == body["edges"]
+    mc._clear_cache()
+    loaded = mc._load_disk_payload()
+    assert loaded is not None
+    assert len(loaded["nodes"]) == len(body["nodes"])
+    assert len(loaded["edges"]) == len(body["edges"])
+    assert loaded["nodes"] == body["nodes"]
+    assert loaded["edges"] == body["edges"]
