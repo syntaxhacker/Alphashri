@@ -750,12 +750,24 @@ export function ThemeBoard(props: VisRenderProps) {
             when={displayGroups().length > 0}
             fallback={
               <Box
-                className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
+                className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center gap-1 p-4 text-center"
                 data-testid="theme-board-empty"
               >
-                <Text span size="sm" c={VIZ_MUTED}>
-                  No themes for this period.
-                </Text>
+                <Show
+                  when={isUs()}
+                  fallback={
+                    <Text span size="sm" c={VIZ_MUTED}>
+                      No themes for this period.
+                    </Text>
+                  }
+                >
+                  <Text span size="sm" c={VIZ_MUTED}>
+                    Themes are available for the India universe
+                  </Text>
+                  <Text span size="xs" c={VIZ_MUTED}>
+                    Switch to the India universe to explore curated sector themes.
+                  </Text>
+                </Show>
               </Box>
             }
           >
