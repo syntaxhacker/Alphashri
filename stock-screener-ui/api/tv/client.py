@@ -5,6 +5,10 @@ convenient; :func:`get_scanner_data` authenticates it. Raw callers use
 :func:`scan_frame` / :func:`scan_raw`, which share the same URL, headers and
 cookie provider.
 
+Cookies are required: an anonymous scanner request returns delayed data
+(``delayed_streaming_900``/``_600``) and is refused here — this module never
+falls back to an unauthenticated request.
+
 Never add a second scanner URL/header set elsewhere.
 """
 
@@ -24,6 +28,22 @@ from .columns import PRICE_COLUMNS, TEXT_COLUMNS
 from .status import note_update_mode
 
 log = logging.getLogger(__name__)
+
+_NO_COOKIES_MSG = ("TradingView cookies unavailable; refusing anonymous scanner request "
+    "(anonymous feed is delayed: delayed_streaming_900/600). Configure TRADINGVIEW_COOKIES/TV_COOKIES "
+    "or local browser cookie extraction (dev).")
+
+
+class TvCookiesUnavailable(RuntimeError):
+    """No TradingView cookies available (config fault, not transient). Subclasses RuntimeError so existing broad-except degrade layers behave identically; the HTTP layer maps it to 503."""
+
+
+def _required_cookies():
+    jar = get_tv_cookies() or refresh_tv_cookies()
+    if not jar:
+        raise TvCookiesUnavailable(_NO_COOKIES_MSG)
+    return jar
+
 
 SCANNER_URL = "https://scanner.tradingview.com/{market}/scan"
 REQUEST_TIMEOUT = 40
@@ -118,13 +138,11 @@ def _post_with_retries(url: str, kwargs: dict[str, Any]):
             if auth_retried:
                 resp.raise_for_status()
             auth_retried = True
-            refresh_tv_cookies()
+            refreshed = refresh_tv_cookies() or get_tv_cookies()
+            if not refreshed:
+                raise TvCookiesUnavailable(_NO_COOKIES_MSG)
             _drop_session_cookies()
-            cookies = get_tv_cookies()
-            if cookies:
-                kwargs["cookies"] = cookies
-            else:
-                kwargs.pop("cookies", None)
+            kwargs["cookies"] = refreshed
             continue
         if status == 429 or 500 <= status <= 599:
             if transport_retries >= MAX_TRANSPORT_RETRIES:
@@ -143,16 +161,18 @@ def scan_raw(
     timeout: int = REQUEST_TIMEOUT,
     headers: Optional[dict[str, str]] = None,
 ):
-    """POST a raw scanner body with auth cookies when available."""
+    """POST a raw scanner body with required auth cookies.
+
+    Raises ``RuntimeError`` (without calling the transport) when no cookies
+    are available; an anonymous request is never made.
+    """
     url = SCANNER_URL.format(market=resolve_market(market))
     kwargs: dict[str, Any] = {
         "json": body,
         "headers": headers or HEADERS,
         "timeout": timeout,
+        "cookies": _required_cookies(),
     }
-    cookies = get_tv_cookies()
-    if cookies:
-        kwargs["cookies"] = cookies
     return _post_with_retries(url, kwargs)
 
 
@@ -214,16 +234,14 @@ def scan_frame(
 
 
 def get_scanner_data(query):
-    """Run a ``tradingview_screener.Query`` with auth cookies when available.
+    """Run a ``tradingview_screener.Query`` with required auth cookies.
 
-    The library owns its own HTTP transport; raw transport policy (session
-    reuse, bounded retries) applies to :func:`scan_frame` / :func:`scan_raw`.
+    Raises ``RuntimeError`` when no cookies are available; an anonymous
+    request is never made. The library owns its own HTTP transport; raw
+    transport policy (session reuse, bounded retries) applies to
+    :func:`scan_frame` / :func:`scan_raw`.
     """
-    cookies = get_tv_cookies()
-    if cookies:
-        result = query.get_scanner_data(cookies=cookies)
-    else:
-        result = query.get_scanner_data()
+    result = query.get_scanner_data(cookies=_required_cookies())
     frame = result[1] if isinstance(result, tuple) and len(result) > 1 else result
     note_update_mode(frame)
     return result
