@@ -121,7 +121,7 @@ describe("buildPatternTVData", () => {
     ]);
   });
 
-  it("uses the LevelBook as the single source for 52W and PDH/PDL lines", () => {
+  it("uses the LevelBook as the single source for 52W lines and does not draw PDH/PDL session levels", () => {
     const out = buildPatternTVData({
       candles: CANDLES,
       hit: null,
@@ -167,12 +167,8 @@ describe("buildPatternTVData", () => {
         ],
       },
     });
-    expect(out.levels.map((level) => level.title)).toEqual([
-      "52W High",
-      "52W Low",
-      "PDH",
-      "PDL",
-    ]);
+    // The PDH/PDL session fixtures above are inputs the chart must ignore.
+    expect(out.levels.map((level) => level.title)).toEqual(["52W High", "52W Low"]);
     expect(out.zones).toHaveLength(1);
     expect(out.zones[0]).toMatchObject({ top: 106, bottom: 104, kind: "resistance" });
   });
@@ -1051,14 +1047,13 @@ describe("buildPatternTVData LevelBook display_zones and role labels", () => {
         flat("s3", "session", "pdc", 104, { role: "PDC" }),
       ]),
     });
+    // Session PDH/PDL/PDC fixtures are inputs the chart must not draw.
     expect(out.levels.map((level) => level.title)).toEqual([
       "52W Low",
       "Year High",
       "52W High",
       "resistance",
       "Custom Level",
-      "Prev High",
-      "PDL",
     ]);
   });
 });

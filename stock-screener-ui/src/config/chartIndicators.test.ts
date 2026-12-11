@@ -45,7 +45,7 @@ function zone(overrides: Partial<SRZone> = {}): SRZone {
 }
 
 describe("chart indicator specs", () => {
-  test("registers the nine canonical indicators in menu order", () => {
+  test("registers the seven canonical indicators in menu order", () => {
     expect(CHART_INDICATOR_SPECS.map((spec) => spec.id)).toEqual([
       "sma20",
       "sma50",
@@ -54,12 +54,10 @@ describe("chart indicator specs", () => {
       "bb",
       "crosses",
       "srZones",
-      "pdh",
-      "pdl",
     ]);
-    expect(CHART_INDICATOR_GROUPS).toEqual(["MAs", "Studies", "Signals", "Zones", "Levels"]);
+    expect(CHART_INDICATOR_GROUPS).toEqual(["MAs", "Studies", "Signals", "Zones"]);
     expect(CHART_INDICATOR_SPECS.every((spec) => spec.color.startsWith("#"))).toBe(true);
-    expect(new Set(CHART_INDICATOR_SPECS.map((spec) => spec.tagPriority)).size).toBe(9);
+    expect(new Set(CHART_INDICATOR_SPECS.map((spec) => spec.tagPriority)).size).toBe(7);
   });
 
   test("defaults match the session contract", () => {
@@ -71,8 +69,6 @@ describe("chart indicator specs", () => {
       bb: false,
       crosses: false,
       srZones: false,
-      pdh: true,
-      pdl: true,
     });
   });
 
@@ -152,68 +148,21 @@ describe("chart indicator specs", () => {
       indicators: indicators(),
       srZoneCount: 1,
     };
-    // Candles alone do not activate PDH/PDL: no LevelBook level was supplied.
     expect(activeChartIndicatorSpecs(DEFAULT_CHART_INDICATOR_PREFS, ctx).map((spec) => spec.id)).toEqual([
       "sma20",
     ]);
-    // LevelBook present (signalled via presentIndicatorIds): default-on pdh/pdl join.
+    // Chart-supplied drawable presence (presentIndicatorIds) wins over payload sniffing.
     const active = activeChartIndicatorSpecs(DEFAULT_CHART_INDICATOR_PREFS, {
       ...ctx,
-      presentIndicatorIds: new Set<ChartIndicatorId>(["sma20", "pdh", "pdl"]),
+      presentIndicatorIds: new Set<ChartIndicatorId>(["sma20"]),
     });
-    expect(active.map((spec) => spec.id)).toEqual(["sma20", "pdh", "pdl"]);
+    expect(active.map((spec) => spec.id)).toEqual(["sma20"]);
     expect(
       activeChartIndicatorSpecs(
-        { ...DEFAULT_CHART_INDICATOR_PREFS, srZones: true, sma20: false, pdh: false, pdl: false },
+        { ...DEFAULT_CHART_INDICATOR_PREFS, srZones: true, sma20: false },
         { srZoneCount: 1 },
       ).map((spec) => spec.id),
     ).toEqual(["srZones"]);
-  });
-
-  test("PDH and PDL require a LevelBook level, not just candles", () => {
-    // Candles alone never enable them: PDH/PDL are LevelBook session levels.
-    expect(chartIndicatorAvailability("pdh", { candleCount: 100 })).toEqual({
-      enabled: false,
-      reason: "No levels",
-    });
-    expect(chartIndicatorAvailability("pdl", { candleCount: 100 })).toEqual({
-      enabled: false,
-      reason: "No levels",
-    });
-    expect(chartIndicatorAvailability("pdh", { candleCount: 0 })).toEqual({
-      enabled: false,
-      reason: "No levels",
-    });
-    expect(chartIndicatorAvailability("pdl", { candleCount: 0 })).toEqual({
-      enabled: false,
-      reason: "No levels",
-    });
-    // LevelBook absent/empty (empty drawable set) blocks even with candles.
-    expect(
-      chartIndicatorAvailability("pdh", {
-        candleCount: 100,
-        presentIndicatorIds: new Set<ChartIndicatorId>(),
-      }),
-    ).toEqual({ enabled: false, reason: "No levels" });
-    expect(
-      chartIndicatorAvailability("pdl", {
-        candleCount: 100,
-        presentIndicatorIds: new Set<ChartIndicatorId>(["pdh"]),
-      }),
-    ).toEqual({ enabled: false, reason: "No levels" });
-    // LevelBook present: the caller signals it via presentIndicatorIds membership.
-    expect(
-      chartIndicatorAvailability("pdh", {
-        candleCount: 100,
-        presentIndicatorIds: new Set<ChartIndicatorId>(["pdh"]),
-      }),
-    ).toEqual({ enabled: true, reason: null });
-    expect(
-      chartIndicatorAvailability("pdl", {
-        candleCount: 100,
-        presentIndicatorIds: new Set<ChartIndicatorId>(["pdl"]),
-      }),
-    ).toEqual({ enabled: true, reason: null });
   });
 
   test("SR zone fixture stays typed against the transport contract", () => {
