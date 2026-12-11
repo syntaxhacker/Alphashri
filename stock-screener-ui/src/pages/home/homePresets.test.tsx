@@ -90,7 +90,7 @@ describe("HOME layout presets — data", () => {
       monitor: ["catalyst.radar", "market.heatmap", "sector.heatmap", "news.feed"],
       "usa-monitor": ["catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table"],
       minimal: ["market.heatmap"],
-      swing: ["patterns.results", "sector.rotation", "market.heatmap"],
+      swing: ["patterns.results", "sector.rotation", "screener.setupboard"],
     };
     expect(PRESETS.map((preset) => preset.id)).toEqual(Object.keys(expected));
     for (const preset of PRESETS) {

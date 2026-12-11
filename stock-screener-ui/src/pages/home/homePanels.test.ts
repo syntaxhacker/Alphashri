@@ -133,13 +133,13 @@ describe("monitor desk preset", () => {
 
 describe("swing desk preset", () => {
   const swing = () => PRESETS.find((preset) => preset.id === "swing");
-  const SWING_TYPES = ["patterns.results", "sector.rotation", "market.heatmap"];
+  const SWING_TYPES = ["patterns.results", "sector.rotation", "screener.setupboard"];
   const SWING_CANVASES: CanvasSize[] = [
     { w: 1280, h: 800 },
     { w: 2560, h: 1440 },
   ];
 
-  it("(a) exists for both markets with the trigger/regime/tape cells", () => {
+  it("(a) exists for both markets with the trigger/regime/setup-board cells", () => {
     const preset = swing();
     expect(preset?.label).toBe("Swing");
     // Absent `markets` is the both-markets contract (india + usa).
@@ -154,7 +154,7 @@ describe("swing desk preset", () => {
     expect(preset?.cells).toEqual([
       { panel: "patterns.results", column: 0, row: 0 },
       { panel: "sector.rotation", column: 1, row: 0 },
-      { panel: "market.heatmap", column: 1, row: 1 },
+      { panel: "screener.setupboard", column: 1, row: 1 },
     ]);
     for (const type of SWING_TYPES) {
       expect(getPanelSpec(type), type).toBeDefined();

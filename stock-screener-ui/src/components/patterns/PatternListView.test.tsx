@@ -44,6 +44,48 @@ function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
   };
 }
 
+/** Records observers so a test can emit a width to the list's own observer. */
+class FakeResizeObserver {
+  static instances: FakeResizeObserver[] = [];
+  target: Element | null = null;
+  constructor(private readonly callback: ResizeObserverCallback) {
+    FakeResizeObserver.instances.push(this);
+  }
+  observe(el: Element) {
+    this.target = el;
+  }
+  unobserve() {
+    this.target = null;
+  }
+  disconnect() {
+    this.target = null;
+  }
+  emit(width: number) {
+    this.callback(
+      [{ contentRect: { width, height: 100 }, target: this.target } as unknown as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    );
+  }
+}
+
+function stubListResizeObserver() {
+  FakeResizeObserver.instances = [];
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+}
+
+function emitListWidth(width: number) {
+  const region = screen.getByTestId("patterns-list-scroll-region");
+  const observer = FakeResizeObserver.instances.find((instance) => instance.target === region);
+  expect(observer, "PatternListView should observe its scroll region").toBeDefined();
+  observer!.emit(width);
+}
+
+function headerTexts(): string[] {
+  return within(screen.getByTestId("patterns-list"))
+    .getAllByRole("columnheader")
+    .map((h) => h.textContent?.trim() ?? "");
+}
+
 
 describe("PatternListView", () => {
   afterEach(() => {
@@ -433,5 +475,74 @@ describe("PatternListView", () => {
         expect(cls).not.toMatch(/(?:^|\s)(?:py-[2-9]|p-[2-9]|my-[2-9])/);
       }
     }
+  });
+
+  test("wide container keeps BO and Dir; narrow hides them and widening restores them", () => {
+    stubListResizeObserver();
+    render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
+
+    emitListWidth(1200);
+    let headers = headerTexts();
+    expect(headers.some((h) => h.includes("BO"))).toBe(true);
+    expect(headers.some((h) => h.startsWith("Dir"))).toBe(true);
+    expect(headers.some((h) => h.startsWith("Status"))).toBe(true);
+
+    // The 678px desk panel: through-Status was 702px with BO+DIR, 606px without.
+    emitListWidth(678);
+    headers = headerTexts();
+    expect(headers.some((h) => h.includes("BO"))).toBe(false);
+    expect(headers.some((h) => h.startsWith("Dir"))).toBe(false);
+    expect(headers.some((h) => h.startsWith("Status"))).toBe(true);
+    expect(headers.some((h) => h.startsWith("Symbol"))).toBe(true);
+    expect(screen.getByTestId("patterns-status-confirmed")).toBeInTheDocument();
+    expect(screen.queryByText("▲")).not.toBeInTheDocument();
+
+    emitListWidth(1200);
+    headers = headerTexts();
+    expect(headers.some((h) => h.includes("BO"))).toBe(true);
+    expect(headers.some((h) => h.startsWith("Dir"))).toBe(true);
+  });
+
+  test("breakout sort still orders rows when BO is hidden at narrow width", () => {
+    stubListResizeObserver();
+    const hits = [
+      makeHit({ id: 1, symbol: "AAA", confidence: 90, breakout_score: 10 }),
+      makeHit({ id: 2, symbol: "BBB", confidence: 60, breakout_score: 80 }),
+    ];
+    render(() => <PatternListView hits={hits} onSelect={vi.fn()} sort="breakout" />);
+    emitListWidth(678);
+
+    expect(headerTexts().some((h) => h.includes("BO"))).toBe(false);
+    const rows = within(screen.getByTestId("patterns-list")).getAllByTestId(/^patterns-list-row-/);
+    expect(rows.map((el) => el.getAttribute("data-testid"))).toEqual([
+      "patterns-list-row-BBB-falling_wedge-2",
+      "patterns-list-row-AAA-falling_wedge-1",
+    ]);
+  });
+
+  test("compact and micro containers shrink the primary columns and truncate the status badge", () => {
+    stubListResizeObserver();
+    const { container } = render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
+    const symbolCell = () =>
+      container.querySelector('[id^="paper-tanstack-cell-symbol-"]') as HTMLElement;
+
+    emitListWidth(580);
+    expect(headerTexts().some((h) => h.includes("BO"))).toBe(false);
+    expect(headerTexts().some((h) => h.startsWith("Status"))).toBe(true);
+    expect(symbolCell().style.width).toBe("200px");
+    let badge = screen.getByTestId("patterns-status-confirmed");
+    expect(badge.getAttribute("title")).toContain("Confirmed");
+
+    emitListWidth(500);
+    expect(headerTexts().some((h) => h.includes("BO"))).toBe(false);
+    expect(headerTexts().some((h) => h.startsWith("Dir"))).toBe(false);
+    expect(headerTexts().some((h) => h.startsWith("Status"))).toBe(true);
+    expect(symbolCell().style.width).toBe("176px");
+    badge = screen.getByTestId("patterns-status-confirmed");
+    expect(badge).toHaveTextContent("Confirmed");
+    // Full label stays available on hover when the pill ellipsises.
+    expect(badge.getAttribute("title")).toContain("Confirmed");
+    expect(badge.parentElement?.parentElement?.className).toContain("overflow-hidden");
+    expect(badge.parentElement?.parentElement?.className).toContain("[&>div>span>span]:truncate");
   });
 });
