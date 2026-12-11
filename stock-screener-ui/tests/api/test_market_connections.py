@@ -417,6 +417,11 @@ def test_disk_seed_served_stale_on_cold_and_rebuild_triggered(auth_client, mock_
     assert mock_loaders["snapshot"] == 1
 
     mc._clear_cache()
+    mc._seed_from_disk_if_cold()
+    assert mc._cache["built_at_monotonic"] == float("-inf")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(mc.time, "monotonic", lambda: 120.0)
+        assert mc.time.monotonic() - mc._cache["built_at_monotonic"] >= mc._cache_ttl_seconds()
     entered = threading.Event()
     release = threading.Event()
     entries = {"n": 0}

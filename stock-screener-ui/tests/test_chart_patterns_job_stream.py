@@ -16,6 +16,8 @@ from api.chart_patterns import router as chart_patterns_router
 from chart_patterns import jobs, store
 from db.database import get_db
 
+pytestmark = pytest.mark.unit
+
 
 def _wait_for(pred, timeout=5.0):
     end = time.time() + timeout
