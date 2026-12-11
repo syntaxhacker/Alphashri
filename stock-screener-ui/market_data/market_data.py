@@ -1277,9 +1277,107 @@ def _concat_merge(*frames: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
     return out
 
 
+def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
+    # Mirrors chart_patterns.candles._resample_session_binned: IST bins anchored
+    # at each session's first bar, trailing <25% stub merged into the prior bin.
+    orig_tz = df.index.tz
+    if orig_tz is None:
+        ist_index = df.index.tz_localize("UTC").tz_convert(_IST)
+    else:
+        ist_index = df.index.tz_convert(_IST)
+    columns = list(df.columns)
+    diffs = pd.Series(ist_index).diff().dropna()
+    diffs = diffs[diffs > pd.Timedelta(0)]
+    step = diffs.median() if not diffs.empty else None
+    if step is not None and not (pd.notna(step) and step > pd.Timedelta(0)):
+        step = None
+    work = df.copy()
+    work.index = ist_index
+    width = pd.Timedelta(minutes=int(tf_minutes))
+    timestamps: list = []
+    rows: list = []
+    for _session_date, group in work.groupby(ist_index.date):
+        group = group.sort_index()
+        if group.empty:
+            continue
+        first = group.index[0]
+        last = group.index[-1]
+        bins = [int(delta // width) for delta in (group.index - first)]
+        bin_ids = sorted(set(bins))
+        merge_last = False
+        if len(bin_ids) > 1:
+            final_start = first + width * bin_ids[-1]
+            end = last + (step or width)
+            session_close = None
+            if 9 * 60 <= first.hour * 60 + first.minute <= 9 * 60 + 30:
+                try:
+                    from trading.utils import MARKET_CLOSE
+
+                    close_hour, close_minute = MARKET_CLOSE
+                except Exception:
+                    close_hour, close_minute = 15, 30
+                close = first.normalize() + pd.Timedelta(
+                    hours=close_hour, minutes=close_minute
+                )
+                if last <= close + (step or pd.Timedelta(0)):
+                    session_close = close
+            if session_close is not None and end >= session_close:
+                end = session_close
+            merge_last = (end - final_start) < width * 0.25
+        for position, bin_id in enumerate(bin_ids):
+            if merge_last and position >= len(bin_ids) - 2:
+                continue
+            chunk = group[[b == bin_id for b in bins]]
+            timestamps.append(first + width * bin_id)
+            rows.append(_aggregate_session_bin(chunk, columns))
+        if merge_last:
+            chunk = group[[b >= bin_ids[-2] for b in bins]]
+            timestamps.append(first + width * bin_ids[-2])
+            rows.append(_aggregate_session_bin(chunk, columns))
+    if not rows:
+        return df
+    out = pd.DataFrame(rows, index=pd.DatetimeIndex(timestamps), columns=columns)
+    out = out.dropna(subset=["close"])
+    try:
+        if orig_tz is None:
+            out.index = out.index.tz_convert("UTC").tz_localize(None)
+        else:
+            out.index = out.index.tz_convert(orig_tz)
+    except Exception:
+        pass
+    return out
+
+
+def _aggregate_session_bin(chunk: pd.DataFrame, columns: list) -> dict:
+    row = {}
+    for name in columns:
+        values = chunk[name]
+        if name == "open":
+            row[name] = values.iloc[0]
+        elif name == "high":
+            row[name] = values.max()
+        elif name == "low":
+            row[name] = values.min()
+        elif name == "volume":
+            row[name] = values.sum()
+        else:
+            row[name] = values.iloc[-1]
+    return row
+
+
 def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     if df.empty:
         return df
+    tf_minutes = int(tf_minutes)
+    if (
+        tf_minutes < 1440
+        and isinstance(df.index, pd.DatetimeIndex)
+        and "close" in df.columns
+    ):
+        try:
+            return _resample_session_binned(df, tf_minutes)
+        except Exception:
+            pass
     rule = _resample_rule(tf_minutes)
     agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
     if "volume" in df.columns:

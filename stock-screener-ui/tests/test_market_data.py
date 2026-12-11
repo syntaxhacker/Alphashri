@@ -21,6 +21,7 @@ from market_data.market_data import (
 )
 from market_data.providers.base import OHLCV
 
+pytestmark = pytest.mark.unit
 
 
 def _make_1m_candles(n: int, base_price: float = 100.0, start: str = "2026-04-09 09:15:00"):
@@ -79,7 +80,31 @@ class TestResampleCandles:
     def test_1m_to_1h(self):
         df = _make_1m_candles(375)
         result = resample_candles(df, 60)
-        assert len(result) == 7  # 09:15-15:30 IST → 7 hourly buckets (09,10,11,12,13,14,15)
+        assert len(result) == 7  # 09:15-15:30 IST → 7 session buckets (09:15…15:15)
+
+    def test_1m_to_1h_utc_frame_anchors_at_0915_ist(self):
+        df = _make_1m_candles(375).tz_convert("UTC")
+        result = resample_candles(df, 60)
+        assert str(result.index.tz) == "UTC"
+        ist = result.index.tz_convert("Asia/Kolkata")
+        assert [ts.strftime("%H:%M") for ts in ist] == [
+            "09:15", "10:15", "11:15", "12:15", "13:15", "14:15", "15:15",
+        ]
+        assert result["volume"].iloc[0] == 60 * 1000  # full opening hour
+        assert result["volume"].iloc[-1] == 15 * 1000  # 15:15 stub stays (25% rule)
+
+    def test_1m_to_15m_buckets_unchanged(self):
+        df = _make_1m_candles(75)
+        result = resample_candles(df, 15)
+        assert [ts.strftime("%H:%M") for ts in result.index] == [
+            "09:15", "09:30", "09:45", "10:00", "10:15",
+        ]
+        first = result.iloc[0]
+        assert first["open"] == df["open"].iloc[0]
+        assert first["high"] == df["high"].iloc[0:15].max()
+        assert first["low"] == df["low"].iloc[0:15].min()
+        assert first["close"] == df["close"].iloc[14]
+        assert first["volume"] == df["volume"].iloc[0:15].sum()
 
     def test_resample_preserves_tz(self):
         idx = pd.DatetimeIndex(["2026-04-09 09:15:00"], tz="UTC")
