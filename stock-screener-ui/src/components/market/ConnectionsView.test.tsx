@@ -5,17 +5,22 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import type { MarketConnectionsResponse } from "@/api/marketConnections";
 import {
-  buildConnectionsChord,
+  buildConnectionsMatrix,
   buildConnectionsSankey,
   buildConnectionsSourceTree,
-  chordSelectionFromParams,
+  connectionNodeTotalWeight,
   connectionsWeightMode,
   ConnectionsView,
+  DEFAULT_CONNECTIONS_MIN_FLOW_PCT,
   formatMcapCr,
   formatMcapUsdB,
   formatMemberMcap,
+  formatSharePct,
+  formatSharedValue,
   intersectionMembers,
   isCountWeightedConnections,
+  matrixSelectionFromParams,
+  overlapNodeScores,
   sankeyNodeGap,
   sankeySideMargin,
 } from "./ConnectionsView";
@@ -216,6 +221,117 @@ const USD_GRAPH: MarketConnectionsResponse = {
   ],
 };
 
+// Kind-block ordering fixture: Z Sector (700) outweighs both indices but must
+// still sort after them; Idx B (400) beats Idx A (300) on value, not label.
+const BLOCK_ORDER_GRAPH: MarketConnectionsResponse = {
+  meta: { snapshot_as_of: "2026-12-11" },
+  nodes: [
+    {
+      id: "SRC",
+      label: "Source",
+      kind: "index",
+      members_count: 4,
+      in_snapshot_count: 4,
+      mcap_cr: 1000,
+      empty: false,
+      members: [m("A", "Energy", 400), m("B", "Energy", 300), m("C", "Finance", 200), m("D", "Finance", 100)],
+    },
+    {
+      id: "IdxA",
+      label: "Idx A",
+      kind: "index",
+      members_count: 1,
+      in_snapshot_count: 1,
+      mcap_cr: 300,
+      empty: false,
+      members: [m("B", "Energy", 300)],
+    },
+    {
+      id: "IdxB",
+      label: "Idx B",
+      kind: "index",
+      members_count: 1,
+      in_snapshot_count: 1,
+      mcap_cr: 400,
+      empty: false,
+      members: [m("A", "Energy", 400)],
+    },
+    {
+      id: "ZSec",
+      label: "Z Sector",
+      kind: "sector",
+      members_count: 3,
+      in_snapshot_count: 3,
+      mcap_cr: 700,
+      empty: false,
+      members: [m("A", "Energy", 400), m("C", "Finance", 200), m("D", "Finance", 100)],
+    },
+    {
+      id: "TTheme",
+      label: "T Theme",
+      kind: "theme",
+      members_count: 1,
+      in_snapshot_count: 1,
+      mcap_cr: 100,
+      empty: false,
+      members: [m("D", "Finance", 100)],
+    },
+  ],
+  edges: [],
+};
+
+// Threshold fixture: source total 1000, groups at 60% / 2% / 1% of it.
+const THRESHOLD_GRAPH: MarketConnectionsResponse = {
+  meta: { snapshot_as_of: "2026-12-11" },
+  nodes: [
+    {
+      id: "SRC2",
+      label: "Source",
+      kind: "index",
+      members_count: 4,
+      in_snapshot_count: 4,
+      mcap_cr: 1000,
+      empty: false,
+      members: [m("BIG", "Energy", 600), m("MID", "Energy", 20), m("SMALL", "Finance", 10), m("FILL", "Finance", 370)],
+    },
+    {
+      id: "BigSec",
+      label: "Big Sector",
+      kind: "sector",
+      members_count: 1,
+      in_snapshot_count: 1,
+      mcap_cr: 600,
+      empty: false,
+      members: [m("BIG", "Energy", 600)],
+    },
+    {
+      id: "MidSec",
+      label: "Mid Sector",
+      kind: "sector",
+      members_count: 1,
+      in_snapshot_count: 1,
+      mcap_cr: 20,
+      empty: false,
+      members: [m("MID", "Energy", 20)],
+    },
+    {
+      id: "SmallTheme",
+      label: "Small Theme",
+      kind: "theme",
+      members_count: 1,
+      in_snapshot_count: 1,
+      mcap_cr: 10,
+      empty: false,
+      members: [m("SMALL", "Finance", 10)],
+    },
+  ],
+  edges: [
+    { source: "SRC2", target: "BigSec", pair: "index-sector", shared_symbols: 1, shared_mcap_cr: 600, top_symbols: ["BIG"] },
+    { source: "SRC2", target: "MidSec", pair: "index-sector", shared_symbols: 1, shared_mcap_cr: 20, top_symbols: ["MID"] },
+    { source: "SRC2", target: "SmallTheme", pair: "index-theme", shared_symbols: 1, shared_mcap_cr: 10, top_symbols: ["SMALL"] },
+  ],
+};
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -233,6 +349,7 @@ function renderView(props: { currency?: "INR" | "USD"; hasActiveFilters?: boolea
 }
 
 const sankeySeries = () => captured.option?.series?.[0];
+const chartSeries = sankeySeries;
 const drillRows = () => screen.getAllByTestId("connections-drill-row").map((row) => row.getAttribute("data-symbol"));
 
 beforeEach(() => {
@@ -303,34 +420,37 @@ describe("ConnectionsView", () => {
     const byTitle = new Map(sankeySeries().links.map((link: any) => [link.drillTitle, link] as const));
     expect(byTitle.get("S&P 500 ∩ Energy")?.value).toBe(40);
     expect(byTitle.get("S&P 500 ∩ Finance")?.value).toBe(60);
-    expect(byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100")?.value).toBe(10);
+    expect(sankeySeries().links).toHaveLength(3);
     const note = screen.getByTestId("connections-sankey-note");
     expect(note.textContent?.trim()).toBe(
-      "Flow = shared market cap (USD B); members split across overlapping groups. Click a node or flow for members.",
+      "Flow = shared market cap (USD B) between the source and each group; a member may appear in several flows. Click a node or flow for members.",
     );
     expect(note).not.toHaveTextContent("(count)");
     expect(note).not.toHaveTextContent("₹Cr");
 
     // Tooltip and drill panel format the USD values as $B, never ₹Cr.
     const formatter = (captured.option as any).tooltip.formatter as (p: unknown) => string;
-    expect(formatter({ data: byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100") })).toBe(
-      "S&P 500 ∩ Energy ∩ NASDAQ 100<br/>shared mcap $10B",
+    expect(formatter({ data: byTitle.get("S&P 500 ∩ Energy") })).toBe(
+      "S&P 500 ∩ Energy<br/>shared mcap $40B",
     );
-    captured.onEvents.click({ data: byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100"), dataType: "edge" });
-    await waitFor(() => expect(drillRows()).toEqual(["AAA"]));
-    expect(screen.getByTestId("connections-drill")).toHaveTextContent("$10B");
+    captured.onEvents.click({ data: byTitle.get("S&P 500 ∩ Energy"), dataType: "edge" });
+    await waitFor(() => expect(drillRows()).toEqual(["BBB", "AAA"]));
+    expect(screen.getByTestId("connections-drill")).toHaveTextContent("$30B");
     expect(screen.getByTestId("connections-drill")).not.toHaveTextContent("₹");
 
-    // Chord mode carries the USD ribbon note and shared_usd_b edge values.
-    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Chord"));
-    await waitFor(() => expect(screen.getByTestId("connections-chord")).toBeInTheDocument());
-    expect(sankeySeries().edges).toContainEqual({ source: "SP500", target: "NASDAQ100", value: 30 });
-    const chordNote = screen.getByTestId("connections-chord-note");
-    expect(chordNote.textContent?.trim()).toBe(
-      "Ribbon width = shared market cap (USD B). Click a segment or ribbon for members.",
+    // Matrix mode carries the USD cell note and shared_usd_b edge values.
+    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Matrix"));
+    await waitFor(() => expect(screen.getByTestId("connections-matrix")).toBeInTheDocument());
+    const cell = chartSeries().data.find(
+      (datum: any) => datum.rowId === "SP500" && datum.colId === "NASDAQ100",
     );
-    expect(chordNote).not.toHaveTextContent("(count)");
-    expect(chordNote).not.toHaveTextContent("₹Cr");
+    expect(cell.value).toEqual([2, 0, 30]);
+    const matrixNote = screen.getByTestId("connections-matrix-note");
+    expect(matrixNote.textContent?.trim()).toBe(
+      "Cell = shared market cap (USD B) between the pair; tooltip % is of the smaller node's total. Click a cell for members.",
+    );
+    expect(matrixNote).not.toHaveTextContent("(count)");
+    expect(matrixNote).not.toHaveTextContent("₹Cr");
   });
 
   test("shows the whole-market filter-scope note only when filters are active", async () => {
@@ -346,11 +466,11 @@ describe("ConnectionsView", () => {
       "Flow = shared market cap (₹Cr)",
     );
 
-    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Chord"));
-    await waitFor(() => expect(screen.getByTestId("connections-chord")).toBeInTheDocument());
+    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Matrix"));
+    await waitFor(() => expect(screen.getByTestId("connections-matrix")).toBeInTheDocument());
     expect(screen.getByTestId("connections-filter-scope-note")).toBeInTheDocument();
-    expect(screen.getByTestId("connections-chord-note")).toHaveTextContent(
-      "Ribbon width = shared market cap (₹Cr)",
+    expect(screen.getByTestId("connections-matrix-note")).toHaveTextContent(
+      "Cell = shared market cap (₹Cr)",
     );
   });
 
@@ -378,15 +498,17 @@ describe("ConnectionsView", () => {
 
     await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
     expect(sankeySeries().type).toBe("sankey");
-    expect(sankeySeries().links).toHaveLength(6);
-    expect(sankeySeries().links.length).toBeGreaterThan(0);
+    // Two columns only: source -> Finance/Energy/NIFTY 50, no fabricated middle.
+    expect(sankeySeries().links).toHaveLength(3);
+    expect(sankeySeries().links.every((link: any) => link.source.startsWith("src:"))).toBe(true);
+    expect(sankeySeries().nodeWidth).toBe(12);
     const labels = sankeySeries().data.map((datum: any) => datum.displayLabel);
-    expect(labels).toContain("NIFTY 500");
-    expect(labels).toContain("Energy");
-    expect(labels).toContain("Finance");
-    expect(labels).toContain("NIFTY 50");
+    expect(labels).toEqual(["NIFTY 500", "NIFTY 50", "Finance", "Energy"]);
     expect(screen.getByTestId("connections-sankey-wrap")).toBeInTheDocument();
-    expect(captured.style).toMatchObject({ height: "100%", flex: "1 1 0%", "min-height": "380px" });
+    expect(screen.getByTestId("connections-chart-wrap")).toBeInTheDocument();
+    expect(captured.style).toMatchObject({ height: "100%", flex: "1 1 0%", width: "100%" });
+    expect(captured.style?.["min-height"]).toBeUndefined();
+    expect(screen.getByTestId("connections-min-flow")).toBeInTheDocument();
     expect(screen.getByTestId("connections-source-chip-NIFTY500")).toHaveTextContent("NIFTY 500");
     expect(screen.getByTestId("connections-sankey-note")).toHaveTextContent(
       "Flow = shared market cap (₹Cr)",
@@ -397,26 +519,45 @@ describe("ConnectionsView", () => {
     expect(screen.queryByTestId("connections-source").querySelector("select")).toBeNull();
   });
 
-  test("sankey link click drills to the exact triple intersection and rows open the chart", async () => {
+  test("sankey link click drills to the exact pair intersection and rows open the chart", async () => {
     const onSymbolClick = vi.fn();
     mockedFetch.mockResolvedValue(GRAPH);
     renderView({ onSymbolClick });
 
     await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
     const link = sankeySeries().links.find(
-      (entry: any) => entry.drillTitle === "NIFTY 500 ∩ Energy ∩ NIFTY 50",
+      (entry: any) => entry.drillTitle === "NIFTY 500 ∩ Energy",
     );
     expect(link).toBeDefined();
-    expect(link.value).toBe(100);
+    expect(link.value).toBe(400);
 
     captured.onEvents.click({ data: link, dataType: "edge" });
     await waitFor(() => expect(screen.getByTestId("connections-drill")).toBeInTheDocument());
-    expect(screen.getByTestId("connections-drill-title")).toHaveTextContent("NIFTY 500 ∩ Energy ∩ NIFTY 50");
-    expect(drillRows()).toEqual(["AAA"]);
-    expect(screen.getByTestId("connections-drill")).toHaveTextContent("₹100 Cr");
+    expect(screen.getByTestId("connections-drill-title")).toHaveTextContent("NIFTY 500 ∩ Energy");
+    expect(drillRows()).toEqual(["BBB", "AAA"]);
+    expect(screen.getByTestId("connections-drill")).toHaveTextContent("₹300 Cr");
 
-    fireEvent.click(screen.getByTestId("connections-drill-row"));
-    expect(onSymbolClick).toHaveBeenCalledWith("AAA");
+    fireEvent.click(screen.getAllByTestId("connections-drill-row")[0]!);
+    expect(onSymbolClick).toHaveBeenCalledWith("BBB");
+  });
+
+  test("minimum-flow control collapses and restores small groups", async () => {
+    mockedFetch.mockResolvedValue(THRESHOLD_GRAPH);
+    renderView();
+
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    // Default ≥3%: Big Sector plus Other (2 groups).
+    await waitFor(() => expect(sankeySeries().links).toHaveLength(2));
+    expect(sankeySeries().data.map((d: any) => d.displayLabel)).toContain("Other (2 groups)");
+    expect(screen.getByTestId("connections-min-flow")).toHaveTextContent("≥3%");
+
+    fireEvent.click(within(screen.getByTestId("connections-min-flow")).getByText("≥1%"));
+    await waitFor(() => expect(sankeySeries().links).toHaveLength(3));
+    expect(sankeySeries().data.map((d: any) => d.displayLabel)).not.toContain("Other (2 groups)");
+
+    fireEvent.click(within(screen.getByTestId("connections-min-flow")).getByText("≥5%"));
+    await waitFor(() => expect(sankeySeries().links).toHaveLength(2));
+    expect(sankeySeries().data.map((d: any) => d.displayLabel)).toContain("Other (2 groups)");
   });
 
   test("drill search filters members and clear removes the panel", async () => {
@@ -439,46 +580,42 @@ describe("ConnectionsView", () => {
     await waitFor(() => expect(screen.queryByTestId("connections-drill")).not.toBeInTheDocument());
   });
 
-  test("chord mode shows the edges, kind legend and drill on segment and ribbon clicks", async () => {
+  test("matrix mode shows the heatmap, kind legend and drill on cell clicks", async () => {
     mockedFetch.mockResolvedValue(GRAPH);
     renderView();
 
     await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
-    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Chord"));
+    expect(screen.queryByTestId("connections-matrix")).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Matrix"));
 
-    await waitFor(() => expect(screen.getByTestId("connections-chord")).toBeInTheDocument());
-    expect(sankeySeries().type).toBe("chord");
-    // ECharts 6 chord has no matrix support: B sends graph edges instead
-    // (upper triangle of the builder matrix, ranked node order). The
-    // builder still returns `matrix` for existing callers (asserted below).
-    expect(sankeySeries()).not.toHaveProperty("matrix");
-    const edges = sankeySeries().edges;
-    expect(edges.length).toBeGreaterThan(0);
-    expect(edges).toContainEqual({ source: "NIFTY500", target: "NIFTY50", value: 300 });
-    // Data items carry unique node ids (the graph keys ECharts links edges by).
-    const dataIds = sankeySeries().data.map((datum: any) => datum.id);
-    expect(dataIds).toEqual(["NIFTY500", "Finance", "NIFTY50", "Energy"]);
-    expect(new Set(dataIds).size).toBe(dataIds.length);
-    // Tooltip edge branch labels the intersection by node labels.
-    const formatter = (captured.option as any).tooltip.formatter as (p: unknown) => string;
-    expect(formatter({ data: { source: "NIFTY500", target: "NIFTY50" } })).toBe(
-      "NIFTY 500 ∩ NIFTY 50",
+    await waitFor(() => expect(screen.getByTestId("connections-matrix")).toBeInTheDocument());
+    expect(screen.queryByTestId("connections-sankey")).not.toBeInTheDocument();
+    expect(chartSeries().type).toBe("heatmap");
+    expect(chartSeries()).not.toHaveProperty("edges");
+    const cell = chartSeries().data.find(
+      (datum: any) => datum.rowId === "NIFTY500" && datum.colId === "NIFTY50",
     );
-    expect(captured.style).toMatchObject({ height: "100%", flex: "1 1 0%", "min-height": "440px" });
+    expect(cell.value).toEqual([2, 0, 300]);
+    expect(captured.style).toMatchObject({ height: "100%", flex: "1 1 0%", width: "100%" });
+    expect(captured.style?.["min-height"]).toBeUndefined();
     expect(screen.getByTestId("connections-kind-legend")).toHaveTextContent("Index (2)");
     expect(screen.getByTestId("connections-kind-legend")).toHaveTextContent("Sector (2)");
-    expect(screen.getByTestId("connections-chord-top")).toBeInTheDocument();
+    expect(screen.queryByTestId("connections-min-flow")).not.toBeInTheDocument();
 
-    captured.onEvents.click({ data: { nodeId: "NIFTY500" } });
+    captured.onEvents.click({ data: cell });
+    await waitFor(() => expect(screen.getByTestId("connections-drill-title")).toHaveTextContent("NIFTY 500 ∩ NIFTY 50"));
+    expect(drillRows()).toEqual(["CCC", "AAA"]);
+
+    // Masked diagonal cell drills to the node's own members.
+    const diagonal = chartSeries().data.find((datum: any) => datum.isDiagonal && datum.rowId === "NIFTY500");
+    captured.onEvents.click({ data: diagonal });
     await waitFor(() => expect(drillRows()).toEqual(["DDD", "BBB", "CCC", "AAA"]));
     expect(screen.getByTestId("connections-drill-title")).toHaveTextContent("NIFTY 500");
 
-    const chordNodes = sankeySeries().data;
-    const srcIndex = chordNodes.findIndex((datum: any) => datum.nodeId === "NIFTY500");
-    const nifty50Index = chordNodes.findIndex((datum: any) => datum.nodeId === "NIFTY50");
-    captured.onEvents.click({ data: { source: srcIndex, target: nifty50Index } });
-    await waitFor(() => expect(screen.getByTestId("connections-drill-title")).toHaveTextContent("NIFTY 500 ∩ NIFTY 50"));
-    expect(drillRows()).toEqual(["CCC", "AAA"]);
+    // Switching back restores the sankey testid.
+    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Sankey"));
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    expect(screen.queryByTestId("connections-matrix")).not.toBeInTheDocument();
   });
 
   test("source picker lists index and sector groups with leaf counts", async () => {
@@ -504,7 +641,7 @@ describe("ConnectionsView", () => {
     );
   });
 
-  test("choosing a sector source routes flows through indices", async () => {
+  test("choosing a sector source makes it the left column directly", async () => {
     mockedFetch.mockResolvedValue(GRAPH);
     renderView();
 
@@ -514,13 +651,15 @@ describe("ConnectionsView", () => {
 
     await waitFor(() => {
       const labels = sankeySeries().data.map((datum: any) => datum.displayLabel);
-      expect(labels).toContain("Other indices");
+      expect(labels[0]).toBe("Energy");
     });
     const labels = sankeySeries().data.map((datum: any) => datum.displayLabel);
     expect(labels).toContain("Energy");
     expect(labels).toContain("NIFTY 500");
     expect(labels).toContain("NIFTY 50");
-    expect(sankeySeries().links.length).toBeGreaterThan(0);
+    expect(labels).not.toContain("Other indices");
+    // Every link still starts at the chosen source — no middle column.
+    expect(sankeySeries().links.every((link: any) => link.source === "src:Energy")).toBe(true);
     expect(screen.getByTestId("connections-source-chip-Energy")).toHaveTextContent("Energy");
   });
 
@@ -549,54 +688,215 @@ describe("ConnectionsView", () => {
 });
 
 describe("ConnectionsView builders", () => {
-  test("sankey flows are triple intersections by shared mcap", () => {
-    const { links, nodes } = buildConnectionsSankey(GRAPH, "NIFTY500");
+  test("sankey is two-column pair intersections by shared mcap, value-labelled", () => {
+    const { links, nodes, option } = buildConnectionsSankey(GRAPH, "NIFTY500");
     const byTitle = new Map(links.map((link) => [link.drillTitle, link] as const));
     expect(byTitle.get("NIFTY 500 ∩ Energy")?.value).toBe(400);
     expect(byTitle.get("NIFTY 500 ∩ Finance")?.value).toBe(600);
-    expect(byTitle.get("NIFTY 500 ∩ Energy ∩ NIFTY 50")?.value).toBe(100);
-    expect(byTitle.get("NIFTY 500 ∩ Energy ∩ NIFTY 50")?.drillSymbols).toEqual(["AAA"]);
-    expect(byTitle.get("NIFTY 500 ∩ Finance ∩ NIFTY 50")?.drillSymbols).toEqual(["CCC"]);
-    expect(nodes.find((node) => node.displayLabel === "Other groups")?.drillSymbols).toEqual(
-      expect.arrayContaining(["BBB", "DDD"]),
-    );
+    expect(byTitle.get("NIFTY 500 ∩ NIFTY 50")?.value).toBe(300);
+    expect(byTitle.get("NIFTY 500 ∩ Energy")?.drillSymbols).toEqual(["BBB", "AAA"]);
+    expect(byTitle.get("NIFTY 500 ∩ NIFTY 50")?.drillSymbols).toEqual(["CCC", "AAA"]);
+    // Links only ever run source -> group; no mid/right fabricated columns.
+    expect(links.every((link) => link.source === "src:NIFTY500")).toBe(true);
+    expect(links.every((link) => link.lineStyle.color === "gradient" && link.lineStyle.opacity === 0.45)).toBe(true);
+    expect(nodes.map((node) => node.name)).not.toContain("rgt:other");
+    const series = (option as any).series[0];
+    expect(series.nodeWidth).toBe(12);
+    expect(series.emphasis).toEqual({ focus: "adjacency" });
+    expect(series.lineStyle).toMatchObject({ color: "gradient", opacity: 0.45 });
+    expect(series.labelLayout).toEqual({ hideOverlap: true });
+    // Labels outside with the shared value on the second line.
+    const energy = nodes.find((node) => node.displayLabel === "Energy")!;
+    expect(energy.label.position).toBe("right");
+    expect(series.label.formatter({ data: energy })).toBe("Energy\n₹400 Cr");
+    const sourceNode = nodes.find((node) => node.displayLabel === "NIFTY 500")!;
+    expect(sourceNode.label.position).toBe("left");
+    expect(series.label.formatter({ data: sourceNode })).toBe("NIFTY 500\n₹1,000 Cr");
   });
 
-  test("chord ranks by summed shared mcap and mirrors the matrix", () => {
-    const { nodes, matrix } = buildConnectionsChord(GRAPH, 20);
+  test("sankey groups are blocked by kind and value-desc within each block", () => {
+    const { links, nodes } = buildConnectionsSankey(BLOCK_ORDER_GRAPH, "SRC");
+    expect(nodes.map((node) => node.displayLabel)).toEqual([
+      "Source",
+      "Idx B",
+      "Idx A",
+      "Z Sector",
+      "T Theme",
+    ]);
+    expect(links.map((link) => link.value)).toEqual([400, 300, 700, 100]);
+  });
+
+  test("sankey threshold collapses small groups into Other with summed value and names", () => {
+    expect(DEFAULT_CONNECTIONS_MIN_FLOW_PCT).toBe(3);
+    const atDefault = buildConnectionsSankey(THRESHOLD_GRAPH, "SRC2");
+    expect(atDefault.nodes.map((node) => node.displayLabel)).toEqual([
+      "Source",
+      "Big Sector",
+      "Other (2 groups)",
+    ]);
+    const otherLink = atDefault.links.find((link) => link.target === "other")!;
+    expect(otherLink.value).toBe(30);
+    expect(otherLink.collapsedLabels).toEqual(["Mid Sector", "Small Theme"]);
+    expect(otherLink.drillSymbols).toEqual(["MID", "SMALL"]);
+    const otherNode = atDefault.nodes.find((node) => node.name === "other")!;
+    expect(otherNode.sharedValue).toBe(30);
+    expect(otherNode.collapsedLabels).toEqual(["Mid Sector", "Small Theme"]);
+    // Tooltip for the Other node/link lists the collapsed names.
+    const formatter = (atDefault.option as any).tooltip.formatter as (p: unknown) => string;
+    expect(formatter({ data: otherLink })).toBe(
+      "Source ∩ Other (2 groups)<br/>shared mcap ₹30 Cr<br/>Includes: Mid Sector, Small Theme",
+    );
+
+    // Switching the threshold changes the node count in both directions.
+    const at1 = buildConnectionsSankey(THRESHOLD_GRAPH, "SRC2", { minFlowPct: 1 });
+    expect(at1.nodes).toHaveLength(4);
+    expect(at1.links).toHaveLength(3);
+    expect(at1.nodes.map((node) => node.displayLabel)).not.toContain("Other (2 groups)");
+    const at5 = buildConnectionsSankey(THRESHOLD_GRAPH, "SRC2", { minFlowPct: 5 });
+    expect(at5.nodes).toHaveLength(3);
+    expect(at5.links.find((link) => link.target === "other")?.value).toBe(30);
+  });
+
+  test("matrix ranks by summed shared mcap and mirrors the matrix", () => {
+    const { nodes, matrix, option } = buildConnectionsMatrix(GRAPH);
     expect(nodes.map((node) => node.id)).toEqual(["NIFTY500", "Finance", "NIFTY50", "Energy"]);
     expect(nodes[0]?.score).toBe(1300);
+    expect(overlapNodeScores(GRAPH).get("NIFTY500")).toBe(1300);
     const i = nodes.findIndex((node) => node.id === "NIFTY500");
     const j = nodes.findIndex((node) => node.id === "NIFTY50");
     expect(matrix[i]![j]).toBe(300);
     expect(matrix[j]![i]).toBe(300);
-    expect(buildConnectionsChord(GRAPH, "all").nodes).toHaveLength(4);
+    const series = (option as any).series[0];
+    expect(series.type).toBe("heatmap");
+    expect(series).not.toHaveProperty("edges");
+    expect((option as any).xAxis.data).toEqual(nodes.map((node) => node.label));
+    expect((option as any).yAxis.inverse).toBe(true);
+    expect((option as any).visualMap.min).toBe(0);
+    expect((option as any).visualMap.max).toBe(600);
   });
 
-  test("chord Top-N scopes matrix and edges to included nodes", () => {
-    const { nodes, matrix, option } = buildConnectionsChord(GRAPH, 2);
+  test("matrix top-N scopes rows, columns and cells to included nodes", () => {
+    const { nodes, matrix, data } = buildConnectionsMatrix(GRAPH, 2);
     expect(nodes.map((node) => node.id)).toEqual(["NIFTY500", "Finance"]);
     expect(matrix).toEqual([
       [0, 600],
       [600, 0],
     ]);
-    expect((option as any).series[0].edges).toEqual([{ source: "NIFTY500", target: "Finance", value: 600 }]);
+    expect(data).toHaveLength(4);
+    expect(data.filter((cell) => !cell.isDiagonal)).toEqual([
+      expect.objectContaining({ rowId: "NIFTY500", colId: "Finance", sharedValue: 600 }),
+      expect.objectContaining({ rowId: "Finance", colId: "NIFTY500", sharedValue: 600 }),
+    ]);
   });
 
-  test("chordSelectionFromParams resolves edge and node params", () => {
-    const { nodes } = buildConnectionsChord(GRAPH, 20);
-    expect(
-      chordSelectionFromParams(
-        { dataType: "edge", data: { source: "Energy", target: "NIFTY50", value: 100 } },
-        nodes,
-        GRAPH,
-      ),
-    ).toEqual({ title: "Energy ∩ NIFTY 50", symbols: ["AAA"] });
-    expect(
-      chordSelectionFromParams({ dataType: "node", name: "Finance", data: { name: "Finance" } }, nodes, GRAPH),
-    ).toEqual({ title: "Finance", symbols: ["DDD", "CCC"] });
-    expect(chordSelectionFromParams({ dataType: "node", name: "MISSING" }, nodes, GRAPH)).toBeNull();
-    expect(chordSelectionFromParams(null, nodes, GRAPH)).toBeNull();
+  test("matrix keeps only the top 16 nodes by total overlap", () => {
+    const spokes = Array.from({ length: 20 }, (_, idx) => ({
+      id: `SP${String(idx + 1).padStart(2, "0")}`,
+      value: (20 - idx) * 10,
+    }));
+    const graph: MarketConnectionsResponse = {
+      meta: { snapshot_as_of: "2026-12-11" },
+      nodes: [
+        {
+          id: "HUB",
+          label: "Hub",
+          kind: "index",
+          members_count: 1,
+          in_snapshot_count: 1,
+          mcap_cr: 999,
+          empty: false,
+          members: [m("AAA", "Energy", 999)],
+        },
+        ...spokes.map((spoke) => ({
+          id: spoke.id,
+          label: spoke.id,
+          kind: "index" as const,
+          members_count: 1,
+          in_snapshot_count: 1,
+          mcap_cr: spoke.value,
+          empty: false,
+          members: [m("AAA", "Energy", spoke.value)],
+        })),
+      ],
+      edges: spokes.map((spoke) => ({
+        source: "HUB",
+        target: spoke.id,
+        pair: "index-index",
+        shared_symbols: 1,
+        shared_mcap_cr: spoke.value,
+        top_symbols: ["AAA"],
+      })),
+    };
+    const { nodes, data } = buildConnectionsMatrix(graph);
+    expect(nodes).toHaveLength(16);
+    expect(nodes[0]?.id).toBe("HUB");
+    expect(nodes[0]?.score).toBe(2100);
+    expect(nodes.map((node) => node.id)).toContain("SP15");
+    expect(nodes.map((node) => node.id)).not.toContain("SP16");
+    expect(nodes.map((node) => node.id)).not.toContain("SP20");
+    expect(data).toHaveLength(16 * 16);
+  });
+
+  test("matrix diagonal is masked and its tooltip explains the mask", () => {
+    const { nodes, matrix, data, option } = buildConnectionsMatrix(GRAPH);
+    for (let i = 0; i < nodes.length; i++) expect(matrix[i]![i]).toBe(0);
+    const diagonal = data.find((cell) => cell.isDiagonal && cell.rowId === "NIFTY500")!;
+    expect(diagonal.value).toEqual([0, 0, null]);
+    expect(diagonal.itemStyle).toEqual({ color: "transparent" });
+    const formatter = (option as any).tooltip.formatter as (p: unknown) => string;
+    expect(formatter({ data: diagonal })).toBe(
+      "NIFTY 500<br/>self-overlap masked<br/>total mcap ₹1,000 Cr",
+    );
+    const labelFormatter = (option as any).series[0].label.formatter as (p: unknown) => string;
+    expect(labelFormatter({ data: diagonal })).toBe("");
+    // Off-diagonal cells carry edgeWeight as the heatmap value.
+    const cell = data.find((c) => c.rowId === "Energy" && c.colId === "NIFTY50")!;
+    expect(cell.value).toEqual([2, 3, 100]);
+    expect(cell.sharedValue).toBe(100);
+  });
+
+  test("matrix tooltip shows shared value and % of the smaller node", () => {
+    const { data, option } = buildConnectionsMatrix(GRAPH);
+    const formatter = (option as any).tooltip.formatter as (p: unknown) => string;
+    const pair = data.find((c) => c.rowId === "NIFTY500" && c.colId === "NIFTY50")!;
+    // Smaller node is NIFTY 50 (total 350): 300/350 = 85.7%.
+    expect(formatter({ data: pair })).toBe(
+      "NIFTY 500 ∩ NIFTY 50<br/>shared mcap ₹300 Cr · 85.7% of smaller node",
+    );
+    const full = data.find((c) => c.rowId === "NIFTY500" && c.colId === "Finance")!;
+    expect(formatter({ data: full })).toContain("100% of smaller node");
+
+    const count = buildConnectionsMatrix(US_GRAPH);
+    const countFormatter = (count.option as any).tooltip.formatter as (p: unknown) => string;
+    const countPair = count.data.find((c) => c.rowId === "SP500" && c.colId === "Energy")!;
+    expect(countFormatter({ data: countPair })).toBe(
+      "S&P 500 ∩ Energy<br/>shared members 2 · 66.7% of smaller node",
+    );
+  });
+
+  test("matrix cell labels are gated by measured cell size", () => {
+    const wide = buildConnectionsMatrix(GRAPH, { plotWidth: 1600, plotHeight: 900 });
+    expect((wide.option as any).series[0].label.show).toBe(true);
+    const narrow = buildConnectionsMatrix(GRAPH, { plotWidth: 320, plotHeight: 900 });
+    expect((narrow.option as any).series[0].label.show).toBe(false);
+  });
+
+  test("matrixSelectionFromParams resolves pair, diagonal and empty cells", () => {
+    const { nodes, data } = buildConnectionsMatrix(GRAPH);
+    const pair = data.find((c) => c.rowId === "Energy" && c.colId === "NIFTY50")!;
+    expect(matrixSelectionFromParams({ dataType: "item", data: pair }, nodes, GRAPH)).toEqual({
+      title: "Energy ∩ NIFTY 50",
+      symbols: ["AAA"],
+    });
+    const diagonal = data.find((c) => c.isDiagonal && c.rowId === "Finance")!;
+    expect(matrixSelectionFromParams({ dataType: "item", data: diagonal }, nodes, GRAPH)).toEqual({
+      title: "Finance",
+      symbols: ["DDD", "CCC"],
+    });
+    const empty = data.find((c) => c.rowId === "Energy" && c.colId === "Finance")!;
+    expect(matrixSelectionFromParams({ dataType: "item", data: empty }, nodes, GRAPH)).toBeNull();
+    expect(matrixSelectionFromParams(null, nodes, GRAPH)).toBeNull();
+    expect(matrixSelectionFromParams({ data: { rowId: "MISSING", colId: "Energy" } }, nodes, GRAPH)).toBeNull();
   });
 
   test("sankeySideMargin grows with the longest label and sankeyNodeGap adapts to height and column size", () => {
@@ -699,27 +999,30 @@ describe("ConnectionsView builders", () => {
     const { links, nodes } = buildConnectionsSankey(US_GRAPH, "SP500");
     expect(links.length).toBeGreaterThan(0);
     expect(links.every((link) => link.value > 0)).toBe(true);
+    expect(links.every((link) => link.source === "src:SP500")).toBe(true);
     const byTitle = new Map(links.map((link) => [link.drillTitle, link] as const));
     expect(byTitle.get("S&P 500 ∩ Energy")?.value).toBe(2);
     expect(byTitle.get("S&P 500 ∩ Finance")?.value).toBe(2);
-    expect(byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100")?.value).toBe(1);
-    expect(byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100")?.drillSymbols).toEqual(["AAA"]);
+    expect(byTitle.get("S&P 500 ∩ NASDAQ 100")?.value).toBe(2);
+    expect(byTitle.get("S&P 500 ∩ NASDAQ 100")?.drillSymbols).toEqual(["AAA", "CCC"]);
     expect(nodes.map((node) => node.displayLabel)).toContain("Energy");
     expect(nodes.map((node) => node.displayLabel)).toContain("NASDAQ 100");
   });
 
-  test("chord falls back to shared_symbols when neither shared cap unit is present", () => {
-    const { nodes, matrix, option } = buildConnectionsChord(US_GRAPH, 20);
+  test("matrix falls back to shared_symbols when neither shared cap unit is present", () => {
+    const { nodes, matrix, data, option } = buildConnectionsMatrix(US_GRAPH);
     expect(nodes.map((node) => node.id)).toEqual(["SP500", "NASDAQ100", "Energy", "Finance"]);
     expect(nodes[0]?.score).toBe(6);
     const i = nodes.findIndex((node) => node.id === "SP500");
     const j = nodes.findIndex((node) => node.id === "NASDAQ100");
     expect(matrix[i]![j]).toBe(2);
     expect(matrix[j]![i]).toBe(2);
-    const edges = (option as any).series[0].edges;
-    expect(edges).toHaveLength(5);
-    expect(edges).toContainEqual({ source: "SP500", target: "NASDAQ100", value: 2 });
-    expect(edges.every((edge: any) => edge.value > 0)).toBe(true);
+    const series = (option as any).series[0];
+    expect(series.type).toBe("heatmap");
+    expect(series).not.toHaveProperty("edges");
+    const positive = data.filter((cell) => !cell.isDiagonal && cell.sharedValue > 0);
+    expect(positive).toHaveLength(10);
+    expect(data.find((c) => c.rowId === "SP500" && c.colId === "NASDAQ100")?.value).toEqual([1, 0, 2]);
   });
 
   test("a null-mcap minority member contributes one count unit without disturbing India flows", () => {
@@ -738,13 +1041,13 @@ describe("ConnectionsView builders", () => {
     expect(byTitle.get("NIFTY 500 ∩ Finance")?.value).toBe(600);
   });
 
-  test("USD caps weight sankey flows and chord scores in USD B, not counts", () => {
-    const { links, nodes } = buildConnectionsSankey(USD_GRAPH, "SP500");
+  test("USD caps weight sankey flows and matrix scores in USD B, not counts", () => {
+    const { links, nodes, option } = buildConnectionsSankey(USD_GRAPH, "SP500");
     const byTitle = new Map(links.map((link) => [link.drillTitle, link] as const));
     expect(byTitle.get("S&P 500 ∩ Energy")?.value).toBe(40);
     expect(byTitle.get("S&P 500 ∩ Finance")?.value).toBe(60);
-    expect(byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100")?.value).toBe(10);
-    expect(byTitle.get("S&P 500 ∩ Energy ∩ NASDAQ 100")?.drillSymbols).toEqual(["AAA"]);
+    expect(byTitle.get("S&P 500 ∩ NASDAQ 100")?.value).toBe(30);
+    expect(byTitle.get("S&P 500 ∩ NASDAQ 100")?.drillSymbols).toEqual(["CCC", "AAA"]);
     // Source drill symbols sort by USD cap desc (DDD40, BBB30, CCC20, AAA10).
     expect(nodes.find((node) => node.displayLabel === "S&P 500")?.drillSymbols).toEqual([
       "DDD",
@@ -756,17 +1059,19 @@ describe("ConnectionsView builders", () => {
       "CCC",
       "AAA",
     ]);
+    const labelFormatter = (option as any).series[0].label.formatter as (p: unknown) => string;
+    expect(
+      labelFormatter({ data: nodes.find((node) => node.displayLabel === "Energy") }),
+    ).toBe("Energy\n$40B");
 
-    const chord = buildConnectionsChord(USD_GRAPH, 20);
-    expect(chord.nodes.map((node) => node.id)).toEqual(["SP500", "Finance", "NASDAQ100", "Energy"]);
-    expect(chord.nodes.map((node) => node.score)).toEqual([130, 80, 60, 50]);
-    const i = chord.nodes.findIndex((node) => node.id === "SP500");
-    const j = chord.nodes.findIndex((node) => node.id === "NASDAQ100");
-    expect(chord.matrix[i]![j]).toBe(30);
-    expect(chord.matrix[j]![i]).toBe(30);
-    const edges = (chord.option as any).series[0].edges;
-    expect(edges).toHaveLength(5);
-    expect(edges).toContainEqual({ source: "SP500", target: "NASDAQ100", value: 30 });
+    const matrix = buildConnectionsMatrix(USD_GRAPH);
+    expect(matrix.nodes.map((node) => node.id)).toEqual(["SP500", "Finance", "NASDAQ100", "Energy"]);
+    expect(matrix.nodes.map((node) => node.score)).toEqual([130, 80, 60, 50]);
+    const i = matrix.nodes.findIndex((node) => node.id === "SP500");
+    const j = matrix.nodes.findIndex((node) => node.id === "NASDAQ100");
+    expect(matrix.matrix[i]![j]).toBe(30);
+    expect(matrix.matrix[j]![i]).toBe(30);
+    expect(matrix.data.find((c) => c.rowId === "SP500" && c.colId === "NASDAQ100")?.sharedValue).toBe(30);
   });
 
   test("weight mode picks ₹Cr, then USD B, then count; USD formatting never prints ₹Cr", () => {
@@ -788,6 +1093,13 @@ describe("ConnectionsView builders", () => {
     expect(formatMemberMcap({ symbol: "AAA", sector: "Energy", mcap_cr: null, mcap_usd_b: 10 })).toBe("$10B");
     expect(formatMemberMcap({ symbol: "AAA", sector: "Energy", mcap_cr: 100, mcap_usd_b: null })).toBe("₹100 Cr");
     expect(formatMemberMcap({ symbol: "AAA", sector: "Energy", mcap_cr: null })).toBe("—");
+    expect(formatSharedValue(400, "inr")).toBe("₹400 Cr");
+    expect(formatSharedValue(40, "usd")).toBe("$40B");
+    expect(formatSharedValue(2, "count")).toBe("2");
+    expect(formatSharePct(300, 350)).toBe("85.7%");
+    expect(formatSharePct(600, 600)).toBe("100%");
+    expect(formatSharePct(1, 0)).toBe("—");
+    expect(connectionNodeTotalWeight(GRAPH.nodes[0]!)).toBe(1000);
 
     // Sankey tooltip unit follows the payload mode in all three modes.
     const tooltipOf = (graph: MarketConnectionsResponse, sourceId: string) =>
@@ -825,7 +1137,7 @@ describe("ConnectionsView builders", () => {
     // AAA weighs its USD B (100) once ₹Cr is null: Energy = 100 + BBB(300).
     expect(byTitle.get("NIFTY 500 ∩ Energy")?.value).toBe(400);
 
-    const { nodes, matrix } = buildConnectionsChord(mixed, 20);
+    const { nodes, matrix } = buildConnectionsMatrix(mixed);
     const i = nodes.findIndex((node) => node.id === "NIFTY500");
     const j = nodes.findIndex((node) => node.id === "NIFTY50");
     // Edge keeps shared_mcap_cr (300) ahead of shared_usd_b (999).
