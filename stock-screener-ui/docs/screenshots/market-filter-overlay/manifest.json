@@ -1,0 +1,22 @@
+{
+  "feature": "market-filter-overlay",
+  "route": "/screener/market",
+  "head": "7f6096ea94f225ab2c7ffb96236e9b6b72aa1872",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "market-filter-overlay-1600.png": "29ba7868a0cb921359eacbbee6aa564f70a2a5f5fc0a35767d01bcedb579cf09"
+  },
+  "states": [
+    {
+      "id": "filter-updating",
+      "files": {
+        "1600": "market-filter-overlay-1600.png"
+      },
+      "covers": "Applying a left filter triggers a snapshot refetch: Updating\u2026 overlay pill over the right region while stale rows stay mounted (snapshot response artificially delayed in capture to freeze the transient state). The USA Table view shows the pill centered over the table header with the previous US rows still rendered beneath it (ANDE, XIFR, OPEN, RH, SMR, \u2026; status bar reads 80 of 546 rows) \u2014 no skeleton replacement \u2014 and the left rail shows the just-applied Price $ min=10 that triggered the refetch."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks \u2014 live US snapshot from the running API; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched; this page's own /api/market/snapshot response was artificially delayed 6000ms during capture to freeze the transient refetch state, released after the screenshot)",
+  "withheld_states": []
+}
