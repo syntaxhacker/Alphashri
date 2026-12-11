@@ -9,6 +9,7 @@ import {
 } from "../config/marketIntraday";
 import { MARKET_EXTRA_COLUMNS } from "../config/marketExtraColumns";
 import type {
+  MarketAggregates,
   MarketPctKey,
   MarketRow,
   MarketSnapshot,
@@ -254,6 +255,7 @@ const PCT_WIRE_FIELDS: readonly [MarketPctKey, string][] = [
 ];
 
 interface RawMarketSnapshot {
+  version?: unknown;
   as_of?: unknown;
   universe?: unknown;
   total?: unknown;
@@ -438,7 +440,15 @@ function mapCapTierCounts(value: unknown): Record<string, number> {
 export function mapMarketSnapshot(raw: RawMarketSnapshot | null | undefined): MarketSnapshot {
   const r = raw ?? {};
   const rows = Array.isArray(r.rows) ? r.rows.map((row) => mapMarketRow(row as RawMarketRow)) : [];
-  return {
+  const version = finiteText(r.version);
+  /**
+   * `version` is carried on the mapped snapshot only when the wire sent one;
+   * the shared `MarketSnapshot` type has no such field (see
+   * `MarketSnapshotWithVersion` below).
+   */
+  const withVersion = (snap: MarketSnapshot): MarketSnapshot =>
+    version ? ({ ...snap, version } as MarketSnapshotWithVersion) : snap;
+  return withVersion({
     asOf: finiteText(r.as_of),
     universe: finiteText(r.universe) ?? DEFAULT_MARKET_UNIVERSE,
     total: finiteNumber(r.total) ?? rows.length,
@@ -452,6 +462,146 @@ export function mapMarketSnapshot(raw: RawMarketSnapshot | null | undefined): Ma
     capTierCounts: mapCapTierCounts(r.cap_tier_counts),
     // Passthrough for F11 lanes: kept only when the backend sent a record.
     aggregates: isRecord(r.aggregates) ? r.aggregates : null,
+  });
+}
+
+/**
+ * A snapshot carrying the stream `version` (the shared `MarketSnapshot` type
+ * has no version field; the hub/hook track it separately and `snapshotVersion()`
+ * exposes it).
+ */
+export type MarketSnapshotWithVersion = MarketSnapshot & { version?: string | null };
+
+/** Facet block on a stream frame; camelCase and wire spellings both accepted. */
+export interface SnapshotFacets {
+  sectors?: string[];
+  capTierCounts?: Record<string, number>;
+  cap_tier_counts?: Record<string, number>;
+  totalBeforeFilter?: number | null;
+  total_before_filter?: number | null;
+}
+
+/** SSE `snapshot_delta` frame: incremental row changes against `base_version`. */
+export interface SnapshotDeltaFrame {
+  version: string;
+  sequence: number;
+  base_version: string;
+  as_of: string;
+  total: number;
+  upserts: MarketRow[];
+  deletes: string[];
+  aggregates: MarketAggregates | null;
+  facets?: SnapshotFacets | null;
+  universe?: string;
+}
+
+/** SSE `snapshot` (full) frame: a complete replacement frame. */
+export interface SnapshotFullFrame {
+  version: string;
+  sequence: number;
+  as_of: string;
+  total: number;
+  rows: MarketRow[];
+  aggregates: MarketAggregates | null;
+  facets?: SnapshotFacets | null;
+  universe?: string;
+}
+
+function frameFacets(facets: SnapshotFacets | null | undefined) {
+  if (!isRecord(facets)) return undefined;
+  const capCounts =
+    facets.capTierCounts !== undefined || facets.cap_tier_counts !== undefined
+      ? mapCapTierCounts(facets.capTierCounts ?? facets.cap_tier_counts)
+      : undefined;
+  const totalBeforeFilter =
+    facets.totalBeforeFilter !== undefined
+      ? finiteNumber(facets.totalBeforeFilter)
+      : facets.total_before_filter !== undefined
+        ? finiteNumber(facets.total_before_filter)
+        : undefined;
+  return {
+    sectors: facets.sectors !== undefined ? mapFacetSectors(facets.sectors) : undefined,
+    capTierCounts: capCounts,
+    totalBeforeFilter,
+  };
+}
+
+/**
+ * Pure delta merge: symbol-keyed upserts replace/append in place, deletes
+ * remove, and rows the delta does not touch keep their object identity (so
+ * downstream memos keyed on row identity stay valid). Aggregates, facets,
+ * `asOf`, `total` and `version` are taken from the delta when present.
+ */
+export function mergeSnapshotDelta(
+  prev: MarketSnapshot,
+  delta: SnapshotDeltaFrame,
+): MarketSnapshotWithVersion {
+  const deletes = new Set(
+    (Array.isArray(delta.deletes) ? delta.deletes : []).filter(
+      (s): s is string => typeof s === "string" && s !== "",
+    ),
+  );
+  const upsertBySymbol = new Map<string, MarketRow>();
+  const upsertOrder: string[] = [];
+  for (const row of Array.isArray(delta.upserts) ? delta.upserts : []) {
+    if (!row || typeof row.symbol !== "string" || row.symbol === "") continue;
+    if (!upsertBySymbol.has(row.symbol)) upsertOrder.push(row.symbol);
+    upsertBySymbol.set(row.symbol, row);
+  }
+  const rows: MarketRow[] = [];
+  const seen = new Set<string>();
+  for (const row of prev.rows ?? []) {
+    if (deletes.has(row.symbol)) continue;
+    rows.push(upsertBySymbol.get(row.symbol) ?? row);
+    seen.add(row.symbol);
+  }
+  for (const symbol of upsertOrder) {
+    if (seen.has(symbol) || deletes.has(symbol)) continue;
+    const row = upsertBySymbol.get(symbol);
+    if (row) rows.push(row);
+    seen.add(symbol);
+  }
+  const facets = frameFacets(delta.facets);
+  return {
+    ...prev,
+    rows,
+    total: finiteNumber(delta.total) ?? rows.length,
+    asOf: finiteText(delta.as_of) ?? prev.asOf ?? null,
+    aggregates: delta.aggregates !== undefined ? delta.aggregates : prev.aggregates,
+    sectors: facets?.sectors !== undefined ? facets.sectors : prev.sectors,
+    capTierCounts: facets?.capTierCounts ?? prev.capTierCounts,
+    totalBeforeFilter:
+      facets?.totalBeforeFilter !== undefined
+        ? facets.totalBeforeFilter
+        : prev.totalBeforeFilter,
+    version: typeof delta.version === "string" && delta.version !== "" ? delta.version : null,
+  };
+}
+
+/** Builds a snapshot from a full stream frame, falling back to `prev` for fields the frame omits. */
+export function snapshotFromFullFrame(
+  frame: SnapshotFullFrame,
+  universe?: string,
+  prev?: MarketSnapshot | null,
+): MarketSnapshotWithVersion {
+  const rows = Array.isArray(frame.rows) ? frame.rows : [];
+  const facets = frameFacets(frame.facets);
+  return {
+    asOf: finiteText(frame.as_of) ?? prev?.asOf ?? null,
+    universe: finiteText(frame.universe) ?? universe ?? prev?.universe ?? DEFAULT_MARKET_UNIVERSE,
+    total: finiteNumber(frame.total) ?? rows.length,
+    updateMode: prev?.updateMode ?? "streaming",
+    rows,
+    stale: false,
+    ageSec: prev?.ageSec ?? null,
+    cached: false,
+    totalBeforeFilter:
+      facets?.totalBeforeFilter !== undefined ? facets.totalBeforeFilter : prev?.totalBeforeFilter,
+    sectors: facets?.sectors !== undefined ? facets.sectors : prev?.sectors,
+    capTierCounts: facets?.capTierCounts ?? prev?.capTierCounts,
+    aggregates:
+      frame.aggregates !== undefined ? frame.aggregates : (prev?.aggregates ?? null),
+    version: typeof frame.version === "string" && frame.version !== "" ? frame.version : null,
   };
 }
 

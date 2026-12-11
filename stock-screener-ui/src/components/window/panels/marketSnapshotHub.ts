@@ -1,9 +1,15 @@
-import { createEffect, createRoot, createSignal, onCleanup } from "solid-js";
-import type { MarketUniverse } from "@/types/marketScreener";
+import { createEffect, createRoot, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
+import type { MarketRow, MarketUniverse } from "@/types/marketScreener";
 import { API_BASE } from "@/api/config";
-import { readSseStream } from "@/api/sse";
+import { readSseStream, type SseFrame } from "@/api/sse";
+import {
+  mapMarketRow,
+  type SnapshotDeltaFrame,
+  type SnapshotFullFrame,
+} from "@/api/marketScreener";
 import { fetchWithAuth } from "@/state/auth";
 import {
+  MARKET_SAFETY_POLL_WHEN_HEALTHY_MS,
   useMarketSnapshotSolid,
   type UseMarketSnapshotResult,
 } from "../../market/useMarketSnapshotSolid";
@@ -12,6 +18,16 @@ export interface MarketSnapshotEntry {
   hook: UseMarketSnapshotResult;
   refs: number;
   dispose: () => void;
+  /** Stream health for this entry's universe (see `marketSnapshotStreamState`). */
+  streamHealthy?: Accessor<boolean>;
+  /** Latest version seen on this entry's stream. */
+  streamVersion?: Accessor<string | null>;
+}
+
+/** Per-universe stream signals, stable across hub entry lifetimes for a universe. */
+export interface MarketSnapshotStreamState {
+  healthy: Accessor<boolean>;
+  version: Accessor<string | null>;
 }
 
 const entries = new Map<MarketUniverse, MarketSnapshotEntry>();
@@ -20,6 +36,45 @@ const entries = new Map<MarketUniverse, MarketSnapshotEntry>();
 const FAILURE_LIMIT = 3;
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_MAX_MS = 300_000;
+
+/** No stream frame for this long aborts the connection and reconnects (server heartbeat is 15s). */
+export const MARKET_SNAPSHOT_STREAM_WATCHDOG_MS = 35_000;
+/** Stream reconnect backoff: exponential from this base, jittered, capped. */
+export const MARKET_SNAPSHOT_STREAM_RECONNECT_BASE_MS = 6_000;
+export const MARKET_SNAPSHOT_STREAM_RECONNECT_MAX_MS = 30_000;
+
+interface StreamStateRecord {
+  healthy: Accessor<boolean>;
+  setHealthy: (value: boolean) => void;
+  version: Accessor<string | null>;
+  setVersion: (value: string | null) => void;
+}
+
+const streamStates = new Map<MarketUniverse, StreamStateRecord>();
+
+function streamStateFor(universe: MarketUniverse): StreamStateRecord {
+  let record = streamStates.get(universe);
+  if (!record) {
+    const [healthy, setHealthy] = createSignal(false);
+    const [version, setVersion] = createSignal<string | null>(null);
+    record = { healthy, setHealthy, version, setVersion };
+    streamStates.set(universe, record);
+  }
+  return record;
+}
+
+/**
+ * Per-universe stream state. `healthy` is true only while the stream is
+ * connected, a frame arrived within `MARKET_SNAPSHOT_STREAM_WATCHDOG_MS`, and
+ * the hub is not in fetch-failure backoff. `version` is the latest version
+ * seen on the stream (connected seed, snapshot, or delta frame).
+ */
+export function marketSnapshotStreamState(
+  universe: MarketUniverse,
+): MarketSnapshotStreamState {
+  const record = streamStateFor(universe);
+  return { healthy: record.healthy, version: record.version };
+}
 
 const [visible, setVisible] = createSignal(true);
 let visibilityBound = false;
@@ -63,9 +118,17 @@ export function acquireMarketSnapshot(
         backoffTimer = null;
       });
 
+      const streamState = streamStateFor(universe);
+      streamState.setHealthy(false);
+      streamState.setVersion(null);
       const hook = useMarketSnapshotSolid(() => universe, {
         enabled: () => visible() && !backedOff(),
         deferCacheUntilEnabled: options.deferCacheUntilEnabled,
+        // Same wire format (hence same URL/cache key) as the Market panel, so
+        // hub and panel conditional fetches share one payload-cache entry.
+        wireFormat: "columns",
+        streamHealthy: streamState.healthy,
+        safetyPollWhenHealthyMs: MARKET_SAFETY_POLL_WHEN_HEALTHY_MS,
       });
 
       // The hook clears `error` at the start of every fetch, so a plain error
@@ -98,14 +161,21 @@ export function acquireMarketSnapshot(
         }, delay);
       });
 
-      // One version-notify stream per entry, started with the root and aborted
-      // on dispose (last release). A `snapshot` frame only nudges the hook's
-      // existing conditional fetch (ETag revalidation, zero body on 304); the
-      // poll cadence stays as the safety net, so a dead stream costs nothing.
+      // One stream per entry, started with the root and aborted on dispose
+      // (last release). Full/delta frames are applied to the hook directly;
+      // legacy version-only `snapshot` frames nudge its conditional fetch
+      // (ETag revalidation, zero body on 304). Reconnects back off
+      // exponentially (404 gate-off stays terminal poll-only), and a watchdog
+      // aborts any connection that goes quiet past the window below.
       let streamStopped = false;
       let streamController: AbortController | null = null;
       let lastSeenVersion: string | null = null;
+      let lastSequence: number | null = null;
+      let streamConnected = false;
+      let streamLastFrameAt = 0;
       let streamFallbackLogged = false;
+      let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+      let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
       const logStreamFallbackOnce = (reason: string) => {
         if (streamFallbackLogged) return;
         streamFallbackLogged = true;
@@ -113,21 +183,98 @@ export function acquireMarketSnapshot(
           `[marketSnapshotHub] snapshot stream unavailable (${reason}); continuing on poll for ${universe}`,
         );
       };
-      const frameVersion = (data: string): string | null => {
+      const publishStreamHealth = () => {
+        streamState.setHealthy(
+          streamConnected &&
+            !untrack(backedOff) &&
+            Date.now() - streamLastFrameAt < MARKET_SNAPSHOT_STREAM_WATCHDOG_MS,
+        );
+      };
+      createEffect(() => {
+        backedOff();
+        publishStreamHealth();
+      });
+      const clearWatchdog = () => {
+        if (watchdogTimer != null) {
+          clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
+      };
+      const frameRecord = (data: string): Record<string, unknown> | null => {
         try {
-          const parsed = JSON.parse(data) as { version?: unknown };
-          return typeof parsed.version === "string" && parsed.version !== "" ? parsed.version : null;
+          const parsed = JSON.parse(data) as unknown;
+          return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null;
         } catch {
           return null;
         }
       };
+      const strField = (rec: Record<string, unknown>, key: string): string | null =>
+        typeof rec[key] === "string" && rec[key] !== "" ? (rec[key] as string) : null;
+      const numField = (rec: Record<string, unknown>, key: string): number | null =>
+        typeof rec[key] === "number" && Number.isFinite(rec[key] as number)
+          ? (rec[key] as number)
+          : null;
+      // Stream rows arrive in REST wire shape (snake_case) unless the producer
+      // already emits mapped rows; map only the recognisably raw ones.
+      const RAW_ROW_KEYS = [
+        "relative_volume",
+        "market_cap_cr",
+        "market_cap_usd_b",
+        "cap_tier",
+        "change_1m",
+        "change_5m",
+        "perf_w",
+        "perf_1m",
+        "high_52w",
+        "low_52w",
+        "pos_52w",
+        "pe_ratio",
+        "avg_volume",
+        "value_traded",
+        "to_52w_high_pct",
+        "from_52w_low_pct",
+        "sma_count",
+      ] as const;
+      const normalizeStreamRows = (value: unknown): MarketRow[] => {
+        if (!Array.isArray(value)) return [];
+        return value.map((row) => {
+          if (row === null || typeof row !== "object") return row as MarketRow;
+          const rec = row as Record<string, unknown>;
+          return RAW_ROW_KEYS.some((key) => key in rec)
+            ? mapMarketRow(rec as Parameters<typeof mapMarketRow>[0])
+            : (rec as unknown as MarketRow);
+        });
+      };
+      const frameAggregates = (rec: Record<string, unknown>) =>
+        rec.aggregates !== null && typeof rec.aggregates === "object"
+          ? (rec.aggregates as SnapshotFullFrame["aggregates"])
+          : null;
+      const frameFacets = (rec: Record<string, unknown>) =>
+        rec.facets !== null && typeof rec.facets === "object"
+          ? (rec.facets as SnapshotFullFrame["facets"])
+          : null;
       const runStream = async (): Promise<void> => {
         const url = `${API_BASE}/api/market/snapshot/stream?universe=${encodeURIComponent(universe)}`;
+        let reconnectAttempt = 0;
         while (!streamStopped) {
           const connection = new AbortController();
           streamController = connection;
           let resync = false;
           let failed = false;
+          let terminal404 = false;
+          let watchdogFired = false;
+          const armWatchdog = () => {
+            clearWatchdog();
+            watchdogTimer = setTimeout(() => {
+              watchdogTimer = null;
+              watchdogFired = true;
+              streamConnected = false;
+              publishStreamHealth();
+              connection.abort();
+            }, MARKET_SNAPSHOT_STREAM_WATCHDOG_MS);
+          };
           try {
             const response = await fetchWithAuth(url, {
               headers: { Accept: "text/event-stream" },
@@ -136,53 +283,172 @@ export function acquireMarketSnapshot(
             if (streamStopped || connection.signal.aborted) return;
             if (response.status === 404) {
               // Gate off / old server: poll-only for this entry's lifetime.
+              terminal404 = true;
               logStreamFallbackOnce("HTTP 404");
-              return;
+            } else {
+              if (!response.ok || !response.body) {
+                throw new Error(`snapshot SSE failed: HTTP ${response.status}`);
+              }
+              reconnectAttempt = 0;
+              streamConnected = true;
+              streamLastFrameAt = Date.now();
+              armWatchdog();
+              publishStreamHealth();
+              await readSseStream(
+                response,
+                (frame: SseFrame) => {
+                  if (streamStopped) return;
+                  streamLastFrameAt = Date.now();
+                  streamConnected = true;
+                  armWatchdog();
+                  publishStreamHealth();
+                  if (frame.event === "connected") {
+                    const rec = frameRecord(frame.data);
+                    const version = rec ? strField(rec, "version") : null;
+                    const sequence = rec ? numField(rec, "sequence") : null;
+                    lastSeenVersion = version;
+                    if (sequence !== null) lastSequence = sequence;
+                    streamState.setVersion(version);
+                  } else if (frame.event === "snapshot") {
+                    const rec = frameRecord(frame.data);
+                    if (!rec) return;
+                    const version = strField(rec, "version");
+                    const sequence = numField(rec, "sequence");
+                    if (Array.isArray(rec.rows) && version && sequence !== null) {
+                      if (lastSequence !== null && sequence <= lastSequence) return;
+                      const rows = normalizeStreamRows(rec.rows);
+                      const full: SnapshotFullFrame = {
+                        version,
+                        sequence,
+                        as_of: strField(rec, "as_of") ?? version,
+                        total: numField(rec, "total") ?? rows.length,
+                        rows,
+                        aggregates: frameAggregates(rec),
+                        facets: frameFacets(rec),
+                        universe,
+                      };
+                      if (hook.applyExternalFrame(full)) {
+                        lastSeenVersion = version;
+                        lastSequence = sequence;
+                        streamState.setVersion(version);
+                      }
+                      return;
+                    }
+                    // Legacy version-only frame: nudge the conditional fetch.
+                    if (!version) return;
+                    const alreadySeen =
+                      version === lastSeenVersion ||
+                      version === hook.asOf() ||
+                      version === hook.snapshotVersion();
+                    lastSeenVersion = version;
+                    streamState.setVersion(version);
+                    if (!alreadySeen) hook.refresh(false);
+                  } else if (frame.event === "snapshot_delta") {
+                    const rec = frameRecord(frame.data);
+                    if (!rec) return;
+                    const version = strField(rec, "version");
+                    const sequence = numField(rec, "sequence");
+                    const baseVersion = strField(rec, "base_version");
+                    const currentVersion =
+                      hook.snapshotVersion() ?? hook.asOf() ?? lastSeenVersion;
+                    const chainOk =
+                      version !== null &&
+                      sequence !== null &&
+                      baseVersion !== null &&
+                      baseVersion === currentVersion &&
+                      (lastSequence === null || sequence === lastSequence + 1);
+                    if (!chainOk) {
+                      resync = true;
+                      connection.abort();
+                      return;
+                    }
+                    const delta: SnapshotDeltaFrame = {
+                      version: version as string,
+                      sequence: sequence as number,
+                      base_version: baseVersion as string,
+                      as_of: strField(rec, "as_of") ?? (version as string),
+                      total: numField(rec, "total") ?? hook.total(),
+                      upserts: normalizeStreamRows(rec.upserts),
+                      deletes: Array.isArray(rec.deletes)
+                        ? rec.deletes.filter((s): s is string => typeof s === "string")
+                        : [],
+                      aggregates: frameAggregates(rec),
+                      facets: frameFacets(rec),
+                      universe,
+                    };
+                    if (hook.applyExternalFrame(delta)) {
+                      lastSeenVersion = version;
+                      lastSequence = sequence;
+                      streamState.setVersion(version);
+                    } else {
+                      resync = true;
+                      connection.abort();
+                    }
+                  } else if (frame.event === "resync") {
+                    resync = true;
+                    connection.abort();
+                  }
+                  // heartbeat: liveness only (watchdog re-armed above).
+                },
+                { signal: connection.signal },
+              );
             }
-            if (!response.ok || !response.body) {
-              throw new Error(`snapshot SSE failed: HTTP ${response.status}`);
-            }
-            await readSseStream(
-              response,
-              (frame) => {
-                if (streamStopped) return;
-                if (frame.event === "connected") {
-                  lastSeenVersion = frameVersion(frame.data);
-                } else if (frame.event === "snapshot") {
-                  const version = frameVersion(frame.data);
-                  if (!version) return;
-                  const alreadySeen = version === lastSeenVersion || version === hook.asOf();
-                  lastSeenVersion = version;
-                  if (!alreadySeen) hook.refresh(false);
-                } else if (frame.event === "resync") {
-                  resync = true;
-                  connection.abort();
-                }
-                // heartbeat: liveness only — the poll below is the safety net.
-              },
-              { signal: connection.signal },
-            );
           } catch {
             failed = true;
           }
+          clearWatchdog();
           if (streamStopped) return;
+          streamConnected = false;
+          publishStreamHealth();
+          if (terminal404) return;
           if (resync) {
-            // Terminal server close: resync once, then reconnect; the new
-            // `connected` frame reseeds the version.
+            // Terminal server close (or a broken delta chain): refetch once,
+            // then reconnect immediately; the new `connected` frame reseeds
+            // version/sequence, so the next delta must chain from it.
+            lastSequence = null;
             hook.refresh(false);
             continue;
           }
-          logStreamFallbackOnce(failed ? "stream error" : "stream ended");
-          return;
+          logStreamFallbackOnce(
+            failed ? "stream error" : watchdogFired ? "stream watchdog timeout" : "stream ended",
+          );
+          const capped = Math.min(
+            MARKET_SNAPSHOT_STREAM_RECONNECT_BASE_MS * 2 ** reconnectAttempt,
+            MARKET_SNAPSHOT_STREAM_RECONNECT_MAX_MS,
+          );
+          reconnectAttempt += 1;
+          const delay = Math.min(
+            capped * (0.9 + Math.random() * 0.4),
+            MARKET_SNAPSHOT_STREAM_RECONNECT_MAX_MS,
+          );
+          await new Promise<void>((resolve) => {
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              resolve();
+            }, delay);
+          });
         }
       };
       void runStream();
       onCleanup(() => {
         streamStopped = true;
         streamController?.abort();
+        clearWatchdog();
+        if (reconnectTimer != null) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        streamConnected = false;
+        streamState.setHealthy(false);
       });
 
-      created = { hook, refs: 0, dispose: done };
+      created = {
+        hook,
+        refs: 0,
+        dispose: done,
+        streamHealthy: streamState.healthy,
+        streamVersion: streamState.version,
+      };
       return done;
     });
     entry = created;
@@ -210,5 +476,10 @@ export function releaseMarketSnapshot(entry: MarketSnapshotEntry | null): void {
 export function __resetMarketSnapshotHub(): void {
   for (const entry of entries.values()) entry.dispose();
   entries.clear();
+  for (const record of streamStates.values()) {
+    record.setHealthy(false);
+    record.setVersion(null);
+  }
+  streamStates.clear();
   setVisible(true);
 }
