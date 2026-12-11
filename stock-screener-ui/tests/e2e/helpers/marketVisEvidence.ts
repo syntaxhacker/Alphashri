@@ -58,16 +58,16 @@ export interface VisModeSpec {
 
 /** Mirrors VIS_OPTIONS in src/components/market/MarketMapView.tsx, in display order. */
 export const VIS_MODES: VisModeSpec[] = [
-  { mode: "heatmap", label: "Heatmap", slug: "heatmap", rootTestId: "market-map-view", primaryTestId: "market-map-canvas", legendTestId: "market-map-legend", expectCount: false },
+  { mode: "heatmap", label: "Heatmap", slug: "heatmap", rootTestId: "market-sector-map-view", primaryTestId: "market-sector-map-canvas", legendTestId: "market-sector-map-legend", expectCount: false },
   { mode: "sector", label: "Sector treemap", slug: "sector-treemap", rootTestId: "market-sector-map-view", primaryTestId: "market-sector-map-canvas", legendTestId: "market-sector-map-legend", expectCount: false },
   { mode: "themes", label: "Themes", slug: "themes", rootTestId: "theme-board-view", primaryTestId: "theme-board", legendTestId: "theme-board-legend", expectCount: false },
-  { mode: "flow", label: "Money flow", slug: "money-flow", rootTestId: "market-flow-view", primaryTestId: "market-flow-svg", legendTestId: "market-flow-legend", expectCount: false },
+  { mode: "flow", label: "Money flow", slug: "money-flow", rootTestId: "market-flow-view", primaryTestId: "market-flow-bars", expectCount: false },
   { mode: "range52", label: "52W range", slug: "range52", rootTestId: "range52-view", primaryTestId: "range52-list", expectCount: true },
   { mode: "sector52", label: "Sector 52W", slug: "sector52", rootTestId: "sector-52w-breadth-view", primaryTestId: "sector-52w-breadth", expectCount: false },
   { mode: "rsiadx", label: "RSI × ADX", slug: "rsi-adx", rootTestId: "rsi-adx-view", primaryTestId: "rsi-adx-canvas", legendTestId: "rsi-adx-legend", expectCount: false },
   { mode: "trend", label: "Trend alignment", slug: "trend", rootTestId: "trend-alignment-view", primaryTestId: "trend-scroll", legendTestId: "trend-legend", expectCount: true },
   { mode: "relvol", label: "Relative volume", slug: "relvol", rootTestId: "relvol-view", primaryTestId: "relvol-list", legendTestId: "relvol-legend", expectCount: true },
-  { mode: "sectorperiod", label: "Sector × period", slug: "sector-period", rootTestId: "sector-period-view", primaryTestId: "sector-period-grid", legendTestId: "sector-period-legend", expectCount: false },
+  { mode: "sectorperiod", label: "Sector × period", slug: "sector-period", rootTestId: "sector-period-view", primaryTestId: "sector-period-grid", legendTestId: "sector-period-note", expectCount: false },
   { mode: "corrmatrix", label: "Correlation", slug: "corrmatrix", rootTestId: "correlation-matrix-view", primaryTestId: "correlation-scroll", legendTestId: "correlation-legend", expectCount: false },
   { mode: "connections", label: "Connections", slug: "connections", rootTestId: "connections-view", primaryTestId: "connections-sankey", legendTestId: "connections-kind-legend", expectCount: false },
 ];
@@ -235,8 +235,8 @@ export const MOCKED_STATES: MockedState[] = [
   {
     id: "heatmap-empty",
     mode: "heatmap",
-    rootTestId: "market-map-view",
-    signalTestId: "market-map-empty",
+    rootTestId: "market-sector-map-view",
+    signalTestId: "market-sector-map-empty",
     endpoint: "/api/market/snapshot",
     behavior: "200 with rows: [] and total: 0",
     note: "The live equity universe always has rows to tile.",
@@ -375,12 +375,12 @@ export const ALTERNATE_STATES: AlternateStateSpec[] = [
   {
     id: "heatmap-size-relvol",
     mode: "heatmap",
-    covers: "Heatmap sized by relative volume instead of the shipped Day Change default.",
-    controlTestId: "market-map-metric",
+    covers: "Heatmap sized by turnover instead of the shipped Market cap default (unified treemap size vocabulary has no relative-volume mode).",
+    controlTestId: "market-sector-map-size-mode",
     controlKind: "native-select",
-    value: "relative_volume",
+    value: "turnover",
     pressedAttribute: "value",
-    witnessSelector: '[data-testid="market-map-legend"]',
+    witnessSelector: '[data-testid="market-sector-map-legend"]',
     witnessRead: "attribute",
     witnessAttribute: "title",
   },

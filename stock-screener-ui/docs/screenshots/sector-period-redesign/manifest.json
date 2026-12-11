@@ -1,0 +1,22 @@
+{
+  "feature": "sector-period-redesign",
+  "route": "/screener/market",
+  "head": "280d54d3f7bc5e7b3197f4af0af0567a6e569133",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "sector-period-redesign-1600.png": "2f092a268bf6180f6f4728e4e652b72536c871740bf650e82755bac8055f26d3"
+  },
+  "states": [
+    {
+      "id": "india-baseline",
+      "files": {
+        "1600": "sector-period-redesign-1600.png"
+      },
+      "covers": "Market → Vis Sector × period (redesigned shared matrix): per-period extents printed in column headers, capped cells, header sorting — unfiltered whole-market aggregates (India all_equity, no rail filters; header extents 1D ±1.01% · 1W ±2.07% · 1M ±6.61%, 20 sectors · 3,594 stocks, default 1D ▼ descending sort)"
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks — live India snapshot from the running API; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched). The QA account's saved state found on load (USA universe, Large+Mid cap tiers, Vis view, rail open) was restored after capture and verified by the matching saved-config PUT (universe/cap tiers/view) plus final UI state.",
+  "withheld_states": []
+}
