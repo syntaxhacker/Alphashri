@@ -310,6 +310,10 @@ def get_current_user(
         user = _user_snapshot(row)
         _store_user(db, user, token_id)
 
+    # Release the checked-out connection now: get_db's finally closes again at
+    # request end, and a session shared with the handler reopens on next use.
+    # Without this, slow/streaming handlers pin one pool connection per request.
+    db.close()
     return user
 
 
