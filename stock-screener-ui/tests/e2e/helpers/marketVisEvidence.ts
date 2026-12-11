@@ -58,7 +58,7 @@ export interface VisModeSpec {
 
 /** Mirrors VIS_OPTIONS in src/components/market/MarketMapView.tsx, in display order. */
 export const VIS_MODES: VisModeSpec[] = [
-  { mode: "heatmap", label: "Heatmap", slug: "heatmap", rootTestId: "market-sector-map-view", primaryTestId: "market-sector-map-canvas", legendTestId: "market-sector-map-legend", expectCount: false },
+  { mode: "heatmap", label: "Heatmap", slug: "heatmap", rootTestId: "market-map-view", primaryTestId: "market-map-canvas", legendTestId: "market-map-legend", expectCount: false },
   { mode: "sector", label: "Sector treemap", slug: "sector-treemap", rootTestId: "market-sector-map-view", primaryTestId: "market-sector-map-canvas", legendTestId: "market-sector-map-legend", expectCount: false },
   { mode: "themes", label: "Themes", slug: "themes", rootTestId: "theme-board-view", primaryTestId: "theme-board", legendTestId: "theme-board-legend", expectCount: false },
   { mode: "flow", label: "Money flow", slug: "money-flow", rootTestId: "market-flow-view", primaryTestId: "market-flow-bars", expectCount: false },
@@ -235,8 +235,8 @@ export const MOCKED_STATES: MockedState[] = [
   {
     id: "heatmap-empty",
     mode: "heatmap",
-    rootTestId: "market-sector-map-view",
-    signalTestId: "market-sector-map-empty",
+    rootTestId: "market-map-view",
+    signalTestId: "market-map-empty",
     endpoint: "/api/market/snapshot",
     behavior: "200 with rows: [] and total: 0",
     note: "The live equity universe always has rows to tile.",
@@ -375,12 +375,12 @@ export const ALTERNATE_STATES: AlternateStateSpec[] = [
   {
     id: "heatmap-size-relvol",
     mode: "heatmap",
-    covers: "Heatmap sized by turnover instead of the shipped Market cap default (unified treemap size vocabulary has no relative-volume mode).",
-    controlTestId: "market-sector-map-size-mode",
+    covers: "Heatmap sized by relative volume instead of the shipped Day Change default.",
+    controlTestId: "market-map-metric",
     controlKind: "native-select",
-    value: "turnover",
+    value: "relative_volume",
     pressedAttribute: "value",
-    witnessSelector: '[data-testid="market-sector-map-legend"]',
+    witnessSelector: '[data-testid="market-map-legend"]',
     witnessRead: "attribute",
     witnessAttribute: "title",
   },
