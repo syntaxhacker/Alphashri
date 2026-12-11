@@ -1,0 +1,22 @@
+{
+  "feature": "treemap-redesign",
+  "route": "/screener/market",
+  "head": "b9cd3a9e87fb23c2ece4c4658e626b160ffc0fa2",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "treemap-redesign-1600.png": "39c83e4995cb71cdc58be5703ac785b14079bc1ca2050f785430d038e4e3f6b8"
+  },
+  "states": [
+    {
+      "id": "usa-sector-treemap",
+      "files": {
+        "1600": "treemap-redesign-1600.png"
+      },
+      "covers": "Market → Vis Sector treemap (redesigned unified surface), USA, Market Cap size × 1D% colour on fixed ±3% domain, Sector grouping, single Other tile per sector, logos off by default. Toolbar shows Size by Market cap, Color by 1D %, Group by Sector and an unchecked Logos toggle; 2340 stocks · 20 sectors, LIVE badge. Finance block shows ONE dark Other tile badged +477 (tooltip-verified as the single Other (477), with no Other k chunk names — the pre-redesign frame showed five Finance chunks), and other sectors keep their single badge (e.g. Technology Services +239, Electronic Technology +161, Health Technology +244). Fixed legend reads 1D % · Size: Market cap · red = down · green = up with gradient-bar ticks -3.0% / -1.5% / 0.0% / +1.5% / +3.0% and saturates beyond bounds; tiles carry symbol + 1D% only, no logo badges (toggle-off probe: Logos on repainted the canvas, off repainted it back, no PNG taken)."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no mocks for market data — live API universe=us from the running servers, untouched; market.filters config isolated in-page to the backend unsaved-defaults envelope, GET served locally and autosave PUTs acknowledged locally with no DB write, so the QA saved filter state is never written and is restored/intact after capture; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched)",
+  "withheld_states": []
+}

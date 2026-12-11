@@ -10,15 +10,14 @@ import {
   SECTOR_TREEMAP_LOGO_TOP_PADDING_PX,
   sectorTileLogoSizePx,
 } from "./MarketSectorTreemap";
-import { MarketMapView } from "./MarketMapView";
+import { VIS_RENDERERS, type VisRenderProps } from "./MarketMapView";
 import {
-  marketLerpRgb,
-  marketTileColor,
-  toTreemapRow,
+  marketFixedLerpRgb,
+  marketFixedTileColor,
   type MarketSizeMetric,
   type MarketSnapshotAggregates,
 } from "./marketTreemap";
-import { getStockMetricRange } from "@/components/heatmap/stockTreemap";
+import { VIZ_SCALE_PNL } from "@/ui/palette";
 import { relativeLuminance } from "@/utils/contrast";
 import type { MarketRow } from "@/types/marketScreener";
 
@@ -145,10 +144,11 @@ async function renderTreemap(
   onSymbolClick = vi.fn(),
   sizeBy?: MarketSizeMetric,
   aggregates?: MarketSnapshotAggregates | null,
+  extra?: Partial<VisRenderProps>,
 ) {
   render(() => (
     <UIProvider>
-      <MarketSectorTreemap rows={rows} onSymbolClick={onSymbolClick} sizeBy={sizeBy} aggregates={aggregates} />
+      <MarketSectorTreemap rows={rows} onSymbolClick={onSymbolClick} sizeBy={sizeBy} aggregates={aggregates} {...extra} />
     </UIProvider>
   ));
   // With no drawable tiles the canvas is not mounted, so no ECharts option is
@@ -170,16 +170,7 @@ const findOtherNode = (node: any): any => {
   }
   return null;
 };
-// Chunked rollups ("Other 1 (4)", …) never match the single-chunk prefix above.
-const findOtherChunkNode = (node: any): any => {
-  if (!node) return null;
-  if (typeof node.name === "string" && /^Other \d+ \(/.test(node.name)) return node;
-  for (const child of node.children ?? []) {
-    const found = findOtherChunkNode(child);
-    if (found) return found;
-  }
-  return null;
-};
+// One Other per sector: `findOtherNode` above is the only rollup finder.
 
 beforeEach(() => {
   captured.option = null;
@@ -205,16 +196,17 @@ describe("MarketSectorTreemap", () => {
     ]);
   });
 
-  test("stock children keep the day-change ramp; sector parents keep a neutral fill", async () => {
+  test("stock children keep the fixed 1D ramp; sector parents keep a neutral fill", async () => {
     const rows = [row("UP", "Energy", 4), row("DOWN", "Energy", -2.5)];
     await renderTreemap(rows);
-    const { min, max } = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "change_pct");
     const parent = captured.option.series[0].data[0];
     expect(parent.sectorParent).toBe(true);
     const down = parent.children.find((c: any) => c.name === "DOWN");
     const up = parent.children.find((c: any) => c.name === "UP");
-    expect(down.itemStyle.color).toBe(marketTileColor(-2.5, min, max));
-    expect(up.itemStyle.color).toBe(marketTileColor(4, min, max));
+    // Default colour is 1D % on the fixed ±3 domain: +4 saturates to the end.
+    expect(down.itemStyle.color).toBe(marketFixedTileColor("change_pct", -2.5));
+    expect(up.itemStyle.color).toBe(marketFixedTileColor("change_pct", 4));
+    expect(up.itemStyle.color).toBe(marketFixedLerpRgb(100));
     expect(down.itemStyle.color).not.toBe(up.itemStyle.color);
   });
 
@@ -233,7 +225,11 @@ describe("MarketSectorTreemap", () => {
   });
 
   test("drilldown flags reach the chart and tail stocks under Other are recoloured leaves", async () => {
-    const rows = Array.from({ length: 23 }, (_, i) => row(`S${i}`, "Energy", i + 1));
+    // Default sizing is market cap, so caps (not changes) spread 1..23.
+    const rows = Array.from({ length: 23 }, (_, i) => ({
+      ...row(`S${i}`, "Energy", i + 1),
+      marketCapCr: (i + 1) * 1000,
+    }));
     const onSymbolClick = await renderTreemap(rows);
     const series = captured.option.series[0];
     expect(series.nodeClick).toBe("link");
@@ -241,10 +237,9 @@ describe("MarketSectorTreemap", () => {
     expect(series.breadcrumb.show).toBe(true);
     const other = captured.option.series[0].data[0].children.find((c: any) => c.isOther);
     expect(other.children?.map((c: any) => c.name)).toEqual(["S2", "S1", "S0"]);
-    // Canvas repaints nested tail stocks with the market ramp, like top tiles.
-    const { min, max } = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "change_pct");
+    // Canvas repaints nested tail stocks with the fixed 1D ramp.
     const tail = other.children.find((c: any) => c.name === "S0");
-    expect(tail.itemStyle.color).toBe(marketTileColor(1, min, max));
+    expect(tail.itemStyle.color).toBe(marketFixedTileColor("change_pct", 1));
     // A drilled tail stock is a leaf: its click opens the symbol. The Other
     // node itself must not (native drilldown consumes it instead).
     captured.clickHandler?.({ data: other });
@@ -253,8 +248,11 @@ describe("MarketSectorTreemap", () => {
     expect(onSymbolClick).toHaveBeenCalledWith("S0");
   });
 
-  test("poll updates restore the drilled Other root on both series, even when the tail count changes", async () => {
-    const initial = Array.from({ length: 23 }, (_, i) => row(`S${i}`, "Energy", i + 1));
+  test("poll updates restore the drilled Other root, even when the tail count changes", async () => {
+    const initial = Array.from({ length: 23 }, (_, i) => ({
+      ...row(`S${i}`, "Energy", i + 1),
+      marketCapCr: (i + 1) * 1000,
+    }));
     const [rows, setRows] = createSignal<MarketRow[]>(initial);
     render(() => (
       <UIProvider>
@@ -264,9 +262,8 @@ describe("MarketSectorTreemap", () => {
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
     await vi.waitFor(() => expect(findOtherNode(treeRootFor(0))?.name).toBe("Other (3)"));
 
-    // Simulate the native drill into Other on both series.
+    // Simulate the native drill into the single Other rollup.
     captured.chart.__setViewRoot(0, findOtherNode(treeRootFor(0)));
-    captured.chart.__setViewRoot(1, findOtherNode(treeRootFor(1)));
     captured.dispatchActions.length = 0;
     captured.setOptionCalls.length = 0;
 
@@ -286,20 +283,24 @@ describe("MarketSectorTreemap", () => {
     );
     expect(mainRestore.targetNode.name).toBe("Other (2)");
     expect(mainRestore.targetNode).toBe(findOtherNode(treeRootFor(0)));
-
-    const overlayRestore = captured.dispatchActions.find(
-      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 1,
-    );
-    expect(overlayRestore).toBeTruthy();
-    expect(overlayRestore.targetNode.name).toBe("Other (2)");
-    expect(overlayRestore.targetNode).toBe(findOtherNode(treeRootFor(1)));
+    // Logos are off by default: no overlay series exists to mirror onto.
+    expect(captured.option.series).toHaveLength(1);
+    expect(
+      captured.dispatchActions.some((a: any) => a.seriesIndex === 1),
+    ).toBe(false);
   });
 
-  test("poll updates restore a drilled chunked Other root when the chunk counts change", async () => {
-    // Sizes are |change|: 20 shown tiles of 100 cap the sector, and a tail of
-    // nine 25s packs into chunks of 4+4+1 against the largest shown tile.
-    const shown = Array.from({ length: 20 }, (_, i) => row(`L${i}`, "Energy", 100));
-    const tail = Array.from({ length: 9 }, (_, i) => row(`T${i}`, "Energy", 25));
+  test("poll updates restore the drilled single Other when the tail shrinks by two", async () => {
+    // Caps: 20 shown tiles dwarf a 9-stock tail, so the rollup is Other (9);
+    // removing two tail rows repolls to Other (7) under the same sector.
+    const shown = Array.from({ length: 20 }, (_, i) => ({
+      ...row(`L${i}`, "Energy", 100),
+      marketCapCr: 100_000,
+    }));
+    const tail = Array.from({ length: 9 }, (_, i) => ({
+      ...row(`T${i}`, "Energy", 25),
+      marketCapCr: 1000,
+    }));
     const [rows, setRows] = createSignal<MarketRow[]>([...shown, ...tail]);
     render(() => (
       <UIProvider>
@@ -307,17 +308,13 @@ describe("MarketSectorTreemap", () => {
       </UIProvider>
     ));
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    await vi.waitFor(() => expect(findOtherChunkNode(treeRootFor(0))?.name).toBe("Other 1 (4)"));
+    await vi.waitFor(() => expect(findOtherNode(treeRootFor(0))?.name).toBe("Other (9)"));
 
-    // Simulate the native drill into the first chunk on both series.
-    captured.chart.__setViewRoot(0, findOtherChunkNode(treeRootFor(0)));
-    captured.chart.__setViewRoot(1, findOtherChunkNode(treeRootFor(1)));
+    captured.chart.__setViewRoot(0, findOtherNode(treeRootFor(0)));
     captured.dispatchActions.length = 0;
     captured.setOptionCalls.length = 0;
 
-    // Poll with tail sizes 25 -> 34: chunks repack to 2+2+2+2+1, so the
-    // drilled name changes from "Other 1 (4)" to "Other 1 (2)".
-    setRows([...shown, ...tail.map((_, i) => row(`T${i}`, "Energy", 34))]);
+    setRows([...shown, ...tail.slice(2)]);
     await vi.waitFor(() =>
       expect(
         captured.dispatchActions.some(
@@ -330,17 +327,10 @@ describe("MarketSectorTreemap", () => {
     const mainRestore = captured.dispatchActions.find(
       (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
     );
-    expect(mainRestore.targetNode.name).toBe("Other 1 (2)");
-    expect(mainRestore.targetNode).toBe(findOtherChunkNode(treeRootFor(0)));
+    expect(mainRestore.targetNode.name).toBe("Other (7)");
+    expect(mainRestore.targetNode).toBe(findOtherNode(treeRootFor(0)));
     // Landed in the Other drill level under the sector, not the sector root.
     expect(mainRestore.targetNode.parentNode?.name).toBe("Energy");
-
-    const overlayRestore = captured.dispatchActions.find(
-      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 1,
-    );
-    expect(overlayRestore).toBeTruthy();
-    expect(overlayRestore.targetNode.name).toBe("Other 1 (2)");
-    expect(overlayRestore.targetNode).toBe(findOtherChunkNode(treeRootFor(1)));
   });
 
   test("poll updates at the root dispatch no treemapRootToNode restore", async () => {
@@ -391,9 +381,10 @@ describe("MarketSectorTreemap", () => {
   });
 
   test("a sliver tile hides its label but keeps colour, tooltip datum and click", async () => {
+    // Default sizing is market cap: the sliver is tiny by cap, not by change.
     const onSymbolClick = await renderTreemap([
-      row("HUGE", "Energy", 1000),
-      row("TINY", "Energy", 0.2),
+      { ...row("HUGE", "Energy", 1000), marketCapCr: 1_805_376 },
+      { ...row("TINY", "Energy", 0.2), marketCapCr: 12 },
     ]);
     const children = captured.option.series[0].data[0].children;
     const tiny = children.find((c: any) => c.name === "TINY");
@@ -407,55 +398,69 @@ describe("MarketSectorTreemap", () => {
     expect(onSymbolClick).toHaveBeenCalledWith("TINY");
   });
 
-  test("the Size by choice is local and reaches the parent without any save call", async () => {
-    const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>("change_pct");
+  test("Size/Color controls are component-local: equal resizes, colour repaints, no save call", async () => {
+    const onSizeByChange = vi.fn();
     render(() => (
       <UIProvider>
-        <MarketSectorTreemap rows={[row("A", "Energy", 3)]} sizeBy={sizeBy()} onSizeByChange={setSizeBy} />
+        <MarketSectorTreemap
+          rows={[
+            { ...row("A", "Energy", 3), marketCapCr: 100_000, perf1m: 8 },
+            { ...row("B", "Energy", -1), marketCapCr: 1000, perf1m: -8 },
+          ]}
+          onSizeByChange={onSizeByChange}
+        />
       </UIProvider>
     ));
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    const select = screen.getByTestId("market-sector-map-metric").querySelector("select") as HTMLSelectElement;
-    fireEvent.input(select, { target: { value: "rsi" } });
-    expect(sizeBy()).toBe("rsi");
-    expect(screen.getByTestId("market-sector-map-metric")).toBeInTheDocument();
+    const tilesOf = () =>
+      captured.option.series[0].data.flatMap((p: any) => p.children ?? []);
+    // Default: market-cap sizing (unequal areas), 1D colour.
+    expect(new Set(tilesOf().map((c: any) => c.value)).size).toBe(2);
+    const sizeSelect = screen
+      .getByTestId("market-sector-map-size-mode")
+      .querySelector("select") as HTMLSelectElement;
+    fireEvent.input(sizeSelect, { target: { value: "equal" } });
+    await vi.waitFor(() => expect(tilesOf().every((c: any) => c.value === 1)).toBe(true));
+    const colorSelect = screen
+      .getByTestId("market-sector-map-color-mode")
+      .querySelector("select") as HTMLSelectElement;
+    fireEvent.input(colorSelect, { target: { value: "perf_1m" } });
+    await vi.waitFor(() =>
+      expect(tilesOf().find((c: any) => c.name === "A").itemStyle.color).toBe(
+        marketFixedTileColor("perf_1m", 8),
+      ),
+    );
+    expect(tilesOf().find((c: any) => c.name === "B").itemStyle.color).toBe(
+      marketFixedTileColor("perf_1m", -8),
+    );
+    // Unified selections never write the legacy persisted metric.
+    expect(onSizeByChange).not.toHaveBeenCalled();
   });
 
-  test("(f) flat and sector maps paint the same selected-metric colour", async () => {
+  test("(f) colour follows the colour metric, saturated on its fixed domain", async () => {
     const rows = [
       { ...row("GAIN", "Energy", -4.8), perf1m: 29.3 },
       { ...row("LOSS", "IT", 2.1), perf1m: -12.9 },
     ];
-    await renderTreemap(rows, vi.fn(), "perf_1m");
+    await renderTreemap(rows, vi.fn(), undefined, undefined, { colorBy: "perf_1m" });
     const sectorTiles = captured.option.series[0].data.flatMap((p: any) => p.children ?? []);
     const sectorGain = sectorTiles.find((c: any) => c.name === "GAIN");
     const sectorLoss = sectorTiles.find((c: any) => c.name === "LOSS");
-    const month = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "perf_1m");
-    expect(sectorGain.itemStyle.color).toBe(marketTileColor("perf_1m", 29.3, month.min, month.max));
-    expect(sectorLoss.itemStyle.color).toBe(marketTileColor("perf_1m", -12.9, month.min, month.max));
+    // ±10 fixed domain: both outliers saturate at opposite end stops.
+    expect(sectorGain.itemStyle.color).toBe(marketFixedTileColor("perf_1m", 29.3));
+    expect(sectorGain.itemStyle.color).toBe(marketFixedLerpRgb(100));
+    expect(sectorLoss.itemStyle.color).toBe(marketFixedLerpRgb(0));
     expect(sectorGain.itemStyle.color).not.toBe(sectorLoss.itemStyle.color);
-    const day = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "change_pct");
-    expect(sectorGain.itemStyle.color).not.toBe(marketTileColor("change_pct", -4.8, day.min, day.max));
-
-    captured.option = null;
-    render(() => <UIProvider><MarketMapView rows={rows} sizeBy="perf_1m" /></UIProvider>);
-    await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    // Flat map uses level-based color mapping; verify level 0 config matches sector map.
-    const flatLevel0 = captured.option.series[0].levels[0];
-    const sectorLevel0 = captured.option.series[0].levels[0]; // from sector map render above
-    expect(flatLevel0.color).toEqual(sectorLevel0.color);
-    expect(flatLevel0.colorMappingBy).toBe(sectorLevel0.colorMappingBy);
-    expect(flatLevel0.visualDimension).toBe(sectorLevel0.visualDimension);
-    expect(flatLevel0.visualMin).toBeCloseTo(sectorLevel0.visualMin, 5);
-    expect(flatLevel0.visualMax).toBeCloseTo(sectorLevel0.visualMax, 5);
-    // Both legends describe the same selected metric and its endpoints.
-    expect(screen.getByTestId("market-sector-map-color-label")).toHaveTextContent("1M Return");
-    expect(screen.getByTestId("market-sector-map-color-range")).toHaveTextContent("-12.9%");
-    expect(screen.getByTestId("market-sector-map-color-range")).toHaveTextContent("+29.3%");
+    expect(sectorGain.itemStyle.color).not.toBe(marketFixedTileColor("change_pct", -4.8));
+    // Legend names the metric and prints fixed ticks, never the raw extremes.
+    expect(screen.getByTestId("market-sector-map-color-label")).toHaveTextContent("1M %");
+    expect(screen.getByTestId("market-sector-map-color-range")).toHaveTextContent("-10.0%");
+    expect(screen.getByTestId("market-sector-map-color-range")).toHaveTextContent("+10.0%");
+    expect(screen.getByTestId("market-sector-map-color-range")).not.toHaveTextContent("29.3");
   });
 });
 
-describe("robust colour domain in the nested map", () => {
+describe("fixed colour domain in the nested map", () => {
   const outlierRows = () => [
     { ...row("VIVIDEL", "Energy", -43), perf1m: -43 },
     { ...row("DOWN5", "Energy", -5), perf1m: -5 },
@@ -463,130 +468,103 @@ describe("robust colour domain in the nested map", () => {
     { ...row("UP5", "IT", 5), perf1m: 5 },
     { ...row("MELSTAR", "IT", 12026), perf1m: 12026 },
   ];
-  test("(d) both treemaps paint identical colours for the same outlier-bearing data", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
+  test("(d) outliers saturate on the fixed 1M domain; backend aggregates are ignored", async () => {
+    await renderTreemap(outlierRows(), vi.fn(), undefined, OUTLIER_AGGREGATES, { colorBy: "perf_1m" });
     const sector = captured.option.series[0].data.flatMap((p: any) => p.children ?? []);
     const sectorColors = Object.fromEntries(sector.map((c: any) => [c.name, c.itemStyle.color]));
-    expect(sectorColors.MELSTAR).toBe(marketLerpRgb(100));
+    expect(sectorColors.MELSTAR).toBe(marketFixedLerpRgb(100));
+    expect(sectorColors.VIVIDEL).toBe(marketFixedLerpRgb(0));
     expect(relativeLuminance(sectorColors.UP5)).toBeGreaterThan(relativeLuminance(sectorColors.FLAT));
-
-    captured.option = null;
-    render(() => <UIProvider><MarketMapView rows={outlierRows()} sizeBy="perf_1m" aggregates={OUTLIER_AGGREGATES} /></UIProvider>);
-    await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    // Flat map uses level-based color mapping; verify level 0 config matches sector map.
-    const flatLevel0 = captured.option.series[0].levels[0];
-    const sectorLevel0 = captured.option.series[0].levels[0]; // from sector map render above
-    expect(flatLevel0.color).toEqual(sectorLevel0.color);
-    expect(flatLevel0.colorMappingBy).toBe(sectorLevel0.colorMappingBy);
-    expect(flatLevel0.visualDimension).toBe(sectorLevel0.visualDimension);
-    expect(flatLevel0.visualMin).toBeCloseTo(sectorLevel0.visualMin, 5);
-    expect(flatLevel0.visualMax).toBeCloseTo(sectorLevel0.visualMax, 5);
   });
 
-  test("(e) the sector legend reports the same clamped domain", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
+  test("(e) the legend prints fixed ticks and says values saturate beyond them", async () => {
+    await renderTreemap(outlierRows(), vi.fn(), undefined, OUTLIER_AGGREGATES, { colorBy: "perf_1m" });
     const legend = screen.getByTestId("market-sector-map-legend");
     expect(legend).not.toHaveTextContent("12026");
     const range = screen.getByTestId("market-sector-map-color-range");
-    expect(range).toHaveTextContent("≤");
+    expect(range).toHaveTextContent("-10.0%");
+    expect(range).toHaveTextContent("+10.0%");
+    expect(range).not.toHaveTextContent("≤");
     expect(screen.getByTestId("market-sector-map-color-clamp-note")).toHaveTextContent(/saturat/i);
   });
 });
 
-describe("MarketSectorTreemap — aggregate colour domain", () => {
-  test("tiles and legend consume aggregates.color_domains, not the visible row range", async () => {
+describe("MarketSectorTreemap — fixed colour domain (aggregates ignored)", () => {
+  test("tiles and legend use the fixed domain, not aggregates.color_domains", async () => {
     const rows = [
       { ...row("MID", "Energy", 0), perf1m: 4 },
       { ...row("LOW", "Energy", 0), perf1m: -4 },
     ];
     const aggregates: MarketSnapshotAggregates = { color_domains: { perf_1m: { min: -2, max: 10 } } };
-    await renderTreemap(rows, vi.fn(), "perf_1m", aggregates);
+    await renderTreemap(rows, vi.fn(), undefined, aggregates, { colorBy: "perf_1m" });
     const tiles = captured.option.series[0].data.flatMap((p: any) => p.children ?? []);
     const mid = tiles.find((c: any) => c.name === "MID");
     const low = tiles.find((c: any) => c.name === "LOW");
-    // Aggregates put 4 at the midpoint; the visible rows alone (-4..4) would saturate it.
-    expect(mid.itemStyle.color).toBe(marketTileColor("perf_1m", 4, -2, 10));
-    expect(mid.itemStyle.color).toBe(marketLerpRgb(50));
-    expect(mid.itemStyle.color).not.toBe(marketTileColor("perf_1m", 4, -4, 4));
-    expect(low.itemStyle.color).toBe(marketTileColor("perf_1m", -4, -2, 10));
+    // Fixed ±10: +4 sits at 70% of the ramp. The aggregate ±2..10 window
+    // (midpoint at +4) must NOT be consumed.
+    expect(mid.itemStyle.color).toBe(marketFixedTileColor("perf_1m", 4));
+    expect(mid.itemStyle.color).toBe(marketFixedLerpRgb(70));
+    expect(low.itemStyle.color).toBe(marketFixedTileColor("perf_1m", -4));
     const range = screen.getByTestId("market-sector-map-color-range");
-    expect(range).toHaveTextContent("≤-2.0%");
+    expect(range).toHaveTextContent("-10.0%");
     expect(range).toHaveTextContent("+10.0%");
-    expect(range).not.toHaveTextContent("-4.0%");
+    expect(range).not.toHaveTextContent("-2.0%");
   });
 
-  test("a missing metric never paints the zero position; NaN is the neutral midpoint", async () => {
+  test("a missing colour metric keeps its tile at the neutral midpoint", async () => {
     const rows = [
       { ...row("ZERO", "Energy", 0), perf1m: 0 },
       { ...row("TOP", "Energy", 0), perf1m: 10 },
       { ...row("MISSING", "Energy", 0), perf1m: null },
     ];
-    const aggregates: MarketSnapshotAggregates = { color_domains: { perf_1m: { min: -20, max: 10 } } };
-    await renderTreemap(rows, vi.fn(), "perf_1m", aggregates);
+    await renderTreemap(rows, vi.fn(), undefined, undefined, { colorBy: "perf_1m" });
     const tiles = captured.option.series[0].data.flatMap((p: any) => p.children ?? []);
-    // The shared builder drops missing-metric rows (as in the flat map), so no
-    // fabricated zero tile is painted for MISSING.
-    expect(tiles.map((c: any) => c.name)).not.toContain("MISSING");
+    // Unified sizing keeps every row: MISSING tiles at neutral, datum null.
+    expect(tiles.map((c: any) => c.name)).toContain("MISSING");
     const zero = tiles.find((c: any) => c.name === "ZERO");
-    expect(zero.itemStyle.color).toBe(marketTileColor("perf_1m", 0, -20, 10));
-    // The canvas forwards non-finite values as NaN; the shared ramp paints
-    // that at the midpoint (-5 here), distinct from a real zero at 0.
-    expect(marketTileColor("perf_1m", Number.NaN, -20, 10)).toBe(marketTileColor("perf_1m", -5, -20, 10));
-    expect(marketTileColor("perf_1m", Number.NaN, -20, 10)).toBe(marketLerpRgb(50));
-    expect(zero.itemStyle.color).not.toBe(marketTileColor("perf_1m", Number.NaN, -20, 10));
+    const missing = tiles.find((c: any) => c.name === "MISSING");
+    expect(zero.itemStyle.color).toBe(marketFixedLerpRgb(50));
+    expect(missing.itemStyle.color).toBe(marketFixedLerpRgb(50));
+    expect(missing.colorNumeric).toBeNull();
+    expect(missing.metricValue).toBe("—");
+    expect(marketFixedTileColor("perf_1m", Number.NaN)).toBe(marketFixedLerpRgb(50));
   });
 });
 
-/** Both canvases call the same helper, so a signed and an unsigned value must paint identically. */
-describe("MarketSectorTreemap — identical red-green colours in both treemaps", () => {
-  test("(c) the same value + metric paints the same diverging fill in flat and sector maps", async () => {
+/** One unified component: sector-grouped and flat entry points paint identically. */
+describe("MarketSectorTreemap — identical fixed fills in both groupings", () => {
+  test("(c) the same value + metric paints the same fill grouped and flat", async () => {
     const rows = [
-      { ...row("GAIN", "Energy", -4.8), perf1m: 29.3, rsi: 82 },
-      { ...row("LOSS", "IT", 2.1), perf1m: -12.9, rsi: 18 },
+      { ...row("GAIN", "Energy", -4.8), perf1m: 29.3, perfW: 3 },
+      { ...row("LOSS", "IT", 2.1), perf1m: -12.9, perfW: -3 },
     ];
-    await renderTreemap(rows, vi.fn(), "perf_1m");
-    const sectorSigned = Object.fromEntries(
+    await renderTreemap(rows, vi.fn(), undefined, undefined, { colorBy: "perf_1m" });
+    const grouped = Object.fromEntries(
       captured.option.series[0].data.flatMap((p: any) => p.children ?? []).map((c: any) => [c.name, c.itemStyle.color]),
     );
-    const signedRange = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "perf_1m");
-    expect(sectorSigned.GAIN).toBe(marketTileColor("perf_1m", 29.3, signedRange.min, signedRange.max));
-    expect(sectorSigned.LOSS).toBe(marketTileColor("perf_1m", -12.9, signedRange.min, signedRange.max));
+    expect(grouped.GAIN).toBe(marketFixedTileColor("perf_1m", 29.3));
+    expect(grouped.LOSS).toBe(marketFixedTileColor("perf_1m", -12.9));
 
     captured.option = null;
-    render(() => <UIProvider><MarketMapView rows={rows} sizeBy="perf_1m" /></UIProvider>);
+    render(() => (
+      <UIProvider>{VIS_RENDERERS.heatmap({ rows, colorBy: "perf_1m" })}</UIProvider>
+    ));
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    // Flat map uses level-based color mapping; verify level 0 config matches sector map.
-    const flatLevel0 = captured.option.series[0].levels[0];
-    const sectorLevel0 = captured.option.series[0].levels[0]; // from sector map render above
-    expect(flatLevel0.color).toEqual(sectorLevel0.color);
-    expect(flatLevel0.colorMappingBy).toBe(sectorLevel0.colorMappingBy);
-    expect(flatLevel0.visualDimension).toBe(sectorLevel0.visualDimension);
-    // The visualMin/visualMax should match for the same metric.
-    expect(flatLevel0.visualMin).toBeCloseTo(sectorLevel0.visualMin, 5);
-    expect(flatLevel0.visualMax).toBeCloseTo(sectorLevel0.visualMax, 5);
-
-    // Now an unsigned metric — the identical mapping must hold there too.
-    captured.option = null;
-    render(() => <UIProvider><MarketMapView rows={rows} sizeBy="rsi" /></UIProvider>);
-    await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    const flatUnsignedLevel0 = captured.option.series[0].levels[0];
-    const sectorUnsignedLevel0 = captured.option.series[0].levels[0]; // from sector map render above
-    expect(flatUnsignedLevel0.color).toEqual(sectorUnsignedLevel0.color);
-    expect(flatUnsignedLevel0.colorMappingBy).toBe(sectorUnsignedLevel0.colorMappingBy);
-    expect(flatUnsignedLevel0.visualDimension).toBe(sectorUnsignedLevel0.visualDimension);
-    expect(flatUnsignedLevel0.visualMin).toBeCloseTo(sectorUnsignedLevel0.visualMin, 5);
-    expect(flatUnsignedLevel0.visualMax).toBeCloseTo(sectorUnsignedLevel0.visualMax, 5);
+    const flat = Object.fromEntries(
+      captured.option.series[0].data.flatMap((p: any) => p.children ?? []).map((c: any) => [c.name, c.itemStyle.color]),
+    );
+    expect(flat).toEqual(grouped);
   });
 
-  test("(e) both legends read low → high and paint red → neutral → green", async () => {
+  test("(e) the legend bar paints the VIZ_SCALE_PNL ramp red → neutral → green", async () => {
     await renderTreemap([row("A", "Energy", 3), row("B", "IT", 5)]);
-    expect(screen.getByTestId("market-sector-map-color-direction")).toHaveTextContent("low → high");
-    const bar = screen.getByTestId("market-sector-map-color-range").querySelector("div[style*='linear-gradient']") as HTMLElement;
+    expect(screen.getByTestId("market-sector-map-color-direction")).toHaveTextContent("red = down");
+    const bar = screen.getByTestId("market-sector-map-color-bar") as HTMLElement;
     const style = bar.getAttribute("style")!;
-    expect(style).toContain("#e5606a");
-    expect(style).toContain("#1F242D");
-    expect(style).toContain("#2fa36b");
-    expect(style.indexOf("#e5606a")).toBeLessThan(style.indexOf("#2fa36b"));
+    expect(style).toContain(VIZ_SCALE_PNL[0]!);
+    expect(style).toContain(VIZ_SCALE_PNL[4]!);
+    expect(style).toContain(VIZ_SCALE_PNL[8]!);
+    expect(style.indexOf(VIZ_SCALE_PNL[0]!)).toBeLessThan(style.indexOf(VIZ_SCALE_PNL[8]!));
   });
 });
 
@@ -600,62 +578,58 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
     { ...row("MELSTAR", "IT", 12026), perf1m: 12026 },
   ];
 
-  test("(a)+(b) both treemaps name the active metric and identical clamped bounds", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
-    const sectorLegend = screen.getByTestId("market-sector-map-legend");
-    const sectorRange = screen.getByTestId("market-sector-map-color-range");
-    expect(screen.getByTestId("market-sector-map-color-label")).toHaveTextContent("1M Return");
-    expect(sectorRange).toHaveTextContent("≤");
-    expect(sectorRange).toHaveTextContent("≥");
-    expect(sectorLegend).not.toHaveTextContent("12026");
-    expect(screen.getByTestId("market-sector-map-color-direction")).toHaveTextContent(/position in range/i);
-
-    captured.option = null;
-    render(() => <UIProvider><MarketMapView rows={outlierRows()} sizeBy="perf_1m" aggregates={OUTLIER_AGGREGATES} /></UIProvider>);
-    await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    expect(screen.getByTestId("market-map-color-range").textContent?.trim()).toBe(
-      sectorRange.textContent?.trim(),
-    );
-    expect(screen.getByTestId("market-map-color-direction").textContent?.trim()).toBe(
-      screen.getByTestId("market-sector-map-color-direction").textContent?.trim(),
-    );
+  test("(a)+(b) the legend names the colour metric and prints the fixed ticks", async () => {
+    await renderTreemap(outlierRows(), vi.fn(), undefined, OUTLIER_AGGREGATES, { colorBy: "perf_1m" });
+    const legend = screen.getByTestId("market-sector-map-legend");
+    const range = screen.getByTestId("market-sector-map-color-range");
+    expect(screen.getByTestId("market-sector-map-color-label")).toHaveTextContent("1M %");
+    for (const tick of ["-10.0%", "-5.0%", "0.0%", "+5.0%", "+10.0%"]) {
+      expect(range).toHaveTextContent(tick);
+    }
+    expect(legend).not.toHaveTextContent("12026");
+    expect(legend).not.toHaveTextContent("≤");
+    expect(screen.getByTestId("market-sector-map-color-direction")).toHaveTextContent(/red = down/i);
   });
 
-  test("(c) both legends state hue = position in range, not gain/loss", async () => {
+  test("(c) the legend states direction as down → up on a fixed scale", async () => {
     await renderTreemap([row("A", "Energy", -5), row("B", "IT", 5)]);
     const direction = screen.getByTestId("market-sector-map-color-direction");
-    expect(direction).toHaveTextContent("low → high");
-    expect(direction).toHaveTextContent(/position in range/i);
-    expect(direction).toHaveTextContent(/not gain\/loss/i);
+    expect(direction).toHaveTextContent("red = down · green = up");
+    expect(direction.getAttribute("title") ?? "").toContain("fixed scale");
   });
 
-  test("V485: relvol size legend is quantitative sqrt with median/p99 from sector rows", async () => {
-    // 101 rows, relvol 0..100: median (rank 50) = 50.0, p99 (rank 99) = 99.0.
-    const rows = Array.from({ length: 101 }, (_, i) => ({
-      ...row(`R${i}`, i % 2 ? "IT" : "Energy", 1),
-      relativeVolume: i,
-    }));
-    await renderTreemap(rows, vi.fn(), "relative_volume");
-    expect(screen.getByTestId("market-sector-map-size-note")).toHaveTextContent(
-      "size ∝ √RelVol · median 50.0× · p99 99.0×",
+  test("turnover size legend counts rows with missing traded value", async () => {
+    const rows = [
+      { ...row("HAVE1", "Energy", 1), valueTraded: 5000 },
+      { ...row("HAVE2", "Energy", 1), valueTraded: null, volume: 10, close: 100 },
+      { ...row("MISS", "Energy", 1), valueTraded: null, volume: null },
+    ];
+    await renderTreemap(rows);
+    const sizeSelect = screen
+      .getByTestId("market-sector-map-size-mode")
+      .querySelector("select") as HTMLSelectElement;
+    fireEvent.input(sizeSelect, { target: { value: "turnover" } });
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("market-sector-map-size-note")).toHaveTextContent(
+        "Size: Turnover · 1 missing",
+      ),
     );
     expect(screen.getByTestId("market-sector-map-legend").getAttribute("title")).toContain(
-      "size ∝ √RelVol · median 50.0× · p99 99.0×",
+      "Size: Turnover · 1 missing",
     );
-    expect(screen.getByTestId("market-sector-map-size-note").textContent).not.toContain("NaN");
   });
 
-  test("V485: non-relvol sector size legend stays plain 'size: <label>' with no sqrt", async () => {
+  test("default size legend is plain 'Size: Market cap' under the decoupled controls", async () => {
     await renderTreemap([row("A", "Energy", 3), row("B", "IT", 5)]);
-    expect(screen.getByTestId("market-sector-map-size-note")).toHaveTextContent("size: Day Change");
+    expect(screen.getByTestId("market-sector-map-size-note")).toHaveTextContent("Size: Market cap");
     expect(screen.getByTestId("market-sector-map-size-note").textContent).not.toContain("√");
     expect(screen.getByTestId("market-sector-map-legend").getAttribute("title")).toContain(
-      "size: Day Change",
+      "Size: Market cap",
     );
   });
 
-  test("(d) the legend wraps inside the panel at 390 instead of overflowing it", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
+  test("(d) the legend wraps inside the panel instead of overflowing it", async () => {
+    await renderTreemap(outlierRows(), vi.fn(), undefined, OUTLIER_AGGREGATES, { colorBy: "perf_1m" });
     const legend = screen.getByTestId("market-sector-map-legend");
     expect(legend).toHaveClass("flex-wrap");
     expect(legend).toHaveClass("h-auto");
@@ -664,55 +638,32 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
     expect(legend.className).not.toContain("whitespace-nowrap");
     expect(legend.className).not.toMatch(/(^|\s)h-8(\s|$)/);
 
-    const direction = screen.getByTestId("market-sector-map-color-direction");
-    expect(direction.className).toContain("hidden");
-    expect(direction.className).toContain("sm:inline");
-    expect(direction.getAttribute("title") ?? "").toContain("low → high");
+    // Direction and ticks stay visible at every width (no narrow-only band).
+    expect(screen.getByTestId("market-sector-map-color-direction")).toHaveTextContent("red = down");
+    expect(screen.getByTestId("market-sector-map-color-range")).toHaveTextContent("-10.0%");
+    expect(screen.getByTestId("market-sector-map-color-ticks")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-sector-map-narrow-notes")).not.toBeInTheDocument();
 
-    // The numeric range stays visible and wraps as its own row if needed.
-    const range = screen.getByTestId("market-sector-map-color-range");
-    expect(range.className).toContain("flex-wrap");
-    expect(range).toHaveTextContent("≤");
-    expect(range).toHaveTextContent("≥");
-
-    // Below sm the explanatory text is still reachable through the container title.
     const title = legend.getAttribute("title") ?? "";
-    expect(title).toContain("size: 1M Return");
-    expect(title).toContain("position in range");
-    expect(title).toContain("saturates past bounds");
+    expect(title).toContain("Size: Market cap");
+    expect(title).toContain("1M % fixed scale");
+    expect(title).toContain("saturates beyond bounds");
   });
 
-  test("(b) both treemaps hide the legend when there are no rows", async () => {
+  test("(b) the treemap hides the legend when there are no rows", async () => {
     await renderTreemap([]);
     expect(screen.queryByTestId("market-sector-map-legend")).not.toBeInTheDocument();
   });
 
-  /** P2-04: the 390px legend carries the same notes the flat map shows. */
-  test("(d) the narrow legend shows direction and colour meaning as visible text", async () => {
+  test("(e) the five 1D ticks are visible text at the default colour", async () => {
     await renderTreemap([row("A", "Energy", -5), row("B", "IT", 5)]);
-    const narrow = screen.getByTestId("market-sector-map-narrow-notes");
-    const classes = narrow.className.split(/\s+/);
-    expect(classes).toContain("sm:hidden"); // visible at 390, hidden at 1600
-    expect(classes).not.toContain("hidden");
-    expect(classes).not.toContain("w-24");
-    expect(classes).not.toContain("max-w-24");
-    expect(classes).not.toContain("truncate");
-    expect(narrow.textContent).toContain("low → high");
-    expect(narrow.textContent).toContain("position in range, not gain/loss");
-    expect(screen.queryByTestId("market-sector-map-color-clamp-note-narrow")).not.toBeInTheDocument();
-    expect(screen.getByTestId("market-sector-map-legend").getAttribute("title")).toContain("position in range");
-  });
-
-  test("(e) the narrow legend shows the literal clamp phrase beside the ≥ glyph", async () => {
-    await renderTreemap(outlierRows(), vi.fn(), "perf_1m", OUTLIER_AGGREGATES);
-    expect(screen.getByTestId("market-sector-map-color-range")).toHaveTextContent("≥");
-    const narrow = screen.getByTestId("market-sector-map-narrow-notes");
-    const clamp = screen.getByTestId("market-sector-map-color-clamp-note-narrow");
-    expect(narrow.className.split(/\s+/)).not.toContain("w-24");
-    expect(clamp.className.split(/\s+/)).not.toContain("w-24");
-    expect(narrow.textContent).toContain("saturates past bounds");
-    expect(clamp.textContent?.trim()).toBe("saturates past bounds");
-    expect(clamp.getAttribute("title")).toBeNull();
+    const ticks = screen.getByTestId("market-sector-map-color-ticks");
+    for (const tick of ["-3.0%", "-1.5%", "0.0%", "+1.5%", "+3.0%"]) {
+      expect(ticks).toHaveTextContent(tick);
+    }
+    expect(screen.getByTestId("market-sector-map-color-clamp-note")).toHaveTextContent(
+      "saturates beyond bounds",
+    );
   });
 
   test("(empty) zero rows show a readable message and no canvas", async () => {
@@ -771,6 +722,10 @@ describe("MarketSectorTreemap — stock tile logos", () => {
   const overlayChildren = () =>
     (captured.option.series[1].data as any[]).flatMap((p: any) => p.children ?? []);
   const logoChild = (name: string) => overlayChildren().find((c: any) => c.name === name);
+  const turnOnLogos = async () => {
+    fireEvent.click(screen.getByTestId("market-sector-map-logos"));
+    await vi.waitFor(() => expect(captured.option.series).toHaveLength(2), { timeout: 3000 });
+  };
 
   test("tiles below the side-ratio gate hide their logo; the badge must fit above the centred label", () => {
     expect(SECTOR_TREEMAP_LOGO_MAX_TILES).toBe(24);
@@ -785,11 +740,25 @@ describe("MarketSectorTreemap — stock tile logos", () => {
     expect(sectorTileLogoSizePx({ ...fit, mainLabelShown: false })).toBe(20);
   });
 
-  test("largest labelled stock tiles carry insideTop rich-text logos; sector parents never do", async () => {
+  test("logos are off by default: no overlay series in the option", async () => {
     await renderTreemap([
-      { ...row("BIG", "Energy", 100), logoid: "big-co" },
-      { ...row("MID", "Energy", 25), logoid: "mid-co" },
+      { ...row("BIG", "Energy", 100), logoid: "big-co", marketCapCr: 10_000 },
     ]);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    expect(captured.option.series).toHaveLength(1);
+    expect(
+      (screen.getByTestId("market-sector-map-logos") as HTMLInputElement).checked,
+    ).toBe(false);
+  });
+
+  test("largest labelled stock tiles carry insideTop rich-text logos; sector parents never do", async () => {
+    // Default sizing is market cap: BIG is 4× MID by cap (the old 100:25).
+    await renderTreemap([
+      { ...row("BIG", "Energy", 100), logoid: "big-co", marketCapCr: 10_000 },
+      { ...row("MID", "Energy", 25), logoid: "mid-co", marketCapCr: 2500 },
+    ]);
+    await vi.waitFor(() => expect(captured.option.series).toHaveLength(1));
+    await turnOnLogos();
     await vi.waitFor(() => expect(logoChild("BIG")?.label?.show).toBe(true), { timeout: 3000 });
 
     const overlay = captured.option.series[1];
@@ -827,6 +796,7 @@ describe("MarketSectorTreemap — stock tile logos", () => {
 
   test("a symbol without a logoid resolves through the symbol endpoint with the exchange prefix stripped", async () => {
     await renderTreemap([row("NASDAQ:AAPL", "IT", 10)]);
+    await turnOnLogos();
     await vi.waitFor(() => expect(logoChild("NASDAQ:AAPL")?.label?.show).toBe(true), { timeout: 3000 });
     const tile = logoChild("NASDAQ:AAPL");
     expect(tile.label.rich.logo.backgroundColor.image).toContain("/api/logos/symbol/AAPL.svg");
@@ -837,17 +807,22 @@ describe("MarketSectorTreemap — stock tile logos", () => {
 
   test("a sliver tile whose label is gated off also gets no logo", async () => {
     await renderTreemap([
-      row("HUGE", "Energy", 1000),
-      row("TINY", "Energy", 0.2),
+      { ...row("HUGE", "Energy", 1000), marketCapCr: 1_805_376 },
+      { ...row("TINY", "Energy", 0.2), marketCapCr: 12 },
     ]);
+    await turnOnLogos();
     await vi.waitFor(() => expect(logoChild("HUGE")?.label?.show).toBe(true), { timeout: 3000 });
     expect(logoChild("TINY").label.show).toBe(false);
     expect(logoChild("TINY").label.rich).toBeUndefined();
   });
 
   test("the Other (n) rollup never gets a logo", async () => {
-    const rows = Array.from({ length: 22 }, (_, i) => row(`O${i}`, "Energy", 22 - i));
+    const rows = Array.from({ length: 22 }, (_, i) => ({
+      ...row(`O${i}`, "Energy", 22 - i),
+      marketCapCr: (22 - i) * 1000,
+    }));
     await renderTreemap(rows);
+    await turnOnLogos();
     await vi.waitFor(() => expect(logoChild("O0")?.label?.show).toBe(true), { timeout: 3000 });
     const other = overlayChildren().find((c: any) => c.isOther);
     expect(other.name).toBe("Other (2)");
@@ -857,12 +832,15 @@ describe("MarketSectorTreemap — stock tile logos", () => {
   });
 
   test("tail stocks under Other carry logo badges and the overlay mirrors leafDepth 2", async () => {
-    // Comparable values: tail tiles pass the builder label gate against
-    // Other's own total, and plain symbols resolve via the endpoint. Values
-    // 30..9 keep the 2-stock tail (sum 19) within the largest shown tile (30),
-    // so it stays the single "Other (2)" rollup this test exercises.
-    const rows = Array.from({ length: 22 }, (_, i) => row(`T${i}`, "Energy", 30 - i));
+    // Comparable caps: tail tiles pass the builder label gate against
+    // Other's own total, and plain symbols resolve via the endpoint. Caps
+    // 30..9 (×1000 Cr) leave a 2-stock tail — the single "Other (2)".
+    const rows = Array.from({ length: 22 }, (_, i) => ({
+      ...row(`T${i}`, "Energy", 30 - i),
+      marketCapCr: (30 - i) * 1000,
+    }));
     await renderTreemap(rows);
+    await turnOnLogos();
     const otherOverlay = () =>
       (captured.option.series[1].data as any[])
         .flatMap((p: any) => p.children ?? [])
@@ -887,13 +865,15 @@ describe("MarketSectorTreemap — stock tile logos", () => {
   });
 
   test("badges are capped at the 24 largest eligible tiles by area", async () => {
-    // Values 100..71 across three sectors: every tile passes the builder's
+    // Caps 100..71 across three sectors: every tile passes the builder's
     // label gate and the 0.35 side-ratio gate, so only the 24 cap can hide
     // the six smallest.
-    const rows = Array.from({ length: 30 }, (_, i) =>
-      row(`S${String(i).padStart(2, "0")}`, `Sec${Math.floor(i / 10)}`, 100 - i),
-    );
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+      ...row(`S${String(i).padStart(2, "0")}`, `Sec${Math.floor(i / 10)}`, 100 - i),
+      marketCapCr: (100 - i) * 1000,
+    }));
     await renderTreemap(rows);
+    await turnOnLogos();
     await vi.waitFor(() => expect(logoChild("S00")?.label?.show).toBe(true), { timeout: 3000 });
     const shown = overlayChildren().filter((c: any) => c.label?.show === true);
     expect(shown).toHaveLength(SECTOR_TREEMAP_LOGO_MAX_TILES);
@@ -904,5 +884,103 @@ describe("MarketSectorTreemap — stock tile logos", () => {
       expect(logoChild(name).label.show).toBe(false);
       expect(logoChild(name).label.rich).toBeUndefined();
     }
+  });
+
+  test("with logos on, poll updates restore the drilled Other root on both series", async () => {
+    const initial = Array.from({ length: 23 }, (_, i) => ({
+      ...row(`S${i}`, "Energy", i + 1),
+      marketCapCr: (i + 1) * 1000,
+    }));
+    const [rows, setRows] = createSignal<MarketRow[]>(initial);
+    render(() => (
+      <UIProvider>
+        <MarketSectorTreemap rows={rows()} />
+      </UIProvider>
+    ));
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    await turnOnLogos();
+    await vi.waitFor(() => expect(findOtherNode(treeRootFor(0))?.name).toBe("Other (3)"));
+    await vi.waitFor(() => expect(findOtherNode(treeRootFor(1))?.name).toBe("Other (3)"));
+
+    captured.chart.__setViewRoot(0, findOtherNode(treeRootFor(0)));
+    captured.chart.__setViewRoot(1, findOtherNode(treeRootFor(1)));
+    captured.dispatchActions.length = 0;
+    captured.setOptionCalls.length = 0;
+
+    setRows(initial.slice(1));
+    await vi.waitFor(() =>
+      expect(
+        captured.dispatchActions.some(
+          (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+        ),
+      ).toBe(true),
+    );
+    // The idle logo flip can rebuild the option (and its mock trees) once
+    // more after the poll, so the restoring dispatch that counts is the LAST.
+    await vi.waitFor(() => {
+      const restores = captured.dispatchActions.filter(
+        (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 1,
+      );
+      expect(restores.length).toBeGreaterThan(0);
+      expect(restores[restores.length - 1].targetNode).toBe(findOtherNode(treeRootFor(1)));
+    });
+    const restores = captured.dispatchActions.filter(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 1,
+    );
+    const overlayRestore = restores[restores.length - 1];
+    expect(overlayRestore.targetNode.name).toBe("Other (2)");
+  });
+});
+
+describe("unified treemap registration and grouping", () => {
+  const groupedRows = () => [
+    { ...row("A", "Energy", 3), marketCapCr: 3000 },
+    { ...row("B", "IT", 5), marketCapCr: 5000 },
+  ];
+
+  test("heatmap entry opens flat; sector entry opens nested (same surface)", async () => {
+    render(() => <UIProvider>{VIS_RENDERERS.heatmap({ rows: groupedRows() })}</UIProvider>);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    const flatParents = captured.option.series[0].data;
+    expect(flatParents).toHaveLength(1);
+    expect(flatParents[0].name).toBe("");
+    expect(flatParents[0].children.map((c: any) => c.name).sort()).toEqual(["A", "B"]);
+    cleanup();
+
+    captured.option = null;
+    render(() => <UIProvider>{VIS_RENDERERS.sector({ rows: groupedRows() })}</UIProvider>);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    const sectorParents = captured.option.series[0].data;
+    expect(sectorParents.map((p: any) => p.name).sort()).toEqual(["Energy", "IT"]);
+    expect(sectorParents.every((p: any) => p.sectorParent === true)).toBe(true);
+  });
+
+  test("Group by control switches flat ↔ sector without remounting signals", async () => {
+    await renderTreemap(groupedRows());
+    const groupSelect = screen
+      .getByTestId("market-sector-map-group-mode")
+      .querySelector("select") as HTMLSelectElement;
+    fireEvent.input(groupSelect, { target: { value: "none" } });
+    await vi.waitFor(() =>
+      expect(captured.option.series[0].data[0].name).toBe(""),
+    );
+    expect(captured.option.series[0].data[0].children).toHaveLength(2);
+    captured.option = null;
+    fireEvent.input(groupSelect, { target: { value: "sector" } });
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    expect(
+      captured.option.series[0].data.map((p: any) => p.name).sort(),
+    ).toEqual(["Energy", "IT"]);
+  });
+
+  test("defaults: Market cap size, 1D % colour, logos off", async () => {
+    await renderTreemap(groupedRows());
+    const sizeSelect = screen.getByTestId("market-sector-map-size-mode").querySelector("select") as HTMLSelectElement;
+    const colorSelect = screen.getByTestId("market-sector-map-color-mode").querySelector("select") as HTMLSelectElement;
+    expect(sizeSelect.value).toBe("market_cap");
+    expect(colorSelect.value).toBe("change_pct");
+    expect(captured.option.series).toHaveLength(1);
+    expect(screen.getByTestId("market-sector-map-size-note")).toHaveTextContent("Size: Market cap");
+    expect(screen.getByTestId("market-sector-map-color-label")).toHaveTextContent("1D %");
   });
 });

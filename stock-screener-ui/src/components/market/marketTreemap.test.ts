@@ -41,10 +41,26 @@ import {
   marketTreemapMetrics,
   usableSizeMetrics,
   toTreemapRow,
+  rowTurnover,
+  treemapTileSize,
+  fixedColorDomain,
+  fixedColorTicks,
+  marketFixedLerpRgb,
+  marketFixedTileColor,
+  marketFixedTileTextColor,
+  marketFixedRampCss,
+  MARKET_FIXED_COLOR_DOMAINS,
+  MARKET_TREEMAP_COLOR_METRICS,
+  MARKET_TREEMAP_SIZE_MODES,
+  isMarketTreemapColorMetric,
+  isMarketTreemapSizeMode,
+  DEFAULT_TREEMAP_COLOR_METRIC,
+  DEFAULT_TREEMAP_SIZE_MODE,
 } from "./marketTreemap";
 import { currencyFor } from "@/config/currency";
 import {
   VIRIDIS_STOPS,
+  VIZ_SCALE_PNL,
   MARKET_RAMP_NEUTRAL,
   MARKET_RAMP_STRONG_GREEN,
   MARKET_RAMP_STRONG_RED,
@@ -667,7 +683,9 @@ describe("nested sector → stocks treemap", () => {
     const other = children[children.length - 1]!;
     expect(other.name).toBe(otherLabel(extra));
     expect(other.isOther).toBe(true);
-    expect(other.otherTotalCount).toBe(extra);
+    // Single Other carries its count via name/children — no separate total field.
+    expect(other).not.toHaveProperty("otherTotalCount");
+    expect(other.children).toHaveLength(extra);
     expect(other.value).toBe(1 + 2 + 3); // the dropped tail's sizes
     expect(children.reduce((sum, c) => sum + c.value, 0)).toBe(option.series[0].data[0]!.value);
     expect(stockCount).toBe(MAX_STOCKS_PER_SECTOR + extra); // no name silently lost
@@ -700,9 +718,10 @@ describe("nested sector → stocks treemap", () => {
     expect(maxStocksPerSector(NARROW_TREEMAP_MAX_WIDTH - 1)).toBe(MAX_STOCKS_PER_SECTOR_NARROW);
   });
 
-  test("splits a tail larger than the largest shown tile into bounded Other chunks", () => {
+  test("a tail larger than the largest shown tile still rolls into ONE Other tile", () => {
     // 1 tile of 100 (largest shown) + 19 mediums fill the cap of 20; the tail
-    // is 30 stocks of 10 (sum 300 > 100), so it must split at the 100 bound.
+    // is 30 stocks of 10 (sum 300 > 100). One Other carries all of it — its
+    // area dwarfs named tiles beside it, which is truthful sector share.
     const rows = [
       stockRow("BIG", "Energy", 100),
       ...Array.from({ length: 19 }, (_, i) => stockRow(`M${String(i).padStart(2, "0")}`, "Energy", 90 - i)),
@@ -714,36 +733,27 @@ describe("nested sector → stocks treemap", () => {
     const others = sector.children!.filter((c: any) => c.isOther);
     expect(shown).toHaveLength(20);
     expect(Math.max(...shown.map((c) => c.value))).toBe(100);
-    expect(others.map((c: any) => c.name)).toEqual(["Other 1 (10)", "Other 2 (10)", "Other 3 (10)"]);
-    expect(others.every((c: any) => c.value <= 100)).toBe(true);
-    expect(others.reduce((sum: number, c: any) => sum + c.value, 0)).toBe(300); // tail sum
+    expect(others.map((c: any) => c.name)).toEqual(["Other (30)"]);
+    expect(others[0]!.value).toBe(300); // whole tail sum, no bound
     expect(others.every((c: any) => c.isOther && (c.itemStyle as any)?.borderType === "dashed")).toBe(true);
+    expect(others[0]).not.toHaveProperty("otherTotalCount");
     // Children partition the tail stocks exactly once, in desc order.
-    const tailNames = others.flatMap((c: any) => (c.children ?? []).map((g: any) => g.name));
+    const tailNames = others[0]!.children!.map((g: any) => g.name);
     expect(tailNames).toEqual(Array.from({ length: 30 }, (_, i) => `T${String(i).padStart(2, "0")}`));
     expect(new Set(tailNames).size).toBe(30);
-    const paintedCounts: number[] = [];
-    for (const other of others) {
-      expect(((other as any).children ?? []).reduce((s: number, g: any) => s + g.value, 0)).toBe(other.value);
-      expect(other.otherTotalCount).toBe(30);
-      const fmt = (other.label as any)?.formatter as (p: any) => string;
-      const painted = fmt({ name: other.name, value: other.value });
-      expect(painted).toBe(`+${other.children!.length}`);
-      paintedCounts.push(Number(painted.slice(1)));
-    }
-    expect(paintedCounts).toEqual([10, 10, 10]);
-    expect(paintedCounts.reduce((s, n) => s + n, 0)).toBe(others[0]!.otherTotalCount);
-    // Sector-total and stock-count invariants survive the split.
+    const other = others[0]!;
+    expect(other.children!.reduce((s: number, g: any) => s + g.value, 0)).toBe(other.value);
+    const fmt = (other.label as any)?.formatter as (p: any) => string;
+    expect(fmt({ name: other.name, value: other.value })).toBe("+30");
+    // Sector-total and stock-count invariants survive.
     expect(sector.value).toBe(1939); // 100 + (72..90) + 300
     expect(sector.children!.reduce((sum, c) => sum + c.value, 0)).toBe(sector.value);
     expect(sector.stockCount).toBe(50);
     expect(stockCount).toBe(50);
-    expect(otherBlockCount).toBe(3);
+    expect(otherBlockCount).toBe(1);
   });
 
-  test("Finance-like oversized tail: unique chunk names, total carried on every chunk", () => {
-    // Largest shown is 100; 40 tail stocks of 8 sum to 320 > 100, so greedy
-    // consecutive chunks fill to 96 (12 stocks) before splitting: 12/12/12/4.
+  test("Finance-like oversized tail: one Other (n) with the whole tail under it", () => {
     const rows = [
       stockRow("BIG", "Finance", 100),
       ...Array.from({ length: 19 }, (_, i) => stockRow(`M${String(i).padStart(2, "0")}`, "Finance", 90 - i)),
@@ -752,32 +762,14 @@ describe("nested sector → stocks treemap", () => {
     const { option, otherBlockCount } = build(rows);
     const sector = option.series[0].data[0]!;
     const others = sector.children!.filter((c: any) => c.isOther);
-    expect(others.map((c: any) => c.name)).toEqual([
-      "Other 1 (12)",
-      "Other 2 (12)",
-      "Other 3 (12)",
-      "Other 4 (4)",
-    ]);
-    expect(new Set(others.map((c: any) => c.name)).size).toBe(others.length);
-    expect(others.map((c: any) => c.value)).toEqual([96, 96, 96, 32]);
-    expect(others.every((c: any) => c.value <= 100)).toBe(true);
-    expect(others.reduce((sum: number, c: any) => sum + c.value, 0)).toBe(320);
-    expect(otherBlockCount).toBe(4);
-    const paintedCounts: number[] = [];
-    for (const other of others) {
-      // Every chunk still carries the WHOLE tail count on the datum...
-      expect(other.otherTotalCount).toBe(40);
-      // ...but the painted badge is the chunk's OWN count (+children length),
-      // never the repeated total and never a chunk index; the tooltip/
-      // drilldown name above stays the chunk name.
-      const fmt = (other.label as any)?.formatter as (p: any) => string;
-      const painted = fmt({ name: other.name, value: other.value });
-      expect(painted).toBe(`+${other.children!.length}`);
-      paintedCounts.push(Number(painted.slice(1)));
-    }
-    expect(paintedCounts).toEqual([12, 12, 12, 4]);
-    expect(paintedCounts.reduce((s, n) => s + n, 0)).toBe(others[0]!.otherTotalCount);
-    const tailNames = others.flatMap((c: any) => (c.children ?? []).map((g: any) => g.name));
+    expect(others.map((c: any) => c.name)).toEqual(["Other (40)"]);
+    expect(others[0]!.value).toBe(320);
+    expect(otherBlockCount).toBe(1);
+    expect(others[0]).not.toHaveProperty("otherTotalCount");
+    const fmt = (others[0]!.label as any)?.formatter as (p: any) => string;
+    expect(fmt({ name: others[0]!.name, value: others[0]!.value })).toBe("+40");
+    expect(others[0]!.children).toHaveLength(40);
+    const tailNames = others[0]!.children!.map((g: any) => g.name);
     expect(new Set(tailNames).size).toBe(40);
     expect(sector.value).toBe(100 + 1539 + 320);
     expect(sector.stockCount).toBe(60);
@@ -796,10 +788,10 @@ describe("nested sector → stocks treemap", () => {
     expect(others[0]!.name).toBe("Other (1)");
     expect(others[0]!.name).toBe(otherLabel(1));
     expect(others[0]!.value).toBe(5);
-    expect(others[0]!.otherTotalCount).toBe(1);
+    expect(others[0]).not.toHaveProperty("otherTotalCount");
     expect(otherBlockCount).toBe(1);
     expect(others[0]!.children?.map((c: any) => c.name)).toEqual(["TAIL1"]);
-    // Single chunk: chunk count == total tail count, badge unchanged.
+    // The one Other: badge is the tail count.
     const fmt = (others[0]!.label as any)?.formatter as (p: any) => string;
     expect(fmt({ name: others[0]!.name, value: others[0]!.value })).toBe("+1");
   });
@@ -928,40 +920,28 @@ describe("nested sector → stocks treemap", () => {
     // The 1600 path shows the wide cap of named tiles.
     expect(wideChildren.filter((c: any) => !c.isOther)).toHaveLength(MAX_STOCKS_PER_SECTOR);
 
-    // The 390 path bounds the tile count and still accounts for every name.
-    // Its tail (22 stocks summing 253) exceeds the largest shown tile (26),
-    // so the rollup splits into multiple Other chunks, none bigger than 26.
+    // The 390 path bounds the tile count and still accounts for every name:
+    // 4 named tiles + ONE Other (22) carrying the whole tail (sum 253).
     const stocks = narrowChildren.filter((c: any) => !c.isOther);
     const others = narrowChildren.filter((c: any) => c.isOther);
     const tailCount = total - MAX_STOCKS_PER_SECTOR_NARROW;
     expect(stocks).toHaveLength(MAX_STOCKS_PER_SECTOR_NARROW);
-    expect(others.length).toBeGreaterThan(1);
-    expect(narrowChildren).toHaveLength(MAX_STOCKS_PER_SECTOR_NARROW + others.length);
-    expect(new Set(others.map((c: any) => c.name)).size).toBe(others.length);
-    const paintedCounts: number[] = [];
-    for (const other of others) {
-      expect(other.otherTotalCount).toBe(tailCount);
-      expect(other.value).toBeLessThanOrEqual(Math.max(...stocks.map((c: any) => c.value)));
-      // Painted badge is this chunk's own count, not the repeated tail total.
-      const fmt = (other.label as any)?.formatter as (p: any) => string;
-      const painted = fmt({ name: other.name, value: other.value });
-      expect(painted).toBe(`+${other.children!.length}`);
-      paintedCounts.push(Number(painted.slice(1)));
-    }
-    expect(paintedCounts.reduce((s, n) => s + n, 0)).toBe(tailCount);
-    // Tail sizes are the smallest `tailCount` values (1..tailCount); across
-    // all chunks they sum to n(n+1)/2 — no name's area is lost in the split.
-    expect(others.reduce((sum: number, c: any) => sum + c.value, 0)).toBe(
-      (tailCount * (tailCount + 1)) / 2,
-    );
+    expect(others).toHaveLength(1);
+    expect(narrowChildren).toHaveLength(MAX_STOCKS_PER_SECTOR_NARROW + 1);
+    const other = others[0]!;
+    expect(other.name).toBe(`Other (${tailCount})`);
+    expect(other).not.toHaveProperty("otherTotalCount");
+    expect(other.value).toBe((tailCount * (tailCount + 1)) / 2);
+    const fmt = (other.label as any)?.formatter as (p: any) => string;
+    expect(fmt({ name: other.name, value: other.value })).toBe(`+${tailCount}`);
     expect(
-      others.flatMap((c: any) => (c.children ?? []).map((g: any) => g.name)).sort(),
+      (other.children ?? []).map((g: any) => g.name).sort(),
     ).toEqual(Array.from({ length: tailCount }, (_, i) => `S${i}`).sort());
     expect(narrowChildren.reduce((sum, c) => sum + c.value, 0)).toBe(
       narrow.option.series[0].data[0]!.value,
     );
     expect(narrow.stockCount).toBe(total);
-    expect(narrow.otherBlockCount).toBe(others.length);
+    expect(narrow.otherBlockCount).toBe(1);
 
     expect(maxStocksPerSector(undefined)).toBe(MAX_STOCKS_PER_SECTOR);
     expect(maxStocksPerSector(NARROW_TREEMAP_MAX_WIDTH - 1)).toBe(MAX_STOCKS_PER_SECTOR_NARROW);
@@ -1706,5 +1686,198 @@ describe("degenerate treemap rows and formatters", () => {
     expect(marketTileColor("rsi", 58.2, 58.2, 58.2)).toBe(marketLerpRgb(50));
     const options = marketMetricOptions();
     expect(usableSizeMetrics([null as unknown as HeatmapStock], options)).toEqual(options);
+  });
+});
+
+/**
+ * Direction A unified surface: decoupled size modes, fixed colour domains
+ * on VIZ_SCALE_PNL, one Other per sector, labels gated as before.
+ */
+describe("unified treemap — fixed domains, size modes, single Other", () => {
+  const urow = (patch: Partial<MarketRow>): MarketRow => ({ ...base, ...patch });
+  const buildUnified = (
+    rows: MarketRow[],
+    opts: { sizeMode?: "market_cap" | "equal" | "turnover"; colorMetric?: "change_pct" | "perf_w" | "perf_1m"; groupBy?: "sector" | "none"; width?: number },
+  ) =>
+    buildSectorTreemapOption(
+      rows.map((r) => toTreemapRow(r)),
+      "change_pct",
+      MARKET_SIZE_METRICS,
+      true,
+      { ...STYLE, sortTilesByValueDesc: false },
+      { sizeMode: opts.sizeMode ?? "market_cap", colorMetric: opts.colorMetric ?? "change_pct", groupBy: opts.groupBy ?? "sector", width: opts.width },
+    );
+  const allTiles = (built: ReturnType<typeof buildUnified>) =>
+    built.option.series[0].data.flatMap((p: any) =>
+      (p.children ?? []).filter((c: any) => !c.isOther),
+    ) as any[];
+
+  test("vocabulary defaults: market cap size, 1D colour, guards reject legacy metrics", () => {
+    expect(DEFAULT_TREEMAP_SIZE_MODE).toBe("market_cap");
+    expect(DEFAULT_TREEMAP_COLOR_METRIC).toBe("change_pct");
+    expect([...MARKET_TREEMAP_SIZE_MODES]).toEqual(["market_cap", "equal", "turnover"]);
+    expect([...MARKET_TREEMAP_COLOR_METRICS]).toEqual(["change_pct", "perf_w", "perf_1m"]);
+    expect(isMarketTreemapSizeMode("equal")).toBe(true);
+    expect(isMarketTreemapSizeMode("rsi")).toBe(false);
+    expect(isMarketTreemapColorMetric("perf_1m")).toBe(true);
+    expect(isMarketTreemapColorMetric("market_cap")).toBe(false);
+  });
+
+  test("fixed domains per metric, with five tick labels each", () => {
+    expect(MARKET_FIXED_COLOR_DOMAINS).toEqual({
+      change_pct: { min: -3, max: 3 },
+      perf_w: { min: -6, max: 6 },
+      perf_1m: { min: -10, max: 10 },
+    });
+    expect(fixedColorDomain("change_pct")).toEqual({ min: -3, max: 3 });
+    expect(fixedColorTicks("change_pct").map((t) => t.label)).toEqual([
+      "-3.0%", "-1.5%", "0.0%", "+1.5%", "+3.0%",
+    ]);
+    expect(fixedColorTicks("perf_w").map((t) => t.label)).toEqual([
+      "-6.0%", "-3.0%", "0.0%", "+3.0%", "+6.0%",
+    ]);
+    expect(fixedColorTicks("perf_1m").map((t) => t.label)).toEqual([
+      "-10.0%", "-5.0%", "0.0%", "+5.0%", "+10.0%",
+    ]);
+  });
+
+  test("saturation beyond ±max pins to the VIZ end stops; 0 and missing sit at neutral", () => {
+    const hexRgb = (hex: string) =>
+      `rgb(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)})`;
+    expect(marketFixedTileColor("change_pct", 99)).toBe(hexRgb(VIZ_SCALE_PNL[8]!));
+    expect(marketFixedTileColor("change_pct", 3)).toBe(hexRgb(VIZ_SCALE_PNL[8]!));
+    expect(marketFixedTileColor("perf_1m", -500)).toBe(hexRgb(VIZ_SCALE_PNL[0]!));
+    expect(marketFixedTileColor("perf_w", 0)).toBe(marketFixedLerpRgb(50));
+    expect(marketFixedTileColor("perf_w", Number.NaN)).toBe(marketFixedLerpRgb(50));
+    expect(marketFixedTileColor("perf_1m", 5)).toBe(marketFixedLerpRgb(75));
+    expect(marketFixedTileColor("perf_1m", -5)).toBe(marketFixedLerpRgb(25));
+    for (const stop of VIZ_SCALE_PNL) expect(marketFixedRampCss()).toContain(stop);
+    expect(marketFixedRampCss()).not.toContain("#e5606a");
+    for (let t = 0; t <= 100; t += 5) {
+      const ink = marketFixedTileTextColor("change_pct", -3 + (t / 100) * 6);
+      const bg = marketFixedLerpRgb(t);
+      expect(contrastRatio(ink, bg), `t=${t}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("equal sizing gives every tile area 1 regardless of cap or change", () => {
+    const built = buildUnified(
+      [
+        urow({ symbol: "BIG", change: 9, marketCapCr: 1_000_000 }),
+        urow({ symbol: "SMALL", change: -9, marketCapCr: 10 }),
+      ],
+      { sizeMode: "equal" },
+    );
+    const tiles = allTiles(built);
+    expect(tiles.map((t) => t.value)).toEqual([1, 1]);
+    expect(tiles.every((t) => t.sizeMissing === false)).toBe(true);
+  });
+
+  test("market-cap sizing uses cap value and sector total is the sum incl. Other", () => {
+    const rows = Array.from({ length: 23 }, (_, i) =>
+      urow({ symbol: `S${i}`, name: `S${i}`, sector: "Energy", marketCapCr: (i + 1) * 1000 }),
+    );
+    const built = buildUnified(rows, { sizeMode: "market_cap" });
+    const tiles = allTiles(built);
+    expect(tiles[0].value).toBe(23 * 1000 * 1e7);
+    const sector = built.option.series[0].data[0]!;
+    const other = sector.children!.find((c: any) => c.isOther)!;
+    expect(other.name).toBe("Other (3)");
+    expect(built.otherBlockCount).toBe(1);
+    expect(sector.value).toBe(
+      rows.reduce((s, r) => s + (r.marketCapCr ?? 0) * 1e7, 0),
+    );
+    expect(sector.children!.reduce((s: number, c: any) => s + c.value, 0)).toBe(sector.value);
+  });
+
+  test("turnover sizing: valueTraded, volume×close fallback, missing at epsilon with flag", () => {
+    expect(rowTurnover({ valueTraded: 5000, volume: 10, close: 100 })).toBe(5000);
+    expect(rowTurnover({ valueTraded: null, volume: 10, close: 100 })).toBe(1000);
+    expect(rowTurnover({ valueTraded: null, volume: null, close: 100 })).toBeNull();
+    expect(toTreemapRow(urow({ valueTraded: 7000 })).turnover).toBe(7000);
+    expect(toTreemapRow(urow({ valueTraded: null, volume: 7, close: 200 })).turnover).toBe(1400);
+
+    const built = buildUnified(
+      [
+        urow({ symbol: "BIG", valueTraded: 10_000, volume: null }),
+        urow({ symbol: "FALLBACK", valueTraded: null, volume: 10, close: 100 }),
+        urow({ symbol: "MISSING", valueTraded: null, volume: null, close: null }),
+      ],
+      { sizeMode: "turnover" },
+    );
+    const tiles = allTiles(built);
+    const byName = Object.fromEntries(tiles.map((t) => [t.name, t]));
+    expect(byName.BIG.value).toBe(10_000);
+    expect(byName.FALLBACK.value).toBe(1000);
+    // Smallest positive is 1000, so the missing tile floors at 1% of it.
+    expect(byName.MISSING.value).toBe(10);
+    expect(byName.MISSING.sizeMissing).toBe(true);
+    expect(byName.BIG.sizeMissing).toBe(false);
+    expect(treemapTileSize(toTreemapRow(urow({ valueTraded: null, volume: null })), "turnover")).toBeNull();
+    const tooltip = (built.option.tooltip as any).formatter as (p: any) => string;
+    expect(tooltip({ data: byName.MISSING })).toContain("(missing)");
+    expect(tooltip({ data: byName.BIG })).toContain("Turnover:");
+  });
+
+  test("label line 2 is the COLOUR metric, area stays the size mode", () => {
+    const built = buildUnified(
+      [urow({ symbol: "A", marketCapCr: 500_000, change: -4, perfW: 2, perf1m: 7.5 })],
+      { sizeMode: "market_cap", colorMetric: "perf_1m" },
+    );
+    const tile = allTiles(built)[0];
+    expect(tile.value).toBe(500_000 * 1e7);
+    expect(tile.metricLabel).toBe("1M Return");
+    expect(tile.metricValue).toBe("+7.5%");
+    expect(tile.colorNumeric).toBe(7.5);
+    expect(tile.metricNumeric).toBe(7.5);
+  });
+
+  test("missing colour metric keeps the tile at neutral, never dropped", () => {
+    const built = buildUnified(
+      [
+        urow({ symbol: "HAVE", perf1m: 5 }),
+        urow({ symbol: "MISS", perf1m: null }),
+      ],
+      { sizeMode: "equal", colorMetric: "perf_1m" },
+    );
+    const tiles = allTiles(built);
+    expect(tiles.map((t) => t.name).sort()).toEqual(["HAVE", "MISS"]);
+    const miss = tiles.find((t) => t.name === "MISS")!;
+    expect(miss.colorNumeric).toBeNull();
+    expect(miss.metricValue).toBe("—");
+    expect(miss.itemStyle.color).toBeTruthy();
+  });
+
+  test("group none: one hidden root, every tile present, no Other, no breadcrumb", () => {
+    const rows = Array.from({ length: 25 }, (_, i) =>
+      urow({ symbol: `S${String(i).padStart(2, "0")}`, sector: i < 13 ? "Energy" : "IT", marketCapCr: (25 - i) * 1000 }),
+    );
+    const built = buildUnified(rows, { sizeMode: "market_cap", groupBy: "none" });
+    const parents = built.option.series[0].data;
+    expect(parents).toHaveLength(1);
+    expect(parents[0]!.name).toBe("");
+    const children = parents[0]!.children!;
+    expect(children).toHaveLength(25);
+    expect(children.every((c: any) => !c.isOther)).toBe(true);
+    expect(children[0]!.value).toBeGreaterThan(children[24]!.value);
+    expect(built.stockCount).toBe(25);
+    expect(built.sectorCount).toBe(2);
+    expect(built.otherBlockCount).toBe(0);
+    const series = built.option.series[0] as any;
+    expect(series.breadcrumb.show).toBe(false);
+    expect(series.levels[1].upperLabel).toMatchObject({ show: false, height: 0 });
+  });
+
+  test("unified sliver tile hides its label via the same rect-fit gate", () => {
+    const built = buildUnified(
+      [
+        urow({ symbol: "HUGE", marketCapCr: 1_805_376 }),
+        urow({ symbol: "TINY", marketCapCr: 12 }),
+      ],
+      { sizeMode: "market_cap", width: 1600 },
+    );
+    const tiles = allTiles(built);
+    expect(tiles.find((t) => t.name === "TINY").label.show).toBe(false);
+    expect(tiles.find((t) => t.name === "HUGE").label.show).toBe(true);
   });
 });
