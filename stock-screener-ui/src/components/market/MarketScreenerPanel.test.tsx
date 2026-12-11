@@ -145,7 +145,6 @@ vi.mock("./CorrelationMatrixView", () => ({
 
 const VIS_TEST_IDS: Record<string, string> = {
   Heatmap: "market-map-view",
-  "Sector treemap": "market-sector-map-view",
   Themes: "theme-board",
   "Money flow": "market-flow-view",
   "52W range": "range52-view",
@@ -842,7 +841,10 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
 
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
-    expect(screen.queryByTestId("market-map-toolbar")).toBeNull();
+    // The heatmap toolbar carries Group by/Logos only — Size by stays solely
+    // in the Vis pill toolbar (one select there, none inside the map toolbar).
+    expect(screen.getByTestId("market-map-toolbar")).toBeInTheDocument();
+    expect(within(screen.getByTestId("market-map-toolbar")).queryByTestId("market-map-metric")).toBeNull();
     expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(1);
     expect(within(screen.getByTestId("market-vis-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Table"));
@@ -1082,7 +1084,18 @@ describe("MarketScreenerPanel — views & presets", () => {
     );
   });
 
-  test("Size by is present only in the two treemap modes, not Money flow; the selector stays mounted", async () => {
+  test("a saved sector vis normalises to the heatmap on read", async () => {
+    renderPanel({ initialView: "vis", initialVis: "sector" as never });
+
+    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    const selector = screen.getByTestId("market-vis-selector");
+    expect(within(selector).queryByText("Sector treemap")).not.toBeInTheDocument();
+    expect(within(selector).getByText("Heatmap")).toHaveAttribute("aria-pressed", "true");
+    // Lands flat: grouping is a session-local heatmap choice, not a saved mode.
+    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+  });
+
+  test("Size by is present only in heatmap mode, not Money flow; the selector stays mounted", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     const toolbar = screen.getByTestId("market-vis-toolbar");
@@ -1111,11 +1124,6 @@ describe("MarketScreenerPanel — views & presets", () => {
       expect(sizeControl()).toBeNull();
       expect(toolbar.querySelectorAll("select")).toHaveLength(0);
     }
-
-    fireEvent.click(within(selector()).getByText("Sector treemap"));
-    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
-    expect(sizeControl()).toBeInTheDocument();
-    expect(toolbar.querySelectorAll("select")).toHaveLength(1);
 
     fireEvent.click(within(selector()).getByText("Heatmap"));
     expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
@@ -1188,31 +1196,32 @@ describe("MarketScreenerPanel — views & presets", () => {
       expect.arrayContaining(["ASTRAMICRO", "IDEAFORGE", "PARAS"]),
     );
 
-    fireEvent.click(within(selector()).getByText("Sector treemap"));
-    await screen.findByTestId("market-sector-map-view");
+    fireEvent.click(within(selector()).getByText("Heatmap"));
+    await screen.findByTestId("market-map-view");
     expect(overallEnabled()).toBe(false);
   });
 
-  test("fullscreen sector treemap survives a data refresh (rows change does not remount the viz)", async () => {
+  test("fullscreen grouped heatmap survives a data refresh (rows change does not remount the viz)", async () => {
     const [liveRows, setLiveRows] = createSignal<MarketRow[]>([row("AAA"), row("BBB")]);
     mockUseMarketSnapshot.mockReturnValue({ ...hookResult(), rows: liveRows });
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(await screen.findByTestId("market-vis-selector")).toBeInTheDocument();
 
-    const selector = screen.getByTestId("market-vis-selector");
-    fireEvent.click(within(selector).getByText("Sector treemap"));
-    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    const groupSelect = screen.getByTestId("market-map-group").querySelector("select") as HTMLSelectElement;
+    fireEvent.input(groupSelect, { target: { value: "sector" } });
+    expect(await screen.findByTestId("market-map-grouped-canvas")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("market-sector-map-expand"));
-    expect(await screen.findByTestId("market-sector-fullscreen-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-map-grouped-expand"));
+    expect(await screen.findByTestId("market-map-grouped-fullscreen-modal")).toBeInTheDocument();
 
     // A local polling refresh swaps in a new rows array. The inline renderer
-    // call used to re-invoke MarketSectorTreemap as a plain function, creating
-    // a fresh `expanded = false` signal and closing the modal on its own.
+    // call used to re-invoke the viz as a plain function, creating a fresh
+    // `expanded = false` signal and closing the modal on its own.
     setLiveRows([row("CCC"), row("DDD")]);
     await Promise.resolve();
-    expect(screen.getByTestId("market-sector-fullscreen-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("market-map-grouped-fullscreen-modal")).toBeInTheDocument();
   });
 
 });
@@ -3013,24 +3022,24 @@ describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () =
     echartsStub.chart.setOption.mock.calls.at(-1)?.[0] as
       | { series?: Array<{ data?: Array<{ metricLabel?: string; children?: Array<{ metricLabel?: string }> }> }> }
       | undefined;
-  const switchViz = async (label: string) => {
-    await fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText(label));
-  };
-
-  test("one Size by control in the Vis toolbar drives both renderers and survives a viz switch", async () => {
+  test("one Size by control in the Vis toolbar drives flat and grouped heatmaps, and survives a group switch", async () => {
     await openVis();
     expect(screen.getAllByTestId("market-map-metric")).toHaveLength(1);
     expect(
       within(screen.getByTestId("market-vis-toolbar")).getByTestId("market-map-metric"),
     ).toBeInTheDocument();
-    expect(screen.queryByTestId("market-map-toolbar")).toBeNull();
+    // The heatmap's own toolbar carries Group by here — no second Size by.
+    expect(screen.getByTestId("market-map-toolbar")).toBeInTheDocument();
+    expect(within(screen.getByTestId("market-map-toolbar")).queryByTestId("market-map-metric")).toBeNull();
+    expect(screen.getByTestId("market-map-group")).toBeInTheDocument();
 
     fireEvent.input(sizeSelect(), { target: { value: "rsi" } });
     expect(sizeSelect().value).toBe("rsi");
     await waitFor(() => expect(lastOption()?.series?.[0]?.data?.[0]?.metricLabel).toBe("RSI"));
 
-    await switchViz("Sector treemap");
-    expect(screen.getByTestId("market-sector-map-view")).toBeInTheDocument();
+    const groupSelect = screen.getByTestId("market-map-group").querySelector("select") as HTMLSelectElement;
+    fireEvent.input(groupSelect, { target: { value: "sector" } });
+    expect(await screen.findByTestId("market-map-grouped-canvas")).toBeInTheDocument();
     expect(screen.getAllByTestId("market-map-metric")).toHaveLength(1);
     expect(sizeSelect().value).toBe("rsi");
     await waitFor(() =>
@@ -3038,8 +3047,8 @@ describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () =
     );
 
     fireEvent.input(sizeSelect(), { target: { value: "market_cap" } });
-    await switchViz("Heatmap");
-    expect(screen.getByTestId("market-map-view")).toBeInTheDocument();
+    fireEvent.input(groupSelect, { target: { value: "none" } });
+    expect(await screen.findByTestId("market-map-canvas")).toBeInTheDocument();
     expect(sizeSelect().value).toBe("market_cap");
   });
 });
