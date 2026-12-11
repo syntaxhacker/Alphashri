@@ -248,10 +248,8 @@ function setGalleryBound(key: string, value: string) {
 }
 
 async function selectSector(sector: string) {
-  const select = screen.getByTestId("market-filter-sector");
-  await fireEvent.focus(within(select).getByRole("combobox"));
-  const option = await screen.findByRole("option", { name: sector });
-  await fireEvent.click(within(option).getByRole("checkbox"));
+  fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+  fireEvent.click(await screen.findByTestId(`market-filter-sector-leaf-${sector}`));
 }
 
 function visibleRowOrder(): string[] {
