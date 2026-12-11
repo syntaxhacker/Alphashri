@@ -57,6 +57,7 @@ import type { CsvColumn } from "@/utils/copyCsv";
 import type { AlertRuleDraft } from "./AlertRuleDialog";
 import {
   closestAlertProximity,
+  isPastAlertProximity,
   type AlertProximity,
   type AlertProximityQuote,
   type AlertProximityRuleInput,
@@ -94,6 +95,83 @@ export type { WatchlistItem, WatchlistMarket };
 
 const DASH = "–";
 
+export const WATCHLIST_UI_STORAGE_KEY = "alphashri.watchlist_ui.v1";
+
+interface WatchlistUiState {
+  sortMode: "added" | "closest";
+  triggeredOnly: boolean;
+  selectedItemIds: string[];
+}
+
+function safeWatchlistSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function defaultWatchlistUiState(): WatchlistUiState {
+  return { sortMode: "added", triggeredOnly: false, selectedItemIds: [] };
+}
+
+function readWatchlistUiState(): WatchlistUiState {
+  const storage = safeWatchlistSessionStorage();
+  if (!storage) return defaultWatchlistUiState();
+  let raw: string | null = null;
+  try {
+    raw = storage.getItem(WATCHLIST_UI_STORAGE_KEY);
+  } catch {
+    return defaultWatchlistUiState();
+  }
+  if (!raw) return defaultWatchlistUiState();
+  try {
+    const parsed = JSON.parse(raw) as Partial<WatchlistUiState> | null;
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("not an object");
+    }
+    if (parsed.sortMode !== "added" && parsed.sortMode !== "closest") {
+      throw new Error("bad sortMode");
+    }
+    if (typeof parsed.triggeredOnly !== "boolean") throw new Error("bad triggeredOnly");
+    if (
+      !Array.isArray(parsed.selectedItemIds) ||
+      !parsed.selectedItemIds.every((id) => typeof id === "string")
+    ) {
+      throw new Error("bad selectedItemIds");
+    }
+    return {
+      sortMode: parsed.sortMode,
+      triggeredOnly: parsed.triggeredOnly,
+      selectedItemIds: [...new Set(parsed.selectedItemIds)],
+    };
+  } catch {
+    try {
+      storage.removeItem(WATCHLIST_UI_STORAGE_KEY);
+    } catch {
+      // storage went away mid-read
+    }
+    return defaultWatchlistUiState();
+  }
+}
+
+function writeWatchlistUiState(state: WatchlistUiState): void {
+  const storage = safeWatchlistSessionStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(
+      WATCHLIST_UI_STORAGE_KEY,
+      JSON.stringify({
+        sortMode: state.sortMode,
+        triggeredOnly: state.triggeredOnly,
+        selectedItemIds: [...state.selectedItemIds],
+      }),
+    );
+  } catch {
+    // quota exceeded or storage unavailable — persistence is best-effort
+  }
+}
+
 const WATCHLIST_BULK_CSV_COLUMNS: CsvColumn[] = [
   { key: "symbol", header: "Symbol" },
   { key: "market", header: "Market" },
@@ -122,7 +200,7 @@ function alertProximityLabel(rule: AlertProximityRuleInput, proximity: AlertProx
     const period = rule.params?.period ?? 20;
     return `${Math.abs(proximity.distancePct).toFixed(1)}% SMA${period}`;
   }
-  if (proximity.distancePct < 0) return "past";
+  if (isPastAlertProximity(proximity)) return "past";
   return `${Math.abs(proximity.distancePct).toFixed(1)}% away`;
 }
 
@@ -174,12 +252,12 @@ function alertProximityTitle(
       const period = rule.params?.period ?? 20;
       return `Closest alert: ${amount} to SMA${period} cross`;
     }
-    return proximity.distancePct < 0
+    return isPastAlertProximity(proximity)
       ? `Closest alert: ${amount} past trigger`
       : `Closest alert: ${amount} to trigger`;
   }
   if (proximity.displayPctPoints != null) {
-    return proximity.displayPctPoints > 0
+    return !isPastAlertProximity(proximity) && proximity.displayPctPoints > 0
       ? `Closest alert: ${proximity.displayPctPoints.toFixed(1)}pt to trigger`
       : "Closest alert: past trigger";
   }
@@ -436,8 +514,10 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   const maxSymbols = createMemo(() => props.maxSymbols ?? WATCHLIST_MAX_SYMBOLS);
   const atCap = createMemo(() => items().length >= maxSymbols());
 
-  const [sortMode, setSortMode] = createSignal<"added" | "closest">("added");
-  const [triggeredOnly, setTriggeredOnly] = createSignal(false);
+  const persistedUiState = readWatchlistUiState();
+  const [sortMode, setSortMode] = createSignal<"added" | "closest">(persistedUiState.sortMode);
+  const [triggeredOnly, setTriggeredOnly] = createSignal(persistedUiState.triggeredOnly);
+  const [itemsReady, setItemsReady] = createSignal(false);
   const notifierHandle = useNotifierStore();
   const [fetchedWatchEvents, setFetchedWatchEvents] = createSignal<NotifierEvent[]>([]);
   const triggeredSymbols = createMemo(() => {
@@ -518,7 +598,16 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   // The store's own save error wins; a resolved-false delete has no store
   // error of its own in mocks/edge paths, so it surfaces here too.
   const saveErrorText = createMemo(() => storeError() ?? alertDeleteError());
-  const [selectedItemIds, setSelectedItemIds] = createSignal<Set<string>>(new Set());
+  const [selectedItemIds, setSelectedItemIds] = createSignal<Set<string>>(
+    new Set(persistedUiState.selectedItemIds),
+  );
+  createEffect(() => {
+    writeWatchlistUiState({
+      sortMode: sortMode(),
+      triggeredOnly: triggeredOnly(),
+      selectedItemIds: [...selectedItemIds()],
+    });
+  });
   const [confirmingBulkDelete, setConfirmingBulkDelete] = createSignal(false);
   const [bulkDeleting, setBulkDeleting] = createSignal(false);
   const bulkCopy = useCopyFeedback();
@@ -600,22 +689,28 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     });
     if (sortMode() !== "closest") return mapped;
     return mapped
-      .map((row, index) => ({
-        row,
-        index,
-        distancePct: closestAlertProximity(row.item.alerts ?? [], row.quote)?.proximity
-          .distancePct,
-      }))
+      .map((row, index) => {
+        const picked = closestAlertProximity(row.item.alerts ?? [], row.quote);
+        return {
+          row,
+          index,
+          distancePct: picked?.proximity.distancePct,
+          past: picked ? isPastAlertProximity(picked.proximity) : false,
+        };
+      })
       .sort((a, b) => {
         if (a.distancePct == null && b.distancePct == null) return a.index - b.index;
         if (a.distancePct == null) return 1;
         if (b.distancePct == null) return -1;
+        if (a.past !== b.past) return a.past ? 1 : -1;
+        if (a.past) return a.index - b.index;
         return a.distancePct - b.distancePct || a.index - b.index;
       })
       .map((entry) => entry.row);
   });
 
   createEffect(() => {
+    if (isLoading() || !(itemsReady() || items().length > 0)) return;
     const ids = new Set(items().map((item) => item.id));
     setSelectedItemIds((previous) => {
       let changed = false;
@@ -716,6 +811,8 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
       await storeHandle().load();
     } catch {
       // The store surfaces load failures in its own error state.
+    } finally {
+      setItemsReady(true);
     }
   };
   onMount(() => {
@@ -1752,6 +1849,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
             enableSorting={false}
             getRowKey={(row) => row.key}
             getRowTestId={(row) => `watchlist-row-${row.item.symbol}`}
+            onRowClick={(row) => openItem(row.item)}
           />
         </div>
       </Show>

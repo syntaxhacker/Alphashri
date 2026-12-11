@@ -5,7 +5,7 @@ vi.mock("../state/auth", () => ({
 }));
 
 import { fetchWithAuth } from "../state/auth";
-import { streamResults, streamWatch } from "./chartPatterns";
+import { streamJobStatus, streamResults, streamWatch } from "./chartPatterns";
 import {
   createErrorCapture,
   createStreamCollector,
@@ -135,6 +135,54 @@ describe("streamResults", () => {
     ).resolves.toBeUndefined();
     expect(errored).toBe(false);
     expect(done).toBe(false);
+  });
+});
+
+describe("streamJobStatus", () => {
+  it("GETs /jobs/stream?job_id= and emits connected/status/resync frames", async () => {
+    mockedFetch.mockResolvedValue(
+      sseResponse([
+        frame("connected", { job_id: "cpj_1", status: "running", heartbeat_sec: 15 }),
+        frame("status", { job_id: "cpj_1", status: "running", done: 10, total: 500 }),
+        frame("heartbeat", {}),
+        frame("resync", { reason: "max_lifetime" }),
+      ]),
+    );
+
+    const statuses: Array<Record<string, unknown>> = [];
+    let connected: Record<string, unknown> | null = null;
+    let resynced = false;
+    await streamJobStatus("cpj_1", {
+      onConnected: (f) => {
+        connected = f as Record<string, unknown>;
+      },
+      onStatus: (f) => statuses.push(f as Record<string, unknown>),
+      onResync: () => {
+        resynced = true;
+      },
+      onError: (err) => {
+        throw new Error(`must not error: ${err.message}`);
+      },
+    });
+
+    expect(connected).toEqual({ job_id: "cpj_1", status: "running", heartbeat_sec: 15 });
+    expect(statuses).toEqual([{ job_id: "cpj_1", status: "running", done: 10, total: 500 }]);
+    expect(resynced).toBe(true);
+    const [url, options] = mockedFetch.mock.calls[0] as [
+      string,
+      { headers: Record<string, string> },
+    ];
+    expect(url).toContain("/api/chart-patterns/jobs/stream?job_id=cpj_1");
+    expect(options.headers["Accept"]).toBe("text/event-stream");
+  });
+
+  it("reports a 404 (gate off) via onError and never throws", async () => {
+    mockedFetch.mockResolvedValue(errorResponse(404, { detail: "pattern_job_sse_disabled" }));
+    const capture = createErrorCapture();
+    await expect(
+      streamJobStatus("cpj_1", { onError: capture.onError }),
+    ).resolves.toBeUndefined();
+    expect(capture.getMessage()).toBe("pattern_job_sse_disabled");
   });
 });
 

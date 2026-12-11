@@ -20,7 +20,7 @@ import {
   IconTrendingUp,
   IconClock,
 } from "../screener/icons";
-import { SectorTable } from "./SectorTable";
+import { SectorTable, sectorScreenerHref, useSectorScreenerNavigate } from "./SectorTable";
 import { IntervalMoversTable } from "./IntervalMoversTable";
 import { SectorCorrelationTab } from "./SectorCorrelationTab";
 import { RotationTab } from "./RotationTab";
@@ -355,6 +355,7 @@ function LoadingPanel() {
 }
 
 const SECTOR_DATA_ERROR_COPY = "Sector data is unavailable right now. Try again.";
+const SECTOR_FETCH_TIMEOUT_MS = 15_000;
 
 function ErrorPanel(props: { onRetry: () => void }) {
   return (
@@ -808,9 +809,31 @@ function useSectorLoadData(state: SectorState) {
     requestAbort.current = controller;
     if (isInitial) setLoading(true);
     setError(null);
+    let timedOut = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    // A hung upstream must lose the race too: aborting alone never settles a
+    // fetch implementation that ignores the signal, which is how the loading
+    // panel used to spin forever.
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error("Sector fetch timed out"));
+      }, SECTOR_FETCH_TIMEOUT_MS);
+      controller.signal.addEventListener(
+        "abort",
+        () => {
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
+        },
+        { once: true },
+      );
+    });
     try {
-      const res = await fetchSectorPerformance(mkt, controller.signal, force);
-      if (controller.signal.aborted) return false;
+      const res = await Promise.race([
+        fetchSectorPerformance(mkt, controller.signal, force),
+        timeout,
+      ]);
+      if (timedOut || controller.signal.aborted) return false;
       processSectorResponse(
         res,
         prevSectorData,
@@ -821,10 +844,13 @@ function useSectorLoadData(state: SectorState) {
       setData(res);
       return true;
     } catch {
-      if (controller.signal.aborted) return false;
+      // A superseding load or unmount aborts silently; only a timeout (or a
+      // real failure) is an error the user can retry from.
+      if (controller.signal.aborted && !timedOut) return false;
       setError(SECTOR_DATA_ERROR_COPY);
       return true;
     } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
       if (requestAbort.current === controller) {
         requestAbort.current = null;
         setLoading(false);
@@ -976,6 +1002,7 @@ function SectorContextBar(props: {
   dashboardView: DashboardView;
   onDashboardViewChange: (view: DashboardView) => void;
 }) {
+  const openSector = useSectorScreenerNavigate();
   const sectors = () => props.data?.sectors ?? [];
   const top = () => sectors()[0];
   const bottom = () => sectors()[sectors().length - 1];
@@ -1006,15 +1033,31 @@ function SectorContextBar(props: {
             {/* Both ends of the strip carry the same fields. Hiding only the
                 top change made 390 read as an asymmetric pair; one row per
                 group plus a truncating name keeps all three fields on it. */}
-            <Text
-              fw={700}
-              c="success"
-              className="text-ui-micro min-w-0 max-[639px]:truncate break-words"
+            <Box
+              component="a"
+              href={sectorScreenerHref(top()!.sector)}
+              onClick={
+                openSector
+                  ? (event: MouseEvent) => {
+                      event.preventDefault();
+                      openSector(top()!.sector);
+                    }
+                  : undefined
+              }
+              onKeyDown={clickOnSpace}
+              aria-label={`Open ${top()!.sector} in market screener`}
+              className="min-w-0 no-underline cursor-pointer"
               title={top()!.sector}
               data-testid="sector-top-summary-name"
             >
-              {top()!.sector}
-            </Text>
+              <Text
+                fw={700}
+                c="success"
+                className="text-ui-micro min-w-0 max-[639px]:truncate break-words hover:text-fin-primary"
+              >
+                {top()!.sector}
+              </Text>
+            </Box>
             <Text
               c="dimmed"
               data-testid="sector-top-summary-change"
@@ -1045,14 +1088,31 @@ function SectorContextBar(props: {
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Weakest Sector
             </Text>
-            <Text
-              fw={700}
-              c="error"
-              className="text-ui-micro min-w-0 max-[639px]:truncate break-words"
+            <Box
+              component="a"
+              href={sectorScreenerHref(bottom()!.sector)}
+              onClick={
+                openSector
+                  ? (event: MouseEvent) => {
+                      event.preventDefault();
+                      openSector(bottom()!.sector);
+                    }
+                  : undefined
+              }
+              onKeyDown={clickOnSpace}
+              aria-label={`Open ${bottom()!.sector} in market screener`}
+              className="min-w-0 no-underline cursor-pointer"
               title={bottom()!.sector}
+              data-testid="sector-bottom-summary-name"
             >
-              {bottom()!.sector}
-            </Text>
+              <Text
+                fw={700}
+                c="error"
+                className="text-ui-micro min-w-0 max-[639px]:truncate break-words hover:text-fin-primary"
+              >
+                {bottom()!.sector}
+              </Text>
+            </Box>
             <Text
               c="dimmed"
               data-testid="sector-bottom-summary-change"
@@ -1102,7 +1162,7 @@ function DashboardSectionContent(props: {
 }) {
   return (
     <Show when={!props.loading} fallback={<LoadingPanel />}>
-      <Show when={!props.error} fallback={<ErrorPanel onRetry={() => props.loadData(props.market)} />}>
+      <Show when={!props.error} fallback={<ErrorPanel onRetry={() => props.loadData(props.market, true)} />}>
         <Show when={props.data && props.data.sectors.length > 0} fallback={<EmptyPanel />}>
           <DashboardContent
             data={props.data!}

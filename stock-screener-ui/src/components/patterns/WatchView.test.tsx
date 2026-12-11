@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import type { WatchPayload, WatchRow, WatchSetup } from "@/types/chartPatterns";
-import { WatchView, WATCH_POLL_MS, WATCH_DEFAULT_WITHIN_PCT, WATCH_DEFAULT_MIN_REL_VOLUME, WATCH_SNAPSHOT_TICK_MS, WATCH_AUTO_REFRESH, WATCH_SLOW_HINT_MS, formatSnapshotAge, universeLabel, isWatchLiveNow } from "./WatchView";
+import { WatchView, WATCH_POLL_MS, WATCH_DEFAULT_WITHIN_PCT, WATCH_DEFAULT_MIN_REL_VOLUME, WATCH_SNAPSHOT_TICK_MS, WATCH_AUTO_REFRESH, WATCH_SLOW_HINT_MS, WATCH_DISMISSED_STORAGE_KEY, formatSnapshotAge, universeLabel, isWatchLiveNow } from "./WatchView";
 import { loadHolidays, resetHolidays } from "@/state/holidays";
 
 vi.mock("@/ui", async () => {
@@ -112,6 +112,7 @@ describe("WatchView", () => {
   });
   afterEach(() => {
     cleanup();
+    window.localStorage.removeItem(WATCH_DISMISSED_STORAGE_KEY);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -224,6 +225,28 @@ describe("WatchView", () => {
     expect(row).toHaveAttribute("data-clickable", "true");
     fireEvent.click(row);
     expect(onOpenSymbol).toHaveBeenCalledWith("TCS");
+  });
+
+  test("remove-from-watch button dismisses the row, persists, and survives a refresh", async () => {
+    window.localStorage.removeItem(WATCH_DISMISSED_STORAGE_KEY);
+    const onOpenSymbol = vi.fn();
+    render(() => <WatchView universe="nifty500" timeframe="1D" onOpenSymbol={onOpenSymbol} />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-TCS")).toBeInTheDocument());
+
+    const remove = screen.getByTestId("watch-remove-TCS");
+    expect(remove).toHaveAttribute("aria-label", "Remove TCS from watch");
+    fireEvent.click(remove);
+
+    await waitFor(() => expect(screen.queryByTestId("watch-row-TCS")).not.toBeInTheDocument());
+    expect(onOpenSymbol).not.toHaveBeenCalled();
+    expect(JSON.parse(window.localStorage.getItem(WATCH_DISMISSED_STORAGE_KEY) ?? "[]")).toContain(
+      "breakout:TCS",
+    );
+
+    fireEvent.click(screen.getByTestId("watch-refresh"));
+    await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("watch-row-TCS")).not.toBeInTheDocument();
+    window.localStorage.removeItem(WATCH_DISMISSED_STORAGE_KEY);
   });
 
   test("rows are not tab stops when no onOpenSymbol handler is supplied", async () => {

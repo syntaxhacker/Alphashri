@@ -240,22 +240,34 @@ describe("PaperOrderBand", () => {
     expect(warning).not.toHaveTextContent("defined-risk structure, loss capped");
   });
 
-  it("shows the slippage points equivalent beside SLIP TICKS and sends slippageTicks", async () => {
+  it("shows the confirm preview and posts nothing until it is confirmed", async () => {
     renderBand();
-    fireEvent.input(screen.getByTestId("paper-order-slippage-input"), { target: { value: "4" } });
-
-    // 4 ticks × ₹0.05/tick = ₹0.20 per unit.
-    expect(screen.getByTestId("paper-order-slippage-points")).toHaveTextContent("₹0.20");
-
+    fireEvent.input(screen.getByTestId("paper-order-lots-input"), { target: { value: "3" } });
+    fireEvent.input(screen.getByTestId("paper-order-slippage-input"), { target: { value: "2" } });
     fireEvent.click(screen.getByTestId("paper-order-place"));
-    await waitFor(() => expect(placeMock).toHaveBeenCalledTimes(1));
-    expect(placeMock.mock.calls[0][0]).toMatchObject({ slippageTicks: 4 });
+
+    const dialog = await screen.findByTestId("paper-order-confirm");
+    expect(dialog).toHaveTextContent("Confirm paper order");
+    expect(screen.getByTestId("paper-order-confirm-identity")).toHaveTextContent("RELIANCE · 2026-11-26");
+    const legsSummary = screen.getByTestId("paper-order-confirm-legs");
+    expect(legsSummary).toHaveTextContent("BUY CE 1420 @ ₹12.50 × 3 lots");
+    expect(legsSummary).toHaveTextContent("SELL CE 1450 @ ₹6.20 × 3 lots");
+    expect(screen.getByTestId("paper-order-confirm-debit")).toHaveTextContent("NET DEBIT");
+    expect(screen.getByTestId("paper-order-confirm-costs")).toHaveTextContent("ENTRY COSTS");
+    expect(screen.getByTestId("paper-order-confirm-slippage")).toHaveTextContent("SLIPPAGE 2 ticks");
+    expect(placeMock).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByTestId("paper-order-confirm-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("paper-order-confirm")).not.toBeInTheDocument());
+    expect(placeMock).not.toHaveBeenCalled();
   });
 
   it("places a live order, upserts the position and toasts", async () => {
     renderBand();
     fireEvent.input(screen.getByTestId("paper-order-lots-input"), { target: { value: "3" } });
     fireEvent.click(screen.getByTestId("paper-order-place"));
+    await screen.findByTestId("paper-order-confirm");
+    await fireEvent.click(screen.getByTestId("paper-order-confirm-submit"));
 
     await waitFor(() => expect(placeMock).toHaveBeenCalledTimes(1));
     expect(placeMock.mock.calls[0][0]).toMatchObject({
@@ -271,14 +283,18 @@ describe("PaperOrderBand", () => {
     expect(showSuccess).toHaveBeenCalled();
   });
 
-  it("renders an API failure inline", async () => {
+  it("renders an API failure in the confirm dialog without placing", async () => {
     placeMock.mockRejectedValueOnce(new Error("Failed to place paper order (HTTP 422): bad leg"));
     renderBand();
     fireEvent.click(screen.getByTestId("paper-order-place"));
+    await screen.findByTestId("paper-order-confirm");
+    await fireEvent.click(screen.getByTestId("paper-order-confirm-submit"));
 
     await waitFor(() =>
-      expect(screen.getByTestId("paper-order-error")).toHaveTextContent("HTTP 422"),
+      expect(screen.getByTestId("paper-order-confirm-error")).toHaveTextContent("HTTP 422"),
     );
+    expect(placeMock).toHaveBeenCalledTimes(1);
+    expect(getOptionsPaperState().positions).toHaveLength(0);
   });
 
   it("shows validation errors without posting", async () => {
@@ -288,6 +304,7 @@ describe("PaperOrderBand", () => {
     await waitFor(() =>
       expect(screen.getByTestId("paper-order-error")).toHaveTextContent("Select at least one leg"),
     );
+    expect(screen.queryByTestId("paper-order-confirm")).not.toBeInTheDocument();
     expect(placeMock).not.toHaveBeenCalled();
   });
 
@@ -417,12 +434,17 @@ describe("PaperOrderBand", () => {
     placeMock.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
     renderBand();
     fireEvent.click(screen.getByTestId("paper-order-place"));
+    await screen.findByTestId("paper-order-confirm");
+    await fireEvent.click(screen.getByTestId("paper-order-confirm-submit"));
 
     await screen.findByTestId("paper-order-loading");
     expect(screen.getByTestId("paper-order-place")).toBeDisabled();
     expect(screen.getByTestId("paper-order-replay")).toBeDisabled();
+    expect(screen.getByTestId("paper-order-confirm-submit")).toBeDisabled();
+    expect(screen.getByTestId("paper-order-confirm-cancel")).toBeDisabled();
 
     resolve({ dryRun: false, position: position(), replay: null });
     await waitFor(() => expect(screen.getByTestId("paper-order-place")).not.toBeDisabled());
+    await waitFor(() => expect(screen.queryByTestId("paper-order-confirm")).not.toBeInTheDocument());
   });
 });

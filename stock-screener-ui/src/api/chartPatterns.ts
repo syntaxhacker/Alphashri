@@ -570,6 +570,97 @@ export function buildWatchQuery(query: WatchQuery): string {
   ]);
 }
 
+/** `connected` event payload for `GET /jobs/stream`. */
+export interface JobStreamConnected {
+  job_id: string;
+  status: JobStatus;
+  heartbeat_sec?: number;
+}
+
+/** `status` event payload for `GET /jobs/stream` (status notifications only). */
+export interface JobStatusFrame {
+  job_id: string;
+  status: JobStatus;
+  queue_position?: number | null;
+  done: number;
+  total: number;
+  error?: string;
+}
+
+export interface JobStreamHandlers {
+  onConnected?: (frame: JobStreamConnected) => void;
+  onStatus?: (frame: JobStatusFrame) => void;
+  onResync?: () => void;
+  onError?: (error: Error) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Stream one scan job's status (`GET /jobs/stream?job_id=`). Never throws —
+ * failures (including 404 when the gate is off / job unknown) go to `onError`
+ * so the store can fall back to polling. A terminal `status` frame is
+ * forwarded, then the server closes the stream.
+ */
+export async function streamJobStatus(
+  jobId: string,
+  handlers: JobStreamHandlers = {},
+): Promise<void> {
+  const { signal, onError, onConnected, onStatus, onResync } = handlers;
+  const url = `${CHART_PATTERNS_BASE}/jobs/stream?job_id=${encodeURIComponent(jobId)}`;
+  let response: Response;
+  try {
+    response = await fetchWithAuth(url, {
+      headers: { Accept: "text/event-stream" },
+      signal,
+    });
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError" || signal?.aborted) return;
+    onError?.(err instanceof Error ? err : new Error("Stream request failed"));
+    return;
+  }
+  if (signal?.aborted) return;
+  if (!response.ok) {
+    const { detail } = await readError(response, "Failed to stream scan job");
+    onError?.(new Error(detail));
+    return;
+  }
+  if (!response.body) {
+    onError?.(new Error("Empty stream response"));
+    return;
+  }
+  let failed = false;
+  const fail = (err: unknown): void => {
+    if (failed || signal?.aborted) return;
+    failed = true;
+    onError?.(err instanceof Error ? err : new Error("Stream read failed"));
+  };
+  try {
+    await readSseStream(
+      response,
+      (frame) => {
+        if (signal?.aborted || failed) return;
+        try {
+          if (frame.event === "connected") {
+            onConnected?.((frame.data ? JSON.parse(frame.data) : {}) as JobStreamConnected);
+          } else if (frame.event === "status") {
+            onStatus?.((frame.data ? JSON.parse(frame.data) : {}) as JobStatusFrame);
+          } else if (frame.event === "resync") {
+            onResync?.();
+          } else if (frame.event === "error") {
+            fail(new Error(frame.data || "Stream failed"));
+          }
+        } catch (err) {
+          fail(err);
+        }
+      },
+      { signal },
+    );
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError" || signal?.aborted) return;
+    fail(err);
+  }
+}
+
 export async function fetchWatchSetups(force = false): Promise<WatchSetup[]> {
   return cachedRegistry("watchSetups", force, async () => {
     const data = await getJson<{ setups: WatchSetup[] }>(

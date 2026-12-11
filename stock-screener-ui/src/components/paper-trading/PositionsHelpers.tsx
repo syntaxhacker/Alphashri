@@ -453,6 +453,7 @@ export function PositionsTableBody(props: {
       getRowTestId={(pos) => `position-row-${getCompositeRowId(pos)}`}
       dataTestId="positions-table"
       stickyHeader
+      fillContainer
       dense
     />
   );
@@ -513,6 +514,8 @@ export function StrategySummaryFooter(props: {
         enableSorting={false}
         dataTestId="strategy-summary-table"
         dense
+        stickyHeader
+        fillContainer
       />
     </Flex>
   );

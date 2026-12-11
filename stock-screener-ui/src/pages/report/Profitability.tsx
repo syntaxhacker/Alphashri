@@ -457,6 +457,7 @@ export function ProfitabilityPage(props: ProfitabilityPageProps) {
                       initialState={{ sorting: [{ id: "net_pnl", desc: true }] }}
                       emptyMessage="No strategy data"
                       dense
+                      stickyHeader
                     />
                   }
                 >
@@ -481,6 +482,7 @@ export function ProfitabilityPage(props: ProfitabilityPageProps) {
                       initialState={{ sorting: [{ id: "net", desc: true }] }}
                       emptyMessage="No signals"
                       dense
+                      stickyHeader
                       onRowClick={
                         props.onOpenSymbol
                           ? (row) => props.onOpenSymbol?.(displaySymbol(row.symbol))

@@ -452,6 +452,7 @@ export function NiftyTapeTable(props: {
           dataTestId="nifty-tape-table"
           emptyMessage="No tape rows yet"
           fillContainer
+          stickyHeader
           enableSorting={false}
           rowWindowSize={40}
           dense

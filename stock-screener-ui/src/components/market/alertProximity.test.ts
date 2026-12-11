@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   alertProximity,
   closestAlertProximity,
+  isPastAlertProximity,
   type AlertProximityQuote,
   type AlertProximityRule,
 } from "./alertProximity";
@@ -220,10 +221,40 @@ describe("closestAlertProximity", () => {
     expect(closestAlertProximity([tieA, tieB], quote())?.rule).toBe(tieA);
   });
 
-  it("a past-trigger rule (negative distance) beats a merely near rule", () => {
+  it("a near non-past rule beats a past-trigger rule (V1008)", () => {
     const past = rule("price_above", { threshold: 90 });
     const near = rule("price_below", { threshold: 99.5 });
-    expect(closestAlertProximity([near, past], quote())?.rule).toBe(past);
+    const picked = closestAlertProximity([near, past], quote());
+    expect(picked?.rule).toBe(near);
+    expect(picked?.proximity.distancePct).toBeCloseTo(0.5);
+    expect(closestAlertProximity([past, near], quote())?.rule).toBe(near);
+  });
+
+  it("when all rules are past, the first past rule is primary (V1008)", () => {
+    const firstPast = rule("price_above", { threshold: 90 });
+    const deeperPast = rule("price_above", { threshold: 80 });
+    const picked = closestAlertProximity([firstPast, deeperPast], quote());
+    expect(picked?.rule).toBe(firstPast);
+    expect(isPastAlertProximity(picked!.proximity)).toBe(true);
+  });
+
+  it("a past pct_move rule loses to a near price rule; all-past pct picks the first (V1008)", () => {
+    const pctPast = rule("pct_move_1m", { threshold_pct: 0.5, direction: "any" });
+    const near = rule("price_above", { threshold: 101 });
+    const pickedQuote = quote({ change1m: 0.6 });
+    expect(closestAlertProximity([pctPast, near], pickedQuote)?.rule).toBe(near);
+    const pctPast2 = rule("pct_move_day", { threshold_pct: 5, direction: "any" });
+    expect(
+      closestAlertProximity([pctPast, pctPast2], quote({ change1m: 0.6, change: 6 }))?.rule,
+    ).toBe(pctPast);
+  });
+
+  it("an at-trigger rule (progress >= 1) is past next to a near rule, first when all past (V1008)", () => {
+    const atTrigger = rule("price_above", { threshold: 100 });
+    const near = rule("price_below", { threshold: 99.5 });
+    expect(isPastAlertProximity(alertProximity(atTrigger, quote())!)).toBe(true);
+    expect(closestAlertProximity([atTrigger, near], quote())?.rule).toBe(near);
+    expect(closestAlertProximity([atTrigger], quote())?.rule).toBe(atTrigger);
   });
 
   it("returns null with no rules, no quote, or no computable rule", () => {

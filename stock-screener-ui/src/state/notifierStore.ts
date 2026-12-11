@@ -304,13 +304,21 @@ export async function ackAllNotifierEvents(
         }
       }),
     );
-    if (upToId == null) {
-      setNotifierStore("unreadCount", 0);
-    } else {
-      setNotifierStore(
-        "unreadCount",
-        Math.max(0, notifierStore.unreadCount - newlyRead),
-      );
+    // Local rows can be fewer than the server backlog, so the decrement
+    // alone leaves a stale badge; adopt the server count immediately.
+    try {
+      const unread = await fetchNotifierUnreadCountApi();
+      setNotifierStore("unreadCount", boundedUnread(unread.unread));
+      setNotifierStore("todayCount", boundedUnread(unread.today_count));
+    } catch {
+      if (upToId == null) {
+        setNotifierStore("unreadCount", 0);
+      } else {
+        setNotifierStore(
+          "unreadCount",
+          Math.max(0, notifierStore.unreadCount - newlyRead),
+        );
+      }
     }
     setNotifierStore("error", null);
     return result.acked;

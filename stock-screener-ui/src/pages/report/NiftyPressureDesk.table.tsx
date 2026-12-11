@@ -148,6 +148,7 @@ export function PressureTable(props: {
         ariaLabel="Pressure desk wall values"
         dense
         fillContainer
+        stickyHeader
         minTableWidth={1050}
         onRowClick={(wall) => props.onSelect(wall.key)}
         getRowClassName={(wall) => (wall.key === props.selectedKey ? "pressure-row-selected" : undefined)}

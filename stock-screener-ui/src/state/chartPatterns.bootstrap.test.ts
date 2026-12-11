@@ -19,6 +19,9 @@ vi.mock("../api/chartPatterns", async () => {
     streamResults: vi.fn(async (_query: unknown, handlers: { onError?: (e: Error) => void }) => {
       handlers.onError?.(new Error("stream unavailable"));
     }),
+    streamJobStatus: vi.fn(async (_id: unknown, handlers: { onError?: (e: Error) => void }) => {
+      handlers.onError?.(new Error("job stream unavailable"));
+    }),
   };
 });
 

@@ -3992,6 +3992,40 @@ describe("MarketScreenerPanel — bulk add to watchlist", () => {
     await waitFor(() => expect(watchlistMocks.bulkAdd).toHaveBeenCalledTimes(1));
     expect(watchlistMocks.bulkAdd).toHaveBeenCalledWith([{ symbol: "RELIANCE", market: "india" }]);
   });
+
+  test("select-all header tracks row selections: indeterminate, then checked, then back", async () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({ rows: [row("RELIANCE"), row("MPHASIS"), row("ONGC")] }),
+    );
+    renderPanel();
+    const header = () => screen.getByTestId("market-bulk-select-all") as HTMLInputElement;
+
+    expect((await screen.findByTestId("market-bulk-select-RELIANCE"))).toBeInTheDocument();
+    expect(header().checked).toBe(false);
+    expect(header().indeterminate).toBe(false);
+
+    fireEvent.click(screen.getByTestId("market-bulk-select-RELIANCE"));
+    expect((screen.getByTestId("market-bulk-select-RELIANCE") as HTMLInputElement).checked).toBe(true);
+    expect(header().indeterminate).toBe(true);
+    expect(header().checked).toBe(false);
+
+    fireEvent.click(screen.getByTestId("market-bulk-select-MPHASIS"));
+    expect(header().indeterminate).toBe(true);
+    expect(header().checked).toBe(false);
+
+    fireEvent.click(screen.getByTestId("market-bulk-select-ONGC"));
+    expect(header().checked).toBe(true);
+    expect(header().indeterminate).toBe(false);
+
+    fireEvent.click(screen.getByTestId("market-bulk-select-ONGC"));
+    expect(header().checked).toBe(false);
+    expect(header().indeterminate).toBe(true);
+
+    fireEvent.click(header());
+    expect(header().checked).toBe(true);
+    expect(header().indeterminate).toBe(false);
+    expect((screen.getByTestId("market-bulk-select-MPHASIS") as HTMLInputElement).checked).toBe(true);
+  });
 });
 
 describe("MarketScreenerPanel — stream-health wiring", () => {

@@ -53,6 +53,22 @@ export interface TanStackTableStateProps {
 }
 
 
+/**
+ * Near-bottom trigger for growing the row window. A scrollport that does not
+ * overflow vertically has no bottom to reach, so it stays on the button path.
+ */
+export function shouldGrowRowWindow(
+  metrics: { scrollTop: number; clientHeight: number; scrollHeight: number },
+  hasMore: boolean,
+  threshold = 0.9,
+): boolean {
+  if (!hasMore) return false;
+  const { scrollTop, clientHeight, scrollHeight } = metrics;
+  if (!(scrollHeight > 0) || !(clientHeight > 0) || scrollHeight <= clientHeight) return false;
+  if (!Number.isFinite(scrollTop)) return false;
+  return scrollTop + clientHeight >= scrollHeight * threshold;
+}
+
 function onTableScrollRegionKeyDown(event: KeyboardEvent) {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   const region = event.currentTarget as HTMLElement;
@@ -193,6 +209,18 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     });
   };
 
+  const onTableScroll = () => {
+    scheduleScrollMeasure();
+    const size = props.rowWindowSize;
+    if (!(typeof size === "number" && Number.isFinite(size) && size > 0)) return;
+    if (win.hiddenCount() <= 0) return;
+    const el = scrollEl;
+    if (!el) return;
+    // One page per scroll event: layout must catch up before re-measuring,
+    // and loadMore caps growth at the full row set.
+    if (shouldGrowRowWindow(el, true)) win.loadMore();
+  };
+
   const scrollRegionLabel = () =>
     props.scrollRegionLabel ??
     (props.ariaLabel
@@ -274,7 +302,7 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
         tabIndex={overflowing() ? 0 : undefined}
         aria-label={overflowing() ? scrollRegionLabel() : undefined}
         data-scroll={overflowing() ? "horizontal" : undefined}
-        onScroll={scheduleScrollMeasure}
+        onScroll={onTableScroll}
         onKeyDown={onTableScrollRegionKeyDown}
       >
         <table

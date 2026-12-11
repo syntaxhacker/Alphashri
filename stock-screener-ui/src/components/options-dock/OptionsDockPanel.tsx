@@ -31,13 +31,15 @@ import {
   optionsDockState,
   addLeg,
   close,
+  open as openDock,
   setExpiry,
   refresh,
   netPremium,
   resumePolling,
   suspendPolling,
 } from "@/state/optionsDock";
-import type { ChainLeg } from "@/api/optionsDock";
+import { fetchUnderlyings, type ChainLeg } from "@/api/optionsDock";
+import SymbolAutocomplete from "@/components/common/SymbolAutocomplete";
 import type { ContractChartSelection } from "./contract/ContractChartPanel";
 import {
   CHAIN_NARROW_QUERY,
@@ -68,6 +70,33 @@ import {
 import { formatSignedPnl } from "@/utils/ui-helpers";
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+/** Index tabs shown until the underlyings catalogue replaces them. */
+const FALLBACK_UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY"] as const;
+
+let indexUnderlyingsPromise: Promise<readonly string[]> | null = null;
+
+/**
+ * Index underlyings for the header switcher (stocks arrive via symbol
+ * search). Fetched once per page session; a failure keeps the fallback
+ * tabs and clears the cache so the next open retries.
+ */
+function loadIndexUnderlyings(): Promise<readonly string[]> {
+  indexUnderlyingsPromise ??= (async () => {
+    try {
+      const entries = await fetchUnderlyings();
+      const symbols = entries
+        .filter((entry) => entry.instrumentKey.includes("_INDEX|"))
+        .map((entry) => entry.symbol)
+        .filter((symbol) => symbol.length > 0);
+      return symbols.length > 0 ? symbols : FALLBACK_UNDERLYINGS;
+    } catch {
+      indexUnderlyingsPromise = null;
+      return FALLBACK_UNDERLYINGS;
+    }
+  })();
+  return indexUnderlyingsPromise;
+}
 
 /**
  * PAYOFF keeps its original slot: strip 57px + POP row ~19px + 96px plot +
@@ -291,6 +320,8 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
   const [pillarsOpen, setPillarsOpen] = createSignal(false);
   const [contractChart, setContractChart] = createSignal<ContractChartTarget | null>(null);
   const [positionsOpen, setPositionsOpen] = createSignal(false);
+  const [indexUnderlyings, setIndexUnderlyings] =
+    createSignal<readonly string[]>(FALLBACK_UNDERLYINGS);
   const paperState = useStoreSnapshot(subscribeOptionsPaper, getOptionsPaperState);
   let restoreMaximize = false;
   /** Set for exactly one maximize transition, so entering pillars does not
@@ -435,6 +466,16 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
     // Unmounting mid-pillars must not leave the chain suspended forever.
     if (pillarsOpen()) resumePolling();
     if (contractChart()) resumePolling();
+  });
+
+  onMount(() => {
+    let cancelled = false;
+    void loadIndexUnderlyings().then((symbols) => {
+      if (!cancelled) setIndexUnderlyings(symbols);
+    });
+    onCleanup(() => {
+      cancelled = true;
+    });
   });
 
   onMount(() => {
@@ -586,6 +627,29 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
     const remaining = retryAt - now().getTime();
     return Number.isFinite(remaining) ? Math.max(0, Math.ceil(remaining / 1000)) : 0;
   });
+
+  /**
+   * Switch underlying in place: the store's `open` resets expiry/legs to the
+   * new symbol's defaults, and dock-local overlays (pillars, contract chart)
+   * that belong to the old symbol close instead of leaking across.
+   */
+  const switchUnderlying = (value: string) => {
+    const next = value.trim().toUpperCase();
+    if (!next || next === symbol()) return;
+    setContractChart(null);
+    setPillarsOpen(false);
+    restoreMaximize = false;
+    restoreMaximizeContract = false;
+    enteringPillars = false;
+    enteringContract = false;
+    setMaximized(false);
+    setAnalyticsHeadline("");
+    selectAnalyticsTab("payoff");
+    setChainSorting([...DEFAULT_CHAIN_SORTING]);
+    setChainSide("CE");
+    abortAnalytics();
+    openDock(next, optionsDockState.mode);
+  };
 
   const handlePick = (strike: number, type: "CE" | "PE", leg: ChainLeg, side: "buy" | "sell") => {
     const premium = leg.ltp ?? 0;
@@ -742,14 +806,18 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
         data-testid="options-dock-header"
       >
         <Box className="flex items-center gap-2">
-          <Text
-            size="sm"
-            fw={700}
-            className="font-mono tabular-nums truncate"
-            data-testid="options-dock-symbol"
-          >
-            {symbol()}
-          </Text>
+          <Box role="group" aria-label="Switch underlying" className="min-w-0 shrink-0">
+            <SymbolAutocomplete
+              value={symbol()}
+              onChange={switchUnderlying}
+              compact
+              size="sm"
+              fnoOnly
+              extraOptions={[...indexUnderlyings()]}
+              width={128}
+              testid="options-dock-underlying-search"
+            />
+          </Box>
           <Show
             when={optionsDockState.expiries.length > 0}
             fallback={

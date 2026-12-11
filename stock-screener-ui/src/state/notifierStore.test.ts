@@ -422,6 +422,22 @@ describe("ack actions", () => {
     expect(notifierStore.events.every((e) => e.read)).toBe(true);
     expect(notifierStore.unreadCount).toBe(0);
   });
+
+  it("ackAll adopts server unread count when local rows are fewer than the backlog (V1005)", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 2 }), serverEvent({ id: 1 })];
+    server.unread = 99;
+
+    await pollNotifierOnce();
+    expect(notifierStore.unreadCount).toBe(99);
+
+    const acked = await ackAllNotifierEvents(2);
+
+    expect(acked).toBe(2);
+    expect(notifierStore.events.every((e) => e.read)).toBe(true);
+    expect(notifierStore.unreadCount).toBe(0);
+    expect(server.calls.some((c) => c.url.includes("/unread-count"))).toBe(true);
+  });
 });
 
 describe("cursor paging", () => {

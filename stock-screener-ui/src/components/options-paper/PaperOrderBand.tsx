@@ -1,6 +1,6 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import { useNavigate } from "@solidjs/router";
-import { Alert, Badge, Box, Button, NumberInput, Text, TextInput, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Badge, Box, Button, Modal, NumberInput, Stack, Text, TextInput, ToolbarRow, typeSize } from "@/ui";
 import { showSuccess } from "@/ui/notifications";
 import {
   fetchReplaySessions,
@@ -122,6 +122,7 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
   const [entryTime, setEntryTime] = createSignal("09:15");
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [pendingRequest, setPendingRequest] = createSignal<PaperOrderRequest | null>(null);
 
   const hasShort = createMemo(() => props.legs.some((leg) => leg.side === "sell"));
   // Derive risk from the legs themselves: activePreset goes stale on manual
@@ -175,15 +176,33 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
     return false;
   };
 
-  const place = async () => {
+  const requestPlace = () => {
     if (loading()) return;
     setError(null);
     try {
       const req = makeRequest("live");
       if (!guard(req)) return;
-      setLoading(true);
+      setPendingRequest(req);
+    } catch (failure) {
+      setError(errorText(failure));
+    }
+  };
+
+  const cancelPlace = () => {
+    if (loading()) return;
+    setPendingRequest(null);
+    setError(null);
+  };
+
+  const confirmPlace = async () => {
+    const req = pendingRequest();
+    if (!req || loading()) return;
+    setError(null);
+    setLoading(true);
+    try {
       const result = await placeOptionPaperOrder({ ...req, source: "live" });
       if (result.position) upsertPosition(result.position);
+      setPendingRequest(null);
       showSuccess(
         "Paper order placed",
         `${req.underlying} ${req.legs.length}-leg structure is open as PAPER`,
@@ -320,14 +339,6 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             data-testid="paper-order-slippage"
             aria-label="Slippage ticks"
           />
-          <Text
-            size="xs"
-            c="dimmed"
-            className="font-mono tabular-nums"
-            data-testid="paper-order-slippage-points"
-          >
-            {`₹${(Math.max(0, Math.floor(slippage())) * 0.05).toFixed(2)}`}
-          </Text>
         </Box>
         <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-entry-field">
           <Text size="xs" c="dimmed" className="uppercase leading-none">ENTRY (IST)</Text>
@@ -391,9 +402,11 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
 
       <Show when={error()}>
         {(message) => (
-          <Alert color="error" variant="light" data-testid="paper-order-error">
-            <Text c="error" className="text-ui-micro">{message()}</Text>
-          </Alert>
+          <Show when={!pendingRequest()}>
+            <Alert color="error" variant="light" data-testid="paper-order-error">
+              <Text c="error" className="text-ui-micro">{message()}</Text>
+            </Alert>
+          </Show>
         )}
       </Show>
 
@@ -406,7 +419,7 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
           variant="filled"
           className={`min-w-0 flex-1 max-sm:text-xs sm:min-w-[170px] sm:flex-none ${transitionClass("button")} ${reducedMotionClass()}`}
           disabled={loading()}
-          onClick={() => void place()}
+          onClick={requestPlace}
           data-testid="paper-order-place"
         >
           PLACE PAPER TRADE
@@ -423,6 +436,77 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         </Button>
       </Box>
       </Box>
+
+      <Modal
+        opened={pendingRequest() !== null}
+        onClose={cancelPlace}
+        title="Confirm paper order"
+        size="sm"
+        padding="md"
+        data-testid="paper-order-confirm"
+      >
+        <Show when={pendingRequest()}>
+          {(pending) => (
+            <Stack gap={12}>
+              <Text
+                size="xs"
+                fw={600}
+                className="font-mono tabular-nums"
+                data-testid="paper-order-confirm-identity"
+              >
+                {pending().underlying} · {pending().expiry}
+              </Text>
+              <Box className="flex flex-col gap-1 font-mono text-ui-micro tabular-nums">
+                <span data-testid="paper-order-confirm-legs">
+                  {pending().legs
+                    .map(
+                      (leg) =>
+                        `${leg.action} ${leg.opt} ${leg.strike} @ ₹${leg.premium.toFixed(2)} × ${leg.lots} lot${leg.lots === 1 ? "" : "s"}`,
+                    )
+                    .join(" · ")}
+                </span>
+                <span data-testid="paper-order-confirm-debit">
+                  {estimate().debit >= 0 ? "NET DEBIT " : "NET CREDIT "}
+                  {formatCurrencyCompact(Math.abs(estimate().debit))}
+                </span>
+                <span data-testid="paper-order-confirm-costs">
+                  ENTRY COSTS {formatCurrencyCompact(estimate().costs)}
+                </span>
+                <span data-testid="paper-order-confirm-slippage">
+                  SLIPPAGE {pending().slippageTicks ?? 0} tick{(pending().slippageTicks ?? 0) === 1 ? "" : "s"}
+                </span>
+              </Box>
+              <Show when={error()}>
+                {(message) => (
+                  <Alert color="error" variant="light" data-testid="paper-order-confirm-error">
+                    <Text c="error" className="text-ui-micro">{message()}</Text>
+                  </Alert>
+                )}
+              </Show>
+              <ToolbarRow gap={8} justify="flex-end">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-testid="paper-order-confirm-cancel"
+                  disabled={loading()}
+                  onClick={cancelPlace}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="filled"
+                  data-testid="paper-order-confirm-submit"
+                  disabled={loading()}
+                  onClick={() => void confirmPlace()}
+                >
+                  Place paper trade
+                </Button>
+              </ToolbarRow>
+            </Stack>
+          )}
+        </Show>
+      </Modal>
     </DockSection>
   );
 }

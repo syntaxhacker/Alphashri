@@ -8,6 +8,7 @@ import { checkPriceSurges } from "../utils/surgeNotifications";
 import { abortPendingRequest, isAbortError } from "../hooks/useFetch";
 import { fetchWithAuth } from "../state/auth";
 import { isMarketOpenNow } from "../state/holidays";
+import { readSseStream } from "./sse";
 
 // Render callback - set by notifications module
 let renderCallback: () => void = () => {};
@@ -165,11 +166,150 @@ export async function loadScreeners(resetActive: boolean = true): Promise<void> 
 
 const INTRADAY_PROFILES = new Set(["intraday_5m", "intraday_10m", "intraday_15m"]);
 
+export const SCREENER_FRESHNESS_DEBOUNCE_MS = 500;
+
+let screenerStreamController: AbortController | null = null;
+let screenerStreamGeneration = 0;
+let screenerStreamConnected = false;
+let freshnessRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+function normalizeFreshnessScreener(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim().toLowerCase().replace(/^builtin:/, "");
+  return text || null;
+}
+
+function stopScreenerStream(): number {
+  screenerStreamGeneration += 1;
+  screenerStreamController?.abort();
+  screenerStreamController = null;
+  screenerStreamConnected = false;
+  if (freshnessRefreshTimer !== null) {
+    clearTimeout(freshnessRefreshTimer);
+    freshnessRefreshTimer = null;
+  }
+  return screenerStreamGeneration;
+}
+
+function autoRefreshNow(): void {
+  if (getBacktestState().currentView === "backtest") return;
+  const params = new URLSearchParams(window.location.search);
+  // Tabs live in the path (`/screener/config`); the query form is the legacy one.
+  const pathTab = /^\/screener\/([^/]+)\/?$/.exec(window.location.pathname)?.[1] ?? null;
+  const activeTab = params.get("tab") ?? pathTab;
+  if (activeTab === "config" || activeTab === "correlation") return;
+  if (!isMarketOpenNow()) return;
+  if (state.data && !state.isLoading) {
+    fetchData(
+      state.data?.provider ?? "upstox",
+      state.data?.mode ?? "intraday",
+      state.activeScreener,
+      "auto",
+    );
+  }
+}
+
+function scheduleFreshnessRefresh(): void {
+  if (freshnessRefreshTimer !== null) clearTimeout(freshnessRefreshTimer);
+  freshnessRefreshTimer = setTimeout(() => {
+    freshnessRefreshTimer = null;
+    autoRefreshNow();
+  }, SCREENER_FRESHNESS_DEBOUNCE_MS);
+}
+
+function parseJsonFrame(data: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(data) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function connectedLastUpdated(data: string, wanted: string): string | null {
+  const payload = parseJsonFrame(data);
+  const value = payload?.last_updated;
+  if (typeof value === "string" && value) return value;
+  if (value && typeof value === "object") {
+    const mapped = (value as Record<string, unknown>)[wanted];
+    return typeof mapped === "string" && mapped ? mapped : null;
+  }
+  return null;
+}
+
+async function runScreenerFreshnessStream(generation: number, activeScreener: string): Promise<void> {
+  const wanted = normalizeFreshnessScreener(activeScreener);
+  let lastSeen: string | null = null;
+  while (generation === screenerStreamGeneration) {
+    const connection = new AbortController();
+    screenerStreamController = connection;
+    let resync = false;
+    try {
+      const url = `${SCREENERS_URL}/stream?screener=${encodeURIComponent(activeScreener)}`;
+      const response = await fetchWithAuth(url, {
+        headers: { Accept: "text/event-stream" },
+        signal: connection.signal,
+      });
+      if (generation !== screenerStreamGeneration || connection.signal.aborted) return;
+      if (response.status === 404) {
+        // Gate off / old server: poll-only for this setup's lifetime.
+        screenerStreamConnected = false;
+        return;
+      }
+      if (!response.ok || !response.body) {
+        throw new Error(`screener SSE failed: HTTP ${response.status}`);
+      }
+      await readSseStream(
+        response,
+        (frame) => {
+          if (generation !== screenerStreamGeneration) return;
+          if (frame.event === "connected") {
+            screenerStreamConnected = true;
+            lastSeen = wanted ? connectedLastUpdated(frame.data, wanted) : null;
+          } else if (frame.event === "snapshot-freshness") {
+            const payload = parseJsonFrame(frame.data);
+            if (!payload) return;
+            const frameScreener = normalizeFreshnessScreener(payload.screener);
+            if (frameScreener && wanted && frameScreener !== wanted) return;
+            const lastUpdated = payload.last_updated;
+            if (typeof lastUpdated !== "string" || !lastUpdated) return;
+            if (lastUpdated === lastSeen) return;
+            lastSeen = lastUpdated;
+            screenerStreamConnected = true;
+            scheduleFreshnessRefresh();
+          } else if (frame.event === "resync") {
+            resync = true;
+            connection.abort();
+          }
+        },
+        { signal: connection.signal },
+      );
+    } catch {
+      if (generation !== screenerStreamGeneration || connection.signal.aborted) return;
+      screenerStreamConnected = false;
+      return;
+    }
+    if (generation !== screenerStreamGeneration) return;
+    if (resync) {
+      screenerStreamConnected = false;
+      if (freshnessRefreshTimer !== null) {
+        clearTimeout(freshnessRefreshTimer);
+        freshnessRefreshTimer = null;
+      }
+      autoRefreshNow();
+      continue;
+    }
+    screenerStreamConnected = false;
+    return;
+  }
+}
+
 export function setupAutoRefresh() {
   if (state.autoRefreshInterval) {
     clearInterval(state.autoRefreshInterval);
     state.setAutoRefreshInterval(null);
   }
+  const generation = stopScreenerStream();
   if (state.autoRefreshSeconds <= 0) {
     renderCallback();
     return;
@@ -179,22 +319,11 @@ export function setupAutoRefresh() {
   const isOpen = isMarketOpenNow();
   const intervalMs = isIntradayMover && isOpen ? 10_000 : state.autoRefreshSeconds * 1000;
   const interval = setInterval(() => {
-    if (getBacktestState().currentView === "backtest") return;
-    const params = new URLSearchParams(window.location.search);
-    // Tabs live in the path (`/screener/config`); the query form is the legacy one.
-    const pathTab = /^\/screener\/([^/]+)\/?$/.exec(window.location.pathname)?.[1] ?? null;
-    const activeTab = params.get("tab") ?? pathTab;
-    if (activeTab === "config" || activeTab === "correlation") return;
-    if (!isMarketOpenNow()) return;
-    if (state.data && !state.isLoading) {
-      fetchData(
-        state.data?.provider ?? "upstox",
-        state.data?.mode ?? "intraday",
-        state.activeScreener,
-        "auto",
-      );
-    }
+    // Poll runs only while the freshness stream is not connected.
+    if (screenerStreamConnected) return;
+    autoRefreshNow();
   }, intervalMs);
   state.setAutoRefreshInterval(interval);
+  void runScreenerFreshnessStream(generation, state.activeScreener);
   renderCallback();
 }

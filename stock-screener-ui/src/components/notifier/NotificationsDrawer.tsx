@@ -36,6 +36,7 @@ import {
   useSymbolDock,
 } from "../common/symbolDockContext";
 import { useNotifierStore } from "../../state/notifierStore";
+import { getStoredUser } from "../../state/auth";
 import type { NotifierPrefs, NotifierSeverity as StoreSeverity } from "../../api/notifier";
 
 /**
@@ -330,6 +331,79 @@ function numericEventId(id: number | string): number | null {
   if (id.trim() === "") return null;
   const parsed = Number(id);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+const MAX_PERSISTED_HIDDEN_IDS = 500;
+const HIDDEN_STORAGE_PREFIX = "alphashri_notifier_hidden:";
+
+// Server ack persists read state only; dismissed rows still list, so hides
+// need a durable local record scoped per user.
+function hiddenStorageKey(): string {
+  let scope = "anon";
+  try {
+    const user = getStoredUser();
+    if (user) scope = String(user.id ?? user.email ?? "anon");
+  } catch {
+    scope = "anon";
+  }
+  return `${HIDDEN_STORAGE_PREFIX}${scope}`;
+}
+
+function pruneHiddenIds(ids: Iterable<number | string>): Array<number | string> {
+  const numeric = new Map<number, number | string>();
+  const other: Array<number | string> = [];
+  for (const id of ids) {
+    const value = numericEventId(id);
+    if (value != null) {
+      if (!numeric.has(value)) numeric.set(value, id);
+    } else if (!other.includes(id)) {
+      other.push(id);
+    }
+  }
+  const keptOther = other.slice(0, MAX_PERSISTED_HIDDEN_IDS);
+  const sortedNumeric = [...numeric.entries()].sort((a, b) => b[0] - a[0]);
+  return [
+    ...sortedNumeric.slice(0, MAX_PERSISTED_HIDDEN_IDS - keptOther.length).map(([, id]) => id),
+    ...keptOther,
+  ];
+}
+
+function loadPersistedHidden(): { ids: Set<number | string>; watermark: number | null } {
+  try {
+    const raw = localStorage.getItem(hiddenStorageKey());
+    if (!raw) return { ids: new Set(), watermark: null };
+    const parsed = JSON.parse(raw) as { ids?: unknown; watermark?: unknown };
+    const ids = new Set<number | string>(
+      pruneHiddenIds(
+        (Array.isArray(parsed.ids) ? parsed.ids : []).filter(
+          (id): id is number | string =>
+            (typeof id === "number" && Number.isFinite(id)) ||
+            (typeof id === "string" && id.trim() !== ""),
+        ),
+      ),
+    );
+    const watermark =
+      typeof parsed.watermark === "number" && Number.isFinite(parsed.watermark)
+        ? parsed.watermark
+        : null;
+    return { ids, watermark };
+  } catch {
+    return { ids: new Set(), watermark: null };
+  }
+}
+
+function savePersistedHidden(
+  ids: ReadonlySet<number | string>,
+  watermark: number | null,
+): void {
+  try {
+    localStorage.setItem(
+      hiddenStorageKey(),
+      JSON.stringify({ ids: pruneHiddenIds(ids), watermark }),
+    );
+  } catch {
+    // Storage full/unavailable: in-session hides still apply.
+  }
 }
 
 function eventGroup(event: NotifierEventItem): string {
@@ -907,13 +981,18 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   const [draftPrefs, setDraftPrefs] = createSignal<NotifierTypePref[]>([]);
   const [seededFrom, setSeededFrom] = createSignal("");
   const [prefsRequested, setPrefsRequested] = createSignal(false);
-  // Clear/dismiss hides are optimistic and drawer-local: the store keeps
-  // acked (read) rows in `events` and polls re-merge them, so clear-all also
-  // records a watermark — numeric ids at/below it stay hidden for this
-  // drawer's lifetime while newer arrivals (id above it) still show. The
-  // store stays authoritative for the unread badge; this never fakes counts.
-  const [dismissedIds, setDismissedIds] = createSignal<ReadonlySet<number | string>>(new Set());
-  const [clearedWatermark, setClearedWatermark] = createSignal<number | null>(null);
+  // Hides are optimistic, then persisted per user: the store keeps acked
+  // rows in `events`, so dismissed ids + the clear-all watermark must
+  // survive reloads or polled rows resurrect. Newer arrivals still show.
+  const persistedHidden = loadPersistedHidden();
+  const [dismissedIds, setDismissedIds] = createSignal<ReadonlySet<number | string>>(
+    persistedHidden.ids,
+  );
+  const [clearedWatermark, setClearedWatermark] = createSignal<number | null>(
+    persistedHidden.watermark,
+  );
+  const persistHidden = (ids: ReadonlySet<number | string>, watermark: number | null) =>
+    savePersistedHidden(ids, watermark);
   const [groupMode, setGroupMode] = createSignal<"symbol" | "chronological">("symbol");
   const [expandedGroups, setExpandedGroups] = createSignal<ReadonlySet<string>>(new Set());
   const [expandedIds, setExpandedIds] = createSignal<ReadonlySet<number | string>>(new Set());
@@ -1021,16 +1100,12 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
       .map(({ event }) => ({ kind: "event" as const, event }));
   });
 
-  // Visible at a positive authoritative unread count; once a local clear has
-  // happened, only while an unread row beyond the watermark remains (the
-  // badge itself still comes from `unread()`/the store, never from this).
+  // Ack-on-view zeroes unread on open, so gate on visible rows, not unread.
   const showClearAll = createMemo(() => {
-    if (unread() <= 0) return false;
     const dismissed = dismissedIds();
     const watermark = clearedWatermark();
-    if (watermark == null && dismissed.size === 0) return true;
     return allEvents().some((event) => {
-      if (event.read || dismissed.has(event.id)) return false;
+      if (dismissed.has(event.id)) return false;
       if (watermark == null) return true;
       const numeric = numericEventId(event.id);
       return numeric == null || numeric > watermark;
@@ -1080,7 +1155,9 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   const dismissEvent = async (event: NotifierEventItem) => {
     const id = event.id;
     if (!dismissedIds().has(id)) {
-      setDismissedIds(new Set([...dismissedIds(), id]));
+      const next = new Set([...dismissedIds(), id]);
+      setDismissedIds(next);
+      persistHidden(next, clearedWatermark());
     }
     try {
       let result: unknown;
@@ -1092,7 +1169,9 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
       }
       if (ackFailed(result)) throw new Error("Failed to clear notification");
     } catch {
-      setDismissedIds(new Set([...dismissedIds()].filter((candidate) => candidate !== id)));
+      const next = new Set([...dismissedIds()].filter((candidate) => candidate !== id));
+      setDismissedIds(next);
+      persistHidden(next, clearedWatermark());
     }
   };
   // Group ids need not be contiguous, so dismiss is one ack per id (allSettled);
@@ -1103,7 +1182,9 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     const addedIds = new Set(
       events.map((event) => event.id).filter((id) => !prevDismissed.has(id)),
     );
-    setDismissedIds(new Set([...prevDismissed, ...events.map((event) => event.id)]));
+    const optimisticDismissed = new Set([...prevDismissed, ...events.map((event) => event.id)]);
+    setDismissedIds(optimisticDismissed);
+    persistHidden(optimisticDismissed, prevWatermark);
     const results = await Promise.allSettled(
       events.map(async (event) => {
         if (props.onClearEvent) return props.onClearEvent(event.id);
@@ -1119,8 +1200,10 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
       }
     });
     if (failedIds.size > 0) {
-      setDismissedIds(new Set([...dismissedIds()].filter((id) => !failedIds.has(id))));
+      const next = new Set([...dismissedIds()].filter((id) => !failedIds.has(id)));
+      setDismissedIds(next);
       setClearedWatermark(prevWatermark);
+      persistHidden(next, prevWatermark);
     }
   };
   const toggleExpanded = (id: number | string) => {
@@ -1150,10 +1233,14 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
     const addedIds = new Set(
       current.map((event) => event.id).filter((id) => !prevDismissed.has(id)),
     );
-    setDismissedIds(new Set([...prevDismissed, ...current.map((event) => event.id)]));
+    const optimisticDismissed = new Set([...prevDismissed, ...current.map((event) => event.id)]);
+    const nextWatermark =
+      maxId != null ? (prevWatermark == null || maxId > prevWatermark ? maxId : prevWatermark) : prevWatermark;
+    setDismissedIds(optimisticDismissed);
     if (maxId != null) {
-      setClearedWatermark(prevWatermark == null || maxId > prevWatermark ? maxId : prevWatermark);
+      setClearedWatermark(nextWatermark);
     }
+    persistHidden(optimisticDismissed, nextWatermark);
     try {
       let result: unknown;
       if (props.onClearAll) {
@@ -1165,8 +1252,10 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
       }
       if (ackFailed(result)) throw new Error("Failed to clear notifications");
     } catch {
-      setDismissedIds(new Set([...dismissedIds()].filter((id) => !addedIds.has(id))));
+      const next = new Set([...dismissedIds()].filter((id) => !addedIds.has(id)));
+      setDismissedIds(next);
       setClearedWatermark(prevWatermark);
+      persistHidden(next, prevWatermark);
     }
   };
   const loadMore = () => {

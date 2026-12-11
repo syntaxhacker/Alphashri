@@ -1,4 +1,4 @@
-import { Show, Suspense, createEffect } from "solid-js";
+import { Show, Suspense, createEffect, createMemo } from "solid-js";
 import { Box, Loader, Text } from "@/ui";
 import { PatternGrid } from "@/components/patterns/PatternGrid";
 import { PatternListView } from "@/components/patterns/PatternListView";
@@ -8,6 +8,8 @@ import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { PatternChartSkeleton } from "@/components/patterns/PatternSkeleton";
 import type { PatternsPageModel } from "./usePatternsPage";
+import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
+import type { PatternHitDTO } from "@/types/chartPatterns";
 
 export type ResultsViewModel = Pick<
   PatternsPageModel,
@@ -70,6 +72,29 @@ export function ResultsView(props: { model: ResultsViewModel }) {
     m.view() === "matrix"
       ? m.filteredMatrixRows().flatMap((row) => (row.best ? [row.best] : []))
       : m.filteredLatest();
+  // Snapshot the hit order at chart open: streaming appends must not renumber
+  // the stepper, and the label is derivable on the first frame of the open.
+  const frozenDock = createMemo<{ seq: PatternHitDTO[]; openKey: string | null }>(
+    (prev) => {
+      const hit = m.fullscreen()?.hit ?? null;
+      if (!hit) return { seq: [], openKey: null };
+      const key = fullscreenDedupeKey(hit);
+      if (prev?.seq.some((entry) => fullscreenDedupeKey(entry) === key)) return prev;
+      return { seq: [...m.dockSequence()], openKey: key };
+    },
+    { seq: [], openKey: null },
+  );
+  const frozenPositionLabel = () => {
+    const hit = m.fullscreen()?.hit ?? null;
+    if (!hit) return undefined;
+    const seq = frozenDock().seq;
+    const key = fullscreenDedupeKey(hit);
+    const index = seq.findIndex((entry) => fullscreenDedupeKey(entry) === key);
+    if (index >= 0) return `${index + 1} / ${seq.length}`;
+    if (m.activeIndex() < 0) return undefined;
+    const total = seq.length || m.dockSequence().length;
+    return total > 0 ? `${m.activeIndex() + 1} / ${total}` : undefined;
+  };
   return (
     <Box className="flex flex-1 min-h-0 h-0 min-w-0 items-stretch gap-2 overflow-hidden">
       <Box className="relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden">
@@ -157,13 +182,11 @@ export function ResultsView(props: { model: ResultsViewModel }) {
               onLive={() => m.changeFullscreenAsOf(null, null)}
               onPrev={() => m.stepChart(-1)}
               onNext={() => m.stepChart(1)}
-              positionLabel={
-                m.activeIndex() >= 0
-                  ? `${m.activeIndex() + 1} / ${m.dockSequence().length}`
-                  : undefined
-              }
+              positionLabel={frozenPositionLabel()}
               onClose={m.closeChart}
               onMaximize={() => m.setChartMaximized(true)}
+              pinned={m.fullscreen()?.pinned ?? false}
+              onPin={m.pinFullscreen}
             />
           </Suspense>
         </Box>

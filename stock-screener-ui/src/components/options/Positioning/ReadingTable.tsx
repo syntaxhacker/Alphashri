@@ -104,6 +104,9 @@ export function ReadingTable(props: ReadingTableProps) {
       data={rows()}
       columns={columns}
       bare
+      dense
+      stickyHeader
+      fillContainer
       enableSorting={false}
       dataTestId="positioning-reading"
       getRowTestId={(row) => `positioning-reading-${row.id}`}

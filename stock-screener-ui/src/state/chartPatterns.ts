@@ -35,7 +35,9 @@ import {
   fetchSymbolDetail,
   fetchSymbolChart,
   streamResults,
+  streamJobStatus,
 } from "../api/chartPatterns";
+import type { JobStatusFrame } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
 import { parseUtcTimestampMs } from "../utils/ui-helpers";
 
@@ -161,6 +163,7 @@ function createInitialState(): ChartPatternsState {
 let state: ChartPatternsState = createInitialState();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let pollToken = 0;
+let jobStreamController: AbortController | null = null;
 let inflight = 0;
 
 /**
@@ -1056,16 +1059,58 @@ function stopPolling(): void {
     clearInterval(pollTimer);
     pollTimer = null;
   }
+  jobStreamController?.abort();
+  jobStreamController = null;
 }
 
-/**
- * Poll a job every `POLL_INTERVAL_MS` while it is queued/running. On completion
- * (or failure) polling stops and the results/summary are refreshed.
- */
-export async function pollJob(jobId: string): Promise<void> {
-  stopPolling();
-  const token = pollToken;
+const JOB_STATUSES = new Set<JobStatus>(["queued", "running", "completed", "failed", "cancelled"]);
 
+function jobFromStatusFrame(frame: JobStatusFrame, jobId: string): JobDTO | null {
+  if (!frame || !JOB_STATUSES.has(frame.status)) return null;
+  const current = state.job?.job_id === jobId ? state.job : null;
+  const base: JobDTO = current ?? {
+    job_id: jobId,
+    universe: state.universe,
+    timeframe: state.timeframe,
+    status: frame.status,
+    total: 0,
+    done: 0,
+    failed: 0,
+    skipped: 0,
+    queue_position: null,
+    started_at: null,
+    finished_at: null,
+    data_through: null,
+    error: null,
+  };
+  const num = (value: unknown, fallback: number): number =>
+    typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  return {
+    ...base,
+    status: frame.status,
+    done: num(frame.done, base.done),
+    total: num(frame.total, base.total),
+    queue_position:
+      frame.queue_position !== undefined ? frame.queue_position : base.queue_position,
+    error: frame.error ?? null,
+  };
+}
+
+async function finishTerminalJob(job: JobDTO): Promise<void> {
+  patch({ job });
+  stopPolling();
+  patch({ scanning: false });
+  if (job.status === "failed" && job.error) {
+    patch({ error: job.error });
+  }
+  if (job.status === "completed") {
+    if (job.universe === state.universe && job.timeframe === state.timeframe) {
+      await Promise.all([loadResults({ offset: 0 }), loadSummary()]);
+    }
+  }
+}
+
+async function runPollLoop(jobId: string, token: number): Promise<void> {
   const tick = async (): Promise<void> => {
     if (token !== pollToken) return;
     try {
@@ -1106,6 +1151,52 @@ export async function pollJob(jobId: string): Promise<void> {
       void tick();
     }, POLL_INTERVAL_MS);
   }
+}
+
+/**
+ * Track a job: stream its status while the job stream is available, else fall
+ * back to polling every `POLL_INTERVAL_MS`. On completion (or failure) tracking
+ * stops and the results/summary are refreshed. The poll loop is unchanged.
+ */
+export async function pollJob(jobId: string): Promise<void> {
+  stopPolling();
+  const token = pollToken;
+  if (typeof streamJobStatus !== "function") {
+    await runPollLoop(jobId, token);
+    return;
+  }
+  const controller = new AbortController();
+  jobStreamController = controller;
+  let terminalPromise: Promise<void> | null = null;
+  let sawTerminal = false;
+  try {
+    await streamJobStatus(jobId, {
+      signal: controller.signal,
+      onStatus: (frame) => {
+        if (token !== pollToken || sawTerminal) return;
+        if (frame?.job_id && frame.job_id !== jobId) return;
+        const job = jobFromStatusFrame(frame, jobId);
+        if (!job) return;
+        if (isTerminal(job.status)) {
+          sawTerminal = true;
+          terminalPromise = finishTerminalJob(job);
+        } else {
+          patch({ job });
+        }
+      },
+      onError: () => {},
+      onResync: () => {},
+    });
+  } catch {
+    // Transport never throws; a throwing stream must fall back to polling.
+  }
+  if (terminalPromise) {
+    await terminalPromise;
+    return;
+  }
+  if (token !== pollToken) return;
+  jobStreamController = null;
+  await runPollLoop(jobId, token);
 }
 
 /** Re-fetch results + summary, resuming polling if a job is still active. */

@@ -60,7 +60,7 @@ function CrCell(props: { cr: number | null; max: number }) {
         display: "inline-block",
         "background-color": bg,
         "border-radius": "1px",
-        padding: "8px 4px",
+        padding: "1px 4px",
         "font-variant-numeric": "tabular-nums",
         color: props.cr < 0 ? NEGATIVE : POSITIVE,
       }}
@@ -98,7 +98,7 @@ export function PositioningStrikeTable(props: PositioningStrikeTableProps) {
       id: "strike",
       header: "Strike",
       accessorKey: "strike",
-      meta: { align: "center" },
+      meta: { align: "right" },
       cell: (ctx) => (
         <span style={{ "font-variant-numeric": "tabular-nums" }}>
           {formatNumberIN(ctx.row.original.strike)}
@@ -109,7 +109,7 @@ export function PositioningStrikeTable(props: PositioningStrikeTableProps) {
       id: "ce_class",
       header: "Calls",
       accessorKey: "ce_class",
-      meta: { align: "left" },
+      meta: { align: "center" },
       cell: (ctx) => <ClassCell cls={ctx.row.original.ce_class} />,
     },
     {
@@ -130,7 +130,7 @@ export function PositioningStrikeTable(props: PositioningStrikeTableProps) {
       id: "pe_class",
       header: "Puts",
       accessorKey: "pe_class",
-      meta: { align: "left" },
+      meta: { align: "center" },
       cell: (ctx) => <ClassCell cls={ctx.row.original.pe_class} />,
     },
     {
@@ -161,6 +161,9 @@ export function PositioningStrikeTable(props: PositioningStrikeTableProps) {
       data={props.rows}
       columns={columns}
       bare
+      dense
+      stickyHeader
+      fillContainer
       dataTestId="positioning-strike-table"
       emptyMessage="No strikes to display"
       getRowTestId={(row) => `positioning-strike-row-${row.strike}`}
