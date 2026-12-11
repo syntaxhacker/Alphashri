@@ -50,6 +50,7 @@ import { ThemeBoard } from "./ThemeBoard";
 import { Range52View } from "./Range52View";
 import { Sector52BreadthView } from "./Sector52BreadthView";
 import { RsiAdxScatterView } from "./RsiAdxScatterView";
+import { SwingScatterView } from "./SwingScatterView";
 import { TrendAlignmentView } from "./TrendAlignmentView";
 import { RelVolView } from "./RelVolView";
 import { BarRaceView } from "./BarRaceView";
@@ -138,6 +139,7 @@ export const VIS_OPTIONS = [
   { value: "sectorperiod", label: "Sector × period" },
   { value: "corrmatrix", label: "Correlation" },
   { value: "connections", label: "Connections" },
+  { value: "swing", label: "Extension × Strength" },
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
 
@@ -219,6 +221,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
   connections: (props) => <ConnectionsView {...props} />,
+  swing: (props) => <SwingScatterView {...props} />,
 };
 
 const EMPTY: MarketRow[] = [];

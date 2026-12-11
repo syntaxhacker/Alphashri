@@ -777,7 +777,7 @@ describe("market view vocabulary", () => {
 });
 
 describe("visualization registry", () => {
-  test("VIS_OPTIONS registers all twelve modes in display order with their exact labels", () => {
+  test("VIS_OPTIONS registers all thirteen modes in display order with their exact labels", () => {
     expect(VIS_OPTIONS.map((o) => o.value)).toEqual([
       "heatmap",
       "themes",
@@ -791,6 +791,7 @@ describe("visualization registry", () => {
       "sectorperiod",
       "corrmatrix",
       "connections",
+      "swing",
     ]);
     expect(VIS_OPTIONS.map((o) => o.label)).toEqual([
       "Heatmap",
@@ -805,9 +806,11 @@ describe("visualization registry", () => {
       "Sector × period",
       "Correlation",
       "Connections",
+      "Extension × Strength",
     ]);
     const defaultMode: VisMode = VIS_OPTIONS[0]!.value;
     expect(defaultMode).toBe("heatmap");
+    expect(normalizeVis("swing")).toBe("swing");
   });
 
   test("every registered viz has a renderer, including all seven new views", () => {
