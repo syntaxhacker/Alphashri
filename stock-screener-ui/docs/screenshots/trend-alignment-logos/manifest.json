@@ -1,0 +1,22 @@
+{
+  "feature": "trend-alignment-logos",
+  "route": "/screener/market",
+  "head": "6251b767c7c49719305d4fad7a0dea8604bc129b",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "trend-alignment-logos-1600.png": "adfb56f7064bf707339d179271e99af948626601b6749e7d1b52cd4fde986938"
+  },
+  "states": [
+    {
+      "id": "trend-logos",
+      "files": {
+        "1600": "trend-alignment-logos-1600.png"
+      },
+      "covers": "Market → Vis Trend alignment (India universe) after the logoid fix: rows render stored TradingView logos via /api/logos/{logoid}.svg; before the fix every row fell back to the symbol endpoint placeholder"
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page against the isolated worktree Vite server at 127.0.0.1:5174 on fix/trend-alignment-logos @ 6251b767c, /api proxied to the running API; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched)",
+  "withheld_states": []
+}
