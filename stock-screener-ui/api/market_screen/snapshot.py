@@ -60,6 +60,14 @@ from .config import (
 )
 from .fields import EXTRA_FIELDS
 
+try:
+    from api.logo_store import warm_symbol_logoids
+except Exception:  # snapshot must stay importable without the logo store
+
+    def warm_symbol_logoids(pairs, db=None):  # type: ignore[no-redef]
+        return 0
+
+
 log = logging.getLogger("market_screen.snapshot")
 
 #: Live TTL 30s aligns with the 30s tick cadence (frames are <=30s old by construction) so filter clicks serve the cached frame instead of blocking on a scan; clamped at 3s.
@@ -1409,6 +1417,29 @@ def select_rows(
     return matched[:limit], len(matched)
 
 
+def _warm_symbol_logoids_from_rows(rows: list[dict[str, Any]]) -> None:
+    """Persist symbol -> logoid pairs from freshly shaped rows (best-effort).
+
+    Called only from ``_compute_once_inner`` -- i.e. after a real scan has
+    shaped a fresh frame -- never on a cache hit in ``build_snapshot``.
+    Rows lacking a symbol or a logoid contribute no pair, and an empty
+    pair list never reaches the (DB-writing) warm helper, so frames
+    without logoids cost nothing. Any failure is logged and swallowed:
+    warming must never fail or stall the snapshot response.
+    """
+    try:
+        pairs = [
+            (row.get("symbol"), row.get("logoid"))
+            for row in rows or []
+            if isinstance(row, dict) and row.get("symbol") and row.get("logoid")
+        ]
+        if not pairs:
+            return
+        warm_symbol_logoids(pairs)
+    except Exception as exc:
+        log.warning("symbol->logoid warm failed (%s): %s", type(exc).__name__, exc)
+
+
 def _compute_once(universe: str, limit: int):
     """Bounded entry to one TV scan + shape; see ``_compute_semaphore``.
 
@@ -1425,11 +1456,13 @@ def _compute_once_inner(universe: str, limit: int):
     """One TV scan + shape (+ cookie self-heal). Never falls back to cache.
 
     Returns ``(rows, update_mode, as_of, stored_at, aggregates)`` with shaped
-    rows and aggregates computed over the pre-gate frame, and persists the
+    rows and aggregates computed over the pre-gate frame, warms the
+    symbol -> logoid mapping from those rows (best-effort), and persists the
     payload as the disk-stale snapshot (best-effort).
     """
     df, update_mode = _fetch_frame_with_heal(universe, limit)
     rows = _shape_rows(df.to_dict("records"), universe=universe)
+    _warm_symbol_logoids_from_rows(rows)
     aggregates = compute_aggregates(rows)
     stored_at = time.time()
     as_of = datetime.now(IST).isoformat()
