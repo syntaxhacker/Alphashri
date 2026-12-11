@@ -80,8 +80,6 @@ import {
 } from "./MarketMapView";
 import {
   DEFAULT_MARKET_SIZE_METRIC,
-  isMarketSizeMetric,
-  marketMetricOptions,
   NARROW_TREEMAP_MAX_WIDTH,
   type MarketSizeMetric,
   type MarketSnapshotAggregates,
@@ -129,22 +127,25 @@ const SECTION_TABS: { value: string; label: string }[] = [
 ];
 type ScreenerTab = MarketViewMode | "sections";
 
-// Only the two treemaps size their tiles. Every other Vis mode owns its own
-// scale (ranks, periods, coefficients), so a Size by control there is a lie.
+// Only the unified treemap (both entries) owns Size/Color/Group controls,
+// in its own toolbar (see the pill comment below). Every other Vis mode
+// owns its own scale, so showing treemap controls there would be a lie.
 const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector"]);
 
 // Vis height contract (F11 residual). Canvas modes below host an ECharts div
 // at height:100% over a px floor (treemaps/scatter 320px, bar race 280px,
 // connections sankey/chord 380/440px), so they need a definite full height
-// or the chart collapses to that floor. Every
-// other mode (themes, 52W range, sector breadth/period, trend, relative
-// volume, correlation, money flow) is a list/table whose body already owns
+// or the chart collapses to that floor. Money flow joined them when it
+// became chart-only: its flex-1 ECharts host has no intrinsic height or
+// scrolling body, so a content-sized region collapses the chart to zero.
+// Every other mode (themes, 52W range, sector breadth/period, trend,
+// relative volume, correlation) is a list/table whose body already owns
 // bounded internal scrolling, so its region follows content — capped at the
 // available height — instead of stretching a short list over the full frame
 // height and leaving a 35-55% empty tail at 1600px. Range52View already
 // shrinks its own body to content at ≥900px and records the residual space
 // below it as parent-owned; that parent height is decided here, not there.
-const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector", "rsiadx", "race", "connections"]);
+const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector", "rsiadx", "race", "connections", "flow"]);
 
 // The config store hydrates its defaults even when no row is saved, so a bare
 // default payload carries the legacy `change_pct` size metric. Only a payload
@@ -1609,9 +1610,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   const waitingForConfig = () => !configReady() && viewMode() !== "value";
   const showInitialLoading = () => (waitingForConfig() || isLoading()) && rows().length === 0;
-  // Refetch with stale rows on screen: the table/vis stay mounted, so the
-  // overlay below is the only signal that the view is updating.
-  const showUpdatingOverlay = () => isLoading() && rows().length > 0 && showMarketChrome();
   const showError = () => error() !== null && rows().length === 0;
   const showErrorBanner = () => error() !== null && !isLoading() && rows().length > 0;
 
@@ -2268,26 +2266,10 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     data-testid="market-vis-selector"
                   />
                 </Box>
-                {/* Only the treemaps size tiles by a numeric metric. */}
-                <Show when={SIZE_BY_VIS_MODES.has(visMode())}>
-                  <Box
-                    data-testid="market-vis-size-band"
-                    className="flex flex-shrink-0 items-center gap-2"
-                  >
-                    <Select
-                      size="xs"
-                      w={128}
-                      className="min-w-[128px]"
-                      value={sizeBy()}
-                      onChange={(value: string | null) => {
-                        if (isMarketSizeMetric(value)) setSizeBy(value);
-                      }}
-                      data={marketMetricOptions(currency())}
-                      aria-label="Size the map by"
-                      data-testid="market-map-metric"
-                    />
-                  </Box>
-                </Show>
+                {/* The unified treemap owns its Size/Color/Group controls in
+                    its own toolbar: Equal/Turnover sizing has no persisted
+                    wire value (backend MarketColorBy Literal), so the
+                    session-local controls cannot live in this pill. */}
               </Box>
             </Show>
           </Box>
@@ -2358,11 +2340,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       reset TanStack's internal sorting state, so Table → Map →
                       Table silently lost the user's sort. */}
                   <Box
-                    data-testid="market-content-region"
-                    aria-busy={showUpdatingOverlay() ? "true" : undefined}
-                    className="relative flex-1 min-w-0 min-h-0 flex flex-col"
-                  >
-                  <Box
                     // One busy flag for the whole table: the PATTERNS lookup is
                     // supplementary, so it must never mount a per-row spinner.
                     aria-busy={patterns.loading() ? "true" : undefined}
@@ -2424,7 +2401,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         currency={currency()}
                         sizeBy={sizeBy()}
                         onSizeByChange={setSizeBy}
-                        showSizeControl={false}
+                        showSizeControl={SIZE_BY_VIS_MODES.has(visMode())}
                         onLegend={setVisLegend}
                         aggregates={
                           (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
@@ -2432,19 +2409,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       />
                     </Box>
                   </Show>
-                  <Show when={showUpdatingOverlay()}>
-                    <Box className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center pt-3">
-                      <Box
-                        role="status"
-                        data-testid="market-updating-overlay"
-                        className="flex items-center gap-2 bg-fin-surface border border-fin-border rounded-full px-3 py-1 text-ui-micro shadow-sm"
-                      >
-                        <Loader size={12} />
-                        Updating…
-                      </Box>
-                    </Box>
-                  </Show>
-                  </Box>
                 </Show>
               }
             >

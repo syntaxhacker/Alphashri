@@ -7,36 +7,35 @@ import {
   onMount,
   Show,
 } from "solid-js";
-import { Box, Modal, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Checkbox, Modal, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import * as palette from "@/ui/palette";
-import {
-  resolveStockMetric,
-  safeFmt,
-  type MetricConfig,
-  type StockTreemapStyle,
-} from "@/components/heatmap/stockTreemap";
-import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
+import type { MetricConfig, StockTreemapStyle } from "@/components/heatmap/stockTreemap";
 import { loadEcharts } from "@/utils/loadEcharts";
-import type { HeatmapStock } from "@/api/heatmap";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { displaySymbol } from "@/config/tvSymbols";
 import {
   buildSectorTreemapOption,
-  DEFAULT_MARKET_SIZE_METRIC,
+  DEFAULT_TREEMAP_COLOR_METRIC,
+  DEFAULT_TREEMAP_SIZE_MODE,
   estimatedTileHeightPx,
-  isMarketSizeMetric,
-  marketColorDomain,
-  marketColorRampCss,
-  MARKET_COLOR_SCALE_NOTE,
-  marketMetricOptions,
-  marketTileColor,
-  marketTileTextColor,
+  fixedColorTicks,
+  isMarketTreemapColorMetric,
+  isMarketTreemapGroupBy,
+  isMarketTreemapSizeMode,
+  marketFixedRampCss,
+  marketFixedTileColor,
+  marketFixedTileTextColor,
+  MARKET_TREEMAP_COLOR_OPTIONS,
+  MARKET_TREEMAP_GROUP_OPTIONS,
+  MARKET_TREEMAP_SIZE_OPTIONS,
   marketTreemapMetrics,
   toTreemapRow,
-  type MarketColorDomains,
-  type MarketSizeMetric,
+  treemapTileSize,
+  type MarketTreemapColorMetric,
+  type MarketTreemapGroupBy,
   type MarketTreemapRow,
+  type MarketTreemapSizeMode,
   type SectorTreemapTile,
 } from "./marketTreemap";
 import type { VisRenderProps } from "./MarketMapView";
@@ -115,36 +114,22 @@ function sectorTileLogoUrl(child: SectorTreemapTile): string | null {
   return symbol && /^[A-Za-z0-9-]+$/.test(symbol) ? symbolLogoUrl(symbol) : null;
 }
 
-// Mirrors MarketMapView's relVol size note; duplicated because MarketMapView
-// imports this file — a value import back would be a runtime cycle.
-function percentileOfSorted(sorted: number[], p: number): number {
-  if (!sorted.length) return 0;
-  const rank = p * (sorted.length - 1);
-  const lo = Math.floor(rank);
-  const hi = Math.ceil(rank);
-  if (lo === hi) return sorted[lo]!;
-  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
-}
-
-function relVolSizeNoteText(values: number[]): string {
-  if (!values.length) return "size ∝ √RelVol";
-  const sorted = [...values].sort((a, b) => a - b);
-  return `size ∝ √RelVol · median ${percentileOfSorted(sorted, 0.5).toFixed(1)}× · p99 ${percentileOfSorted(sorted, 0.99).toFixed(1)}×`;
-}
-
 /**
- * Owns one ECharts instance. The shared builder owns tile area and order; this
- * canvas repaints stock children from the SELECTED metric, so label, size and
- * colour agree. Sector parents and the "Other (n)" rollup keep their neutral
- * fill. Uses the same helper as the flat map so both surfaces colour alike.
+ * Owns one ECharts instance. The builder owns tile area (size mode) and the
+ * colour-metric datum; this canvas repaints stock children on the FIXED
+ * VIZ_SCALE_PNL domain for the selected colour metric, so area and hue are
+ * independent readings. Sector parents and the "Other (n)" rollup keep
+ * their neutral fill. The logo overlay series only exists when the Logos
+ * toggle is on (default off).
  */
 function SectorTreemapCanvas(props: {
   option: ReturnType<typeof buildSectorTreemapOption>["option"];
-  stocks: HeatmapStock[];
-  metric: MarketSizeMetric;
+  stocks: MarketTreemapRow[];
+  colorMetric: MarketTreemapColorMetric;
+  sizeMode: MarketTreemapSizeMode;
   metrics: MetricConfig[];
-  /** Backend colour domains; absent means the disclosed visible min/max fallback. */
-  colorDomains?: MarketColorDomains;
+  /** Logos toggle; absent/false paints no overlay series at all. */
+  showLogos?: boolean;
   /** Canvas box reported by this canvas; the logo fit gate reads the same size as the label gate. */
   chartWidth?: number;
   chartHeight?: number;
@@ -206,31 +191,33 @@ function SectorTreemapCanvas(props: {
   // empty too, not just a literally empty `rows` array.
   const hasTiles = createMemo(() => (props.option.series[0].data ?? []).length > 0);
 
-  const colorDomain = createMemo(() => marketColorDomain(props.stocks, props.metric, props.colorDomains));
-
   const coloredOption = createMemo(() => {
-    const { min, max } = colorDomain();
     // Tail stocks nested under an Other rollup repaint exactly like shown
     // tiles, so the drilled view uses the same ramp as the initial map.
     const recolorTile = (child: SectorTreemapTile): SectorTreemapTile => {
       if (child.isOther) {
         return { ...child, children: child.children?.map(recolorTile) };
       }
-      // Missing values stay NaN so the shared ramp paints the midpoint
-      // (marketPositionColor: non-finite -> marketLerpRgb(50)), mirroring
-      // the flat map — never a fabricated zero at the domain's zero position.
-      const numeric = child.metricNumeric;
-      const value = typeof numeric === "number" && Number.isFinite(numeric) ? numeric : Number.NaN;
+      // The builder stamps the colour-metric raw on `colorNumeric`
+      // (metricNumeric mirrors it). Missing stays NaN so the fixed ramp
+      // paints the neutral midpoint — never a fabricated zero position.
+      const raw = child.colorNumeric ?? child.metricNumeric;
+      const value = typeof raw === "number" && Number.isFinite(raw) ? raw : Number.NaN;
       return {
         ...child,
-        itemStyle: { ...(child.itemStyle as Record<string, unknown> | undefined), color: marketTileColor(props.metric, value, min, max) },
-        label: { ...(child.label as Record<string, unknown> | undefined), color: marketTileTextColor(props.metric, value, min, max) },
+        itemStyle: { ...(child.itemStyle as Record<string, unknown> | undefined), color: marketFixedTileColor(props.colorMetric, value) },
+        label: { ...(child.label as Record<string, unknown> | undefined), color: marketFixedTileTextColor(props.colorMetric, value) },
       };
     };
     const data = (props.option.series[0].data ?? []).map((sector) => ({
       ...sector,
       children: sector.children?.map(recolorTile),
     }));
+    // Logos off (the default): no overlay series is built at all — the
+    // option must not carry a second silent treemap of badge tiles.
+    if (!props.showLogos) {
+      return { ...props.option, series: [{ ...props.option.series[0], data }] };
+    }
     // Second series: transparent tiles carrying only logo badges, mirroring
     // the flat map's overlay. Identical nesting/order/values to the main
     // series so ECharts lays it out over the same rects; sector parents and
@@ -467,18 +454,21 @@ function SectorTreemapCanvas(props: {
     };
   });
 
-  const colorMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
-  const sizeMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
-  const isRelVolSize = createMemo(() => props.metric === "relative_volume");
-  const sizeNoteText = createMemo(() =>
-    isRelVolSize()
-      ? relVolSizeNoteText(
-          props.stocks
-            .map((s) => getRawMetricValue(s, "relative_volume"))
-            .filter((v): v is number => v !== null && Number.isFinite(v)),
-        )
-      : `size: ${sizeMetric().label}`,
+  const colorLabel = createMemo(
+    () =>
+      MARKET_TREEMAP_COLOR_OPTIONS.find((o) => o.value === props.colorMetric)?.label ??
+      props.colorMetric,
   );
+  const sizeNoteText = createMemo(() => {
+    const label =
+      MARKET_TREEMAP_SIZE_OPTIONS.find((o) => o.value === props.sizeMode)?.label ??
+      props.sizeMode;
+    if (props.sizeMode !== "turnover") return `Size: ${label}`;
+    const missing = props.stocks.filter(
+      (s) => treemapTileSize(s, "turnover") == null,
+    ).length;
+    return missing > 0 ? `Size: ${label} · ${missing} missing` : `Size: ${label}`;
+  });
 
   // The logo overlay is a second treemap series with its own view root, so
   // a native re-root of the main series would strand its badges at the
@@ -492,11 +482,10 @@ function SectorTreemapCanvas(props: {
     }
     return names;
   };
-  // TreeNode exposes only `name`, and the Other count/chunking changes between
-  // polls as the tail size changes — match any "Other (n)" or chunked
-  // "Other k (n)" segment flexibly.
+  // TreeNode exposes only `name`, and the Other count changes between polls
+  // as the tail size changes — match any "Other (n)" segment flexibly.
   const isOtherName = (name: unknown): boolean =>
-    typeof name === "string" && /^Other(?:\s\d+)?\s*\(/.test(name);
+    typeof name === "string" && /^Other\s*\(/.test(name);
   const nodeByPath = (seriesIndex: number, segments: string[]) => {
     let node = chart?.getModel?.()?.getSeriesByIndex?.(seriesIndex)?.getData?.()?.tree?.root;
     if (!node) return null;
@@ -519,6 +508,7 @@ function SectorTreemapCanvas(props: {
     }
   };
   const syncOverlayRoot = () => {
+    if (!props.showLogos) return;
     const mainPath = viewRootPath(0);
     const overlayPath = viewRootPath(1);
     if (mainPath.join("\u0001") === overlayPath.join("\u0001")) return;
@@ -623,23 +613,20 @@ function SectorTreemapCanvas(props: {
         </Box>
       </Show>
       <Show when={hasTiles() && props.stocks.length > 0}>
-        {/* Below sm the notes move into a compact two-line band inside the
-            legend; at sm and up they sit inline. The numeric range and the
-            scale semantics stay visible at both widths. */}
+        {/* Fixed-scale legend: one VIZ_SCALE_PNL gradient bar, five tick
+            labels (-max/-mid/0/+mid/+max), no per-snapshot min/max. Values
+            past the ends saturate at the end stops. */}
         <Box
           className="flex flex-wrap items-center gap-2 px-2 py-1 h-auto min-h-8 flex-shrink-0 border-t border-fin-border"
-          title={`${sizeNoteText()} · ${MARKET_COLOR_SCALE_NOTE}${
-            colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
-          }`}
+          title={`${sizeNoteText()} · ${colorLabel()} fixed scale · saturates beyond bounds`}
           data-testid={`${props.testId}-legend`}
         >
           <Text size="xs" fw={600} data-testid={`${props.testId}-color-label`}>
-            {colorMetric().label}
+            {colorLabel()}
           </Text>
           <Text
             size="xs"
             c="dimmed"
-            className="hidden sm:inline"
             title={sizeNoteText()}
             data-testid={`${props.testId}-size-note`}
           >
@@ -648,171 +635,171 @@ function SectorTreemapCanvas(props: {
           <Text
             size="xs"
             c="dimmed"
-            className="hidden sm:inline"
-            title={MARKET_COLOR_SCALE_NOTE}
+            title="red = down · green = up on a fixed scale"
             data-testid={`${props.testId}-color-direction`}
           >
-            {MARKET_COLOR_SCALE_NOTE}
+            red = down · green = up
           </Text>
-          <Box className="flex flex-wrap items-center gap-2" data-testid={`${props.testId}-color-range`}>
-            <Box
-              className="size-3 rounded"
-              style={{
-                width: "12px",
-                height: "12px",
-                "background-color": marketTileColor(
-                  props.metric,
-                  colorDomain().min,
-                  colorDomain().min,
-                  colorDomain().max,
-                ),
-                "border-radius": "2px",
-              }}
-            />
-            <Text size="xs">
-              {colorDomain().clampedLow ? "≤" : ""}
-              {safeFmt(colorMetric(), colorDomain().min)}
-            </Text>
-            <Box
-              className="flex-1 max-w-[120px] h-[8px] rounded-[4px]"
-              style={{ background: marketColorRampCss() }}
-            />
-            <Box
-              className="size-3 rounded"
-              style={{
-                width: "12px",
-                height: "12px",
-                "background-color": marketTileColor(
-                  props.metric,
-                  colorDomain().max,
-                  colorDomain().min,
-                  colorDomain().max,
-                ),
-                "border-radius": "2px",
-              }}
-            />
-            <Text size="xs">
-              {safeFmt(colorMetric(), colorDomain().max)}
-              {colorDomain().clampedHigh ? "≥" : ""}
-            </Text>
-          </Box>
-          <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
-            <Text
-              size="xs"
-              c="dimmed"
-              className="hidden sm:inline"
-              title="saturates past bounds"
-              data-testid={`${props.testId}-color-clamp-note`}
-            >
-              saturates past bounds
-            </Text>
-          </Show>
           <Box
-            className="sm:hidden flex flex-wrap w-full h-auto gap-1"
-            data-testid={`${props.testId}-narrow-notes`}
+            className="flex min-w-[180px] flex-1 flex-col gap-0.5"
+            data-testid={`${props.testId}-color-range`}
           >
-            <Text
-              size="xs"
-              c="dimmed"
-              className="w-full"
-              data-testid={`${props.testId}-color-direction-narrow`}
-            >
-              {MARKET_COLOR_SCALE_NOTE}
-            </Text>
-            <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
-              <Text
-                size="xs"
-                c="dimmed"
-                className="w-full"
-                data-testid={`${props.testId}-color-clamp-note-narrow`}
-              >
-                saturates past bounds
-              </Text>
-            </Show>
+            <Box
+              className="h-[8px] w-full rounded-[4px]"
+              style={{ background: marketFixedRampCss() }}
+              data-testid={`${props.testId}-color-bar`}
+            />
+            <Box className="flex justify-between" data-testid={`${props.testId}-color-ticks`}>
+              {fixedColorTicks(props.colorMetric).map((tick) => (
+                <Text size="xs" c="dimmed" data-testid={`${props.testId}-color-tick-${tick.value}`}>
+                  {tick.label}
+                </Text>
+              ))}
+            </Box>
           </Box>
+          <Text
+            size="xs"
+            c="dimmed"
+            title="saturates beyond bounds"
+            data-testid={`${props.testId}-color-clamp-note`}
+          >
+            saturates beyond bounds
+          </Text>
         </Box>
       </Show>
     </Box>
   );
 }
 
-/** The Size by control is shared verbatim between the card and the fullscreen view. */
-function SizeControl(props: {
-  metric: MarketSizeMetric;
-  options: ReturnType<typeof marketMetricOptions>;
-  onChange: (metric: MarketSizeMetric) => void;
-  testId: string;
+/** Size/Color/Group/Logos controls, shared verbatim between card and fullscreen. */
+function TreemapControls(props: {
+  prefix: string;
+  sizeMode: MarketTreemapSizeMode;
+  colorMetric: MarketTreemapColorMetric;
+  groupBy: MarketTreemapGroupBy;
+  showLogos: boolean;
+  onSizeMode: (value: MarketTreemapSizeMode) => void;
+  onColorMetric: (value: MarketTreemapColorMetric) => void;
+  onGroupBy: (value: MarketTreemapGroupBy) => void;
+  onShowLogos: (value: boolean) => void;
 }) {
   return (
-    <Select
-      size="xs"
-      w={128}
-      className="min-w-[128px]"
-      value={props.metric}
-      onChange={(value: string | null) => {
-        if (isMarketSizeMetric(value)) props.onChange(value);
-      }}
-      data={props.options}
-      aria-label="Size the sector map by"
-      data-testid={props.testId}
-    />
+    <>
+      <Text size="xs" c="dimmed">
+        Size by
+      </Text>
+      <Select
+        size="xs"
+        w={120}
+        className="min-w-[120px]"
+        value={props.sizeMode}
+        onChange={(value: string | null) => {
+          if (isMarketTreemapSizeMode(value)) props.onSizeMode(value);
+        }}
+        data={MARKET_TREEMAP_SIZE_OPTIONS}
+        aria-label="Size the treemap by"
+        data-testid={`${props.prefix}-size-mode`}
+      />
+      <Text size="xs" c="dimmed">
+        Color by
+      </Text>
+      <Select
+        size="xs"
+        w={104}
+        className="min-w-[104px]"
+        value={props.colorMetric}
+        onChange={(value: string | null) => {
+          if (isMarketTreemapColorMetric(value)) props.onColorMetric(value);
+        }}
+        data={MARKET_TREEMAP_COLOR_OPTIONS}
+        aria-label="Colour the treemap by"
+        data-testid={`${props.prefix}-color-mode`}
+      />
+      <Text size="xs" c="dimmed">
+        Group by
+      </Text>
+      <Select
+        size="xs"
+        w={104}
+        className="min-w-[104px]"
+        value={props.groupBy}
+        onChange={(value: string | null) => {
+          if (isMarketTreemapGroupBy(value)) props.onGroupBy(value);
+        }}
+        data={MARKET_TREEMAP_GROUP_OPTIONS}
+        aria-label="Group the treemap by"
+        data-testid={`${props.prefix}-group-mode`}
+      />
+      <Checkbox
+        size="xs"
+        label="Logos"
+        checked={props.showLogos}
+        onChange={props.onShowLogos}
+        aria-label="Show tile logos"
+        data-testid={`${props.prefix}-logos`}
+      />
+    </>
   );
 }
 
+export interface MarketSectorTreemapProps extends VisRenderProps {
+  /** Grouping the surface opens with; the toolbar can switch it after mount. */
+  initialGroupBy?: MarketTreemapGroupBy;
+}
+
 /**
- * Second Vis: a nested sector → stocks treemap. Sector block area is the sum
- * of its stocks' sizes; each stock tile's label, size and colour all come from
- * the selected Size by metric, identical to the flat map.
+ * The unified Market Vis treemap surface. Area (Size by), hue (Color by,
+ * fixed VIZ_SCALE_PNL domains) and grouping (Sector parents with one Other
+ * rollup each, or flat) are independent controls owned by this component:
+ * the persisted panel metric vocabulary cannot express Equal/Turnover
+ * sizing, so these selections are session-local by design.
  */
-export function MarketSectorTreemap(props: VisRenderProps) {
+export function MarketSectorTreemap(props: MarketSectorTreemapProps) {
   const { colorScheme } = useColorScheme();
-  const initialMetric: MarketSizeMetric = isMarketSizeMetric(props.sizeBy)
-    ? props.sizeBy
-    : DEFAULT_MARKET_SIZE_METRIC;
-  const [localMetric, setLocalMetric] = createSignal<MarketSizeMetric>(initialMetric);
+  const [sizeMode, setSizeMode] = createSignal<MarketTreemapSizeMode>(
+    DEFAULT_TREEMAP_SIZE_MODE,
+  );
+  const [colorMetric, setColorMetric] = createSignal<MarketTreemapColorMetric>(
+    isMarketTreemapColorMetric(props.colorBy)
+      ? props.colorBy
+      : DEFAULT_TREEMAP_COLOR_METRIC,
+  );
+  const [groupBy, setGroupBy] = createSignal<MarketTreemapGroupBy>(
+    isMarketTreemapGroupBy(props.initialGroupBy) ? props.initialGroupBy : "sector",
+  );
+  const [showLogos, setShowLogos] = createSignal(false);
   const [expanded, setExpanded] = createSignal(false);
   const [chartWidth, setChartWidth] = createSignal<number | undefined>(undefined);
   const [chartHeight, setChartHeight] = createSignal<number | undefined>(undefined);
 
-  createEffect(
-    on(
-      () => props.sizeBy,
-      (value) => {
-        if (!isMarketSizeMetric(value)) return;
-        if (value !== localMetric()) setLocalMetric(value);
-      },
-    ),
-  );
-
-  const metric = () => localMetric();
   const stocks = createMemo<MarketTreemapRow[]>(() =>
     (props.rows ?? []).map((row) => toTreemapRow(row, props.currency)),
   );
   const metrics = createMemo(() => marketTreemapMetrics(props.currency));
-  const metricOptions = createMemo(() => marketMetricOptions(props.currency));
   const built = createMemo(() =>
     buildSectorTreemapOption(
       stocks(),
-      metric(),
+      colorMetric(),
       metrics(),
       colorScheme() === "dark",
       NESTED_TREEMAP_STYLE,
-      { width: chartWidth(), height: chartHeight() },
+      {
+        width: chartWidth(),
+        height: chartHeight(),
+        sizeMode: sizeMode(),
+        colorMetric: colorMetric(),
+        groupBy: groupBy(),
+      },
     ),
   );
 
-  const chooseMetric = (value: MarketSizeMetric) => {
-    if (value === metric()) return;
-    setLocalMetric(value);
-    props.onSizeByChange?.(value);
-  };
-
   const canvasProps = () => ({
     option: built().option,
-    stocks: stocks() as HeatmapStock[],
-    metric: metric(),
+    stocks: stocks(),
+    colorMetric: colorMetric(),
+    sizeMode: sizeMode(),
     metrics: metrics(),
-    colorDomains: props.aggregates?.color_domains,
+    showLogos: showLogos(),
     chartWidth: chartWidth(),
     chartHeight: chartHeight(),
     onSymbolClick: props.onSymbolClick,
@@ -821,6 +808,20 @@ export function MarketSectorTreemap(props: VisRenderProps) {
       setChartHeight(height);
     },
   });
+
+  const controls = (prefix: string) => (
+    <TreemapControls
+      prefix={prefix}
+      sizeMode={sizeMode()}
+      colorMetric={colorMetric()}
+      groupBy={groupBy()}
+      showLogos={showLogos()}
+      onSizeMode={setSizeMode}
+      onColorMetric={setColorMetric}
+      onGroupBy={setGroupBy}
+      onShowLogos={setShowLogos}
+    />
+  );
 
   return (
     <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid="market-sector-map-view">
@@ -831,17 +832,7 @@ export function MarketSectorTreemap(props: VisRenderProps) {
         className="px-2 h-10 flex-shrink-0 border-b border-fin-border"
         data-testid="market-sector-map-toolbar"
       >
-        <Show when={props.showSizeControl !== false}>
-          <Text size="xs" c="dimmed">
-            Size by
-          </Text>
-          <SizeControl
-            metric={metric()}
-            options={metricOptions()}
-            onChange={chooseMetric}
-            testId="market-sector-map-metric"
-          />
-        </Show>
+        <Show when={props.showSizeControl !== false}>{controls("market-sector-map")}</Show>
         <Box className="flex-1 min-w-0" />
         <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-sector-map-count">
           {built().stockCount} stocks · {built().sectorCount} sectors
@@ -885,15 +876,7 @@ export function MarketSectorTreemap(props: VisRenderProps) {
               data-testid="market-sector-fullscreen-toolbar"
             >
               <Show when={props.showSizeControl !== false}>
-                <Text size="xs" c="dimmed">
-                  Size by
-                </Text>
-                <SizeControl
-                  metric={metric()}
-                  options={metricOptions()}
-                  onChange={chooseMetric}
-                  testId="market-sector-fullscreen-metric"
-                />
+                {controls("market-sector-fullscreen")}
               </Show>
               <Box className="flex-1 min-w-0" />
               <Text size="xs" c="dimmed" className="whitespace-nowrap">
