@@ -1,0 +1,3297 @@
+[
+  {
+    "tag": "C_ce_long",
+    "cfg": {
+      "entry": "ce",
+      "direction": "long"
+    },
+    "IS": {
+      "n": 290,
+      "trades_per_week": 3.12,
+      "trades_per_day": 0.625,
+      "win_pct": 48.3,
+      "avgR": 0.353,
+      "medR": -1.024,
+      "PF": 1.63,
+      "total_R": 102.3,
+      "tstat": 4.03,
+      "R_per_month": 4.78,
+      "median_hold_h": 0.03,
+      "stop_rate": 51.7,
+      "target_rate": 48.3,
+      "time_rate": 0.0,
+      "long_avgR": 0.353,
+      "short_avgR": 0,
+      "halves": {
+        "h1": {
+          "n": 145,
+          "avgR": 0.219
+        },
+        "h2": {
+          "n": 145,
+          "avgR": 0.487
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 159,
+          "avgR": 0.143,
+          "sumR": 22.69
+        },
+        "2026": {
+          "n": 131,
+          "avgR": 0.608,
+          "sumR": 79.64
+        }
+      },
+      "prop_025": {
+        "starts": 290,
+        "pass_rate": 12.8,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 87.2,
+        "median_days": 23.0
+      },
+      "prop_050": {
+        "starts": 290,
+        "pass_rate": 52.4,
+        "dd_rate": 17.2,
+        "daily_rate": 0.0,
+        "timeout_rate": 30.3,
+        "median_days": 18.0
+      },
+      "prop_075": {
+        "starts": 290,
+        "pass_rate": 61.7,
+        "dd_rate": 31.4,
+        "daily_rate": 0.0,
+        "timeout_rate": 6.9,
+        "median_days": 11.0
+      }
+    },
+    "OOS": {
+      "n": 427,
+      "trades_per_week": 3.29,
+      "trades_per_day": 0.66,
+      "win_pct": 51.8,
+      "avgR": 0.417,
+      "medR": 1.561,
+      "PF": 1.776,
+      "total_R": 177.9,
+      "tstat": 5.81,
+      "R_per_month": 5.95,
+      "median_hold_h": 0.03,
+      "stop_rate": 48.2,
+      "target_rate": 51.8,
+      "time_rate": 0.0,
+      "long_avgR": 0.417,
+      "short_avgR": 0,
+      "halves": {
+        "h1": {
+          "n": 213,
+          "avgR": 0.3
+        },
+        "h2": {
+          "n": 214,
+          "avgR": 0.532
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 154,
+          "avgR": 0.298,
+          "sumR": 45.86
+        },
+        "2023": {
+          "n": 182,
+          "avgR": 0.477,
+          "sumR": 86.79
+        },
+        "2024": {
+          "n": 91,
+          "avgR": 0.497,
+          "sumR": 45.23
+        }
+      },
+      "prop_025": {
+        "starts": 427,
+        "pass_rate": 7.0,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 93.0,
+        "median_days": 28.0
+      },
+      "prop_050": {
+        "starts": 427,
+        "pass_rate": 63.2,
+        "dd_rate": 7.5,
+        "daily_rate": 0.0,
+        "timeout_rate": 29.3,
+        "median_days": 18.0
+      },
+      "prop_075": {
+        "starts": 427,
+        "pass_rate": 71.9,
+        "dd_rate": 22.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 6.1,
+        "median_days": 13.0
+      }
+    },
+    "ctrl_none": {
+      "IS": {
+        "n": 416,
+        "trades_per_week": 4.48,
+        "trades_per_day": 0.897,
+        "win_pct": 47.1,
+        "avgR": 0.325,
+        "medR": -1.028,
+        "PF": 1.574,
+        "total_R": 135.3,
+        "tstat": 4.47,
+        "R_per_month": 6.33,
+        "median_hold_h": 0.03,
+        "stop_rate": 52.9,
+        "target_rate": 47.1,
+        "time_rate": 0.0,
+        "long_avgR": 0.325,
+        "short_avgR": 0,
+        "halves": {
+          "h1": {
+            "n": 208,
+            "avgR": 0.31
+          },
+          "h2": {
+            "n": 208,
+            "avgR": 0.341
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 236,
+            "avgR": 0.26,
+            "sumR": 61.25
+          },
+          "2026": {
+            "n": 180,
+            "avgR": 0.411,
+            "sumR": 74.04
+          }
+        },
+        "prop_025": {
+          "starts": 416,
+          "pass_rate": 5.8,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 94.2,
+          "median_days": 26.5
+        },
+        "prop_050": {
+          "starts": 416,
+          "pass_rate": 45.7,
+          "dd_rate": 13.5,
+          "daily_rate": 0.0,
+          "timeout_rate": 40.9,
+          "median_days": 16.0
+        },
+        "prop_075": {
+          "starts": 416,
+          "pass_rate": 59.4,
+          "dd_rate": 35.3,
+          "daily_rate": 0.0,
+          "timeout_rate": 5.3,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 606,
+        "trades_per_week": 4.67,
+        "trades_per_day": 0.937,
+        "win_pct": 52.5,
+        "avgR": 0.448,
+        "medR": 1.611,
+        "PF": 1.855,
+        "total_R": 271.4,
+        "tstat": 7.45,
+        "R_per_month": 9.08,
+        "median_hold_h": 0.03,
+        "stop_rate": 47.5,
+        "target_rate": 52.5,
+        "time_rate": 0.0,
+        "long_avgR": 0.448,
+        "short_avgR": 0,
+        "halves": {
+          "h1": {
+            "n": 303,
+            "avgR": 0.502
+          },
+          "h2": {
+            "n": 303,
+            "avgR": 0.394
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 242,
+            "avgR": 0.539,
+            "sumR": 130.4
+          },
+          "2023": {
+            "n": 246,
+            "avgR": 0.424,
+            "sumR": 104.24
+          },
+          "2024": {
+            "n": 118,
+            "avgR": 0.312,
+            "sumR": 36.76
+          }
+        },
+        "prop_025": {
+          "starts": 606,
+          "pass_rate": 7.4,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 92.6,
+          "median_days": 26.0
+        },
+        "prop_050": {
+          "starts": 606,
+          "pass_rate": 60.6,
+          "dd_rate": 8.7,
+          "daily_rate": 0.0,
+          "timeout_rate": 30.7,
+          "median_days": 18.0
+        },
+        "prop_075": {
+          "starts": 606,
+          "pass_rate": 73.9,
+          "dd_rate": 19.1,
+          "daily_rate": 0.0,
+          "timeout_rate": 6.9,
+          "median_days": 13.0
+        }
+      }
+    },
+    "ctrl_shuffle": {
+      "IS": {
+        "n": 407,
+        "trades_per_week": 4.38,
+        "trades_per_day": 0.877,
+        "win_pct": 47.2,
+        "avgR": 0.325,
+        "medR": -1.028,
+        "PF": 1.574,
+        "total_R": 132.3,
+        "tstat": 4.43,
+        "R_per_month": 6.19,
+        "median_hold_h": 0.03,
+        "stop_rate": 52.8,
+        "target_rate": 47.2,
+        "time_rate": 0.0,
+        "long_avgR": 0.325,
+        "short_avgR": 0,
+        "halves": {
+          "h1": {
+            "n": 203,
+            "avgR": 0.326
+          },
+          "h2": {
+            "n": 204,
+            "avgR": 0.324
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 234,
+            "avgR": 0.281,
+            "sumR": 65.84
+          },
+          "2026": {
+            "n": 173,
+            "avgR": 0.384,
+            "sumR": 66.43
+          }
+        },
+        "prop_025": {
+          "starts": 407,
+          "pass_rate": 4.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 95.3,
+          "median_days": 27.0
+        },
+        "prop_050": {
+          "starts": 407,
+          "pass_rate": 48.9,
+          "dd_rate": 18.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 32.7,
+          "median_days": 18.0
+        },
+        "prop_075": {
+          "starts": 407,
+          "pass_rate": 60.9,
+          "dd_rate": 30.2,
+          "daily_rate": 0.0,
+          "timeout_rate": 8.8,
+          "median_days": 13.0
+        }
+      },
+      "OOS": {
+        "n": 596,
+        "trades_per_week": 4.59,
+        "trades_per_day": 0.921,
+        "win_pct": 52.2,
+        "avgR": 0.439,
+        "medR": 1.586,
+        "PF": 1.832,
+        "total_R": 261.4,
+        "tstat": 7.23,
+        "R_per_month": 8.75,
+        "median_hold_h": 0.03,
+        "stop_rate": 47.8,
+        "target_rate": 52.2,
+        "time_rate": 0.0,
+        "long_avgR": 0.439,
+        "short_avgR": 0,
+        "halves": {
+          "h1": {
+            "n": 298,
+            "avgR": 0.501
+          },
+          "h2": {
+            "n": 298,
+            "avgR": 0.377
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 239,
+            "avgR": 0.548,
+            "sumR": 130.94
+          },
+          "2023": {
+            "n": 242,
+            "avgR": 0.412,
+            "sumR": 99.62
+          },
+          "2024": {
+            "n": 115,
+            "avgR": 0.269,
+            "sumR": 30.88
+          }
+        },
+        "prop_025": {
+          "starts": 596,
+          "pass_rate": 6.9,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 93.1,
+          "median_days": 28.0
+        },
+        "prop_050": {
+          "starts": 596,
+          "pass_rate": 62.6,
+          "dd_rate": 9.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 28.0,
+          "median_days": 18.0
+        },
+        "prop_075": {
+          "starts": 596,
+          "pass_rate": 70.1,
+          "dd_rate": 22.5,
+          "daily_rate": 0.0,
+          "timeout_rate": 7.4,
+          "median_days": 13.0
+        }
+      }
+    },
+    "d_avgR_IS": 0.028,
+    "d_avgR_OOS": -0.031
+  },
+  {
+    "tag": "C_ce_short",
+    "cfg": {
+      "entry": "ce",
+      "direction": "short"
+    },
+    "IS": {
+      "n": 290,
+      "trades_per_week": 3.12,
+      "trades_per_day": 0.625,
+      "win_pct": 47.2,
+      "avgR": 0.311,
+      "medR": -1.032,
+      "PF": 1.541,
+      "total_R": 90.2,
+      "tstat": 3.57,
+      "R_per_month": 4.22,
+      "median_hold_h": 0.03,
+      "stop_rate": 52.8,
+      "target_rate": 47.2,
+      "time_rate": 0.0,
+      "long_avgR": 0,
+      "short_avgR": 0.311,
+      "halves": {
+        "h1": {
+          "n": 145,
+          "avgR": 0.126
+        },
+        "h2": {
+          "n": 145,
+          "avgR": 0.496
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 161,
+          "avgR": 0.148,
+          "sumR": 23.75
+        },
+        "2026": {
+          "n": 129,
+          "avgR": 0.515,
+          "sumR": 66.4
+        }
+      },
+      "prop_025": {
+        "starts": 290,
+        "pass_rate": 9.7,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 90.3,
+        "median_days": 26.0
+      },
+      "prop_050": {
+        "starts": 290,
+        "pass_rate": 50.3,
+        "dd_rate": 23.4,
+        "daily_rate": 0.0,
+        "timeout_rate": 26.2,
+        "median_days": 18.0
+      },
+      "prop_075": {
+        "starts": 290,
+        "pass_rate": 51.0,
+        "dd_rate": 47.2,
+        "daily_rate": 0.0,
+        "timeout_rate": 1.7,
+        "median_days": 11.0
+      }
+    },
+    "OOS": {
+      "n": 445,
+      "trades_per_week": 3.43,
+      "trades_per_day": 0.688,
+      "win_pct": 49.2,
+      "avgR": 0.323,
+      "medR": -1.034,
+      "PF": 1.564,
+      "total_R": 143.6,
+      "tstat": 4.6,
+      "R_per_month": 4.8,
+      "median_hold_h": 0.03,
+      "stop_rate": 50.8,
+      "target_rate": 49.2,
+      "time_rate": 0.0,
+      "long_avgR": 0,
+      "short_avgR": 0.323,
+      "halves": {
+        "h1": {
+          "n": 222,
+          "avgR": 0.409
+        },
+        "h2": {
+          "n": 223,
+          "avgR": 0.236
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 175,
+          "avgR": 0.468,
+          "sumR": 81.91
+        },
+        "2023": {
+          "n": 173,
+          "avgR": 0.234,
+          "sumR": 40.54
+        },
+        "2024": {
+          "n": 97,
+          "avgR": 0.218,
+          "sumR": 21.14
+        }
+      },
+      "prop_025": {
+        "starts": 445,
+        "pass_rate": 8.5,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 91.5,
+        "median_days": 27.0
+      },
+      "prop_050": {
+        "starts": 445,
+        "pass_rate": 46.1,
+        "dd_rate": 19.3,
+        "daily_rate": 0.0,
+        "timeout_rate": 34.6,
+        "median_days": 18.0
+      },
+      "prop_075": {
+        "starts": 445,
+        "pass_rate": 62.7,
+        "dd_rate": 29.7,
+        "daily_rate": 0.0,
+        "timeout_rate": 7.6,
+        "median_days": 13.0
+      }
+    },
+    "ctrl_none": {
+      "IS": {
+        "n": 427,
+        "trades_per_week": 4.6,
+        "trades_per_day": 0.92,
+        "win_pct": 49.2,
+        "avgR": 0.381,
+        "medR": -1.019,
+        "PF": 1.693,
+        "total_R": 162.5,
+        "tstat": 5.28,
+        "R_per_month": 7.6,
+        "median_hold_h": 0.03,
+        "stop_rate": 50.8,
+        "target_rate": 49.2,
+        "time_rate": 0.0,
+        "long_avgR": 0,
+        "short_avgR": 0.381,
+        "halves": {
+          "h1": {
+            "n": 213,
+            "avgR": 0.226
+          },
+          "h2": {
+            "n": 214,
+            "avgR": 0.534
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 237,
+            "avgR": 0.242,
+            "sumR": 57.33
+          },
+          "2026": {
+            "n": 190,
+            "avgR": 0.553,
+            "sumR": 105.16
+          }
+        },
+        "prop_025": {
+          "starts": 427,
+          "pass_rate": 7.0,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 93.0,
+          "median_days": 28.0
+        },
+        "prop_050": {
+          "starts": 427,
+          "pass_rate": 60.2,
+          "dd_rate": 12.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 27.4,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 427,
+          "pass_rate": 69.1,
+          "dd_rate": 27.2,
+          "daily_rate": 0.0,
+          "timeout_rate": 3.7,
+          "median_days": 13.0
+        }
+      },
+      "OOS": {
+        "n": 598,
+        "trades_per_week": 4.6,
+        "trades_per_day": 0.924,
+        "win_pct": 50.3,
+        "avgR": 0.385,
+        "medR": 1.42,
+        "PF": 1.701,
+        "total_R": 230.1,
+        "tstat": 6.34,
+        "R_per_month": 7.7,
+        "median_hold_h": 0.03,
+        "stop_rate": 49.7,
+        "target_rate": 50.3,
+        "time_rate": 0.0,
+        "long_avgR": 0,
+        "short_avgR": 0.385,
+        "halves": {
+          "h1": {
+            "n": 299,
+            "avgR": 0.379
+          },
+          "h2": {
+            "n": 299,
+            "avgR": 0.39
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 247,
+            "avgR": 0.414,
+            "sumR": 102.36
+          },
+          "2023": {
+            "n": 237,
+            "avgR": 0.407,
+            "sumR": 96.39
+          },
+          "2024": {
+            "n": 114,
+            "avgR": 0.275,
+            "sumR": 31.32
+          }
+        },
+        "prop_025": {
+          "starts": 598,
+          "pass_rate": 7.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 92.3,
+          "median_days": 28.0
+        },
+        "prop_050": {
+          "starts": 598,
+          "pass_rate": 55.5,
+          "dd_rate": 9.7,
+          "daily_rate": 0.0,
+          "timeout_rate": 34.8,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 598,
+          "pass_rate": 69.6,
+          "dd_rate": 23.2,
+          "daily_rate": 0.0,
+          "timeout_rate": 7.2,
+          "median_days": 13.0
+        }
+      }
+    },
+    "ctrl_shuffle": {
+      "IS": {
+        "n": 421,
+        "trades_per_week": 4.53,
+        "trades_per_day": 0.907,
+        "win_pct": 48.7,
+        "avgR": 0.365,
+        "medR": -1.02,
+        "PF": 1.659,
+        "total_R": 153.6,
+        "tstat": 5.04,
+        "R_per_month": 7.18,
+        "median_hold_h": 0.03,
+        "stop_rate": 51.3,
+        "target_rate": 48.7,
+        "time_rate": 0.0,
+        "long_avgR": 0,
+        "short_avgR": 0.365,
+        "halves": {
+          "h1": {
+            "n": 210,
+            "avgR": 0.26
+          },
+          "h2": {
+            "n": 211,
+            "avgR": 0.469
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 235,
+            "avgR": 0.267,
+            "sumR": 62.73
+          },
+          "2026": {
+            "n": 186,
+            "avgR": 0.488,
+            "sumR": 90.85
+          }
+        },
+        "prop_025": {
+          "starts": 421,
+          "pass_rate": 2.4,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 97.6,
+          "median_days": 29.0
+        },
+        "prop_050": {
+          "starts": 421,
+          "pass_rate": 55.1,
+          "dd_rate": 6.2,
+          "daily_rate": 0.0,
+          "timeout_rate": 38.7,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 421,
+          "pass_rate": 66.7,
+          "dd_rate": 24.7,
+          "daily_rate": 0.0,
+          "timeout_rate": 8.6,
+          "median_days": 14.0
+        }
+      },
+      "OOS": {
+        "n": 585,
+        "trades_per_week": 4.5,
+        "trades_per_day": 0.904,
+        "win_pct": 50.4,
+        "avgR": 0.387,
+        "medR": 1.451,
+        "PF": 1.706,
+        "total_R": 226.6,
+        "tstat": 6.31,
+        "R_per_month": 7.58,
+        "median_hold_h": 0.03,
+        "stop_rate": 49.6,
+        "target_rate": 50.4,
+        "time_rate": 0.0,
+        "long_avgR": 0,
+        "short_avgR": 0.387,
+        "halves": {
+          "h1": {
+            "n": 292,
+            "avgR": 0.383
+          },
+          "h2": {
+            "n": 293,
+            "avgR": 0.392
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 244,
+            "avgR": 0.445,
+            "sumR": 108.51
+          },
+          "2023": {
+            "n": 229,
+            "avgR": 0.371,
+            "sumR": 84.85
+          },
+          "2024": {
+            "n": 112,
+            "avgR": 0.297,
+            "sumR": 33.25
+          }
+        },
+        "prop_025": {
+          "starts": 585,
+          "pass_rate": 8.9,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 91.1,
+          "median_days": 27.0
+        },
+        "prop_050": {
+          "starts": 585,
+          "pass_rate": 57.1,
+          "dd_rate": 12.6,
+          "daily_rate": 0.0,
+          "timeout_rate": 30.3,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 585,
+          "pass_rate": 71.6,
+          "dd_rate": 20.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 7.5,
+          "median_days": 13.0
+        }
+      }
+    },
+    "d_avgR_IS": -0.07,
+    "d_avgR_OOS": -0.062
+  },
+  {
+    "tag": "C_ce_inv",
+    "cfg": {
+      "entry": "ce"
+    },
+    "IS": {
+      "n": 397,
+      "trades_per_week": 4.27,
+      "trades_per_day": 0.856,
+      "win_pct": 42.8,
+      "avgR": 0.193,
+      "medR": -1.036,
+      "PF": 1.314,
+      "total_R": 76.8,
+      "tstat": 2.61,
+      "R_per_month": 3.59,
+      "median_hold_h": 0.03,
+      "stop_rate": 57.2,
+      "target_rate": 42.8,
+      "time_rate": 0.0,
+      "long_avgR": 0.257,
+      "short_avgR": 0.129,
+      "halves": {
+        "h1": {
+          "n": 198,
+          "avgR": 0.081
+        },
+        "h2": {
+          "n": 199,
+          "avgR": 0.306
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 221,
+          "avgR": 0.068,
+          "sumR": 15.06
+        },
+        "2026": {
+          "n": 176,
+          "avgR": 0.351,
+          "sumR": 61.73
+        }
+      },
+      "prop_025": {
+        "starts": 397,
+        "pass_rate": 0.5,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 99.5,
+        "median_days": 28.5
+      },
+      "prop_050": {
+        "starts": 397,
+        "pass_rate": 31.7,
+        "dd_rate": 36.5,
+        "daily_rate": 0.0,
+        "timeout_rate": 31.7,
+        "median_days": 20.0
+      },
+      "prop_075": {
+        "starts": 397,
+        "pass_rate": 47.1,
+        "dd_rate": 44.8,
+        "daily_rate": 0.0,
+        "timeout_rate": 8.1,
+        "median_days": 13.0
+      }
+    },
+    "OOS": {
+      "n": 579,
+      "trades_per_week": 4.46,
+      "trades_per_day": 0.895,
+      "win_pct": 51.3,
+      "avgR": 0.408,
+      "medR": 1.471,
+      "PF": 1.758,
+      "total_R": 236.5,
+      "tstat": 6.63,
+      "R_per_month": 7.91,
+      "median_hold_h": 0.03,
+      "stop_rate": 48.7,
+      "target_rate": 51.3,
+      "time_rate": 0.0,
+      "long_avgR": 0.439,
+      "short_avgR": 0.375,
+      "halves": {
+        "h1": {
+          "n": 289,
+          "avgR": 0.457
+        },
+        "h2": {
+          "n": 290,
+          "avgR": 0.36
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 226,
+          "avgR": 0.524,
+          "sumR": 118.45
+        },
+        "2023": {
+          "n": 233,
+          "avgR": 0.287,
+          "sumR": 66.83
+        },
+        "2024": {
+          "n": 120,
+          "avgR": 0.427,
+          "sumR": 51.2
+        }
+      },
+      "prop_025": {
+        "starts": 579,
+        "pass_rate": 10.9,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 89.1,
+        "median_days": 27.0
+      },
+      "prop_050": {
+        "starts": 579,
+        "pass_rate": 58.9,
+        "dd_rate": 10.2,
+        "daily_rate": 0.0,
+        "timeout_rate": 30.9,
+        "median_days": 18.0
+      },
+      "prop_075": {
+        "starts": 579,
+        "pass_rate": 73.1,
+        "dd_rate": 22.6,
+        "daily_rate": 0.0,
+        "timeout_rate": 4.3,
+        "median_days": 13.0
+      }
+    },
+    "ctrl_none": {
+      "IS": {
+        "n": 458,
+        "trades_per_week": 4.93,
+        "trades_per_day": 0.987,
+        "win_pct": 45.2,
+        "avgR": 0.281,
+        "medR": -1.028,
+        "PF": 1.481,
+        "total_R": 128.7,
+        "tstat": 4.05,
+        "R_per_month": 6.02,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.8,
+        "target_rate": 45.2,
+        "time_rate": 0.0,
+        "long_avgR": 0.304,
+        "short_avgR": 0.26,
+        "halves": {
+          "h1": {
+            "n": 229,
+            "avgR": 0.176
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.386
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 255,
+            "avgR": 0.179,
+            "sumR": 45.55
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.41,
+            "sumR": 83.16
+          }
+        },
+        "prop_025": {
+          "starts": 458,
+          "pass_rate": 3.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 96.3,
+          "median_days": 30.0
+        },
+        "prop_050": {
+          "starts": 458,
+          "pass_rate": 47.8,
+          "dd_rate": 17.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 34.3,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 458,
+          "pass_rate": 53.1,
+          "dd_rate": 44.1,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.8,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 639,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.988,
+        "win_pct": 52.4,
+        "avgR": 0.457,
+        "medR": 1.634,
+        "PF": 1.875,
+        "total_R": 292.1,
+        "tstat": 7.78,
+        "R_per_month": 9.77,
+        "median_hold_h": 0.03,
+        "stop_rate": 47.6,
+        "target_rate": 52.4,
+        "time_rate": 0.0,
+        "long_avgR": 0.452,
+        "short_avgR": 0.462,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.481
+          },
+          "h2": {
+            "n": 320,
+            "avgR": 0.433
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.507,
+            "sumR": 130.87
+          },
+          "2023": {
+            "n": 254,
+            "avgR": 0.431,
+            "sumR": 109.41
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.408,
+            "sumR": 51.81
+          }
+        },
+        "prop_025": {
+          "starts": 639,
+          "pass_rate": 12.1,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 87.9,
+          "median_days": 26.0
+        },
+        "prop_050": {
+          "starts": 639,
+          "pass_rate": 66.8,
+          "dd_rate": 8.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 25.2,
+          "median_days": 18.0
+        },
+        "prop_075": {
+          "starts": 639,
+          "pass_rate": 72.0,
+          "dd_rate": 25.5,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.5,
+          "median_days": 12.0
+        }
+      }
+    },
+    "ctrl_shuffle": {
+      "IS": {
+        "n": 457,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.985,
+        "win_pct": 45.3,
+        "avgR": 0.282,
+        "medR": -1.027,
+        "PF": 1.483,
+        "total_R": 128.8,
+        "tstat": 4.06,
+        "R_per_month": 6.02,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.7,
+        "target_rate": 45.3,
+        "time_rate": 0.0,
+        "long_avgR": 0.304,
+        "short_avgR": 0.261,
+        "halves": {
+          "h1": {
+            "n": 228,
+            "avgR": 0.206
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.357
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 254,
+            "avgR": 0.193,
+            "sumR": 49.04
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.393,
+            "sumR": 79.72
+          }
+        },
+        "prop_025": {
+          "starts": 457,
+          "pass_rate": 3.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 96.3,
+          "median_days": 29.0
+        },
+        "prop_050": {
+          "starts": 457,
+          "pass_rate": 47.3,
+          "dd_rate": 16.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 35.9,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 457,
+          "pass_rate": 53.4,
+          "dd_rate": 44.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.2,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 638,
+        "trades_per_week": 4.91,
+        "trades_per_day": 0.986,
+        "win_pct": 53.1,
+        "avgR": 0.478,
+        "medR": 1.661,
+        "PF": 1.929,
+        "total_R": 305.1,
+        "tstat": 8.13,
+        "R_per_month": 10.21,
+        "median_hold_h": 0.03,
+        "stop_rate": 46.9,
+        "target_rate": 53.1,
+        "time_rate": 0.0,
+        "long_avgR": 0.433,
+        "short_avgR": 0.521,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.5
+          },
+          "h2": {
+            "n": 319,
+            "avgR": 0.456
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.53,
+            "sumR": 136.85
+          },
+          "2023": {
+            "n": 253,
+            "avgR": 0.439,
+            "sumR": 111.01
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.451,
+            "sumR": 57.23
+          }
+        },
+        "prop_025": {
+          "starts": 638,
+          "pass_rate": 10.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 89.3,
+          "median_days": 26.0
+        },
+        "prop_050": {
+          "starts": 638,
+          "pass_rate": 72.3,
+          "dd_rate": 7.2,
+          "daily_rate": 0.0,
+          "timeout_rate": 20.5,
+          "median_days": 20.0
+        },
+        "prop_075": {
+          "starts": 638,
+          "pass_rate": 80.4,
+          "dd_rate": 16.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.8,
+          "median_days": 13.0
+        }
+      }
+    },
+    "d_avgR_IS": -0.088,
+    "d_avgR_OOS": -0.049
+  },
+  {
+    "tag": "C_ce_hold60",
+    "cfg": {
+      "entry": "ce",
+      "max_hold": 60
+    },
+    "IS": {
+      "n": 397,
+      "trades_per_week": 4.27,
+      "trades_per_day": 0.856,
+      "win_pct": 42.8,
+      "avgR": 0.192,
+      "medR": -1.036,
+      "PF": 1.311,
+      "total_R": 76.2,
+      "tstat": 2.6,
+      "R_per_month": 3.56,
+      "median_hold_h": 0.03,
+      "stop_rate": 57.2,
+      "target_rate": 42.6,
+      "time_rate": 0.0,
+      "long_avgR": 0.254,
+      "short_avgR": 0.129,
+      "halves": {
+        "h1": {
+          "n": 198,
+          "avgR": 0.081
+        },
+        "h2": {
+          "n": 199,
+          "avgR": 0.303
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 221,
+          "avgR": 0.068,
+          "sumR": 15.06
+        },
+        "2026": {
+          "n": 176,
+          "avgR": 0.347,
+          "sumR": 61.15
+        }
+      },
+      "prop_025": {
+        "starts": 397,
+        "pass_rate": 0.5,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 99.5,
+        "median_days": 28.5
+      },
+      "prop_050": {
+        "starts": 397,
+        "pass_rate": 31.7,
+        "dd_rate": 36.5,
+        "daily_rate": 0.0,
+        "timeout_rate": 31.7,
+        "median_days": 20.0
+      },
+      "prop_075": {
+        "starts": 397,
+        "pass_rate": 47.1,
+        "dd_rate": 44.8,
+        "daily_rate": 0.0,
+        "timeout_rate": 8.1,
+        "median_days": 13.0
+      }
+    },
+    "OOS": {
+      "n": 579,
+      "trades_per_week": 4.46,
+      "trades_per_day": 0.895,
+      "win_pct": 51.3,
+      "avgR": 0.406,
+      "medR": 1.451,
+      "PF": 1.753,
+      "total_R": 234.9,
+      "tstat": 6.6,
+      "R_per_month": 7.86,
+      "median_hold_h": 0.03,
+      "stop_rate": 48.7,
+      "target_rate": 51.1,
+      "time_rate": 0.0,
+      "long_avgR": 0.439,
+      "short_avgR": 0.37,
+      "halves": {
+        "h1": {
+          "n": 289,
+          "avgR": 0.451
+        },
+        "h2": {
+          "n": 290,
+          "avgR": 0.36
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 226,
+          "avgR": 0.517,
+          "sumR": 116.83
+        },
+        "2023": {
+          "n": 233,
+          "avgR": 0.287,
+          "sumR": 66.83
+        },
+        "2024": {
+          "n": 120,
+          "avgR": 0.427,
+          "sumR": 51.2
+        }
+      },
+      "prop_025": {
+        "starts": 579,
+        "pass_rate": 10.2,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 89.8,
+        "median_days": 27.0
+      },
+      "prop_050": {
+        "starts": 579,
+        "pass_rate": 58.9,
+        "dd_rate": 10.2,
+        "daily_rate": 0.0,
+        "timeout_rate": 30.9,
+        "median_days": 18.0
+      },
+      "prop_075": {
+        "starts": 579,
+        "pass_rate": 73.1,
+        "dd_rate": 22.6,
+        "daily_rate": 0.0,
+        "timeout_rate": 4.3,
+        "median_days": 14.0
+      }
+    },
+    "ctrl_none": {
+      "IS": {
+        "n": 458,
+        "trades_per_week": 4.93,
+        "trades_per_day": 0.987,
+        "win_pct": 45.2,
+        "avgR": 0.281,
+        "medR": -1.028,
+        "PF": 1.481,
+        "total_R": 128.7,
+        "tstat": 4.05,
+        "R_per_month": 6.02,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.8,
+        "target_rate": 45.2,
+        "time_rate": 0.0,
+        "long_avgR": 0.304,
+        "short_avgR": 0.26,
+        "halves": {
+          "h1": {
+            "n": 229,
+            "avgR": 0.176
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.386
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 255,
+            "avgR": 0.179,
+            "sumR": 45.55
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.41,
+            "sumR": 83.16
+          }
+        },
+        "prop_025": {
+          "starts": 458,
+          "pass_rate": 3.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 96.3,
+          "median_days": 30.0
+        },
+        "prop_050": {
+          "starts": 458,
+          "pass_rate": 47.8,
+          "dd_rate": 17.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 34.3,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 458,
+          "pass_rate": 53.1,
+          "dd_rate": 44.1,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.8,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 639,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.988,
+        "win_pct": 52.4,
+        "avgR": 0.456,
+        "medR": 1.632,
+        "PF": 1.872,
+        "total_R": 291.1,
+        "tstat": 7.76,
+        "R_per_month": 9.74,
+        "median_hold_h": 0.03,
+        "stop_rate": 47.6,
+        "target_rate": 52.3,
+        "time_rate": 0.0,
+        "long_avgR": 0.452,
+        "short_avgR": 0.459,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.478
+          },
+          "h2": {
+            "n": 320,
+            "avgR": 0.433
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.507,
+            "sumR": 130.87
+          },
+          "2023": {
+            "n": 254,
+            "avgR": 0.427,
+            "sumR": 108.42
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.408,
+            "sumR": 51.81
+          }
+        },
+        "prop_025": {
+          "starts": 639,
+          "pass_rate": 12.1,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 87.9,
+          "median_days": 26.0
+        },
+        "prop_050": {
+          "starts": 639,
+          "pass_rate": 66.4,
+          "dd_rate": 8.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 25.7,
+          "median_days": 18.0
+        },
+        "prop_075": {
+          "starts": 639,
+          "pass_rate": 72.0,
+          "dd_rate": 25.5,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.5,
+          "median_days": 12.0
+        }
+      }
+    },
+    "ctrl_shuffle": {
+      "IS": {
+        "n": 457,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.985,
+        "win_pct": 45.3,
+        "avgR": 0.282,
+        "medR": -1.027,
+        "PF": 1.483,
+        "total_R": 128.8,
+        "tstat": 4.06,
+        "R_per_month": 6.02,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.7,
+        "target_rate": 45.3,
+        "time_rate": 0.0,
+        "long_avgR": 0.304,
+        "short_avgR": 0.261,
+        "halves": {
+          "h1": {
+            "n": 228,
+            "avgR": 0.206
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.357
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 254,
+            "avgR": 0.193,
+            "sumR": 49.04
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.393,
+            "sumR": 79.72
+          }
+        },
+        "prop_025": {
+          "starts": 457,
+          "pass_rate": 3.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 96.3,
+          "median_days": 29.0
+        },
+        "prop_050": {
+          "starts": 457,
+          "pass_rate": 47.3,
+          "dd_rate": 16.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 35.9,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 457,
+          "pass_rate": 53.4,
+          "dd_rate": 44.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.2,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 638,
+        "trades_per_week": 4.91,
+        "trades_per_day": 0.986,
+        "win_pct": 53.1,
+        "avgR": 0.474,
+        "medR": 1.654,
+        "PF": 1.921,
+        "total_R": 302.5,
+        "tstat": 8.08,
+        "R_per_month": 10.12,
+        "median_hold_h": 0.03,
+        "stop_rate": 46.9,
+        "target_rate": 52.8,
+        "time_rate": 0.0,
+        "long_avgR": 0.433,
+        "short_avgR": 0.514,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.492
+          },
+          "h2": {
+            "n": 319,
+            "avgR": 0.456
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.524,
+            "sumR": 135.24
+          },
+          "2023": {
+            "n": 253,
+            "avgR": 0.435,
+            "sumR": 110.03
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.451,
+            "sumR": 57.23
+          }
+        },
+        "prop_025": {
+          "starts": 638,
+          "pass_rate": 10.5,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 89.5,
+          "median_days": 26.0
+        },
+        "prop_050": {
+          "starts": 638,
+          "pass_rate": 71.8,
+          "dd_rate": 7.2,
+          "daily_rate": 0.0,
+          "timeout_rate": 21.0,
+          "median_days": 20.0
+        },
+        "prop_075": {
+          "starts": 638,
+          "pass_rate": 80.3,
+          "dd_rate": 16.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.8,
+          "median_days": 13.0
+        }
+      }
+    },
+    "d_avgR_IS": -0.089,
+    "d_avgR_OOS": -0.05
+  },
+  {
+    "tag": "C_ce_hold480",
+    "cfg": {
+      "entry": "ce",
+      "max_hold": 480
+    },
+    "IS": {
+      "n": 397,
+      "trades_per_week": 4.27,
+      "trades_per_day": 0.856,
+      "win_pct": 42.8,
+      "avgR": 0.193,
+      "medR": -1.036,
+      "PF": 1.314,
+      "total_R": 76.8,
+      "tstat": 2.61,
+      "R_per_month": 3.59,
+      "median_hold_h": 0.03,
+      "stop_rate": 57.2,
+      "target_rate": 42.8,
+      "time_rate": 0.0,
+      "long_avgR": 0.257,
+      "short_avgR": 0.129,
+      "halves": {
+        "h1": {
+          "n": 198,
+          "avgR": 0.081
+        },
+        "h2": {
+          "n": 199,
+          "avgR": 0.306
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 221,
+          "avgR": 0.068,
+          "sumR": 15.06
+        },
+        "2026": {
+          "n": 176,
+          "avgR": 0.351,
+          "sumR": 61.73
+        }
+      },
+      "prop_025": {
+        "starts": 397,
+        "pass_rate": 0.5,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 99.5,
+        "median_days": 28.5
+      },
+      "prop_050": {
+        "starts": 397,
+        "pass_rate": 31.7,
+        "dd_rate": 36.5,
+        "daily_rate": 0.0,
+        "timeout_rate": 31.7,
+        "median_days": 20.0
+      },
+      "prop_075": {
+        "starts": 397,
+        "pass_rate": 47.1,
+        "dd_rate": 44.8,
+        "daily_rate": 0.0,
+        "timeout_rate": 8.1,
+        "median_days": 13.0
+      }
+    },
+    "OOS": {
+      "n": 579,
+      "trades_per_week": 4.46,
+      "trades_per_day": 0.895,
+      "win_pct": 51.3,
+      "avgR": 0.408,
+      "medR": 1.471,
+      "PF": 1.758,
+      "total_R": 236.5,
+      "tstat": 6.63,
+      "R_per_month": 7.91,
+      "median_hold_h": 0.03,
+      "stop_rate": 48.7,
+      "target_rate": 51.3,
+      "time_rate": 0.0,
+      "long_avgR": 0.439,
+      "short_avgR": 0.375,
+      "halves": {
+        "h1": {
+          "n": 289,
+          "avgR": 0.457
+        },
+        "h2": {
+          "n": 290,
+          "avgR": 0.36
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 226,
+          "avgR": 0.524,
+          "sumR": 118.45
+        },
+        "2023": {
+          "n": 233,
+          "avgR": 0.287,
+          "sumR": 66.83
+        },
+        "2024": {
+          "n": 120,
+          "avgR": 0.427,
+          "sumR": 51.2
+        }
+      },
+      "prop_025": {
+        "starts": 579,
+        "pass_rate": 10.9,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 89.1,
+        "median_days": 27.0
+      },
+      "prop_050": {
+        "starts": 579,
+        "pass_rate": 58.9,
+        "dd_rate": 10.2,
+        "daily_rate": 0.0,
+        "timeout_rate": 30.9,
+        "median_days": 18.0
+      },
+      "prop_075": {
+        "starts": 579,
+        "pass_rate": 73.1,
+        "dd_rate": 22.6,
+        "daily_rate": 0.0,
+        "timeout_rate": 4.3,
+        "median_days": 13.0
+      }
+    },
+    "ctrl_none": {
+      "IS": {
+        "n": 458,
+        "trades_per_week": 4.93,
+        "trades_per_day": 0.987,
+        "win_pct": 45.2,
+        "avgR": 0.281,
+        "medR": -1.028,
+        "PF": 1.481,
+        "total_R": 128.7,
+        "tstat": 4.05,
+        "R_per_month": 6.02,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.8,
+        "target_rate": 45.2,
+        "time_rate": 0.0,
+        "long_avgR": 0.304,
+        "short_avgR": 0.26,
+        "halves": {
+          "h1": {
+            "n": 229,
+            "avgR": 0.176
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.386
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 255,
+            "avgR": 0.179,
+            "sumR": 45.55
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.41,
+            "sumR": 83.16
+          }
+        },
+        "prop_025": {
+          "starts": 458,
+          "pass_rate": 3.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 96.3,
+          "median_days": 30.0
+        },
+        "prop_050": {
+          "starts": 458,
+          "pass_rate": 47.8,
+          "dd_rate": 17.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 34.3,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 458,
+          "pass_rate": 53.1,
+          "dd_rate": 44.1,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.8,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 639,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.988,
+        "win_pct": 52.4,
+        "avgR": 0.457,
+        "medR": 1.634,
+        "PF": 1.875,
+        "total_R": 292.1,
+        "tstat": 7.78,
+        "R_per_month": 9.77,
+        "median_hold_h": 0.03,
+        "stop_rate": 47.6,
+        "target_rate": 52.4,
+        "time_rate": 0.0,
+        "long_avgR": 0.452,
+        "short_avgR": 0.462,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.481
+          },
+          "h2": {
+            "n": 320,
+            "avgR": 0.433
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.507,
+            "sumR": 130.87
+          },
+          "2023": {
+            "n": 254,
+            "avgR": 0.431,
+            "sumR": 109.41
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.408,
+            "sumR": 51.81
+          }
+        },
+        "prop_025": {
+          "starts": 639,
+          "pass_rate": 12.1,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 87.9,
+          "median_days": 26.0
+        },
+        "prop_050": {
+          "starts": 639,
+          "pass_rate": 66.8,
+          "dd_rate": 8.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 25.2,
+          "median_days": 18.0
+        },
+        "prop_075": {
+          "starts": 639,
+          "pass_rate": 72.0,
+          "dd_rate": 25.5,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.5,
+          "median_days": 12.0
+        }
+      }
+    },
+    "ctrl_shuffle": {
+      "IS": {
+        "n": 457,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.985,
+        "win_pct": 45.3,
+        "avgR": 0.282,
+        "medR": -1.027,
+        "PF": 1.483,
+        "total_R": 128.8,
+        "tstat": 4.06,
+        "R_per_month": 6.02,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.7,
+        "target_rate": 45.3,
+        "time_rate": 0.0,
+        "long_avgR": 0.304,
+        "short_avgR": 0.261,
+        "halves": {
+          "h1": {
+            "n": 228,
+            "avgR": 0.206
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.357
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 254,
+            "avgR": 0.193,
+            "sumR": 49.04
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.393,
+            "sumR": 79.72
+          }
+        },
+        "prop_025": {
+          "starts": 457,
+          "pass_rate": 3.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 96.3,
+          "median_days": 29.0
+        },
+        "prop_050": {
+          "starts": 457,
+          "pass_rate": 47.3,
+          "dd_rate": 16.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 35.9,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 457,
+          "pass_rate": 53.4,
+          "dd_rate": 44.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.2,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 638,
+        "trades_per_week": 4.91,
+        "trades_per_day": 0.986,
+        "win_pct": 53.1,
+        "avgR": 0.478,
+        "medR": 1.661,
+        "PF": 1.929,
+        "total_R": 305.1,
+        "tstat": 8.13,
+        "R_per_month": 10.21,
+        "median_hold_h": 0.03,
+        "stop_rate": 46.9,
+        "target_rate": 53.1,
+        "time_rate": 0.0,
+        "long_avgR": 0.433,
+        "short_avgR": 0.521,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.5
+          },
+          "h2": {
+            "n": 319,
+            "avgR": 0.456
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.53,
+            "sumR": 136.85
+          },
+          "2023": {
+            "n": 253,
+            "avgR": 0.439,
+            "sumR": 111.01
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.451,
+            "sumR": 57.23
+          }
+        },
+        "prop_025": {
+          "starts": 638,
+          "pass_rate": 10.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 89.3,
+          "median_days": 26.0
+        },
+        "prop_050": {
+          "starts": 638,
+          "pass_rate": 72.3,
+          "dd_rate": 7.2,
+          "daily_rate": 0.0,
+          "timeout_rate": 20.5,
+          "median_days": 20.0
+        },
+        "prop_075": {
+          "starts": 638,
+          "pass_rate": 80.4,
+          "dd_rate": 16.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.8,
+          "median_days": 13.0
+        }
+      }
+    },
+    "d_avgR_IS": -0.088,
+    "d_avgR_OOS": -0.049
+  },
+  {
+    "tag": "C_ce_cost05",
+    "cfg": {
+      "entry": "ce",
+      "cost_pts": 0.5
+    },
+    "IS": {
+      "n": 397,
+      "trades_per_week": 4.27,
+      "trades_per_day": 0.856,
+      "win_pct": 42.8,
+      "avgR": 0.239,
+      "medR": -1.018,
+      "PF": 1.402,
+      "total_R": 94.9,
+      "tstat": 3.22,
+      "R_per_month": 4.44,
+      "median_hold_h": 0.03,
+      "stop_rate": 57.2,
+      "target_rate": 42.8,
+      "time_rate": 0.0,
+      "long_avgR": 0.3,
+      "short_avgR": 0.176,
+      "halves": {
+        "h1": {
+          "n": 198,
+          "avgR": 0.131
+        },
+        "h2": {
+          "n": 199,
+          "avgR": 0.346
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 221,
+          "avgR": 0.118,
+          "sumR": 26.03
+        },
+        "2026": {
+          "n": 176,
+          "avgR": 0.391,
+          "sumR": 68.86
+        }
+      },
+      "prop_025": {
+        "starts": 397,
+        "pass_rate": 1.5,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 98.5,
+        "median_days": 28.0
+      },
+      "prop_050": {
+        "starts": 397,
+        "pass_rate": 35.8,
+        "dd_rate": 34.8,
+        "daily_rate": 0.0,
+        "timeout_rate": 29.5,
+        "median_days": 19.0
+      },
+      "prop_075": {
+        "starts": 397,
+        "pass_rate": 53.9,
+        "dd_rate": 39.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 7.1,
+        "median_days": 14.0
+      }
+    },
+    "OOS": {
+      "n": 579,
+      "trades_per_week": 4.46,
+      "trades_per_day": 0.895,
+      "win_pct": 51.3,
+      "avgR": 0.474,
+      "medR": 1.735,
+      "PF": 1.923,
+      "total_R": 274.2,
+      "tstat": 7.65,
+      "R_per_month": 9.17,
+      "median_hold_h": 0.03,
+      "stop_rate": 48.7,
+      "target_rate": 51.3,
+      "time_rate": 0.0,
+      "long_avgR": 0.502,
+      "short_avgR": 0.443,
+      "halves": {
+        "h1": {
+          "n": 289,
+          "avgR": 0.512
+        },
+        "h2": {
+          "n": 290,
+          "avgR": 0.435
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 226,
+          "avgR": 0.578,
+          "sumR": 130.72
+        },
+        "2023": {
+          "n": 233,
+          "avgR": 0.358,
+          "sumR": 83.42
+        },
+        "2024": {
+          "n": 120,
+          "avgR": 0.501,
+          "sumR": 60.1
+        }
+      },
+      "prop_025": {
+        "starts": 579,
+        "pass_rate": 16.1,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 83.9,
+        "median_days": 27.0
+      },
+      "prop_050": {
+        "starts": 579,
+        "pass_rate": 67.0,
+        "dd_rate": 6.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 26.9,
+        "median_days": 17.0
+      },
+      "prop_075": {
+        "starts": 579,
+        "pass_rate": 77.7,
+        "dd_rate": 19.7,
+        "daily_rate": 0.0,
+        "timeout_rate": 2.6,
+        "median_days": 12.0
+      }
+    },
+    "ctrl_none": {
+      "IS": {
+        "n": 458,
+        "trades_per_week": 4.93,
+        "trades_per_day": 0.987,
+        "win_pct": 45.2,
+        "avgR": 0.318,
+        "medR": -1.014,
+        "PF": 1.563,
+        "total_R": 145.9,
+        "tstat": 4.57,
+        "R_per_month": 6.82,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.8,
+        "target_rate": 45.2,
+        "time_rate": 0.0,
+        "long_avgR": 0.34,
+        "short_avgR": 0.299,
+        "halves": {
+          "h1": {
+            "n": 229,
+            "avgR": 0.217
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.42
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 255,
+            "avgR": 0.219,
+            "sumR": 55.77
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.444,
+            "sumR": 90.08
+          }
+        },
+        "prop_025": {
+          "starts": 458,
+          "pass_rate": 4.6,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 95.4,
+          "median_days": 28.0
+        },
+        "prop_050": {
+          "starts": 458,
+          "pass_rate": 51.5,
+          "dd_rate": 16.6,
+          "daily_rate": 0.0,
+          "timeout_rate": 31.9,
+          "median_days": 18.0
+        },
+        "prop_075": {
+          "starts": 458,
+          "pass_rate": 58.5,
+          "dd_rate": 32.1,
+          "daily_rate": 0.0,
+          "timeout_rate": 9.4,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 639,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.988,
+        "win_pct": 52.4,
+        "avgR": 0.515,
+        "medR": 1.817,
+        "PF": 2.032,
+        "total_R": 329.0,
+        "tstat": 8.73,
+        "R_per_month": 11.01,
+        "median_hold_h": 0.03,
+        "stop_rate": 47.6,
+        "target_rate": 52.4,
+        "time_rate": 0.0,
+        "long_avgR": 0.512,
+        "short_avgR": 0.517,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.531
+          },
+          "h2": {
+            "n": 320,
+            "avgR": 0.499
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.556,
+            "sumR": 143.43
+          },
+          "2023": {
+            "n": 254,
+            "avgR": 0.495,
+            "sumR": 125.7
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.472,
+            "sumR": 59.9
+          }
+        },
+        "prop_025": {
+          "starts": 639,
+          "pass_rate": 16.3,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 83.7,
+          "median_days": 25.0
+        },
+        "prop_050": {
+          "starts": 639,
+          "pass_rate": 73.2,
+          "dd_rate": 7.5,
+          "daily_rate": 0.0,
+          "timeout_rate": 19.2,
+          "median_days": 17.0
+        },
+        "prop_075": {
+          "starts": 639,
+          "pass_rate": 75.1,
+          "dd_rate": 22.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.5,
+          "median_days": 11.0
+        }
+      }
+    },
+    "ctrl_shuffle": {
+      "IS": {
+        "n": 457,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.985,
+        "win_pct": 45.3,
+        "avgR": 0.32,
+        "medR": -1.013,
+        "PF": 1.567,
+        "total_R": 146.4,
+        "tstat": 4.6,
+        "R_per_month": 6.84,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.7,
+        "target_rate": 45.3,
+        "time_rate": 0.0,
+        "long_avgR": 0.34,
+        "short_avgR": 0.302,
+        "halves": {
+          "h1": {
+            "n": 228,
+            "avgR": 0.248
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.393
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 254,
+            "avgR": 0.234,
+            "sumR": 59.52
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.428,
+            "sumR": 86.86
+          }
+        },
+        "prop_025": {
+          "starts": 457,
+          "pass_rate": 5.3,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 94.7,
+          "median_days": 28.0
+        },
+        "prop_050": {
+          "starts": 457,
+          "pass_rate": 50.1,
+          "dd_rate": 16.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 33.9,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 457,
+          "pass_rate": 57.1,
+          "dd_rate": 37.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 5.0,
+          "median_days": 12.0
+        }
+      },
+      "OOS": {
+        "n": 638,
+        "trades_per_week": 4.91,
+        "trades_per_day": 0.986,
+        "win_pct": 53.1,
+        "avgR": 0.536,
+        "medR": 1.83,
+        "PF": 2.09,
+        "total_R": 342.0,
+        "tstat": 9.08,
+        "R_per_month": 11.44,
+        "median_hold_h": 0.03,
+        "stop_rate": 46.9,
+        "target_rate": 53.1,
+        "time_rate": 0.0,
+        "long_avgR": 0.493,
+        "short_avgR": 0.577,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.549
+          },
+          "h2": {
+            "n": 319,
+            "avgR": 0.523
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.579,
+            "sumR": 149.43
+          },
+          "2023": {
+            "n": 253,
+            "avgR": 0.502,
+            "sumR": 127.01
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.517,
+            "sumR": 65.61
+          }
+        },
+        "prop_025": {
+          "starts": 638,
+          "pass_rate": 14.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 85.3,
+          "median_days": 25.0
+        },
+        "prop_050": {
+          "starts": 638,
+          "pass_rate": 80.3,
+          "dd_rate": 4.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 15.4,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 638,
+          "pass_rate": 83.1,
+          "dd_rate": 14.3,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.7,
+          "median_days": 12.0
+        }
+      }
+    },
+    "d_avgR_IS": -0.079,
+    "d_avgR_OOS": -0.041
+  },
+  {
+    "tag": "C_ce_cost2",
+    "cfg": {
+      "entry": "ce",
+      "cost_pts": 2.0
+    },
+    "IS": {
+      "n": 397,
+      "trades_per_week": 4.27,
+      "trades_per_day": 0.856,
+      "win_pct": 42.8,
+      "avgR": 0.102,
+      "medR": -1.072,
+      "PF": 1.155,
+      "total_R": 40.6,
+      "tstat": 1.39,
+      "R_per_month": 1.9,
+      "median_hold_h": 0.03,
+      "stop_rate": 57.2,
+      "target_rate": 42.8,
+      "time_rate": 0.0,
+      "long_avgR": 0.17,
+      "short_avgR": 0.033,
+      "halves": {
+        "h1": {
+          "n": 198,
+          "avgR": -0.021
+        },
+        "h2": {
+          "n": 199,
+          "avgR": 0.225
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 221,
+          "avgR": -0.031,
+          "sumR": -6.87
+        },
+        "2026": {
+          "n": 176,
+          "avgR": 0.27,
+          "sumR": 47.46
+        }
+      },
+      "prop_025": {
+        "starts": 397,
+        "pass_rate": 0.0,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 100.0,
+        "median_days": null
+      },
+      "prop_050": {
+        "starts": 397,
+        "pass_rate": 22.9,
+        "dd_rate": 43.6,
+        "daily_rate": 0.0,
+        "timeout_rate": 33.5,
+        "median_days": 23.0
+      },
+      "prop_075": {
+        "starts": 397,
+        "pass_rate": 36.8,
+        "dd_rate": 53.7,
+        "daily_rate": 0.0,
+        "timeout_rate": 9.6,
+        "median_days": 13.0
+      }
+    },
+    "OOS": {
+      "n": 579,
+      "trades_per_week": 4.46,
+      "trades_per_day": 0.895,
+      "win_pct": 51.3,
+      "avgR": 0.278,
+      "medR": 0.941,
+      "PF": 1.47,
+      "total_R": 161.0,
+      "tstat": 4.55,
+      "R_per_month": 5.38,
+      "median_hold_h": 0.03,
+      "stop_rate": 48.7,
+      "target_rate": 51.3,
+      "time_rate": 0.0,
+      "long_avgR": 0.313,
+      "short_avgR": 0.24,
+      "halves": {
+        "h1": {
+          "n": 289,
+          "avgR": 0.346
+        },
+        "h2": {
+          "n": 290,
+          "avgR": 0.211
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 226,
+          "avgR": 0.415,
+          "sumR": 93.9
+        },
+        "2023": {
+          "n": 233,
+          "avgR": 0.144,
+          "sumR": 33.67
+        },
+        "2024": {
+          "n": 120,
+          "avgR": 0.278,
+          "sumR": 33.4
+        }
+      },
+      "prop_025": {
+        "starts": 579,
+        "pass_rate": 3.6,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 96.4,
+        "median_days": 28.0
+      },
+      "prop_050": {
+        "starts": 579,
+        "pass_rate": 43.5,
+        "dd_rate": 21.6,
+        "daily_rate": 0.0,
+        "timeout_rate": 34.9,
+        "median_days": 19.5
+      },
+      "prop_075": {
+        "starts": 579,
+        "pass_rate": 62.3,
+        "dd_rate": 30.6,
+        "daily_rate": 0.0,
+        "timeout_rate": 7.1,
+        "median_days": 14.0
+      }
+    },
+    "ctrl_none": {
+      "IS": {
+        "n": 458,
+        "trades_per_week": 4.93,
+        "trades_per_day": 0.987,
+        "win_pct": 45.2,
+        "avgR": 0.206,
+        "medR": -1.057,
+        "PF": 1.332,
+        "total_R": 94.4,
+        "tstat": 2.98,
+        "R_per_month": 4.42,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.8,
+        "target_rate": 45.2,
+        "time_rate": 0.0,
+        "long_avgR": 0.234,
+        "short_avgR": 0.181,
+        "halves": {
+          "h1": {
+            "n": 229,
+            "avgR": 0.095
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.317
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 255,
+            "avgR": 0.098,
+            "sumR": 25.1
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.342,
+            "sumR": 69.33
+          }
+        },
+        "prop_025": {
+          "starts": 458,
+          "pass_rate": 0.7,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 99.3,
+          "median_days": 30.0
+        },
+        "prop_050": {
+          "starts": 458,
+          "pass_rate": 40.8,
+          "dd_rate": 22.7,
+          "daily_rate": 0.0,
+          "timeout_rate": 36.5,
+          "median_days": 20.0
+        },
+        "prop_075": {
+          "starts": 458,
+          "pass_rate": 49.6,
+          "dd_rate": 47.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.6,
+          "median_days": 14.0
+        }
+      },
+      "OOS": {
+        "n": 639,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.988,
+        "win_pct": 52.4,
+        "avgR": 0.341,
+        "medR": 1.267,
+        "PF": 1.6,
+        "total_R": 218.2,
+        "tstat": 5.84,
+        "R_per_month": 7.3,
+        "median_hold_h": 0.03,
+        "stop_rate": 47.6,
+        "target_rate": 52.4,
+        "time_rate": 0.0,
+        "long_avgR": 0.331,
+        "short_avgR": 0.351,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.382
+          },
+          "h2": {
+            "n": 320,
+            "avgR": 0.301
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.41,
+            "sumR": 105.74
+          },
+          "2023": {
+            "n": 254,
+            "avgR": 0.302,
+            "sumR": 76.82
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.28,
+            "sumR": 35.61
+          }
+        },
+        "prop_025": {
+          "starts": 639,
+          "pass_rate": 6.1,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 93.9,
+          "median_days": 26.0
+        },
+        "prop_050": {
+          "starts": 639,
+          "pass_rate": 47.4,
+          "dd_rate": 16.6,
+          "daily_rate": 0.0,
+          "timeout_rate": 36.0,
+          "median_days": 19.0
+        },
+        "prop_075": {
+          "starts": 639,
+          "pass_rate": 66.4,
+          "dd_rate": 30.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 3.3,
+          "median_days": 13.5
+        }
+      }
+    },
+    "ctrl_shuffle": {
+      "IS": {
+        "n": 457,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.985,
+        "win_pct": 45.3,
+        "avgR": 0.205,
+        "medR": -1.054,
+        "PF": 1.331,
+        "total_R": 93.5,
+        "tstat": 2.97,
+        "R_per_month": 4.37,
+        "median_hold_h": 0.03,
+        "stop_rate": 54.7,
+        "target_rate": 45.3,
+        "time_rate": 0.0,
+        "long_avgR": 0.232,
+        "short_avgR": 0.18,
+        "halves": {
+          "h1": {
+            "n": 228,
+            "avgR": 0.122
+          },
+          "h2": {
+            "n": 229,
+            "avgR": 0.287
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 254,
+            "avgR": 0.111,
+            "sumR": 28.08
+          },
+          "2026": {
+            "n": 203,
+            "avgR": 0.322,
+            "sumR": 65.44
+          }
+        },
+        "prop_025": {
+          "starts": 457,
+          "pass_rate": 0.4,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 99.6,
+          "median_days": 29.5
+        },
+        "prop_050": {
+          "starts": 457,
+          "pass_rate": 39.8,
+          "dd_rate": 28.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 32.2,
+          "median_days": 21.0
+        },
+        "prop_075": {
+          "starts": 457,
+          "pass_rate": 50.1,
+          "dd_rate": 48.1,
+          "daily_rate": 0.0,
+          "timeout_rate": 1.8,
+          "median_days": 14.0
+        }
+      },
+      "OOS": {
+        "n": 638,
+        "trades_per_week": 4.91,
+        "trades_per_day": 0.986,
+        "win_pct": 53.1,
+        "avgR": 0.362,
+        "medR": 1.322,
+        "PF": 1.646,
+        "total_R": 231.2,
+        "tstat": 6.19,
+        "R_per_month": 7.73,
+        "median_hold_h": 0.03,
+        "stop_rate": 46.9,
+        "target_rate": 53.1,
+        "time_rate": 0.0,
+        "long_avgR": 0.312,
+        "short_avgR": 0.41,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.401
+          },
+          "h2": {
+            "n": 319,
+            "avgR": 0.324
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 258,
+            "avgR": 0.433,
+            "sumR": 111.7
+          },
+          "2023": {
+            "n": 253,
+            "avgR": 0.312,
+            "sumR": 79.02
+          },
+          "2024": {
+            "n": 127,
+            "avgR": 0.319,
+            "sumR": 40.46
+          }
+        },
+        "prop_025": {
+          "starts": 638,
+          "pass_rate": 6.3,
+          "dd_rate": 0.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 93.7,
+          "median_days": 27.0
+        },
+        "prop_050": {
+          "starts": 638,
+          "pass_rate": 53.6,
+          "dd_rate": 14.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 32.0,
+          "median_days": 21.0
+        },
+        "prop_075": {
+          "starts": 638,
+          "pass_rate": 74.9,
+          "dd_rate": 21.6,
+          "daily_rate": 0.0,
+          "timeout_rate": 3.4,
+          "median_days": 15.0
+        }
+      }
+    },
+    "d_avgR_IS": -0.104,
+    "d_avgR_OOS": -0.063
+  },
+  {
+    "tag": "C_ce_depth50",
+    "cfg": {
+      "entry": "fvg",
+      "fvg_depth": 0.5
+    },
+    "IS": {
+      "n": 412,
+      "trades_per_week": 4.43,
+      "trades_per_day": 0.888,
+      "win_pct": 36.2,
+      "avgR": 0.04,
+      "medR": -1.023,
+      "PF": 1.06,
+      "total_R": 16.4,
+      "tstat": 0.56,
+      "R_per_month": 0.77,
+      "median_hold_h": 0.12,
+      "stop_rate": 63.3,
+      "target_rate": 35.9,
+      "time_rate": 0.2,
+      "long_avgR": 0.046,
+      "short_avgR": 0.034,
+      "halves": {
+        "h1": {
+          "n": 206,
+          "avgR": -0.018
+        },
+        "h2": {
+          "n": 206,
+          "avgR": 0.097
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 232,
+          "avgR": 0.027,
+          "sumR": 6.37
+        },
+        "2026": {
+          "n": 180,
+          "avgR": 0.056,
+          "sumR": 10.03
+        }
+      },
+      "prop_025": {
+        "starts": 412,
+        "pass_rate": 0.0,
+        "dd_rate": 2.9,
+        "daily_rate": 0.0,
+        "timeout_rate": 97.1,
+        "median_days": null
+      },
+      "prop_050": {
+        "starts": 412,
+        "pass_rate": 12.4,
+        "dd_rate": 37.9,
+        "daily_rate": 0.0,
+        "timeout_rate": 49.8,
+        "median_days": 20.0
+      },
+      "prop_075": {
+        "starts": 412,
+        "pass_rate": 30.3,
+        "dd_rate": 52.2,
+        "daily_rate": 0.0,
+        "timeout_rate": 17.5,
+        "median_days": 14.0
+      }
+    },
+    "OOS": {
+      "n": 599,
+      "trades_per_week": 4.61,
+      "trades_per_day": 0.926,
+      "win_pct": 34.2,
+      "avgR": -0.042,
+      "medR": -1.037,
+      "PF": 0.94,
+      "total_R": -25.0,
+      "tstat": -0.72,
+      "R_per_month": -0.84,
+      "median_hold_h": 0.12,
+      "stop_rate": 65.8,
+      "target_rate": 33.6,
+      "time_rate": 0.2,
+      "long_avgR": 0.008,
+      "short_avgR": -0.091,
+      "halves": {
+        "h1": {
+          "n": 299,
+          "avgR": -0.019
+        },
+        "h2": {
+          "n": 300,
+          "avgR": -0.065
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 238,
+          "avgR": 0.023,
+          "sumR": 5.43
+        },
+        "2023": {
+          "n": 240,
+          "avgR": -0.002,
+          "sumR": -0.41
+        },
+        "2024": {
+          "n": 121,
+          "avgR": -0.248,
+          "sumR": -30.03
+        }
+      },
+      "prop_025": {
+        "starts": 599,
+        "pass_rate": 0.2,
+        "dd_rate": 9.3,
+        "daily_rate": 0.0,
+        "timeout_rate": 90.5,
+        "median_days": 26.0
+      },
+      "prop_050": {
+        "starts": 599,
+        "pass_rate": 13.2,
+        "dd_rate": 47.4,
+        "daily_rate": 0.0,
+        "timeout_rate": 39.4,
+        "median_days": 18.0
+      },
+      "prop_075": {
+        "starts": 599,
+        "pass_rate": 22.5,
+        "dd_rate": 70.3,
+        "daily_rate": 0.0,
+        "timeout_rate": 7.2,
+        "median_days": 12.0
+      }
+    },
+    "ctrl_none": {
+      "IS": {
+        "n": 460,
+        "trades_per_week": 4.95,
+        "trades_per_day": 0.991,
+        "win_pct": 35.9,
+        "avgR": 0.026,
+        "medR": -1.021,
+        "PF": 1.038,
+        "total_R": 11.8,
+        "tstat": 0.38,
+        "R_per_month": 0.55,
+        "median_hold_h": 0.13,
+        "stop_rate": 64.1,
+        "target_rate": 35.0,
+        "time_rate": 0.0,
+        "long_avgR": 0.124,
+        "short_avgR": -0.061,
+        "halves": {
+          "h1": {
+            "n": 230,
+            "avgR": 0.081
+          },
+          "h2": {
+            "n": 230,
+            "avgR": -0.03
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 257,
+            "avgR": 0.069,
+            "sumR": 17.65
+          },
+          "2026": {
+            "n": 203,
+            "avgR": -0.029,
+            "sumR": -5.89
+          }
+        },
+        "prop_025": {
+          "starts": 460,
+          "pass_rate": 0.0,
+          "dd_rate": 1.5,
+          "daily_rate": 0.0,
+          "timeout_rate": 98.5,
+          "median_days": null
+        },
+        "prop_050": {
+          "starts": 460,
+          "pass_rate": 14.1,
+          "dd_rate": 30.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 55.0,
+          "median_days": 21.0
+        },
+        "prop_075": {
+          "starts": 460,
+          "pass_rate": 27.2,
+          "dd_rate": 60.0,
+          "daily_rate": 0.0,
+          "timeout_rate": 12.8,
+          "median_days": 17.0
+        }
+      },
+      "OOS": {
+        "n": 641,
+        "trades_per_week": 4.93,
+        "trades_per_day": 0.991,
+        "win_pct": 33.4,
+        "avgR": -0.065,
+        "medR": -1.034,
+        "PF": 0.907,
+        "total_R": -41.8,
+        "tstat": -1.18,
+        "R_per_month": -1.4,
+        "median_hold_h": 0.12,
+        "stop_rate": 66.3,
+        "target_rate": 32.1,
+        "time_rate": 0.3,
+        "long_avgR": -0.032,
+        "short_avgR": -0.093,
+        "halves": {
+          "h1": {
+            "n": 320,
+            "avgR": 0.062
+          },
+          "h2": {
+            "n": 321,
+            "avgR": -0.192
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 257,
+            "avgR": 0.081,
+            "sumR": 20.83
+          },
+          "2023": {
+            "n": 256,
+            "avgR": -0.086,
+            "sumR": -21.97
+          },
+          "2024": {
+            "n": 128,
+            "avgR": -0.318,
+            "sumR": -40.66
+          }
+        },
+        "prop_025": {
+          "starts": 641,
+          "pass_rate": 0.0,
+          "dd_rate": 5.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 94.2,
+          "median_days": null
+        },
+        "prop_050": {
+          "starts": 641,
+          "pass_rate": 10.6,
+          "dd_rate": 54.3,
+          "daily_rate": 0.0,
+          "timeout_rate": 35.1,
+          "median_days": 21.0
+        },
+        "prop_075": {
+          "starts": 641,
+          "pass_rate": 16.5,
+          "dd_rate": 81.7,
+          "daily_rate": 0.0,
+          "timeout_rate": 1.7,
+          "median_days": 12.0
+        }
+      }
+    },
+    "ctrl_shuffle": {
+      "IS": {
+        "n": 458,
+        "trades_per_week": 4.93,
+        "trades_per_day": 0.987,
+        "win_pct": 35.6,
+        "avgR": 0.017,
+        "medR": -1.02,
+        "PF": 1.025,
+        "total_R": 7.6,
+        "tstat": 0.25,
+        "R_per_month": 0.36,
+        "median_hold_h": 0.13,
+        "stop_rate": 64.4,
+        "target_rate": 34.7,
+        "time_rate": 0.0,
+        "long_avgR": 0.08,
+        "short_avgR": -0.042,
+        "halves": {
+          "h1": {
+            "n": 229,
+            "avgR": 0.099
+          },
+          "h2": {
+            "n": 229,
+            "avgR": -0.065
+          }
+        },
+        "by_year": {
+          "2025": {
+            "n": 256,
+            "avgR": 0.073,
+            "sumR": 18.6
+          },
+          "2026": {
+            "n": 202,
+            "avgR": -0.054,
+            "sumR": -10.95
+          }
+        },
+        "prop_025": {
+          "starts": 458,
+          "pass_rate": 0.0,
+          "dd_rate": 2.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 97.2,
+          "median_days": null
+        },
+        "prop_050": {
+          "starts": 458,
+          "pass_rate": 13.3,
+          "dd_rate": 36.7,
+          "daily_rate": 0.0,
+          "timeout_rate": 50.0,
+          "median_days": 25.0
+        },
+        "prop_075": {
+          "starts": 458,
+          "pass_rate": 31.0,
+          "dd_rate": 54.8,
+          "daily_rate": 0.0,
+          "timeout_rate": 14.2,
+          "median_days": 18.0
+        }
+      },
+      "OOS": {
+        "n": 639,
+        "trades_per_week": 4.92,
+        "trades_per_day": 0.988,
+        "win_pct": 33.8,
+        "avgR": -0.053,
+        "medR": -1.034,
+        "PF": 0.923,
+        "total_R": -34.1,
+        "tstat": -0.96,
+        "R_per_month": -1.14,
+        "median_hold_h": 0.12,
+        "stop_rate": 65.9,
+        "target_rate": 32.6,
+        "time_rate": 0.3,
+        "long_avgR": -0.024,
+        "short_avgR": -0.078,
+        "halves": {
+          "h1": {
+            "n": 319,
+            "avgR": 0.036
+          },
+          "h2": {
+            "n": 320,
+            "avgR": -0.142
+          }
+        },
+        "by_year": {
+          "2022": {
+            "n": 257,
+            "avgR": 0.056,
+            "sumR": 14.51
+          },
+          "2023": {
+            "n": 255,
+            "avgR": -0.035,
+            "sumR": -8.98
+          },
+          "2024": {
+            "n": 127,
+            "avgR": -0.312,
+            "sumR": -39.65
+          }
+        },
+        "prop_025": {
+          "starts": 639,
+          "pass_rate": 0.0,
+          "dd_rate": 4.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 95.1,
+          "median_days": null
+        },
+        "prop_050": {
+          "starts": 639,
+          "pass_rate": 13.0,
+          "dd_rate": 58.4,
+          "daily_rate": 0.0,
+          "timeout_rate": 28.6,
+          "median_days": 20.0
+        },
+        "prop_075": {
+          "starts": 639,
+          "pass_rate": 21.9,
+          "dd_rate": 75.9,
+          "daily_rate": 0.0,
+          "timeout_rate": 2.2,
+          "median_days": 12.0
+        }
+      }
+    },
+    "d_avgR_IS": 0.014,
+    "d_avgR_OOS": 0.023
+  }
+]

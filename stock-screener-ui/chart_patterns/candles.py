@@ -1072,7 +1072,7 @@ def _cached_synthetic_today(api, symbol: str) -> Optional[pd.DataFrame]:
         from trading.timezone import IST
         day = datetime.now(IST).strftime("%Y-%m-%d")
     except Exception:
-        day = datetime.now().strftime("%Y-%m-%d")
+        day = datetime.now(_app_config.IST).strftime("%Y-%m-%d")
     key = (str(symbol).upper(), day)
     hit = _PARTIAL_CACHE.get(key)
     if hit is not None and time.time() - hit[0] < _PARTIAL_TTL_SECONDS:

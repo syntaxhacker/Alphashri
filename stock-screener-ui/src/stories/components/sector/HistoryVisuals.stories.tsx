@@ -17,12 +17,11 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "../app/StoryFrame";
 import {
   HISTORY_MONTHS,
-  HISTORY_PERSISTENCE_MATRIX,
+  HISTORY_PERSISTENCE,
   HISTORY_SEASONALITY,
   HISTORY_SERIES,
-  HISTORY_TRANSITION_N,
   HISTORY_UNIVERSE,
-  SPARK_VALUES,
+  SPARK_CUMULATIVE_VALUES,
 } from "./fixtures";
 
 const meta: Meta = {
@@ -49,6 +48,7 @@ const SHORT_MONTHS = HISTORY_MONTHS.slice(0, 4);
 const SHORT_SERIES = HISTORY_SERIES.map((item) => ({
   ...item,
   monthly_returns: item.monthly_returns.slice(0, 4),
+  compounded_index: item.compounded_index?.slice(0, 4),
   ranks: item.ranks.slice(0, 4),
 }));
 
@@ -58,8 +58,9 @@ export const MiniSparklineLoaded: Story = {
     docs: {
       description: {
         story:
-          "Cumulative monthly returns in sign tone: orange above zero, blue below, and the " +
-          "null month breaks the line instead of bridging it.",
+          "Precomputed cumulative percent (backend-compounded fixture series) in sign tone: " +
+          "orange above zero, blue below, and the null month breaks the line instead of " +
+          "bridging it.",
       },
     },
   },
@@ -67,7 +68,7 @@ export const MiniSparklineLoaded: Story = {
     solidStory(() => (
       <DemoStack width={880}>
         <DemoPanel title="Mini sparkline" testId="story-mini-sparkline-frame">
-          <MiniSparkline values={SPARK_VALUES} width={240} height={56} />
+          <MiniSparkline values={SPARK_CUMULATIVE_VALUES} width={240} height={56} />
         </DemoPanel>
       </DemoStack>
     )),
@@ -88,7 +89,7 @@ export const MiniSparklineNeutralAndEmpty: Story = {
     solidStory(() => (
       <DemoStack width={880}>
         <DemoPanel title="Mini sparkline · neutral" testId="story-mini-sparkline-neutral-frame">
-          <MiniSparkline values={SPARK_VALUES} width={240} height={56} tone="neutral" />
+          <MiniSparkline values={SPARK_CUMULATIVE_VALUES} width={240} height={56} tone="neutral" />
         </DemoPanel>
         <DemoPanel title="Mini sparkline · empty" testId="story-mini-sparkline-empty-frame">
           <MiniSparkline values={[null, null, null]} width={240} height={56} />
@@ -150,8 +151,8 @@ export const PersistenceLoaded: Story = {
         <DemoPanel title="Persistence matrix" testId="story-persistence-frame">
           <PersistenceMatrix
             names={[...HISTORY_UNIVERSE]}
-            matrix={HISTORY_PERSISTENCE_MATRIX}
-            transitionCount={HISTORY_TRANSITION_N}
+            matrix={HISTORY_PERSISTENCE.transition_matrix}
+            transitionCount={HISTORY_PERSISTENCE.transition_n}
           />
         </DemoPanel>
       </DemoStack>
@@ -179,8 +180,9 @@ export const RankTransitionSankeyLoaded: Story = {
     docs: {
       description: {
         story:
-          "Aggregate month-to-month flows between Top 3 / Mid / Bottom rank bands; link " +
-          "thickness counts monthly moves across the fixture window.",
+          "Backend band flows from the fixture `persistence` payload (bands + pre-aggregated " +
+          "band_transitions + transition_n): link thickness counts monthly moves, summing " +
+          "to 68 across the fixture window.",
       },
     },
   },
@@ -188,7 +190,12 @@ export const RankTransitionSankeyLoaded: Story = {
     solidStory(() => (
       <DemoStack width={1024}>
         <DemoPanel title="Rank transitions" testId="story-rank-transition-frame">
-          <RankTransitionSankey months={HISTORY_MONTHS} series={HISTORY_SERIES} years={3} />
+          <RankTransitionSankey
+            bands={HISTORY_PERSISTENCE.bands}
+            bandTransitions={HISTORY_PERSISTENCE.band_transitions}
+            transitionN={HISTORY_PERSISTENCE.transition_n}
+            years={3}
+          />
         </DemoPanel>
       </DemoStack>
     )),
@@ -197,13 +204,17 @@ export const RankTransitionSankeyLoaded: Story = {
 export const RankTransitionSankeyEmpty: Story = {
   name: "RankTransitionSankey · empty",
   parameters: {
-    docs: { description: { story: "No ranked months renders No rank transitions to show." } },
+    docs: {
+      description: {
+        story: "No backend bands/transitions renders No rank transitions to show.",
+      },
+    },
   },
   render: () =>
     solidStory(() => (
       <DemoStack width={1024}>
         <DemoPanel title="Rank transitions · empty" testId="story-rank-transition-empty-frame">
-          <RankTransitionSankey months={[]} series={[]} />
+          <RankTransitionSankey bands={[]} bandTransitions={[]} transitionN={0} />
         </DemoPanel>
       </DemoStack>
     )),
@@ -215,8 +226,9 @@ export const RelativeStrengthLoaded: Story = {
     docs: {
       description: {
         story:
-          "Technology indexed against NIFTY 50 at 100 on the first common month; values above " +
-          "100 outperform. Technology's missing return month gaps the line.",
+          "Technology's fixture `compounded_index` indexed against NIFTY 50's at 100 on the " +
+          "first common month; values above 100 outperform. Technology's missing month gaps " +
+          "the line.",
       },
     },
   },
@@ -468,8 +480,8 @@ export const UnderwaterLoaded: Story = {
     docs: {
       description: {
         story:
-          "Drawdown from the running peak of Technology's indexed monthly closes, deepest " +
-          "month marked; the missing return month breaks the line.",
+          "Drawdown from the running peak of Technology's backend `compounded_index` fixture " +
+          "series, deepest month marked; the missing month breaks the line.",
       },
     },
   },

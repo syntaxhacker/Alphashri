@@ -70,6 +70,7 @@ export const MARKET_EXTRA_COLUMNS = [
   { id: "psRatio", field: "psRatio", header: "P/S", size: 52, format: "ratio" },
   { id: "dividendYield", field: "dividendYield", header: "DIV %", size: 56, format: "pct" },
   { id: "roe", field: "roe", header: "ROE %", size: 58, format: "pct" },
+  // Snapshot ratio (0.05 = 5%), not percent like the other "pct" rows; scaled ×100 at display in marketColumns.
   { id: "fcfYield", field: "fcfYield", header: "FCF %", size: 56, format: "pct" },
   { id: "debtToEquity", field: "debtToEquity", header: "D/E", size: 52, format: "ratio" },
   { id: "currentRatio", field: "currentRatio", header: "CUR", size: 52, format: "ratio" },

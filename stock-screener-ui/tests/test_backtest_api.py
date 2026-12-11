@@ -27,6 +27,8 @@ from backtest.api import (
     BacktestRequestHandler,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _make_mock_strategy(run_result=None, validation_errors=None):
     mock_instance = Mock()
@@ -753,3 +755,134 @@ class TestProcessPoolGuard:
         result = handle_run_backtest({'strategy': 'orb', 'symbols': ['A'], 'params': {}, 'days': 10})
         assert 'error' in result
         assert PROCESS_POOL_ENABLED.get() is True
+
+
+class TestCacheKeyIncludeCosts:
+    def test_top_level_include_costs_changes_key(self):
+        from backtest.api import build_backtest_cache_key
+
+        k_true = build_backtest_cache_key(1, "orb", ["RELIANCE"], {}, 90, include_costs=True)
+        k_false = build_backtest_cache_key(1, "orb", ["RELIANCE"], {}, 90, include_costs=False)
+        assert k_true != k_false
+
+    def test_default_matches_explicit_true_and_params_flag(self):
+        from backtest.api import build_backtest_cache_key
+
+        default = build_backtest_cache_key(1, "orb", ["RELIANCE"], {}, 90)
+        explicit = build_backtest_cache_key(1, "orb", ["RELIANCE"], {}, 90, include_costs=True)
+        via_params = build_backtest_cache_key(1, "orb", ["RELIANCE"], {"include_costs": True}, 90)
+        assert default == explicit == via_params
+
+    def test_params_include_costs_changes_key(self):
+        from backtest.api import build_backtest_cache_key
+
+        k1 = build_backtest_cache_key(1, "orb", ["RELIANCE"], {"include_costs": True}, 90)
+        k2 = build_backtest_cache_key(1, "orb", ["RELIANCE"], {"include_costs": False}, 90)
+        assert k1 != k2
+
+
+class TestSaveBacktestResultPersistence:
+    def _install_fakes(self, monkeypatch):
+        import sys as _sys
+        from types import ModuleType
+
+        captured = {}
+
+        class _FakeResult:
+            def __init__(self, **kw):
+                captured.update(kw)
+                self.uuid = None
+
+        class _FakeDB:
+            def add(self, obj):
+                pass
+
+            def commit(self):
+                pass
+
+            def refresh(self, obj):
+                obj.uuid = "saved-uuid"
+
+            def rollback(self):
+                pass
+
+            def close(self):
+                pass
+
+        db_mod = ModuleType("db.database")
+        db_mod.SessionLocal = lambda: _FakeDB()
+        models_mod = ModuleType("db.models")
+        models_mod.BacktestResult = _FakeResult
+        monkeypatch.setitem(_sys.modules, "db.database", db_mod)
+        monkeypatch.setitem(_sys.modules, "db.models", models_mod)
+        monkeypatch.setattr(
+            "backtest.strategies.list_strategies",
+            lambda: [{"id": "orb", "name": "ORB"}],
+        )
+        return captured
+
+    def test_saves_real_sharpe_maxdd_and_net_pnl_pct_from_stats(self, monkeypatch):
+        import statistics
+
+        from backtest.api import save_backtest_result
+
+        captured = self._install_fakes(monkeypatch)
+        trades = [
+            {"gross_pnl": 110.0, "trading_costs": 10.0, "net_pnl": 100.0,
+             "exit_time": "2024-01-01T10:00", "exit_reason": "TP",
+             "entry_price": 100, "quantity": 10},
+            {"gross_pnl": -40.0, "trading_costs": 10.0, "net_pnl": -50.0,
+             "exit_time": "2024-01-02T10:00", "exit_reason": "SL",
+             "entry_price": 100, "quantity": 10},
+            {"gross_pnl": 60.0, "trading_costs": 10.0, "net_pnl": 50.0,
+             "exit_time": "2024-01-03T10:00", "exit_reason": "TP",
+             "entry_price": 100, "quantity": 10},
+        ]
+        result = {
+            "strategy": "orb",
+            "config": {"symbols": ["RELIANCE"], "days": 90, "params": {"include_costs": True}},
+            "totals": {"net_pnl": 100.0, "win_rate": 66.7, "trades": 3},
+            "results": [],
+            "chart_data": {"RELIANCE": {"trades": trades}},
+        }
+        assert save_backtest_result(1, result) == "saved-uuid"
+        nets = [100.0, -50.0, 50.0]
+        assert captured["total_pnl_pct"] == pytest.approx(round(100 / 3000 * 100, 2))
+        assert captured["sharpe_ratio"] == pytest.approx(
+            statistics.mean(nets) / statistics.stdev(nets)
+        )
+        # peak 100 before trough to 50 -> 50% drawdown
+        assert captured["max_drawdown_pct"] == pytest.approx(50.0)
+        totals_saved = __import__("json").loads(captured["totals_json"])
+        assert totals_saved["sharpe_ratio"] == pytest.approx(captured["sharpe_ratio"])
+
+    def test_existing_totals_values_are_kept(self, monkeypatch):
+        from backtest.api import save_backtest_result
+
+        captured = self._install_fakes(monkeypatch)
+        result = {
+            "strategy": "orb",
+            "config": {"symbols": ["RELIANCE"], "days": 90, "params": {}},
+            "totals": {"net_pnl": 10.0, "net_pnl_pct": 4.25, "win_rate": 50.0,
+                       "trades": 2, "sharpe_ratio": 1.5, "max_drawdown_pct": 7.5},
+            "results": [],
+            "chart_data": {},
+        }
+        assert save_backtest_result(1, result) == "saved-uuid"
+        assert captured["total_pnl_pct"] == 4.25
+        assert captured["sharpe_ratio"] == 1.5
+        assert captured["max_drawdown_pct"] == 7.5
+
+
+class TestChartTimeframePassThrough:
+    def test_config_timeframe_passed_to_builder(self, mock_build):
+        df = pd.DataFrame({'open': [100], 'high': [105], 'low': [99], 'close': [102]})
+        cache = {
+            'candles': {'TCS': df},
+            'chart_data': {'TCS': {'trades': []}},
+            'config': {'params': {'or_minutes': 30, 'timeframe': 15}},
+        }
+        mock_build.return_value = {'candles': []}
+        handle_get_chart_data('TCS', cache)
+        assert mock_build.call_args[0][3] == 30
+        assert mock_build.call_args[1].get('timeframe') == 15

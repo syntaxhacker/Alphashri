@@ -1,6 +1,6 @@
 import { Show } from "solid-js";
 import { useParams, useSearchParams } from "@solidjs/router";
-import { Text } from "@/ui";
+import { Box, Text } from "@/ui";
 import { ReplayPanel } from "./ReplayPanel";
 
 export function OptionsReplayPage() {
@@ -14,23 +14,24 @@ export function OptionsReplayPage() {
   };
 
   return (
-    <div
+    <Box
       className="flex h-full min-h-0 w-full flex-col gap-2 overflow-y-auto px-4 pb-2 min-[1280px]:overflow-hidden"
       data-testid="options-replay-page"
     >
-      <header
-        className="flex w-full shrink-0 items-baseline gap-3 pt-1 max-[899px]:pl-[var(--app-mobile-nav-gutter,44px)]"
+      <Box
+        component="header"
+        className="flex w-full shrink-0 items-baseline gap-2 pt-1 max-[899px]:pl-[var(--app-mobile-nav-gutter,44px)]"
         data-testid="options-replay-header"
       >
         <Text size="lg" fw={700} className="shrink-0" data-testid="options-replay-title">
           Options replay
         </Text>
-      </header>
+      </Box>
 
       {/* Desktop: the shell is exactly viewport height and the panel's grid
           fills it. Below 1280px the page itself scrolls (this root is the
           scrollport) instead of trapping the stack in a hidden inner one. */}
-      <div data-testid="options-replay-workbench" className="flex min-h-0 w-full flex-col min-[1280px]:flex-1">
+      <Box data-testid="options-replay-workbench" className="flex min-h-0 w-full flex-col min-[1280px]:flex-1">
         {/* Keyed on the route id so /replay/1 → /replay/2 remounts and reloads. */}
         <Show keyed when={positionId() ?? -1}>
           {(id) => (
@@ -43,8 +44,8 @@ export function OptionsReplayPage() {
             />
           )}
         </Show>
-      </div>
-    </div>
+      </Box>
+    </Box>
   );
 }
 

@@ -12,6 +12,7 @@ import { PremiumTrackerPanel } from "./PremiumTracker/PremiumTrackerPanel";
 import { PositioningPanel } from "./Positioning/PositioningPanel";
 import { SimulatorPanel } from "./Simulator/SimulatorPanel";
 import { OptionsNav } from "./OptionsNav";
+import type { OptionChainLevels } from "@/api/upstoxOptions";
 
 interface OptionsPageProps {
   activeTab: string;
@@ -20,6 +21,7 @@ interface OptionsPageProps {
   selectedExpiry: string;
   loading: boolean;
   error: string | null;
+  positionsError?: string | null;
   filters: any;
   spotPrice: number | null;
   setUnderlying: (u: string) => void;
@@ -32,6 +34,7 @@ interface OptionsPageProps {
   positions?: any[];
   timestamp?: string;
   summary?: any;
+  levels?: OptionChainLevels | null;
 }
 
 export function OptionsPage(props: OptionsPageProps) {
@@ -68,12 +71,21 @@ export function OptionsPage(props: OptionsPageProps) {
           One band: every control on a single 24px line, the guide/refresh
           cluster pushed right by `ml-auto` (never its own row). */}
       <Show when={props.activeTab !== "simulator"}>
+        {/* ToolbarRowProps has no role/tabIndex in its types, so the labelled
+            scrollport is this wrapper; the row inside keeps its nowrap layout. */}
+        <Box
+          role="region"
+          aria-label="Option chain controls"
+          tabIndex={0}
+          data-testid="options-chain-controls-scroll"
+          className="w-full shrink-0 overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+        >
         <ToolbarRow
           id="options-chain-controls-bar"
           gap={8}
           justify="flex-start"
           wrap={false}
-          className="w-full shrink-0 overflow-x-auto"
+          className="w-full shrink-0"
           style={{
             "padding-left": "12px",
             "padding-right": "12px",
@@ -124,6 +136,7 @@ export function OptionsPage(props: OptionsPageProps) {
             </Box>
           </Show>
         </ToolbarRow>
+        </Box>
       </Show>
 
       <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
@@ -140,6 +153,7 @@ export function OptionsPage(props: OptionsPageProps) {
               strikeMatrix={props.strikeMatrix}
               timestamp={props.timestamp}
               summary={props.summary}
+              levels={props.levels}
             />
           )}
 
@@ -149,7 +163,7 @@ export function OptionsPage(props: OptionsPageProps) {
                 className="options-tab-content flex flex-col w-full min-h-0"
                 data-testid="options-positions-tab"
               >
-                <PositionsPanel positions={props.positions || []} />
+                <PositionsPanel positions={props.positions || []} error={props.positionsError ?? null} />
               </div>
             )}
 

@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
+pytestmark = pytest.mark.unit
+
 import config
 from api.options_snapshots import (
     mark_captured,
@@ -177,6 +179,33 @@ def test_quotes_live_session_date_and_iv_source_persisted(db):
     live_payload = _payload([25_100], ts=FIXTURE_TS + timedelta(minutes=1), quotes_live=True)
     assert record_chain_snapshot(live_payload, session=db) == 2
     assert all(r.quotes_live is True for r in _rows(db) if r.strike == 25_100.0)
+
+
+def test_non_live_capture_is_stamped_at_source_session_close(db):
+    """After-hours views carry daytime prints: stamp the session close, not the view minute."""
+    view_stamp = datetime(2026, 11, 16, 22, 13, tzinfo=config.IST)
+    payload = _payload([25_000], ts=view_stamp, quotes_live=False)
+    payload["session_date"] = "2026-11-16"
+
+    assert record_chain_snapshot(payload, session=db) == 2
+    rows = _rows(db)
+    close = datetime(2026, 11, 16, 15, 30, tzinfo=config.IST)
+    assert all(_wall(r.ts) == _wall(close) for r in rows)
+    assert all(r.session_date == "2026-11-16" for r in rows)
+    assert all(r.quotes_live is False for r in rows)
+
+    # A later view minute of the same prints collapses onto the same stamp.
+    later = _payload([25_000], ts=view_stamp + timedelta(hours=1), quotes_live=False)
+    later["session_date"] = "2026-11-16"
+    assert record_chain_snapshot(later, session=db) == 0
+    assert len(_rows(db)) == 2
+
+
+def test_live_capture_keeps_view_minute_stamp(db):
+    payload = _payload([25_000], ts=FIXTURE_TS, quotes_live=True)
+    payload["session_date"] = "2026-11-16"
+    assert record_chain_snapshot(payload, session=db) == 2
+    assert all(_wall(r.ts) == _wall(FIXTURE_TS) for r in _rows(db))
 
 
 def test_empty_chain_writes_nothing(db):
@@ -364,9 +393,70 @@ class TestCaptureThrottle:
         payload = self._live(data_as_of="2026-11-16 — last completed session")
         assert should_capture(payload, {}) is True
 
+    def test_held_force_bypasses_session_throttle_but_dedupes_same_minute(self):
+        last = {}
+        first = self._closed(session_date="2026-11-16", ts="2026-11-16T18:00:00+05:30")
+        assert should_capture(first, last) is True
+        mark_captured(first, last)
+
+        # Same session, later view minute: throttled normally, forced when held.
+        later = self._closed(session_date="2026-11-16", ts="2026-11-16T22:13:00+05:30")
+        assert should_capture(later, last) is False
+        assert should_capture(later, last, force=True) is True
+        mark_captured(later, last)
+        # Same view minute again: still deduped; the next minute captures again.
+        assert should_capture(later, last, force=True) is False
+        next_minute = self._closed(session_date="2026-11-16", ts="2026-11-16T22:14:00+05:30")
+        assert should_capture(next_minute, last, force=True) is True
+
+    def test_force_never_captures_a_non_capturable_payload(self):
+        last = {}
+        assert should_capture(self._live(chain=[]), last, force=True) is False
+        assert should_capture(self._live(replay=True), last, force=True) is False
+
     def test_capture_map_is_bounded(self):
         last = {}
         base = datetime(2026, 11, 16, 9, 0, tzinfo=config.IST)
         for i in range(5_000):
             mark_captured(self._live(ts=(base + timedelta(minutes=i)).isoformat()), last)
         assert 0 < len(last) <= 4_096
+
+
+def _seed_paper_position(db, *, underlying="NIFTY", status="open"):
+    from db.models import User
+    from db.models.options_paper import OptionPaperPosition
+
+    user = db.query(User).first()
+    if user is None:
+        user = User(
+            email="snapshot-held@example.com",
+            hashed_password="hashed",
+            display_name="Snapshot Held",
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+    db.add(OptionPaperPosition(
+        user_id=user.id,
+        source="live",
+        status=status,
+        underlying=underlying,
+        expiry=EXPIRY,
+        entry_ts=FIXTURE_TS,
+        entry_spot=25_000.0,
+    ))
+    db.flush()
+
+
+def test_underlying_has_open_paper_position(db):
+    from api.options_snapshots import underlying_has_open_paper_position
+
+    assert underlying_has_open_paper_position("NIFTY", session=db) is False
+    _seed_paper_position(db, underlying="NIFTY", status="open")
+    assert underlying_has_open_paper_position("NIFTY", session=db) is True
+    assert underlying_has_open_paper_position("nifty", session=db) is True
+    assert underlying_has_open_paper_position("BANKNIFTY", session=db) is False
+
+    _seed_paper_position(db, underlying="BANKNIFTY", status="closed")
+    assert underlying_has_open_paper_position("BANKNIFTY", session=db) is False
+    assert underlying_has_open_paper_position("", session=db) is False

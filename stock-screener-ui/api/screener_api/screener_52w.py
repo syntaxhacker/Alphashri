@@ -18,10 +18,12 @@ from trading.week52.config import (
     touch_band_gap_pct,
     touch_lookback_top,
 )
+from trading.week52.math import calendar_days_between
 from trading.week52.ranges import load_all_52w_ranges
 
 from .screener_models import (
     _to_float,
+    approach_rank,
     classify_approach,
     exclude_etfs_from_screener,
     gap_pct_to_52w_high,
@@ -65,14 +67,18 @@ def _pending_skeleton_filters(profile_filters) -> list[str]:
 
 
 def _last_bar_date(df) -> str | None:
-    """ISO date of the newest daily bar, used as the price's as-of stamp."""
+    """ISO IST session date of the newest daily bar, used as the price as-of.
+
+    Daily bars stamp 18:30 UTC of the prior day, so the raw UTC date names
+    the wrong session; convert through the canonical IST session date.
+    """
     try:
-        last = df.index[-1]
-        if hasattr(last, 'to_pydatetime'):
-            last = last.to_pydatetime()
-        if hasattr(last, 'date'):
-            return last.date().isoformat()
-        return str(last)[:10]
+        if getattr(df.index.dtype, 'kind', '') in 'iuf':
+            return None
+        from chart_patterns._ist_date import ist_date
+
+        session = ist_date(df.index[-1])
+        return session.isoformat() if session is not None else None
     except Exception:
         return None
 
@@ -87,6 +93,26 @@ def _price_is_today(stock: dict) -> bool:
     return bool(stock.get('ltp_fresh'))
 
 
+def _coerce_days_ago(value) -> int | None:
+    """Stored calendar days_ago as a non-negative int, or None when unusable."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _days_ago_is_zero(value) -> bool:
+    """True only for a genuine stored 0 (today), never for None/bool/junk."""
+    if value is None or isinstance(value, bool):
+        return False
+    try:
+        return float(value) == 0.0
+    except (TypeError, ValueError):
+        return False
+
+
 def _sort_touched(touched: list[dict]) -> None:
     """Most recent touch first, then smallest gap; unknown days sink to the end."""
     touched.sort(
@@ -99,15 +125,24 @@ def _sort_touched(touched: list[dict]) -> None:
 
 
 def _sync_stock_metrics(stock: dict, touched_gap_pct: float) -> None:
-    """Recompute gap% and touched flag from high_52w vs LTP (upstox_price)."""
+    """Recompute gap% and touched flag from high_52w vs LTP (upstox_price).
+
+    Touched = within the touch gap at close OR Days Ago == 0 (touched today,
+    even when the close faded >gap% below an intraday touch).
+    """
     gap = gap_pct_to_52w_high(
         _to_float(stock.get('high_52w'), 0),
         _to_float(stock.get('upstox_price'), 0),
     )
     if gap is None:
+        if _days_ago_is_zero(stock.get('days_ago')):
+            stock['touched_52w'] = True
         return
     stock['to_52w_high'] = gap
-    stock['touched_52w'] = is_within_52w_touch_gap(gap, touched_gap_pct)
+    stock['touched_52w'] = (
+        is_within_52w_touch_gap(gap, touched_gap_pct)
+        or _days_ago_is_zero(stock.get('days_ago'))
+    )
     # "Today" may only be claimed from a price we know is from today's session;
     # a stored close from an older session must not be relabelled as 0 days ago.
     if stock['touched_52w'] and stock.get('days_ago') is None and _price_is_today(stock):
@@ -115,12 +150,18 @@ def _sync_stock_metrics(stock: dict, touched_gap_pct: float) -> None:
 
 
 def _resplit_52w_buckets(data: dict, touched_gap_pct: float) -> None:
-    """Re-bucket after LTP/touch-history updates using shared gap rules."""
+    """Re-bucket after LTP/touch-history updates using shared gap rules.
+
+    Days Ago == 0 always lands in touched, even when the refreshed close
+    sits more than the touch gap below the high.
+    """
     all_stocks = data.get('approaching', []) + data.get('touched', [])
     approaching = []
     touched = []
     for stock in all_stocks:
         _sync_stock_metrics(stock, touched_gap_pct)
+        if _days_ago_is_zero(stock.get('days_ago')):
+            stock['touched_52w'] = True
         if stock.get('touched_52w'):
             touched.append(stock)
         else:
@@ -235,7 +276,14 @@ def _fill_days_ago_from_upstox(stocks: list[dict], api, use_api: bool, touched_g
             if stock.get('days_ago') is None:
                 stock['days_ago'] = near
             stock['days_since_touch'] = touch
+            # Days Ago == 0 is touched-by-recency: align the bucket flag and
+            # the classification with _sync_stock_metrics/_resplit_52w_buckets
+            # so a today-touch that faded >touch-gap below the high
+            # classifies 'touched', not 'retest'.
+            if _days_ago_is_zero(stock.get('days_ago')):
+                stock['touched_52w'] = True
             stock['approach_type'] = classify_approach(bool(stock.get('touched_52w')), touch)
+            stock['approach_rank'] = approach_rank(stock['approach_type'])
         except Exception:
             continue
 
@@ -319,11 +367,16 @@ def _build_52w_candidates(ranges: dict, touched_gap_pct: float, max_gap: float, 
         close = _to_float(info.get('close'), 0)
         if high <= 0 or close <= 0:
             continue
-        if close >= 7000:
-            continue
-        # Two independent drop rules, both kept: ETF exclusion
-        # (exclude-etf-screener) and unmappable symbols (fresh-retest-52w).
-        if exclude_etfs_from_screener() and is_likely_etf(symbol):
+        # No price cap: high-priced names (e.g. BOSCHLTD) can legitimately
+        # make new 52W highs. ETF exclusion stays env-gated for other
+        # screeners using this builder, but never hides 52w_high/52w_low —
+        # those buckets are exactly where qualifying ETFs belong.
+        screener_id = str(screener or '').replace('builtin:', '')
+        if (
+            screener_id not in ('52w_high', '52w_low')
+            and exclude_etfs_from_screener()
+            and is_likely_etf(symbol)
+        ):
             continue
         if api is not None and not api.get_instrument_key(symbol):
             # Unmappable symbols can never get live prices or bar verification.
@@ -336,17 +389,16 @@ def _build_52w_candidates(ranges: dict, touched_gap_pct: float, max_gap: float, 
             # Stored high is stale (price far above it) — skip rather than
             # emit an impossible gap (e.g. −10%/−20%).
             continue
-        touched_52w = is_within_52w_touch_gap(to_52w_high, touched_gap_pct)
         # Only a stored days_ago (or a real touch-history row, added later) may
         # speak for recency. The snapshot timestamp proves when the row was
         # verified, not which session its close came from, so it cannot claim 0.
-        days_ago = None
-        stored_days = info.get('days_ago')
-        if stored_days is not None:
-            try:
-                days_ago = max(0, int(stored_days))
-            except (TypeError, ValueError):
-                days_ago = None
+        days_ago = _coerce_days_ago(info.get('days_ago'))
+        # Touched-by-recency: a stored Days Ago of 0 means the high was
+        # touched today, even when the close faded >touch-gap below it.
+        touched_52w = (
+            is_within_52w_touch_gap(to_52w_high, touched_gap_pct)
+            or days_ago == 0
+        )
         as_of = price_as_of.get(symbol)
 
         if to_52w_high > max_gap and not touched_52w:
@@ -466,7 +518,7 @@ def build_52w_skeleton_data(profile_filters=None, provider='upstox', mode='histo
     return {
         'approaching': approaching,
         'touched': touched,
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': datetime.now(config.IST).isoformat(),
         'provider': provider,
         'mode': mode,
         'screener': screener,
@@ -489,7 +541,7 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
         return {
             'approaching': [],
             'touched': [],
-            'last_updated': datetime.now().isoformat(),
+            'last_updated': datetime.now(config.IST).isoformat(),
             'provider': provider,
             'mode': mode,
             'screener': screener,
@@ -549,7 +601,7 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
     data = {
         'approaching': approaching,
         'touched': touched,
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': datetime.now(config.IST).isoformat(),
         'provider': provider,
         'mode': mode,
         'screener': screener,
@@ -596,6 +648,195 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
     _attach_rationales(screener, data['approaching'] + data['touched'])
     data['summary'] = _summary_items_for(screener, data['approaching'], data['touched'])
     return data
+
+
+def _range_metric(info: dict, key: str, digits: int = 2):
+    """Optional numeric carried on a range entry, else None (skeleton style)."""
+    raw = info.get(key) if isinstance(info, dict) else None
+    if raw is None or isinstance(raw, bool):
+        return None
+    num = _to_float(raw, None)
+    return round(num, digits) if num is not None else None
+
+
+def _load_low_days_ago(symbols: list[str]) -> dict[str, int]:
+    """DB fallback for 52W-low recency: {symbol: calendar days ago}.
+
+    ``load_all_52w_ranges``/``sanitize_entry`` carry only the high-side
+    ``days_ago``, so low recency comes from ``StockLevelBook``
+    ``low_days_ago_52w`` (1D rows), falling back to deriving it from
+    ``low_last_touch_52w``. Read-only, one scoped query; {} on any failure.
+    """
+    wanted = [s for s in dict.fromkeys(symbols) if s]
+    if not wanted:
+        return {}
+    try:
+        from db.models.level_book import StockLevelBook
+
+        db = SessionLocal()
+        try:
+            rows = (
+                db.query(
+                    StockLevelBook.symbol,
+                    StockLevelBook.low_days_ago_52w,
+                    StockLevelBook.low_last_touch_52w,
+                )
+                .filter(
+                    StockLevelBook.symbol.in_(wanted),
+                    StockLevelBook.timeframe == "1D",
+                )
+                .all()
+            )
+        finally:
+            db.close()
+    except Exception:
+        return {}
+
+    today = datetime.now(config.IST).date().isoformat()
+    out: dict[str, int] = {}
+    for symbol, low_days, low_last_touch in rows:
+        days = _coerce_days_ago(low_days)
+        if days is None and low_last_touch:
+            days = calendar_days_between(str(low_last_touch)[:10], today)
+        if days is not None:
+            out[symbol] = days
+    return out
+
+
+def _enrich_with_low_touch_history(rows: list[dict], touched_gap_pct: float = 1.0) -> None:
+    """Fill missing low days_ago from DB and promote Days Ago == 0 to touched.
+
+    Low analogue of ``_enrich_with_touch_history`` for the high side: after
+    this pass, ``touched_52w`` is from-low < touch gap OR days_ago == 0.
+    """
+    missing = [
+        row['symbol'] for row in rows
+        if row.get('symbol') and row.get('days_ago') is None
+    ]
+    if missing:
+        db_days = _load_low_days_ago(missing)
+        for row in rows:
+            if row.get('days_ago') is None and row.get('symbol') in db_days:
+                row['days_ago'] = db_days[row['symbol']]
+    for row in rows:
+        if (
+            _days_ago_is_zero(row.get('days_ago'))
+            or _to_float(row.get('from_52w_low_pct'), 999) < touched_gap_pct
+        ):
+            row['touched_52w'] = True
+
+
+def fetch_52w_low_data(provider='upstox', mode='historical', profile_filters=None):
+    """Cheap 52W-low screener from the stored range snapshot (no TV/LTP).
+
+    Mirrors ``fetch_52w_high_data``'s response shape with low-side fields:
+    approaching sorted by from-low % asc, touched (from-low < 1% at close OR
+    low Days Ago == 0) by days_ago asc then from-low asc. No price cap and
+    no ETF exclusion. Volume gates apply only when the snapshot actually
+    carries the metric; nulls are kept rather than treated as a real zero
+    (the skeleton rule), so defaults of 0 hide nothing.
+    """
+    screener = '52w_low'
+    touched_gap_pct = 1.0
+    profile_meta = _profile_meta(screener)
+    pf = profile_filters or {}
+    max_low_gap = _to_float(pf.get('max_52w_low_gap'), 10)
+    min_volume = _to_float(pf.get('min_volume_m'), 0)
+    min_turnover = _to_float(pf.get('min_turnover_cr'), 0)
+
+    ranges = load_all_52w_ranges()
+    if not ranges:
+        return {
+            'approaching': [],
+            'touched': [],
+            'last_updated': datetime.now(config.IST).isoformat(),
+            'provider': provider,
+            'mode': mode,
+            'screener': screener,
+            'profile_meta': profile_meta,
+            'summary': [],
+            'warning': 'No 52-week range data. Run scripts/compute_52w_ranges_upstox.py --redis.',
+            'touched_gap_pct': touched_gap_pct,
+        }
+
+    candidates = []
+    for symbol, info in ranges.items():
+        if not isinstance(info, dict):
+            continue
+        high = _to_float(info.get('high'), 0)
+        low = _to_float(info.get('low'), 0)
+        close = _to_float(info.get('close'), 0)
+        if high <= 0 or low <= 0 or close <= 0:
+            continue
+        from_low = round((close - low) / low * 100, 2)
+        # sanitize_entry does not carry low_days_ago, so this is normally
+        # None here and filled from StockLevelBook by the enrich pass below.
+        days_ago = _coerce_days_ago(info.get('low_days_ago'))
+        if days_ago is None:
+            days_ago = _coerce_days_ago(info.get('low_days_ago_52w'))
+        volume_m = _range_metric(info, 'volume_m')
+        turnover_cr = _range_metric(info, 'turnover_cr')
+        proximity_score = max(0.0, min(99.0, 100.0 - from_low))
+        score = min(99, int(proximity_score + (volume_m or 0.0) * 2))
+        candidates.append({
+            'symbol': symbol,
+            'score': score,
+            'from_52w_low_pct': from_low,
+            'low_52w': round(low, 2),
+            'high_52w': round(high, 2),
+            'close_52w': round(close, 2),
+            'ltp': round(close, 2),
+            'upstox_price': round(close, 2),
+            'days_ago': days_ago,
+            'touched_52w': from_low < touched_gap_pct or days_ago == 0,
+            'volume_m': volume_m,
+            'turnover_cr': turnover_cr,
+            'day_change': _range_metric(info, 'day_change'),
+            'rsi': _range_metric(info, 'rsi', 1),
+            'adx': _range_metric(info, 'adx', 1),
+        })
+
+    # DB recency must land before the gap drop: a Days Ago=0 row is touched
+    # (and kept) even when its close sits beyond max_52w_low_gap.
+    _enrich_with_low_touch_history(candidates, touched_gap_pct)
+
+    approaching = []
+    touched = []
+    for row in candidates:
+        if min_volume > 0 and row.get('volume_m') is not None and row['volume_m'] < min_volume:
+            continue
+        if min_turnover > 0 and row.get('turnover_cr') is not None and row['turnover_cr'] < min_turnover:
+            continue
+        if row['from_52w_low_pct'] > max_low_gap and not row.get('touched_52w'):
+            continue
+        if row.get('touched_52w'):
+            touched.append(row)
+        else:
+            approaching.append(row)
+
+    approaching.sort(key=lambda s: _to_float(s.get('from_52w_low_pct'), 999))
+    touched.sort(
+        key=lambda s: (
+            s.get('days_ago') is None,
+            _to_float(s.get('days_ago'), 0),
+            _to_float(s.get('from_52w_low_pct'), 999),
+        )
+    )
+
+    return {
+        'approaching': approaching,
+        'touched': touched,
+        'last_updated': datetime.now(config.IST).isoformat(),
+        'provider': provider,
+        'mode': mode,
+        'screener': screener,
+        'profile_meta': profile_meta,
+        'summary': [],
+        'warning': None,
+        'touched_gap_pct': touched_gap_pct,
+    }
+
+
 def _enrich_with_tv_scanner_data(stocks: list[dict]) -> None:
     """Targeted TV enrichment for volume + other params for 52w high screener candidates.
 

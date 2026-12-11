@@ -1,5 +1,5 @@
 /** Pattern-profitability screener shapes (GET /api/reports/profitability).
- * `win_rate` is a 0..1 fraction; money fields are in INR. */
+ * `win_rate` is a percent 0-100; money fields are in INR. */
 
 export interface StrategyProfitRow {
   id: string;

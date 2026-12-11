@@ -7,14 +7,13 @@ import { getPanelSpec } from "../window/panelRegistry";
 import { formatIstStamp, isSafeSourceUrl } from "../catalyst/catalystRows";
 import { formatPercentage } from "@/utils/ui-helpers";
 import { clearHomeDerivedCache, readHomeDerived, type HomeCacheScope } from "./homeDerivedCache";
+import type { HomeMarketDescriptor } from "@/config/homeMarket";
 
 /**
  * The Monitor owns no data: every region is either a registered dock panel or a
  * presentation of the one shared catalyst payload. Mounting the panel specs
  * means a region cannot drift from the Desk rendering of the same source.
  */
-const MONITOR_CONTEXT: DockPanelContext = { symbol: "NIFTY", market: "india", timeframe: "1m" };
-const context: Accessor<DockPanelContext> = () => MONITOR_CONTEXT;
 
 const PANEL_API: DockPanelApi = {
   data: () => undefined,
@@ -46,9 +45,9 @@ function pct(value: number | null | undefined): string {
   return formatPercentage(value, 2, true);
 }
 
-function countText(value: number | null | undefined): string {
+function countText(value: number | null | undefined, locale: string): string {
   const n = finite(value);
-  return n === null ? "—" : n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  return n === null ? "—" : n.toLocaleString(locale, { maximumFractionDigits: 0 });
 }
 
 function volumeText(value: number | null | undefined): string {
@@ -61,12 +60,12 @@ function changeTone(value: number | null): "success" | "error" | "dimmed" {
   return value > 0 ? "success" : "error";
 }
 
-function breadthValue(breadth: CatalystBreadth | null): string {
+function breadthValue(breadth: CatalystBreadth | null, locale: string): string {
   if (!breadth) return "—";
-  const advancing = countText(breadth.advancing);
-  const declining = countText(breadth.declining);
+  const advancing = countText(breadth.advancing, locale);
+  const declining = countText(breadth.declining, locale);
   if (advancing === "—" && declining === "—") return "—";
-  const total = countText(breadth.total);
+  const total = countText(breadth.total, locale);
   return total === "—" ? `${advancing} / ${declining}` : `${advancing} / ${declining} of ${total}`;
 }
 
@@ -130,7 +129,7 @@ function newsFingerprint(rows: CatalystRow[]): unknown {
  * never becomes a green tick: that would turn "source unavailable" into "all
  * clear", which is the exact failure the empty-state rules exist to prevent.
  */
-export function buildSessionChecks(data: CatalystToday): SessionCheck[] {
+export function buildSessionChecks(data: CatalystToday, locale: string): SessionCheck[] {
   const sector: CatalystSector | null = data.sector;
   const change = finite(sector?.change_pct);
   const relative = finite(sector?.relative_strength_pct);
@@ -174,7 +173,7 @@ export function buildSessionChecks(data: CatalystToday): SessionCheck[] {
           : advancing > declining
             ? "pass"
             : "fail",
-      value: breadthValue(sector?.breadth ?? null),
+      value: breadthValue(sector?.breadth ?? null, locale),
     },
     {
       id: "volume",
@@ -271,6 +270,7 @@ function PanelRegion(props: {
   testId: string;
   className?: string;
   heading?: boolean;
+  context: Accessor<DockPanelContext>;
 }) {
   const spec = createMemo<DockPanelSpec | undefined>(() => getPanelSpec(props.id));
   return (
@@ -288,13 +288,13 @@ function PanelRegion(props: {
           </RegionNote>
         }
       >
-        {spec()!.mount(context, PANEL_API)}
+        {spec()!.mount(props.context, PANEL_API)}
       </Show>
     </MonitorPanel>
   );
 }
 
-function SectorPulse(props: { onRetry: () => void }) {
+function SectorPulse(props: { onRetry: () => void; market: HomeMarketDescriptor }) {
   const store = useCatalystToday();
   const data = () => store.data();
   const sector = () => data()?.sector ?? null;
@@ -373,7 +373,7 @@ function SectorPulse(props: { onRetry: () => void }) {
                 className="font-mono tabular-nums"
                 data-testid="monitor-auto-breadth"
               >
-                {breadthValue(sector()?.breadth ?? null)}
+                {breadthValue(sector()?.breadth ?? null, props.market.priceLocale)}
               </Text>
             </Box>
 
@@ -385,7 +385,7 @@ function SectorPulse(props: { onRetry: () => void }) {
 
             <Box className="flex items-baseline justify-between gap-2">
               <Text size="xs" c="dimmed">
-                INDIA VIX
+                {props.market.vixLabel}
               </Text>
               <Text
                 size="xs"
@@ -405,7 +405,11 @@ function SectorPulse(props: { onRetry: () => void }) {
   );
 }
 
-function SessionPlan(props: { onRetry: () => void; scope: () => HomeCacheScope }) {
+function SessionPlan(props: {
+  onRetry: () => void;
+  scope: () => HomeCacheScope;
+  market: HomeMarketDescriptor;
+}) {
   const store = useCatalystToday();
   const data = () => store.data();
   // Index keeps the row DOM alive; the cache keeps the array alive too, so a
@@ -417,7 +421,7 @@ function SessionPlan(props: { onRetry: () => void; scope: () => HomeCacheScope }
       "session-checks",
       props.scope(),
       checksFingerprint(payload),
-      () => buildSessionChecks(payload),
+      () => buildSessionChecks(payload, props.market.priceLocale),
     );
   });
 
@@ -475,13 +479,14 @@ function SessionPlan(props: { onRetry: () => void; scope: () => HomeCacheScope }
   );
 }
 
-function CatalystRegion(props: { className?: string }) {
+function CatalystRegion(props: { className?: string; context: Accessor<DockPanelContext> }) {
   return (
     <PanelRegion
       id={CATALYST_RADAR_ID}
       title="CATALYST RADAR"
       testId="monitor-region-catalyst"
       className={props.className}
+      context={props.context}
     />
   );
 }
@@ -652,14 +657,19 @@ const THREE_COLUMN_TEMPLATE = "minmax(0, 42fr) minmax(0, 34fr) minmax(0, 24fr)";
 const TWO_COLUMN_TEMPLATE = "minmax(0, 1fr) minmax(0, 1fr)";
 const ONE_COLUMN_TEMPLATE = "minmax(0, 1fr)";
 
-export function HomeMonitorView() {
+export function HomeMonitorView(props: { market: HomeMarketDescriptor }) {
+  const context = createMemo<DockPanelContext>(() => ({
+    symbol: props.market.defaultSymbol,
+    market: props.market.apiMarket,
+    timeframe: "1m",
+  }));
   // One catalyst lease for the whole view. A breakpoint swap unmounts every
   // region below; without a stable subscriber the shared store drops to zero,
   // aborts its poll and re-fetches the unchanged snapshot on every reflow.
   const catalyst = useCatalystToday();
   const scope = (): HomeCacheScope => ({
     session: catalyst.data()?.as_of?.slice(0, 10) ?? "unknown",
-    universe: MONITOR_CONTEXT.market ?? "unknown",
+    universe: props.market.apiMarket,
     layout: "monitor",
   });
   const retry = () => {
@@ -693,36 +703,36 @@ export function HomeMonitorView() {
       <Switch>
         <Match when={columns() === 3}>
           <Box className="flex min-h-0 min-w-0 flex-col gap-2">
-            <CatalystRegion className="flex-1" />
+            <CatalystRegion className="flex-1" context={context} />
           </Box>
           <Box className="flex min-h-0 min-w-0 flex-col gap-2">
-            <SectorPulse onRetry={retry} />
+            <SectorPulse onRetry={retry} market={props.market} />
             <SectorLeaders className="min-h-0 flex-1" onRetry={retry} scope={scope} />
           </Box>
           <Box className="flex min-h-0 min-w-0 flex-col gap-2">
-            <SessionPlan onRetry={retry} scope={scope} />
+            <SessionPlan onRetry={retry} scope={scope} market={props.market} />
             <CatalystNews className="min-h-0 flex-1" onRetry={retry} scope={scope} />
           </Box>
         </Match>
 
         <Match when={columns() === 2}>
           <Box className="flex min-h-0 min-w-0 flex-col gap-2">
-            <CatalystRegion className="min-h-[280px] flex-1" />
+            <CatalystRegion className="min-h-[280px] flex-1" context={context} />
             <SectorLeaders className="min-h-[220px] flex-1" onRetry={retry} scope={scope} />
           </Box>
           <Box className="flex min-h-0 min-w-0 flex-col gap-2">
-            <SectorPulse onRetry={retry} />
-            <SessionPlan onRetry={retry} scope={scope} />
+            <SectorPulse onRetry={retry} market={props.market} />
+            <SessionPlan onRetry={retry} scope={scope} market={props.market} />
             <CatalystNews className="min-h-[220px] flex-1" onRetry={retry} scope={scope} />
           </Box>
         </Match>
 
         <Match when={columns() === 1}>
           <Box className="flex min-w-0 flex-col gap-2">
-            <CatalystRegion className="min-h-[360px]" />
-            <SectorPulse onRetry={retry} />
+            <CatalystRegion className="min-h-[360px]" context={context} />
+            <SectorPulse onRetry={retry} market={props.market} />
             <SectorLeaders className="min-h-[220px]" onRetry={retry} scope={scope} />
-            <SessionPlan onRetry={retry} scope={scope} />
+            <SessionPlan onRetry={retry} scope={scope} market={props.market} />
             <CatalystNews className="min-h-[220px]" onRetry={retry} scope={scope} />
           </Box>
         </Match>

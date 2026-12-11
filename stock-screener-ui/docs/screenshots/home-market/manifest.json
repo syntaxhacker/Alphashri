@@ -1,0 +1,43 @@
+{
+  "feature": "home-market",
+  "route": "/home",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
+  "viewports": [1600],
+  "capture": "Network-mocked at the API boundary by tests/e2e/home-market-shots.spec.ts (helpers copied from home-market.spec.ts): the USA catalyst payload cannot be produced by a live backend in this environment. Real symbols (RELIANCE/TCS/INFY/AAPL/MSFT, NIFTY/SENSEX/S&P 500/NASDAQ 100) with illustrative values; night theme (app default), viewport screenshots at 1600x1000. Lane changes were uncommitted in the worktree at capture time; main agent to refresh head at commit if src/api moved.",
+  "sha256": {
+    "home-market-india-monitor-loaded-1600.png": "1f35e0bb35020e4e71b1bdcd19146f5ff9f11af7b8eb7e3560b2c3f15597286b",
+    "home-market-america-monitor-loaded-1600.png": "5748dd6a3b40f7cb6aac6ccac1050721d3fc55df4b5625b31717771a91714eda",
+    "home-market-india-desk-loaded-1600.png": "429ca06471e729eb78e18a6ef821a2e53b0d90c94c89e270bc4500c5c4329499",
+    "home-market-america-desk-loaded-1600.png": "04a6e81596373c9a9fcedb39c2930601f55e999363582197ed2c79eaeccda2b3"
+  },
+  "states": [
+    {
+      "id": "india-monitor-loaded",
+      "files": {
+        "1600": "home-market-india-monitor-loaded-1600.png"
+      },
+      "covers": "Home Monitor at the default INDIA selection: NIFTY/SENSEX/INDIA VIX pulse labels loaded."
+    },
+    {
+      "id": "usa-monitor-loaded",
+      "files": {
+        "1600": "home-market-america-monitor-loaded-1600.png"
+      },
+      "covers": "Home Monitor after selecting USA (?market=usa): S&P 500/NASDAQ 100/VIX pulse labels loaded."
+    },
+    {
+      "id": "india-desk-loaded",
+      "files": {
+        "1600": "home-market-india-desk-loaded-1600.png"
+      },
+      "covers": "Home Desk in INDIA: toolbar select, panel picker, seeded OPTIONS CHAIN and MARKET HEATMAP windows."
+    },
+    {
+      "id": "usa-desk-loaded",
+      "files": {
+        "1600": "home-market-america-desk-loaded-1600.png"
+      },
+      "covers": "Home Desk in USA (?market=usa): SECTOR PERFORMANCE and MARKET HEATMAP (USA) windows, no options panels."
+    }
+  ]
+}

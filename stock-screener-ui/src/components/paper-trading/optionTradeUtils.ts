@@ -7,9 +7,11 @@
  *  - displayOptionSymbol     label-only canonical form of a trade symbol
  *  - isOptionTrade           source-first (`options_paper*`) classification with
  *                            symbol-parse fallback
- *  - optionPayoffAt          payoff at expiry for a single leg at one underlying price
+ *  - optionPayoffAt          canonical payoffAt for one leg at one underlying price
+ *                            (STRADDLE = CE+PE legs with the combined premium split evenly)
  *  - buildPayoffSeries       payoff-at-expiry grid (P&L vs underlying price)
- *  - optionBreakeven         strike +/- premium breakeven (chart marker)
+ *  - optionBreakeven         canonical single-leg breakeven root (chart marker), or null
+ *                            when no positive root exists
  *  - computeTradePayoffSeries convenience wrapper over a PaperTrade
  *  - bookKeyForSource        trade source prefix -> asset-class "book"
  *  - bookLabelForSource      trade source prefix -> human label
@@ -20,6 +22,11 @@
 
 import type { PaperTrade, TradeBookKey } from "../../types/paperTrading";
 import { displaySymbol } from "@/config/tvSymbols";
+import {
+  payoffAt as canonicalPayoffAt,
+  payoffCurve as canonicalPayoffCurve,
+  type OptionLeg,
+} from "@/utils/optionsMath";
 
 export interface OptionContract {
   underlying: string;
@@ -258,20 +265,41 @@ export interface PayoffInputs {
 }
 
 /**
- * Payoff at expiry for a single option leg.
- * Long CE: (max(S-K,0) - premium) * qty; long PE: (max(K-S,0) - premium) * qty;
- * negated for SHORT. Never mutates inputs.
+ * Canonical legs for a trade input. `qty` is already units (trade.quantity,
+ * e.g. 75), so lots=qty × lotSize=1 preserves them exactly. A STRADDLE's
+ * premium is the combined CE+PE premium, so it is split evenly: the two legs
+ * sum to `sign × qty × (|S−K| − combinedPremium)`, the old straddle payoff.
+ */
+function toCanonicalLegs(inputs: PayoffInputs): OptionLeg[] {
+  const side = inputs.side.toUpperCase() === "SELL" ? "sell" : "buy";
+  if (inputs.optionType === "STRADDLE") {
+    return (["CE", "PE"] as const).map((type) => ({
+      side,
+      type,
+      strike: inputs.strike,
+      premium: inputs.premium / 2,
+      lots: inputs.qty,
+      lotSize: 1,
+    }));
+  }
+  return [
+    {
+      side,
+      type: inputs.optionType,
+      strike: inputs.strike,
+      premium: inputs.premium,
+      lots: inputs.qty,
+      lotSize: 1,
+    },
+  ];
+}
+
+/**
+ * Payoff at expiry for a single option leg, delegated to canonical
+ * `optionsMath.payoffAt`. Never mutates inputs.
  */
 export function optionPayoffAt(inputs: PayoffInputs, underlying: number): number {
-  const intrinsic =
-    inputs.optionType === "STRADDLE"
-      ? Math.abs(underlying - inputs.strike)
-      : inputs.optionType === "CE"
-        ? Math.max(0, underlying - inputs.strike)
-        : Math.max(0, inputs.strike - underlying);
-  const perUnit = intrinsic - inputs.premium;
-  const signed = inputs.side.toUpperCase() === "SELL" ? -perUnit : perUnit;
-  return signed * inputs.qty;
+  return canonicalPayoffAt(underlying, toCanonicalLegs(inputs));
 }
 
 /**
@@ -311,7 +339,13 @@ export function buildPayoffSeries(inputs: PayoffInputs): PayoffPoint[] {
   return out;
 }
 
-/** Breakeven underlying price at expiry (strike ± premium), or null if invalid. */
+/**
+ * Breakeven underlying price at expiry, or null if invalid. Single-leg roots
+ * come from canonical `analysePayoff` (exposed via `payoffCurve`); the side
+ * does not move a single leg's root, so a buy leg is used. No positive root
+ * (e.g. a PE whose premium ≥ strike) means no attainable breakeven — null,
+ * never a fabricated ≤ 0 price.
+ */
 export function optionBreakeven(
   optionType: "CE" | "PE" | "STRADDLE",
   strike: number,
@@ -320,7 +354,8 @@ export function optionBreakeven(
   if (!(strike > 0) || !Number.isFinite(premium)) return null;
   // A straddle has two breakevens (K ± premium); a single marker would mislead.
   if (optionType === "STRADDLE") return null;
-  return optionType === "CE" ? strike + premium : strike - premium;
+  const legs = toCanonicalLegs({ optionType, strike, side: "BUY", premium, qty: 1 });
+  return canonicalPayoffCurve(legs, strike).breakevens[0] ?? null;
 }
 
 /** Payoff series for a completed trade, or null for non-option trades. */

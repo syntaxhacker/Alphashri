@@ -1,0 +1,89 @@
+{
+  "feature": "market-themes",
+  "route": "/screener?view=vis",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
+  "captured": "2026-11-28T02:13:00+05:30..2026-11-28T02:14:00+05:30",
+  "viewports": [1600, 390],
+  "note": "Round-5 FINAL independent-verifier set; all 16 PNGs opened and read back. A+ APPROVED, zero P0/P1. Every frame settles the Themes pill (450 ms after aria-pressed); the 1600 1W frame waits for the skeleton to detach; member labels carry a scrim so all fills clear 4.5:1. See VERDICT.md. The only open P2 (stale marketTreemap.ts note string) is not rendered by the Themes board and is out of this review's scope.",
+  "headNote": "Pixels represent the working tree at HEAD ec244617cc420a60653ddae368bc45d559aa6620 with the uncommitted fix files (ThemeBoard.tsx, palette.ts, MarketMapView.tsx, MarketScreenerPanel.tsx, sector.ts) present. The fixes were not committed at capture time; the main agent records the final source SHA when committing.",
+  "api": {
+    "groups": "/api/sector/groups?classify=theme&market=india&period={1D|1W}",
+    "detail": "/api/sector/themes/{slug}",
+    "members": "/api/market/snapshot"
+  },
+  "verifier": {
+    "round": 5,
+    "grade": "A+",
+    "ship": true,
+    "activePill": "rgb(31, 36, 45) on Themes in 16/16 frames; Heatmap transparent (~760 px of SURFACE_ALT per frame, both widths)",
+    "period1w": "Loaded rows in both widths: 1600 board-region ink px 621 (default 634, loading 0); 390 375 (default 369, loading 0)",
+    "memberScrim": "rgba(11,14,20,0.62), radius 3px, padding 1px 3px, VIZ_TEXT #EAECEF ink; worst rendered pair measured (25,71,53) -> (234,236,239) = 8.90:1; ramp-wide minimum 8.90:1",
+    "keyboard": "Selecting Defence moves focus to theme-board-detail-close (:focus-visible); one Tab reaches theme-board-member-BEML with aria-label 'BEML Limited (BEML) · Defence · +14.99% · rel vol 49.9×'",
+    "data": "Live 2026-11-28T02:13:25 IST snapshot, 3,602/3,602 rows; 13/13 Defence members and rel vol values match the detail frames exactly; 24 groups at 1D/1W with real NSE symbols"
+  },
+  "sha256": {
+    "1600-themes-default.png": "fe8bb9780c419aec37ce956d8977cbf3658dc098bdeed506917110ab3fae5c41",
+    "1600-themes-detail-error.png": "77b6a673b0e970941b84c3a3ea31af16b62b25a1c0dc4aef99c7f03e7685c36b",
+    "1600-themes-detail-loading.png": "0fa7f29ba5ded848c398d1565b1ba791dd62f952694cc8fa2d5eb2b3191af13c",
+    "1600-themes-detail.png": "f21a218c8173d9b98c9189485e020456df8e9100d08edb5290ae417cf66f8bca",
+    "1600-themes-empty.png": "5d91febf288e2a5475f696454f90a1ed33ce9261c6a76e03788b3341333092e7",
+    "1600-themes-error.png": "6b1dcc6c409ab6595973d5d6fa929c70fa6dd1841f84964c725c2df058cf5df3",
+    "1600-themes-loading.png": "f3a368dc6a10214beec78ee5ecb80f8a762738b9b3ad811713078f69c3771516",
+    "1600-themes-period-1w.png": "cdb19ce44e46f940b4ed54f1d30f339d8eb4fa491cdedd0df36a736825ff9020",
+    "390-themes-default.png": "1439e28a69df0542f9e674fbaa4fc1042b5ef282142dde71eec0ff729e84c775",
+    "390-themes-detail-error.png": "b630a981970124f1a1b5f5a808b01623b211b16c6d7d44d900620a34cbfc4e5b",
+    "390-themes-detail-loading.png": "31ae826e14339253da2b60a55e27b6905388433f2a445c7ad34545eee6f67117",
+    "390-themes-detail.png": "c1f5f87f6b4aef90895187dd9c4b635ac65aec0e3781dc4d957cd6c95cd99678",
+    "390-themes-empty.png": "1adfa06fcdae707c5cd98357af1f8e63a44a13ae08e29753108c74f5994e5fdb",
+    "390-themes-error.png": "30276d331499e10ad701130298ebb9a9076bbfc15b8aea72350fc4c73c130ce9",
+    "390-themes-loading.png": "3b9de38df8c3d1b254fc40b17f56589af52faf617a504401e7de1f62836c1dc2",
+    "390-themes-period-1w.png": "044314485cc0814462bd2683cd9ef94dfc0f131267f72cdbc1d4d2d8bc5c9665"
+  },
+  "states": [
+    {
+      "id": "default-1d",
+      "files": { "1600": "1600-themes-default.png", "390": "390-themes-default.png" },
+      "covers": "25 themes ranked by 1D change from the unfiltered 3,611-row snapshot; signed %, stock count, advances/declines and 52W H/L % directly labelled, zero-centred diverging bars, legend at the foot; Themes pill settled at both widths."
+    },
+    {
+      "id": "period-1w",
+      "files": { "1600": "1600-themes-period-1w.png", "390": "390-themes-period-1w.png" },
+      "covers": "Period selector on 1W; both widths show the loaded 1W ranking (no skeletons) with the caption 'bar = 1W change'. 1D/1W selector state checked against the live groups API."
+    },
+    {
+      "id": "detail",
+      "files": { "1600": "1600-themes-detail.png", "390": "390-themes-detail.png" },
+      "covers": "Defence selected; 13 quoted members at both widths in a 2-column desktop rail / 3-column 390 grid, each with signed change and relative volume, legend '× = rel vol', labels readable directly on the surface (plain fill-less rows, no scrims)."
+    },
+    {
+      "id": "loading",
+      "files": { "1600": "1600-themes-loading.png", "390": "390-themes-loading.png" },
+      "covers": "Board skeletons while the groups request is in flight, with Themes pill settled; explicit loading affordance, no invented values.",
+      "mock": true
+    },
+    {
+      "id": "empty",
+      "files": { "1600": "1600-themes-empty.png", "390": "390-themes-empty.png" },
+      "covers": "Zero themes returned: 'No themes for this period.' with Themes pill settled at both widths and no skeleton residue.",
+      "mock": true
+    },
+    {
+      "id": "error",
+      "files": { "1600": "1600-themes-error.png", "390": "390-themes-error.png" },
+      "covers": "Simulated groups request failure: 'Themes could not be loaded. Try again.' + Retry, Themes pill settled, no stale ranking presented as current.",
+      "mock": true
+    },
+    {
+      "id": "detail-loading",
+      "files": { "1600": "1600-themes-detail-loading.png", "390": "390-themes-detail-loading.png" },
+      "covers": "Defence selected while the constituents request is in flight: member skeletons inside the detail rail, board still usable, Themes pill settled.",
+      "mock": true
+    },
+    {
+      "id": "detail-error",
+      "files": { "1600": "1600-themes-detail-error.png", "390": "390-themes-detail-error.png" },
+      "covers": "Simulated constituents failure: inline 'Theme details could not be loaded. Try again.' + Retry while the board remains usable; Themes pill settled.",
+      "mock": true
+    }
+  ]
+}

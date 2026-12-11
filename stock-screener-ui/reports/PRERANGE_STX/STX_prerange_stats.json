@@ -1,0 +1,353 @@
+{
+  "ticker": "STX",
+  "generated": "2026-10-13 20:31:03",
+  "timezone": "America/New_York",
+  "liquidity": {
+    "avg_60d_$M": 3848.6,
+    "median_60d_$M": 3557.0,
+    "last_$M": 2073.9
+  },
+  "filter": {
+    "pchg_min_pct": 1.0,
+    "pchg_max_pct": 5.0
+  },
+  "sets": {
+    "A": {
+      "meta": {
+        "interval": "1h",
+        "period": "6mo",
+        "label": "A \u2014 6mo @ 1h (primary)"
+      },
+      "sessions_total": 128,
+      "sessions_used": 126,
+      "candidates": 119,
+      "taken_after_filter": 71,
+      "drops": {
+        "no_prev_close": 0,
+        "no_pre": 1,
+        "incomplete": 1
+      },
+      "variants": {
+        "baseline": {
+          "n": 71,
+          "wins": 24,
+          "losses": 47,
+          "win_pct": 33.8,
+          "pf": 1.064,
+          "pf_note": "",
+          "avg_pct": 0.0425,
+          "total_pct": 3.02,
+          "best_pct": 4.6841,
+          "worst_pct": -3.3199
+        },
+        "ema9_1230": {
+          "n": 71,
+          "wins": 18,
+          "losses": 53,
+          "win_pct": 25.35,
+          "pf": 1.027,
+          "pf_note": "",
+          "avg_pct": 0.0197,
+          "total_pct": 1.399,
+          "best_pct": 11.4349,
+          "worst_pct": -3.3199
+        },
+        "time_1230": {
+          "n": 71,
+          "wins": 19,
+          "losses": 52,
+          "win_pct": 26.76,
+          "pf": 1.103,
+          "pf_note": "",
+          "avg_pct": 0.0769,
+          "total_pct": 5.4581,
+          "best_pct": 11.4349,
+          "worst_pct": -3.3199
+        }
+      },
+      "error": null
+    },
+    "B": {
+      "meta": {
+        "interval": "5m",
+        "period": "60d",
+        "label": "B \u2014 60d @ 5m (fine)"
+      },
+      "sessions_total": 60,
+      "sessions_used": 59,
+      "candidates": 56,
+      "taken_after_filter": 31,
+      "drops": {
+        "no_prev_close": 0,
+        "no_pre": 0,
+        "incomplete": 1
+      },
+      "variants": {
+        "baseline": {
+          "n": 31,
+          "wins": 11,
+          "losses": 20,
+          "win_pct": 35.48,
+          "pf": 1.563,
+          "pf_note": "",
+          "avg_pct": 0.2662,
+          "total_pct": 8.2515,
+          "best_pct": 3.3052,
+          "worst_pct": -3.2894
+        },
+        "ema9_1230": {
+          "n": 31,
+          "wins": 11,
+          "losses": 20,
+          "win_pct": 35.48,
+          "pf": 1.655,
+          "pf_note": "",
+          "avg_pct": 0.2733,
+          "total_pct": 8.4736,
+          "best_pct": 6.0265,
+          "worst_pct": -3.2894
+        },
+        "time_1230": {
+          "n": 31,
+          "wins": 8,
+          "losses": 23,
+          "win_pct": 25.81,
+          "pf": 1.05,
+          "pf_note": "",
+          "avg_pct": 0.031,
+          "total_pct": 0.9621,
+          "best_pct": 5.7619,
+          "worst_pct": -3.2894
+        }
+      },
+      "error": null
+    },
+    "C": {
+      "meta": {
+        "interval": "1h",
+        "period": "1y",
+        "label": "C \u2014 1y @ 1h (robustness)"
+      },
+      "sessions_total": 252,
+      "sessions_used": 246,
+      "candidates": 235,
+      "taken_after_filter": 144,
+      "drops": {
+        "no_prev_close": 0,
+        "no_pre": 2,
+        "incomplete": 4
+      },
+      "variants": {
+        "baseline": {
+          "n": 144,
+          "wins": 37,
+          "losses": 107,
+          "win_pct": 25.69,
+          "pf": 0.77,
+          "pf_note": "",
+          "avg_pct": -0.179,
+          "total_pct": -25.779,
+          "best_pct": 6.3813,
+          "worst_pct": -3.3199
+        },
+        "ema9_1230": {
+          "n": 144,
+          "wins": 28,
+          "losses": 116,
+          "win_pct": 19.44,
+          "pf": 0.876,
+          "pf_note": "",
+          "avg_pct": -0.0998,
+          "total_pct": -14.3722,
+          "best_pct": 11.4349,
+          "worst_pct": -3.3199
+        },
+        "time_1230": {
+          "n": 144,
+          "wins": 31,
+          "losses": 113,
+          "win_pct": 21.53,
+          "pf": 0.868,
+          "pf_note": "",
+          "avg_pct": -0.1083,
+          "total_pct": -15.599,
+          "best_pct": 11.4349,
+          "worst_pct": -3.4435
+        }
+      },
+      "error": null
+    }
+  },
+  "edge_buckets_A_baseline_taken": {
+    "0.2\u20131": {
+      "n": 0,
+      "win_pct": null,
+      "pf": null,
+      "pf_note": "n/a",
+      "avg_pct": null,
+      "total_pct": null,
+      "wins": 0,
+      "losses": 0,
+      "bucket": "0.2\u20131",
+      "_range": "0.2\u20131.0"
+    },
+    "1\u20132": {
+      "n": 26,
+      "wins": 10,
+      "losses": 16,
+      "win_pct": 38.46,
+      "pf": 1.618,
+      "pf_note": "",
+      "avg_pct": 0.3304,
+      "total_pct": 8.5904,
+      "best_pct": 4.6841,
+      "worst_pct": -2.3701,
+      "bucket": "1\u20132",
+      "_range": "1.0\u20132.0"
+    },
+    "2\u20133": {
+      "n": 23,
+      "wins": 8,
+      "losses": 15,
+      "win_pct": 34.78,
+      "pf": 0.974,
+      "pf_note": "",
+      "avg_pct": -0.0171,
+      "total_pct": -0.3932,
+      "best_pct": 2.9495,
+      "worst_pct": -3.3058,
+      "bucket": "2\u20133",
+      "_range": "2.0\u20133.0"
+    },
+    "3\u20135": {
+      "n": 22,
+      "wins": 6,
+      "losses": 16,
+      "win_pct": 27.27,
+      "pf": 0.706,
+      "pf_note": "",
+      "avg_pct": -0.2353,
+      "total_pct": -5.1772,
+      "best_pct": 3.4053,
+      "worst_pct": -3.3199,
+      "bucket": "3\u20135",
+      "_range": "3.0\u20135.0"
+    },
+    ">5": {
+      "n": 0,
+      "win_pct": null,
+      "pf": null,
+      "pf_note": "n/a",
+      "avg_pct": null,
+      "total_pct": null,
+      "wins": 0,
+      "losses": 0,
+      "bucket": ">5",
+      "_range": "5.0\u2013inf"
+    }
+  },
+  "edge_buckets_A_baseline_unfiltered": {
+    "0.2\u20131": {
+      "n": 26,
+      "wins": 13,
+      "losses": 13,
+      "win_pct": 50.0,
+      "pf": 1.191,
+      "pf_note": "",
+      "avg_pct": 0.1317,
+      "total_pct": 3.4238,
+      "best_pct": 3.9438,
+      "worst_pct": -3.3657,
+      "bucket": "0.2\u20131",
+      "_range": "0.2\u20131.0"
+    },
+    "1\u20132": {
+      "n": 26,
+      "wins": 10,
+      "losses": 16,
+      "win_pct": 38.46,
+      "pf": 1.618,
+      "pf_note": "",
+      "avg_pct": 0.3304,
+      "total_pct": 8.5904,
+      "best_pct": 4.6841,
+      "worst_pct": -2.3701,
+      "bucket": "1\u20132",
+      "_range": "1.0\u20132.0"
+    },
+    "2\u20133": {
+      "n": 23,
+      "wins": 8,
+      "losses": 15,
+      "win_pct": 34.78,
+      "pf": 0.974,
+      "pf_note": "",
+      "avg_pct": -0.0171,
+      "total_pct": -0.3932,
+      "best_pct": 2.9495,
+      "worst_pct": -3.3058,
+      "bucket": "2\u20133",
+      "_range": "2.0\u20133.0"
+    },
+    "3\u20135": {
+      "n": 22,
+      "wins": 6,
+      "losses": 16,
+      "win_pct": 27.27,
+      "pf": 0.706,
+      "pf_note": "",
+      "avg_pct": -0.2353,
+      "total_pct": -5.1772,
+      "best_pct": 3.4053,
+      "worst_pct": -3.3199,
+      "bucket": "3\u20135",
+      "_range": "3.0\u20135.0"
+    },
+    ">5": {
+      "n": 19,
+      "wins": 6,
+      "losses": 13,
+      "win_pct": 31.58,
+      "pf": 1.92,
+      "pf_note": "",
+      "avg_pct": 0.5392,
+      "total_pct": 10.2442,
+      "best_pct": 6.3836,
+      "worst_pct": -2.3511,
+      "bucket": ">5",
+      "_range": "5.0\u2013inf"
+    }
+  },
+  "verdict": {
+    "best_variant": "Set B / ema9_1230",
+    "text": "Best exit variant by risk-adjusted return is <b>Set B / ema9_1230</b> (n=31, 35.48% win, PF 1.66, total +8.47%, avg +0.27%). On the primary set (A, 6mo @ 1h) the baseline exit took 71 trades, 33.8% win, PF 1.06, total +3.02%. On the fine 5m set (B) baseline: n=31, PF 1.56, total +8.25%. The EMA9/12:30 exit on 5m: n=31, PF 1.66, total +8.47%. On Set A (baseline) the edge is concentrated in the smaller dislocations \u2014 0.2\u20131%: n=0 (excluded by filter), 1\u20132%: n=26, PF 1.62 (+8.59%), 2\u20133%: n=23, PF 0.97 (-0.39%), 3\u20135%: n=22, PF 0.71 (-5.18%) \u2014 while the 0.2\u20131% bucket carried no reliable edge and the 3\u20135% fade lost money. The unfiltered &gt;5% bucket was actually positive in this sample (n=19, PF 1.92, +10.24%), so the 5% upper bound is a defensive choice here, not something this sample demands. <b>Robustness flag:</b> on the longest window (Set C, 1y @ 1h) the baseline is n=144, PF 0.77, total -25.78% \u2014 i.e. negative \u2014 so the positive 6mo/60d numbers are regime-dependent rather than a stable edge. Mechanically the edge is mean-reversion: a pre-market displacement is faded back toward the prior close after the open, and the trade only fires when the open is still inside the pre-market range (so it is not a gap-continuation trade). This is a small-sample, single-name study: the baseline caps upside at the opposite range edge while the intrabar hard stop is uncapped, so PF and total% describe this window rather than a forward-validated edge."
+  },
+  "charts": [
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-07-28_LONG_exit-hard_stop.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-09-01_LONG_exit-hard_stop.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-08-21_SHORT_exit-hard_stop.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-09-16_SHORT_exit-hard_stop.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-10-08_LONG_exit-hard_stop.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-08-03_LONG_exit-hard_stop.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-10-06_LONG_exit-hard_stop.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-10-12_LONG_exit-hard_stop.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-09-02_LONG_exit-target.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-09-09_LONG_exit-target.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-08-28_LONG_exit-target.png",
+    "/home/mysyntax/Documents/Alphashri/stock-screener-ui/reports/PRERANGE_STX/figures/STX_2026-08-27_SHORT_exit-target.png"
+  ],
+  "caveats": [
+    "Timestamps normalized to America/New_York via zoneinfo/tz_convert; yfinance already returns the intraday index in exchange local time for US names.",
+    "1h bars are START-labelled (09:30 bar covers 09:30\u201310:30; 15:30 bar covers 15:30\u201316:00). 'Exit at/after 12:30' therefore executes at the CLOSE of the 12:30 bar (~13:30 price) on the 1h sets; on 5m it is the 12:30 bar close (~12:35). This is the literal reading of the spec and materially affects the 1h time-based variants.",
+    "Within a bar, the intrabar hard stop is checked BEFORE the target (worst-case-first), so bars that span both levels book the stop. This is conservative.",
+    "pre_last is the last pre-market bar close (09:00 bar on 1h, 09:25 bar on 5m); it is not the official 09:30 opening print.",
+    "prev_close comes from the PRIOR DAILY bar taken strictly before the session date (raw / unadjusted close via auto_adjust=False, consistent with unadjusted intraday prints).",
+    "Session completeness filter: a session is used only if it starts at 09:30 and its last regular bar reaches 15:30 (1h) / 15:55 (5m). This drops the in-progress current session and half-days; drops are reported per set.",
+    "Hard stop is simulated as a touch fill at the stop price (no slippage). Gaps through the stop are not modelled on the entry bar because entry requires the open to be strictly inside the pre-range.",
+    "EMA9 is computed independently per session on that session's regular bars, as specified.",
+    "Total % is a simple (non-compounded) sum of per-trade percentage returns; PF uses the same simple pnl%.",
+    "Charts use Set B (5m) bars; the strategy statistics for the charts' sessions come from the same 5m simulation.",
+    "Data source is Yahoo Finance (yfinance). Intraday history depth is limited (1h\u2248730d, 5m\u224860d), so Set C (1y 1h) is the longest intraday window available and Set B only covers ~60 days.",
+    "Single-ticker, single-window result: no walk-forward, no cross-validation, no transaction costs or borrow fees."
+  ]
+}

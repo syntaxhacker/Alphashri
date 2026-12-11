@@ -19,6 +19,7 @@ router = APIRouter(tags=["symbols"])
 from db.database import SessionLocal
 from db.models import Instrument
 from api.tv import get_scanner_data, normalize_tv_symbol, to_tv_ticker
+from trading.symbol_aliases import alias_map
 
 _instruments_cache: List[Dict] = []
 _instruments_loaded = False
@@ -428,7 +429,9 @@ async def search_symbols(
         return {"results": [], "query": qq, "total": 0, "source": "local"}
 
     qq = (q or "").strip()
-    query_lower = qq.lower()
+    # Exact alias-key queries (e.g. LTIM) surface the stored target (LTM);
+    # qq itself is echoed unchanged in the response.
+    query_lower = (alias_map().get(qq.upper()) or qq).lower()
 
     results = []
     for inst in instruments:

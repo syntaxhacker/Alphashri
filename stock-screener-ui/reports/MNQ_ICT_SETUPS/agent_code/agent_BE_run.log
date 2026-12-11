@@ -1,0 +1,225 @@
+=== BE GATE: 2026-10-13 timing-corrected long (def A) ===
+  09:27 O=30425.0 H=30425.0 L=30408.8 C=30410.5
+  09:28 O=30412.1 H=30422.2 L=30403.3 C=30404.1
+  09:29 O=30404.0 H=30408.4 L=30396.6 C=30397.1
+  09:30 O=30395.6 H=30434.6 L=30395.5 C=30426.2
+  09:31 O=30426.0 H=30429.4 L=30386.0 C=30390.5
+  09:32 O=30391.5 H=30410.5 L=30369.5 C=30371.0
+  09:33 O=30371.4 H=30428.2 L=30370.2 C=30418.1
+  09:34 O=30418.7 H=30442.6 L=30402.6 C=30424.6
+  09:35 O=30425.0 H=30436.1 L=30405.1 C=30421.9
+  09:36 O=30421.0 H=30448.0 L=30412.0 C=30446.0
+sweep bar        : 09:30 (low 30395.5, close 30426.2)
+sweep run        : 09:30-09:32, deepest low 30369.5 @09:32
+completion (A)   : 09:33 (low 30370.2 > 30369.5, no new low)
+CISD bar/level   : 09:33 close 30418.1 > down-bar high 30410.5 (09:32)
+entry/stop/risk  : 30418.7 / 30368.5 / 50.2 pts
+pool target      : 30550.5 (overnight high; RTH high 30594.0)
+OUTCOME          : TARGET @ 30550.5 on 2026-10-13 09:41:00-04:00 (hold 7 bars) -> +2.605R @1pt cost
+GATE PASSED: surviving +R trade, entry ~30418, stop < 30369.5, exit toward 30594.
+load IS 1m 8s n=610285
+load IS 3m 9s n=203516
+load IS 5m 9s n=122142
+load IS 15m 9s n=40751
+load IS 60m 9s n=10527
+load OOS 1m 11s n=853329
+load OOS 3m 11s n=284512
+load OOS 5m 12s n=170737
+load OOS 15m 12s n=56938
+load OOS 60m 12s n=14707
+load HOLD 1m 12s n=172636
+load HOLD 3m 12s n=57592
+load HOLD 5m 12s n=34577
+load HOLD 15m 12s n=11552
+load HOLD 60m 12s n=2989
+compiled 12s
+IS 1m done 13s
+IS 3m done 13s
+IS 5m done 13s
+IS 15m done 13s
+IS 60m done 13s
+OOS 1m done 14s
+OOS 3m done 14s
+OOS 5m done 14s
+OOS 15m done 14s
+OOS 60m done 14s
+HOLD 1m done 14s
+HOLD 3m done 15s
+HOLD 5m done 15s
+HOLD 15m done 15s
+HOLD 60m done 15s
+{
+ "IS": {
+  "1": {
+   "a-pool": -0.076,
+   "a-2R": -0.064,
+   "a-3R": -0.064,
+   "b-pool": -0.073,
+   "c-pool": -0.068,
+   "imm-pool": -0.082,
+   "imm-2R": -0.073,
+   "nc-pool": -0.08,
+   "ns-pool": -0.112
+  },
+  "3": {
+   "a-pool": -0.034,
+   "a-2R": -0.026,
+   "a-3R": -0.034,
+   "b-pool": -0.03,
+   "c-pool": -0.036,
+   "imm-pool": -0.041,
+   "imm-2R": -0.033,
+   "nc-pool": -0.072,
+   "ns-pool": -0.058
+  },
+  "5": {
+   "a-pool": -0.019,
+   "a-2R": -0.034,
+   "a-3R": -0.046,
+   "b-pool": -0.032,
+   "c-pool": -0.017,
+   "imm-pool": -0.046,
+   "imm-2R": -0.036,
+   "nc-pool": -0.076,
+   "ns-pool": -0.059
+  },
+  "15": {
+   "a-pool": -0.024,
+   "a-2R": -0.051,
+   "a-3R": -0.028,
+   "b-pool": -0.05,
+   "c-pool": -0.012,
+   "imm-pool": -0.079,
+   "imm-2R": -0.078,
+   "nc-pool": -0.072,
+   "ns-pool": -0.048
+  },
+  "60": {
+   "a-pool": -0.043,
+   "a-2R": 0.001,
+   "a-3R": -0.093,
+   "b-pool": -0.01,
+   "c-pool": -0.041,
+   "imm-pool": -0.066,
+   "imm-2R": -0.036,
+   "nc-pool": -0.005,
+   "ns-pool": -0.036
+  }
+ },
+ "OOS": {
+  "1": {
+   "a-pool": -0.077,
+   "a-2R": -0.073,
+   "a-3R": -0.083,
+   "b-pool": -0.071,
+   "c-pool": -0.085,
+   "imm-pool": -0.081,
+   "imm-2R": -0.08,
+   "nc-pool": -0.111,
+   "ns-pool": -0.116
+  },
+  "3": {
+   "a-pool": -0.07,
+   "a-2R": -0.049,
+   "a-3R": -0.043,
+   "b-pool": -0.065,
+   "c-pool": -0.071,
+   "imm-pool": -0.066,
+   "imm-2R": -0.055,
+   "nc-pool": -0.086,
+   "ns-pool": -0.082
+  },
+  "5": {
+   "a-pool": -0.029,
+   "a-2R": -0.032,
+   "a-3R": -0.017,
+   "b-pool": -0.027,
+   "c-pool": -0.034,
+   "imm-pool": -0.005,
+   "imm-2R": -0.01,
+   "nc-pool": -0.04,
+   "ns-pool": -0.058
+  },
+  "15": {
+   "a-pool": 0.013,
+   "a-2R": 0.031,
+   "a-3R": 0.028,
+   "b-pool": 0.03,
+   "c-pool": -0.012,
+   "imm-pool": 0.016,
+   "imm-2R": 0.039,
+   "nc-pool": -0.098,
+   "ns-pool": -0.041
+  },
+  "60": {
+   "a-pool": -0.001,
+   "a-2R": 0.009,
+   "a-3R": 0.026,
+   "b-pool": 0.015,
+   "c-pool": 0.008,
+   "imm-pool": -0.02,
+   "imm-2R": -0.008,
+   "nc-pool": -0.113,
+   "ns-pool": 0.009
+  }
+ },
+ "HOLD": {
+  "1": {
+   "a-pool": -0.118,
+   "a-2R": -0.115,
+   "a-3R": -0.103,
+   "b-pool": -0.112,
+   "c-pool": -0.14,
+   "imm-pool": -0.121,
+   "imm-2R": -0.122,
+   "nc-pool": -0.145,
+   "ns-pool": -0.102
+  },
+  "3": {
+   "a-pool": -0.041,
+   "a-2R": 0.012,
+   "a-3R": -0.002,
+   "b-pool": -0.013,
+   "c-pool": -0.04,
+   "imm-pool": -0.025,
+   "imm-2R": 0.007,
+   "nc-pool": -0.08,
+   "ns-pool": -0.048
+  },
+  "5": {
+   "a-pool": -0.084,
+   "a-2R": -0.025,
+   "a-3R": -0.059,
+   "b-pool": -0.051,
+   "c-pool": -0.004,
+   "imm-pool": -0.095,
+   "imm-2R": -0.039,
+   "nc-pool": -0.106,
+   "ns-pool": -0.063
+  },
+  "15": {
+   "a-pool": 0.04,
+   "a-2R": 0.072,
+   "a-3R": 0.074,
+   "b-pool": 0.048,
+   "c-pool": 0.033,
+   "imm-pool": 0.03,
+   "imm-2R": 0.078,
+   "nc-pool": -0.027,
+   "ns-pool": -0.024
+  },
+  "60": {
+   "a-pool": -0.054,
+   "a-2R": -0.009,
+   "a-3R": -0.084,
+   "b-pool": -0.122,
+   "c-pool": -0.133,
+   "imm-pool": 0.022,
+   "imm-2R": 0.068,
+   "nc-pool": -0.094,
+   "ns-pool": -0.067
+  }
+ }
+}
+PASSES: []
+total 15s

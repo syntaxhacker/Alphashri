@@ -38,7 +38,41 @@ vi.mock("../common/symbolDockContext", async (importOriginal) => {
 });
 
 vi.mock("./useMarketSnapshotSolid", () => ({
+  MARKET_LIVE_POLL_MS: 5000,
+  MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
   useMarketSnapshotSolid: () => ({
+    snapshot: () => ({
+      asOf: null,
+      universe: "all_equity",
+      total: 0,
+      updateMode: "streaming",
+      rows: [],
+      totalBeforeFilter: 0,
+      sectors: [],
+      capTierCounts: {},
+      aggregates: {
+        breadth: {
+          total: 0,
+          loadedRows: 0,
+          etfsExcluded: 0,
+          advances: 0,
+          declines: 0,
+          unchanged: 0,
+          newHighs: 0,
+          newLows: 0,
+          avgChange: null,
+          medianChange: null,
+          upVolumeCount: 0,
+          downVolumeCount: 0,
+          coverages: {
+            change: { covered: 0, total: 0 },
+            high52: { covered: 0, total: 0 },
+            low52: { covered: 0, total: 0 },
+            volume: { covered: 0, total: 0 },
+          },
+        },
+      },
+    }),
     rows: () => [],
     total: () => 0,
     updateMode: () => "streaming",
@@ -49,6 +83,8 @@ vi.mock("./useMarketSnapshotSolid", () => ({
     stale: () => false,
     ageSec: () => null,
     warming: () => false,
+    snapshotVersion: () => null,
+    applyExternalFrame: () => false,
   }),
   isLiveUniverse: () => true,
 }));
@@ -403,6 +439,24 @@ describe("MarketScreenerPanel — Sections tab", () => {
     expect(mocks.openSymbol).toHaveBeenCalledTimes(2);
     // Section rows carry no exchange — dock default path, pinned shape.
     expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM", "chart", undefined);
+  });
+
+  test("an america section row forwards the \"usa\" label to selectAndOpen", async () => {
+    mocks.sections = [section("vwap-reclaim")];
+    renderPanel(() => <MarketScreenerPanel />);
+    const select = screen
+      .getByTestId("market-universe-select")
+      .querySelector("select") as HTMLSelectElement;
+    const usa = Array.from(select.options).find((o) => o.textContent === "USA");
+    fireEvent.input(select, { target: { value: usa?.value ?? "us" } });
+    await openSectionsTab();
+
+    const table = await screen.findByTestId("section-table");
+    await fireEvent.click(within(table).getByTestId("section-open-vwap-reclaim"));
+
+    expect(mocks.fetchSectionScan).toHaveBeenCalledWith("america", [mocks.sections[0]], true);
+    expect(mocks.openSymbol).toHaveBeenCalledTimes(1);
+    expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM", "chart", "usa");
   });
 
   test("switching back to Table restores the market chrome", async () => {

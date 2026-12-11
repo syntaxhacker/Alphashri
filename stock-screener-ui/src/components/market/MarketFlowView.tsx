@@ -2,7 +2,10 @@
  * Market → Vis "Money flow" (redesigned).
  */
 import { For, Show, createMemo } from "solid-js";
-import { Box, Text, ToolbarRow } from "@/ui";
+import { Box, Text, ToolbarRow, typeSize } from "@/ui";
+import { EChartsHost } from "@/components/charts/EChartsHost";
+import { MARKET_LIVE_POLL_MS } from "./useMarketSnapshotSolid";
+import { prefersReducedMotion } from "@/pages/options-replay/replayMotion";
 import {
   VIZ_BG,
   VIZ_DOWN,
@@ -13,17 +16,17 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { CURRENCIES, type CurrencyCode } from "@/config/currency";
-import type { MarketRow } from "@/types/marketScreener";
+import type { SectorFlowAggregateRow } from "./marketTreemap";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
 import { formatSignedPct, isFiniteNumber as finite } from "./vis/visScale";
 
 export const UNCLASSIFIED_SECTOR = "Unclassified";
-const EMPTY: MarketRow[] = [];
 
 export interface SectorFlowGroup {
   sector: string;
-  members: number;
+  /** Aggregate member count when the backend ships one; never recomputed. */
+  members: number | null;
   turnover: number;
   signedTurnover: number;
   change: number | null;
@@ -32,60 +35,33 @@ export interface SectorFlowGroup {
   missingTurnover: number;
 }
 
-export function medianFinite(values: readonly (number | null | undefined)[]): number | null {
-  const sorted = values.filter(finite).sort((a, b) => a - b);
-  if (sorted.length === 0) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
-}
+const numOr = (value: number | null | undefined, fallback: number | null): number | null =>
+  finite(value) ? value : fallback;
 
-export function aggregateSectorFlow(rows: readonly MarketRow[] | null | undefined): SectorFlowGroup[] {
-  const groups = new Map<string, MarketRow[]>();
-  for (const row of rows ?? EMPTY) {
-    if (!row || !finite(row.change)) continue;
-    const raw = typeof row.sector === "string" ? row.sector.trim() : "";
-    const sector = raw || UNCLASSIFIED_SECTOR;
-    const members = groups.get(sector);
-    if (members) members.push(row);
-    else groups.set(sector, [row]);
-  }
-
+/**
+ * Presentation mapping of the backend's universe-level `sector_flow`
+ * aggregates (pre-gate: a filtered view still shows the whole-market flow).
+ * No row is ever re-aggregated on the client; absent aggregates yield no
+ * groups, which the view renders as its empty state.
+ */
+export function sectorFlowFromAggregates(
+  rows: readonly SectorFlowAggregateRow[] | null | undefined,
+): SectorFlowGroup[] {
   const result: SectorFlowGroup[] = [];
-  for (const [sector, members] of groups) {
-    let turnover = 0;
-    let signedTurnover = 0;
-    let missingTurnover = 0;
-    let advances = 0;
-    let declines = 0;
-
-    for (const row of members) {
-      const change = row.change as number;
-      let traded = finite(row.valueTraded) ? row.valueTraded : null;
-      if (traded === null && finite(row.volume) && finite(row.close)) {
-        traded = row.volume * row.close;
-      }
-      if (traded !== null && finite(traded)) {
-        turnover += traded;
-        signedTurnover += traded * Math.sign(change);
-      } else {
-        missingTurnover += 1;
-      }
-      if (change > 0) advances += 1;
-      else if (change < 0) declines += 1;
-    }
-
+  for (const row of rows ?? []) {
+    if (!row || typeof row !== "object") continue;
+    const rawSector = typeof row.sector === "string" ? row.sector.trim() : "";
     result.push({
-      sector,
-      members: members.length,
-      turnover,
-      signedTurnover,
-      change: medianFinite(members.map((row) => row.change)),
-      advances,
-      declines,
-      missingTurnover,
+      sector: rawSector || UNCLASSIFIED_SECTOR,
+      members: numOr(row.members ?? row.stock_count, null),
+      turnover: numOr(row.turnover, 0) ?? 0,
+      signedTurnover: numOr(row.signed_turnover, 0) ?? 0,
+      change: numOr(row.median_change, null),
+      advances: numOr(row.advances, 0) ?? 0,
+      declines: numOr(row.declines, 0) ?? 0,
+      missingTurnover: numOr(row.missing ?? row.missing_turnover, 0) ?? 0,
     });
   }
-
   return result.sort((a, b) => b.turnover - a.turnover || a.sector.localeCompare(b.sector));
 }
 
@@ -113,10 +89,171 @@ export function flowSentence(group: SectorFlowGroup, currency: CurrencyCode): st
   return (
     `${group.sector} · turnover ${formatAmount(group.turnover, currency)} · ` +
     `signed turnover (proxy) ${formatAmount(group.signedTurnover, currency, true)} (${word}) · ` +
-    `median change ${formatSignedPct(group.change)} · ${group.members} members · ` +
-    `${group.advances} advances / ${group.declines} declines` +
+    `median change ${formatSignedPct(group.change)}` +
+    (group.members !== null ? ` · ${group.members} members` : "") +
+    ` · ${group.advances} advances / ${group.declines} declines` +
     (group.missingTurnover > 0 ? ` · ${group.missingTurnover} missing turnover` : "")
   );
+}
+
+/** Poll-tied bar tween: plays inside the 5s snapshot poll, then holds (BarRace precedent). */
+export const FLOW_BAR_ANIMATION_MS = Math.min(Math.round(MARKET_LIVE_POLL_MS * 0.8), 800);
+/** Category-axis reorder tween between polls (BarRace RACE_REORDER_MS precedent). */
+export const FLOW_BAR_REORDER_MS = 600;
+/** Symmetric axis headroom so outside-end labels clear the longest bar (zero stays centred). */
+const FLOW_AXIS_PAD = 1.25;
+
+/** Explicit chart height: the host needs a definite size inside the scrolling flow body. */
+export function flowChartHeightPx(sectorCount: number): number {
+  return Math.min(480, Math.max(288, sectorCount * 26));
+}
+
+export interface MarketFlowOptionOpts {
+  currency?: CurrencyCode;
+  reducedMotion?: boolean;
+}
+
+interface FlowDatum {
+  name: string;
+  value: number;
+  sector: string;
+  signedTurnover: number;
+  change: number | null;
+  advances: number;
+  declines: number;
+  missingTurnover: number;
+  members: number | null;
+  itemStyle: { color: string; borderRadius: number[] };
+  label: { position: string; distance: number };
+}
+
+/**
+ * Pure ECharts option builder (BarRace `buildBarRaceOption` precedent): horizontal
+ * diverging bars over the signed-descending order the CSS rows used, negative
+ * left, symmetric value extent so zero stays centred, colours by sign from the
+ * viz palette, labels outside the bar ends. Durations are never 0: with
+ * animation on, a 0 update duration makes ECharts interpolate to NaN (V301).
+ */
+export function buildMarketFlowOption(
+  sortedGroups: readonly SectorFlowGroup[],
+  opts: MarketFlowOptionOpts = {},
+): Record<string, unknown> {
+  const currency: CurrencyCode = opts.currency ?? "INR";
+  const reducedMotion = opts.reducedMotion ?? false;
+  const animated = !reducedMotion;
+  const maxAbs = Math.max(1, ...sortedGroups.map((g) => Math.abs(g.signedTurnover)));
+  const extent = maxAbs * FLOW_AXIS_PAD;
+  const data: FlowDatum[] = sortedGroups.map((g) => {
+    const inflow = g.signedTurnover >= 0;
+    return {
+      name: g.sector,
+      value: g.signedTurnover,
+      sector: g.sector,
+      signedTurnover: g.signedTurnover,
+      change: g.change,
+      advances: g.advances,
+      declines: g.declines,
+      missingTurnover: g.missingTurnover,
+      members: g.members,
+      itemStyle: {
+        color: inflow ? VIZ_UP : VIZ_DOWN,
+        borderRadius: inflow ? [0, 4, 4, 0] : [4, 0, 0, 4],
+      },
+      label: { position: inflow ? "right" : "left", distance: 6 },
+    };
+  });
+  const labelFormatter = (params: { value?: unknown; data?: FlowDatum }): string => {
+    const raw = params?.data?.value;
+    const value = finite(params?.value as number | null) ? (params.value as number) : finite(raw) ? raw : 0;
+    return formatAmount(value as number, currency, true);
+  };
+  return {
+    backgroundColor: "transparent",
+    textStyle: {
+      color: VIZ_TEXT,
+      fontFamily: "ui-monospace, monospace",
+      fontSize: typeSize("micro"),
+    },
+    animation: animated,
+    animationDuration: FLOW_BAR_ANIMATION_MS,
+    animationDurationUpdate: FLOW_BAR_ANIMATION_MS,
+    animationEasing: "cubicOut",
+    animationEasingUpdate: "linear",
+    grid: { left: 8, right: 88, top: 16, bottom: 24, containLabel: true },
+    tooltip: {
+      trigger: "item",
+      confine: true,
+      backgroundColor: VIZ_PANEL,
+      borderColor: VIZ_GRID,
+      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      formatter: (params: { data?: FlowDatum }) => {
+        const d = params?.data;
+        if (!d) return "";
+        return (
+          `${d.sector}: signed turnover ${formatAmount(d.signedTurnover, currency, true)} (proxy); ` +
+          `median change ${formatSignedPct(d.change)}; ${d.advances} advances / ${d.declines} declines; ` +
+          `${d.missingTurnover} missing turnover`
+        );
+      },
+    },
+    xAxis: {
+      type: "value",
+      min: -extent,
+      max: extent,
+      splitNumber: 4,
+      axisLabel: {
+        color: VIZ_MUTED,
+        fontSize: typeSize("micro"),
+        formatter: (value: number) => formatAmount(value, currency, true),
+      },
+      axisLine: { show: true, lineStyle: { color: VIZ_MUTED } },
+      splitLine: { lineStyle: { color: VIZ_GRID, type: "dashed" } },
+    },
+    yAxis: {
+      type: "category",
+      data: sortedGroups.map((g) => g.sector),
+      inverse: true,
+      axisLabel: {
+        color: VIZ_TEXT,
+        fontSize: typeSize("micro"),
+        overflow: "truncate",
+        width: 200,
+      },
+      axisTick: { show: false },
+      axisLine: { show: false },
+      animationDuration: FLOW_BAR_REORDER_MS,
+      animationDurationUpdate: FLOW_BAR_REORDER_MS,
+    },
+    series: [
+      {
+        id: "money-flow-bars",
+        name: "Signed turnover (proxy)",
+        type: "bar",
+        data,
+        barCategoryGap: "38%",
+        showBackground: true,
+        backgroundStyle: { color: VIZ_GRID, borderRadius: 4 },
+        label: {
+          show: true,
+          position: "right",
+          distance: 6,
+          color: VIZ_TEXT,
+          fontSize: typeSize("micro"),
+          fontFamily: "ui-monospace, monospace",
+          valueAnimation: animated,
+          formatter: labelFormatter,
+        },
+        markLine: {
+          silent: true,
+          symbol: "none",
+          label: { show: false },
+          lineStyle: { color: VIZ_MUTED, width: 2 },
+          data: [{ xAxis: 0 }],
+        },
+        emphasis: { focus: "self" },
+      },
+    ],
+  };
 }
 
 const CSS = `
@@ -125,38 +262,32 @@ const CSS = `
 @media (min-width: 480px) { .mf-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 640px) { .mf-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .mf-stat { min-width: 0; padding: 8px; border-radius: 6px; background: ${VIZ_PANEL}; }
-.mf-stat-label { font-size: 11px; color: ${VIZ_MUTED}; white-space: normal; word-break: break-word; }
+.mf-stat-label { font-size: 12px; color: ${VIZ_MUTED}; white-space: normal; word-break: break-word; }
 .mf-stat-value { font-size: 14px; font-weight: 700; color: ${VIZ_TEXT}; font-family: monospace; }
-.mf-bars { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.mf-bar-row { display: grid; grid-template-columns: minmax(90px, 1.1fr) minmax(0, 2fr) auto; gap: 8px; align-items: center; min-width: 0; }
-@media (max-width: 639px) { .mf-bar-row { grid-template-columns: minmax(84px, 1fr) minmax(0, 1.6fr) auto; gap: 6px; } }
-.mf-bar-name { font-size: 12px; color: ${VIZ_TEXT}; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mf-bar-track { position: relative; height: 16px; min-width: 0; background: ${VIZ_GRID}; border-radius: 4px; overflow: hidden; }
-.mf-bar-pos { position: absolute; left: 50%; top: 0; bottom: 0; background: ${VIZ_UP}; border-radius: 0 4px 4px 0; }
-.mf-bar-neg { position: absolute; right: 50%; top: 0; bottom: 0; background: ${VIZ_DOWN}; border-radius: 4px 0 0 4px; }
-.mf-bar-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: ${VIZ_MUTED}; }
-.mf-bar-meta { font-size: 11px; color: ${VIZ_MUTED}; white-space: nowrap; font-family: monospace; text-align: right; }
+.mf-chart { width: 100%; min-width: 0; }
+.mf-legend { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.mf-legend-swatch { width: 12px; height: 12px; border-radius: 4px; display: inline-block; flex-shrink: 0; }
+.mf-legend-text { font-size: 12px; color: ${VIZ_MUTED}; }
 .mf-lists { display: grid; grid-template-columns: 1fr; gap: 12px; min-width: 0; }
 @media (min-width: 900px) { .mf-lists { grid-template-columns: 1fr 1fr; } }
 .mf-list { min-width: 0; }
 .mf-list-title { font-size: 12px; font-weight: 700; color: ${VIZ_TEXT}; margin-bottom: 4px; }
-.mf-list-item { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: ${VIZ_MUTED}; padding: 2px 0; min-width: 0; }
+.mf-list-item { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: ${VIZ_MUTED}; padding: 2px 0; min-width: 0; }
 .mf-list-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mf-empty { padding: 24px; text-align: center; color: ${VIZ_MUTED}; }
 `;
 
 export function MarketFlowView(props: VisRenderProps) {
   const currency = (): CurrencyCode => props.currency ?? "INR";
-  const groups = createMemo(() => aggregateSectorFlow(props.rows ?? EMPTY));
+  // Universe-level aggregates only — the filtered rows are never re-aggregated.
+  const groups = createMemo(() => sectorFlowFromAggregates(props.aggregates?.sector_flow));
 
   const totalSigned = createMemo(() => groups().reduce((s, g) => s + g.signedTurnover, 0));
   const inflowCount = createMemo(() => groups().filter((g) => g.signedTurnover > 0).length);
   const outflowCount = createMemo(() => groups().filter((g) => g.signedTurnover < 0).length);
   const sectorCoverage = createMemo(() => groups().length);
-  const stockCount = createMemo(() => groups().reduce((s, g) => s + g.members, 0));
-
-  const maxAbsSigned = createMemo(() =>
-    Math.max(1, ...groups().map((g) => Math.abs(g.signedTurnover))),
+  const stockCount = createMemo(() =>
+    groups().reduce<number | null>((s, g) => (g.members === null || s === null ? null : s + g.members), 0),
   );
 
   const sortedBars = createMemo(() =>
@@ -173,6 +304,30 @@ export function MarketFlowView(props: VisRenderProps) {
   const tooltip = (g: SectorFlowGroup) =>
     `${g.sector}: signed turnover ${formatAmount(g.signedTurnover, currency(), true)} (proxy); median change ${formatSignedPct(g.change)}; ${g.advances} advances / ${g.declines} declines; ${g.missingTurnover} missing turnover`;
 
+  const chartOption = createMemo(() =>
+    buildMarketFlowOption(sortedBars(), {
+      currency: currency(),
+      reducedMotion: prefersReducedMotion(),
+    }),
+  );
+
+  // Mirrors the heatmap canvas pattern (role img + descriptive label): the
+  // settled top inflow/outflow and sign counts name the chart for AT users.
+  const canvasAriaLabel = createMemo(() => {
+    const topIn = topInflows()[0];
+    const topOut = topOutflows()[0];
+    const topInText = topIn
+      ? `${topIn.sector} ${formatAmount(topIn.signedTurnover, currency(), true)}`
+      : "none";
+    const topOutText = topOut
+      ? `${topOut.sector} ${formatAmount(topOut.signedTurnover, currency(), true)}`
+      : "none";
+    return (
+      `Money flow by sector: ${inflowCount()} inflow sectors, ${outflowCount()} outflow sectors; ` +
+      `top inflow ${topInText}; top outflow ${topOutText}`
+    );
+  });
+
   return (
     <Box
       className="market-flow-view flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden"
@@ -187,7 +342,7 @@ export function MarketFlowView(props: VisRenderProps) {
         </Text>
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap shrink-0 font-mono tabular-nums" data-testid="market-flow-count">
-          {groups().length} sectors · {stockCount()} stocks
+          {groups().length} sectors{stockCount() !== null ? ` · ${stockCount()} stocks` : ""}
         </Text>
       </ToolbarRow>
 
@@ -221,40 +376,42 @@ export function MarketFlowView(props: VisRenderProps) {
             </Box>
           </Box>
 
-          <Box className="mf-bars" data-testid="market-flow-bars" role="list" aria-label="Sector diverging flow">
+          {/* Merge updates (notMerge off) so poll ticks tween bar lengths
+              instead of tearing the series down; datum names key identity. */}
+          <EChartsHost
+            option={chartOption}
+            notMerge={false}
+            data-testid="market-flow-bars"
+            label={canvasAriaLabel()}
+            class="mf-chart flex-shrink-0"
+            style={{ height: `${flowChartHeightPx(sortedBars().length)}px` }}
+          />
+
+          {/* Accessible counterpart of the canvas bars (BarRace sr-list precedent). */}
+          <ol className="sr-only" data-testid="market-flow-sr-list" aria-label="Sector diverging flow">
             <For each={sortedBars()}>
-              {(group, index) => {
-                const pct = Math.abs(group.signedTurnover) / maxAbsSigned();
-                const isInflow = group.signedTurnover >= 0;
-                return (
-                  <Box
-                    className="mf-bar-row"
-                    data-testid={`market-flow-bar-${index()}`}
-                    data-sector={group.sector}
-                    role="listitem"
-                    tabindex="0"
-                    aria-label={tooltip(group)}
-                    title={tooltip(group)}
-                  >
-                    <Text span className="mf-bar-name" data-testid={`market-flow-bar-name-${index()}`}>
-                      {group.sector}
-                    </Text>
-                    <Box className="mf-bar-track" data-testid={`market-flow-bar-track-${index()}`}>
-                      <Show when={isInflow}>
-                        <Box className="mf-bar-pos" style={{ width: `${(pct * 50).toFixed(2)}%` }} />
-                      </Show>
-                      <Show when={!isInflow}>
-                        <Box className="mf-bar-neg" style={{ width: `${(pct * 50).toFixed(2)}%` }} />
-                      </Show>
-                      <Box className="mf-bar-mid" />
-                    </Box>
-                    <Text span className="mf-bar-meta" data-testid={`market-flow-bar-meta-${index()}`}>
-                      {formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)} · {group.members}
-                    </Text>
-                  </Box>
-                );
-              }}
+              {(group, index) => (
+                <li
+                  data-testid={`market-flow-bar-${index()}`}
+                  data-sector={group.sector}
+                  aria-label={tooltip(group)}
+                  title={tooltip(group)}
+                >
+                  <span data-testid={`market-flow-bar-name-${index()}`}>{group.sector}</span>{" "}
+                  <span data-testid={`market-flow-bar-meta-${index()}`}>
+                    {formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)}
+                    {group.members !== null ? ` · ${group.members}` : ""}
+                  </span>
+                </li>
+              )}
             </For>
+          </ol>
+
+          <Box className="mf-legend" data-testid="market-flow-legend">
+            <span className="mf-legend-swatch" style={{ background: VIZ_UP }} />
+            <Text span className="mf-legend-text">Inflow (signed turnover ≥ 0)</Text>
+            <span className="mf-legend-swatch" style={{ background: VIZ_DOWN }} />
+            <Text span className="mf-legend-text">Outflow (&lt; 0)</Text>
           </Box>
 
           <Box className="mf-lists" data-testid="market-flow-lists">
@@ -264,7 +421,7 @@ export function MarketFlowView(props: VisRenderProps) {
                 {(group, index) => (
                   <Box className="mf-list-item" data-testid={`market-flow-top-inflow-${index()}`}>
                     <span>{group.sector}</span>
-                    <span>{formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)} · {group.members} stocks</span>
+                    <span>{formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)}{group.members !== null ? ` · ${group.members} stocks` : ""}</span>
                   </Box>
                 )}
               </For>
@@ -275,7 +432,7 @@ export function MarketFlowView(props: VisRenderProps) {
                 {(group, index) => (
                   <Box className="mf-list-item" data-testid={`market-flow-top-outflow-${index()}`}>
                     <span>{group.sector}</span>
-                    <span>{formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)} · {group.members} stocks</span>
+                    <span>{formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)}{group.members !== null ? ` · ${group.members} stocks` : ""}</span>
                   </Box>
                 )}
               </For>

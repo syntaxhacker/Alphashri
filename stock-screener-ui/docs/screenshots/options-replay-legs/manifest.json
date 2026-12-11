@@ -1,0 +1,28 @@
+{
+  "feature": "options-replay-legs",
+  "route": "/options/replay/8",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
+  "viewports": [1600, 390],
+  "sha256": {
+    "options-replay-legs-playing-1600.png": "57b1c5179a502adf218a627f235f0f99acf29e68c9c10459670327c3e089e8bb",
+    "options-replay-legs-playing-390.png": "93f9a7a475573d97daa7ef2d56aadf3c67e7e6182265d2a67414a437599ab815",
+    "options-replay-legs-top-390.png": "01061602c5b2cbd10fb2dfdf58a76736aeaab31e7c8b6be1b4039ceec38f1997"
+  },
+  "states": [
+    {
+      "id": "legs-playing",
+      "files": {
+        "1600": "options-replay-legs-playing-1600.png",
+        "390": "options-replay-legs-playing-390.png"
+      },
+      "covers": "Single-position replay scrubbed past entry (frame 45/76 at 1600, frame 14/76 at 390 scrolled to leg panels): leg-candle panels render 1-minute bars with a single engine time axis, small playhead marker and entry-fill labels instead of empty states."
+    },
+    {
+      "id": "legs-top",
+      "files": {
+        "390": "options-replay-legs-top-390.png"
+      },
+      "covers": "390 top-of-page replay state at frame 14/76: back-to-positions link, transport/scrubber and Expiry payoff default tab visible above the leg panels."
+    }
+  ]
+}

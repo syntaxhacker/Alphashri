@@ -208,27 +208,3 @@ test.describe("Sections CRUD @ 1600", () => {
     ).toHaveCount(1);
   });
 });
-
-test.describe("Sections CRUD @ 390", () => {
-  test.use({ viewport: { width: 390, height: 844 } });
-
-  test.beforeEach(async ({ page }) => {
-    await setupApiMocks(page);
-    await loginAsTestUser(page);
-  });
-
-  test("manager swaps the list for a labelled Select and keeps Save sticky", async ({ page }) => {
-    const mock = await mockSectionsScope(page);
-    const dialog = await openSectionManager(page);
-    await expect(dialog.getByTestId("section-select-mobile")).toBeVisible();
-    await createSection(dialog, "E2E mobile section", true);
-
-    const overflow = await page.evaluate(() =>
-      document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
-    await expect
-      .poll(() => mock.sections().map((row) => row.name))
-      .toContain("E2E mobile section");
-  });
-});

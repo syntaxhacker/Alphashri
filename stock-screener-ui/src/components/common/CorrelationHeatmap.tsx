@@ -69,12 +69,16 @@ function chartColors(isDark: boolean) {
 }
 
 interface CorrelationHeatmapProps {
-  matrix: number[][];
+  matrix: (number | null)[][];
   symbols: string[];
   isLoading?: boolean;
   isDark?: boolean;
   testId?: string;
-  valueFormatter?: (val: number) => string;
+  valueFormatter?: (val: number | null) => string;
+}
+
+function isMissingCell(value: unknown): boolean {
+  return value == null || value === "-" || (typeof value === "number" && Number.isNaN(value));
 }
 
 export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
@@ -83,7 +87,8 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
   const hasData = createMemo(
     () => Boolean(props.matrix && props.symbols && props.matrix.length > 0 && props.symbols.length > 0),
   );
-  const fmt = () => props.valueFormatter ?? ((v: number) => Math.round(v * 100) + "%");
+  const fmt = (): ((v: number | null) => string) =>
+    props.valueFormatter ?? ((v: number | null) => (isMissingCell(v) ? "N/A" : (v as number).toFixed(2)));
 
   let chartDiv: HTMLDivElement | undefined;
   /** Room a cell actually gets; drives label size and whether labels fit. */
@@ -93,7 +98,7 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
     const labelRoom = Math.min(100, Math.max(56, Math.round(width * 0.24)));
     return (width - labelRoom * 2) / n;
   };
-  /** Below ~34px a cell cannot hold "87%" without it overlapping the border. */
+  /** Below ~34px a cell cannot hold "-0.87" without it overlapping the border. */
   const showCellLabels = () => cellPx() >= 34;
   const cellLabelSize = () => (cellPx() >= 52 ? typeSize("label") : typeSize("micro"));
   let chartInstance: any = null;
@@ -112,9 +117,18 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
       if (!row) continue;
       for (let j = 0; j < n; j++) {
         const val = row[j];
+        // Missing coefficients stay missing: no 0 fill and no NaN into visualMap.
+        if (isMissingCell(val)) {
+          heatmapData.push({
+            value: [j, i, null],
+            label: { color: colors.axisLabel },
+            itemStyle: { color: "transparent" },
+          });
+          continue;
+        }
         heatmapData.push({
-          value: [j, i, Math.round(val * 100) / 100],
-          label: { color: getTextColor(val) },
+          value: [j, i, Math.round((val as number) * 100) / 100],
+          label: { color: getTextColor(val as number) },
         });
       }
     }
@@ -123,8 +137,11 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
       backgroundColor: "transparent",
       tooltip: chartTooltip(
         "item",
-        (p: any) =>
-          `${symbols[p.data.value[1]]} × ${symbols[p.data.value[0]]}<br/>Correlation: ${(p.data.value[2] * 100).toFixed(1)}%`,
+        (p: any) => {
+          const v = p.data?.value?.[2];
+          const label = isMissingCell(v) ? "N/A" : Number(v).toFixed(2);
+          return `${symbols[p.data.value[1]]} × ${symbols[p.data.value[0]]}<br/>Correlation: ${label}`;
+        },
         { position: "top" },
       ),
       /*
@@ -169,7 +186,10 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
             show: showCellLabels(),
             fontSize: cellLabelSize(),
             fontWeight: 700,
-            formatter: (p: any) => format(p.data.value[2]),
+            formatter: (p: any) => {
+              const v = p.data?.value?.[2];
+              return isMissingCell(v) ? "N/A" : format(v);
+            },
           },
           itemStyle: { borderColor: colors.border, borderWidth: 1 },
           emphasis: {

@@ -13,12 +13,13 @@ import {
   untrack,
   type JSX,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic, Portal } from "solid-js/web";
 import { useNavigate } from "@solidjs/router";
 import {
   Box,
   Button,
   Badge,
+  Checkbox,
   Paper,
   SegmentedControl,
   Select,
@@ -30,11 +31,13 @@ import {
   ActionIcon,
   Loader,
   Indicator,
+  useDebouncedValue,
   useMediaQuery,
 } from "@/ui";
 import { IconAlertCircle, IconFilter, IconPlus, IconRefresh, IconSearch, IconX } from "../common/Icons";
-import { formatNumberIN, formatTimeOnly } from "@/utils/ui-helpers";
-import { MARKET_UNIVERSES, DEFAULT_MARKET_UNIVERSE } from "../../api/marketScreener";
+import { formatNumberIN, formatTimeOnlyIst } from "@/utils/ui-helpers";
+import { MARKET_UNIVERSES, MARKET_SYMBOLS_MAX, DEFAULT_MARKET_UNIVERSE } from "../../api/marketScreener";
+import { searchSymbols, type SymbolResult } from "../../api/symbols";
 import type { SortEntry, TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
 import { marketUniverseDescriptor } from "../../config/marketUniverses";
@@ -43,7 +46,7 @@ import {
   countActiveMarketFilters,
   defaultMarketFilters,
   mergeMoverPresetFilters,
-  filterOnlyMarketRows,
+  buildSnapshotFilterParams,
   marketSectors,
   countByCapTier,
   resetUniverseSpecificFilters,
@@ -81,6 +84,7 @@ import {
   marketMetricOptions,
   NARROW_TREEMAP_MAX_WIDTH,
   type MarketSizeMetric,
+  type MarketSnapshotAggregates,
 } from "./marketTreemap";
 import { marketUniverseToValueMarket } from "@/config/valueMarketMapping";
 import { TanStackTable } from "../common/TanStackTable";
@@ -88,6 +92,11 @@ import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
+import {
+  acquireMarketSnapshot,
+  marketSnapshotStreamState,
+  releaseMarketSnapshot,
+} from "../window/panels/marketSnapshotHub";
 import { setSidebarMarketUniverse } from "../layout/MarketTicker";
 import {
   MarketBreadthStrip,
@@ -99,6 +108,7 @@ import { useSymbolDock } from "../common/symbolDockContext";
 import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./useMarketConfig";
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { useSectionsConfig } from "../../state/sections/config";
+import { useWatchlistStore } from "../../state/watchlistStore";
 
 // Value owns its own scan pipeline; load it only when the Value view is opened.
 const ValueView = lazy(() =>
@@ -123,6 +133,19 @@ type ScreenerTab = MarketViewMode | "sections";
 // scale (ranks, periods, coefficients), so a Size by control there is a lie.
 const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector"]);
 
+// Vis height contract (F11 residual). Canvas modes below host an ECharts div
+// at height:100% over a px floor (treemaps/scatter 320px, bar race 280px,
+// connections sankey/chord 380/440px), so they need a definite full height
+// or the chart collapses to that floor. Every
+// other mode (themes, 52W range, sector breadth/period, trend, relative
+// volume, correlation, money flow) is a list/table whose body already owns
+// bounded internal scrolling, so its region follows content — capped at the
+// available height — instead of stretching a short list over the full frame
+// height and leaving a 35-55% empty tail at 1600px. Range52View already
+// shrinks its own body to content at ≥900px and records the residual space
+// below it as parent-owned; that parent height is decided here, not there.
+const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector", "rsiadx", "race", "connections"]);
+
 // The config store hydrates its defaults even when no row is saved, so a bare
 // default payload carries the legacy `change_pct` size metric. Only a payload
 // that actually differs from the defaults is a persisted user choice.
@@ -143,7 +166,7 @@ function hasPersistedMarketConfig(value: MarketConfigValue): boolean {
  */
 function SectionsView(props: {
   market: "india" | "america";
-  onOpenSymbol?: (symbol: string) => void;
+  onOpenSymbol?: (symbol: string, exchange?: string) => void;
 }) {
   const { config } = useSectionsConfig();
   const activeSections = createMemo(() =>
@@ -359,7 +382,16 @@ function SectionsView(props: {
                         error={null}
                         dense
                         borderless
-                        onOpenSymbol={props.onOpenSymbol}
+                        onOpenSymbol={
+                          props.onOpenSymbol
+                            ? (symbol) => {
+                                props.onOpenSymbol?.(
+                                  symbol,
+                                  props.market === "america" ? "usa" : undefined,
+                                );
+                              }
+                            : undefined
+                        }
                       />
                     </Suspense>
                   </Paper>
@@ -579,6 +611,12 @@ export interface MarketScreenerPanelProps {
   initialVis?: VisMode;
   onVisChange?: (vis: VisMode) => void;
   /**
+   * Deep-linked sector (`?sector=` from a notification): drilled into once,
+   * after saved-config hydration and only when the loaded snapshot knows the
+   * name (exact, then case-insensitive). Unknown names are ignored silently.
+   */
+  initialSector?: string;
+  /**
    * Wire layout override. `"columns"` (the default) requests `columns-v1`;
    * `"json"` requests the legacy rows envelope. Tests pass this explicitly.
    */
@@ -594,6 +632,157 @@ export interface MarketScreenerPanelProps {
 export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const [universe, setUniverse] = createSignal<MarketUniverse>(DEFAULT_MARKET_UNIVERSE);
   const [search, setSearch] = createSignal("");
+  // Committed search tokens (exact-symbol filter). Session-local like
+  // `search` — never persisted — and capped at the backend's symbols max.
+  const [searchTokens, setSearchTokens] = createSignal<string[]>([]);
+  const [searchSuggestions, setSearchSuggestions] = createSignal<SymbolResult[]>([]);
+  // Trimmed query the published suggestions were fetched for. During the
+  // debounce after further typing the previous list stays visible, so Enter
+  // must only consume it while it still describes the current input.
+  let suggestionsFor = "";
+  const [suggestionsOpen, setSuggestionsOpen] = createSignal(false);
+  const [debouncedSearch] = useDebouncedValue(search, 250);
+
+  const visibleSuggestions = createMemo(() =>
+    searchSuggestions().filter(
+      (suggestion) => !searchTokens().includes(suggestion.symbol.trim().toUpperCase()),
+    ),
+  );
+
+  // The command bar clips overflow, so the suggestion menu is portalled to
+  // <body> and fixed under the input (the MultiSelect placement pattern).
+  const [suggestionMenuPos, setSuggestionMenuPos] = createSignal<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
+  const placeSuggestionMenu = () => {
+    const el = document.querySelector<HTMLElement>('[data-testid="market-search"]');
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setSuggestionMenuPos({
+      top: rect.bottom + 4,
+      left: rect.left,
+      width: Math.max(rect.width, 240),
+    });
+  };
+  createEffect(() => {
+    if (!suggestionsOpen() || visibleSuggestions().length === 0) {
+      setSuggestionMenuPos(null);
+      return undefined;
+    }
+    queueMicrotask(placeSuggestionMenu);
+    window.addEventListener("resize", placeSuggestionMenu);
+    window.addEventListener("scroll", placeSuggestionMenu, true);
+    onCleanup(() => {
+      window.removeEventListener("resize", placeSuggestionMenu);
+      window.removeEventListener("scroll", placeSuggestionMenu, true);
+    });
+    return undefined;
+  });
+
+  // CorrelationTab precedent: debounced symbol/NSE-name lookup, <2 chars
+  // never fetches, and a superseded request can never publish over a newer one.
+  createEffect(() => {
+    const q = debouncedSearch().trim();
+    if (q.length < 2) {
+      setSearchSuggestions([]);
+      suggestionsFor = "";
+      return;
+    }
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    searchSymbols(q, 10)
+      .then((results) => {
+        if (active) {
+          setSearchSuggestions(results);
+          suggestionsFor = q;
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSearchSuggestions([]);
+          suggestionsFor = "";
+        }
+      });
+  });
+
+  const commitSearchTokens = (rawTokens: readonly string[]) => {
+    const incoming = rawTokens.map((token) => token.trim().toUpperCase()).filter(Boolean);
+    if (incoming.length === 0) return;
+    setSearchTokens((current) => {
+      const next = [...current];
+      for (const token of incoming) {
+        if (next.length >= MARKET_SYMBOLS_MAX) break;
+        if (!next.includes(token)) next.push(token);
+      }
+      return next.length === current.length ? current : next;
+    });
+  };
+
+  const clearSearchSuggestions = () => {
+    setSearchSuggestions([]);
+    suggestionsFor = "";
+    setSuggestionsOpen(false);
+  };
+
+  const addSearchToken = (symbol: string) => {
+    commitSearchTokens([symbol]);
+    setSearch("");
+    clearSearchSuggestions();
+  };
+
+  const removeSearchToken = (token: string) =>
+    setSearchTokens((tokens) => tokens.filter((current) => current !== token));
+
+  const handleSearchInput = (value: string) => {
+    if (value.includes(",")) {
+      // Paste/IME path: every segment before the last comma is a complete
+      // token; the tail stays as the in-progress text (keydown handles the
+      // single-keystroke comma before the character lands).
+      const parts = value.split(",");
+      const tail = parts.pop() ?? "";
+      commitSearchTokens(parts);
+      setSearch(tail);
+      // When the tail equals the previous signal Solid skips the DOM write,
+      // leaving the pasted "a,b" on screen while the signal holds only "b".
+      const inputEl = document.querySelector<HTMLInputElement>('[data-testid="market-search"]');
+      if (inputEl && inputEl.value !== tail) inputEl.value = tail;
+      if (tail.trim().length < 2) clearSearchSuggestions();
+      else setSuggestionsOpen(true);
+      return;
+    }
+    setSearch(value);
+    if (value.trim().length < 2) clearSearchSuggestions();
+    else setSuggestionsOpen(true);
+  };
+
+  const handleSearchKeyDown = (event: KeyboardEvent) => {
+    if (event.key === ",") {
+      event.preventDefault();
+      addSearchToken(search());
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const first = visibleSuggestions()[0];
+      const suggestionsCurrent =
+        suggestionsOpen() &&
+        suggestionsFor !== "" &&
+        suggestionsFor.toUpperCase() === search().trim().toUpperCase();
+      if (first && suggestionsCurrent) addSearchToken(first.symbol);
+      else if (search().trim()) addSearchToken(search());
+      return;
+    }
+    if (event.key === "Backspace" && search() === "" && searchTokens().length > 0) {
+      event.preventDefault();
+      setSearchTokens((tokens) => tokens.slice(0, -1));
+      return;
+    }
+    if (event.key === "Escape") clearSearchSuggestions();
+  };
   const [filters, setFilters] = createSignal<MarketFilterState>(defaultMarketFilters());
   // The persisted rail preference. `undefined` means the user has never
   // toggled the desktop rail: the effective state then defaults to collapsed
@@ -621,6 +810,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // component's signals, so switching back restores the table as it was.
   const showMarketChrome = () => viewMode() !== "value" && !sectionsActive();
   const [selectedSymbol, setSelectedSymbol] = createSignal<string | null>(null);
+  const watchlist = useWatchlistStore();
+  const [bulkSelected, setBulkSelected] = createSignal<string[]>([]);
+  const [bulkDialogOpen, setBulkDialogOpen] = createSignal(false);
+  const [bulkUse1m, setBulkUse1m] = createSignal(false);
+  const [bulkThreshold, setBulkThreshold] = createSignal("0.5");
+  const [bulkDirection, setBulkDirection] = createSignal<"any" | "up" | "down">("any");
+  const [bulkBusy, setBulkBusy] = createSignal(false);
+  const [bulkMessage, setBulkMessage] = createSignal<string | null>(null);
+  const [bulkError, setBulkError] = createSignal<string | null>(null);
   const dock = useSymbolDock();
   const navigate = useNavigate();
   // Shares the same ref-counted store instance as MarketGrid. The table's
@@ -793,26 +991,118 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // label is dropped and controls wrap into their own rows instead of colliding.
   const visToolbarCompact = useMediaQuery(`(max-width: ${NARROW_TREEMAP_MAX_WIDTH - 1}px)`);
 
-  const { rows, total, updateMode, asOf, isLoading, error, refresh, stale: cachedStale, ageSec, warming } =
-    useMarketSnapshotSolid(universe, {
-      // Wait for `market.filters` so the first snapshot is the saved universe,
-      // not defaults followed by a second fetch when hydration lands.
-      enabled: () => viewMode() !== "value" && !sectionsActive() && configReady(),
-      deferCacheUntilEnabled: true,
-      wireFormat,
-    });
+  // The backend owns filtering: every bound (and `q`, from the session-local
+  // search signal — never persisted) travels as builder params on the
+  // snapshot request, so a filter change is a new server-filtered snapshot.
+  // Committed tokens ride along as exact `symbols=` and suppress `q` in the
+  // builder; they AND with every other bound server-side.
+  const snapshotFilterParams = createMemo(() =>
+    buildSnapshotFilterParams(
+      {
+        ...filters(),
+        search: search(),
+        // Same predicate as the rail toggle and the chip builder: an F&O-less
+        // universe has no `fno` rows, so an inherited flag must never filter.
+        fnoOnly: filters().fnoOnly && universeHasFno(universe()),
+      },
+      universe(),
+      { symbols: searchTokens() },
+    ),
+  );
+
+  // One gate definition shared by the direct hooks below, their hub stream
+  // lifetime acquires, and their version-driven refreshes — they must not
+  // drift apart.
+  const primarySnapshotEnabled = () =>
+    viewMode() !== "value" && !sectionsActive() && configReady();
+  const overallSnapshotEnabled = () =>
+    VIS_DATA_SCOPE[visMode()] === "overall" && primarySnapshotEnabled();
+
+  const {
+    snapshot,
+    rows,
+    total,
+    updateMode,
+    asOf,
+    isLoading,
+    error,
+    refresh,
+    stale: cachedStale,
+    ageSec,
+    warming,
+    snapshotVersion: primarySnapshotVersion,
+  } = useMarketSnapshotSolid(universe, {
+    // Wait for `market.filters` so the first snapshot is the saved universe,
+    // not defaults followed by a second fetch when hydration lands.
+    enabled: primarySnapshotEnabled,
+    deferCacheUntilEnabled: true,
+    wireFormat,
+    // Reactive getter (mirrors `MarketSnapshotParams.filters`): the hook
+    // tracks it like the universe, so any filter/search change refetches.
+    filters: snapshotFilterParams,
+    // While the hub SSE for this universe is healthy the push drives
+    // freshness, so the poll is only a 60s safety net; absent/dead stream
+    // keeps the hook's 5s live cadence. The wrapper re-reads the current
+    // universe so a universe switch subscribes to that universe's stream.
+    safetyPollWhenHealthyMs: 60000,
+    streamHealthy: () => marketSnapshotStreamState?.(universe())?.healthy() ?? false,
+  });
 
   // Themes joins curated members that can sit outside the selected universe, so
   // it alone reads the all-equity snapshot. Every other vis stays on the
   // selected universe — no second scan for sector treemap, heatmap or tables.
-  const { rows: overallRows } = useMarketSnapshotSolid(() => "all_equity", {
-    enabled: () =>
-      VIS_DATA_SCOPE[visMode()] === "overall" &&
-      viewMode() !== "value" &&
-      !sectionsActive() &&
-      configReady(),
+  const {
+    rows: overallRows,
+    snapshotVersion: overallSnapshotVersion,
+    isLoading: overallIsLoading,
+    refresh: overallRefresh,
+  } = useMarketSnapshotSolid(() => "all_equity", {
+    enabled: overallSnapshotEnabled,
     deferCacheUntilEnabled: true,
     wireFormat,
+    // Same safety-poll contract as the primary hook, for the all-equity
+    // stream the breadth pill's hub entry already keeps alive.
+    safetyPollWhenHealthyMs: 60000,
+    streamHealthy: () => marketSnapshotStreamState?.("all_equity")?.healthy() ?? false,
+  });
+
+  // The direct hooks above own the data (wire override + enabled gates), but
+  // the hub SSE only runs inside acquireMarketSnapshot entries — without an
+  // entry for a non-pill universe (e.g. nifty50) its streamState.healthy
+  // stays forever false and the safety poll never demotes. Acquire purely
+  // to own stream lifetime (entry data unused here; its own hook polls at
+  // the demoted cadence once healthy, sharing the ETag payload cache).
+  // onCleanup inside the effect releases on gate/universe change and on
+  // unmount; the hub refcounts, so a pill-held all_equity entry is shared.
+  createEffect(() => {
+    if (!primarySnapshotEnabled()) return;
+    const entry = acquireMarketSnapshot(universe(), { deferCacheUntilEnabled: true });
+    onCleanup(() => releaseMarketSnapshot(entry));
+  });
+  createEffect(() => {
+    if (!overallSnapshotEnabled()) return;
+    const entry = acquireMarketSnapshot("all_equity", { deferCacheUntilEnabled: true });
+    onCleanup(() => releaseMarketSnapshot(entry));
+  });
+
+  // Push bridging: the demoted 60s safety poll would otherwise lag hub
+  // delta frames by up to a minute. A hub stream version the direct hook
+  // has not applied yet triggers one conditional refresh; the fetch lands
+  // on that version, so the comparison then stops it (no loop). While a
+  // fetch is in flight the jump is ignored — tracking isLoading re-runs
+  // this effect when it settles, and the same comparison decides there.
+  // refresh() itself only nudges the hook's fetch effect, which re-checks
+  // `enabled`, but the gates are applied here too so a disabled hook's
+  // nonce is never churned.
+  createEffect(() => {
+    const version = marketSnapshotStreamState?.(universe())?.version() ?? null;
+    if (!version || !primarySnapshotEnabled() || isLoading()) return;
+    if (version !== primarySnapshotVersion()) refresh(false);
+  });
+  createEffect(() => {
+    const version = marketSnapshotStreamState?.("all_equity")?.version() ?? null;
+    if (!version || !overallSnapshotEnabled() || overallIsLoading()) return;
+    if (version !== overallSnapshotVersion()) overallRefresh(false);
   });
 
   // Filters belong to one universe's snapshot; carrying them across a universe
@@ -828,6 +1118,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       // bound whose unit or vocabulary belonged to the previous universe.
       setFilters((f) => resetUniverseSpecificFilters(f, u));
       setSearch("");
+      setSearchTokens([]);
+      setBulkSelected([]);
+      clearSearchSuggestions();
     }
   });
 
@@ -855,34 +1148,48 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     ),
   );
 
-  // Filters/search drive the table directly — Solid's keyed rows only
-  // reconcile what changed, so no deferred copies are needed. Filter and sort
-  // are separate memos: the sort re-runs only when the filtered set (or the
-  // sort key) changes.
-  const filteredRows = createMemo(() => {
-    const f = filters();
-    return sortMarketRows(
-      filterOnlyMarketRows(rows(), {
-        ...f,
-        search: search(),
-        // Same predicate as the rail toggle and the chip builder: an F&O-less
-        // universe has no `fno` rows, so an inherited flag must never filter.
-        fnoOnly: f.fnoOnly && universeHasFno(universe()),
-      }),
-      f.sort,
-    );
+  // Rows arrive already filtered by the backend (see `snapshotFilterParams`);
+  // the only client-side pass left is ordering. `presetOwnsOrder` still works
+  // through this memo + the grid: a preset sort with no table column clears
+  // the table sort, so this order stands.
+  const filteredRows = createMemo(() => sortMarketRows(rows(), filters().sort));
+  // Vis views take a bare symbol; the panel alone knows which listing that
+  // symbol came from, so it resolves the exchange at click time. The selected
+  // universe wins over the overall snapshot a Themes member may sit in.
+  const visExchangeBySymbol = createMemo(() => {
+    const bySymbol = new Map<string, string | undefined>();
+    for (const row of overallRows()) bySymbol.set(row.symbol, row.exchange ?? undefined);
+    for (const row of filteredRows()) bySymbol.set(row.symbol, row.exchange ?? undefined);
+    return bySymbol;
   });
   // The sorted set has the same membership as the filtered one, so reuse it
   // instead of walking all ~3,200 rows a second time per filter change.
   const matchCount = createMemo(() => filteredRows().length);
+  // Tokens are the search chip while active (one `Search: A, B` chip, same
+  // key/count semantics as free text); removing it clears text and tokens.
+  const searchForChips = (): string =>
+    searchTokens().length > 0 ? searchTokens().join(", ") : search();
   const chips = createMemo(
-    () => buildMarketFilterChips({ ...filters(), search: search() }, universe()),
+    () => buildMarketFilterChips({ ...filters(), search: searchForChips() }, universe()),
   );
   const activeCount = createMemo(
-    () => countActiveMarketFilters({ ...filters(), search: search() }, universe()),
+    () => countActiveMarketFilters({ ...filters(), search: searchForChips() }, universe()),
   );
-  const sectors = createMemo(() => marketSectors(rows()));
-  const tierCounts = createMemo(() => countByCapTier(rows()));
+  // Facets describe the universe before filtering, so sector options and
+  // cap-tier counts stay complete under an active filter. The api mapper
+  // yields `[]`/`{}` when a facet is absent (old cache), which is exactly
+  // the signal to fall back to deriving them from the loaded rows.
+  const sectors = createMemo(() => {
+    const facetSectors = snapshot()?.sectors;
+    return facetSectors && facetSectors.length > 0 ? facetSectors : marketSectors(rows());
+  });
+  const tierCounts = createMemo(() => {
+    const facetCounts = snapshot()?.capTierCounts;
+    return facetCounts && Object.keys(facetCounts).length > 0
+      ? facetCounts
+      : countByCapTier(rows());
+  });
+  const totalBeforeFilter = createMemo(() => snapshot()?.totalBeforeFilter ?? total());
 
   // Status-bar legend slot (UX plan §8.3): the heatmap registers its footer
   // legend here instead of spending a band inside main. Cleared whenever the
@@ -892,9 +1199,13 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   createEffect(() => {
     if (viewMode() !== "vis" || visMode() !== "heatmap") setVisLegend(null);
   });
-  // Same pure breadth pass the strip/cluster render — one owner, memoised so
-  // the status string never re-walks the snapshot per render.
-  const breadthInfo = createMemo(() => computeMarketBreadth(rows()));
+  // Breadth is a backend aggregate over the full (pre-filter) snapshot —
+  // the same payload the strip/cluster render, one owner, memoised so the
+  // status string never re-walks it per render. Absent aggregates yield the
+  // honest empty breadth, never a recompute over the filtered rows.
+  const breadthInfo = createMemo(() =>
+    computeMarketBreadth(snapshot()?.aggregates?.breadth),
+  );
   const statusContextText = (): string => {
     if (isNarrow() && showMarketChrome() && universe() !== "us") {
       return formatBreadthStatus(breadthInfo(), asOf());
@@ -907,7 +1218,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           ? (VIS_OPTIONS.find((option) => option.value === visMode())?.label ?? "Vis")
           : "Table";
     if (sectionsActive() || viewMode() === "value") return label;
-    const time = asOf() ? ` · as of ${formatTimeOnly(asOf()!)}` : "";
+    const time = asOf() ? ` · as of ${formatTimeOnlyIst(asOf()!)}` : "";
     return viewMode() === "vis"
       ? `${label} · ${formatNumberIN(matchCount())} stocks${time}`
       : `${label} · ${formatNumberIN(rows().length)} rows${time}`;
@@ -941,6 +1252,81 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // directly in the columns memo rebuilt all 16 column defs on every bound
   // keystroke, which re-ran the table's sort/window/prefs memos and re-rendered
   // the visible rows even though the column set had not changed.
+  const toggleBulkSelected = (symbol: string, checked: boolean) =>
+    setBulkSelected((current) =>
+      checked
+        ? current.includes(symbol)
+          ? current
+          : [...current, symbol]
+        : current.filter((candidate) => candidate !== symbol),
+    );
+  const toggleSelectAllVisible = (checked: boolean) => {
+    const page = visibleRows().map((row) => row.symbol);
+    setBulkSelected((current) =>
+      checked
+        ? [...new Set([...current, ...page])]
+        : current.filter((symbol) => !page.includes(symbol)),
+    );
+  };
+  const closeBulkDialog = () => {
+    if (!bulkBusy()) {
+      setBulkDialogOpen(false);
+      setBulkError(null);
+    }
+  };
+  const confirmBulkAdd = async () => {
+    if (bulkBusy()) return;
+    let thresholdPct: number | undefined;
+    if (bulkUse1m()) {
+      const parsed = Number(bulkThreshold());
+      if (!Number.isFinite(parsed) || parsed < 0.1 || parsed > 50) {
+        setBulkError("Enter a 1m threshold between 0.1 and 50");
+        return;
+      }
+      thresholdPct = parsed;
+    }
+    setBulkBusy(true);
+    setBulkError(null);
+    try {
+      const market = marketUniverseToValueMarket(universe()) ?? "india";
+      const result = await watchlist.bulkAdd(
+        bulkSelected().map((symbol) => ({
+          symbol,
+          market,
+          ...(thresholdPct !== undefined
+            ? {
+                alerts: [
+                  {
+                    kind: "pct_move_1m" as const,
+                    params: { threshold_pct: thresholdPct, direction: bulkDirection() },
+                  },
+                ],
+              }
+            : {}),
+        })),
+      );
+      if (!result.saved) {
+        setBulkError(result.error ?? watchlist.store.error ?? "Could not add to watchlist");
+        return;
+      }
+      setBulkMessage(
+        `Added ${result.added} to watchlist${result.skipped > 0 ? ` (${result.skipped} already present)` : ""}`,
+      );
+      setBulkSelected([]);
+      setBulkDialogOpen(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+  createEffect(() => {
+    if (!bulkDialogOpen()) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeBulkDialog();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    onCleanup(() => document.removeEventListener("keydown", onKeyDown));
+    return undefined;
+  });
   const hideSector = createMemo(() => filters().sectors.length > 0);
   const columns = createMemo(() => {
     const built = buildMarketColumns({
@@ -955,7 +1341,42 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       universe: universe(),
       narrow: narrow(),
     });
-    return applyMarketNarrowLayout(narrowMarketColumns(built, narrow()), narrow());
+    const pageSymbols = () => visibleRows().map((row) => row.symbol);
+    const selectColumn: ColumnDef<MarketRow> = {
+      id: "__bulk_select",
+      header: () => {
+        const page = pageSymbols();
+        const selected = bulkSelected();
+        const all = page.length > 0 && page.every((symbol) => selected.includes(symbol));
+        const some = page.some((symbol) => selected.includes(symbol));
+        return (
+          <Checkbox
+            size="xs"
+            aria-label="Select all visible rows"
+            data-testid="market-bulk-select-all"
+            checked={all}
+            indeterminate={some && !all}
+            onChange={(checked) => toggleSelectAllVisible(checked)}
+          />
+        );
+      },
+      size: 36,
+      enableSorting: false,
+      accessorFn: (row) => row.symbol,
+      meta: { align: "center" },
+      cell: ({ row }) => (
+        <Box className="flex justify-center" onClick={(event: MouseEvent) => event.stopPropagation()}>
+          <Checkbox
+            size="xs"
+            aria-label={`Select ${row.original.symbol} for watchlist`}
+            data-testid={`market-bulk-select-${row.original.symbol}`}
+            checked={bulkSelected().includes(row.original.symbol)}
+            onChange={(checked) => toggleBulkSelected(row.original.symbol, checked)}
+          />
+        </Box>
+      ),
+    };
+    return [selectColumn, ...applyMarketNarrowLayout(narrowMarketColumns(built, narrow()), narrow())];
   });
   const stale = createMemo(() => cachedStale() || isSnapshotStale(asOf(), nowMs()));
   const staleHint = () => {
@@ -969,6 +1390,25 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   const patchFilters = (patch: Partial<MarketFilterState>) =>
     setFilters((f) => ({ ...f, ...patch }));
+
+  // Notification deep link (`?sector=`): drill into that sector's stocks
+  // exactly once. Gated on configReady() so saved-config hydration (which
+  // replaces the whole filter set, sectors included) lands first and cannot
+  // clobber the seed; the guard keeps poll updates and later user navigation
+  // (chip removal, universe switch) from ever re-seeding. An unknown name —
+  // wrong universe, stale shard name — is ignored, never an error state.
+  const initialSector = props.initialSector?.trim() || undefined;
+  let initialSectorSeeded = false;
+  createEffect(() => {
+    if (initialSectorSeeded || !initialSector || !configReady()) return;
+    const known = sectors();
+    if (known.length === 0) return;
+    initialSectorSeeded = true;
+    const matched =
+      known.find((s) => s === initialSector) ??
+      known.find((s) => s.toLowerCase() === initialSector.toLowerCase());
+    if (matched) patchFilters({ sectors: [matched] });
+  });
 
   // One-way: the table owns the sort, the map/snapshot only need a MarketSortKey.
   // Mirror table -> filters.sort when the table sort actually changes. The stable
@@ -1006,11 +1446,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const resetFilters = () => {
     setFilters(defaultMarketFilters());
     setSearch("");
+    setSearchTokens([]);
+    clearSearchSuggestions();
   };
 
   const removeChip = (key: string) => {
     if (key === "search") {
       setSearch("");
+      setSearchTokens([]);
+      clearSearchSuggestions();
       return;
     }
     // One owner for chip removal: `clearMarketFilterChip` covers every key,
@@ -1269,7 +1713,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         </Box>
         <Show when={showMarketChrome()}>
           <Box
-            className={dockCompact() ? "min-w-[120px] flex-1" : "min-w-0 flex-shrink"}
+            className={dockCompact() ? "relative min-w-[120px] flex-1" : "relative min-w-0 flex-shrink"}
             style={dockCompact() ? undefined : { "max-width": isWide() ? "120px" : "210px" }}
           >
             <TextInput
@@ -1278,11 +1722,60 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               h={28}
               w="100%"
               value={search()}
-              onChange={(value: string) => setSearch(value)}
+              onChange={handleSearchInput}
+              onKeyDown={handleSearchKeyDown}
+              onFocus={() => {
+                if (search().trim().length >= 2) setSuggestionsOpen(true);
+              }}
+              onBlur={() => setSuggestionsOpen(false)}
               leftSection={<IconSearch size={12} />}
               aria-label="Search symbols"
               data-testid="market-search"
             />
+            <Show
+              when={
+                suggestionsOpen() && search().trim().length >= 2 && visibleSuggestions().length > 0
+              }
+            >
+              <Portal>
+                <Box
+                  role="listbox"
+                  aria-label="Symbol suggestions"
+                  data-testid="market-search-suggestions"
+                  className="max-h-60 overflow-y-auto rounded-sm border border-fin-border bg-fin-surface shadow-md"
+                  style={{
+                    position: "fixed",
+                    top: `${suggestionMenuPos()?.top ?? 0}px`,
+                    left: `${suggestionMenuPos()?.left ?? 0}px`,
+                    width: suggestionMenuPos() ? `${suggestionMenuPos()!.width}px` : undefined,
+                    visibility: suggestionMenuPos() ? "visible" : "hidden",
+                    "z-index": 1300,
+                  }}
+                >
+                  <For each={visibleSuggestions()}>
+                    {(suggestion) => (
+                      <Box
+                        component="button"
+                        type="button"
+                        data-testid={`market-search-suggestion-${suggestion.symbol}`}
+                        // Keep the input focused so the blur-close cannot unmount
+                        // the row before its click commits.
+                        onMouseDown={(event: MouseEvent) => event.preventDefault()}
+                        onClick={() => addSearchToken(suggestion.symbol)}
+                        className="flex w-full cursor-pointer items-center gap-2 px-2 py-1 text-left hover:bg-fin-surface-alt"
+                      >
+                        <Text size="xs" fw={600} className="whitespace-nowrap">
+                          {suggestion.symbol}
+                        </Text>
+                        <Text size="xs" c="dimmed" truncate>
+                          {suggestion.name}
+                        </Text>
+                      </Box>
+                    )}
+                  </For>
+                </Box>
+              </Portal>
+            </Show>
           </Box>
         </Show>
         {/* The toolbar sits directly under the tab strip: a default "top"
@@ -1316,11 +1809,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             size="xs"
             c="dimmed"
             truncate
-            title={`${formatNumberIN(matchCount())} of ${formatNumberIN(rows().length)} loaded rows match (universe total ${formatNumberIN(total())})`}
+            title={`${formatNumberIN(matchCount())} of ${formatNumberIN(totalBeforeFilter() || rows().length)} loaded rows match (universe total ${formatNumberIN(totalBeforeFilter() || rows().length)})`}
             data-testid="market-result-count"
             className={`${dockOpen() ? "hidden " : ""}font-numeric whitespace-nowrap max-[639px]:hidden${isNarrow() ? "" : " max-[1399px]:hidden"}`}
           >
-            {formatNumberIN(matchCount())} / {formatNumberIN(rows().length)}
+            {formatNumberIN(matchCount())} / {formatNumberIN(totalBeforeFilter() || rows().length)}
           </Text>
         </Show>
         {/* Breadth cluster (§8.3): inline short form at ≥1024px; the full
@@ -1353,7 +1846,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     ? "full"
                     : "compact"
               }
-              rows={rows()}
+              breadth={snapshot()?.aggregates?.breadth}
               asOf={asOf()}
               isLoading={isLoading() || waitingForConfig()}
             />
@@ -1480,8 +1973,77 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             <span class={dockCompact() ? "hidden" : undefined}>Reset</span>
           </Button>
         </Show>
+        <Show when={bulkSelected().length > 0}>
+          <Button
+            size="xs"
+            variant="light"
+            aria-label="Add selected rows to watchlist"
+            data-testid="market-bulk-add-watchlist"
+            onClick={() => {
+              setBulkError(null);
+              setBulkDialogOpen(true);
+            }}
+          >
+            Add to watchlist ({bulkSelected().length})
+          </Button>
+        </Show>
       </Paper>
       </Box>
+
+      <Show when={bulkMessage()}>
+        <Box
+          role="status"
+          data-testid="market-bulk-add-result"
+          className="flex flex-shrink-0 items-center gap-2 rounded-sm border border-fin-border bg-fin-surface px-2 py-1"
+        >
+          <Text size="xs">{bulkMessage()}</Text>
+          <Button
+            size="xs"
+            variant="subtle"
+            aria-label="Dismiss watchlist message"
+            data-testid="market-bulk-add-result-dismiss"
+            onClick={() => setBulkMessage(null)}
+          >
+            <IconX size={12} />
+          </Button>
+        </Box>
+      </Show>
+
+      {/* Committed search tokens (exact-symbol filter). The command bar is a
+          fixed 40px row, so the removable token chips live in their own band
+          below it with the same chip styling as the filter chips. */}
+      <Show when={showMarketChrome() && searchTokens().length > 0}>
+        <Box
+          data-testid="market-search-tokens"
+          className="flex flex-wrap flex-shrink-0 items-center gap-1 border border-fin-border rounded-sm bg-fin-surface px-2 py-1"
+        >
+          <Text size="xs" c="dimmed" className="whitespace-nowrap">
+            Symbols:
+          </Text>
+          <For each={searchTokens()}>
+            {(token) => (
+              <Box
+                component="button"
+                type="button"
+                onClick={() => removeSearchToken(token)}
+                aria-label={`Remove symbol ${token}`}
+                data-testid={`market-search-token-${token}`}
+                className="inline-flex h-[22px] flex-shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[11px] border border-fin-border bg-fin-surface px-1.5 text-fin-text text-ui-micro leading-none hover:border-fin-primary hover:text-fin-primary"
+              >
+                <Text size="xs" className="leading-none">
+                  {token}
+                </Text>
+                <IconX size={12} />
+              </Box>
+            )}
+          </For>
+          <Show when={searchTokens().length >= MARKET_SYMBOLS_MAX}>
+            <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-search-token-cap">
+              Max {MARKET_SYMBOLS_MAX} symbols
+            </Text>
+          </Show>
+        </Box>
+      </Show>
 
       {/* The snapshot hook is the only source for this strip: no extra fetch,
           and the full rows (not the filtered table) define market breadth.
@@ -1514,7 +2076,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           <MarketBreadthStrip
             variant="cluster"
             form="compact"
-            rows={rows()}
+            breadth={snapshot()?.aggregates?.breadth}
             asOf={asOf()}
             isLoading={isLoading() || waitingForConfig()}
           />
@@ -1613,22 +2175,37 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Box>
         </Show>
 
-        {/* pt-11 reserves the pill band in layout (44px = pill 32 + top 8 +
-            gap): no renderer toolbar, table header or data ever sits under
-            the overlay. The band is panel-level; the treemap's own 44px
+        {/* The padding-top reserves the pill band in layout so no renderer
+            toolbar, table header or data ever sits under the overlay. Wide:
+            pt-11 (44px = pill 32 + top 8 + gap). Phone (visToolbarCompact):
+            the pill stacks its two tracks full-width, so the reserve grows
+            with the stacked height (top 8 + p-1 8 + track 32, +4 gap +32s
+            for the Vis row). The band is panel-level; the treemap's own 44px
             canvas-internal inset stays on top of it. */}
-        <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col pt-11" data-testid="market-main-column">
+        <Box
+          className={`relative flex-1 min-w-0 min-h-0 flex flex-col ${
+            visToolbarCompact() ? (viewMode() === "vis" ? "pt-[88px]" : "pt-[52px]") : "pt-11"
+          }`}
+          data-testid="market-main-column"
+        >
           {/* Floating view pill (§8.3): the view segmented control plus, in
               Vis mode, the variant selector — one solid cluster overlaid
-              top-left inside main, inside the reserved band above. */}
+              top-left inside main, inside the reserved band above. At phone
+              width the two tracks stack full-width instead of sharing one
+              squeezed row, which cut chip labels mid-word (e.g. "De…",
+              "Mo›") inside their scrollports at 390px. */}
           <Box
             data-testid="market-view-pill"
-            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 overflow-hidden rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
+            className={
+              visToolbarCompact()
+                ? "absolute top-2 left-2 z-20 flex flex-col h-auto w-[calc(100%-16px)] items-stretch gap-1 overflow-hidden rounded border border-fin-border bg-fin-surface p-1 shadow-sm"
+                : "absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 overflow-hidden rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
+            }
           >
             {/* Same bounded-cell pattern as the vis selector below: pinning the
                 primitive's wrapper to the cell keeps its w-full track inside
-                the pill, so the two scrollable tracks share the pill width at
-                390px instead of the second one spilling past its right edge. */}
+                the pill, so a track resolves to its cell width instead of
+                pushing the vis selector past the pill's right edge. */}
             <Box
               data-testid="market-view-cell"
               className="min-w-0 [&>div]:w-full [&>div]:max-w-full"
@@ -1645,7 +2222,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               />
             </Box>
             <Show when={viewMode() === "vis"}>
-              <Box className="h-4 w-px flex-shrink-0 bg-fin-border" />
+              <Box className={visToolbarCompact() ? "hidden" : "h-4 w-px flex-shrink-0 bg-fin-border"} />
               <Box data-testid="market-vis-toolbar" className="flex min-w-0 items-center gap-1">
                 <Show when={!visToolbarCompact()}>
                   <Text size="xs" c="dimmed" className="whitespace-nowrap">
@@ -1657,7 +2234,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     width, making the track a real scrollport. */}
                 <Box
                   data-testid="market-vis-selector-cell"
-                  className="min-w-0 [&>div]:w-full [&>div]:max-w-full"
+                  className={`${visToolbarCompact() ? "flex-1 min-w-0" : "min-w-0"} [&>div]:w-full [&>div]:max-w-full`}
                   style={{ width: "100%", "max-width": "100%" }}
                 >
                   <SegmentedControl
@@ -1798,18 +2375,40 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         this JSX slot; calling the renderer directly re-invoked it on
                         every poll, recreating the viz's signals — fullscreen
                         `expanded` reset to false and the modal closed itself.
-                        `Dynamic` re-instantiates only when visMode changes. */}
-                    <Dynamic
-                      component={VIS_RENDERERS[visMode()]}
-                      rows={filteredRows()}
-                      overallRows={overallRows()}
-                      onSymbolClick={selectAndOpen}
-                      currency={currency()}
-                      sizeBy={sizeBy()}
-                      onSizeByChange={setSizeBy}
-                      showSizeControl={false}
-                      onLegend={setVisLegend}
-                    />
+                        `Dynamic` re-instantiates only when visMode changes.
+                        Height decision (see VIS_FILL_HEIGHT_MODES): renderer
+                        roots are all flex-1, which as direct main-column
+                        children stretches every view to the full frame height.
+                        This wrapper is the panel-owned height contract —
+                        canvas modes stay flex-1 (definite full height), list/
+                        table modes are flex-none up to max-h-full so the
+                        region follows content while their own overflow-auto
+                        bodies keep long content bounded and scrolling. The
+                        content-row itself is untouched, so the rail and the
+                        chart dock keep their stretched heights at every width. */}
+                    <Box
+                      data-testid="market-vis-region"
+                      className={
+                        VIS_FILL_HEIGHT_MODES.has(visMode())
+                          ? "flex-1 min-w-0 min-h-0 flex flex-col"
+                          : "flex-none min-w-0 min-h-0 max-h-full flex flex-col"
+                      }
+                    >
+                      <Dynamic
+                        component={VIS_RENDERERS[visMode()]}
+                        rows={filteredRows()}
+                        overallRows={overallRows()}
+                        onSymbolClick={(symbol) => selectAndOpen(symbol, visExchangeBySymbol().get(symbol))}
+                        currency={currency()}
+                        sizeBy={sizeBy()}
+                        onSizeByChange={setSizeBy}
+                        showSizeControl={false}
+                        onLegend={setVisLegend}
+                        aggregates={
+                          (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
+                        }
+                      />
+                    </Box>
                   </Show>
                 </Show>
               }
@@ -1861,6 +2460,95 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           {visLegend()}
         </Box>
       </Box>
+
+      <Show when={bulkDialogOpen()}>
+        <Box
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add selected rows to watchlist"
+          data-testid="market-bulk-add-dialog"
+          className="fixed inset-0 z-[1400] flex items-center justify-center"
+          onClick={closeBulkDialog}
+        >
+          <Box className="absolute inset-0 bg-fin-bg/70" />
+          <Paper
+            elevation={0}
+            className="relative w-[340px] max-w-[92vw] rounded-sm border border-fin-border bg-fin-surface p-3"
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+          >
+            <Box className="flex flex-col gap-2">
+              <Text size="sm" fw={700} data-testid="market-bulk-add-title">
+                Add {bulkSelected().length} to watchlist
+              </Text>
+              <Checkbox
+                size="sm"
+                label="Add 1m alert ≥ 0.5%"
+                aria-label="Add 1m alert"
+                data-testid="market-bulk-add-1m-alert"
+                checked={bulkUse1m()}
+                onChange={(checked) => setBulkUse1m(checked)}
+              />
+              <Show when={bulkUse1m()}>
+                <Box className="flex items-center gap-2">
+                  <Text size="xs" c="dimmed">
+                    Move ≥
+                  </Text>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    max="50"
+                    value={bulkThreshold()}
+                    aria-label="1m move threshold percent"
+                    data-testid="market-bulk-add-threshold"
+                    className="h-[28px] w-20 rounded-sm border border-fin-border bg-fin-surface-alt px-1 text-fin-text"
+                    onInput={(event) => setBulkThreshold(event.currentTarget.value)}
+                  />
+                  <Text size="xs" c="dimmed">
+                    %
+                  </Text>
+                  <select
+                    value={bulkDirection()}
+                    aria-label="1m move direction"
+                    data-testid="market-bulk-add-direction"
+                    className="h-[28px] rounded-sm border border-fin-border bg-fin-surface-alt px-1 text-fin-text"
+                    onChange={(event) => setBulkDirection(event.currentTarget.value as "any" | "up" | "down")}
+                  >
+                    <option value="any">Any</option>
+                    <option value="up">Up</option>
+                    <option value="down">Down</option>
+                  </select>
+                </Box>
+              </Show>
+              <Show when={bulkError()}>
+                <Text size="xs" c="error" data-testid="market-bulk-add-error">
+                  {bulkError()}
+                </Text>
+              </Show>
+              <Box className="flex items-center justify-end gap-2">
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  data-testid="market-bulk-add-cancel"
+                  disabled={bulkBusy()}
+                  onClick={closeBulkDialog}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="xs"
+                  variant="light"
+                  data-testid="market-bulk-add-confirm"
+                  disabled={bulkBusy() || bulkSelected().length === 0}
+                  onClick={() => void confirmBulkAdd()}
+                >
+                  Add to watchlist
+                </Button>
+              </Box>
+            </Box>
+          </Paper>
+        </Box>
+      </Show>
 
       <Show when={isNarrow() && drawerOpen()}>
         <Box

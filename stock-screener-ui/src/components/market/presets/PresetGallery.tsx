@@ -301,6 +301,13 @@ export function PresetGallery(props: PresetGalleryProps) {
     valueGateChips(preset.gates, currencySymbol());
 
   const moverFloor = () => moverFloorLabel(universe());
+  // The ₹500 Cr floor is India-only: the builder omits `mcap_min` for USD
+  // universes (sending 500 there would mean $500B), so the US label must
+  // qualify the presets as pure sorts instead of restating an empty floor.
+  const moverFloorText = (prefix = ""): string =>
+    moverFloor()
+      ? `${prefix}Every preset requires market cap ≥ ${moverFloor()}.`
+      : `${prefix}Presets act as pure sorts here — no market-cap floor in this universe.`;
 
   const gallery = () => (
     <Modal
@@ -522,9 +529,8 @@ export function PresetGallery(props: PresetGalleryProps) {
                 </Show>
               </ToolbarRow>
               <Text size="xs" c="dimmed">
-                Cheapest 35% on P/E · top 55% on ROE · least-leveraged 30% on D/E — each gate is
-                ranked inside the row&apos;s own sector, so a utility is not judged against a software
-                multiple.
+                Cheapest 35% on P/E · top 45% on ROE — each gate is ranked inside the row&apos;s
+                own sector, so a utility is not judged against a software multiple.
               </Text>
               <GateChips chips={DEEP_VALUE_PRESET_CHIPS} />
               <ToolbarRow gap={8}>
@@ -631,14 +637,14 @@ export function PresetGallery(props: PresetGalleryProps) {
                 </button>
               </ToolbarRow>
               <Text size="xs" c="dimmed" data-testid="preset-mover-floor">
-                {`Secondary: applies to the Market table and closes this gallery. Every preset requires market cap ≥ ${moverFloor()}.`}
+                {moverFloorText("Secondary: applies to the Market table and closes this gallery. ")}
               </Text>
             </Show>
 
             <Show when={moversOpen()}>
               <Show when={mode() === "market"}>
                 <Text size="xs" c="dimmed" data-testid="preset-mover-floor">
-                  {`Every preset requires market cap ≥ ${moverFloor()}.`}
+                  {moverFloorText()}
                 </Text>
               </Show>
               <Show when={visibleMovers().length === 0 && needle() !== ""}>

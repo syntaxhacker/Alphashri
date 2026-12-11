@@ -58,6 +58,11 @@ const VIEWPORT_DIMENSIONS = new Map(
   ]),
 );
 
+// Legacy required-image list is desktop-only going forward (mobile-removal
+// plan Step 3): frozen 390 files still validate through VIEWPORT_DIMENSIONS
+// above via the feature manifests, so only the required set shrinks.
+const REQUIRED_VIEWPORTS = VIEWPORTS.filter((v) => v.suffix === "1600");
+
 // Options is explicitly out of scope for the design-system evidence wave (it
 // has its own feature spec); it is deliberately not a manifest route.
 const APP_ROUTES = ["report", "sector", "home", "screener", "patterns"];
@@ -96,7 +101,7 @@ const SHOWCASE_NAMES = [
 
 const MANIFEST = [
   ...APP_ROUTES.flatMap((route) =>
-    VIEWPORTS.map((vp) => ({
+    REQUIRED_VIEWPORTS.map((vp) => ({
       path: `docs/screenshots/app/${route}-${vp.suffix}.png`,
       group: "app",
       fullPage: false,
@@ -105,7 +110,7 @@ const MANIFEST = [
     })),
   ),
   ...SHOWCASE_NAMES.flatMap((name) =>
-    VIEWPORTS.map((vp) => ({
+    REQUIRED_VIEWPORTS.map((vp) => ({
       path: `docs/screenshots/showcase/${name}-${vp.suffix}.png`,
       group: "showcase",
       fullPage: true,
@@ -191,12 +196,16 @@ function sha256(absPath) {
   return createHash("sha256").update(readFileSync(absPath)).digest("hex");
 }
 
-function git(args) {
-  return execFileSync("git", args, {
+function git(args, { trim = true } = {}) {
+  const output = execFileSync("git", args, {
     cwd: ROOT,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  });
+  // Porcelain callers must not trim: the leading space of an " M path" first
+  // line is part of the 3-char XY prefix stripped later, so trimming the
+  // whole output first would eat the path's first character instead.
+  return trim ? output.trim() : output;
 }
 
 /**
@@ -238,7 +247,7 @@ function apiChangesSince(head) {
       .filter(Boolean)) {
       changed.add(path);
     }
-    for (const line of git(["status", "--porcelain", "--", "src/api"])
+    for (const line of git(["status", "--porcelain", "--", "src/api"], { trim: false })
       .split("\n")
       .filter(Boolean)) {
       changed.add(
@@ -578,8 +587,8 @@ function audit(allowMissing) {
   ];
 
   console.log(
-    `[evidence-audit] ${MANIFEST.length} required images (${APP_ROUTES.length * VIEWPORTS.length} app, ` +
-      `${SHOWCASE_NAMES.length * VIEWPORTS.length} showcase): ` +
+    `[evidence-audit] ${MANIFEST.length} required images (${APP_ROUTES.length * REQUIRED_VIEWPORTS.length} app, ` +
+      `${SHOWCASE_NAMES.length * REQUIRED_VIEWPORTS.length} showcase): ` +
       `${MANIFEST.length - legacyProblems.length} ok, ${legacyProblems.length} problem(s).`,
   );
   if (manifestFeatures.length > 0) {
@@ -640,7 +649,7 @@ function main(argv = process.argv.slice(2)) {
   if (args.has("--fix") || args.has("--refresh-heads")) {
     let dirty = "";
     try {
-      dirty = git(["status", "--porcelain", "--", "src/api"]);
+      dirty = git(["status", "--porcelain", "--", "src/api"], { trim: false });
     } catch (error) {
       console.error(`[evidence-audit] cannot inspect src/api: ${error.message}`);
       return 1;
@@ -649,7 +658,7 @@ function main(argv = process.argv.slice(2)) {
       console.error(
         "[evidence-audit] src/api has uncommitted changes; commit them first.\n" +
           "  The gate counts working-tree changes too, so a head refresh would not clear it.\n" +
-          `  ${dirty.split("\n").slice(0, 5).join("\n  ")}`,
+          `  ${dirty.split("\n").filter(Boolean).slice(0, 5).join("\n  ")}`,
       );
       return 1;
     }

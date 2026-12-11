@@ -1,0 +1,244 @@
+{
+  "concept": "Session-VWAP standard-deviation bands (volume-weighted, anchored 09:30 ET)",
+  "verdict": "works (thin)",
+  "variant_count": {
+    "grid": 93,
+    "attribution_toggles": 23,
+    "sensitivity": 22,
+    "plus": "2 placebos (matched random + fixed-2R location) and 1 ATR-from-open control at 4 thresholds"
+  },
+  "best_config": {
+    "arm": "fade",
+    "sigma": 3.0,
+    "signal_style": "reject",
+    "slope_mode": "any",
+    "slope_bars": 10,
+    "tod": [
+      570,
+      630
+    ],
+    "entry": "open",
+    "wait_bars": 10,
+    "stop_mode": "band",
+    "atr_mult": 1.0,
+    "sl_buffer": 0.0,
+    "target_mode": "band1",
+    "target_R": 2.0,
+    "max_per_day": 1,
+    "max_hold": 240,
+    "eod_min": 955,
+    "consolidation_bars": 0,
+    "cons_atr": 1.0,
+    "day_open_filter": false,
+    "cost_pts": 1.0,
+    "signal_mode": "vwap",
+    "atr_open_k": 1.0,
+    "require_consolidation": false,
+    "min_risk_atr": 0.25,
+    "min_risk_pts": 2.0
+  },
+  "IS": {
+    "n": 292,
+    "tr_day": 0.63,
+    "win": 18.8,
+    "avgR": 0.4284,
+    "PF": 1.388,
+    "Rmonth": 5.69,
+    "tstat": 1.41,
+    "halves": {
+      "h1": 0.157,
+      "h2": 0.692
+    },
+    "by_year": {
+      "2025": 0.26,
+      "2026": 0.638
+    },
+    "long_avgR": 1.122,
+    "short_avgR": -0.144,
+    "prop_025": {
+      "risk": 0.0025,
+      "pass_rate": 37.7,
+      "dd_rate": 51.0,
+      "med_days": 11.0,
+      "starts": 292
+    },
+    "prop_050": {
+      "risk": 0.005,
+      "pass_rate": 42.8,
+      "dd_rate": 49.7,
+      "med_days": 6.0,
+      "starts": 292
+    },
+    "prop_075": {
+      "risk": 0.0075,
+      "pass_rate": 38.7,
+      "dd_rate": 49.7,
+      "med_days": 4.0,
+      "starts": 292
+    }
+  },
+  "OOS": {
+    "n": 438,
+    "tr_day": 0.68,
+    "win": 16.2,
+    "avgR": 0.3217,
+    "PF": 1.281,
+    "Rmonth": 4.7,
+    "tstat": 1.24,
+    "halves": {
+      "h1": 0.767,
+      "h2": -0.103
+    },
+    "by_year": {
+      "2022": 0.521,
+      "2023": 0.489,
+      "2024": -0.403
+    },
+    "long_avgR": 0.46,
+    "short_avgR": 0.208,
+    "prop_025": {
+      "risk": 0.0025,
+      "pass_rate": 38.6,
+      "dd_rate": 56.4,
+      "med_days": 16.0,
+      "starts": 438
+    },
+    "prop_050": {
+      "risk": 0.005,
+      "pass_rate": 32.9,
+      "dd_rate": 60.7,
+      "med_days": 4.0,
+      "starts": 438
+    },
+    "prop_075": {
+      "risk": 0.0075,
+      "pass_rate": 24.9,
+      "dd_rate": 63.0,
+      "med_days": 3.0,
+      "starts": 438
+    }
+  },
+  "attribution": {
+    "random_entry_placebo": {
+      "IS_2025_2026": {
+        "mean": -0.007,
+        "sd": 0.084,
+        "p95": 0.119,
+        "frac_pos": 40.0
+      },
+      "OOS_2022_2024": {
+        "mean": -0.018,
+        "sd": 0.062,
+        "p95": 0.097,
+        "frac_pos": 33.3
+      }
+    },
+    "atr_from_open_control": {
+      "2.0": {
+        "IS": -0.0357,
+        "OOS": -0.2024,
+        "IS_n": 456,
+        "OOS_n": 635
+      },
+      "2.5": {
+        "IS": -0.0542,
+        "OOS": -0.2171,
+        "IS_n": 446,
+        "OOS_n": 620
+      },
+      "3.0": {
+        "IS": 0.0007,
+        "OOS": -0.1674,
+        "IS_n": 427,
+        "OOS_n": 592
+      },
+      "3.5": {
+        "IS": -0.0565,
+        "OOS": -0.0353,
+        "IS_n": 397,
+        "OOS_n": 557
+      }
+    },
+    "component_toggles": {
+      "rejection_candle_essential": "plain-close fade OOS -0.147 (vs +0.082 base)",
+      "sigma_ge_3_essential": "2.0sigma fade IS -0.038 / OOS -0.052; 2.5sigma OOS -0.047",
+      "mean_reversion_target_essential": "fixed1R OOS -0.059, fixed2R OOS -0.086; band1/vwap positive",
+      "entry_location_adds_over_random": "band entry +0.16R vs random IS but only +0.03R OOS when target fixed 2R",
+      "band_beats_atr_from_open": "ATR-from-open fade negative both regimes at every k"
+    },
+    "fair_location_placebo_fixed2R": {
+      "IS_band": 0.0083,
+      "IS_random": -0.001,
+      "OOS_band": -0.0646,
+      "OOS_random": -0.038,
+      "note": "entry location barely adds when target is fixed 2R"
+    }
+  },
+  "prop": {
+    "rule": "MFF $50k Builder: target +$3k, $2k EOD-trailing DD, $1k daily soft-stop",
+    "IS": {
+      "p025": {
+        "risk": 0.0025,
+        "pass_rate": 37.7,
+        "dd_rate": 51.0,
+        "med_days": 11.0,
+        "starts": 292
+      },
+      "p050": {
+        "risk": 0.005,
+        "pass_rate": 42.8,
+        "dd_rate": 49.7,
+        "med_days": 6.0,
+        "starts": 292
+      },
+      "p075": {
+        "risk": 0.0075,
+        "pass_rate": 38.7,
+        "dd_rate": 49.7,
+        "med_days": 4.0,
+        "starts": 292
+      }
+    },
+    "OOS": {
+      "p025": {
+        "risk": 0.0025,
+        "pass_rate": 38.6,
+        "dd_rate": 56.4,
+        "med_days": 16.0,
+        "starts": 438
+      },
+      "p050": {
+        "risk": 0.005,
+        "pass_rate": 32.9,
+        "dd_rate": 60.7,
+        "med_days": 4.0,
+        "starts": 438
+      },
+      "p075": {
+        "risk": 0.0075,
+        "pass_rate": 24.9,
+        "dd_rate": 63.0,
+        "med_days": 3.0,
+        "starts": 438
+      }
+    }
+  },
+  "wins_where": {
+    "thesis_A_fade": "3-sigma rejection fade with mean-reversion target is the ONLY positive family",
+    "sigma": "only deep extremes (>=3sigma) revert; 2.0/2.5sigma fade loses in both regimes",
+    "candle": "a rejection candle (tag band, close back inside, opposite body) is essential; plain close loses OOS",
+    "target": "holding for reversion to the +1sigma band (variable high-RR) is essential; fixed R targets fail OOS",
+    "time": "first RTH hour and PM extremes; midday (10:30-14:00) fade is dead",
+    "cost_robust": "survives 2pt cost (IS +0.36 / OOS +0.21) and 0.5pt (+0.47/+0.38)"
+  },
+  "loses_where": {
+    "thesis_B_continuation": "ALL continuation variants flat-to-negative in BOTH regimes (best +0.02/+0.002)",
+    "year_2024": "chosen fade is NEGATIVE in 2024 (OOS by-year -0.40); regime-fragile (trend year)",
+    "oos_significance": "OOS t-stat only 1.2-1.4 (weak); IS t 1.4-2.1",
+    "two_sigma": "fading +/-2sigma (the headline thesis) FAILS both regimes",
+    "location_alone": "with a fixed 2R target the band entry adds only +0.03R over random OOS",
+    "halves": "3 of 4 half-periods positive; OOS-H2 (2023H2-2024H1) negative",
+    "pooled": "pooled avgR +0.364 across regimes, driven by 2022/2023/2025/2026"
+  },
+  "notes": "~140 configs tested (93-variant grid + 23 attribution toggles + 22 sensitivity + placebos/controls). Honest read: the literal concept (fade +/-2sigma) is DEAD and continuation thesis is DEAD. A narrow survivor = fade only >=3sigma tags, require a rejection candle, target the +1sigma band, stop at the 3sigma band, first RTH hour, 1/day. It clears the both-regime gate (IS +0.428 / OOS +0.322, pooled +0.364) and beats a matched same-frequency random placebo (-0.007 IS / -0.018 OOS) and an ATR-from-open control (negative both regimes). BUT it fails 2024 (OOS by-year -0.40), has weak OOS significance (t 1.24), and with an identical fixed-2R target the band entry is no better than random OOS (+-0.065 vs -0.038) -> the profit rests on the mean-reversion TARGET structure, not the entry location. 17/22 sensitivity variants both-period-positive, 0/22 all-4-halves. Prop @0.5% pass 43%/33% (dd 50%/61%, median 6/4 days). Not recommended as a standalone prop engine."
+}

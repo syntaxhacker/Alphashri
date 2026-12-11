@@ -130,6 +130,61 @@ describe("buildPayoffMatrix — expiry intrinsic, KPIs and layout", () => {
     expect(short.kpis.maxLoss).toBeNull();
   });
 
+  test("left tail is floored at spot 0: long PE max profit and short PE max loss stay finite", () => {
+    const longPut = buildPayoffMatrix(base({ legs: [leg("BUY", "PE", 100, 5)], strikes: [100] }));
+    expect(longPut.kpis.maxProfit).not.toBeNull();
+    expect(longPut.kpis.maxProfit).toBeCloseTo(9500, 6); // payoff(0) = (100 − 5) × 100
+    expect(longPut.kpis.maxLoss).toBeCloseTo(-500, 6);
+    expect(longPut.kpis.breakevens).toEqual([95]);
+    expect(longPut.kpis.netDebit).toBeCloseTo(500, 6);
+
+    const shortPut = buildPayoffMatrix(base({ legs: [leg("SELL", "PE", 100, 5)], strikes: [100] }));
+    expect(shortPut.kpis.maxLoss).not.toBeNull();
+    expect(shortPut.kpis.maxLoss).toBeCloseTo(-9500, 6); // payoff(0)
+    expect(shortPut.kpis.maxProfit).toBeCloseTo(500, 6);
+    expect(shortPut.kpis.breakevens).toEqual([95]);
+    expect(shortPut.kpis.netDebit).toBeCloseTo(-500, 6);
+  });
+
+  test("netDebit is the canonical −netPremiumOf(legs), hand-summed over mixed quantities", () => {
+    const m = buildPayoffMatrix(
+      base({
+        legs: [
+          leg("BUY", "CE", 100, 6, 100), // +600 debit
+          leg("SELL", "PE", 90, 3, 50), // −150 (credit)
+          leg("BUY", "CE", 110, 1, 25), // +25 debit
+        ],
+        strikes: [100],
+      }),
+    );
+    expect(m.kpis.netDebit).toBeCloseTo(600 - 150 + 25, 6);
+  });
+
+  test("KPIs delegate analytic roots: narrow band 99.95/100.05 and a far long-call root", () => {
+    const narrow = buildPayoffMatrix(
+      base({
+        legs: [
+          leg("BUY", "CE", 90, 11, 100),
+          leg("SELL", "CE", 100, 1.025, 200),
+          leg("BUY", "CE", 110, 1, 100),
+        ],
+        strikes: [100],
+      }),
+    );
+    expect(narrow.kpis.breakevens).toHaveLength(2);
+    expect(narrow.kpis.breakevens[0]).toBeCloseTo(99.95, 6);
+    expect(narrow.kpis.breakevens[1]).toBeCloseTo(100.05, 6);
+    expect(narrow.kpis.maxProfit).toBeCloseTo(5, 6);
+    expect(narrow.kpis.maxLoss).toBeCloseTo(-995, 6);
+    expect(narrow.kpis.netDebit).toBeCloseTo(995, 6);
+
+    const far = buildPayoffMatrix(base({ legs: [leg("BUY", "CE", 100, 1000, 100)], strikes: [100] }));
+    expect(far.kpis.breakevens).toEqual([1100]); // K + premium, past the strike
+    expect(far.kpis.maxProfit).toBeNull();
+    expect(far.kpis.maxLoss).toBeCloseTo(-100000, 6);
+    expect(far.kpis.netDebit).toBeCloseTo(100000, 6);
+  });
+
   test("spotPct is the move of each row from spot", () => {
     const m = buildPayoffMatrix(base({ legs: [leg("BUY", "CE", 100, 5)], strikes: [90, 100, 110] }));
     expect(m.cells[0][0].spotPct).toBeCloseTo(-10, 6);

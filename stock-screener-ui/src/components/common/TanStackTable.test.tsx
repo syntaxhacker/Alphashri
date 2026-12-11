@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import { TanStackTable, type ColumnPrefs, type SortEntry, type TableColumnDef } from "./TanStackTable";
 
 afterEach(() => {
@@ -9,9 +9,15 @@ afterEach(() => {
 });
 
 /** happy-dom has no layout; give the scrollport explicit dimensions for the contract. */
-function setHorizontalMetrics(el: HTMLElement, scrollWidth: number, clientWidth: number) {
+function setHorizontalMetrics(
+  el: HTMLElement,
+  scrollWidth: number,
+  clientWidth: number,
+  boxWidth: number = clientWidth,
+) {
   Object.defineProperty(el, "scrollWidth", { configurable: true, value: scrollWidth });
   Object.defineProperty(el, "clientWidth", { configurable: true, value: clientWidth });
+  Object.defineProperty(el, "offsetWidth", { configurable: true, value: boxWidth });
 }
 
 interface TestItem {
@@ -1182,6 +1188,9 @@ describe("TanStackTable — row states (selected / hovered / focused)", () => {
     const th = screen.getByTestId("kb-sort").querySelector<HTMLElement>("th")!;
 
     expect(th).toHaveAttribute("tabindex", "0");
+    expect(th.className).toContain("focus-visible:ring-2");
+    expect(th.className).toContain("focus-visible:ring-inset");
+    expect(th.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
     expect(th).toHaveAttribute("aria-sort", "none");
 
     fireEvent.keyDown(th, { key: "Enter" });
@@ -1856,6 +1865,9 @@ describe("TanStackTable — horizontal scroll region", () => {
 
     await waitFor(() => expect(scroll).toHaveAttribute("role", "region"));
     expect(scroll).toHaveAttribute("tabindex", "0");
+    expect(scroll.className).toContain("focus-visible:ring-2");
+    expect(scroll.className).toContain("focus-visible:ring-inset");
+    expect(scroll.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
     expect(scroll).toHaveAttribute("aria-label", "Market results — scroll sideways for all columns");
     expect(scroll).toHaveAttribute("data-scroll", "horizontal");
 
@@ -1937,5 +1949,113 @@ describe("TanStackTable — horizontal scroll region", () => {
     setHorizontalMetrics(scroll, 400, 400);
     fireEvent.scroll(scroll);
     await waitFor(() => expect(screen.queryByTestId("hint-table-scroll-hint")).toBeNull());
+  });
+
+  it("does not treat the reserved scrollbar gutter as horizontal overflow", async () => {
+    const { container } = render(() => (
+      <TanStackTable<TestItem> data={data} columns={columns} dataTestId="gutter-table" />
+    ));
+    const scroll = container.querySelector(".paper-tanstack-scroll") as HTMLElement;
+
+    // A real 100px overflow past a 15px gutter still shows the cue.
+    setHorizontalMetrics(scroll, 515, 400, 415);
+    fireEvent.scroll(scroll);
+    expect(await screen.findByTestId("gutter-table-scroll-hint")).toHaveTextContent("Scroll →");
+
+    // scrollbar-gutter:stable reserves 15px even when nothing overflows; that
+    // reserved strip must not read as "scroll sideways".
+    setHorizontalMetrics(scroll, 415, 400, 415);
+    fireEvent.scroll(scroll);
+    await waitFor(() => expect(screen.queryByTestId("gutter-table-scroll-hint")).toBeNull());
+    expect(scroll).not.toHaveAttribute("role");
+  });
+});
+
+describe("TanStackTable — body states and header edge", () => {
+  it("renders the shared empty state block with icon and action", () => {
+    render(() => (
+      <TanStackTable<TestItem>
+        data={[]}
+        columns={columns}
+        emptyMessage="Nothing here"
+        emptyIcon={<span data-testid="empty-glyph">∅</span>}
+        emptyAction={<button data-testid="empty-cta">Reload</button>}
+      />
+    ));
+
+    const state = screen.getByTestId("table-empty-state");
+    expect(state).toHaveAttribute("data-empty-layout", "stack");
+    expect(state).toHaveTextContent("Nothing here");
+    expect(state).toContainElement(screen.getByTestId("empty-glyph"));
+    expect(state).toContainElement(screen.getByTestId("empty-cta"));
+  });
+
+  it("renders an error state with a working retry and hides the empty copy", () => {
+    const onRetry = vi.fn();
+    render(() => (
+      <TanStackTable<TestItem>
+        data={[]}
+        columns={columns}
+        error="Feed unavailable"
+        emptyMessage="Nothing here"
+        onRetry={onRetry}
+      />
+    ));
+
+    const error = screen.getByTestId("table-error-state");
+    expect(error).toHaveTextContent("Feed unavailable");
+    expect(screen.queryByTestId("table-empty-state")).toBeNull();
+    fireEvent.click(screen.getByTestId("table-error-state-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps rows visible and shows a compact retry strip when an error arrives with data", () => {
+    const onRetry = vi.fn();
+    render(() => (
+      <TanStackTable<TestItem>
+        data={data}
+        columns={columns}
+        error
+        onRetry={onRetry}
+      />
+    ));
+
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    const strip = screen.getByTestId("table-error-strip");
+    expect(strip).toHaveTextContent("The request failed");
+    fireEvent.click(within(strip).getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks a loading table busy without covering existing rows", () => {
+    const { unmount } = render(() => (
+      <TanStackTable<TestItem> data={[]} columns={columns} loading dataTestId="busy" />
+    ));
+    expect(screen.getByTestId("busy")).toHaveAttribute("aria-busy", "true");
+    unmount();
+
+    render(() => <TanStackTable<TestItem> data={data} columns={columns} loading dataTestId="busy-rows" />);
+    expect(screen.getByTestId("busy-rows")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+  });
+
+  it("puts a token-derived shadow under a sticky header and none when it is not sticky", () => {
+    const { unmount } = render(() => (
+      <TanStackTable<TestItem> data={data} columns={columns} stickyHeader dataTestId="sticky" />
+    ));
+    const stickyTh = screen.getByTestId("sticky").querySelector("th") as HTMLElement;
+    expect(stickyTh.style.boxShadow).toContain("var(--color-fin-border)");
+    expect(stickyTh.style.boxShadow).toContain("rgba(");
+    // The inline sticky shadow would override the ring's box-shadow, so focus
+    // hands the shadow property to the ring and blur restores it.
+    stickyTh.focus();
+    expect(stickyTh.style.boxShadow).toBe("");
+    stickyTh.blur();
+    expect(stickyTh.style.boxShadow).toContain("var(--color-fin-border)");
+    unmount();
+
+    render(() => <TanStackTable<TestItem> data={data} columns={columns} dataTestId="flat" />);
+    const flatTh = screen.getByTestId("flat").querySelector("th") as HTMLElement;
+    expect(flatTh.style.boxShadow).toBe("");
   });
 });

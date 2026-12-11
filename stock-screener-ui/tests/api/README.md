@@ -11,7 +11,6 @@ tests/api/
 ├── test_agri/           # deterministic APMC data (own conftest.py)
 │   ├── conftest.py
 │   └── test_*.py
-├── test_event_radar/    # corporate-catalyst calendar/anomaly endpoints
 ├── test_report_sim/     # report simulation
 └── test_value_scan/     # deep-value scoring/filters/router
 ```
@@ -66,7 +65,7 @@ Other shared fixtures (`test_user`, `mock_*`, `sample_*`) intentionally have dif
 .venv/bin/python -m pytest tests/api/test_auth.py::test_login_success -q
 
 # Keyword filter and focused coverage
-.venv/bin/python -m pytest tests/api/ -k "event_radar" -q
+.venv/bin/python -m pytest tests/api/ -k "value_scan" -q
 .venv/bin/python -m pytest tests/api/test_value_scan/ --cov=api.value_scan --cov-report=term-missing -q
 ```
 

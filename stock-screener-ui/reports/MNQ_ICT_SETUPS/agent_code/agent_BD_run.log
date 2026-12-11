@@ -1,0 +1,127 @@
+=== BD FIRST GATE: canonical 2026-10-13 09:30 long ===
+sweep bar time NY : 2026-10-13 09:30:00-04:00
+bar O/H/L/C       : 30395.6/30434.6/30395.5/30426.2
+window min (k-2..k): 30395.5
+refs: lastSwLo~=30412.1 (09:18 fractal), PDL=30384.0, sessLow(excl curr)=30396.6
+OR-sweep refs swept+reclaimed: ['swingLo', 'sessLow']
+BC max-ref on 1m here = 30412.1; BC fires on 1m = True; BC on 5m MISSES (max-ref 30581.7 >> close 30424.6).
+CISD-A level (most recent down-bar high, 2026-10-13 09:29:00-04:00) = 30408.4; close 30426.2 > level = True (lag 0)
+ENTRY next open (2026-10-13 09:31:00-04:00) = 30426.0; STOP = 30394.5 (risk 31.5 pts)
+TARGET (pool, nearest above entry) = 30550.5 (PDH=31033.0, sessHi=30550.5)
+OUTCOME: STOP (gap-through, fill OPEN) @ 30391.5 on 2026-10-13 09:32:00-04:00 (hold 1 bars); gross -34.5 pts -> -1.126R @1pt cost
+NOTE: 09:31 low 30386.0 / 09:32 low 30369.5 both undercut the 09:30 sweep low 30395.5: the textbook +200pt rally only ran AFTER stopping the canonical stop. A 32pt risk was insufficient; the RTH high 30522 area came later.
+load IS 1m 3s n=610285
+load IS 3m 3s n=203516
+load IS 5m 3s n=122142
+load IS 15m 3s n=40751
+load IS 60m 4s n=10527
+load OOS 1m 5s n=853329
+load OOS 3m 6s n=284512
+load OOS 5m 6s n=170737
+load OOS 15m 6s n=56938
+load OOS 60m 6s n=14707
+load HOLD 1m 7s n=172636
+load HOLD 3m 7s n=57592
+load HOLD 5m 7s n=34577
+load HOLD 15m 7s n=11552
+load HOLD 60m 7s n=2989
+compiled 10s
+IS 1m done 11s
+IS 3m done 11s
+IS 5m done 11s
+IS 15m done 11s
+IS 60m done 11s
+OOS 1m done 11s
+OOS 3m done 12s
+OOS 5m done 12s
+OOS 15m done 12s
+OOS 60m done 12s
+HOLD 1m done 12s
+HOLD 3m done 12s
+HOLD 5m done 12s
+HOLD 15m done 12s
+HOLD 60m done 12s
+{
+ "IS": {
+  "1": {
+   "A-pool": -0.115,
+   "A-2R": -0.081,
+   "B-pool": -0.085
+  },
+  "3": {
+   "A-pool": -0.082,
+   "A-2R": -0.049,
+   "B-pool": -0.073
+  },
+  "5": {
+   "A-pool": -0.076,
+   "A-2R": -0.064,
+   "B-pool": -0.07
+  },
+  "15": {
+   "A-pool": -0.079,
+   "A-2R": -0.052,
+   "B-pool": -0.083
+  },
+  "60": {
+   "A-pool": -0.064,
+   "A-2R": 0.034,
+   "B-pool": -0.067
+  }
+ },
+ "OOS": {
+  "1": {
+   "A-pool": -0.125,
+   "A-2R": -0.087,
+   "B-pool": -0.101
+  },
+  "3": {
+   "A-pool": -0.106,
+   "A-2R": -0.063,
+   "B-pool": -0.077
+  },
+  "5": {
+   "A-pool": -0.082,
+   "A-2R": -0.025,
+   "B-pool": -0.079
+  },
+  "15": {
+   "A-pool": -0.092,
+   "A-2R": 0.01,
+   "B-pool": -0.091
+  },
+  "60": {
+   "A-pool": -0.13,
+   "A-2R": -0.04,
+   "B-pool": -0.122
+  }
+ },
+ "holdout": {
+  "1": {
+   "A-pool": -0.111,
+   "A-2R": -0.071,
+   "B-pool": -0.083
+  },
+  "3": {
+   "A-pool": -0.088,
+   "A-2R": 0.006,
+   "B-pool": -0.085
+  },
+  "5": {
+   "A-pool": -0.091,
+   "A-2R": 0.005,
+   "B-pool": -0.071
+  },
+  "15": {
+   "A-pool": -0.106,
+   "A-2R": -0.028,
+   "B-pool": -0.056
+  },
+  "60": {
+   "A-pool": -0.143,
+   "A-2R": -0.065,
+   "B-pool": -0.177
+  }
+ }
+}
+total 12s

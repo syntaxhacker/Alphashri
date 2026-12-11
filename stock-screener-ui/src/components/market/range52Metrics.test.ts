@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { cleanup } from "@solidjs/testing-library";
+import type { Week52BulkResponse } from "@/api/levels";
 import type { Range52Row } from "./range52Metrics";
 import {
   asOfCivilDate,
@@ -9,6 +10,11 @@ import {
   dateWindowCounts,
   dateWindowForTouch,
   distancePlainText,
+  dotOffsetPct,
+  mergeRange52Rows,
+  positionPct,
+  toHighPct,
+  toLowPct,
   filterByDateWindow,
   filterByPosBin,
   filterByTouchDate,
@@ -26,6 +32,14 @@ import {
   range52SortEntries,
   selectRange52Points,
   sortRange52Entries,
+  bothTouchesText,
+  freshnessLabel,
+  bulkAsOfMixed,
+  QUADRANT_PLOT_NARROW,
+  quadrantLegendEntries,
+  quadrantLabelBoxes,
+  quadrantLabelPlacements,
+  quadrantPointNumbers,
   selectedTouchStatement,
   sideLastTouchDate,
   sortByTouchThenDistance,
@@ -76,8 +90,10 @@ function makeRow(overrides: Partial<Range52Row> = {}): Range52Row {
     high: null,
     low: null,
     valueTraded: null,
-    to52wHighPct: -16.66,
-    from52wLowPct: 25,
+    // Shipped distances stay null here so the legacy recompute fallback is
+    // the path under test; shipped-preference tests set them explicitly.
+    to52wHighPct: null,
+    from52wLowPct: null,
     rangeVsAtr: null,
     fno: false,
     etf: false,
@@ -217,21 +233,141 @@ describe("distancePlainText", () => {
   });
 });
 
+describe("shipped 52W distances (backend wins; legacy recompute only when shipped fields are absent)", () => {
+  test("snapshot shipped distances beat the ((close−level)/level) recompute", () => {
+    // Geometry alone reads −16.7% to the high / +25.0% above the low.
+    const shipped = makeRow({ to52wHighPct: -2.5, from52wLowPct: 7.5 });
+    expect(toHighPct(shipped)).toBe(-2.5);
+    expect(toLowPct(shipped)).toBe(7.5);
+    expect(distancePlainText(shipped, "high")).toBe("2.5% below high");
+    expect(distancePlainText(shipped, "low")).toBe("7.5% above low");
+  });
+
+  test("a shipped distance resolves even when the levels themselves are missing", () => {
+    const shipped = makeRow({
+      close: null,
+      high52w: null,
+      low52w: null,
+      to52wHighPct: -3,
+      from52wLowPct: 44,
+    });
+    expect(toHighPct(shipped)).toBe(-3);
+    expect(toLowPct(shipped)).toBe(44);
+  });
+
+  test("legacy fallback: no shipped field recomputes from the merged range, and a missing range stays null", () => {
+    expect(toHighPct(makeRow())).toBeCloseTo(-16.6667, 3);
+    expect(toLowPct(makeRow())).toBe(25);
+    const bare = makeRow({ close: null, high52w: null, low52w: null });
+    expect(toHighPct(bare)).toBeNull();
+    expect(distancePlainText(bare, "high")).toBe("n/a");
+  });
+
+  test("bulk raw distances win over snapshot shipped fields on an unmerged row", () => {
+    const row = makeRow({
+      distanceToHighPct: 4.5,
+      distanceFromLowPct: 12,
+      posPct: 88,
+      to52wHighPct: -99,
+      from52wLowPct: 99,
+      pos52w: 1,
+    });
+    expect(toHighPct(row)).toBe(-4.5);
+    expect(toLowPct(row)).toBe(12);
+    expect(positionPct(row)).toBe(88);
+  });
+
+  test("mergeRange52Rows: bulk distances/pos win and normalise into the signed snapshot fields", () => {
+    const base = makeRow({ symbol: "TEST", to52wHighPct: -16.66, from52wLowPct: 25, pos52w: 50 });
+    const bulk = {
+      as_of: "2026-12-02",
+      source_hash: "h",
+      rows: {
+        TEST: {
+          high: 121,
+          low: 79,
+          close: 101,
+          days_ago: 5,
+          low_days_ago: 40,
+          high_touches: 2,
+          low_touches: 1,
+          high_last_touch: "2026-11-25",
+          low_last_touch: "2026-10-20",
+          distance_to_high_pct: 4.5,
+          distance_from_low_pct: 12,
+          pos_pct: 88,
+        },
+      },
+    } as unknown as Week52BulkResponse;
+    const [merged] = mergeRange52Rows([base], bulk);
+    expect(merged).toMatchObject({
+      high52w: 121,
+      low52w: 79,
+      close: 101,
+      to52wHighPct: -4.5,
+      from52wLowPct: 12,
+      pos52w: 88,
+      distanceToHighPct: 4.5,
+      distanceFromLowPct: 12,
+      posPct: 88,
+    });
+    expect(distancePlainText(merged!, "high")).toBe("4.5% below high");
+    expect(positionPct(merged!)).toBe(88);
+  });
+
+  test("mergeRange52Rows without bulk distances keeps the snapshot's shipped fields", () => {
+    const base = makeRow({ symbol: "TEST", to52wHighPct: -2.5, from52wLowPct: 7.5, pos52w: 61 });
+    const bulk = {
+      as_of: null,
+      source_hash: null,
+      rows: { TEST: { high: 121, low: 79, close: 101 } },
+    } as unknown as Week52BulkResponse;
+    const [merged] = mergeRange52Rows([base], bulk);
+    expect(merged).toMatchObject({
+      to52wHighPct: -2.5,
+      from52wLowPct: 7.5,
+      pos52w: 61,
+      distanceToHighPct: null,
+      distanceFromLowPct: null,
+      posPct: null,
+    });
+    expect(toHighPct(merged!)).toBe(-2.5);
+  });
+
+  test("dotOffsetPct stays the raw unclamped rail geometry (shipped pos cannot represent overshoot)", () => {
+    const row = makeRow({ close: 124, high52w: 120, low52w: 80, pos52w: 100, to52wHighPct: 3.33 });
+    expect(dotOffsetPct(row)).toBeCloseTo(110, 6);
+    expect(positionPct(row)).toBe(100);
+  });
+
+  test("posHistogram bins/median follow shipped positions, not recomputed geometry", () => {
+    // All three rows share close/high/low (dot = 50) but ship distinct pos52w.
+    const hist = posHistogram([
+      makeRow({ symbol: "A", pos52w: 10 }),
+      makeRow({ symbol: "B", pos52w: 50 }),
+      makeRow({ symbol: "C", pos52w: 90 }),
+    ]);
+    expect(hist.bins).toEqual([0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    expect(hist.median).toBe(50);
+    expect(hist.total).toBe(3);
+  });
+});
+
 describe("selectedTouchStatement", () => {
-  test("date === as-of reads 'touched at close' with the plain date", () => {
+  test("date === as-of reads 'last touched' with the plain date (close can be away from the level)", () => {
     const row = makeRow({ highLastTouch: "2026-12-05" });
-    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched at close · 5 Dec");
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High last touched · 5 Dec");
   });
 
   test("DRREDDY regression: days_ago=0 with an old exact touch date stays a plain date, never 'at close'", () => {
     const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-06-29" });
-    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched 29 Jun");
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High last touched 29 Jun");
   });
 
   test("TECHM regression: days_ago=0, exact touch 1 Dec, as-of 5 Dec", () => {
     const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-12-01", lowDaysAgo: 183, lowLastTouch: "2026-03-09" });
-    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched 1 Dec");
-    expect(selectedTouchStatement(row, "low", "2026-12-05")).toBe("Low touched 9 Mar");
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High last touched 1 Dec");
+    expect(selectedTouchStatement(row, "low", "2026-12-05")).toBe("Low last touched 9 Mar");
   });
 
   test("missing/invalid dates fall back honestly per side", () => {
@@ -242,7 +378,7 @@ describe("selectedTouchStatement", () => {
 
   test("date without days_ago still states the date; no relative count is invented", () => {
     const row = makeRow({ highDaysAgo: null, highLastTouch: "2026-11-25" });
-    expect(selectedTouchStatement(row, "high", null)).toBe("High touched 25 Nov");
+    expect(selectedTouchStatement(row, "high", null)).toBe("High last touched 25 Nov");
   });
 
   test("formatPlainDate / asOfCivilDate formatting", () => {
@@ -253,6 +389,59 @@ describe("selectedTouchStatement", () => {
     expect(asOfCivilDate("2026-12-05")).toBe("2026-12-05");
     expect(asOfCivilDate("2026-12-05T18:35:00+05:30")).toBe("2026-12-05");
     expect(asOfCivilDate(null)).toBeNull();
+  });
+});
+
+describe("freshnessLabel (one canonical as-of format)", () => {
+  test("uses the IST civil date in the same plain format as the as-of note", () => {
+    expect(freshnessLabel("2026-12-02")).toBe("Levels · 2 Dec");
+    // 18:35Z is 00:05 IST the next civil day: the old slice(0,10) read 5 Dec
+    // while asOfCivilDate read 6 Dec — the two stamps in one frame disagreed.
+    expect(freshnessLabel("2026-12-05T18:35:00Z")).toBe("Levels · 6 Dec");
+    expect(freshnessLabel("2026-12-05 18:35:00")).toBe("Levels · 5 Dec");
+    expect(freshnessLabel(null)).toBe("Levels · n/a");
+    expect(freshnessLabel("not-a-date")).toBe("Levels · n/a");
+  });
+
+  test("mixed bulk sessions name the conservative date and the newest date", () => {
+    // Global as_of is the OLDEST row session (2 Dec); rows run to 4 Dec.
+    expect(bulkAsOfMixed({ as_of_min: "2026-12-02", as_of_max: "2026-12-04", as_of_mixed: true })).toBe(true);
+    expect(
+      freshnessLabel("2026-12-02", { as_of_min: "2026-12-02", as_of_max: "2026-12-04", as_of_mixed: true }),
+    ).toBe("Levels · 2 Dec · mixed to 4 Dec");
+    // Min/max disagreement alone is mixed even when the flag is absent (legacy payloads).
+    expect(bulkAsOfMixed({ as_of_min: "2026-12-02", as_of_max: "2026-12-04" })).toBe(true);
+    expect(bulkAsOfMixed({ as_of_mixed: true })).toBe(true);
+    expect(freshnessLabel("2026-12-02", { as_of_mixed: true })).toBe("Levels · 2 Dec · mixed dates");
+  });
+
+  test("uniform or legacy bulk payloads keep the plain freshness label unchanged", () => {
+    expect(bulkAsOfMixed({ as_of_min: "2026-12-02", as_of_max: "2026-12-02", as_of_mixed: false })).toBe(false);
+    expect(bulkAsOfMixed({})).toBe(false);
+    expect(bulkAsOfMixed(null)).toBe(false);
+    expect(bulkAsOfMixed(undefined)).toBe(false);
+    expect(
+      freshnessLabel("2026-12-02", { as_of_min: "2026-12-02", as_of_max: "2026-12-02", as_of_mixed: false }),
+    ).toBe("Levels · 2 Dec");
+  });
+});
+
+describe("bothTouchesText (both-ends segment decodes both sides)", () => {
+  test("states both last-touch dates compactly", () => {
+    const row = makeRow({ highLastTouch: "2026-10-15", lowLastTouch: "2026-11-18" });
+    expect(bothTouchesText(row)).toBe("H 15 Oct · L 18 Nov");
+  });
+
+  test("missing sides read n/a instead of inventing a date", () => {
+    expect(bothTouchesText(makeRow({ highLastTouch: null, lowLastTouch: "2026-11-18" }))).toBe("H n/a · L 18 Nov");
+    expect(bothTouchesText(makeRow({ highLastTouch: null, lowLastTouch: null }))).toBe("H n/a · L n/a");
+  });
+
+  test("row display carries both touches alongside the selected-side statement", () => {
+    const row = makeRow({ highLastTouch: "2026-10-15", lowLastTouch: "2026-11-18" });
+    const display = range52RowDisplay(row, "low", "2026-12-02");
+    expect(display.bothTouchesText).toBe("H 15 Oct · L 18 Nov");
+    expect(display.recencyText).toBe("Low last touched 18 Nov");
   });
 });
 
@@ -451,9 +640,254 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
 
     expect(latestTouch(row)).toEqual({ side: "high", days: highDays, date: highTouch });
     expect(latestTouchText(row)).toBe("Latest H 10 days");
-    expect(selectedTouchStatement(row, "high", asOf)).toBe("High touched 27 Nov");
+    expect(selectedTouchStatement(row, "high", asOf)).toBe("High last touched 27 Nov");
     expect(touchLine(row)).toBe("H 10 days · 2026-11-27 / L 12 days · 2026-11-25");
     expect(selectRange52Points([row], "high").points[0]?.value[1]).toBe(highDays);
+  });
+
+  test("quadrant y-axis is data-driven: a <=90d dataset does not waste a 0-365 axis", () => {
+    const rowsFor = (days: number) => [makeRow({ highDaysAgo: days, highLastTouch: "2026-11-25" })];
+    expect(buildRange52QuadrantOption(rowsFor(20), "high").yAxis.max).toBe(30);
+    expect(buildRange52QuadrantOption(rowsFor(45), "high").yAxis.max).toBe(60);
+    expect(buildRange52QuadrantOption(rowsFor(90), "high").yAxis.max).toBe(90);
+    expect(buildRange52QuadrantOption(rowsFor(95), "high").yAxis.max).toBe(120);
+    expect(buildRange52QuadrantOption(rowsFor(300), "high").yAxis.max).toBe(365);
+    // The shared stats carry the same max the View captions use.
+    expect(selectRange52Points(rowsFor(45), "high").yMax).toBe(60);
+    expect(selectRange52Points([], "high").yMax).toBe(30);
+  });
+
+  test("wide label placer de-collides a <=90d cluster by planning on the data-driven y-max", () => {
+    // Twelve points at one distance, ages 0..88d. On a fixed 0-365 axis they
+    // compress into the bottom quarter and their chips collide; planning on
+    // the data-driven y-max (90) spreads them over the plot, so every point
+    // keeps its symbol chip instead of falling back to overlapping numbers.
+    const points = Array.from({ length: 12 }, (_, index) => ({
+      sym: `LONGNAME${String(index).padStart(2, "0")}`,
+      cap: 1200 - index * 100,
+      value: [5, index * 8] as [number, number],
+    }));
+    const placements = quadrantLabelPlacements(points, false);
+    for (const point of points) {
+      expect(placements.get(point.sym)?.kind, point.sym).toBe("symbol");
+    }
+  });
+
+  test("narrow left-edge cluster fans out: every point keeps a displaced number chip and no two chips overlap", () => {
+    // Twelve points within a few px at the left edge (distance ~0, age ~0d):
+    // adjacent slots run out immediately, so chips fan into displaced grid
+    // slots (leader offsets) instead of dropping to the key untraceable.
+    const points = Array.from({ length: 12 }, (_, index) => ({
+      sym: `C${String(index).padStart(2, "0")}`,
+      cap: 1200 - index * 100,
+      value: [index * 0.05, index * 0.4] as [number, number],
+    }));
+    const placements = quadrantLabelPlacements(points, true);
+    expect(placements.size).toBe(points.length);
+    for (const [sym, placement] of placements) {
+      expect(placement.kind, sym).toBe("number");
+    }
+    expect([...placements.values()].filter((p) => p.offset).length).toBeGreaterThan(0);
+    const boxes = [...quadrantLabelBoxes(points, true).values()];
+    expect(boxes.length).toBe(12);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `chip ${i} vs ${j}`).toBe(false);
+      }
+    }
+    // Every plotted point remains in the point key regardless of labelling.
+    expect(quadrantLegendEntries(points).total).toBe(12);
+  });
+
+  test("390px 4-5% cluster fixture: every point keeps its number chip, no two chips overlap, displaced chips carry leader offsets", () => {
+    // Mirrors range52-quadrant-high-390x844: a dozen cap-ranked points packed
+    // at 1-8% distance / 8-48d (numbers 5/6/3/2 inside the 4-5% huddle,
+    // 9/10/11 in the same blob) plus one isolated point at ~17%/82d.
+    const cluster = [
+      { sym: "P01", cap: 1200, dist: 1.2, days: 8, size: 26 },
+      { sym: "P02", cap: 1100, dist: 5.2, days: 14, size: 25 },
+      { sym: "P03", cap: 1000, dist: 4.6, days: 20, size: 24 },
+      { sym: "P04", cap: 900, dist: 8.4, days: 12, size: 23 },
+      { sym: "P05", cap: 800, dist: 4.2, days: 26, size: 22 },
+      { sym: "P06", cap: 700, dist: 5.0, days: 30, size: 21 },
+      { sym: "P07", cap: 600, dist: 1.8, days: 42, size: 20 },
+      { sym: "P08", cap: 500, dist: 3.6, days: 48, size: 19 },
+      { sym: "P09", cap: 400, dist: 3.0, days: 18, size: 18 },
+      { sym: "P10", cap: 300, dist: 2.4, days: 24, size: 17 },
+      { sym: "P11", cap: 200, dist: 4.8, days: 8, size: 16 },
+      { sym: "P12", cap: 100, dist: 16.8, days: 82, size: 15 },
+    ];
+    const points = cluster.map((p) => ({
+      sym: p.sym,
+      cap: p.cap,
+      value: [p.dist, p.days] as [number, number],
+      symbolSize: p.size,
+    }));
+    const placements = quadrantLabelPlacements(points, true);
+    // No dropped numbers in the cluster: every point (incl. 9/10/11) keeps
+    // its point-key number on the plot, traceable via its leader offset.
+    expect([...placements.keys()].sort()).toEqual(cluster.map((p) => p.sym).sort());
+    for (const placement of placements.values()) expect(placement.kind).toBe("number");
+    expect([...quadrantLabelPlacements(points, true)]).toEqual([...placements]);
+    expect([...placements.values()].filter((p) => p.offset).length).toBeGreaterThan(0);
+    // Zero chip-chip overlaps in planning px.
+    const boxes = [...quadrantLabelBoxes(points, true).values()];
+    expect(boxes.length).toBe(12);
+    const overlaps = (a: (typeof boxes)[number], b: (typeof boxes)[number]) =>
+      a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        expect(overlaps(boxes[i]!, boxes[j]!), `chip ${i} vs ${j}`).toBe(false);
+      }
+    }
+    // Builder: every point is labelled; displaced chips render offset from
+    // their point with one two-point leader line each in markLine.
+    const rows = cluster.map((p) =>
+      makeRow({ symbol: p.sym, marketCapCr: p.cap, close: 120 * (1 - p.dist / 100), highDaysAgo: p.days }),
+    );
+    const option = buildRange52QuadrantOption(rows, "high", true);
+    const data = option.series[0]!.data as Array<{
+      sym: string;
+      label?: { show: boolean; formatter: string; offset?: [number, number] };
+    }>;
+    for (const p of cluster) {
+      expect(data.find((d) => d.sym === p.sym)?.label?.show, p.sym).toBe(true);
+    }
+    const displaced = data.filter((d) => d.label?.offset);
+    expect(displaced.length).toBeGreaterThan(0);
+    const markData = option.series[0]!.markLine.data as Array<unknown>;
+    expect(markData.length).toBe(2 + displaced.length);
+    expect(markData.slice(2).every((entry) => Array.isArray(entry))).toBe(true);
+  });
+
+  test("narrow displaced chip centres stay inside the plot so their leader lines render in-axis", () => {
+    // Corner cluster (bottom-left): displaced chips fan toward the margins.
+    // A chip centre outside the axes (data x<0/>20 or y<0/>yMax) makes
+    // ECharts drop its markLine leader entirely — chips 9/11 in the 390
+    // quadrant evidence frame rendered with no traceable line.
+    const points = Array.from({ length: 8 }, (_, i) => ({
+      sym: `K${i}`,
+      cap: 900 - i * 100,
+      value: [0.3 + i * 0.15, 1 + i] as [number, number],
+      symbolSize: 20,
+    }));
+    const placements = quadrantLabelPlacements(points, true);
+    expect(placements.size).toBe(points.length);
+    const boxes = quadrantLabelBoxes(points, true);
+    let displaced = 0;
+    for (const [sym, placement] of placements) {
+      if (!placement.offset) continue;
+      displaced++;
+      const box = boxes.get(sym)!;
+      const cx = (box.x0 + box.x1) / 2;
+      const cy = (box.y0 + box.y1) / 2;
+      expect(cx, sym).toBeGreaterThanOrEqual(0);
+      expect(cx, sym).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.width);
+      expect(cy, sym).toBeGreaterThanOrEqual(0);
+      expect(cy, sym).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.height);
+    }
+    expect(displaced).toBeGreaterThan(0);
+  });
+
+  test("graded 390 fixture (range52-evidence quadrant-high): all 12 chips placed, chip 3 discernible, no leader crosses another chip", () => {
+    // Exact freeze fixture (tests/e2e/range52-evidence.spec.ts SNAPSHOT_ROWS +
+    // FULL_BULK high side): symbol, cap, close, high52w, days since high touch.
+    const graded: Array<[string, number, number, number, number, number]> = [
+      ["RELIANCE", 5000, 240, 246, 200, 0],
+      ["TCS", 1000, 100, 102.5, 80, 0],
+      ["INFY", 800, 50, 51.6, 40, 1],
+      ["HDFCBANK", 2000, 1000, 1010, 995, 7],
+      ["SBIN", 900, 200, 210, 180, 14],
+      ["ONGC", 1200, 260, 270, 220, 45],
+      ["COALINDIA", 3000, 400, 420, 350, 33],
+      ["TATAPOWER", 600, 150, 180, 120, 90],
+      ["ITC", 4500, 420, 440, 350, 3],
+      ["TITAN", 3000, 3300, 3600, 2700, 12],
+      ["SUNPHARMA", 2500, 1650, 1720, 1300, 6],
+      ["POWERGRID", 2200, 290, 305, 240, 21],
+    ];
+    const rows = graded.map(([symbol, cap, close, high52w, low52w, days]) =>
+      makeRow({ symbol, marketCapCr: cap, close, high52w, low52w, highDaysAgo: days }),
+    );
+    const { points } = selectRange52Points(rows, "high");
+    const placements = quadrantLabelPlacements(points, true);
+    expect(placements.size, `points=${points.map((p) => p.sym).join(",")} placed=${[...placements.keys()].join(",")}`).toBe(12);
+    // Chip 3 = COALINDIA (cap tie at 3000 broken by symbol asc): placed, in-plot.
+    expect(placements.get("COALINDIA")?.text).toBe("3");
+    const boxes = quadrantLabelBoxes(points, true);
+    expect(boxes.size).toBe(12);
+    const coal = boxes.get("COALINDIA")!;
+    expect((coal.x0 + coal.x1) / 2).toBeGreaterThanOrEqual(0);
+    expect((coal.x0 + coal.x1) / 2).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.width);
+    expect((coal.y0 + coal.y1) / 2).toBeGreaterThanOrEqual(0);
+    expect((coal.y0 + coal.y1) / 2).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.height);
+    // Every glyph box clear of the axis lines/tick labels (≥2px inset at
+    // bottom/left/right; ≤6px spill tolerated at the empty top margin,
+    // where freeze chips 6/10/12 stayed readable): a glyph spilling past
+    // the bottom bound lands on the axis line and stops being readable at
+    // full frame (chip 9 = TCS in the freeze frame, glyph y1 was 64 > 56).
+    for (const [sym, b] of boxes) {
+      const glyph = { x0: b.x0 + 4, y0: b.y0 + 3, x1: b.x1 - 4, y1: b.y1 - 3 };
+      expect(glyph.x0, sym).toBeGreaterThanOrEqual(2);
+      expect(glyph.x1, sym).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.width - 2);
+      expect(glyph.y0, sym).toBeGreaterThanOrEqual(-6);
+      expect(glyph.y1, sym).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.height - 2);
+    }
+    const tcs = boxes.get("TCS")!;
+    const tcsGlyph = { x0: tcs.x0 + 4, y0: tcs.y0 + 3, x1: tcs.x1 - 4, y1: tcs.y1 - 3 };
+    expect(tcsGlyph.y0, "TCS glyph top inset ≥2").toBeGreaterThanOrEqual(2);
+    // Zero chip-chip overlaps.
+    const boxList = [...boxes.entries()];
+    for (let i = 0; i < boxList.length; i++) {
+      for (let j = i + 1; j < boxList.length; j++) {
+        const a = boxList[i]![1];
+        const b = boxList[j]![1];
+        expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `${boxList[i]![0]} vs ${boxList[j]![0]}`).toBe(false);
+      }
+    }
+    // No displaced leader crosses another chip's box (leaders render over
+    // labels in ECharts, so a crossing strikes through that chip's number —
+    // exactly how chip 3 vanished in the freeze frame).
+    const crosses = (x1: number, y1: number, x2: number, y2: number, b: { x0: number; y0: number; x1: number; y1: number }) => {
+      if (Math.max(x1, x2) < b.x0 || Math.min(x1, x2) > b.x1 || Math.max(y1, y2) < b.y0 || Math.min(y1, y2) > b.y1) return false;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      let t0 = 0;
+      let t1 = 1;
+      const clip = (p: number, q: number) => {
+        if (p === 0) return q >= 0;
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+        return true;
+      };
+      return clip(-dx, x1 - b.x0) && clip(dx, b.x1 - x1) && clip(-dy, y1 - b.y0) && clip(dy, b.y1 - y1);
+    };
+    for (const point of points) {
+      const placement = placements.get(point.sym);
+      if (!placement?.offset) continue;
+      const chip = boxes.get(point.sym)!;
+      const seg = {
+        x1: (point.value[0] / 20) * QUADRANT_PLOT_NARROW.width,
+        y1: QUADRANT_PLOT_NARROW.height - (point.value[1] / 90) * QUADRANT_PLOT_NARROW.height,
+        x2: (chip.x0 + chip.x1) / 2,
+        y2: (chip.y0 + chip.y1) / 2,
+      };
+      for (const [sym, other] of boxList) {
+        if (sym === point.sym) continue;
+        // Glyph box (number inset from the chip rect): a leader clipping a
+        // chip's corner is harmless; crossing the glyph strikes the digit.
+        const glyph = { x0: other.x0 + 4, y0: other.y0 + 3, x1: other.x1 - 4, y1: other.y1 - 3 };
+        expect(crosses(seg.x1, seg.y1, seg.x2, seg.y2, glyph), `leader ${point.sym} crosses chip ${sym}`).toBe(false);
+      }
+    }
   });
 
   test("quadrant axes and reference lines are labelled in days", () => {
@@ -466,7 +900,7 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(option.series[0]!.markLine.data[1]!.label.formatter).toBe("10 days");
   });
 
-  test("top-3 points by market cap carry direct symbol labels; narrow hides colliding ones", () => {
+  test("direct labels: symbols wide (number fallback), numbers narrow with cluster fan-out", () => {
     const rows = [
       makeRow({ symbol: "AAA", marketCapCr: 100, highDaysAgo: 10 }),
       makeRow({ symbol: "BBB", marketCapCr: 500, highDaysAgo: 10 }),
@@ -478,22 +912,31 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
       new Map((option.series[0]!.data as Array<{ sym: string; label?: { show: boolean; formatter: string } }>).map((p) => [p.sym, p]));
 
     const wide = bySym(buildRange52QuadrantOption(rows, "high"));
-    for (const sym of ["BBB", "CCC", "DDD"]) {
+    // All five rows share one coordinate on the x-axis, so the four sides
+    // fill by cap order: four symbol labels, and the smallest cap falls back
+    // to its point-key number instead of vanishing.
+    for (const sym of ["BBB", "CCC", "DDD", "AAA"]) {
       expect(wide.get(sym)?.label?.show, sym).toBe(true);
       expect(wide.get(sym)?.label?.formatter, sym).toBe(sym);
     }
-    expect(wide.get("AAA")?.label).toBeUndefined();
-    expect(wide.get("EEE")?.label).toBeUndefined();
+    expect(wide.get("EEE")?.label?.show).toBe(true);
+    expect(wide.get("EEE")?.label?.formatter).toBe("5");
 
-    // Every row sits at the same coordinates, so at narrow width the
-    // higher-cap labels win the space and the rest are hidden.
+    // Narrow: long symbols struck neighbouring dots in evidence, so points
+    // carry point-key numbers instead (cap rank). All five share one
+    // coordinate, so after the first adjacent chip the rest fan out to
+    // displaced slots (label offset + leader) instead of dropping — every
+    // point keeps its number traceable to its dot. Wide keeps the
+    // least-bad number above.
     const narrow = bySym(buildRange52QuadrantOption(rows, "high", true));
-    expect(narrow.get("BBB")?.label?.show).toBe(true);
-    expect(narrow.get("CCC")?.label).toBeUndefined();
-    expect(narrow.get("DDD")?.label).toBeUndefined();
+    const expectedNumbers: Record<string, string> = { BBB: "1", CCC: "2", DDD: "3", AAA: "4", EEE: "5" };
+    for (const [sym, num] of Object.entries(expectedNumbers)) {
+      expect(narrow.get(sym)?.label?.show, sym).toBe(true);
+      expect(narrow.get(sym)?.label?.formatter, sym).toBe(num);
+    }
   });
 
-  test("narrow quadrant labels: separated top-3 all show", () => {
+  test("narrow quadrant labels: separated points all show their number", () => {
     const rows = [
       makeRow({ symbol: "HI1", marketCapCr: 500, close: 118, highDaysAgo: 10 }),
       makeRow({ symbol: "HI2", marketCapCr: 400, close: 110, highDaysAgo: 150 }),
@@ -502,22 +945,74 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     ];
     const option = buildRange52QuadrantOption(rows, "high", true);
     const bySym = new Map(
-      (option.series[0]!.data as Array<{ sym: string; label?: { show: boolean } }>).map((p) => [p.sym, p]),
+      (option.series[0]!.data as Array<{ sym: string; label?: { show: boolean; formatter: string } }>).map((p) => [p.sym, p]),
     );
-    for (const sym of ["HI1", "HI2", "HI3"]) {
+    expect(bySym.get("HI1")?.label?.formatter).toBe("1");
+    expect(bySym.get("HI2")?.label?.formatter).toBe("2");
+    expect(bySym.get("HI3")?.label?.formatter).toBe("3");
+    expect(bySym.get("LO")?.label?.formatter).toBe("4");
+    for (const sym of ["HI1", "HI2", "HI3", "LO"]) {
       expect(bySym.get(sym)?.label?.show, sym).toBe(true);
     }
-    expect(bySym.get("LO")?.label).toBeUndefined();
   });
 
-  test("quadrantLabelsToShow keeps the higher-cap label when chips collide", () => {
+  test("quadrantLabelsToShow returns the symbol-labelled set (wide symbols, narrow none)", () => {
     const points = [
       { sym: "BIG", cap: 300, value: [5, 100] as [number, number] },
       { sym: "NEAR", cap: 200, value: [6, 110] as [number, number] },
       { sym: "FAR", cap: 100, value: [15, 300] as [number, number] },
     ];
-    expect([...quadrantLabelsToShow(points, true)].sort()).toEqual(["BIG", "FAR"]);
     expect([...quadrantLabelsToShow(points)].sort()).toEqual(["BIG", "FAR", "NEAR"]);
+    expect([...quadrantLabelsToShow(points, true)]).toEqual([]);
+  });
+
+  test("quadrant placements never reuse a colliding chip for coincident points", () => {
+    const points = [
+      { sym: "AAA", cap: 300, value: [2.4, 0] as [number, number] },
+      { sym: "BBB", cap: 200, value: [2.4, 0] as [number, number] },
+      { sym: "CCC", cap: 100, value: [2.4, 0] as [number, number] },
+    ];
+    const wide = quadrantLabelPlacements(points, false);
+    const widePositions = ["AAA", "BBB", "CCC"].map((sym) => wide.get(sym)?.position);
+    expect(new Set(widePositions).size).toBe(3);
+    expect(wide.get("AAA")?.kind).toBe("symbol");
+
+    // Narrow: the first two chips take adjacent slots; the third fans out
+    // to a displaced slot (leader offset) instead of dropping to the key.
+    // No two chip boxes overlap in planning px.
+    const narrow = quadrantLabelPlacements(points, true);
+    expect(["AAA", "BBB", "CCC"].map((sym) => narrow.get(sym)?.text)).toEqual(["1", "2", "3"]);
+    expect(narrow.get("CCC")?.offset).toBeDefined();
+    const boxes = [...quadrantLabelBoxes(points, true).values()];
+    expect(boxes.length).toBe(3);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `chip ${i} vs ${j}`).toBe(false);
+      }
+    }
+  });
+
+  test("quadrantPointNumbers ranks by cap then symbol; legend entries cap with a total", () => {
+    const points = [
+      { sym: "ZZZ", cap: 100, value: [1, 1] as [number, number] },
+      { sym: "AAA", cap: 100, value: [1, 1] as [number, number] },
+      { sym: "BIG", cap: 900, value: [1, 1] as [number, number] },
+      { sym: "NONE", cap: null, value: [1, 1] as [number, number] },
+    ];
+    const numbers = quadrantPointNumbers(points);
+    expect(numbers.get("BIG")).toBe(1);
+    expect(numbers.get("AAA")).toBe(2);
+    expect(numbers.get("ZZZ")).toBe(3);
+    expect(numbers.get("NONE")).toBe(4);
+
+    const legend = quadrantLegendEntries(points, 2);
+    expect(legend.total).toBe(4);
+    expect(legend.entries).toEqual([
+      { number: 1, sym: "BIG", label: "BIG" },
+      { number: 2, sym: "AAA", label: "AAA" },
+    ]);
   });
 
   test("recent10/recent30 compare calendar days on both sides", () => {
@@ -823,7 +1318,7 @@ describe("range52RowDisplay (precomputed row strings, wave-2 equivalence)", () =
     expect(display.lowLabel).toBe("L₹80");
     expect(display.highLabel).toBe("H₹120");
     expect(display.distanceText).toBe("16.7% below high");
-    expect(display.recencyText).toBe("High touched 25 Nov");
+    expect(display.recencyText).toBe("High last touched 25 Nov");
     expect(display.dotPct).toBe(50);
     expect(display.trackTitle).toBe("Low ₹80 · High ₹120 · width 50% · pos 50%");
     expect(display.rowTitle).toBe(
@@ -851,7 +1346,7 @@ describe("range52RowDisplay (precomputed row strings, wave-2 equivalence)", () =
     const row = makeRow({ symbol: "TEST", close: 100, high52w: 120, low52w: 80, pos52w: 50, highLastTouch: "2026-11-25" });
     const [entry] = range52SortEntries([row], "high", "2026-12-05");
     expect(entry!.display.lowLabel).toBe("L₹80");
-    expect(entry!.display.recencyText).toBe("High touched 25 Nov");
+    expect(entry!.display.recencyText).toBe("High last touched 25 Nov");
     const [lowEntry] = range52SortEntries([row], "low", "2026-12-05");
     expect(lowEntry!.display.distanceText).toBe("25.0% above low");
   });

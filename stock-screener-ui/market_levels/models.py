@@ -69,6 +69,9 @@ class Level:
     evidence: dict = field(default_factory=dict)
     detector_version: str = ""
     schema_version: int = LEVEL_SCHEMA_VERSION
+    # Signed percent distance from spot, stamped by fusion; detectors leave it
+    # unset so a level built without a spot never carries a stale value.
+    distance_pct: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.geometry not in _GEOMETRIES:
@@ -106,6 +109,8 @@ class Level:
                 _checked_finite(name, value)
         if self.strength is not None:
             _checked_finite("strength", self.strength)
+        if self.distance_pct is not None:
+            _checked_finite("distance_pct", self.distance_pct)
 
         if has_zone and float(self.bottom) > float(self.top):
             raise ValueError(
@@ -137,7 +142,8 @@ class Level:
                 )
 
         for name in (
-            "price", "bottom", "top", "start_price", "end_price", "strength"
+            "price", "bottom", "top", "start_price", "end_price", "strength",
+            "distance_pct",
         ):
             value = getattr(self, name)
             if value is not None:

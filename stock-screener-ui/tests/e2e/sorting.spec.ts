@@ -5,6 +5,7 @@ import {
   setupUserConfigMocks,
   seedUserConfig,
   setupOptionDockMocks,
+  setupMarketSnapshotMocks,
   type UserConfigMockHandle,
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
@@ -70,6 +71,14 @@ function marketRow(symbol: string, marketCapCr: number | null, change: number) {
     cap_tier: "large",
     rsi: 55,
     adx: 22,
+    // close (1000) vs sma20/50/200 (950/1050/900): above, below, above.
+    sma20: 950,
+    sma50: 1050,
+    sma200: 900,
+    above_sma20: true,
+    above_sma50: false,
+    above_sma200: true,
+    sma_count: 2,
     pos_52w: 0.6,
     fno: true,
     etf: false,
@@ -115,22 +124,6 @@ async function mock52wScreeners(page: Page) {
           section_labels: { primary: "Approaching", secondary: "Touched" },
           filters: [],
         },
-      }),
-    });
-  });
-}
-
-async function mockMarketSnapshot(page: Page) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: "all_equity",
-        total: MARKET_ROWS.length,
-        update_mode: "streaming",
-        rows: MARKET_ROWS,
       }),
     });
   });
@@ -299,7 +292,9 @@ test.describe("Table sorting — market grid", () => {
     await setupApiMocks(page);
     await loginAsTestUser(page);
     await setupUserConfigMocks(page);
-    await mockMarketSnapshot(page);
+    // MARKET_ROWS (factory-generated above) drive the exact MKT_* order/count
+    // assertions below; facets recomputed for them.
+    await setupMarketSnapshotMocks(page, { rows: MARKET_ROWS, recomputeFacets: true });
     await mockPatternLookup(page);
   });
 

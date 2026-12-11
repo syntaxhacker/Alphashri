@@ -1,4 +1,6 @@
 import json
+import shutil
+import uuid
 import pytest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -189,11 +191,16 @@ class TestTradeDBPersistence:
         portfolio = SharedPortfolioManager(initial_capital=1_000_000)
         portfolio.set_strategy_allocation(test_strategy.id, "ORB", 0.4, 3)
 
+        # _load_positions_from_db closes the session via _db_session(), so
+        # capture ids before the call (test_strategy would be detached after).
+        strategy_id = test_strategy.id
+
         bot = MultiStrategyRunner.__new__(MultiStrategyRunner)
         bot.user_id = test_user.id
         bot.bot_config = mock_config
         bot.portfolio = portfolio
         bot.test_mode = False
+        bot._replay_time = None
 
         with patch.object(bot, "_get_db_session", return_value=db), \
              patch.object(portfolio, "restore_position", return_value=True) as mock_restore:
@@ -203,7 +210,7 @@ class TestTradeDBPersistence:
         call_kwargs = mock_restore.call_args[0][0]
         assert isinstance(call_kwargs, dict)
         assert call_kwargs["symbol"] == "RELIANCE"
-        assert call_kwargs["strategy_id"] == test_strategy.id
+        assert call_kwargs["strategy_id"] == strategy_id
         assert call_kwargs["quantity"] == 50
         assert call_kwargs["entry_price"] == 2000.0
         assert isinstance(call_kwargs["side"], str)
@@ -404,7 +411,10 @@ class TestCheckCommandFile:
 
     def test_check_command_file_close_all(self, db, test_user, test_bot):
         bot = self._make_bot_with_mock_portfolio(test_user.id, test_bot.id)
-        cmd_path = Path(f"/tmp/bot-cmd-{test_bot.id}.json")
+        cmd_dir = Path(f"/tmp/bot-cmd-{test_bot.id}")
+        shutil.rmtree(cmd_dir, ignore_errors=True)
+        cmd_dir.mkdir(parents=True, exist_ok=True)
+        cmd_path = cmd_dir / f"{uuid.uuid4().hex}.json"
 
         cmd = {"action": "close_all", "prices": {"RELIANCE": 2600.0, "TCS": 4000.0}}
         cmd_path.write_text(json.dumps(cmd))
@@ -414,10 +424,14 @@ class TestCheckCommandFile:
 
         mock_exec.assert_called_once_with({"RELIANCE": 2600.0, "TCS": 4000.0})
         assert not cmd_path.exists()
+        shutil.rmtree(cmd_dir, ignore_errors=True)
 
     def test_check_command_file_close_position(self, db, test_user, test_bot):
         bot = self._make_bot_with_mock_portfolio(test_user.id, test_bot.id)
-        cmd_path = Path(f"/tmp/bot-cmd-{test_bot.id}.json")
+        cmd_dir = Path(f"/tmp/bot-cmd-{test_bot.id}")
+        shutil.rmtree(cmd_dir, ignore_errors=True)
+        cmd_dir.mkdir(parents=True, exist_ok=True)
+        cmd_path = cmd_dir / f"{uuid.uuid4().hex}.json"
 
         cmd = {"action": "close_position", "symbol": "RELIANCE", "exit_price": 2600.0, "strategy_id": 1}
         cmd_path.write_text(json.dumps(cmd))
@@ -427,12 +441,12 @@ class TestCheckCommandFile:
 
         mock_exec.assert_called_once_with("RELIANCE", 2600.0, 1)
         assert not cmd_path.exists()
+        shutil.rmtree(cmd_dir, ignore_errors=True)
 
     def test_check_command_file_no_file_noop(self, db, test_user, test_bot):
         bot = self._make_bot_with_mock_portfolio(test_user.id, test_bot.id)
-        cmd_path = Path(f"/tmp/bot-cmd-{test_bot.id}.json")
-        if cmd_path.exists():
-            cmd_path.unlink()
+        cmd_dir = Path(f"/tmp/bot-cmd-{test_bot.id}")
+        shutil.rmtree(cmd_dir, ignore_errors=True)
 
         with patch.object(bot, "_execute_close_all") as mock_exec:
             bot._check_command_file()
@@ -441,7 +455,10 @@ class TestCheckCommandFile:
 
     def test_check_command_file_malformedjson_handled_gracefully(self, db, test_user, test_bot):
         bot = self._make_bot_with_mock_portfolio(test_user.id, test_bot.id)
-        cmd_path = Path(f"/tmp/bot-cmd-{test_bot.id}.json")
+        cmd_dir = Path(f"/tmp/bot-cmd-{test_bot.id}")
+        shutil.rmtree(cmd_dir, ignore_errors=True)
+        cmd_dir.mkdir(parents=True, exist_ok=True)
+        cmd_path = cmd_dir / f"{uuid.uuid4().hex}.json"
         cmd_path.write_text("not valid json")
 
         with patch.object(bot, "_execute_close_all") as mock_exec:
@@ -449,10 +466,14 @@ class TestCheckCommandFile:
 
         mock_exec.assert_not_called()
         assert not cmd_path.exists()
+        shutil.rmtree(cmd_dir, ignore_errors=True)
 
     def test_check_command_file_close_all_without_prices(self, db, test_user, test_bot):
         bot = self._make_bot_with_mock_portfolio(test_user.id, test_bot.id)
-        cmd_path = Path(f"/tmp/bot-cmd-{test_bot.id}.json")
+        cmd_dir = Path(f"/tmp/bot-cmd-{test_bot.id}")
+        shutil.rmtree(cmd_dir, ignore_errors=True)
+        cmd_dir.mkdir(parents=True, exist_ok=True)
+        cmd_path = cmd_dir / f"{uuid.uuid4().hex}.json"
 
         cmd = {"action": "close_all"}
         cmd_path.write_text(json.dumps(cmd))
@@ -462,3 +483,4 @@ class TestCheckCommandFile:
 
         mock_exec.assert_called_once_with({})
         assert not cmd_path.exists()
+        shutil.rmtree(cmd_dir, ignore_errors=True)

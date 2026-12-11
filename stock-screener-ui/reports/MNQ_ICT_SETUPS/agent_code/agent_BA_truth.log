@@ -1,0 +1,11 @@
+truth: 2226 trades, skipped(no-data)=0, 13s
+
+=== 1s-TRUTH (base spread 1.5) vs BAR ===
+       J IS: opt+0.444/pess-0.289/mid-0.149 TRUTH-0.313[-0.476,-0.127] n=47 sbt4.5/95.5/0.0 | OOS: opt+0.370/pess-0.302/mid-0.215 TRUTH-0.296[-0.468,-0.117] n=44 sbt8.3/91.7/0.0 | HOLDOUT: opt+0.278/pess-0.142/mid-0.101 TRUTH-0.280[-0.454,-0.070] n=49 sbt0.0/100.0/0.0
+       X IS: opt+0.191/pess-0.213/mid-0.219 TRUTH-0.319[-0.485,-0.143] n=58 sbt5.3/94.7/0.0 | OOS: opt+0.231/pess-0.268/mid-0.192 TRUTH-0.224[-0.393,-0.028] n=65 sbt0.0/100.0/0.0 | HOLDOUT: opt+0.277/pess-0.031/mid-0.047 TRUTH-0.450[-0.566,-0.322] n=62 sbt7.1/92.9/0.0
+       K IS: opt+0.209/pess-0.188/mid-0.132 TRUTH-0.067[-0.222,+0.086] n=143 sbt22.0/78.0/0.0 | OOS: opt+0.127/pess-0.449/mid-0.261 TRUTH-0.470[-0.599,-0.334] n=123 sbt6.8/93.2/0.0 | HOLDOUT: opt+0.261/pess-0.065/mid-0.063 TRUTH-0.315[-0.453,-0.176] n=134 sbt15.9/84.1/0.0
+   AK-2R IS: opt+0.386/pess-0.262/mid-0.160 TRUTH-0.251[-0.433,-0.063] n=135 sbt16.3/83.7/0.0 | OOS: opt+0.256/pess-0.331/mid-0.212 TRUTH-0.477[-0.629,-0.319] n=136 sbt10.9/89.1/0.0 | HOLDOUT: opt+0.379/pess-0.180/mid-0.068 TRUTH-0.212[-0.387,-0.025] n=140 sbt26.4/73.6/0.0
+      AG IS: opt+0.215/pess-0.058/mid-0.035 TRUTH-0.169[-0.276,-0.051] n=145 sbt6.1/93.9/0.0 | OOS: opt+0.231/pess-0.067/mid-0.097 TRUTH-0.329[-0.415,-0.239] n=153 sbt4.0/96.0/0.0 | HOLDOUT: opt+0.192/pess-0.076/mid-0.065 TRUTH-0.286[-0.375,-0.187] n=156 sbt10.7/89.3/0.0
+      AH IS: opt+0.289/pess-0.215/mid-0.215 TRUTH-0.419[-0.507,-0.320] n=208 sbt3.8/96.2/0.0 | OOS: opt+0.286/pess-0.230/mid-0.230 TRUTH-0.444[-0.531,-0.348] n=215 sbt5.7/94.3/0.0 | HOLDOUT: opt+0.306/pess-0.196/mid-0.196 TRUTH-0.441[-0.532,-0.345] n=213 sbt1.2/98.8/0.0
+Saved -> /tmp/opencode/agent_BA_result.json
+EXIT:0

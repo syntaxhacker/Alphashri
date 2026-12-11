@@ -20,42 +20,132 @@ const TF_PRESETS = [
   { label: "1D", minutes: 1440 },
 ];
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const SESSION_CLOSE_MIN = 15 * 60 + 30;
+
+interface ParsedCandleTime {
+  dateKey: string;
+  minutes: number;
+  sep: "T" | " ";
+}
+
+function parseCandleTime(time: string): ParsedCandleTime | null {
+  const s = time.trim();
+  const bare = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(s);
+  if (bare) {
+    const h = Number(bare[1]);
+    const m = Number(bare[2]);
+    return h <= 23 && m <= 59 ? { dateKey: "", minutes: h * 60 + m, sep: " " } : null;
+  }
+  if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s)) {
+    const ms = Date.parse(s);
+    if (Number.isNaN(ms)) return null;
+    const ist = new Date(ms + IST_OFFSET_MS);
+    return {
+      dateKey: `${ist.getUTCFullYear()}-${pad2(ist.getUTCMonth() + 1)}-${pad2(ist.getUTCDate())}`,
+      minutes: ist.getUTCHours() * 60 + ist.getUTCMinutes(),
+      sep: s.includes("T") ? "T" : " ",
+    };
+  }
+  const dated = /^(\d{4}-\d{2}-\d{2})([T ])(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(s);
+  if (!dated) return null;
+  const h = Number(dated[3]);
+  const m = Number(dated[4]);
+  return h <= 23 && m <= 59
+    ? { dateKey: dated[1], minutes: h * 60 + m, sep: dated[2] as "T" | " " }
+    : null;
+}
+
+// Session-anchored like the backend resampler: bins start at each day's first
+// bar (09:15 IST), not the midnight clock grid, so 15m stays on-grid while
+// 30m/60m labels land on session boundaries.
 export function aggregateCandles(candles: ReplayCandle[], intervalMin: number): ReplayCandle[] {
   if (intervalMin <= 1 || candles.length === 0) return candles;
 
-  const groups = new Map<
-    string,
-    { open: number; high: number; low: number; close: number; volume: number; time: string }
-  >();
-
-  for (const c of candles) {
-    const timeStr = c.time.includes(" ") ? c.time.split(" ")[1] : c.time;
-    const parts = timeStr.split(":");
-    const totalMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-    const groupMin = Math.floor(totalMin / intervalMin) * intervalMin;
-    const gh = Math.floor(groupMin / 60);
-    const gm = groupMin % 60;
-    const dateStr = c.time.includes(" ") ? c.time.split(" ")[0] : "";
-    const key = `${dateStr} ${String(gh).padStart(2, "0")}:${String(gm).padStart(2, "0")}`;
-    const existing = groups.get(key);
-    if (existing) {
-      existing.high = Math.max(existing.high, c.high);
-      existing.low = Math.min(existing.low, c.low);
-      existing.close = c.close;
-      existing.volume += c.volume;
+  interface Session {
+    dateKey: string;
+    sep: "T" | " ";
+    order: number;
+    bars: { candle: ReplayCandle; minutes: number }[];
+  }
+  const sessions = new Map<string, Session>();
+  let bareSegment = -1;
+  let prevBareMinutes: number | null = null;
+  for (const candle of candles) {
+    const parsed = parseCandleTime(candle.time);
+    if (!parsed) continue;
+    let key: string;
+    if (parsed.dateKey) {
+      key = parsed.dateKey;
     } else {
-      groups.set(key, {
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-        time: key,
+      if (prevBareMinutes === null || parsed.minutes < prevBareMinutes) bareSegment += 1;
+      prevBareMinutes = parsed.minutes;
+      key = `\0bare-${bareSegment}`;
+    }
+    let session = sessions.get(key);
+    if (!session) {
+      session = { dateKey: parsed.dateKey, sep: parsed.sep, order: sessions.size, bars: [] };
+      sessions.set(key, session);
+    }
+    session.bars.push({ candle, minutes: parsed.minutes });
+  }
+
+  const ordered = [...sessions.values()].sort((a, b) =>
+    a.dateKey && b.dateKey ? a.dateKey.localeCompare(b.dateKey) : a.order - b.order,
+  );
+  const out: ReplayCandle[] = [];
+  for (const session of ordered) {
+    const bars = [...session.bars].sort((a, b) => a.minutes - b.minutes);
+    if (bars.length === 0) continue;
+    const anchor = bars[0].minutes;
+    const binIds = bars.map((b) => Math.floor((b.minutes - anchor) / intervalMin));
+    const uniqBins = [...new Set(binIds)];
+
+    const diffs: number[] = [];
+    for (let i = 1; i < bars.length; i++) {
+      const d = bars[i].minutes - bars[i - 1].minutes;
+      if (d > 0) diffs.push(d);
+    }
+    diffs.sort((a, b) => a - b);
+    const step = diffs.length
+      ? diffs.length % 2
+        ? diffs[(diffs.length - 1) / 2]
+        : (diffs[diffs.length / 2 - 1] + diffs[diffs.length / 2]) / 2
+      : null;
+
+    let mergeLast = false;
+    if (uniqBins.length > 1) {
+      const finalStart = anchor + uniqBins[uniqBins.length - 1] * intervalMin;
+      const last = bars[bars.length - 1].minutes;
+      let end = last + (step ?? intervalMin);
+      const isNseSession =
+        anchor >= 9 * 60 && anchor <= 9 * 60 + 30 && !(last > SESSION_CLOSE_MIN + (step ?? 0));
+      if (isNseSession && end >= SESSION_CLOSE_MIN) end = SESSION_CLOSE_MIN;
+      mergeLast = end - finalStart < intervalMin * 0.25;
+    }
+
+    const bucketBins = mergeLast ? uniqBins.slice(0, -1) : uniqBins;
+    for (const binId of bucketBins) {
+      const inBucket = bars.filter((_, i) =>
+        mergeLast && binId === bucketBins[bucketBins.length - 1]
+          ? binIds[i] >= binId
+          : binIds[i] === binId,
+      );
+      if (inBucket.length === 0) continue;
+      const startMin = anchor + binId * intervalMin;
+      const hhmm = `${pad2(Math.floor(startMin / 60))}:${pad2(Math.floor(startMin % 60))}`;
+      out.push({
+        open: inBucket[0].candle.open,
+        high: Math.max(...inBucket.map((b) => b.candle.high)),
+        low: Math.min(...inBucket.map((b) => b.candle.low)),
+        close: inBucket[inBucket.length - 1].candle.close,
+        volume: inBucket.reduce((sum, b) => sum + b.candle.volume, 0),
+        time: session.dateKey ? `${session.dateKey}${session.sep === "T" ? "T" : " "}${hhmm}` : hhmm,
       });
     }
   }
-
-  return Array.from(groups.values()).sort((a, b) => a.time.localeCompare(b.time));
+  return out;
 }
 
 export interface ReplayChartHandle {

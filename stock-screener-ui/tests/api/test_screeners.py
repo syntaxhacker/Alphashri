@@ -39,6 +39,8 @@ import trending_upside
 from db.models import Stock52WeekTouch
 
 
+pytestmark = pytest.mark.unit
+
 @pytest.fixture
 def test_sessionlocal(db):
     """Saved-screeners route opens api_server_fastapi.SessionLocal outside get_db."""
@@ -145,7 +147,7 @@ def mock_trading_api():
 
 
 @pytest.fixture(autouse=True)
-def _isolate_upstox_client():
+def _isolate_upstox_client(monkeypatch):
     """Force the TV-only screener path: block BOTH Upstox client factories.
 
     ``screener_scan.fetch_screener_data`` (and ``screener_52w._create_upstox_api``)
@@ -154,8 +156,14 @@ def _isolate_upstox_client():
     not stop them; a real broker token in this env would otherwise yield
     ``use_api=True`` (live prices, instrument blacklist, real DB ranges) and
     make mock-data tests non-hermetic. The second factory leg
-    (``UpstoxAPI`` + ``UpstoxAuthHandler.load_token``) must be blocked too.
+    (``UpstoxAPI`` + ``UpstoxAuthHandler.load_token``) must be blocked too --
+    and so must its modern resolver leg: both callers now fall back to
+    ``api.upstox_token.get_upstox_token()``, which reads
+    ``UPSTOX_ANALYTICS_TOKEN`` from the environment (config.py loads it from
+    the developer's ``.env``), bypassing ``load_token`` entirely. Removing
+    the env var for the test makes that leg raise and ``use_api`` stay False.
     """
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
     with patch(
         'upstox_trader.config_and_utils.free_indian_apis.TradingAPIFactory.create_from_config',
         side_effect=ValueError('No credentials configured'),
@@ -630,6 +638,111 @@ class TestProfileFilters:
         stock_data['rsi'] = 55
         assert not _passes_profile_filters('high_momentum', stock_data, {'min_rsi': '60', 'min_volume_m': '1.0'})
 
+    def test_passes_profile_filters_high_momentum_rsi_upper_bound(self):
+        """RSI range upper bound excludes overbought rows; absent max is a no-op."""
+        stock_data = {'rsi': 65, 'volume_m': 2.0}
+        filters = {'min_rsi': '60', 'max_rsi': '70', 'min_volume_m': '1.0'}
+        assert _passes_profile_filters('high_momentum', stock_data, filters)
+
+        stock_data['rsi'] = 70  # at the bound passes
+        assert _passes_profile_filters('high_momentum', stock_data, filters)
+
+        stock_data['rsi'] = 85  # above the bound fails
+        assert not _passes_profile_filters('high_momentum', stock_data, filters)
+
+        # Absent max_rsi preserves prior behavior (lower bound only).
+        assert _passes_profile_filters(
+            'high_momentum', stock_data, {'min_rsi': '60', 'min_volume_m': '1.0'})
+
+    def test_passes_profile_filters_buyer_interest_wick_upper_bound(self):
+        """Wick range upper bound excludes rows above it; absent max is a no-op."""
+        stock_data = {'wick_close_pct': 75, 'volume_surge': 1.5}
+        filters = {'min_wick_pct': '50', 'max_wick_pct': '80', 'min_vol_surge': '1.0'}
+        assert _passes_profile_filters('buyer_interest', stock_data, filters)
+
+        stock_data['wick_close_pct'] = 80  # at the bound passes
+        assert _passes_profile_filters('buyer_interest', stock_data, filters)
+
+        stock_data['wick_close_pct'] = 95  # above the bound fails
+        assert not _passes_profile_filters('buyer_interest', stock_data, filters)
+
+        assert _passes_profile_filters(
+            'buyer_interest', stock_data, {'min_wick_pct': '50', 'min_vol_surge': '1.0'})
+
+    def test_passes_profile_filters_buyer_interest_enhanced_score_upper_bound(self):
+        """Score range upper bound excludes rows above it; absent max is a no-op."""
+        stock_data = {'wick_close_pct': 75, 'score': 80, 'volume_surge': 1.5}
+        filters = {'direction': 'both', 'min_score': '70', 'max_score': '90', 'min_vol_surge': '1.0'}
+        assert _passes_profile_filters('buyer_interest_enhanced', stock_data, filters)
+
+        stock_data['score'] = 90  # at the bound passes
+        assert _passes_profile_filters('buyer_interest_enhanced', stock_data, filters)
+
+        stock_data['score'] = 95  # above the bound fails
+        assert not _passes_profile_filters('buyer_interest_enhanced', stock_data, filters)
+
+        stock_data['score'] = 120
+        assert _passes_profile_filters(
+            'buyer_interest_enhanced', stock_data,
+            {'direction': 'both', 'min_score': '70', 'min_vol_surge': '1.0'})
+
+    def test_screener_endpoint_maps_rsi_range_params(self, client, monkeypatch):
+        """Config range params must reach _passes_profile_filters (route mapping)."""
+        rows = [
+            {'symbol': 'IN', 'rsi': 65, 'volume_m': 2.0},
+            {'symbol': 'ABOVE', 'rsi': 85, 'volume_m': 2.0},
+            {'symbol': 'BELOW', 'rsi': 55, 'volume_m': 2.0},
+        ]
+        captured = {}
+
+        def fake_compute(provider, mode, screener, profile_filters):
+            captured.update(profile_filters)
+            passing = [r for r in rows if _passes_profile_filters(screener, r, profile_filters)]
+            return {
+                'approaching': passing,
+                'touched': [],
+                'screener': screener,
+                'applied_profile_filters': dict(profile_filters),
+            }
+
+        async def fake_swr(key, compute, **kwargs):
+            return compute(), 'miss'
+
+        monkeypatch.setattr('api_server_fastapi._compute_screener', fake_compute)
+        monkeypatch.setattr('cache.redis_client.stale_while_revalidate', fake_swr)
+
+        response = client.get('/api/screener', params={
+            'screener': 'high_momentum', 'rsi_range_min': 60, 'rsi_range_max': 70,
+        })
+        assert response.status_code == 200
+        data = response.json()
+        assert captured == {'min_rsi': 60.0, 'max_rsi': 70.0}
+        assert [r['symbol'] for r in data['approaching']] == ['IN']
+
+    def test_screener_endpoint_accepts_scalar_filter_params(self, client, monkeypatch):
+        """Scalar profile keys honored by _passes must be accepted by the route."""
+        captured = {}
+
+        def fake_compute(provider, mode, screener, profile_filters):
+            captured.update(profile_filters)
+            return {'approaching': [], 'touched': [], 'screener': screener}
+
+        async def fake_swr(key, compute, **kwargs):
+            return compute(), 'miss'
+
+        monkeypatch.setattr('api_server_fastapi._compute_screener', fake_compute)
+        monkeypatch.setattr('cache.redis_client.stale_while_revalidate', fake_swr)
+
+        response = client.get('/api/screener', params={
+            'screener': 'price_surge',
+            'min_surge_pct': 7, 'min_move_pct': 2, 'max_pe': 20, 'min_roe': 9,
+        })
+        assert response.status_code == 200
+        assert captured['min_surge_pct'] == 7.0
+        assert captured['min_move_pct'] == 2.0
+        assert captured['max_pe'] == 20.0
+        assert captured['min_roe'] == 9.0
+
     def test_passes_profile_filters_buyer_interest_enhanced(self):
         """Test filter logic for buyer_interest_enhanced profile."""
         # Bullish direction: wick_close_pct >= 60
@@ -720,13 +833,20 @@ class TestProfileFilters:
         # Stock with builtin: prefix — same behavior
         assert _passes_profile_filters('builtin:touched_52w_high', approaching, {})
 
-    def test_passes_profile_filters_touched_52w_high_rejects_low_volume(self):
-        """Test touched_52w_high rejects low-volume stocks."""
+    def test_passes_profile_filters_touched_52w_high_volume_gate_is_explicit_only(self):
+        """Touched_52W volume gate fires only on an explicit filter (fallback 0)."""
         low_vol = {'symbol': 'CUBEINVIT', 'touched_52w': True, 'volume_m': 0.01}
-        assert not _passes_profile_filters('touched_52w_high', low_vol, {})
-        # Also rejects stocks without volume_m key
+        # (a) No filters: fallback is 0, so a low-volume row passes.
+        assert _passes_profile_filters('touched_52w_high', low_vol, {})
+        # (b) Explicit min_volume_m still rejects low-volume rows.
+        assert not _passes_profile_filters(
+            'touched_52w_high', low_vol, {'min_volume_m': 0.1}
+        )
+        # Explicit filter also rejects stocks without a volume_m key.
         no_vol = {'symbol': 'XYZ', 'touched_52w': True}
-        assert not _passes_profile_filters('touched_52w_high', no_vol, {})
+        assert not _passes_profile_filters(
+            'touched_52w_high', no_vol, {'min_volume_m': 0.1}
+        )
 
 
 class TestRationaleBuilder:
@@ -1482,7 +1602,11 @@ class Test52wSkeletonTruthfulness:
             'RELIANCE': {'high': 1611.8, 'low': 1290.0, 'close': 1580.0},
         })
 
-        data = build_52w_skeleton_data(profile_filters={'max_52w_gap': 10})
+        # Explicit turnover gate (the default floor is now 0, so an omitted
+        # filter no longer reports min_turnover_cr as pending).
+        data = build_52w_skeleton_data(
+            profile_filters={'max_52w_gap': 10, 'min_turnover_cr': 0.5}
+        )
 
         row = next(s for s in data['approaching'] + data['touched'] if s['symbol'] == 'RELIANCE')
         assert row['volume_m'] is None

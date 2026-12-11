@@ -1,0 +1,534 @@
+{
+ "M15_all_3R_atr_b08": {
+  "yearly": {
+   "IS": {
+    "2025": {
+     "n": 245,
+     "avgR": 0.134
+    },
+    "2026": {
+     "n": 198,
+     "avgR": 0.1061
+    }
+   },
+   "OOS": {
+    "2022": {
+     "n": 249,
+     "avgR": 0.3118
+    },
+    "2023": {
+     "n": 248,
+     "avgR": -0.0442
+    },
+    "2024": {
+     "n": 123,
+     "avgR": 0.0663
+    }
+   },
+   "HOLDOUT": {
+    "2024": {
+     "n": 128,
+     "avgR": 0.3738
+    }
+   }
+  },
+  "sensitivity": {
+   "body0.6": {
+    "IS": 0.1586,
+    "OOS": 0.0922,
+    "HOLDOUT": 0.4292,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.34,
+    "n_IS": 456,
+    "n_OOS": 633
+   },
+   "body1.0": {
+    "IS": 0.0954,
+    "OOS": 0.1487,
+    "HOLDOUT": 0.3899,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.37,
+    "n_IS": 409,
+    "n_OOS": 582
+   },
+   "body1.2": {
+    "IS": 0.0781,
+    "OOS": 0.237,
+    "HOLDOUT": 0.4196,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.86,
+    "n_IS": 345,
+    "n_OOS": 479
+   },
+   "cf0.6": {
+    "IS": 0.1175,
+    "OOS": 0.1584,
+    "HOLDOUT": 0.4048,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.71,
+    "n_IS": 446,
+    "n_OOS": 620
+   },
+   "cf0.8": {
+    "IS": 0.129,
+    "OOS": 0.0823,
+    "HOLDOUT": 0.2734,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 1.97,
+    "n_IS": 433,
+    "n_OOS": 612
+   },
+   "atr0.75": {
+    "IS": 0.027,
+    "OOS": 0.1283,
+    "HOLDOUT": 0.3939,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 1.61,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "atr1.25": {
+    "IS": 0.1366,
+    "OOS": 0.1194,
+    "HOLDOUT": 0.364,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.58,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "atr1.5": {
+    "IS": 0.0993,
+    "OOS": 0.0906,
+    "HOLDOUT": 0.3479,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.08,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "exit2R": {
+    "IS": 0.0196,
+    "OOS": 0.0307,
+    "HOLDOUT": 0.3307,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 0.61,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "exit4R": {
+    "IS": 0.1729,
+    "OOS": 0.1562,
+    "HOLDOUT": 0.4387,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.81,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "sess_nyam": {
+    "IS": 0.1168,
+    "OOS": 0.1219,
+    "HOLDOUT": 0.4292,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.14,
+    "n_IS": 401,
+    "n_OOS": 541
+   },
+   "sess_mid": {
+    "IS": -0.1242,
+    "OOS": 0.1393,
+    "HOLDOUT": -0.0959,
+    "both_positive": false,
+    "holdout_nonneg": false,
+    "pooled_t": 0.59,
+    "n_IS": 344,
+    "n_OOS": 488
+   },
+   "sess_power": {
+    "IS": -0.0067,
+    "OOS": -0.0373,
+    "HOLDOUT": -0.227,
+    "both_positive": false,
+    "holdout_nonneg": false,
+    "pooled_t": -0.48,
+    "n_IS": 168,
+    "n_OOS": 264
+   },
+   "trend_ema": {
+    "IS": -0.0221,
+    "OOS": 0.1863,
+    "HOLDOUT": 0.26,
+    "both_positive": false,
+    "holdout_nonneg": true,
+    "pooled_t": 1.97,
+    "n_IS": 414,
+    "n_OOS": 596
+   },
+   "trend_daydir": {
+    "IS": 0.1159,
+    "OOS": 0.1319,
+    "HOLDOUT": 0.3755,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.4,
+    "n_IS": 437,
+    "n_OOS": 612
+   },
+   "long_only": {
+    "IS": -0.0394,
+    "OOS": 0.117,
+    "HOLDOUT": 0.2899,
+    "both_positive": false,
+    "holdout_nonneg": true,
+    "pooled_t": 1.0,
+    "n_IS": 395,
+    "n_OOS": 541
+   },
+   "short_only": {
+    "IS": 0.0662,
+    "OOS": 0.109,
+    "HOLDOUT": 0.2189,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 1.66,
+    "n_IS": 377,
+    "n_OOS": 529
+   },
+   "tf_5m": {
+    "IS": 0.0702,
+    "OOS": 0.0201,
+    "HOLDOUT": 0.2579,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 0.77,
+    "n_IS": 460,
+    "n_OOS": 642
+   },
+   "tf_1h": {
+    "IS": -0.0166,
+    "OOS": 0.1096,
+    "HOLDOUT": 0.2254,
+    "both_positive": false,
+    "holdout_nonneg": true,
+    "pooled_t": 1.4,
+    "n_IS": 303,
+    "n_OOS": 433
+   },
+   "no_atr_filter_0.2": {
+    "IS": 0.082,
+    "OOS": 0.114,
+    "HOLDOUT": 0.4025,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 1.97,
+    "n_IS": 460,
+    "n_OOS": 642
+   }
+  },
+  "es_cross": {
+   "ES": {
+    "ES_IS": 0.024,
+    "ES_OOS": 0.0324
+   }
+  },
+  "base_cfg": {
+   "shape": "momentum",
+   "tf": "15m",
+   "sess": "all",
+   "dir": "both",
+   "stop": "atr",
+   "stop_atr_mult": 1.0,
+   "exit": "3R",
+   "trend": "none",
+   "cost_points": 1.0,
+   "entry_mode": "next_open",
+   "max_per_day": 1,
+   "swing_n": 12,
+   "sig_buf": 0.25,
+   "sweep_buf": 0.0,
+   "need_back": 0.0,
+   "brk_buf": 0.0,
+   "level_src": "pdh_pdl",
+   "body_atr": 0.8,
+   "close_frac": 0.7,
+   "or_bars": 2,
+   "gap_thr_atr": 0.25,
+   "gap_mode": "cont"
+  }
+ },
+ "M15_all_4R_atr_b08": {
+  "yearly": {
+   "IS": {
+    "2025": {
+     "n": 245,
+     "avgR": 0.2008
+    },
+    "2026": {
+     "n": 198,
+     "avgR": 0.1385
+    }
+   },
+   "OOS": {
+    "2022": {
+     "n": 249,
+     "avgR": 0.3323
+    },
+    "2023": {
+     "n": 248,
+     "avgR": -0.0033
+    },
+    "2024": {
+     "n": 123,
+     "avgR": 0.1212
+    }
+   },
+   "HOLDOUT": {
+    "2024": {
+     "n": 128,
+     "avgR": 0.4387
+    }
+   }
+  },
+  "sensitivity": {
+   "body0.6": {
+    "IS": 0.1954,
+    "OOS": 0.1452,
+    "HOLDOUT": 0.5032,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.88,
+    "n_IS": 456,
+    "n_OOS": 633
+   },
+   "body1.0": {
+    "IS": 0.1392,
+    "OOS": 0.1592,
+    "HOLDOUT": 0.4402,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.54,
+    "n_IS": 409,
+    "n_OOS": 582
+   },
+   "body1.2": {
+    "IS": 0.1652,
+    "OOS": 0.245,
+    "HOLDOUT": 0.3922,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 3.17,
+    "n_IS": 345,
+    "n_OOS": 479
+   },
+   "cf0.6": {
+    "IS": 0.1664,
+    "OOS": 0.1951,
+    "HOLDOUT": 0.5117,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 3.14,
+    "n_IS": 446,
+    "n_OOS": 620
+   },
+   "cf0.8": {
+    "IS": 0.1797,
+    "OOS": 0.1117,
+    "HOLDOUT": 0.3042,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.44,
+    "n_IS": 433,
+    "n_OOS": 612
+   },
+   "atr0.75": {
+    "IS": 0.1278,
+    "OOS": 0.1838,
+    "HOLDOUT": 0.4469,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.59,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "atr1.25": {
+    "IS": 0.1306,
+    "OOS": 0.1073,
+    "HOLDOUT": 0.3021,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.23,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "atr1.5": {
+    "IS": 0.1172,
+    "OOS": 0.0797,
+    "HOLDOUT": 0.2978,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.01,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "exit2R": {
+    "IS": 0.0196,
+    "OOS": 0.0307,
+    "HOLDOUT": 0.3307,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 0.61,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "exit4R": {
+    "IS": 0.1729,
+    "OOS": 0.1562,
+    "HOLDOUT": 0.4387,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.81,
+    "n_IS": 443,
+    "n_OOS": 620
+   },
+   "sess_nyam": {
+    "IS": 0.1699,
+    "OOS": 0.1643,
+    "HOLDOUT": 0.5029,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.65,
+    "n_IS": 401,
+    "n_OOS": 541
+   },
+   "sess_mid": {
+    "IS": -0.1668,
+    "OOS": 0.1332,
+    "HOLDOUT": -0.0769,
+    "both_positive": false,
+    "holdout_nonneg": false,
+    "pooled_t": 0.17,
+    "n_IS": 344,
+    "n_OOS": 488
+   },
+   "sess_power": {
+    "IS": -0.0003,
+    "OOS": -0.0273,
+    "HOLDOUT": -0.2013,
+    "both_positive": false,
+    "holdout_nonneg": false,
+    "pooled_t": -0.31,
+    "n_IS": 168,
+    "n_OOS": 264
+   },
+   "trend_ema": {
+    "IS": 0.0549,
+    "OOS": 0.2195,
+    "HOLDOUT": 0.3457,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.66,
+    "n_IS": 414,
+    "n_OOS": 596
+   },
+   "trend_daydir": {
+    "IS": 0.1797,
+    "OOS": 0.1677,
+    "HOLDOUT": 0.4425,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.95,
+    "n_IS": 437,
+    "n_OOS": 612
+   },
+   "long_only": {
+    "IS": -0.0052,
+    "OOS": 0.1249,
+    "HOLDOUT": 0.2786,
+    "both_positive": false,
+    "holdout_nonneg": true,
+    "pooled_t": 1.26,
+    "n_IS": 395,
+    "n_OOS": 541
+   },
+   "short_only": {
+    "IS": 0.1243,
+    "OOS": 0.1643,
+    "HOLDOUT": 0.3084,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.39,
+    "n_IS": 377,
+    "n_OOS": 529
+   },
+   "tf_5m": {
+    "IS": 0.1467,
+    "OOS": 0.1077,
+    "HOLDOUT": 0.3736,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 1.99,
+    "n_IS": 460,
+    "n_OOS": 642
+   },
+   "tf_1h": {
+    "IS": -0.0281,
+    "OOS": 0.1131,
+    "HOLDOUT": 0.2481,
+    "both_positive": false,
+    "holdout_nonneg": true,
+    "pooled_t": 1.32,
+    "n_IS": 303,
+    "n_OOS": 433
+   },
+   "no_atr_filter_0.2": {
+    "IS": 0.1457,
+    "OOS": 0.146,
+    "HOLDOUT": 0.4369,
+    "both_positive": true,
+    "holdout_nonneg": true,
+    "pooled_t": 2.53,
+    "n_IS": 460,
+    "n_OOS": 642
+   }
+  },
+  "es_cross": {
+   "ES": {
+    "ES_IS": 0.0592,
+    "ES_OOS": 0.0564
+   }
+  },
+  "base_cfg": {
+   "shape": "momentum",
+   "tf": "15m",
+   "sess": "all",
+   "dir": "both",
+   "stop": "atr",
+   "stop_atr_mult": 1.0,
+   "exit": "4R",
+   "trend": "none",
+   "cost_points": 1.0,
+   "entry_mode": "next_open",
+   "max_per_day": 1,
+   "swing_n": 12,
+   "sig_buf": 0.25,
+   "sweep_buf": 0.0,
+   "need_back": 0.0,
+   "brk_buf": 0.0,
+   "level_src": "pdh_pdl",
+   "body_atr": 0.8,
+   "close_frac": 0.7,
+   "or_bars": 2,
+   "gap_thr_atr": 0.25,
+   "gap_mode": "cont"
+  }
+ }
+}

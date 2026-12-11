@@ -1,0 +1,56 @@
+{
+  "item": "B4",
+  "status": "ok",
+  "n_variants_tried": 64,
+  "headline": "best drift-adjusted cell: trend_cheap_up | buy_straddle mean +303.3 pts on n=304 (cost3x +289.9) \u2014 beats same-structure unconditional baseline +109.1/+93.5 by +194.2/+196.5 pts; note buy_call_atm mechanical passes are drift-confounded (none | buy_call_atm alone is +703.8 pts)",
+  "gate": "pass",
+  "best": [
+    {
+      "name": "trend_cheap_up | buy_straddle",
+      "n": 304,
+      "mean": 303.35,
+      "median": 58.32,
+      "win": 0.5526,
+      "regimes": {
+        "2020-2021": 603.64,
+        "2022-2023": 299.48,
+        "2024-2025": 102.3
+      },
+      "cost3x_mean": 289.95
+    },
+    {
+      "name": "squeeze | buy_call_atm",
+      "n": 2549,
+      "mean": 888.12,
+      "median": 204.92,
+      "win": 0.6053,
+      "regimes": {
+        "2020-2021": 1232.42,
+        "2022-2023": 707.55,
+        "2024-2025": 265.11
+      },
+      "cost3x_mean": 880.61
+    },
+    {
+      "name": "squeeze | buy_straddle",
+      "n": 2549,
+      "mean": 246.65,
+      "median": 16.88,
+      "win": 0.51,
+      "regimes": {
+        "2020-2021": 284.0,
+        "2022-2023": 227.32,
+        "2024-2025": 108.18
+      },
+      "cost3x_mean": 231.76
+    }
+  ],
+  "notes": "Mechanism (drift-adjusted): expansion states genuinely lift P(realised > implied) \u2014 'trend_cheap_dn' reaches 72% vs base 44% (+28 pp) \u2014 and the selection below only counts cells that ALSO beat the same-structure unconditional baseline on mean AND cost3x_mean. This is deliberate: nearly every buy_call_atm cell passes the mechanical gate purely via NIFTY's 2020-2025 bull drift (none | buy_call_atm alone is +703.8 pts unconditional), so raw call cells are a red-team trap. Pure strangle and put structures never pass on any filter. Concentration caveat: the ratio edge for the top cells lives almost entirely in long-dated cycles (the 91-550 dte band; in the dte<=20 near subset the edge largely vanishes \u2014 dte<=20 subset: base n=3431, P(ratio>1)=42%, mean_ratio=0.98, buy_straddle mean=-18.1 pts (cost3x -21.7)), the top-5 ratio dates for trend_cheap_up are 2023-11/2024-09 events contributing a negligible ~2% share of the total realised move, and trend_cheap_up decays through regimes (2024-2025 regime mean positive but much weaker). Treated as a hypothesis, not a discovery \u2014 see multiple-testing caution. Pipeline: quintiles are trailing-252 percentile ranks (min 126 obs; window ends at entry \u2014 no look-ahead); signed splits keyed on the entry-day move (gap / post-big-move) or spot vs SMA20 (trend). Multiple-testing caution: 64 unique cells reported (+ directional relabels, not counted as variants).",
+  "files": [
+    "reports/OPTIONS_BUY_EDGE_2/B4_trend.py",
+    "reports/OPTIONS_BUY_EDGE_2/out/B4_trend.csv",
+    "reports/OPTIONS_BUY_EDGE_2/figures/B4_ratio.png",
+    "reports/OPTIONS_BUY_EDGE_2/figures/B4_pnl.png",
+    "reports/OPTIONS_BUY_EDGE_2/out/B4_result.json"
+  ]
+}

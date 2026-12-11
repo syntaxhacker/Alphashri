@@ -1,0 +1,46 @@
+{
+ "break_close": {
+  "in_n": 516,
+  "in_avgR": 0.1912,
+  "in_PF": 1.31,
+  "oos_n": 782,
+  "oos_avgR": 0.2308,
+  "oos_PF": 1.38
+ },
+ "break_high": {
+  "in_n": 605,
+  "in_avgR": 0.2225,
+  "in_PF": 1.37,
+  "oos_n": 890,
+  "oos_avgR": 0.2136,
+  "oos_PF": 1.35
+ },
+ "break_none": {
+  "in_n": 1215,
+  "in_avgR": 0.2087,
+  "in_PF": 1.34,
+  "oos_n": 1708,
+  "oos_avgR": 0.23,
+  "oos_PF": 1.38
+ },
+ "placebo_mr_5m": {
+  "real_avgR": 0.1912,
+  "real_n": 516,
+  "med_risk": 16.59,
+  "pl_mean": -0.0879,
+  "pl_sd": 0.0618,
+  "pl_p95": 0.0149,
+  "pl_frac_pos": 7.3,
+  "pl_PF": 0.88
+ },
+ "placebo_mr_15m": {
+  "real_avgR": 0.3982,
+  "real_n": 190,
+  "med_risk": 26.13,
+  "pl_mean": -0.0639,
+  "pl_sd": 0.0941,
+  "pl_p95": 0.0878,
+  "pl_frac_pos": 25.0,
+  "pl_PF": 0.91
+ }
+}

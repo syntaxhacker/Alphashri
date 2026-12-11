@@ -1,24 +1,14 @@
 /**
- * Derives the *display* status for a pattern-hit status pill from the raw DB
- * status plus the live price vs the consolidation box.
+ * Formats the backend `display_status` for the pattern-hit status pill.
  *
- * The DB status lies for range bases: a valid base mid-box is `failed` while a
- * stale breakout from weeks ago is still `confirmed`. This derivation replaces
- * the pill label/tone so the user sees what the setup actually is right now.
- *
- * Rules:
- *  - Missing/non-positive price or trigger → raw status passthrough.
- *  - Non-base (reversal etc.) → raw status passthrough (never relabel as ARMED).
- *  - Base with price above trigger:
- *      > 5%   → EXTENDED  (warning)  — move already in progress
- *      0..5%  → BREAKOUT  (success)  — closed above the trigger
- *  - Base below trigger:
- *      inside box (≥ lower, or no lower edge) → ARMED  (info)
- *      below box                              → INVALID (error) — setup broken
+ * The backend owns the setup classification (`armed|breakout|extended|invalid`
+ * or null for non-base / no-close hits); this helper only maps that string to
+ * a pill label/tone/tooltip. It never derives a status from price, trigger
+ * levels, or pattern geometry. When `display_status` is null/absent the FE
+ * falls back to the raw DB status label/tone.
  */
 
 import type { PatternHitDTO } from "@/types/chartPatterns";
-import { triggerLevels } from "./triggerDistance";
 
 export type DisplayTone = "success" | "warning" | "error" | "info" | "neutral";
 
@@ -42,9 +32,24 @@ const RAW_TONES: Record<string, DisplayTone> = {
   marginal: "neutral",
 };
 
-function isPositive(value: number | null | undefined): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
-}
+const SETUP_DISPLAY: Record<string, { tone: DisplayTone; tooltip: string }> = {
+  armed: {
+    tone: "info",
+    tooltip: "Inside the base, below the trigger",
+  },
+  breakout: {
+    tone: "success",
+    tooltip: "Closed above the trigger",
+  },
+  extended: {
+    tone: "warning",
+    tooltip: "More than 5% above the breakout trigger — the move is already in progress",
+  },
+  invalid: {
+    tone: "error",
+    tooltip: "Below the base — the setup is broken",
+  },
+};
 
 function rawStatusFallback(rawStatus: string): DisplayStatus {
   const key = String(rawStatus ?? "").toLowerCase();
@@ -56,65 +61,40 @@ function rawStatusFallback(rawStatus: string): DisplayStatus {
 }
 
 export function patternDisplayStatus(args: {
+  displayStatus?: string | null; // hit.display_status (backend-owned)
   rawStatus: string; // hit.status
-  isBase: boolean; // hit.base_days > 0 || hit.pattern_id === "consolidation"
-  lastClose?: number | null; // current close shown on the card
-  upper?: number | null; // box top / breakout trigger
-  lower?: number | null; // box bottom
 }): DisplayStatus {
-  const { rawStatus, isBase, lastClose, upper, lower } = args;
+  const { displayStatus, rawStatus } = args;
+  const key = String(displayStatus ?? "").trim().toLowerCase();
+  if (!key) return rawStatusFallback(rawStatus);
 
-  if (!isPositive(lastClose) || !isPositive(upper)) {
-    return rawStatusFallback(rawStatus);
-  }
-
-  // Reversal / non-consolidation patterns keep the raw DB status; they have no
-  // box to be inside, so never relabel them as ARMED.
-  if (!isBase) {
-    return rawStatusFallback(rawStatus);
-  }
-
-  const dist = ((lastClose - upper) / upper) * 100;
-
-  if (dist > 5) {
+  const setup = SETUP_DISPLAY[key];
+  if (setup) {
     return {
-      label: "EXTENDED",
-      tone: "warning",
-      tooltip: `More than 5% above the breakout trigger — the move is already in progress · raw: ${rawStatus}`,
+      label: key.toUpperCase(),
+      tone: setup.tone,
+      tooltip: `${setup.tooltip} · raw: ${rawStatus}`,
     };
   }
 
-  if (dist >= 0) {
+  if (key in RAW_LABELS) {
     return {
-      label: "BREAKOUT",
-      tone: "success",
-      tooltip: `Closed above the trigger · raw: ${rawStatus}`,
-    };
-  }
-
-  if (lower == null || !Number.isFinite(lower) || lastClose >= lower) {
-    return {
-      label: "ARMED",
-      tone: "info",
-      tooltip: `Inside the base, below the trigger · raw: ${rawStatus}`,
+      label: RAW_LABELS[key],
+      tone: RAW_TONES[key],
+      tooltip: `DB status: ${rawStatus}`,
     };
   }
 
   return {
-    label: "INVALID",
-    tone: "error",
-    tooltip: `Below the base — the setup is broken · raw: ${rawStatus}`,
+    label: key.toUpperCase(),
+    tone: "neutral",
+    tooltip: `Display status: ${displayStatus} · raw: ${rawStatus}`,
   };
 }
 
 export function displayStatusForHit(hit: PatternHitDTO): DisplayStatus {
-  const isBase = hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
-  const { upper, lower } = isBase ? triggerLevels(hit) : { upper: null, lower: null };
   return patternDisplayStatus({
+    displayStatus: hit.display_status ?? null,
     rawStatus: hit.status,
-    isBase,
-    lastClose: hit.last_close ?? null,
-    upper,
-    lower,
   });
 }

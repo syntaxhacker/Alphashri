@@ -1,145 +1,87 @@
 import { describe, expect, test } from "vitest";
-import { displayStatusForHit, patternDisplayStatus, type DisplayStatus } from "./patternDisplayStatus";
+import type { PatternHitDTO } from "@/types/chartPatterns";
+import {
+  DEFAULT_PATTERN_FILTERS,
+  passesResultFilters,
+  sortStreamedHits,
+} from "@/state/chartPatterns";
+import { displayStatusForHit, patternDisplayStatus } from "./patternDisplayStatus";
 
-const base = (overrides: Partial<Parameters<typeof patternDisplayStatus>[0]> = {}): DisplayStatus =>
-  patternDisplayStatus({
-    rawStatus: "forming",
-    isBase: true,
-    lastClose: 120,
-    upper: 130,
-    lower: 100,
-    ...overrides,
+describe("patternDisplayStatus (formatting only — backend owns the value)", () => {
+  const setup = (displayStatus: string | null, rawStatus = "forming") =>
+    patternDisplayStatus({ displayStatus, rawStatus });
+
+  test("armed → ARMED (info) with the base tooltip", () => {
+    const s = setup("armed");
+    expect(s.label).toBe("ARMED");
+    expect(s.tone).toBe("info");
+    expect(s.tooltip).toBe("Inside the base, below the trigger · raw: forming");
   });
 
-describe("patternDisplayStatus", () => {
-  describe("missing or non-positive data → raw status fallback", () => {
-    test("missing lastClose falls back to raw", () => {
-      const s = base({ lastClose: null });
-      expect(s.label).toBe("FORMING");
-      expect(s.tone).toBe("info");
-      expect(s.tooltip).toBe("DB status: forming");
-    });
-
-    test("undefined lastClose falls back to raw", () => {
-      const s = patternDisplayStatus({
-        rawStatus: "confirmed",
-        isBase: true,
-        upper: 130,
-      });
-      expect(s.label).toBe("CONFIRMED");
-      expect(s.tone).toBe("success");
-    });
-
-    test("non-positive lastClose (0) falls back to raw", () => {
-      const s = base({ lastClose: 0 });
-      expect(s.label).toBe("FORMING");
-      expect(s.tone).toBe("info");
-    });
-
-    test("missing upper falls back to raw", () => {
-      const s = base({ upper: null });
-      expect(s.label).toBe("FORMING");
-      expect(s.tone).toBe("info");
-    });
-
-    test("non-positive upper (0) falls back to raw", () => {
-      const s = base({ upper: 0 });
-      expect(s.label).toBe("FORMING");
-      expect(s.tone).toBe("info");
-    });
-
-    test("unknown raw status upper-cases with neutral tone (fallback path)", () => {
-      const s = base({ rawStatus: "weird", lastClose: null });
-      expect(s.label).toBe("WEIRD");
-      expect(s.tone).toBe("neutral");
-      expect(s.tooltip).toBe("DB status: weird");
-    });
+  test("breakout → BREAKOUT (success)", () => {
+    const s = setup("breakout");
+    expect(s.label).toBe("BREAKOUT");
+    expect(s.tone).toBe("success");
+    expect(s.tooltip).toBe("Closed above the trigger · raw: forming");
   });
 
-  describe("base — price relative to the box", () => {
-    test("more than 5% above the trigger → EXTENDED (warning)", () => {
-      const s = base({ lastClose: 140 }); // (140-130)/130 ≈ +7.7%
-      expect(s.label).toBe("EXTENDED");
-      expect(s.tone).toBe("warning");
-      expect(s.tooltip).toBe(
-        "More than 5% above the breakout trigger — the move is already in progress · raw: forming",
+  test("extended → EXTENDED (warning)", () => {
+    const s = setup("extended");
+    expect(s.label).toBe("EXTENDED");
+    expect(s.tone).toBe("warning");
+    expect(s.tooltip).toBe(
+      "More than 5% above the breakout trigger — the move is already in progress · raw: forming",
+    );
+  });
+
+  test("invalid → INVALID (error)", () => {
+    const s = setup("invalid");
+    expect(s.label).toBe("INVALID");
+    expect(s.tone).toBe("error");
+    expect(s.tooltip).toBe("Below the base — the setup is broken · raw: forming");
+  });
+
+  test("uppercase backend values pass through unchanged", () => {
+    expect(setup("ARMED").label).toBe("ARMED");
+    expect(setup(" Armed ").label).toBe("ARMED");
+  });
+
+  test("unknown backend values render verbatim, uppercased for the pill", () => {
+    const s = setup("sideways", "confirmed");
+    expect(s.label).toBe("SIDEWAYS");
+    expect(s.tone).toBe("neutral");
+    expect(s.tooltip).toBe("Display status: sideways · raw: confirmed");
+  });
+
+  test("raw-status vocabulary in display_status keeps the raw tone", () => {
+    expect(setup("failed", "failed")).toMatchObject({ label: "FAILED", tone: "error" });
+    expect(setup("marginal", "marginal")).toMatchObject({ label: "MARGINAL", tone: "neutral" });
+  });
+
+  describe("missing display_status → raw status fallback", () => {
+    test.each([
+      ["confirmed", "CONFIRMED", "success"],
+      ["forming", "FORMING", "info"],
+      ["failed", "FAILED", "error"],
+      ["marginal", "MARGINAL", "neutral"],
+    ] as const)("raw %s → %s (%s)", (rawStatus, label, tone) => {
+      const s = patternDisplayStatus({ displayStatus: null, rawStatus });
+      expect(s.label).toBe(label);
+      expect(s.tone).toBe(tone);
+      expect(s.tooltip).toBe(`DB status: ${rawStatus}`);
+    });
+
+    test("undefined and blank display_status fall back to raw", () => {
+      expect(patternDisplayStatus({ rawStatus: "confirmed" }).label).toBe("CONFIRMED");
+      expect(patternDisplayStatus({ displayStatus: "  ", rawStatus: "forming" }).label).toBe(
+        "FORMING",
       );
     });
 
-    test("exactly 5% above the trigger → BREAKOUT (success)", () => {
-      const s = base({ lastClose: 136.5 }); // (136.5-130)/130 = 5%
-      expect(s.label).toBe("BREAKOUT");
-      expect(s.tone).toBe("success");
-      expect(s.tooltip).toBe("Closed above the trigger · raw: forming");
-    });
-
-    test("just above the trigger → BREAKOUT (success)", () => {
-      const s = base({ lastClose: 130.01 }); // ≈ +0.01%
-      expect(s.label).toBe("BREAKOUT");
-      expect(s.tone).toBe("success");
-    });
-
-    test("exactly at the trigger → BREAKOUT (success)", () => {
-      const s = base({ lastClose: 130 }); // 0%
-      expect(s.label).toBe("BREAKOUT");
-      expect(s.tone).toBe("success");
-    });
-
-    test("below the trigger but inside the box → ARMED (info)", () => {
-      const s = base({ lastClose: 120 }); // -7.7%, ≥ lower 100
-      expect(s.label).toBe("ARMED");
-      expect(s.tone).toBe("info");
-      expect(s.tooltip).toBe("Inside the base, below the trigger · raw: forming");
-    });
-
-    test("at the lower box edge → ARMED (info)", () => {
-      const s = base({ lastClose: 100 }); // lastClose >= lower
-      expect(s.label).toBe("ARMED");
-      expect(s.tone).toBe("info");
-    });
-
-    test("below the trigger with no lower edge → ARMED (info)", () => {
-      const s = base({ lower: null });
-      expect(s.label).toBe("ARMED");
-      expect(s.tone).toBe("info");
-    });
-
-    test("below the box → INVALID (error)", () => {
-      const s = base({ lastClose: 90 }); // < lower 100
-      expect(s.label).toBe("INVALID");
-      expect(s.tone).toBe("error");
-      expect(s.tooltip).toBe("Below the base — the setup is broken · raw: forming");
-    });
-  });
-
-  describe("non-base → raw status mapping (never ARMED)", () => {
-    const notBase = (rawStatus: string, lastClose?: number | null) =>
-      patternDisplayStatus({ rawStatus, isBase: false, lastClose, upper: 130, lower: 100 });
-
-    test("confirmed → CONFIRMED (success)", () => {
-      expect(notBase("confirmed", 120)).toMatchObject({
-        label: "CONFIRMED",
-        tone: "success",
-      });
-    });
-
-    test("forming → FORMING (info)", () => {
-      expect(notBase("forming", 120)).toMatchObject({ label: "FORMING", tone: "info" });
-    });
-
-    test("failed → FAILED (error)", () => {
-      expect(notBase("failed", 120)).toMatchObject({ label: "FAILED", tone: "error" });
-    });
-
-    test("marginal → MARGINAL (neutral)", () => {
-      expect(notBase("marginal", 120)).toMatchObject({ label: "MARGINAL", tone: "neutral" });
-    });
-
-    test("unknown → uppercase raw (neutral)", () => {
-      const s = notBase("suspended");
-      expect(s.label).toBe("SUSPENDED");
+    test("unknown raw status upper-cases with neutral tone", () => {
+      const s = patternDisplayStatus({ displayStatus: null, rawStatus: "weird" });
+      expect(s.label).toBe("WEIRD");
       expect(s.tone).toBe("neutral");
-      expect(s.tooltip).toBe("DB status: suspended");
     });
   });
 });
@@ -150,33 +92,80 @@ describe("displayStatusForHit", () => {
       pattern_id: "consolidation",
       status: "failed",
       base_days: 80,
-      last_close: 120,
+      last_close: 90,
       trendlines: [
         [{ t: "2026-01-01", price: 130 }],
         [{ t: "2026-01-01", price: 100 }],
       ],
-      pivots: [],
+      display_status: "armed",
       ...over,
-    }) as never;
+    }) as PatternHitDTO;
 
-  test("derives ARMED from the hit's own box edges", () => {
+  test("renders the backend display_status verbatim, never a price-derived label", () => {
+    // last_close 90 is below the 100 box bottom: derivation would say INVALID.
     expect(displayStatusForHit(hit()).label).toBe("ARMED");
+    expect(displayStatusForHit(hit({ display_status: "breakout", last_close: 90 })).label).toBe(
+      "BREAKOUT",
+    );
+    expect(displayStatusForHit(hit({ display_status: "invalid", last_close: 140 })).label).toBe(
+      "INVALID",
+    );
   });
 
-  test("derives BREAKOUT above the box top", () => {
-    expect(displayStatusForHit(hit({ last_close: 134 })).label).toBe("BREAKOUT");
+  test("falls back to the raw status when the backend field is absent", () => {
+    expect(displayStatusForHit(hit({ display_status: undefined })).label).toBe("FAILED");
+    expect(displayStatusForHit(hit({ display_status: null })).label).toBe("FAILED");
+  });
+});
+
+describe("backend-field consumption in state/chartPatterns", () => {
+  const hit = (overrides: Partial<PatternHitDTO> = {}): PatternHitDTO =>
+    ({
+      id: 1,
+      symbol: "AAA",
+      name: null,
+      timeframe: "1D",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      family: "continuation",
+      direction: "neutral",
+      status: "forming",
+      quality: "strong",
+      confidence: 80,
+      start_date: "2026-01-01",
+      end_date: "2026-02-01",
+      start_price: 100,
+      end_price: 110,
+      bars_ago: 1,
+      volume_confirmed: true,
+      trendlines: [],
+      notes: "",
+      ...overrides,
+    }) as PatternHitDTO;
+
+  test("display_statuses filter matches the backend display_status field", () => {
+    const armed = hit({ display_status: "armed" });
+    const breakout = hit({ display_status: "breakout" });
+    const missing = hit({ display_status: null });
+    const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] };
+    expect(passesResultFilters(armed, filters)).toBe(true);
+    expect(passesResultFilters(breakout, filters)).toBe(false);
+    expect(passesResultFilters(missing, filters)).toBe(false);
+    expect(
+      passesResultFilters(armed, { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["ARMED"] }),
+    ).toBe(true);
   });
 
-  test("derives INVALID below the box bottom", () => {
-    expect(displayStatusForHit(hit({ last_close: 90 })).label).toBe("INVALID");
-  });
-
-  test("non-base hits keep the raw status", () => {
-    const s = displayStatusForHit(hit({ pattern_id: "falling_wedge", base_days: 0 }));
-    expect(s.label).toBe("FAILED");
-  });
-
-  test("falls back to the raw status without a live price", () => {
-    expect(displayStatusForHit(hit({ last_close: null })).label).toBe("FAILED");
+  test("sort=distance orders by the pct_to_trigger field, nulls last", () => {
+    const hits = [
+      hit({ id: 1, symbol: "FAR", confidence: 90, pct_to_trigger: 18.2 }),
+      hit({ id: 2, symbol: "CLOSE", confidence: 40, pct_to_trigger: -1.8 }),
+      hit({ id: 3, symbol: "NULL1", confidence: 80, pct_to_trigger: null }),
+      hit({ id: 4, symbol: "NULL2", confidence: 90 }),
+      hit({ id: 5, symbol: "TIE", confidence: 70, pct_to_trigger: 1.8 }),
+    ];
+    const ordered = sortStreamedHits(hits, "distance");
+    // |−1.8| = |1.8| tie → TIE wins on confidence; then FAR; nulls last by confidence.
+    expect(ordered.map((h) => h.symbol)).toEqual(["TIE", "CLOSE", "FAR", "NULL2", "NULL1"]);
   });
 });

@@ -733,6 +733,40 @@ async def _enrich_legacy_report(symbol: str, report: dict) -> dict:
         return enriched
     except Exception:
         return report
+
+
+def _project_snapshot_tf(report: dict, tf: str) -> dict:
+    """Copy a stored 1m snapshot report onto the ``tf`` chart grid.
+
+    Mirrors the live endpoint's projection (``options_report``): resample
+    the stored ``intraday`` series session-binned and realign ``emas`` to
+    it, with a ``timeframe`` echo. Response-only — the stored file stays
+    canonical 1m. Never raises (a failed projection serves the stored
+    1m report rather than breaking the EOD read).
+    """
+    try:
+        from api.reports_api.nifty_verdicts import (
+            build_emas_block,
+            resolve_report_tf,
+        )
+
+        # Canonicalize here (not just in build_emas_block) so the echoed
+        # timeframe matches the grid even on a direct call ("5M" -> "5m");
+        # an invalid tf raises into the fallback below, serving the
+        # stored report unchanged.
+        canonical_tf = resolve_report_tf(tf)
+        out = dict(report)
+        intraday = out.get("intraday")
+        display, emas = build_emas_block(
+            intraday if isinstance(intraday, list) else [], canonical_tf)
+        out["intraday"] = display
+        out["emas"] = emas
+        out["timeframe"] = canonical_tf
+        return out
+    except Exception:
+        return report
+
+
 def _slim_report(report: Optional[dict]) -> Optional[dict]:
     """Project one stored frame the way NIFTY's ``_slim_replay_report`` does.
 
@@ -854,12 +888,18 @@ async def get_options_replay(
 async def get_options_snapshot(
     underlying: str,
     date: Optional[str] = Query(default=None, description="Snapshot date YYYY-MM-DD (default: today IST)"),
+    tf: Optional[str] = Query(default=None, description="Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled intraday + EMAs"),
 ) -> dict[str, Any]:
     """The day's last saved snapshot report; 404 envelope when missing.
 
     A legacy stored report (no ``vix/control/regime/strength``) is enriched
-    on read via ``options_report._attach_analytics``.
+    on read via ``options_report._attach_analytics``. ``tf=5m|15m``
+    resamples the stored canonical-1m report on read (file untouched) with
+    ``emas`` realigned and a ``timeframe`` echo; unsupported ``tf`` is a 400.
     """
+    from api.reports_api.nifty_verdicts import resolve_report_tf
+
+    canonical_tf = resolve_report_tf(tf)
     symbol = _symbol(underlying)
     date_str = validate_date(date if isinstance(date, str) and date else _today())
     data = _last_snapshot(symbol, date_str)
@@ -867,6 +907,8 @@ async def get_options_snapshot(
         raise _missing(date_str, f"no {symbol} snapshot for {date_str}")
     if _needs_analytics(data):
         data = await _enrich_legacy_report(symbol, data)
+    if canonical_tf != "1m":
+        data = _project_snapshot_tf(data, canonical_tf)
     return data
 
 

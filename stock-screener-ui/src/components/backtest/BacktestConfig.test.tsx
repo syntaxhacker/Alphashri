@@ -5,6 +5,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/te
 import { UIProvider } from "@/ui";
 import { BacktestConfig } from "./BacktestConfig";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
+import { DEFAULT_DAYS } from "../../state/backtest";
 import "@testing-library/jest-dom/vitest";
 
 afterEach(() => {
@@ -89,30 +90,142 @@ describe("BacktestConfig", () => {
     expect(screen.getByTestId("chip-INFY")).toBeInTheDocument();
   });
 
-  it("renders param inputs when strategy selected and variation selected", () => {
-    const strategy = mockStrategy();
+  it("renders param inputs from generated schema for orb, not runtime strategy params", async () => {
+    const strategy = mockStrategy({
+      id: "orb",
+      name: "ORB",
+      params: [
+        { key: "runtime_only_param", label: "Runtime Only", type: "number", default: 1 },
+        { key: "tp_pct", label: "TP %", type: "number", default: 2 },
+      ],
+    });
     render(() => <BacktestConfig
         {...defaultProps({
-          selectedStrategy: strategy.id,
+          selectedStrategy: "orb",
           selectedVariation: "var-1",
           strategies: [strategy],
-          variations: [mockVariation()],
+          variations: [mockVariation({ strategy_type: "orb" })],
         })}
       />,
       { wrapper: Wrapper },
     );
+    // Generated orb schema keys + defaults (or_minutes 45, sl_pct 1.0, …).
+    expect(within(screen.getByTestId("param-or_minutes")).getByRole("spinbutton")).toHaveValue(45);
     expect(screen.getByTestId("param-sl_pct")).toBeInTheDocument();
-    expect(screen.getByTestId("param-tp_pct")).toBeInTheDocument();
+    expect(screen.getByTestId("param-take_profit_pct")).toBeInTheDocument();
+    expect(screen.getByTestId("param-trade_size")).toBeInTheDocument();
+    expect(screen.getByTestId("param-cooldown_bars")).toBeInTheDocument();
+    expect(screen.getByTestId("param-enable_shorts")).not.toBeChecked();
+    expect(screen.getByTestId("param-breakout_buffer_pct")).toBeInTheDocument();
+    // Runtime fetchStrategies payload no longer drives the widgets.
+    expect(screen.queryByTestId("param-runtime_only_param")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("param-tp_pct")).not.toBeInTheDocument();
+    // Timeframe is a schema select with options 1/5/15 and default "5".
+    const timeframe = within(screen.getByTestId("param-timeframe")).getByRole("combobox");
+    expect(timeframe).toHaveTextContent("5");
+    fireEvent.focus(timeframe);
+    await waitFor(() => {
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["1", "5", "15"]);
+    });
   });
 
-  it("shows placeholder text when no variation selected", () => {
-    render(() => <BacktestConfig {...defaultProps({ selectedVariation: null })} />, { wrapper: Wrapper });
+  it("renders orb schema inputs when strategies fetch failed (strategies empty)", () => {
+    render(() => <BacktestConfig
+        {...defaultProps({
+          strategies: [],
+          variations: [],
+          selectedStrategy: "orb",
+          selectedVariation: null,
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    // Strategy select has no options to show, and rendering does not crash.
+    // (Scoped: the timeframe param select legitimately carries its own options.)
+    expect(within(screen.getByTestId("variation-select")).queryAllByRole("option")).toHaveLength(0);
+    // Schema inputs render independent of the (failed) strategies fetch.
+    expect(within(screen.getByTestId("param-or_minutes")).getByRole("spinbutton")).toHaveValue(45);
+    expect(screen.getByTestId("param-sl_pct")).toBeInTheDocument();
+    expect(screen.getByTestId("param-timeframe")).toBeInTheDocument();
+    expect(screen.queryByText("Select a strategy to configure parameters")).not.toBeInTheDocument();
+    expect(screen.queryByText("No parameters for this strategy")).not.toBeInTheDocument();
+  });
+
+  it("renders no param inputs for a strategy with an empty generated schema (week42)", () => {
+    const strategy = mockStrategy({
+      id: "accum_breakout",
+      params: [{ key: "runtime_only_param", label: "Runtime Only", type: "number", default: 1 }],
+    });
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "accum_breakout",
+          selectedVariation: "var-1",
+          strategies: [strategy],
+          variations: [mockVariation({ strategy_type: "accum_breakout" })],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    // A strategy IS selected — the empty-schema wording, not the select prompt.
+    expect(screen.getByText("No parameters for this strategy")).toBeInTheDocument();
+    expect(screen.queryByText("Select a strategy to configure parameters")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("param-runtime_only_param")).not.toBeInTheDocument();
+  });
+
+  it("shows select-a-strategy text when no strategy is selected", () => {
+    render(() => <BacktestConfig {...defaultProps({ selectedStrategy: "", selectedVariation: null })} />, { wrapper: Wrapper });
     expect(screen.getByText("Select a strategy to configure parameters")).toBeInTheDocument();
+    expect(screen.queryByText("No parameters for this strategy")).not.toBeInTheDocument();
   });
 
   it("displays days input with correct value", () => {
     render(() => <BacktestConfig {...defaultProps({ days: 60 })} />, { wrapper: Wrapper });
     expect(within(screen.getByTestId("days-input")).getByRole("spinbutton")).toHaveValue(60);
+  });
+
+  it("empty days input falls back to DEFAULT_DAYS; bounds stay 30..365", async () => {
+    expect(DEFAULT_DAYS).toBe(90);
+    const onDaysChange = vi.fn();
+    render(() => <BacktestConfig {...defaultProps({ days: DEFAULT_DAYS, onDaysChange })} />, {
+      wrapper: Wrapper,
+    });
+    const input = within(screen.getByTestId("days-input")).getByRole("spinbutton");
+    expect(input).toHaveAttribute("min", "30");
+    expect(input).toHaveAttribute("max", "365");
+    await fireEvent.input(input, { target: { value: "" } });
+    expect(onDaysChange).toHaveBeenCalledWith(DEFAULT_DAYS);
+  });
+
+  it("hides the include_costs param for ema_cross (top-level checkbox is sole control)", () => {
+    const strategy = mockStrategy({
+      id: "ema_cross",
+      name: "EMA Cross",
+      params: [
+        { key: "runtime_only_param", label: "Runtime Only", type: "number", default: 1 },
+        { key: "include_costs", label: "Include Costs", type: "boolean", default: true },
+      ],
+    });
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "ema_cross",
+          selectedVariation: "var-1",
+          strategies: [strategy],
+          variations: [mockVariation({ strategy_type: "ema_cross" })],
+          params: { ema_fast_period: 9, include_costs: true, stop_loss_pct: 0.5 },
+          includeCosts: true,
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    // Schema has ema_cross include_costs, but the F12 filter hides it.
+    expect(screen.queryByTestId("param-include_costs")).not.toBeInTheDocument();
+    // Generated ema_cross schema drives the remaining widgets.
+    expect(screen.getByTestId("param-ema_fast_period")).toBeInTheDocument();
+    expect(within(screen.getByTestId("param-ema_slow_period")).getByRole("spinbutton")).toHaveValue(21);
+    expect(screen.getByTestId("param-stop_loss_pct")).toBeInTheDocument();
+    expect(screen.queryByTestId("param-runtime_only_param")).not.toBeInTheDocument();
+    expect(screen.getByTestId("include-costs-checkbox")).toBeInTheDocument();
+    expect(screen.getByTestId("include-costs-checkbox")).toBeChecked();
   });
 
   it("renders include costs checkbox and reflects prop", () => {

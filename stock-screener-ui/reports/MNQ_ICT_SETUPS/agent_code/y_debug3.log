@@ -1,0 +1,53 @@
+=== FVG baseline (J-like) ===
+tf15 edge/ce wait40 mt1 disp0 tp2: IS n= 420 1.00/d win=39.3% avgR=-0.0654 t=-1.11 | OOS n= 598 1.00/d win=34.8% avgR=-0.1715 t=-3.39 | 
+tf15 edge/ce wait40 mt2 disp0 tp2: IS n= 732 1.74/d win=38.4% avgR=-0.0327 t=-0.69 | OOS n=1050 1.76/d win=37.0% avgR=-0.0697 t=-1.69 | 
+tf15 edge/prox wait40 mt1 disp0 tp2: IS n= 454 1.00/d win=37.4% avgR=-0.0158 t=-0.35 | OOS n= 632 1.00/d win=31.5% avgR=-0.1361 t=-3.41 | 
+tf5 edge/ce wait40 mt2 disp0 tp2: IS n= 921 2.00/d win=39.9% avgR=-0.1373 t=-4.03 | OOS n=1286 2.00/d win=34.0% avgR=-0.2800 t=-10.66 | 
+tf15 swing/ce wait40 mt1 disp0.5 tp2: IS n= 247 1.00/d win=45.8% avgR=+0.0071 t=+0.12 | OOS n= 373 1.00/d win=42.1% avgR=-0.0709 t=-1.32 | 
+tf15 edge/ce wait40 mt1 disp0 tp2.5: IS n= 420 1.00/d win=35.7% avgR=-0.0777 t=-1.19 | OOS n= 598 1.00/d win=31.3% avgR=-0.1724 t=-3.07 | 
+
+=== concept leaders + honesty controls ===
+
+--- BASE_5m_ce ---
+ IS   n= 1151 2.58/d win= 43.8% avgR=+0.2191 g=+0.314 PF=1.358 t=+5.01 hold=1m | placebo=-0.115[-0.172,-0.064]
+ OOS  n= 1631 2.63/d win= 42.9% avgR=+0.1566 g=+0.280 PF=1.246 t=+4.29 hold=2m | placebo=-0.130[-0.171,-0.096]
+
+--- nofail_5m ---
+ IS   n= 1070 2.43/d win= 39.9% avgR=+0.1055 g=+0.195 PF=1.161 t=+2.35 hold=2m | placebo=-0.108[-0.153,-0.051]
+ OOS  n= 1539 2.49/d win= 39.0% avgR=+0.0534 g=+0.170 PF=1.079 t=+1.44 hold=2m | placebo=-0.121[-0.160,-0.085]
+
+--- nozone_5m ---
+ IS   n= 1211 2.63/d win= 36.7% avgR=+0.0089 g=+0.042 PF=1.014 t=+0.23 hold=19m | placebo=-0.044[-0.086,+0.022]
+ OOS  n= 1690 2.65/d win= 34.6% avgR=-0.0753 g=-0.032 PF=0.888 t=-2.30 hold=22m | placebo=-0.039[-0.074,+0.020]
+
+--- shift+0.25 ---
+ IS   n= 1170 2.59/d win= 39.9% avgR=+0.1234 g=+0.188 PF=1.194 t=+2.90 hold=4m | placebo=-0.078[-0.132,-0.017]
+ OOS  n= 1648 2.63/d win= 36.4% avgR=+0.0042 g=+0.088 PF=1.006 t=+0.12 hold=5m | placebo=-0.097[-0.152,-0.050]
+
+--- shift-0.25 ---
+ IS   n= 1138 2.56/d win= 48.1% avgR=+0.2712 g=+0.442 PF=1.446 t=+6.09 hold=0m | placebo=-0.258[-0.339,-0.194]
+ OOS  n= 1601 2.63/d win= 48.6% avgR=+0.2407 g=+0.458 PF=1.386 t=+6.43 hold=0m | placebo=-0.271[-0.326,-0.222]
+
+--- BASE_15m_ce ---
+ IS   n=  525 1.73/d win= 42.7% avgR=+0.2093 g=+0.279 PF=1.348 t=+3.27 hold=3m | placebo=-0.074[-0.133,-0.021]
+ OOS  n=  753 1.73/d win= 40.9% avgR=+0.1169 g=+0.213 PF=1.184 t=+2.21 hold=3m | placebo=-0.100[-0.151,-0.036]
+
+--- nofail_15m ---
+ IS   n=  441 1.56/d win= 40.1% avgR=+0.1291 g=+0.196 PF=1.209 t=+1.88 hold=4m | placebo=-0.080[-0.140,-0.004]
+ OOS  n=  597 1.50/d win= 38.7% avgR=+0.0533 g=+0.145 PF=1.081 t=+0.91 hold=3m | placebo=-0.091[-0.176,-0.011]
+
+--- nozone_15m ---
+ IS   n=  614 1.56/d win= 42.4% avgR=+0.0143 g=+0.033 PF=1.027 t=+0.30 hold=60m | placebo=-0.018[-0.066,+0.031]
+ OOS  n=  874 1.60/d win= 39.5% avgR=-0.0319 g=-0.006 PF=0.944 t=-0.78 hold=55m | placebo=-0.013[-0.069,+0.035]
+
+--- BASE_1m_ce ---
+ IS   n= 1380 3.00/d win= 43.2% avgR=+0.1482 g=+0.296 PF=1.227 t=+3.69 hold=0m | placebo=-0.329[-0.377,-0.280]
+ OOS  n= 1925 3.00/d win= 46.6% avgR=+0.2042 g=+0.400 PF=1.320 t=+5.97 hold=0m | placebo=-0.315[-0.349,-0.280]
+
+--- nofail_1m ---
+ IS   n= 1380 3.00/d win= 40.1% avgR=+0.0666 g=+0.204 PF=1.098 t=+1.67 hold=0m | placebo=-0.300[-0.359,-0.229]
+ OOS  n= 1923 3.00/d win= 41.7% avgR=+0.0671 g=+0.251 PF=1.097 t=+1.98 hold=0m | placebo=-0.292[-0.347,-0.246]
+
+--- nozone_1m ---
+ IS   n= 1380 3.00/d win= 32.2% avgR=-0.0886 g=-0.035 PF=0.876 t=-2.35 hold=4m | placebo=-0.107[-0.168,-0.059]
+ OOS  n= 1923 3.00/d win= 31.4% avgR=-0.1304 g=-0.058 PF=0.822 t=-4.11 hold=4m | placebo=-0.103[-0.156,-0.045]

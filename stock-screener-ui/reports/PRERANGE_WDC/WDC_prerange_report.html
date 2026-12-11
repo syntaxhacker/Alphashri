@@ -1,0 +1,75 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WDC — pre-range fade backtest</title><style>body{background:#0D1117;color:#E6EDF3;font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:1180px;margin:0 auto;padding:24px;line-height:1.55}h1,h2{border-bottom:1px solid #30363D;padding-bottom:6px}h2{border-left:4px solid #1F6FEB;padding-left:10px;margin-top:34px}table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}th,td{border:1px solid #30363D;padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}th{background:#161B22}thead th{background:#1C2128}img{max-width:100%;background:#0D1117;border:1px solid #30363D;border-radius:6px;margin:10px 0}.up{color:#3FB950}.dn{color:#F85149}.dim{color:#8B949E}.good{background:#161B22;border-left:3px solid #3FB950;padding:8px 12px;margin:12px 0}.warn{background:#161B22;border-left:3px solid #D29922;padding:8px 12px;margin:12px 0}.crit{background:#161B22;border-left:3px solid #F85149;padding:8px 12px;margin:12px 0}td.pos{color:#3FB950;font-weight:600}td.neg{color:#F85149;font-weight:600}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}code{background:#161B22;padding:1px 5px;border-radius:4px}</style></head><body>
+<h1>WDC — "pre-range fade" backtest</h1>
+<p class="dim">Liquidity: ~$3.35B average daily dollar volume (last 30 complete sessions, through 2026-10-12). Timestamps America/New_York. Generated
+<span class="mono">2026-10-13T15:12:35+00:00</span>.</p>
+
+<h2>Rules</h2>
+<div class="mono" style="font-size:13px">
+prev_close = prior daily close · pre = t&lt;09:30 · reg = 09:30&le;t&lt;16:00<br>
+pre_hi/pre_lo/pre_last from the premarket bars · <b>side = LONG if pre_last&lt;prev_close else SHORT</b><br>
+stop = pre_lo (LONG) / pre_hi (SHORT) · entry = first reg Open <b>strictly inside</b> (pre_lo, pre_hi)<br>
+filter: <b>1.0% &le; |pre_chg| &le; 5.0%</b> · pnl% on entry notional<br>
+(&#8202;a&#8202;) baseline: target = pre_hi / pre_lo, else MOC &nbsp;
+(&#8202;b&#8202;) ema9_1230: EMA9 close-cross (skip bar&nbsp;0) or &ge;12:30 &nbsp;
+(&#8202;c&#8202;) time_1230: exit &ge;12:30 &nbsp;·&nbsp; hard stop on Low/High every bar<br>
+Data caveat: sessions that don't reach 15:30 ET (the live/in-progress day) are excluded so the
+numbers don't drift with intraday ticks.<br>
+Granularity caveat: on 1h data (Sets A/C) the 09:30 bar spans the whole first hour, so a bar that
+touches both stop and target is booked as a <b>stop</b> (conservative) — the 5m set is the cleaner read.
+</div>
+
+<h2>Results — sets × exit variants</h2>
+<table><thead>
+<tr><th>Set</th><th>Exit variant</th><th>n</th><th>win%</th><th>PF</th><th>avg%</th><th>total%</th></tr>
+</thead><tbody><tr><td rowspan="3"><b>Set A</b><br><span class="dim">6mo 1h</span></td><td>(a) baseline</td><td>71</td><td>25.4%</td><td>0.79</td><td class="neg">-0.16%</td><td class="neg">-11.1%</td></tr><tr><td>(b) ema9_1230</td><td>71</td><td>23.9%</td><td>0.73</td><td class="neg">-0.20%</td><td class="neg">-14.0%</td></tr><tr><td>(c) time_1230</td><td>71</td><td>23.9%</td><td>0.67</td><td class="neg">-0.27%</td><td class="neg">-19.0%</td></tr><tr><td rowspan="3"><b>Set B</b><br><span class="dim">60d 5m</span></td><td>(a) baseline</td><td>31</td><td>25.8%</td><td>1.16</td><td class="pos">+0.09%</td><td class="pos">+2.8%</td></tr><tr><td>(b) ema9_1230</td><td>31</td><td>22.6%</td><td>1.22</td><td class="pos">+0.12%</td><td class="pos">+3.7%</td></tr><tr><td>(c) time_1230</td><td>31</td><td>25.8%</td><td>1.29</td><td class="pos">+0.17%</td><td class="pos">+5.2%</td></tr><tr><td rowspan="3"><b>Set C</b><br><span class="dim">1y 1h</span></td><td>(a) baseline</td><td>143</td><td>24.5%</td><td>0.73</td><td class="neg">-0.22%</td><td class="neg">-31.7%</td></tr><tr><td>(b) ema9_1230</td><td>143</td><td>22.4%</td><td>0.91</td><td class="neg">-0.07%</td><td class="neg">-10.2%</td></tr><tr><td>(c) time_1230</td><td>143</td><td>22.4%</td><td>0.85</td><td class="neg">-0.12%</td><td class="neg">-17.8%</td></tr></tbody></table>
+
+
+<h2>Edge by |pre_chg| — Set A (6mo, 1h), baseline exit</h2>
+<p class="dim">Computed unfiltered from |pre_chg| &ge; 0.2% so the out-of-filter buckets
+(&lt;1% and &gt;5%) are visible. The live filter only trades the 1–5% band.</p>
+<table><thead><tr><th>|pre_chg| bucket</th><th>n</th><th>win%</th><th>PF</th><th>avg%</th>
+<th>total%</th><th>note</th></tr></thead><tbody><tr><td>0.2-1%</td><td>25</td><td>52.0%</td><td>1.38</td><td class="pos">+0.24%</td><td class="pos">+5.9%</td><td class="dim">&lt; filter, skipped</td></tr><tr><td>1-2%</td><td>21</td><td>28.6%</td><td>0.62</td><td class="neg">-0.24%</td><td class="neg">-5.0%</td><td class="dim">in filter</td></tr><tr><td>2-3%</td><td>24</td><td>37.5%</td><td>2.47</td><td class="pos">+0.62%</td><td class="pos">+14.9%</td><td class="dim">in filter</td></tr><tr><td>3-5%</td><td>26</td><td>11.5%</td><td>0.30</td><td class="neg">-0.81%</td><td class="neg">-21.0%</td><td class="dim">in filter</td></tr><tr><td>>5%</td><td>23</td><td>26.1%</td><td>0.61</td><td class="neg">-0.43%</td><td class="neg">-9.9%</td><td class="dim">&lt; filter, skipped</td></tr></tbody></table>
+
+<h2>Verdict</h2>
+<div class="crit"><b>Verdict — no reliable edge — the fade loses on the clean samples.</b><br>The primary Set A (6mo, 1h) trades <b>71</b> filtered sessions and loses on every exit: baseline PF <b>0.79</b> (25.4% win, -11.1% summed), <code>ema9_1230</code> <b>0.73</b> (-14.0%), <code>time_1230</code> <b>0.67</b> (-19.0%). The 1-year robustness set C agrees (baseline 0.73 / -31.7%, ema9_1230 0.91 / -10.2%). Only the short 5m window (Set B, 31 trades) is positive, and there the best exit is <code>time_1230</code> at PF <b>1.29</b> (+5.2%) — but that is ~2 months of data and is contradicted by both larger samples. The win rate (22–26%) is well under 50% everywhere: <b>premarket direction tends to continue, not fade, on WDC</b>, and the rare winners are simply larger than the losses. The best in-filter bucket is |pre_chg| 2–3% (PF 2.47), while 3–5% is the worst (PF 0.30). Net: a fade of the premarket move is not a standalone edge on WDC over these samples — at most it is a small, regime-dependent overlay. Winsorizing the outlier premarket prints (see below) does not change this.</div>
+
+<h2>Data quality &amp; robustness</h2>
+<div class="warn"><b>Data quality.</b> 9 of 60 Set-B (5m) sessions have a premarket range wider than 8% of the open (max 29%) — yfinance premarket bad ticks that make the "range" and therefore the stop unrealistically wide. To test whether this creates the verdict, the last two columns re-run every cell after dropping premarket bars beyond median&nbsp;&plusmn;&nbsp;3&nbsp;&sigma;. Winsorizing does <b>not</b> rescue the strategy — Set&nbsp;A baseline PF falls to <b>0.59</b> — so the negative result is not an outlier artifact.</div>
+<table><thead>
+<tr><th>Set</th><th>Exit variant</th><th colspan="3">as specified</th>
+<th colspan="3">winsorized pre prints</th></tr>
+<tr><th></th><th></th><th>n</th><th>PF</th><th>total%</th><th>n</th><th>PF</th><th>total%</th></tr>
+</thead><tbody><tr><td>Set A — 6mo 1h</td><td>(a) baseline</td><td>71</td><td>0.79</td><td class="neg">-11.1%</td><td>68</td><td>0.59</td><td class="neg">-16.0%</td></tr><tr><td>Set A — 6mo 1h</td><td>(b) ema9_1230</td><td>71</td><td>0.73</td><td class="neg">-14.0%</td><td>68</td><td>0.84</td><td class="neg">-6.7%</td></tr><tr><td>Set A — 6mo 1h</td><td>(c) time_1230</td><td>71</td><td>0.67</td><td class="neg">-19.0%</td><td>68</td><td>0.81</td><td class="neg">-8.4%</td></tr><tr><td>Set B — 60d 5m</td><td>(a) baseline</td><td>31</td><td>1.16</td><td class="pos">+2.8%</td><td>24</td><td>0.78</td><td class="neg">-2.6%</td></tr><tr><td>Set B — 60d 5m</td><td>(b) ema9_1230</td><td>31</td><td>1.22</td><td class="pos">+3.7%</td><td>24</td><td>1.30</td><td class="pos">+3.6%</td></tr><tr><td>Set B — 60d 5m</td><td>(c) time_1230</td><td>31</td><td>1.29</td><td class="pos">+5.2%</td><td>24</td><td>1.08</td><td class="pos">+1.0%</td></tr><tr><td>Set C — 1y 1h</td><td>(a) baseline</td><td>143</td><td>0.73</td><td class="neg">-31.7%</td><td>132</td><td>0.59</td><td class="neg">-34.2%</td></tr><tr><td>Set C — 1y 1h</td><td>(b) ema9_1230</td><td>143</td><td>0.91</td><td class="neg">-10.2%</td><td>132</td><td>0.93</td><td class="neg">-6.4%</td></tr><tr><td>Set C — 1y 1h</td><td>(c) time_1230</td><td>143</td><td>0.85</td><td class="neg">-17.8%</td><td>132</td><td>0.89</td><td class="neg">-9.9%</td></tr></tbody></table>
+
+<h2>Per-trade charts — Set B (5m), exit <code>time_1230</code> (best overall cell)</h2>
+<p class="dim">Purple = EMA9, teal = VWAP (both reset per session). Yellow dotted = opposite side of
+the pre range. &#10005; = exit, annotated with reason and P&amp;L%. Charts use the best overall cell:
+Set B / <code>time_1230</code>.</p>
+<h3 class="dn">2026-09-18 SHORT — STOP (-0.72%)</h3>
+<img src="figures/WDC_2026-09-18_SHORT_time_1230.png"/>
+<h3 class="dn">2026-09-21 SHORT — STOP (-0.70%)</h3>
+<img src="figures/WDC_2026-09-21_SHORT_time_1230.png"/>
+<h3 class="up">2026-09-22 LONG — TIME (+3.89%)</h3>
+<img src="figures/WDC_2026-09-22_LONG_time_1230.png"/>
+<h3 class="dn">2026-09-24 LONG — STOP (-1.70%)</h3>
+<img src="figures/WDC_2026-09-24_LONG_time_1230.png"/>
+<h3 class="dn">2026-09-28 LONG — STOP (-1.62%)</h3>
+<img src="figures/WDC_2026-09-28_LONG_time_1230.png"/>
+<h3 class="dn">2026-09-29 SHORT — STOP (-0.16%)</h3>
+<img src="figures/WDC_2026-09-29_SHORT_time_1230.png"/>
+<h3 class="dn">2026-10-05 SHORT — STOP (-0.48%)</h3>
+<img src="figures/WDC_2026-10-05_SHORT_time_1230.png"/>
+<h3 class="dn">2026-10-06 LONG — STOP (-0.18%)</h3>
+<img src="figures/WDC_2026-10-06_LONG_time_1230.png"/>
+<h3 class="dn">2026-10-07 LONG — STOP (-0.13%)</h3>
+<img src="figures/WDC_2026-10-07_LONG_time_1230.png"/>
+<h3 class="dn">2026-10-08 LONG — STOP (-0.14%)</h3>
+<img src="figures/WDC_2026-10-08_LONG_time_1230.png"/>
+<h3 class="up">2026-10-09 SHORT — TIME (+0.81%)</h3>
+<img src="figures/WDC_2026-10-09_SHORT_time_1230.png"/>
+<h3 class="dn">2026-10-12 LONG — STOP (-0.55%)</h3>
+<img src="figures/WDC_2026-10-12_LONG_time_1230.png"/>
+
+</body></html>

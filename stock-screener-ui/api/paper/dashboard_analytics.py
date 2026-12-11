@@ -101,7 +101,12 @@ def _cumulative_drawdown(trades: list) -> tuple[float, float]:
 
 
 def _summary_for_trades(trades: list) -> dict:
-    wins = [t for t in trades if float(t.net_pnl or 0) >= 0]
+    # Canonical (lane15, cf. backtest/stats.py): win = net_pnl > 0,
+    # loss = net_pnl < 0, breakeven (== 0) is neither. The old >= 0 split
+    # counted breakeven as a win, so the same book showed a different
+    # win% here vs backtest/FE. Denominator below stays total_trades
+    # (this endpoint's existing choice); only membership changes.
+    wins = [t for t in trades if float(t.net_pnl or 0) > 0]
     losses = [t for t in trades if float(t.net_pnl or 0) < 0]
     total_net = sum(float(t.net_pnl or 0) for t in trades)
     total_gross = sum(float(t.pnl or 0) for t in trades)
@@ -205,7 +210,11 @@ def get_dashboard_analytics(
             net = float(t.net_pnl or 0)
             daily[day_key]["net_pnl"] += net
             daily[day_key]["trades"] += 1
-            daily[day_key]["winners" if net >= 0 else "losers"] += 1
+            # Breakeven is neither winner nor loser (canonical > 0 / < 0).
+            if net > 0:
+                daily[day_key]["winners"] += 1
+            elif net < 0:
+                daily[day_key]["losers"] += 1
 
         for point in sorted(daily.values(), key=lambda p: p["date"]):
             point["net_pnl"] = round(point["net_pnl"], 2)
@@ -265,6 +274,12 @@ def get_dashboard_analytics(
                 "strategy_name": strategy_name,
                 "total_net_pnl": strategy_summary["total_net_pnl"],
                 "total_trades": strategy_summary["total_trades"],
+                # Exact counts from _summary_for_trades (canonical
+                # net_pnl > 0 wins / < 0 losses, breakeven neither) — the
+                # same split behind win_rate, so clients never reconstruct
+                # them from the rounded percent.
+                "winners": strategy_summary["winners"],
+                "losers": strategy_summary["losers"],
                 "win_rate": strategy_summary["win_rate"],
                 "profit_factor": strategy_summary["profit_factor"],
                 "avg_hold_minutes": strategy_summary["avg_hold_minutes"],

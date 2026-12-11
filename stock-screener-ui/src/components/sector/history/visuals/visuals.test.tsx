@@ -79,24 +79,29 @@ const SERIES: SectorHistorySeries[] = [
     name: "NIFTY 50",
     is_benchmark: true,
     monthly_returns: [1.1, -0.5, 0.8, 0.2, 1.4, 0.7, -0.3, 0.9, 1.2, 0.4, -0.6, 1.0],
+    // Base-100 compounded index hand-computed from monthly_returns above (pauses on nulls).
+    compounded_index: [101.1, 100.59, 101.4, 101.6, 103.02, 103.75, 103.43, 104.37, 105.62, 106.04, 105.4, 106.46],
     ranks: MONTHS.map(() => null),
   },
   {
     name: "NIFTY IT",
     is_benchmark: false,
     monthly_returns: [2.1, -1.2, 0.8, null, 1.4, -0.6, 3.2, 1.1, -0.4, null, 2.0, 0.5],
+    compounded_index: [102.1, 100.87, 101.68, null, 103.11, 102.49, 105.77, 106.93, 106.5, null, 108.63, 109.18],
     ranks: IT_RANKS,
   },
   {
     name: "PSU BANK",
     is_benchmark: false,
     monthly_returns: [1.2, 2.4, -0.5, 1.1, 0.3, 1.9, -1.0, 0.6, 2.2, 0.4, -0.8, 1.6],
+    compounded_index: [101.2, 103.63, 103.11, 104.24, 104.56, 106.54, 105.48, 106.11, 108.45, 108.88, 108.01, 109.74],
     ranks: PSU_RANKS,
   },
   {
     name: "FMCG",
     is_benchmark: false,
     monthly_returns: [-0.6, 0.9, 1.7, -1.2, 0.4, 2.5, 0.1, -0.3, 1.0, 1.3, 0.2, -0.9],
+    compounded_index: [99.4, 100.29, 102.0, 100.78, 101.18, 103.71, 103.81, 103.5, 104.54, 105.89, 106.11, 105.15],
     ranks: FMCG_RANKS,
   },
 ];
@@ -111,8 +116,8 @@ const SEASONALITY: SectorHistorySeasonality[] = SEASONALITY_NAMES.flatMap((name,
       monthIndex === 5 && nameIndex === 0
         ? 2.1
         : Number((((monthIndex * 7 + nameIndex * 3) % 11) - 5) / 2),
-    hit_rate:
-      monthIndex === 5 && nameIndex === 0 ? 0.6 : 0.4 + ((monthIndex + nameIndex) % 4) * 0.1,
+    // hit_rate is a percent (0–100), not a 0–1 fraction: 60 means 60%.
+    hit_rate: monthIndex === 5 && nameIndex === 0 ? 60 : 40 + ((monthIndex + nameIndex) % 4) * 10,
     n: 5,
   })),
 ).filter((cell) => !(cell.name === "PSU BANK" && cell.month === 7));
@@ -124,7 +129,9 @@ const PERSISTENCE_MATRIX: (number | null)[][] = [
   [0.05, 0.1, 0.4],
 ];
 
-const SPARK_VALUES: (number | null)[] = [
+// Precomputed cumulative-% series, plotted as-is by MiniSparkline (never compounded there);
+// the null breaks the line and the next point is plotted at its own cumulative value.
+const SPARK_CUMULATIVE_PCT: (number | null)[] = [
   -3.2,
   -1.0,
   2.1,
@@ -554,7 +561,7 @@ describe("SeasonalityHeatmap", () => {
 
   test("accepts month numbers as 0-based", () => {
     const cells: SectorHistorySeasonality[] = [
-      { name: "NIFTY IT", month: 0, avg_return: 1, hit_rate: 0.5, n: 4 },
+      { name: "NIFTY IT", month: 0, avg_return: 1, hit_rate: 50, n: 4 },
     ];
     render(() => <SeasonalityHeatmap cells={cells} names={["NIFTY IT"]} />);
     expect(
@@ -562,13 +569,13 @@ describe("SeasonalityHeatmap", () => {
     ).toBeInTheDocument();
   });
 
-  test("accepts hit rates expressed as whole percentages", () => {
+  test("treats hit_rate as percent only: 1 means 1%, not 100%", () => {
     const cells: SectorHistorySeasonality[] = [
-      { name: "NIFTY IT", month: 1, avg_return: 1.5, hit_rate: 60, n: 5 },
+      { name: "NIFTY IT", month: 1, avg_return: 1.5, hit_rate: 1, n: 5 },
     ];
     render(() => <SeasonalityHeatmap cells={cells} names={["NIFTY IT"]} />);
     expect(
-      screen.getByLabelText("Jan · NIFTY IT · avg +1.5% · hit rate 60% · n=5"),
+      screen.getByLabelText("Jan · NIFTY IT · avg +1.5% · hit rate 1% · n=5"),
     ).toBeInTheDocument();
   });
 
@@ -650,7 +657,7 @@ describe("PersistenceMatrix", () => {
 
 describe("MiniSparkline", () => {
   test("renders blue and orange segments, breaking on nulls without NaN", () => {
-    render(() => <MiniSparkline values={SPARK_VALUES} />);
+    render(() => <MiniSparkline values={SPARK_CUMULATIVE_PCT} />);
     const svg = screen.getByTestId("history-sparkline");
     expect(svg).toBeInTheDocument();
     expect(svg).toHaveAttribute("role", "img");
@@ -658,12 +665,30 @@ describe("MiniSparkline", () => {
     expect(svg.querySelectorAll("[data-segment]").length).toBeGreaterThan(0);
     expect(svg.querySelectorAll('[data-sign="positive"]').length).toBeGreaterThan(0);
     expect(svg.querySelectorAll('[data-sign="negative"]').length).toBeGreaterThan(0);
-    expect(svg.querySelector("title")?.textContent).toMatch(/Cumulative monthly return \+/);
+    // Last cumulative-% point plotted as-is: compounding SPARK_CUMULATIVE_PCT as raw
+    // returns would end near +6.1%, not at the final +0.7% point.
+    expect(svg.querySelector("title")?.textContent).toBe("Cumulative monthly return +0.7%");
     expectAccessibleLabels(svg);
     expectNoNaN(svg);
   });
 
+  test("plots a precomputed cumulative-% series exactly as-is, breaking on nulls", () => {
+    // Cumulative points, not monthly returns: 0 -> 10, gap, -5 -> 2.5 (zero-crossing splits).
+    render(() => <MiniSparkline values={[0, 10, null, -5, 2.5]} />);
+    const svg = screen.getByTestId("history-sparkline");
+    expect(svg.querySelector("title")?.textContent).toBe("Cumulative monthly return +2.5%");
+    expect(svg.querySelectorAll("[data-segment]")).toHaveLength(3);
+    expect(svg.querySelectorAll('[data-sign="positive"]')).toHaveLength(2);
+    expect(svg.querySelectorAll('[data-sign="negative"]')).toHaveLength(1);
+    const baseline = svg.querySelector("[data-baseline]");
+    expect(baseline).not.toBeNull();
+    // min -5 / max 10 in a 24px box (PAD 2, innerH 20): zero sits 2 + (10/15)*20 below the top.
+    expect(Number(baseline?.getAttribute("y1"))).toBeCloseTo(15.33, 1);
+    expectNoNaN(svg);
+  });
+
   test("draws only the zero baseline with fewer than two valid points", () => {
+    // A single valid cumulative-% point cannot draw a segment.
     render(() => <MiniSparkline values={[null, 1.5]} />);
     const svg = screen.getByTestId("history-sparkline");
     expect(svg.querySelectorAll("[data-segment]")).toHaveLength(0);
@@ -672,12 +697,12 @@ describe("MiniSparkline", () => {
   });
 
   test("honours custom dimensions", () => {
-    render(() => <MiniSparkline values={SPARK_VALUES} width={120} height={32} />);
+    render(() => <MiniSparkline values={SPARK_CUMULATIVE_PCT} width={120} height={32} />);
     expect(screen.getByTestId("history-sparkline")).toHaveAttribute("viewBox", "0 0 120 32");
   });
 
   test("neutral tone mutes every segment while sign stays the default", () => {
-    const neutral = render(() => <MiniSparkline values={SPARK_VALUES} tone="neutral" />);
+    const neutral = render(() => <MiniSparkline values={SPARK_CUMULATIVE_PCT} tone="neutral" />);
     const neutralSvg = screen.getByTestId("history-sparkline");
     const segments = Array.from(neutralSvg.querySelectorAll("[data-segment]"));
     expect(segments.length).toBeGreaterThan(0);
@@ -686,7 +711,7 @@ describe("MiniSparkline", () => {
     }
     neutral.unmount();
 
-    render(() => <MiniSparkline values={SPARK_VALUES} />);
+    render(() => <MiniSparkline values={SPARK_CUMULATIVE_PCT} />);
     const signedSvg = screen.getByTestId("history-sparkline");
     expect(signedSvg.querySelector('[data-sign="positive"]')).toHaveAttribute(
       "stroke",

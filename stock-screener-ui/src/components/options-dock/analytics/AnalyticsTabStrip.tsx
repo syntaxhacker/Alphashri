@@ -258,7 +258,7 @@ export function AnalyticsTabStrip(props: {
           aria-expanded={helpOpen()}
           data-testid="analytics-help"
           onClick={() => setHelpOpen(!helpOpen())}
-          className="ml-1 inline-flex h-[22px] shrink-0 items-center border-0 bg-transparent p-0 font-mono text-ui-micro font-semibold uppercase tracking-[0.06em] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+          className="ml-1 inline-flex min-h-6 shrink-0 items-center border-0 bg-transparent p-0 font-mono text-ui-micro font-semibold uppercase tracking-[0.06em] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
         >
           <span className="hidden sm:inline">How to read</span>
           <span className="sm:hidden">?</span>
@@ -270,7 +270,7 @@ export function AnalyticsTabStrip(props: {
             data-testid="analytics-refresh"
             disabled={props.refreshing}
             onClick={() => props.onRefresh?.()}
-            className="ml-1 inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary disabled:opacity-50"
+            className="ml-1 inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary disabled:opacity-50"
           >
             <IconRefresh size={12} />
           </button>
@@ -281,7 +281,7 @@ export function AnalyticsTabStrip(props: {
             aria-label={`Open full analytics for ${linkSymbol()}`}
             data-testid="analytics-pillars-open"
             onClick={() => props.onOpenPillars?.()}
-            className="ml-1 inline-flex h-[22px] shrink-0 items-center justify-center gap-0.5 whitespace-nowrap border-0 bg-transparent p-0 font-mono text-ui-micro font-semibold uppercase tracking-[0.06em] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+            className="ml-1 inline-flex min-h-6 shrink-0 items-center justify-center gap-0.5 whitespace-nowrap border-0 bg-transparent p-0 font-mono text-ui-micro font-semibold uppercase tracking-[0.06em] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
           >
             <span className="hidden sm:inline">Analytics</span>
             <span aria-hidden="true">▤</span>
@@ -305,7 +305,7 @@ export function AnalyticsTabStrip(props: {
       {/* Row 3 — verdicts and expiry chips, each in its own scroll lane. */}
       <Box className="flex h-[18px] min-w-0 items-center gap-1 px-1" data-testid="analytics-meta-row">
         <div
-          className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto whitespace-nowrap"
+          className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto whitespace-nowrap [mask-image:linear-gradient(to_right,black_88%,transparent)] [-webkit-mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none] sm:[-webkit-mask-image:none]"
           style={{ "scrollbar-width": "none" }}
           data-testid="analytics-verdict-chips"
         >
@@ -345,7 +345,7 @@ export function AnalyticsTabStrip(props: {
                   aria-pressed={props.selectedExpiry === option.date}
                   data-testid={`analytics-expiry-${option.date}`}
                   onClick={() => props.onSelectExpiry?.(option.date)}
-                  className={`inline-flex h-[16px] shrink-0 items-center border px-1 font-mono text-ui-micro tabular-nums leading-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text ${
+                  className={`inline-flex min-h-6 shrink-0 items-center border px-1 font-mono text-ui-micro tabular-nums leading-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text ${
                     props.selectedExpiry === option.date
                       ? "border-fin-primary bg-fin-surface-alt text-fin-text"
                       : "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text"

@@ -153,6 +153,30 @@ describe("OIAnalysis", () => {
       expect(screen.getByTestId("options-oi-spike-0").textContent).toContain("200.0%");
     });
 
+    // oi-prevOi would read +100k / +200.0%; the backend leg fields (+10k / +5.0%) must win.
+    it("prefers backend oi_change fields over the oi-prevOi recompute", () => {
+      const ce = {
+        ...makeContract({ market_data: { oi: 150000, prev_oi: 50000, volume: 60000 } }),
+        oi_change: 10000,
+        oi_change_pct: 5.0,
+      };
+      render(() => <OIAnalysis strikeMatrix={[{ strike: 24000, ce, pe: null }]} spotPrice={24500} />);
+      const spike = screen.getByTestId("options-oi-spike-0");
+      expect(spike.textContent).toContain("+5.0%");
+      expect(spike.textContent).toContain("+10k");
+      expect(spike.textContent).not.toContain("200.0%");
+    });
+
+    it("does not fabricate a spike when backend oi_change is null", () => {
+      const ce = {
+        ...makeContract({ market_data: { oi: 150000, prev_oi: 50000, volume: 60000 } }),
+        oi_change: null,
+        oi_change_pct: null,
+      };
+      render(() => <OIAnalysis strikeMatrix={[{ strike: 24000, ce, pe: null }]} spotPrice={24500} />);
+      expect(screen.queryAllByTestId(/options-oi-spike-/)).toHaveLength(0);
+    });
+
     it("caps spikes at 6 maximum", () => {
       const contract = () => ({
         trading_symbol: "NIFTYCE",

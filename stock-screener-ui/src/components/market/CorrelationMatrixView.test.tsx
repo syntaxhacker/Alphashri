@@ -345,6 +345,14 @@ describe("CorrelationMatrixView", () => {
     const refresh = screen.getByTestId("correlation-refresh");
     expect(toolbar).toContainElement(refresh);
     expect(refresh).toHaveClass("shrink-0");
+    // Hover and keyboard focus must visibly change the control (state matrix).
+    expect(refresh).toHaveClass(
+      "hover:bg-fin-surface-alt",
+      "focus-visible:outline-none",
+      "focus-visible:ring-1",
+      "focus-visible:ring-fin-primary",
+    );
+    expect(refresh.className).not.toContain("hover:text-fin-text");
     expect(refresh.parentElement).toBe(toolbar.lastElementChild);
     expect(screen.getByTestId("correlation-updated")).toHaveTextContent("as of 28 Nov");
     expect(formatAsOfShort("2026-11-28T10:00:00+05:30")).toBe("28 Nov");
@@ -370,6 +378,22 @@ describe("CorrelationMatrixView", () => {
     expect(detail).toHaveTextContent("−1 inverse · +1 co-movement");
     expect(legend).toHaveTextContent("−1");
     expect(legend).toHaveTextContent("+1");
+  });
+
+  test("no company logos: every cell and header is a sector aggregate, never a single symbol", async () => {
+    mockedFetch.mockResolvedValue(okResponse(PAYLOAD_A));
+    renderView();
+
+    await waitFor(() => expect(screen.getAllByTestId("correlation-cell")).toHaveLength(9));
+    // Cells are sector × sector coefficients and headers are sector names —
+    // no symbol or logoid exists on this surface to badge.
+    expect(screen.queryAllByTestId("symbol-avatar")).toHaveLength(0);
+    expect(document.querySelector('img[src*="/api/logos/"]')).toBeNull();
+    expect(screen.getAllByTestId("correlation-row-label").map((row) => row.textContent)).toEqual([
+      "IT",
+      "Banks",
+      "Pharma",
+    ]);
   });
 
   test("matrix scrollport is a labelled focusable region with one visible scroll cue", async () => {

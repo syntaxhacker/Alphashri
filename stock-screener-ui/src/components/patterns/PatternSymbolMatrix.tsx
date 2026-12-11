@@ -1,6 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { alpha } from "@/ui/alpha";
-import { Badge, Box, Text } from "@/ui";
+import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -21,9 +21,10 @@ import {
   type MatrixCell,
   type PatternMatrixRow,
 } from "./symbolMatrix";
-import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore } from "./patternFormat";
+import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore, hitMissingCandles, isBaseHit } from "./patternFormat";
 import { changeTextTone, textToneChartColor } from "./patternTone";
 import { hasTag } from "./rowBadges";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternSymbolMatrixProps {
   rows: PatternMatrixRow[];
@@ -35,8 +36,6 @@ export interface PatternSymbolMatrixProps {
   activeSymbol?: string | null;
   /** Emits the rows in rendered (post-sort) order for prev/next navigation. */
   onRowsChange?: (rows: PatternMatrixRow[]) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -66,16 +65,6 @@ function compareConviction(a: PatternHitDTO, b: PatternHitDTO): number {
 
 function rank(map: Record<string, number>, value: unknown): number {
   return map[String(value ?? "").toLowerCase()] ?? 3;
-}
-
-/** range_pct/range_pos describe a consolidation box only. */
-function isBaseHit(hit: PatternHitDTO | null | undefined): boolean {
-  if (!hit) return false;
-  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
-}
-
-function missingCandles(hit: PatternHitDTO | null | undefined): boolean {
-  return Boolean(hit) && (hit!.candles ?? []).length === 0;
 }
 
 function sortHits(hits: PatternHitDTO[]): PatternHitDTO[] {
@@ -153,15 +142,12 @@ function NumText(props: {
 }
 
 /**
- * Not the kit's `SymbolCell`: this identity column also carries the hover
- * preview, the chart icon and the index-members trigger under its own
- * `patterns-matrix-*` test ids.
+ * Not the kit's `SymbolCell`: this identity column also carries the chart
+ * icon and the index-members trigger under its own `patterns-matrix-*` test ids.
  */
 function SymbolCell(props: {
   row: PatternMatrixRow;
   onShowMembers?: (symbol: string) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }) {
@@ -179,12 +165,11 @@ function SymbolCell(props: {
           showOptions={hasTag(row().best, "F&O")}
           onOpen={props.onSymbolOpen}
           onChartPrefetch={props.onChartPrefetch}
-          onPreview={props.onSymbolPreview}
-          onPreviewEnd={props.onSymbolPreviewEnd}
           showCopy
           size="xs"
           weight={700}
-          className="flex-1"
+          className="shrink-0"
+          textClassName="min-w-[36px]"
         />
         <Show when={canShowMembers()}>
           <MembersButton
@@ -195,17 +180,11 @@ function SymbolCell(props: {
             iconSize={11}
           />
         </Show>
-        <Show when={missingCandles(row().best)}>
-          <Badge
-            color="error"
-            size="xs"
-            variant="light"
+        <Show when={hitMissingCandles(row().best)}>
+          <ChartDataBadge
+            symbol={row().symbol}
             data-testid={`patterns-matrix-no-chart-${row().symbol}`}
-            title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
-            style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-          >
-            No chart
-          </Badge>
+          />
         </Show>
       </Box>
       <Show when={row().name}>
@@ -367,17 +346,17 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         id: "symbol",
         header: "Symbol",
         accessorKey: "symbol",
-        // 192 = dense padding (12) + avatar/copy/chart/options (~72) + row
-        // badges (members/No-chart) + symbol text; at 160 a No-chart row left
-        // the symbol ~38px and the triple-badge row ~0px.
-        size: 192,
+        // 228 = dense padding (12) + avatar/copy/chart/options (~72) + the
+        // 36px "No candles" marker + symbol text. At 192 a missing-candles
+        // row left "IRCON" clipped to "IRC…" because the symbol link itself
+        // could only shrink; long symbols such as RELIANCE still truncate
+        // through min-w-0.
+        size: 228,
         meta: { align: "left" },
         cell: (ctx) => (
           <SymbolCell
             row={ctx.row.original}
             onShowMembers={props.onShowMembers}
-            onSymbolPreview={props.onSymbolPreview}
-            onSymbolPreviewEnd={props.onSymbolPreviewEnd}
             onSymbolOpen={props.onSymbolOpen}
             onChartPrefetch={props.onChartPrefetch}
           />

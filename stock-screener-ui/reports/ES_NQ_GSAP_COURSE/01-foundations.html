@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>01 — ES & NQ Foundations — GSAP Demo Course</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/MotionPathPlugin.min.js"></script>
+<style>
+  :root{
+    --bg:#1b1b1b; --card:#232323; --border:#333; --txt:#e8e8e8;
+    --mid:#8a8a8a; --dim:#6f6f6f;
+    --amber:#f2b544; --blue:#7ab3e0; --coral:#e8837a;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);
+    font-family:'JetBrains Mono','Fira Code',ui-monospace,Menlo,Consolas,monospace;line-height:1.7;margin:0}
+  .wrap{max-width:880px;margin:0 auto;padding:56px 24px 100px}
+  .nav,.footnav{display:flex;justify-content:space-between;font-size:12px;letter-spacing:2px}
+  .nav{border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:48px}
+  .footnav{margin-top:80px;padding-top:16px;border-top:1px solid var(--border)}
+  .nav a,.footnav a{color:var(--mid);text-decoration:none}
+  .nav a:hover,.footnav a:hover{color:var(--amber)}
+  h1{font-size:clamp(24px,4.5vw,38px);letter-spacing:6px;margin:0 0 10px;line-height:1.15}
+  .sub{color:var(--mid);font-size:13px;letter-spacing:2px;margin-bottom:40px}
+  h2{font-size:18px;letter-spacing:3px;margin:64px 0 12px;color:#fff}
+  h2 .no{color:var(--amber);margin-right:10px}
+  p{color:var(--mid);font-size:14.5px}
+  code.inline{background:#2c2c2c;padding:2px 7px;border-radius:5px;font-size:13px;color:var(--txt)}
+  figure{margin:22px 0;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px}
+  figure svg{width:min(96vw,800px);height:auto;display:block;margin:0 auto}
+  /* explicit sizes per demo */
+  #clockSvg{aspect-ratio:1.55/1}
+  #mapSvg{aspect-ratio:4/1}
+  figcaption{color:var(--dim);font-size:11px;letter-spacing:2px;text-align:center;padding:8px 0 4px;text-transform:uppercase}
+  button{background:none;border:1px solid #444;color:var(--mid);font-family:inherit;
+    font-size:12px;letter-spacing:2px;padding:7px 16px;border-radius:8px;cursor:pointer;transition:.25s}
+  button:hover{border-color:var(--amber);color:var(--amber)}
+  button.active{border-color:var(--amber);color:var(--amber);background:rgba(242,181,68,0.08)}
+  button.active-blue{border-color:var(--blue);color:var(--blue);background:rgba(122,179,224,0.08)}
+  pre{background:#202020;border:1px solid var(--border);border-radius:12px;
+    padding:16px 20px;overflow-x:auto;font-size:13px;line-height:1.8;color:var(--mid)}
+  .kw{color:var(--amber)}.str{color:var(--blue)}.cm{color:#5f5f5f}
+  .callout{background:#202020;border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:10px;padding:14px 16px;margin:16px 0;color:var(--mid);font-size:13px;line-height:1.65}
+  .callout b{color:var(--txt);font-weight:600}
+  .pill{display:inline-block;font-size:10px;letter-spacing:2px;padding:2px 8px;border-radius:20px;border:1px solid var(--border);color:var(--dim);margin-right:6px}
+  .pill-amber{border-color:rgba(242,181,68,0.35);color:var(--amber)}
+  .pill-blue{border-color:rgba(122,179,224,0.35);color:var(--blue)}
+  .pill-coral{border-color:rgba(232,131,122,0.35);color:var(--coral)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+  @media(max-width:640px){.grid2{grid-template-columns:1fr} #clockSvg{aspect-ratio:1/1}}
+  .tbox{background:#1f1f1f;border:1px solid var(--border);border-radius:12px;padding:16px 14px;position:relative;overflow:hidden;transition:border-color .25s}
+  .tbox.futures{border-color:#3a3320}
+  .tbox.proxy{border-color:#243040}
+  .tbox.highlight-fut{border-color:var(--amber)!important;box-shadow:0 0 0 1px rgba(242,181,68,0.25) inset}
+  .tbox.highlight-prox{border-color:var(--blue)!important;box-shadow:0 0 0 1px rgba(122,179,224,0.25) inset}
+  .tbox.dim{opacity:0.38}
+  .tbox .lbl{font-size:10px;letter-spacing:2.5px;color:var(--dim);margin-bottom:6px}
+  .tbox .sym{font-size:22px;letter-spacing:2px;color:var(--txt);line-height:1}
+  .tbox .sym small{font-size:11px;color:var(--mid);letter-spacing:1px}
+  .tbox .desc{font-size:12px;color:var(--mid);margin-top:8px;line-height:1.55}
+  .tbox .meta{font-size:10.5px;color:var(--dim);letter-spacing:1px;margin-top:10px;border-top:1px solid #2a2a2a;padding-top:8px}
+  .legend{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;margin:6px 0 2px;font-size:11px;letter-spacing:1.5px;color:var(--dim)}
+  .legend i{width:10px;height:10px;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:5px}
+  .controls{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:8px 0 6px}
+  .session-badge{display:inline-block;font-size:10px;letter-spacing:2px;padding:3px 10px;border-radius:20px;border:1px solid var(--border);color:var(--mid);min-width:140px;text-align:center}
+  .kvs{display:grid;grid-template-columns:120px 1fr;gap:6px 14px;font-size:13px;margin:10px 0}
+  .kvs dt{color:var(--dim);letter-spacing:1px}
+  .kvs dd{color:var(--mid);margin:0}
+  .kvs dd b{color:var(--txt);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="nav"><a href="index.html">COURSE</a><span>01 / ES &amp; NQ FOUNDATIONS</span></div>
+
+  <h1>ES &amp; NQ FOUNDATIONS</h1>
+  <div class="sub">WHAT ES=F AND NQ=F ARE, HOW THE CME 23H DAY WORKS, AND HOW TO PULL THEM IN ONE LINE OF YFINANCE</div>
+
+  <!-- ============ 01 WHAT THEY ARE ============ -->
+  <h2><span class="no">01</span>WHAT ES=F AND NQ=F ACTUALLY ARE</h2>
+  <p>
+    <code class="inline">ES=F</code> is the <b style="color:var(--txt);font-weight:600">E-mini S&P 500</b> future. <code class="inline">NQ=F</code> is the <b style="color:var(--txt);font-weight:600">E-mini Nasdaq-100</b> future. Both trade on <b style="color:var(--txt)">CME Globex</b> — not on NYSE/Nasdaq cash hours.
+    One contract tracks the whole index: when the S&P 500 cash moves 1%, ES moves ~1% (same for NQ/Nasdaq-100). You don't need to pick 500 stocks — the future <em>is</em> the index bet.
+  </p>
+  <div class="callout">
+    <span class="pill pill-amber">S&P 500</span> 500 large US companies &middot; ES is the broad-market workhorse &middot; calmer, cleaner fills<br>
+    <span class="pill pill-blue" style="margin-top:6px;display:inline-block">NASDAQ-100</span> 100 largest Nasdaq names (heavy tech) &middot; NQ is 1.6–1.8× the range of ES &middot; louder, bigger swings
+  </div>
+  <p>
+    Plain English from the EDA window <code class="inline">2026-08-17 → 08-29</code>: NQ fell harder (<code class="inline">-2.35%</code> vs ES <code class="inline">-1.00%</code> last week) and bounced harder (<code class="inline">+1.33%</code> vs <code class="inline">+0.68%</code> this week). Same direction, different volume knob.
+  </p>
+
+  <!-- ============ 02 THE 23H DAY ============ -->
+  <h2><span class="no">02</span>THE CME 23-HOUR DAY — 18:00 → 17:00 ET</h2>
+  <p>
+    CME futures don't sleep 09:30–16:00. The trading day rolls at <code class="inline">18:00 ET</code> Sunday–Friday and runs to <code class="inline">17:00 ET</code> next day — <b style="color:var(--txt)">23 hours</b> of continuous trading, then a <b style="color:var(--txt)">1-hour maintenance break 17:00–18:00 ET</b> where nothing prints.
+  </p>
+  <dl class="kvs">
+    <dt>18:00–03:00</dt><dd><b>Asia</b> — thin, overnight high/low starts forming. Range builds slowly.</dd>
+    <dt>03:00–09:30</dt><dd><b>Europe</b> — volume doubles, bias is chosen. In the EDA, Europe was the swing factor: ES Europe <code class="inline">-1.78%</code> last week, <code class="inline">+0.95%</code> this week.</dd>
+    <dt>09:30–16:00</dt><dd><b>New York RTH</b> — 65% of daily volume, does the heavy lifting but uses overnight levels as magnets.</dd>
+    <dt>17:00–18:00</dt><dd><b>Maintenance</b> — closed. No candles. The clock pauses.</dd>
+  </dl>
+  <p style="font-size:12.5px;color:var(--dim)">If you see a flat line 17–18 ET on the chart, that's not missing data — it's the scheduled halt.</p>
+
+  <!-- DEMO 1: 23h CLOCK -->
+  <figure id="fig-clock">
+    <svg id="clockSvg" viewBox="0 0 800 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CME 23-hour clock 18 to 17 ET">
+      <!-- bg -->
+      <rect width="800" height="500" rx="12" fill="#232323"/>
+      <!-- title -->
+      <text x="400" y="36" text-anchor="middle" fill="#e8e8e8" font-size="12" letter-spacing="3">CME GLOBEX — 23H TRADING DAY</text>
+      <text x="400" y="54" text-anchor="middle" fill="#6f6f6f" font-size="10" letter-spacing="2">18:00 ET → 17:00 ET  ·  17–18 MAINTENANCE</text>
+
+      <!-- clock circle segments (center 400,245 radius 148) -->
+      <!-- base track -->
+      <circle cx="400" cy="255" r="148" fill="none" stroke="#2a2a2a" stroke-width="18"/>
+
+      <!-- Asia 18-03 (0→135 deg from top)  amber? coral for Asia, amber Europe, blue NY -->
+      <!-- Asia: coral -->
+      <circle cx="400" cy="255" r="148" fill="none" stroke="#e8837a" stroke-width="18" stroke-linecap="round"
+        stroke-dasharray="351 928" transform="rotate(-90 400 255)" opacity="0.95"/>
+      <!-- Europe: amber 135→232.5 (97.5 deg) -->
+      <circle cx="400" cy="255" r="148" fill="none" stroke="#f2b544" stroke-width="18" stroke-linecap="round"
+        stroke-dasharray="252 928" stroke-dashoffset="-351" transform="rotate(-90 400 255)" opacity="0.95"/>
+      <!-- NY: blue 232.5→330 (97.5 deg) -->
+      <circle cx="400" cy="255" r="148" fill="none" stroke="#7ab3e0" stroke-width="18" stroke-linecap="round"
+        stroke-dasharray="252 928" stroke-dashoffset="-603" transform="rotate(-90 400 255)" opacity="0.95"/>
+      <!-- 16-17 drift: dim 330→345 (15 deg = 38.7 dash) -->
+      <circle cx="400" cy="255" r="148" fill="none" stroke="#3a3a3a" stroke-width="18" stroke-linecap="round"
+        stroke-dasharray="38.7 928" stroke-dashoffset="-855" transform="rotate(-90 400 255)"/>
+      <!-- maintenance 17-18: 345→360 (15 deg) darker + dashed -->
+      <circle cx="400" cy="255" r="148" fill="none" stroke="#1f1f1f" stroke-width="18" stroke-linecap="butt"
+        stroke-dasharray="6 6" stroke-dashoffset="-893.7" transform="rotate(-90 400 255)"/>
+
+      <!-- inner dial -->
+      <circle cx="400" cy="255" r="122" fill="#1f1f1f" stroke="#333" stroke-width="1"/>
+      <circle cx="400" cy="255" r="2.5" fill="#e8e8e8"/>
+
+      <!-- hour ticks + labels around outer rim r=170 -->
+      <!-- 18 top -->
+      <line x1="400" y1="87" x2="400" y2="97" stroke="#e8e8e8" stroke-width="2"/>
+      <text x="400" y="80" text-anchor="middle" fill="#e8e8e8" font-size="11" letter-spacing="1.5">18:00</text>
+      <text x="400" y="72" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="2">OPEN</text>
+
+      <!-- 03 ~ 135deg clockwise from top -->
+      <!-- compute: x=400+170*sin135, y=255-170*cos135? easier approximate -->
+      <line x1="520.2" y1="134.8" x2="513.5" y2="143.2" stroke="#e8837a" stroke-width="1.6"/>
+      <text x="545" y="126" text-anchor="middle" fill="#e8837a" font-size="10.5" letter-spacing="1.2">03:00</text>
+      <text x="545" y="138" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1.5">ASIA→EU</text>
+
+      <!-- 09:30 ~ 232.5deg -->
+      <line x1="281" y1="348" x2="287.8" y2="339.6" stroke="#f2b544" stroke-width="1.6"/>
+      <text x="255" y="368" text-anchor="middle" fill="#f2b544" font-size="10.5" letter-spacing="1.2">09:30</text>
+      <text x="255" y="380" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1.5">RTH OPEN</text>
+
+      <!-- 16:00 ~330deg -->
+      <line x1="315" y1="127" x2="321.5" y2="135.5" stroke="#7ab3e0" stroke-width="1.6"/>
+      <text x="300" y="118" text-anchor="middle" fill="#7ab3e0" font-size="10.5" letter-spacing="1.2">16:00</text>
+      <text x="300" y="106" text-anchor="middle" fill="#6f6f6f" font-size="8" letter-spacing="1.5">RTH CLOSE</text>
+
+      <!-- 17:00 -->
+      <line x1="360" y1="93.5" x2="363" y2="103" stroke="#6f6f6f" stroke-width="1.4"/>
+      <text x="360" y="84" text-anchor="middle" fill="#8a8a8a" font-size="10" letter-spacing="1.2">17:00</text>
+
+      <!-- hidden circular path for motion -->
+      <path id="clockPath" d="M 400 107 A 148 148 0 1 1 399.9 107" fill="none" stroke="none"/>
+
+      <!-- orbiting dot -->
+      <circle id="clockDot" r="9" fill="#f2b544" stroke="#1b1b1b" stroke-width="2.5"/>
+
+      <!-- center labels -->
+      <text x="400" y="242" text-anchor="middle" fill="#e8e8e8" font-size="13" letter-spacing="2" id="clockCenterLabel">ASIA</text>
+      <text x="400" y="260" text-anchor="middle" fill="#8a8a8a" font-size="10" letter-spacing="1.5" id="clockCenterSub">18:00 — 03:00 ET</text>
+      <text x="400" y="278" text-anchor="middle" fill="#6f6f6f" font-size="9" letter-spacing="1.2" id="clockProgress">—</text>
+
+      <!-- bottom session bar -->
+      <g transform="translate(160,420)">
+        <rect x="0" y="0" width="120" height="18" rx="9" fill="#2a1f1f" stroke="#e8837a" stroke-opacity="0.35"/>
+        <text x="60" y="12.5" text-anchor="middle" fill="#e8837a" font-size="9" letter-spacing="1.5">ASIA 9H</text>
+        <rect x="132" y="0" width="120" height="18" rx="9" fill="#2a2415" stroke="#f2b544" stroke-opacity="0.35"/>
+        <text x="192" y="12.5" text-anchor="middle" fill="#f2b544" font-size="9" letter-spacing="1.5">EUROPE 6.5H</text>
+        <rect x="264" y="0" width="120" height="18" rx="9" fill="#1e2a33" stroke="#7ab3e0" stroke-opacity="0.35"/>
+        <text x="324" y="12.5" text-anchor="middle" fill="#7ab3e0" font-size="9" letter-spacing="1.5">NY RTH 6.5H</text>
+        <rect x="396" y="0" width="80" height="18" rx="9" fill="#1f1f1f" stroke="#333"/>
+        <text x="436" y="12.5" text-anchor="middle" fill="#6f6f6f" font-size="9" letter-spacing="1.5">17–18 ✕</text>
+      </g>
+      <text x="400" y="458" text-anchor="middle" fill="#6f6f6f" font-size="9.5" letter-spacing="1.5">DOT ORBITS ONCE PER 23H DAY — MAINTENANCE GAP = NO DATA</text>
+    </svg>
+    <div class="controls">
+      <button id="clockPlay">PLAY</button>
+      <button id="clockPause">PAUSE</button>
+      <button id="clockReplay">REPLAY</button>
+      <span class="session-badge" id="clockBadge">ASIA · 18:00–03:00</span>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--coral)"></i>ASIA 18–03</span>
+      <span><i style="background:var(--amber)"></i>EUROPE 03–09:30</span>
+      <span><i style="background:var(--blue)"></i>NY 09:30–16</span>
+      <span><i style="background:#444"></i>16–17 DRIFT</span>
+      <span><i style="background:#1f1f1f;border:1px dashed #555"></i>17–18 MAINTENANCE</span>
+    </div>
+    <figcaption>23-hour CME Globex day — dot orbits clockwise from 18:00 ET; 17–18 ET is the daily halt</figcaption>
+  </figure>
+
+  <pre><span class="cm">// CME day = 18:00 → 17:00 ET (23h) + 1h halt</span>
+<span class="kw">gsap</span>.to(<span class="str">"#clockDot"</span>, {
+  <span class="kw">motionPath</span>: { <span class="kw">path</span>: <span class="str">"#clockPath"</span>, <span class="kw">align</span>: <span class="str">"#clockPath"</span>, <span class="kw">alignOrigin</span>: [0.5, 0.5] },
+  <span class="kw">duration</span>: 18, <span class="kw">ease</span>: <span class="str">"none"</span>, <span class="kw">repeat</span>: -1
+});</pre>
+
+  <!-- ============ 03 TICKERS ============ -->
+  <h2><span class="no">03</span>TICKERS — THE =F SUFFIX AND WHY YFINANCE</h2>
+  <p>
+    On <code class="inline">yfinance</code>, futures end in <code class="inline">=F</code>. That's the whole trick. Cash indices don't trade overnight — futures do — so <code class="inline">ES=F</code>/<code class="inline">NQ=F</code> give you the real 23-hour price, including Asia+Europe that set ONH/ONL before New York opens.
+  </p>
+  <div class="callout">
+    <b>Why yfinance, not Upstox?</b> Upstox (and most Indian broker APIs) serves <b>NSE</b> equities/options. ES and NQ are <b>CME US futures</b> — Upstox doesn't stream them at all. <code class="inline">yfinance</code> pulls CME futures directly via <code class="inline">ES=F</code>/<code class="inline">NQ=F</code> with full 23h history, no brokerage login, no token refresh. For this course, every chart is <code class="inline">yfinance 1H UTC→ET</code>.
+  </div>
+  <pre><span class="kw">import</span> yfinance <span class="kw">as</span> yf
+
+<span class="cm"># 1 line: ES and NQ futures with 1-hour bars</span>
+df = yf.download([<span class="str">"ES=F"</span>, <span class="str">"NQ=F"</span>], <span class="kw">period</span>=<span class="str">"5d"</span>, <span class="kw">interval</span>=<span class="str">"1h"</span>, <span class="kw">auto_adjust</span>=True)
+
+<span class="cm"># index is UTC → convert to ET to get 18:00 day roll</span>
+df.index = df.index.tz_convert(<span class="str">"America/New_York"</span>)</pre>
+
+  <!-- DEMO 2: TICKER MAP -->
+  <h2><span class="no">04</span>ES / NQ vs THE PROXIES YOU ALREADY KNOW</h2>
+  <p>
+    If futures are new, anchor to what you know: <code class="inline">SPY</code> tracks the S&P 500, <code class="inline">QQQ</code> tracks the Nasdaq-100. Cash index symbols are <code class="inline">^GSPC</code> (S&P 500) and <code class="inline">^NDX</code> (Nasdaq-100) on yfinance. Futures (<code class="inline">=F</code>) are the same indices — just tradable <b style="color:var(--txt)">almost 24h</b> with leverage, vs ETFs that only move 09:30–16:00.
+  </p>
+
+  <figure id="fig-map">
+    <div class="controls" style="padding:4px 0 10px">
+      <button id="mapReplay">REPLAY STAGGER</button>
+      <button id="mapToggle">TOGGLE: FUTURES ↔ PROXIES</button>
+      <span class="session-badge" id="mapBadge">SHOWING: ALL</span>
+    </div>
+    <div class="grid2" id="tickerGrid">
+      <!-- ES=F -->
+      <div class="tbox futures" data-group="fut">
+        <div class="lbl"><span class="pill pill-amber">FUTURE · CME</span> 23H · =F</div>
+        <div class="sym">ES=F <small>— E-mini S&P 500</small></div>
+        <div class="desc">S&P 500 future. Broad market. In the EDA, ES held up better: 2-wk <code class="inline">-0.60%</code> vs NQ <code class="inline">-2.01%</code>. Cleaner, calmer fills.</div>
+        <div class="meta">yfinance: <code class="inline">yf.download("ES=F", interval="1h")</code> · also <code class="inline">MES=F</code> (micro)</div>
+      </div>
+      <!-- NQ=F -->
+      <div class="tbox futures" data-group="fut">
+        <div class="lbl"><span class="pill pill-amber">FUTURE · CME</span> 23H · =F</div>
+        <div class="sym">NQ=F <small>— E-mini Nasdaq-100</small></div>
+        <div class="desc">Nasdaq-100 future. Tech-heavy. ~1.6–1.8× the range of ES. Same direction, bigger punch — widen stops 60–70%.</div>
+        <div class="meta">yfinance: <code class="inline">yf.download("NQ=F", interval="1h")</code> · also <code class="inline">MNQ=F</code> (micro)</div>
+      </div>
+      <!-- SPY / ^GSPC -->
+      <div class="tbox proxy" data-group="prox">
+        <div class="lbl"><span class="pill pill-blue">PROXY · CASH/ETF</span> 09:30–16:00</div>
+        <div class="sym">^GSPC <small>/ SPY</small></div>
+        <div class="desc">S&P 500 cash index (<code class="inline">^GSPC</code>) and ETF (<code class="inline">SPY</code>). Same 500 names as ES, but only RTH. Use to sanity-check futures after hours.</div>
+        <div class="meta">yfinance: <code class="inline">^GSPC</code> cash · <code class="inline">SPY</code> ETF · no overnight</div>
+      </div>
+      <!-- QQQ / ^NDX -->
+      <div class="tbox proxy" data-group="prox">
+        <div class="lbl"><span class="pill pill-blue">PROXY · CASH/ETF</span> 09:30–16:00</div>
+        <div class="sym">^NDX <small>/ QQQ</small></div>
+        <div class="desc">Nasdaq-100 cash (<code class="inline">^NDX</code>) and ETF (<code class="inline">QQQ</code>). Same 100 names as NQ. QQQ ≈ 1/40th of ^NDX — easier mental math.</div>
+        <div class="meta">yfinance: <code class="inline">^NDX</code> cash · <code class="inline">QQQ</code> ETF · RTH only</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px">
+      <span class="pill pill-amber">AMBER = FUTURES (=F) — 23H</span>
+      <span class="pill pill-blue">BLUE = PROXIES — RTH ONLY</span>
+      <span class="pill">CORAL = TECH BETA — NQ/QQQ LOUDER</span>
+    </div>
+    <figcaption>Left column diverges from right by one suffix: <code class="inline">=F</code> = tradable future, <code class="inline">^</code> = cash index, no suffix = ETF</figcaption>
+  </figure>
+
+  <pre><span class="cm"># Futures vs proxies — same index, different ticker</span>
+<span class="kw">yf</span>.download(<span class="str">"ES=F"</span>)   <span class="cm"># S&P 500 future (23h)</span>
+<span class="kw">yf</span>.download(<span class="str">"^GSPC"</span>)  <span class="cm"># S&P 500 cash   (RTH only)</span>
+<span class="kw">yf</span>.download(<span class="str">"SPY"</span>)    <span class="cm"># S&P 500 ETF    (RTH only)</span>
+<span class="cm"># Same for Nasdaq: NQ=F ↔ ^NDX ↔ QQQ</span></pre>
+
+  <div class="callout">
+    <b>Monday shortcut:</b> Before 09:30 ET, pull <code class="inline">ES=F</code> 1H and mark ONH/ONL (18:00–09:30 high/low). That's the range New York will test first — covered in <a href="02-overnight-edge.html" style="color:var(--amber);text-decoration:none;border-bottom:1px solid rgba(242,181,68,0.35)">02 Overnight Edge →</a>.
+  </div>
+
+  <footer class="footnav">
+    <a href="index.html">&#8592; PREV</a>
+    <a href="02-overnight-edge.html">NEXT &#8594;</a>
+  </footer>
+</div>
+
+<script>
+(function(){
+  gsap.registerPlugin(MotionPathPlugin);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ========== DEMO 1: 23H CLOCK ========== */
+  const dot = document.getElementById('clockDot');
+  const badge = document.getElementById('clockBadge');
+  const centerLabel = document.getElementById('clockCenterLabel');
+  const centerSub = document.getElementById('clockCenterSub');
+  const progressEl = document.getElementById('clockProgress');
+  const btnPlay = document.getElementById('clockPlay');
+  const btnPause = document.getElementById('clockPause');
+  const btnReplay = document.getElementById('clockReplay');
+  const figClock = document.getElementById('fig-clock');
+
+  let clockTween = null;
+  let clockPaused = false;
+
+  const SESSIONS = [
+    { name:'ASIA', sub:'18:00 — 03:00 ET', badge:'ASIA · 18:00–03:00', color:'#e8837a', start:0, end:0.375 },
+    { name:'EUROPE', sub:'03:00 — 09:30 ET', badge:'EUROPE · 03:00–09:30', color:'#f2b544', start:0.375, end:0.6458 },
+    { name:'NY RTH', sub:'09:30 — 16:00 ET', badge:'NY RTH · 09:30–16:00', color:'#7ab3e0', start:0.6458, end:0.9167 },
+    { name:'DRIFT', sub:'16:00 — 17:00 ET', badge:'DRIFT · 16:00–17:00', color:'#8a8a8a', start:0.9167, end:0.9583 },
+    { name:'MAINTENANCE', sub:'17:00 — 18:00 ET · CLOSED', badge:'MAINTENANCE · 17–18 ✕', color:'#6f6f6f', start:0.9583, end:1 }
+  ];
+
+  function sessionForProgress(p){
+    // p in 0..1 looping; handle wrap
+    const prog = p % 1;
+    for (const s of SESSIONS) if (prog >= s.start && prog < s.end) return s;
+    return SESSIONS[SESSIONS.length-1];
+  }
+
+  function buildClockTween(){
+    if (reduced) return;
+    gsap.killTweensOf('#clockDot');
+    // set to END then rebuild per guard — end is 18:00 top (start of path)
+    gsap.set('#clockDot', { clearProps:'x,y,rotation' });
+    // ensure dot at start position before tween
+    gsap.set('#clockDot', { motionPath:{ path:'#clockPath', align:'#clockPath', alignOrigin:[0.5,0.5], start:0, end:0 }});
+    clockTween = gsap.to('#clockDot', {
+      motionPath:{ path:'#clockPath', align:'#clockPath', alignOrigin:[0.5,0.5] },
+      duration: 18,
+      ease: 'none',
+      repeat: -1,
+      onUpdate: function(){
+        const p = this.progress();
+        const s = sessionForProgress(p);
+        centerLabel.textContent = s.name;
+        centerLabel.setAttribute('fill', s.color);
+        centerSub.textContent = s.sub;
+        badge.textContent = s.badge;
+        badge.style.borderColor = s.color;
+        badge.style.color = s.color;
+        const pct = Math.round(p*100);
+        progressEl.textContent = pct + '% of 23H day';
+      }
+    });
+    clockPaused = false;
+    btnPlay.classList.add('active');
+    btnPause.classList.remove('active');
+  }
+
+  function playClock(){
+    if (reduced) return;
+    if (clockTween) { clockTween.play(); clockPaused=false; btnPlay.classList.add('active'); btnPause.classList.remove('active'); }
+    else buildClockTween();
+  }
+  function pauseClock(){
+    if (clockTween) { clockTween.pause(); clockPaused=true; btnPause.classList.add('active'); btnPlay.classList.remove('active'); }
+  }
+  function replayClock(){
+    if (reduced) {
+      gsap.killTweensOf('#clockDot');
+      gsap.set('#clockDot', { motionPath:{ path:'#clockPath', align:'#clockPath', alignOrigin:[0.5,0.5], start:0.6458, end:0.6458 }});
+      centerLabel.textContent='NY RTH'; centerLabel.setAttribute('fill','#7ab3e0');
+      centerSub.textContent='09:30 — 16:00 ET'; badge.textContent='NY RTH · 09:30–16:00';
+      return;
+    }
+    gsap.killTweensOf('#clockDot');
+    // guard: set to END state before rebuild (end = Maintenance position)
+    gsap.set('#clockDot', { motionPath:{ path:'#clockPath', align:'#clockPath', alignOrigin:[0.5,0.5], start:0.9583, end:0.9583 }});
+    // small tick then rebuild from start
+    requestAnimationFrame(()=> buildClockTween());
+  }
+
+  btnPlay.addEventListener('click', playClock);
+  btnPause.addEventListener('click', pauseClock);
+  btnReplay.addEventListener('click', replayClock);
+
+  if (reduced) {
+    // static NY open state
+    gsap.set('#clockDot', { motionPath:{ path:'#clockPath', align:'#clockPath', alignOrigin:[0.5,0.5], start:0.6458, end:0.6458 }});
+    centerLabel.textContent='NY RTH'; centerLabel.setAttribute('fill','#7ab3e0');
+    centerSub.textContent='09:30 — 16:00 ET (static — reduced motion)';
+    badge.textContent='NY RTH · 09:30–16:00';
+    progressEl.textContent='paused — prefers-reduced-motion';
+    btnPlay.disabled=true; btnPause.disabled=true;
+  } else {
+    buildClockTween();
+    // IntersectionObserver pause
+    const ioClock = new IntersectionObserver((entries)=>{
+      entries.forEach(e=>{
+        if (!clockTween) return;
+        if (e.isIntersecting) { if (!clockPaused) clockTween.play(); }
+        else clockTween.pause();
+      });
+    }, { threshold: 0.15 });
+    ioClock.observe(figClock);
+  }
+
+  /* ========== DEMO 2: TICKER MAP STAGGER + TOGGLE ========== */
+  const figMap = document.getElementById('fig-map');
+  const grid = document.getElementById('tickerGrid');
+  const boxes = grid.querySelectorAll('.tbox');
+  const mapBadge = document.getElementById('mapBadge');
+  const btnMapReplay = document.getElementById('mapReplay');
+  const btnMapToggle = document.getElementById('mapToggle');
+  let mapState = 0; // 0=all, 1=futures, 2=proxies
+
+  function runMapStagger(){
+    gsap.killTweensOf('.tbox');
+    // guard: set to END (visible, no transform) before rebuild -> then reset to start for entrance
+    gsap.set('.tbox', { clearProps:'opacity,x,y,scale' });
+    gsap.set('.tbox', { opacity:1, x:0, y:0, scale:1 });
+    // now set to start state for stagger entrance
+    gsap.set('.tbox', { opacity:0, y:14, scale:0.98 });
+    gsap.to('.tbox', {
+      opacity:1, y:0, scale:1,
+      duration:0.45, ease:'power2.out', stagger:0.12, overwrite:true
+    });
+  }
+
+  function applyMapState(){
+    boxes.forEach(b=>{
+      b.classList.remove('highlight-fut','highlight-prox','dim');
+    });
+    if (mapState===0){
+      mapBadge.textContent='SHOWING: ALL';
+      mapBadge.style.color='var(--mid)'; mapBadge.style.borderColor='#333';
+      btnMapToggle.textContent='TOGGLE: FUTURES ↔ PROXIES';
+      btnMapToggle.classList.remove('active','active-blue');
+      gsap.to('.tbox', { opacity:1, duration:0.25, overwrite:true });
+    } else if (mapState===1){
+      mapBadge.textContent='HIGHLIGHT: FUTURES (=F)';
+      mapBadge.style.color='#f2b544'; mapBadge.style.borderColor='#f2b544';
+      btnMapToggle.classList.add('active'); btnMapToggle.classList.remove('active-blue');
+      boxes.forEach(b=>{
+        if (b.dataset.group==='fut'){ b.classList.add('highlight-fut'); gsap.to(b,{opacity:1,duration:0.25}); }
+        else { b.classList.add('dim'); }
+      });
+    } else {
+      mapBadge.textContent='HIGHLIGHT: PROXIES (^/ETF)';
+      mapBadge.style.color='#7ab3e0'; mapBadge.style.borderColor='#7ab3e0';
+      btnMapToggle.classList.add('active-blue'); btnMapToggle.classList.remove('active');
+      boxes.forEach(b=>{
+        if (b.dataset.group==='prox'){ b.classList.add('highlight-prox'); gsap.to(b,{opacity:1,duration:0.25}); }
+        else { b.classList.add('dim'); }
+      });
+    }
+  }
+
+  btnMapReplay.addEventListener('click', ()=>{
+    if (reduced){ gsap.set('.tbox',{opacity:1, y:0, scale:1}); return; }
+    runMapStagger();
+  });
+  btnMapToggle.addEventListener('click', ()=>{
+    mapState = (mapState+1)%3;
+    if (reduced){
+      // no animation, just class swap
+      boxes.forEach(b=>{ b.style.opacity='1'; b.classList.remove('highlight-fut','highlight-prox','dim');});
+      if (mapState===1) boxes.forEach(b=>{ if(b.dataset.group==='fut') b.classList.add('highlight-fut'); else b.classList.add('dim');});
+      if (mapState===2) boxes.forEach(b=>{ if(b.dataset.group==='prox') b.classList.add('highlight-prox'); else b.classList.add('dim');});
+      applyMapState(); return;
+    }
+    // kill + set to END before rebuild per guard
+    gsap.killTweensOf('.tbox');
+    gsap.set('.tbox', { clearProps:'opacity' });
+    gsap.set(boxes, { opacity:1 });
+    applyMapState();
+  });
+
+  if (reduced){
+    gsap.set('.tbox', { opacity:1, y:0, scale:1 });
+    mapBadge.textContent='ALL — reduced motion';
+  } else {
+    // IntersectionObserver for stagger: only run when visible, pause otherwise (no continuous tween to pause, just gate entrance)
+    let mapPlayed=false;
+    const ioMap = new IntersectionObserver((entries)=>{
+      entries.forEach(e=>{
+        if (e.isIntersecting && !mapPlayed){ runMapStagger(); mapPlayed=true; }
+      });
+    }, { threshold:0.2 });
+    ioMap.observe(figMap);
+    // also kick initial if already visible
+    requestAnimationFrame(()=>{ if(!mapPlayed){ const r=figMap.getBoundingClientRect(); if(r.top < window.innerHeight) { runMapStagger(); mapPlayed=true; } }});
+  }
+
+})();
+</script>
+</body>
+</html>

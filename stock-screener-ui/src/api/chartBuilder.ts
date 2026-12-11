@@ -50,18 +50,18 @@ interface RawTrade {
   trailing_active?: boolean;
   /** Trade direction — "LONG" | "SHORT" (backend `base.py:344`). */
   side?: string;
+  sl_price?: number | null;
+  tp_price?: number | null;
 }
 export function buildChartData(
   symbol: string,
   rawCandles: RawCandle,
   rawTrades: RawTrade[],
-  orMinutes: number = 45,
+  backendOrbZones?: ORBZone[],
 ): SymbolChartData {
   const candles = formatCandleData(rawCandles);
 
-  const tradeDates = new Set(rawTrades.map((t) => t.date));
-
-  const orbZones = formatORBZones(candles, orMinutes).filter((z) => tradeDates.has(z.date_raw));
+  const orbZones = backendOrbZones ?? [];
 
   const pivotLevels = extractPivotLevels(rawTrades);
 
@@ -128,46 +128,6 @@ function formatCandleData(raw: RawCandle): CandleData[] {
     }
   }
   return candles;
-}
-
-function createORBZone(date: string, orCandles: CandleData[], orEndMinutes: number): ORBZone {
-  const orHigh = Math.max(...orCandles.map((c) => c.high));
-  const orLow = Math.min(...orCandles.map((c) => c.low));
-  return {
-    date,
-    date_raw: date,
-    or_high: Math.round(orHigh * 100) / 100,
-    or_low: Math.round(orLow * 100) / 100,
-    or_end_time: `${String(Math.floor(orEndMinutes / 60)).padStart(2, "0")}:${String(orEndMinutes % 60).padStart(2, "0")}`,
-  };
-}
-function formatORBZones(candles: CandleData[], orMinutes: number): ORBZone[] {
-  const zones: ORBZone[] = [];
-  let currentDate: string | null = null;
-  let orCandles: CandleData[] = [];
-  const marketOpenMinutes = 9 * 60 + 15; // 9:15 AM
-  const orEndMinutes = marketOpenMinutes + orMinutes;
-  for (const candle of candles) {
-    const timeParts = candle.time_str.split(":");
-    const candleMinutes = parseInt(timeParts[0]) * 60 + parseInt(timeParts[1]);
-
-    if (candle.date !== currentDate) {
-      if (orCandles.length > 0 && currentDate) {
-        zones.push(createORBZone(currentDate, orCandles, orEndMinutes));
-      }
-      currentDate = candle.date;
-      orCandles = [];
-    }
-
-    if (candleMinutes < orEndMinutes) {
-      orCandles.push(candle);
-    }
-  }
-
-  if (orCandles.length > 0 && currentDate) {
-    zones.push(createORBZone(currentDate, orCandles, orEndMinutes));
-  }
-  return zones;
 }
 
 /**
@@ -262,6 +222,8 @@ function formatTradeMarkers(trades: RawTrade[], candles: CandleData[]): ChartTra
       "52w_high": trade["52w_high"] ?? trade["52w_high_entry"],
       trailing_active: trade.trailing_active,
       side: trade.side,
+      sl_price: trade.sl_price,
+      tp_price: trade.tp_price,
     };
 
     markers.push({
@@ -358,6 +320,8 @@ export function chartTradesToTrades(chartTrades: ChartTrade[]): Trade[] {
         "52w_high": ct.trade["52w_high"],
         trailing_active: ct.trade.trailing_active,
         side: ct.trade.side,
+        sl_price: (ct.trade as { sl_price?: number | null }).sl_price,
+        tp_price: (ct.trade as { tp_price?: number | null }).tp_price,
       });
     });
   return trades;

@@ -1,11 +1,11 @@
 import { Show, createMemo } from "solid-js";
 import { typeSize } from "@/ui/typography";
 import type { SectorHistorySeries } from "../../../../types/sectorHistory";
-import { buildIndexSeries, relativeStrengthSeries } from "../historyMath";
+import { relativeStrengthSeries } from "../historyMath";
 import { EChart } from "../../../common/EChart";
 import { CHART_LINE, CHART_MUTED } from "./chartPalette";
 import { baseOption, categoryAxis, niceAxis, tooltipStyle, valueAxis } from "./core/chartBase";
-import { finite } from "./shared";
+import { escapeHtml, finite } from "./shared";
 
 const CHART_HEIGHT = 240;
 const START_INDEX = 100;
@@ -50,14 +50,6 @@ interface RelativeStrengthTooltipParam {
   value?: unknown;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 function round(value: number, digits = 2): number {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
@@ -70,17 +62,21 @@ function numericValue(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function alignedIndex(
+  months: string[],
+  values: (number | null)[] | undefined,
+): (number | null)[] {
+  const source = Array.isArray(values) ? values : [];
+  return months.map((_, index) => source[index] ?? null);
+}
+
 export function buildRelativeStrengthModel(input: RelativeStrengthInput): RelativeStrengthModel {
   const benchmark = input.series.find((item) => item.is_benchmark) ?? null;
   const sector =
     input.series.find((item) => !item.is_benchmark && item.name === input.sector) ?? null;
-  const sectorIndex = sector ? buildIndexSeries(input.months, sector.monthly_returns) : [];
-  const benchmarkIndex = benchmark ? buildIndexSeries(input.months, benchmark.monthly_returns) : [];
-  const ratios = relativeStrengthSeries(
-    input.months,
-    sector?.monthly_returns ?? [],
-    benchmark?.monthly_returns ?? [],
-  );
+  const sectorIndex = alignedIndex(input.months, sector?.compounded_index);
+  const benchmarkIndex = alignedIndex(input.months, benchmark?.compounded_index);
+  const ratios = relativeStrengthSeries(sectorIndex, benchmarkIndex);
   const firstCommonIndex = ratios.findIndex((value) => finite(value));
 
   const points: RelativeStrengthPoint[] = [];

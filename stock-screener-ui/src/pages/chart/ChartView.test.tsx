@@ -12,6 +12,7 @@ import type {
   TFSpec,
 } from "@/types/chartPatterns";
 import ChartView, { levelBookFreshness } from "./ChartView";
+import type { LevelBookLevel } from "@/types/levels";
 import { fetchSymbolChart, fetchTimeframes } from "@/api/chartPatterns";
 import { fetchLevelBook } from "@/api/levels";
 
@@ -79,6 +80,8 @@ vi.mock("@/components/patterns/PatternChartBody", () => ({
         data-indicators={props.indicators ? "ready" : "none"}
         data-indicator-timeframe={props.indicators?.timeframe ?? "none"}
         data-sr-zones={(props.srZones ?? []).length}
+        data-live-price={props.livePrice ?? ""}
+        data-live-change={props.liveChange ?? ""}
         data-loading={props.loading ? "true" : "false"}
         data-applied-asof={appliedAsOf() ?? ""}
       >
@@ -1116,6 +1119,16 @@ describe("ChartView (US market)", () => {
     });
   });
 
+  it("links the header title to a bare-ticker TradingView URL for US charts", async () => {
+    renderPage("/chart/AAPL?market=usa");
+    const title = screen.getByTestId("chart-title");
+    expect(title).toHaveTextContent("AAPL");
+    expect(title).toHaveAttribute(
+      "href",
+      "https://www.tradingview.com/chart/?symbol=AAPL",
+    );
+  });
+
   it("propagates feed, delay and session date into the chart state", async () => {
     renderPage("/chart/AAPL?market=usa");
     await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
@@ -1329,6 +1342,70 @@ describe("ChartView fullscreen shortcut", () => {
     const { unmount } = await renderLoadedPage();
     unmount();
     expect(() => fireEvent.keyDown(document, { key: "f" })).not.toThrow();
+  });
+});
+
+describe("ChartView day change (PDC selection)", () => {
+  // Default payload closes 104 -> 112: PDC=100 gives +12%, the prev-daily
+  // fallback gives ~+7.69%, so the two paths are distinguishable.
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(fetchTimeframes).mockResolvedValue(TIMEFRAMES);
+    vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload());
+  });
+
+  const sessionLevel = (extra: Partial<LevelBookLevel> = {}): LevelBookLevel => ({
+    id: "s1",
+    symbol: "TEST",
+    timeframe: "1D",
+    as_of: "2026-12-02",
+    kind: "pdc",
+    source: "session",
+    geometry: "horizontal",
+    price: 100,
+    evidence: {},
+    ...extra,
+  });
+
+  const mockBook = (levels: LevelBookLevel[]) => {
+    vi.mocked(fetchLevelBook).mockResolvedValue({
+      schema_version: 1,
+      symbol: "TEST",
+      timeframe: "1D",
+      as_of: "2026-12-02",
+      spot: 112,
+      sources: ["session"],
+      levels,
+    });
+  };
+
+  const liveChange = () =>
+    Number.parseFloat(screen.getByTestId("patterns-fullscreen-body").getAttribute("data-live-change") ?? "");
+
+  it("selects the session level via its top-level role PDC", async () => {
+    mockBook([
+      sessionLevel({ id: "pdh", kind: "resistance", price: 105, role: "PDH" }),
+      sessionLevel({ role: "PDC" }),
+    ]);
+    renderPage();
+    await waitFor(() => expect(liveChange()).toBeCloseTo(12, 6));
+  });
+
+  it("falls back to evidence.role PDC for old payloads without top-level role", async () => {
+    mockBook([sessionLevel({ evidence: { role: "PDC" } })]);
+    renderPage();
+    await waitFor(() => expect(liveChange()).toBeCloseTo(12, 6));
+  });
+
+  it("without a PDC session level keeps the prev-daily-close fallback unchanged", async () => {
+    mockBook([
+      sessionLevel({ id: "pdh", kind: "resistance", price: 105, role: "PDH" }),
+      sessionLevel({ id: "pdl", kind: "support", price: 95, role: "PDL" }),
+    ]);
+    renderPage();
+    // Book loaded (chip proves it), yet day change still uses prev daily close.
+    await screen.findByTestId("chart-levels-freshness");
+    await waitFor(() => expect(liveChange()).toBeCloseTo(((112 - 104) / 104) * 100, 6));
   });
 });
 

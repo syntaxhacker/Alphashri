@@ -28,6 +28,7 @@ __all__ = [
     "calendar_days_between",
     "is_likely_etf",
     "classify_approach",
+    "approach_rank",
     "has_live_data",
     "gap_pct_to_52w_high",
     "signed_gap_pct_to_52w_high",
@@ -128,6 +129,19 @@ def classify_approach(touched_now: bool, days_since_touch: Optional[int], window
     if days_since_touch is not None and days_since_touch <= w:
         return 'retest'
     return 'fresh'
+
+
+#: Sort ranks for the approaching section (lower first). Single source for the
+#: `approach_rank` stamped on screener rows: fresh approaches lead, retests
+#: trail, and everything else — 'touched', missing, unknown — sits between,
+#: matching the else branch of the former frontend-only ordering.
+APPROACH_RANKS = {'fresh': 0, 'retest': 2}
+APPROACH_RANK_DEFAULT = 1
+
+
+def approach_rank(approach_type: Optional[str]) -> int:
+    """Rank of an approach bucket for approaching-section ordering."""
+    return APPROACH_RANKS.get(approach_type, APPROACH_RANK_DEFAULT)
 
 
 def has_live_data(stock: dict) -> bool:

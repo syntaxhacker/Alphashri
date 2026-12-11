@@ -1,0 +1,73 @@
+rank | score | minRm | config | detail
+
+[11] minRm=1.47 IN +0.248/1.37 OOS +0.188/1.26
+    {'tf': '30m', 'L': 5, 'require_disp': 0.5, 'entry_lvl': 'mid', 'sl_basis': 'fvg', 'tpR': 3.0, 'label_filter': 'CHoCH', 'ctx': 'none', 'min_gap_atr': 0.35, 'session': 'all', 'break_type': 'both', 'max_per_day': 99}
+    {'in': {'h1': 0.053, 'h2': 0.559, 'years': [0.031, 0.54], 'c2': 0.198}, 'oos': {'h1': 0.286, 'h2': 0.113, 'years': [0.285, 0.034, 0.278], 'c2': 0.107}}
+
+[11] minRm=1.25 IN +0.221/1.31 OOS +0.160/1.21
+    {'tf': '5m', 'L': 16, 'require_disp': 1.2, 'entry_lvl': 'mid', 'sl_basis': 'fvg', 'tpR': 3.0, 'label_filter': 'all', 'ctx': 'none', 'min_gap_atr': 0.0, 'session': 'rth', 'break_type': 'close', 'max_per_day': 2}
+    {'in': {'h1': 0.157, 'h2': 0.321, 'years': [0.098, 0.463], 'c2': 0.133}, 'oos': {'h1': 0.179, 'h2': 0.139, 'years': [0.193, 0.115, 0.165], 'c2': 0.041}}
+
+[11] minRm=1.20 IN +0.120/1.21 OOS +0.136/1.25
+    {'tf': '5m', 'L': 12, 'require_disp': 0.8, 'entry_lvl': 'mid', 'sl_basis': 'fvg', 'tpR': 1.5, 'label_filter': 'all', 'ctx': 'ema_with', 'min_gap_atr': 0.35, 'session': 'rth', 'break_type': 'close', 'max_per_day': 99}
+    {'in': {'h1': 0.073, 'h2': 0.187, 'years': [0.025, 0.288], 'c2': 0.03}, 'oos': {'h1': 0.155, 'h2': 0.116, 'years': [0.148, 0.098, 0.179], 'c2': 0.021}}
+
+[11] minRm=1.18 IN +0.091/1.22 OOS +0.107/1.24
+    {'tf': '15m', 'L': 5, 'require_disp': 0.3, 'entry_lvl': 'prox', 'sl_basis': 'origin', 'tpR': 1.5, 'label_filter': 'all', 'ctx': 'none', 'min_gap_atr': 0.2, 'session': 'rth', 'break_type': 'both', 'max_per_day': 1}
+    {'in': {'h1': 0.093, 'h2': 0.089, 'years': [0.049, 0.148], 'c2': 0.078}, 'oos': {'h1': 0.108, 'h2': 0.105, 'years': [0.14, 0.054, 0.151], 'c2': 0.086}}
+
+[11] minRm=1.14 IN +0.206/1.4 OOS +0.083/1.14
+    {'tf': '15m', 'L': 5, 'require_disp': 0.0, 'entry_lvl': 'mid', 'sl_basis': 'min', 'tpR': 3.0, 'label_filter': 'CHoCH', 'ctx': 'none', 'min_gap_atr': 0.2, 'session': 'all', 'break_type': 'close', 'max_per_day': 2}
+    {'in': {'h1': 0.235, 'h2': 0.2, 'years': [0.14, 0.301], 'c2': 0.19}, 'oos': {'h1': 0.028, 'h2': 0.135, 'years': [0.055, 0.069, 0.178], 'c2': 0.053}}
+
+[11] minRm=0.75 IN +0.076/1.19 OOS +0.087/1.2
+    {'tf': '5m', 'L': 16, 'require_disp': 0.0, 'entry_lvl': 'distal', 'sl_basis': 'min', 'tpR': 1.5, 'label_filter': 'all', 'ctx': 'ema_with', 'min_gap_atr': 0.35, 'session': 'rth', 'break_type': 'both', 'max_per_day': 99}
+    {'in': {'h1': 0.067, 'h2': 0.085, 'years': [0.085, 0.064], 'c2': 0.062}, 'oos': {'h1': 0.145, 'h2': 0.032, 'years': [0.165, 0.044, 0.017], 'c2': 0.063}}
+
+[11] minRm=0.75 IN +0.234/1.36 OOS +0.108/1.15
+    {'tf': '15m', 'L': 20, 'require_disp': 1.2, 'entry_lvl': 'mid', 'sl_basis': 'fvg', 'tpR': 2.5, 'label_filter': 'all', 'ctx': 'none', 'min_gap_atr': 0.35, 'session': 'all', 'break_type': 'close', 'max_per_day': 2}
+    {'in': {'h1': 0.195, 'h2': 0.258, 'years': [0.218, 0.258], 'c2': 0.178}, 'oos': {'h1': 0.02, 'h2': 0.201, 'years': [0.166, 0.029, 0.148], 'c2': 0.023}}
+
+[11] minRm=0.72 IN +0.172/1.32 OOS +0.180/1.34
+    {'tf': '15m', 'L': 16, 'require_disp': 1.2, 'entry_lvl': 'mid', 'sl_basis': 'fvg', 'tpR': 1.5, 'label_filter': 'CHoCH', 'ctx': 'ema_with', 'min_gap_atr': 0.2, 'session': 'all', 'break_type': 'both', 'max_per_day': 5}
+    {'in': {'h1': 0.087, 'h2': 0.314, 'years': [0.08, 0.308], 'c2': 0.104}, 'oos': {'h1': 0.341, 'h2': 0.027, 'years': [0.421, 0.01, 0.038], 'c2': 0.087}}
+
+[11] minRm=0.71 IN +0.162/1.4 OOS +0.163/1.37
+    {'tf': '15m', 'L': 12, 'require_disp': 0.3, 'entry_lvl': 'distal', 'sl_basis': 'min', 'tpR': 2.5, 'label_filter': 'CHoCH', 'ctx': 'none', 'min_gap_atr': 0.0, 'session': 'rth', 'break_type': 'close', 'max_per_day': 5}
+    {'in': {'h1': 0.128, 'h2': 0.217, 'years': [0.061, 0.384], 'c2': 0.148}, 'oos': {'h1': 0.147, 'h2': 0.175, 'years': [0.204, 0.178, 0.064], 'c2': 0.142}}
+
+[11] minRm=0.67 IN +0.128/1.41 OOS +0.134/1.35
+    {'tf': '15m', 'L': 16, 'require_disp': 0.0, 'entry_lvl': 'distal', 'sl_basis': 'origin', 'tpR': 1.5, 'label_filter': 'CHoCH', 'ctx': 'none', 'min_gap_atr': 0.0, 'session': 'rth', 'break_type': 'both', 'max_per_day': 99}
+    {'in': {'h1': 0.072, 'h2': 0.211, 'years': [0.035, 0.308], 'c2': 0.118}, 'oos': {'h1': 0.206, 'h2': 0.076, 'years': [0.237, 0.078, 0.058], 'c2': 0.117}}
+
+[11] minRm=0.67 IN +0.128/1.41 OOS +0.134/1.35
+    {'tf': '15m', 'L': 16, 'require_disp': 0.0, 'entry_lvl': 'distal', 'sl_basis': 'min', 'tpR': 1.5, 'label_filter': 'CHoCH', 'ctx': 'none', 'min_gap_atr': 0.0, 'session': 'rth', 'break_type': 'both', 'max_per_day': 5}
+    {'in': {'h1': 0.072, 'h2': 0.211, 'years': [0.035, 0.308], 'c2': 0.118}, 'oos': {'h1': 0.206, 'h2': 0.076, 'years': [0.237, 0.078, 0.058], 'c2': 0.117}}
+
+[11] minRm=0.64 IN +0.153/1.32 OOS +0.101/1.2
+    {'tf': '30m', 'L': 5, 'require_disp': 0.8, 'entry_lvl': 'mid', 'sl_basis': 'fvg', 'tpR': 1.25, 'label_filter': 'CHoCH', 'ctx': 'ema_with', 'min_gap_atr': 0.0, 'session': 'all', 'break_type': 'both', 'max_per_day': 2}
+    {'in': {'h1': 0.102, 'h2': 0.314, 'years': [0.084, 0.268], 'c2': 0.098}, 'oos': {'h1': 0.031, 'h2': 0.191, 'years': [0.016, 0.161, 0.183], 'c2': 0.029}}
+
+[11] minRm=0.59 IN +0.152/1.43 OOS +0.066/1.16
+    {'tf': '15m', 'L': 12, 'require_disp': 0.8, 'entry_lvl': 'mid', 'sl_basis': 'origin', 'tpR': 2.5, 'label_filter': 'all', 'ctx': 'ema_with', 'min_gap_atr': 0.0, 'session': 'rth', 'break_type': 'close', 'max_per_day': 99}
+    {'in': {'h1': 0.255, 'h2': 0.035, 'years': [0.176, 0.116], 'c2': 0.142}, 'oos': {'h1': 0.059, 'h2': 0.072, 'years': [0.06, 0.002, 0.193], 'c2': 0.053}}
+
+[11] minRm=0.59 IN +0.154/1.47 OOS +0.074/1.2
+    {'tf': '15m', 'L': 12, 'require_disp': 0.8, 'entry_lvl': 'distal', 'sl_basis': 'min', 'tpR': 1.25, 'label_filter': 'all', 'ctx': 'none', 'min_gap_atr': 0.0, 'session': 'rth', 'break_type': 'close', 'max_per_day': 1}
+    {'in': {'h1': 0.178, 'h2': 0.126, 'years': [0.094, 0.243], 'c2': 0.143}, 'oos': {'h1': 0.063, 'h2': 0.084, 'years': [0.034, 0.081, 0.133], 'c2': 0.056}}
+
+[11] minRm=0.56 IN +0.131/1.35 OOS +0.099/1.23
+    {'tf': '15m', 'L': 16, 'require_disp': 0.0, 'entry_lvl': 'distal', 'sl_basis': 'min', 'tpR': 2.0, 'label_filter': 'CHoCH', 'ctx': 'ema_with', 'min_gap_atr': 0.2, 'session': 'all', 'break_type': 'both', 'max_per_day': 1}
+    {'in': {'h1': 0.083, 'h2': 0.207, 'years': [0.109, 0.163], 'c2': 0.122}, 'oos': {'h1': 0.078, 'h2': 0.131, 'years': [0.104, 0.027, 0.228], 'c2': 0.083}}
+
+[11] minRm=0.56 IN +0.148/1.36 OOS +0.059/1.13
+    {'tf': '15m', 'L': 5, 'require_disp': 0.8, 'entry_lvl': 'prox', 'sl_basis': 'origin', 'tpR': 1.25, 'label_filter': 'CHoCH', 'ctx': 'ema_with', 'min_gap_atr': 0.2, 'session': 'all', 'break_type': 'close', 'max_per_day': 1}
+    {'in': {'h1': 0.12, 'h2': 0.174, 'years': [0.113, 0.195], 'c2': 0.136}, 'oos': {'h1': 0.046, 'h2': 0.079, 'years': [0.015, 0.041, 0.184], 'c2': 0.036}}
+
+[10] minRm=2.62 IN +0.206/1.39 OOS +0.100/1.17
+    {'tf': '5m', 'L': 12, 'require_disp': 1.2, 'entry_lvl': 'mid', 'sl_basis': 'fvg', 'tpR': 1.5, 'label_filter': 'all', 'ctx': 'ema_with', 'min_gap_atr': 0.2, 'session': 'all', 'break_type': 'close', 'max_per_day': 5}
+    {'in': {'h1': 0.178, 'h2': 0.236, 'years': [0.155, 0.295], 'c2': 0.073}, 'oos': {'h1': 0.109, 'h2': 0.077, 'years': [0.101, 0.061, 0.178], 'c2': -0.079}}
+
+[10] minRm=2.16 IN +0.140/1.2 OOS +0.079/1.11
+    {'tf': '5m', 'L': 16, 'require_disp': 0.5, 'entry_lvl': 'mid', 'sl_basis': 'fvg', 'tpR': 2.5, 'label_filter': 'all', 'ctx': 'ema_with', 'min_gap_atr': 0.35, 'session': 'all', 'break_type': 'close', 'max_per_day': 99}
+    {'in': {'h1': 0.181, 'h2': 0.069, 'years': [0.136, 0.147], 'c2': 0.009}, 'oos': {'h1': 0.061, 'h2': 0.112, 'years': [0.056, 0.081, 0.13], 'c2': -0.105}}

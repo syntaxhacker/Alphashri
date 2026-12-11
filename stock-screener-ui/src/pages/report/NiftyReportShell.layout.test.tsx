@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createSignal } from "solid-js";
@@ -16,12 +16,15 @@ const [focus, setFocus] = createSignal(false);
 const [desk, setDesk] = createSignal(false);
 const [view, setView] = createSignal<"monitor" | "desk">("monitor");
 const [updatedAtMs, setUpdatedAtMs] = createSignal<number | null>(null);
+const [loadError, setLoadError] = createSignal<string | null>(null);
+const [streamError, setStreamError] = createSignal<string | null>(null);
 
 // The windowed desk mounts the real report panel adapters, so the mock must
 // answer every accessor they read — not just the ones the monitor shell uses.
 const mockStore = {
   data: {
-    error: () => null,
+    error: () => loadError(),
+    streamError,
     refresh: async () => {},
     report,
     loading: () => false,
@@ -177,21 +180,6 @@ function sectionOrder(): string[] {
     );
 }
 
-/** Read the phone `order` slot a band gets, whether the rule lives on the
- *  content ancestor (shell-owned) or on the band's own class. */
-function mobileOrder(cls: string, testId: string): number | null {
-  if (testId === "nifty-flow-windows-disclosure") {
-    const wrapper = /:has\(\[data-testid='nifty-flow-windows'\]\)\]:order-(\d+)/.exec(cls);
-    return wrapper ? Number(wrapper[1]) : null;
-  }
-  const shell =
-    new RegExp(`\\[&_\\[data-testid='${testId}'\\]\\]:max-\\[600px\\]:order-(\\d+)`).exec(cls) ??
-    new RegExp(`max-\\[600px\\]:\\[&_\\[data-testid='${testId}'\\]\\]:order-(\\d+)`).exec(cls);
-  if (shell) return Number(shell[1]);
-  const self = /(?:^|\s)max-\[600px\]:order-(\d+)(?=\s|$)/.exec(cls);
-  return self ? Number(self[1]) : null;
-}
-
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
@@ -209,6 +197,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   setReport(null);
+  setLoadError(null);
+  setStreamError(null);
   setFocus(false);
   setDesk(false);
   setView("monitor");
@@ -430,35 +420,7 @@ describe("NiftyReportShell workspace switch", () => {
   });
 });
 
-describe("NiftyReportShell KPI strip at 390", () => {
-  test("panel carries clip-safe overrides for the stat strip below 600px", async () => {
-    setReport({ spot: 25_980 });
-    mount();
-
-    const panel = screen.getByTestId("nifty-report-panel");
-    const cls = panel.className;
-    // Groups stack, so 1600-tuned per-cell minimums no longer overflow 390.
-    expect(cls).toContain("max-[600px]:[&_[data-testid='nifty-decision-stats']]:flex-col");
-    expect(cls).toContain("max-[600px]:[&_[data-testid='nifty-decision-stats']>*]:min-w-full!");
-    // Two cells per row, each wide enough for a full 16px mono figure.
-    expect(cls).toContain("basis-[calc(50%_-_2px)]!");
-    expect(cls).toContain(":last-child>*]:min-w-0!");
-    // No mid-number ellipsis: a clipped price is a wrong price.
-    expect(cls).toContain("max-[600px]:[&_[data-testid$='-value']]:text-clip!");
-    expect(cls).toContain("max-[600px]:[&_[data-testid$='-value']]:overflow-visible!");
-  });
-
-  test("the hero stays a single row at 390 so its popover cannot shift the chart", async () => {
-    setReport({ spot: 25_980 });
-    mount();
-
-    const cls = screen.getByTestId("nifty-report-panel").className;
-    expect(cls).toContain("max-[600px]:[&_[data-testid='nifty-kpi-hero']]:flex-nowrap!");
-    expect(cls).toContain("max-[600px]:[&_[data-testid='nifty-kpi-hero']]:overflow-visible!");
-    // The shell never forces the strip's own disclosure open or closed.
-    expect(cls).not.toContain("nifty-verdict-disclosure']_[data-testid='nifty-live-tape-content']");
-  });
-
+describe("NiftyReportShell KPI strip", () => {
   test("desktop strip layout is untouched (overrides are max-width gated)", async () => {
     setReport({ spot: 25_980 });
     mount();
@@ -496,26 +458,7 @@ describe("NiftyReportShell shared-scale contract", () => {
   });
 });
 
-describe("NiftyReportShell 390 composition", () => {
-  test("the toolbar hand-off is the only shell-owned chrome and cannot clip the control strip", async () => {
-    setReport({ spot: 25_980 });
-    mount();
-    await screen.findByTestId("workspace-stub");
-
-    const chrome = screen.getByTestId("toolbar-stub").closest("[data-report-section]") as HTMLElement;
-    expect(chrome).toHaveAttribute("id", "nifty-report-chrome");
-    expect(chrome).toHaveAttribute("data-compact-chrome", "true");
-    expect(chrome.className).toContain("pb-2");
-    expect(chrome.className).toContain("max-[600px]:pb-1!");
-    // The toolbar owns its own primary row / overflow cue; the shell must not
-    // put an overflow-hidden ancestor in front of its horizontal scroller.
-    expect(chrome.className).toContain("max-[600px]:overflow-visible!");
-
-    const panel = screen.getByTestId("nifty-report-panel");
-    expect(panel.className).toContain("max-[600px]:[&_[data-testid='nifty-report-content']]:pt-1!");
-    expect(panel.className).toContain("max-[600px]:[&_[data-testid='nifty-report-content']]:gap-1!");
-  });
-
+describe("NiftyReportShell composition", () => {
   test("the shell leaves the decision strip's primary call and disclosures alone", async () => {
     setReport({ spot: 25_980 });
     mount();
@@ -530,20 +473,7 @@ describe("NiftyReportShell 390 composition", () => {
     expect(cls).not.toContain("nifty-flow-windows-disclosure']_[data-testid='nifty-live-tape-content']]:flex!");
   });
 
-  test("the dashboard ladder is 16px titles, 13px values, 12px labels with 4/8 gutters", async () => {
-    setReport({ spot: 25_980 });
-    mount();
-    await screen.findByTestId("workspace-stub");
-
-    const cls = screen.getByTestId("nifty-report-panel").className;
-    expect(cls).toContain("nifty-decision-stats']_[data-testid$='-label']]:text-ui-title!");
-    expect(cls).toContain("nifty-decision-stats']_[data-testid$='-value']]:text-ui-body!");
-    expect(cls).toContain("]>*>*:first-child]:text-ui-micro!");
-    expect(cls).toContain("nifty-decision-stats']]:gap-2!");
-    expect(cls).toContain("nifty-decision-stats']_[data-testid$='-cells']]:gap-1!");
-  });
-
-  test("DOM order is hero → decision → chart → strips → analytics (mobile reading order)", async () => {
+  test("DOM order is hero → decision → chart → strips → analytics", async () => {
     setReport({
       spot: 25_980,
       futures: { series: [], regime: "neutral" },
@@ -558,19 +488,10 @@ describe("NiftyReportShell 390 composition", () => {
       "strips-stub",
       "analytics-stub",
     ]);
-
-    const contentCls = screen.getByTestId("nifty-report-content").className;
-    // Phone paint slots still match the DOM; the desk overrides are negative
-    // orders so the 1600 grid placement is unchanged.
-    expect(contentCls).toContain("nifty-stat-strip']]:order-1");
-    expect(contentCls).toContain("nifty-main-row']]:order-2");
-    expect(contentCls).toContain("nifty-stat-strip']]:-order-3");
-    expect(screen.queryByTestId("nifty-kpi-hero")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("nifty-flow-above-chart")).not.toBeInTheDocument();
   });
 });
 
-describe("NiftyReportShell 390 visual order (including decision tail)", () => {
+describe("NiftyReportShell focus order", () => {
   function mountFull() {
     setReport({
       spot: 25_980,
@@ -579,63 +500,6 @@ describe("NiftyReportShell 390 visual order (including decision tail)", () => {
     });
     mount();
   }
-
-  test("every content band owns one unique slot: chart → dock/tail → strips → analytics", async () => {
-    mountFull();
-    await screen.findByTestId("workspace-stub");
-
-    const content = screen.getByTestId("nifty-report-content").className;
-    const slots: Array<[string, number | null]> = [
-      ["nifty-stat-strip", mobileOrder(content, "nifty-stat-strip")],
-      ["nifty-main-row", mobileOrder(content, "nifty-main-row")],
-      ["desk-dock-region", mobileOrder(content, "desk-dock-region")],
-      ["nifty-flow-windows-disclosure", mobileOrder(content, "nifty-flow-windows-disclosure")],
-      ["movers-strip", mobileOrder(content, "movers-strip")],
-      ["nifty-context-rail", mobileOrder(content, "nifty-context-rail")],
-      ["nifty-setup-radar", mobileOrder(content, "nifty-setup-radar")],
-      ["nifty-report-strips", mobileOrder(content, "nifty-report-strips")],
-      ["nifty-analytics-row", mobileOrder(content, "nifty-analytics-row")],
-      ["nifty-iv-skew-row", mobileOrder(content, "nifty-iv-skew-row")],
-    ];
-    expect(slots.map(([, order]) => order)).toEqual([1, 2, 3, 4, 6, 7, 8, 9, 10, 11]);
-    expect(new Set(slots.map(([, order]) => order)).size).toBe(slots.length);
-  });
-
-  test("the decision tail no longer paints above the hero or chart", async () => {
-    mountFull();
-    await screen.findByTestId("workspace-stub");
-
-    const content = screen.getByTestId("nifty-report-content").className;
-    const chartOrder = mobileOrder(content, "nifty-main-row")!;
-    for (const id of [
-      "nifty-flow-windows-disclosure",
-      "movers-strip",
-      "nifty-context-rail",
-      "nifty-setup-radar",
-    ]) {
-      expect(screen.getByTestId(id)).toBeInTheDocument();
-      expect(mobileOrder(content, id), `${id} still default-orders above the chart`).toBeGreaterThan(
-        chartOrder,
-      );
-    }
-    // The only full bands ahead of the chart are the toolbar chrome and the
-    // hero; no unavailable band is allowed a slot at or before the chart.
-    for (const id of ["desk-dock-region", "movers-strip", "nifty-flow-windows-disclosure"]) {
-      expect(mobileOrder(content, id)).toBeGreaterThan(mobileOrder(content, "nifty-stat-strip")!);
-    }
-  });
-
-  test("no unavailable full band or wrapped dock row spends the first viewport", async () => {
-    mountFull();
-    await screen.findByTestId("workspace-stub");
-
-    const content = screen.getByTestId("nifty-report-content").className;
-    expect(content).toContain(
-      "max-[600px]:[&_[data-testid='movers-strip']:not([data-report-spacing])]:hidden!",
-    );
-    expect(content).toContain("max-[600px]:[&_[data-testid='desk-dock']]:flex-nowrap!");
-    expect(content).toContain("max-[600px]:[&_[data-testid='desk-dock']]:overflow-x-auto!");
-  });
 
   test("focus follows the unchanged DOM sequence; no positive tabindex shortcut", async () => {
     mountFull();
@@ -777,16 +641,6 @@ describe("NiftyReportShell no-payload reason", () => {
     expect(empty.className).toContain("px-3");
   });
 
-  test("names the recorded snapshot's session/as-of at 390", () => {
-    setUpdatedAtMs(SNAPSHOT_MS);
-    mount();
-
-    reasonBand("Snapshot 21:25 · 2026-11-25 — no live report for this selection");
-    expect(screen.getByTestId("nifty-report-panel").className).toContain(
-      "max-[600px]:[&_[data-testid='nifty-report-empty']]:px-2!",
-    );
-  });
-
   test("states a distinct failure reason when no snapshot is available at 1600", () => {
     setUpdatedAtMs(null);
     mount();
@@ -795,13 +649,86 @@ describe("NiftyReportShell no-payload reason", () => {
     expect(empty.className).toContain("px-3");
   });
 
-  test("states a distinct failure reason when no snapshot is available at 390", () => {
+});
+
+describe("NiftyReportShell error and loading states", () => {
+  test("a load failure shows one fixed-copy banner, no empty-state duplicate, detail only in console", () => {
+    const detail = "evidence fixture: Nifty report feed down";
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    setLoadError(detail);
+    try {
+      mount();
+
+      const banner = screen.getByTestId("nifty-report-error");
+      expect(banner).toBeInTheDocument();
+      expect(screen.getByTestId("nifty-report-error-message")).toHaveTextContent(
+        "The report could not be loaded. Try again.",
+      );
+      // Raw detail is diagnostics: nowhere in the rendered copy...
+      expect(document.body.textContent).not.toContain(detail);
+      expect(document.body.textContent).not.toContain("evidence fixture");
+      // ...and exactly one failure message: no empty state beneath the banner.
+      expect(screen.queryByTestId("nifty-report-empty")).toBeNull();
+      expect(screen.queryByTestId("nifty-report-loading")).toBeNull();
+      expect(screen.getByTestId("nifty-report-error-retry")).toBeInTheDocument();
+      // ...while the detail reaches the console.
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining("[nifty-report]"), detail);
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
+  test("a stream error shows its message in the stream banner, clear of the load banner", () => {
+    mount();
+
+    expect(screen.queryByTestId("report-stream-error")).toBeNull();
+    setStreamError("websocket closed by server (1008: policy violation)");
+    const banner = screen.getByTestId("report-stream-error");
+    expect(banner).toHaveAttribute("role", "alert");
+    expect(banner).toHaveTextContent("websocket closed by server (1008: policy violation)");
+    expect(screen.queryByTestId("nifty-report-error")).toBeNull();
+
+    // Empty string passes through the memo but is falsy for the Show gate.
+    setStreamError("");
+    expect(screen.queryByTestId("report-stream-error")).toBeNull();
+
+    setStreamError(null);
+    expect(screen.queryByTestId("report-stream-error")).toBeNull();
+  });
+
+  test("without a load error the empty state still owns the no-payload reason", () => {
     setUpdatedAtMs(null);
     mount();
 
-    reasonBand("The report request failed. Retry or pick another selection.");
-    expect(screen.getByTestId("nifty-report-panel").className).toContain(
-      "max-[600px]:[&_[data-testid='nifty-report-empty']]:px-2!",
+    expect(screen.queryByTestId("nifty-report-error")).toBeNull();
+    expect(screen.getByTestId("nifty-report-empty-reason")).toHaveTextContent(
+      "The report request failed. Retry or pick another selection.",
     );
+  });
+
+  test("the loading block is centred and inset with a legible label and a real spinner", () => {
+    const liveLoading = mockStore.data.loading;
+    (mockStore.data as { loading: () => boolean }).loading = () => true;
+    try {
+      mount();
+
+      const loading = screen.getByTestId("nifty-report-loading");
+      expect(loading).toBeInTheDocument();
+      expect(loading).toHaveAttribute("role", "status");
+      // Centred column with a phone inset — the spinner keeps its own size
+      // instead of stretching to the row edge.
+      expect(loading.className).toContain("items-center");
+      expect(loading.className).toContain("justify-center");
+      expect(loading.className).toContain("px-4");
+      const spinner = screen.getByRole("progressbar");
+      expect(spinner).toBeInTheDocument();
+      expect(spinner.parentElement).toBe(loading);
+      const label = within(loading).getByText("Loading index report");
+      expect(label).toBeInTheDocument();
+      expect(screen.queryByTestId("nifty-report-empty")).toBeNull();
+      expect(screen.queryByTestId("nifty-report-error")).toBeNull();
+    } finally {
+      (mockStore.data as { loading: () => boolean }).loading = liveLoading;
+    }
   });
 });

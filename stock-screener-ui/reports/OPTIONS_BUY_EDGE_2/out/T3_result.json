@@ -1,0 +1,42 @@
+{
+ "item": "T3",
+ "status": "ok",
+ "n_variants_tried": 40,
+ "headline": "The term-structure slope is NOT a buyer's timing signal: all 8 structure x definition ladders (Q1..Q5) are NON-monotone (Spearman rho -0.70, -0.50, +0.50, +0.50, -0.90, -0.50, +0.10, +0.60); on the primary definition the FLATTEST rung Q1 is the BEST rung (buy_straddle Q1 +654.5 vs gate-passing Q4 +120.4 pts; buy_call_atm Q1 +1552.9 vs Q4 +752.5 pts), so the 2 mechanically passing rung(s) (buy_call_atm[slope_pts q4] mean +752.5 pts (regimes +1084/+738/+53, 3x +743.6); buy_call_atm[slope_z q4] mean +728.2 pts (regimes +1066/+752/+18, 3x +719.4)) are mid-ladder rungs, not the ladder top - the non-monotone-signature B2 itself flagged. Nothing about the ORDER supports a slope rule; the dimension is reported as \"not confirmed\" for buying in either direction even though the two q4 buy_call_atm rungs clear the mechanical BRIEF gate (and are the established long-delta drift artifact class, B7/B9/C3).",
+ "gate": "pass",
+ "best": [
+  {
+   "name": "buy_call_atm|slope_pts|q4 [NON-MONOTONE (biggest break between Q1 and Q2)]",
+   "n": 1769,
+   "mean": 752.4805644026759,
+   "median": 79.56446075439453,
+   "win": 0.5415488976823064,
+   "regimes": {
+    "2020-2021": 1084.0272846140565,
+    "2022-2023": 738.2627225388158,
+    "2024-2025": 53.16945646782178
+   },
+   "cost3x_mean": 743.6440534350126
+  },
+  {
+   "name": "buy_call_atm|slope_z|q4 [NON-MONOTONE (biggest break between Q1 and Q2)]",
+   "n": 1597,
+   "mean": 728.1779737668783,
+   "median": 51.42516326904297,
+   "win": 0.5241077019411396,
+   "regimes": {
+    "2020-2021": 1066.130357852231,
+    "2022-2023": 752.2797974694851,
+    "2024-2025": 18.147319732946265
+   },
+   "cost3x_mean": 719.3874920573721
+  }
+ ],
+ "notes": "VARIANTS: 2 slope definitions (slope_pts = iv[dte 4..7] - iv[dte 15..30] in vol pts, each bucket value = the MEAN of that date's atm_iv rows in the window; slope_z = slope_pts / back-bucket iv, scale-free) x 5 causal quintiles x 4 structures = 40 quintile cells. Plus 8 unconditional diagnostics and 8 quintile-ladder Spearman tests + 8 cycle-level Spearman diagnostics - diagnostics, not cells. Nothing else was cut or tried. PANEL: identical to B0's corrected engine panel (15,097 (date,expiry) cycles via atm_iv.parquet; asserted: buy_straddle mean +109.1265 vs +109.1 within 0.5 PASSED, and per-cycle pnl agrees with out/B0_breakeven.csv at max |diff| 6.27e-04). Structures beyond the straddle skip a cycle only when their own legs are not buildable (0 structure-cycles skipped). SLOPE SKIPS: 738/1245 entry dates lack a dte-bucket (spec's skip rule) so 9,102 cycles are excluded from the ladders; the excluded subset's buy_straddle mean was +102.1 pts vs +109.1 pts overall - the slope-bearing dates are NOT a random slice, which is disclosed. B0-style cycle skips (settle/spot/straddle) 3,999. CAUSAL QUINTILES: each entry date's quintile is its percentile among STRICTLY-earlier entry dates (expanding, min 60 past dates); the first ~60 early cycles per ladder are unlabeled (768 buy_straddle cycles dropped from ladders, disclosed). RESULT: the ladder ordering itself is the finding - buy_straddle/slope_pts: NON-MONOTONE (biggest break between Q1 and Q2) | buy_call_atm/slope_pts: NON-MONOTONE (biggest break between Q1 and Q2) | buy_put_atm/slope_pts: NON-MONOTONE (biggest break between Q1 and Q2) | buy_strangle_1s/slope_pts: NON-MONOTONE (biggest break between Q2 and Q3) | buy_straddle/slope_z: NON-MONOTONE (biggest break between Q1 and Q2) | buy_call_atm/slope_z: NON-MONOTONE (biggest break between Q1 and Q2) | buy_put_atm/slope_z: NON-MONOTONE (biggest break between Q1 and Q2) | buy_strangle_1s/slope_z: NON-MONOTONE (biggest break between Q2 and Q3).  slope_pts/buy_straddle rho=-0.005 p=0.721; slope_pts/buy_call_atm rho=-0.093 p=1.85e-11; slope_pts/buy_put_atm rho=+0.129 p=8.1e-21; slope_pts/buy_strangle_1s rho=+0.147 p=1.73e-26; slope_z/buy_straddle rho=-0.023 p=0.0941; slope_z/buy_call_atm rho=-0.104 p=6.23e-14; slope_z/buy_put_atm rho=+0.116 p=3.19e-17; slope_z/buy_strangle_1s rho=+0.117 p=2.16e-17. 2 rung(s) clear the mechanical BRIEF gate (n>=30, positive in ALL three regimes, positive at 3x costs): see \"best\". Per the T3 spec each is a single mid-ladder rung (q4) of a NON-monotone ladder \u2014 it is also positive in every regime and at 3x costs (the BRIEF gate conditions it already cleared), but because the rung ordering is inconsistent (biggest break between Q1 and Q2, not a q4-vs-rest gradient) and because every prior buy_call_atm gate pass in this programme was the long-delta drift artifact (STATE.md: B2/B3/B4 overridden; C3: 13 robust OOS survivors all long-call cells), the term-structure dimension is reported as \"not confirmed\" as a buyer's timing signal rather than as a passing rule. CAVEAT: points are NOT comparable across the dte mix of quintiles (a 30-DTE straddle is ~2,200 pts, a 3-DTE ~180); the dimensionless be_ratio and win rate are the scale-safe reads, and the ladder shapes persist for both slope definitions. Also: buy_strangle_1s' median be_ratio is exactly 0.00 in every quintile - in more than half of cycles both 1-sigma OTM legs settle worthless, so the structure's mean is a right-tail average, not a central outcome.",
+ "files": [
+  "T3_term.py",
+  "out/T3_term.csv",
+  "figures/T3_term.png",
+  "out/T3_result.json"
+ ]
+}

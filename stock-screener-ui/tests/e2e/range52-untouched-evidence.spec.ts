@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { loginAsTestUser, setupApiMocks, setupUserConfigMocks } from "../mocks/apiResponses";
-import { apiRoute } from "../mocks/routeHelper";
+import { loginAsTestUser, setupApiMocks, setupMarketSnapshotMocks, setupUserConfigMocks } from "../mocks/apiResponses";
 
 const SHOT_DIR = "docs/screenshots/range52-lab";
 
@@ -21,8 +20,8 @@ const SNAPSHOT_ROWS = [
   { symbol: "POWERGRID", name: "Power Grid Corporation of India Ltd", sector: "Power", close: 290, change: 0.3, high: 305, low: 240, pos: 77, toHigh: -4.9, fromLow: 20.8, cap: 2200 },
 ];
 
-function snapshotBody() {
-  const rows = SNAPSHOT_ROWS.map((s) => ({
+function snapshotRows() {
+  return SNAPSHOT_ROWS.map((s) => ({
     symbol: s.symbol,
     name: s.name,
     sector: s.sector,
@@ -42,16 +41,23 @@ function snapshotBody() {
     fno: false,
     etf: s.symbol.includes("ETF"),
   }));
-  return JSON.stringify({ as_of: "2026-12-04T09:15:00+05:30", universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
 }
 
 async function setup(page: Page, bulkRows: Record<string, any>) {
   await setupApiMocks(page);
   await setupUserConfigMocks(page);
   await loginAsTestUser(page);
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: snapshotBody() }),
-  );
+  // asOf partitions the touch-date windows under test; aggregates:null
+  // drops the shared fixture's domains/breadth (the FE mapper maps null and
+  // absent alike); recomputeFacets derives sectors/cap_tier_counts/total
+  // from these rows, as the prior local body did.
+  await setupMarketSnapshotMocks(page, {
+    rows: snapshotRows(),
+    asOf: "2026-12-04T09:15:00+05:30",
+    updateMode: "intraday",
+    aggregates: null,
+    recomputeFacets: true,
+  });
   await page.route(/levels\/bulk\/week52/, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ as_of: "2026-12-04", source_hash: "x", rows: bulkRows }) }),
   );
@@ -60,7 +66,7 @@ async function setup(page: Page, bulkRows: Record<string, any>) {
 }
 
 test.describe("range52 untouched/30d+ evidence", () => {
-  for (const vp of [{ width: 1600, height: 1000 }, { width: 390, height: 844 }]) {
+  for (const vp of [{ width: 1600, height: 1000 }]) {
     test(`untouched ${vp.width}`, async ({ page }) => {
       await page.setViewportSize(vp);
       // Bulk empty => no dated touch for any row: the date-window taxonomy

@@ -8,13 +8,16 @@ import type {
   BacktestProgress,
   ChartOptions,
   Trade,
-  CostBreakdown,
 } from "../types/backtest";
 import { createSubscriber } from "./createSubscriber";
 import { getStrategyDefaults, strategyParamKeys } from "../config/backtestDefaults";
 import { createChartActions } from "./backtest/chartActions";
 
 export { getStrategyDefaults, strategyParamKeys };
+
+// Backend/OpenAPI canonical default; the single source for state, URL
+// stripping, history fallback and the config empty-input fallback.
+export const DEFAULT_DAYS = 90;
 
 export interface BacktestState {
   currentView: AppView;
@@ -45,8 +48,6 @@ export interface BacktestState {
   tradeHistory: Trade[] | null;
   tradeHistorySymbol: string | null;
 
-  costBreakdown: CostBreakdown | null;
-
   error: string | null;
 }
 
@@ -61,16 +62,9 @@ const initialBacktestState: BacktestState = {
 
   selectedStrategy: "orb",
   selectedSymbols: ["NETWEB", "SBILIFE"],
-  params: {
-    or_minutes: 45,
-    timeframe: "5",
-    stop_loss_pct: 0.4,
-    take_profit_pct: 1.2,
-    trade_size: 100,
-    cooldown_bars: 3,
-    enable_shorts: false,
-  },
-  days: 180,
+  // Backend orb get_params defaults (generated, see config/backtestDefaults).
+  params: { ...getStrategyDefaults("orb") },
+  days: DEFAULT_DAYS,
   includeCosts: true,
 
   results: null,
@@ -97,8 +91,6 @@ const initialBacktestState: BacktestState = {
 
   tradeHistory: null,
   tradeHistorySymbol: null,
-
-  costBreakdown: null,
 
   error: null,
 };
@@ -157,15 +149,22 @@ export function setSelectedVariation(variationId: string | null) {
   const variation = state.variations.find((v) => v.id === variationId);
   if (variation) {
     const strategyType = variation.strategy_type.toLowerCase();
+    // Backend get_params keys for this strategy (generated table). DB
+    // variation rows carry the bot-config names sl_pct/tp_pct, which map
+    // onto whichever SL/TP key the backend strategy declares (sl_pct or
+    // stop_loss_pct; tp_pct or take_profit_pct).
     const keysToKeep = strategyParamKeys[strategyType] || [];
+    const aliasFor: Record<string, string> = {
+      sl_pct: "stop_loss_pct",
+      stop_loss_pct: "sl_pct",
+      tp_pct: "take_profit_pct",
+      take_profit_pct: "tp_pct",
+    };
 
     const cleanParams: Record<string, any> = {};
     for (const key of keysToKeep) {
-      if (variation[key] !== undefined) {
-        if (key === "sl_pct") cleanParams["stop_loss_pct"] = variation[key];
-        else if (key === "tp_pct") cleanParams["take_profit_pct"] = variation[key];
-        else cleanParams[key] = variation[key];
-      }
+      const value = variation[key] !== undefined ? variation[key] : variation[aliasFor[key] ?? ""];
+      if (value !== undefined) cleanParams[key] = value;
     }
 
     const strategyDefaults = getStrategyDefaults(strategyType);
@@ -285,11 +284,6 @@ export function setError(error: string | null) {
 
 export function setTradeHistory(trades: Trade[] | null, symbol: string | null) {
   state = { ...state, tradeHistory: trades, tradeHistorySymbol: symbol };
-  notify();
-}
-
-export function setCostBreakdown(costs: CostBreakdown) {
-  state = { ...state, costBreakdown: costs };
   notify();
 }
 

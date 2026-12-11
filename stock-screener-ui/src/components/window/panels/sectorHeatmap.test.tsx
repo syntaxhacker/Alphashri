@@ -106,21 +106,23 @@ const SECTOR_RESPONSE = {
 };
 
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
+const AMERICA_CTX: Accessor<DockPanelContext> = () => ({ market: "america" });
 
-function MountSpec() {
+function MountSpec(props?: { ctx?: Accessor<DockPanelContext> }) {
+  const ctx = props?.ctx ?? CTX;
   const spec = getPanelSpec("sector.heatmap");
-  const data = createMemo(() => spec?.data?.(CTX));
+  const data = createMemo(() => spec?.data?.(ctx));
   return (
     <>
-      {spec ? spec.mount(CTX, { data, commands: spec.commands ?? {} }) : <div data-testid="missing-spec" />}
+      {spec ? spec.mount(ctx, { data, commands: spec.commands ?? {} }) : <div data-testid="missing-spec" />}
     </>
   );
 }
 
-function renderPanel() {
+function renderPanel(ctx?: Accessor<DockPanelContext>) {
   return render(() => (
     <UIProvider>
-      <MountSpec />
+      <MountSpec ctx={ctx} />
     </UIProvider>
   ));
 }
@@ -219,7 +221,24 @@ describe("sector.heatmap window panel", () => {
     expect(screen.getByTestId("stock-tile-TCS")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("stock-tile-RELIANCE"));
-    expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE", "chart", "india");
+  });
+
+  it("(e-america) stock click opens the dock with the \"usa\" provider label", async () => {
+    ctl.fetchSectorPerformance.mockResolvedValueOnce({
+      ...SECTOR_RESPONSE,
+      top_stock_movers: [{ symbol: "AAPL", change: 1.5 }],
+      market: "america",
+    });
+    renderPanel(AMERICA_CTX);
+    await waitFor(() => expect(screen.getByTestId("sector-tile-Energy")).toBeInTheDocument());
+    expect(ctl.fetchSectorPerformance).toHaveBeenCalledWith("america");
+
+    fireEvent.click(screen.getByText("Stocks"));
+    await waitFor(() => expect(screen.getByTestId("stock-tile-AAPL")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("stock-tile-AAPL"));
+    expect(ctl.dockOpen).toHaveBeenCalledWith("AAPL", "chart", "usa");
   });
 
   it("(f) two mounts share one load — no double-fetch storm", async () => {

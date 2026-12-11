@@ -102,7 +102,7 @@ def _date_label(value: Any) -> str:
 def compute_metrics(nets: list[float]) -> dict:
     """Aggregate per-trade net P&L into table metrics. Never raises.
 
-    ``win_rate`` is a 0..1 fraction; ``profit_factor`` is gross-profit /
+    ``win_rate`` is a percent 0-100; ``profit_factor`` is gross-profit /
     gross-loss (gross profit when there are no losers, 0.0 when flat);
     ``max_dd`` is peak-to-trough drawdown of the cumulative net curve.
     """
@@ -134,7 +134,7 @@ def compute_metrics(nets: list[float]) -> dict:
                 max_dd = dd
         return {
             "trades": trades,
-            "win_rate": round(wins / trades, 4),
+            "win_rate": round(wins / trades * 100, 2),
             "net_pnl": round(net, 2),
             "expectancy": round(net / trades, 2),
             "profit_factor": round(pf, 2),

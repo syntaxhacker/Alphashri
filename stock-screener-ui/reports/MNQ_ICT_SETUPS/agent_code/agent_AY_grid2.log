@@ -1,0 +1,119 @@
+  [0/378] shape=sweep|tf=5m|sess=nyam|dir=both|stop=sig_ext|exit=1R|trend=none|level IS n=245 avgR=0.005 | OOS n=340 avgR=-0.1784
+  [25/378] shape=sweep|tf=5m|sess=power|dir=both|stop=sig_ext|exit=1R|trend=pd_bias|l IS n=21 avgR=0.1213 | OOS n=46 avgR=-0.1899
+  [50/378] shape=sweep|tf=15m|sess=all|dir=both|stop=sig_ext|exit=1R|trend=none|level IS n=12 avgR=0.3966 | OOS n=7 avgR=-0.7675
+  [75/378] shape=sweep|tf=1h|sess=nyam|dir=both|stop=sig_ext|exit=1R|trend=pd_bias|le IS n=0 avgR=0.0 | OOS n=0 avgR=0.0
+  [100/378] shape=sweep|tf=1h|sess=power|dir=both|stop=sig_ext|exit=2R|trend=none|leve IS n=0 avgR=0.0 | OOS n=0 avgR=0.0
+  [125/378] shape=nbar_break|tf=5m|sess=all|dir=both|stop=sig_ext|exit=3R|trend=none|l IS n=460 avgR=-0.2025 | OOS n=642 avgR=-0.3541
+  [150/378] shape=nbar_break|tf=15m|sess=all|dir=both|stop=sig_ext|exit=3R|trend=none| IS n=460 avgR=-0.23 | OOS n=642 avgR=-0.3498
+  [175/378] shape=nbar_break|tf=1h|sess=all|dir=both|stop=sig_ext|exit=2R|trend=none|l IS n=0 avgR=0.0 | OOS n=0 avgR=0.0
+  [200/378] shape=momentum|tf=5m|sess=all|dir=both|stop=sig_ext|exit=1R|trend=day_dir| IS n=460 avgR=-0.0321 | OOS n=642 avgR=-0.0547
+  [225/378] shape=momentum|tf=15m|sess=all|dir=both|stop=sig_ext|exit=1R|trend=none|le IS n=443 avgR=0.0348 | OOS n=620 avgR=-0.0115
+  [250/378] shape=momentum|tf=1h|sess=nyam|dir=both|stop=sig_ext|exit=3R|trend=ema|lev IS n=178 avgR=0.0487 | OOS n=241 avgR=0.0783
+  [275/378] shape=failed_break|tf=5m|sess=nyam|dir=both|stop=sig_ext|exit=3R|trend=non IS n=0 avgR=0.0 | OOS n=0 avgR=0.0
+  [300/378] shape=failed_break|tf=15m|sess=power|dir=both|stop=sig_ext|exit=1R|trend=n IS n=4 avgR=0.5544 | OOS n=1 avgR=-1.0227
+  [325/378] shape=or_break|tf=5m|sess=all|dir=both|stop=sig_ext|exit=1R|trend=none|lev IS n=450 avgR=-0.1161 | OOS n=630 avgR=-0.0608
+  [350/378] shape=or_break|tf=15m|sess=nyam|dir=both|stop=sig_ext|exit=2R|trend=none|l IS n=318 avgR=-0.1167 | OOS n=442 avgR=0.0825
+  [375/378] shape=gap|tf=15m|sess=all|dir=both|stop=sig_ext|exit=2R|trend=none|level_s IS n=424 avgR=-0.2909 | OOS n=570 avgR=-0.2901
+[AY] round1: 378 cfgs in 45.0s; 210 n>=25; 33 both-positive
+  # shape         tf   sess exit    trend   ISn   ISavgR    PF     t |  OOSn  OOSavgR    PF     t
+  0 momentum     15m   nyam   2R     none   401    0.089  1.17  1.43 |   541    0.079  1.14  1.41
+  1 momentum     15m   nyam   3R  day_dir   394    0.078  1.15  1.15 |   530    0.083  1.14  1.33
+  2 momentum      5m   nyam   3R      ema   423    0.074  1.11  0.91 |   600    0.114  1.17  1.64
+  3 momentum     15m    all   2R  day_dir   437    0.089  1.18  1.51 |   612    0.071  1.13  1.38
+  4 momentum     15m   nyam   3R     none   401    0.069  1.13  1.03 |   541    0.089  1.16  1.44
+  5 momentum     15m    all   3R     none   443    0.069  1.13  1.09 |   620    0.080  1.14  1.40
+  6 momentum     15m   nyam   2R  day_dir   394    0.101  1.20  1.60 |   530    0.068  1.12  1.21
+  7 momentum     15m    all   3R  day_dir   437    0.066  1.13  1.04 |   612    0.088  1.16  1.54
+  8 momentum     15m    all   2R     none   443    0.101  1.20  1.70 |   620    0.064  1.12  1.25
+  9 momentum      5m    all   3R      ema   460    0.049  1.07  0.64 |   642    0.113  1.16  1.67
+ 10 momentum      1h   nyam   3R      ema   178    0.049  1.17  0.83 |   241    0.078  1.22  1.32
+ 11 momentum      1h   nyam   2R      ema   178    0.044  1.16  0.79 |   241    0.079  1.23  1.36
+ 12 momentum      5m    all   3R  day_dir   460    0.106  1.16  1.38 |   642    0.044  1.06  0.68
+ 13 momentum      5m   nyam   3R  day_dir   444    0.126  1.19  1.61 |   624    0.041  1.06  0.61
+ 14 momentum      1h   nyam   1R      ema   178    0.035  1.13  0.67 |   241    0.035  1.10  0.68
+ 15 or_break     15m   nyam   3R     none   430    0.035  1.06  0.51 |   604    0.061  1.10  0.98
+ 16 or_break     15m   nyam   2R     none   430    0.032  1.06  0.51 |   604    0.045  1.08  0.83
+ 17 momentum      5m   nyam   3R     none   453    0.128  1.20  1.64 |   633    0.032  1.05  0.48
+ 18 momentum      5m    all   3R     none   460    0.111  1.17  1.43 |   642    0.030  1.04  0.46
+ 19 or_break     15m    all   3R     none   455    0.030  1.05  0.44 |   636    0.068  1.11  1.11
+ 20 or_break     15m    all   2R     none   455    0.021  1.04  0.34 |   636    0.041  1.07  0.78
+ 21 momentum      1h   nyam   1R  day_dir   242    0.018  1.06  0.41 |   318    0.051  1.15  1.16
+ 22 momentum      5m   nyam   2R      ema   423    0.017  1.03  0.25 |   600    0.038  1.06  0.65
+ 23 momentum      1h   nyam   3R  day_dir   242    0.017  1.06  0.33 |   318    0.095  1.28  1.84
+ 24 momentum      1h   nyam   1R     none   243    0.016  1.06  0.36 |   320    0.049  1.15  1.12
+ 25 momentum      1h   nyam   2R  day_dir   242    0.015  1.05  0.30 |   318    0.095  1.28  1.88
+ 26 sweep        15m   nyam   3R  pd_bias    93    0.016  1.03  0.11 |    95    0.015  1.02  0.09
+ 27 momentum      1h   nyam   3R     none   243    0.014  1.05  0.28 |   320    0.092  1.27  1.81
+ 28 momentum      1h   nyam   2R     none   243    0.013  1.04  0.26 |   320    0.093  1.27  1.85
+ 29 momentum      1h    all   3R      ema   239    0.007  1.02  0.15 |   349    0.066  1.21  1.43
+ 30 momentum     15m   nyam   3R      ema   335    0.005  1.01  0.07 |   463    0.107  1.19  1.60
+ 31 momentum      1h    all   2R      ema   239    0.004  1.01  0.09 |   349    0.067  1.21  1.49
+ 32 momentum      1h    all   1R      ema   239    0.003  1.01  0.06 |   349    0.029  1.09  0.72
+ 33 momentum      5m    all   2R  day_dir   460    0.069  1.11  1.06 |   642   -0.006  0.99 -0.11
+ 34 momentum      5m    all   2R     none   460    0.056  1.09  0.85 |   642   -0.008  0.99 -0.15
+ 35 momentum      5m   nyam   2R  day_dir   444    0.093  1.15  1.39 |   624   -0.008  0.99 -0.15
+ 36 momentum      5m   nyam   2R     none   453    0.072  1.12  1.10 |   633   -0.009  0.99 -0.16
+ 37 momentum     15m    all   1R  day_dir   437    0.045  1.10  0.98 |   612   -0.011  0.98 -0.27
+ 38 momentum     15m    all   1R     none   443    0.035  1.08  0.77 |   620   -0.011  0.98 -0.30
+ 39 momentum     15m   nyam   2R      ema   335   -0.012  0.98 -0.18 |   463    0.080  1.14  1.33
+ 40 momentum     15m   nyam   1R     none   401    0.031  1.07  0.64 |   541   -0.013  0.97 -0.31
+ 41 momentum      5m    all   2R      ema   460   -0.016  0.98 -0.25 |   642    0.030  1.05  0.55
+ 42 momentum      1h    all   1R  day_dir   295   -0.017  0.94 -0.43 |   422    0.021  1.06  0.55
+ 43 or_break     15m   nyam   1R     none   380   -0.020  0.96 -0.41 |   531   -0.017  0.97 -0.39
+ 44 momentum     15m    all   2R      ema   414   -0.021  0.96 -0.35 |   596    0.118  1.23  2.28
+  [0/224] shape=momentum|tf=15m|sess=nyam|dir=both|stop=sig_ext|exit=2R|trend=none|l IS n=442 avgR=0.1111 | OOS n=601 avgR=0.0436
+  [25/224] shape=momentum|tf=15m|sess=mid|dir=both|stop=atr|exit=2R|trend=none|level_ IS n=432 avgR=-0.0391 | OOS n=601 avgR=0.0827
+  [50/224] shape=momentum|tf=15m|sess=all|dir=both|stop=sig_ext|exit=2R|trend=none|le IS n=443 avgR=0.1008 | OOS n=620 avgR=0.0642
+  [75/224] shape=momentum|tf=5m|sess=nyam|dir=both|stop=atr|exit=2R|trend=none|level_ IS n=453 avgR=-0.0353 | OOS n=633 avgR=0.0136
+  [100/224] shape=momentum|tf=5m|sess=mid|dir=both|stop=sig_ext|exit=2R|trend=none|lev IS n=443 avgR=-0.0301 | OOS n=618 avgR=-0.0191
+  [125/224] shape=momentum|tf=5m|sess=all|dir=both|stop=atr|exit=2R|trend=none|level_s IS n=460 avgR=-0.0089 | OOS n=641 avgR=-0.0111
+  [150/224] shape=or_break|tf=15m|sess=nyam|dir=both|stop=sig_ext|exit=3R|trend=none|l IS n=374 avgR=-0.0756 | OOS n=524 avgR=0.0782
+  [175/224] shape=or_break|tf=5m|sess=all|dir=both|stop=atr|exit=3R|trend=none|level_s IS n=448 avgR=-0.0216 | OOS n=629 avgR=0.0093
+  [200/224] shape=sweep|tf=15m|sess=nyam|dir=both|stop=sig_ext|exit=3R|trend=none|leve IS n=227 avgR=-0.1081 | OOS n=307 avgR=-0.0069
+[AY] round2: 224 cfgs in 21.5s; 224 n>=25; 73 both-positive
+  # shape         tf   sess exit    trend   ISn   ISavgR    PF     t |  OOSn  OOSavgR    PF     t
+  0 momentum     15m    all   3R     none   443    0.121  1.18  1.52 |   620    0.121  1.18  1.78
+  1 momentum     15m   nyam   3R     none   401    0.117  1.17  1.36 |   541    0.122  1.18  1.66
+  2 momentum      5m    all   3R      ema   457    0.109  1.17  1.41 |   634    0.104  1.15  1.57
+  3 momentum      5m   nyam   3R      ema   362    0.116  1.18  1.33 |   502    0.097  1.14  1.29
+  4 momentum     15m    all   3R     none   409    0.095  1.14  1.16 |   582    0.149  1.22  2.12
+  5 momentum     15m    all   3R     none   456    0.159  1.25  2.00 |   633    0.092  1.13  1.37
+  6 momentum     15m   nyam   2R     none   357    0.100  1.20  1.55 |   451    0.089  1.17  1.49
+  7 momentum     15m   nyam   3R     none   357    0.085  1.17  1.23 |   451    0.093  1.17  1.41
+  8 momentum     15m   nyam   2R     none   401    0.089  1.17  1.43 |   541    0.079  1.14  1.41
+  9 momentum     15m   nyam   3R     none   357    0.078  1.11  0.86 |   451    0.165  1.24  2.01
+ 10 momentum      5m   nyam   3R      ema   423    0.074  1.11  0.91 |   600    0.114  1.17  1.64
+ 11 momentum     15m    all   3R     none   409    0.087  1.18  1.38 |   582    0.073  1.14  1.30
+ 12 momentum     15m   nyam   3R     none   442    0.147  1.22  1.82 |   601    0.072  1.10  1.05
+ 13 momentum     15m    all   3R     none   456    0.097  1.19  1.52 |   633    0.071  1.12  1.23
+ 14 momentum     15m   nyam   3R     none   401    0.069  1.13  1.03 |   541    0.089  1.16  1.44
+ 15 momentum     15m    all   3R     none   443    0.069  1.13  1.09 |   620    0.080  1.14  1.40
+ 16 momentum      5m   nyam   3R     none   417    0.143  1.23  1.77 |   578    0.068  1.10  1.00
+ 17 momentum     15m    all   2R     none   443    0.101  1.20  1.70 |   620    0.064  1.12  1.25
+ 18 momentum     15m    all   2R     none   409    0.110  1.23  1.85 |   582    0.064  1.12  1.24
+ 19 or_break     15m    all   3R     none   454    0.062  1.10  0.84 |   636    0.106  1.16  1.63
+ 20 or_break     15m   nyam   3R     none   429    0.060  1.09  0.78 |   600    0.107  1.16  1.58
+ 21 momentum      5m   nyam   3R     none   417    0.134  1.19  1.52 |   578    0.059  1.08  0.81
+ 22 momentum     15m    all   3R      ema   449    0.059  1.11  0.91 |   630    0.106  1.18  1.82
+ 23 momentum     15m   nyam   3R     none   442    0.085  1.16  1.30 |   601    0.059  1.10  0.98
+ 24 or_break     15m    all   3R     none   441    0.058  1.09  0.80 |   620    0.074  1.12  1.18
+ 25 momentum     15m    mid   2R      ema   174    0.057  1.10  0.57 |   236    0.138  1.24  1.55
+ 26 or_break     15m    all   3R     none   455    0.057  1.09  0.77 |   636    0.102  1.15  1.56
+ 27 momentum      5m    all   3R     none   460    0.149  1.23  1.94 |   641    0.056  1.08  0.86
+ 28 momentum     15m    all   2R      ema   449    0.054  1.10  0.91 |   630    0.068  1.12  1.32
+ 29 or_break     15m   nyam   3R     none   430    0.054  1.08  0.70 |   604    0.099  1.15  1.47
+ 30 momentum     15m    all   2R     none   456    0.130  1.26  2.18 |   633    0.054  1.09  1.04
+ 31 momentum     15m    mid   3R      ema   174    0.054  1.09  0.49 |   236    0.218  1.37  2.09
+ 32 momentum      5m    all   3R      ema   460    0.049  1.07  0.64 |   642    0.113  1.16  1.67
+ 33 momentum     15m   nyam   3R      ema   390    0.046  1.08  0.67 |   547    0.107  1.18  1.70
+ 34 momentum     15m   nyam   2R     none   442    0.111  1.22  1.84 |   601    0.044  1.08  0.82
+ 35 momentum      5m   nyam   3R     none   459    0.061  1.09  0.80 |   641    0.043  1.06  0.65
+ 36 momentum      5m    all   3R     none   460    0.059  1.09  0.77 |   642    0.041  1.06  0.62
+ 37 or_break     15m    all   3R     none   437    0.040  1.06  0.55 |   618    0.074  1.12  1.18
+ 38 or_break     15m   nyam   3R     none   429    0.039  1.07  0.57 |   600    0.092  1.15  1.46
+ 39 or_break     15m    all   3R     none   454    0.038  1.07  0.57 |   636    0.088  1.14  1.43
+ 40 or_break     15m   nyam   3R     none   430    0.035  1.06  0.51 |   604    0.061  1.10  0.98
+ 41 or_break     15m   nyam   3R     none   380    0.035  1.05  0.43 |   531    0.057  1.09  0.84
+ 42 momentum      5m   nyam   3R     none   453    0.128  1.20  1.64 |   633    0.032  1.05  0.48
+ 43 momentum     15m   nyam   3R      ema   390    0.031  1.04  0.37 |   547    0.105  1.16  1.48
+ 44 momentum      5m    all   3R      ema   457    0.031  1.04  0.38 |   634    0.050  1.07  0.71

@@ -15,6 +15,8 @@ import pytest
 
 from api.reports_api import nifty_arming
 
+pytestmark = pytest.mark.unit
+
 
 def _points() -> list[dict]:
     """Port of the frontend fixture: 13:12-13:18, put writing then calls bid."""

@@ -1,0 +1,92 @@
+==========================================================================================
+BEST: 3m both-sides with-trend FVG-continuation, LIMIT at fresh FVG midpoint, gap>=0.35*ATR, VOL-REGIME gate (ATR pct>0.66), daily-loss brake at -2.5R, SL=far edge-1pt, TP=2R, RTH flat, cost 1pt
+==========================================================================================
+
+[in] n= 1900 4.13/d win 46.8% avgR= 0.2892 PF 1.49 Rm  25.09 t 8.40
+   H1 n=  997 4.33/d win 46.5% avgR= 0.2699 PF 1.45 Rm  24.57 t 5.70
+   H2 n=  903 3.93/d win 47.2% avgR= 0.3106 PF 1.53 Rm  25.61 t 6.20
+   cost .5/1/2 avgR = 0.3485/0.2892/0.1547
+   2025: n=1096 4.265/d win45.9% avgR=  0.250 PF=1.41
+   2026: n= 804 3.961/d win48.1% avgR=  0.342 PF=1.6
+   prop 0.25%: pass=92.8% dd_fail=2.4% daily_fail=0.0% med_days=19
+   prop 0.5%: pass=81.7% dd_fail=15.0% daily_fail=0.0% med_days=8
+   prop 0.75%: pass=52.8% dd_fail=0.7% daily_fail=46.3% med_days=4
+
+[oos] n= 2901 4.52/d win 48.2% avgR= 0.2861 PF 1.48 Rm  27.15 t10.30
+   H1 n= 1505 4.69/d win 49.4% avgR= 0.3462 PF 1.60 Rm  34.08 t 8.96
+   H2 n= 1396 4.35/d win 46.9% avgR= 0.2214 PF 1.35 Rm  20.22 t 5.55
+   cost .5/1/2 avgR = 0.3628/0.2861/0.139
+   2022: n=1226 4.752/d win49.8% avgR=  0.366 PF=1.65
+   2023: n=1135 4.434/d win47.6% avgR=  0.241 PF=1.39
+   2024: n= 540 4.219/d win45.7% avgR=  0.200 PF=1.32
+   prop 0.25%: pass=85.8% dd_fail=10.3% daily_fail=0.0% med_days=15
+   prop 0.5%: pass=76.8% dd_fail=21.5% daily_fail=0.0% med_days=6
+   prop 0.75%: pass=44.2% dd_fail=0.0% daily_fail=55.6% med_days=3
+
+--- same-frequency random-entry placebo ---
+   [in] real n= 1900 4.13/d win 46.8% avgR= 0.2892 PF 1.49 Rm  25.09 t 8.40
+   [in] rand n= 1847 4.01/d win 33.4% avgR=-0.0582 PF 0.92 Rm  -4.91 t-1.79
+   [oos] real n= 2901 4.52/d win 48.2% avgR= 0.2861 PF 1.48 Rm  27.15 t10.30
+   [oos] rand n= 2764 4.30/d win 35.0% avgR=-0.0322 PF 0.95 Rm  -2.91 t-1.20
+
+=== ATTRIBUTION (toggle each component) ===
+toggle                         |         IN avgR Rm |        OOS avgR Rm
+A0_J_15m_base                  |  0.4439      7.7 |  0.3703      7.4
+A1_J+vol                       |  0.4444      6.2 |  0.3817      6.8
+A2_J+mid                       |  0.4490      4.6 |  0.4565      5.8
+A3_J+disp                      |  0.4439      7.6 |  0.3727      7.4
+A4_J+vol+mid+disp              |  0.4174      3.5 |  0.4799      5.5
+A5_J+brake                     |  0.4439      7.7 |  0.3703      7.4
+B0_3m_base                     |  0.2635     28.6 |  0.2663     29.4
+B1_3m+vol                      |  0.2880     26.4 |  0.2842     29.7
+B2_3m+mid                      |  0.3085     18.1 |  0.2410     13.8
+B3_3m+disp                     |  0.2641     28.3 |  0.2610     28.4
+B4_3m+vol+mid+disp             |  0.3094     16.0 |  0.2671     14.4
+B5_3m+vol+brake                |  0.2892     25.1 |  0.2861     27.1
+B6_3m+vol+brake-mid            |  0.3098     16.0 |  0.2590     13.7
+B7_3m_base+brake               |  0.2608     26.5 |  0.2707     27.0
+B8_3m+vol+brake+midfull        |  0.3106     21.9 |  0.2926     22.0
+B9_5m+vol+brake                |  0.2904     14.6 |  0.2589     15.2
+
+=== ROBUSTNESS (+/- params around BEST) ===
+vol_q=0.6            | IN  0.2801 4.293/d PF 1.47 | OOS  0.2774 4.634/d PF 1.46 | BOTH+
+vol_q=0.66           | IN  0.2892  4.13/d PF 1.49 | OOS  0.2861 4.519/d PF 1.48 | BOTH+
+vol_q=0.75           | IN  0.3078 3.641/d PF 1.53 | OOS  0.2878  3.93/d PF 1.48 | BOTH+
+vol_win=5sess        | IN  0.3054 3.959/d PF 1.52 | OOS  0.2641 4.279/d PF 1.44 | BOTH+
+vol_win=20sess       | IN  0.3083  3.97/d PF 1.53 | OOS  0.2841 4.488/d PF 1.47 | BOTH+
+daily_brake=2.0      | IN  0.2527 3.561/d PF 1.42 | OOS  0.2816  3.97/d PF 1.47 | BOTH+
+daily_brake=3.0      | IN  0.2907 4.176/d PF 1.49 | OOS  0.2831 4.565/d PF 1.47 | BOTH+
+daily_brake=999      | IN  0.2880 4.372/d PF 1.48 | OOS  0.2842 4.975/d PF 1.47 | BOTH+
+gap=0.25             | IN  0.2314 4.861/d PF 1.37 | OOS  0.2354 5.316/d PF 1.38 | BOTH+
+gap=0.5              | IN  0.3613 2.943/d PF 1.64 | OOS  0.2556  3.35/d PF 1.42 | BOTH+
+entry_frac=0.4       | IN  0.2383 4.159/d PF 1.39 | OOS  0.2339 4.573/d PF 1.38 | BOTH+
+entry_frac=0.6       | IN  0.2704 4.009/d PF 1.45 | OOS  0.2674 4.341/d PF 1.44 | BOTH+
+ema=20               | IN  0.2761 4.513/d PF 1.46 | OOS  0.2726 5.031/d PF 1.45 | BOTH+
+ema=100              | IN  0.2829   3.8/d PF 1.47 | OOS  0.2940  4.21/d PF 1.49 | BOTH+
+tpR=1.5              | IN  0.2300 4.183/d PF 1.45 | OOS  0.2677 4.698/d PF 1.54 | BOTH+
+tpR=2.5              | IN  0.2428 3.939/d PF 1.36 | OOS  0.2474 4.388/d PF 1.36 | BOTH+
+sl_buf=0.5           | IN  0.2749  4.12/d PF 1.46 | OOS  0.2666 4.506/d PF 1.44 | BOTH+
+sl_buf=2.0           | IN  0.2990 4.098/d PF 1.51 | OOS  0.2890 4.497/d PF 1.49 | BOTH+
+sides=long           | IN  0.2949 2.183/d PF 1.50 | OOS  0.2837  2.52/d PF 1.47 | BOTH+
+mid_session_on       | IN  0.3098 2.461/d PF 1.53 | OOS  0.2590 2.525/d PF 1.42 | BOTH+
+disp=0.5             | IN  0.2857  4.07/d PF 1.48 | OOS  0.2801 4.474/d PF 1.47 | BOTH+
+cap=4                | IN  0.3442 3.215/d PF 1.60 | OOS  0.2638 3.458/d PF 1.43 | BOTH+
+
+ROBUST: 22/22 perturbations positive in BOTH regimes
+
+=== WHERE THE EDGE / DEAD ZONES (pooled) ===
+  side:
+          long: n= 2419 win= 47.9% avgR=  0.287
+         short: n= 2382 win= 47.4% avgR=  0.287
+  year:
+          2022: n= 1226 win= 49.8% avgR=  0.366
+          2023: n= 1135 win= 47.6% avgR=  0.241
+          2024: n=  540 win= 45.7% avgR=  0.200
+          2025: n= 1096 win= 45.9% avgR=  0.250
+          2026: n=  804 win= 48.1% avgR=  0.342
+  exit:
+    reason=eod: n=    6 win= 83.3% avgR=  0.394
+    reason=stop: n= 2512 win=  0.0% avgR= -1.140
+    reason=target: n= 2283 win=100.0% avgR=  1.857
+
+Saved -> agent_AH_result.json

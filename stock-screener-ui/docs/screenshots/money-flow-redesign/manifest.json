@@ -1,13 +1,13 @@
 {
   "feature": "money-flow-redesign",
   "route": "/screener?view=vis&vis=flow",
-  "head": "e9b988bbb46e02c13dc6d4336dfcdaef8f2299c8",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "money-flow-1600x1000.png": "5f93725fe950330185c42f88e1a3711fc0d3f060fa820a55a2b33d27d05b97b0",
+    "money-flow-1600x1000.png": "7b96afcf29164481af081e2133dbd26415b54a28434409c77033d50fcee94e1c",
     "money-flow-390x844.png": "5b21b48fc144ade4a0737b8308792bd5b890697595da3f29bee5669fa389db27"
   },
   "states": [

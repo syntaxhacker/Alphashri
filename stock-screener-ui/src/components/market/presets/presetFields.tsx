@@ -9,7 +9,12 @@ export interface PresetFieldDef {
   step?: number;
 }
 
-/** Sector-relative first: a flat threshold means a different thing per sector. */
+/**
+ * Sector-relative first: a flat threshold means a different thing per sector.
+ * `fcfYieldMin` is percent in market-filter state; the snapshot builder
+ * converts it to the shipped ratio. `min_fcf_yield` in VALUE_SCAN_FIELDS is
+ * a different contract — value-scan compares in percent, so it stays as-is.
+ */
 export const VALUE_FIELDS: readonly PresetFieldDef[] = [
   { key: "pePctMax", label: "P/E %ile ≤ (cheap)", min: 0, step: 0.05 },
   { key: "roePctMin", label: "ROE %ile ≥ (top)", min: 0, step: 0.05 },

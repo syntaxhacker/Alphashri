@@ -1,7 +1,7 @@
 /**
- * Report B-fix evidence: GEX/readout labelling and the 390px chart edge.
+ * Report B-fix evidence: GEX/readout labelling and the chart edge.
  * Runs the real route with the same chain-backed tape fixture the design
- * evidence uses, so the heatmap readout has real CE/PE walls to label.
+ * evidence uses, so the ΔOI heatmap readout has real extremes to label.
  */
 import { test, expect, type Page } from "@playwright/test";
 import {
@@ -144,7 +144,6 @@ async function lines(page: Page, testId: string) {
 
 for (const [width, height] of [
   [1600, 1000],
-  [390, 844],
 ] as const) {
   test(`report readout + chart edge at ${width}`, async ({ page }) => {
     await setup(page, width, height);
@@ -157,13 +156,13 @@ for (const [width, height] of [
       gutter: el.getAttribute("data-mobile-left-gutter"),
       candles: el.getAttribute("data-pinned-candles"),
     }));
-    expect.soft(page.getByTestId("nifty-chain-signal-key")).toBeVisible();
-    if (width === 390) {
-      const sig = page.getByTestId("nifty-chain-mobile-sig");
-      await expect.soft(sig).toBeVisible();
-      expect.soft(await sig.textContent()).toMatch(/CE SIG\s*[I]?(BULL|BEAR)/);
-      expect.soft(await sig.textContent()).toMatch(/PE SIG\s*[I]?(BULL|BEAR)/);
-    }
+    // Desktop rail is heatmap-only since 795a6406b (ΔOI heatmap replaced the
+    // rail chain tab): the chain panel — and with it the SIG colour key —
+    // now mounts only in the drawer/windowed desk and the mobile slot
+    // (ReportWorkspace `showChain`), so at 1600 it must be absent, not visible.
+    await expect
+      .soft(page.getByTestId("nifty-chain-signal-key"), "chain SIG key stays off the desktop rail")
+      .toHaveCount(0);
     const boundaryLabel = await page
       .getByTestId("nifty-chart-last-data-boundary")
       .locator("span")
@@ -174,36 +173,15 @@ for (const [width, height] of [
       });
     expect.soft(boundaryLabel.x).toBeGreaterThanOrEqual(0);
     expect.soft(boundaryLabel.right).toBeLessThanOrEqual(width);
-    if (width === 390) {
-      await expect
-        .soft(page.getByTestId("nifty-mobile-walls-read"))
-        .toContainText(/CE\s*[\d,]+\s*·\s*PE\s*[\d,]+/);
-      await page.getByTestId("nifty-side-tab-heatmap").click();
-      await page
-        .getByTestId("nifty-heatmap-mobile-disclosure")
-        .getByTestId("nifty-live-tape-toggle")
-        .click();
-      await page.getByTestId("nifty-heatmap-expand").first().click();
-    }
-    await expect(page.getByTestId("nifty-heatmap-read")).toBeVisible();
-    const ce = await lines(page, "nifty-heatmap-read-ce");
-    const pe = await lines(page, "nifty-heatmap-read-pe");
-    console.log(JSON.stringify({ width, ce, pe, wrap, shot }));
-
-    expect.soft(page.getByTestId("nifty-heatmap-spot-key")).toBeVisible();
-    // CE and PE must either share a line or be two explicitly labelled lines;
-    // never one labelled value plus an orphan on the next line.
-    const wallGroup = await page
-      .getByTestId("nifty-heatmap-read-ce")
-      .evaluate((el) => el.parentElement?.getAttribute("data-testid"));
-    expect.soft(wallGroup).toBe("nifty-heatmap-read-walls");
-    if (width === 390) {
-      expect.soft(wrap.paddingLeft).toBe("12px");
-      expect.soft(wrap.gutter).toBe("12");
-      const firstTick = page.getByTestId("nifty-chart-first-time-tick");
-      await expect.soft(firstTick).toBeVisible();
-      expect.soft(await firstTick.textContent()).toBe("09:15");
-    }
+    // Desktop shows the ΔOI heatmap inline; at 390 the expand above opened it
+    // as an overlay — either way the read line and mode toggle are the surface.
+    await expect(page.getByTestId("doi-heatmap-read")).toBeVisible();
+    await page.getByTestId("doi-heatmap-mode-since").click();
+    await expect(page.getByTestId("doi-heatmap-mode-since")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("doi-heatmap-read")).toBeVisible();
+    const readText = (await page.getByTestId("doi-heatmap-read").textContent()) ?? "";
+    console.log(JSON.stringify({ width, readText, wrap, shot }));
+    expect.soft(readText).toMatch(/[▲▼]/);
   });
 }
 

@@ -30,7 +30,7 @@ from api.bot_state import get_bot_state
 from config import IST
 from db.models import (
     BotConfig, StrategyConfig, BotRuntimeState, StrategyRuntimeState,
-    Position, bot_strategies,
+    Position, Trade, bot_strategies,
 )
 
 
@@ -91,7 +91,8 @@ def _link_bot_strategy(db: Session, bot_id: int, strategy_id: int,
 def _make_bot_runtime(db: Session, bot_id: int, user_id: int = 1,
                       cash: float = 800_000, daily_pnl: float = 0.0,
                       daily_trades: int = 0, realized_pnl: float = 0.0,
-                      scan_items: str = "", watchlist: str = "") -> BotRuntimeState:
+                      scan_items: str = "", watchlist: str = "",
+                      day_start: str = "") -> BotRuntimeState:
     rt = BotRuntimeState(
         bot_id=bot_id,
         user_id=user_id,
@@ -99,6 +100,7 @@ def _make_bot_runtime(db: Session, bot_id: int, user_id: int = 1,
         daily_pnl=daily_pnl,
         daily_trades=daily_trades,
         realized_pnl=realized_pnl,
+        day_start=day_start,
         scan_items=scan_items,
         watchlist=watchlist,
         updated_at=datetime.now(timezone.utc),
@@ -161,6 +163,50 @@ def _make_position(db: Session, bot_id: int, user_id: int = 1,
     db.commit()
     db.refresh(p)
     return p
+
+
+def _make_trade(db: Session, bot_id: int, user_id: int = 1,
+                net_pnl: float = 0.0, symbol: str = "TCS") -> Trade:
+    now = datetime.now(IST)
+    t = Trade(
+        user_id=user_id,
+        bot_id=bot_id,
+        strategy_id=None,
+        strategy_name="ORB",
+        symbol=symbol,
+        side="BUY",
+        quantity=10,
+        entry_price=3500.0,
+        exit_price=3400.0,
+        entry_time=now - timedelta(hours=1),
+        exit_time=now,
+        pnl=net_pnl,
+        pnl_pct=0.0,
+        costs=0.0,
+        net_pnl=net_pnl,
+        exit_reason="SL",
+        is_test=False,
+    )
+    db.add(t)
+    db.commit()
+    db.refresh(t)
+    return t
+
+
+def _today_day_start() -> str:
+    return datetime.now(IST).date().isoformat()
+
+
+def _fail_trade_queries(db: Session, monkeypatch) -> None:
+    """Make only the daily block's Trade query (db.query(Trade.net_pnl)) raise."""
+    real_query = db.query
+
+    def _query(*args, **kwargs):
+        if args and getattr(args[0], "key", None) == "net_pnl":
+            raise RuntimeError("Trade query failed")
+        return real_query(*args, **kwargs)
+
+    monkeypatch.setattr(db, "query", _query)
 
 
 
@@ -672,7 +718,7 @@ class TestDailyLossLimit:
         strat = _make_strategy(db, max_daily_loss_pct=0.03)
         _link_bot_strategy(db, bot.id, strat.id)
         # daily_pnl = -1000, initial_capital=800_000, limit=800_000*0.03=24_000
-        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-1000)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-1000, day_start=_today_day_start())
 
         result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
 
@@ -683,7 +729,7 @@ class TestDailyLossLimit:
         strat = _make_strategy(db, max_daily_loss_pct=0.03)
         _link_bot_strategy(db, bot.id, strat.id)
         # daily_pnl = -30000, limit = 800_000*0.03 = 24_000
-        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-30_000)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-30_000, day_start=_today_day_start())
 
         result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
 
@@ -694,7 +740,7 @@ class TestDailyLossLimit:
         strat = _make_strategy(db, max_daily_loss_pct=0.03)
         _link_bot_strategy(db, bot.id, strat.id)
         limit = 800_000 * 0.03  # 24_000
-        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-limit)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-limit, day_start=_today_day_start())
 
         result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
 
@@ -705,7 +751,7 @@ class TestDailyLossLimit:
         bot = _make_bot(db, max_total_capital_pct=0.8)
         strat = _make_strategy(db, max_daily_loss_pct=0.03)
         _link_bot_strategy(db, bot.id, strat.id)
-        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=5000)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=5000, day_start=_today_day_start())
 
         result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
 
@@ -719,6 +765,102 @@ class TestDailyLossLimit:
         result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
 
         assert result['portfolio']['daily_loss_limit_exceeded'] is False
+
+    def test_trades_today_win_over_fresh_runtime(self, db: Session):
+        bot = _make_bot(db, max_total_capital_pct=0.8)
+        strat = _make_strategy(db, max_daily_loss_pct=0.03)
+        _link_bot_strategy(db, bot.id, strat.id)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-30_000, day_start=_today_day_start())
+        _make_trade(db, bot_id=bot.id, net_pnl=-1_000)
+
+        result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
+
+        assert result['portfolio']['daily_pnl'] == -1_000
+        assert result['portfolio']['realized_pnl_today_net'] == -1_000
+        assert result['portfolio']['daily_loss_limit_exceeded'] is False
+
+    def test_zero_sum_trades_today_win_over_fresh_runtime(self, db: Session):
+        bot = _make_bot(db, max_total_capital_pct=0.8)
+        strat = _make_strategy(db, max_daily_loss_pct=0.03)
+        _link_bot_strategy(db, bot.id, strat.id)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-30_000, day_start=_today_day_start())
+        _make_trade(db, bot_id=bot.id, net_pnl=500, symbol="TCS")
+        _make_trade(db, bot_id=bot.id, net_pnl=-500, symbol="INFY")
+
+        result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
+
+        assert result['portfolio']['daily_pnl'] == 0
+        assert result['portfolio']['daily_loss_limit_exceeded'] is False
+
+    def test_stale_runtime_ignored_when_no_trades(self, db: Session):
+        bot = _make_bot(db, max_total_capital_pct=0.8)
+        strat = _make_strategy(db, max_daily_loss_pct=0.03)
+        _link_bot_strategy(db, bot.id, strat.id)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-30_000, day_start="2026-04-21")
+
+        result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
+
+        assert result['portfolio']['daily_pnl'] == 0
+        assert result['portfolio']['daily_loss_limit_exceeded'] is False
+
+    def test_fresh_runtime_daily_is_canonical_total(self, db: Session):
+        # persist_state stores realized today + unrealized net as one total;
+        # the fallback must not add unrealized a second time.
+        bot = _make_bot(db, max_total_capital_pct=0.8)
+        strat = _make_strategy(db, max_daily_loss_pct=0.03)
+        _link_bot_strategy(db, bot.id, strat.id)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-30_000, day_start=_today_day_start())
+        _make_position(db, bot_id=bot.id, strategy_id=strat.id, symbol="TCS",
+                       quantity=5, entry_price=3800, current_price=3900,
+                       unrealized_pnl=500)
+
+        result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
+
+        assert result['portfolio']['daily_pnl'] == -30_000
+        assert result['portfolio']['daily_loss_limit_exceeded'] is True
+
+    def test_query_failure_fresh_runtime_decomposes_canonical_total(self, db: Session, monkeypatch):
+        # Stored daily_pnl is the canonical total (realized today + unrealized
+        # net); on Trade-query failure a fresh runtime must be decomposed, not
+        # treated as realized and then have unrealized added a second time.
+        # Gross -4992.02 - 7.98 entry costs (3800x5 buy) = unrealized_net -5000.
+        bot = _make_bot(db, max_total_capital_pct=0.8)
+        strat = _make_strategy(db, max_daily_loss_pct=0.03)
+        _link_bot_strategy(db, bot.id, strat.id)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-30_000, realized_pnl=-25_000,
+                          day_start=_today_day_start())
+        _make_position(db, bot_id=bot.id, strategy_id=strat.id, symbol="TCS",
+                       quantity=5, entry_price=3800, current_price=2801.596,
+                       unrealized_pnl=-4992.02)
+        _fail_trade_queries(db, monkeypatch)
+
+        result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
+
+        assert result['portfolio']['unrealized_pnl_net'] == -5_000
+        assert result['portfolio']['realized_pnl_today_net'] == -25_000
+        assert result['portfolio']['daily_pnl'] == -30_000
+        assert result['portfolio']['daily_loss_limit_exceeded'] is True
+
+    def test_query_failure_stale_runtime_keeps_legacy_realized(self, db: Session, monkeypatch):
+        # Stale stored daily_pnl predates canonical-total persist semantics and
+        # is yesterday's total, not decomposable by today's unrealized_net:
+        # legacy treat-as-realized is preserved behind the fresh-day gate.
+        bot = _make_bot(db, max_total_capital_pct=0.8)
+        strat = _make_strategy(db, max_daily_loss_pct=0.03)
+        _link_bot_strategy(db, bot.id, strat.id)
+        _make_bot_runtime(db, bot_id=bot.id, daily_pnl=-30_000, realized_pnl=-30_000,
+                          day_start="2026-04-21")
+        _make_position(db, bot_id=bot.id, strategy_id=strat.id, symbol="TCS",
+                       quantity=5, entry_price=3800, current_price=2801.596,
+                       unrealized_pnl=-4992.02)
+        _fail_trade_queries(db, monkeypatch)
+
+        result = get_bot_state(bot_id=bot.id, user_id=1, db=db)
+
+        assert result['portfolio']['unrealized_pnl_net'] == -5_000
+        assert result['portfolio']['realized_pnl_today_net'] == -30_000
+        assert result['portfolio']['daily_pnl'] == -35_000
+        assert result['portfolio']['daily_loss_limit_exceeded'] is True
 
 
 

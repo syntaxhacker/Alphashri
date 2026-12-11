@@ -3,7 +3,7 @@ import type { SectorHistorySeasonality, SectorHistorySeries } from "../../../typ
 const BASE_INDEX = 100;
 const PERCENT = 100;
 const MONTHS_PER_YEAR = 12;
-const MONTH_LABELS = [
+export const MONTH_NAMES = [
   "Jan",
   "Feb",
   "Mar",
@@ -27,7 +27,7 @@ interface SeasonalityMonthRow {
   n: number;
 }
 
-function finite(value: unknown): value is number {
+export function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
@@ -58,29 +58,10 @@ function sampleCounts(cells: SectorHistorySeasonality[], sector: string): number
     .map((value) => Math.round(value));
 }
 
-/** Compounds percentage returns from `start`; null gaps break the line but not the factor. */
-export function compoundReturns(values: (number | null)[], start = BASE_INDEX): (number | null)[] {
-  const base = finite(start) ? start : BASE_INDEX;
-  let factor = 1;
-  return values.map((value) => {
-    if (!finite(value)) return null;
-    const next = factor * (1 + Math.max(-PERCENT, value) / PERCENT);
-    if (!Number.isFinite(next)) return null;
-    factor = next;
-    const index = factor * base;
-    return Number.isFinite(index) ? index : null;
-  });
-}
-
-/** Compounded index weighted to the month axis; the 100 base applies before the first finite return. */
-export function buildIndexSeries(months: string[], returns: (number | null)[]): (number | null)[] {
-  return compoundReturns(months.map((_, index) => returns[index] ?? null));
-}
-
-/** Running-peak drawdown; the peak starts at the 100 index base, as in the underwater chart. */
-export function drawdownSeries(indices: (number | null)[]): (number | null)[] {
+/** Running-peak drawdown (fraction) of a compounded base-100 index series; the peak is seeded at the 100 base. */
+export function drawdownSeries(indexSeries: (number | null)[]): (number | null)[] {
   let peak = BASE_INDEX;
-  return indices.map((index) => {
+  return indexSeries.map((index) => {
     if (!finite(index)) return null;
     peak = Math.max(peak, index);
     const drawdown = index / peak - 1;
@@ -88,15 +69,17 @@ export function drawdownSeries(indices: (number | null)[]): (number | null)[] {
   });
 }
 
-/** Sector / benchmark cumulative ratio, normalized to 100 at the first common month. */
+/**
+ * Sector / benchmark compounded-index ratio, renormalized to 100 at the first
+ * common finite month. Null wherever either leg is null/non-finite (or the
+ * benchmark is non-positive); the axis spans the longer leg.
+ */
 export function relativeStrengthSeries(
-  months: string[],
-  sectorReturns: (number | null)[],
-  benchmarkReturns: (number | null)[],
+  sectorIndex: (number | null)[],
+  benchmarkIndex: (number | null)[],
 ): (number | null)[] {
-  const sectorIndex = buildIndexSeries(months, sectorReturns);
-  const benchmarkIndex = buildIndexSeries(months, benchmarkReturns);
-  const rawRatios: (number | null)[] = months.map((_, index) => {
+  const length = Math.max(sectorIndex.length, benchmarkIndex.length);
+  const rawRatios: (number | null)[] = Array.from({ length }, (_, index) => {
     const sectorClose = sectorIndex[index];
     const benchmarkClose = benchmarkIndex[index];
     if (!finite(sectorClose) || !finite(benchmarkClose) || benchmarkClose <= 0) return null;
@@ -120,19 +103,17 @@ export function relativeStrengthSeries(
   });
 }
 
-/** Twelve calendar rows for one sector, with hit rates converted to percentages. */
+/** Twelve calendar rows for one sector; hit rates are percent-only (backend unit), clamped to 0–100. */
 export function seasonalityByMonth(
   cells: SectorHistorySeasonality[],
   sector: string,
 ): SeasonalityMonthRow[] {
   const byMonth = rowsByMonth(cells, sector);
-  return MONTH_LABELS.map((label, month) => {
+  return MONTH_NAMES.map((label, month) => {
     const cell = byMonth.get(month);
     const avg = cell && finite(cell.avg_return) ? cell.avg_return : null;
     const rawHitRate = cell?.hit_rate ?? null;
-    const hitRate = finite(rawHitRate)
-      ? clamp(rawHitRate <= 1 ? rawHitRate * PERCENT : rawHitRate, 0, PERCENT)
-      : null;
+    const hitRate = finite(rawHitRate) ? clamp(rawHitRate, 0, PERCENT) : null;
     const n = cell && finite(cell.n) && cell.n > 0 ? Math.round(cell.n) : 0;
     return { month, label, avg, hitRate, n };
   });
@@ -149,19 +130,6 @@ export function seasonalitySampleLabel(
   const min = Math.min(...counts);
   const max = Math.max(...counts);
   return min === max ? `n=${min} per month` : `n=${min}–${max} per month`;
-}
-
-/** Counts adjacent month pairs where both ranks are observed, excluding benchmarks. */
-export function monthlyTransitionCount(series: SectorHistorySeries[]): number {
-  let count = 0;
-  for (const item of series) {
-    if (item.is_benchmark) continue;
-    const ranks = Array.isArray(item.ranks) ? item.ranks : [];
-    for (let index = 0; index < ranks.length - 1; index++) {
-      if (rankAt(item, index) !== null && rankAt(item, index + 1) !== null) count++;
-    }
-  }
-  return count;
 }
 
 export function rankAt(series: SectorHistorySeries, index: number): number | null {

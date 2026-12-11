@@ -24,6 +24,7 @@ import {
   SIGMA_LABEL_OFFSET_Y,
   PayoffChartCore,
   buildPayoff,
+  payoffYDomain,
   type PayoffSnapshot,
 } from "./PayoffChartCore";
 import type { DockLeg } from "@/state/optionsDock";
@@ -66,11 +67,23 @@ type MarkLineDatum = {
     align?: string;
     rotate?: number;
     offset?: [number, number];
+    backgroundColor?: string;
+    padding?: [number, number] | number[];
+    borderRadius?: number;
   };
 };
 type MarkAreaDatum = {
   itemStyle?: { color?: string };
-  label?: { show?: boolean; formatter?: string; fontSize?: number; position?: string; offset?: [number, number] };
+  label?: {
+    show?: boolean;
+    formatter?: string;
+    fontSize?: number;
+    position?: string;
+    offset?: [number, number];
+    backgroundColor?: string;
+    padding?: [number, number] | number[];
+    borderRadius?: number;
+  };
   xAxis?: string;
 };
 type AxisLabel = {
@@ -80,10 +93,23 @@ type AxisLabel = {
 };
 type ChartOption = {
   grid?: { containLabel?: boolean; top?: number; bottom?: number };
-  xAxis?: { axisLabel?: AxisLabel };
-  yAxis?: { axisLabel?: AxisLabel; splitNumber?: number };
+  xAxis?: { axisLabel?: AxisLabel & { showMinLabel?: boolean } };
+  yAxis?: { axisLabel?: AxisLabel; splitNumber?: number; min?: number; max?: number };
   series?: Series[];
-  graphic?: { style?: { text?: string; fontSize?: number } }[];
+  graphic?: {
+    type?: string;
+    left?: number;
+    right?: number;
+    top?: number;
+    style?: {
+      text?: string;
+      fontSize?: number;
+      fill?: string;
+      backgroundColor?: string;
+      padding?: [number, number] | number[];
+      borderRadius?: number;
+    };
+  }[];
 };
 
 function lastOption(): ChartOption {
@@ -182,6 +208,42 @@ describe("PayoffChartCore series", () => {
     expect(Math.max(...(probability.data ?? []).map((value) => value ?? 0))).toBe(0);
   });
 
+  // Lane-10 precedence flipped deliberately (backend-wins everywhere): the
+  // backend expectedMove prop is now FIRST; the gated snapshot σ is only the
+  // fallback when the backend value is absent/NaN. These two pins reverse
+  // the former snapshot-first expectations on purpose.
+  test("footer ±1σ uses the backend expectedMove when the model has no IV (backend first, was fallback)", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={condor()} spot={24031.5} dteYears={2 / 365} expectedMove={300} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+    expect(screen.getByTestId("options-expected-move-value")).toHaveTextContent("300");
+  });
+
+  test("footer ±1σ prefers backend expectedMove over the live snapshot σ (lane10 backend-wins, deliberately reversed from snapshot-first pin)", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={condor()} spot={24031.5} iv={0.138} dteYears={2 / 365} expectedMove={999} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+    // Was 245 (snapshot σ) under snapshot-first precedence; backend 999 now wins.
+    expect(screen.getByTestId("options-expected-move-value")).toHaveTextContent("999");
+    expect(screen.getByTestId("options-expected-move-value")).not.toHaveTextContent("245");
+  });
+
+  test("footer ±1σ falls back to the snapshot σ only when backend expectedMove is absent/NaN", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={condor()} spot={24031.5} iv={0.138} dteYears={2 / 365} expectedMove={Number.NaN} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+    expect(screen.getByTestId("options-expected-move-value")).toHaveTextContent("245");
+  });
+
   test("an unbounded basket scales density from the plotted high, not ₹1", async () => {
     render(() => (
       <UIProvider>
@@ -204,6 +266,43 @@ describe("PayoffChartCore series", () => {
     expect(
       lastOption().graphic?.some((item) => item.style?.text === "P(S) density · scaled"),
     ).toBe(true);
+  });
+
+  test("an unbounded long call pads the y domain so the line never touches the top", async () => {
+    const legs: DockLeg[] = [
+      { key: "CE|24200", expiry: "2026-03-26", side: "buy", type: "CE", strike: 24200, premium: 100, lots: 1, lotSize: 65 },
+    ];
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={legs} spot={24031.5} iv={0.138} dteYears={2 / 365} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const snapshot = buildPayoff(legs, 24031.5, 0.138, 2 / 365)!;
+    const pnls = snapshot.points.map((point) => point.pnl);
+    const yAxis = lastOption().yAxis!;
+    expect(yAxis.max).toBeGreaterThan(Math.max(...pnls));
+    expect(yAxis.min).toBeLessThan(Math.min(...pnls));
+    // First strike tick must not collide with the lowest rupee tick.
+    expect(lastOption().xAxis?.axisLabel?.showMinLabel).toBe(false);
+    // The pure helper carries the same contract for bounded/flat curves.
+    expect(payoffYDomain([0, 0]).max).toBeGreaterThan(0);
+    expect(payoffYDomain([0, 0]).min).toBeLessThan(0);
+    expect(payoffYDomain([-500, 300]).max).toBeGreaterThan(300);
+    expect(payoffYDomain([-500, 300]).min).toBeLessThan(-500);
+  });
+
+  test("footer is a 28px minimum band, not a fixed 24px that clips two 12px lines", async () => {
+    await renderCondor();
+    const footer = screen.getByTestId("options-payoff-footer");
+    expect(footer.className).not.toContain("h-[24px]");
+    expect(footer.className).toContain("min-h-[28px]");
+    // pb-1 lifts the value glyphs 4px off the viewport edge in the maximised
+    // dock, where the footer bottom sits flush at 1000px (V416 diagnostics).
+    expect(footer.className).toContain("pb-1");
+    // Truncated cell values stay readable via their full text tooltip.
+    expect(screen.getByTestId("options-max-pnl-value").getAttribute("title") ?? "").toContain("/");
   });
 
   test("the flat-vol disclosure is printed with the host's decimal IV", async () => {
@@ -256,10 +355,21 @@ describe("PayoffChartCore series", () => {
     // Breakeven, spot and strike guides are all captioned on the canvas.
     expect(captions.map((item) => item.label!.formatter)).toEqual(["BE ₹24,250", "Spot", "CE 1420"]);
     for (const caption of captions) expect(caption.label!.position).toBe("insideEndTop");
+    // Captions sit over stacked translucent fills where INFO/WARNING/MUTED
+    // fall below 4.5:1; SURFACE backing (smile/surface markLabel pattern)
+    // puts the ink back on the panel surface instead.
+    for (const caption of captions) {
+      expect(caption.label!.backgroundColor).toBe(palette.SURFACE);
+      expect(caption.label!.padding).toEqual([1, 3]);
+      expect(caption.label!.borderRadius).toBe(4);
+    }
 
     const bands = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!;
     const sigma = bands.find((entry) => entry[0].label?.formatter === "±1σ")![0];
     expect(sigma.label!.position).toBe("insideTopLeft");
+    expect(sigma.label!.backgroundColor).toBe(palette.SURFACE);
+    expect(sigma.label!.padding).toEqual([1, 3]);
+    expect(sigma.label!.borderRadius).toBe(4);
   });
 
   test("the 390 option places no two guide captions in the same column", async () => {
@@ -451,6 +561,34 @@ describe("PayoffChartCore series", () => {
     expect(guide.label).toMatchObject({ show: true, formatter: "CE 24,200", position: "insideEndTop" });
     expect(sigma.label!.position).toBe("insideTopLeft");
     expect(sigma.label!.offset).toEqual([4, SIGMA_LABEL_OFFSET_Y]);
+    // 40 keeps ±1σ below the top:16 density row (26 put them on one line);
+    // V286 measured 6 blank ink rows between density and σ.
+    expect(SIGMA_LABEL_OFFSET_Y).toBe(40);
+  });
+
+  test("density legend sits on its own row below the flat-vol row", async () => {
+    await renderCondor();
+    const graphics = lastOption().graphic ?? [];
+    const density = graphics.find((item) => item.style?.text === "P(S) density · scaled")!;
+    const flatVol = graphics.find((item) => item.style?.text?.startsWith("flat vol"))!;
+
+    // Anchors only: flat-vol top:2, density top:16 (+14 vs the top:2
+    // intermediate staging baseline). Density is right:8, not left:48:
+    // at left:48 the caption overlapped the top y tick ₹40.9K (glyphs
+    // obscured, x≈265-440 y≈285 in
+    // /tmp/opencode/final-evidence8/1600-analytics-positioning.png).
+    expect(flatVol).toMatchObject({ right: 8, top: 2 });
+    expect(density).toMatchObject({ right: 8, top: 16 });
+    // Anchor delta >=12, not glyph separation: V286 measured 4 blank ink
+    // rows flat-vol->density (6 rows σ->density).
+    expect(density.top! - flatVol.top!).toBeGreaterThanOrEqual(12);
+    // Both graphic captions ride the same SURFACE backing over the fills;
+    // anchors stay right:8/top:2 and right:8/top:16 (asserted above).
+    for (const caption of [flatVol, density]) {
+      expect(caption.style?.backgroundColor).toBe(palette.SURFACE);
+      expect(caption.style?.padding).toEqual([1, 3]);
+      expect(caption.style?.borderRadius).toBe(4);
+    }
   });
 
   test("zero, breakeven and spot guides ride their own empty series", async () => {

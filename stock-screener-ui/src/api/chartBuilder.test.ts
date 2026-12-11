@@ -93,35 +93,27 @@ describe("buildChartData", () => {
     expect(result.candles).toHaveLength(4);
   });
 
-  test("calculates ORB zones for trade dates only", () => {
-    const candles = makeRawCandle({
-      index: [
-        "2025-10-24T09:15:00",
-        "2025-10-24T09:30:00",
-        "2025-10-24T10:00:00",
-        "2025-10-25T09:15:00",
-        "2025-10-25T09:30:00",
-        "2025-10-25T10:00:00",
-      ],
-      open: [100, 101, 103, 200, 201, 203],
-      high: [102, 104, 106, 202, 204, 206],
-      low: [99, 100, 102, 199, 200, 202],
-      close: [101, 103, 105, 201, 203, 205],
-      volume: [1000, 2000, 3000, 1000, 2000, 3000],
-    });
+  test("uses backend ORB zones when provided (never recomputed from candles)", () => {
+    const backendZones = [
+      { date: "2025-10-25", date_raw: "2025-10-25", or_high: 204, or_low: 199, or_end_time: "09:45" },
+    ];
+    const result = buildChartData("TEST", makeRawCandle(), [makeRawTrade({ date: "2025-10-25" })], backendZones);
 
-    const result = buildChartData("TEST", candles, [makeRawTrade({ date: "2025-10-25" })]);
-
-    expect(result.orb_zones).toHaveLength(1);
-    expect(result.orb_zones[0].date_raw).toBe("2025-10-25");
-    expect(result.orb_zones[0].or_high).toBe(204);
-    expect(result.orb_zones[0].or_low).toBe(199);
+    expect(result.orb_zones).toEqual(backendZones);
   });
 
-  test("calculates ORB end time correctly based on orMinutes", () => {
-    const result = buildChartData("TEST", makeRawCandle(), [makeRawTrade()], 30);
+  test("returns no ORB zones when the backend provides none", () => {
+    const result = buildChartData("TEST", makeRawCandle(), [makeRawTrade()]);
 
-    expect(result.orb_zones[0].or_end_time).toBe("09:45");
+    expect(result.orb_zones).toEqual([]);
+  });
+
+  test("passes backend sl_price/tp_price through trade markers", () => {
+    const result = buildChartData("TEST", makeRawCandle(), [makeRawTrade({ sl_price: 99, tp_price: 105 })]);
+    const trade = result.trades[0].trade as unknown as Record<string, unknown>;
+
+    expect(trade.sl_price).toBe(99);
+    expect(trade.tp_price).toBe(105);
   });
 
   test("extracts pivot levels from trades with pp/r1/s1", () => {
@@ -275,8 +267,13 @@ describe("chartTradesToTrades", () => {
   });
 
   test("maps trade data correctly", () => {
-    const result = chartTradesToTrades([makeChartTrade()]);
+    const ct = makeChartTrade();
+    (ct.trade as unknown as Record<string, unknown>).sl_price = 99;
+    (ct.trade as unknown as Record<string, unknown>).tp_price = 105;
+    const result = chartTradesToTrades([ct]);
 
+    expect(result[0].sl_price).toBe(99);
+    expect(result[0].tp_price).toBe(105);
     expect(result[0].entry_price).toBe(103);
     expect(result[0].exit_price).toBe(107);
     expect(result[0].quantity).toBe(10);

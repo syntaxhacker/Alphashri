@@ -14,6 +14,13 @@ function hasCopy(value: unknown): boolean {
 }
 
 /**
+ * `aria-errormessage` is valid only while the control is invalid and the node
+ * it points at actually exists. It is not on the shared public interface yet, so
+ * it is layered locally rather than widening `types.ts` from this file.
+ */
+type FormFieldControlProps = UIFormFieldControlProps & { "aria-errormessage"?: string };
+
+/**
  * An unstyled, composable field shell. It owns ids and ARIA semantics; the
  * caller owns the control. The child is never cloned: the render prop receives
  * everything it needs to wire any element (native or custom) to the field.
@@ -34,16 +41,21 @@ export function FormField(props: UIFormFieldProps) {
     return ids.length ? [...new Set(ids)].join(" ") : undefined;
   });
 
+  const errorMessage = createMemo(() => (isError() && hasCopy(props.error) ? errorId : undefined));
+
   // Getters, not snapshots: a control spreading these props follows later
   // error/description/required updates without the render prop re-running.
   // Solid's `spread()` re-reads them inside its render effect.
-  const controlProps: UIFormFieldControlProps = {
+  const controlProps: FormFieldControlProps = {
     id: controlId,
     get "aria-describedby"() {
       return describedBy();
     },
     get "aria-invalid"() {
       return isError();
+    },
+    get "aria-errormessage"() {
+      return errorMessage();
     },
     get "aria-required"() {
       return props.required ? true : undefined;
@@ -95,7 +107,7 @@ export function FormField(props: UIFormFieldProps) {
       {props.children(ids)}
 
       {isError() && hasCopy(props.error) && (
-        <Text id={errorId} span size="xs" className="text-fin-negative">
+        <Text id={errorId} span size="xs" aria-live="polite" className="text-fin-negative">
           {props.error as JSX.Element}
         </Text>
       )}

@@ -1,0 +1,31 @@
+=== FVG baseline tuning ===
+tf15 sl=edge lvl=ce disp=0: IS n=1172 2.60/d win=37.4% avgR=-0.0242 t=-0.64 | OOS n=1686 2.68/d win=37.2% avgR=-0.0621 t=-1.92 | 
+tf15 sl=swing lvl=ce disp=0: IS n=1101 2.44/d win=42.0% avgR=-0.0255 t=-1.02 | OOS n=1554 2.47/d win=42.5% avgR=-0.0235 t=-0.97 | 
+tf15 sl=min lvl=ce disp=0: IS n=1101 2.44/d win=42.0% avgR=-0.0255 t=-1.02 | OOS n=1554 2.47/d win=42.5% avgR=-0.0235 t=-0.97 | 
+tf15 sl=swing lvl=prox disp=0: IS n=1246 2.71/d win=43.8% avgR=-0.0146 t=-0.69 | OOS n=1744 2.73/d win=42.4% avgR=+0.0007 t=+0.03 | 
+tf15 sl=min lvl=prox disp=0: IS n=1246 2.71/d win=43.8% avgR=-0.0146 t=-0.69 | OOS n=1744 2.73/d win=42.4% avgR=+0.0007 t=+0.03 | 
+tf15 sl=swing lvl=ce disp=0.5: IS n= 570 1.64/d win=42.5% avgR=-0.0226 t=-0.57 | OOS n= 798 1.59/d win=42.6% avgR=-0.0506 t=-1.40 | 
+tf5 sl=swing lvl=ce disp=0: IS n=1381 3.00/d win=40.8% avgR=-0.0396 t=-2.81 | OOS n=1929 3.00/d win=34.4% avgR=-0.0376 t=-2.63 | 
+tf5 sl=min lvl=ce disp=0: IS n=1381 3.00/d win=40.8% avgR=-0.0396 t=-2.81 | OOS n=1929 3.00/d win=34.4% avgR=-0.0376 t=-2.63 | 
+tf5 sl=swing lvl=ce disp=0.5: IS n=1282 2.81/d win=39.5% avgR=-0.0150 t=-0.56 | OOS n=1836 2.86/d win=34.9% avgR=-0.0822 t=-3.56 | 
+
+=== concept leaders + honesty controls ===
+
+--- BASE_5m_ce ---
+ IS   n= 1151 2.58/d win= 43.8% avgR=+0.2191 g=+0.314 PF=1.358 t=+5.01 hold=1m | placebo=-0.115[-0.172,-0.064]
+ OOS  n= 1631 2.63/d win= 42.9% avgR=+0.1566 g=+0.280 PF=1.246 t=+4.29 hold=2m | placebo=-0.130[-0.171,-0.096]
+
+--- nofail ---
+Traceback (most recent call last):
+  File "/tmp/opencode/agent_Y_debug.py", line 44, in <module>
+    show(Y.Config(**{**B, "name":"nofail", "require_fail":False}))
+  File "/tmp/opencode/agent_Y_debug.py", line 34, in show
+    rows = Y.gen_trades(ds, cfg)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/opencode/agent_Y_breaker.py", line 385, in gen_trades
+    ext = float(th[k_liq:k + 1].max()) - zhi
+                ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mysyntax/Documents/Alphashri/stock-screener-ui/.venv/lib/python3.12/site-packages/numpy/_core/_methods.py", line 44, in _amax
+    return umr_maximum(a, axis, None, out, keepdims, initial, where)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: zero-size array to reduction operation maximum which has no identity

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
       "BarChart",
       "BoxplotChart",
       "CandlestickChart",
+      "ChordChart",
       "HeatmapChart",
       "LineChart",
       "PieChart",

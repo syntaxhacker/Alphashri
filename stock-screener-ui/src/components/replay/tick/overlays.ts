@@ -1,6 +1,7 @@
 // overlays.ts — pure canvas draw functions for tick-replay (no lightweight-charts import).
 // All take (ctx, coord) from <OverlayCanvas>. Unit-tested in overlays.test.ts.
 import { typeSize } from "@/ui";
+import { alpha as withAlpha } from "@/ui/alpha";
 import * as palette from "@/ui/palette";
 import type { OverlayCoord } from "./OverlayCanvas";
 import type { ReplayTrade, ReplayTrend, ReplayZone } from "./types";
@@ -109,13 +110,6 @@ export function rrGeometry(
     width: Math.max(Math.abs(x2 - x1), 3),
     yEntry: yE, ySl: yS, yTp: yT,
   };
-}
-
-function withAlpha(hex: string, alpha: number): string {
-  const m = hex.replace("#", "");
-  const v = m.length === 3 ? m.split("").map((c) => c + c).join("") : m;
-  const n = parseInt(v, 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
 
 /** Paint the RR box. Returns false when nothing visible. Handles BE + trail. */

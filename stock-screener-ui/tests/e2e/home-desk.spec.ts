@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   mockSectorResponse,
   setupApiMocks,
+  setupMarketSnapshotMocks,
   loginAsTestUser,
   setupHomeConfigMocks,
   setupUserConfigMocks,
@@ -84,17 +85,16 @@ interface PersistedWindow {
   z: number;
 }
 
-const MARKET_SNAPSHOT = {
-  as_of: new Date().toISOString(),
-  universe: "all_equity",
-  total: 3,
-  update_mode: "streaming",
-  rows: [
-    { symbol: "RELIANCE", name: "Reliance Industries", sector: "Energy", close: 1412.5, change: 1.2, relative_volume: 1.8, market_cap_cr: 1900000, cap_tier: "large", rsi: 62, adx: 28, pos_52w: 0.82, fno: true, etf: false },
-    { symbol: "TCS", name: "Tata Consultancy Services", sector: "IT", close: 3288.0, change: -0.4, relative_volume: 1.1, market_cap_cr: 1200000, cap_tier: "large", rsi: 45, adx: 22, pos_52w: 0.61, fno: true, etf: false },
-    { symbol: "INFY", name: "Infosys", sector: "IT", close: 1534.0, change: 2.1, relative_volume: 2.4, market_cap_cr: 780000, cap_tier: "large", rsi: 71, adx: 31, pos_52w: 0.88, fno: true, etf: false },
-  ],
-};
+// Custom 3-row snapshot (INFY is not in the shared 9-row fixture), served via
+// setupMarketSnapshotMocks({ rows, recomputeFacets, onRequest }) below;
+// `seen.snapshot` records via that helper hook.
+// `above_sma*` are strict close > sma. The heatmap reads the shared fixture's
+// `aggregates.color_domains`, which the helper serves by default.
+const MARKET_SNAPSHOT_ROWS = [
+  { symbol: "RELIANCE", name: "Reliance Industries", sector: "Energy", close: 1412.5, change: 1.2, relative_volume: 1.8, market_cap_cr: 1900000, cap_tier: "large", rsi: 62, adx: 28, pos_52w: 0.82, fno: true, etf: false, sma20: 1380, sma50: 1450, sma200: 1320, above_sma20: true, above_sma50: false, above_sma200: true, sma_count: 2 },
+  { symbol: "TCS", name: "Tata Consultancy Services", sector: "IT", close: 3288.0, change: -0.4, relative_volume: 1.1, market_cap_cr: 1200000, cap_tier: "large", rsi: 45, adx: 22, pos_52w: 0.61, fno: true, etf: false, sma20: 3350, sma50: 3200, sma200: 3400, above_sma20: false, above_sma50: true, above_sma200: false, sma_count: 1 },
+  { symbol: "INFY", name: "Infosys", sector: "IT", close: 1534.0, change: 2.1, relative_volume: 2.4, market_cap_cr: 780000, cap_tier: "large", rsi: 71, adx: 31, pos_52w: 0.88, fno: true, etf: false, sma20: 1510, sma50: 1550, sma200: 1490, above_sma20: true, above_sma50: false, above_sma200: true, sma_count: 2 },
+];
 
 const OPTION_CHAIN = {
   expiry: CHAIN_EXPIRY,
@@ -200,13 +200,10 @@ async function mockHomeNetwork(page: Page): Promise<SeenUrls> {
       }),
     });
   });
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    seen.snapshot.push(route.request().url());
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(MARKET_SNAPSHOT),
-    });
+  await setupMarketSnapshotMocks(page, {
+    rows: MARKET_SNAPSHOT_ROWS,
+    recomputeFacets: true,
+    onRequest: (url) => seen.snapshot.push(url.href),
   });
   await page.route(apiRoute("options/chain/NIFTY"), async (route) => {
     seen.chain.push(route.request().url());

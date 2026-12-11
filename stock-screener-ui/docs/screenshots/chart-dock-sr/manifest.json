@@ -1,16 +1,16 @@
 {
   "feature": "chart-dock-sr",
-  "route": "/screener?tab=market&view=movers (1600 dock) and /chart/POWERGRID (390)",
-  "head": "e9b988bbb46e02c13dc6d4336dfcdaef8f2299c8",
+  "route": "/screener/market (1600 dock via POWERGRID SymbolLink, app-wide SymbolDock chart mode) and /chart/POWERGRID (390)",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
   "viewports": [
     1600,
     390
   ],
-  "data": "Real POWERGRID 1D candles and backend-computed sr_zones (500 bars, last close 266.75) from the chart perf fixture; API routes mocked in Playwright.",
+  "data": "Live POWERGRID 1D candles and backend-computed sr_zones from the running app at capture HEAD (713 bars, last close 269.00 at 2026-12-09); no API mocking except in-page market.filters config isolation in the capture harness (realLogin), which never touches chart/market data. Live sr_zones (3 zones: 2 resistance ending 2026-08-04 and 2026-11-02, 1 support ending 2026-10-23) do not extend to the last candle, so no S/R band reaches it in the frames.",
   "sha256": {
-    "chart-dock-sr-dock-1600.png": "67132c3300beaaabf691a1aa225349c258b6f64bb477b0742c903bf936b83df3",
-    "chart-dock-sr-fullscreen-1600.png": "43fffdf9dcb38c0219f1f180a8d7f23ccf4a0928aecab3c15673eeffaebe3600",
-    "chart-dock-sr-restored-1600.png": "5fcc5b4aa1c16bea5afeb6b6870ec21b40943c7249270cbd4fe121312bb96d80",
+    "chart-dock-sr-dock-1600.png": "70913ba2bf289ba9d443979d3849ac4d53aeed1a53b0eab6465d2cd6f7045433",
+    "chart-dock-sr-fullscreen-1600.png": "49b0e2f27d38886654cf12babe56d47d19fdd12b20a048b90a997ec748f5e794",
+    "chart-dock-sr-restored-1600.png": "e3a45bbcfc072044fa20113bb0bd4e26928b4bff5d351238c63d2a4618632e8f",
     "chart-dock-sr-390.png": "8eaa9ad8378e5a7d3562a45856f56730be8596b72a3e2f7868cb3132be39b4a3"
   },
   "states": [
@@ -19,21 +19,21 @@
       "files": {
         "1600": "chart-dock-sr-dock-1600.png"
       },
-      "covers": "App-wide POWERGRID chart dock with the restored fullscreen icon and one solid support plus one solid resistance band, both reaching the last candle."
+      "covers": "App-wide POWERGRID chart dock with the restored fullscreen icon; backend sr_zones are present in the payload but none extends to the last candle, so no support or resistance band reaches it (only SMA20/PDH/PDL chips are shown)."
     },
     {
       "id": "fullscreen-loaded",
       "files": {
         "1600": "chart-dock-sr-fullscreen-1600.png"
       },
-      "covers": "Fullscreen chart modal opened from the dock, with the same chart and one band per side."
+      "covers": "Fullscreen chart modal opened from the dock, with the same POWERGRID 1D chart and no support or resistance band reaching the last candle (only SMA20/PDH/PDL chips are shown)."
     },
     {
       "id": "dock-restored",
       "files": {
         "1600": "chart-dock-sr-restored-1600.png"
       },
-      "covers": "Dock restored after Escape closed the fullscreen modal; the expand icon keeps focus and the tooltip is visible."
+      "covers": "Dock restored after Escape closed the fullscreen modal; the expand icon keeps focus and the tooltip is visible, with no support or resistance band reaching the last candle."
     },
     {
       "id": "chart-loaded",
@@ -42,6 +42,5 @@
       },
       "covers": "390px chart page with one solid support and one solid resistance band, extended to the current bar, and clean axis labels."
     }
-  ],
-  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
+  ]
 }

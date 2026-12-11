@@ -60,17 +60,23 @@ function levelsFixture(overrides: Partial<OptionChainLevels> = {}): OptionChainL
   };
 }
 
-function renderStrip(levels: OptionChainLevels | null, atmIv: number | null = 14) {
+function renderStrip(
+  levels: OptionChainLevels | null,
+  atmIv: number | null = 14,
+  expectedMove: number | null = null,
+  pcrProp: number | null = 1,
+) {
   return render(() => (
     <UIProvider>
       <SummaryStrip
         rows={ROWS}
         spot={24000}
-        pcr={1}
+        pcr={pcrProp}
         atmIv={atmIv}
         dteDays={2}
         dteYears={0.008}
         levels={levels}
+        expectedMove={expectedMove}
       />
     </UIProvider>
   ));
@@ -112,6 +118,54 @@ describe("SummaryStrip — PAIN source", () => {
 
     expect(screen.getByTestId("options-stat-max-pain").textContent).toContain("—");
     expect(maxPainMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("SummaryStrip — backend expected move", () => {
+  // Local σ for this fixture is 24000 × 14% × √0.008 ≈ 301; the backend range
+  // (999) must win verbatim when the chain payload carries it.
+  it("prefers the backend expectedMove range over the local recompute", () => {
+    renderStrip(levelsFixture(), 14, 999);
+    expect(screen.getByTestId("options-stat-sigma").textContent).toContain("999");
+  });
+
+  it("falls back to the local σ only for a legacy frame (no levels block, no backend range)", () => {
+    renderStrip(null, 14, null);
+    expect(screen.getByTestId("options-stat-sigma").textContent).toContain("301");
+  });
+
+  it("shows a dash, not a local recompute, when a backend frame carries no range", () => {
+    renderStrip(levelsFixture(), 14, null);
+    expect(screen.getByTestId("options-stat-sigma").textContent).toContain("—");
+    expect(screen.getByTestId("options-stat-sigma").textContent).not.toContain("301");
+  });
+});
+
+describe("SummaryStrip — PCR nulls and thin authority", () => {
+  it("renders — for a backend PCR null instead of the local row ratio or 0.00", () => {
+    renderStrip(levelsFixture(), 14, null, null);
+    const cell = screen.getByTestId("options-stat-pcr");
+    expect(cell.textContent).toContain("—");
+    expect(cell.textContent).not.toContain("0.00");
+    expect(cell.textContent).not.toContain("1.00");
+  });
+
+  it("falls back to the local PCR only for a legacy frame", () => {
+    renderStrip(null, 14, null, null);
+    expect(screen.getByTestId("options-stat-pcr").textContent).toContain("1.00");
+  });
+
+  it("treats levels.thin as authoritative over the local derivation", () => {
+    // ROWS has 3 strikes (< backend THIN_MIN_ROWS 5), so the legacy local
+    // derivation would call it thin; levels.thin=false must win.
+    renderStrip(levelsFixture({ thin: false }));
+    expect(screen.getByTestId("options-thin-chain")).not.toBeVisible();
+    expect(screen.getByTestId("options-levels-line")).toBeInTheDocument();
+  });
+
+  it("uses the local thin derivation only for legacy frames", () => {
+    renderStrip(null);
+    expect(screen.getByTestId("options-thin-chain")).toBeVisible();
   });
 });
 

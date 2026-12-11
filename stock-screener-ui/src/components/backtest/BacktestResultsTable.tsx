@@ -1,9 +1,10 @@
 import { createMemo, Show } from "solid-js";
 import { Text, Box, Group } from "@/ui";
-import type { TableColumnDef } from "../paper-trading/TanStackTable";
+import type { TableColumnDef } from "../common/TanStackTable";
 import type { BacktestResult } from "../../types/backtest";
 import { getPnLTextColor, getWinRateColor, formatPnl } from "../../utils/ui-helpers";
-import { TanStackTable } from "../paper-trading/TanStackTable";
+import { formatPf } from "./BacktestSummary";
+import { TanStackTable } from "../common/TanStackTable";
 interface BacktestResultsTableProps {
   results: BacktestResult[];
   selectedSymbol: string | null;
@@ -81,7 +82,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       cell: ({ row }) => (
         <div class="flex items-center justify-center">
           <Text data-testid={`pf-${row.original.symbol}`} ta="center" className="font-mono tabular-nums">
-            {(row.original.pf ?? 0).toFixed(1)}
+            {formatPf(row.original.pf)}
           </Text>
         </div>
       ),
@@ -124,6 +125,8 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
     >
       <Box id="results-table" className="backtest-results-table" data-testid="results-table-wrapper">
         <TanStackTable<BacktestResult>
+          metricsPreset="paper"
+          remountChangedRows
           data={props.results}
           columns={columns()}
           dataTestId="results-table"

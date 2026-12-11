@@ -25,6 +25,32 @@ vi.mock("../layout/MarketTicker", () => ({
   MarketTicker: () => <div data-testid="market-ticker-mock" />,
 }));
 
+vi.mock("../window/panels/marketSnapshotHub", async () => {
+  const { createSignal } = await import("solid-js");
+  const [snapshot] = createSignal<any>(null);
+  return {
+    acquireMarketSnapshot: () => ({
+      refs: 1,
+      dispose: () => {},
+      hook: {
+        snapshot,
+        rows: () => snapshot()?.rows ?? [],
+        total: () => snapshot()?.total ?? 0,
+        updateMode: () => snapshot()?.updateMode ?? null,
+        asOf: () => snapshot()?.asOf ?? null,
+        isLoading: () => false,
+        error: () => null,
+        refresh: () => {},
+        lastUpdated: () => snapshot()?.asOf ?? null,
+        stale: () => false,
+        ageSec: () => null,
+        warming: () => false,
+      },
+    }),
+    releaseMarketSnapshot: () => {},
+  };
+});
+
 const mockedFetchSurges = vi.mocked(fetchSurges);
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -142,6 +168,68 @@ describe("notification bell", () => {
     expect(screen.getByTestId("probe-unread").textContent).toBe("0");
     expect(screen.getByTestId("probe-label").textContent).toBe("Notifications");
     expect(screen.getByTestId("probe-badge").textContent).toBe("none");
+  });
+
+  it("keeps the bell visible in the collapsed rail with its badge and click target", async () => {
+    const onOpenNotifications = vi.fn();
+    render(() => (
+      <UIProvider>
+        <SidebarHeader
+          rail
+          surgeTotal={3}
+          onToggleCollapse={vi.fn()}
+          onOpenNotifications={onOpenNotifications}
+        />
+      </UIProvider>
+    ));
+
+    const bell = screen.getByTestId("notif-bell");
+    expect(bell).toBeInTheDocument();
+    expect(bell).toHaveAttribute("aria-label", "Notifications, 3 unread today");
+    expect(screen.getByTestId("notif-badge")).toHaveTextContent("3");
+    expect(screen.queryByTestId("app-logo")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sidebar-collapse-toggle")).toBeInTheDocument();
+
+    await fireEvent.click(bell);
+    expect(onOpenNotifications).toHaveBeenCalledTimes(1);
+  });
+
+  it("combines notifier unread into the bell label and badge (99+ cap)", () => {
+    render(() => (
+      <UIProvider>
+        <SidebarHeader
+          surgeTotal={0}
+          notifierUnread={150}
+          onToggleCollapse={vi.fn()}
+          onOpenNotifications={vi.fn()}
+        />
+      </UIProvider>
+    ));
+
+    expect(screen.getByTestId("notif-bell")).toHaveAttribute(
+      "aria-label",
+      "Notifications, 99+ unread",
+    );
+    expect(screen.getByTestId("notif-badge")).toHaveTextContent("99+");
+  });
+
+  it("adds surge and notifier unread together when both are supplied", () => {
+    render(() => (
+      <UIProvider>
+        <SidebarHeader
+          surgeTotal={2}
+          notifierUnread={3}
+          onToggleCollapse={vi.fn()}
+          onOpenNotifications={vi.fn()}
+        />
+      </UIProvider>
+    ));
+
+    expect(screen.getByTestId("notif-bell")).toHaveAttribute(
+      "aria-label",
+      "Notifications, 5 unread",
+    );
+    expect(screen.getByTestId("notif-badge")).toHaveTextContent("5");
   });
 
   it("an empty today says 'Notifications' even with a huge all-time history", async () => {

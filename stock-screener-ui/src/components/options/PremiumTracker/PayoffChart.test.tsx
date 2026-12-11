@@ -24,6 +24,19 @@ vi.mock("@/utils/loadEcharts", () => ({
   })),
 }));
 
+// Canonical breakevens() already collapses near-equal roots, so inject exact
+// duplicates to pin PayoffChart's own markLine dedupe in isolation.
+const payoffMock = vi.hoisted(() => ({ duplicateBreakevens: false }));
+
+vi.mock("./payoff", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./payoff")>();
+  return {
+    ...actual,
+    breakevens: (legs: PayoffLeg[], lo: number, hi: number) =>
+      payoffMock.duplicateBreakevens ? [23150, 23150] : actual.breakevens(legs, lo, hi),
+  };
+});
+
 const legs: PayoffLeg[] = [
   { strike: 100, optionType: "CE", action: "BUY", qty: 1, entry: 5 },
 ];
@@ -60,6 +73,47 @@ describe("PayoffChart", () => {
     const mpData = (opt.series as { markPoint: { data: unknown[] } }[])[0]
       .markPoint.data;
     expect(mpData.length).toBeGreaterThan(0);
+  });
+
+  it("dedupes coincident breakeven markLines to a single label", async () => {
+    const straddle: PayoffLeg[] = [
+      { strike: 23150, optionType: "CE", action: "BUY", qty: 1, entry: 0 },
+      { strike: 23150, optionType: "PE", action: "BUY", qty: 1, entry: 0 },
+    ];
+    payoffMock.duplicateBreakevens = true;
+    try {
+      render(() => <PayoffChart legs={straddle} spot={23150} />);
+      await waitFor(() => expect(mocks.mockSetChartOption).toHaveBeenCalled());
+      const mlData = (capturedOption().series as { markLine: { data: Record<string, unknown>[] } }[])[0]
+        .markLine.data;
+      const beMarks = mlData.filter((m) => "xAxis" in m);
+      expect(beMarks).toHaveLength(1);
+      expect(beMarks[0].xAxis).toBe(23150);
+      expect((beMarks[0].label as { formatter: string }).formatter).toBe("23150");
+    } finally {
+      payoffMock.duplicateBreakevens = false;
+    }
+  });
+
+  it("renders the breakeven label legibly inside the plot (no clipped default-start halo)", async () => {
+    const straddle: PayoffLeg[] = [
+      { strike: 23150, optionType: "CE", action: "BUY", qty: 1, entry: 0 },
+      { strike: 23150, optionType: "PE", action: "BUY", qty: 1, entry: 0 },
+    ];
+    render(() => <PayoffChart legs={straddle} spot={23140} />);
+    await waitFor(() => expect(mocks.mockSetChartOption).toHaveBeenCalled());
+    const mlData = (capturedOption().series as { markLine: { data: Record<string, unknown>[] } }[])[0]
+      .markLine.data;
+    const beMarks = mlData.filter((m) => "xAxis" in m);
+    expect(beMarks).toHaveLength(1);
+    expect(beMarks[0].label).toEqual({
+      formatter: "23150",
+      fontSize: typeSize("micro"),
+      color: palette.CHART_TEXT,
+      position: "insideEnd",
+      rotate: 0,
+      textBorderWidth: 0,
+    });
   });
 
   it("keeps the tooltip readable on the palette surface", async () => {

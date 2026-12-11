@@ -20,18 +20,28 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from api.sector_history import (  # noqa: E402
+    CACHE_SCHEMA_VERSION,
     SectorHistoryResponse,
+    SectorHistorySeasonalityItem,
+    _band_transitions,
     _build_history_payload,
+    _cache_key,
+    _compounded_index,
     _month_end_closes,
     _monthly_returns,
+    _persistence_bands,
     _rank_frame,
     _risk_metrics,
     _seasonality,
     _sector_persistence,
     _transition_matrix,
+    _transition_sample_size,
     router,
 )
 from config import IST  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
+
+pytestmark = pytest.mark.unit
 
 BENCHMARK = "NIFTY 50"
 SECTORS = ["NIFTY BANK", "NIFTY IT", "NIFTY FMCG"]
@@ -174,6 +184,40 @@ def _expected_transition_n(ranks_by_name: Dict[str, List[Optional[int]]]) -> int
     )
 
 
+def _expected_compounded(returns: List[Optional[float]]) -> List[Optional[float]]:
+    factor = 100.0
+    result: List[Optional[float]] = []
+    for value in returns:
+        if value is None or not np.isfinite(value):
+            result.append(None)
+            continue
+        factor *= 1.0 + max(-100.0, float(value)) / 100.0
+        result.append(round(factor, 2) if np.isfinite(factor) else None)
+    return result
+
+
+def _expected_band_transitions(
+    ranks_by_name: Dict[str, List[Optional[int]]],
+    bands: List[Dict[str, object]],
+) -> Dict[tuple, int]:
+    def band_id(rank: int) -> Optional[str]:
+        for band in bands:
+            if int(band["min_rank"]) <= rank <= int(band["max_rank"]):
+                return str(band["id"])
+        return None
+
+    counts: Dict[tuple, int] = {}
+    for ranks in ranks_by_name.values():
+        for i in range(len(ranks) - 1):
+            current, nxt = ranks[i], ranks[i + 1]
+            if current is None or nxt is None:
+                continue
+            source, target = band_id(current), band_id(nxt)
+            assert source is not None and target is not None
+            counts[(source, target)] = counts.get((source, target), 0) + 1
+    return counts
+
+
 # ===== Monthly aggregation =====
 
 class TestMonthlyAggregation:
@@ -245,6 +289,31 @@ class TestMonthlyAggregation:
         returns.loc[index[1], "C"] = None
         sparse = _rank_frame(returns, ["A", "B", "C", "D", "E"])
         assert sparse.iloc[1].isna().all()
+
+
+# ===== Compounded index =====
+
+class TestCompoundedIndex:
+
+    def test_gap_carry_pauses_factor(self):
+        assert _compounded_index([10.0, None, -10.0]) == [110.0, None, 99.0]
+
+    def test_leading_null_keeps_base_for_first_finite(self):
+        assert _compounded_index([None, 10.0]) == [None, 110.0]
+        assert _compounded_index([None, None]) == [None, None]
+
+    def test_clamps_returns_at_minus_100(self):
+        assert _compounded_index([-250.0, 10.0]) == [0.0, 0.0]
+        assert _compounded_index([-100.0]) == [0.0]
+
+    def test_non_finite_returns_pause(self):
+        result = _compounded_index([float("nan"), float("inf"), 10.0])
+        assert result == [None, None, 110.0]
+
+    def test_overflow_emits_none_never_non_finite(self):
+        result = _compounded_index([1.7976931348623157e308, 1.7976931348623157e308])
+        assert result[1] is None
+        assert all(value is None or np.isfinite(value) for value in result)
 
 
 # ===== Risk =====
@@ -336,6 +405,42 @@ class TestSeasonalityAndPersistence:
         assert january["avg_return"] == pytest.approx((12.0 + 24.0) / 2)
         assert january["hit_rate"] == 100.0
 
+    def test_seasonality_hit_rate_is_percent(self):
+        index = pd.period_range("2022-01", periods=49, freq="M")
+        values = [np.nan] * 49
+        for position, value in zip([0, 12, 24, 36], [1.0, -1.0, -2.0, -3.0]):
+            values[position] = value
+
+        items = _seasonality(pd.Series(values, index=index))
+
+        january = items[0]
+        assert january["n"] == 4
+        assert january["hit_rate"] == 25.0
+
+    def test_seasonality_empty_month_has_null_hit_rate(self):
+        index = pd.period_range("2022-01", periods=3, freq="M")
+
+        items = _seasonality(pd.Series([np.nan] * 3, index=index))
+
+        assert all(item["n"] == 0 and item["hit_rate"] is None for item in items)
+
+    def test_hit_rate_field_is_percent_bounded(self):
+        item = SectorHistorySeasonalityItem(
+            name="NIFTY BANK", month=1, avg_return=0.0, hit_rate=25.0, n=4
+        )
+        assert item.hit_rate == 25.0
+        assert SectorHistorySeasonalityItem.model_fields["hit_rate"].description == (
+            "Share of sampled months with positive return, percent 0-100; null when n=0"
+        )
+        with pytest.raises(ValidationError):
+            SectorHistorySeasonalityItem(
+                name="NIFTY BANK", month=1, avg_return=0.0, hit_rate=100.01, n=4
+            )
+        with pytest.raises(ValidationError):
+            SectorHistorySeasonalityItem(
+                name="NIFTY BANK", month=1, avg_return=0.0, hit_rate=-0.1, n=4
+            )
+
     def test_transition_matrix_rows_sum_to_100(self):
         index = pd.period_range("2022-01", periods=5, freq="M")
         ranks = pd.DataFrame(
@@ -376,6 +481,69 @@ class TestSeasonalityAndPersistence:
         assert result["top3_persistence_pct"] is None
 
 
+# ===== Persistence bands =====
+
+class TestPersistenceBands:
+
+    def test_bands_for_ten_rank_universe(self):
+        bands = _persistence_bands(10)
+
+        assert [(band.id, band.label, band.min_rank, band.max_rank) for band in bands] == [
+            ("top", "Top 3", 1, 3),
+            ("mid", "Mid 4–6", 4, 6),
+            ("bottom", "Bottom 7–10", 7, 10),
+        ]
+
+    def test_band_labels_clamp_with_universe_size(self):
+        assert [(b.id, b.label, b.min_rank, b.max_rank) for b in _persistence_bands(1)] == [
+            ("top", "Top 1", 1, 1)
+        ]
+        assert [(b.id, b.label, b.min_rank, b.max_rank) for b in _persistence_bands(2)] == [
+            ("top", "Top 1–2", 1, 2)
+        ]
+        assert [(b.id, b.label) for b in _persistence_bands(4)] == [
+            ("top", "Top 3"),
+            ("mid", "Mid 4"),
+        ]
+        assert [(b.id, b.label, b.min_rank, b.max_rank) for b in _persistence_bands(7)][-1] == (
+            "bottom",
+            "Bottom 7",
+            7,
+            7,
+        )
+        assert [(b.id, b.label, b.min_rank, b.max_rank) for b in _persistence_bands(11)][-1] == (
+            "bottom",
+            "Bottom 7–11",
+            7,
+            11,
+        )
+
+    def test_band_transitions_count_adjacent_pairs(self):
+        index = pd.period_range("2022-01", periods=5, freq="M")
+        ranks = pd.DataFrame(
+            {
+                "A": [1.0, 4.0, 7.0, 10.0, 2.0],
+                "B": [3.0, 3.0, 9.0, None, 1.0],
+            },
+            index=index,
+        )
+
+        transitions = _band_transitions(ranks, _persistence_bands(10))
+        counts = {
+            (item.source_band, item.target_band): item.count for item in transitions
+        }
+
+        assert counts == {
+            ("top", "mid"): 1,
+            ("mid", "bottom"): 1,
+            ("bottom", "bottom"): 1,
+            ("bottom", "top"): 1,
+            ("top", "top"): 1,
+            ("top", "bottom"): 1,
+        }
+        assert sum(counts.values()) == _transition_sample_size(ranks)
+
+
 # ===== Payload build =====
 
 class TestBuildHistoryPayload:
@@ -403,6 +571,7 @@ class TestBuildHistoryPayload:
         for series in payload.series:
             assert len(series.monthly_returns) == N_MONTHS
             assert len(series.ranks) == N_MONTHS
+            assert len(series.compounded_index) == N_MONTHS
 
     def test_monthly_returns_and_exact_ranks(self, payload):
         by_name = {series.name: series for series in payload.series}
@@ -463,6 +632,33 @@ class TestBuildHistoryPayload:
             EXPECTED_RANKS
         )
 
+    def test_compounded_index_from_emitted_rounded_returns(self, payload):
+        for series in payload.series:
+            assert series.compounded_index == _expected_compounded(
+                series.monthly_returns
+            )
+            assert series.compounded_index[0] is None
+
+    def test_persistence_bands_and_band_transitions(self, payload):
+        bands = [band.model_dump() for band in payload.persistence.bands]
+
+        assert bands == [
+            {"id": "top", "label": "Top 3", "min_rank": 1, "max_rank": 3}
+        ]
+        counts = {
+            (item.source_band, item.target_band): item.count
+            for item in payload.persistence.band_transitions
+        }
+        assert counts == _expected_band_transitions(EXPECTED_RANKS, bands)
+        assert sum(counts.values()) == payload.persistence.transition_n
+        assert payload.persistence.transition_n == _expected_transition_n(
+            EXPECTED_RANKS
+        )
+
+    def test_cache_schema_version_is_three(self):
+        assert CACHE_SCHEMA_VERSION == 3
+        assert _cache_key("india", 5) == "v3_india_5"
+
     def test_missing_month_keeps_alignment_with_nulls(self, synthetic_closes):
         closes = dict(synthetic_closes)
         it_frame = closes["NIFTY IT"]
@@ -477,6 +673,8 @@ class TestBuildHistoryPayload:
         by_name = {series.name: series for series in payload.series}
 
         assert by_name["NIFTY IT"].monthly_returns[position] is None
+        assert by_name["NIFTY IT"].compounded_index[position] is None
+        assert by_name["NIFTY IT"].compounded_index[position + 1] is None
         assert by_name["NIFTY IT"].ranks[position] is None
         # No prior close means the next month's return is undefined too.
         assert by_name["NIFTY IT"].monthly_returns[position + 1] is None
@@ -647,9 +845,9 @@ class TestSectorHistoryEndpoint:
         assert len(data["persistence"]["transition_matrix"]) == 3
         benchmark = next(series for series in data["series"] if series["is_benchmark"])
         assert benchmark["ranks"] == [None] * N_MONTHS
-        mock_read_cache.assert_called_once_with("v2_india_5")
+        mock_read_cache.assert_called_once_with("v3_india_5")
         mock_write_cache.assert_called_once()
-        assert mock_write_cache.call_args[0][0] == "v2_india_5"
+        assert mock_write_cache.call_args[0][0] == "v3_india_5"
 
     @patch("api.sector_history._fetch_history_data")
     @patch("api.sector_history._read_cache")
@@ -793,7 +991,7 @@ class TestSectorHistoryEndpoint:
         assert response.status_code == 200
         assert len(response.json()["series"]) == len(names)
         mock_write_cache.assert_called_once()
-        assert mock_write_cache.call_args[0][0] == "v2_india_5"
+        assert mock_write_cache.call_args[0][0] == "v3_india_5"
 
     @patch("api.sector_history._write_cache")
     @patch("api.sector_history._read_stale_cache")
@@ -817,7 +1015,7 @@ class TestSectorHistoryEndpoint:
         assert response.status_code == 200
         assert response.json()["cached"] is True
         assert response.json()["universe"] == SECTORS
-        mock_read_stale.assert_called_once_with("v2_india_5")
+        mock_read_stale.assert_called_once_with("v3_india_5")
         mock_write_cache.assert_not_called()
 
     @patch("api.sector_history._coverage_is_adequate", return_value=True)

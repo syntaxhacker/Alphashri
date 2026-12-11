@@ -34,6 +34,9 @@ export async function mockBacktestRun(page: Page, body?: object) {
       contentType: "application/json",
       body: JSON.stringify(
         body ?? {
+          // Single-row fixture: totals mirror the row (expectancy = 5000/10,
+          // max_drawdown pct = 1000/10000*100). PF stays 1.5 — rows carry no
+          // gross profit/loss split to derive it from.
           results: [
             {
               symbol: "RELIANCE",
@@ -45,6 +48,9 @@ export async function mockBacktestRun(page: Page, body?: object) {
               total_costs: 1000,
               net_pnl: 5000,
               pf: 1.5,
+              expectancy: 500,
+              max_drawdown: { abs_inr: 1000, pct: 10, peak_inr: 10000 },
+              sharpe_ratio: 1.25,
               tp_exits: 5,
               sl_exits: 3,
               eod_exits: 2,
@@ -56,6 +62,10 @@ export async function mockBacktestRun(page: Page, body?: object) {
             net_pnl: 5000,
             trades: 10,
             win_rate: 60,
+            pf: 1.5,
+            expectancy: 500,
+            max_drawdown: { abs_inr: 1000, pct: 10, peak_inr: 10000 },
+            sharpe_ratio: 1.25,
           },
           run_time: "2024-01-01T00:00:00Z",
         },

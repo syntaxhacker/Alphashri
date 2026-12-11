@@ -2,8 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from
 import { Box, Loader, Paper, Text } from "@/ui";
 import { alpha, SURFACE } from "@/ui/palette";
 import { IconChevronRight } from "@/components/common/Icons";
-import { formatNumberIN, formatPercentage, formatTimeOnly } from "@/utils/ui-helpers";
-import type { MarketRow } from "../../types/marketScreener";
+import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import {
   BREADTH_MIN_COVERAGE,
   computeMarketBreadth,
@@ -41,7 +40,7 @@ export function breadthCoverageNote(b: MarketBreadth): string | null {
 }
 
 const timeText = (asOf: string | null | undefined): string =>
-  asOf ? formatTimeOnly(asOf) : DASH;
+  asOf ? formatTimeOnlyIst(asOf) : DASH;
 
 /**
  * Command-bar cluster forms (UX plan §8.3): the full short form at wide
@@ -68,11 +67,14 @@ export function formatBreadthCluster(
 /**
  * Status-bar breadth string (<1024px, where the command bar hides the
  * cluster). Measured at 390px the §8.3 rows-inclusive string truncates the
- * time, so the segment is the bare loaded-row count (the toolbar count pill
- * hides below 640px — this is where the count lives at phone width).
+ * time, so the segment is the loaded-row count (the toolbar count pill
+ * hides below 640px — this is where the count lives at phone width). The
+ * count is labelled (`4 rows`): a bare `4 ·` reads as a stray fragment.
  */
 export function formatBreadthStatus(b: MarketBreadth, asOf: string | null | undefined): string {
-  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${countText(b.loadedRows)} · ${timeText(asOf)}`;
+  const rows =
+    b.loadedRows === 1 ? "1 row" : `${countText(b.loadedRows)} rows`;
+  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${rows} · ${timeText(asOf)}`;
 }
 
 /** The full sentence carried by cluster/status `title` attributes (UX §8.3 M15). */
@@ -120,8 +122,12 @@ function BreadthStat(props: {
 }
 
 export interface MarketBreadthStripProps {
-  /** Full snapshot rows, never the filtered/sorted table view. */
-  rows: MarketRow[];
+  /**
+   * Backend aggregates breadth payload (`snapshot.aggregates.breadth`),
+   * computed server-side over the full pre-filter snapshot. Absent renders
+   * the honest empty state — rows are never recomputed client-side.
+   */
+  breadth?: unknown;
   /** Snapshot timestamp from `useMarketSnapshotSolid`. */
   asOf?: string | null;
   /** A cached snapshot stays visible while refreshing; only a bare load shows the skeleton. */
@@ -142,10 +148,10 @@ export interface MarketBreadthStripProps {
  * 390 — the panel's flex column must never become page-wide scrollable.
  */
 export function MarketBreadthStrip(props: MarketBreadthStripProps) {
-  const breadth = createMemo(() => computeMarketBreadth(props.rows ?? []));
-  const empty = () => (props.rows?.length ?? 0) === 0;
+  const breadth = createMemo(() => computeMarketBreadth(props.breadth));
+  const empty = () => breadth().loadedRows === 0;
   const loading = () => props.isLoading === true && empty();
-  const asOfText = () => (props.asOf ? `as of ${formatTimeOnly(props.asOf)}` : `as of ${DASH}`);
+  const asOfText = () => (props.asOf ? `as of ${formatTimeOnlyIst(props.asOf)}` : `as of ${DASH}`);
 
   let scroller: HTMLDivElement | undefined;
   let watched: HTMLDivElement | undefined;
@@ -197,7 +203,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
   });
 
   createEffect(() => {
-    // The memo tracks the snapshot rows: a load mounts a brand-new scroller
+    // The memo tracks the aggregates payload: a load mounts a brand-new scroller
     // that the mount-time measurement could never see.
     void breadth();
     watchScroller();
@@ -226,7 +232,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
       <Box
         data-testid="market-breadth"
         role="region"
-        aria-label="Market breadth from loaded rows"
+        aria-label="Market breadth from snapshot aggregates"
         title={breadthTitleSentence(breadth(), props.asOf)}
         className="flex items-center min-w-0 whitespace-nowrap"
       >
@@ -267,7 +273,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
       elevation={0}
       data-testid="market-breadth"
       role="region"
-      aria-label="Market breadth from loaded rows"
+      aria-label="Market breadth from snapshot aggregates"
       className="flex items-center gap-2 px-2 py-1 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 min-w-0 overflow-hidden"
     >
       <Show when={loading()} fallback={
@@ -285,7 +291,13 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
           >
             <Box
               ref={captureScroller}
-              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1"
+              // The one keyboard stop for the scroll region: arrow keys scroll
+              // the stats when it is focused (the cue button stays a pointer
+              // accelerator, hence its tabIndex={-1} below).
+              tabIndex={0}
+              role="group"
+              aria-label="Market breadth statistics"
+              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
               style={showCue() ? { "padding-right": `${BREADTH_CUE_RESERVE_PX}px` } : undefined}
             >
             <Text size="xs" fw={700} tt="uppercase" c="dimmed" className="flex-shrink-0 leading-none">
@@ -317,14 +329,14 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               testId="market-breadth-new-highs"
               value={countText(breadth().newHighs)}
               tone="success"
-              hint="Close at/above 52W high (raw level or signed gap)"
+              hint="Session high reached 52W high (snapshot session)"
             />
             <BreadthStat
               label="New lows"
               testId="market-breadth-new-lows"
               value={countText(breadth().newLows)}
               tone="error"
-              hint="Close at/below 52W low (raw level or signed gap)"
+              hint="Session low reached 52W low (snapshot session)"
             />
             <BreadthStat
               label="Avg"
@@ -394,9 +406,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
                   type="button"
                   aria-label="Scroll breadth stats"
                   data-testid="market-breadth-scroll"
-                  // The stats carry no tab stops; the cue must not add a second one.
+                  // The focusable scroller above is the one tab stop; the cue must not add a second one.
                   tabIndex={-1}
-                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
+                  className="pointer-events-auto flex size-6 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
                   onClick={scrollRight}
                 >
                   <IconChevronRight size={14} />

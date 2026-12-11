@@ -27,11 +27,16 @@ describe("NavLink", () => {
 
     const current = screen.getByTestId("current");
     expect(current).toHaveAttribute("aria-current", "page");
-    expect(current.className).toContain("bg-fin-primary");
+    expect(current.className).toContain("bg-fin-primary/12");
+    expect(current.className).toContain("text-fin-primary");
+    expect(current.className).not.toContain("text-fin-bg!");
+    expect(current.className).toContain("focus-visible:ring-2");
+    expect(current.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(current.className.split(" ").filter((c) => c.startsWith("ring-"))).toEqual([]);
     expect(current).toHaveTextContent("Live page");
     const other = screen.getByTestId("other");
     expect(other).not.toHaveAttribute("aria-current");
-    expect(other.className).not.toContain("bg-fin-primary");
+    expect(other.className).not.toContain("bg-fin-primary/12");
     const locked = screen.getByTestId("locked");
     expect(locked).toHaveAttribute("aria-disabled", "true");
     expect(locked.className).toContain("pointer-events-none");

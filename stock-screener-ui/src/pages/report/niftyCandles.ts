@@ -7,7 +7,8 @@
  * compresses the whole session into one pixel row), and a missing minute is
  * enough to make a "trend" line jump across the hole.
  *
- * `fillCandleGaps` is the pure repair pass, run BEFORE `resampleCandles`:
+ * `fillCandleGaps` is the pure repair pass for the canonical 1m path
+ * (backend-served wider grids skip it — they arrive already resampled):
  *   1. drop every candle whose close is not a finite positive number,
  *   2. repair non-finite open/high/low from the close (never emit NaN),
  *   3. insert a flat bar (`O=H=L=C=tape spot`, volume 0) for every missing

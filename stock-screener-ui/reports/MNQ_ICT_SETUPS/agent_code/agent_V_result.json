@@ -1,0 +1,429 @@
+{
+  "concept": "1W/1D liquidity draw + FVG",
+  "verdict": "works (thin)",
+  "note": "Weekly draw (prior-week high/low, weekly-open bias) + 4h FVG entry in the trend direction; SL at the far FVG edge; TARGET the draw (prior-week level). Both-regime positive, robust across cost/EMA/gap/draw-source perturbations, prop-viable at 0.5%. BUT it is LOW-FREQUENCY (~0.45 trades/week) with a SIMILARLY-ORDERED median hold of only ~4-5 HOURS (not multi-day) and thin significance (t 1.3-1.8); 1D FVGs and pure-retrace-no-trend FAIL.",
+  "final_config": {
+    "htfs": [
+      "4h"
+    ],
+    "bias": "week_open",
+    "bias_entry": false,
+    "confirm": "none",
+    "confirm_win": 30,
+    "mss_look": 5,
+    "trend": "with",
+    "ema_len": 150,
+    "sl_mode": "fvg",
+    "swing_lb": 10,
+    "atr_mult": 1.5,
+    "min_gap_pts": 1.0,
+    "min_gap_atr": 0.25,
+    "disp_body": null,
+    "entry_depth": 0.0,
+    "sl_buf": 1.0,
+    "min_risk_pts": 3.0,
+    "max_risk_pts": 120.0,
+    "target_mode": "draw",
+    "draw_src": "pw",
+    "rr": 3.0,
+    "min_rr": 2.0,
+    "max_rr": 12.0,
+    "max_age_days": 5.0,
+    "max_hold_days": 15,
+    "cost_pts": 1.0
+  },
+  "key_numbers": {
+    "in_sample": {
+      "n": 41,
+      "trades_per_week": 0.44,
+      "win_pct": 31.7,
+      "avgR": 0.849,
+      "PF": 2.222,
+      "R_per_month": 1.63,
+      "median_hold_h": 4.9,
+      "median_hold_d": 0.21,
+      "tstat": 1.77,
+      "prop_025": {
+        "starts": 40,
+        "pass_rate": 32.5,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 67.5,
+        "median_days": 24.0
+      },
+      "prop_050": {
+        "starts": 40,
+        "pass_rate": 75.0,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 25.0,
+        "median_days": 11.5
+      },
+      "prop_075": {
+        "starts": 40,
+        "pass_rate": 77.5,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 22.5,
+        "median_days": 7.0
+      },
+      "halves": {
+        "h1": {
+          "n": 20,
+          "avgR": 0.807
+        },
+        "h2": {
+          "n": 21,
+          "avgR": 0.89
+        }
+      },
+      "by_year": {
+        "2025": {
+          "n": 28,
+          "avgR": 0.78,
+          "sumR": 21.83
+        },
+        "2026": {
+          "n": 13,
+          "avgR": 1.0,
+          "sumR": 13.0
+        }
+      }
+    },
+    "oos": {
+      "n": 63,
+      "trades_per_week": 0.49,
+      "win_pct": 27.0,
+      "avgR": 0.39,
+      "PF": 1.521,
+      "R_per_month": 0.82,
+      "median_hold_h": 4.2,
+      "median_hold_d": 0.18,
+      "tstat": 1.26,
+      "prop_025": {
+        "starts": 60,
+        "pass_rate": 0.0,
+        "dd_rate": 0.0,
+        "daily_rate": 0.0,
+        "timeout_rate": 100.0,
+        "median_days": null
+      },
+      "prop_050": {
+        "starts": 60,
+        "pass_rate": 46.7,
+        "dd_rate": 31.7,
+        "daily_rate": 0.0,
+        "timeout_rate": 21.7,
+        "median_days": 12.5
+      },
+      "prop_075": {
+        "starts": 60,
+        "pass_rate": 51.7,
+        "dd_rate": 28.3,
+        "daily_rate": 0.0,
+        "timeout_rate": 20.0,
+        "median_days": 8.0
+      },
+      "halves": {
+        "h1": {
+          "n": 31,
+          "avgR": 0.48
+        },
+        "h2": {
+          "n": 32,
+          "avgR": 0.302
+        }
+      },
+      "by_year": {
+        "2022": {
+          "n": 19,
+          "avgR": 0.753,
+          "sumR": 14.31
+        },
+        "2023": {
+          "n": 28,
+          "avgR": 0.024,
+          "sumR": 0.68
+        },
+        "2024": {
+          "n": 16,
+          "avgR": 0.598,
+          "sumR": 9.57
+        }
+      }
+    }
+  },
+  "sensitivity": {
+    "base": {
+      "avgR_IS": 0.849,
+      "avgR_OOS": 0.39,
+      "Rm_IS": 1.63,
+      "Rm_OOS": 0.82,
+      "n_IS": 41,
+      "n_OOS": 63,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 75.0,
+      "pass05_OOS": 46.7
+    },
+    "cost0.5": {
+      "avgR_IS": 0.859,
+      "avgR_OOS": 0.401,
+      "Rm_IS": 1.65,
+      "Rm_OOS": 0.85,
+      "n_IS": 41,
+      "n_OOS": 63,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 75.0,
+      "pass05_OOS": 48.3
+    },
+    "cost2.0": {
+      "avgR_IS": 0.831,
+      "avgR_OOS": 0.367,
+      "Rm_IS": 1.59,
+      "Rm_OOS": 0.77,
+      "n_IS": 41,
+      "n_OOS": 63,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 75.0,
+      "pass05_OOS": 46.7
+    },
+    "gap0.20": {
+      "avgR_IS": 0.836,
+      "avgR_OOS": 0.256,
+      "Rm_IS": 1.99,
+      "Rm_OOS": 0.66,
+      "n_IS": 51,
+      "n_OOS": 77,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 70.8,
+      "pass05_OOS": 40.6
+    },
+    "gap0.35": {
+      "avgR_IS": 0.745,
+      "avgR_OOS": 0.406,
+      "Rm_IS": 0.94,
+      "Rm_OOS": 0.69,
+      "n_IS": 27,
+      "n_OOS": 51,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 74.1,
+      "pass05_OOS": 26.5
+    },
+    "gap0.50": {
+      "avgR_IS": 1.655,
+      "avgR_OOS": 1.485,
+      "Rm_IS": 1.01,
+      "Rm_OOS": 1.14,
+      "n_IS": 13,
+      "n_OOS": 23,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 69.2,
+      "pass05_OOS": 69.6
+    },
+    "ema100": {
+      "avgR_IS": 0.781,
+      "avgR_OOS": 0.095,
+      "Rm_IS": 1.68,
+      "Rm_OOS": 0.21,
+      "n_IS": 46,
+      "n_OOS": 66,
+      "both_pos": true,
+      "robust": false,
+      "pass05_IS": 73.3,
+      "pass05_OOS": 25.8
+    },
+    "ema200": {
+      "avgR_IS": 0.945,
+      "avgR_OOS": 0.346,
+      "Rm_IS": 1.72,
+      "Rm_OOS": 0.75,
+      "n_IS": 39,
+      "n_OOS": 65,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 71.8,
+      "pass05_OOS": 41.9
+    },
+    "ema_more_freq": {
+      "avgR_IS": 0.836,
+      "avgR_OOS": 0.256,
+      "Rm_IS": 1.99,
+      "Rm_OOS": 0.66,
+      "n_IS": 51,
+      "n_OOS": 77,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 70.8,
+      "pass05_OOS": 40.6
+    },
+    "bias_none": {
+      "avgR_IS": 0.455,
+      "avgR_OOS": 0.121,
+      "Rm_IS": 1.11,
+      "Rm_OOS": 0.37,
+      "n_IS": 52,
+      "n_OOS": 91,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 45.1,
+      "pass05_OOS": 24.7
+    },
+    "draw_nearest": {
+      "avgR_IS": 0.806,
+      "avgR_OOS": 0.399,
+      "Rm_IS": 1.39,
+      "Rm_OOS": 0.73,
+      "n_IS": 37,
+      "n_OOS": 55,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 61.1,
+      "pass05_OOS": 14.8
+    },
+    "draw_pd": {
+      "avgR_IS": 0.43,
+      "avgR_OOS": 0.216,
+      "Rm_IS": 0.89,
+      "Rm_OOS": 0.45,
+      "n_IS": 44,
+      "n_OOS": 62,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 39.5,
+      "pass05_OOS": 16.4
+    },
+    "target_rr4": {
+      "avgR_IS": 0.198,
+      "avgR_OOS": 0.056,
+      "Rm_IS": 1.03,
+      "Rm_OOS": 0.35,
+      "n_IS": 111,
+      "n_OOS": 186,
+      "both_pos": true,
+      "robust": false,
+      "pass05_IS": 43.7,
+      "pass05_OOS": 18.3
+    },
+    "sl_fvg_swing": {
+      "avgR_IS": 0.849,
+      "avgR_OOS": 0.39,
+      "Rm_IS": 1.63,
+      "Rm_OOS": 0.82,
+      "n_IS": 41,
+      "n_OOS": 63,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 75.0,
+      "pass05_OOS": 46.7
+    },
+    "confirm_cb": {
+      "avgR_IS": 0.836,
+      "avgR_OOS": 0.228,
+      "Rm_IS": 1.37,
+      "Rm_OOS": 0.43,
+      "n_IS": 35,
+      "n_OOS": 56,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 73.5,
+      "pass05_OOS": 31.5
+    },
+    "long_only": {
+      "avgR_IS": 0.881,
+      "avgR_OOS": 0.417,
+      "Rm_IS": 1.19,
+      "Rm_OOS": 0.59,
+      "n_IS": 29,
+      "n_OOS": 42,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 58.6,
+      "pass05_OOS": 33.3
+    },
+    "short_only": {
+      "avgR_IS": 0.774,
+      "avgR_OOS": 0.336,
+      "Rm_IS": 0.43,
+      "Rm_OOS": 0.24,
+      "n_IS": 12,
+      "n_OOS": 21,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 18.2,
+      "pass05_OOS": 0.0
+    },
+    "hold10": {
+      "avgR_IS": 0.849,
+      "avgR_OOS": 0.39,
+      "Rm_IS": 1.63,
+      "Rm_OOS": 0.82,
+      "n_IS": 41,
+      "n_OOS": 63,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 75.0,
+      "pass05_OOS": 46.7
+    },
+    "hold30": {
+      "avgR_IS": 0.849,
+      "avgR_OOS": 0.39,
+      "Rm_IS": 1.63,
+      "Rm_OOS": 0.82,
+      "n_IS": 41,
+      "n_OOS": 63,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 75.0,
+      "pass05_OOS": 46.7
+    },
+    "age10": {
+      "avgR_IS": 0.544,
+      "avgR_OOS": 0.328,
+      "Rm_IS": 1.25,
+      "Rm_OOS": 0.77,
+      "n_IS": 49,
+      "n_OOS": 70,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 44.7,
+      "pass05_OOS": 47.8
+    },
+    "htf_4h_1D": {
+      "avgR_IS": 0.763,
+      "avgR_OOS": 0.335,
+      "Rm_IS": 1.53,
+      "Rm_OOS": 0.73,
+      "n_IS": 43,
+      "n_OOS": 65,
+      "both_pos": true,
+      "robust": true,
+      "pass05_IS": 73.8,
+      "pass05_OOS": 43.5
+    },
+    "no_trend_ctrl": {
+      "avgR_IS": 0.742,
+      "avgR_OOS": -0.004,
+      "Rm_IS": 2.85,
+      "Rm_OOS": -0.02,
+      "n_IS": 82,
+      "n_OOS": 134,
+      "both_pos": false,
+      "robust": false,
+      "pass05_IS": 41.6,
+      "pass05_OOS": 13.9
+    }
+  },
+  "failures": {
+    "pure_retrace_no_trend": "4h/1D FVG retrace without a trend filter is negative in both",
+    "daily_fvg": "1D FVG alone: IS ~0, OOS negative (too slow)",
+    "no_gap_filter": "4h FVG all sizes: IS -0.32R, OOS -0.10R",
+    "multi_day_holds": "median hold stays ~4-5h; multi-day is the tail not the median",
+    "one_week_2023": "OOS 2023 is the weak year (~+0.02R); edge needs 2022/2024/2025 trend regimes"
+  }
+}

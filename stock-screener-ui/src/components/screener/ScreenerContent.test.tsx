@@ -196,6 +196,31 @@ describe("ScreenerContent", () => {
   });
 
   it("sorts approaching fresh-first, retest last", () => {
+    const retest = { ...mockStock("R"), approach_type: "retest" as const, approach_rank: 2 };
+    const fresh = { ...mockStock("F"), approach_type: "fresh" as const, approach_rank: 0 };
+    const plain = { ...mockStock("P"), approach_rank: 1 };
+    renderWithProvider(
+      <ScreenerContent
+        {...defaultProps}
+        approachingStocks={[retest, plain, fresh]}
+      />,
+    );
+    expect(screen.getByTestId("screener-section")).toHaveAttribute("data-symbols", "F,P,R");
+  });
+
+  it("sorts by the backend approach_rank, not the approach_type token", () => {
+    const retestRank0 = { ...mockStock("R"), approach_type: "retest" as const, approach_rank: 0 };
+    const freshRank2 = { ...mockStock("F"), approach_type: "fresh" as const, approach_rank: 2 };
+    renderWithProvider(
+      <ScreenerContent
+        {...defaultProps}
+        approachingStocks={[freshRank2, retestRank0]}
+      />,
+    );
+    expect(screen.getByTestId("screener-section")).toHaveAttribute("data-symbols", "R,F");
+  });
+
+  it("keeps backend order when approach_rank is absent (old payload)", () => {
     const retest = { ...mockStock("R"), approach_type: "retest" as const };
     const fresh = { ...mockStock("F"), approach_type: "fresh" as const };
     renderWithProvider(
@@ -204,7 +229,7 @@ describe("ScreenerContent", () => {
         approachingStocks={[retest, mockStock("P"), fresh]}
       />,
     );
-    expect(screen.getByTestId("screener-section")).toHaveAttribute("data-symbols", "F,P,R");
+    expect(screen.getByTestId("screener-section")).toHaveAttribute("data-symbols", "R,P,F");
   });
 
   it("separates stacked sections with the 8px inner gap", () => {

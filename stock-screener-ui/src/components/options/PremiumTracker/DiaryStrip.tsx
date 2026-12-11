@@ -14,7 +14,7 @@ import {
   type PaperTrade,
 } from "./paperTrades";
 import type { TableColumnDef } from "../../common/TanStackTable";
-import { FIELD_W, ROW_BUTTON_SX } from "./widths";
+import { FIELD_W } from "./widths";
 
 interface DiaryStripProps {
   trades: PaperTrade[];
@@ -56,7 +56,19 @@ export function DiaryStrip(props: DiaryStripProps) {
   const columns: TableColumnDef<PaperTrade>[] = [
     { id: "date", header: "Date", accessorKey: "date", meta: { align: "left" } },
     { id: "underlying", header: "Und", accessorKey: "underlying", meta: { align: "center" } },
-    { id: "side", header: "Side", accessorKey: "side", meta: { align: "center" } },
+    {
+      id: "side",
+      header: "Side",
+      accessorKey: "side",
+      meta: { align: "center" },
+      cell: (ctx) => (
+        <Text size="sm">
+          {ctx.row.original.direction === "sell"
+            ? `${ctx.row.original.side} sell`
+            : ctx.row.original.side}
+        </Text>
+      ),
+    },
     { id: "strike", header: "Strike", accessorKey: "strike", meta: { align: "right" } },
     { id: "qty", header: "Qty", accessorKey: "qty", meta: { align: "right" } },
     { id: "entry", header: "Entry", accessorKey: "entry", meta: { align: "right" } },
@@ -80,7 +92,6 @@ export function DiaryStrip(props: DiaryStripProps) {
             />
             <Button
               size="sm"
-              style={{ ...ROW_BUTTON_SX }}
               onClick={() => {
                 const raw = draftExits()[trade.id];
                 if (raw === undefined || raw === "") return;
@@ -116,7 +127,7 @@ export function DiaryStrip(props: DiaryStripProps) {
         return (
           <Text size="sm" c={getPnLTextColor(pnl)} fw={600}>
             {formatSignedPnl(pnl)}
-            {pct !== null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%)` : ""}
+            {pct !== null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%)` : " (—)"}
           </Text>
         );
       },
@@ -139,7 +150,6 @@ export function DiaryStrip(props: DiaryStripProps) {
         <ToolbarRow gap={4}>
           <Button
             size="sm"
-            style={{ ...ROW_BUTTON_SX }}
             onClick={() => {
               const t = ctx.row.original;
               setReviewId((prev) => (prev === t.id ? null : t.id));
@@ -152,7 +162,6 @@ export function DiaryStrip(props: DiaryStripProps) {
           </Button>
           <Button
             size="sm"
-            style={{ ...ROW_BUTTON_SX }}
             onClick={() => props.onDelete(ctx.row.original.id)}
             data-testid={`diary-delete-${ctx.row.original.id}`}
           >
@@ -184,7 +193,7 @@ export function DiaryStrip(props: DiaryStripProps) {
         <Text size="xs" c="dimmed" data-testid="diary-summary">
           {closedCount() === 0
             ? "No closed trades yet"
-            : `${summary().wins}/${closedCount()} wins · ${formatSignedPnl(summary().total)}`}
+            : `${summary().wins}/${closedCount()} wins · ${formatSignedPnl(summary().total)} · gross, before charges`}
         </Text>
       </ToolbarRow>
       <Box w="100%">
@@ -239,7 +248,6 @@ export function DiaryStrip(props: DiaryStripProps) {
             <ToolbarRow gap={8}>
               <Button
                 size="sm"
-                style={{ ...ROW_BUTTON_SX }}
                 onClick={() => {
                   props.onUpdateTrade(rt().id, { review: reviewText(), conviction: reviewConviction() });
                   setReviewId(null);

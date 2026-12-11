@@ -8,6 +8,8 @@ import { IconMenu2 } from "../common/Icons";
 import { NavbarNested } from "./NavbarNested";
 import { SidebarHeader } from "./SidebarHeader";
 import { NotificationsPanel, useSurgeAlertTotal } from "../notifications/NotificationsPanel";
+import { NotificationsDrawer } from "../notifier/NotificationsDrawer";
+import { useNotifierStore } from "@/state/notifierStore";
 import { useOrderFlowFeedHealth } from "@/hooks/useOrderFlowFeedHealth";
 
 interface AppLayoutProps {
@@ -15,6 +17,12 @@ interface AppLayoutProps {
 }
 
 const MD_BREAKPOINT = "(min-width: 900px)";
+
+/** Expanded rail fits the longest 15-char mono label ("STRATEGY RUNNER",
+ *  "SECTOR ANALYSIS": ~119px of glyphs + tracking at the 12px micro tier)
+ *  plus the 20px icon slot and row gaps/padding, with breathing room. */
+const NAV_WIDTH_EXPANDED = 176;
+const NAV_WIDTH_COLLAPSED = 48;
 
 export function AppLayout(props: AppLayoutProps) {
   const location = useLocation();
@@ -24,13 +32,17 @@ export function AppLayout(props: AppLayoutProps) {
   // used to keep all 19 links (and the news poller) alive on phones.
   const isDesktop = useMediaQuery(MD_BREAKPOINT, undefined, { noSsr: true });
   const [notifOpen, setNotifOpen] = createSignal(false);
+  const [surgeOpen, setSurgeOpen] = createSignal(false);
   const [notifRefreshKey, setNotifRefreshKey] = createSignal(0);
   // Read-through accessor: the surge total refetches when the key bumps.
   const surgeTotal = useSurgeAlertTotal(notifRefreshKey);
+  // Global notifier: first shell consumer starts the 15 s bell poll; the
+  // drawer mounting below joins the same refcount (plan §3.1).
+  const notifier = useNotifierStore();
   // Global order-flow feed health: surfaces socket/feed failures even when the
   // user is not on /orderflow. Runs for the whole authenticated shell.
   useOrderFlowFeedHealth();
-  const navWidth = () => (desktopCollapsed() ? 48 : 148);
+  const navWidth = () => (desktopCollapsed() ? NAV_WIDTH_COLLAPSED : NAV_WIDTH_EXPANDED);
 
   // The desk dock drawer is portaled to <body>, outside #app-shell; publish the
   // nav width on the root so the bottom sheet aligns with the main column.
@@ -51,6 +63,16 @@ export function AppLayout(props: AppLayoutProps) {
     setNotifOpen(false);
     setNotifRefreshKey((key) => key + 1);
   };
+  // Transitional surge bridge (decision a): the legacy panel stays reachable
+  // from the drawer until the phase-2 #11 surge cutover (PLAN §5.2/§6.10).
+  const handleOpenSurgeAlerts = () => {
+    setNotifOpen(false);
+    setSurgeOpen(true);
+  };
+  const handleSurgeClose = () => {
+    setSurgeOpen(false);
+    setNotifRefreshKey((key) => key + 1);
+  };
 
   const drawerContent = () => (
     <NavbarNested
@@ -67,15 +89,47 @@ export function AppLayout(props: AppLayoutProps) {
         display: "flex",
         height: "100vh",
         overflow: "hidden",
+        // Paint containment stops nested scrollers' overflow from inflating
+        // the document scrollHeight (viewport containment contract): every
+        // route's own scrollport still scrolls inside the shell.
+        contain: "paint",
         "background-color": palette.BG,
       }}
       id="app-shell"
       data-testid="app-shell"
     >
-      <NotificationsPanel opened={notifOpen()} onClose={handleNotifClose} />
+      <NotificationsDrawer
+        opened={notifOpen()}
+        onClose={handleNotifClose}
+        onOpenSurgeAlerts={handleOpenSurgeAlerts}
+      />
+      <NotificationsPanel opened={surgeOpen()} onClose={handleSurgeClose} />
 
       <Show when={!isDesktop()}>
+        <>
+        {/* Scrim + solid drawer surface: without them the temporary drawer
+            was transparent, so page content showed through and labels
+            collided with the table behind. Scrim dims at the shared modal
+            overlay token and closes on click; the drawer (1300) stays above. */}
+        <Show when={mobileOpened()}>
+          <div
+            data-testid="app-mobile-nav-scrim"
+            aria-hidden="true"
+            onClick={() => closeMobile()}
+            style={{
+              display: "block",
+              position: "fixed",
+              top: "0px",
+              right: "0px",
+              bottom: "0px",
+              left: "0px",
+              "background-color": palette.alpha(palette.BG, 0.78),
+              "z-index": 1299,
+            }}
+          />
+        </Show>
         <div
+          data-testid="app-mobile-drawer"
           style={{
             display: mobileOpened() ? "flex" : "none",
             position: "fixed",
@@ -88,17 +142,22 @@ export function AppLayout(props: AppLayoutProps) {
             "min-height": "0px",
             overflow: "hidden",
             "z-index": 1300,
+            "background-color": palette.SURFACE,
+            "border-right": `1px solid ${palette.BORDER}`,
           }}
         >
           <SidebarHeader
             mobile
             surgeTotal={surgeTotal()}
+            notifierUnread={notifier.store.unreadCount}
+            notificationsOpen={notifOpen()}
             onToggleCollapse={toggleDesktop}
             onOpenNotifications={handleNotifOpen}
           />
           <Divider />
           {drawerContent()}
         </div>
+        </>
       </Show>
 
       <Show when={isDesktop()}>
@@ -118,6 +177,8 @@ export function AppLayout(props: AppLayoutProps) {
           <SidebarHeader
             rail={desktopCollapsed()}
             surgeTotal={surgeTotal()}
+            notifierUnread={notifier.store.unreadCount}
+            notificationsOpen={notifOpen()}
             onToggleCollapse={toggleDesktop}
             onOpenNotifications={handleNotifOpen}
           />

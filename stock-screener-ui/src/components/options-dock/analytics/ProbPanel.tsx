@@ -53,20 +53,37 @@ function signedRupees(value: number): string {
   return `${sign}₹${Math.round(Math.abs(value)).toLocaleString("en-IN")}`;
 }
 
-/** The compact P&L ladder under the canvas: five rungs, wrapping at 390 so
- *  none of them is clipped by a nowrap line with no visible affordance. */
+/** The compact P&L ladder under the canvas: five rungs as five cells with
+ *  the shock label over its amount. One run-on sentence wrapped mid-rung at
+ *  390px (and read as a single line at 1600px), so each rung is now its own
+ *  bordered column; a too-narrow amount truncates with its full text as title. */
 function ScenarioRow(props: { scenarios: ProfitScenario[] }) {
   return (
     <Box
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fin-border px-2 py-1 sm:flex-nowrap"
+      className="grid grid-cols-5 shrink-0 border-t border-fin-border"
       data-testid="prob-scenarios"
     >
       <For each={props.scenarios}>
         {(scenario, index) => (
-          <>
+          <Box
+            className={`flex min-w-0 flex-col px-1 py-1${
+              index() > 0 ? " border-l border-fin-border" : ""
+            }`}
+            data-testid={`prob-scenario-${index()}`}
+            title={`${scenario.label} ${signedRupees(scenario.pnl)}`}
+          >
             <Text
               size="xs"
-              className="font-mono tabular-nums"
+              c="dimmed"
+              className="truncate"
+              style={{ "font-size": `${typeSize("micro")}px` }}
+            >
+              {scenario.label}
+            </Text>
+            <Text
+              size="xs"
+              fw={700}
+              className="truncate font-mono tabular-nums"
               style={{
                 "font-size": `${typeSize("micro")}px`,
                 color:
@@ -74,16 +91,10 @@ function ScenarioRow(props: { scenarios: ProfitScenario[] }) {
                     ? "var(--color-fin-positive)"
                     : "var(--color-fin-negative)",
               }}
-              data-testid={`prob-scenario-${index()}`}
             >
-              {scenario.label} {signedRupees(scenario.pnl)}
+              {signedRupees(scenario.pnl)}
             </Text>
-            {index() < props.scenarios.length - 1 ? (
-              <Text size="xs" c="dimmed" style={{ "font-size": `${typeSize("micro")}px` }}>
-                ·
-              </Text>
-            ) : null}
-          </>
+          </Box>
         )}
       </For>
     </Box>
@@ -120,6 +131,7 @@ function ProbMetric(props: {
         size="xs"
         fw={700}
         className="truncate font-mono tabular-nums"
+        title={props.value}
         style={{
           "font-size": `${typeSize("micro")}px`,
           "line-height": "1.2",
@@ -136,12 +148,16 @@ function ProbMetric(props: {
 function ProbFooter(props: { metrics: AnalyticsMetricVM[]; testId?: string }) {
   return (
     <Box
-      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border sm:h-[24px] sm:flex-nowrap"
+      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border pb-1.5 sm:min-h-[24px] sm:flex-nowrap"
       data-testid={props.testId ?? "prob-footer"}
     >
       <For each={props.metrics}>
         {(metric, index) => (
-          <Box className="flex w-1/2 min-w-0 sm:w-auto sm:flex-1">
+          <Box
+            className={`flex w-1/2 min-w-0 sm:w-auto sm:flex-1${
+              index() >= 2 ? " border-t border-fin-border sm:border-t-0" : ""
+            }`}
+          >
             <ProbMetric
               label={metric.label}
               value={metric.value}
@@ -164,6 +180,12 @@ export function ProbPanel(props: {
   /** ATM IV in vol points (13.8 = 13.8 %). */
   iv: number | null;
   dteYears: number;
+  /**
+   * Selected expiry date. When set, POP/σ/E[P&L] read that expiry's backend
+   * probability block — never the top-level mirror. Hosts without a
+   * selection (workspace what-if) keep the legacy top-level read.
+   */
+  expiry?: string | null;
   data: OptionsAnalytics | null;
 }) {
   const [snapshot, setSnapshot] = createSignal<PayoffSnapshot | null>(null);
@@ -172,9 +194,20 @@ export function ProbPanel(props: {
 
   const prob = createMemo(() => readProb(props.legs, props.spot));
 
+  const probability = createMemo(() => {
+    const data = props.data;
+    if (!data) return null;
+    if (props.expiry != null) {
+      return data.expiries.find((entry) => entry.date === props.expiry)?.probability ?? null;
+    }
+    return data.probability ?? null;
+  });
+
   const sigma = createMemo(() => {
-    const probability = props.data?.probability;
-    if (finite(probability?.sigma)) return probability!.sigma!;
+    // Backend-wins: the selected expiry's probability.sigma (the ported
+    // logModel in api/options_analytics), else the local flat-vol σ.
+    const block = probability();
+    if (finite(block?.sigma)) return block!.sigma!;
     return Number.isFinite(ivDecimal())
       ? expectedMove(props.spot, ivDecimal(), props.dteYears)
       : null;
@@ -196,18 +229,22 @@ export function ProbPanel(props: {
 
   const metrics = (): AnalyticsMetricVM[] => {
     const snap = snapshot();
-    const probability = props.data?.probability;
-    const flatPop = finite(probability?.flatPop)
-      ? formatPop(probability!.flatPop!)
+    const block = probability();
+    // Backend-wins: finite per-expiry flatPop/skewPop/expectedPnl override
+    // the local snapshot. The snapshot is the fallback only when the backend
+    // block is absent or null (leg-free payloads) — same algorithm the
+    // backend port is parity-tested against, labelled by the flat-vol hint.
+    const flatPop = finite(block?.flatPop)
+      ? formatPop(block!.flatPop!)
       : snap
         ? formatPop(snap.pop)
         : "—";
-    const skewAvailable = finite(probability?.skewPop);
+    const skewAvailable = finite(block?.skewPop);
     const popValue = skewAvailable
-      ? `${flatPop} / ${formatPop(probability!.skewPop!)}`
-      : `${flatPop} · skew POP unavailable for stocks`;
-    const pnl = finite(probability?.expectedPnl)
-      ? probability!.expectedPnl!
+      ? `${flatPop} / ${formatPop(block!.skewPop!)}`
+      : `${flatPop} · Skew POP unavailable`;
+    const pnl = finite(block?.expectedPnl)
+      ? block!.expectedPnl!
       : (snap?.expectedPnl ?? null);
     const pnlText = finite(pnl)
       ? `${pnl! > 0 ? "+" : pnl! < 0 ? "−" : ""}₹${formatNumber(Math.abs(pnl!))}`
@@ -217,7 +254,7 @@ export function ProbPanel(props: {
     return [
       {
         label: "MODEL",
-        value: modelLabel(probability?.model),
+        value: modelLabel(block?.model),
         testId: "prob-metric-density",
       },
       {

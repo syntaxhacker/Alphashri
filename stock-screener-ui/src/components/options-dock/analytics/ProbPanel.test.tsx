@@ -24,13 +24,16 @@ const longPut: DockLeg[] = [
   { key: "PE|100", expiry: "2026-11-19", side: "buy", type: "PE", strike: 100, premium: 3, lots: 1, lotSize: 1 },
 ];
 
-function analytics(overrides: Partial<OptionsAnalytics["probability"]> = {}): OptionsAnalytics {
+function analytics(
+  overrides: Partial<OptionsAnalytics["probability"]> = {},
+  expiries: OptionsAnalytics["expiries"] = [],
+): OptionsAnalytics {
   return {
     symbol: "NIFTY",
     spot: 100,
     asOf: null,
     quotesLive: true,
-    expiries: [],
+    expiries,
     term: [],
     surface: { strikes: [], expiries: [], iv: [], missing: [] },
     levels: {
@@ -172,14 +175,35 @@ describe("ProbPanel scenario row", () => {
     await waitFor(() => expect(screen.getByTestId("prob-scenarios")).toBeInTheDocument());
 
     const row = screen.getByTestId("prob-scenarios");
-    expect(row).toHaveTextContent("−10% +₹7");
-    expect(row).toHaveTextContent("−5% +₹2");
-    expect(row).toHaveTextContent("spot −₹3");
-    expect(row).toHaveTextContent("+5% −₹3");
-    expect(row).toHaveTextContent("+10% −₹3");
+    // Each rung is its own cell (label over value), never one run-on line:
+    // a wrapped sentence at 390px split "-10% +5,498" across readings.
+    expect(row.className).toContain("grid-cols-5");
+    for (const [label, value] of [
+      ["−10%", "+₹7"],
+      ["−5%", "+₹2"],
+      ["spot", "−₹3"],
+      ["+5%", "−₹3"],
+      ["+10%", "−₹3"],
+    ] as const) {
+      const cell = screen.getByTestId(`prob-scenario-${["−10%", "−5%", "spot", "+5%", "+10%"].indexOf(label)}`);
+      expect(cell).toHaveTextContent(label);
+      expect(cell).toHaveTextContent(value);
+      expect(cell.getAttribute("title")).toBe(`${label} ${value}`);
+    }
     expect(screen.getAllByTestId(/^prob-scenario-\d+$/)).toHaveLength(5);
-    // The ladder is chart-adjacent text: 10px is the readability floor.
-    expect((screen.getByTestId("prob-scenario-0") as HTMLElement).style.fontSize).toBe("12px");
+    expect(screen.getByTestId("prob-scenario-1").className).toContain("border-l");
+    expect(screen.getByTestId("prob-scenario-0").className).not.toContain("border-l");
+    // The ladder is chart-adjacent text: 12px is the readability floor.
+    const valueEl = screen.getByTestId("prob-scenario-0").children[1] as HTMLElement;
+    expect(valueEl.style.fontSize).toBe("12px");
+    // Footer band: AnalyticsFooter parity — a 24px min-height floor (not a
+    // fixed height, so the two 12px lines are never clipped) plus pb-1.5
+    // glyph clearance; phone row two is divided.
+    const footer = screen.getByTestId("prob-footer");
+    expect(footer.className).toContain("sm:min-h-[24px]");
+    expect(footer.className).toContain("pb-1.5");
+    expect(footer.className).not.toContain("sm:h-[24px]");
+    expect(screen.getByTestId("prob-metric-pnl").parentElement!.className).toContain("border-t");
   });
 });
 
@@ -204,18 +228,106 @@ describe("ProbPanel metrics", () => {
     view({ data: analytics({ skewPop: null }) });
     await waitFor(() =>
       expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent(
-        "skew POP unavailable for stocks",
+        "Skew POP unavailable",
       ),
     );
     expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("/ —");
+    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("for stocks");
+  });
+
+  // Legs-aware backend pops are absent on leg-free payloads: POP/σ must come
+  // from the local flat-vol snapshot, never the fixture's backend numbers.
+  test("uses the local flat-vol snapshot when backend pops are null", async () => {
+    view({ data: analytics({ flatPop: null, skewPop: null, expectedPnl: null, sigma: null }) });
+    await waitFor(() => expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("%"));
+    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("61.0%");
+    expect(screen.getByTestId("prob-metric-sigma-value")).not.toHaveTextContent("₹39");
+    expect(screen.getByTestId("prob-metric-sigma-value")).toHaveTextContent("₹");
   });
 
   test("falls back to flat-vol wording without an analytics payload", async () => {
     view({ data: null });
     await waitFor(() => expect(screen.getByTestId("prob-metric-density-value")).toHaveTextContent("flat vol"));
     expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent(
-      "skew POP unavailable for stocks",
+      "Skew POP unavailable",
     );
+  });
+
+  // With a selected expiry the per-expiry block wins over both the top-level
+  // mirror and the local snapshot (backend-wins precedence on every surface).
+  test("reads the SELECTED expiry's probability, not the top-level mirror", async () => {
+    const perExpiry = (flatPop: number, skewPop: number, expectedPnl: number, sigma: number) => ({
+      model: "rnd-svi",
+      flatPop,
+      skewPop,
+      expectedPnl,
+      sigma,
+      density: [],
+      quantiles: { p05: null, p25: null, p50: null, p75: null, p95: null },
+      cone: [],
+    });
+    const data = analytics({}, [
+      {
+        date: "2026-11-19",
+        dte: 3,
+        atmIv: 12.4,
+        rr25: null,
+        bf25: null,
+        slope: null,
+        fitR2: null,
+        points: [],
+        probability: perExpiry(0.41, 0.38, -50, 21),
+      },
+      {
+        date: "2026-11-26",
+        dte: 10,
+        atmIv: 11.9,
+        rr25: null,
+        bf25: null,
+        slope: null,
+        fitR2: null,
+        points: [],
+        probability: perExpiry(0.71, 0.66, 123, 55),
+      },
+    ]);
+
+    view({ data, expiry: "2026-11-26" });
+    await waitFor(() => expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("71.0%"));
+
+    expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("71.0% / 66.0%");
+    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("61.0%");
+    expect(screen.getByTestId("prob-metric-pnl-value")).toHaveTextContent("₹123");
+    expect(screen.getByTestId("prob-metric-sigma-value")).toHaveTextContent("₹55");
+  });
+
+  test("falls back locally when the SELECTED expiry's pops are null, ignoring the top-level mirror", async () => {
+    const data = analytics({}, [
+      {
+        date: "2026-11-26",
+        dte: 10,
+        atmIv: 11.9,
+        rr25: null,
+        bf25: null,
+        slope: null,
+        fitR2: null,
+        points: [],
+        probability: {
+          model: "flat-lognormal",
+          flatPop: null,
+          skewPop: null,
+          expectedPnl: null,
+          sigma: null,
+          density: [],
+          quantiles: { p05: null, p25: null, p50: null, p75: null, p95: null },
+          cone: [],
+        },
+      },
+    ]);
+
+    view({ data, expiry: "2026-11-26" });
+    await waitFor(() => expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("%"));
+    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("61.0%");
+    expect(screen.getByTestId("prob-metric-sigma-value")).not.toHaveTextContent("₹39");
   });
 });
 

@@ -128,6 +128,16 @@ export function selectRsiAdxRows(rows: MarketRow[], limit = MAX_RSI_ADX_POINTS) 
   return { eligible, plotted };
 }
 
+/** Trending first: ADX desc, then |day change| desc, then symbol. */
+export function sortRsiAdxByTrending(rows: MarketRow[]): MarketRow[] {
+  return [...(rows ?? [])].sort(
+    (a, b) =>
+      finite(b?.adx) - finite(a?.adx) ||
+      Math.abs(finite(b?.change)) - Math.abs(finite(a?.change)) ||
+      String(a?.symbol ?? "").localeCompare(String(b?.symbol ?? "")),
+  );
+}
+
 interface RsiAdxPoint {
   name: string;
   sym: string;
@@ -484,6 +494,7 @@ export function RsiAdxScatterView(props: VisRenderProps) {
     chartInstance?.dispatchAction?.({ type: "restore" });
   };
   const selection = createMemo(() => selectRsiAdxRows(props.rows ?? []));
+  const trendingRows = createMemo(() => sortRsiAdxByTrending(selection().plotted));
   // Poll ticks arrive as fresh arrays/objects even when nothing changed.
   // Rebuild the (600-point) option only when a plotted value actually
   // differs; identical polls return the cached option reference, so the
@@ -541,7 +552,7 @@ export function RsiAdxScatterView(props: VisRenderProps) {
 
       <Show
         when={selection().plotted.length > 0}
-        fallback={<VisEmpty message="No RSI/ADX data in the current filter." testId="rsi-adx-empty" />}
+        fallback={<VisEmpty fill message="No RSI/ADX data in the current filter." testId="rsi-adx-empty" />}
       >
         <>
           <Show when={narrow()}>
@@ -581,9 +592,9 @@ export function RsiAdxScatterView(props: VisRenderProps) {
               data-testid="rsi-adx-ranks"
             >
               <Text span size="xs" c={VIZ_MUTED} className="block font-mono tabular-nums leading-4">
-                Largest caps first
+                Trending first
               </Text>
-              <For each={selection().plotted}>
+              <For each={trendingRows()}>
                 {(point, index) => (
                   <button
                     type="button"

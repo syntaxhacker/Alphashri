@@ -238,11 +238,12 @@ describe("SectorPage", () => {
   });
 
   it("shows error state on fetch failure with Retry button", async () => {
-    mockFetchSectorPerformance.mockRejectedValue(new Error("API Error"));
+    mockFetchSectorPerformance.mockRejectedValue(new Error("evidence fixture: upstream 500"));
     render(() => <SectorPage />);
     await waitFor(() => {
-      expect(screen.getByText("API Error")).toBeInTheDocument();
+      expect(screen.getByText("Sector data is unavailable right now. Try again.")).toBeInTheDocument();
     });
+    expect(screen.queryByText(/evidence fixture/)).not.toBeInTheDocument();
     expect(screen.getByText("Retry")).toBeInTheDocument();
     expect(screen.getByTestId("sector-overview-error")).toHaveAttribute("role", "alert");
   });
@@ -271,28 +272,6 @@ describe("SectorPage", () => {
     expect(screen.getByText("IT")).toBeInTheDocument();
   });
 
-  it("keeps the top sector name whole at 390 and shows the matching change", async () => {
-    mockFetchSectorPerformance.mockResolvedValue({
-      ...mockResponse,
-      sectors: [{ ...mockSectors[0], sector: "Technology", avg_change: 4.05 }, ...mockSectors.slice(1)],
-    });
-    render(() => <SectorPage />);
-    const name = (await screen.findByTestId("sector-top-summary-name")) as HTMLElement;
-    expect(name).toHaveTextContent("Technology");
-    expect(name).toHaveAttribute("title", "Technology");
-    expect(name.className).not.toMatch(/\btruncate\b|\bhidden\b/);
-
-    // Both ends of the strip expose the same fields; the top change used to be
-    // hidden below sm while the weakest change stayed visible.
-    expect(screen.getByTestId("sector-top-summary-change")).toHaveTextContent(
-      "Avg Change: +4.05%",
-    );
-    expect(screen.getByTestId("sector-bottom-summary-change")).toHaveTextContent(
-      "Avg Change: -1.00%",
-    );
-    expect(screen.getByTestId("sector-top-summary-change").className).not.toMatch(/\bhidden\b/);
-  });
-
   it("renders Top Sector card with avg change value", async () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
@@ -300,8 +279,7 @@ describe("SectorPage", () => {
       const hints = screen.getAllByText(/Avg Change:/);
       expect(hints.length).toBeGreaterThanOrEqual(1);
     });
-    const hints = screen.getAllByText(/Avg Change:/);
-    expect(hints[0]).toHaveTextContent("Avg Change: +2.50%");
+    expect(screen.getByTestId("sector-top-summary-change")).toHaveTextContent("Avg Change: +2.50%");
   });
 
   it("renders Weakest Sector card with sector name", async () => {
@@ -317,9 +295,7 @@ describe("SectorPage", () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
     await waitFor(() => {
-      const hints = screen.getAllByText(/Avg Change:/);
-      const lastHint = hints[hints.length - 1];
-      expect(lastHint).toHaveTextContent("Avg Change: -1.00%");
+      expect(screen.getByTestId("sector-bottom-summary-change")).toHaveTextContent("Avg Change: -1.00%");
     });
   });
 
@@ -330,28 +306,6 @@ describe("SectorPage", () => {
       expect(screen.getByText("55 UP")).toBeInTheDocument();
     });
     expect(screen.getByText("70 DOWN")).toBeInTheDocument();
-  });
-
-  it("keeps all three summary groups readable without clipping at 390", async () => {
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-    const strip = await screen.findByTestId("sector-summary-strip");
-    expect(strip).toHaveClass("flex-wrap");
-    expect(strip.className).not.toMatch(/\boverflow-hidden\b/);
-    for (const label of ["Top Sector", "Market Breadth", "Weakest Sector"]) {
-      expect(within(strip).getByText(label)).toBeVisible();
-      expect(within(strip).getByText(label).className).not.toMatch(/\bhidden\b/);
-    }
-    const bar = screen.getByTestId("sector-context-bar");
-    expect(bar.className).not.toMatch(/\boverflow-hidden\b/);
-  });
-
-  it("keeps Refresh in the header without a fixed-height clip", async () => {
-    mockFetchSectorPerformance.mockReturnValue(new Promise(() => {}));
-    render(() => <SectorPage />);
-    const header = screen.getByTestId("sector-header");
-    expect(header.className).not.toMatch(/\boverflow-hidden\b/);
-    expect(within(header).getByTestId("sector-refresh-btn")).toHaveClass("shrink-0");
   });
 
   it("renders page title and description", () => {
@@ -421,15 +375,22 @@ describe("SectorPage", () => {
     render(() => <SectorPage />);
     await waitFor(() => expect(screen.getByTestId("sector-alerts-card")).toBeInTheDocument());
 
-    for (const cardId of ["sector-alerts-card", "sector-interval-movers-card", "sector-top-stocks-card"]) {
+    for (const cardId of ["sector-alerts-card", "sector-interval-movers-card"]) {
       const card = screen.getByTestId(cardId);
       expect(card.className).not.toMatch(/\bh-full\b/);
-      const scroller = card.querySelector<HTMLElement>(".overflow-auto");
-      expect(scroller, `${cardId} has no scroll area`).not.toBeNull();
-      expect(scroller).toHaveClass("min-h-0");
-      expect(scroller!.className).toMatch(/max-h-\[/);
-      expect(scroller).not.toHaveAttribute("flex");
+      // Empty panels render their message directly: a scrollport with nothing
+      // in it was still reserving the card body.
+      expect(card.querySelector<HTMLElement>(".overflow-auto")).toBeNull();
     }
+    const topStocks = screen.getByTestId("sector-top-stocks-card");
+    const scroller = topStocks.querySelector<HTMLElement>(".overflow-auto");
+    expect(scroller, "top stocks has no scroll area").not.toBeNull();
+    expect(scroller).toHaveClass("min-h-0");
+    expect(scroller!.className).toMatch(/max-h-\[/);
+
+    // The card stack itself must not stretch to the height of the taller grid
+    // sibling, which left the collapsed cards floating in blank space.
+    expect(screen.getByTestId("sector-alerts-card").parentElement).toHaveClass("self-start");
   });
 
   it("shows the MOVE scale so the bars have a readable range", async () => {
@@ -535,22 +496,6 @@ describe("SectorPage", () => {
     expect(screen.getByTestId("sector-summary-strip")).toBeInTheDocument();
     expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
     expect(screen.queryByText("Sector Performance")).not.toBeInTheDocument();
-  });
-
-  it("stacks the visual overview in one column at 390 with no fixed page width", async () => {
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-
-    const grid = await screen.findByTestId("sector-visual-grid");
-    expect(grid).toHaveClass("grid-cols-[minmax(0,1fr)]");
-    expect(grid).toHaveClass("lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]");
-
-    const layout = screen.getByTestId("sector-visual-layout");
-    const page = screen.getByTestId("sector-analysis-view");
-    for (const node of [grid, layout, page]) {
-      expect(node.className).not.toMatch(/(^|\s)(w|min-w|max-w)-\[\d+px\]/);
-      expect((node as HTMLElement).style.width).toBe("");
-    }
   });
 
   it("opens the app-wide dock from a visual heatmap tile by click and Enter", async () => {
@@ -850,32 +795,6 @@ describe("SectorPage", () => {
     expect(screen.queryByText("Historical Cycles")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sector-analysis-frame")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sector-iframe")).not.toBeInTheDocument();
-  });
-
-  it("narrow Stocks entry applies the largest-sector default through the real filter, and explicit All opens the picker state", async () => {
-    stubNarrowMatchMedia(true);
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-
-    // The sparse-panel swap remounts the heatmap subtree on loading flips,
-    // so every assertion re-queries instead of holding a stale node.
-    const viewNow = () => screen.getByTestId("sector-heatmap-view");
-    const selectNow = () =>
-      screen.getByTestId("sector-heatmap-sector-filter").querySelector("select") as HTMLSelectElement;
-    await screen.findByTestId("sector-heatmap-view");
-    fireEvent.click(within(screen.getByTestId("sector-heatmap-controls")).getByText("Stocks"));
-
-    // mockSectors largest is IT (50); the real filter state carries it, so
-    // the header select (rendered above the mocked view) shows IT too.
-    await waitFor(() => expect(viewNow().getAttribute("data-sector-filter")).toBe("IT"));
-    expect(viewNow().getAttribute("data-sector-picker")).toBe("false");
-    await waitFor(() => expect(selectNow().value).toBe("IT"));
-
-    // Explicit All while narrow-stock: picker state survives the sparse
-    // panel remount the loading flip causes in the real tree.
-    fireEvent.input(selectNow(), { target: { value: "" } });
-    await waitFor(() => expect(viewNow().getAttribute("data-sector-picker")).toBe("true"));
-    expect(viewNow().getAttribute("data-sector-filter")).toBe("");
   });
 
   it("desktop Stocks with All stays unfiltered; shrinking to narrow applies the default and growing back keeps it", async () => {

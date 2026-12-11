@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { setupApiMocks, loginAsTestUser } from "../mocks/apiResponses";
+import {
+  setupApiMocks,
+  loginAsTestUser,
+  setupMarketSnapshotMocks,
+} from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
 const THEME = {
@@ -12,59 +16,9 @@ const THEME = {
  * mock the request falls through to the real backend, which rejects the fake
  * E2E token with 401 — the panel then renders its error banner, never a row,
  * and this spec would be asserting colours on a page that failed to load.
- * A minimal row set is enough: the theme assertions only need the grid (and
- * its toolbar) mounted, not any particular market data.
+ * The shared canonical snapshot is enough: the theme assertions only need
+ * the grid (and its toolbar) mounted, not any particular market data.
  */
-const MARKET_ROWS = [
-  {
-    symbol: "THEME1",
-    name: "Theme Fixture One",
-    sector: "Energy",
-    exchange: "NSE",
-    close: 1412.5,
-    change: 1.2,
-    relative_volume: 1.8,
-    market_cap_cr: 1_900_000,
-    cap_tier: "large",
-    rsi: 62,
-    adx: 28,
-    pos_52w: 0.82,
-    fno: true,
-    etf: false,
-  },
-  {
-    symbol: "THEME2",
-    name: "Theme Fixture Two",
-    sector: "IT",
-    exchange: "NSE",
-    close: 3288.0,
-    change: -0.4,
-    relative_volume: 1.1,
-    market_cap_cr: 1_200_000,
-    cap_tier: "large",
-    rsi: 45,
-    adx: 22,
-    pos_52w: 0.61,
-    fno: true,
-    etf: false,
-  },
-];
-
-async function mockMarketSnapshot(page: Page) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: "all_equity",
-        total: MARKET_ROWS.length,
-        update_mode: "streaming",
-        rows: MARKET_ROWS,
-      }),
-    });
-  });
-}
 
 /** The PATTERNS column asks the real API on mount; answer it locally so the
  *  page does not log a 401 for every load/reload. */
@@ -91,7 +45,7 @@ async function mockPatternLookup(page: Page) {
 test("theme toggle changes the painted background and persists", async ({ page }) => {
   await setupApiMocks(page);
   await loginAsTestUser(page);
-  await mockMarketSnapshot(page);
+  await setupMarketSnapshotMocks(page);
   await mockPatternLookup(page);
   await page.goto("/screener/market");
   await page.waitForSelector('[data-testid="market-grid"] tbody tr', { timeout: 20000 });

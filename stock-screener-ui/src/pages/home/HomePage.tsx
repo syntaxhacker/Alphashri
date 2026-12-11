@@ -16,7 +16,14 @@ import type { CanvasSize } from "../../components/window/layout";
 import { fitAllToScreen, isStackedCanvas } from "../../components/window/layout";
 import { WindowManager } from "../../components/window/WindowManager";
 import type { WindowLayout, WindowState } from "../../components/window/types";
+import {
+  HOME_MARKET_OPTIONS,
+  homeMarketDescriptor,
+  normalizeHomeMarket,
+  type HomeMarket,
+} from "@/config/homeMarket";
 import { useStoreSubscription } from "../../hooks/useStoreSubscription";
+import { useCatalystToday } from "../../state/catalystStore";
 import { useSectionsConfig } from "../../state/sections/config";
 import { mobileDrawerOpen } from "../../state/ui";
 import {
@@ -31,10 +38,12 @@ import {
   applyPreset,
   createWindowFor,
   defaultHomeConfig,
-  HOME_PANEL_CONTEXT,
+  homePanelContextFor,
   HOME_PANELS,
+  HOME_USA_WINDOW_SCOPE,
   HOME_WINDOW_SCOPE,
   HOME_WINDOW_VERSION,
+  homeWindowScopeFor,
   isDefaultHomeSeed,
   nextScreenName,
   normalizeHomeConfig,
@@ -63,14 +72,26 @@ type HomeView = "monitor" | "desk";
 /** Last canvas reported by WindowManager; the store reads it when hydration settles. */
 let homeCanvas: CanvasSize | undefined;
 
-function homeWindowScope(): SavedConfigScope<HomeWindowConfig> {
+function deskScopeSpec(scope: string, market: HomeMarket): SavedConfigScope<HomeWindowConfig> {
   return {
-    scope: HOME_WINDOW_SCOPE,
+    scope,
     version: HOME_WINDOW_VERSION,
-    defaults: () => defaultHomeConfig(homeCanvas),
+    defaults: () => defaultHomeConfig(homeCanvas, market),
     parse: (raw) => normalizeHomeConfig(raw),
     serialize: (value) => serializeHomeConfig(value),
   };
+}
+
+/** URL wins over the last choice; either source may be absent or throw. */
+function initialHomeMarket(): HomeMarket {
+  try {
+    return normalizeHomeMarket(
+      new URLSearchParams(window.location.search).get("market") ||
+        localStorage.getItem("home.market"),
+    );
+  } catch {
+    return "india";
+  }
 }
 
 interface StoreEntry {
@@ -87,15 +108,21 @@ export interface UseHomeWindowConfigResult {
   status: Accessor<SavedConfigStatus>;
 }
 
-/** Ref-counted, scope-per-page clone of the useTablePrefs persistence pattern. */
+/**
+ * Ref-counted, scope-per-page clone of the useTablePrefs persistence pattern.
+ * `scope` selects the desk (`window.home` india legacy, `window.home.usa`
+ * for USA); the seed defaults follow the scope's market.
+ */
 export function useHomeWindowConfig(
   deps: { transport?: SavedConfigTransport } = {},
+  scope: string = HOME_WINDOW_SCOPE,
 ): UseHomeWindowConfigResult {
-  let entry = stores.get(HOME_WINDOW_SCOPE);
+  const market: HomeMarket = scope === HOME_USA_WINDOW_SCOPE ? "usa" : "india";
+  let entry = stores.get(scope);
   if (!entry) {
-    const scope = registerSavedConfigScope(homeWindowScope());
-    entry = { store: createSavedConfigStore(scope, deps), refs: 0 };
-    stores.set(HOME_WINDOW_SCOPE, entry);
+    const registered = registerSavedConfigScope(deskScopeSpec(scope, market));
+    entry = { store: createSavedConfigStore(registered, deps), refs: 0 };
+    stores.set(scope, entry);
   }
   const { store } = entry;
   entry.refs += 1;
@@ -108,17 +135,17 @@ export function useHomeWindowConfig(
 
   onMount(() => store.hydrate());
   onCleanup(() => {
-    const current = stores.get(HOME_WINDOW_SCOPE);
+    const current = stores.get(scope);
     if (!current || current.store !== store) return;
     current.refs -= 1;
     if (current.refs <= 0) {
       store.dispose();
-      stores.delete(HOME_WINDOW_SCOPE);
+      stores.delete(scope);
     }
   });
 
   return {
-    config: () => read().value ?? defaultHomeConfig(homeCanvas),
+    config: () => read().value ?? defaultHomeConfig(homeCanvas, market),
     setConfig: (next) =>
       store.scheduleSave({
         layouts: next.layouts.map((layout) => ({
@@ -142,11 +169,25 @@ export interface HomePageProps {
 /**
  * A named-workspace desktop. Each tab owns its own absolute window layout; the
  * picker drops new windows at a cascade offset so they never appear stacked
- * exactly on top of one another. One fixed context reaches every panel; the
- * chrome never asks the user to type data a workspace cannot supply.
+ * exactly on top of one another. One per-market context reaches every panel;
+ * the chrome never asks the user to type data a workspace cannot supply.
  */
 export function HomePage(props: HomePageProps) {
-  const { config, setConfig, hydrated } = useHomeWindowConfig({ transport: props.transport });
+  const [market, setMarketSignal] = createSignal<HomeMarket>(initialHomeMarket());
+  const descriptor = createMemo(() => homeMarketDescriptor(market()));
+  // One catalyst acquire for the shell; the effect also covers the mount-time
+  // market (URL/localStorage), so the handler below never calls the store.
+  const catalyst = useCatalystToday();
+  createEffect(() => catalyst.setMarket(descriptor().apiMarket));
+  // Both desks are created unconditionally (Solid forbids conditional hooks);
+  // config/setConfig/hydrated delegate to the active market's store.
+  const deskStores: Record<HomeMarket, UseHomeWindowConfigResult> = {
+    india: useHomeWindowConfig({ transport: props.transport }, homeWindowScopeFor("india")),
+    usa: useHomeWindowConfig({ transport: props.transport }, homeWindowScopeFor("usa")),
+  };
+  const config: Accessor<HomeWindowConfig> = () => deskStores[market()].config();
+  const setConfig = (next: HomeWindowConfig) => deskStores[market()].setConfig(next);
+  const hydrated: Accessor<boolean> = () => deskStores[market()].hydrated();
   const { config: sectionsConfig } = useSectionsConfig();
   // Sync before hydration settles: normalizeHomeConfig reads the live registry,
   // so a saved layout pinning a section must survive its first parse.
@@ -166,7 +207,7 @@ export function HomePage(props: HomePageProps) {
       setSectionPanels((prev) => ({ ...prev, tombstones: [...prev.tombstones, ...added] }));
     }
   });
-  const context: Accessor<DockPanelContext> = () => HOME_PANEL_CONTEXT;
+  const context: Accessor<DockPanelContext> = () => homePanelContextFor(market());
   const [pickerValue, setPickerValue] = createSignal("");
   const [view, setView] = createSignal<HomeView>("monitor");
   const [canvasSize, setCanvasSize] = createSignal<CanvasSize | undefined>(props.canvas);
@@ -174,6 +215,22 @@ export function HomePage(props: HomePageProps) {
   const [presetOpen, setPresetOpen] = createSignal(false);
   const [presetTrigger, setPresetTrigger] = createSignal<HTMLButtonElement>();
   const announce = (message: string) => setLiveMessage(message);
+
+  const handleMarketChange = (value: string | null) => {
+    const next = normalizeHomeMarket(value);
+    if (next === market()) return;
+    setMarketSignal(next);
+    try {
+      localStorage.setItem("home.market", next);
+      const url = new URL(window.location.href);
+      url.searchParams.set("market", next);
+      history.replaceState(null, "", url.toString());
+    } catch {
+      // Storage/history can throw in private mode or restricted embeds.
+    }
+    announce(`${homeMarketDescriptor(next).label} market selected`);
+  };
+
   homeCanvas = props.canvas;
   // Read once per view change, not once per JSX expression that needs the mode.
   const isDesk = createMemo(() => view() === "desk");
@@ -181,12 +238,14 @@ export function HomePage(props: HomePageProps) {
   // The store normally seeds after the canvas is measured. If hydration beat
   // that measurement, replace the conservative seed once — never a saved desk.
   // Monitor never owns a desk, so it must not write a saved layout either.
-  let reseeded = false;
+  const reseededMarkets = new Set<HomeMarket>();
   createEffect(() => {
-    if (!isDesk() || reseeded || !hydrated() || !canvasSize()) return;
-    if (!isDefaultHomeSeed(config())) return;
-    reseeded = true;
-    setConfig(defaultHomeConfig(canvasSize()));
+    if (!isDesk() || !hydrated() || !canvasSize()) return;
+    const currentMarket = market();
+    if (reseededMarkets.has(currentMarket)) return;
+    if (!isDefaultHomeSeed(config(), currentMarket)) return;
+    reseededMarkets.add(currentMarket);
+    setConfig(defaultHomeConfig(canvasSize(), currentMarket));
   });
 
   /*
@@ -284,7 +343,7 @@ export function HomePage(props: HomePageProps) {
     const sectionIds = [...sectionPanels().live, ...sectionPanels().tombstones]
       .map((spec) => spec.id)
       .join(",");
-    return `${layout.name}|${layout.windows.map((window) => window.type).join(",")}|${sectionIds}`;
+    return `${market()}|${layout.name}|${layout.windows.map((window) => window.type).join(",")}|${sectionIds}`;
   });
 
   const setActiveWindows = (windows: WindowState[]) =>
@@ -333,6 +392,37 @@ export function HomePage(props: HomePageProps) {
     announce(`${name} layout selected`);
   };
 
+  // Same keyboard mechanism as the shared Tabs list (ui/data-display/Tabs.tsx):
+  // roving tabindex (only the selected tab is a Tab stop), ArrowLeft/Right move
+  // with wrap-around, Home/End jump to the ends, and moving focus also selects
+  // (automatic activation). These are pill buttons, not Tabs.Tab, so the
+  // handler lives here instead of in TabsList.
+  const layoutTabIndex = (layout: HomeWindowConfig["layouts"][number]) => {
+    const layouts = config().layouts;
+    const activeIdx = layouts.findIndex((l) => l.name === config().active);
+    return layouts.indexOf(layout) === (activeIdx >= 0 ? activeIdx : 0) ? 0 : -1;
+  };
+
+  const handleLayoutTabKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const list = e.currentTarget as HTMLElement;
+    const tabs = Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])'));
+    const idx = tabs.indexOf(e.target as HTMLElement);
+    if (idx === -1 || tabs.length === 0) return;
+    let nextIdx: number;
+    if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else nextIdx = tabs.length - 1;
+    const value = tabs[nextIdx].getAttribute("data-value");
+    if (value !== null) switchTab(value);
+    // setConfig clones every layout, remounting the tab buttons and dropping
+    // focus to <body>; re-query the fresh nodes and focus the target again.
+    const fresh = list.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])');
+    fresh[nextIdx]?.focus();
+  };
+
   const newScreen = () => {
     const name = nextScreenName(config().layouts);
     setConfig({
@@ -346,7 +436,11 @@ export function HomePage(props: HomePageProps) {
   const applyPresetToDesk = (id: string) => {
     const preset = PRESETS.find((candidate) => candidate.id === id);
     if (!preset) return;
-    setConfig(applyPreset(config(), preset, canvasSize() ?? props.canvas));
+    // Markets without options never seed options panels into a fresh desk.
+    const effective = descriptor().supportsOptions
+      ? preset
+      : { ...preset, cells: preset.cells.filter((cell) => !cell.panel.startsWith("options.")) };
+    setConfig(applyPreset(config(), effective, canvasSize() ?? props.canvas));
     announce(`${preset.label} preset applied`);
   };
 
@@ -356,6 +450,15 @@ export function HomePage(props: HomePageProps) {
         <Text size="sm" fw={700}>
           HOME
         </Text>
+        <Select
+          aria-label="Home market"
+          data-testid="home-market-select"
+          size="sm"
+          w={140}
+          value={market()}
+          data={HOME_MARKET_OPTIONS}
+          onChange={(value) => handleMarketChange(value)}
+        />
         <div
           data-testid="home-view-toggle"
           role="group"
@@ -366,7 +469,7 @@ export function HomePage(props: HomePageProps) {
             type="button"
             data-testid="home-view-monitor"
             aria-pressed={!isDesk()}
-            class={`rounded-sm border px-2 text-ui-micro ${
+            class={`min-h-6 rounded-sm border px-2 text-ui-micro ${
               !isDesk()
                 ? "border-fin-primary bg-fin-surface-alt text-fin-text"
                 : "border-fin-border text-fin-text-muted hover:bg-fin-surface-alt"
@@ -379,7 +482,7 @@ export function HomePage(props: HomePageProps) {
             type="button"
             data-testid="home-view-desk"
             aria-pressed={isDesk()}
-            class={`rounded-sm border px-2 text-ui-micro ${
+            class={`min-h-6 rounded-sm border px-2 text-ui-micro ${
               isDesk()
                 ? "border-fin-primary bg-fin-surface-alt text-fin-text"
                 : "border-fin-border text-fin-text-muted hover:bg-fin-surface-alt"
@@ -406,7 +509,7 @@ export function HomePage(props: HomePageProps) {
       {/* The fixed mobile drawer overlaps these bands; remove them while it is
           open so no rect can intersect the ticker, restore them on close. */}
       <Show when={!isDesk() && !mobileDrawerOpen()}>
-        <SessionPulseBar />
+        <SessionPulseBar market={descriptor()} />
       </Show>
 
       <Show when={isDesk()}>
@@ -415,6 +518,7 @@ export function HomePage(props: HomePageProps) {
             role="tablist"
             aria-label="Desk layouts"
             class="inline-flex flex-wrap items-center gap-2"
+            onKeyDown={handleLayoutTabKeyDown}
           >
             <For each={config().layouts}>
               {(layout) => (
@@ -422,8 +526,10 @@ export function HomePage(props: HomePageProps) {
                   type="button"
                   role="tab"
                   data-testid={`home-layout-tab-${slug(layout.name ?? "")}`}
+                  data-value={layout.name ?? "Main"}
+                  tabIndex={layoutTabIndex(layout)}
                   aria-selected={config().active === layout.name}
-                  class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt aria-selected:border-fin-primary"
+                  class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt aria-selected:border-fin-primary"
                   onClick={() => switchTab(layout.name ?? "Main")}
                 >
                   {layout.name}
@@ -447,7 +553,7 @@ export function HomePage(props: HomePageProps) {
                 data-testid="home-preset-menu-trigger"
                 aria-label="Layout presets"
                 aria-expanded={presetOpen()}
-                class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+                class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
               >
                 Presets
               </button>
@@ -468,7 +574,7 @@ export function HomePage(props: HomePageProps) {
           <button
             type="button"
             data-testid="home-new-screen"
-            class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+            class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
             onClick={newScreen}
           >
             + New screen
@@ -477,7 +583,7 @@ export function HomePage(props: HomePageProps) {
       </Show>
 
       <Show when={!isDesk() && !mobileDrawerOpen()}>
-        <HomeMonitorView />
+        <HomeMonitorView market={descriptor()} />
       </Show>
 
       <Show when={deskKey()} keyed>

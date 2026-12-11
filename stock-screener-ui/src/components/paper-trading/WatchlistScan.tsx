@@ -1,16 +1,16 @@
 import { createSignal, createMemo, Show } from "solid-js";
 import { alpha } from "@/ui/alpha";
 import { ActionIcon, Badge, Box, Checkbox, MultiSelect, ScrollArea, SegmentedControl, Text, TextInput, ToolbarRow, Tooltip, Group, Stack, useMediaQuery } from "@/ui";
-import type { TableColumnDef } from "./TanStackTable";
+import type { TableColumnDef } from "../common/TanStackTable";
 import { IconRefresh, IconSparkles } from "@/components/common/Icons";
-import { TanStackTable } from "./TanStackTable";
+import { TanStackTable } from "../common/TanStackTable";
 import { SideBadge } from "../common";
 import { ClickableSymbolSolid } from "./ClickableSymbolSolid";
 import { getPaperTradingState, setSelectedSymbol, setSelectedTradeId } from "../../state/paperTrading";
 import { fetchPaperChart } from "../../api/paperTrading";
 import { formatTimeAgo } from "../../utils/ui-helpers";
 import type { PaperScanItem, PaperBotSnapshot } from "../../types/paperTrading";
-import { nearBreakoutPct } from "./PositionsHelpers";
+import { formatNear } from "./PositionsHelpers";
 import { WatchlistNarrowCards } from "./WatchlistNarrowCards";
 import * as palette from "@/ui/palette";
 interface WatchlistScan2Props {
@@ -180,8 +180,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
       meta: { align: "right" } as any,
       cell: (info) => {
         const row = info.row.original;
-        const near = nearBreakoutPct(row);
-        const nearText = Number.isFinite(near) && near < 9999 ? `${near.toFixed(2)}%` : "-";
+        const nearText = formatNear(row);
         return (
           <Text size="xs" c={row.status === "watching" ? "warning" : "dimmed"} className="font-mono tabular-nums">
             {nearText}
@@ -244,7 +243,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
         </Group>
         <Group gap="xs" className="gap-1">
           <Show when={props.onRefresh}>
-            <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} loading={props.refreshing} data-testid="watchlist-refresh">
+            <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} aria-label="Refresh watchlist scan" loading={props.refreshing} data-testid="watchlist-refresh">
               <IconRefresh size={12} />
             </ActionIcon>
           </Show>
@@ -280,7 +279,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
           </Group>
           <Group gap="xs" className="gap-1">
             <Show when={props.onRefresh}>
-              <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} loading={props.refreshing} data-testid="watchlist-refresh">
+              <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} aria-label="Refresh watchlist scan" loading={props.refreshing} data-testid="watchlist-refresh">
                 <IconRefresh size={12} />
               </ActionIcon>
             </Show>
@@ -340,6 +339,8 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
         >
           <ScrollArea className="flex-1" style={{ flex: 1 }}>
             <TanStackTable<ScanRow>
+              metricsPreset="paper"
+              remountChangedRows
               data={visibleItems()}
               columns={columns()}
               dataTestId="watchlist-scan-table"

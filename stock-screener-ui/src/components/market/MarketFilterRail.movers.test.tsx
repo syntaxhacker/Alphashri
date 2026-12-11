@@ -119,7 +119,7 @@ describe("MarketFilterRail — mover gallery", () => {
     }
   });
 
-  test("a US session labels the shared floor in dollars, never crore", () => {
+  test("a US session qualifies the floor away — pure sorts, never a $500B floor", () => {
     render(() =>
       createComponent(MarketFilterRail, {
         filters: defaultMarketFilters(),
@@ -130,8 +130,11 @@ describe("MarketFilterRail — mover gallery", () => {
     );
     fireEvent.click(screen.getByTestId("market-movers-toggle"));
     const floor = screen.getByTestId("preset-mover-floor");
-    expect(floor).toHaveTextContent("$500B");
-    expect(floor).not.toHaveTextContent("Cr");
+    // The ₹500 Cr floor is india-only (the builder omits mcap for USD), so
+    // the gallery must not restate it as dollars.
+    expect(floor).not.toHaveTextContent("$500B");
+    expect(floor).not.toHaveTextContent("≥");
+    expect(floor).toHaveTextContent("no market-cap floor");
   });
 
   test("from the Mover presets entry, arrows start on a mover and never jump to Deep", async () => {

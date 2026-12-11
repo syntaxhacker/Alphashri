@@ -33,7 +33,18 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
           data-testid="patterns-loading"
           className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden"
         >
-          {props.model.scanActive() ? (
+          <Text
+        size="xs"
+        c="dimmed"
+        fw={600}
+        span
+        className="flex shrink-0 items-center gap-1.5 px-2 py-1"
+        data-testid="patterns-loading-label"
+      >
+        <span aria-hidden="true" className="inline-block size-2 animate-pulse rounded-full bg-fin-text-muted" />{" "}
+        Loading patterns…
+      </Text>
+      {props.model.scanActive() ? (
             <ScanProgress
               job={props.model.job()}
               scanning={props.model.scanning()}

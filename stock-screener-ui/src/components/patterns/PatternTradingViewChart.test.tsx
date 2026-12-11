@@ -12,6 +12,7 @@ import { setupBrowserMocks } from "../../test-utils/setupBrowser";
 import { createSignal } from "solid-js";
 import type { ChartCandle, ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
 import { toEpochSeconds } from "@/utils/chart/time";
+import type { ImpliedMove } from "@/hooks/useImpliedMove";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
 import { ZoneBandPrimitive } from "./ZoneBandPrimitive";
 
@@ -102,7 +103,7 @@ vi.mock("lightweight-charts", () => ({
   CandlestickSeries: mocks.CandlestickSeries,
   HistogramSeries: mocks.HistogramSeries,
   LineSeries: mocks.LineSeries,
-  LineStyle: { Solid: "solid", Dashed: "dashed", Dotted: "dotted" },
+  LineStyle: { Solid: 0, Dashed: 2, Dotted: 1 },
   TickMarkType: mocks.TickMarkType,
   createChart: mocks.createChart,
   createSeriesMarkers: mocks.createSeriesMarkers,
@@ -1180,6 +1181,81 @@ describe("compact-width helpers", () => {
     expect(compact[1]?.position).toBe("aboveBar");
     expect(compact[1]?.price).toBe(markers[1]?.price);
     expect(suppressCrossMarkerText(compact)).toBe(compact);
+  });
+});
+
+describe("implied-move cone ordering", () => {
+  const EXPIRY_EPOCH = 1798538400; // 2026-12-29T10:00:00Z = 15:30 IST on expiry day
+
+  function makeImpliedMove(dte: number): ImpliedMove {
+    return {
+      symbol: "RELIANCE",
+      expiry: "2026-12-29",
+      dte,
+      spot: 2956,
+      atmStrike: 2950,
+      ceLtp: 50,
+      peLtp: 50,
+      straddle: 100,
+      pct: 3.38,
+      pts: 100,
+      upper: 3056,
+      lower: 2856,
+      asOf: null,
+      stale: false,
+      oiLevels: { support: null, resistance: null, maxPain: null, flip: null },
+    };
+  }
+
+  // Cone series are the only >2-point {time,value} payloads (no hit/indicators here).
+  function conePointSets(): Array<Array<{ time: number; value: number }>> {
+    const sets: Array<Array<{ time: number; value: number }>> = [];
+    for (const s of mocks.createdSeries) {
+      for (const call of s.setData.mock.calls) {
+        const data = call[0] as Array<Record<string, unknown>>;
+        if (
+          Array.isArray(data) &&
+          data.length > 2 &&
+          data.every((p) => p && typeof p === "object" && "value" in p && !("open" in p))
+        ) {
+          sets.push(data as Array<{ time: number; value: number }>);
+        }
+      }
+    }
+    return sets;
+  }
+
+  function expectStrictlyAscendingEndingAtExpiry(sets: Array<Array<{ time: number; value: number }>>) {
+    expect(sets).toHaveLength(2);
+    for (const points of sets) {
+      const times = points.map((p) => p.time);
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+      expect(new Set(times).size).toBe(times.length);
+      expect(times.at(-1)).toBe(EXPIRY_EPOCH);
+    }
+    expect(sets.map((points) => points.at(-1)?.value).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([
+      2856, 3056,
+    ]);
+  }
+
+  it("keeps cone times ascending when the last bar's time-of-day passes 15:30 IST", () => {
+    // Incident fingerprint: last 1m bar 2026-12-09T10:08Z, dte=20 daily point at
+    // 2026-12-29T10:08Z (1798538880), expiry point 2026-12-29T10:00Z (1798538400).
+    const candles = [
+      candle("2026-12-09T10:07:00+00:00", 2950, 2954),
+      candle("2026-12-09T10:08:00+00:00", 2954, 2956),
+    ];
+    render(() => <PatternTradingViewChart hit={null} candles={candles} impliedMove={makeImpliedMove(20)} />);
+    expectStrictlyAscendingEndingAtExpiry(conePointSets());
+  });
+
+  it("drops the daily cone point that duplicates the expiry instant", () => {
+    const candles = [
+      candle("2026-12-09T09:59:00+00:00", 2950, 2954),
+      candle("2026-12-09T10:00:00+00:00", 2954, 2956),
+    ];
+    render(() => <PatternTradingViewChart hit={null} candles={candles} impliedMove={makeImpliedMove(20)} />);
+    expectStrictlyAscendingEndingAtExpiry(conePointSets());
   });
 });
 

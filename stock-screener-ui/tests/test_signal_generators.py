@@ -571,7 +571,7 @@ class TestWeek52TargetSignalGenerator:
         assert signal.take_profit == 0.0
 
     def test_check_entry_recent_touch_rejected(self):
-        """Skip entry if 52W high was touched within recent_touch_days."""
+        """Skip entry if 52W high was touched within recent_touch_bars."""
         signal = self.gen.check_entry("TEST", {"current_price": 495.0, "high_52w": 500.0, "bars_since_52w_high": 2})
         assert signal is None
 

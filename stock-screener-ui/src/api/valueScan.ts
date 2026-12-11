@@ -59,6 +59,8 @@ export interface ValueRow {
   subscores: ValueSubscores;
   peer: ValuePeer;
   flags: string[];
+  /** Backend-authored explanation per flag token; absent on older payloads. */
+  flag_explanations?: Record<string, string>;
   derived: ValueDerived;
 }
 

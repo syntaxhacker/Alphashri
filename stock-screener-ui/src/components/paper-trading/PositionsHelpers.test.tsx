@@ -2,7 +2,6 @@
 import { afterEach, describe, it, expect, test, vi } from "vitest";
 import { render, screen } from "@solidjs/testing-library";
 import {
-  nearBreakoutPct,
   formatNear,
   groupPositionsByStrategy,
   calcStrategySummary,
@@ -11,6 +10,9 @@ import {
 } from "./PositionsHelpers";
 import type { PaperPosition, PaperScanItem } from "../../types/paperTrading";
 import { mockPosition } from "./testFixtures";
+
+// `near_pct` is not on PaperScanItem yet (F14a owns the types refill).
+type ItemWithNear = PaperScanItem & { near_pct?: number };
 
 vi.mock("../common/useTablePrefs", () => ({
   useTablePrefs: () => ({
@@ -25,86 +27,32 @@ vi.mock("../common/useTablePrefs", () => ({
 }));
 
 describe("PositionsHelpers", () => {
-  describe("nearBreakoutPct", () => {
-    const baseItem: PaperScanItem = {
-      symbol: "RELIANCE",
-      status: "watching",
-      price: 2800,
-      or_high: 2850,
-      or_low: 2750,
-    };
-
-    it("returns 0 when price is at OR high", () => {
-      const item = { ...baseItem, price: 2850 };
-      expect(nearBreakoutPct(item)).toBe(0);
-    });
-
-    it("returns 0 when price is at OR low", () => {
-      const item = { ...baseItem, price: 2750 };
-      expect(nearBreakoutPct(item)).toBe(0);
-    });
-
-    it("returns positive when price is inside OR range", () => {
-      const item = { ...baseItem, price: 2800 };
-      expect(nearBreakoutPct(item)).toBeCloseTo(1.75, 2);
-    });
-
-    it("returns positive when price is above OR high", () => {
-      const item = { ...baseItem, price: 2900 };
-      expect(nearBreakoutPct(item)).toBeCloseTo(1.75, 2);
-    });
-
-    it("returns positive when price is below OR low", () => {
-      const item = { ...baseItem, price: 2700 };
-      expect(nearBreakoutPct(item)).toBeCloseTo(1.818, 2);
-    });
-
-    it("uses 52W high when OR levels unavailable", () => {
-      const item = { ...baseItem, or_high: undefined, or_low: undefined, high_52w: 3000 };
-      expect(nearBreakoutPct(item)).toBeCloseTo(6.66, 1);
-    });
-
-    it("returns 9999 when all levels unavailable", () => {
-      const item = { ...baseItem, or_high: undefined, or_low: undefined, high_52w: undefined };
-      expect(nearBreakoutPct(item)).toBe(9999);
-    });
-
-    it("handles zero OR levels", () => {
-      const item = { ...baseItem, or_high: 0, or_low: 0, high_52w: undefined };
-      expect(nearBreakoutPct(item)).toBe(9999);
-    });
-
-    it("handles negative OR levels", () => {
-      const item = { ...baseItem, or_high: -1, or_low: -1 };
-      expect(nearBreakoutPct(item)).toBe(9999);
-    });
-
-    it("handles null price", () => {
-      const item = { ...baseItem, price: null as any };
-      expect(nearBreakoutPct(item)).toBe(9999);
-    });
-  });
-
   describe("formatNear", () => {
-    it("formats valid percentage", () => {
-      const item: PaperScanItem = { symbol: "TEST", status: "watching", price: 2800, or_high: 2850, or_low: 2750 };
-      expect(formatNear(item)).toBe("1.75%");
+    // Backend near_pct is canonical; 9.99 deliberately differs from the 1.75%
+    // an OR-range recompute would produce for price 2800 / or_high 2850 / or_low 2750.
+    it("renders backend near_pct verbatim", () => {
+      const item: ItemWithNear = { symbol: "TEST", status: "watching", price: 2800, or_high: 2850, or_low: 2750, near_pct: 9.99 };
+      expect(formatNear(item)).toBe("9.99%");
     });
 
-    it("returns dash for invalid values", () => {
-      const item: PaperScanItem = {
-        symbol: "TEST",
-        status: "watching",
-        price: null as any,
-        or_high: undefined,
-        or_low: undefined,
-      };
-      expect(formatNear(item)).toBe("-");
+    it("renders signed near_pct verbatim", () => {
+      const item: ItemWithNear = { symbol: "TEST", status: "watching", near_pct: -0.5 };
+      expect(formatNear(item)).toBe("-0.50%");
     });
 
-    it("returns dash for infinity", () => {
-      const item: PaperScanItem = { symbol: "TEST", status: "watching", price: 100, or_high: 0, or_low: 0 };
-      expect(formatNear(item)).toBe("-");
+    it("formats near_pct to two decimals", () => {
+      const item: ItemWithNear = { symbol: "TEST", status: "watching", near_pct: 1.756 };
+      expect(formatNear(item)).toBe("1.76%");
+    });
+
+    it("returns em dash when near_pct absent even if OR levels present", () => {
+      const item: ItemWithNear = { symbol: "TEST", status: "watching", price: 2800, or_high: 2850, or_low: 2750 };
+      expect(formatNear(item)).toBe("—");
+    });
+
+    it("returns em dash for non-finite near_pct", () => {
+      const item: ItemWithNear = { symbol: "TEST", status: "watching", near_pct: NaN };
+      expect(formatNear(item)).toBe("—");
     });
   });
 
@@ -214,30 +162,24 @@ describe("PositionsHelpers", () => {
       expect(result.marginUsed).toBe(0);
       expect(result.count).toBe(1);
     });
-  });
+    it("prefers backend pnl_net_unrealized over gross pnl", () => {
+      const positions = [
+        mockPosition({ order_id: "1", pnl: 1000, pnl_net_unrealized: 940 }),
+        mockPosition({ order_id: "2", pnl: -2000, pnl_net_unrealized: -2060 }),
+      ];
 
-  describe("nearBreakoutPct edge cases", () => {
-    test("handles NaN price without crashing", () => {
-      const item: PaperScanItem = { symbol: "TEST", status: "watching", price: NaN as any, or_high: 2850, or_low: 2750 };
-      const result = nearBreakoutPct(item);
-      expect(Number.isNaN(result) || result === 9999).toBe(true);
+      const result = calcStrategySummary(positions);
+
+      expect(result.totalPnl).toBe(-1120);
+      expect(result.count).toBe(2);
     });
 
-    test("handles Infinity price without crashing", () => {
-      const item: PaperScanItem = { symbol: "TEST", status: "watching", price: Infinity, or_high: 2850, or_low: 2750 };
-      const result = nearBreakoutPct(item);
-      expect(Number.isFinite(result)).toBe(false);
-    });
+    it("falls back to pnl when pnl_net_unrealized absent", () => {
+      const positions = [mockPosition({ order_id: "1", pnl: 1000 })];
 
-    test("handles orHigh/orLow both null with 52w_high = 0", () => {
-      const item: PaperScanItem = { symbol: "TEST", status: "watching", price: 2800, or_high: undefined, or_low: undefined, high_52w: 0 };
-      expect(nearBreakoutPct(item)).toBe(9999);
-    });
+      const result = calcStrategySummary(positions);
 
-    test("handles very large price values", () => {
-      const item: PaperScanItem = { symbol: "TEST", status: "watching", price: 1e10, or_high: 2850, or_low: 2750 };
-      const result = nearBreakoutPct(item);
-      expect(Number.isFinite(result)).toBe(true);
+      expect(result.totalPnl).toBe(1000);
     });
   });
 });
@@ -288,5 +230,16 @@ describe("P&L cell — full signed amount and % stay visible", () => {
     expect(pct.className).not.toContain("truncate");
     expect(amount.style.textOverflow || "").not.toBe("ellipsis");
     expect(pct.style.textOverflow || "").not.toBe("ellipsis");
+  });
+
+  test("entry→curr stays on the 12px floor so AGE and close remain inside the panel", () => {
+    const { container } = render(() => (
+      <PositionsTableBody
+        positions={[mockPosition({ order_id: "price-row", symbol: "RELIANCE", quantity: 10, entry_price: 3750, current_price: 3800 })]}
+      />
+    ));
+    const price = container.querySelector(".paper-price-cell");
+    expect(price).not.toBeNull();
+    expect(price!.className).toContain("text-ui-micro");
   });
 });

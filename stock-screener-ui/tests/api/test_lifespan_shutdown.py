@@ -1,7 +1,7 @@
 """Regression: every background task started by the API lifespan must be
-cancelled on shutdown. Five recorder/poller tasks were started but never
-cancelled, leaving threads (notably SEC EDGAR's 30s request) running past
-``asyncio.run`` shutdown and hanging 131 lifespans in a single pytest file.
+cancelled on shutdown. Four recorder tasks were started but never cancelled,
+leaving threads running past ``asyncio.run`` shutdown and hanging lifespans
+in a single pytest file.
 """
 
 import ast
@@ -12,8 +12,9 @@ import pytest
 
 import api_server_fastapi as mod
 
+pytestmark = pytest.mark.unit
+
 MISSED_TASKS = (
-    "_event_radar_task",
     "_nifty_futures_task",
     "_sensex_futures_task",
     "_options_recorder_task",
@@ -49,7 +50,7 @@ def test_shutdown_helper_cancels_every_task():
     assert all(f.cancel_calls == 1 for f in fakes)
 
 
-def test_lifespan_shutdown_references_all_five_missed_tasks():
+def test_lifespan_shutdown_references_all_missed_tasks():
     source = Path(mod.__file__).read_text()
     tree = ast.parse(source)
     lifespan = next(

@@ -380,6 +380,20 @@ CARDS = [
         ],
         ("session",),
     ),
+    card(
+        "nse-connections",
+        "eda",
+        "NSE connections — index / sector / theme graph",
+        "Interactive graph and adjacency matrix of NSE index, sector and theme membership "
+        "overlap: nodes are 52 indices, 20 sectors and 25 themes; cross-kind edges are shared "
+        "listed symbols, node size follows market cap and edge width follows shared market cap.",
+        "Generated 2026-12-11 · NSE cross-section",
+        "97 nodes · 890 edges from snapshot as_of 2026-12-11",
+        [link("NSE_CONNECTIONS/index.html", "Open graph")],
+        ("research",),
+        "Edges are shared listed symbols (membership overlap), not correlation or causation; "
+        "edge width follows shared market cap. INDIA VIX has no constituent stocks by design.",
+    ),
 
     card(
         "wall-replay",
@@ -397,23 +411,6 @@ CARDS = [
             link("WALL_REPLAY/premium/PREMIUM_TRADES.html", "158 premium trades"),
         ],
         ("backtest",),
-    ),
-    card(
-        "options-101",
-        "options",
-        "Options 101 — why you sell, not buy",
-        "Every core options structure explained from zero with the real maths and real NIFTY prices.",
-        "Real NIFTY prices · companion to the W16 options study",
-        "Five sections: concepts, single leg, multi-leg, evidence, real two-day replay",
-        [
-            link("OPTIONS_101/OPTIONS_101_report.html", "Full report (main)"),
-            link("OPTIONS_101/sections/01_concepts_math.html", "01 · Concepts & maths"),
-            link("OPTIONS_101/sections/02_single_leg.html", "02 · Single leg"),
-            link("OPTIONS_101/sections/03_multi_leg.html", "03 · Multi-leg"),
-            link("OPTIONS_101/sections/04_evidence.html", "04 · Evidence"),
-            link("OPTIONS_101/sections/05_real_2days.html", "05 · Real two days"),
-        ],
-        ("course",),
     ),
     card(
         "greeks-course",
@@ -439,20 +436,6 @@ CARDS = [
             link("course/04-timing.html", "04 · When buying is right"),
         ],
         ("course",),
-    ),
-    card(
-        "buy-check",
-        "options",
-        "Does option buying make money? — a data check",
-        "Tests the 'premiums rose, so buying made money' claim on real quotes, plus a nine-year intraday buyer search.",
-        "15–16 Oct 2026 · front expiry 19 Oct",
-        "Real NIFTY quotes + 479 weekly cycles · 269 entry rules × 6 exits · 60 real trades · 925,445 quotes",
-        [
-            link("OPTIONS_101_BUY_CHECK/OPTIONS_BUY_CHECK.html", "Two-day check (main)"),
-            link("OPTIONS_101_BUY_CHECK/intraday/INTRADAY_BUYERS.html", "Intraday buyers"),
-            link("OPTIONS_101_BUY_CHECK/intraday/OPTION_BUYING_EDGE.html", "Option-buying edge — no"),
-        ],
-        ("research",),
     ),
     card(
         "buy-edge-2",

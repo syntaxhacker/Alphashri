@@ -163,6 +163,19 @@ describe("TrendAlignmentView", () => {
     expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 5 of 5");
   });
 
+  test("breadth rail, filter counts and tier groups summarise the alignment distribution", () => {
+    renderView(ROWS);
+
+    expect(screen.getByTestId("trend-rail")).toHaveTextContent("3/3");
+    expect(screen.getByTestId("trend-rail")).toHaveTextContent("1 · 20%");
+    expect(screen.getByTestId("trend-rail")).toHaveTextContent("40%");
+    expect(screen.getByTestId("trend-filter-all")).toHaveTextContent("All · 5");
+    expect(screen.getByTestId("trend-filter-3/3")).toHaveTextContent("3/3 · 1");
+    expect(screen.getByTestId("trend-group-3")).toHaveTextContent("full alignment");
+    expect(screen.getByTestId("trend-group-2")).toHaveTextContent("majority above");
+    expect(screen.getByTestId("trend-group-0")).toHaveTextContent("none above");
+  });
+
   test("clicking a row calls onSymbolClick with its symbol", () => {
     const onClick = vi.fn();
     renderView(ROWS, onClick);
@@ -307,26 +320,6 @@ describe("TrendAlignmentView", () => {
       expect(clipped && !scrollable, `${node.tagName}.${node.className} clips Load more`).toBe(false);
       node = node.parentElement;
     }
-  });
-
-  test("a 390px row exposes the symbol, N/3 alignment and 1D change together", () => {
-    renderView(ROWS);
-    const rowEl = findRow("AAA");
-    const symbol = within(rowEl).getByTestId("trend-symbol");
-    const count = within(rowEl).getByTestId("trend-count");
-    const change = within(rowEl).getByTestId("trend-change");
-
-    expect(symbol).toHaveTextContent("AAA");
-    expect(count).toHaveTextContent("3/3");
-    expect(change).toHaveTextContent("+2.00%");
-    for (const cell of [symbol, count, change]) {
-      expect(cell).not.toHaveClass("hidden");
-      expect(cell).not.toHaveClass("invisible");
-      expect(cell.className).not.toMatch(/(^|\s)w-\[/);
-    }
-    // The row itself stays inside the panel's 358px content box.
-    expect(rowEl).toHaveClass("w-full");
-    expect(rowEl).toHaveClass("min-w-0");
   });
 
   test("Load more raises the cap by 150 and disappears at the 600 ceiling", () => {

@@ -4,6 +4,7 @@ import { payoffAt } from "@/utils/optionsMath";
 import {
   buildPayoffModel,
   legsToExpiries,
+  payoffColumnExpiries,
   toMathLegs,
   toMatrixLegs,
   type PayoffModelInput,
@@ -168,6 +169,34 @@ describe("payoffModel adapter", () => {
     expect(buildPayoffModel(input({ legs, expiries: [] })).matrix.expiries).toEqual([EXP_A, EXP_B]);
   });
 
+  it("payoff columns are leg expiries ∪ selected expiry — sorted, valid ISO only, never the listing", () => {
+    const selected = "2026-12-15";
+    const onSelected = [leg({ id: "a", side: "buy", right: "P", strike: 100, entryPrice: 4, expiry: selected })];
+    // Leg on the selected expiry: exactly one column, not every listing expiry.
+    expect(payoffColumnExpiries(onSelected, selected)).toEqual([selected]);
+    expect(
+      buildPayoffModel(input({ legs: onSelected, expiries: payoffColumnExpiries(onSelected, selected) }))
+        .matrix.expiries,
+    ).toEqual([selected]);
+
+    // Legs spanning two expiries (given unsorted): both columns, ascending.
+    const spanning = [
+      leg({ id: "b", side: "buy", right: "P", strike: 110, entryPrice: 4, expiry: EXP_B }),
+      ...onSelected.map((l) => ({ ...l, id: "a2" })),
+    ];
+    expect(payoffColumnExpiries(spanning, selected)).toEqual([selected, EXP_B]);
+
+    // No legs: the selected view expiry alone is the single honest column.
+    expect(payoffColumnExpiries([], selected)).toEqual([selected]);
+    expect(
+      buildPayoffModel(input({ legs: [], expiries: payoffColumnExpiries([], selected) })).matrix.expiries,
+    ).toEqual([selected]);
+
+    // An absent/invalid selected expiry adds nothing; leg columns still stand.
+    expect(payoffColumnExpiries(onSelected, "")).toEqual([selected]);
+    expect(payoffColumnExpiries(onSelected, "15 Dec 2026")).toEqual([selected]);
+  });
+
   it("what-if DTE, IV and range change the model inputs", () => {
     const near = buildPayoffModel(input({ dteYears: 7 / 365 }));
     const far = buildPayoffModel(input({ dteYears: 30 / 365 }));
@@ -208,9 +237,127 @@ describe("payoffModel adapter", () => {
     expect(partial.greeks.partial).toBe(true);
   });
 
+  it("a leg without a carried lot size defaults to already-units (lotSize 1), consistently for math and matrix legs", () => {
+    // Workspace legs normally carry the backend lot size in `multiplier`; a leg
+    // reconstructed without one must not vanish from the payoff (qty × 1 units).
+    const bare = [{ ...bearPut[0], multiplier: undefined as unknown as number }];
+    expect(toMathLegs(bare)).toEqual([
+      { side: "buy", type: "PE", strike: 110, premium: 6, lots: 1, lotSize: 1 },
+    ]);
+    expect(toMatrixLegs(bare)).toEqual([
+      { action: "BUY", opt: "PE", strike: 110, premium: 6, qty: 1 },
+    ]);
+    // An explicit non-positive multiplier is still not a position.
+    expect(toMathLegs([{ ...bearPut[0], multiplier: 0 }])).toEqual([]);
+  });
+
   it("flags a leg without an entry price instead of silently free premium", () => {
     const bare = [{ ...bearPut[0], entryPrice: undefined }];
     expect(buildPayoffModel(input({ legs: bare })).missingEntryPrice).toBe(true);
     expect(buildPayoffModel(input({ legs: bearPut })).missingEntryPrice).toBe(false);
+  });
+});
+
+describe("payoffModel — modelCurves today/target repricing", () => {
+  const nearestIndex = (
+    points: readonly { spot: number; pnl: number }[],
+    target: number,
+  ): number => {
+    let best = 0;
+    for (let i = 1; i < points.length; i++) {
+      if (Math.abs(points[i].spot - target) < Math.abs(points[best].spot - target)) best = i;
+    }
+    return best;
+  };
+
+  const longStraddle = [
+    leg({ id: "sc", side: "buy", right: "C", strike: 100, entryPrice: 5 }),
+    leg({ id: "sp", side: "buy", right: "P", strike: 100, entryPrice: 5 }),
+  ];
+  const longCall = [leg({ id: "lc", side: "buy", right: "C", strike: 100, entryPrice: 5 })];
+
+  it("long straddle: today P&L beats expiry P&L at ATM (positive net time value)", () => {
+    const model = buildPayoffModel(
+      input({ legs: longStraddle, spot: 100, iv: 0.2, dteYears: 30 / 365 }),
+    );
+    expect(model.actualDteDays).toBe(27);
+    expect(model.modelCurves.today).not.toBeNull();
+    expect(model.modelCurves.today).toHaveLength(model.curve.points.length);
+    const atm = nearestIndex(model.curve.points, 100);
+    expect(model.curve.points[atm].spot).toBeCloseTo(100, 6);
+    expect(model.curve.points[atm].pnl).toBeCloseTo(-1000, 6);
+    expect(model.modelCurves.today![atm]).toBeGreaterThan(model.curve.points[atm].pnl);
+    // Near ATM both legs still carry positive net time value; far tails are not
+    // asserted — the mandated Black-76 (r = 6.5 %) gives a deep-ITM put
+    // negative time value, so the net can dip below expiry there.
+    for (const target of [95, 105]) {
+      const idx = nearestIndex(model.curve.points, target);
+      expect(model.modelCurves.today![idx]).toBeGreaterThan(model.curve.points[idx].pnl);
+    }
+  });
+
+  it("single long call: today repricing sits above expiry at ATM and both OTM points", () => {
+    const model = buildPayoffModel(
+      input({ legs: longCall, spot: 100, iv: 0.2, dteYears: 30 / 365 }),
+    );
+    expect(model.modelCurves.today).not.toBeNull();
+    for (const target of [90, 100, 110]) {
+      const idx = nearestIndex(model.curve.points, target);
+      expect(model.curve.points[idx].spot).toBeCloseTo(target, 6);
+      expect(model.modelCurves.today![idx]).toBeGreaterThan(model.curve.points[idx].pnl);
+    }
+  });
+
+  it("modelCurves are null when IV is unavailable", () => {
+    for (const iv of [null, 0, Number.NaN]) {
+      const model = buildPayoffModel(input({ legs: longCall, spot: 100, iv }));
+      expect(model.modelCurves.today).toBeNull();
+      expect(model.modelCurves.target).toBeNull();
+      expect(model.targetDteDays).toBeNull();
+      expect(model.actualDteDays).toBe(27);
+    }
+  });
+
+  it("modelCurves are null when actual DTE is zero (expiry day) or past", () => {
+    const onExpiry = buildPayoffModel(
+      input({ legs: longCall, spot: 100, iv: 0.2, asOf: EXP_A }),
+    );
+    expect(onExpiry.actualDteDays).toBe(0);
+    expect(onExpiry.modelCurves.today).toBeNull();
+    expect(onExpiry.modelCurves.target).toBeNull();
+    expect(onExpiry.targetDteDays).toBeNull();
+
+    const past = buildPayoffModel(
+      input({ legs: longCall, spot: 100, iv: 0.2, asOf: "2026-12-25" }),
+    );
+    expect(past.actualDteDays).toBe(-1);
+    expect(past.modelCurves.today).toBeNull();
+    expect(past.modelCurves.target).toBeNull();
+  });
+
+  it("target DTE clamps to actual DTE: 30 requested with 2 actual uses 2", () => {
+    const model = buildPayoffModel(
+      input({ legs: longCall, spot: 100, iv: 0.2, dteYears: 30 / 365, asOf: "2026-12-22" }),
+    );
+    expect(model.actualDteDays).toBe(2);
+    expect(model.targetDteDays).toBeCloseTo(2, 6);
+    expect(model.modelCurves.today).not.toBeNull();
+    expect(model.modelCurves.target).not.toBeNull();
+    expect(model.modelCurves.target).toHaveLength(model.curve.points.length);
+    // Clamped target T equals today's T, so the two series coincide point for point.
+    for (let i = 0; i < model.curve.points.length; i++) {
+      expect(model.modelCurves.target![i]).toBeCloseTo(model.modelCurves.today![i]!, 6);
+    }
+  });
+
+  it("target inside actual DTE decays toward expiry: expiry < target < today at ATM", () => {
+    const model = buildPayoffModel(
+      input({ legs: longStraddle, spot: 100, iv: 0.2, dteYears: 7 / 365 }),
+    );
+    expect(model.actualDteDays).toBe(27);
+    expect(model.targetDteDays).toBeCloseTo(7, 6);
+    const atm = nearestIndex(model.curve.points, 100);
+    expect(model.modelCurves.target![atm]).toBeGreaterThan(model.curve.points[atm].pnl);
+    expect(model.modelCurves.target![atm]).toBeLessThan(model.modelCurves.today![atm]!);
   });
 });

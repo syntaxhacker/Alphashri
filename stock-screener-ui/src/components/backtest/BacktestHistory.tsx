@@ -10,6 +10,7 @@ import {
 import { fetchBacktestHistory, deleteBacktest, fetchBacktestDetails } from "../../api/backtest";
 import type { BacktestHistoryItem } from "../../types/backtest";
 import {
+  DEFAULT_DAYS,
   setResults,
   setParams,
   setSelectedStrategy,
@@ -20,8 +21,8 @@ import {
   setSelectedVariationId,
   getBacktestState,
 } from "../../state/backtest";
-import { TanStackTable } from "../paper-trading/TanStackTable";
-import type { TableColumnDef } from "../paper-trading/TanStackTable";
+import { TanStackTable } from "../common/TanStackTable";
+import type { TableColumnDef } from "../common/TanStackTable";
 import { InlineLoader, EmptyState } from "../common/states";
 import { getPnLTextColor } from "../../utils/ui-helpers";
 import * as palette from "@/ui/palette";
@@ -80,7 +81,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       if (details) {
         setSelectedStrategy(details.strategy_id);
         setParams(details.parameters);
-        setDays(details.parameters.days || 90);
+        setDays(details.parameters.days || DEFAULT_DAYS);
 
         if (details.variation_id) {
           const currentState = getBacktestState();
@@ -212,6 +213,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
               variant="subtle"
               color="error"
               onClick={() => handleDelete(item.id)}
+              aria-label={`Delete ${item.strategy_name} backtest result`}
               data-testid={`history-delete-btn-${item.id}`}
             >
               <IconTrash size={16} />
@@ -302,6 +304,8 @@ export function BacktestHistory(props: BacktestHistoryProps) {
             </Group>
           </div>
           <TanStackTable<BacktestHistoryItem>
+            metricsPreset="paper"
+            remountChangedRows
             data={history()}
             columns={columns()}
             dataTestId="history-table"

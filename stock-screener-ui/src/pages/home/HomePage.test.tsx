@@ -28,8 +28,12 @@ const CHAIN_URL = /\/api\/options\/chain\//;
 const EXPIRIES_URL = /\/api\/(reports\/nifty\/expiries|options\/expiries\/)/;
 /** Sector windows are real registered panels now, so they fetch on mount. */
 const SECTOR_URL = /\/api\/sector\?market=india$/;
+const SECTOR_AMERICA_URL = /\/api\/sector\?market=america$/;
+/** A non-india heatmap snapshot (USA desk) may pick another universe. */
+const SNAPSHOT_ANY_URL = /\/api\/market\/snapshot\?/;
 /** The Monitor is the default surface; the feed always sends the sector explicitly. */
 const CATALYST_URL = /\/api\/catalysts\/today\?market=india&sector=all$/;
+const CATALYST_AMERICA_URL = /\/api\/catalysts\/today\?market=america&sector=all$/;
 const NEWS_URL = /\/api\/news\?limit=50$/;
 const NEWS_SOURCES_URL = /\/api\/news\/sources$/;
 
@@ -128,10 +132,13 @@ function makeFetchMock() {
       });
     }
     if (SNAPSHOT_URL.test(url)) return jsonResponse(MARKET_SNAPSHOT_PAYLOAD);
+    if (SNAPSHOT_ANY_URL.test(url)) return jsonResponse(MARKET_SNAPSHOT_PAYLOAD);
     if (EXPIRIES_URL.test(url)) return jsonResponse(EXPIRIES_PAYLOAD);
     if (CHAIN_URL.test(url)) return jsonResponse(CHAIN_PAYLOAD);
     if (SECTOR_URL.test(url)) return jsonResponse(SECTOR_PAYLOAD);
+    if (SECTOR_AMERICA_URL.test(url)) return jsonResponse(SECTOR_PAYLOAD);
     if (CATALYST_URL.test(url)) return jsonResponse(CATALYST_PAYLOAD);
+    if (CATALYST_AMERICA_URL.test(url)) return jsonResponse(CATALYST_PAYLOAD);
     if (NEWS_SOURCES_URL.test(url)) return jsonResponse(NEWS_SOURCES_PAYLOAD);
     if (NEWS_URL.test(url)) return jsonResponse(NEWS_PAYLOAD);
     unexpected.push(url);
@@ -334,6 +341,56 @@ describe("HOME window desk", () => {
     expect(saved.layouts.map((l) => l.name)).toEqual(["Main", "Blank"]);
     expect(saved.layouts[0].windows).toHaveLength(1);
     expect(saved.layouts[1].windows.map((w) => w.type)).toEqual(["sector.movers", "sector.detail"]);
+  });
+
+  it("(kbd) layout tabs use roving tabindex with wrapping arrows and automatic activation", async () => {
+    const { transport } = makeTransport(
+      config(
+        [
+          { name: "Main", windows: [win({ id: "chart", type: "sector.table" })] },
+          { name: "Blank", windows: [win({ id: "walls", type: "sector.movers", title: "WALLS" })] },
+          { name: "Macro", windows: [win({ id: "detail", type: "sector.detail" })] },
+        ],
+        "Main",
+      ),
+    );
+    mountHome(transport);
+    goDesk();
+    await screen.findByTestId("sector-table-panel");
+
+    // Re-query after every step: switching a layout clones the config
+    // (HomePage setConfig), which remounts the tab buttons.
+    const tab = (slug: string) => screen.getByTestId(`home-layout-tab-${slug}`);
+    // Roving tabindex (shared Tabs pattern): Tab reaches the selected tab only.
+    expect(tab("main")).toHaveAttribute("tabindex", "0");
+    expect(tab("blank")).toHaveAttribute("tabindex", "-1");
+    expect(tab("macro")).toHaveAttribute("tabindex", "-1");
+
+    tab("main").focus();
+    fireEvent.keyDown(tab("main"), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tab("blank"));
+    expect(tab("blank")).toHaveAttribute("aria-selected", "true");
+    expect(tab("blank")).toHaveAttribute("tabindex", "0");
+    expect(tab("main")).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByTestId("sector-movers-panel")).toBeInTheDocument();
+
+    fireEvent.keyDown(tab("blank"), { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(tab("main"));
+    expect(tab("main")).toHaveAttribute("aria-selected", "true");
+
+    // Wraps at both ends, like the shared Tabs list.
+    fireEvent.keyDown(tab("main"), { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(tab("macro"));
+    expect(tab("macro")).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(tab("macro"), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tab("main"));
+    expect(tab("main")).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.keyDown(tab("main"), { key: "End" });
+    expect(document.activeElement).toBe(tab("macro"));
+    fireEvent.keyDown(tab("macro"), { key: "Home" });
+    expect(document.activeElement).toBe(tab("main"));
+    expect(tab("main")).toHaveAttribute("aria-selected", "true");
   });
 
   it("(degrade) saved unknown panel types are dropped and rects are clamped", async () => {
@@ -567,6 +624,20 @@ describe("HOME window desk", () => {
 });
 
 describe("HOME monitor", () => {
+  it("(targets) home chrome controls are at least 24px tall", async () => {
+    const { transport } = makeTransport();
+    mountHome(transport);
+
+    expect(screen.getByTestId("home-view-monitor").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-view-desk").className).toContain("min-h-6");
+
+    goDesk();
+    expect(await screen.findByTestId("home-layout-tabs")).toBeInTheDocument();
+    expect(screen.getByTestId("home-layout-tab-main").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-preset-menu-trigger").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-new-screen").className).toContain("min-h-6");
+  });
+
   it("(default) Monitor is the first surface: pulse bar, session plan, no window manager", async () => {
     const { transport } = makeTransport();
     mountHome(transport);
@@ -736,5 +807,89 @@ describe("HOME bands yield to the open mobile drawer", () => {
       expect(screen.getByTestId("home-pulse-bar")).toBeInTheDocument();
       expect(screen.getByTestId("monitor-region-catalyst")).toBeInTheDocument();
     });
+  });
+});
+
+describe("HOME market switcher", () => {
+  // The chosen market persists in URL + storage; neither may leak into other
+  // tests (the shell reads both on mount).
+  const resetMarketSelection = () => {
+    localStorage.removeItem("home.market");
+    window.history.replaceState(null, "", "/");
+  };
+  beforeEach(resetMarketSelection);
+  afterEach(resetMarketSelection);
+
+  // @/ui Select puts data-testid on the wrapper div; the native select is
+  // reached by its aria-label, like the panel picker tests above.
+  const marketSelect = () => screen.getByLabelText("Home market") as HTMLSelectElement;
+
+  it("(default) market dropdown defaults to INDIA and catalysts ask for india", async () => {
+    const { transport } = makeTransport();
+    mountHome(transport);
+
+    expect(screen.getByTestId("home-market-select")).toBeInTheDocument();
+    expect(marketSelect().value).toBe("india");
+    const values = Array.from(marketSelect().options).map((option) => option.value);
+    expect(values).toEqual(expect.arrayContaining(["india", "usa"]));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(CATALYST_URL), expect.anything()),
+    );
+  });
+
+  it("(url) ?market=usa initialises the USA market", () => {
+    window.history.replaceState(null, "", "/?market=usa");
+    const { transport } = makeTransport();
+    mountHome(transport);
+
+    expect(marketSelect().value).toBe("usa");
+  });
+
+  it("(select) selecting USA persists URL + localStorage and refetches catalysts for america", async () => {
+    const { transport } = makeTransport();
+    mountHome(transport);
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(CATALYST_URL), expect.anything()),
+    );
+
+    selectOption(marketSelect(), "usa");
+
+    expect(localStorage.getItem("home.market")).toBe("usa");
+    expect(new URLSearchParams(window.location.search).get("market")).toBe("usa");
+    expect(screen.getByTestId("home-live")).toHaveTextContent("USA market selected");
+    await waitFor(
+      () =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          expect.stringMatching(CATALYST_AMERICA_URL),
+          expect.anything(),
+        ),
+      { timeout: 3000 },
+    );
+  });
+
+  it("(desk) USA desk seeds heatmap + sector table under the usa scope, with no options chain", async () => {
+    const { transport, put } = makeTransport();
+    mountHome(transport);
+    goDesk();
+    await screen.findByTestId("market-heatmap-panel");
+
+    selectOption(marketSelect(), "usa");
+
+    // deskKey carries the market, so the frames rebuild on the switch.
+    await screen.findByTestId("window-sector.table-2");
+    expect(screen.queryByTestId("window-options.chain-2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("options-chain-window")).not.toBeInTheDocument();
+
+    selectOption(screen.getByLabelText("Add window"), "sector.detail");
+    await screen.findByTestId("sector-detail-panel");
+    await waitFor(() => expect(put).toHaveBeenCalled(), { timeout: 3000 });
+    const [scope, payload] = put.mock.lastCall!;
+    expect(scope).toBe("window.home.usa");
+    const saved = payload as unknown as HomeWindowConfig;
+    expect(saved.layouts[0].windows.map((w) => w.type)).toEqual([
+      "market.heatmap",
+      "sector.table",
+      "sector.detail",
+    ]);
   });
 });

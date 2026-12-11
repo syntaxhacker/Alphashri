@@ -148,6 +148,9 @@ export function useOptionsState() {
     get error() {
       return readState().error;
     },
+    get positionsError() {
+      return readState().positionsError;
+    },
     get filters() {
       return readState().filters;
     },
@@ -159,6 +162,9 @@ export function useOptionsState() {
     },
     get summary() {
       return readState().summary;
+    },
+    get levels() {
+      return readState().levels;
     },
     get availableUnderlyings() {
       return availableUnderlyings();

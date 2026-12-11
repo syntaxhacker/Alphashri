@@ -1,6 +1,6 @@
 import { Text, RingProgress } from "@/ui";
 import { Box } from "@/ui";
-import { createMemo } from "solid-js";
+import { createMemo, Show } from "solid-js";
 import { pcrTone } from "@/config/optionsMath";
 import { CompactPanel, CompactStatGrid } from "../../common/compact";
 
@@ -9,6 +9,8 @@ interface ChainSummaryProps {
   spotPrice: number | null;
   selectedExpiry: string;
   summary?: any;
+  /** Backend levels (call_walls/put_walls); absent on legacy payloads/panels. */
+  levels?: ChainLevels | null;
 }
 
 export interface StrikeRow {
@@ -17,65 +19,99 @@ export interface StrikeRow {
   pe: any;
 }
 
+export interface ChainWall {
+  strike?: number | null;
+}
+
+export interface ChainLevels {
+  call_walls?: ChainWall[] | null;
+  put_walls?: ChainWall[] | null;
+  call_wall?: ChainWall | null;
+  put_wall?: ChainWall | null;
+  max_pain?: ChainWall | number | null;
+}
+
 export interface Summary {
-  pcr: number;
-  max_pain: number;
+  /** Null from the backend when there is no CE OI — never a 0 sentinel. */
+  pcr: number | null;
+  max_pain: number | null;
   expected_move: { lower: number; upper: number; range: number } | null;
   total_ce_oi: number;
   total_pe_oi: number;
-  atm_iv?: number;
+  atm_iv?: number | null;
+  /** Some panels nest the backend levels object beside the summary fields. */
+  levels?: ChainLevels | null;
 }
 
-export function computeStats(strikeMatrix: StrikeRow[], summary: Summary | undefined) {
-  if (summary) {
-    return {
-      pcr: summary.pcr,
-      maxPain: summary.max_pain,
-      expectedMove: summary.expected_move,
-      totalCE_OI: summary.total_ce_oi,
-      totalPE_OI: summary.total_pe_oi,
-      atmIv: summary.atm_iv ?? 0,
-      resistanceStrike:
-        Math.max(...strikeMatrix.map((s) => s.ce?.market_data?.oi ?? 0)) > 0
-          ? strikeMatrix.reduce((prev, curr) =>
-              (curr.ce?.market_data?.oi ?? 0) > (prev.ce?.market_data?.oi ?? 0) ? curr : prev,
-            ).strike
-          : 0,
-      supportStrike:
-        Math.max(...strikeMatrix.map((s) => s.pe?.market_data?.oi ?? 0)) > 0
-          ? strikeMatrix.reduce((prev, curr) =>
-              (curr.pe?.market_data?.oi ?? 0) > (prev.pe?.market_data?.oi ?? 0) ? curr : prev,
-            ).strike
-          : 0,
-    };
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const wallStrike = (walls: ChainWall[] | null | undefined, singular: ChainWall | null | undefined): number | null =>
+  finiteOrNull(walls?.[0]?.strike ?? singular?.strike);
+
+// Legacy fallback only: the backend levels walls are near-spot ranked, so a
+// global argmax-CE/PE-OI pick is a different strike. Used solely when the
+// payload carries no levels object at all.
+function argmaxStrike(strikeMatrix: StrikeRow[], side: "ce" | "pe"): number | null {
+  let best: StrikeRow | null = null;
+  let bestOi = 0;
+  for (const row of strikeMatrix) {
+    const oi = row[side]?.market_data?.oi ?? 0;
+    if (oi > bestOi) {
+      bestOi = oi;
+      best = row;
+    }
   }
+  return best ? best.strike : null;
+}
+
+export function computeStats(
+  strikeMatrix: StrikeRow[],
+  summary: Summary | undefined,
+  levels?: ChainLevels | null,
+) {
+  const lv = levels ?? summary?.levels ?? null;
+  const summaryPain = finiteOrNull(summary?.max_pain);
+  const levelsPainRaw = lv?.max_pain;
+  const levelsPain =
+    typeof levelsPainRaw === "number" ? finiteOrNull(levelsPainRaw) : finiteOrNull(levelsPainRaw?.strike);
 
   return {
-    pcr: 0,
-    maxPain: 0,
-    expectedMove: null,
-    totalCE_OI: 0,
-    totalPE_OI: 0,
-    atmIv: 0,
-    resistanceStrike: 0,
-    supportStrike: 0,
+    pcr: finiteOrNull(summary?.pcr),
+    maxPain: summaryPain ?? levelsPain,
+    expectedMove: summary?.expected_move ?? null,
+    totalCE_OI: summary?.total_ce_oi ?? 0,
+    totalPE_OI: summary?.total_pe_oi ?? 0,
+    atmIv: finiteOrNull(summary?.atm_iv),
+    resistanceStrike: lv
+      ? wallStrike(lv.call_walls, lv.call_wall)
+      : summary
+        ? argmaxStrike(strikeMatrix, "ce")
+        : null,
+    supportStrike: lv
+      ? wallStrike(lv.put_walls, lv.put_wall)
+      : summary
+        ? argmaxStrike(strikeMatrix, "pe")
+        : null,
   };
 }
 
-export function computePcrColor(pcr: number): string {
+export function computePcrColor(pcr: number | null | undefined): string {
   const tone = pcrTone(pcr);
   return tone === "bullish" ? "success" : tone === "bearish" ? "error" : "primary";
 }
 
 /** The bias label reads the same tone as the colour — one PCR, one verdict. */
-export function pcrBiasLabel(pcr: number): string {
+export function pcrBiasLabel(pcr: number | null | undefined): string {
+  if (pcr == null || !Number.isFinite(pcr)) return "—";
   const tone = pcrTone(pcr);
   return tone === "bullish" ? "Bullish bias" : tone === "bearish" ? "Bearish bias" : "Neutral";
 }
 
 export function ChainSummary(props: ChainSummaryProps) {
-  const stats = createMemo(() => computeStats(props.strikeMatrix, props.summary));
+  const stats = createMemo(() => computeStats(props.strikeMatrix, props.summary, props.levels));
 
+  const formatPcr = (value: number | null): string => (value == null ? "—" : value.toFixed(2));
   const pcrColor = () => computePcrColor(stats().pcr);
   const total = () => stats().totalCE_OI + stats().totalPE_OI || 1;
   const pcrTextClass = () =>
@@ -97,20 +133,27 @@ export function ChainSummary(props: ChainSummaryProps) {
                 size={44}
                 thickness={5}
                 roundCaps
-                sections={[
-                  { value: (stats().totalPE_OI / total()) * 100, color: "error" },
-                  { value: (stats().totalCE_OI / total()) * 100, color: "success" },
-                ]}
+                sections={
+                  // A null PCR has no meaningful CE/PE split to draw.
+                  stats().pcr != null && stats().totalCE_OI + stats().totalPE_OI > 0
+                    ? [
+                        { value: (stats().totalPE_OI / total()) * 100, color: "error" },
+                        { value: (stats().totalCE_OI / total()) * 100, color: "success" },
+                      ]
+                    : []
+                }
               />
               <Text size="sm" className="text-fin-text-muted" fw={600}>
                 PCR
               </Text>
               <Text size="sm" fw={700} className={pcrTextClass()}>
-                {stats().pcr.toFixed(2)}
+                {formatPcr(stats().pcr)}
               </Text>
-              <Text size="sm" className={pcrTextClass()} fw={600}>
-                {pcrBiasLabel(stats().pcr)}
-              </Text>
+              <Show when={stats().pcr != null}>
+                <Text size="sm" className={pcrTextClass()} fw={600}>
+                  {pcrBiasLabel(stats().pcr)}
+                </Text>
+              </Show>
             </Box>
 
             <Text size="sm" className="text-fin-text-muted" aria-hidden="true">
@@ -128,10 +171,10 @@ export function ChainSummary(props: ChainSummaryProps) {
               </Text>
               <Box className="flex items-center gap-[8px]" data-testid="options-chain-support-resistance">
                 <Text size="sm" fw={700} className="text-fin-negative">
-                  RES {stats().resistanceStrike}
+                  RES {stats().resistanceStrike ?? "—"}
                 </Text>
                 <Text size="sm" fw={700} className="text-fin-positive">
-                  SUP {stats().supportStrike}
+                  SUP {stats().supportStrike ?? "—"}
                 </Text>
               </Box>
             </Box>
@@ -145,7 +188,7 @@ export function ChainSummary(props: ChainSummaryProps) {
                 Max Pain
               </Text>
               <Text size="sm" fw={700} className="text-fin-warning">
-                {stats().maxPain}
+                {stats().maxPain ?? "—"}
               </Text>
             </Box>
           </Box>

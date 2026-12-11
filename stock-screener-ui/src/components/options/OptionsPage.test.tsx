@@ -7,11 +7,24 @@ import { OptionsPage } from "./OptionsPage";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
 
 vi.mock("./OptionChain/OptionChainPanel", () => ({
-  OptionChainPanel: () => <div data-testid="options-chain-panel">Chain Panel</div>,
+  OptionChainPanel: (props: any) => (
+    <div
+      data-testid="options-chain-panel"
+      data-error={props.error ?? "none"}
+      data-levels-call-wall-strike={props.levels?.call_wall?.strike ?? "none"}
+      data-levels-put-wall-strike={props.levels?.put_wall?.strike ?? "none"}
+    >
+      Chain Panel
+    </div>
+  ),
 }));
 
 vi.mock("./OptionPositions/PositionsPanel", () => ({
-  PositionsPanel: () => <div data-testid="options-positions-panel">Positions Panel</div>,
+  PositionsPanel: (props: any) => (
+    <div data-testid="options-positions-panel" data-error={props.error ?? "none"}>
+      Positions Panel
+    </div>
+  ),
 }));
 
 vi.mock("./PremiumTracker/PremiumTrackerPanel", () => ({
@@ -55,6 +68,32 @@ describe("OptionsPage", () => {
     expect(screen.getByTestId("options-chain-panel")).toBeInTheDocument();
   });
 
+  it("passes levels through to the chain panel", () => {
+    render(() => (
+      <OptionsPage
+        {...defaultProps}
+        levels={{
+          spot: 24500,
+          call_wall: { strike: 25000, side: "CE", strength: 0.9, oi: 123 },
+          put_wall: { strike: 24000, side: "PE", strength: 0.8, oi: 456 },
+          call_walls: [{ strike: 25000 }],
+          put_walls: [{ strike: 24000 }],
+          max_pain: { strike: 24500 },
+        }}
+      />
+    ));
+    const panel = screen.getByTestId("options-chain-panel");
+    expect(panel).toHaveAttribute("data-levels-call-wall-strike", "25000");
+    expect(panel).toHaveAttribute("data-levels-put-wall-strike", "24000");
+  });
+
+  it("omits levels to the chain panel when the page receives none", () => {
+    render(() => <OptionsPage {...defaultProps} />);
+    const panel = screen.getByTestId("options-chain-panel");
+    expect(panel).toHaveAttribute("data-levels-call-wall-strike", "none");
+    expect(panel).toHaveAttribute("data-levels-put-wall-strike", "none");
+  });
+
   it("keeps the route shell fixed and delegates vertical scroll to the tab body", () => {
     render(() => <OptionsPage {...defaultProps} />);
     const shell = screen.getByTestId("options-view");
@@ -88,6 +127,26 @@ describe("OptionsPage", () => {
     expect(bar).toContainElement(cue);
     expect(cue).toHaveTextContent("→");
     expect(cue).toHaveClass("lg:hidden", "pointer-events-none");
+  });
+
+  it("routes a positions auth failure to the positions tab, not the chain banner", () => {
+    render(() => (
+      <OptionsPage {...defaultProps} error="CHAIN-SENTINEL" positionsError="Reconnect Upstox in Settings" />
+    ));
+    expect(screen.getByTestId("options-chain-panel")).toHaveAttribute("data-error", "CHAIN-SENTINEL");
+    cleanup();
+    render(() => (
+      <OptionsPage
+        {...defaultProps}
+        activeTab="positions"
+        error="CHAIN-SENTINEL"
+        positionsError="Reconnect Upstox in Settings"
+      />
+    ));
+    expect(screen.getByTestId("options-positions-panel")).toHaveAttribute(
+      "data-error",
+      "Reconnect Upstox in Settings",
+    );
   });
 
   it("shows positions panel when activeTab is positions", () => {
@@ -179,6 +238,15 @@ describe("OptionsPage", () => {
       const bar = band()!;
       expect(bar).toHaveClass("flex-nowrap");
       expect(screen.getByTestId("options-chain-actions")).toHaveClass("ml-auto");
+    });
+
+    it("exposes the sideways-scrolling controls bar as a labelled, focusable region", () => {
+      render(() => <OptionsPage {...defaultProps} />);
+      const bar = screen.getByTestId("options-chain-controls-scroll");
+      expect(bar).toHaveAttribute("role", "region");
+      expect(bar).toHaveAttribute("aria-label", "Option chain controls");
+      expect(bar.tabIndex).toBe(0);
+      expect(bar.querySelector("#options-chain-controls-bar")).not.toBeNull();
     });
 
     it("calls refreshChain when the refresh action is clicked", () => {

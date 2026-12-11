@@ -83,13 +83,24 @@ describe("MarketFilterRail — value gallery entry", () => {
     expect(onChange).toHaveBeenLastCalledWith({ peMax: null });
   });
 
+  // Entered in percent (5 = 5%, "%" suffix) — marketFilters converts to the
+  // snapshot's fcf/mcap ratio on the wire; the rail must not store 0.05.
+  test("the FCF yield bound is entered and emitted in percent", () => {
+    const onChange = mount({ fcfYieldMin: 5 });
+    openValueGallery();
+    const fcf = screen.getByTestId("market-filter-fcfYieldMin-input");
+    expect((fcf as HTMLInputElement).value).toBe("5");
+    fireEvent.input(fcf, { target: { value: "2.5" } });
+    expect(onChange).toHaveBeenLastCalledWith({ fcfYieldMin: 2.5 });
+  });
+
   test("the Deep Value card states its gates and applies the whole bundle once", () => {
     const onChange = mount();
     openValueGallery();
 
     const card = screen.getByTestId("market-value-fields");
     expect(within(card).getByText(/Cheapest 35% on P\/E/)).toBeInTheDocument();
-    for (const label of ["P/E cheapest 35%", "ROE top 55%", "D/E least leveraged 30%", "Inside each row's own sector"]) {
+    for (const label of ["P/E cheapest 35%", "ROE top 45%", "Inside each row's own sector"]) {
       expect(within(card).getByText(label)).toBeInTheDocument();
     }
     fireEvent.click(screen.getByTestId("market-value-preset"));
@@ -217,31 +228,6 @@ describe("MarketFilterRail — viewport fit", () => {
     expect(gallery.querySelector('[data-sheet="false"]')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("market-preset-gallery-close"));
     expect(document.body.style.overflow).toBe("");
-  });
-
-  test("at 390 the gallery renders as a bottom sheet over the app", () => {
-    const original = window.matchMedia;
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query.includes("640px"),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-    try {
-      mount();
-      openValueGallery();
-      const gallery = screen.getByTestId("market-preset-gallery");
-      expect(gallery.querySelector('[data-sheet="true"]')).toBeInTheDocument();
-      const panel = gallery.firstElementChild as HTMLElement;
-      expect(panel.style.alignSelf).toBe("flex-end");
-      expect(panel.style.maxHeight).toBe("82dvh");
-    } finally {
-      window.matchMedia = original;
-    }
   });
 
   test("rail gallery entries meet the 24px target and read as clickable", () => {

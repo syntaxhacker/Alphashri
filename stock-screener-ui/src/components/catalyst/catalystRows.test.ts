@@ -233,6 +233,11 @@ describe("time formatting", () => {
   test("stamp carries the IST date", () => {
     expect(formatIstStamp("2026-11-18T20:31:00Z")).toBe("19 Nov · 02:01");
   });
+
+  test("an explicit timezone renders the same instant on that clock; unknown zones fall back to IST", () => {
+    expect(formatIstClock("2026-11-19T05:43:00Z", "America/New_York")).toBe("00:43");
+    expect(formatIstClock("2026-11-19T05:43:00Z", "Not/AZone")).toBe("11:13");
+  });
 });
 
 describe("isStale", () => {

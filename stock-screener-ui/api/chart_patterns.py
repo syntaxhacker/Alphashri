@@ -54,9 +54,14 @@ from api.utils import _sanitize_for_json
 router = APIRouter(prefix="/api/chart-patterns", tags=["chart-patterns"])
 
 # Risk sizing (stop/target/breakout/RR) is the trader's job, not the pattern
-# engine's. The DB keeps the columns for the watch trigger, but the API never
-# exposes them to the chart/scan. ``breakout_score`` is a ranking signal (not a
-# level), so the list's BO column and Breakout≥ rail filter depend on it.
+# engine's. The DB keeps the columns for the watch trigger, but stored hits
+# served by /results (and its stream twin, /symbol patterns, stored chart
+# hits) strip them here — ``breakout_level`` included. The read-time derived
+# trigger GEOMETRY (trigger_upper/trigger_lower/pct_to_trigger/display_status/
+# key_points, computed in store.attach_derived_fields) is NOT risk sizing and
+# stays: it is the same trigger-level geometry /watch exposes.
+# ``breakout_score`` is a ranking signal (not a level), so the list's BO column
+# and Breakout≥ rail filter depend on it.
 _RISK_FIELDS = ("breakout_level", "target", "stop", "rr")
 
 
@@ -122,6 +127,7 @@ _FALLBACK_PATTERNS = [
     {"pattern_id": "descending_triangle", "name": "Descending Triangle", "family": "continuation", "direction": "bearish", "description": "Flat support with falling resistance; bearish continuation."},
     {"pattern_id": "curve_bearish", "name": "Curve Pattern (Bearish)", "family": "curve_cup", "direction": "bearish", "description": "Rounded top / dome; bearish curve pattern."},
     {"pattern_id": "cup_handle", "name": "Cup & Handle", "family": "curve_cup", "direction": "bullish", "description": "Rounded cup then shallow handle; bullish continuation."},
+    {"pattern_id": "consolidation", "name": "Consolidation", "family": "continuation", "direction": "neutral", "description": "Long, tight sideways base; neutral continuation."},
 ]
 
 _FALLBACK_UNIVERSES = [
@@ -1401,8 +1407,11 @@ def _pattern_block(df, symbol_u: str, timeframe: str, session: str) -> dict:
             live = engine_mod.detect_patterns(df, timeframe, symbol_u) or []
         except Exception:
             live = []
+        frame_close = _last_close_change(df)[0]
         for hit in live:
-            record = _live_hit_to_dict(hit, symbol_u, timeframe)
+            record = _live_hit_to_dict(
+                hit, symbol_u, timeframe, last_close=frame_close,
+            )
             if record is not None:
                 hits.append(record)
     for record in hits:
@@ -1940,6 +1949,8 @@ def _finalize_item(item, df, *, key, lookback_bars, max_bars=None):
             item["last_close"] = None
             item["day_change_pct"] = None
             item["close_bar_date"] = None
+            # No frame, no close: pct/display must read None (never end_price).
+            store.attach_derived_fields(item)
         return item
     # The close, its date, the change and the candles all come from THIS frame.
     # The key carries its identity, so a newer frame can never reuse an older
@@ -1967,6 +1978,9 @@ def _finalize_item(item, df, *, key, lookback_bars, max_bars=None):
     item["day_change_pct"] = day_change
     item["close_bar_date"] = close_bar_date
     _remember_frame(key, df, item["last_close"], item["day_change_pct"])
+    # Refresh the read-time derived fields now that this frame's close is on
+    # the item (the store pass ran before enrichment, with no last_close).
+    store.attach_derived_fields(item)
     return item
 
 
@@ -2300,6 +2314,13 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     # (scan._process_symbol → _latest_record).
     if len(items) > 1:
         items = [scan_mod._latest_record(items)]
+    # Same-frame close + derived fields, exactly as stored/live enrichment.
+    frame_close = _last_close_change(df)[0]
+    for hit in items:
+        if isinstance(hit, dict):
+            if frame_close is not None:
+                hit["last_close"] = frame_close
+            store.attach_derived_fields(hit)
     # Hits are read off this same frame, so tag them with its IST bar date.
     # No frame date means no tag — never substitute the request/scan time.
     bar_date = _close_bar_date(df)
@@ -2872,7 +2893,9 @@ def get_hit(hit_id: int, db: Session = Depends(get_db)):
     row = db.query(PatternHit).filter(PatternHit.id == hit_id).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Pattern hit not found")
-    return _json_response(row.to_dict())
+    payload = row.to_dict()
+    store.attach_derived_fields(payload)
+    return _json_response(payload)
 
 
 @router.get("/results/stream")
@@ -2979,10 +3002,15 @@ async def get_symbol(
     return _json_response(detail)
 
 
-def _live_hit_to_dict(hit, symbol: str, timeframe: str) -> Optional[dict]:
+def _live_hit_to_dict(
+    hit, symbol: str, timeframe: str, last_close: Optional[float] = None,
+) -> Optional[dict]:
     """Serialize a live engine hit to a ``PatternHitDTO``-shaped dict.
 
-    Never raises: unserializable hits return ``None`` (caller drops them).
+    Derived fields attach here exactly as they do for stored hits (store
+    enrichment): key points / trigger levels from the hit's own geometry, and
+    ``pct_to_trigger``/``display_status`` from the detection frame's close
+    when the caller supplies it (never from ``end_price``). Never raises.
     """
     try:
         if isinstance(hit, dict):
@@ -3002,6 +3030,9 @@ def _live_hit_to_dict(hit, symbol: str, timeframe: str) -> Optional[dict]:
     record.setdefault("symbol", symbol.upper())
     record.setdefault("timeframe", timeframe)
     record.setdefault("source", "live")
+    if last_close is not None:
+        record["last_close"] = last_close
+    store.attach_derived_fields(record)
     return record
 
 
@@ -3050,8 +3081,11 @@ def _live_detect_block(df, symbol_u: str, timeframe: str) -> dict:
                 symbol_u, timeframe, len(df),
             )
             live = []
+        frame_close = _last_close_change(df)[0]
         for hit in live:
-            record = _live_hit_to_dict(hit, symbol_u, timeframe)
+            record = _live_hit_to_dict(
+                hit, symbol_u, timeframe, last_close=frame_close,
+            )
             if record is None:
                 continue
             record["source"] = "live"
@@ -3111,8 +3145,11 @@ async def _asof_symbol_chart(
                 live = engine_mod.detect_patterns(df, timeframe, symbol) or []
             except Exception:
                 live = []
+        frame_close = _last_close_change(df)[0] if not empty else None
         for hit in live:
-            record = _live_hit_to_dict(hit, symbol, timeframe)
+            record = _live_hit_to_dict(
+                hit, symbol, timeframe, last_close=frame_close,
+            )
             if record is None:
                 continue
             if from_part and str(record.get("end_date") or "")[:10] < from_part:
@@ -4633,6 +4670,12 @@ _MATRIX_HIT_KEYS = (
     "family", "direction", "status", "quality", "confidence", "start_date",
     "end_date", "start_price", "end_price", "bars_ago", "volume_confirmed",
     "range_pos", "to_52w_high", "tags",
+    # Derived trigger scalars (store.attach_derived_fields): tiny vs the
+    # key_points arrays, and the frontend's distance sort / display-status
+    # filtering reads them — without them matrix hits sort last / never pass.
+    # Null when absent (the matrix store path attaches no last_close, so
+    # pct_to_trigger/display_status stay None there). key_points stays out.
+    "trigger_upper", "trigger_lower", "pct_to_trigger", "display_status",
 )
 
 _MATRIX_MAX_HITS = 40

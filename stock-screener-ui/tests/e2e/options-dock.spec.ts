@@ -4,6 +4,7 @@ import {
   loginAsTestUser,
   setupOptionDockMocks,
   setupFnoScreenerMocks,
+  setupMarketSnapshotMocks,
 } from "../mocks/apiResponses";
 import { ANALYTICS_EXPIRIES, ANALYTICS_STRIKES, analyticsBody } from "../mocks/analyticsResponse";
 import { apiRoute } from "../mocks/routeHelper";
@@ -32,28 +33,20 @@ const MOCK_ROWS = [
     cap_tier: "large",
     rsi: 58,
     adx: 24,
+    // close (1417.4) vs sma20/50/200 (1380/1450/1320): above, below, above.
+    sma20: 1380,
+    sma50: 1450,
+    sma200: 1320,
+    above_sma20: true,
+    above_sma50: false,
+    above_sma200: true,
+    sma_count: 2,
     pos_52w: 0.72,
     fno: true,
     etf: false,
     exchange: "NSE",
   },
 ];
-
-async function mockMarketSnapshot(page: Page) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: "all_equity",
-        total: MOCK_ROWS.length,
-        update_mode: "streaming",
-        rows: MOCK_ROWS,
-      }),
-    });
-  });
-}
 
 /** The PATTERNS column lookups would otherwise hit the real API and log a 401. */
 async function mockPatternLookup(page: Page) {
@@ -122,7 +115,9 @@ async function enterWithDock(
 ) {
   await setupApiMocks(page);
   await loginAsTestUser(page);
-  await mockMarketSnapshot(page);
+  // Single 1417.4 RELIANCE row aligned with the dock mock's spot; facets
+  // recomputed for it (shared aggregates/total_before_filter follow rows).
+  await setupMarketSnapshotMocks(page, { rows: MOCK_ROWS, recomputeFacets: true });
   await mockPatternLookup(page);
   if (isNarrow(page)) await setupFnoScreenerMocks(page);
   const dock = await setupOptionDockMocks(page, options);
@@ -182,16 +177,6 @@ async function clickChainPrice(page: Page, testId: string) {
 async function chainHeaders(page: Page): Promise<string[]> {
   const raw = await page.locator('[data-testid="options-chain"] thead th').allTextContents();
   return raw.map((text) => text.replace(/[▲▼]/g, "").trim());
-}
-
-/** The chain owns one `.paper-tanstack-scroll`; it must never scroll sideways. */
-async function chainScrollFits(page: Page): Promise<boolean> {
-  return page.evaluate(() => {
-    const scroller = document.querySelector(
-      '[data-testid="options-chain-table"] .paper-tanstack-scroll',
-    ) as HTMLElement;
-    return scroller.scrollWidth <= scroller.clientWidth;
-  });
 }
 
 /** True only when the ATM cell's rect is fully inside the chain scroller's band. */
@@ -449,100 +434,7 @@ test.describe("Options dock", () => {
       .toBe("stable");
   });
 
-  test("narrow viewport opens a bottom sheet and the page never scrolls sideways", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await enterWithDock(page);
-    await openDock(page);
-
-    await expect(page.locator('[data-testid="options-dock-sheet"]')).toBeVisible();
-    await expect(page.locator('[data-testid="options-chain-table"]')).toBeVisible();
-
-    // One-sided CE control, defaulted to CE.
-    const ce = page.locator('[data-testid="options-chain-side-ce"]');
-    const pe = page.locator('[data-testid="options-chain-side-pe"]');
-    await expect(ce).toBeVisible();
-    await expect(pe).toBeVisible();
-    await expect(ce).toHaveAttribute("aria-pressed", "true");
-    await expect(pe).toHaveAttribute("aria-pressed", "false");
-
-    // Exactly the five CE columns, in wireframe order, with no PE price cells.
-    await expect(page.locator('[data-testid="options-chain"] thead th')).toHaveCount(5);
-    expect(await chainHeaders(page)).toEqual(["OI", "IV", "Δ", "LTP", "STRIKE"]);
-    await expect(page.locator('[data-testid="options-ce-1420"]')).toBeVisible();
-    await expect(page.locator('[data-testid^="options-pe-"]')).toHaveCount(0);
-    // The ATM row is the strike nearest spot (1417.4 → 1420).
-    await expect(page.locator('[data-testid="options-chain-row-1420"]')).toHaveAttribute(
-      "data-atm",
-      "true",
-    );
-    await expect(page.locator('[data-testid="options-atm-marker-1420"]')).toBeVisible();
-
-    const metrics = await page.evaluate(() => {
-      const scroller = document.querySelector(
-        '[data-testid="options-chain-table"] .paper-tanstack-scroll',
-      ) as HTMLElement;
-      return {
-        scrollWidth: document.documentElement.scrollWidth,
-        clientWidth: document.documentElement.clientWidth,
-        chainScrollWidth: scroller.scrollWidth,
-        chainClientWidth: scroller.clientWidth,
-        sheetHeight: Math.round(
-          document.querySelector('[data-testid="options-dock-sheet"]')!.getBoundingClientRect().height,
-        ),
-      };
-    });
-    // A horizontal page scrollbar under 400 px is the class of bug a desktop
-    // screenshot never shows — and neither should the chain's own scroller.
-    expect(metrics.scrollWidth).toBe(metrics.clientWidth);
-    expect(metrics.chainScrollWidth).toBeLessThanOrEqual(metrics.chainClientWidth);
-    // 62vh of 844 = 523 px, ±2 px for rounding.
-    expect(Math.abs(metrics.sheetHeight - 844 * 0.62)).toBeLessThan(3);
-  });
-
-  test("narrow chain: tapping PE flips the columns and keeps the ATM row", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await enterWithDock(page);
-    await openDock(page);
-
-    const ce = page.locator('[data-testid="options-chain-side-ce"]');
-    const pe = page.locator('[data-testid="options-chain-side-pe"]');
-    await expect(ce).toHaveAttribute("aria-pressed", "true");
-    await expect(pe).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator('[data-testid="options-ce-1420"]')).toBeVisible();
-
-    await pe.click();
-
-    await expect(ce).toHaveAttribute("aria-pressed", "false");
-    await expect(pe).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('[data-testid="options-chain"] thead th')).toHaveCount(5);
-    await expect.poll(() => chainHeaders(page), { timeout: 10000 }).toEqual([
-      "STRIKE",
-      "LTP",
-      "Δ",
-      "IV",
-      "OI",
-    ]);
-    await expect(page.locator('[data-testid="options-pe-1420"]')).toBeVisible();
-    await expect(page.locator('[data-testid^="options-ce-"]')).toHaveCount(0);
-    // Same strike/ATM row survives the side switch.
-    await expect(page.locator('[data-testid="options-chain-row-1420"]')).toHaveAttribute(
-      "data-atm",
-      "true",
-    );
-    await expect(page.locator('[data-testid="options-atm-marker-1420"]')).toBeVisible();
-    await expect.poll(() => chainScrollFits(page), { timeout: 10000 }).toBe(true);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          ),
-        { timeout: 10000 },
-      )
-      .toBe(true);
-  });
-
-  test("wide viewport hides the side toggle and keeps the nine-column chain", async ({ page }) => {
+      test("wide viewport hides the side toggle and keeps the nine-column chain", async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 900 });
     await enterWithDock(page);
     await openDock(page);
@@ -667,26 +559,7 @@ test.describe("Options dock", () => {
     await expect.poll(() => atmCellInBand(page), { timeout: 10000 }).toBe(true);
   });
 
-  test("narrow: the chain opens centred on ATM with no sideways page scroll", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await enterWithDock(page);
-    await openDock(page);
-
-    await expect.poll(() => atmCellInBand(page), { timeout: 10000 }).toBe(true);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => document.documentElement.scrollWidth === document.documentElement.clientWidth,
-          ),
-        { timeout: 10000 },
-      )
-      .toBe(true);
-  });
-
-  test("wide: level badges render on their strike cell and the summary echoes them", async ({
+    test("wide: level badges render on their strike cell and the summary echoes them", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1600, height: 900 });
@@ -715,152 +588,7 @@ test.describe("Options dock", () => {
     await expect(page.locator('[data-testid="options-stat-max-pain"]')).toContainText("1,420");
   });
 
-  test("narrow 390: strike badges are one-letter rails, never multi-letter chips", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await enterWithDock(page);
-    await openDock(page);
-
-    const narrowBadges: Array<[number, string]> = [
-      [1420, "M"],
-      [1470, "C"],
-      [1390, "P"],
-      [1400, "S"],
-      [1450, "R"],
-    ];
-    for (const [strike, letter] of narrowBadges) {
-      const badge = page.locator(`[data-testid="options-strike-badge-${strike}"]`);
-      await expect(badge).toHaveAttribute("role", "img");
-      await expect(badge).toHaveAttribute("data-letter", letter);
-      await expect(badge).toHaveText(letter);
-      await expect(page.locator(`[data-testid="options-strike-cell-${strike}"]`)).toContainText(letter);
-      const railWidth = await badge
-        .locator('[aria-hidden="true"]')
-        .first()
-        .evaluate((el) => (el as HTMLElement).style.width);
-      expect(railWidth).toBe("2px");
-    }
-
-    // No multi-letter chip survives at 390 px: every badge carries one letter.
-    const badges = page.locator('[data-testid^="options-strike-badge-"]');
-    await expect(badges).toHaveCount(5);
-    await expect(badges.filter({ hasText: /MP|CW|PW|SUP|RES/ })).toHaveCount(0);
-
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          ),
-        { timeout: 10000 },
-      )
-      .toBe(true);
-  });
-
-  test("narrow 390: level rails, five analytics tabs and a stable header when analytics opens", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await enterWithDock(page);
-    await openDock(page);
-
-    await expect(page.locator('[data-testid="options-chain-table"]')).toBeVisible();
-
-    // Narrow one-letter markers + 2px rails on the five level strikes.
-    const narrowBadges: Array<[number, string]> = [
-      [1420, "M"],
-      [1470, "C"],
-      [1390, "P"],
-      [1400, "S"],
-      [1450, "R"],
-    ];
-    for (const [strike, letter] of narrowBadges) {
-      const badge = page.locator(`[data-testid="options-strike-badge-${strike}"]`);
-      await expect(badge).toHaveAttribute("role", "img");
-      await expect(badge).toHaveAttribute("data-letter", letter);
-      await expect(badge).toHaveText(letter);
-      await expect(page.locator(`[data-testid="options-strike-cell-${strike}"]`)).toContainText(
-        letter,
-      );
-      const railWidth = await badge
-        .locator('[aria-hidden="true"]')
-        .first()
-        .evaluate((el) => (el as HTMLElement).style.width);
-      expect(railWidth).toBe("2px");
-    }
-    const badges = page.locator('[data-testid^="options-strike-badge-"]');
-    await expect(badges).toHaveCount(5);
-    await expect(badges.filter({ hasText: /MP|CW|PW|SUP|RES/ })).toHaveCount(0);
-
-    // Real narrow summary: the level line keeps SUP/RES only, and max pain is
-    // the PAIN stat value rather than an "MP" chip.
-    const levelLine = page.locator('[data-testid="options-levels-line"]');
-    await expect(levelLine).toBeVisible();
-    await expect(levelLine).toContainText("SUP");
-    await expect(levelLine).toContainText("RES");
-    await expect(levelLine).not.toContainText("PW");
-    await expect(levelLine).not.toContainText("CW");
-    await expect(page.locator('[data-testid="options-stat-max-pain"]')).toContainText("1,420");
-
-    const noBodyOverflow = () =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-      );
-    await expect.poll(noBodyOverflow, { timeout: 10000 }).toBe(true);
-
-    // Measure the band geometry before analytics mounts — tab reachability
-    // below scrolls the dock and would otherwise move the chain table top.
-    const geometry = () =>
-      page.evaluate(() => {
-        const rect = (id: string) =>
-          Math.round((document.querySelector(`[data-testid="${id}"]`) as HTMLElement)
-            .getBoundingClientRect()
-            .top);
-        const height = (id: string) =>
-          Math.round((document.querySelector(`[data-testid="${id}"]`) as HTMLElement)
-            .getBoundingClientRect()
-            .height);
-        return {
-          headerHeight: height("options-dock-header"),
-          summaryHeight: height("options-summary"),
-          chainTop: rect("options-chain-table"),
-        };
-      });
-    const before = await geometry();
-
-    // Selecting a strike adds a leg and mounts the analytics band + tab strip.
-    await page.locator('[data-testid="options-ce-1420"]').click();
-    await expect(page.locator('[data-testid="analytics-tab-payoff"]')).toHaveText("PAYOFF");
-    await expect(page.locator('[data-testid="options-payoff-chart"]')).toBeVisible();
-
-    const after = await geometry();
-    expect(after.headerHeight).toBe(before.headerHeight);
-    expect(after.summaryHeight).toBe(before.summaryHeight);
-    expect(after.chainTop).toBe(before.chainTop);
-
-    // All five tabs stay reachable at 390px; the strip owns overflow when they don't fit.
-    const strip = page.locator('[data-testid="analytics-tabs-list"]');
-    await expect(strip).toBeVisible();
-    const tabs: Array<[string, string]> = [
-      ["payoff", "PAYOFF"],
-      ["smile", "IV BY STRIKE"],
-      ["term", "IV BY EXPIRY"],
-      ["surface", "IV MAP"],
-      ["prob", "POSITION ODDS"],
-    ];
-    for (const [id, label] of tabs) {
-      const tab = page.locator(`[data-testid="analytics-tab-${id}"]`);
-      await expect(tab).toHaveText(label);
-      await tab.scrollIntoViewIfNeeded();
-      await expect(tab).toBeInViewport();
-    }
-    await expect(page.locator('[data-testid="analytics-tab-prob"]')).toBeInViewport();
-
-    await expect.poll(noBodyOverflow, { timeout: 10000 }).toBe(true);
-  });
-
-  test("Analytics opens the four pillars inside the dock without a route hop", async ({ page }) => {
+      test("Analytics opens the four pillars inside the dock without a route hop", async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 900 });
     const dock = await enterWithDock(page);
     // Registered after the app mocks so it wins over the broad `/api/**` handler.

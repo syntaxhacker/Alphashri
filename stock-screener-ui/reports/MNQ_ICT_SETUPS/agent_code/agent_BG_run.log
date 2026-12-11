@@ -1,0 +1,239 @@
+catalog 42029, dupes dropped 0, kept 42029
+{'OOS': 22334, 'IS': 15215, 'HOLD': 4480}
+loaded HOLD 1m n=172636 2s
+loaded HOLD 3m n=57592 3s
+loaded HOLD 5m n=34577 3s
+loaded HOLD 15m n=11552 3s
+loaded HOLD 60m n=2989 4s
+loaded IS 1m n=610285 8s
+loaded IS 3m n=203516 16s
+loaded IS 5m n=122142 18s
+loaded IS 15m n=40751 19s
+loaded IS 60m n=10527 19s
+loaded OOS 1m n=853329 25s
+loaded OOS 3m n=284512 42s
+loaded OOS 5m n=170737 45s
+loaded OOS 15m n=56938 46s
+loaded OOS 60m n=14707 47s
+joined 42028, skipped 1
+94 buckets
+saved stage1; running placebo...
+{
+ "IS": {
+  "n": 15215,
+  "win": 0.406,
+  "avgR": -0.052,
+  "pf": 0.91,
+  "t": -5.25,
+  "totR": -794.3
+ },
+ "OOS": {
+  "n": 22334,
+  "win": 0.41,
+  "avgR": -0.058,
+  "pf": 0.9,
+  "t": -7.06,
+  "totR": -1287.6
+ },
+ "HOLD": {
+  "n": 4479,
+  "win": 0.399,
+  "avgR": -0.082,
+  "pf": 0.86,
+  "t": -4.52,
+  "totR": -368.6
+ },
+ "ALL": {
+  "n": 42028,
+  "win": 0.407,
+  "avgR": -0.058,
+  "pf": 0.9,
+  "t": -9.78,
+  "totR": -2450.5
+ }
+}
+TOP buckets by ALL avgR:
+  time30=18:00: ALL n=12 avgR=0.123 IS=-0.46/3 OOS=0.317/9 HOLD=0.0/0
+  dayHiDist=0-1: ALL n=3051 avgR=0.035 IS=0.036/972 OOS=0.039/1733 HOLD=0.013/346
+  time30=15:30: ALL n=511 avgR=0.025 IS=-0.01/192 OOS=0.032/263 HOLD=0.112/56
+  prevDir=unknown: ALL n=431 avgR=0.021 IS=0.0/0 OOS=0.021/431 HOLD=0.0/0
+  gap=unknown: ALL n=431 avgR=0.021 IS=0.0/0 OOS=0.021/431 HOLD=0.0/0
+  priorDayPos=unknown: ALL n=431 avgR=0.021 IS=0.0/0 OOS=0.021/431 HOLD=0.0/0
+  sweepDur=>6: ALL n=355 avgR=0.02 IS=-0.063/120 OOS=0.061/202 HOLD=0.067/33
+  volRegime=unknown: ALL n=1127 avgR=0.017 IS=0.0/0 OOS=0.017/1127 HOLD=0.0/0
+  newLows=3+: ALL n=2396 avgR=0.017 IS=-0.006/855 OOS=0.042/1312 HOLD=-0.039/229
+  sweepDur=4-6: ALL n=1555 avgR=-0.007 IS=-0.069/569 OOS=0.025/832 HOLD=0.045/154
+  time30=09:30: ALL n=6105 avgR=-0.013 IS=0.015/2297 OOS=-0.028/3215 HOLD=-0.046/593
+  poolType=PDL: ALL n=3677 avgR=-0.018 IS=-0.01/1388 OOS=-0.014/1925 HOLD=-0.067/364
+all3-positive: 1
+  dayHiDist=0-1: min3=0.013 n=3051
+COMBOS:
+  dayHiDist=0-1: ALL n=3051 avgR=0.035 t=1.67 IS=0.036/972/t0.96 OOS=0.039/1733/t1.43 HOLD=0.013/346/t0.2
+RELAXED:
+  dayHiDist=0-1 & time30=15:30: ALL n=21 avgR=-0.046 IS=-0.262/6 OOS=0.04/15 HOLD=0.0/0
+  dayHiDist=0-1 & sweepDur=>6: ALL n=38 avgR=0.251 IS=0.355/11 OOS=0.226/22 HOLD=0.135/5
+  dayHiDist=0-1 & newLows=3+: ALL n=252 avgR=0.039 IS=0.103/78 OOS=0.032/151 HOLD=-0.129/23
+  time30=15:30 & sweepDur=>6: ALL n=7 avgR=0.373 IS=-0.505/2 OOS=0.724/5 HOLD=0.0/0
+  time30=15:30 & newLows=3+: ALL n=33 avgR=0.072 IS=-0.216/13 OOS=0.446/15 HOLD=-0.3/5
+  sweepDur=>6 & newLows=3+: ALL n=355 avgR=0.02 IS=-0.063/120 OOS=0.061/202 HOLD=0.067/33
+  dayHiDist=0-1 & time30=15:30 & sweepDur=>6: ALL n=0 avgR=0.0 IS=0.0/0 OOS=0.0/0 HOLD=0.0/0
+GUIDED:
+  dayHiDist=0-1 & midday: ALL n=555 avgR=0.159 t=2.96 IS=0.107/188/t1.23 OOS=0.252/298/t3.34 HOLD=-0.098/69/t-0.62
+  dayHiDist=0-1 & tf5: ALL n=609 avgR=0.072 t=1.49 IS=0.097/213/t1.15 OOS=0.074/327/t1.15 HOLD=-0.02/69/t-0.14
+  dayHiDist=0-1 & tf15: ALL n=535 avgR=0.063 t=1.41 IS=0.075/158/t0.94 OOS=0.053/327/t0.92 HOLD=0.087/50/t0.59
+  dayHiDist=0-1 & SHORT: ALL n=1375 avgR=0.058 t=1.8 IS=0.13/411/t2.06 OOS=-0.003/820/t-0.07 HOLD=0.202/144/t1.76
+  dayHiDist=0-1 & PM: ALL n=407 avgR=0.021 t=0.38 IS=-0.135/104/t-1.4 OOS=0.08/264/t1.19 HOLD=0.03/39/t0.15
+  dayHiDist=0-1 & tf5|15: ALL n=1144 avgR=0.067 t=2.05 IS=0.088/371/t1.48 OOS=0.064/654/t1.48 HOLD=0.025/119/t0.25
+NEAR-MISS:
+  dayHiDist=0-1: min3=0.013 n=3051 IS=0.036/972 OOS=0.039/1733 HOLD=0.013/346
+PROFILE: {
+ "tf": {
+  "1": {
+   "n": 838,
+   "avgR": -0.01
+  },
+  "3": {
+   "n": 670,
+   "avgR": 0.049
+  },
+  "5": {
+   "n": 609,
+   "avgR": 0.072
+  },
+  "15": {
+   "n": 535,
+   "avgR": 0.063
+  },
+  "60": {
+   "n": 399,
+   "avgR": 0.013
+  }
+ },
+ "session": {
+  "NYAM": {
+   "n": 2046,
+   "avgR": 0.006
+  },
+  "PM": {
+   "n": 407,
+   "avgR": 0.021
+  },
+  "late": {
+   "n": 43,
+   "avgR": -0.046
+  },
+  "midday": {
+   "n": 555,
+   "avgR": 0.159
+  }
+ },
+ "direction": {
+  "LONG": {
+   "n": 1676,
+   "avgR": 0.016
+  },
+  "SHORT": {
+   "n": 1375,
+   "avgR": 0.058
+  }
+ },
+ "time30": {
+  "09:30": {
+   "n": 879,
+   "avgR": 0.08
+  },
+  "10:00": {
+   "n": 415,
+   "avgR": -0.018
+  },
+  "10:30": {
+   "n": 243,
+   "avgR": -0.055
+  },
+  "11:00": {
+   "n": 356,
+   "avgR": -0.057
+  },
+  "11:30": {
+   "n": 153,
+   "avgR": -0.107
+  },
+  "12:00": {
+   "n": 184,
+   "avgR": 0.098
+  },
+  "12:30": {
+   "n": 101,
+   "avgR": 0.086
+  },
+  "13:00": {
+   "n": 162,
+   "avgR": 0.223
+  },
+  "13:30": {
+   "n": 108,
+   "avgR": 0.236
+  },
+  "14:00": {
+   "n": 153,
+   "avgR": 0.037
+  },
+  "14:30": {
+   "n": 102,
+   "avgR": 0.017
+  },
+  "15:00": {
+   "n": 131,
+   "avgR": 0.015
+  },
+  "15:30": {
+   "n": 21,
+   "avgR": -0.046
+  },
+  "16:00": {
+   "n": 43,
+   "avgR": -0.046
+  }
+ }
+}
+VERDICT: FAILED {"all3_pos": true, "all3_t2": false, "n_ok": true, "drop_month_ok": true, "beats_placebo": true}
+PLACEBO: {
+ "target": "dayHiDist=0-1",
+ "scope_n": 3051,
+ "p_long": 0.549,
+ "tR": 3.0,
+ "by_period": {
+  "IS": {
+   "n": 863,
+   "win": 0.319,
+   "avgR": 0.007,
+   "pf": 1.01,
+   "t": 0.13,
+   "totR": 6.2
+  },
+  "OOS": {
+   "n": 1598,
+   "win": 0.283,
+   "avgR": -0.123,
+   "pf": 0.83,
+   "t": -3.14,
+   "totR": -196.1
+  },
+  "HOLD": {
+   "n": 309,
+   "win": 0.304,
+   "avgR": -0.102,
+   "pf": 0.86,
+   "t": -1.18,
+   "totR": -31.5
+  }
+ },
+ "ALL": {
+  "n": 2770,
+  "win": 0.297,
+  "avgR": -0.08,
+  "pf": 0.89,
+  "t": -2.68,
+  "totR": -221.4
+ }
+}

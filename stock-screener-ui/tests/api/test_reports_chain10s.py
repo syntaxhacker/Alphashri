@@ -12,6 +12,8 @@ import pytest
 
 from api.reports_api import chain10s, ticks
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture()
 def tmp_dir(tmp_path, monkeypatch):

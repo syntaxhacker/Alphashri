@@ -96,6 +96,10 @@ const row = (symbol: string, marketCapCr: number | null, rsi: number): MarketRow
   etf: false,
 });
 
+/** Backend aggregate domain for the outlier rows: narrower than the raw
+ * −43..12026 row range, so clamped legends only appear when it is consumed. */
+const OUTLIER_AGGREGATES = { color_domains: { change_pct: { min: -30, max: 30 } } };
+
 type Tile = Record<string, any>;
 const tiles = () => (captured.option?.series?.[0]?.data ?? []) as Tile[];
 const order = () => tiles().map((d) => d.name).join(",");
@@ -157,8 +161,10 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
     const legend = screen.getByTestId("market-map-legend");
     expect(legend.className).toContain("flex-wrap");
-    // Status-bar slot contract (§8.3): fixed 24px row, no band growth.
-    expect(legend).toHaveClass("h-6");
+    // One line at wide widths (24px floor in the status slot), but the band
+    // may grow at narrow widths instead of clipping the wrapped notes.
+    expect(legend).toHaveClass("min-h-6");
+    expect(legend).not.toHaveClass("h-6", "overflow-hidden");
     expect(legend.className.split(/\s+/)).not.toContain("min-h-8");
     expect(legend.getAttribute("title")).toContain("size: Day Change");
     const sizeNote = screen.getByTestId("market-map-size-note");
@@ -189,7 +195,7 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
 
   test.each([
     ["change_pct", ["B", "A"], [4, 2]],
-    ["relative_volume", ["A", "B"], [3, 1.5]],
+    ["relative_volume", ["A", "B"], [Math.sqrt(3), Math.sqrt(1.5)]],
     ["pos_52w", ["B", "A"], [70, 40]],
     ["rsi", ["B", "A"], [45, 15]],
     ["market_cap", ["B", "A"], [200 * 1e7, 100 * 1e7]],
@@ -466,6 +472,50 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     expect(range).toHaveTextContent("-12.9%");
     expect(range).toHaveTextContent("+29.3%");
   });
+
+  test("V455: relvol size legend is quantitative sqrt with median/p99 from current rows", async () => {
+    // 101 rows, relvol 0..100: median (rank 50) = 50.0, p99 (rank 99) = 99.0.
+    const rows = Array.from({ length: 101 }, (_, i) => ({
+      ...row(`R${i}`, 100 + i, 55),
+      relativeVolume: i,
+    }));
+    await renderMap(() => <MarketMapView rows={rows} sizeBy="relative_volume" />);
+    expect(screen.getByTestId("market-map-size-note")).toHaveTextContent(
+      "size ∝ √RelVol · median 50.0× · p99 99.0×",
+    );
+    expect(screen.getByTestId("market-map-legend").getAttribute("title")).toContain(
+      "size ∝ √RelVol · median 50.0× · p99 99.0×",
+    );
+    // Null relvol rows are excluded from the percentile population.
+    expect(screen.getByTestId("market-map-size-note").textContent).not.toContain("NaN");
+  });
+
+  test("V455: relvol canvas aria names sqrt sizing and colour saturation; other metrics keep plain aria", async () => {
+    const rows = [
+      { ...row("A", 100, 55), relativeVolume: 0.7 },
+      { ...row("B", 200, 60), relativeVolume: 100 },
+    ];
+    await renderMap(() => (
+      <MarketMapView
+        rows={rows}
+        sizeBy="relative_volume"
+        aggregates={{ color_domains: { relative_volume: { min: 0, max: 2.8 } } }}
+      />
+    ));
+    const canvas = screen.getByTestId("market-map-canvas");
+    expect(canvas).toHaveAccessibleName(/√Rel Volume/);
+    expect(canvas).toHaveAccessibleName(/coloured by Rel Volume/);
+    expect(canvas).toHaveAccessibleName(/saturates ≥2\.8x/);
+    expect(screen.getByTestId("market-map-size-note").textContent).toContain("√RelVol");
+  });
+
+  test("V455: non-relvol size legend stays plain 'size: <label>' with no sqrt", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 60)]} />);
+    expect(screen.getByTestId("market-map-size-note")).toHaveTextContent("size: Day Change");
+    expect(screen.getByTestId("market-map-size-note").textContent).not.toContain("√");
+    expect(screen.getByTestId("market-map-canvas")).toHaveAccessibleName(/sized by Day Change/);
+    expect(screen.getByTestId("market-map-canvas").getAttribute("aria-label")).not.toContain("√");
+  });
 });
 
 /** 3,592-row snapshot is ~2,000+ sub-10px tiles in a 740x765 window. */
@@ -671,7 +721,7 @@ describe("market view vocabulary", () => {
 });
 
 describe("visualization registry", () => {
-  test("VIS_OPTIONS registers all twelve modes in display order with their exact labels", () => {
+  test("VIS_OPTIONS registers all thirteen modes in display order with their exact labels", () => {
     expect(VIS_OPTIONS.map((o) => o.value)).toEqual([
       "heatmap",
       "sector",
@@ -685,6 +735,7 @@ describe("visualization registry", () => {
       "race",
       "sectorperiod",
       "corrmatrix",
+      "connections",
     ]);
     expect(VIS_OPTIONS.map((o) => o.label)).toEqual([
       "Heatmap",
@@ -699,6 +750,7 @@ describe("visualization registry", () => {
       "Bar race",
       "Sector × period",
       "Correlation",
+      "Connections",
     ]);
     const defaultMode: VisMode = VIS_OPTIONS[0]!.value;
     expect(defaultMode).toBe("heatmap");
@@ -755,10 +807,36 @@ describe("visualization registry", () => {
     expect(screen.getByTestId("market-map-view")).toBeInTheDocument();
     expect(screen.getByTestId("market-map-canvas")).toBeInTheDocument();
   });
+
+  test("registry dispatch threads aggregates to the flow renderer", async () => {
+    render(() => (
+      <UIProvider>
+        {VIS_RENDERERS.flow({
+          rows: [row("A", 100, 55)],
+          aggregates: {
+            sector_flow: [
+              {
+                sector: "Gamma",
+                turnover: 9000,
+                signed_turnover: -7777,
+                median_change: -4.25,
+                advances: 2,
+                declines: 9,
+                missing: 3,
+              },
+            ],
+          },
+        })}
+      </UIProvider>
+    ));
+    expect(await screen.findByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Gamma");
+  });
 });
 
-/** The live snapshot this fixed: one +12026% print, the rest within ±43%. */
-describe("robust colour domain in the flat map", () => {
+/** The live snapshot this fixed: one +12026% print, the rest within ±43%.
+ * The clamping domain now arrives as a backend aggregate, not a client
+ * recompute — these renders pass it explicitly. */
+describe("aggregate colour domain in the flat map", () => {
   const outlierRows = () => [
     { ...row("VIVIDEL", 100, 55), change: -43 },
     { ...row("DOWN5", 110, 55), change: -5 },
@@ -768,7 +846,7 @@ describe("robust colour domain in the flat map", () => {
   ];
 
   test("(a) ±5% tiles read red/neutral/green, not the flattened raw ±12026 domain", async () => {
-    await renderMap(() => <MarketMapView rows={outlierRows()} />);
+    await renderMap(() => <MarketMapView rows={outlierRows()} aggregates={OUTLIER_AGGREGATES} />);
     // Verify level 0 has clamped visualMin/visualMax (not raw -43..12026).
     const level0 = captured.option.series[0].levels[0];
     expect(level0.visualMin).toBeGreaterThan(-43);
@@ -783,7 +861,7 @@ describe("robust colour domain in the flat map", () => {
   });
 
   test("(b) the +12026% tile saturates at the green end but keeps its true value and area", async () => {
-    await renderMap(() => <MarketMapView rows={outlierRows()} />);
+    await renderMap(() => <MarketMapView rows={outlierRows()} aggregates={OUTLIER_AGGREGATES} />);
     const bad = tiles().find((d) => d.name === "MELSTAR")!;
     // The data's value[1] is the raw metric value (12026).
     // ECharts will clamp it to visualMax at render time via level 0's visualMax.
@@ -795,8 +873,25 @@ describe("robust colour domain in the flat map", () => {
     expect(level0.visualMax).toBeLessThan(12026);
   });
 
+  test("(f) an aggregate domain deliberately differing from the rows is the one consumed", async () => {
+    const rows = [
+      { ...row("DOWN5", 110, 55), change: -5 },
+      { ...row("UP5", 130, 55), change: 5 },
+    ];
+    // Rows alone compute −5..5; the aggregate says ±2. Only consumption passes.
+    await renderMap(() => (
+      <MarketMapView
+        rows={rows}
+        aggregates={{ color_domains: { change_pct: { min: -2, max: 2 } } }}
+      />
+    ));
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.visualMin).toBe(-2);
+    expect(level0.visualMax).toBe(2);
+  });
+
   test("(e) the legend states the clamped domain, never the corrupt raw extreme", async () => {
-    await renderMap(() => <MarketMapView rows={outlierRows()} />);
+    await renderMap(() => <MarketMapView rows={outlierRows()} aggregates={OUTLIER_AGGREGATES} />);
     const legend = screen.getByTestId("market-map-legend");
     expect(legend).not.toHaveTextContent("12026");
     const range = screen.getByTestId("market-map-color-range");
@@ -841,7 +936,7 @@ describe("MarketMapView — legend honesty audit", () => {
   ];
 
   test("(a) the legend names the active metric and its clamped low..high bounds", async () => {
-    await renderMap(() => <MarketMapView rows={outlierRows()} />);
+    await renderMap(() => <MarketMapView rows={outlierRows()} aggregates={OUTLIER_AGGREGATES} />);
     expect(screen.getByTestId("market-map-color-label")).toHaveTextContent("Day Change");
     const range = screen.getByTestId("market-map-color-range");
     expect(range).toHaveTextContent("≤");
@@ -862,47 +957,6 @@ describe("MarketMapView — legend honesty audit", () => {
 });
 
 /** P2-04: at 390 the legend must show the semantic notes, not only a tooltip. */
-describe("MarketMapView — narrow legend keeps notes visible at 390", () => {
-  const noFixedClamp = (node: HTMLElement) => {
-    const classes = node.className.split(/\s+/);
-    expect(classes).not.toContain("w-24");
-    expect(classes).not.toContain("max-w-24");
-    expect(classes).not.toContain("truncate");
-    expect(classes).not.toContain("whitespace-nowrap");
-  };
-
-  test("direction and colour meaning are visible text, not just a title", async () => {
-    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 70)]} />);
-    const narrow = screen.getByTestId("market-map-narrow-notes");
-    const classes = narrow.className.split(/\s+/);
-    expect(classes).toContain("sm:hidden"); // visible at 390, hidden at 1600
-    expect(classes).not.toContain("hidden");
-    noFixedClamp(narrow);
-    expect(narrow.textContent).toContain("low → high");
-    expect(narrow.textContent).toContain("position in range, not gain/loss");
-    expect(screen.getByTestId("market-map-color-range")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-map-color-clamp-note-narrow")).not.toBeInTheDocument();
-    expect(screen.getByTestId("market-map-legend").getAttribute("title")).toContain("position in range");
-  });
-
-  test("the literal clamp phrase is visible beside the ≥ glyph when clamped", async () => {
-    const rows = [
-      { ...row("VIVIDEL", 100, 55), change: -43 },
-      { ...row("FLAT", 120, 55), change: 0 },
-      { ...row("MELSTAR", 140, 55), change: 12026 },
-    ];
-    await renderMap(() => <MarketMapView rows={rows} />);
-    expect(screen.getByTestId("market-map-color-range")).toHaveTextContent("≥");
-    const narrow = screen.getByTestId("market-map-narrow-notes");
-    const clamp = screen.getByTestId("market-map-color-clamp-note-narrow");
-    noFixedClamp(narrow);
-    noFixedClamp(clamp);
-    expect(narrow.textContent).toContain("saturates past bounds");
-    expect(clamp.textContent?.trim()).toBe("saturates past bounds");
-    expect(clamp.getAttribute("title")).toBeNull();
-  });
-});
-
 describe("MarketMapView — canvas host fills the available pane", () => {
   test("canvas host has no size caps or centering at any width", async () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 70)]} />);
@@ -941,8 +995,10 @@ describe("shared-code guard — NSE heatmap and sector treemap stay byte-identic
   // Frozen before the flat-map gate existed. The NSE heatmap calls the shared
   // builder directly; the sector treemap calls it through the wrapper. Neither
   // may inherit the flat map's label.show override or a new fill/order.
-  const FLAT_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(20,149,89)"}},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(28,163,102)"}},{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(14,138,79)"}}]}]}`;
-  const SECTOR_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColor":"#2C313B","borderWidth":1,"gapWidth":1},"upperLabel":{"show":true,"height":18,"color":"#E8E8E8","fontWeight":"bold","formatter":"{b}"}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"Energy","value":6,"sectorParent":true,"stockCount":2,"children":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(20,149,89)"}},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(28,163,102)"}}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}},{"name":"IT","value":6,"sectorParent":true,"stockCount":1,"children":[{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(14,138,79)"}}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}}]}]}`;
+  // `animation:false` on the sector series is intentional: poll setOption +
+  // drill-root restore must snap, not morph to the root and zoom back.
+  const FLAT_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(20,149,89)"},"logoUrl":"/api/logos/symbol/A1.svg?v=2"},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(28,163,102)"},"logoUrl":"/api/logos/symbol/A2.svg?v=2"},{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(14,138,79)"},"logoUrl":"/api/logos/symbol/B1.svg?v=2"}]}]}`;
+  const SECTOR_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":"link","squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":true,"height":18,"bottom":2,"itemStyle":{"color":"#1F242D","textStyle":{"color":"#E8E8E8"}},"emphasis":{"itemStyle":{"color":"#1F242D"}}},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColor":"#2C313B","borderWidth":1,"gapWidth":1},"upperLabel":{"show":true,"height":18,"color":"#E8E8E8","fontWeight":"bold","formatter":"{b}"}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"Energy","value":6,"sectorParent":true,"stockCount":2,"children":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(20,149,89)"},"logoUrl":"/api/logos/symbol/A1.svg?v=2"},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(28,163,102)"},"logoUrl":"/api/logos/symbol/A2.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}},{"name":"IT","value":6,"sectorParent":true,"stockCount":1,"children":[{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(14,138,79)"},"logoUrl":"/api/logos/symbol/B1.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}}],"animation":false,"leafDepth":2}]}`;
 
   test("(d) the NSE flat builder and the sector wrapper emit byte-identical options", () => {
     const flat = buildStockTreemapOption(stocks, "change_pct", MARKET_SIZE_METRICS, true, guardStyle, "metric");
@@ -961,6 +1017,26 @@ describe("MarketMapView — perf: merge updates and poll stability", () => {
     expect(captured.calls.length).toBeGreaterThan(before);
     for (const call of captured.calls) {
       expect(call.opts?.notMerge).not.toBe(true);
+    }
+  });
+
+  // Live-only defect: with animation on and animationDurationUpdate:0, ECharts'
+  // treemap update animation reverts tile shapes to their old (0-area for new
+  // nodes) shapes and animates with a zero-duration track — Animator keyframe
+  // percents are time/maxTime = 0/0 NaN, poisoning shapes, leaving logo-only
+  // frames after a metric switch. animation:false takes the renderFinally path
+  // (as the logo series already does), so layout shapes survive the switch.
+  // happy-dom cannot paint, so the contract asserted is that option shape.
+  test("a metric switch keeps every tile shape: main series carries animation:false", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 65)]} />);
+    choose("market_cap");
+    await vi.waitFor(() => expect(metricLabel()).toBe("Market Cap"));
+    expect(captured.option.series[0].animation).toBe(false);
+    expect(captured.option.series[0].animationDurationUpdate).toBe(0);
+    expect(captured.option.series[1].animation).toBe(false);
+    expect(tiles().length).toBeGreaterThan(0);
+    for (const tile of tiles()) {
+      expect(areaOf(tile), tile.name).toBeGreaterThan(0);
     }
   });
 

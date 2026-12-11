@@ -23,9 +23,17 @@ function fmtGreek(value: number | null, digits: number): string {
   return value.toFixed(digits);
 }
 
-function fmtIv(value: number | null): string {
-  if (value == null || !Number.isFinite(value) || value <= 0) return DASH;
-  return value.toFixed(1);
+/** Only a backend-valid IV (0, 100] displays; flagged/absurd prints are missing, never zero-filled. */
+function validIvOrNull(leg: Pick<ChainLeg, "iv" | "ivValid">): number | null {
+  const iv = leg.iv;
+  if (leg.ivValid === false) return null;
+  if (iv == null || !Number.isFinite(iv) || iv <= 0 || iv > 100) return null;
+  return iv;
+}
+
+function fmtIv(leg: Pick<ChainLeg, "iv" | "ivValid">): string {
+  const iv = validIvOrNull(leg);
+  return iv == null ? DASH : iv.toFixed(1);
 }
 
 const CELL = "block w-full font-mono tabular-nums text-ui-micro leading-[14px]";
@@ -63,7 +71,7 @@ function ChartButton(props: {
         event.stopPropagation();
         props.onChart(props.strike, props.optionType, props.leg);
       }}
-      className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+      className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
     >
       <IconChartLine size={12} />
     </Box>
@@ -355,8 +363,8 @@ export function chainColumns(handlers: ChainColumnHandlers): TableColumnDef<Chai
       header: "IV",
       size: 38,
       meta: { align: "right" },
-      accessorFn: (row) => row.ce.iv,
-      cell: ({ row }) => <NumericCell value={fmtIv(row.original.ce.iv)} />,
+      accessorFn: (row) => validIvOrNull(row.ce),
+      cell: ({ row }) => <NumericCell value={fmtIv(row.original.ce)} />,
     },
     {
       id: "ce_delta",
@@ -440,8 +448,8 @@ export function chainColumns(handlers: ChainColumnHandlers): TableColumnDef<Chai
       header: "IV",
       size: 38,
       meta: { align: "right" },
-      accessorFn: (row) => row.pe.iv,
-      cell: ({ row }) => <NumericCell value={fmtIv(row.original.pe.iv)} />,
+      accessorFn: (row) => validIvOrNull(row.pe),
+      cell: ({ row }) => <NumericCell value={fmtIv(row.original.pe)} />,
     },
     {
       id: "pe_oi",

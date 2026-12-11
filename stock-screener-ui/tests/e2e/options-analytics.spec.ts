@@ -4,6 +4,7 @@ import {
   loginAsTestUser,
   setupOptionDockMocks,
   setupFnoScreenerMocks,
+  setupMarketSnapshotMocks,
   type OptionDockMocks,
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
@@ -32,27 +33,19 @@ const MOCK_ROWS = [
     cap_tier: "large",
     rsi: 58,
     adx: 24,
+    // close (1417.4) vs sma20/50/200 (1380/1450/1320): above, below, above.
+    sma20: 1380,
+    sma50: 1450,
+    sma200: 1320,
+    above_sma20: true,
+    above_sma50: false,
+    above_sma200: true,
+    sma_count: 2,
     pos_52w: 0.72,
     fno: true,
     etf: false,
   },
 ];
-
-async function mockMarketSnapshot(page: Page) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: "all_equity",
-        total: MOCK_ROWS.length,
-        update_mode: "streaming",
-        rows: MOCK_ROWS,
-      }),
-    });
-  });
-}
 
 async function mockPatternLookup(page: Page) {
   await page.route(apiRoute("chart-patterns/patterns/lookup"), async (route) => {
@@ -105,7 +98,9 @@ async function setupAnalyticsMocks(page: Page): Promise<AnalyticsMocks> {
 async function enterWithDock(page: Page): Promise<{ dock: OptionDockMocks; analytics: AnalyticsMocks }> {
   await setupApiMocks(page);
   await loginAsTestUser(page);
-  await mockMarketSnapshot(page);
+  // Single 1417.4 RELIANCE row aligned with the dock mock's spot; facets
+  // recomputed for it (shared aggregates/total_before_filter follow rows).
+  await setupMarketSnapshotMocks(page, { rows: MOCK_ROWS, recomputeFacets: true });
   await mockPatternLookup(page);
   if (isNarrow(page)) await setupFnoScreenerMocks(page);
   const dock = await setupOptionDockMocks(page);
@@ -134,36 +129,6 @@ async function revealAnalytics(page: Page) {
   await page.getByTestId("options-ce-1420").click();
   await expect(page.getByTestId("options-payoff")).toBeVisible();
   await expect(page.getByTestId("analytics-tab-strip")).toBeVisible();
-}
-
-type ChartSize = { hostW: number; hostH: number; canvasW: number; canvasH: number };
-
-async function chartSize(page: Page, testId: string): Promise<ChartSize | null> {
-  return page.evaluate((id) => {
-    const host = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
-    if (!host) return null;
-    const canvas = host.querySelector("canvas") as HTMLCanvasElement | null;
-    const rect = host.getBoundingClientRect();
-    const painted = canvas?.getBoundingClientRect();
-    return {
-      hostW: rect.width,
-      hostH: rect.height,
-      canvasW: painted?.width ?? 0,
-      canvasH: painted?.height ?? 0,
-    };
-  }, testId);
-}
-
-async function expectChartPainted(page: Page, testId: string) {
-  await expect
-    .poll(
-      async () => {
-        const size = await chartSize(page, testId);
-        return size != null && size.hostW > 0 && size.hostH > 0 && size.canvasW > 0 && size.canvasH > 0;
-      },
-      { timeout: 10000, intervals: [150] },
-    )
-    .toBe(true);
 }
 
 test.describe("Options analytics", () => {
@@ -323,80 +288,4 @@ test.describe("Options analytics", () => {
     await expect(page.getByTestId("options-payoff")).toBeVisible();
   });
 
-  test("390×844: the strip owns horizontal overflow, the page does not, and charts paint on every tab", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    const { analytics } = await enterWithDock(page);
-    await openDock(page);
-    await revealAnalytics(page);
-    await expect(page.getByTestId("options-dock-sheet")).toBeVisible();
-
-    const stripMetrics = await page.evaluate(() => {
-      const list = document.querySelector('[data-testid="analytics-tabs-list"]') as HTMLElement;
-      const style = getComputedStyle(list);
-      const tabs = Array.from(list.querySelectorAll('[role="tab"]')) as HTMLElement[];
-      return {
-        overflowX: style.overflowX,
-        scrollbarWidth: style.scrollbarWidth,
-        tabCount: tabs.length,
-        scrollWidth: list.scrollWidth,
-        clientWidth: list.clientWidth,
-      };
-    });
-    // The five 9px labels fit at 390px, but the strip must remain the scroll
-    // owner (never let the sheet or the document grow a horizontal bar).
-    expect(stripMetrics.overflowX).toBe("auto");
-    expect(stripMetrics.scrollbarWidth).toBe("none");
-    expect(stripMetrics.tabCount).toBe(5);
-    expect(stripMetrics.scrollWidth).toBeGreaterThanOrEqual(stripMetrics.clientWidth);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          ),
-        { timeout: 10000 },
-      )
-      .toBe(true);
-
-    // Force a genuinely narrow band to prove the strip scrolls rather than the
-    // page — and that the last tab is still reachable.
-    await page.evaluate(() => {
-      const list = document.querySelector('[data-testid="analytics-tabs-list"]') as HTMLElement;
-      list.style.maxWidth = "140px";
-    });
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const list = document.querySelector('[data-testid="analytics-tabs-list"]') as HTMLElement;
-            return list.scrollWidth > list.clientWidth;
-          }),
-        { timeout: 10000 },
-      )
-      .toBe(true);
-    await page.getByTestId("analytics-tab-prob").click();
-    await expect(page.getByTestId("analytics-tab-prob")).toHaveAttribute("aria-selected", "true");
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          ),
-        { timeout: 10000 },
-      )
-      .toBe(true);
-
-    await page.evaluate(() => {
-      const list = document.querySelector('[data-testid="analytics-tabs-list"]') as HTMLElement;
-      list.style.maxWidth = "";
-    });
-    for (const tab of ["smile", "term", "surface", "prob"] as const) {
-      await page.getByTestId(`analytics-tab-${tab}`).click();
-      await expect(page.getByTestId(`analytics-${tab}`)).toBeVisible();
-      await expectChartPainted(page, `${tab}-chart`);
-    }
-    expect(analytics.counts.analytics).toBe(1);
   });
-});

@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import type { OptionLeg } from "@/types/optionsWorkspace";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
+import { OPTIONS_CALL, OPTIONS_PUT } from "@/ui/palette";
 import { LegEditor, type LegEditorStore } from "./LegEditor";
 
 afterEach(cleanup);
@@ -79,6 +80,24 @@ describe("LegEditor", () => {
     renderEditor(store, []);
 
     expect(screen.getByTestId("leg-empty")).toHaveTextContent("No legs");
+    // n5-legs: empty block is vertically centred in the card's flex-1 scroll
+    // body (header/chips stay top) instead of sitting in a top void. Every
+    // link of the chain pinned: root definite-height flex column → scroll
+    // body flex-1 min-h-0 → wrapper flex-1 + my-auto + centred.
+    const emptyWrap = screen.getByTestId("leg-empty").parentElement;
+    expect(emptyWrap?.className.split(/\s+/)).toContain("flex-1");
+    expect(emptyWrap?.className.split(/\s+/)).toContain("min-h-0");
+    expect(emptyWrap?.className.split(/\s+/)).toContain("my-auto");
+    expect(emptyWrap?.className.split(/\s+/)).toContain("items-center");
+    expect(emptyWrap?.className.split(/\s+/)).toContain("justify-center");
+    const scrollBody = emptyWrap?.parentElement;
+    expect(scrollBody?.className.split(/\s+/)).toContain("flex-1");
+    expect(scrollBody?.className.split(/\s+/)).toContain("min-h-0");
+    expect(scrollBody?.className.split(/\s+/)).toContain("flex-col");
+    const root = scrollBody?.parentElement;
+    expect(root?.className.split(/\s+/)).toContain("h-full");
+    expect(root?.className.split(/\s+/)).toContain("flex-1");
+    expect(root?.className.split(/\s+/)).toContain("flex-col");
     fireEvent.click(screen.getByTestId("leg-add"));
 
     expect(store.addLeg).toHaveBeenCalledWith({
@@ -90,6 +109,37 @@ describe("LegEditor", () => {
       qty: 1,
       multiplier: 75,
     });
+  });
+
+  it("offers Add leg in the empty state through the same handler as the toolbar Add", () => {
+    const store = mockStore();
+    renderEditor(store, []);
+
+    const action = screen.getByTestId("workspace-state-action");
+    expect(action).toHaveTextContent("Add leg");
+    fireEvent.click(action);
+
+    expect(store.addLeg).toHaveBeenCalledTimes(1);
+    expect(store.addLeg).toHaveBeenCalledWith({
+      symbol: "NIFTY",
+      expiry: EXPIRY,
+      strike: 24800,
+      right: "C",
+      side: "buy",
+      qty: 1,
+      multiplier: 75,
+    });
+  });
+
+  it("disables Add when there is no strike source instead of adding a strike-0 leg", () => {
+    const store = mockStore();
+    renderWithProviders(() => (
+      <LegEditor store={store} legs={[]} symbol="NIFTY" expiry={EXPIRY} strikes={[]} data-testid="editor" />
+    ));
+
+    expect(screen.getByTestId("leg-add")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("leg-add"));
+    expect(store.addLeg).not.toHaveBeenCalled();
   });
 
   it("updates side, right, strike and expiry through the store", () => {
@@ -248,5 +298,36 @@ describe("LegEditor", () => {
 
     fireEvent.click(screen.getByTestId("leg-side-buy"));
     expect(store.updateLeg).toHaveBeenCalledWith("leg-2", { side: "buy" });
+  });
+
+  it("keeps the rail polish: 34px toggles, sm explicit-width inputs, tight sections, per-side chip rail", () => {
+    const store = mockStore();
+    renderEditor(store, [makeLeg(), makeLeg({ id: "leg-2", side: "sell", strike: 24900 })]);
+
+    const buyChip = screen.getByTestId("leg-chip-leg-1");
+    const sellChip = screen.getByTestId("leg-chip-leg-2");
+    expect(buyChip).toHaveAttribute("data-side", "buy");
+    expect(sellChip).toHaveAttribute("data-side", "sell");
+    // Selected-leg indication retained: first leg selected by default.
+    expect(buyChip).toHaveAttribute("aria-pressed", "true");
+    expect(sellChip).toHaveAttribute("aria-pressed", "false");
+    // Buy/sell affordance is a graphic rail in the shared CALL/PUT tokens.
+    expect(buyChip.getAttribute("style") ?? "").toContain(OPTIONS_CALL);
+    expect(sellChip.getAttribute("style") ?? "").toContain(OPTIONS_PUT);
+    // Tight section spacing; chips + controls scroll inside the panel body.
+    expect(buyChip.parentElement?.className.split(/\s+/)).toContain("gap-1");
+    expect(buyChip.parentElement?.className.split(/\s+/)).toContain("px-2");
+    expect(buyChip.parentElement?.parentElement?.className.split(/\s+/)).toContain("overflow-y-auto");
+    expect(buyChip.parentElement?.parentElement?.className.split(/\s+/)).toContain("flex-1");
+    // Buy/Sell + C/P toggles are the thumb-friendly md step (34px).
+    expect(screen.getByTestId("leg-side-buy").className.split(/\s+/)).toContain("h-[34px]");
+    expect(screen.getByTestId("leg-right-C").className.split(/\s+/)).toContain("h-[34px]");
+    // Net sits inline with the toggles at the label step.
+    expect(screen.getByTestId("leg-net").className.split(/\s+/)).toContain("text-ui-label");
+
+    // Inputs are the sm step (30px field box) with their explicit widths kept.
+    expect((screen.getByTestId("leg-qty-input-input") as HTMLInputElement).style.height).toBe("30px");
+    expect(screen.getByTestId("leg-strike").getAttribute("style") ?? "").toContain("92px");
+    expect(screen.getByTestId("leg-expiry").getAttribute("style") ?? "").toContain("116px");
   });
 });

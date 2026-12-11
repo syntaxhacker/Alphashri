@@ -6,6 +6,8 @@ from datetime import datetime
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 os.environ.setdefault("CI_MODE", "1")
 
 from api_server_fastapi import app  # noqa: E402
@@ -29,6 +31,11 @@ STRIKES = (82.5, 85.0)
 def _lot_size(monkeypatch):
     """Keep lot sizing independent of the real master and the live listing."""
     monkeypatch.setattr(service, "get_lot", lambda symbol: 1000)
+    # Expiry-aware resolver is authoritative when expiry is passed; pin it
+    # to the same fixture lot so money pins stay readable.
+    monkeypatch.setattr(
+        service, "resolve_lot_size",
+        lambda underlying, expiry=None, **kw: 1000, raising=False)
     # Tests must never touch the network; individual tests override this seam
     # with hand-built contract rows. raising=False also allows the pre-fix code
     # (which has no live seam) to run these tests, so the regression is honest.
@@ -41,6 +48,14 @@ def _frozen_clock(monkeypatch):
     monkeypatch.setattr(
         service, "_now", lambda: datetime.fromisoformat("2026-11-22T10:00:00+05:30")
     )
+
+
+@pytest.fixture(autouse=True)
+def _clear_replay_sessions_cache():
+    """Each test gets a cold ``replay_sessions`` cache (fresh DB per test)."""
+    service._clear_sessions_cache()
+    yield
+    service._clear_sessions_cache()
 
 
 @pytest.fixture
@@ -341,6 +356,134 @@ def test_positions_list_marks_held_strike(auth_client, chain, db):
     )
 
 
+def _seed_open_position(db):
+    """Two-leg open position booked at the fixture prices (no snapshots)."""
+    position = OptionPaperPosition(
+        user_id=1, source="replay", status="open", underlying=UNDERLYING,
+        expiry=EXPIRY, name="mark fixture",
+        entry_ts=datetime.fromisoformat(ENTRY_TS), entry_spot=83.0, lots=1,
+        net_debit=1600.0, costs_est=0.0, max_profit=0.0, max_loss=1600.0,
+        breakevens="[]",
+    )
+    db.add(position)
+    db.flush()
+    for strike, action, entry in ((82.5, "BUY", 2.5), (85.0, "SELL", 0.9)):
+        db.add(OptionPaperLeg(
+            position_id=position.id, action=action, opt_type="CE",
+            strike=strike, lots=1, qty=1000, entry_premium=entry,
+            mark_premium=entry, mark_ts=datetime.fromisoformat(ENTRY_TS),
+            exit_premium=None,
+        ))
+    db.commit()
+    db.refresh(position)
+    return position
+
+
+def _write_file_chain(tmp_path, day="2026-11-21"):
+    """Recorded-tape session: 82.5-CE walks 3.5 -> 3.75, 85-CE ends at 1.1."""
+    import json
+    from datetime import timedelta
+
+    path = tmp_path / "options_chain10s" / UNDERLYING / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = datetime.fromisoformat(f"{day}T09:15:00+05:30")
+    rows = []
+    for i, (ce82, ce85) in enumerate(((3.5, 1.0), (3.75, 1.1))):
+        rows.append({
+            "t": (base + timedelta(minutes=15 * i)).isoformat(), "spot": 84.0,
+            "expiry": EXPIRY,
+            "rows": [[82.5, ce82, 0, 0, 0.7, 0, 0], [85.0, ce85, 0, 0, 1.9, 0, 0]],
+        })
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def _patch_file_root(monkeypatch, tmp_path):
+    from options_paper.replay_data import FileChainProvider
+
+    monkeypatch.setattr(
+        service, "FileChainProvider",
+        lambda *a, **k: FileChainProvider(root=tmp_path),
+    )
+
+
+def test_serialize_mark_from_file_only_session(db, tmp_path, monkeypatch):
+    """No DB snapshot: the composite (snapshot -> file) supplies the mark."""
+    _patch_file_root(monkeypatch, tmp_path)
+    _write_file_chain(tmp_path)
+    position = _seed_open_position(db)
+
+    payload = service.serialize_position(db, position)
+    legs = {leg["strike"]: leg for leg in payload["legs"]}
+    assert legs[82.5]["markPremium"] == pytest.approx(3.75)
+    assert legs[82.5]["markSource"] == "file"
+    assert legs[82.5]["markStale"] is False
+    assert legs[82.5]["markTs"].startswith("2026-11-21")
+    assert legs[82.5]["markAgeSec"] >= 0
+    assert legs[85.0]["markPremium"] == pytest.approx(1.1)
+    assert legs[85.0]["markSource"] == "file"
+
+
+def test_composite_mark_prefers_newest_print_and_flags_stale_snapshot(
+        db, tmp_path, monkeypatch):
+    """Twin precedence: newest real print wins; >5d prints flag stale."""
+    _patch_file_root(monkeypatch, tmp_path)
+    position = _seed_open_position(db)
+    db.add(OptionChainSnapshot(
+        ts=datetime.fromisoformat(f"{SESSION}T09:55:00"),
+        underlying=UNDERLYING, expiry=EXPIRY, strike=82.5, side="CE",
+        ltp=9.9, iv=20.0, oi=1500, volume=90, spot=83.0,
+        session_date=SESSION, quotes_live=False, iv_source="upstox",
+    ))
+    db.commit()
+
+    # Snapshot only, ~5 days before the frozen clock: real but stale.
+    payload = service.serialize_position(db, position)
+    leg = next(item for item in payload["legs"] if item["strike"] == 82.5)
+    assert leg["markPremium"] == pytest.approx(9.9)
+    assert leg["markSource"] == "snapshot"
+    assert leg["markStale"] is True
+
+    # A newer recorded-file print beats the older snapshot print.
+    _write_file_chain(tmp_path)
+    payload = service.serialize_position(db, position)
+    leg = next(item for item in payload["legs"] if item["strike"] == 82.5)
+    assert leg["markPremium"] == pytest.approx(3.75)
+    assert leg["markSource"] == "file"
+    assert leg["markStale"] is False
+
+    # A still-newer snapshot print wins back (snapshot priority on recency).
+    db.add(OptionChainSnapshot(
+        ts=datetime.fromisoformat("2026-11-22T09:00:00"),
+        underlying=UNDERLYING, expiry=EXPIRY, strike=82.5, side="CE",
+        ltp=4.4, iv=20.0, oi=1500, volume=90, spot=84.0,
+        session_date="2026-11-22", quotes_live=False, iv_source="upstox",
+    ))
+    db.commit()
+    payload = service.serialize_position(db, position)
+    leg = next(item for item in payload["legs"] if item["strike"] == 82.5)
+    assert leg["markPremium"] == pytest.approx(4.4)
+    assert leg["markSource"] == "snapshot"
+
+
+def test_close_without_any_mark_is_refused_not_booked_at_entry(
+        db, tmp_path, monkeypatch):
+    """No snapshot and no file print: refuse; an override still closes."""
+    _patch_file_root(monkeypatch, tmp_path)  # empty tape root: no prints
+    position = _seed_open_position(db)
+
+    with pytest.raises(service.OrderError, match="no market mark"):
+        service.close_position(db, position, None)
+    db.refresh(position)
+    assert position.status == "open"
+    assert float(position.realized_pnl or 0.0) == 0.0
+
+    closed = service.close_position(
+        db, position, {"82.5-CE": 4.0, "85-CE": 1.2})
+    assert closed["status"] == "closed"
+    assert closed["realizedPnl"] > 0
+
+
 def test_close_books_trades_row(auth_client, chain, db):
     position = _place(auth_client, _replay_order())["position"]
     response = auth_client.post(
@@ -387,6 +530,146 @@ def test_replay_frames_recomputed_for_position(auth_client, chain):
     assert replay["payoff"]["spots"]
 
 
+def test_saved_position_replay_uses_booked_entry_premium(auth_client, chain, db):
+    """Replay of a saved leg reprices from its BOOKED premium, not the fill bar.
+
+    The stored 82.5-CE leg is booked at 1.0 (as an evening booking would
+    be, against a 2.5 tape fill); saved-position replay must keep 1.0 for
+    gross/net/entry-costs while the dry-run preview still derives 2.5
+    from the fill bar.
+    """
+    from options_paper.costs import option_entry_cost
+
+    position = _place(auth_client, _replay_order())["position"]
+    url = f"/api/options-paper/replay/{position['id']}"
+    before = auth_client.get(url).json()
+    legs_before = {leg["key"]: leg for leg in before["legs"]}
+    assert legs_before["82.5-CE"]["entryPremium"] == pytest.approx(2.5)
+
+    stored = db.query(OptionPaperPosition).get(position["id"])
+    for leg in stored.legs:
+        if float(leg.strike) == 82.5:
+            leg.entry_premium = 1.0
+    db.commit()
+
+    replay = auth_client.get(url).json()
+    assert replay["skipped"] is None
+    legs = {leg["key"]: leg for leg in replay["legs"]}
+    assert legs["82.5-CE"]["entryPremium"] == pytest.approx(1.0)
+    assert legs["85-CE"]["entryPremium"] == pytest.approx(0.9)
+    # Last marks are the fixture's flat 2.5 / 0.9 prints, qty 1000 each:
+    # gross = (2.5-1.0)*1000 - (0.9-0.9)*1000; costs at booked premiums.
+    expected_costs = (
+        option_entry_cost(1.0, 1000, is_short=False)["costs"]
+        + option_entry_cost(0.9, 1000, is_short=True)["costs"]
+    )
+    assert replay["summary"]["total"] == pytest.approx(
+        1500.0 - expected_costs, abs=0.02)
+    assert replay["frames"][-1]["netPnl"] == pytest.approx(
+        replay["summary"]["total"], abs=0.01)
+    assert legs["82.5-CE"]["entryCosts"] == pytest.approx(
+        option_entry_cost(1.0, 1000, is_short=False)["costs"], abs=0.01)
+
+    # Preview of the same structure is unchanged: fill-bar pricing (2.5).
+    preview = _place(auth_client, _replay_order(dryRun=True))["replay"]
+    preview_legs = {leg["key"]: leg for leg in preview["legs"]}
+    assert preview_legs["82.5-CE"]["entryPremium"] == pytest.approx(2.5)
+
+
+def test_closed_position_default_replay_reconciles_to_realized(
+        auth_client, chain, db):
+    """Closed: default replay ends at closed_at with total == realized."""
+    from options_paper.costs import option_round_trip_cost
+
+    position = _place(auth_client, _replay_order())["position"]
+    # Open pin: default replay is the open MTM (realized 0, no settled flag).
+    open_replay = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}").json()
+    assert open_replay["summary"]["realized"] == pytest.approx(0.0)
+    assert open_replay["summary"]["unrealized"] == pytest.approx(
+        open_replay["summary"]["total"])
+    assert "settled" not in open_replay
+
+    closed_response = auth_client.post(
+        f"/api/options-paper/positions/{position['id']}/close", json={})
+    assert closed_response.status_code == 200, closed_response.text
+    closed = closed_response.json()
+
+    # Round-trip at the last fixture marks (2.5 / 0.9 prints, entries equal).
+    expected = round(
+        option_round_trip_cost(2.5, 2.5, 1000)["net_pnl"]
+        + option_round_trip_cost(0.9, 0.9, 1000, is_short=True)["net_pnl"], 2)
+
+    replay = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}").json()
+    assert replay["skipped"] is None
+    assert replay["summary"]["realized"] == pytest.approx(expected, abs=0.02)
+    assert replay["summary"]["total"] == pytest.approx(expected, abs=0.02)
+    assert replay["summary"]["unrealized"] == pytest.approx(0.0)
+    assert replay["summary"]["netIfClosed"] == pytest.approx(expected, abs=0.02)
+    closed_instant = service._as_ist(datetime.fromisoformat(closed["closedAt"]))
+    assert service._as_ist(
+        datetime.fromisoformat(replay["summary"]["closedAt"])) == closed_instant
+    assert replay["summary"]["realized"] == pytest.approx(
+        closed["realizedPnl"], abs=0.02)
+    assert all(
+        service._as_ist(datetime.fromisoformat(frame["t"])) <= closed_instant
+        for frame in replay["frames"])
+
+    # Explicit endTs still wins: open MTM total plus the closed view.
+    bounded = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}",
+        params={"endTs": f"{SESSION}T09:49:00+05:30"}).json()
+    assert bounded["summary"]["total"] == pytest.approx(
+        bounded["frames"][-1]["netPnl"], abs=0.01)
+    assert "netIfClosed" in bounded["summary"]
+
+
+def test_expired_open_position_replay_settles_intrinsic(auth_client, chain, db):
+    """Expired-but-open: default replay realized == intrinsic settlement."""
+    from options_paper.costs import option_round_trip_cost
+
+    position = _place(auth_client, _replay_order())["position"]
+    stored = db.query(OptionPaperPosition).get(position["id"])
+    stored.expiry = "2026-11-20"  # before the frozen clock's 2026-11-22
+    db.query(OptionChainSnapshot).update(
+        {"expiry": "2026-11-20"}, synchronize_session=False)
+    db.commit()
+
+    # Final spot is the fixture's flat 83.0 print.
+    expected = round(
+        option_round_trip_cost(2.5, 0.5, 1000)["net_pnl"]       # BUY 82.5 CE
+        + option_round_trip_cost(0.9, 0.0, 1000, is_short=True)["net_pnl"],
+        2)                                                      # SELL 85 CE
+
+    replay = service.replay_for_position(db, stored)
+    assert replay["skipped"] is None
+    assert replay["settled"] is True
+    assert replay["settlementSpot"] == pytest.approx(83.0)
+    assert replay["summary"]["realized"] == pytest.approx(expected, abs=0.02)
+    assert replay["summary"]["total"] == pytest.approx(expected, abs=0.02)
+    assert replay["summary"]["unrealized"] == pytest.approx(0.0)
+    assert replay["frames"]  # MTM curve still the recorded prints
+    db.refresh(stored)
+    assert stored.status == "open"  # replay shaping never settles the row
+
+    # The real settlement path books the identical number.
+    assert service.settle_expired(db) == 1
+    db.refresh(stored)
+    serialized = service.serialize_position(db, stored)
+    assert serialized["realizedPnl"] == pytest.approx(expected, abs=0.02)
+    assert replay["summary"]["realized"] == pytest.approx(
+        serialized["realizedPnl"], abs=0.02)
+
+    # Once settled (status expired), default replay keeps reconciling.
+    settled_replay = service.replay_for_position(db, stored)
+    assert settled_replay["settled"] is True
+    assert settled_replay["summary"]["realized"] == pytest.approx(
+        expected, abs=0.02)
+    assert settled_replay["summary"]["total"] == pytest.approx(
+        expected, abs=0.02)
+
+
 def test_replay_payload_carries_leg_candles(auth_client, chain, db):
     result = _place(auth_client, _replay_order(dryRun=True))
     replay = result["replay"]
@@ -396,6 +679,156 @@ def test_replay_payload_carries_leg_candles(auth_client, chain, db):
     for candles in replay["legCandles"].values():
         assert isinstance(candles, list) and candles
         assert set(candles[0]) == {"t", "o", "h", "l", "c"}
+
+
+def test_replay_payload_carries_per_leg_entry_costs_and_frame_charges(auth_client, chain):
+    from options_paper.costs import COSTS_VERSION, option_entry_cost
+
+    replay = _place(auth_client, _replay_order(dryRun=True))["replay"]
+    assert replay["skipped"] is None
+    assert replay["maxProfitUnbounded"] is False
+    assert replay["maxLossUnbounded"] is False
+
+    legs = {leg["key"]: leg for leg in replay["legs"]}
+    assert set(legs) == {"82.5-CE", "85-CE"}
+    for leg in legs.values():
+        expected = option_entry_cost(
+            leg["entryPremium"], leg["qty"],
+            is_short=(leg["action"] == "SELL"))
+        assert leg["entryCosts"] == pytest.approx(expected["costs"], abs=0.01)
+        assert set(leg["entryCostBreakdown"]) == {
+            "brokerage", "txn", "sebi", "ipft", "gst", "stamp", "stt", "total"}
+        assert leg["entryCostBreakdown"]["total"] == pytest.approx(
+            leg["entryCosts"], abs=0.01)
+        assert leg["costsVersion"] == COSTS_VERSION
+
+    summary = replay["summary"]
+    assert summary["entryCosts"] == pytest.approx(
+        sum(leg["entryCosts"] for leg in legs.values()), abs=0.02)
+    assert summary["costs"] == pytest.approx(summary["entryCosts"], abs=1e-9)
+    assert summary["costsVersion"] == COSTS_VERSION
+
+    frames = replay["frames"]
+    assert frames[0]["chargesBooked"] == 0.0
+    assert all(cell["entryCostsBooked"] == 0.0
+               for cell in frames[0]["legs"].values())
+    # Both legs fill on the second frame: the full entry cost lands there.
+    assert frames[1]["chargesBooked"] == pytest.approx(
+        summary["entryCosts"], abs=0.01)
+    assert frames[1]["grossPnl"] == 0.0
+    last = frames[-1]
+    assert last["chargesBooked"] == pytest.approx(
+        summary["entryCosts"], abs=0.01)
+    assert set(last["legs"]) == set(last["marks"])
+    for key, cell in last["legs"].items():
+        assert cell["entryCostsBooked"] == pytest.approx(
+            legs[key]["entryCosts"], abs=0.01)
+        assert cell["netPnl"] == pytest.approx(
+            cell["grossPnl"] - cell["entryCostsBooked"], abs=0.02)
+    assert last["netPnl"] == pytest.approx(
+        sum(cell["netPnl"] for cell in last["legs"].values()), abs=0.02)
+    drawdowns = [frame["maxDrawdown"] for frame in frames]
+    assert drawdowns == sorted(drawdowns)
+    # Exit costs stay summary-bound (the dry-run preview's closed view).
+    assert all("exitCosts" not in frame for frame in frames)
+    assert set(summary["exitCostsByLeg"]) == set(legs)
+    assert set(summary["netIfClosedByLeg"]) == set(legs)
+    assert sum(summary["exitCostsByLeg"].values()) == pytest.approx(
+        summary["exitCosts"], abs=0.02)
+    assert sum(summary["netIfClosedByLeg"].values()) == pytest.approx(
+        summary["netIfClosed"], abs=0.02)
+
+
+def test_closed_at_view_keys_exit_costs_by_leg_key_not_position():
+    """Marks are looked up by leg key; dict order must not reprice a leg."""
+    from options_paper.costs import option_entry_cost, option_round_trip_cost
+    from options_paper.multi_day_replay import ReplayResult
+
+    # Leg order is the reverse of the marks dict order on purpose: the old
+    # positional zip would price the 85 leg at the 82.5 mark and vice versa.
+    result = ReplayResult(
+        legs=[
+            {"key": "85-CE", "action": "BUY", "opt": "CE", "strike": 85.0,
+             "qty": 10, "entryPremium": 1.0},
+            {"key": "82.5-CE", "action": "BUY", "opt": "CE", "strike": 82.5,
+             "qty": 10, "entryPremium": 2.5},
+        ],
+        frames=[{
+            "t": f"{SESSION}T09:50:00+05:30", "priced": True,
+            "marks": {"82.5-CE": 4.0, "85-CE": 0.5},
+        }],
+    )
+    view = service._closed_at_view(
+        result, datetime.fromisoformat(f"{SESSION}T09:50:00+05:30"))
+
+    expected = {}
+    for key, entry_px, exit_px in (("85-CE", 1.0, 0.5), ("82.5-CE", 2.5, 4.0)):
+        trip = option_round_trip_cost(entry_px, exit_px, 10)
+        entry = option_entry_cost(entry_px, 10)
+        expected[key] = (trip["costs"] - entry["costs"], trip["net_pnl"])
+        assert view["exitCostsByLeg"][key] == pytest.approx(
+            expected[key][0], abs=0.01)
+        assert view["netIfClosedByLeg"][key] == pytest.approx(
+            expected[key][1], abs=0.01)
+    assert view["exitCosts"] == pytest.approx(
+        sum(item[0] for item in expected.values()), abs=0.02)
+    assert view["netIfClosed"] == pytest.approx(
+        sum(item[1] for item in expected.values()), abs=0.02)
+
+
+def test_shape_replay_and_schema_derive_unbounded_from_none():
+    from api.options_paper.schemas import OptionReplayResultOut
+    from options_paper.multi_day_replay import ReplayResult
+
+    payload = service._shape_replay(ReplayResult(max_profit=None, max_loss=-5.0))
+    assert payload["maxProfit"] is None
+    assert payload["maxProfitUnbounded"] is True
+    assert payload["maxLoss"] == pytest.approx(-5.0, abs=1e-9)
+    assert payload["maxLossUnbounded"] is False
+
+    derived = OptionReplayResultOut(maxProfit=None, maxLoss=-5.0)
+    assert derived.maxProfit is None
+    assert derived.maxProfitUnbounded is True
+    assert derived.maxLossUnbounded is False
+
+    explicit = OptionReplayResultOut(
+        maxProfit=None, maxLoss=None, maxProfitUnbounded=False)
+    assert explicit.maxProfitUnbounded is False
+    assert explicit.maxLossUnbounded is True
+
+
+def test_shape_replay_drops_wire_duplicates_only():
+    """Slimming lives in the wire shape; the engine result keeps its fields."""
+    from options_paper.multi_day_replay import ReplayResult
+
+    result = ReplayResult(
+        frames=[{
+            "t": f"{SESSION}T09:50:00+05:30", "spot": 83.0, "marks": {},
+            "active": {}, "priced": True, "netPnl": 1.5,
+            "spotObservedAt": f"{SESSION}T09:50:00+05:30",
+            "markObservedAt": {}, "equity": 1.5, "netDebit": 10.0,
+        }],
+        path=[{"t": f"{SESSION}T09:50:00+05:30", "pnl": 1.5}],
+        coverage={"frames": 1},
+        payoff={"spots": [80.0, 90.0], "expiry": [-5.0, 5.0]},
+    )
+    payload = service._shape_replay(result)
+
+    for dropped in ("path", "stats", "costsTotal", "realized", "unrealized", "total"):
+        assert dropped not in payload
+    assert "coverage" not in payload["summary"]
+    frame = payload["frames"][0]
+    for dropped in ("equity", "netDebit"):
+        assert dropped not in frame
+    # Observed-at stamps pass through verbatim (Lane B contract supersedes
+    # the earlier slimming pin for these fields).
+    assert frame["spotObservedAt"] == f"{SESSION}T09:50:00+05:30"
+    assert frame["markObservedAt"] == {}
+    # Canonical values survive: summary money, payoff spots/expiry, coverage.
+    assert payload["summary"]["total"] == pytest.approx(0.0)
+    assert payload["payoff"]["spots"] == [80.0, 90.0]
+    assert payload["coverage"]["frames"] == 1
+    assert frame["netPnl"] == 1.5
 
 
 def test_replay_end_ts_clamps_frames_and_marks(auth_client, chain, db):
@@ -448,6 +881,56 @@ def test_replay_end_ts_summary_books_exit_costs(auth_client, chain):
     assert summary["netIfClosed"] < summary["total"]
     assert summary["markPriced"] is True
     assert summary["markAt"] == f"{SESSION}T09:50:00+05:30"
+
+
+def test_replay_end_ts_beyond_last_frame_clamps_to_last_frame(auth_client, chain):
+    position = _place(auth_client, _replay_order())["position"]
+    # The chain fixture ends at 09:50; 15:50 is hours past the last frame,
+    # like the frontend's now-clock bound after the close.
+    last = f"{SESSION}T09:50:00+05:30"
+    beyond_end = f"{SESSION}T15:50:00+05:30"
+
+    at_last = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": last}
+    )
+    assert at_last.status_code == 200, at_last.text
+    beyond = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": beyond_end}
+    )
+    assert beyond.status_code == 200, beyond.text
+
+    at_last = at_last.json()
+    beyond = beyond.json()
+    assert beyond["frames"] == at_last["frames"]
+    assert beyond["summary"] == at_last["summary"]
+    assert beyond["coverage"] == at_last["coverage"]
+    assert beyond["summary"]["closedAt"] == last
+    assert beyond["endTs"] == last
+
+    # Within the recorded range the requested bound is unchanged.
+    within_end = f"{SESSION}T09:49:00+05:30"
+    within = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": within_end}
+    )
+    assert within.status_code == 200, within.text
+    within = within.json()
+    assert within["endTs"] == within_end
+    assert within["summary"]["closedAt"] == within_end
+    assert len(within["frames"]) == 3
+
+
+def test_preview_end_ts_beyond_last_frame_clamps_closed_view(auth_client, chain):
+    last = f"{SESSION}T09:50:00+05:30"
+    beyond_end = f"{SESSION}T15:50:00+05:30"
+
+    at_last = _place(auth_client, _replay_order(dryRun=True, endTs=last))["replay"]
+    beyond = _place(
+        auth_client, _replay_order(dryRun=True, endTs=beyond_end))["replay"]
+
+    assert beyond["frames"] == at_last["frames"]
+    assert beyond["summary"] == at_last["summary"]
+    assert beyond["summary"]["closedAt"] == last
+    assert beyond["endTs"] == last
 
 
 def test_order_request_parses_end_ts_camel_and_snake():
@@ -612,6 +1095,55 @@ def test_replay_sessions_omits_non_replayable_session(auth_client, db):
     )
 
 
+def test_replay_sessions_underlying_filter_matches_full_list(
+        auth_client, chain, db, tmp_path, monkeypatch):
+    # Isolate from the real recorded-tape tree: DB-snapshot sessions only
+    # (the unpatched full-list compute parses every real day file, ~20s).
+    from options_paper.replay_data import FileChainProvider
+
+    monkeypatch.setattr(
+        service, "FileChainProvider",
+        lambda *a, **k: FileChainProvider(root=tmp_path),
+    )
+    monkeypatch.setattr(service, "available_sessions", lambda *a, **k: [SESSION])
+    # A second replayable underlying so the filter has something to exclude.
+    for offset in range(4):
+        ts = datetime.fromisoformat(f"{SESSION}T09:{47 + offset}:00")
+        db.add(OptionChainSnapshot(
+            ts=ts, underlying="RELIANCE", expiry=EXPIRY, strike=1300.0,
+            side="CE", ltp=12.0, iv=18.0, oi=900, volume=40, spot=1300.0,
+            session_date=SESSION, quotes_live=False, iv_source="upstox",
+        ))
+    db.commit()
+
+    full = auth_client.get("/api/options-paper/replay/sessions").json()["sessions"]
+    assert {s["underlying"] for s in full} >= {UNDERLYING, "RELIANCE"}
+
+    filtered = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": UNDERLYING}
+    )
+    assert filtered.status_code == 200, filtered.text
+    filtered = filtered.json()["sessions"]
+    # Server-side filter == full list filtered client-side, exactly.
+    assert filtered == [s for s in full if s["underlying"] == UNDERLYING]
+    assert filtered and all(s["underlying"] == UNDERLYING for s in filtered)
+
+    # Case-insensitive symbol, and a valid-but-unknown symbol is an empty
+    # list (not an error); a path-traversal attempt is a 400.
+    lowered = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "irfc"}
+    ).json()["sessions"]
+    assert lowered == filtered
+    unknown = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "ZZTOP"}
+    )
+    assert unknown.status_code == 200 and unknown.json()["sessions"] == []
+    hostile = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "../IRFC"}
+    )
+    assert hostile.status_code == 400, hostile.text
+
+
 def test_chain_at_returns_tuple_legs(auth_client, chain):
     response = auth_client.get(
         "/api/options-paper/chain-at",
@@ -718,4 +1250,123 @@ def test_unknown_symbol_still_raises_from_spec(db, monkeypatch):
     monkeypatch.setattr(service, "get_lot", spec.get_lot)
     with pytest.raises(service.OrderError, match="no verified lot size"):
         service._lot_size(db, "UNKNOWNXYZ")
+
+
+# ---------------------------------------------------------------------------
+# R6/R8/R9/R11/R12 root-cause sweep (service layer)
+# ---------------------------------------------------------------------------
+def test_live_order_at_closed_market_flags_market_closed(
+        auth_client, monkeypatch):
+    """R6 fallback (gate broke 5 api pins incl. validation masking):
+    after-hours live booking succeeds but is flagged marketClosed."""
+    monkeypatch.setattr("api.options._fetch_chain_rows", _live_chain())
+    # Frozen clock is Sunday 2026-11-22 10:00 IST: market closed, no entryTs.
+    result = _place(auth_client, _order())
+    assert result["position"]["marketClosed"] is True
+
+    got = auth_client.get(
+        f"/api/options-paper/positions/{result['position']['id']}").json()
+    assert got["marketClosed"] is True
+
+
+def test_live_order_future_entry_ts_not_flagged(auth_client, monkeypatch):
+    """R6 exception hatch: an explicit future entry time is not flagged."""
+    monkeypatch.setattr("api.options._fetch_chain_rows", _live_chain())
+    result = _place(auth_client, _order(entryTs="2026-11-23T09:15:00+05:30"))
+    assert result["position"].get("marketClosed") in (None, False)
+
+
+def test_serialize_leg_entry_costs_wire(db):
+    """R8: per-leg entryCosts/costsVersion/breakdown from stored premium;
+    stored costs_est surfaces when present, computed only when missing."""
+    from options_paper.costs import COSTS_VERSION, option_entry_cost
+
+    position = _seed_open_position(db)  # costs_est=0.0 legacy-missing
+    payload = service.serialize_position(db, position)
+    legs = {leg["strike"]: leg for leg in payload["legs"]}
+    expected = option_entry_cost(2.5, 1000, is_short=False)
+    assert legs[82.5]["entryCosts"] == pytest.approx(expected["costs"], abs=0.01)
+    assert legs[82.5]["costsVersion"] == COSTS_VERSION
+    assert set(legs[82.5]["entryCostBreakdown"]) == {
+        "brokerage", "txn", "sebi", "ipft", "gst", "stamp", "stt", "total"}
+    assert legs[82.5]["entryCostBreakdown"]["total"] == pytest.approx(
+        legs[82.5]["entryCosts"], abs=0.01)
+    assert payload["costsEst"] == pytest.approx(
+        sum(leg["entryCosts"] for leg in payload["legs"]), abs=0.02)
+
+    position.costs_est = 123.45
+    db.commit()
+    payload = service.serialize_position(db, position)
+    assert payload["costsEst"] == pytest.approx(123.45)
+
+
+def test_live_slippage_ticks_convert_to_points(auth_client, monkeypatch):
+    """R8: slippageTicks are TICKS (0.05pts each), not raw rupees."""
+    monkeypatch.setattr("api.options._fetch_chain_rows", _live_chain())
+    result = _place(auth_client, _order(slippageTicks=2))
+    legs = {leg["strike"]: leg for leg in result["position"]["legs"]}
+    assert legs[82.5]["entryPremium"] == pytest.approx(2.6)   # 2.5 + 2*0.05
+    assert legs[85.0]["entryPremium"] == pytest.approx(0.8)   # 0.9 - 2*0.05
+    assert result["position"]["slippageTicks"] == pytest.approx(2)
+    assert result["position"]["slippagePoints"] == pytest.approx(0.1)
+
+
+def test_replay_preview_slippage_ticks_convert(auth_client, chain):
+    """R8: replay preview applies tick->points conversion too."""
+    preview = _place(
+        auth_client, _replay_order(dryRun=True, slippageTicks=2))["replay"]
+    legs = {leg["key"]: leg for leg in preview["legs"]}
+    assert legs["82.5-CE"]["entryPremium"] == pytest.approx(2.6)
+    assert legs["85-CE"]["entryPremium"] == pytest.approx(0.8)
+
+
+def test_serialize_timestamps_aware_ist(db):
+    """R9: entry/mark/created timestamps serialize with +05:30 offset."""
+    position = _seed_open_position(db)
+    payload = service.serialize_position(db, position)
+    assert payload["entryTs"].endswith("+05:30")
+    assert payload["createdAt"].endswith("+05:30")
+    for leg in payload["legs"]:
+        assert leg["entryTs"].endswith("+05:30")
+        assert leg["markTs"].endswith("+05:30")
+    direct = position.to_dict()
+    assert direct["entryTs"].endswith("+05:30")
+    assert direct["createdAt"].endswith("+05:30")
+
+
+def test_serialize_markspot_from_file_with_observed_at(
+        db, tmp_path, monkeypatch):
+    """R11: markSpot follows the composite spot; spotObservedAt additive."""
+    _patch_file_root(monkeypatch, tmp_path)
+    _write_file_chain(tmp_path)  # spot 84.0 on 2026-11-21, no DB rows
+    position = _seed_open_position(db)
+    payload = service.serialize_position(db, position)
+    assert payload["markSpot"] == pytest.approx(84.0)
+    assert payload["spotObservedAt"].startswith("2026-11-21")
+
+
+def test_serialize_leg_fill_time(db):
+    """R12: fillTime surfaces the leg entry time (no fill column exists)."""
+    position = _seed_open_position(db)
+    payload = service.serialize_position(db, position)
+    for leg in payload["legs"]:
+        assert leg["fillTime"] == payload["entryTs"]
+    leg = position.legs[0]
+    from datetime import timedelta
+
+    leg.entry_ts = datetime.fromisoformat(ENTRY_TS) + timedelta(hours=1)
+    db.commit()
+    payload = service.serialize_position(db, position)
+    first = next(item for item in payload["legs"] if item["id"] == leg.id)
+    assert first["fillTime"].startswith("2026-11-17T10:47")
+    assert first["fillTime"].endswith("+05:30")
+
+
+def test_replay_frames_carry_observed_at_passthrough(auth_client, chain):
+    """Lane B contract: _shape_replay passes observed-at/source verbatim."""
+    replay = _place(auth_client, _replay_order(dryRun=True))["replay"]
+    frame = replay["frames"][0]
+    assert "spotObservedAt" in frame
+    assert "markObservedAt" in frame
+    assert frame["markSource"]["82.5-CE"] == "snapshot"
 

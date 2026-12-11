@@ -52,6 +52,10 @@ PRICE_CAP = 7000
 #: TV scanner ticker batch size for enrichment.
 TV_BATCH_SIZE = 80
 
+#: Calendar-day lookback that covers the 252-trading-bar 52W window
+#: (``WEEK52_WINDOW_BARS`` in ``math.py``) with weekend/holiday headroom.
+WEEK52_LOOKBACK_DAYS = 400
+
 #: Profiles whose rows carry the touched/retest/fresh bucket fields.
 PROFILES_WITH_52W_BUCKETS = {'trending', 'near_52w_breakout', 'touched_52w_high', '52w_high'}
 
@@ -91,8 +95,8 @@ def min_52w_volume_m() -> float:
 
 
 def min_52w_turnover_cr() -> float:
-    """Default minimum turnover (Rs Cr) for 52w_high candidates. See above."""
-    return _env_float('SCREENER_52W_MIN_TURNOVER_CR', 0.5)
+    """Default minimum turnover (Rs Cr) for 52w_high candidates. 0.0 disables."""
+    return _env_float('SCREENER_52W_MIN_TURNOVER_CR', 0.0)
 
 
 def exclude_etfs_from_screener() -> bool:
@@ -149,6 +153,7 @@ __all__ = [
     "STALE_52W_BREAKOUT_PCT",
     "PRICE_CAP",
     "TV_BATCH_SIZE",
+    "WEEK52_LOOKBACK_DAYS",
     "PROFILES_WITH_52W_BUCKETS",
     "LEGACY_TOUCH_BAND_PCT",
     "LEGACY_TOUCH_BAND_MULTIPLIER",

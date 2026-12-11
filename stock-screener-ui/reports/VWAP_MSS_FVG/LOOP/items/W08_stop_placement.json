@@ -1,0 +1,102 @@
+[
+  {
+    "id": "W08",
+    "topic": "stop_placement",
+    "variant": "fvg_edge",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 132,
+      "train_mean_R": -0.077561,
+      "holdout_n": 69,
+      "holdout_mean_R": -0.296763,
+      "holdout_ci_low": -0.524713,
+      "placebo_p": 0.90041,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "skipped_risk": 0,
+      "cost_sweep": {
+        "0.5": -0.263061,
+        "1.0": -0.296763,
+        "2.0": -0.364168
+      },
+      "delta_vs_baseline_R": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/stop_placement.py",
+    "note": "W08 fvg_edge: one of 4 pre-registered STOP PLACEMENT variants of the frozen sl5_htf15_strict_next_open_vwapon rule (mss5 + next_open, strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread). Original v1 parquet and 2026-07-14 split, no threshold tuned, all 4 variants reported. fvg_edge is the unchanged W04 baseline (mss5_next_open); the other three apply the pre-declared risk bound spread < risk <= 3x ATR14 (skipped_risk=0) using the ATR14 of the completed FVG bar; swing_buffer uses a 0.1x ATR14 causal buffer. Target is always 1:1 from the chosen stop (entry +/- risk). Bootstrap 5000 resamples and matched same-session placebo 10000 seeded draws, seed 20261129. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here (same parquet and cut as v1), so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.stop_placement"
+  },
+  {
+    "id": "W08",
+    "topic": "stop_placement",
+    "variant": "mss_swing",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 63,
+      "train_mean_R": 0.08951,
+      "holdout_n": 45,
+      "holdout_mean_R": -0.287258,
+      "holdout_ci_low": -0.591153,
+      "placebo_p": 0.767623,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.009259,
+      "skipped_risk": 64,
+      "cost_sweep": {
+        "0.5": -0.244859,
+        "1.0": -0.287258,
+        "2.0": -0.372057
+      },
+      "delta_vs_baseline_R": 0.009505
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/stop_placement.py",
+    "note": "W08 mss_swing: one of 4 pre-registered STOP PLACEMENT variants of the frozen sl5_htf15_strict_next_open_vwapon rule (mss5 + next_open, strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread). Original v1 parquet and 2026-07-14 split, no threshold tuned, all 4 variants reported. fvg_edge is the unchanged W04 baseline (mss5_next_open); the other three apply the pre-declared risk bound spread < risk <= 3x ATR14 (skipped_risk=64) using the ATR14 of the completed FVG bar; swing_buffer uses a 0.1x ATR14 causal buffer. Target is always 1:1 from the chosen stop (entry +/- risk). Bootstrap 5000 resamples and matched same-session placebo 10000 seeded draws, seed 20261129. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here (same parquet and cut as v1), so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.stop_placement"
+  },
+  {
+    "id": "W08",
+    "topic": "stop_placement",
+    "variant": "mid_fvg",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 132,
+      "train_mean_R": -0.164726,
+      "holdout_n": 67,
+      "holdout_mean_R": -0.261997,
+      "holdout_ci_low": -0.509576,
+      "placebo_p": 0.607939,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.005025,
+      "skipped_risk": 3,
+      "cost_sweep": {
+        "0.5": -0.214318,
+        "1.0": -0.261997,
+        "2.0": -0.357355
+      },
+      "delta_vs_baseline_R": 0.034767
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/stop_placement.py",
+    "note": "W08 mid_fvg: one of 4 pre-registered STOP PLACEMENT variants of the frozen sl5_htf15_strict_next_open_vwapon rule (mss5 + next_open, strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread). Original v1 parquet and 2026-07-14 split, no threshold tuned, all 4 variants reported. fvg_edge is the unchanged W04 baseline (mss5_next_open); the other three apply the pre-declared risk bound spread < risk <= 3x ATR14 (skipped_risk=3) using the ATR14 of the completed FVG bar; swing_buffer uses a 0.1x ATR14 causal buffer. Target is always 1:1 from the chosen stop (entry +/- risk). Bootstrap 5000 resamples and matched same-session placebo 10000 seeded draws, seed 20261129. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here (same parquet and cut as v1), so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.stop_placement"
+  },
+  {
+    "id": "W08",
+    "topic": "stop_placement",
+    "variant": "swing_buffer",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 62,
+      "train_mean_R": 0.027953,
+      "holdout_n": 47,
+      "holdout_mean_R": -0.229945,
+      "holdout_ci_low": -0.525285,
+      "placebo_p": 0.660034,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.009174,
+      "skipped_risk": 66,
+      "cost_sweep": {
+        "0.5": -0.190196,
+        "1.0": -0.229945,
+        "2.0": -0.309443
+      },
+      "delta_vs_baseline_R": 0.066818
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/stop_placement.py",
+    "note": "W08 swing_buffer: one of 4 pre-registered STOP PLACEMENT variants of the frozen sl5_htf15_strict_next_open_vwapon rule (mss5 + next_open, strict 1m FVG, VWAP on, 1:1 RR, no entry after 15:30 ET, one position per event, stop before target, no profit exit on the entry-fill bar, gap-through stops at the open, full fill-bar spread). Original v1 parquet and 2026-07-14 split, no threshold tuned, all 4 variants reported. fvg_edge is the unchanged W04 baseline (mss5_next_open); the other three apply the pre-declared risk bound spread < risk <= 3x ATR14 (skipped_risk=66) using the ATR14 of the completed FVG bar; swing_buffer uses a 0.1x ATR14 causal buffer. Target is always 1:1 from the chosen stop (entry +/- risk). Bootstrap 5000 resamples and matched same-session placebo 10000 seeded draws, seed 20261129. Gate: holdout n>=30, boot95 CI lower>0, p<0.05, same-bar target share<=0.05, 2x-spread mean R>0. Gate (d) second instrument/context is NOT tested here (same parquet and cut as v1), so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.stop_placement"
+  }
+]

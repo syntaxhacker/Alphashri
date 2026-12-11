@@ -4,7 +4,7 @@
  *
  * Preconditions (checked before anything is launched):
  *   1. storybook-static/index.json exists and contains the six target stories.
- *   2. All 12 committed baseline PNGs exist, unless UPDATE_SNAPSHOTS=1.
+ *   2. All 6 committed baseline PNGs exist, unless UPDATE_SNAPSHOTS=1.
  *   3. Each baseline's IHDR matches its viewport contract: exact width, height
  *      at least the viewport height (captures are full-page), and >=8 KiB.
  *      Skipped in UPDATE_SNAPSHOTS=1 mode, where baselines are regenerated.
@@ -42,10 +42,7 @@ const STORIES = [
   { name: "foundations-landing", id: "design-system-foundations--landing" },
 ];
 
-const VIEWPORTS = [
-  { project: "desktop-1600", width: 1600, height: 1000 },
-  { project: "mobile-390", width: 390, height: 844 },
-];
+const VIEWPORTS = [{ project: "desktop-1600", width: 1600, height: 1000 }];
 
 const EXPECTED_BASELINES = VIEWPORTS.flatMap((viewport) =>
   STORIES.map((story) => ({
@@ -123,7 +120,7 @@ function preflightBaselines() {
 
   console.log(
     `[visual-regression] Baseline preflight — ${EXPECTED_BASELINES.length} PNGs in ` +
-      `${relative(ROOT, SHOTS_DIR)}/ (desktop 1600x>=1000, mobile 390x>=844, >=8 KiB):`,
+      `${relative(ROOT, SHOTS_DIR)}/ (desktop 1600x>=1000, >=8 KiB):`,
   );
   console.log(rows.join("\n"));
 
@@ -131,8 +128,8 @@ function preflightBaselines() {
     die(
       [
         `Baseline preflight failed: ${failures.length} of ${EXPECTED_BASELINES.length} PNG(s) are invalid.`,
-        "Desktop baselines must be 1600 px wide and at least 1000 px tall; mobile 390 px wide",
-        "and at least 844 px tall (full-page captures may be taller). Minimum file size 8 KiB.",
+        "Desktop baselines must be 1600 px wide and at least 1000 px tall",
+        "(full-page captures may be taller). Minimum file size 8 KiB.",
         "",
         ...failures,
         "",

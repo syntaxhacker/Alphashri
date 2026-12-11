@@ -140,3 +140,40 @@ describe("Alert — component token tier", () => {
     }
   });
 });
+
+describe("Alert — tone and structure", () => {
+  test("exposes the resolved semantic tone and painted variant", () => {
+    render(() => (
+      <>
+        <Alert color="success" data-testid="t-ok">ok</Alert>
+        <Alert color="danger" variant="outline" data-testid="t-bad">bad</Alert>
+        <Alert data-testid="t-default">note</Alert>
+      </>
+    ));
+    expect(screen.getByTestId("t-ok")).toHaveAttribute("data-tone", "positive");
+    expect(screen.getByTestId("t-ok")).toHaveAttribute("data-variant", "light");
+    expect(screen.getByTestId("t-bad")).toHaveAttribute("data-tone", "negative");
+    expect(screen.getByTestId("t-bad")).toHaveAttribute("data-variant", "outline");
+    expect(screen.getByTestId("t-default")).toHaveAttribute("data-tone", "info");
+  });
+
+  test("a filled alert carries its tone in the fill, not in a second border", () => {
+    render(() => <Alert variant="filled" color="warning" data-testid="filled-edge">watch</Alert>);
+    const el = screen.getByTestId("filled-edge");
+    expect(el.style.backgroundColor).toBe("var(--ui-alert-warning-main)");
+    expect(el.style.border).toBe("");
+  });
+
+  test("the icon is decorative and centred on the first line", () => {
+    render(() => <Alert icon={<svg />} title="Title" data-testid="icon-align">body</Alert>);
+    const icon = screen.getByTestId("icon-align").querySelector('[aria-hidden="true"]') as HTMLElement;
+    expect(icon.className).toContain("items-center");
+    expect(icon.className).toContain("shrink-0");
+    expect(icon.className).toContain("leading-none");
+  });
+
+  test("uses the shared body type token rather than a private size", () => {
+    render(() => <Alert data-testid="type">body</Alert>);
+    expect(screen.getByTestId("type").className).toContain("text-ui-body");
+  });
+});

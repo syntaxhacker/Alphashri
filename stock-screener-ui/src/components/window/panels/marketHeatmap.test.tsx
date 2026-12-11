@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { createMemo, type Accessor } from "solid-js";
+import { createMemo, createSignal, type Accessor } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { MARKET_UNIVERSE_DESCRIPTORS } from "@/config/marketUniverses";
@@ -18,6 +18,7 @@ const ctl = vi.hoisted(() => ({
   setRows: null as unknown as (rows: MarketRow[]) => void,
   setLoading: null as unknown as (value: boolean) => void,
   setError: null as unknown as (error: Error | null) => void,
+  setVersion: null as unknown as (value: string | null) => void,
   universe: null as unknown as () => string,
   options: null as unknown as Record<string, unknown>,
   fetches: [] as string[],
@@ -25,6 +26,7 @@ const ctl = vi.hoisted(() => ({
   stale: false,
   ageSec: null as number | null,
   refresh: vi.fn(),
+  applyExternalFrame: vi.fn(() => true),
   dockOpen: vi.fn(),
   chart: null as unknown as { handlers: Record<string, (payload: unknown) => void> },
   option: null as any,
@@ -36,10 +38,14 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
   const [rows, setRows] = createSignal<MarketRow[]>([]);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<Error | null>(null);
+  const [version, setVersion] = createSignal<string | null>(null);
   ctl.setRows = setRows;
   ctl.setLoading = setLoading;
   ctl.setError = setError;
+  ctl.setVersion = setVersion;
   return {
+    MARKET_LIVE_POLL_MS: 5000,
+    MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
     useMarketSnapshotSolid: (universe: () => string, options: Record<string, unknown>) => {
       ctl.universe = universe;
       ctl.options = options;
@@ -69,6 +75,8 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
         stale: () => ctl.stale,
         ageSec: () => ctl.ageSec,
         warming: () => false,
+        snapshotVersion: version,
+        applyExternalFrame: ctl.applyExternalFrame,
       };
     },
   };
@@ -155,17 +163,18 @@ const row = (symbol: string, change: number): MarketRow => ({
 
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
 
-function MountSpec() {
+function MountSpec(props: { ctx?: Accessor<DockPanelContext> }) {
   const spec = getPanelSpec("market.heatmap");
   if (!spec) return <div data-testid="missing-spec" />;
-  const data = createMemo(() => spec.data?.(CTX));
-  return <>{spec.mount(CTX, { data, commands: spec.commands ?? {} })}</>;
+  const ctx = props.ctx ?? CTX;
+  const data = createMemo(() => spec.data?.(ctx));
+  return <>{spec.mount(ctx, { data, commands: spec.commands ?? {} })}</>;
 }
 
-function renderPanel() {
+function renderPanel(ctx?: Accessor<DockPanelContext>) {
   return render(() => (
     <UIProvider>
-      <MountSpec />
+      <MountSpec ctx={ctx} />
     </UIProvider>
   ));
 }
@@ -174,6 +183,8 @@ beforeEach(() => {
   ctl.setRows([]);
   ctl.setLoading(false);
   ctl.setError(null);
+  ctl.setVersion?.(null);
+  ctl.applyExternalFrame.mockClear();
   ctl.fetches = [];
   ctl.errorOnUniverse = null;
   ctl.stale = false;
@@ -286,7 +297,16 @@ describe("market.heatmap window panel", () => {
 
     await waitFor(() => expect(ctl.chart?.handlers.click).toBeTypeOf("function"));
     ctl.chart.handlers.click({ name: "RELIANCE" });
-    expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE", "chart", "NSE");
+  });
+
+  it("(f2) clicking a US tile forwards the row exchange to the dock", async () => {
+    ctl.setRows([{ ...row("AAPL", 1), exchange: "NASDAQ" }]);
+    renderPanel();
+
+    await waitFor(() => expect(ctl.chart?.handlers.click).toBeTypeOf("function"));
+    ctl.chart.handlers.click({ name: "AAPL" });
+    expect(ctl.dockOpen).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
   });
 
   const universeSelect = () =>
@@ -311,6 +331,28 @@ describe("market.heatmap window panel", () => {
     expect(ctl.universe()).toBe("nifty50");
     expect(ctl.fetches.at(-1)).toContain("/api/market/snapshot?");
     expect(ctl.fetches.at(-1)).toContain("universe=nifty50");
+  });
+
+  it("(ctx-america) defaults to the US universe for an america ctx", async () => {
+    ctl.setRows([{ ...row("AAPL", 1), exchange: "NASDAQ" }]);
+    renderPanel(() => ({ market: "america" }));
+
+    await waitFor(() => expect(ctl.universe()).toBe("us"));
+    expect(universeSelect().value).toBe("us");
+    expect(ctl.fetches.at(-1)).toContain("universe=us");
+  });
+
+  it("(ctx-flip) an america→india ctx flip resets the universe to all_equity", async () => {
+    const [market, setMarket] = createSignal<string | undefined>("america");
+    ctl.setRows([{ ...row("AAPL", 1), exchange: "NASDAQ" }]);
+    renderPanel(() => ({ market: market() }));
+
+    await waitFor(() => expect(ctl.universe()).toBe("us"));
+    setMarket("india");
+
+    await waitFor(() => expect(ctl.universe()).toBe("all_equity"));
+    expect(universeSelect().value).toBe("all_equity");
+    expect(ctl.fetches.at(-1)).toContain("universe=all_equity");
   });
 
   it("(ctx-b) the count line shows rendered rows and the ETF subset", async () => {
@@ -354,6 +396,34 @@ describe("market.heatmap window panel", () => {
     expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("2 of 2");
   });
 
+  it("(ctx-b5) V485 immediate tiles use sqrt relvol weights like the shared builder", async () => {
+    ctl.setRows([
+      { ...row("BIG", 1), relativeVolume: 100 },
+      { ...row("SMALL", 1), relativeVolume: 1 },
+    ]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-heatmap-metric")).toBeInTheDocument());
+    fireEvent.input(metricSelect(), { target: { value: "relative_volume" } });
+    await waitFor(() => expect(screen.getByTestId("market-heatmap-tile-BIG")).toBeInTheDocument());
+    const big = screen.getByTestId("market-heatmap-tile-BIG") as HTMLElement;
+    const small = screen.getByTestId("market-heatmap-tile-SMALL") as HTMLElement;
+    // sqrt(100)/sqrt(1) = 10, matching treemapSizeWeight; linear would be 100.
+    expect(Number.parseFloat(big.style.flexGrow) / Number.parseFloat(small.style.flexGrow)).toBeCloseTo(10);
+  });
+
+  it("(ctx-b4) immediate tiles are height-capped rows, never full-panel slabs", async () => {
+    ctl.setRows([row("RELIANCE", 1), row("TCS", -0.5), row("INFY", 0.2)]);
+    renderPanel();
+
+    const wrap = await screen.findByTestId("market-heatmap-immediate-tiles");
+    expect(wrap.className).toContain("content-start");
+    expect(wrap.className).not.toContain("content-stretch");
+    for (const symbol of ["RELIANCE", "TCS", "INFY"]) {
+      const tile = screen.getByTestId(`market-heatmap-tile-${symbol}`);
+      expect(tile.className, `${symbol} tile cap`).toContain("max-h-24");
+    }
+  });
+
   it("(ctx-c) the encoding subtitle names the single shared metric and follows a size change", async () => {
     ctl.setRows([row("RELIANCE", 1)]);
     renderPanel();
@@ -387,12 +457,16 @@ describe("market.heatmap window panel", () => {
     expect(ctl.refresh).toHaveBeenCalledWith(true);
   });
 
-  it("(a) a 500 renders the error state, not the empty state", () => {
+  it("(a) a 500 renders the error state, not the empty state", async () => {
     ctl.setError(new Error("Market snapshot failed (HTTP 500)"));
     renderPanel();
 
-    expect(screen.getByTestId("market-heatmap-error")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("market-heatmap-error")).toBeInTheDocument());
     expect(screen.queryByTestId("market-heatmap-empty")).not.toBeInTheDocument();
+    const retry = screen.getByTestId("market-heatmap-error-retry");
+    expect(retry.tagName).toBe("BUTTON");
+    expect(retry).toHaveTextContent("Retry");
+    expect(retry.className).toContain("bg-[var(--ui-button-negative-wash)]");
   });
 
   it("(b) a stale snapshot is marked stale with its age instead of looking fresh", () => {
@@ -521,5 +595,27 @@ describe("market.heatmap — one shared metric encoding", () => {
     await waitFor(() => expect(ctl.universe()).toBe("us"));
     expect(sizeSelect().value).toBe("rsi");
     expect(sizeSelect().selectedIndex).toBe(2);
+  });
+});
+
+describe("market.heatmap — stream subscription wiring", () => {
+  it("hub passes stream-health safety-poll options into the shared hook", async () => {
+    ctl.setRows([row("RELIANCE", 1)]);
+    renderPanel();
+
+    await waitFor(() => expect(screen.getByTestId("market-map-view")).toBeInTheDocument());
+    expect(typeof ctl.options.streamHealthy).toBe("function");
+    expect(typeof (ctl.options.streamHealthy as () => unknown)()).toBe("boolean");
+    expect(ctl.options.safetyPollWhenHealthyMs).toBe(60_000);
+  });
+
+  it("a version bump with no active filters triggers no slice fetch", async () => {
+    ctl.setRows([row("RELIANCE", 1)]);
+    renderPanel();
+
+    await waitFor(() => expect(screen.getByTestId("market-map-view")).toBeInTheDocument());
+    const before = ctl.fetches.length;
+    ctl.setVersion("2026-11-17T10:00:05Z");
+    await waitFor(() => expect(ctl.fetches.length).toBe(before));
   });
 });

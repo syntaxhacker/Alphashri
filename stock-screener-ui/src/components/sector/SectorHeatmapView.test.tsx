@@ -7,11 +7,14 @@ import { UIProvider } from "@/ui";
 import { lerpRgb } from "@/components/heatmap/heatmapUtils";
 import { contrastRatio } from "@/utils/contrast";
 import {
+  SECTOR_HEATMAP_FILLS,
+  SECTOR_HEATMAP_INK,
   SectorHeatmapView,
   buildStockLogoOverlaySeries,
   fitStockLogoVisibility,
   fitTreemapLabelVisibility,
   sectorHeatmapDefaultSector,
+  sectorHeatmapFill,
   sectorTileName,
   sectorTileTextColor,
   stockTileInitials,
@@ -22,7 +25,21 @@ import {
   treemapLabelFits,
   type ViewMode,
 } from "./SectorHeatmapView";
-import { VIZ_TEXT } from "@/ui/palette";
+import {
+  RAMP_GREEN,
+  RAMP_NEUTRAL,
+  RAMP_RED,
+  RAMP_STRONG_GREEN,
+  RAMP_STRONG_RED,
+  SECTOR_GREEN,
+  SECTOR_LIGHT_GREEN,
+  SECTOR_LIGHT_RED,
+  SECTOR_NEUTRAL,
+  SECTOR_RED,
+  SECTOR_STRONG_GREEN,
+  SECTOR_STRONG_RED,
+  TEXT_ON_ACCENT,
+} from "@/ui/palette";
 import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import { SectorHeatmapControls } from "./SectorHeatmapContext";
 import type { HeatmapStock } from "../../api/heatmap";
@@ -404,6 +421,38 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
     );
   });
 
+  test("legend items share one aligned dot/name/value grid at every width", () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+
+    const legend = screen.getByTestId("sector-heatmap-legend");
+    // Even auto-fill tracks instead of five fixed columns with ragged gaps.
+    expect(legend.className).toContain("auto-fill");
+
+    const item = screen.getByTestId("sector-heatmap-legend-IT");
+    expect(item.className).toContain("grid-cols-[6px_minmax(0,1fr)_52px]");
+    expect(item).toHaveTextContent("+2.50%");
+    const value = [...item.querySelectorAll("span")].at(-1) as HTMLElement;
+    expect(value).toHaveClass("text-right", "tabular-nums");
+  });
+
+  test("signs tile labels exactly like the legend", async () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const calls = chartStub.setOption.mock.calls;
+    const option = calls[calls.length - 1][0] as {
+      series: Array<{ label: { formatter: (params: unknown) => string } }>;
+    };
+    const format = option.series[0].label.formatter;
+    expect(format({ data: { avg_change: 2.5, displayName: "IT" }, name: "IT" })).toBe("IT\n+2.50%");
+    expect(format({ data: { avg_change: -1.25, displayName: "Banking" }, name: "Banking" })).toBe(
+      "Banking\n-1.25%",
+    );
+    expect(format({ data: { avg_change: 0, displayName: "FMCG" }, name: "FMCG" })).toBe(
+      "FMCG\n0.00%",
+    );
+  });
+
   test("every rendered sector tile label ink clears 4.5:1 against its fill", async () => {
     renderView({ viewMode: "sector", sectors: SIX_SECTORS });
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
@@ -412,7 +461,7 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
     expect(tiles).toHaveLength(SIX_SECTORS.length);
 
     for (const tile of tiles) {
-      expect(tile.label.color, `${tile.name} ink`).toBe(sectorTileTextColor(tile.itemStyle.color));
+      expect(tile.label.color, `${tile.name} ink`).toBe(SECTOR_HEATMAP_INK);
       const ratio = contrastRatio(tile.label.color, tile.itemStyle.color);
       expect(
         ratio,
@@ -446,6 +495,91 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
       const ratio = contrastRatio(ink, fill);
       expect(ratio, `${fill} -> ${ink} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("SectorHeatmapView sector-mode muted fills and encoding caption", () => {
+  const BUCKET_SECTORS: SectorItem[] = [
+    sectorRow("StrongUp", 3.1, 50),
+    sectorRow("FaintUp", 1.0, 40),
+    sectorRow("Flat", 0, 30),
+    sectorRow("FaintDown", -0.5, 25),
+    sectorRow("MildDown", -2.0, 20),
+    sectorRow("StrongDown", -3.2, 15),
+  ];
+
+  test("sector fills are the exact muted SECTOR_* buckets, never the saturated RAMP_* ramp", async () => {
+    expect(sectorHeatmapFill(3.1)).toBe(SECTOR_STRONG_GREEN);
+    expect(sectorHeatmapFill(2.5)).toBe(SECTOR_STRONG_GREEN);
+    expect(sectorHeatmapFill(1.0)).toBe(SECTOR_LIGHT_GREEN);
+    expect(sectorHeatmapFill(0.25)).toBe(SECTOR_LIGHT_GREEN);
+    expect(sectorHeatmapFill(0.1)).toBe(SECTOR_NEUTRAL);
+    expect(sectorHeatmapFill(0)).toBe(SECTOR_NEUTRAL);
+    expect(sectorHeatmapFill(-0.25)).toBe(SECTOR_LIGHT_RED);
+    expect(sectorHeatmapFill(-1.25)).toBe(SECTOR_RED);
+    expect(sectorHeatmapFill(-2.5)).toBe(SECTOR_STRONG_RED);
+    expect(sectorHeatmapFill(Number.NaN)).toBe(SECTOR_NEUTRAL);
+
+    renderView({ viewMode: "sector", sectors: BUCKET_SECTORS });
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const rampFills = [RAMP_STRONG_GREEN, RAMP_GREEN, RAMP_NEUTRAL, RAMP_RED, RAMP_STRONG_RED];
+    for (const tile of lastChartTiles()) {
+      expect(SECTOR_HEATMAP_FILLS, `${tile.name} fill`).toContain(tile.itemStyle.color);
+      expect(rampFills, `${tile.name} must not use RAMP_*`).not.toContain(tile.itemStyle.color);
+    }
+  });
+
+  test("one ink for every sector tile, clearing AA on every fill actually used", () => {
+    expect(SECTOR_HEATMAP_INK).toBe(TEXT_ON_ACCENT);
+    // SECTOR_GREEN is deliberately not a fill: no single ink clears AA on both
+    // it (white = 3.98:1) and the dark stops, so white-on-SECTOR_GREEN never renders.
+    expect(SECTOR_HEATMAP_FILLS).not.toContain(SECTOR_GREEN);
+    expect(contrastRatio(SECTOR_HEATMAP_INK, SECTOR_GREEN)).toBeLessThan(4.5);
+    for (const fill of SECTOR_HEATMAP_FILLS) {
+      const ratio = contrastRatio(SECTOR_HEATMAP_INK, fill);
+      expect(ratio, `${SECTOR_HEATMAP_INK} on ${fill} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("sector tiles never flip label colour and the legend dot matches the tile fill", async () => {
+    renderView({ viewMode: "sector", sectors: BUCKET_SECTORS });
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const tiles = lastChartTiles();
+    expect(new Set(tiles.map((tile) => tile.label.color))).toEqual(new Set([SECTOR_HEATMAP_INK]));
+
+    const calls = chartStub.setOption.mock.calls;
+    const option = calls[calls.length - 1][0] as { series: Array<{ label: { color: string } }> };
+    expect(option.series[0].label.color).toBe(SECTOR_HEATMAP_INK);
+
+    const rgbOf = (color: string) => color.match(/\d+/g)?.slice(0, 3).join(",") ?? color;
+    const tileByName = new Map(tiles.map((tile) => [tile.name, tile.itemStyle.color]));
+    for (const sector of BUCKET_SECTORS) {
+      const item = screen.getByTestId(`sector-heatmap-legend-${sector.sector}`);
+      const dot = item.querySelector("span") as HTMLElement;
+      expect(rgbOf(dot.style.backgroundColor), `${sector.sector} legend dot`).toBe(
+        rgbOf(tileByName.get(sector.sector) ?? ""),
+      );
+    }
+  });
+
+  test("a visible one-line caption states what sector tile size and colour encode", () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+
+    const caption = screen.getByTestId("sector-heatmap-encoding");
+    expect(caption.className).not.toContain("sr-only");
+    expect(caption).toHaveTextContent(/size.*number of stocks/i);
+    expect(caption).toHaveTextContent(/colour.*average change/i);
+  });
+
+  test("stock-mode caption states equal size and the colour metric", () => {
+    renderView({ viewMode: "stock", stocks: [stock("TCS", 1.2)] });
+
+    const caption = screen.getByTestId("sector-heatmap-encoding");
+    expect(caption.className).not.toContain("sr-only");
+    expect(caption).toHaveTextContent(/equal size/i);
+    expect(caption).toHaveTextContent(/colour.*Day Change/i);
   });
 });
 
@@ -577,20 +711,15 @@ describe("SectorHeatmapView stock logo badges", () => {
       width: 36,
       height: 36,
     });
-    // HeatmapStock has no logoid: initials as rich text in the same badge
-    // box — and no logo request URL anywhere in the datum.
-    expect(data[1].label?.formatter).toBe("{badge|TC}");
-    expect(data[1].label?.rich?.logo).toBeUndefined();
-    expect(data[1].label?.rich?.badge).toEqual({
-      fontSize: 20,
-      fontWeight: 600,
-      color: VIZ_TEXT,
+    // HeatmapStock has no logoid: the tile resolves via the symbol logo
+    // endpoint (stored symbol->logoid mapping) in the same badge box.
+    expect(data[1].label?.formatter).toBe("{logo|}");
+    expect(data[1].label?.rich?.logo).toEqual({
+      backgroundColor: { image: symbolLogoUrl("TCS") },
       width: 36,
       height: 36,
-      align: "center",
-      verticalAlign: "middle",
     });
-    expect(JSON.stringify(data[1])).not.toContain("/api/logos/");
+    expect(data[1].label?.rich?.badge).toBeUndefined();
     expect(data[1].logoSize).toBe(36);
     // Tiny-by-value and nameless tiles carry no badge.
     expect(data[2].label?.show).toBe(false);
@@ -605,7 +734,7 @@ describe("SectorHeatmapView stock logo badges", () => {
     expect(data[0].logoBaseShow).toBe(false);
   });
 
-  test("symbols the logo endpoint rejects (&, _) render initials text badges with no image request", () => {
+  test("symbols outside the endpoint slug shape (&, _) render initials; plain symbols resolve via the symbol endpoint", () => {
     const series = buildStockLogoOverlaySeries(
       [
         { name: "M&M", value: 100 },
@@ -620,11 +749,13 @@ describe("SectorHeatmapView stock logo badges", () => {
     expect(data[1].label?.show).toBe(true);
     expect(data[1].label?.formatter).toBe("{badge|NA}");
     expect(data[2].label?.show).toBe(true);
-    for (const datum of data) {
+    for (const datum of [data[0], data[1]]) {
       expect(datum.label?.rich?.badge).toBeTruthy();
       expect(datum.label?.rich?.logo).toBeUndefined();
       expect(JSON.stringify(datum)).not.toContain("/api/logos/");
     }
+    expect(data[2].label?.rich?.badge).toBeUndefined();
+    expect(data[2].label?.rich?.logo?.backgroundColor?.image).toBe(symbolLogoUrl("TCS"));
   });
 
   test("initials are the first two letters of the symbol", () => {
@@ -642,7 +773,7 @@ describe("SectorHeatmapView stock logo badges", () => {
     for (const step of [0, 50, 100]) {
       const fill = lerpRgb(step);
       const series = buildStockLogoOverlaySeries(
-        [{ name: "TCS", value: 100, itemStyle: { color: fill } }],
+        [{ name: "M&M", value: 100, itemStyle: { color: fill } }],
         true,
       );
       const datum = (series.data as unknown as LogoDatum[])[0]!;
@@ -739,27 +870,23 @@ describe("SectorHeatmapView stock logo badges", () => {
 
     expect(fitStockLogoVisibility(chart, option)).toBe(true);
     const data = overlay.data as unknown as LogoDatum[];
-    // Tier 1 unchanged for a tile that fits badge + labels (text initials
-    // at 36px here — these fixtures carry no logoid).
+    // Tier 1 unchanged for a tile that fits badge + labels (symbol-endpoint
+    // logo at 36px here — these fixtures carry no logoid).
     expect(data[0].label?.show).toBe(true);
     expect(data[0].label?.position).toBe("insideTop");
-    expect(data[0].label?.rich?.badge?.width).toBe(36);
-    expect(data[0].label?.rich?.badge?.fontSize).toBe(20);
+    expect(data[0].label?.rich?.logo?.width).toBe(36);
+    expect(data[0].label?.rich?.logo?.height).toBe(36);
     // Tier 2: the ~28px uniform tile that previously rendered blank now
-    // carries a centred 18px initials badge only, with no image request.
+    // carries a centred 18px logo only.
     expect(data[1].label?.show).toBe(true);
     expect(data[1].label?.position).toBe("inside");
-    expect(data[1].label?.formatter).toBe("{badge|SM}");
-    expect(data[1].label?.rich?.badge).toEqual({
-      fontSize: 10,
-      fontWeight: 600,
-      color: VIZ_TEXT,
+    expect(data[1].label?.formatter).toBe("{logo|}");
+    expect(data[1].label?.rich?.logo).toEqual({
+      backgroundColor: { image: symbolLogoUrl("SMALL") },
       width: 18,
       height: 18,
-      align: "center",
-      verticalAlign: "middle",
     });
-    expect(JSON.stringify(data[1])).not.toContain("/api/logos/");
+    expect(JSON.stringify(data[1])).toContain(symbolLogoUrl("SMALL"));
     // Tier 3: below the Tier 2 minimum side the badge is hidden.
     expect(data[2].label?.show).toBe(false);
     expect(chart.setOption).toHaveBeenCalledTimes(1);
@@ -790,19 +917,19 @@ describe("SectorHeatmapView stock logo badges", () => {
     };
     const datum = () => (overlay.data as unknown as LogoDatum[])[0]!;
 
-    // Small: Tier 2 centred 18px text badge (font scales with the tier).
+    // Small: Tier 2 centred 18px logo.
     expect(fitStockLogoVisibility(chart, option)).toBe(true);
     expect(datum().label?.position).toBe("inside");
-    expect(datum().label?.rich?.badge?.width).toBe(18);
-    expect(datum().label?.rich?.badge?.fontSize).toBe(10);
+    expect(datum().label?.rich?.logo?.width).toBe(18);
+    expect(datum().label?.rich?.logo?.height).toBe(18);
     // Grow: the immutable Tier-1 base size (36) returns at insideTop — proving
     // Tier 2 did not overwrite logoSize.
     width = 120;
     height = 120;
     expect(fitStockLogoVisibility(chart, option)).toBe(true);
     expect(datum().label?.position).toBe("insideTop");
-    expect(datum().label?.rich?.badge?.width).toBe(36);
-    expect(datum().label?.rich?.badge?.fontSize).toBe(20);
+    expect(datum().label?.rich?.logo?.width).toBe(36);
+    expect(datum().label?.rich?.logo?.height).toBe(36);
     expect(datum().logoSize).toBe(36);
     // Shrink below Tier 2: hidden, and a repeat fit at the same size is stable.
     width = 16;
@@ -831,12 +958,13 @@ describe("SectorHeatmapView stock logo badges", () => {
         expect(overlay.silent).toBe(true);
         expect(overlay.animation).toBe(false);
         expect(overlay.data?.[0]?.label?.position).toBe("insideTop");
-        // No logoid on HeatmapStock rows: text initials, no logo request URL.
-        expect(overlay.data?.[0]?.label?.formatter).toBe("{badge|TC}");
-        expect(overlay.data?.[0]?.label?.rich?.logo).toBeUndefined();
-        expect(overlay.data?.[0]?.label?.rich?.badge?.width).toBe(36);
-        expect(overlay.data?.[0]?.label?.rich?.badge?.fontSize).toBe(20);
-        expect(JSON.stringify(overlay.data?.[0])).not.toContain("/api/logos/");
+        // No logoid on HeatmapStock rows: resolves via the symbol endpoint.
+        expect(overlay.data?.[0]?.label?.formatter).toBe("{logo|}");
+        expect(overlay.data?.[0]?.label?.rich?.logo?.backgroundColor?.image).toBe(
+          symbolLogoUrl("TCS"),
+        );
+        expect(overlay.data?.[0]?.label?.rich?.logo?.width).toBe(36);
+        expect(overlay.data?.[0]?.label?.rich?.badge).toBeUndefined();
       },
       { timeout: 3000 },
     );

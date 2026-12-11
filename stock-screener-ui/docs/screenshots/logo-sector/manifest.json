@@ -1,19 +1,19 @@
 {
   "feature": "logo-sector",
   "route": "/screener?view=vis&vis=sector",
-  "head": "e9b988bbb46e02c13dc6d4336dfcdaef8f2299c8",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "sector-detail-alerts-1600x1000.png": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
+    "sector-detail-alerts-1600x1000.png": "d57ed1a9a2b6f64c9dbe479e8302861c9934a6c67c749abd0b1542e04797ebee",
     "sector-detail-alerts-390x844.png": "04a769e02b0960b47ea950ccd7fa0618657f8c3304cd565fbdae7b2ca8fb70af",
-    "sector-heatmap-1600x1000.png": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
+    "sector-heatmap-1600x1000.png": "d57ed1a9a2b6f64c9dbe479e8302861c9934a6c67c749abd0b1542e04797ebee",
     "sector-heatmap-390x844.png": "04a769e02b0960b47ea950ccd7fa0618657f8c3304cd565fbdae7b2ca8fb70af",
-    "sector-page-top-stocks-1600x1000.png": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
+    "sector-page-top-stocks-1600x1000.png": "d57ed1a9a2b6f64c9dbe479e8302861c9934a6c67c749abd0b1542e04797ebee",
     "sector-page-top-stocks-390x844.png": "dd68171c061b40c27ad691e6fa08e92ee80d06f506a05ed476959952bfb0d769",
-    "sector-table-1600x1000.png": "a50b92f8f42d62b423dbcd4f5fa4c351a091262c8a885ea6b8908e1e71f5c3ee",
+    "sector-table-1600x1000.png": "a5747e355d7e7bb1cff6d4ee9f2553258763a146407f547d58f0a0ed38feb84b",
     "sector-table-390x844.png": "a8f01d4b55fc97e85cbe57c247e58771cef77a5874debe5999fc62cee62bbed1"
   },
   "states": [

@@ -1,0 +1,102 @@
+
+====================================================================================
+[IS] loading /tmp/opencode/duka_nq_1m.pkl
+  1m bars 610,285  2025-01-01 18:00:00-05:00 .. 2026-10-14 20:00:00-04:00  (462 sessions)
+  K  1197 trades  (1.6s)
+  J   379 trades  (0.3s)
+  v3  162 trades  (0.2s)
+  calendar days 450
+
+  --- each sleeve ALONE (MFF $50k: +3000 target, 2000 EOD-trail DD, -1000/day pause) ---
+  sleeve   risk  starts   pass%  DDfail%  noend%   medD   p90D  worstDD
+       K  0.25%     450   51.6%     7.8%   40.7%   34.0   54.0     2694
+       K  0.50%     450   56.0%    35.3%    8.7%   15.0   34.0     3090
+       K  0.75%     450   49.8%    45.8%    4.4%    9.0   18.7     3206
+       J  0.25%     450   52.2%     0.0%   47.8%   46.0   58.0     1693
+       J  0.50%     450   84.9%     8.4%    6.7%   25.0   46.0     2276
+       J  0.75%     450   82.0%    14.7%    3.3%   16.0   32.2     2878
+      v3  0.25%     444   33.3%     0.0%   66.7%   38.0   57.0     1009
+      v3  0.50%     444   48.0%     0.2%   51.8%   31.0   54.8     2018
+      v3  0.75%     444   58.1%    16.0%   25.9%   28.5   54.0     2719
+
+  --- sensitivity: K at validated 0.03R cost (J,v3 unchanged) ---
+  K avgR 0.1918 (vs uniform-1pt 0.1473)
+   0.25%  K alone pass  67.3% md 34.0 dd 6.0% | port equal pass  96.0% md 23.0 dd 0.0%
+   0.50%  K alone pass  71.3% md 15.0 dd 21.6% | port equal pass  74.7% md 10.0 dd 22.7%
+   0.75%  K alone pass  62.0% md 9.0 dd 32.9% | port equal pass  61.8% md 5.0 dd 36.7%
+
+  --- PORTFOLIO variants (one position per sleeve allowed) ---
+                     variant   risk   pass%  DDfail%  noend%   medD   p90D  worstDD
+                     a_equal  0.25%   91.8%     2.4%    5.8%   24.0   44.8     2186
+                  b_volscale  0.25%   90.4%     2.9%    6.7%   19.0   36.0     2361
+                  c_daycap2R  0.25%   80.2%     6.4%   13.3%   30.0   50.0     2300
+          d_equal_globalSlot  0.25%   79.3%     2.0%   18.7%   26.0   49.0     2065
+       e_volscale_globalSlot  0.25%   84.0%     2.2%   13.8%   21.0   42.0     2389
+                     a_equal  0.50%   69.8%    27.6%    2.7%   10.0   22.0     3027
+                  b_volscale  0.50%   66.0%    31.3%    2.7%    8.0   20.4     3079
+                  c_daycap2R  0.50%   66.0%    31.3%    2.7%   12.0   22.4     3168
+          d_equal_globalSlot  0.50%   73.6%    23.1%    3.3%   12.0   31.0     3055
+       e_volscale_globalSlot  0.50%   68.9%    27.8%    3.3%    9.0   21.0     3258
+                     a_equal  0.75%   52.7%    45.8%    1.6%    5.0   10.0     3614
+                  b_volscale  0.75%   50.4%    48.0%    1.6%    4.0    8.0     3187
+                  c_daycap2R  0.75%   49.6%    48.9%    1.6%    6.0   12.0     3265
+          d_equal_globalSlot  0.75%   55.8%    41.6%    2.7%    6.0   14.0     3248
+       e_volscale_globalSlot  0.75%   55.3%    42.4%    2.2%    5.0   12.0     3279
+
+  daily-R correlation (all days): {'K_J': -0.009, 'K_v3': 0.046, 'J_v3': -0.014}
+  daily-R correlation (active):   {'K_J': -0.01, 'K_v3': 0.046, 'J_v3': -0.014}
+
+  --- per-sleeve contribution (equal $ risk, 0.5%) ---
+  {'K': {'sumR': 176.3, 'trades': 1197, 'pct_of_total_R': 36.6}, 'J': {'sumR': 168.2, 'trades': 379, 'pct_of_total_R': 34.9}, 'v3': {'sumR': 137.6, 'trades': 162, 'pct_of_total_R': 28.5}}
+
+====================================================================================
+[OOS] loading /tmp/opencode/duka_nq_2022_2024.pkl
+  1m bars 853,329  2022-01-02 18:00:00-05:00 .. 2024-06-30 20:00:00-04:00  (644 sessions)
+  K  1749 trades  (3.1s)
+  J   614 trades  (0.4s)
+  v3  229 trades  (0.2s)
+  calendar days 627
+
+  --- each sleeve ALONE (MFF $50k: +3000 target, 2000 EOD-trail DD, -1000/day pause) ---
+  sleeve   risk  starts   pass%  DDfail%  noend%   medD   p90D  worstDD
+       K  0.25%     627   41.8%    36.2%   22.0%   42.0   56.0     3042
+       K  0.50%     627   44.2%    54.5%    1.3%   16.0   29.0     2918
+       K  0.75%     627   37.3%    61.7%    1.0%    8.0   15.0     3247
+       J  0.25%     627   58.9%     1.6%   39.6%   45.0   56.0     2122
+       J  0.50%     627   80.2%    12.1%    7.7%   23.0   40.0     2745
+       J  0.75%     627   70.3%    27.8%    1.9%   14.0   27.0     3299
+      v3  0.25%     619   15.2%     0.0%   84.8%   38.0   53.0     1876
+      v3  0.50%     619   30.7%    17.3%   52.0%   26.0   54.0     2623
+      v3  0.75%     619   43.1%    39.4%   17.4%   20.0   49.4     2943
+
+  --- sensitivity: K at validated 0.03R cost (J,v3 unchanged) ---
+  K avgR 0.155 (vs uniform-1pt 0.0544)
+   0.25%  K alone pass  64.6% md 34.0 dd 23.9% | port equal pass  87.2% md 23.0 dd 9.9%
+   0.50%  K alone pass  67.3% md 15.0 dd 31.6% | port equal pass  69.4% md 9.0 dd 29.5%
+   0.75%  K alone pass  52.6% md 7.0 dd 46.6% | port equal pass  57.1% md 5.0 dd 42.1%
+
+  --- PORTFOLIO variants (one position per sleeve allowed) ---
+                     variant   risk   pass%  DDfail%  noend%   medD   p90D  worstDD
+                     a_equal  0.25%   62.0%    29.7%    8.3%   23.0   44.2     2999
+                  b_volscale  0.25%   66.2%    27.0%    6.9%   21.0   42.0     3025
+                  c_daycap2R  0.25%   64.3%    28.2%    7.5%   28.0   48.0     2988
+          d_equal_globalSlot  0.25%   59.2%    25.5%   15.3%   28.0   48.0     3022
+       e_volscale_globalSlot  0.25%   57.7%    30.3%   12.0%   24.0   35.9     2662
+                     a_equal  0.50%   55.3%    43.4%    1.3%   10.0   19.0     3179
+                  b_volscale  0.50%   56.9%    41.9%    1.1%    9.0   17.0     3087
+                  c_daycap2R  0.50%   58.2%    40.7%    1.1%   11.0   25.0     3008
+          d_equal_globalSlot  0.50%   55.2%    43.2%    1.6%   13.0   22.0     3179
+       e_volscale_globalSlot  0.50%   56.8%    41.8%    1.4%   10.0   19.0     3061
+                     a_equal  0.75%   46.6%    52.6%    0.8%    5.0   10.0     3309
+                  b_volscale  0.75%   48.6%    50.6%    0.8%    5.0    9.0     3596
+                  c_daycap2R  0.75%   45.3%    53.9%    0.8%    6.0   13.0     3778
+          d_equal_globalSlot  0.75%   51.5%    47.7%    0.8%    6.0   12.0     3298
+       e_volscale_globalSlot  0.75%   50.9%    48.3%    0.8%    5.0   11.0     3391
+
+  daily-R correlation (all days): {'K_J': -0.002, 'K_v3': 0.021, 'J_v3': 0.046}
+  daily-R correlation (active):   {'K_J': -0.002, 'K_v3': 0.021, 'J_v3': 0.046}
+
+  --- per-sleeve contribution (equal $ risk, 0.5%) ---
+  {'K': {'sumR': 95.1, 'trades': 1749, 'pct_of_total_R': 24.2}, 'J': {'sumR': 227.4, 'trades': 614, 'pct_of_total_R': 57.8}, 'v3': {'sumR': 71.1, 'trades': 229, 'pct_of_total_R': 18.1}}
+
+wrote /tmp/opencode/agent_AJ_result.json

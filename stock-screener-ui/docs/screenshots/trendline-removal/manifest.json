@@ -1,7 +1,7 @@
 {
   "feature": "trendline-removal",
   "route": "/patterns",
-  "head": "e9b988bbb46e02c13dc6d4336dfcdaef8f2299c8",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
   "viewports": [
     1600,
     390
@@ -10,19 +10,19 @@
   "sha256": {
     "tl-patterns-loaded-1600.png": "4c6ee2b158f00046aaf435d03e1dd5caf27b87672585593f134ed9f9f0ceffde",
     "tl-patterns-loaded-390.png": "9516891a0248a13a18f94f6abe2e30c266c80ea0e24268f0e19b0d275449224e",
-    "tl-toolbar-loaded-1600.png": "37100616bc61fc1bfbafb6091572ac33ace3002623f984ea3c1e6bca0ee8b9b6",
+    "tl-toolbar-loaded-1600.png": "4f2095490b419251cd22ae41718b241cf672ed9a0fef02524bd0496d3ffcc70a",
     "tl-toolbar-loaded-390.png": "6b39b22f2669fbe0ba33af12998fb7c3c89e3d73f8ece8562294a149ff23f6d3",
-    "tl-filter-rail-loaded-1600.png": "4e7bdb753618f5569d8d99d532a90f4fc71a2c558e5c1fbd9718078548c29f2a",
+    "tl-filter-rail-loaded-1600.png": "850ad60122ea4112f763de2e15f8acd5fb455b950ae97d12539288b303aada43",
     "tl-filter-rail-loaded-390.png": "efba28106a6615e0288d322ae731c61f4ad9b663948260b91ebc00b5f5af45d7",
     "tl-legend-loaded-1600.png": "47ff0f168b05e72eae743ad9897e6ea4f36091a106f248fe6cf17f61b2a7f717",
     "tl-legend-loaded-390.png": "2277e70f2ff74502e7188738d7e619568f1c773cf4f3e3ef355323bd1319ffac",
     "tl-fullscreen-loaded-1600.png": "e8ede0166ab1622116ce3fb97e8f96651a5d1345324e9bd3890bb58bac894299",
     "tl-fullscreen-loaded-390.png": "9a1c9286fdc8d553f6426a62457c3796d7f8ca4a3ed050950bfb8395454fed4f",
-    "tl-patterns-empty-1600.png": "271c9799ea474f888f3f32f726f4346d27b2765b2a200547f0dfd1dcd8ac868f",
+    "tl-patterns-empty-1600.png": "4c73443be4be5b2aa690b20f512898519f89b3c5887967feff7e2e881b600ced",
     "tl-patterns-empty-390.png": "449fde72dce234d1f1cd64c64c2dcc24d7712e7e8bc882793aa948e474501e6f",
-    "tl-patterns-loading-1600.png": "4f548787c7c80de29522f9df4c6663976cca7433c1601356ae85aad59c51bf3f",
+    "tl-patterns-loading-1600.png": "5da4541304b2c6bec91ec0d86c48b3491fe99c321155641464a31c9a15b94f18",
     "tl-patterns-loading-390.png": "ab52ae1e471095558ec9d9420d0cec0bbf2c841e2d77f51852e0e00388ac5e3a",
-    "tl-patterns-error-1600.png": "3d952cd038230a6af13456104d63adbab280d341956eb62e73197f79163b07f8",
+    "tl-patterns-error-1600.png": "b6cba73dbe893448f7cae2a03cfb32695af8eb4db9954e66ef5bbb489f6e4cf1",
     "tl-patterns-error-390.png": "f4f8c8ee17ec552beeab16f69cc3b66b8b83bb23fdbca0c13a34e037203ecb0d"
   },
   "states": [
@@ -72,7 +72,8 @@
       "files": {
         "1600": "tl-patterns-empty-1600.png",
         "390": "tl-patterns-empty-390.png"
-      }
+      },
+      "mock": true
     },
     {
       "id": "patterns-loading",
@@ -80,15 +81,17 @@
       "files": {
         "1600": "tl-patterns-loading-1600.png",
         "390": "tl-patterns-loading-390.png"
-      }
+      },
+      "mock": true
     },
     {
       "id": "patterns-error",
-      "covers": "Mocked HTTP 500 on pattern results surfaces the red 'pattern results unavailable' alert above the empty result area, with the restrictive Direction: Bearish chip used to keep the error stable.",
+      "covers": "Mocked HTTP 500 on pattern results surfaces the red \"Patterns could not be loaded. Try again.\" alert with a Retry action above the empty result area.",
       "files": {
         "1600": "tl-patterns-error-1600.png",
         "390": "tl-patterns-error-390.png"
-      }
+      },
+      "mock": true
     }
   ],
   "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"

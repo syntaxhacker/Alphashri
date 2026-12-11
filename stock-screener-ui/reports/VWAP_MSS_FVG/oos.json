@@ -1,0 +1,191 @@
+{
+  "study": "OOS check of the train-frozen v2 filter on genuinely unseen dates",
+  "cell_id": "sl5_htf15_strict_edge_vwapon",
+  "cell_config": {
+    "swing_length": 5,
+    "htf_min": 15,
+    "strict_fvg": true,
+    "fill_mode": "edge",
+    "vwap_filter": "on"
+  },
+  "no_network_fetch": true,
+  "no_network_note": "No network fetch: Dukascopy was never contacted. Each session is read only from its already-cached JSON file; a missing cache is a hard error, never a fetch (Dukascopy returns HTTP 429 / zero ticks in this environment).",
+  "oos_claim": "TRUE out-of-sample date range: the cached sessions start after the study parquet end (2026-09-15 03:59 UTC) and were not used in training \u2014 not in v1 training, v1 holdout, v2 threshold freezing or v2 holdout. No outcome was inspected before applying the frozen filter.",
+  "bar_contract": [
+    "o",
+    "h",
+    "l",
+    "c",
+    "vol",
+    "ticks",
+    "spread_pts"
+  ],
+  "bar_builder": "scripts/research/double_vwap/build_bars.py:one_file \u2014 exact builder of the study parquet (mid-quote OHLC, vol, ticks, mean spread_pts, UTC minute index). smc_tick_eval.build_1m_bars is bid-only and lacks vol/ticks/spread_pts, so it cannot reproduce the parquet contract.",
+  "parquet": {
+    "file": "experiments/data/duka_cache/usatechidxusd_1m.parquet",
+    "last_bar_utc": "2026-09-15 03:59:00+00:00",
+    "end_date_used_as_cutoff": "2026-09-15",
+    "sessions": 161
+  },
+  "oos": {
+    "cached_sessions": 11,
+    "cached_date_range": [
+      "2026-09-16",
+      "2026-09-30"
+    ],
+    "sessions_with_ticks": 0,
+    "usable_sessions": 0,
+    "bars": 0,
+    "ticks": 0,
+    "first_bar_utc": null,
+    "last_bar_utc": null,
+    "provenance": [
+      {
+        "day": "2026-09-16",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-16.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:41.452020+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-17",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-17.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:41.546771+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-18",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-18.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:41.648660+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-21",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-21.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:41.741323+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-22",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-22.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:41.845269+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-23",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-23.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:41.945642+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-24",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-24.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:42.041316+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-25",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-25.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:42.143809+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-28",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-28.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:42.230475+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-29",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-29.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:42.316852+00:00",
+        "used": false
+      },
+      {
+        "day": "2026-09-30",
+        "cache_file": "experiments/data/duka_cache/usatechidxusd_2026-09-30.json",
+        "ticks": 0,
+        "file_mtime_utc": "2026-09-03T12:13:42.414462+00:00",
+        "used": false
+      }
+    ]
+  },
+  "overlap_check": "passed \u2014 no OOS session date appears in the study parquet",
+  "thresholds": {
+    "source": "train only \u2014 trades with date < cut_date; no holdout row was read",
+    "cut_date": "2026-07-14",
+    "train_n": 60,
+    "rule": "short only (side == -1); FVG_ATR >= train median; cost/risk <= train median; close < VWAP at the fill bar",
+    "side": "short only (side == -1)",
+    "fvg_atr_min": 0.6009911963204518,
+    "cost_risk_max": 0.10009547066807306,
+    "vwap_condition": "close < VWAP at the fill bar (dist_atr < 0)",
+    "frozen_before_holdout": true
+  },
+  "unfiltered": {
+    "n": 0,
+    "wins": 0,
+    "win_rate_pct": NaN,
+    "win_rate_wilson95": [
+      NaN,
+      NaN
+    ],
+    "mean_R": NaN,
+    "total_R": NaN,
+    "mean_R_boot95": [
+      NaN,
+      NaN
+    ]
+  },
+  "filtered": {
+    "n": 0,
+    "wins": 0,
+    "win_rate_pct": NaN,
+    "win_rate_wilson95": [
+      NaN,
+      NaN
+    ],
+    "mean_R": NaN,
+    "total_R": NaN,
+    "mean_R_boot95": [
+      NaN,
+      NaN
+    ]
+  },
+  "removed_by_filter": 0,
+  "wilson_95_wr": [
+    NaN,
+    NaN
+  ],
+  "bootstrap_95_mean_R": [
+    NaN,
+    NaN
+  ],
+  "permutation": NaN,
+  "bootstrap_resamples": 5000,
+  "permutation_resamples": 10000,
+  "seed": 20261129,
+  "verdict_rule": "PROMISING only if holdout n >= 30 AND bootstrap 95% mean-R CI lower > 0 AND permutation p < 0.05; otherwise NOT PROMISING; with n < 30: INSUFFICIENT DATA \u2014 hypothesis not tested",
+  "verdict": {
+    "n": 0,
+    "mean_ci_low": NaN,
+    "permutation_p": NaN,
+    "min_n": 30,
+    "alpha": 0.05,
+    "rule": "PROMISING only if holdout n >= 30 AND bootstrap 95% mean-R CI lower > 0 AND permutation p < 0.05; otherwise NOT PROMISING; with n < 30: INSUFFICIENT DATA \u2014 hypothesis not tested",
+    "classification": "INSUFFICIENT DATA \u2014 hypothesis not tested",
+    "text": "Holdout n=0 < 30 pre-registered minimum. The hypothesis was not tested; no claim is made regardless of the observed mean R, CI or p-value."
+  },
+  "R_formula": "R = (gross - fill-bar spread_pts) / risk_points; unchanged from v1/v2",
+  "empty_cache_note": "All 11 cached OOS JSON files contain zero ticks. These cache files were created by failed Dukascopy fetches (HTTP 429 / no ticks). No 1m bars can be built, so zero trades can be emitted; the frozen hypothesis cannot be tested on this date range. No network fetch was attempted to repair them.",
+  "trades": []
+}

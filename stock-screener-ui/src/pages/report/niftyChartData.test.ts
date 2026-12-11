@@ -4,6 +4,8 @@ import {
   candlesFromTape,
   clipToAsOf,
   selectBaseCandles,
+  servedGridCandles,
+  servedReportTimeframe,
   type SpotPoint,
   type TapeSpotPoint,
 } from "./niftyChartData";
@@ -346,5 +348,42 @@ describe("clipToAsOf", () => {
       `${SESSION}T09:15:00`,
       `${SESSION}T09:16:00`,
     ]);
+  });
+});
+
+describe("backend-served grid (servedReportTimeframe / servedGridCandles)", () => {
+  test("only the wider-grid echoes count; 1m/absent/garbage stay on the synthesis path", () => {
+    expect(servedReportTimeframe({ timeframe: "5m" })).toBe("5m");
+    expect(servedReportTimeframe({ timeframe: "15m" })).toBe("15m");
+    expect(servedReportTimeframe({ timeframe: "1m" })).toBeUndefined();
+    expect(servedReportTimeframe({})).toBeUndefined();
+    expect(servedReportTimeframe({ timeframe: 5 })).toBeUndefined();
+    expect(servedReportTimeframe(null)).toBeUndefined();
+    expect(servedReportTimeframe(undefined)).toBeUndefined();
+  });
+
+  test("served bars pass through verbatim (session-filtered, playhead-clipped, volume normalized)", () => {
+    const report = mockReport({
+      timeframe: "5m",
+      intraday: [
+        { time: `${PREV_SESSION}T09:15:00`, open: 1, high: 1, low: 1, close: 1 },
+        { time: `${SESSION}T09:15:00`, open: 25600, high: 25650, low: 25580, close: 25620 },
+        { time: `${SESSION}T09:20:00`, open: 25620, high: 25680, low: 25600, close: 25640, volume: 5000 },
+        { time: `${SESSION}T09:25:00`, open: 25640, high: 25700, low: 25610, close: 25680 },
+      ],
+    });
+    expect(servedGridCandles(report, SESSION)).toEqual([
+      { time: `${SESSION}T09:15:00`, open: 25600, high: 25650, low: 25580, close: 25620, volume: 0 },
+      { time: `${SESSION}T09:20:00`, open: 25620, high: 25680, low: 25600, close: 25640, volume: 5000 },
+      { time: `${SESSION}T09:25:00`, open: 25640, high: 25700, low: 25610, close: 25680, volume: 0 },
+    ]);
+    expect(
+      servedGridCandles(report, SESSION, `${SESSION}T09:21:00`).map((c) => c.time),
+    ).toEqual([`${SESSION}T09:15:00`, `${SESSION}T09:20:00`]);
+  });
+
+  test("no intraday on the served grid → candles verbatim, never tape-synthesized", () => {
+    const report = mockReport({ timeframe: "15m", intraday: [], candles: sessionCandles() });
+    expect(servedGridCandles(report, SESSION)).toEqual(sessionCandles());
   });
 });

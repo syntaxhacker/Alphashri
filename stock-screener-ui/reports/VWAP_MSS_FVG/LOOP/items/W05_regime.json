@@ -1,0 +1,117 @@
+[
+  {
+    "id": "W05",
+    "topic": "regime_attribution",
+    "variant": "atr_low",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 10,
+      "train_mean_R": -0.321215,
+      "holdout_n": 30,
+      "holdout_mean_R": -0.534352,
+      "holdout_ci_low": -0.845893,
+      "placebo_p": 0.962104,
+      "same_bar_target_share": 0.125,
+      "delta_vs_baseline_R": -0.237589,
+      "cost_sweep": {
+        "0.5": -0.480938,
+        "1.0": -0.534352,
+        "2.0": -0.64118
+      }
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W05_regime.json",
+    "note": "W05 regime attribution: 5 pre-registered variants tried, each applied alone at decision time to the fill-honest baseline W02 mss5 + W01 next_open (swing 5, 5m MSS mapped only after HTF close, strict 1m FVG, VWAP on, 1:1, no entry after 15:30 ET, gap stops at open, no profit exit on the fill bar, full fill-bar spread). ATR14/close at the fill bar vs the trailing 60-session median of completed-session 1m ATR14/close medians; VWAP slope = vwap[j]-vwap[j-30] at the fill bar. delta_vs_baseline_R is the holdout mean-R difference from no_filter. Bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129; cost sweep 0.5x/1x/2x. Gate (d) second instrument not tested on this parquet \u2014 no promotion. Reproduction: W01 htf15 + next_open train n=64 meanR=-0.059468, holdout n=22 meanR=0.140292 (W01 JSON: 64 / -0.05947, 22 / +0.14029). The mss5 + next_open no_filter baseline is train n=132 meanR=-0.077561, holdout n=69 meanR=-0.296763. W04 mss5_next_open baseline check: n / mean R / CI lower / placebo p / 0.5x-1x-2x cost sweep match exactly (all differences < 1e-6). same_bar_target_share differs by definition: W04 reports target EXITS on the entry bar (0.0 \u2014 structurally zero because simulate forbids a profit exit there); W05 reports the W01 would-be target TOUCH on the entry bar (0.104478), which is disclosed and never taken. No trade/path/cost difference beyond that metric definition. W04 landed after this wave's initial STATE/LEDGER read. Same parquet and cut as v1 \u2014 NOT a fresh holdout; 48 v1 cells and ~74 exploratory buckets still apply, so all five are one-at-a-time attributions, never a promoted edge."
+  },
+  {
+    "id": "W05",
+    "topic": "regime_attribution",
+    "variant": "atr_high",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 42,
+      "train_mean_R": -0.130529,
+      "holdout_n": 39,
+      "holdout_mean_R": -0.114002,
+      "holdout_ci_low": -0.423059,
+      "placebo_p": 0.605939,
+      "same_bar_target_share": 0.08642,
+      "delta_vs_baseline_R": 0.182761,
+      "cost_sweep": {
+        "0.5": -0.095463,
+        "1.0": -0.114002,
+        "2.0": -0.151082
+      }
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W05_regime.json",
+    "note": "W05 regime attribution: 5 pre-registered variants tried, each applied alone at decision time to the fill-honest baseline W02 mss5 + W01 next_open (swing 5, 5m MSS mapped only after HTF close, strict 1m FVG, VWAP on, 1:1, no entry after 15:30 ET, gap stops at open, no profit exit on the fill bar, full fill-bar spread). ATR14/close at the fill bar vs the trailing 60-session median of completed-session 1m ATR14/close medians; VWAP slope = vwap[j]-vwap[j-30] at the fill bar. delta_vs_baseline_R is the holdout mean-R difference from no_filter. Bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129; cost sweep 0.5x/1x/2x. Gate (d) second instrument not tested on this parquet \u2014 no promotion. Reproduction: W01 htf15 + next_open train n=64 meanR=-0.059468, holdout n=22 meanR=0.140292 (W01 JSON: 64 / -0.05947, 22 / +0.14029). The mss5 + next_open no_filter baseline is train n=132 meanR=-0.077561, holdout n=69 meanR=-0.296763. W04 mss5_next_open baseline check: n / mean R / CI lower / placebo p / 0.5x-1x-2x cost sweep match exactly (all differences < 1e-6). same_bar_target_share differs by definition: W04 reports target EXITS on the entry bar (0.0 \u2014 structurally zero because simulate forbids a profit exit there); W05 reports the W01 would-be target TOUCH on the entry bar (0.104478), which is disclosed and never taken. No trade/path/cost difference beyond that metric definition. W04 landed after this wave's initial STATE/LEDGER read. Same parquet and cut as v1 \u2014 NOT a fresh holdout; 48 v1 cells and ~74 exploratory buckets still apply, so all five are one-at-a-time attributions, never a promoted edge."
+  },
+  {
+    "id": "W05",
+    "topic": "regime_attribution",
+    "variant": "vwap_slope_up",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 57,
+      "train_mean_R": -0.164174,
+      "holdout_n": 29,
+      "holdout_mean_R": -0.362893,
+      "holdout_ci_low": -0.708015,
+      "placebo_p": 0.814519,
+      "same_bar_target_share": 0.127907,
+      "delta_vs_baseline_R": -0.066129,
+      "cost_sweep": {
+        "0.5": -0.316373,
+        "1.0": -0.362893,
+        "2.0": -0.455932
+      }
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W05_regime.json",
+    "note": "W05 regime attribution: 5 pre-registered variants tried, each applied alone at decision time to the fill-honest baseline W02 mss5 + W01 next_open (swing 5, 5m MSS mapped only after HTF close, strict 1m FVG, VWAP on, 1:1, no entry after 15:30 ET, gap stops at open, no profit exit on the fill bar, full fill-bar spread). ATR14/close at the fill bar vs the trailing 60-session median of completed-session 1m ATR14/close medians; VWAP slope = vwap[j]-vwap[j-30] at the fill bar. delta_vs_baseline_R is the holdout mean-R difference from no_filter. Bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129; cost sweep 0.5x/1x/2x. Gate (d) second instrument not tested on this parquet \u2014 no promotion. Reproduction: W01 htf15 + next_open train n=64 meanR=-0.059468, holdout n=22 meanR=0.140292 (W01 JSON: 64 / -0.05947, 22 / +0.14029). The mss5 + next_open no_filter baseline is train n=132 meanR=-0.077561, holdout n=69 meanR=-0.296763. W04 mss5_next_open baseline check: n / mean R / CI lower / placebo p / 0.5x-1x-2x cost sweep match exactly (all differences < 1e-6). same_bar_target_share differs by definition: W04 reports target EXITS on the entry bar (0.0 \u2014 structurally zero because simulate forbids a profit exit there); W05 reports the W01 would-be target TOUCH on the entry bar (0.104478), which is disclosed and never taken. No trade/path/cost difference beyond that metric definition. W04 landed after this wave's initial STATE/LEDGER read. Same parquet and cut as v1 \u2014 NOT a fresh holdout; 48 v1 cells and ~74 exploratory buckets still apply, so all five are one-at-a-time attributions, never a promoted edge."
+  },
+  {
+    "id": "W05",
+    "topic": "regime_attribution",
+    "variant": "vwap_slope_dn",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "train_n": 56,
+      "train_mean_R": -0.12967,
+      "holdout_n": 28,
+      "holdout_mean_R": -0.271253,
+      "holdout_ci_low": -0.631071,
+      "placebo_p": 0.809619,
+      "same_bar_target_share": 0.095238,
+      "delta_vs_baseline_R": 0.025511,
+      "cost_sweep": {
+        "0.5": -0.242769,
+        "1.0": -0.271253,
+        "2.0": -0.32822
+      }
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W05_regime.json",
+    "note": "W05 regime attribution: 5 pre-registered variants tried, each applied alone at decision time to the fill-honest baseline W02 mss5 + W01 next_open (swing 5, 5m MSS mapped only after HTF close, strict 1m FVG, VWAP on, 1:1, no entry after 15:30 ET, gap stops at open, no profit exit on the fill bar, full fill-bar spread). ATR14/close at the fill bar vs the trailing 60-session median of completed-session 1m ATR14/close medians; VWAP slope = vwap[j]-vwap[j-30] at the fill bar. delta_vs_baseline_R is the holdout mean-R difference from no_filter. Bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129; cost sweep 0.5x/1x/2x. Gate (d) second instrument not tested on this parquet \u2014 no promotion. Reproduction: W01 htf15 + next_open train n=64 meanR=-0.059468, holdout n=22 meanR=0.140292 (W01 JSON: 64 / -0.05947, 22 / +0.14029). The mss5 + next_open no_filter baseline is train n=132 meanR=-0.077561, holdout n=69 meanR=-0.296763. W04 mss5_next_open baseline check: n / mean R / CI lower / placebo p / 0.5x-1x-2x cost sweep match exactly (all differences < 1e-6). same_bar_target_share differs by definition: W04 reports target EXITS on the entry bar (0.0 \u2014 structurally zero because simulate forbids a profit exit there); W05 reports the W01 would-be target TOUCH on the entry bar (0.104478), which is disclosed and never taken. No trade/path/cost difference beyond that metric definition. W04 landed after this wave's initial STATE/LEDGER read. Same parquet and cut as v1 \u2014 NOT a fresh holdout; 48 v1 cells and ~74 exploratory buckets still apply, so all five are one-at-a-time attributions, never a promoted edge."
+  },
+  {
+    "id": "W05",
+    "topic": "regime_attribution",
+    "variant": "no_filter",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 132,
+      "train_mean_R": -0.077561,
+      "holdout_n": 69,
+      "holdout_mean_R": -0.296763,
+      "holdout_ci_low": -0.524713,
+      "placebo_p": 0.90041,
+      "same_bar_target_share": 0.104478,
+      "delta_vs_baseline_R": 0.0,
+      "cost_sweep": {
+        "0.5": -0.263061,
+        "1.0": -0.296763,
+        "2.0": -0.364168
+      }
+    },
+    "artifact": "reports/VWAP_MSS_FVG/LOOP/items/W05_regime.json",
+    "note": "W05 regime attribution: 5 pre-registered variants tried, each applied alone at decision time to the fill-honest baseline W02 mss5 + W01 next_open (swing 5, 5m MSS mapped only after HTF close, strict 1m FVG, VWAP on, 1:1, no entry after 15:30 ET, gap stops at open, no profit exit on the fill bar, full fill-bar spread). ATR14/close at the fill bar vs the trailing 60-session median of completed-session 1m ATR14/close medians; VWAP slope = vwap[j]-vwap[j-30] at the fill bar. delta_vs_baseline_R is the holdout mean-R difference from no_filter. Bootstrap 5000 resamples seed 20261129; matched placebo 10000 same-session permutations seed 20261129; cost sweep 0.5x/1x/2x. Gate (d) second instrument not tested on this parquet \u2014 no promotion. Reproduction: W01 htf15 + next_open train n=64 meanR=-0.059468, holdout n=22 meanR=0.140292 (W01 JSON: 64 / -0.05947, 22 / +0.14029). The mss5 + next_open no_filter baseline is train n=132 meanR=-0.077561, holdout n=69 meanR=-0.296763. W04 mss5_next_open baseline check: n / mean R / CI lower / placebo p / 0.5x-1x-2x cost sweep match exactly (all differences < 1e-6). same_bar_target_share differs by definition: W04 reports target EXITS on the entry bar (0.0 \u2014 structurally zero because simulate forbids a profit exit there); W05 reports the W01 would-be target TOUCH on the entry bar (0.104478), which is disclosed and never taken. No trade/path/cost difference beyond that metric definition. W04 landed after this wave's initial STATE/LEDGER read. Same parquet and cut as v1 \u2014 NOT a fresh holdout; 48 v1 cells and ~74 exploratory buckets still apply, so all five are one-at-a-time attributions, never a promoted edge."
+  }
+]

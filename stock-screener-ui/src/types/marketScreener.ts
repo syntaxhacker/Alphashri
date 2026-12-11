@@ -16,6 +16,22 @@ export type MarketUniverse =
 /** Derived from the descriptor registries; never a second literal vocabulary. */
 export type MarketCapTier = CapTierKey;
 
+/**
+ * Sector-relative percentile metrics shipped per row by the snapshot
+ * (backend `pct_<metric>` fields, computed once over the pre-gate frame by
+ * the canonical value_scan helpers). Keys mirror the frontend metric names.
+ */
+export type MarketPctKey =
+  | "pe"
+  | "ps"
+  | "pb"
+  | "roe"
+  | "de"
+  | "fcfYield"
+  | "revYoy"
+  | "epsYoy"
+  | "off52wHigh";
+
 /** Optional technical/fundamental columns fetched in the same TV scan. */
 export interface MarketExtraFields {
   ema20: number | null;
@@ -121,7 +137,25 @@ export interface MarketRow extends Partial<MarketExtraFields> {
   to52wHighPct: number | null;
   from52wLowPct: number | null;
   rangeVsAtr: number | null;
+  /* Sector-relative percentile ranks (0..1 ascending) + per-metric bucket
+     availability, shipped by the snapshot pre-gate. Absent on legacy cached
+     payloads. `pctAvail[key] === false` means the metric was unavailable
+     for the row's bucket (backend gate skipped); a missing rank with avail
+     true/absent fails an active gate closed. */
+  pct?: Partial<Record<MarketPctKey, number>>;
+  pctAvail?: Partial<Record<MarketPctKey, boolean>>;
+  /* Backend-computed SMA position flags (wire `above_sma20`/`above_sma50`/
+     `above_sma200` + `sma_count`): true/false when the backend could compare
+     close vs the average, null when it could not (or on legacy payloads). */
+  aboveSma20?: boolean | null;
+  aboveSma50?: boolean | null;
+  aboveSma200?: boolean | null;
+  /** How many of SMA20/50/200 the close is above (0–3); null when unknown. */
+  smaCount?: number | null;
 }
+
+/** Backend aggregates block passthrough — F11 lanes own its interpretation. */
+export type MarketAggregates = Record<string, unknown>;
 
 export interface MarketSnapshot {
   asOf: string | null;
@@ -134,4 +168,13 @@ export interface MarketSnapshot {
   stale?: boolean;
   ageSec?: number | null;
   cached?: boolean;
+  /* Server-side filter facets (wire `total_before_filter`, `sectors`,
+     `cap_tier_counts`): counts describe the universe before the request's
+     filters ran, so the rail can label counts without the full frame.
+     Absent facets stay undefined on legacy payloads. */
+  totalBeforeFilter?: number | null;
+  sectors?: string[];
+  capTierCounts?: Record<string, number>;
+  /** Opaque backend aggregates passthrough (validated as a plain record). */
+  aggregates?: MarketAggregates | null;
 }

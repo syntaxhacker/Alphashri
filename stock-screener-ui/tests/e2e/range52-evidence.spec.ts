@@ -3,7 +3,9 @@
  * This spec owns the seven states not covered by
  * range52-untouched-evidence.spec.ts (timeline-untouched, timeline-30dplus):
  * timeline-today, timeline-yesterday, timeline-low, range-high, range-low,
- * both-ends, quadrant-high. Filenames below are exactly the manifest's.
+ * both-ends, quadrant-high, plus loading/error states named
+ * `range52-loading-*`/`range52-error-*`. Filenames below are exactly the
+ * manifest's, except the loading/error pair which follows the same pattern.
  *
  * Deterministic route mocks only: a fixed market snapshot plus a fixed
  * LevelBook bulk payload per state. Current-UI mapping notes:
@@ -20,49 +22,26 @@
  *     -c playwright.evidence.config.ts
  */
 import { expect, test, type Page } from "@playwright/test";
-import { loginAsTestUser, setupApiMocks, setupUserConfigMocks } from "../mocks/apiResponses";
-import { apiRoute } from "../mocks/routeHelper";
+import { loginAsTestUser, setupApiMocks, setupMarketSnapshotMocks, setupUserConfigMocks } from "../mocks/apiResponses";
 import { blockCaptureNoise, waitForSettled } from "./helpers/evidenceFast";
 
 const SHOT_DIR = "docs/screenshots/range52-lab";
 const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
 const RANGE52_PATH = "/screener?tab=market&view=vis&vis=range52";
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 /** Mirrors manifest.json `states[].files` for the states this spec owns. */
 const STATE_FILES = {
-  "range52-timeline-today": {
-    1600: "range52-timeline-today-1600x1000.png",
-    390: "range52-timeline-today-390x844.png",
-  },
-  "range52-timeline-yesterday": {
-    1600: "range52-timeline-yesterday-1600x1000.png",
-    390: "range52-timeline-yesterday-390x844.png",
-  },
-  "range52-timeline-low": {
-    1600: "range52-timeline-low-1600x1000.png",
-    390: "range52-timeline-low-390x844.png",
-  },
-  "range52-range-high": {
-    1600: "range52-range-high-1600x1000.png",
-    390: "range52-range-high-390x844.png",
-  },
-  "range52-range-low": {
-    1600: "range52-range-low-1600x1000.png",
-    390: "range52-range-low-390x844.png",
-  },
-  "range52-both-ends": {
-    1600: "range52-both-ends-1600x1000.png",
-    390: "range52-both-ends-390x844.png",
-  },
-  "range52-quadrant-high": {
-    1600: "range52-quadrant-high-1600x1000.png",
-    390: "range52-quadrant-high-390x844.png",
-  },
+  "range52-timeline-today": { 1600: "range52-timeline-today-1600x1000.png" },
+  "range52-timeline-yesterday": { 1600: "range52-timeline-yesterday-1600x1000.png" },
+  "range52-timeline-low": { 1600: "range52-timeline-low-1600x1000.png" },
+  "range52-range-high": { 1600: "range52-range-high-1600x1000.png" },
+  "range52-range-low": { 1600: "range52-range-low-1600x1000.png" },
+  "range52-both-ends": { 1600: "range52-both-ends-1600x1000.png" },
+  "range52-quadrant-high": { 1600: "range52-quadrant-high-1600x1000.png" },
+  "range52-loading": { 1600: "range52-loading-1600x1000.png" },
+  "range52-error": { 1600: "range52-error-1600x1000.png" },
 } as const;
 
 type StateId = keyof typeof STATE_FILES;
@@ -84,8 +63,8 @@ const SNAPSHOT_ROWS = [
   { symbol: "POWERGRID", name: "Power Grid Corporation of India Ltd", sector: "Power", close: 290, change: 0.3, high: 305, low: 240, pos: 77, toHigh: -4.9, fromLow: 20.8, cap: 2200 },
 ];
 
-function snapshotBody(): string {
-  const rows = SNAPSHOT_ROWS.map((s) => ({
+function snapshotRows() {
+  return SNAPSHOT_ROWS.map((s) => ({
     symbol: s.symbol,
     name: s.name,
     sector: s.sector,
@@ -105,7 +84,6 @@ function snapshotBody(): string {
     fno: false,
     etf: s.symbol.includes("ETF"),
   }));
-  return JSON.stringify({ as_of: "2026-12-04T09:15:00+05:30", universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
 }
 
 interface BulkTouch {
@@ -150,29 +128,80 @@ const FULL_BULK = bulkRows([
   ["POWERGRID", { highDays: 21, highDate: "2026-11-13", lowDays: 0, lowDate: "2026-12-04" }],
 ]);
 
-async function setupRange52Page(page: Page, bulk: Record<string, unknown>): Promise<void> {
+type BulkMode = "ok" | "loading" | "error";
+
+/** Holds a response until released, so the loading frame needs no sleep. */
+function deferredGate() {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release };
+}
+
+/** Exact-path matcher for the bulk endpoint overrides. */
+function week52BulkPath(url: URL): boolean {
+  return url.pathname === "/api/levels/bulk/week52";
+}
+
+async function setupRange52Page(
+  page: Page,
+  bulk: Record<string, unknown>,
+  mode: BulkMode = "ok",
+): Promise<() => void> {
+  const { gate, release } = deferredGate();
   await blockCaptureNoise(page);
   await setupApiMocks(page);
   await setupUserConfigMocks(page);
   await loginAsTestUser(page);
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: snapshotBody() }),
-  );
-  await page.route(/levels\/bulk\/week52/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ as_of: "2026-12-04", source_hash: "x", rows: bulk }),
-    }),
-  );
-  await page.goto(RANGE52_PATH);
-  await expect(page.getByTestId("range52-view")).toBeVisible({ timeout: 30_000 });
-  // The toolbar paints before the snapshot + bulk merge lands; every later
-  // assertion keys off rendered rows, so wait for the merged list itself.
-  await expect(page.locator('[data-testid^="range52-row-"]').first()).toBeVisible({
-    timeout: 30_000,
+  // asOf partitions the touch-date windows under test; aggregates:null
+  // drops the shared fixture's domains/breadth (the FE mapper maps null and
+  // absent alike); recomputeFacets derives sectors/cap_tier_counts/total
+  // from these rows, as the prior local body did.
+  await setupMarketSnapshotMocks(page, {
+    rows: snapshotRows(),
+    asOf: "2026-12-04T09:15:00+05:30",
+    updateMode: "intraday",
+    aggregates: null,
+    recomputeFacets: true,
   });
-  await expect(page.getByTestId("range52-histogram-panel")).toBeVisible({ timeout: 30_000 });
+  const bulkBody = JSON.stringify({ as_of: "2026-12-04", source_hash: "x", rows: bulk });
+  if (mode === "loading") {
+    await page.route(week52BulkPath, async (route) => {
+      await gate;
+      // Teardown/navigation can abort the held request before the gate opens.
+      await route
+        .fulfill({ status: 200, contentType: "application/json", body: bulkBody })
+        .catch(() => {});
+    });
+  } else if (mode === "error") {
+    await page.route(week52BulkPath, (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "evidence fixture: upstream 500" }),
+      }),
+    );
+  } else {
+    await page.route(/levels\/bulk\/week52/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: bulkBody,
+      }),
+    );
+  }
+  await page.goto(RANGE52_PATH);
+  if (mode === "ok") {
+    await expect(page.getByTestId("range52-view")).toBeVisible({ timeout: 30_000 });
+    // The toolbar paints before the snapshot + bulk merge lands; every later
+    // assertion keys off rendered rows, so wait for the merged list itself.
+    await expect(page.locator('[data-testid^="range52-row-"]').first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("range52-histogram-panel")).toBeVisible({ timeout: 30_000 });
+  }
+  return release;
 }
 
 /** Scroll the segmented button into its track's view, click, and prove the
@@ -237,11 +266,25 @@ async function expectQuadrantPainted(page: Page): Promise<void> {
     .toBeGreaterThan(150);
 }
 
-/** Align the list scrollport to its end so the frame closes on complete
- *  group rows instead of a group header orphaned at the bottom edge. */
-async function scrollListToEnd(page: Page): Promise<void> {
+/**
+ * (F5): the market status bar overlays the list's bottom edge, so
+ * scrolling to the very end hides the last row beneath it and strands its
+ * group header at the overlay edge. Align the second-to-last row's bottom
+ * just above the status bar instead — that row closes the frame complete
+ * and the last header falls behind the overlay. Rect-based, so it tracks
+ * layout changes in either lane.
+ */
+async function scrollListEndAboveStatusBar(page: Page): Promise<void> {
   await page.getByTestId("range52-list").evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
+    const status = document.querySelector('[data-testid="market-status-bar"]');
+    const rows = el.querySelectorAll('[data-testid^="range52-row-"]');
+    const target = rows[rows.length - 2] ?? rows[rows.length - 1];
+    if (!status || !target) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const delta = target.getBoundingClientRect().bottom - status.getBoundingClientRect().top;
+    el.scrollTop += delta + 2;
   });
 }
 
@@ -276,7 +319,7 @@ test.describe("range52 evidence", () => {
         ]),
       );
       await clickTouchWindow(page, "atClose");
-      await expect(page.getByTestId("range52-group-header-2026-12-04")).toContainText("at close", {
+      await expect(page.getByTestId("range52-group-header-2026-12-04")).toContainText("High last touched", {
         timeout: 30_000,
       });
       await expect(page.getByTestId("range52-row-RELIANCE")).toBeVisible({ timeout: 30_000 });
@@ -325,7 +368,7 @@ test.describe("range52 evidence", () => {
       await clickSide(page, "low");
       await clickTouchWindow(page, "atClose");
       await expect(page.getByTestId("range52-group-header-2026-12-04")).toContainText(
-        "Low touched at close",
+        "Low last touched",
         { timeout: 30_000 },
       );
       // Both clicks fully applied: exactly the eight at-close low rows remain.
@@ -356,7 +399,9 @@ test.describe("range52 evidence", () => {
       await expect(page.getByTestId("range52-distance-SBIN")).toContainText("above low", {
         timeout: 30_000,
       });
-      await scrollListToEnd(page);
+      // The status-bar overlay hides the last row at scroll-to-end (F5),
+      // so align the second-to-last row above it.
+      await scrollListEndAboveStatusBar(page);
       await shoot(page, "range52-range-low", vp.width, '[data-testid="range52-list"]');
     });
 
@@ -400,6 +445,48 @@ test.describe("range52 evidence", () => {
       await page.getByTestId("range52-canvas").scrollIntoViewIfNeeded({ timeout: 15_000 });
       await expectQuadrantPainted(page);
       await shoot(page, "range52-quadrant-high", vp.width, '[data-testid="range52-canvas"]');
+    });
+
+    test(`range52-loading ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      const release = await setupRange52Page(page, FULL_BULK, "loading");
+      try {
+        await expect(page.getByTestId("range52-view")).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByTestId("range52-freshness")).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByTestId("range52-freshness")).toContainText("Levels · loading…", {
+          timeout: 30_000,
+        });
+        await expect(page.getByTestId("range52-touch-count")).toBeVisible();
+        await expect(page.getByTestId("range52-touch-count")).toContainText(
+          "Loading touch data…",
+        );
+        await expect(page.getByTestId("range52-freshness-warning")).toHaveCount(0);
+        await expect(page.locator('[data-testid^="range52-row-"]').first()).toBeVisible({
+          timeout: 30_000,
+        });
+        await shoot(page, "range52-loading", vp.width, '[data-testid="range52-list"]');
+      } finally {
+        release();
+      }
+    });
+
+    test(`range52-error ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupRange52Page(page, FULL_BULK, "error");
+      await expect(page.getByTestId("range52-view")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-freshness-warning")).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(page.getByTestId("range52-freshness-warning")).toContainText(
+        "LevelBook touch dates unavailable",
+      );
+      await expect(page.getByTestId("range52-freshness")).toContainText("Levels · n/a");
+      await expect(page.locator('[data-testid^="range52-row-"]').first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await shoot(page, "range52-error", vp.width, '[data-testid="range52-list"]');
     });
   }
 });

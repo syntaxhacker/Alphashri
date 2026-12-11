@@ -1,4 +1,4 @@
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 /**
  * Shared ECharts option fragments for the dashboard panels. 2D only — the heat
  * maps use ECharts' built-in `heatmap`, nothing imports `echarts-gl`. All colours

@@ -6,6 +6,7 @@ import { finite, signedPct } from "./shared";
 const PAD = 2;
 
 export interface MiniSparklineProps {
+  /** Precomputed cumulative return (%) per month; plotted as-is, never compounded here. */
   values: (number | null)[];
   width?: number;
   height?: number;
@@ -30,12 +31,9 @@ export function MiniSparkline(props: MiniSparklineProps) {
     const width = props.width ?? 96;
     const height = props.height ?? 24;
 
-    let factor = 1;
-    const cumulative: (number | null)[] = values.map((value) => {
-      if (!finite(value)) return null;
-      factor *= 1 + Math.max(-100, value) / 100;
-      return (factor - 1) * 100;
-    });
+    const cumulative: (number | null)[] = values.map((value) =>
+      finite(value) ? value : null,
+    );
 
     const valid = cumulative.filter(finite);
     const final = valid.length > 0 ? valid[valid.length - 1] : null;

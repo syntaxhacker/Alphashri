@@ -7,7 +7,7 @@ vi.mock("@/ui", async () => {
   return { ...mockSolidUi(), typeSize };
 });
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { StatusBadge } from "./StatusBadge";
 
 
@@ -59,5 +59,42 @@ describe("StatusBadge", () => {
   test("falls back to the raw status when display is null", () => {
     render(() => <StatusBadge status="failed" display={null} />);
     expect(screen.getByTestId("patterns-status-failed")).toHaveTextContent("Failed");
+  });
+
+  test("uppercase keeps the derived display label verbatim", () => {
+    render(() => (
+      <StatusBadge status="forming" display={{ label: "ARMED", tone: "info", tooltip: "t" }} uppercase />
+    ));
+    expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
+  });
+
+  test("data-tone and title pass through to the badge element", () => {
+    render(() => (
+      <StatusBadge
+        status="confirmed"
+        display={{ label: "CONFIRMED", tone: "neutral", tooltip: "raw tip" }}
+        uppercase
+        data-tone="neutral"
+        title="raw tip"
+        data-testid="custom-narrow-status"
+      />
+    ));
+    const el = screen.getByTestId("custom-narrow-status");
+    expect(el).toHaveTextContent("CONFIRMED");
+    expect(el.getAttribute("data-tone")).toBe("neutral");
+    expect(el.getAttribute("title")).toBe("raw tip");
+  });
+
+  test("tooltip wraps the badge and shows its label on hover", () => {
+    render(() => (
+      <StatusBadge
+        status="forming"
+        display={{ label: "ARMED", tone: "info", tooltip: "Inside the base" }}
+        uppercase
+        tooltip="Inside the base"
+      />
+    ));
+    fireEvent.mouseOver(screen.getByTestId("patterns-status-forming"));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Inside the base");
   });
 });

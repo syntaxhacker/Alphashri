@@ -1,0 +1,354 @@
+{
+ "item": "D1",
+ "tag": "family-wise multiplicity audit",
+ "rk": "pts",
+ "title": "0. The multiplicity audit: 9,825 variants and the null bench",
+ "outcome": "fail",
+ "status": "ok",
+ "headline": "Across the whole programme the harvested cells are OVERWHELMINGLY NEGATIVE, not merely unproven: of 1,081 cells with n>=30, only 268 (24.8%) have a positive mean, far BELOW the 50% a symmetric null predicts (binomial p=1.00); only 10.3% have a positive median. The single most extreme cell in the entire search reaches one-sided z=1.43, well inside what 10,952 independent draws produce by chance (E[max]=3.87, MC p=1.000). Zero cells survive Bonferroni or Benjamini-Hochberg. The search size does not explain anything because there is nothing to explain.",
+ "n_variants_tried": 0,
+ "audit_tests": {
+  "sign_benches": 4,
+  "ci_cells_tested": 107,
+  "regression_terms": 1026,
+  "mc_draws": 20000
+ },
+ "variant_total_disclosed": 10952,
+ "detail": {
+  "ledger": [
+   {
+    "item_id": "B8",
+    "file": "B8_result.json",
+    "n_variants": 3200,
+    "outcome": ""
+   },
+   {
+    "item_id": "C3",
+    "file": "C3_result.json",
+    "n_variants": 3003,
+    "outcome": ""
+   },
+   {
+    "item_id": "B10",
+    "file": "B10_result.json",
+    "n_variants": 2024,
+    "outcome": ""
+   },
+   {
+    "item_id": "C2",
+    "file": "C2_result.json",
+    "n_variants": 479,
+    "outcome": ""
+   },
+   {
+    "item_id": "B13",
+    "file": "B13_result.json",
+    "n_variants": 256,
+    "outcome": ""
+   },
+   {
+    "item_id": "D2",
+    "file": "D2_result.json",
+    "n_variants": 240,
+    "outcome": "fail"
+   },
+   {
+    "item_id": "B2",
+    "file": "B2_conds_result.json",
+    "n_variants": 172,
+    "outcome": ""
+   },
+   {
+    "item_id": "E1_walls",
+    "file": "E1_result.json",
+    "n_variants": 144,
+    "outcome": ""
+   },
+   {
+    "item_id": "T4",
+    "file": "T4_result.json",
+    "n_variants": 129,
+    "outcome": ""
+   },
+   {
+    "item_id": "E2",
+    "file": "E2_result.json",
+    "n_variants": 126,
+    "outcome": ""
+   },
+   {
+    "item_id": "F2",
+    "file": "F2_result.json",
+    "n_variants": 126,
+    "outcome": ""
+   },
+   {
+    "item_id": "B6",
+    "file": "B6_result.json",
+    "n_variants": 124,
+    "outcome": ""
+   },
+   {
+    "item_id": "C1",
+    "file": "C1_result.json",
+    "n_variants": 96,
+    "outcome": ""
+   },
+   {
+    "item_id": "B3",
+    "file": "B3_result.json",
+    "n_variants": 84,
+    "outcome": ""
+   },
+   {
+    "item_id": "B14",
+    "file": "B14_result.json",
+    "n_variants": 80,
+    "outcome": ""
+   },
+   {
+    "item_id": "F3",
+    "file": "F3_result.json",
+    "n_variants": 70,
+    "outcome": ""
+   },
+   {
+    "item_id": "T5",
+    "file": "T5_result.json",
+    "n_variants": 64,
+    "outcome": ""
+   },
+   {
+    "item_id": "B4",
+    "file": "B4_result.json",
+    "n_variants": 64,
+    "outcome": ""
+   },
+   {
+    "item_id": "E4",
+    "file": "E4_result.json",
+    "n_variants": 61,
+    "outcome": ""
+   },
+   {
+    "item_id": "B1",
+    "file": "B1_result.json",
+    "n_variants": 53,
+    "outcome": ""
+   },
+   {
+    "item_id": "B7",
+    "file": "B7_result.json",
+    "n_variants": 44,
+    "outcome": ""
+   },
+   {
+    "item_id": "T2",
+    "file": "T2_result.json",
+    "n_variants": 44,
+    "outcome": ""
+   },
+   {
+    "item_id": "T3",
+    "file": "T3_result.json",
+    "n_variants": 40,
+    "outcome": ""
+   },
+   {
+    "item_id": "B5",
+    "file": "B5_result.json",
+    "n_variants": 38,
+    "outcome": ""
+   },
+   {
+    "item_id": "B12",
+    "file": "B12_result.json",
+    "n_variants": 37,
+    "outcome": ""
+   },
+   {
+    "item_id": "B11",
+    "file": "B11_result.json",
+    "n_variants": 28,
+    "outcome": ""
+   },
+   {
+    "item_id": "B0",
+    "file": "B0_result.json",
+    "n_variants": 25,
+    "outcome": ""
+   },
+   {
+    "item_id": "G2",
+    "file": "G2_result.json",
+    "n_variants": 24,
+    "outcome": ""
+   },
+   {
+    "item_id": "H2",
+    "file": "H2_result.json",
+    "n_variants": 20,
+    "outcome": ""
+   },
+   {
+    "item_id": "B9",
+    "file": "B9_result.json",
+    "n_variants": 18,
+    "outcome": ""
+   },
+   {
+    "item_id": "F1_spreads",
+    "file": "F1_result.json",
+    "n_variants": 18,
+    "outcome": ""
+   },
+   {
+    "item_id": "H1",
+    "file": "H1_result.json",
+    "n_variants": 15,
+    "outcome": ""
+   },
+   {
+    "item_id": "G1",
+    "file": "G1_result.json",
+    "n_variants": 6,
+    "outcome": ""
+   },
+   {
+    "item_id": "D1",
+    "file": "D1_result.json",
+    "n_variants": 0,
+    "outcome": "fail"
+   }
+  ],
+  "ledger_top3_share": 0.7511869978086194,
+  "cells_harvested": 1100,
+  "cells_n30": 1081,
+  "sign_bench": {
+   "mean": {
+    "col": "mean",
+    "n": 1081,
+    "k_pos": 268,
+    "frac": 0.2479185938945421,
+    "p_greater": 1.0
+   },
+   "median": {
+    "col": "median",
+    "n": 992,
+    "k_pos": 102,
+    "frac": 0.1028225806451613,
+    "p_greater": 1.0
+   },
+   "win": {
+    "col": "win>0.5",
+    "n": 947,
+    "k_pos": 87,
+    "frac": 0.09186906019007392,
+    "p_greater": 1.0
+   },
+   "mean_and_3x": {
+    "col": "_pos",
+    "n": 787,
+    "k_pos": 129,
+    "frac": 0.1639135959339263,
+    "p_greater": 1.0
+   }
+  },
+  "maxz": {
+   "n_ci_cells": 107,
+   "observed_max_z": 1.4266850395493995,
+   "by_K": {
+    "1081": {
+     "p_mc_pos": 1.0,
+     "bench_pos_sqrt2lnK": 3.7378180313223406,
+     "mean_max_pos": 3.264102999966535
+    },
+    "9825": {
+     "p_mc_pos": 1.0,
+     "bench_pos_sqrt2lnK": 4.287816562479664,
+     "mean_max_pos": 3.845993408063921
+    },
+    "10952": {
+     "p_mc_pos": 1.0,
+     "bench_pos_sqrt2lnK": 4.313067902773682,
+     "mean_max_pos": 3.8710100660655518
+    }
+   },
+   "family_bonferroni": 0,
+   "family_bh": 0
+  },
+  "b5_regression_family": {
+   "n": 1026,
+   "n_distinct_terms": 28,
+   "frac_lt_05": 0.6072124756335283,
+   "bonf": 359,
+   "bh": 590,
+   "bonf_distinct": 24,
+   "bh_distinct": 28
+  },
+  "best_ci_cell": {
+   "item": "B14",
+   "cell": "0.2 0.3 dte4-7 PE",
+   "n": 228,
+   "mean": 10.741486858356552,
+   "lo": -4.015047905222688,
+   "hi": 25.49802162193579,
+   "z": 1.4266850395493995
+  },
+  "most_positive_points": [
+   {
+    "item": "C2",
+    "cell": "iv_level IV>29.4 x >90 mstar ALL",
+    "n": 915,
+    "mean": 1932.6848082587376
+   },
+   {
+    "item": "C2",
+    "cell": "IV>29.4 >90 iv_level ALL",
+    "n": 915,
+    "mean": 1932.6848082587376
+   },
+   {
+    "item": "C2",
+    "cell": "vrp VRP>13.2 x >90 mstar ALL",
+    "n": 967,
+    "mean": 1789.5282891991706
+   },
+   {
+    "item": "C2",
+    "cell": "VRP>13.2 >90 vrp ALL",
+    "n": 967,
+    "mean": 1789.5282891991706
+   },
+   {
+    "item": "C2",
+    "cell": "iv_rank 40-60 x >90 mstar ALL",
+    "n": 1268,
+    "mean": 1350.6999202280226
+   }
+  ],
+  "per_item_positive_fraction": {
+   "B0": 0.5416666666666666,
+   "B10": 0.47619047619047616,
+   "B12": 0.14814814814814814,
+   "B13": 0.00390625,
+   "B14": 0.275,
+   "B2": 0.2976190476190476,
+   "B3": 0.23809523809523808,
+   "B4": 0.49295774647887325,
+   "B6": 0.5193798449612403,
+   "B8": 1.0,
+   "C1": 0.09375,
+   "C2": 0.33707865168539325
+  }
+ },
+ "best": [],
+ "files": [
+  "D1_multiplicity.py",
+  "out/D1_cells.csv",
+  "out/D1_ledger.csv",
+  "figures/D1_multiplicity.png",
+  "out/D1_result.json"
+ ],
+ "notes": "WHAT EACH BENCH CAN AND CANNOT SAY. (1) The SIGN BENCH is the broadest possible and uses every cell, but the cells are not independent: they overlap in sample and many are mechanical duplicates (e.g. B13's 'no stop' rows are the unbracketed trade repeated), so its binomial p-value is anti-conservative in ONE direction (it overstates how surprising an excess of positive cells would be). (2) The MAX-z BENCH is the conservative one and is deliberately run against the INDEPENDENT null, which is the null most favourable to finding a signal. Because a positive fraction is bounded by the [0,K] range it can only be eyebrow-raising when it is either <50% or >50%. (3) B0's cells are 'break-even' measures, not P&L in the same sense; their sign is still meaningful. (4) The ledger total is the sum of every item's own n_variants_tried; it is a search-size proxy, not a count of independent hypotheses - the true number of independent ideas is nearer the ~18 items than 9,825, and both bounds are reported. (5) No p-value here is a claim about the FUTURE; it is a claim about whether the programme's own past evidence is distinguishable from what its own search size would produce by chance. (6) THE ONE FAMILY WITH SHIPPED p-VALUES IS NOT A TRADE FAMILY. B5's 1,026 regression term-rows collapse to 28 distinct terms, and all 28 survive BH - but that regression DESCRIBES how the premium is priced (premium ~ sqrt(tenor), IV level, gap). Knowing that the premium is priced that way is exactly what a buyer pays for; it is not a tradable edge, and no survivorship there contradicts the zero trade-cell survivors. B5's own item gate is 'attribution', not 'tradability', for this reason. (7) The harvested cells are dominated by the mechanical grids (B13's 256-bracket grid, B14's 80-cell grid), so the 26.2% positive fraction is a statement about THIS search, not about the space of all possible strategies."
+}

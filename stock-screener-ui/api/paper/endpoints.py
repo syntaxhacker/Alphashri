@@ -25,10 +25,43 @@ from rich.console import Console
 from .requests import StrategyConfigUpdate
 from .paper_api import router, _get_user_id, _get_symbol_trades_from_db
 from .chart_cache import get_cached_candles, save_cached_candles
+from chart_patterns._ist_date import ist_session_dates
+from chart_patterns.candles import frame_last_date
 from trading.timeframe_utils import parse_timeframe_minutes, calculate_or_candle_count
+from trading.week52.config import WEEK52_LOOKBACK_DAYS
 from trading.week52.keys import PAPER_52W_CACHE_DIR, PAPER_52W_FILE_TTL_MINUTES
 
 console = Console()
+
+
+def _entry_costs_est(entry_price, quantity, side) -> float:
+    """Entry-leg cost estimate from the existing schedule (amounts unchanged)."""
+    try:
+        from backtest.costs import calculate_trading_costs
+        is_sell = str(getattr(side, 'value', side) or '').upper() in ('SELL', 'SHORT')
+        costs = calculate_trading_costs(
+            float(entry_price), float(entry_price), int(quantity),
+            'SHORT' if is_sell else 'LONG',
+        )
+        return float(costs['sell_costs'] if is_sell else costs['buy_costs'])
+    except Exception:
+        return 0.0
+
+
+def _position_pnl_dict(gross, pct, costs_est_entry, lot_size, qty_units) -> dict:
+    gross_val = float(gross) if gross is not None else 0.0
+    pct_val = float(pct) if pct is not None else 0.0
+    return {
+        "unrealized_pnl": gross_val,
+        "unrealized_pnl_pct": pct_val,
+        "pnl": gross_val,
+        "pnl_pct": pct_val,
+        "pnl_gross": gross_val,
+        "costs_est_entry": round(float(costs_est_entry or 0), 2),
+        "pnl_net_unrealized": round(gross_val - float(costs_est_entry or 0), 2),
+        "lot_size": lot_size,
+        "qty_units": qty_units,
+    }
 
 from .orb_utils import compute_orb_score
 from trading.pivot_utils import calculate_pivot_points as _classic_pivot_points
@@ -62,7 +95,7 @@ def get_signals():
         return {
             "count": len(signals),
             "signals": signals,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(config.IST).isoformat(),
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -145,7 +178,7 @@ def health_check():
         "portfolio_value": trader.get_portfolio_status()['total_value'],
         "open_positions": len(trader.positions),
         "total_trades": len(trader.trades),
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(config.IST).isoformat(),
     }
 
 
@@ -167,11 +200,12 @@ def _find_last_trading_day(upstox_api, symbol: str, from_date: str, max_days: in
             if df is not None and not df.empty:
                 df.index = pd.to_datetime(df.index)
                 if len(df.index) > 0:
-                    last_ts = df.index[-1]
-                    # This is the ACTUAL last trading day in the data
-                    actual_date = last_ts.strftime('%Y-%m-%d')
-                    console.print(f"[dim]Requested {check_date}, got data from {actual_date}[/dim]")
-                    return actual_date
+                    # This is the ACTUAL last trading day in the data (IST
+                    # session date, not the raw UTC stamp's calendar date)
+                    actual_date = frame_last_date(df)
+                    if actual_date is not None:
+                        console.print(f"[dim]Requested {check_date}, got data from {actual_date}[/dim]")
+                        return actual_date
         except Exception:
             continue
     # Fallback: try fetching from today
@@ -179,7 +213,7 @@ def _find_last_trading_day(upstox_api, symbol: str, from_date: str, max_days: in
         df = upstox_api.fetch_historical_data_v3(symbol=symbol, unit='minutes', interval=1, to_date=from_date)
         if df is not None and not df.empty:
             df.index = pd.to_datetime(df.index)
-            return df.index[-1].strftime('%Y-%m-%d')
+            return frame_last_date(df) or from_date
     except Exception:
         pass
     return from_date
@@ -245,6 +279,100 @@ def get_paper_chart(
         except Exception:
             upstox_api.auth_handler.access_token = None
 
+        def _resample_session_binned_paper(df_work, tf_minutes, columns):
+            # Mirrors chart_patterns.candles._resample_session_binned.
+            orig_tz = df_work.index.tz
+            if orig_tz is None:
+                ist_index = df_work.index.tz_localize("UTC").tz_convert(config.IST)
+            else:
+                ist_index = df_work.index.tz_convert(config.IST)
+            diffs = pd.Series(ist_index).diff().dropna()
+            diffs = diffs[diffs > pd.Timedelta(0)]
+            step = diffs.median() if not diffs.empty else None
+            if step is not None and not (pd.notna(step) and step > pd.Timedelta(0)):
+                step = None
+            work = df_work.copy()
+            work.index = ist_index
+            width = pd.Timedelta(minutes=int(tf_minutes))
+            timestamps = []
+            rows = []
+            for _session_date, group in work.groupby(ist_index.date):
+                group = group.sort_index()
+                if group.empty:
+                    continue
+                first = group.index[0]
+                last = group.index[-1]
+                bins = [int(delta // width) for delta in (group.index - first)]
+                bin_ids = sorted(set(bins))
+                merge_last = False
+                if len(bin_ids) > 1:
+                    final_start = first + width * bin_ids[-1]
+                    end = last + (step or width)
+                    session_close = None
+                    if 9 * 60 <= first.hour * 60 + first.minute <= 9 * 60 + 30:
+                        try:
+                            from trading.utils import MARKET_CLOSE
+
+                            close_hour, close_minute = MARKET_CLOSE
+                        except Exception:
+                            close_hour, close_minute = 15, 30
+                        close = first.normalize() + pd.Timedelta(
+                            hours=close_hour, minutes=close_minute
+                        )
+                        if last <= close + (step or pd.Timedelta(0)):
+                            session_close = close
+                    if session_close is not None and end >= session_close:
+                        end = session_close
+                    merge_last = (end - final_start) < width * 0.25
+                for position, bin_id in enumerate(bin_ids):
+                    if merge_last and position >= len(bin_ids) - 2:
+                        continue
+                    chunk = group[[b == bin_id for b in bins]]
+                    timestamps.append(first + width * bin_id)
+                    row = {}
+                    for name in columns:
+                        values = chunk[name]
+                        if name == 'open':
+                            row[name] = values.iloc[0]
+                        elif name == 'high':
+                            row[name] = values.max()
+                        elif name == 'low':
+                            row[name] = values.min()
+                        elif name == 'volume':
+                            row[name] = values.sum()
+                        else:
+                            row[name] = values.iloc[-1]
+                    rows.append(row)
+                if merge_last:
+                    chunk = group[[b >= bin_ids[-2] for b in bins]]
+                    timestamps.append(first + width * bin_ids[-2])
+                    row = {}
+                    for name in columns:
+                        values = chunk[name]
+                        if name == 'open':
+                            row[name] = values.iloc[0]
+                        elif name == 'high':
+                            row[name] = values.max()
+                        elif name == 'low':
+                            row[name] = values.min()
+                        elif name == 'volume':
+                            row[name] = values.sum()
+                        else:
+                            row[name] = values.iloc[-1]
+                    rows.append(row)
+            if not rows:
+                return None
+            out = pd.DataFrame(rows, index=pd.DatetimeIndex(timestamps), columns=columns)
+            out = out.dropna(subset=['open', 'high', 'low', 'close'])
+            try:
+                if orig_tz is None:
+                    out.index = out.index.tz_convert("UTC").tz_localize(None)
+                else:
+                    out.index = out.index.tz_convert(orig_tz)
+            except Exception:
+                pass
+            return out if not out.empty else None
+
         def _resample_to_timeframe(df_1m, tf: str):
             if df_1m is None or df_1m.empty:
                 return None
@@ -261,6 +389,11 @@ def get_paper_chart(
                 '1day': '1D',
             }
             resample_str = tf_map.get(tf, '5min')
+            tf_minutes_map = {
+                '1min': 1, '5min': 5, '15min': 15, '30min': 30,
+                '1hour': 60, '2hour': 120, '4hour': 240, '12hour': 720, '1day': 1440,
+            }
+            tf_minutes = tf_minutes_map.get(tf, 5)
 
             df_work = df_1m.copy()
 
@@ -279,6 +412,12 @@ def get_paper_chart(
             available_agg = {k: v for k, v in agg_map.items() if k in df_work.columns}
             if {'open', 'high', 'low', 'close'} - set(available_agg.keys()):
                 return None
+
+            if tf_minutes < 1440:
+                try:
+                    return _resample_session_binned_paper(df_work, tf_minutes, list(available_agg))
+                except Exception:
+                    pass
 
             resampled = (
                 df_work
@@ -498,22 +637,27 @@ def get_paper_chart(
         if df is None or df.empty:
             return {"error": f"No data for {symbol} on {date}", "symbol": symbol, "date": date}
 
-        # Filter to last single trading day if intraday_only=True
+        # Filter to last single trading day if intraday_only=True. Grouping
+        # is by IST session date (canonical frame_last_date), not raw index
+        # calendar date; a None session (non-datetime index) skips the filter
+        # instead of raising AttributeError on .date().
         if intraday_only and len(df.index) > 1:
             df.index = pd.to_datetime(df.index)
-            last_date = df.index[-1].date()
-            df = df[df.index.date == last_date]
+            session = frame_last_date(df)
+            if session is not None:
+                df = df[[d == session for d in ist_session_dates(df.index)]]
 
-        # Extract actual date from returned data (may differ from requested on weekends)
+        # Extract actual date from returned data (may differ from requested on weekends).
+        # IST session dates, not raw stamp dates: daily bars stamped 18:30Z
+        # belong to the NEXT IST session.
         actual_date = date
         if len(df.index) > 0:
-            first_ts = pd.to_datetime(df.index[0])
-            last_ts = pd.to_datetime(df.index[-1])
-            actual_date = last_ts.strftime('%Y-%m-%d')
+            sessions = ist_session_dates(df.index)
+            actual_date = sessions[-1]
             # Verify all data is from same day
-            if first_ts.strftime('%Y-%m-%d') != actual_date:
+            if sessions[0] != actual_date:
                 # Multi-day data (e.g., 12h candles spanning multiple days)
-                actual_date = f"{first_ts.strftime('%Y-%m-%d')} to {last_ts.strftime('%Y-%m-%d')}"
+                actual_date = f"{sessions[0]} to {sessions[-1]}"
 
         candles = []
         for row in df.itertuples():
@@ -583,7 +727,7 @@ def get_paper_chart(
         pivot_levels = None
         try:
             to_date = datetime.now(config.IST).strftime('%Y-%m-%d')
-            from_date = (datetime.now(config.IST) - timedelta(days=400)).strftime('%Y-%m-%d')
+            from_date = (datetime.now(config.IST) - timedelta(days=WEEK52_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
             df_52w = upstox_api.fetch_historical_data_v3(
                 symbol=symbol.upper(),
                 unit='days',
@@ -604,7 +748,7 @@ def get_paper_chart(
                         "high_52w": float(high_52w),
                         "low_52w": float(low_52w) if low_52w > 0 else 0,
                         "distance_to_high_pct": ((high_52w - current_price) / high_52w * 100) if high_52w > 0 and current_price > 0 else 0,
-                        "distance_to_low_pct": ((current_price - low_52w) / low_52w * 100) if low_52w > 0 and current_price > 0 else 0,
+                        "distance_from_low_pct": ((current_price - low_52w) / low_52w * 100) if low_52w > 0 and current_price > 0 else 0,
                         "near_high": ((high_52w - current_price) / high_52w * 100) <= 3.0 if high_52w > 0 and current_price > 0 else False,
                     }
 
@@ -719,19 +863,31 @@ def get_paper_chart(
             trader = get_paper_trader()
             if symbol.upper() in trader.positions:
                 pos = trader.positions[symbol.upper()]
+                _gross = getattr(pos, 'unrealized_pnl', None)
+                _pct = getattr(pos, 'unrealized_pnl_pct', None)
+                try:
+                    _costs_est = float(trader.calculate_costs(
+                        pos.entry_price, pos.quantity, pos.side,
+                    )['total'])
+                except Exception:
+                    _costs_est = _entry_costs_est(pos.entry_price, pos.quantity, pos.side)
+                _lot_size = getattr(pos, 'lot_size', None)
+                if _lot_size is None:
+                    _meta = getattr(pos, 'metadata', None) or {}
+                    if isinstance(_meta, dict):
+                        _lot_size = _meta.get('lot_size')
                 current_position = {
                     "symbol": pos.symbol,
-                    "side": pos.side.value,
+                    "side": pos.side.value if hasattr(pos.side, 'value') else str(pos.side),
                     "quantity": pos.quantity,
                     "entry_price": pos.entry_price,
                     "current_price": pos.current_price,
                     "entry_time": pos.entry_time.isoformat(),
                     "stop_loss": pos.stop_loss,
                     "take_profit": pos.take_profit,
-                    "pnl": pos.pnl,
-                    "pnl_pct": pos.pnl_pct,
-                    "margin_used": pos.margin_used,
-                    "order_id": pos.order_id,
+                    **_position_pnl_dict(_gross, _pct, _costs_est, _lot_size, pos.quantity),
+                    "margin_used": getattr(pos, 'margin_used', 0) or 0,
+                    "order_id": getattr(pos, 'order_id', ''),
                 }
 
         if not current_position:
@@ -762,6 +918,12 @@ def get_paper_chart(
                             entry_time_str = entry_time.isoformat()
                         else:
                             entry_time_str = str(entry_time) if entry_time else ""
+                        _db_gross = db_pos.unrealized_pnl if db_pos.unrealized_pnl is not None else 0
+                        _db_pct = db_pos.unrealized_pnl_pct if db_pos.unrealized_pnl_pct is not None else 0
+                        _db_costs_est = _entry_costs_est(
+                            db_pos.entry_price, db_pos.quantity, db_pos.side,
+                        ) if db_pos.entry_price and db_pos.quantity else 0.0
+                        _db_lot_size = getattr(db_pos, 'lot_size', None)
                         current_position = {
                             "symbol": db_pos.symbol,
                             "side": db_pos.side,
@@ -771,8 +933,10 @@ def get_paper_chart(
                             "entry_time": entry_time_str,
                             "stop_loss": db_pos.stop_loss or 0,
                             "take_profit": db_pos.take_profit or 0,
-                            "pnl": db_pos.unrealized_pnl or 0,
-                            "pnl_pct": db_pos.unrealized_pnl_pct or 0,
+                            **_position_pnl_dict(
+                                _db_gross, _db_pct, _db_costs_est,
+                                _db_lot_size, db_pos.quantity,
+                            ),
                         }
                 except Exception as e:
                     console.print(f"[red]Position query error: {e}[/red]")
@@ -961,7 +1125,7 @@ def get_52w_levels(symbol: str, user: "User" = Depends(get_current_user)):
 
     try:
         to_date = datetime.now(config.IST).strftime('%Y-%m-%d')
-        from_date = (datetime.now(config.IST) - timedelta(days=400)).strftime('%Y-%m-%d')
+        from_date = (datetime.now(config.IST) - timedelta(days=WEEK52_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
         df = feed_frame(
             symbol,
             "1D",

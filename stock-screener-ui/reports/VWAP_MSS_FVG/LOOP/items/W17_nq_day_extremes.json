@@ -1,0 +1,80 @@
+[
+  {
+    "id": "W17",
+    "topic": "nq_day_extremes",
+    "variant": "prev_high_low",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 91,
+      "train_mean_R": -0.198042,
+      "holdout_n": 42,
+      "holdout_mean_R": -0.668954,
+      "holdout_ci_low": -1.045241,
+      "placebo_p": 0.926507,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "rr_median": 10.773234,
+      "skipped_no_magnet": 63,
+      "cost_sweep": {
+        "0.5": -0.634323,
+        "1.0": -0.668954,
+        "2.0": -0.738215
+      },
+      "delta_vs_control_R": -0.372191
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nq_day_extremes.py",
+    "note": "W17 prev_high_low: 3 variants tried, all PRE-REGISTERED (prev_high_low, running_high_low, next_open_1to1 control), each run once; no winner selected. Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Entry frozen at mss5 + strict FVG + VWAP on + next-open fill + opposite-FVG-edge stop, HTF usable only at/after HTF close, no entry after 15:30 ET, one position per event. Targets: prev_high_low = previous COMPLETED session's RTH high (long)/low (short); running_high_low = running RTH high/low from bars strictly before the fill bar, skipped when already at/within spread of entry; next_open_1to1 = W04 mss5_next_open reproduced exactly. This is a DIFFERENT strategy from the frozen 1:1 rule: R = net points / FVG-edge risk with the ACTUAL target distance, so achieved R:R is not 1. Achieved R:R distribution (train+holdout): p25=3.7671933810901583, median=10.773234086871005, p75=19.756620209058998; below 1R=10, at 1R=0, above 1R=123. Skipped for no magnet: 63. Would-be same-bar target touches (NEVER taken): 0.015037593984962405. Bootstrap 5000 resamples and matched same-session placebo (side/risk/R:R matched) 10000 seeded draws, seed 20261129. Verdict FAIL. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Gate (d) second instrument/context is NOT tested here (same parquet and cut as v1), so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nq_day_extremes"
+  },
+  {
+    "id": "W17",
+    "topic": "nq_day_extremes",
+    "variant": "running_high_low",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 128,
+      "train_mean_R": -0.277014,
+      "holdout_n": 66,
+      "holdout_mean_R": -0.435684,
+      "holdout_ci_low": -0.669042,
+      "placebo_p": 0.932107,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "rr_median": 1.310991,
+      "skipped_no_magnet": 7,
+      "cost_sweep": {
+        "0.5": -0.401058,
+        "1.0": -0.435684,
+        "2.0": -0.504936
+      },
+      "delta_vs_control_R": -0.13892
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nq_day_extremes.py",
+    "note": "W17 running_high_low: 3 variants tried, all PRE-REGISTERED (prev_high_low, running_high_low, next_open_1to1 control), each run once; no winner selected. Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Entry frozen at mss5 + strict FVG + VWAP on + next-open fill + opposite-FVG-edge stop, HTF usable only at/after HTF close, no entry after 15:30 ET, one position per event. Targets: prev_high_low = previous COMPLETED session's RTH high (long)/low (short); running_high_low = running RTH high/low from bars strictly before the fill bar, skipped when already at/within spread of entry; next_open_1to1 = W04 mss5_next_open reproduced exactly. This is a DIFFERENT strategy from the frozen 1:1 rule: R = net points / FVG-edge risk with the ACTUAL target distance, so achieved R:R is not 1. Achieved R:R distribution (train+holdout): p25=0.3452310852944958, median=1.3109905072360815, p75=5.511896594802401; below 1R=85, at 1R=0, above 1R=109. Skipped for no magnet: 7. Would-be same-bar target touches (NEVER taken): 0.24742268041237114. Bootstrap 5000 resamples and matched same-session placebo (side/risk/R:R matched) 10000 seeded draws, seed 20261129. Verdict FAIL. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Gate (d) second instrument/context is NOT tested here (same parquet and cut as v1), so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nq_day_extremes"
+  },
+  {
+    "id": "W17",
+    "topic": "nq_day_extremes",
+    "variant": "next_open_1to1",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 132,
+      "train_mean_R": -0.077561,
+      "holdout_n": 69,
+      "holdout_mean_R": -0.296763,
+      "holdout_ci_low": -0.524713,
+      "placebo_p": 0.90041,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.0,
+      "rr_median": 1.0,
+      "skipped_no_magnet": 0,
+      "cost_sweep": {
+        "0.5": -0.263061,
+        "1.0": -0.296763,
+        "2.0": -0.364168
+      },
+      "delta_vs_control_R": 0.0
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nq_day_extremes.py",
+    "note": "W17 next_open_1to1: 3 variants tried, all PRE-REGISTERED (prev_high_low, running_high_low, next_open_1to1 control), each run once; no winner selected. Original v1 NQ CFD parquet, NY RTH, v1 split cut 2026-07-14 (train < / holdout >=). Entry frozen at mss5 + strict FVG + VWAP on + next-open fill + opposite-FVG-edge stop, HTF usable only at/after HTF close, no entry after 15:30 ET, one position per event. Targets: prev_high_low = previous COMPLETED session's RTH high (long)/low (short); running_high_low = running RTH high/low from bars strictly before the fill bar, skipped when already at/within spread of entry; next_open_1to1 = W04 mss5_next_open reproduced exactly. This is a DIFFERENT strategy from the frozen 1:1 rule: R = net points / FVG-edge risk with the ACTUAL target distance, so achieved R:R is not 1. Achieved R:R distribution (train+holdout): p25=1.0, median=1.0, p75=1.0; below 1R=0, at 1R=201, above 1R=0. Skipped for no magnet: 0. Would-be same-bar target touches (NEVER taken): 0.1044776119402985. Bootstrap 5000 resamples and W04 W01-style matched placebo 10000 seeded draws, seed 20261129. Verdict FAIL. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Gate (d) second instrument/context is NOT tested here (same parquet and cut as v1), so even a computational PASS is not a VALIDATED promotion. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nq_day_extremes"
+  }
+]

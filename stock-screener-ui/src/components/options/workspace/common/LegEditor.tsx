@@ -3,7 +3,10 @@ import { alpha, Box, Button, NumberInput, Select, Text, ToolbarRow } from "@/ui"
 import {
   OPTIONS_ACCENT,
   OPTIONS_BORDER,
+  OPTIONS_CALL,
   OPTIONS_MUTED,
+  OPTIONS_PROFIT,
+  OPTIONS_PUT,
   OPTIONS_RAISED,
   OPTIONS_SELECT,
   OPTIONS_SURFACE,
@@ -111,7 +114,11 @@ export function LegEditor(props: LegEditorProps) {
     if (leg) props.store.updateLeg(leg.id, update);
   }
 
+  /** A leg needs a real strike; with no chain strikes and no spot the ATM guess is 0. */
+  const canAdd = () => defaultStrike() > 0;
+
   function addLeg() {
+    if (!canAdd()) return;
     props.store.addLeg({
       symbol: props.symbol,
       expiry: props.expiry,
@@ -156,19 +163,27 @@ export function LegEditor(props: LegEditorProps) {
       data-testid={testId()}
       bg={OPTIONS_SURFACE}
       c={OPTIONS_TEXT}
-      className="flex h-full min-h-0 w-full max-w-full flex-col"
+      className="flex h-full min-h-0 w-full max-w-full flex-1 flex-col"
     >
-      <ToolbarRow className="min-h-[30px] shrink-0 px-2" gap={4} clip>
+      <ToolbarRow className="min-h-[30px] shrink-0 px-2 py-1" gap={8} clip>
         <WorkspaceKicker>Legs</WorkspaceKicker>
         <Text component="span" size="xs" c={OPTIONS_MUTED} className="font-mono tabular-nums">
           {props.legs.length}
         </Text>
-        <Box className="ml-auto flex min-w-0 shrink-0 items-center gap-1">
-          <Button size="xs" variant="subtle" data-testid="leg-add" onClick={() => addLeg()}>
+        <Box className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
+          <Button
+            size="sm"
+            variant="subtle"
+            data-testid="leg-add"
+            disabled={!canAdd()}
+            title={canAdd() ? undefined : "Load a chain or spot first"}
+            aria-label="Add leg"
+            onClick={() => addLeg()}
+          >
             Add
           </Button>
           <Button
-            size="xs"
+            size="sm"
             variant="subtle"
             data-testid="leg-duplicate"
             disabled={!selected()}
@@ -177,7 +192,7 @@ export function LegEditor(props: LegEditorProps) {
             Copy
           </Button>
           <Button
-            size="xs"
+            size="sm"
             variant="subtle"
             data-testid="leg-remove"
             disabled={!selected()}
@@ -188,15 +203,17 @@ export function LegEditor(props: LegEditorProps) {
         </Box>
       </ToolbarRow>
 
+      <Box className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
       <Box className="flex min-w-0 shrink-0 flex-wrap gap-1 px-2 py-1">
         <For each={props.legs}>
           {(leg) => (
             <button
               type="button"
               data-testid={`leg-chip-${leg.id}`}
+              data-side={leg.side}
               aria-pressed={selected()?.id === leg.id}
               onClick={() => selectLeg(leg.id)}
-              className="min-w-0 max-w-full px-2 py-1 text-left"
+              className="inline-flex min-h-[30px] min-w-0 max-w-full items-center px-2 py-1 text-left"
               style={{
                 color: OPTIONS_TEXT,
                 "background-color": selected()?.id === leg.id
@@ -204,6 +221,9 @@ export function LegEditor(props: LegEditorProps) {
                   : OPTIONS_RAISED,
                 "border-color": OPTIONS_BORDER,
                 "border-bottom": `2px solid ${selected()?.id === leg.id ? OPTIONS_SELECT : OPTIONS_BORDER}`,
+                // Side rail (graphic, not text): CALL for buy, PUT for sell — same
+                // tokens OrderTicket uses for its BUY/SELL labels below.
+                "border-left": `2px solid ${leg.side === "buy" ? OPTIONS_CALL : OPTIONS_PUT}`,
               }}
             >
               <Text component="span" size="xs" className="font-mono tabular-nums">
@@ -218,14 +238,19 @@ export function LegEditor(props: LegEditorProps) {
 
       <Show
         when={selected()}
-        fallback={<WorkspaceState kind="empty" message="No legs" data-testid="leg-empty" />}
+        fallback={
+          <Box className="my-auto flex min-h-0 flex-1 items-center justify-center px-2 py-1">
+            <WorkspaceState kind="empty" message="No legs" actionLabel="Add leg" onAction={() => addLeg()} data-testid="leg-empty" />
+          </Box>
+        }
       >
-        <Box className="min-h-0 min-w-0 flex-1 overflow-y-auto px-2">
-          <ToolbarRow className="min-h-[30px]" gap={4} clip>
+        <Box className="flex min-w-0 flex-col gap-1.5 px-2 py-1">
+          <ToolbarRow className="min-h-[34px]" gap={6} clip>
             <For each={SIDES}>
               {(option) => (
                 <Button
-                  size="xs"
+                  size="md"
+                  className="min-w-[54px]"
                   variant={selected()?.side === option.value ? "light" : "subtle"}
                   data-testid={`leg-side-${option.value}`}
                   aria-pressed={selected()?.side === option.value}
@@ -241,7 +266,8 @@ export function LegEditor(props: LegEditorProps) {
             <For each={RIGHTS}>
               {(right) => (
                 <Button
-                  size="xs"
+                  size="md"
+                  className="min-w-[44px]"
                   variant={selected()?.right === right ? "light" : "subtle"}
                   data-testid={`leg-right-${right}`}
                   aria-pressed={selected()?.right === right}
@@ -252,11 +278,21 @@ export function LegEditor(props: LegEditorProps) {
                 </Button>
               )}
             </For>
+            <Text
+              component="span"
+              fw="semibold"
+              size="md"
+              c={net() == null ? OPTIONS_MUTED : net()! < 0 ? OPTIONS_PROFIT : OPTIONS_ACCENT}
+              className="ml-auto font-mono tabular-nums text-ui-label"
+              data-testid="leg-net"
+            >
+              {netLabel(net())}
+            </Text>
           </ToolbarRow>
 
-          <ToolbarRow className="min-h-[30px]" gap={4} clip>
+          <ToolbarRow className="min-h-[30px]" gap={8} clip>
             <Button
-              size="xs"
+              size="sm"
               variant="subtle"
               data-testid="leg-qty-dec"
               aria-label="Decrease quantity"
@@ -265,7 +301,7 @@ export function LegEditor(props: LegEditorProps) {
               −
             </Button>
             <NumberInput
-              size="xs"
+              size="sm"
               w={64}
               min={1}
               step={1}
@@ -280,7 +316,7 @@ export function LegEditor(props: LegEditorProps) {
               }}
             />
             <Button
-              size="xs"
+              size="sm"
               variant="subtle"
               data-testid="leg-qty-inc"
               aria-label="Increase quantity"
@@ -289,7 +325,7 @@ export function LegEditor(props: LegEditorProps) {
               +
             </Button>
             <Select
-              size="xs"
+              size="sm"
               w={92}
               aria-label="Strike"
               data-testid="leg-strike"
@@ -300,7 +336,7 @@ export function LegEditor(props: LegEditorProps) {
               }}
             />
             <Select
-              size="xs"
+              size="sm"
               w={116}
               aria-label="Expiry"
               data-testid="leg-expiry"
@@ -312,19 +348,9 @@ export function LegEditor(props: LegEditorProps) {
             />
           </ToolbarRow>
 
-          <ToolbarRow className="min-h-[30px]" gap={4} clip>
-            <Text
-              component="span"
-              size="xs"
-              c={OPTIONS_MUTED}
-              className="font-mono tabular-nums"
-              data-testid="leg-net"
-            >
-              {netLabel(net())}
-            </Text>
-          </ToolbarRow>
         </Box>
       </Show>
+      </Box>
     </Box>
   );
 }

@@ -25,6 +25,7 @@ import config
 from api.options import fetch_upstox, get_instrument_key
 from api.options_levels import compute_max_pain
 from common.numbers import strict_float
+from trading.symbol_aliases import alias_map
 
 logger = logging.getLogger("options_screener")
 
@@ -245,6 +246,27 @@ def universe_for_expiry(contracts: list[dict], expiry: str) -> dict[str, dict]:
         elif not entry.get("lot_size") and c.get("lot_size"):
             entry["lot_size"] = c["lot_size"]
     return universe
+
+
+#: Human-readable setup labels, verbatim from the frontend setupLabel()
+#: (fnoColumns.tsx); unknown tokens fall back to the raw setup string.
+SETUP_LABELS: dict[str, str] = {
+    "BREAKOUT": "BREAKOUT — at/above 20-day high with volume ≥1.1× average",
+    "NEAR HIGH": "NEAR HIGH — within 2% of the 20-day high",
+    "EXTENDED": "EXTENDED — 5D >12% or >15% above the 20-DMA",
+    "BASE": "BASE — within ±3% of the 20-DMA, volume <1.1×",
+    "WEAK": "WEAK — 1D and 5D both negative",
+    "WATCH": "WATCH — mixed momentum",
+}
+
+SETUP_RANKS: dict[str, int] = {
+    "BREAKOUT": 0,
+    "NEAR HIGH": 1,
+    "WATCH": 2,
+    "BASE": 3,
+    "EXTENDED": 4,
+    "WEAK": 5,
+}
 
 
 def classify_setup(
@@ -506,6 +528,7 @@ def build_candidates(
                     "otm_pct": round(otm, 2),
                     "premium": round(premium, 2),
                     "cost_lot": int(round(cost)),
+                    "lot_size": int(lot),
                     "breakeven": round(
                         strike + premium if side == "call" else strike - premium, 2
                     ),
@@ -538,6 +561,8 @@ def apply_preset(
     max_cost: float | None = None,
     min_pop: float | None = None,
     min_volume: float | None = None,
+    min_cost: float | None = None,
+    max_pop: float | None = None,
 ) -> list[dict]:
     if side not in _SIDES:
         raise HTTPException(
@@ -554,12 +579,20 @@ def apply_preset(
     cost_cap = cfg.get("max_cost", MAX_LOT_COST) if max_cost is None else max_cost
     pop_floor = cfg.get("min_pop", 0.0) if min_pop is None else min_pop
     volume_floor = cfg.get("volume_min", 0.0) if min_volume is None else min_volume
+    # Additive bounds only: no preset entry, so a preset switch can never
+    # silently reset a caller-supplied range.
+    cost_floor = 0.0 if min_cost is None else _f(min_cost)
+    pop_cap = math.inf if max_pop is None else _f(max_pop)
 
     kept: list[dict] = []
     for row in rows:
         if _f(row.get("cost_lot")) > cost_cap:
             continue
+        if _f(row.get("cost_lot")) < cost_floor:
+            continue
         if _f(row.get("pop")) < pop_floor:
+            continue
+        if _f(row.get("pop")) > pop_cap:
             continue
         if _f(row.get("volume")) < volume_floor:
             continue
@@ -601,7 +634,11 @@ def apply_preset(
 
 
 def public_row(row: dict) -> dict:
-    return {k: v for k, v in row.items() if not k.startswith("_")}
+    public = {k: v for k, v in row.items() if not k.startswith("_")}
+    setup = public.get("setup") or "WATCH"
+    public["setup_label"] = SETUP_LABELS.get(setup, setup)
+    public["setup_rank"] = SETUP_RANKS.get(setup, 6)
+    return public
 
 
 def _empty_response(
@@ -792,11 +829,14 @@ async def _build_snapshot(
 @router.get("/screener")
 async def get_options_screener(
     expiry: str | None = Query(None, description="Expiry YYYY-MM-DD (nearest by default)"),
+    symbol: str | None = Query(None, description="Restrict scan to one F&O symbol"),
     side: str = Query("call", description="call|put"),
     preset: str | None = Query(None, description="|".join(PRESETS)),
     limit: int = Query(100, ge=1, le=500),
     max_cost: float | None = Query(None, ge=0, description="Max cost per lot (₹)"),
+    min_cost: float | None = Query(None, ge=0, description="Min cost per lot (₹)"),
     min_pop: float | None = Query(None, description="Min probability of profit (%)"),
+    max_pop: float | None = Query(None, ge=0, le=100, description="Max probability of profit (%)"),
     min_volume: float | None = Query(None, ge=0, description="Min option volume"),
     otm_min: float = Query(2.0, ge=0, description="Min OTM %"),
     otm_max: float = Query(10.0, ge=0, description="Max OTM %"),
@@ -819,6 +859,16 @@ async def get_options_screener(
     if otm_min > otm_max:
         raise HTTPException(
             status_code=400, detail="otm_min must be <= otm_max"
+        )
+    # Ranges are only cross-checked when both ends are explicit; a lone end
+    # against a preset default just filters (possibly to empty), never 400s.
+    if min_cost is not None and max_cost is not None and min_cost > max_cost:
+        raise HTTPException(
+            status_code=400, detail="min_cost must be <= max_cost"
+        )
+    if min_pop is not None and max_pop is not None and min_pop > max_pop:
+        raise HTTPException(
+            status_code=400, detail="min_pop must be <= max_pop"
         )
 
     today = _today()
@@ -865,6 +915,21 @@ async def get_options_screener(
             detail=f"expiry {expiry} is not listed; available: {expiry_dates}",
         )
 
+    requested_symbol = (symbol or "").strip().upper() or None
+    if requested_symbol is not None:
+        requested_symbol = alias_map().get(requested_symbol, requested_symbol)
+    if requested_symbol is not None and requested_symbol not in universe_for_expiry(
+        contracts, expiry
+    ):
+        return _empty_response(
+            side,
+            expiry,
+            expiries,
+            preset,
+            [],
+            [f"symbol {requested_symbol!r} is not in the F&O universe"],
+        )
+
     cached = _SNAPSHOT_CACHE.get(expiry)
     stale = False
     warnings: list[str] = []
@@ -874,7 +939,32 @@ async def get_options_screener(
         and time.monotonic() - cached[0] < SNAPSHOT_TTL_SEC
     )
 
-    if fresh_cache:
+    if requested_symbol is not None:
+        # Scan only the requested symbol; bypass the expiry-keyed snapshot
+        # cache so a restricted scan can never poison full-universe reads.
+        try:
+            snapshot = await _build_snapshot(
+                expiry,
+                [c for c in contracts if c.get("symbol") == requested_symbol],
+                force=refresh,
+            )
+        except Exception as exc:  # noqa: BLE001 - transient upstream failure
+            logger.warning("options screener: snapshot build failed: %s", exc)
+            return _empty_response(
+                side,
+                expiry,
+                expiries,
+                preset,
+                [
+                    {
+                        "symbol": requested_symbol,
+                        "stage": "snapshot",
+                        "error": str(exc)[:160],
+                    }
+                ],
+                ["snapshot build failed"],
+            )
+    elif fresh_cache:
         snapshot = cached[1]
     else:
         try:
@@ -917,9 +1007,13 @@ async def get_options_screener(
         max_cost=max_cost,
         min_pop=min_pop,
         min_volume=min_volume,
+        min_cost=min_cost,
+        max_pop=max_pop,
     )
     matched = len(matched_rows)
-    rows = [public_row(r) for r in matched_rows[:limit]]
+    rows = [
+        {**public_row(r), "rank": i} for i, r in enumerate(matched_rows[:limit])
+    ]
 
     return {
         "status": "ok",

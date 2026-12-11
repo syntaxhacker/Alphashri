@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   lazy,
   Match,
   onCleanup,
@@ -15,6 +16,7 @@ import { OPTIONS_BORDER, OPTIONS_MUTED, OPTIONS_SURFACE, OPTIONS_TEXT } from "@/
 import {
   fetchChain,
   fetchUnderlying,
+  fetchUnderlyings,
   type ChainRow as DockChainRow,
   type UnderlyingInfo,
 } from "@/api/optionsDock";
@@ -41,9 +43,9 @@ import { LegEditor } from "./common/LegEditor";
 import { OptionChainGrid, type ChainGridRow, type ChainRight } from "./common/OptionChainGrid";
 import { StrategyPicker } from "./common/StrategyPicker";
 import { WorkspaceState } from "./common/WorkspaceState";
+import SymbolAutocomplete from "@/components/common/SymbolAutocomplete";
 import { PayoffPanel } from "./build/PayoffPanel";
-import type { LegGreeks } from "./build/payoffModel";
-import { RiskStrip } from "./build/RiskStrip";
+import { payoffColumnExpiries, type LegGreeks } from "./build/payoffModel";
 import { PositionsPanel } from "./positions/PositionsPanel";
 import type { OrderQuote } from "./order/OrderTicket";
 import { ReplayWorkspace } from "./replay/ReplayWorkspace";
@@ -53,7 +55,8 @@ import { AnalyticsPanel } from "./analytics/AnalyticsPanel";
 // co-located describe() block outside a test suite registration.
 const OrderTicket = lazy(() => import("./order/OrderTicket").then((m) => ({ default: m.OrderTicket })));
 
-const UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY"] as const;
+/** Tabs shown until (or unless) the fetched underlyings list replaces them. */
+const FALLBACK_UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY"] as const;
 const DEFAULT_LOT_SIZE = 75;
 const DEFAULT_TICK_SIZE = 0.05;
 const REPLAY_ENTRY_TIME = "09:15:00+05:30";
@@ -186,12 +189,21 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
   const [frameRows, setFrameRows] = createSignal<readonly DockChainRow[]>([]);
   const [frameSpot, setFrameSpot] = createSignal(0);
   const [frameIv, setFrameIv] = createSignal<number | null>(null);
+  // Day-change % off the chain frame for the toolbar hero; null omits the segment.
+  const [frameSpotChangePct, setFrameSpotChangePct] = createSignal<number | null>(null);
+  // Backend ±1σ range (points) off the loaded chain frame; display-only for
+  // the payoff σ readout — the what-if sliders stay local and never read it.
+  const [frameExpectedMove, setFrameExpectedMove] = createSignal<number | null>(null);
   const [asOf, setAsOf] = createSignal<string | undefined>();
   const [listing, setListing] = createSignal<UnderlyingInfo | null>(null);
   const [status, setStatus] = createSignal<ChainStatus>("loading");
   const [failure, setFailure] = createSignal("");
   const [expiry, setExpiry] = createSignal("");
+  // Index tabs from GET /underlyings once it lands; the hard-coded three are
+  // the pending/failed fallback so the hero never breaks or errors.
+  const [indexTabs, setIndexTabs] = createSignal<readonly string[]>(FALLBACK_UNDERLYINGS);
 
+  let underlyingsController: AbortController | null = null;
   let metaController: AbortController | null = null;
   let chainController: AbortController | null = null;
   let requestSeq = 0;
@@ -207,6 +219,9 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     const hydrated = encoded ? store.hydrate(encoded) : false;
     const link = readDeepLink(window.location.search);
     if (!hydrated) {
+      // Legs-clear on an underlying switch is the store's `setUnderlying`
+      // seam (the store lane clears the structure); the container must not
+      // pre-clear here or deep-link expiry/view hydration loses its legs.
       if (link.underlying) store.setUnderlying(link.underlying);
       if (link.view) store.setView(link.view);
     }
@@ -233,9 +248,16 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     if (signature === lastMirror) return;
     lastMirror = signature;
     const params = new URLSearchParams(window.location.search);
-    params.set("underlying", nextSymbol);
-    if (nextExpiry) params.set("expiry", nextExpiry);
-    else params.delete("expiry");
+    // Positions is book-wide: the chain-builder selection must not leak into
+    // its URL as plain params (readers would take it for a book filter).
+    if (nextView === "positions") {
+      params.delete("underlying");
+      params.delete("expiry");
+    } else {
+      params.set("underlying", nextSymbol);
+      if (nextExpiry) params.set("expiry", nextExpiry);
+      else params.delete("expiry");
+    }
     params.set("view", nextView);
     params.set("s", encoded);
     const query = params.toString();
@@ -247,6 +269,10 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
   });
 
   const symbol = () => store.state().strategy.underlying;
+  // The search field shows only a stock underlying; an index is carried by
+  // its tab. The component converges its input to this value on change, so
+  // switching stock → tab clears the field without clobbering typed text.
+  const stockSearchValue = () => (indexTabs().includes(symbol()) ? "" : symbol());
   const legs = () => store.state().strategy.legs;
   const gridRows = createMemo(() => toChainGridRows(frameRows()));
   const strategyRows = createMemo(() => toStrategyRows(frameRows()));
@@ -258,6 +284,10 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     if (expiry()) dates.add(expiry());
     return [...dates].sort();
   });
+  // Payoff columns only: legs ∪ selected view expiry. The full listing above
+  // stays for the expiry picker and LegEditor; feeding it to the payoff made
+  // ~40 heatmap/table columns whose cell labels overprinted.
+  const payoffExpiries = createMemo(() => payoffColumnExpiries(legs(), expiry()));
   const expiryMeta = createMemo(() =>
     (listing()?.expiries ?? []).find((entry) => entry.date === expiry()),
   );
@@ -322,6 +352,8 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       setFrameRows(frame?.rows ?? []);
       setFrameSpot(frame?.spot ?? 0);
       setFrameIv(frame?.atmIv ?? null);
+      setFrameSpotChangePct(frame?.spotChangePct ?? null);
+      setFrameExpectedMove(frame?.expectedMove?.range ?? null);
       setAsOf(frame?.asOf ?? undefined);
       setStatus("ready");
     } catch (error) {
@@ -335,8 +367,31 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       setFrameRows([]);
       setFrameSpot(0);
       setFrameIv(null);
+      setFrameSpotChangePct(null);
+      setFrameExpectedMove(null);
       setFailure(errorText(error));
       setStatus("error");
+    }
+  }
+
+  /**
+   * One-shot picker catalogue: index entries only (an `_INDEX|` instrument
+   * key — NSE and BSE alike; stocks arrive via search). Any failure keeps
+   * the fallback tabs; the hero never surfaces an error for this fetch.
+   */
+  async function loadIndexTabs(): Promise<void> {
+    const controller = new AbortController();
+    underlyingsController = controller;
+    try {
+      const entries = await fetchUnderlyings(controller.signal);
+      if (controller.signal.aborted) return;
+      const symbols = entries
+        .filter((entry) => entry.instrumentKey.includes("_INDEX|"))
+        .map((entry) => entry.symbol)
+        .filter((symbol) => symbol.length > 0);
+      if (symbols.length > 0) setIndexTabs(symbols);
+    } catch {
+      // Fallback tabs stay — a picker catalogue failure must not break the hero.
     }
   }
 
@@ -488,11 +543,14 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     sessionsCache = null;
     setReplayLookup(null);
     clearWorkspaceSeed();
+    // Legs-clear is the store's `setUnderlying` seam — no container preset reset.
     store.setUnderlying(next);
     setExpiry("");
     setFrameRows([]);
     setFrameSpot(0);
     setFrameIv(null);
+    setFrameSpotChangePct(null);
+    setFrameExpectedMove(null);
     setAsOf(undefined);
     setListing(null);
     setStatus("loading");
@@ -508,6 +566,8 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     setFrameRows([]);
     setFrameSpot(0);
     setFrameIv(null);
+    setFrameSpotChangePct(null);
+    setFrameExpectedMove(null);
     setAsOf(undefined);
     setStatus("loading");
     void loadChain();
@@ -543,10 +603,12 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
 
   onMount(() => {
     window.addEventListener("popstate", onPopState);
+    void loadIndexTabs();
     void loadUnderlying();
   });
   onCleanup(() => {
     window.removeEventListener("popstate", onPopState);
+    underlyingsController?.abort();
     metaController?.abort();
     chainController?.abort();
     sessionsController?.abort();
@@ -556,26 +618,64 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     <WorkspaceToolbar
       symbol={symbol()}
       spot={spot() > 0 ? spot() : undefined}
+      spotChangePct={frameSpotChangePct()}
       asOf={asOf()}
       expiry={expiry()}
+      dte={expiryMeta()?.dteDays ?? null}
+      atmIv={frameIv()}
+      expectedMove={frameExpectedMove()}
       status={marketStatus()}
       onRefresh={() => void loadUnderlying()}
     >
-      <Box className="flex min-w-0 flex-1 items-center lg:flex-none">
-        <Select
-          size="xs"
-          className="w-full lg:w-[104px]"
+      {/* D4: the tab cell owns a full mobile row and the group inside it
+          never wraps (flex-nowrap + hidden-scrollbar scroll, the OptionsNav
+          pattern). Desktop keeps lg:flex-none / lg:basis-auto inline. */}
+      <Box className="flex min-w-0 basis-full items-center lg:basis-auto lg:flex-none">
+        <Box
+          role="group"
           aria-label="Underlying"
-          data-testid="workspace-underlying-select"
-          data={UNDERLYINGS.map((value) => ({ value, label: value }))}
-          value={symbol()}
-          onChange={(value) => changeUnderlying(value)}
-        />
+          className="flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden"
+          style={{ "scrollbar-width": "none" }}
+        >
+          <For each={indexTabs()}>
+            {(value) => (
+              <Button
+                size="sm"
+                variant={symbol() === value ? "light" : "subtle"}
+                className="min-h-[34px] shrink-0 whitespace-nowrap"
+                data-testid={`workspace-underlying-tab-${value}`}
+                aria-pressed={symbol() === value}
+                onClick={() => changeUnderlying(value)}
+              >
+                {value}
+              </Button>
+            )}
+          </For>
+        </Box>
+      </Box>
+      {/* F&O stock search beside the index tabs: always rendered so index ↔
+          stock switches never reflow the hero. Owns a full mobile row under
+          the tabs, inline on desktop (the tab-cell pattern). Selection goes
+          through the same changeUnderlying path as the tabs. 160px (not 200)
+          keeps the right cluster narrow enough at 1600 that the hero meta
+          stays on two lines even with the Replay CTA present. */}
+      <Box className="flex min-w-0 basis-full items-center lg:basis-auto lg:flex-none">
+        <Box role="group" aria-label="Search F&O stocks" className="min-w-0">
+          <SymbolAutocomplete
+            value={stockSearchValue()}
+            onChange={(value) => changeUnderlying(value)}
+            compact
+            size="sm"
+            fnoOnly
+            width={160}
+            testid="workspace-underlying-search"
+          />
+        </Box>
       </Box>
       <Box className="flex min-w-0 flex-1 items-center lg:flex-none">
         <Select
-          size="xs"
-          className="w-full lg:w-[128px]"
+          size="sm"
+          className="w-[140px]"
           aria-label="Expiry"
           data-testid="workspace-expiry-select"
           data={expiries().map((date) => ({ value: date, label: date }))}
@@ -584,15 +684,19 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
         />
       </Box>
       {/* Once a structure exists the replay path is one click, not a hunt
-          through the dock ticket. */}
+          through the dock ticket. D4: it sits on the expiry row (after the
+          expiry cell), never in the tab row, so its appearance/disappearance
+          cannot reflow the tabs above it. */}
       <Show when={legs().length > 0 && store.state().view !== "replay"}>
         <Button
           size="xs"
           variant="subtle"
+          className="shrink-0"
           data-testid="workspace-replay-cta"
+          aria-label="Replay this structure"
           onClick={() => store.setView("replay")}
         >
-          Replay this structure
+          Replay
         </Button>
       </Show>
     </WorkspaceToolbar>
@@ -601,23 +705,6 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
   const buildView = (
     <>
       <Box className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-        <Show when={status() === "loading"}>
-          <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
-            <WorkspaceState kind="loading" message="Loading chain" data-testid="workspace-chain-loading" />
-          </Box>
-        </Show>
-        <Show when={status() === "error"}>
-          <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
-            <WorkspaceState
-              kind="error"
-              message={failure() || "Could not load the option chain"}
-              actionLabel="Retry"
-              onAction={() => void loadUnderlying()}
-              data-testid="workspace-chain-error"
-              className="[&>span]:overflow-visible! [&>span]:whitespace-normal! [&>span]:break-words [&>span]:flex-1 [&>span]:min-w-0"
-            />
-          </Box>
-        </Show>
         <Show when={status() === "ready" && failure()}>
           <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
             <WorkspaceState
@@ -630,21 +717,54 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
             />
           </Box>
         </Show>
-        <Show when={status() === "ready"}>
-          <Box
-            className="flex h-[360px] min-h-0 min-w-0 shrink-0 flex-col border lg:h-auto lg:flex-1"
-            style={{ "border-color": OPTIONS_BORDER }}
-          >
-            <OptionChainGrid
-              rows={gridRows()}
-              spot={spot()}
-              onPick={pickStrike}
-              selectedStrike={store.state().selection.strike}
-            />
-          </Box>
-        </Show>
+        {/* The chain box stays mounted at ready geometry in every state:
+            loading paints skeleton rows inside it and a no-data error fills
+            it, so legs/ticket never jump when the frame arrives. */}
         <Box
-          className="flex h-[260px] min-h-0 min-w-0 shrink-0 flex-col border lg:h-auto lg:flex-1"
+          data-testid="workspace-chain-box"
+          className="order-3 flex h-[360px] min-h-0 min-w-0 shrink-0 flex-col border lg:order-1 lg:h-auto lg:flex-1"
+          style={{ "border-color": OPTIONS_BORDER }}
+        >
+          <Switch>
+            <Match when={status() === "loading"}>
+              <Box
+                data-testid="workspace-chain-loading"
+                className="flex h-full min-h-0 min-w-0 flex-col"
+              >
+                <WorkspaceState kind="loading" message="Loading chain" className="shrink-0" />
+                <Box className="min-h-0 min-w-0 flex-1">
+                  <OptionChainGrid
+                    rows={gridRows()}
+                    spot={spot()}
+                    loading
+                    onPick={pickStrike}
+                    selectedStrike={store.state().selection.strike}
+                  />
+                </Box>
+              </Box>
+            </Match>
+            <Match when={status() === "error"}>
+              <WorkspaceState
+                kind="error"
+                message={failure() || "Could not load the option chain"}
+                actionLabel="Retry"
+                onAction={() => void loadUnderlying()}
+                data-testid="workspace-chain-error"
+                className="h-full [&>span]:overflow-visible! [&>span]:whitespace-normal! [&>span]:break-words [&>span]:flex-1 [&>span]:min-w-0"
+              />
+            </Match>
+            <Match when={status() === "ready"}>
+              <OptionChainGrid
+                rows={gridRows()}
+                spot={spot()}
+                onPick={pickStrike}
+                selectedStrike={store.state().selection.strike}
+              />
+            </Match>
+          </Switch>
+        </Box>
+        <Box
+          className="order-1 flex h-[260px] min-h-0 min-w-0 shrink-0 flex-col border lg:order-2 lg:h-auto lg:flex-1"
           style={{ "border-color": OPTIONS_BORDER }}
         >
           <LegEditor
@@ -663,21 +783,13 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
             }}
           />
         </Box>
+        <Box className="order-2 min-w-0 shrink-0 lg:order-3">
+          <Suspense>
+            <OrderTicket store={store} quotes={quotes()} tickSize={tickSize()} onSubmit={submitOrder} />
+          </Suspense>
+        </Box>
       </Box>
     </>
-  );
-
-  const bottom = (
-    <Box className="flex min-h-0 min-w-0 flex-col gap-2 lg:flex-row">
-      <Box className="min-w-0 flex-1">
-        <RiskStrip store={store} spot={spot()} iv={iv()} asOf={asOf()} greeksByLeg={greeksByLeg} />
-      </Box>
-      <Box className="min-w-0 lg:w-[360px] lg:shrink-0">
-        <Suspense>
-          <OrderTicket store={store} quotes={quotes()} tickSize={tickSize()} onSubmit={submitOrder} />
-        </Suspense>
-      </Box>
-    </Box>
   );
 
   const replayContent = () => {
@@ -730,7 +842,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       );
     }
     // No static greeks strip here: ReplayPanel's playhead-driven KPIs are the
-    // replay source of truth, and the build-spot RiskStrip would duplicate them.
+    // replay source of truth, and the build payoff-footer RiskStrip would duplicate them.
     return <ReplayWorkspace underlying={symbol()} expiry={expiry()} />;
   };
 
@@ -776,15 +888,15 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
               store={store}
               spot={spot()}
               iv={iv()}
+              expectedMove={frameExpectedMove()}
               asOf={asOf()}
-              expiries={expiries()}
+              expiries={payoffExpiries()}
               greeksByLeg={greeksByLeg}
             />
           </Match>
         </Switch>
       }
       right={<Show when={store.state().view === "build"}>{buildView}</Show>}
-      bottom={<Show when={store.state().view === "build"}>{bottom}</Show>}
     />
   );
 }

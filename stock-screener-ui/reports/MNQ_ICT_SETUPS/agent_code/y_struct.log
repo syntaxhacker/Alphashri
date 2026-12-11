@@ -1,0 +1,54 @@
+=== structural-target, strict intrabar (no target on fill bar) ===
+tf1_minR2.0                    | IS n=1380 3.00/d win=28.2% avgR=+0.1784 PF=1.22 t=+2.93 hold=1m | OOS n=1926 3.00/d win=28.7% avgR=+0.1041 PF=1.12 t=+2.08 hold=1m PASS
+tf1_minR3.0                    | IS n=1380 3.00/d win=25.7% avgR=+0.2685 PF=1.31 t=+4.01 hold=1m | OOS n=1926 3.00/d win=24.9% avgR=+0.1459 PF=1.16 t=+2.66 hold=1m PASS
+tf5_minR2.0                    | IS n=1380 3.00/d win=28.6% avgR=+0.2626 PF=1.33 t=+4.24 hold=2m | OOS n=1926 3.00/d win=26.7% avgR=+0.1421 PF=1.17 t=+2.77 hold=2m PASS
+tf5_minR3.0                    | IS n=1378 3.00/d win=24.5% avgR=+0.2903 PF=1.35 t=+4.30 hold=2m | OOS n=1925 3.00/d win=22.5% avgR=+0.1265 PF=1.14 t=+2.30 hold=2m PASS
+tf15_minR2.0                   | IS n=1299 2.83/d win=28.3% avgR=+0.2378 PF=1.31 t=+3.86 hold=4m | OOS n=1830 2.85/d win=27.7% avgR=+0.1814 PF=1.23 t=+3.51 hold=4m PASS
+tf15_minR3.0                   | IS n=1293 2.82/d win=25.3% avgR=+0.2764 PF=1.35 t=+4.13 hold=4m | OOS n=1822 2.84/d win=23.6% avgR=+0.1744 PF=1.21 t=+3.13 hold=4m PASS
+tf5_look20                     | IS n=1380 3.00/d win=28.0% avgR=+0.3524 PF=1.45 t=+5.31 hold=2m | OOS n=1926 3.00/d win=25.5% avgR=+0.1694 PF=1.20 t=+3.15 hold=2m PASS
+tf5_look60                     | IS n=1380 3.00/d win=28.6% avgR=+0.2626 PF=1.33 t=+4.24 hold=2m | OOS n=1926 3.00/d win=26.7% avgR=+0.1421 PF=1.17 t=+2.77 hold=2m PASS
+tf5_look120                    | IS n=1380 3.00/d win=29.3% avgR=+0.2439 PF=1.31 t=+4.06 hold=1m | OOS n=1926 3.00/d win=27.3% avgR=+0.1162 PF=1.14 t=+2.33 hold=2m PASS
+tf5_cap4.0                     | IS n=1380 3.00/d win=29.8% avgR=+0.1626 PF=1.21 t=+3.05 hold=1m | OOS n=1926 3.00/d win=28.1% avgR=+0.0566 PF=1.07 t=+1.27 hold=1m PASS
+tf5_cap8.0                     | IS n=1380 3.00/d win=28.2% avgR=+0.3327 PF=1.42 t=+4.88 hold=2m | OOS n=1926 3.00/d win=26.4% avgR=+0.2026 PF=1.24 t=+3.62 hold=2m PASS
+--- attribution (tf5 minR2, strict) ---
+struct_base                    | IS n=1380 3.00/d win=28.6% avgR=+0.2626 PF=1.33 t=+4.24 hold=2m | OOS n=1926 3.00/d win=26.7% avgR=+0.1421 PF=1.17 t=+2.77 hold=2m PASS
+struct_noFAIL                  | IS n=1380 3.00/d win=28.6% avgR=+0.2433 PF=1.31 t=+4.02 hold=2m | OOS n=1926 3.00/d win=28.4% avgR=+0.1627 PF=1.20 t=+3.27 hold=2m PASS
+struct_NOZONE                  | IS n=1376 2.99/d win=33.8% avgR=+0.2489 PF=1.36 t=+4.76 hold=14m | OOS n=1917 2.99/d win=33.9% avgR=+0.2495 PF=1.36 t=+5.60 hold=14m PASS
+struct_mssON                   | IS n=1147 2.57/d win=28.2% avgR=+0.1411 PF=1.18 t=+2.28 hold=3m | OOS n=1615 2.60/d win=26.3% avgR=-0.0012 PF=1.00 t=-0.02 hold=3m FAIL
+struct_prox                    | IS n=1374 2.99/d win=34.4% avgR=+0.3880 PF=1.56 t=+6.71 hold=5m | OOS n=1924 3.00/d win=32.2% avgR=+0.2793 PF=1.39 t=+5.86 hold=5m PASS
+struct_extreme                 | IS n=1345 2.92/d win=36.9% avgR=+0.1394 PF=1.23 t=+3.07 hold=22m | OOS n=1871 2.91/d win=36.2% avgR=+0.1183 PF=1.19 t=+3.03 hold=23m PASS
+struct_althours                | IS n=1385 3.00/d win=41.4% avgR=-0.1290 PF=0.64 t=-6.04 hold=1m | OOS n=1932 3.00/d win=32.9% avgR=-0.2305 PF=0.36 t=-15.85 hold=1m FAIL
+struct_cost2                   | IS n=1380 3.00/d win=28.6% avgR=+0.1651 PF=1.19 t=+2.66 hold=2m | OOS n=1926 3.00/d win=26.7% avgR=+0.0048 PF=1.00 t=+0.09 hold=2m PASS
+struct_slip1                   | IS n=1380 3.00/d win=28.6% avgR=+0.1904 PF=1.22 t=+3.02 hold=2m | OOS n=1926 3.00/d win=26.7% avgR=+0.0396 PF=1.04 t=+0.75 hold=2m PASS
+struct_slip1_cost2             | IS n=1380 3.00/d win=28.6% avgR=+0.0930 PF=1.10 t=+1.47 hold=2m | OOS n=1926 3.00/d win=26.7% avgR=-0.0978 PF=0.91 t=-1.85 hold=2m FAIL
+struct_ema                     | IS n=1378 3.00/d win=30.0% avgR=+0.3101 PF=1.40 t=+5.01 hold=2m | OOS n=1924 3.00/d win=27.9% avgR=+0.1835 PF=1.22 t=+3.56 hold=2m PASS
+struct_body                    | IS n=1380 3.00/d win=19.6% avgR=-0.1589 PF=0.83 t=-2.67 hold=1m | OOS n=1926 3.00/d win=21.3% avgR=-0.1267 PF=0.87 t=-2.47 hold=1m FAIL
+--- strict structural placebo + prop ---
+struct_FINAL                   | IS n=1380 3.00/d win=28.6% avgR=+0.2626 PF=1.33 t=+4.24 hold=2m pl=-0.220 | OOS n=1926 3.00/d win=26.7% avgR=+0.1421 PF=1.17 t=+2.77 hold=2m pl=-0.216 PASS
+IS prop: {'0.25%': (57.8, 36.7, 17), '0.50%': (48.3, 50.9, 5), '0.75%': (46.3, 53.3, 3)}
+OOS prop: {'0.25%': (51.1, 41.6, 22), '0.50%': (41.1, 58.1, 6), '0.75%': (39.3, 60.4, 3)}
+--- robustness (strict struct) ---
+  tf1              IS=+0.1784 OOS=+0.1041 PASS
+  tf5              IS=+0.2626 OOS=+0.1421 PASS
+  tf15             IS=+0.2378 OOS=+0.1814 PASS
+  tf30             IS=+0.2962 OOS=+0.1353 PASS
+  lvlprox          IS=+0.3880 OOS=+0.2793 PASS
+  lvlce            IS=+0.2626 OOS=+0.1421 PASS
+  minR1.5          IS=+0.1899 OOS=+0.1140 PASS
+  minR2.5          IS=+0.3012 OOS=+0.1505 PASS
+  minR4.0          IS=+0.2515 OOS=+0.1023 PASS
+  cap4.0           IS=+0.1626 OOS=+0.0566 PASS
+  cap8.0           IS=+0.3327 OOS=+0.2026 PASS
+  slbuf0.5         IS=+0.2107 OOS=+0.1066 PASS
+  slbuf2.0         IS=+0.3271 OOS=+0.1806 PASS
+  sessny           IS=+0.2385 OOS=+0.1529 PASS
+  wait60           IS=+0.2809 OOS=+0.1463 PASS
+  wait240          IS=+0.2490 OOS=+0.1406 PASS
+  nofail           IS=+0.2433 OOS=+0.1627 PASS
+  nozone           IS=+0.2489 OOS=+0.2495 PASS
+  ema              IS=+0.3101 OOS=+0.1835 PASS
+  body             IS=-0.1589 OOS=-0.1267 fail
+  cost2            IS=+0.1651 OOS=+0.0048 PASS
+  slip1            IS=+0.1904 OOS=+0.0396 PASS
+  slip1_cost2      IS=+0.0930 OOS=-0.0978 fail
+ROBUST 21/23

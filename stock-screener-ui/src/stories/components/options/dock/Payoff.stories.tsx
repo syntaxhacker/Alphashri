@@ -4,7 +4,14 @@ import { PayoffPanel } from "@/components/options-dock/PayoffPanel";
 import { PayoffChartCore, legGuides } from "@/components/options-dock/PayoffChartCore";
 import { solidStory } from "@/stories/solidStory";
 import { Specimen } from "../workspace/workspaceStoryFixtures";
-import { DOCK_DTE_YEARS, DOCK_SPOT, dockLegsForExpiry } from "./dockStoryFixtures";
+import {
+  DOCK_ATM_IV,
+  DOCK_BACKEND_SIGMA,
+  DOCK_DTE_YEARS,
+  DOCK_SPOT,
+  dockChainFixture,
+  dockLegsForExpiry,
+} from "./dockStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Dock/Payoff",
@@ -15,8 +22,10 @@ const meta: Meta = {
         component:
           "The dock PAYOFF band and the shared payoff canvas behind it: expiry payoff for the bear put " +
           "spread (buy PE 24,200 @168, sell PE 24,000 @72), spot 24,150, flat-vol IV 15% (vol points for " +
-          "PayoffPanel, decimal for PayoffChartCore), 6 days to expiry. Amounts are ₹ per position at " +
-          "75-unit lots. The canvas is the real ECharts core; no data is fetched.",
+          "PayoffPanel, decimal for PayoffChartCore), 6 days to expiry. σ is backend-wins: the chain " +
+          "summary expected-move range (320, DOCK_BACKEND_SIGMA) is passed as `expectedMove` and wins " +
+          "the ±1σ band/footer over the core's local snapshot sigma (~464 at this spot/IV/T). Amounts are " +
+          "₹ per position at 75-unit lots. The canvas is the real ECharts core; no data is fetched.",
       },
     },
   },
@@ -31,7 +40,8 @@ export const PanelWithLegs: Story = {
       description: {
         story:
           "Header band with the POP readout published by the core snapshot, leg strike guides, and the " +
-          "four-cell footer (BE, max P/L, model E[P&L], ±1σ).",
+          "four-cell footer (BE, max P/L, model E[P&L], ±1σ). The ±1σ band and footer cell are the backend " +
+          "`expectedMove` range from the chain fixture (320), winning over the local snapshot sigma.",
       },
     },
   },
@@ -39,7 +49,13 @@ export const PanelWithLegs: Story = {
     solidStory(() => (
       <Specimen width={560} height={320}>
         <Box className="flex h-full min-h-0 flex-col">
-          <PayoffPanel legs={dockLegsForExpiry()} spot={DOCK_SPOT} iv={15} dteYears={DOCK_DTE_YEARS} />
+          <PayoffPanel
+            legs={dockLegsForExpiry()}
+            spot={DOCK_SPOT}
+            iv={DOCK_ATM_IV}
+            dteYears={DOCK_DTE_YEARS}
+            expectedMove={dockChainFixture().expectedMove?.range ?? DOCK_BACKEND_SIGMA}
+          />
         </Box>
       </Specimen>
     )),
@@ -52,7 +68,7 @@ export const PanelWithoutHeader: Story = {
       description: {
         story:
           "showHeader={false} is the analytics-band variant: the title strip drops, the POP readout " +
-          "moves into the body corner, and every footer metric stays.",
+          "moves into the body corner, and every footer metric stays — ±1σ still the backend `expectedMove`.",
       },
     },
   },
@@ -63,8 +79,9 @@ export const PanelWithoutHeader: Story = {
           <PayoffPanel
             legs={dockLegsForExpiry()}
             spot={DOCK_SPOT}
-            iv={15}
+            iv={DOCK_ATM_IV}
             dteYears={DOCK_DTE_YEARS}
+            expectedMove={dockChainFixture().expectedMove?.range ?? DOCK_BACKEND_SIGMA}
             showHeader={false}
           />
         </Box>
@@ -98,7 +115,8 @@ export const CoreDirect: Story = {
       description: {
         story:
           "PayoffChartCore on its own (the F&O row-detail surface) at a fixed 180px height, with leg " +
-          "strike guides and the ±1σ band shaded (24,150 ±320). Break-evens come from the snapshot.",
+          "strike guides and the ±1σ band shaded (24,150 ±320, the backend `expectedMove`). The footer ±1σ " +
+          "is that same backend value, winning over the snapshot sigma. Break-evens come from the snapshot.",
       },
     },
   },
@@ -112,7 +130,8 @@ export const CoreDirect: Story = {
           dteYears={DOCK_DTE_YEARS}
           height={180}
           guides={legGuides(dockLegsForExpiry())}
-          sigmaBand={[DOCK_SPOT - 320, DOCK_SPOT + 320]}
+          expectedMove={dockChainFixture().expectedMove?.range ?? DOCK_BACKEND_SIGMA}
+          sigmaBand={[DOCK_SPOT - DOCK_BACKEND_SIGMA, DOCK_SPOT + DOCK_BACKEND_SIGMA]}
         />
       </Specimen>
     )),

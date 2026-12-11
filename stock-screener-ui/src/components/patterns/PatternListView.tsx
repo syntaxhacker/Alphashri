@@ -1,5 +1,5 @@
 import { createMemo, Show } from "solid-js";
-import { Badge, Box, Text } from "@/ui";
+import { Box, Text } from "@/ui";
 import { alpha, PRIMARY } from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -7,7 +7,6 @@ import { BadgeCell, NumCell, TextCell } from "@/components/common";
 import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
-import { QUALITY_INFO } from "@/config/patternCatalog";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
@@ -15,12 +14,12 @@ import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { triggerDistancePct } from "./triggerDistance";
 import { directionGlyph, directionTone } from "./symbolMatrix";
-import { qualityBadgeTone, qualityLabel } from "./patternTone";
+import { qualityBadgeTone, qualityInfo, qualityLabel, titleCase } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
-import { formatScore, formatSignedPct1, hitChangePct, patternAgeLabel } from "./patternFormat";
+import { formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel } from "./patternFormat";
 import { PatternTags, hasTag, rowTags } from "./rowBadges";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternListViewProps {
   hits: PatternHitDTO[];
@@ -30,8 +29,6 @@ export interface PatternListViewProps {
   activeHit?: PatternHitDTO | null;
   /** Emits the rows in rendered (post-sort) order for prev/next navigation. */
   onOrderChange?: (hits: PatternHitDTO[]) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -46,29 +43,13 @@ function sortingFor(sort?: string): { id: string; desc: boolean }[] {
   return [{ id: "confidence", desc: true }];
 }
 
-function priceOf(hit: PatternHitDTO): number | null {
-  return hit.last_close ?? hit.end_price ?? null;
-}
-
 function gapPct(value: number): string {
   return `${Number.isInteger(value) ? String(value) : value.toFixed(1)}%`;
 }
 
-/** range_pct/range_pos describe a consolidation box only. */
-function isBaseHit(hit: PatternHitDTO): boolean {
-  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
-}
-
-function missingCandles(hit: PatternHitDTO): boolean {
-  return (hit.candles ?? []).length === 0;
-}
-
 function StatusCell(props: { hit: PatternHitDTO }) {
   const display = () => displayStatusForHit(props.hit);
-  const label = () => {
-    const raw = display().label;
-    return raw.charAt(0) + raw.slice(1).toLowerCase();
-  };
+  const label = () => titleCase(display().label);
   return (
     <BadgeCell
       label={label()}
@@ -97,7 +78,7 @@ function DirectionGlyph(props: { direction: string | null | undefined }) {
 
 function QualityGlyph(props: { quality: string | null | undefined }) {
   const key = () => String(props.quality ?? "").toLowerCase();
-  const info = () => QUALITY_INFO[key() as keyof typeof QUALITY_INFO];
+  const info = () => qualityInfo(props.quality);
   const label = () => qualityLabel(props.quality);
   const letter = () => label().charAt(0).toUpperCase();
   const tone = () => qualityBadgeTone(props.quality);
@@ -164,7 +145,7 @@ export function PatternListView(props: PatternListViewProps) {
         const canShowMembers = Boolean(props.onShowMembers && hasIndexMembers(symbol));
         return (
           // Not the kit's `SymbolCell`: this identity column also carries the
-          // TradingView link, hover preview, F&O tag and members trigger.
+          // TradingView link, F&O tag and members trigger.
           <Box className="flex min-w-0 items-center gap-[2px]">
             <SymbolAvatar symbol={symbol} name={hit.name ?? undefined} logo={symbolLogoUrl(symbol)} size={18} />
             <SymbolLink
@@ -174,8 +155,6 @@ export function PatternListView(props: PatternListViewProps) {
               showOptions={hasTag(hit, "F&O")}
               onOpen={props.onSymbolOpen}
               onChartPrefetch={props.onChartPrefetch}
-              onPreview={props.onSymbolPreview}
-              onPreviewEnd={props.onSymbolPreviewEnd}
               showCopy
               size="xs"
               weight={600}
@@ -188,17 +167,8 @@ export function PatternListView(props: PatternListViewProps) {
               showEtf={false}
               compact
             />
-            <Show when={missingCandles(hit)}>
-              <Badge
-                color="error"
-                size="xs"
-                variant="light"
-                data-testid={`patterns-list-no-chart-${symbol}`}
-                title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
-                style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-              >
-                No chart
-              </Badge>
+            <Show when={hitMissingCandles(hit)}>
+              <ChartDataBadge symbol={symbol} data-testid={`patterns-list-no-chart-${symbol}`} />
             </Show>
             <Show when={canShowMembers}>
               <MembersButton
@@ -337,10 +307,10 @@ export function PatternListView(props: PatternListViewProps) {
     {
       id: "price",
       header: "Price",
-      accessorFn: priceOf,
+      accessorFn: hitLastPrice,
       size: 100,
       meta: { align: "right" },
-      cell: (ctx) => <NumCell value={priceOf(ctx.row.original)} format={formatChartPrice} fw={600} />,
+      cell: (ctx) => <NumCell value={hitLastPrice(ctx.row.original)} format={formatChartPrice} fw={600} />,
     },
     {
       id: "chg",
@@ -355,17 +325,13 @@ export function PatternListView(props: PatternListViewProps) {
     {
       id: "to_trigger",
       header: "To trigger",
-      accessorFn: (hit) =>
-        hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0
-          ? triggerDistancePct(hit)
-          : null,
+      // Backend-computed `pct_to_trigger`, rendered verbatim (null = no trigger).
+      accessorFn: (hit) => hit.pct_to_trigger ?? null,
       size: 100,
       meta: { align: "right" },
       cell: (ctx) => {
-        const distance =
-          ctx.row.original.pattern_id === "consolidation" || (ctx.row.original.base_days ?? 0) > 0
-            ? triggerDistancePct(ctx.row.original)
-            : null;
+        const raw = ctx.row.original.pct_to_trigger;
+        const distance = raw != null && Number.isFinite(raw) ? raw : null;
         return (
           <NumCell
             value={distance}

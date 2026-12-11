@@ -396,7 +396,7 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 | Purpose | Model |
 |---|---|
-| **Default and only model for all subagent work** | `opencode/tinsel-alpha-free` ("Tinsel Alpha Free", the current session model) — user instruction, 2026-12-07 |
+| **Default and only model for all subagent work** | `opencode/muse-ember-1.1-free` ("Muse Ember 1.1 Free") |
 | Never use | `commandcode/*`, or any other provider/model without explicit user approval |
 | If the current model is unavailable (overload/quota) | stop and report; do not substitute another model |
 | If the user changes the model | update this table first, then dispatch |
@@ -405,20 +405,28 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
   across a wave unless asked.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
   Foreground is allowed only when the user explicitly asks for a blocking result.
-- **Concurrency is 1 simultaneous subagent** (user instruction, 2026-12-01) until the
-  user changes it. Do not dispatch a second lane while one is running; queue it.
-- Hard ceiling is 1. Queued lanes wait for the slot rather than sharing files.
+- **Concurrency is at least 35 simultaneous subagents in parallel — a minimum of 35
+  per task** (current user limit; keep at least 35 lanes active, the pool full until
+  the task is done, and refill the pool as lanes report). Never let two owners touch
+  one file. If fewer than 35 disjoint write slices exist, fill the remaining lanes
+  with read-only research, audit or verification slices; never overlap ownership or
+  manufacture fake lanes to hit the number.
+- **Prefer reusing an existing owner session over spawning a new one:** send defects and
+  follow-ups back to the subagent that owns those files (a follow-up keeps its context
+  and file history). Spawn a new session only when a genuinely new file set needs an
+  owner, the previous session is unusable (deprecated model, closed), or its work is
+  done and independent verification needs a fresh reader.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, no subagent may
   read/open/create/capture images or screenshots, and no image tools may be called.
   Verify programmatically only (tests, typecheck, lint, build, DOM/ARIA/text assertions).
   Do not claim a visual A+; state the gate is uncertified until the user changes it.
 - Free tiers return `Free usage limit reached` mid-task and can leave the tree half-edited.
-  When that happens: dispatch a replacement subagent scoped to the affected files; the main
-  agent edits only under the §1 `MAIN-AGENT EXCEPTION` protocol (user approval first).
+  When that happens: report it and retry later or escalate that one agent, stating why;
+  the main agent edits only under the §1 `MAIN-AGENT EXCEPTION` protocol (user approval first).
 - Verify every agent claim. Reports have asserted success while the page was blank, the
   build broken, or a test failing.
 - **Read this section before the first dispatch, not after.** It is the only place the
-  model and the concurrency ceiling are defined, and `AGENTS.md` deliberately does not
+  model and the concurrency minimum (floor) are defined, and `AGENTS.md` deliberately does not
   restate them. Omitting `model` from a `subagent` call silently inherits the
   session default — which is a *forbidden* model here — so "I didn't set a model" is
   itself a rule violation, not a neutral default. State the model explicitly on every

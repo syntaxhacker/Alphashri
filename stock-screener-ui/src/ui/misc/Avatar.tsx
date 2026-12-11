@@ -57,6 +57,15 @@ function radiusClass(radius: UIAvatarProps["radius"]): string {
   return "rounded-sm";
 }
 
+/** Inline mirror of the radius: runtime-built Tailwind classes are purged in a
+ *  production build, so the class alone would paint nothing outside tests. */
+function radiusValue(radius: UIAvatarProps["radius"]): string | undefined {
+  if (radius == null) return undefined;
+  if (typeof radius === "number") return `${radius}px`;
+  const m: Record<string, string> = { xs: "4px", sm: "6px", md: "6px", lg: "10px", xl: "16px" };
+  return m[radius];
+}
+
 export function Avatar(props: UIAvatarProps) {
   const [known, _rest] = splitProps(props, [
     "src",
@@ -75,23 +84,30 @@ export function Avatar(props: UIAvatarProps) {
   const hasSrc = Boolean(known.src);
   const colorCls = known.color ? (BG_BY_COLOR[String(known.color)] ?? "bg-fin-surface text-fin-text") : "bg-fin-surface text-fin-text";
   const display = hasSrc ? undefined : known.children ?? (known.alt ? initials(known.alt) : "?");
+  // Without an image the initials are a visual monogram, not the name: expose
+  // the avatar as one named image and keep the glyphs out of the a11y tree.
+  const imageLabel = !hasSrc && known.alt ? known.alt : undefined;
 
   return (
     <div
+      role={imageLabel ? "img" : undefined}
+      aria-label={imageLabel}
       className={cn(
         "inline-flex items-center justify-center overflow-hidden border border-fin-border shrink-0",
         colorCls,
         radiusClass(known.radius),
         known.className,
       )}
-      style={{ ...dims, ...known.style }}
+      style={{ ...dims, "border-radius": radiusValue(known.radius), ...known.style }}
       id={known.id}
       data-testid={known["data-testid"]}
     >
       {hasSrc ? (
         <img src={known.src ?? undefined} alt={known.alt ?? ""} className="w-full h-full object-cover" />
       ) : (
-        <span className="font-medium leading-none">{display}</span>
+        <span aria-hidden={imageLabel ? "true" : undefined} className="font-medium leading-none">
+          {display}
+        </span>
       )}
     </div>
   );

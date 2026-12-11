@@ -32,4 +32,5 @@ export const API_ENDPOINTS = {
   MARKET_TICKER: `${API_BASE}/api/market-ticker`,
   CHART_PREVIEW: `${API_BASE}/api/chart/preview`,
   CORRELATION: `${API_BASE}/api/correlation/`,
+  OPTIONS: `${API_BASE}/api/options`,
 };

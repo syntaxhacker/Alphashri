@@ -7,14 +7,9 @@ import { ScreenerErrorPanel } from "./ScreenerErrorPanel";
 import { ScreenerSection } from "./ScreenerSection";
 import { getColumnsForScreener } from "./columns";
 import { subscribe, profileMetaById } from "../../state";
+import { hasScreenerResults } from "../../hooks/useScreenerState";
 import { useStoreSnapshot } from "../../hooks/useStoreSubscription";
 import type { Stock } from "../../types";
-
-function approachRank(stock: Stock): number {
-  if (stock.approach_type === "fresh") return 0;
-  if (stock.approach_type === "retest") return 2;
-  return 1;
-}
 
 function CopySymbolsAction(props: { stocks: Stock[]; testId: string }) {
   const value = () => props.stocks.map((s) => s.symbol).join(",");
@@ -70,8 +65,11 @@ export function ScreenerContent(props: Props) {
     const result: SectionConfig[] = [];
 
     if (props.approachingStocks.length > 0) {
-      // Fresh approaches first, then unknown, then retests (stable within groups).
-      const ordered = [...props.approachingStocks].sort((a, b) => approachRank(a) - approachRank(b));
+      // Backend approach_rank orders the section (fresh, unknown, retest);
+      // a missing rank keeps the backend's own order (stable sort, all equal).
+      const ordered = [...props.approachingStocks].sort(
+        (a, b) => (a.approach_rank ?? 1) - (b.approach_rank ?? 1),
+      );
       result.push({
         key: "approaching",
         stocks: ordered,
@@ -96,7 +94,9 @@ export function ScreenerContent(props: Props) {
     return result;
   });
 
-  const hasResults = () => sections().length > 0;
+  // Sections exist iff their stock array is non-empty, so this is the same
+  // boolean the hook's hasResults getter derives — one predicate, one place.
+  const hasResults = () => hasScreenerResults(props.approachingStocks, props.touchedStocks);
   const showLoading = () => props.isLoading && !hasResults();
   const showError = () => !!props.error && !showLoading();
   const showEmpty = () => !showLoading() && !showError() && !hasResults();

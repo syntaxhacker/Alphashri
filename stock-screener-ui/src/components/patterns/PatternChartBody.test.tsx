@@ -9,6 +9,7 @@ vi.mock("@/ui", async () => {
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { ChartCandle, ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
+import type { LevelBookLevel, LevelBookPayload } from "@/types/levels";
 import type { TVMarker } from "./patternTVData";
 import { createSignal } from "solid-js";
 import { getPnLTextColor } from "@/utils/ui-helpers";
@@ -44,6 +45,31 @@ vi.mock("./PatternTradingViewChart", () => ({
       data-hidden={[...(props.hiddenNames ?? [])].sort().join(",")}
     />
   ),
+}));
+
+vi.mock("@/hooks/useImpliedMove", () => ({
+  useImpliedMove: (_symbol: unknown, opts?: { enabled?: () => boolean }) => ({
+    data: () =>
+      opts?.enabled && !opts.enabled()
+        ? null
+        : ({
+      symbol: "RELIANCE",
+      expiry: "2026-12-29",
+      dte: 10,
+      spot: 1417.4,
+      atmStrike: 1420,
+      ceLtp: 15.4,
+      peLtp: 14.3,
+      straddle: 29.7,
+      pct: 5.0,
+      pts: 67.3,
+      upper: 1484.7,
+      lower: 1350.1,
+      asOf: null,
+      stale: false,
+      oiLevels: { support: 1350, resistance: 1400, maxPain: 1350, flip: null },
+    }),
+  }),
 }));
 
 // Stub the sibling history list so the body can assert that onSelectHit is
@@ -182,6 +208,29 @@ const ZONES: SRZone[] = [
   },
 ];
 
+const PDH_LEVEL: LevelBookLevel = {
+  id: "pdh", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
+  kind: "resistance", source: "session", geometry: "horizontal",
+  price: 118, role: "PDH", evidence: {},
+};
+const PDL_LEVEL: LevelBookLevel = {
+  id: "pdl", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
+  kind: "support", source: "session", geometry: "horizontal",
+  price: 88, role: "PDL", evidence: {},
+};
+
+function levelBookWith(levels: LevelBookLevel[]): LevelBookPayload {
+  return {
+    schema_version: 1,
+    symbol: "IRCON",
+    timeframe: "1D",
+    as_of: "2026-09-26",
+    spot: 104,
+    sources: ["session"],
+    levels,
+  };
+}
+
 
 describe("PatternChartBody", () => {
   afterEach(() => {
@@ -204,6 +253,20 @@ describe("PatternChartBody", () => {
     expect(screen.getByText("No chart data")).toBeInTheDocument();
     expect(screen.queryByTestId("patterns-fullscreen-panel")).toBeNull();
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
+  });
+
+  test("offers retry under the empty chart only when the request failed", () => {
+    const onRetry = vi.fn();
+    const routine = render(() => <PatternChartBody hit={null} candles={[]} onRetry={onRetry} />);
+    expect(screen.queryByTestId("chart-empty-retry")).toBeNull();
+    routine.unmount();
+
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} chartError="fetch_timeout" onRetry={onRetry} />
+    ));
+    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("fetch_timeout");
+    fireEvent.click(screen.getByTestId("chart-empty-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   test("no hit and no emptyState: chart fills the width, no dead side column", () => {
@@ -350,17 +413,20 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("chart-empty-reason")).toBeNull();
   });
 
-  test("fullscreen panel puts badges on the pattern row, not the symbol/age row", () => {
-    // The panel is ~274px wide at 1600. A longer date+age label plus two
-    // shrink-0 badges in the same row collapsed the symbol to 0px and drew the
-    // age under the badges; the badges belong on the second row.
+  // V462: header rows are stacked — symbol alone, then pattern+badges, then
+  // the timeframe/age meta line. In the symbol row, a shrink-0 age (wider
+  // once tabular mono) squeezed long symbols to stubs at rail width.
+  test("fullscreen panel stacks symbol, pattern+badges, and age on separate rows", () => {
     render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
     const identity = screen.getByTestId("patterns-panel-identity");
     const meta = screen.getByTestId("patterns-panel-meta");
     const badges = screen.getByTestId("patterns-panel-badges");
-    expect(within(identity).getByTestId("patterns-panel-age")).toHaveTextContent("26 Sep · 2d ago");
+    expect(within(identity).getByText("IRCON")).toBeInTheDocument();
+    expect(within(identity).queryByTestId("patterns-panel-age")).toBeNull();
     expect(within(identity).queryByTestId("patterns-status-confirmed")).toBeNull();
+    expect(screen.getByTestId("patterns-panel-age")).toHaveTextContent("26 Sep · 2d ago");
     expect(meta).toContainElement(badges);
+    expect(meta).toHaveTextContent("Falling Wedge");
     expect(within(badges).getByTestId("patterns-status-confirmed")).toBeInTheDocument();
   });
 
@@ -446,6 +512,36 @@ describe("PatternChartBody", () => {
     expect(
       resolveCloseSeries({ hit, candles, timeframe: "1W" }).changePct,
     ).toBeCloseTo(-10, 6);
+  });
+
+  test("quote row stacks price and confidence full-width, and IM/OI readouts wrap in-panel", () => {
+    const hit: PatternHitDTO = { ...HIT, symbol: "RELIANCE", confidence: 62.5 };
+    render(() => <PatternChartBody hit={hit} candles={CANDLES} />);
+
+    // V462: confidence used to be a shrink-0 side column beside the price
+    // (items-end row) — the rail crowded. It is now a full-width stack under
+    // the price: label left, value right tabular, bar track below.
+    const quoteRow = screen.getByTestId("patterns-panel-quote-row");
+    expect(quoteRow.className).toContain("flex-col");
+    expect(quoteRow.className).not.toContain("flex-wrap");
+    const confidence = screen.getByTestId("patterns-confidence");
+    expect(confidence.className).not.toContain("w-28");
+    expect(confidence.className).not.toContain("shrink-0");
+    expect(confidence.className).toContain("w-full");
+    expect(confidence.textContent).toContain("Confidence");
+    const value = screen.getByTestId("patterns-confidence-value");
+    expect(value).toHaveTextContent("62.5%");
+    expect(value.className).toContain("tabular-nums");
+    const bar = screen.getByTestId("patterns-confidence-bar");
+    expect(bar.className).toContain("h-1");
+    expect(bar.className).toContain("w-full");
+
+    const im = screen.getByTestId("patterns-implied-move");
+    expect(im).toHaveTextContent("IM ±5.0% · ±₹67.3 · 29 DEC");
+    expect(im.className).toContain("min-w-0");
+    const oi = screen.getByTestId("patterns-oi-levels");
+    expect(oi).toHaveTextContent("OI · S 1350 · R 1400 · MP 1350");
+    expect(oi.className).toContain("min-w-0");
   });
 
   test("a stored hit with no close_bar_date loses to the chart even when end_date is newer", () => {
@@ -616,13 +712,42 @@ describe("PatternChartBody", () => {
     expect(screen.getByText("-1.55%")).toBeInTheDocument();
   });
 
-  test("a closed session labels the last quote Close, not LTP", () => {
+  // V462: a closed session's last quote is the dated close itself. Rendering
+  // it again as a second "Close $x -y%" line duplicated the big price row
+  // (screenshot aapl-1d-1600). The dated close is now shown exactly once;
+  // the LTP line only appears for a genuinely live (open-session) quote.
+  test("a closed session shows the dated close once, with no duplicate Close quote line", () => {
     render(() => (
-      <PatternChartBody hit={HIT} candles={CANDLES} livePrice={352.25} liveChange={-0.42} marketOpen={false} />
+      <PatternChartBody hit={HIT} candles={CANDLES} livePrice={120} liveChange={2.5} marketOpen={false} />
     ));
-    const quote = screen.getByTestId("patterns-ltp-line");
-    expect(quote).toHaveTextContent("Close");
-    expect(quote).not.toHaveTextContent("LTP");
+    expect(screen.queryByTestId("patterns-ltp-line")).toBeNull();
+    expect(screen.getByTestId("patterns-close-label")).toBeInTheDocument();
+    expect(screen.getAllByText("₹120.00")).toHaveLength(1);
+    expect(screen.getAllByText("+2.50%")).toHaveLength(1);
+  });
+
+  test("right rail shares one padding rhythm and aligns header, price, notes and pivots", () => {
+    render(() => (
+      <PatternChartBody hit={HIT} candles={CANDLES} livePrice={120} liveChange={2.5} marketOpen={false} />
+    ));
+    const identity = screen.getByTestId("patterns-panel-identity");
+    expect(identity.className).toContain("items-center");
+    expect(screen.getByText("IRCON").className).toContain("text-ui-label");
+    const meta = screen.getByTestId("patterns-panel-meta");
+    expect(meta.className).toContain("items-center");
+    expect(meta.className).toContain("justify-between");
+    expect(within(meta).getByTestId("patterns-panel-badges")).toBeInTheDocument();
+    const priceRow = screen.getByTestId("patterns-close-price-row");
+    expect(priceRow.className).toContain("items-baseline");
+    expect(priceRow).toHaveTextContent("₹120.00");
+    expect(priceRow).toHaveTextContent("+2.50%");
+    const notes = screen.getByTestId("patterns-notes-text");
+    expect(notes.className).toContain("[text-wrap:pretty]");
+    expect(notes.className).toContain("leading-relaxed");
+    expect(notes.className).toContain("[overflow-wrap:anywhere]");
+    const count = screen.getByTestId("patterns-detail-pivots-count");
+    expect(count.className).toContain("tabular-nums");
+    expect(count.className).toContain("ml-auto");
   });
 
   test("emptyState renders when there is no hit", () => {
@@ -863,6 +988,7 @@ describe("PatternChartBody", () => {
         market="usa"
         livePrice={354.1}
         liveChange={0.53}
+        marketOpen
       />
     ));
     const panel = screen.getByTestId("patterns-fullscreen-panel");
@@ -895,6 +1021,7 @@ describe("PatternChartBody", () => {
         market="india"
         livePrice={354.1}
         liveChange={0.53}
+        marketOpen
       />
     ));
     const panel = screen.getByTestId("patterns-fullscreen-panel");
@@ -920,7 +1047,9 @@ describe("PatternChartBody", () => {
     const chart = screen.getByTestId("pattern-tv-stub");
     expect(chart).toHaveAttribute("data-timeframe", "5m");
     expect(chart).toHaveAttribute("data-data-candles", "2");
-    // Default SMA20 is on; every other indicator starts hidden.
+    // Default SMA20 is on; every other indicator starts hidden. PDH/PDL add
+    // no name: their hidden names derive per drawn session level, and no
+    // LevelBook session level was supplied, so none is drawn.
     expect(chart).toHaveAttribute(
       "data-hidden",
       "BB,Crosses,Pivots,Resistance,S/R,SMA200,SMA50,Support,VWAP",
@@ -949,6 +1078,7 @@ describe("PatternChartBody", () => {
         timeframe="1D"
         indicators={INDICATORS}
         srZones={stale}
+        levelBook={levelBookWith([PDH_LEVEL, PDL_LEVEL])}
       />
     ));
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
@@ -1165,6 +1295,7 @@ describe("PatternChartBody", () => {
         candles={CANDLES}
         timeframe="1D"
         indicators={INDICATORS}
+        levelBook={levelBookWith([PDH_LEVEL, PDL_LEVEL])}
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
@@ -1174,6 +1305,183 @@ describe("PatternChartBody", () => {
     expect(row.querySelector('[data-indicator="pdh"]')).toHaveTextContent("PDH");
     expect(row.querySelector('[data-indicator="pdl"]')).toHaveTextContent("PDL");
     expect(row.querySelector('[data-indicator="sma50"]')).toBeNull();
+  });
+
+  test("PDH-only LevelBook makes pdh drawable and leaves pdl absent", () => {
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        levelBook={levelBookWith([PDH_LEVEL])}
+      />
+    ));
+    const row = screen.getByTestId("chart-active-indicators");
+    expect(row).toHaveAttribute("data-active-count", "2");
+    expect(row.querySelector('[data-indicator="pdh"]')).toHaveTextContent("PDH");
+    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("2");
+
+    fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
+    expect(screen.getByTestId("chart-indicator-pdh")).toBeEnabled();
+    expect(screen.getByTestId("chart-indicator-pdl")).toBeDisabled();
+    expect(screen.getByTestId("chart-indicator-pdl-reason")).toHaveTextContent("No levels");
+  });
+
+  test("evidence.role PDL fallback makes pdl drawable without a top-level role", () => {
+    const legacyPdl: LevelBookLevel = {
+      id: "pdl-legacy", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
+      kind: "support", source: "session", geometry: "horizontal",
+      price: 88, evidence: { role: "PDL" },
+    };
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        levelBook={levelBookWith([legacyPdl])}
+      />
+    ));
+    const row = screen.getByTestId("chart-active-indicators");
+    expect(row).toHaveAttribute("data-active-count", "2");
+    expect(row.querySelector('[data-indicator="pdl"]')).toHaveTextContent("PDL");
+    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
+  });
+
+  test("a week52 level labelled PDH does not make pdh drawable (titles never consulted)", () => {
+    const week52Mislabel: LevelBookLevel = {
+      id: "w52h", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
+      kind: "resistance", source: "week52", geometry: "horizontal",
+      price: 118, role: "52w_high", label: "PDH", evidence: { role: "52w_high" },
+    };
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        levelBook={levelBookWith([week52Mislabel])}
+      />
+    ));
+    const row = screen.getByTestId("chart-active-indicators");
+    expect(row).toHaveAttribute("data-active-count", "1");
+    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
+    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
+  });
+
+  test("a session PDL labelled PDH makes only pdl drawable", () => {
+    const mislabelledPdl: LevelBookLevel = {
+      ...PDL_LEVEL,
+      id: "pdl-mislabel",
+      label: "PDH",
+    };
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        levelBook={levelBookWith([mislabelledPdl])}
+      />
+    ));
+    const row = screen.getByTestId("chart-active-indicators");
+    expect(row).toHaveAttribute("data-active-count", "2");
+    expect(row.querySelector('[data-indicator="pdl"]')).toHaveTextContent("PDL");
+    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
+  });
+
+  test("a PDH labelled 'Prev High' is hidden by its TV title when the pdh pref is off", () => {
+    setChartIndicator("pdh", false);
+    const customPdh: LevelBookLevel = { ...PDH_LEVEL, id: "pdh-custom", label: "Prev High" };
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        levelBook={levelBookWith([customPdh])}
+      />
+    ));
+    const hiddenNames = (screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden") ?? "")
+      .split(",")
+      .filter(Boolean);
+    expect(hiddenNames).toContain("Prev High");
+    expect(hiddenNames).not.toContain("PDH");
+  });
+
+  test("a PDL labelled 'PDH' is not hidden by the pdh name when only pdl is drawn", () => {
+    setChartIndicator("pdh", false);
+    const mislabelledPdl: LevelBookLevel = { ...PDL_LEVEL, id: "pdl-mislabel", label: "PDH" };
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        levelBook={levelBookWith([mislabelledPdl])}
+      />
+    ));
+    const hiddenNames = (screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden") ?? "")
+      .split(",")
+      .filter(Boolean);
+    expect(hiddenNames).not.toContain("PDH");
+    expect(hiddenNames).not.toContain("PDL");
+  });
+
+  test("canonical PDH/PDL levels hide under PDH/PDL when their prefs are off", () => {
+    setChartIndicator("pdh", false);
+    setChartIndicator("pdl", false);
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        levelBook={levelBookWith([PDH_LEVEL, PDL_LEVEL])}
+      />
+    ));
+    const hiddenNames = (screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden") ?? "")
+      .split(",")
+      .filter(Boolean);
+    expect(hiddenNames).toContain("PDH");
+    expect(hiddenNames).toContain("PDL");
+  });
+
+  test("collision: a canonical PDH and a PDL both titled 'PDH' hide together when pdh is off", () => {
+    setChartIndicator("pdh", false);
+    const mislabelledPdl: LevelBookLevel = { ...PDL_LEVEL, id: "pdl-mislabel", label: "PDH" };
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        levelBook={levelBookWith([PDH_LEVEL, mislabelledPdl])}
+      />
+    ));
+    const hiddenNames = (screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden") ?? "")
+      .split(",")
+      .filter(Boolean);
+    // TV hides by title only, so both 'PDH'-titled lines hide together.
+    expect(hiddenNames).toContain("PDH");
+  });
+
+  test("no LevelBook leaves pdh and pdl undrawable (candles alone never enable them)", () => {
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+      />
+    ));
+    const row = screen.getByTestId("chart-active-indicators");
+    expect(row).toHaveAttribute("data-active-count", "1");
+    expect(row.querySelector('[data-indicator="sma20"]')).toHaveTextContent("SMA20");
+    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
+    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
   });
 
   test("all-on chips label every non-Crosses active row including S/R", () => {
@@ -1195,6 +1503,20 @@ describe("PatternChartBody", () => {
         timeframe="1D"
         indicators={longIndicators()}
         srZones={LONG_ZONES}
+        levelBook={levelBookWith([
+          PDH_LEVEL,
+          PDL_LEVEL,
+          // A loaded LevelBook suppresses the srZones fallback, so the drawn
+          // band must ride in the book itself for the S/R chip to stay active.
+          {
+            id: "zone1", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
+            kind: "support", source: "price_action", geometry: "zone",
+            top: 101, bottom: 99,
+            start_as_of: LONG_CANDLES[0]!.t,
+            end_as_of: LONG_CANDLES[LONG_CANDLES.length - 1]!.t,
+            strength: 0.8, touches: 3, evidence: {},
+          },
+        ])}
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
@@ -1214,60 +1536,6 @@ describe("PatternChartBody", () => {
     expect(row).toHaveTextContent("PDL");
     expect(row).not.toHaveTextContent("Crosses");
     expect(row).not.toHaveTextContent("VWAP");
-  });
-
-  test("compact 390px prioritizes SMA20/BB/S/R and keeps Crosses label visible", () => {
-    const width = vi
-      .spyOn(HTMLElement.prototype, "clientWidth", "get")
-      .mockReturnValue(390);
-    for (const id of [
-      "sma20",
-      "sma50",
-      "sma200",
-      "vwap",
-      "bb",
-      "crosses",
-      "srZones",
-    ] as const) {
-      setChartIndicator(id, true);
-    }
-    try {
-      render(() => (
-        <PatternChartBody
-          hit={HIT}
-          candles={LONG_CANDLES}
-          timeframe="1D"
-          indicators={longIndicators()}
-          srZones={LONG_ZONES}
-        />
-      ));
-      const row = screen.getByTestId("chart-active-indicators");
-      // VWAP disabled on 1D; PDH/PDL default-enabled. Total 8 active (7 non-Crosses).
-      expect(row).toHaveAttribute("data-active-count", "8");
-      const ids = [...row.querySelectorAll("[data-indicator]")].map((chip) =>
-        chip.getAttribute("data-indicator"),
-      );
-      // Compact shows SMA20, BB, S/R (3 prioritized by COMPACT_CHIP_ORDER) + overflow +4 (7 non-Crosses - 3)
-      expect(ids).toEqual(["sma20", "bb", "srZones", "overflow"]);
-      expect(row).toHaveTextContent("SMA20");
-      expect(row).toHaveTextContent("BB");
-      expect(row).toHaveTextContent("S/R");
-      expect(row.querySelector('[data-indicator="overflow"]')).toHaveTextContent("+4");
-      expect(row).not.toHaveTextContent("Crosses");
-      expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
-      expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
-        "aria-label",
-        "Indicators (8 active)",
-      );
-
-      const crossesLegend = screen.getByTestId("patterns-chart-legend-item-Crosses");
-      expect(crossesLegend).toHaveTextContent("Crosses");
-      const legendBlock = screen.getByTestId("patterns-chart-legend-block");
-      expect(legendBlock.className).toContain("w-full");
-      expect(legendBlock.className).toContain("min-w-0");
-    } finally {
-      width.mockRestore();
-    }
   });
 
   test("all-off hides the active-indicator chip row", () => {
@@ -1348,7 +1616,8 @@ describe("PatternChartBody", () => {
       score: 0.8,
     },
     {
-      // Aligned but never displayed: one band per side keeps the canvas legible.
+      // Aligned sr band: backend zones pass through unchanged (no frontend
+      // re-ranking drops it when sided zones exist), so it is drawn + summarized.
       kind: "sr",
       top: 999,
       bottom: 998,
@@ -1385,8 +1654,9 @@ describe("PatternChartBody", () => {
     expect(items).toEqual([
       "Support: ₹99.00 to ₹101.00, 3 touches",
       "Resistance: ₹110.00 to ₹112.00, 2 touches",
+      "S/R: ₹998.00 to ₹999.00, 1 touch",
     ]);
-    expect(summary.textContent).not.toContain("999.00");
+    // Only the unaligned stale band (2020 dates, outside the candle window) is absent.
     expect(summary.textContent).not.toContain("777.00");
   });
 

@@ -25,6 +25,7 @@ import { ScreenerTable } from "./ScreenerTable";
 import { createScreener, updateScreener, deleteScreener } from "../../api/screeners";
 import { loadScreeners } from "../../api/index";
 import { approachingStocksOf, buildScreenerPreviewUrl } from "@/api/screenerQuery";
+import { SCREENER_PROFILE_META } from "@/api/screenerProfileMeta.generated";
 import type { Stock } from "../../types";
 
 const ALL_COLUMNS = [
@@ -33,6 +34,7 @@ const ALL_COLUMNS = [
   { key: "tv_price", label: "Price" },
   { key: "upstox_price", label: "LTP" },
   { key: "to_52w_high", label: "52W Gap %" },
+  { key: "from_52w_low_pct", label: "52W Low Gap %" },
   { key: "recent_return_5d", label: "Return 5D" },
   { key: "perf_w", label: "Perf W" },
   { key: "sector", label: "Sector" },
@@ -47,36 +49,17 @@ const ALL_COLUMNS = [
   { key: "touched_52w", label: "Touched 52W" },
 ];
 
-const DEFAULT_FILTERS: Record<string, ProfileFilter> = {
-  RSI: { key: "rsi", label: "RSI", type: "number", min: 0, max: 100, default: 50, step: 1 },
-  ADX: { key: "adx", label: "ADX", type: "number", min: 0, max: 100, default: 20, step: 1 },
-  Volume: { key: "volume_m", label: "Volume (M)", type: "number", min: 0, default: 1, step: 0.1 },
-  "52W Gap %": {
-    key: "to_52w_high",
-    label: "52W Gap %",
-    type: "number",
-    min: -100,
-    default: 10,
-    step: 1,
-  },
-  Stochastic: {
-    key: "stochastic",
-    label: "Stochastic",
-    type: "number",
-    min: 0,
-    max: 100,
-    default: 20,
-    step: 1,
-  },
-  ATR: { key: "atr_pct", label: "ATR %", type: "number", min: 0, default: 2, step: 0.1 },
-  MACD: {
-    key: "macd",
-    label: "MACD",
-    type: "select",
-    options: ["bullish", "bearish", "neutral"],
-    default: "bullish",
-  },
-  Momentum: { key: "momentum", label: "Momentum", type: "number", min: -100, default: 0, step: 1 },
+// Indicator toggles map to real generated PROFILE_META keys (first profile
+// defining the key wins below). ADX/MACD have no generated filter, so their
+// toggles are gone rather than inventing keys the backend ignores.
+const INDICATOR_FILTER_KEYS: Record<string, string> = {
+  RSI: "min_rsi",
+  Volume: "min_volume_m",
+  "52W Gap %": "max_52w_gap",
+  "52W Low Gap %": "max_52w_low_gap",
+  Stochastic: "min_stoch_k",
+  ATR: "min_atr_pct",
+  Momentum: "min_move_pct",
 };
 
 interface Props {
@@ -109,40 +92,15 @@ const EMPTY_FORM: ScreenerForm = {
 
 type FilterEntry = { key: string; default: unknown };
 
-// User-facing names for the built-in screener filter keys. The API returns a
-// `{key: default}` dict without labels, so raw keys would leak into the badge
-// row. Keep these aligned with `screener_models.py`.
-const FILTER_LABELS: Record<string, string> = {
-  direction: "Direction",
-  lookback_minutes: "Lookback",
-  max_52w_gap: "52W gap",
-  max_pe: "Max P/E",
-  max_rsi: "RSI",
-  min_atr_pct: "ATR %",
-  min_cap_b: "Market cap (B)",
-  min_gap_pct: "Gap %",
-  min_impact: "Impact",
-  min_interest_score: "Interest",
-  min_move_pct: "Move %",
-  min_roe: "ROE %",
-  min_rsi: "RSI",
-  min_stoch_k: "Stoch K",
-  min_surge_pct: "Surge %",
-  min_turnover_cr: "Turnover (Cr)",
-  min_vol_surge: "Vol surge",
-  min_volume_m: "Volume (M)",
-  rsi_range: "RSI",
-  score_range: "Score",
-  trend: "Trend",
-  wick_pct_range: "Wick %",
-};
-
-// Select filters cannot be represented by the dict's scalar default alone.
-// Keep their allowed values so Edit renders a select, not a number stepper.
-const FILTER_META: Record<string, Pick<ProfileFilter, "type" | "options">> = {
-  direction: { type: "select", options: ["both", "bullish", "bearish"] },
-  trend: { type: "select", options: ["all", "bullish", "bearish", "strong_trend"] },
-};
+// Generated mirror of backend PROFILE_META (single source of truth in
+// screener_models.py; regenerate via scripts/gen_screener_profile_meta.py).
+// First profile defining a key wins for label/type/options lookups.
+const GENERATED_FILTER_BY_KEY: Record<string, ProfileFilter> = {};
+for (const meta of Object.values(SCREENER_PROFILE_META)) {
+  for (const filter of meta.filters ?? []) {
+    if (!GENERATED_FILTER_BY_KEY[filter.key]) GENERATED_FILTER_BY_KEY[filter.key] = filter;
+  }
+}
 
 function humanizeFilterKey(key: string): string {
   return key
@@ -156,7 +114,24 @@ function humanizeFilterKey(key: string): string {
     .replace(/\bcr\b/gi, "Cr");
 }
 
+// Labels for the 52W gap filters, mirroring the generated PROFILE_META labels
+// ("52W Gap ≤" / "52W Low Gap ≤"). Used only until the generated mirror carries
+// the key; the generated label still wins when present.
+const KNOWN_GAP_FILTER_LABELS: Record<string, string> = {
+  max_52w_gap: "52W Gap ≤",
+  max_52w_low_gap: "52W Low Gap ≤",
+};
+
 function labelForFilterKey(key: string, filters?: unknown): string {
+  // Generated PROFILE_META label wins; saved-entry labels and humanized keys
+  // remain the fallback for unknown/custom keys preserved inert on load.
+  const generated = GENERATED_FILTER_BY_KEY[key];
+  if (generated) return generated.label;
+  if (KNOWN_GAP_FILTER_LABELS[key]) return KNOWN_GAP_FILTER_LABELS[key];
+  // Range pairs are split into `<base>_min` / `<base>_max`.
+  const range = /^(.*)_(min|max)$/.exec(key);
+  const generatedBase = range ? GENERATED_FILTER_BY_KEY[range[1]] : undefined;
+  if (generatedBase) return `${generatedBase.label} ${range![2] === "min" ? "≥" : "≤"}`;
   if (Array.isArray(filters)) {
     const hit = filters.find(
       (f) =>
@@ -168,11 +143,6 @@ function labelForFilterKey(key: string, filters?: unknown): string {
     ) as { label?: string } | undefined;
     if (hit?.label) return hit.label;
   }
-  // Range pairs are split into `<base>_min` / `<base>_max`.
-  const range = /^(.*)_(min|max)$/.exec(key);
-  const base = range?.[1] ?? key;
-  const label = FILTER_LABELS[key] ?? FILTER_LABELS[base];
-  if (label) return range ? `${label} ${range[2] === "min" ? "≥" : "≤"}` : label;
   return humanizeFilterKey(key);
 }
 
@@ -209,7 +179,19 @@ function normalizeScreenerFilters(filters: unknown): FilterEntry[] {
 
   if (filters !== null && typeof filters === "object") {
     for (const [key, value] of Object.entries(filters)) {
-      if (key) pushPair(key, value);
+      if (!key) continue;
+      // /api/screeners emits range entries as null defaults; restore the
+      // generated rangeDefault so the preview sends the server-honored pair.
+      const generated = GENERATED_FILTER_BY_KEY[key];
+      if (
+        (value === null || value === undefined) &&
+        generated?.type === "range" &&
+        generated.rangeDefault
+      ) {
+        pushPair(key, generated.rangeDefault);
+      } else {
+        pushPair(key, value);
+      }
     }
   }
   return out;
@@ -246,7 +228,8 @@ export function ScreenerConfigView(props: Props) {
   // carry an ARRAY of `ProfileFilter` (`{key,label,type,default,rangeDefault?}`)
   // instead, so both shapes are accepted here. A range pair (array value, or
   // `rangeDefault` on an array entry) is sent as `<key>_min`/`<key>_max`,
-  // matching `_passes_profile_filters`; empty values are dropped so no `key=`
+  // which /api/screener maps onto the scalar keys `_passes_profile_filters`
+  // reads; empty values are dropped so no `key=`
   // with a blank default is sent. Anything else yields no filters.
   const filterArr = createMemo(() => normalizeScreenerFilters(activeOption()?.filters));
 
@@ -387,12 +370,12 @@ export function ScreenerConfigView(props: Props) {
       filters: Array.isArray(screener.filters)
         ? screener.filters
         : normalizeScreenerFilters(screener.filters).map((entry) => {
-            const meta = FILTER_META[entry.key];
+            const generated = GENERATED_FILTER_BY_KEY[entry.key];
             return {
               key: entry.key,
               label: labelForFilterKey(entry.key, screener.filters),
-              type: meta?.type ?? ("number" as const),
-              options: meta?.options,
+              type: generated?.type ?? ("number" as const),
+              options: generated?.options,
               default: entry.default as number | string,
             };
           }),
@@ -409,16 +392,20 @@ export function ScreenerConfigView(props: Props) {
 
   const handleIndicatorToggle = (indicator: string, checked: boolean) => {
     const f = form();
+    const filterKey = INDICATOR_FILTER_KEYS[indicator];
+    const generated = filterKey ? GENERATED_FILTER_BY_KEY[filterKey] : undefined;
     let newIndicators: string[];
     let newFilters: ProfileFilter[];
 
     if (checked) {
       newIndicators = [...f.indicators, indicator];
-      const defaultFilter = DEFAULT_FILTERS[indicator];
-      newFilters = defaultFilter ? [...f.filters, { ...defaultFilter }] : [...f.filters];
+      newFilters =
+        generated && !f.filters.some((filter) => filter.key === generated.key)
+          ? [...f.filters, { ...generated }]
+          : [...f.filters];
     } else {
       newIndicators = f.indicators.filter((i) => i !== indicator);
-      newFilters = f.filters.filter((filter) => filter.key !== DEFAULT_FILTERS[indicator]?.key);
+      newFilters = f.filters.filter((filter) => filter.key !== filterKey);
     }
     setForm({ ...f, indicators: newIndicators, filters: newFilters });
   };
@@ -500,11 +487,10 @@ export function ScreenerConfigView(props: Props) {
               setForm({
                 ...EMPTY_FORM,
                 columns: ["symbol", "score", "rsi", "day_change", "volume_m", "perf_w", "sector"],
-                filters: [
-                  { key: "min_rsi", label: "Min RSI", type: "number", default: 30, min: 0, max: 100, step: 1 },
-                  { key: "min_adx", label: "Min ADX", type: "number", default: 15, min: 0, max: 100, step: 1 },
-                  { key: "min_volume_m", label: "Min Vol (M)", type: "number", default: 2, min: 0, max: 100, step: 0.5 },
-                ],
+                filters: (["min_rsi", "min_volume_m"] as const).flatMap((key) => {
+                  const generated = GENERATED_FILTER_BY_KEY[key];
+                  return generated ? [{ ...generated }] : [];
+                }),
               });
               setCreateModalOpen(true);
             }}
@@ -615,6 +601,7 @@ export function ScreenerConfigView(props: Props) {
               size="xs"
               variant="outline"
               onClick={() => loadPreview()}
+              aria-label="Refresh preview"
               loading={previewLoading()}
               data-testid="preview-refresh-btn"
               style={{ height: "24px", "font-size": `${typeSize("micro")}px` }}
@@ -628,7 +615,7 @@ export function ScreenerConfigView(props: Props) {
             <Stack gap={1}>
               <Box className="flex items-center justify-between gap-2 mb-1">
                 <Text fw={600} size="xs" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.5px", color: palette.TEXT_MUTED }}>{editModalOpen() ? "EDIT SCREENER" : "NEW SCREENER"}</Text>
-                <Button size="xs" variant="subtle" onClick={() => { setCreateModalOpen(false); setEditModalOpen(false); setEditingScreener(null); setForm(EMPTY_FORM); }} style={{ height: "22px" }}>✕</Button>
+                <Button size="xs" variant="subtle" aria-label="Close screener form" onClick={() => { setCreateModalOpen(false); setEditModalOpen(false); setEditingScreener(null); setForm(EMPTY_FORM); }} style={{ height: "22px" }}>✕</Button>
               </Box>
               <ToolbarRow gap={8} wrap={false}>
                 <Box className="flex-1 min-w-0">
@@ -640,7 +627,7 @@ export function ScreenerConfigView(props: Props) {
               </ToolbarRow>
               <Text size="xs" fw={600} style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.5px", color: palette.TEXT_MUTED }}>Indicators</Text>
               <ToolbarRow gap={8}>
-                <For each={["RSI", "ADX", "Volume", "52W Gap %", "Stochastic", "ATR", "MACD", "Momentum"]}>
+                <For each={Object.keys(INDICATOR_FILTER_KEYS)}>
                   {(ind) => (
                     <Checkbox
                       label={ind}

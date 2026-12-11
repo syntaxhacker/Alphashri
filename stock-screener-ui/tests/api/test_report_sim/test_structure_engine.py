@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -10,6 +11,8 @@ import pytest
 from options_paper.structure_engine import ExecSpec, run_specs
 from options_paper.structures import LegSpec
 from options_paper.tape import Tick
+
+pytestmark = pytest.mark.unit
 
 IST = ZoneInfo("Asia/Kolkata")
 EXPIRY = "2026-11-12"
@@ -271,6 +274,7 @@ def test_as_dict_has_exactly_the_contract_keys():
     payload = run_specs([buy_ce()], ticks, 65)[0].as_dict()
     assert set(payload) == {
         "id", "name", "legs", "netDebit", "maxProfit", "maxLoss",
+        "maxProfitUnbounded", "maxLossUnbounded",
         "breakevens", "marginEst", "trades", "open", "realized",
         "unrealized", "total", "stats", "equity", "payoff", "skipped",
     }
@@ -279,6 +283,46 @@ def test_as_dict_has_exactly_the_contract_keys():
     }
     assert set(payload["payoff"]) == {"spots", "expiry"}
     assert len(payload["payoff"]["spots"]) == len(payload["payoff"]["expiry"])
+
+
+def test_unbounded_long_call_payoff_is_null_with_unbounded_flag():
+    """A long call's profit is unbounded: ``None`` + flag, loss stays bounded."""
+    ticks = [
+        tick("09:35", 24900, {24900: (100.0, 90.0)}),
+        tick("09:36", 24900, {24900: (100.0, 90.0)}),  # fill at 100
+        tick("09:37", 24900, {24900: (100.0, 90.0)}),
+    ]
+    result = run_specs([buy_ce()], ticks, 65, costs=False)[0]
+    assert result.skipped is None
+    assert result.max_profit is None
+    assert result.max_loss == pytest.approx(-100 * 65)
+
+    payload = result.as_dict()
+    assert payload["maxProfit"] is None
+    assert payload["maxProfitUnbounded"] is True
+    assert payload["maxLoss"] == pytest.approx(-100 * 65)
+    assert payload["maxLossUnbounded"] is False
+    json.dumps(payload)  # None bounds must stay JSON-safe
+
+
+def test_bounded_spread_payoff_values_are_unchanged_with_flags_false():
+    ticks = [
+        tick("09:35", 24900, {24900: (100.0, 90.0), 25000: (40.0, 30.0)}),
+        tick("09:36", 24900, {24900: (100.0, 90.0), 25000: (40.0, 30.0)}),
+        tick("09:37", 24900, {24900: (100.0, 90.0), 25000: (40.0, 30.0)}),
+    ]
+    s = spec([LegSpec("BUY", "CE", "ATM"), LegSpec("SELL", "CE", "ATM+1")])
+    result = run_specs([s], ticks, 65, costs=False)[0]
+    assert result.skipped is None
+    # Debit (100-40)*65; capped profit (100-60)*65; full debit at risk.
+    assert result.max_profit == pytest.approx(40 * 65)
+    assert result.max_loss == pytest.approx(-60 * 65)
+
+    payload = result.as_dict()
+    assert payload["maxProfit"] == pytest.approx(40 * 65)
+    assert payload["maxLoss"] == pytest.approx(-60 * 65)
+    assert payload["maxProfitUnbounded"] is False
+    assert payload["maxLossUnbounded"] is False
 
 
 def test_empty_ticks_return_a_skipped_result_not_an_exception():

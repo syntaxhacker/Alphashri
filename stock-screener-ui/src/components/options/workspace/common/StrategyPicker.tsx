@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { Box, Text, TextInput, ToolbarRow } from "@/ui";
 import { OPTIONS_MUTED, OPTIONS_SURFACE, OPTIONS_TEXT } from "@/ui/palette";
 import type { OptionLeg } from "@/types/optionsWorkspace";
@@ -170,6 +170,13 @@ export function StrategyPicker(props: StrategyPickerProps) {
   const testId = () => props["data-testid"] ?? "strategy-picker";
   const [query, setQuery] = createSignal("");
   const [collapsed, setCollapsed] = createSignal<ReadonlySet<Tier>>(new Set<Tier>());
+  let listEl: HTMLDivElement | undefined;
+
+  // A scrolled-down list must not orphan a spec line at the rail top after an
+  // underlying switch: the catalogue restarts from the first tier.
+  createEffect(() => {
+    if (props.symbol && listEl) listEl.scrollTop = 0;
+  });
 
   const matches = createMemo(() => {
     const q = query().trim().toLowerCase();
@@ -199,6 +206,13 @@ export function StrategyPicker(props: StrategyPickerProps) {
   // One source for both the visible summary and the accessible name, so they
   // can never disagree (WCAG 2.5.3 label-in-name).
   const summaryFor = (id: string) => legSummary(built().get(id) ?? null);
+  // No strikes available (chain absent) → no spec line at all, name only;
+  // a "—" suffix reads as a broken preset, not as missing data.
+  const visibleSummaryFor = (id: string): string => {
+    if (props.rows.length === 0) return "";
+    const summary = summaryFor(id);
+    return summary === "—" ? "" : summary;
+  };
 
   function toggleTier(tier: Tier) {
     setCollapsed((previous) => {
@@ -233,9 +247,27 @@ export function StrategyPicker(props: StrategyPickerProps) {
           className="min-w-0 flex-1"
         />
       </ToolbarRow>
-      <Box className="min-h-0 min-w-0 flex-1 overflow-y-auto px-1 pb-1">
+      <Box
+        ref={(el: HTMLDivElement) => {
+          listEl = el;
+        }}
+        data-testid="strategy-list-scroll"
+        className="min-h-0 min-w-0 flex-1 overflow-y-auto px-1 pb-2"
+        style={{
+          // Bottom fade (inline, not utility-generated): a row straddling the
+          // viewport boundary fades out instead of slicing hard at the edge.
+          "mask-image": "linear-gradient(to bottom, black calc(100% - 24px), transparent)",
+          "-webkit-mask-image": "linear-gradient(to bottom, black calc(100% - 24px), transparent)",
+        }}
+      >
         <Show when={matches().length === 0}>
-          <WorkspaceState kind="empty" message="No matches" data-testid="strategy-empty" />
+          <WorkspaceState
+            kind="empty"
+            message={CATALOG.length === 0 ? "No strategies available" : "No matches"}
+            actionLabel={CATALOG.length === 0 ? undefined : "Clear search"}
+            onAction={CATALOG.length === 0 ? undefined : () => setQuery("")}
+            data-testid="strategy-empty"
+          />
         </Show>
         <For each={TIERS}>
           {(tier) => (
@@ -260,7 +292,11 @@ export function StrategyPicker(props: StrategyPickerProps) {
                       <button
                         type="button"
                         data-testid={`strategy-${entry.id}`}
-                        aria-label={`Apply ${entry.name}: ${summaryFor(entry.id)}`}
+                        aria-label={
+                          visibleSummaryFor(entry.id)
+                            ? `Apply ${entry.name}: ${visibleSummaryFor(entry.id)}`
+                            : `Apply ${entry.name}`
+                        }
                         disabled={!built().get(entry.id)?.length}
                         onClick={() => apply(entry)}
                         className="flex w-full min-w-0 flex-col gap-1 px-1 py-1 text-left leading-tight enabled:hover:bg-[var(--ui-button-neutral-surface-alt)] disabled:opacity-[0.45]"
@@ -275,15 +311,19 @@ export function StrategyPicker(props: StrategyPickerProps) {
                         >
                           {entry.name}
                         </Text>
-                        <Text
-                          component="span"
-                          size="xs"
-                          c={OPTIONS_MUTED}
-                          data-testid={`strategy-summary-${entry.id}`}
-                          className="min-w-0 break-words text-right font-mono tabular-nums"
-                        >
-                          {summaryFor(entry.id)}
-                        </Text>
+                        <Show when={visibleSummaryFor(entry.id)}>
+                          {(summary) => (
+                            <Text
+                              component="span"
+                              size="xs"
+                              c={OPTIONS_MUTED}
+                              data-testid={`strategy-summary-${entry.id}`}
+                              className="min-w-0 break-words text-right font-mono tabular-nums"
+                            >
+                              {summary()}
+                            </Text>
+                          )}
+                        </Show>
                       </button>
                     )}
                   </For>

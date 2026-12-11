@@ -23,6 +23,9 @@ import type { ChartSize, ChartTimeframe } from "./NiftyChartPanel";
 import type { DeskDockKey } from "./DeskDock";
 import type { DeskChartTimeframe } from "@/hooks/useDeskHotkeys";
 import type { BreadthPayload, NiftyBlast, WallsPayload } from "@/api/reportNifty";
+import type { DoiMode } from "./doiHeatmap";
+
+export type { DoiMode };
 import { buildPressure } from "./niftyPressure";
 
 export type ReportSymbol = "NIFTY" | "SENSEX" | "RELIANCE";
@@ -83,6 +86,8 @@ export const NIFTY_DESK_MODE_KEY = "nifty.deskMode";
 export const NIFTY_CHART_SOURCE_KEY = "nifty.chartSource";
 
 export const SIDE_TAB_KEY = "nifty.sideTab";
+/** ΔOI heatmap mode ("d5" | "since") — its own key, never the heatMetric one. */
+export const HEAT_MODE_KEY = "nifty.heatMode";
 export const CHART_SOURCE_VALUES: readonly ChartSource[] = ["live", "patterns", "offline"];
 export const STALE_AFTER_MS = 90_000;
 export const REPLAY_PLAY_MS = 700;
@@ -168,6 +173,7 @@ export interface NiftyReportData {
   pnlPositions: () => NiftyPnlPosition[] | null;
   loading: () => boolean;
   error: () => string | null;
+  streamError: () => string | null;
   booted: () => boolean;
   snapshotting: () => boolean;
   freshness: NiftyReportFreshness;
@@ -291,6 +297,8 @@ export interface NiftyReportUi {
   setExpandRange: (next: TapeRange) => void;
   heatMetric: () => HeatMetric;
   setHeatMetric: (next: HeatMetric) => void;
+  heatMode: () => DoiMode;
+  setHeatMode: (next: DoiMode) => void;
   detailOpen: () => boolean;
   toggleDetail: () => void;
   overlayOpen: (key: DeskOverlayKey) => boolean;
@@ -350,6 +358,8 @@ export interface ReportStreamHandle {
   tape: () => NiftyTape | null;
   sensex: () => NiftySensex | null;
   connected: () => boolean;
+  /** Backend error frame message or terminal 1008 message; cleared on next report frame. */
+  error: () => string | null;
 }
 
 export interface BlastHandle {

@@ -51,6 +51,8 @@ const mockStore = {
     sideTab: () => "chain",
     chartSize: () => "fill",
     heatMetric: () => "oi",
+    heatMode: () => "d5" as const,
+    setHeatMode: () => {},
     deskOpen: () => false,
     setDeskOpen: () => {},
     handleChartTf: () => {},
@@ -100,7 +102,7 @@ vi.mock("./NiftyChartPanel", () => ({
 vi.mock("./NiftyDeltaPositioning", () => ({ NiftyDeltaPositioning: () => null }));
 vi.mock("./NiftyGexProfile", () => ({ NiftyGexProfile: () => null }));
 vi.mock("./NiftyIvSkew", () => ({ NiftyIvSkew: () => null }));
-vi.mock("./NiftyOiHeatmap", () => ({ NiftyOiHeatmap: () => null }));
+vi.mock("./NiftyDoiHeatmap", () => ({ NiftyDoiHeatmap: () => <div data-testid="doi-heatmap" /> }));
 vi.mock("./reportCells", () => ({
   NiftyOiChain: (props: any) => <div data-testid="nifty-oi-panel" ref={props.wrapRef} />,
   getNiftyOiColumns: () => [],
