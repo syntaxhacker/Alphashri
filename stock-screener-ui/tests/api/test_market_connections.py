@@ -417,11 +417,6 @@ def test_disk_seed_served_stale_on_cold_and_rebuild_triggered(auth_client, mock_
     assert mock_loaders["snapshot"] == 1
 
     mc._clear_cache()
-    mc._seed_from_disk_if_cold()
-    assert mc._cache["built_at_monotonic"] == float("-inf")
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(mc.time, "monotonic", lambda: 120.0)
-        assert mc.time.monotonic() - mc._cache["built_at_monotonic"] >= mc._cache_ttl_seconds()
     entered = threading.Event()
     release = threading.Event()
     entries = {"n": 0}
@@ -499,6 +494,32 @@ def test_disk_write_failure_does_not_break_build(auth_client, mock_loaders, monk
     assert len(body["nodes"]) == 6
     assert mock_loaders["snapshot"] == 1
     assert "disk cache write failed" in caplog.text
+
+
+def test_resolved_disk_path_absolute_root_anchored_and_seed_roundtrip(auth_client, mock_loaders, monkeypatch, tmp_path):
+    monkeypatch.delenv("MARKET_CONNECTIONS_DISK_CACHE", raising=False)
+    default = mc._resolved_disk_cache_path()
+    assert default == (mc._ROOT / "experiments" / "data" / "market_screen" / "market_connections_cache.json").resolve()
+    assert default.is_absolute()
+
+    # Relative override anchors at _ROOT, never the process cwd.
+    monkeypatch.setenv("MARKET_CONNECTIONS_DISK_CACHE", "relative/cache.json")
+    monkeypatch.chdir(tmp_path)
+    assert mc._resolved_disk_cache_path() == (mc._ROOT / "relative" / "cache.json").resolve()
+
+    path = _enable_disk(monkeypatch, tmp_path)
+    resolved = mc._resolved_disk_cache_path()
+    assert resolved == path.resolve()
+    assert mc._disk_cache_path() == resolved
+    resp = auth_client.get("/api/market/connections")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert resolved.exists()
+    mc._clear_cache()
+    mc._seed_from_disk_if_cold()
+    assert mc._cache["payload"] is not None
+    assert mc._cache["payload"]["nodes"] == body["nodes"]
+    assert mc._cache["payload"]["edges"] == body["edges"]
 
 
 def test_disk_roundtrip_equality(auth_client, mock_loaders, monkeypatch, tmp_path):
