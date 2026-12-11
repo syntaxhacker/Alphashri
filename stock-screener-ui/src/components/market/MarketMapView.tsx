@@ -49,7 +49,7 @@ import { RsiAdxScatterView } from "./RsiAdxScatterView";
 import { TrendAlignmentView } from "./TrendAlignmentView";
 import { RelVolView } from "./RelVolView";
 import { BarRaceView } from "./BarRaceView";
-import { SectorPeriodView } from "./SectorPeriodView";
+import { SectorPeriodView, SECTOR_PERIODS } from "./SectorPeriodView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
 import { ConnectionsView } from "./ConnectionsView";
@@ -200,7 +200,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   trend: (props) => <TrendAlignmentView {...props} />,
   relvol: (props) => <RelVolView {...props} />,
   race: (props) => <BarRaceView {...props} />,
-  sectorperiod: (props) => <SectorPeriodView {...props} />,
+  sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
   connections: (props) => <ConnectionsView {...props} />,
 };
