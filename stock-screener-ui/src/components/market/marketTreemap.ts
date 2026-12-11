@@ -467,16 +467,22 @@ export function marketColorRampCss(): string {
 export const MARKET_COLOR_SCALE_NOTE = "low → high · position in range, not gain/loss";
 
 /**
- * Legibility guard for the nested map. A full NSE snapshot has ~2,000 names;
- * drawing every stock inside its sector destroys the map. Keep the largest N
- * stocks per sector and roll the remainder into one "Other (n)" child whose
- * area is the sum of the tail — every name stays represented and the sector
- * block still equals the sum of all of its stocks.
+ * Legibility guard for the nested map. A full snapshot has thousands of
+ * names; drawing every stock inside its sector destroys the map. Keep the
+ * largest N stocks per sector and roll the remainder into "Other" chunk
+ * children whose areas sum to the tail — every name stays represented and
+ * the sector block still equals the sum of all of its stocks.
+ *
+ * Measured on the live US snapshot (2,348 rows, sector mcap): at cap 12 the
+ * tail folded into Other was 28.6% of total US mcap, and Finance (500
+ * stocks) alone put 54% of its sector — 8.3% of the whole market — into one
+ * Other tile. Cap 20 cuts the US tail share to 20.4% (Finance 45%), and the
+ * chunking below stops any single chunk exceeding the largest shown tile.
  */
-export const MAX_STOCKS_PER_SECTOR = 12;
+export const MAX_STOCKS_PER_SECTOR = 20;
 
 /**
- * On a phone the chart is only ~390px wide. Twelve stock tiles inside each of
+ * On a phone the chart is only ~390px wide. Twenty stock tiles inside each of
  * ~30 sectors leaves each tile a few pixels, which ECharts ellipsises to a bare
  * "S…" — the low tile count, not the formatter, is the real defect. Cap at 4
  * below the narrow threshold so a sector's tiles are wide enough to read, and
@@ -516,8 +522,14 @@ export interface SectorTreemapTile {
   value: number;
   sector?: string;
   change?: number;
-  /** True on the "Other (n)" rollup — no symbol, so a click must not open the dock. */
+  /** True on an "Other" rollup chunk — no symbol, so a click must not open the dock. */
   isOther?: boolean;
+  /**
+   * Total tail stocks in the sector across ALL its Other chunks — kept for
+   * tooltip/drilldown and total checks. The painted badge is per-chunk (its
+   * own `children.length`); chunk badges sum to this total.
+   */
+  otherTotalCount?: number;
   /** True on a sector parent — the canvas recolours only stock children. */
   sectorParent?: boolean;
   children?: SectorTreemapTile[];
@@ -535,6 +547,7 @@ export interface SectorTreemapBuild {
   /** Real stock tiles represented (excludes the "Other" rollups). */
   stockCount: number;
   sectorCount: number;
+  /** "Other" chunk tiles (one per chunk; a split tail contributes more than one). */
   otherBlockCount: number;
 }
 
@@ -948,35 +961,65 @@ export function buildSectorTreemapOption(
     const children: SectorTreemapTile[] = shown.map((child) => chartedTile(child, totalLeafValue));
 
     if (tail.length) {
-      otherBlockCount += 1;
-      const badge = otherCompactLabel(tail.length);
-      const otherValue = tail.reduce((sum, child) => sum + child.value, 0);
-      children.push({
-        // Full identity stays on the datum for the tooltip; the painted label
-        // is the short badge below, which survives a 4px tile.
-        name: otherLabel(tail.length),
-        value: otherValue,
-        isOther: true,
-        // Native drilldown reveals the tail stocks under this rollup.
-        children: tail.map((child) => chartedTile(child, otherValue)),
-        metricLabel: "Aggregate",
-        metricValue: `${tail.length} stocks`,
-        label: {
-          show: true,
-          // ECharts ellipsises by pixel width, which a formatter cannot read.
-          // "+n" is short enough never to truncate into a bare "S…"; italic
-          // text and a dashed neutral hairline mark it as an aggregate, not a
-          // stock. The full "Other (n)" name remains in the tooltip.
-          formatter: () => badge,
-          fontStyle: "italic",
-          color: parentLabelColor,
-        },
-        itemStyle: {
-          color: parentFill,
-          borderColor: boundary,
-          borderWidth: 1,
-          borderType: "dashed",
-        },
+      // Partition the desc-sorted tail greedily into consecutive chunks no
+      // larger (by summed value) than the largest SHOWN stock tile, so no
+      // aggregate tile dwarfs every named tile beside it. A tail stock never
+      // exceeds that bound alone (shown tiles are the sector's largest), and
+      // a tail whose sum fits the bound stays a single chunk — today's
+      // behaviour and name. Chunk names stay sibling-unique for ECharts and
+      // drilldown paths.
+      const largestShown = shown[0]?.value ?? 0;
+      const chunks: SectorTreemapTile[][] = [];
+      let chunk: SectorTreemapTile[] = [];
+      let chunkValue = 0;
+      for (const child of tail) {
+        if (chunk.length > 0 && chunkValue + child.value > largestShown) {
+          chunks.push(chunk);
+          chunk = [];
+          chunkValue = 0;
+        }
+        chunk.push(child);
+        chunkValue += child.value;
+      }
+      if (chunk.length) chunks.push(chunk);
+
+      otherBlockCount += chunks.length;
+      chunks.forEach((chunkStocks, index) => {
+        const chunkSum = chunkStocks.reduce((sum, child) => sum + child.value, 0);
+        // Painted badge is THIS chunk's own count (chunkStocks.length, the
+        // same count as `children`/`metricValue` below) — repeating the whole
+        // tail total on every chunk read as duplication in the live USA
+        // Finance map ("+479" on five tiles). Chunk badges sum to
+        // otherTotalCount; a single chunk's badge is unchanged (+tail count).
+        const badge = otherCompactLabel(chunkStocks.length);
+        children.push({
+          // Full identity stays on the datum for the tooltip; the painted
+          // label is the short badge below, which survives a 4px tile.
+          name: chunks.length === 1 ? otherLabel(chunkStocks.length) : `Other ${index + 1} (${chunkStocks.length})`,
+          value: chunkSum,
+          isOther: true,
+          otherTotalCount: tail.length,
+          // Native drilldown reveals this chunk's tail stocks under the rollup.
+          children: chunkStocks.map((child) => chartedTile(child, chunkSum)),
+          metricLabel: "Aggregate",
+          metricValue: `${chunkStocks.length} stocks`,
+          label: {
+            show: true,
+            // ECharts ellipsises by pixel width, which a formatter cannot read.
+            // "+n" is short enough never to truncate into a bare "S…"; italic
+            // text and a dashed neutral hairline mark it as an aggregate, not a
+            // stock. The chunk name remains in the tooltip.
+            formatter: () => badge,
+            fontStyle: "italic",
+            color: parentLabelColor,
+          },
+          itemStyle: {
+            color: parentFill,
+            borderColor: boundary,
+            borderWidth: 1,
+            borderType: "dashed",
+          },
+        });
       });
     }
 
@@ -1051,9 +1094,9 @@ export function otherLabel(count: number): string {
 }
 
 /**
- * Painted label for the rollup. ECharts truncates by available pixels, so a
- * formatter cannot ask for more room: the badge must be short enough to read
- * inside a tiny tile. `+n` means "n more names in this sector".
+ * Painted label for an Other chunk. ECharts truncates by available pixels, so
+ * a formatter cannot ask for more room: the badge must be short enough to read
+ * inside a tiny tile. `+n` means "n more names in this chunk".
  */
 export function otherCompactLabel(count: number): string {
   return `+${count}`;

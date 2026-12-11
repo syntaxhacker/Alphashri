@@ -667,6 +667,7 @@ describe("nested sector → stocks treemap", () => {
     const other = children[children.length - 1]!;
     expect(other.name).toBe(otherLabel(extra));
     expect(other.isOther).toBe(true);
+    expect(other.otherTotalCount).toBe(extra);
     expect(other.value).toBe(1 + 2 + 3); // the dropped tail's sizes
     expect(children.reduce((sum, c) => sum + c.value, 0)).toBe(option.series[0].data[0]!.value);
     expect(stockCount).toBe(MAX_STOCKS_PER_SECTOR + extra); // no name silently lost
@@ -688,6 +689,119 @@ describe("nested sector → stocks treemap", () => {
     expect(other.children!.every((c) => !c.isOther && !c.sectorParent)).toBe(true);
     expect(sector.children!.slice(0, MAX_STOCKS_PER_SECTOR).every((c) => !c.children)).toBe(true);
     expect(sector.value).toBe(other.value + sector.children!.slice(0, MAX_STOCKS_PER_SECTOR).reduce((s, c) => s + c.value, 0));
+  });
+
+  test("wide cap is 20 stocks per sector and narrow cap stays 4", () => {
+    expect(MAX_STOCKS_PER_SECTOR).toBe(20);
+    expect(MAX_STOCKS_PER_SECTOR_NARROW).toBe(4);
+    expect(maxStocksPerSector(undefined)).toBe(20);
+    expect(maxStocksPerSector(1600)).toBe(20);
+    expect(maxStocksPerSector(NARROW_TREEMAP_MAX_WIDTH)).toBe(20);
+    expect(maxStocksPerSector(NARROW_TREEMAP_MAX_WIDTH - 1)).toBe(MAX_STOCKS_PER_SECTOR_NARROW);
+  });
+
+  test("splits a tail larger than the largest shown tile into bounded Other chunks", () => {
+    // 1 tile of 100 (largest shown) + 19 mediums fill the cap of 20; the tail
+    // is 30 stocks of 10 (sum 300 > 100), so it must split at the 100 bound.
+    const rows = [
+      stockRow("BIG", "Energy", 100),
+      ...Array.from({ length: 19 }, (_, i) => stockRow(`M${String(i).padStart(2, "0")}`, "Energy", 90 - i)),
+      ...Array.from({ length: 30 }, (_, i) => stockRow(`T${String(i).padStart(2, "0")}`, "Energy", 10)),
+    ];
+    const { option, stockCount, otherBlockCount } = build(rows);
+    const sector = option.series[0].data[0]!;
+    const shown = sector.children!.filter((c: any) => !c.isOther);
+    const others = sector.children!.filter((c: any) => c.isOther);
+    expect(shown).toHaveLength(20);
+    expect(Math.max(...shown.map((c) => c.value))).toBe(100);
+    expect(others.map((c: any) => c.name)).toEqual(["Other 1 (10)", "Other 2 (10)", "Other 3 (10)"]);
+    expect(others.every((c: any) => c.value <= 100)).toBe(true);
+    expect(others.reduce((sum: number, c: any) => sum + c.value, 0)).toBe(300); // tail sum
+    expect(others.every((c: any) => c.isOther && (c.itemStyle as any)?.borderType === "dashed")).toBe(true);
+    // Children partition the tail stocks exactly once, in desc order.
+    const tailNames = others.flatMap((c: any) => (c.children ?? []).map((g: any) => g.name));
+    expect(tailNames).toEqual(Array.from({ length: 30 }, (_, i) => `T${String(i).padStart(2, "0")}`));
+    expect(new Set(tailNames).size).toBe(30);
+    const paintedCounts: number[] = [];
+    for (const other of others) {
+      expect(((other as any).children ?? []).reduce((s: number, g: any) => s + g.value, 0)).toBe(other.value);
+      expect(other.otherTotalCount).toBe(30);
+      const fmt = (other.label as any)?.formatter as (p: any) => string;
+      const painted = fmt({ name: other.name, value: other.value });
+      expect(painted).toBe(`+${other.children!.length}`);
+      paintedCounts.push(Number(painted.slice(1)));
+    }
+    expect(paintedCounts).toEqual([10, 10, 10]);
+    expect(paintedCounts.reduce((s, n) => s + n, 0)).toBe(others[0]!.otherTotalCount);
+    // Sector-total and stock-count invariants survive the split.
+    expect(sector.value).toBe(1939); // 100 + (72..90) + 300
+    expect(sector.children!.reduce((sum, c) => sum + c.value, 0)).toBe(sector.value);
+    expect(sector.stockCount).toBe(50);
+    expect(stockCount).toBe(50);
+    expect(otherBlockCount).toBe(3);
+  });
+
+  test("Finance-like oversized tail: unique chunk names, total carried on every chunk", () => {
+    // Largest shown is 100; 40 tail stocks of 8 sum to 320 > 100, so greedy
+    // consecutive chunks fill to 96 (12 stocks) before splitting: 12/12/12/4.
+    const rows = [
+      stockRow("BIG", "Finance", 100),
+      ...Array.from({ length: 19 }, (_, i) => stockRow(`M${String(i).padStart(2, "0")}`, "Finance", 90 - i)),
+      ...Array.from({ length: 40 }, (_, i) => stockRow(`T${String(i).padStart(2, "0")}`, "Finance", 8)),
+    ];
+    const { option, otherBlockCount } = build(rows);
+    const sector = option.series[0].data[0]!;
+    const others = sector.children!.filter((c: any) => c.isOther);
+    expect(others.map((c: any) => c.name)).toEqual([
+      "Other 1 (12)",
+      "Other 2 (12)",
+      "Other 3 (12)",
+      "Other 4 (4)",
+    ]);
+    expect(new Set(others.map((c: any) => c.name)).size).toBe(others.length);
+    expect(others.map((c: any) => c.value)).toEqual([96, 96, 96, 32]);
+    expect(others.every((c: any) => c.value <= 100)).toBe(true);
+    expect(others.reduce((sum: number, c: any) => sum + c.value, 0)).toBe(320);
+    expect(otherBlockCount).toBe(4);
+    const paintedCounts: number[] = [];
+    for (const other of others) {
+      // Every chunk still carries the WHOLE tail count on the datum...
+      expect(other.otherTotalCount).toBe(40);
+      // ...but the painted badge is the chunk's OWN count (+children length),
+      // never the repeated total and never a chunk index; the tooltip/
+      // drilldown name above stays the chunk name.
+      const fmt = (other.label as any)?.formatter as (p: any) => string;
+      const painted = fmt({ name: other.name, value: other.value });
+      expect(painted).toBe(`+${other.children!.length}`);
+      paintedCounts.push(Number(painted.slice(1)));
+    }
+    expect(paintedCounts).toEqual([12, 12, 12, 4]);
+    expect(paintedCounts.reduce((s, n) => s + n, 0)).toBe(others[0]!.otherTotalCount);
+    const tailNames = others.flatMap((c: any) => (c.children ?? []).map((g: any) => g.name));
+    expect(new Set(tailNames).size).toBe(40);
+    expect(sector.value).toBe(100 + 1539 + 320);
+    expect(sector.stockCount).toBe(60);
+  });
+
+  test("a tail no larger than the largest shown tile keeps the single Other (n) name", () => {
+    const rows = [
+      stockRow("BIG", "Energy", 100),
+      ...Array.from({ length: 19 }, (_, i) => stockRow(`M${String(i).padStart(2, "0")}`, "Energy", 90 - i)),
+      stockRow("TAIL1", "Energy", 5),
+    ];
+    const { option, otherBlockCount } = build(rows);
+    const sector = option.series[0].data[0]!;
+    const others = sector.children!.filter((c: any) => c.isOther);
+    expect(others).toHaveLength(1);
+    expect(others[0]!.name).toBe("Other (1)");
+    expect(others[0]!.name).toBe(otherLabel(1));
+    expect(others[0]!.value).toBe(5);
+    expect(others[0]!.otherTotalCount).toBe(1);
+    expect(otherBlockCount).toBe(1);
+    expect(others[0]!.children?.map((c: any) => c.name)).toEqual(["TAIL1"]);
+    // Single chunk: chunk count == total tail count, badge unchanged.
+    const fmt = (others[0]!.label as any)?.formatter as (p: any) => string;
+    expect(fmt({ name: others[0]!.name, value: others[0]!.value })).toBe("+1");
   });
 
   test("sector treemap enables native drilldown (leafDepth + breadcrumb)", () => {
@@ -811,24 +925,43 @@ describe("nested sector → stocks treemap", () => {
     const wideChildren = wide.option.series[0].data[0]!.children!;
     const narrowChildren = narrow.option.series[0].data[0]!.children!;
 
-    // The 1600 path is unchanged: twelve tiles + one tail.
+    // The 1600 path shows the wide cap of named tiles.
     expect(wideChildren.filter((c: any) => !c.isOther)).toHaveLength(MAX_STOCKS_PER_SECTOR);
 
     // The 390 path bounds the tile count and still accounts for every name.
+    // Its tail (22 stocks summing 253) exceeds the largest shown tile (26),
+    // so the rollup splits into multiple Other chunks, none bigger than 26.
     const stocks = narrowChildren.filter((c: any) => !c.isOther);
-    const other = narrowChildren.find((c: any) => c.isOther)!;
-    expect(stocks).toHaveLength(MAX_STOCKS_PER_SECTOR_NARROW);
-    expect(narrowChildren).toHaveLength(MAX_STOCKS_PER_SECTOR_NARROW + 1);
+    const others = narrowChildren.filter((c: any) => c.isOther);
     const tailCount = total - MAX_STOCKS_PER_SECTOR_NARROW;
-    expect(other.name).toBe(otherLabel(tailCount));
-    // Tail sizes are the smallest `tailCount` values (1..tailCount), so their
-    // sum is n(n+1)/2 — no name's area is lost when it folds into the badge.
-    expect(other.value).toBe((tailCount * (tailCount + 1)) / 2);
+    expect(stocks).toHaveLength(MAX_STOCKS_PER_SECTOR_NARROW);
+    expect(others.length).toBeGreaterThan(1);
+    expect(narrowChildren).toHaveLength(MAX_STOCKS_PER_SECTOR_NARROW + others.length);
+    expect(new Set(others.map((c: any) => c.name)).size).toBe(others.length);
+    const paintedCounts: number[] = [];
+    for (const other of others) {
+      expect(other.otherTotalCount).toBe(tailCount);
+      expect(other.value).toBeLessThanOrEqual(Math.max(...stocks.map((c: any) => c.value)));
+      // Painted badge is this chunk's own count, not the repeated tail total.
+      const fmt = (other.label as any)?.formatter as (p: any) => string;
+      const painted = fmt({ name: other.name, value: other.value });
+      expect(painted).toBe(`+${other.children!.length}`);
+      paintedCounts.push(Number(painted.slice(1)));
+    }
+    expect(paintedCounts.reduce((s, n) => s + n, 0)).toBe(tailCount);
+    // Tail sizes are the smallest `tailCount` values (1..tailCount); across
+    // all chunks they sum to n(n+1)/2 — no name's area is lost in the split.
+    expect(others.reduce((sum: number, c: any) => sum + c.value, 0)).toBe(
+      (tailCount * (tailCount + 1)) / 2,
+    );
+    expect(
+      others.flatMap((c: any) => (c.children ?? []).map((g: any) => g.name)).sort(),
+    ).toEqual(Array.from({ length: tailCount }, (_, i) => `S${i}`).sort());
     expect(narrowChildren.reduce((sum, c) => sum + c.value, 0)).toBe(
       narrow.option.series[0].data[0]!.value,
     );
     expect(narrow.stockCount).toBe(total);
-    expect(narrow.otherBlockCount).toBe(1);
+    expect(narrow.otherBlockCount).toBe(others.length);
 
     expect(maxStocksPerSector(undefined)).toBe(MAX_STOCKS_PER_SECTOR);
     expect(maxStocksPerSector(NARROW_TREEMAP_MAX_WIDTH - 1)).toBe(MAX_STOCKS_PER_SECTOR_NARROW);
