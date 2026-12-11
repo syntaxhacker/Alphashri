@@ -1,0 +1,22 @@
+{
+  "feature": "connections-redesign",
+  "route": "/screener/market",
+  "head": "1f2fef144d600e264ac13203cbf1d2901e1c3c09",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "connections-redesign-1600.png": "7884a2b8cc6f1d9d612bb1b788d6abdba5301e600f5e26ec2abfdf8e62a5bc47"
+  },
+  "states": [
+    {
+      "id": "usa-sankey",
+      "files": {
+        "1600": "connections-redesign-1600.png"
+      },
+      "covers": "Market → Vis Connections (redesigned), USA: two-column Sankey source→groups at ≥3% min-flow, kind-blocked ordering, USD B-weighted flows, outside labels with values; Matrix mode verified by probe"
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks - live API universe=us; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched)",
+  "withheld_states": []
+}
