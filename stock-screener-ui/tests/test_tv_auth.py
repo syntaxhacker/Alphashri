@@ -7,6 +7,9 @@ import pytest
 from api.tv import auth as tv_auth
 from api.tv import client as tv_client
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
