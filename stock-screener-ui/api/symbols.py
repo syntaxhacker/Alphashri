@@ -79,19 +79,19 @@ def _load_instruments():
         return _instruments_cache
 
     try:
-        db = SessionLocal()
         # Only search_symbols consumes this cache; it reads these four keys.
         # Projecting them keeps the cold-start load off the wide instrument row.
-        instruments = (
-            db.query(
-                Instrument.trading_symbol,
-                Instrument.name,
-                Instrument.isin,
-                Instrument.segment,
+        with SessionLocal() as db:
+            instruments = (
+                db.query(
+                    Instrument.trading_symbol,
+                    Instrument.name,
+                    Instrument.isin,
+                    Instrument.segment,
+                )
+                .filter(Instrument.segment == 'NSE_EQ')
+                .all()
             )
-            .filter(Instrument.segment == 'NSE_EQ')
-            .all()
-        )
         _instruments_cache = [
             {
                 "trading_symbol": symbol,
@@ -102,7 +102,6 @@ def _load_instruments():
             for symbol, name, isin, segment in instruments
         ]
         _instruments_loaded = True
-        db.close()
         if _instruments_cache:
             print(f"✅ Loaded {len(_instruments_cache)} instruments from database")
         else:

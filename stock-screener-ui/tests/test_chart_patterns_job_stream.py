@@ -1,0 +1,444 @@
+"""Tests for GET /api/chart-patterns/jobs/stream (scan job-status SSE)."""
+import asyncio
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+import api.chart_patterns_job_stream as job_stream
+from api.auth import get_current_user
+from api.chart_patterns import router as chart_patterns_router
+from chart_patterns import jobs, store
+from db.database import get_db
+
+pytestmark = pytest.mark.unit
+
+
+def _wait_for(pred, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.02)
+    return pred()
+
+
+@pytest.fixture
+def cp_store(test_db_engine):
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
+    store.set_session_factory(factory)
+    jobs.reset()
+    job_stream.clear_subscribers()
+    job_stream.clear_publish_state()
+    try:
+        yield factory
+    finally:
+        job_stream.clear_subscribers()
+        job_stream.clear_publish_state()
+        jobs.reset()
+        store.reset_session_factory()
+
+
+def _make_app():
+    app = FastAPI()
+    # Stream router first, matching api_server_fastapi registration order, so
+    # /jobs/stream wins over /jobs/{job_id}.
+    app.include_router(job_stream.router)
+    app.include_router(chart_patterns_router)
+    return app
+
+
+@pytest.fixture
+def client(cp_store):
+    app = _make_app()
+    factory = cp_store
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, email="qa@test.com")
+
+    def override_get_db():
+        session = factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def anon_client(cp_store):
+    app = _make_app()
+    app.dependency_overrides.pop(get_current_user, None)
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+def _parse_frames(text: str):
+    frames = []
+    for block in text.strip().split("\n\n") if text.strip() else []:
+        name, data = None, None
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                data = json.loads(line.split(":", 1)[1].strip())
+        frames.append((name, data))
+    return frames
+
+
+def _seed_running_job():
+    started = threading.Event()
+    release = threading.Event()
+
+    def runner(job_id):
+        started.set()
+        release.wait(10)
+
+    jobs.configure(max_queue=4, max_workers=1, runner=runner)
+    dto = jobs.submit("nifty50", "1D")
+    assert started.wait(5)
+    assert jobs.get_job(dto["job_id"])["status"] == "running"
+    return dto["job_id"], release
+
+
+# --------------------------------------------------------------------------- #
+# Gate (unit)
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("raw", ["0", "false", "no", "off", " FALSE ", "No"])
+def test_sse_gate_disabled_values(monkeypatch, raw):
+    assert job_stream.parse_sse_enabled(raw) is False
+    monkeypatch.setenv("PATTERN_JOB_SSE_ENABLED", raw)
+    assert job_stream.sse_enabled() is False
+
+
+@pytest.mark.parametrize("raw", ["1", "true", "yes", "on", ""])
+def test_sse_gate_enabled_values(raw):
+    assert job_stream.parse_sse_enabled(raw) is True
+
+
+def test_sse_gate_default_on(monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    assert job_stream.parse_sse_enabled() is True
+    assert job_stream.sse_enabled() is True
+
+
+def test_status_payload_shape():
+    payload = job_stream.status_payload({
+        "job_id": "cpj_1", "status": "queued", "queue_position": 2,
+        "done": 3, "total": 10, "error": None,
+    })
+    assert payload == {
+        "job_id": "cpj_1", "status": "queued", "queue_position": 2, "done": 3, "total": 10,
+    }
+    failed = job_stream.status_payload({
+        "job_id": "cpj_2", "status": "failed", "queue_position": None,
+        "done": 1, "total": 4, "error": "boom",
+    })
+    assert failed == {
+        "job_id": "cpj_2", "status": "failed", "done": 1, "total": 4, "error": "boom",
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Registry / publisher (unit)
+# --------------------------------------------------------------------------- #
+def test_registry_publish_filters_by_job_and_dedupes(monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+
+    async def _scenario():
+        sub = job_stream.subscribe("cpj_a")
+        other = job_stream.subscribe("cpj_b")
+        try:
+            assert job_stream.publish_status({
+                "job_id": "cpj_a", "status": "running", "done": 1, "total": 10,
+            }) == 1
+            assert job_stream.publish_status({
+                "job_id": "cpj_b", "status": "queued", "queue_position": 0, "done": 0, "total": 0,
+            }) == 1
+            assert job_stream.publish_status({
+                "job_id": "cpj_none", "status": "running", "done": 0, "total": 1,
+            }) == 0
+            # Identical payload is deduped.
+            assert job_stream.publish_status({
+                "job_id": "cpj_a", "status": "running", "done": 1, "total": 10,
+            }) == 0
+            item = await asyncio.wait_for(sub.queue.get(), timeout=2)
+            assert item == {"job_id": "cpj_a", "status": "running", "done": 1, "total": 10}
+            assert (await asyncio.wait_for(other.queue.get(), timeout=2))["job_id"] == "cpj_b"
+        finally:
+            job_stream.unsubscribe(sub)
+            job_stream.unsubscribe(other)
+
+    asyncio.run(_scenario())
+    assert job_stream.subscriber_count() == 0
+
+
+def test_publish_throttles_progress_but_flushes_status_and_terminal(monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+
+    async def _scenario():
+        sub = job_stream.subscribe("cpj_t")
+        try:
+            base = {"job_id": "cpj_t", "status": "running", "total": 1000}
+            assert job_stream.publish_status({**base, "done": 0}) == 1
+            # 0.1 percentage point inside 1s: throttled.
+            assert job_stream.publish_status({**base, "done": 1}) == 0
+            # 1.0 percentage point: published despite the interval.
+            assert job_stream.publish_status({**base, "done": 10}) == 1
+            # Status change: always published.
+            assert job_stream.publish_status({
+                "job_id": "cpj_t", "status": "queued", "queue_position": 1, "done": 10, "total": 1000,
+            }) == 1
+            # Terminal: always published (and clears throttle state).
+            assert job_stream.publish_status({
+                "job_id": "cpj_t", "status": "completed", "done": 1000, "total": 1000,
+            }) == 1
+            await asyncio.sleep(0.05)
+            got = []
+            while not sub.queue.empty():
+                got.append(sub.queue.get_nowait())
+            assert [g["status"] for g in got] == ["running", "running", "queued", "completed"]
+            assert got[1]["done"] == 10
+        finally:
+            job_stream.unsubscribe(sub)
+
+    asyncio.run(_scenario())
+
+
+def test_publish_gate_off_is_noop(monkeypatch):
+    monkeypatch.setenv("PATTERN_JOB_SSE_ENABLED", "0")
+
+    async def _scenario():
+        sub = job_stream.subscribe("cpj_g")
+        try:
+            assert job_stream.publish_status({
+                "job_id": "cpj_g", "status": "running", "done": 1, "total": 2,
+            }) == 0
+            await asyncio.sleep(0.02)
+            assert sub.queue.empty()
+        finally:
+            job_stream.unsubscribe(sub)
+
+    asyncio.run(_scenario())
+
+
+def test_event_stream_terminal_initial_closes_after_status():
+    async def _scenario():
+        sub = job_stream.subscribe("cpj_done")
+        gen = job_stream.event_stream(
+            sub, {"job_id": "cpj_done", "status": "completed", "done": 5, "total": 5},
+            heartbeat_sec=0.05, max_sec=5.0,
+        )
+        return [frame async for frame in gen]
+
+    frames = _parse_frames("".join(asyncio.run(_scenario())))
+    assert frames == [
+        ("connected", {"job_id": "cpj_done", "status": "completed", "heartbeat_sec": 0.05}),
+        ("status", {"job_id": "cpj_done", "status": "completed", "done": 5, "total": 5}),
+    ]
+    assert job_stream.subscriber_count() == 0
+
+
+def test_registry_overflow_resyncs_slow_consumer(monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+
+    async def _scenario():
+        sub = job_stream.subscribe("cpj_slow", maxsize=2)
+        for i in range(5):
+            job_stream.publish_status({
+                "job_id": "cpj_slow", "status": "running",
+                "done": i * 100, "total": 1000,
+            })
+        await asyncio.sleep(0.05)
+        assert sub.overflowed is True
+        gen = job_stream.event_stream(
+            sub, {"job_id": "cpj_slow", "status": "running", "done": 0, "total": 1000},
+            heartbeat_sec=0.05, max_sec=5.0,
+        )
+        return [frame async for frame in gen]
+
+    frames = _parse_frames("".join(asyncio.run(_scenario())))
+    assert frames[0][0] == "connected"
+    assert frames[-1] == ("resync", {"reason": "slow_consumer"})
+    assert job_stream.subscriber_count() == 0
+
+
+def test_event_stream_max_lifetime_resyncs():
+    async def _scenario():
+        sub = job_stream.subscribe("cpj_life")
+        gen = job_stream.event_stream(
+            sub, {"job_id": "cpj_life", "status": "running", "done": 0, "total": 10},
+            heartbeat_sec=0.05, max_sec=0.2,
+        )
+        return [frame async for frame in gen]
+
+    frames = _parse_frames("".join(asyncio.run(_scenario())))
+    assert frames[0][0] == "connected"
+    assert any(name == "heartbeat" for name, _ in frames)
+    assert frames[-1] == ("resync", {"reason": "max_lifetime"})
+    assert job_stream.subscriber_count() == 0
+
+
+# --------------------------------------------------------------------------- #
+# Job-store publish hook
+# --------------------------------------------------------------------------- #
+def test_update_state_publishes_progress_and_terminal(cp_store, monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    job_id, release = _seed_running_job()
+    try:
+        async def _scenario():
+            sub = job_stream.subscribe(job_id)
+            try:
+                jobs.update_state(job_id, status="running", done=1, total=10)
+                item = await asyncio.wait_for(sub.queue.get(), timeout=5)
+                assert item == {
+                    "job_id": job_id, "status": "running", "done": 1, "total": 10,
+                }
+                jobs.update_state(job_id, status="completed", done=10, total=10)
+                item = await asyncio.wait_for(sub.queue.get(), timeout=5)
+                assert item["status"] == "completed"
+                assert item["done"] == 10 and item["total"] == 10
+            finally:
+                job_stream.unsubscribe(sub)
+
+        asyncio.run(_scenario())
+    finally:
+        release.set()
+
+
+def test_cancel_publishes_terminal(cp_store, monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    job_id, release = _seed_running_job()
+    try:
+        async def _scenario():
+            sub = job_stream.subscribe(job_id)
+            try:
+                jobs.cancel(job_id)
+                item = await asyncio.wait_for(sub.queue.get(), timeout=5)
+                assert item["job_id"] == job_id
+                assert item["status"] == "cancelled"
+            finally:
+                job_stream.unsubscribe(sub)
+
+        asyncio.run(_scenario())
+    finally:
+        release.set()
+
+
+def test_maybe_start_publishes_running_for_queued_job(cp_store, monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    first_id, release = _seed_running_job()
+    try:
+        second = jobs.submit("nifty500", "1D")
+        assert jobs.get_job(second["job_id"])["status"] == "queued"
+
+        async def _scenario():
+            sub = job_stream.subscribe(second["job_id"])
+            try:
+                release.set()
+                item = await asyncio.wait_for(sub.queue.get(), timeout=5)
+                assert item["job_id"] == second["job_id"]
+                assert item["status"] == "running"
+            finally:
+                job_stream.unsubscribe(sub)
+
+        asyncio.run(_scenario())
+    finally:
+        release.set()
+
+
+# --------------------------------------------------------------------------- #
+# HTTP: auth / gate / unknown job / live frames
+# --------------------------------------------------------------------------- #
+def test_stream_unauth_returns_401(anon_client, monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    response = anon_client.get("/api/chart-patterns/jobs/stream", params={"job_id": "cpj_any"})
+    assert response.status_code == 401
+    assert job_stream.subscriber_count() == 0
+
+
+def test_stream_gate_off_returns_404(client, monkeypatch):
+    monkeypatch.setenv("PATTERN_JOB_SSE_ENABLED", "0")
+    response = client.get("/api/chart-patterns/jobs/stream", params={"job_id": "cpj_any"})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "pattern_job_sse_disabled"}
+    assert job_stream.subscriber_count() == 0
+
+
+def test_stream_unknown_job_returns_404(client, monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    response = client.get(
+        "/api/chart-patterns/jobs/stream", params={"job_id": "cpj_nope_missing"},
+    )
+    assert response.status_code == 404
+    assert response.json() == {"detail": "job not found"}
+    assert job_stream.subscriber_count() == 0
+
+
+def test_stream_terminal_job_connected_then_status_then_close(client, cp_store, monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    job_id, release = _seed_running_job()
+    try:
+        jobs.update_state(job_id, status="completed", done=5, total=5)
+        response = client.get("/api/chart-patterns/jobs/stream", params={"job_id": job_id})
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        assert response.headers["cache-control"] == "no-cache"
+        assert response.headers["x-accel-buffering"] == "no"
+        frames = _parse_frames(response.text)
+        assert frames == [
+            (
+                "connected",
+                {"job_id": job_id, "status": "completed", "heartbeat_sec": 15.0},
+            ),
+            ("status", {"job_id": job_id, "status": "completed", "done": 5, "total": 5}),
+        ]
+    finally:
+        release.set()
+
+
+def test_stream_live_transition_publishes_status_frame(client, cp_store, monkeypatch):
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    job_id, release = _seed_running_job()
+    frames = []
+    text = ""
+    try:
+        with client.stream(
+            "GET", "/api/chart-patterns/jobs/stream", params={"job_id": job_id},
+        ) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            transitioned = False
+            for line in response.iter_lines():
+                if isinstance(line, bytes):
+                    line = line.decode("utf-8")
+                text += line + "\n"
+                if line:
+                    continue
+                frames = _parse_frames(text)
+                if not transitioned and frames and frames[0][0] == "connected":
+                    jobs.update_state(job_id, status="failed", error="boom", done=2, total=5)
+                    transitioned = True
+                statuses = [data for name, data in frames if name == "status"]
+                if statuses and statuses[-1]["status"] == "failed":
+                    break
+    finally:
+        release.set()
+
+    assert frames[0] == (
+        "connected",
+        {"job_id": job_id, "status": "running", "heartbeat_sec": 15.0},
+    )
+    statuses = [data for name, data in frames if name == "status"]
+    assert statuses == [{
+        "job_id": job_id, "status": "failed", "done": 2, "total": 5, "error": "boom",
+    }]
+    assert _wait_for(lambda: job_stream.subscriber_count(job_id) == 0)

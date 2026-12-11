@@ -163,24 +163,24 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         id: "#",
         header: "#",
         enableSorting: false,
-        meta: { align: "center" },
-        cell: ({ row }) => <div class="flex items-center justify-center"><Text size="xs" ta="center">{numberOf(row.original)}</Text></div>,
+        meta: { align: "right" },
+        cell: ({ row }) => <div class="flex items-center justify-end"><Text size="xs" ta="right">{numberOf(row.original)}</Text></div>,
       },
       {
         id: "entry_time",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("entry_time")} style={{ cursor: "pointer" }}>Entry Time</span></div>,
+        header: () => <div class="flex items-center justify-start"><span onClick={() => handleHeaderClick("entry_time")} style={{ cursor: "pointer" }}>Entry Time</span></div>,
         accessorKey: "entry_time",
         enableSorting: false,
-        meta: { align: "center" },
-        cell: ({ row }) => <div class="flex items-center justify-center"><Text size="xs" ta="center" className="font-mono tabular-nums">{formatDateTimeHuman(row.original.entry_time)}</Text></div>,
+        meta: { align: "left" },
+        cell: ({ row }) => <div class="flex items-center justify-start"><Text size="xs" ta="left" className="font-mono tabular-nums">{formatDateTimeHuman(row.original.entry_time)}</Text></div>,
       },
       {
         id: "exit_time",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("exit_time")} style={{ cursor: "pointer" }}>Exit Time</span></div>,
+        header: () => <div class="flex items-center justify-start"><span onClick={() => handleHeaderClick("exit_time")} style={{ cursor: "pointer" }}>Exit Time</span></div>,
         accessorKey: "exit_time",
         enableSorting: false,
-        meta: { align: "center" },
-        cell: ({ row }) => <div class="flex items-center justify-center"><Text size="xs" ta="center" className="font-mono tabular-nums">{formatDateTimeHuman(row.original.exit_time)}</Text></div>,
+        meta: { align: "left" },
+        cell: ({ row }) => <div class="flex items-center justify-start"><Text size="xs" ta="left" className="font-mono tabular-nums">{formatDateTimeHuman(row.original.exit_time)}</Text></div>,
       },
       {
         id: "side",
@@ -198,26 +198,26 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
       },
       {
         id: "quantity",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("quantity")} style={{ cursor: "pointer" }}>Qty</span></div>,
+        header: () => <div class="flex items-center justify-end"><span onClick={() => handleHeaderClick("quantity")} style={{ cursor: "pointer" }}>Qty</span></div>,
         enableSorting: false,
-        meta: { align: "center" },
-        cell: ({ row }) => <div class="flex items-center justify-center"><Text size="xs" ta="center" className="font-mono tabular-nums">{row.original.quantity ?? 0}</Text></div>,
+        meta: { align: "right" },
+        cell: ({ row }) => <div class="flex items-center justify-end"><Text size="xs" ta="right" className="font-mono tabular-nums">{row.original.quantity ?? 0}</Text></div>,
       },
       {
         id: "entry_price",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("entry_price")} style={{ cursor: "pointer" }}>Entry Price</span></div>,
+        header: () => <div class="flex items-center justify-end"><span onClick={() => handleHeaderClick("entry_price")} style={{ cursor: "pointer" }}>Entry Price</span></div>,
         enableSorting: false,
-        meta: { align: "center" },
-        cell: ({ row }) => <div class="flex items-center justify-center"><Text size="xs" ta="center" className="font-mono tabular-nums">₹{(row.original.entry_price ?? 0).toFixed(0)}</Text></div>,
+        meta: { align: "right" },
+        cell: ({ row }) => <div class="flex items-center justify-end"><Text size="xs" ta="right" className="font-mono tabular-nums">₹{(row.original.entry_price ?? 0).toFixed(0)}</Text></div>,
       },
       {
         id: "level_high",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("level_high")} style={{ cursor: "pointer" }}>{has52w() ? "52W High" : "Level Hi"}</span></div>,
+        header: () => <div class="flex items-center justify-end"><span onClick={() => handleHeaderClick("level_high")} style={{ cursor: "pointer" }}>{has52w() ? "52W High" : "Level Hi"}</span></div>,
         enableSorting: false,
-        meta: { align: "center" },
+        meta: { align: "right" },
         cell: ({ row }) => {
           const val = row.original.or_high ?? row.original.r1 ?? row.original["52w_high"] ?? 0;
-          return <div class="flex items-center justify-center"><Text size="xs" ta="center" className="font-mono tabular-nums">₹{val.toFixed(2)}</Text></div>;
+          return <div class="flex items-center justify-end"><Text size="xs" ta="right" className="font-mono tabular-nums">₹{val.toFixed(2)}</Text></div>;
         },
       },
     ];
@@ -225,12 +225,12 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
     if (!has52w()) {
       cols.push({
         id: "level_low",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("level_low")} style={{ cursor: "pointer" }}>Level Lo</span></div>,
+        header: () => <div class="flex items-center justify-end"><span onClick={() => handleHeaderClick("level_low")} style={{ cursor: "pointer" }}>Level Lo</span></div>,
         enableSorting: false,
-        meta: { align: "center" },
+        meta: { align: "right" },
         cell: ({ row }) => {
           const val = row.original.or_low ?? row.original.s1 ?? 0;
-          return <div class="flex items-center justify-center"><Text size="xs" ta="center" className="font-mono tabular-nums">₹{val.toFixed(2)}</Text></div>;
+          return <div class="flex items-center justify-end"><Text size="xs" ta="right" className="font-mono tabular-nums">₹{val.toFixed(2)}</Text></div>;
         },
       });
     }
@@ -238,40 +238,40 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
     cols.push(
       {
         id: "exit_price",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("exit_price")} style={{ cursor: "pointer" }}>Exit Price</span></div>,
+        header: () => <div class="flex items-center justify-end"><span onClick={() => handleHeaderClick("exit_price")} style={{ cursor: "pointer" }}>Exit Price</span></div>,
         enableSorting: false,
-        meta: { align: "center" },
-        cell: ({ row }) => <div class="flex items-center justify-center"><Text size="xs" ta="center" className="font-mono tabular-nums">₹{(row.original.exit_price ?? 0).toFixed(0)}</Text></div>,
+        meta: { align: "right" },
+        cell: ({ row }) => <div class="flex items-center justify-end"><Text size="xs" ta="right" className="font-mono tabular-nums">₹{(row.original.exit_price ?? 0).toFixed(0)}</Text></div>,
       },
       {
         id: "net_pnl",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("net_pnl")} style={{ cursor: "pointer" }}>P&L</span></div>,
+        header: () => <div class="flex items-center justify-end"><span onClick={() => handleHeaderClick("net_pnl")} style={{ cursor: "pointer" }}>P&L</span></div>,
         enableSorting: false,
-        meta: { align: "center" },
+        meta: { align: "right" },
         cell: ({ row }) => {
           const val = row.original.net_pnl ?? 0;
-          return <div class="flex items-center justify-center"><Text size="xs" fw={600} c={getPnLTextColor(val)} ta="center" data-pnl-sign={val >= 0 ? "pos" : "neg"} className="font-mono tabular-nums">₹{val.toFixed(0)}</Text></div>;
+          return <div class="flex items-center justify-end"><Text size="xs" fw={600} c={getPnLTextColor(val)} ta="right" data-pnl-sign={val >= 0 ? "pos" : "neg"} className="font-mono tabular-nums">₹{val.toFixed(0)}</Text></div>;
         },
       },
       {
         id: "net_pnl_pct",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("net_pnl_pct")} style={{ cursor: "pointer" }}>%</span></div>,
+        header: () => <div class="flex items-center justify-end"><span onClick={() => handleHeaderClick("net_pnl_pct")} style={{ cursor: "pointer" }}>%</span></div>,
         enableSorting: false,
-        meta: { align: "center" },
+        meta: { align: "right" },
         cell: ({ row }) => {
           const pnlPct = tradePnlPct(row.original);
           if (pnlPct == null) {
-            return <div class="flex items-center justify-center"><Text size="xs" c="dimmed" ta="center" className="font-mono tabular-nums">—</Text></div>;
+            return <div class="flex items-center justify-end"><Text size="xs" c="dimmed" ta="right" className="font-mono tabular-nums">—</Text></div>;
           }
-          return <div class="flex items-center justify-center"><Text size="xs" c={getPnLTextColor(pnlPct)} ta="center" className="font-mono tabular-nums">{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</Text></div>;
+          return <div class="flex items-center justify-end"><Text size="xs" c={getPnLTextColor(pnlPct)} ta="right" className="font-mono tabular-nums">{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</Text></div>;
         },
       },
       {
         id: "hold_duration_minutes",
-        header: () => <div class="flex items-center justify-center"><span onClick={() => handleHeaderClick("hold_duration_minutes")} style={{ cursor: "pointer" }}>Hold</span></div>,
+        header: () => <div class="flex items-center justify-end"><span onClick={() => handleHeaderClick("hold_duration_minutes")} style={{ cursor: "pointer" }}>Hold</span></div>,
         enableSorting: false,
-        meta: { align: "center" },
-        cell: ({ row }) => <div class="flex items-center justify-center"><Text size="xs" ta="center" className="font-mono tabular-nums">{formatDuration(row.original.hold_duration_minutes ?? 0)}</Text></div>,
+        meta: { align: "right" },
+        cell: ({ row }) => <div class="flex items-center justify-end"><Text size="xs" ta="right" className="font-mono tabular-nums">{formatDuration(row.original.hold_duration_minutes ?? 0)}</Text></div>,
       },
       {
         id: "exit_reason",
@@ -420,7 +420,8 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
             }
           >
             <TanStackTable<Trade>
-              metricsPreset="paper"
+              dense
+              stickyHeader
               remountChangedRows
               data={sortedTrades()}
               columns={columns()}

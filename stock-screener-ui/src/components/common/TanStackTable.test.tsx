@@ -2,7 +2,7 @@
 import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { TanStackTable, type ColumnPrefs, type SortEntry, type TableColumnDef } from "./TanStackTable";
+import { TanStackTable, shouldGrowRowWindow, type ColumnPrefs, type SortEntry, type TableColumnDef } from "./TanStackTable";
 
 afterEach(() => {
   cleanup();
@@ -936,6 +936,55 @@ describe("TanStackTable — load more window", () => {
     setSize(10);
     expect(screen.getAllByTestId(/^reset-size-/)).toHaveLength(10);
     expect(screen.getByTestId("table-window-footer")).toHaveTextContent("showing 10 of 312");
+  });
+});
+
+describe("TanStackTable — wheel auto-grow", () => {
+  const makeRows = (n: number): TestItem[] =>
+    Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: `Row${i}`, value: i }));
+
+  // happy-dom has no layout; the scrollport metrics are stubbed per step.
+  function setVerticalMetrics(el: HTMLElement, scrollHeight: number, clientHeight: number, scrollTop: number) {
+    Object.defineProperty(el, "scrollHeight", { configurable: true, value: scrollHeight });
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
+    Object.defineProperty(el, "scrollTop", { configurable: true, value: scrollTop });
+  }
+
+  it("shouldGrowRowWindow triggers at 90% of scrollHeight only while rows are hidden", () => {
+    expect(shouldGrowRowWindow({ scrollTop: 500, clientHeight: 400, scrollHeight: 1000 }, true)).toBe(true);
+    expect(shouldGrowRowWindow({ scrollTop: 499, clientHeight: 400, scrollHeight: 1000 }, true)).toBe(false);
+    expect(shouldGrowRowWindow({ scrollTop: 500, clientHeight: 400, scrollHeight: 1000 }, false)).toBe(false);
+    expect(shouldGrowRowWindow({ scrollTop: 0, clientHeight: 400, scrollHeight: 0 }, true)).toBe(false);
+    expect(shouldGrowRowWindow({ scrollTop: 0, clientHeight: 0, scrollHeight: 1000 }, true)).toBe(false);
+    expect(shouldGrowRowWindow({ scrollTop: 0, clientHeight: 1000, scrollHeight: 900 }, true)).toBe(false);
+  });
+
+  it("grows the window one page on scroll near the bottom, without the Load more button", () => {
+    const { container } = render(() => (
+      <TanStackTable<TestItem>
+        data={makeRows(12)}
+        columns={columns}
+        rowWindowSize={5}
+        getRowTestId={(r) => `ag-${r.id}`}
+      />
+    ));
+    const scroll = container.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    expect(screen.getAllByTestId(/^ag-/)).toHaveLength(5);
+
+    setVerticalMetrics(scroll, 1000, 400, 550);
+    fireEvent.scroll(scroll);
+    expect(screen.getAllByTestId(/^ag-/)).toHaveLength(10);
+    expect(screen.getByTestId("table-window-footer")).toHaveTextContent("showing 10 of 12 · 2 not rendered");
+    expect(screen.getByTestId("table-load-more")).toBeInTheDocument();
+
+    setVerticalMetrics(scroll, 1000, 400, 0);
+    fireEvent.scroll(scroll);
+    expect(screen.getAllByTestId(/^ag-/)).toHaveLength(10);
+
+    setVerticalMetrics(scroll, 1000, 400, 550);
+    fireEvent.scroll(scroll);
+    expect(screen.getAllByTestId(/^ag-/)).toHaveLength(12);
+    expect(screen.queryByTestId("table-window-footer")).not.toBeInTheDocument();
   });
 });
 

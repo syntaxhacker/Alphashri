@@ -33,17 +33,16 @@ def _get_last_trading_day() -> str:
 
     # Batch-load all trading holidays for the next 10 days in one query
     try:
-        db = SessionLocal()
         start = today - timedelta(days=10)
-        holidays = {
-            h.date
-            for h in db.query(MarketHoliday).filter(
-                MarketHoliday.date >= start,
-                MarketHoliday.date <= today,
-                MarketHoliday.type == HolidayType.TRADING
-            ).all()
-        }
-        db.close()
+        with SessionLocal() as db:
+            holidays = {
+                h.date
+                for h in db.query(MarketHoliday).filter(
+                    MarketHoliday.date >= start,
+                    MarketHoliday.date <= today,
+                    MarketHoliday.type == HolidayType.TRADING
+                ).all()
+            }
     except Exception:
         holidays = set()
 

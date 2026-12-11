@@ -1,4 +1,5 @@
-import { For, Show } from "solid-js";
+import { For, Show, useContext } from "solid-js";
+import { RouterContext, useNavigate } from "@solidjs/router";
 import { Text, Badge, Progress, Box } from "@/ui";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import type { SectorItem } from "../../types/sector";
@@ -15,6 +16,21 @@ interface SectorTableProps {
   sectors: SectorItem[];
   market?: string;
   onSymbolClick?: (symbol: string) => void;
+  onSectorClick?: (sector: string) => void;
+}
+
+// MarketScreenerPanel seeds its sector filter from `?sector=` (the notification
+// deep link); `vis=sector` presets its visualization selector to the sector treemap.
+export function sectorScreenerHref(sector: string): string {
+  return `/screener/market?sector=${encodeURIComponent(sector)}&vis=sector`;
+}
+
+// `useNavigate` throws without a Router ancestor, so bare renders (stories,
+// unit tests) get no drill handler instead of crashing the whole table.
+export function useSectorScreenerNavigate(): ((sector: string) => void) | undefined {
+  const router = useContext(RouterContext);
+  const navigate = router ? useNavigate() : undefined;
+  return navigate ? (sector) => navigate(sectorScreenerHref(sector)) : undefined;
 }
 
 /** Sum of the column sizes + slack, so A/D and later columns scroll instead of being clipped. */
@@ -102,6 +118,7 @@ function TopMoversCell(props: { text: string; onOpen?: (symbol: string) => void 
 }
 
 export function SectorTable(props: SectorTableProps) {
+  const navigateSector = useSectorScreenerNavigate();
   const dock = useSymbolDock();
   const openSymbol = (symbol: string) =>
     props.onSymbolClick
@@ -213,12 +230,20 @@ export function SectorTable(props: SectorTableProps) {
         data={props.sectors}
         columns={columns}
         enableSorting={false}
+        onRowClick={
+          props.onSectorClick || navigateSector
+            ? (row) => {
+                if (row.sector) (props.onSectorClick ?? navigateSector)?.(row.sector);
+              }
+            : undefined
+        }
         emptyMessage="No sector data available"
         dataTestId="sector-table"
         ariaLabel="Sector performance, scroll sideways for all columns"
         getRowTestId={(sector) => `sector-row-${sector.sector.toLowerCase()}`}
         dense
         fillContainer
+        stickyHeader
         rowWindowSize={40}
         minTableWidth={SECTOR_TABLE_MIN_WIDTH}
       />

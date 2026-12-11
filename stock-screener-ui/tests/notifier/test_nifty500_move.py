@@ -196,9 +196,11 @@ def _isolation(monkeypatch):
             {"date": None, "books": {}, "missing_at": {}, "logged_missing": set()}
         )
         notifier_service.bust_nifty500_members_cache()
+        notifier_service.bust_nifty500_digest_buffer()
 
     _reset()
     monkeypatch.delenv("NOTIFIER_NIFTY500_MOVE_5M_PCT", raising=False)
+    monkeypatch.delenv("NOTIFIER_NIFTY500_DIGEST", raising=False)
     yield
     _reset()
 
@@ -326,3 +328,184 @@ def test_service_env_threshold_override_and_clamp(session, monkeypatch):
     assert resolve() == 0.3
     monkeypatch.delenv("NOTIFIER_NIFTY500_MOVE_5M_PCT")
     assert resolve() == 0.3
+
+
+# --------------------------------------------------------------------------- #
+# Digest mode (env NOTIFIER_NIFTY500_DIGEST=1; default off)
+# --------------------------------------------------------------------------- #
+def _enable_digest(monkeypatch):
+    monkeypatch.setenv("NOTIFIER_NIFTY500_DIGEST", "1")
+
+
+def test_digest_env_parsing(monkeypatch):
+    enabled = notifier_service._nifty500_digest_enabled
+    monkeypatch.delenv("NOTIFIER_NIFTY500_DIGEST", raising=False)
+    assert enabled() is False
+    for raw, expected in (("1", True), ("true", True), ("0", False), ("bogus", False)):
+        monkeypatch.setenv("NOTIFIER_NIFTY500_DIGEST", raw)
+        assert enabled() is expected
+
+
+class TestAggregateCandidates:
+    def test_sorts_by_abs_dedupes_last_wins_and_windows(self):
+        cands = [
+            {"symbol": "RELIANCE", "change_5m": 0.31, "direction": "bullish"},
+            {
+                "symbol": "TCS",
+                "direction": "bearish",
+                "payload": {"symbol": "TCS", "change_5m": -0.5, "direction": "bearish"},
+            },
+            {"symbol": "TCS", "change_5m": -0.9, "direction": "bearish"},
+            {"symbol": "INFY", "change_5m": 0.5},
+            {"symbol": "BAD", "change_5m": float("nan")},
+            {"change_5m": 1.0},
+        ]
+        payload = notifier_service.aggregate_candidates(
+            cands, window_start=T0, window_end=T0 + timedelta(seconds=300)
+        )
+        assert payload["digest"] is True
+        assert payload["window_start"] == T0.isoformat()
+        assert payload["window_end"] == (T0 + timedelta(seconds=300)).isoformat()
+        assert payload["count"] == 3
+        assert payload["movers"] == [
+            {"symbol": "TCS", "change_5m": -0.9, "direction": "bearish"},
+            {"symbol": "INFY", "change_5m": 0.5, "direction": "bullish"},
+            {"symbol": "RELIANCE", "change_5m": 0.31, "direction": "bullish"},
+        ]
+
+    def test_top_n_limit_keeps_total_count(self):
+        cands = [
+            {"symbol": f"SYM{i:02d}", "change_5m": 0.31 + i * 0.01, "direction": "bullish"}
+            for i in range(12)
+        ]
+        payload = notifier_service.aggregate_candidates(cands)
+        assert payload["count"] == 12
+        assert len(payload["movers"]) == 10
+        assert payload["movers"][0]["symbol"] == "SYM11"
+        assert payload["movers"][-1]["symbol"] == "SYM02"
+        assert payload["window_start"] is None
+
+
+def test_digest_on_buffers_then_emits_once_on_bucket_close(session, monkeypatch):
+    _enable_digest(monkeypatch)
+    monkeypatch.setattr(
+        notifier_service,
+        "_cached_nifty500_members",
+        lambda: {"RELIANCE", "TCS", "INFY"},
+    )
+    store = InMemoryDetectorStateStore()
+    summary = _tick(
+        session,
+        store,
+        [
+            member_row(change_5m=0.31),
+            member_row("INFY", change_5m=0.10),
+            member_row("OUTSIDER", change_5m=2.0),
+        ],
+    )
+    assert summary["by_type"].get("nifty500_move_5m", 0) == 0
+    assert _events(session) == []
+    assert store.get("symbol:RELIANCE:nifty500_5m", now=T0)["side"] == "bullish"
+
+    summary = _tick(
+        session,
+        store,
+        [member_row("TCS", change_5m=-0.50)],
+        when=T0 + timedelta(seconds=60),
+    )
+    assert summary["by_type"].get("nifty500_move_5m", 0) == 0
+    assert _events(session) == []
+
+    summary = _tick(session, store, [], when=T0 + timedelta(seconds=300))
+    assert summary["by_type"].get("nifty500_move_5m") == 1
+    events = _events(session)
+    assert len(events) == 1
+    event = events[0]
+    assert event.event_type == "nifty500_move_5m"
+    assert event.user_id is None
+    assert event.entity_kind == "index"
+    assert event.entity_id == "NIFTY500"
+    assert event.symbol is None
+    assert event.direction is None
+    assert event.severity == "info"
+    assert event.title == "NIFTY 500 movers"
+    assert event.body == "NIFTY 500 movers: TCS -0.50%, RELIANCE +0.31%"
+    payload = json.loads(event.payload_json)
+    assert payload == {
+        "digest": True,
+        "window_start": T0.isoformat(),
+        "window_end": (T0 + timedelta(seconds=300)).isoformat(),
+        "movers": [
+            {"symbol": "TCS", "change_5m": -0.5, "direction": "bearish"},
+            {"symbol": "RELIANCE", "change_5m": 0.31, "direction": "bullish"},
+        ],
+        "count": 2,
+    }
+    assert event.dedupe_key == f"digest:{int(T0.timestamp()) // 300}"
+
+    summary = _tick(session, store, [], when=T0 + timedelta(seconds=360))
+    assert summary["emitted"] == 0
+    assert summary["by_type"].get("nifty500_move_5m", 0) == 0
+    assert len(_events(session)) == 1
+
+
+def test_digest_on_tick_gap_flushes_missed_bucket(session, monkeypatch):
+    _enable_digest(monkeypatch)
+    monkeypatch.setattr(
+        notifier_service, "_cached_nifty500_members", lambda: {"RELIANCE"}
+    )
+    store = InMemoryDetectorStateStore()
+    _tick(session, store, [member_row(change_5m=0.31)], when=T0 + timedelta(seconds=60))
+    assert _events(session) == []
+
+    summary = _tick(session, store, [], when=T0 + timedelta(seconds=17 * 60))
+    assert summary["by_type"].get("nifty500_move_5m") == 1
+    events = _events(session)
+    assert len(events) == 1
+    payload = json.loads(events[0].payload_json)
+    assert payload["window_start"] == T0.isoformat()
+    assert payload["window_end"] == (T0 + timedelta(seconds=300)).isoformat()
+    assert payload["count"] == 1
+    assert payload["movers"] == [
+        {"symbol": "RELIANCE", "change_5m": 0.31, "direction": "bullish"}
+    ]
+
+
+def test_digest_on_top10_count_and_more_suffix(session, monkeypatch):
+    _enable_digest(monkeypatch)
+    symbols = {f"SYM{i:02d}" for i in range(12)}
+    monkeypatch.setattr(notifier_service, "_cached_nifty500_members", lambda: set(symbols))
+    store = InMemoryDetectorStateStore()
+    rows = [
+        member_row(symbol, change_5m=0.31 + i * 0.01)
+        for i, symbol in enumerate(sorted(symbols))
+    ]
+    _tick(session, store, rows)
+    assert _events(session) == []
+
+    _tick(session, store, [], when=T0 + timedelta(seconds=300))
+    events = _events(session)
+    assert len(events) == 1
+    payload = json.loads(events[0].payload_json)
+    assert payload["count"] == 12
+    assert len(payload["movers"]) == 10
+    assert payload["movers"][0] == {
+        "symbol": "SYM11",
+        "change_5m": 0.31 + 11 * 0.01,
+        "direction": "bullish",
+    }
+    assert events[0].body.startswith("NIFTY 500 movers: SYM11 +0.42%")
+    assert events[0].body.endswith("(+2 more)")
+
+
+def test_digest_off_emits_immediately(session, monkeypatch):
+    monkeypatch.setenv("NOTIFIER_NIFTY500_DIGEST", "0")
+    monkeypatch.setattr(
+        notifier_service, "_cached_nifty500_members", lambda: {"RELIANCE"}
+    )
+    summary = _tick(session, InMemoryDetectorStateStore(), [member_row(change_5m=0.31)])
+    assert summary["by_type"].get("nifty500_move_5m") == 1
+    events = _events(session)
+    assert len(events) == 1
+    assert events[0].symbol == "RELIANCE"
+    assert events[0].body == "RELIANCE moved +0.31% in 5m"

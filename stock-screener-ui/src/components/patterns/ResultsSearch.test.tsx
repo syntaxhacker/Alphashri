@@ -85,6 +85,37 @@ describe("ResultsSearch", () => {
     await waitFor(() => expect(setFilter).toHaveBeenCalledWith("q", "banks"));
   });
 
+  test("typing during a streaming external update does not lose text", async () => {
+    const setFilter = vi.fn();
+    const { echo } = renderHarness(makeFilters(), setFilter);
+    const input = screen.getByTestId("patterns-results-search");
+
+    fireEvent.focus(input);
+    fireEvent.input(input, { target: { value: "ban" } });
+    // Streaming recreates the filters object with the stale pre-commit q.
+    echo(makeFilters({ q: "" }));
+    expect(input).toHaveValue("ban");
+
+    fireEvent.input(input, { target: { value: "bank" } });
+    echo(makeFilters({ q: "" }));
+    expect(input).toHaveValue("bank");
+
+    await waitFor(() => expect(setFilter).toHaveBeenCalledWith("q", "bank"));
+    expect(setFilter).toHaveBeenCalledTimes(1);
+  });
+
+  test("an external reset while focused applies only after blur", async () => {
+    const { echo } = renderHarness(makeFilters({ q: "bank" }), vi.fn());
+    const input = screen.getByTestId("patterns-results-search");
+
+    fireEvent.focus(input);
+    echo(makeFilters({ q: "" }));
+    expect(input).toHaveValue("bank");
+
+    fireEvent.blur(input);
+    await waitFor(() => expect(input).toHaveValue(""));
+  });
+
   test("propagates an external q reset (Clear filters) to the input", () => {
     const { echo } = renderHarness(makeFilters({ q: "bank" }), vi.fn());
     const input = screen.getByTestId("patterns-results-search");
