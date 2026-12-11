@@ -60,6 +60,15 @@ export interface OptionPaperLeg {
   markPremium: number;
   markTs: string | null;
   exitPremium: number | null;
+  /** Backend-booked entry costs and fill provenance; absent on legacy payloads. */
+  entryCosts?: number | null;
+  costsVersion?: string | null;
+  entryCostBreakdown?: Record<string, number>;
+  fillTime?: string | null;
+  markSource?: string | null;
+  markStale?: boolean;
+  markAgeSec?: number | null;
+  spotObservedAt?: string | null;
 }
 
 export interface OptionPaperPosition {
@@ -93,6 +102,9 @@ export interface OptionPaperPosition {
   dte: number;
   createdAt: string;
   updatedAt: string;
+  /** Slippage booked on the order, when the backend carries it. */
+  slippageTicks?: number | null;
+  slippagePoints?: number | null;
 }
 
 export interface OptionPaperOrderResult {
@@ -114,6 +126,10 @@ export interface ReplayCoverage {
   cadenceSec?: number | null;
   /** Distinct recording days in the window, when the backend sends it. */
   distinctDays?: number | null;
+  /** Calendar span of the window in days, when the backend sends it. */
+  spanDays?: number | null;
+  /** Frames per IST day (`YYYY-MM-DD` → count), when the backend sends it. */
+  perDay?: Record<string, number>;
 }
 
 /** Backend-booked per-leg P&L at one frame; absent on legacy payloads. */
@@ -140,6 +156,15 @@ export interface ReplayFrame {
   maxDrawdown?: number | null;
   /** Per-leg booked P&L keyed by the leg's backend `key`; absent on legacy payloads. */
   legs?: Record<string, ReplayLegFramePnl>;
+  /** When the carried spot was actually observed; null when never observed. */
+  spotObservedAt?: string | null;
+  /**
+   * When each leg's carried mark was last observed (per-leg ISO map on the
+   * current backend; a scalar string is passed through from older shapes).
+   */
+  markObservedAt?: Record<string, string | null> | string | null;
+  /** Mark provenance (scalar, or per-leg map when the backend sends one). */
+  markSource?: string | Record<string, string | null> | null;
 }
 
 /** One replay leg with its backend-booked entry costs; cost fields absent on legacy payloads. */

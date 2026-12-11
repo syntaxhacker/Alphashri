@@ -21,7 +21,12 @@ from pathlib import Path
 import config
 from api._bounded_cache import BoundedTTLCache
 from api.fyers_options import resolve_fyers_option_symbol
-from api.options_snapshots import mark_captured, record_chain_snapshot, should_capture
+from api.options_snapshots import (
+    mark_captured,
+    record_chain_snapshot,
+    should_capture,
+    underlying_has_open_paper_position,
+)
 from api.positioning import compute_positioning
 from api.options_underlying import INDEX_ALIASES, INDEX_CONTRACT_META
 from api.options_conventions import IV_MAX
@@ -920,7 +925,10 @@ async def _build_chain_response(underlying: str, expiry: str, market_state: str)
 #: Process-local capture throttle. The chain cache serves the same payload for
 #: seconds, so without a per-minute (or per-session) key every poll would
 #: schedule a redundant write. The DB's natural key makes a duplicate harmless;
-#: this map exists to avoid the write, not to guarantee correctness.
+#: this map exists to avoid the write, not to guarantee correctness. Held
+#: underlyings (open options paper positions) bypass it via ``force=True`` —
+#: same-minute dedupe still applies — so a booked position's bars are recorded
+#: on every viewed minute even if the session was captured before booking.
 _snapshot_last: dict = {}
 _SNAPSHOT_LOG = logging.getLogger(__name__)
 
@@ -939,12 +947,30 @@ def _write_snapshot_safely(payload: dict) -> None:
 
 
 def _queue_snapshot(payload: Any, background_tasks: Optional[BackgroundTasks]) -> None:
-    """Throttle and schedule one fire-and-forget snapshot for a fresh chain."""
+    """Throttle and schedule one fire-and-forget snapshot for a fresh chain.
+
+    An underlying with an open options paper position bypasses the throttle
+    (``force=True``: same-minute dedupe kept, DB natural key absorbs the
+    rest). The held check runs only when the throttle already blocked, so
+    the common live path pays no extra query.
+    """
     # Direct coroutine calls (tests, in-process callers) have no request scope.
     if background_tasks is None:
         return
     try:
-        if should_capture(payload, _snapshot_last):
+        capture = should_capture(payload, _snapshot_last)
+        if not capture:
+            underlying = (
+                str(payload.get("underlying") or "").strip().upper()
+                if isinstance(payload, dict)
+                else ""
+            )
+            capture = (
+                bool(underlying)
+                and underlying_has_open_paper_position(underlying)
+                and should_capture(payload, _snapshot_last, force=True)
+            )
+        if capture:
             mark_captured(payload, _snapshot_last)
             background_tasks.add_task(_write_snapshot_safely, payload)
     except Exception:

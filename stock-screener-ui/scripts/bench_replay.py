@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""In-process benchmark harness for the options-paper replay API.
+"""In-process benchmark harness for the options-paper replay API (CI tier: unit).
 
 Drives the real FastAPI app through ``fastapi.testclient.TestClient`` in this
 interpreter (no listening port, no network) against a throwaway in-memory
