@@ -32,9 +32,11 @@ import type { IndiaTreeNode } from "@/config/indianMarketTree";
 import { EmptyState } from "@/components/common/states";
 import {
   fetchMarketConnections,
+  type ConnectionEdge,
   type ConnectionKind,
   type ConnectionMember,
   type ConnectionNode,
+  type ConnectionsUniverse,
   type MarketConnectionsResponse,
 } from "@/api/marketConnections";
 import type { VisRenderProps } from "./MarketMapView";
@@ -79,6 +81,31 @@ type LoadPhase =
 
 const finiteOr = (value: number | null | undefined): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
+
+// US payloads carry no ₹Cr mcap (every member is null), so a missing mcap weighs
+// one shared member; real mcaps pass through unchanged for India.
+const memberWeight = (member: ConnectionMember | null | undefined): number => {
+  const value = finiteOr(member?.mcap_cr);
+  return value > 0 ? value : 1;
+};
+
+const edgeWeight = (edge: ConnectionEdge): number => {
+  const mcap = finiteOr(edge?.shared_mcap_cr);
+  return mcap > 0 ? mcap : finiteOr(edge?.shared_symbols);
+};
+
+/** Count mode: payload has members/edges but no positive mcap anywhere (US). */
+export function isCountWeightedConnections(
+  graph: MarketConnectionsResponse | null | undefined,
+): boolean {
+  if (!graph) return false;
+  const members = (graph.nodes ?? []).flatMap((node) => node.members ?? []);
+  const edges = graph.edges ?? [];
+  if (members.length === 0 && edges.length === 0) return false;
+  const hasMemberMcap = members.some((member) => finiteOr(member.mcap_cr) > 0);
+  const hasEdgeMcap = edges.some((edge) => finiteOr(edge.shared_mcap_cr) > 0);
+  return !hasMemberMcap && !hasEdgeMcap;
+}
 
 export function formatMcapCr(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
@@ -160,11 +187,11 @@ export function buildConnectionsSankey(
   const symbolsOf = (node: ConnectionNode) =>
     new Set(dedupeMembers(node.members).map((m) => m.symbol));
 
-  const intersectionMcap = (node: ConnectionNode): number => {
+  const intersectionWeight = (node: ConnectionNode): number => {
     const symbols = symbolsOf(node);
     let total = 0;
     for (const member of sourceMembers) {
-      if (symbols.has(member.symbol)) total += finiteOr(member.mcap_cr);
+      if (symbols.has(member.symbol)) total += memberWeight(member);
     }
     return total;
   };
@@ -173,7 +200,7 @@ export function buildConnectionsSankey(
   const topByIntersection = (candidates: ConnectionNode[], cap: number): Set<string> =>
     new Set(
       [...candidates]
-        .map((node) => ({ id: node.id, score: intersectionMcap(node) }))
+        .map((node) => ({ id: node.id, score: intersectionWeight(node) }))
         .filter((entry) => entry.score > 0)
         .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
         .slice(0, cap)
@@ -232,8 +259,7 @@ export function buildConnectionsSankey(
   };
 
   for (const member of sourceMembers) {
-    const mcap = finiteOr(member.mcap_cr);
-    if (mcap <= 0) continue;
+    const weight = memberWeight(member);
     let mids: { name: string; label: string; nodeId: string | null; kind: ConnectionKind }[];
     if (!sectorSource) {
       const sectorName = member.sector?.trim() || "Unknown sector";
@@ -289,7 +315,7 @@ export function buildConnectionsSankey(
         drillTitle: `${source.label} ∩ ${mid.label}`,
         drillSymbols: [member.symbol],
       });
-      addLink(SRC, mid.name, mcap / mids.length, `${source.label} ∩ ${mid.label}`, member.symbol);
+      addLink(SRC, mid.name, weight / mids.length, `${source.label} ∩ ${mid.label}`, member.symbol);
       for (const right of rightTargets) {
         addNode({
           name: right.name,
@@ -302,7 +328,7 @@ export function buildConnectionsSankey(
         addLink(
           mid.name,
           right.name,
-          mcap / (mids.length * rightTargets.length),
+          weight / (mids.length * rightTargets.length),
           `${source.label} ∩ ${mid.label} ∩ ${right.label}`,
           member.symbol,
         );
@@ -391,7 +417,7 @@ export interface ConnectionsChord {
 export function chordNodeScores(graph: MarketConnectionsResponse): Map<string, number> {
   const scores = new Map<string, number>();
   for (const edge of graph?.edges ?? []) {
-    const value = finiteOr(edge.shared_mcap_cr);
+    const value = edgeWeight(edge);
     if (!(value > 0)) continue;
     scores.set(edge.source, (scores.get(edge.source) ?? 0) + value);
     scores.set(edge.target, (scores.get(edge.target) ?? 0) + value);
@@ -419,7 +445,7 @@ export function buildConnectionsChord(
     const i = indexOf.get(edge.source);
     const j = indexOf.get(edge.target);
     if (i === undefined || j === undefined || i === j) continue;
-    const value = finiteOr(edge.shared_mcap_cr);
+    const value = edgeWeight(edge);
     matrix[i]![j] = value;
     matrix[j]![i] = value;
   }
@@ -553,7 +579,9 @@ export function buildConnectionsSourceTree(
 }
 
 export function ConnectionsView(props: VisRenderProps) {
-  const isUsa = createMemo(() => props.currency === "USD");
+  const universe = createMemo<ConnectionsUniverse>(() =>
+    props.currency === "USD" ? "us" : "all_equity",
+  );
   const [phase, setPhase] = createSignal<LoadPhase>({ status: "loading" });
   const [mode, setMode] = createSignal<"sankey" | "chord">("sankey");
   const [chosenSourceId, setChosenSourceId] = createSignal<string | undefined>(undefined);
@@ -579,13 +607,16 @@ export function ConnectionsView(props: VisRenderProps) {
   };
 
   const load = async () => {
-    if (isUsa()) return;
     const id = ++requestSeq;
     const controller = new AbortController();
     controllers.add(controller);
     setPhase({ status: "loading" });
     try {
-      const data = await fetchMarketConnections({ minShared: 1, signal: controller.signal });
+      const data = await fetchMarketConnections({
+        minShared: 1,
+        universe: universe(),
+        signal: controller.signal,
+      });
       if (disposed || id !== requestSeq) return;
       if (!data || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
         setPhase({ status: "error", message: "Unexpected connections payload." });
@@ -610,11 +641,8 @@ export function ConnectionsView(props: VisRenderProps) {
     on(
       () => props.currency,
       () => {
-        if (isUsa()) {
-          for (const controller of controllers) controller.abort();
-          controllers.clear();
-          return;
-        }
+        for (const controller of controllers) controller.abort();
+        controllers.clear();
         void load();
       },
     ),
@@ -736,23 +764,14 @@ export function ConnectionsView(props: VisRenderProps) {
     return counts;
   });
 
+  const countWeighted = createMemo(() => isCountWeightedConnections(graph()));
+
   return (
     <Box
       className="flex-1 min-w-0 min-h-0 flex flex-col"
       style={{ "background-color": VIZ_BG, color: VIZ_TEXT }}
       data-testid="connections-view"
     >
-      <Show
-        when={!isUsa()}
-        fallback={
-          <EmptyState
-            data-testid="connections-india-only"
-            kind="no-data"
-            title="Connections available for India universe"
-            description="Switch to the India universe to explore index, sector and theme overlaps."
-          />
-        }
-      >
         <ToolbarRow
           gap={8}
           wrap
@@ -859,7 +878,9 @@ export function ConnectionsView(props: VisRenderProps) {
                             }}
                           />
                           <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-chord-note">
-                            Ribbon width = shared market cap (₹Cr). Click a segment or ribbon for members.
+                            {countWeighted()
+                              ? "Ribbon width = shared members (count); US market cap not in ₹Cr. Click a segment or ribbon for members."
+                              : "Ribbon width = shared market cap (₹Cr). Click a segment or ribbon for members."}
                           </Text>
                         </>
                       )}
@@ -888,8 +909,9 @@ export function ConnectionsView(props: VisRenderProps) {
                       />
                     </div>
                     <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-sankey-note">
-                      Flow = shared market cap (₹Cr); members split across overlapping groups. Click a node or flow for
-                      members.
+                      {countWeighted()
+                        ? "Flow = shared members (count); US market cap not in ₹Cr. Click a node or flow for members."
+                        : "Flow = shared market cap (₹Cr); members split across overlapping groups. Click a node or flow for members."}
                     </Text>
                   </>
                 </Show>
@@ -1044,7 +1066,6 @@ export function ConnectionsView(props: VisRenderProps) {
             </Box>
           </Match>
         </Switch>
-      </Show>
     </Box>
   );
 }

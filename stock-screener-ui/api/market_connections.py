@@ -30,27 +30,53 @@ _DEFAULT_DISK_MAX_AGE_SEC = 86400.0
 # Same gitignored dir as snapshot.py's _STALE_DIR (parents[2] there; this file is one level shallower).
 _DISK_CACHE_DIR = _ROOT / "experiments" / "data" / "market_screen"
 _DEFAULT_DISK_CACHE_PATH = _DISK_CACHE_DIR / "market_connections_cache.json"
+_DEFAULT_DISK_CACHE_PATH_US = _DISK_CACHE_DIR / "market_connections_cache_us.json"
+_DEFAULT_UNIVERSE = "all_equity"
+_SUPPORTED_UNIVERSES = ("all_equity", "us")
+_DISK_CACHE_DISABLED_VALUES = {"0", "off", "false", "no"}
 _NO_MEMBERS_NOTES = {"INDIAVIX": "Volatility index has no constituent stocks."}
 _SNAPSHOT_UNAVAILABLE_DETAIL = {
     "code": "snapshot_unavailable",
     "detail": "Market snapshot is unavailable. Retry shortly.",
 }
 
-_cache: dict[str, Any] = {"built_at_monotonic": None, "payload": None, "building": False}
+def _new_entry() -> dict[str, Any]:
+    return {"built_at_monotonic": None, "payload": None, "building": False}
+
+
+# Per-universe entries; _cache stays as the default-universe entry object so
+# existing default-universe reads/writes keep working.
+_caches: dict[str, dict[str, Any]] = {_DEFAULT_UNIVERSE: _new_entry()}
+_cache: dict[str, Any] = _caches[_DEFAULT_UNIVERSE]
 # Condition on the existing cache lock: the single builder works outside it,
 # so stale readers never queue behind a rebuild.
 _cache_lock = threading.Condition(threading.Lock())
+
+
+def _normalize_universe(universe: object = None) -> str:
+    value = str(universe or _DEFAULT_UNIVERSE).strip().lower()
+    return value or _DEFAULT_UNIVERSE
+
+
+def _entry_for(universe: object = None) -> dict[str, Any]:
+    key = _normalize_universe(universe)
+    return _caches.setdefault(key, _new_entry())
 
 
 class SnapshotUnavailable(RuntimeError):
     pass
 
 
-def _clear_cache() -> None:
+def _clear_cache(universe: object = None) -> None:
     with _cache_lock:
-        _cache["built_at_monotonic"] = None
-        _cache["payload"] = None
-        _cache["building"] = False
+        if universe is None:
+            entries = list(_caches.values())
+        else:
+            entries = [_entry_for(universe)]
+        for entry in entries:
+            entry["built_at_monotonic"] = None
+            entry["payload"] = None
+            entry["building"] = False
         _cache_lock.notify_all()
 
 
@@ -67,21 +93,27 @@ def _cache_ttl_seconds() -> float:
     return max(_MIN_TTL_SEC, value)
 
 
-def _resolved_disk_cache_path() -> Path | None:
+def _resolved_disk_cache_path(universe: object = None) -> Path | None:
+    key = _normalize_universe(universe)
     raw = os.environ.get("MARKET_CONNECTIONS_DISK_CACHE")
     if raw is None or not str(raw).strip():
+        if key == "us":
+            return _DEFAULT_DISK_CACHE_PATH_US.resolve()
         return _DEFAULT_DISK_CACHE_PATH.resolve()
-    if str(raw).strip().lower() in ("0", "off"):
+    if str(raw).strip().lower() in _DISK_CACHE_DISABLED_VALUES:
         return None
     path = Path(str(raw).strip()).expanduser()
     # Anchor relative overrides at _ROOT so seed-read and write cannot diverge with cwd.
     if not path.is_absolute():
         path = _ROOT / path
-    return path.resolve()
+    path = path.resolve()
+    if key == _DEFAULT_UNIVERSE:
+        return path
+    return path.with_name(f"{path.stem}_{key}{path.suffix}")
 
 
-def _disk_cache_path() -> Path | None:
-    return _resolved_disk_cache_path()
+def _disk_cache_path(universe: object = None) -> Path | None:
+    return _resolved_disk_cache_path(universe)
 
 
 def _disk_max_age_sec() -> float:
@@ -97,8 +129,9 @@ def _disk_max_age_sec() -> float:
     return max(0.0, value)
 
 
-def _load_disk_payload() -> dict[str, Any] | None:
-    path = _resolved_disk_cache_path()
+def _load_disk_payload(universe: object = None) -> dict[str, Any] | None:
+    key = _normalize_universe(universe)
+    path = _resolved_disk_cache_path(key)
     if path is None:
         return None
     try:
@@ -133,25 +166,34 @@ def _load_disk_payload() -> dict[str, Any] | None:
         return None
     if not isinstance(payload.get("meta"), dict):
         payload = {**payload, "meta": {}}
+    # Legacy payloads predate meta.universe and are the default universe.
+    effective_universe = payload["meta"].get("universe") or _DEFAULT_UNIVERSE
+    if str(effective_universe).strip().lower() != key:
+        return None
     return payload
 
 
-def _seed_from_disk_if_cold() -> None:
+def _seed_from_disk_if_cold(universe: object = None) -> None:
+    key = _normalize_universe(universe)
+    entry = _entry_for(key)
     with _cache_lock:
-        if _cache.get("payload") is not None:
+        if entry.get("payload") is not None:
             return
-    payload = _load_disk_payload()
+    payload = _load_disk_payload(key)
     if payload is None:
         return
     with _cache_lock:
-        if _cache.get("payload") is None:
-            _cache["payload"] = payload
-            _cache["built_at_monotonic"] = float("-inf")
+        if entry.get("payload") is None:
+            entry["payload"] = payload
+            entry["built_at_monotonic"] = float("-inf")
             _cache_lock.notify_all()
 
 
-def _persist_disk_cache(payload: dict[str, Any]) -> None:
-    path = _resolved_disk_cache_path()
+def _persist_disk_cache(payload: dict[str, Any], universe: object = None) -> None:
+    if universe is None:
+        meta = payload.get("meta") if isinstance(payload, dict) else None
+        universe = meta.get("universe") if isinstance(meta, dict) else None
+    path = _resolved_disk_cache_path(universe)
     if path is None:
         return
     tmp = path.with_name(path.name + ".tmp")
@@ -195,19 +237,27 @@ def _load_aliases() -> dict[str, str]:
     return aliases
 
 
-def _load_snapshot() -> Any:
+def _load_snapshot(universe: object = None) -> Any:
     from api.market_screen.snapshot import MAX_LIMIT, build_snapshot
 
-    return build_snapshot(universe="all_equity", limit=MAX_LIMIT)
+    return build_snapshot(universe=_normalize_universe(universe), limit=MAX_LIMIT)
 
 
-def _load_index_defs() -> list[Any]:
+def _load_index_defs(universe: object = None) -> list[Any]:
+    if _normalize_universe(universe) == "us":
+        from api.us_index_members import US_INDICES
+
+        return list(US_INDICES)
     from chart_patterns.indices import INDIAN_INDICES
 
     return list(INDIAN_INDICES)
 
 
-def _load_index_members(index_id: str) -> Any:
+def _load_index_members(index_id: str, universe: object = None) -> Any:
+    if _normalize_universe(universe) == "us":
+        from api.us_index_members import members_for_us_index
+
+        return members_for_us_index(index_id)
     from chart_patterns.index_members import members_for_index
 
     return members_for_index(index_id)
@@ -230,10 +280,12 @@ def _normalize_theme_result(result: Any) -> tuple[dict[str, Any], dict[str, Any]
     return {}, {}
 
 
-def _build_payload() -> dict[str, Any]:
+def _build_payload(universe: object = None) -> dict[str, Any]:
+    key = _normalize_universe(universe)
+    is_us = key == "us"
     failures: list[dict[str, Any]] = []
     try:
-        snap = _load_snapshot()
+        snap = _load_snapshot(key)
     except Exception as exc:
         logger.warning("market connections snapshot load failed: %s", type(exc).__name__)
         raise SnapshotUnavailable("snapshot load failed") from exc
@@ -281,7 +333,7 @@ def _build_payload() -> dict[str, Any]:
     sector_names = sorted(sector_syms)
 
     try:
-        raw_defs = _load_index_defs()
+        raw_defs = _load_index_defs(key)
     except Exception as exc:
         raw_defs = []
         failures.append({"kind": "index", "id": "*", "status": None, "error": str(exc)[:200]})
@@ -306,7 +358,7 @@ def _build_payload() -> dict[str, Any]:
         members: Any = None
         failed = False
         try:
-            members = _load_index_members(idx)
+            members = _load_index_members(idx, key)
         except Exception as exc:
             failed = True
             failures.append({"kind": "index", "id": idx, "status": None, "error": str(exc)[:200]})
@@ -326,11 +378,14 @@ def _build_payload() -> dict[str, Any]:
         member_sets[("sector", name)] = set(sector_syms[name])
         labels[("sector", name)] = name
 
-    try:
-        theme_info, theme_mapping = _normalize_theme_result(_load_theme_membership())
-    except Exception as exc:
+    if is_us:
         theme_info, theme_mapping = {}, {}
-        failures.append({"kind": "theme", "id": "*", "status": None, "error": str(exc)[:200]})
+    else:
+        try:
+            theme_info, theme_mapping = _normalize_theme_result(_load_theme_membership())
+        except Exception as exc:
+            theme_info, theme_mapping = {}, {}
+            failures.append({"kind": "theme", "id": "*", "status": None, "error": str(exc)[:200]})
     theme_slugs = [str(s).strip() for s in theme_mapping.keys() if str(s).strip()]
     for slug in theme_info.keys():
         slug = str(slug).strip()
@@ -436,27 +491,44 @@ def _build_payload() -> dict[str, Any]:
         "theme_members_in_snapshot_pct": round(100 * theme_in / theme_total, 2) if theme_total else 0.0,
         "sectors": len(sector_names),
     }
+    if is_us:
+        sources = {
+            "snapshot": "build_snapshot(universe=us)",
+            "indices": "api.us_index_members.members_for_us_index",
+            "index_ids_source": "api/us_index_members.py US_INDICES",
+            "themes": "none (US universe has no theme nodes)",
+        }
+        notes = [
+            "No intra-kind edges; sector-sector is structurally 0 (single-valued sector).",
+            "Edges require shared symbols in the equity (etf!=true) snapshot; mcap sums skip null mcap.",
+            "US rows carry USD market cap, not INR crore; mcap_cr is null for US and edges are count-driven.",
+            "No theme nodes for the US universe.",
+        ]
+    else:
+        sources = {
+            "snapshot": "build_snapshot(universe=all_equity)",
+            "indices": "chart_patterns.index_members.members_for_index",
+            "index_ids_source": "chart_patterns/indices.py INDIAN_INDICES",
+            "themes": "api.sector._load_theme_membership (DB themes)",
+        }
+        notes = [
+            "No intra-kind edges; sector-sector is structurally 0 (single-valued sector).",
+            "Edges require shared symbols in the equity (etf!=true) snapshot; mcap sums skip null mcap.",
+            "INDIAVIX has no constituent stocks by design (empty node).",
+        ]
     return {
         "meta": {
             "generated_at": datetime.now(IST).isoformat(),
+            "universe": key,
             "snapshot_as_of": coverage["snapshot_as_of"],
             "min_shared": 1,
             "members_embedded": True,
             "total_member_entries": sum(len(n.get("members", [])) for n in nodes),
             "cache_ttl_sec": _cache_ttl_seconds(),
-            "sources": {
-                "snapshot": "build_snapshot(universe=all_equity)",
-                "indices": "chart_patterns.index_members.members_for_index",
-                "index_ids_source": "chart_patterns/indices.py INDIAN_INDICES",
-                "themes": "api.sector._load_theme_membership (DB themes)",
-            },
+            "sources": sources,
             "coverage": coverage,
             "failures": failures,
-            "notes": [
-                "No intra-kind edges; sector-sector is structurally 0 (single-valued sector).",
-                "Edges require shared symbols in the equity (etf!=true) snapshot; mcap sums skip null mcap.",
-                "INDIAVIX has no constituent stocks by design (empty node).",
-            ],
+            "notes": notes,
         },
         "nodes": nodes,
         "edges": edges,
@@ -478,40 +550,46 @@ def _filtered_payload(base: dict[str, Any], min_shared: int, stale: bool = False
     }
 
 
-def _store_built_payload(payload: dict[str, Any]) -> None:
+def _store_built_payload(payload: dict[str, Any], universe: object = None) -> None:
+    key = _normalize_universe(universe)
+    entry = _entry_for(key)
     with _cache_lock:
-        _cache["payload"] = payload
-        _cache["built_at_monotonic"] = time.monotonic()
-        _cache["building"] = False
+        entry["payload"] = payload
+        entry["built_at_monotonic"] = time.monotonic()
+        entry["building"] = False
         _cache_lock.notify_all()
-    _persist_disk_cache(payload)
+    _persist_disk_cache(payload, key)
 
 
-def _clear_building() -> None:
+def _clear_building(universe: object = None) -> None:
+    entry = _entry_for(universe)
     with _cache_lock:
-        _cache["building"] = False
+        entry["building"] = False
         _cache_lock.notify_all()
 
 
-def _rebuild_background() -> None:
+def _rebuild_background(universe: object = None) -> None:
+    key = _normalize_universe(universe)
     try:
-        payload = _build_payload()
+        payload = _build_payload(key)
     except Exception as exc:
         logger.warning("market connections background rebuild failed: %s", type(exc).__name__)
-        _clear_building()
+        _clear_building(key)
         return
-    _store_built_payload(payload)
+    _store_built_payload(payload, key)
 
 
-def _get_payload(min_shared: int) -> dict[str, Any]:
+def _get_payload(min_shared: int, universe: object = None) -> dict[str, Any]:
+    key = _normalize_universe(universe)
+    entry = _entry_for(key)
     while True:
-        _seed_from_disk_if_cold()
+        _seed_from_disk_if_cold(key)
         spawn_rebuild = False
         stale_payload: dict[str, Any] | None = None
         is_builder = False
         with _cache_lock:
-            payload = _cache.get("payload")
-            built_at = _cache.get("built_at_monotonic")
+            payload = entry.get("payload")
+            built_at = entry.get("built_at_monotonic")
             if (
                 payload is not None
                 and built_at is not None
@@ -521,34 +599,35 @@ def _get_payload(min_shared: int) -> dict[str, Any]:
             if payload is not None:
                 # Expired: serve stale now, rebuild once in the background.
                 stale_payload = payload
-                if not _cache.get("building"):
-                    _cache["building"] = True
+                if not entry.get("building"):
+                    entry["building"] = True
                     spawn_rebuild = True
-            elif _cache.get("building"):
+            elif entry.get("building"):
                 _cache_lock.wait()
                 continue
             else:
-                _cache["building"] = True
+                entry["building"] = True
                 is_builder = True
         if stale_payload is not None:
             if spawn_rebuild:
                 try:
                     threading.Thread(
                         target=_rebuild_background,
-                        name="market-connections-rebuild",
+                        args=(key,),
+                        name=f"market-connections-rebuild-{key}",
                         daemon=True,
                     ).start()
                 except Exception as exc:
                     logger.warning("market connections rebuild spawn failed: %s", type(exc).__name__)
-                    _clear_building()
+                    _clear_building(key)
             return _filtered_payload(stale_payload, min_shared, stale=True)
         if is_builder:
             try:
-                built = _build_payload()
+                built = _build_payload(key)
             except BaseException:
-                _clear_building()
+                _clear_building(key)
                 raise
-            _store_built_payload(built)
+            _store_built_payload(built, key)
             return _filtered_payload(built, min_shared)
 
 
@@ -587,9 +666,14 @@ async def get_market_connections(
         le=50,
         description="Minimum shared snapshot symbols for an edge to be returned.",
     ),
+    universe: str = Query(
+        default=_DEFAULT_UNIVERSE,
+        pattern="^(all_equity|us)$",
+        description="Universe to build connections for (all_equity or us).",
+    ),
 ) -> dict[str, Any]:
     try:
-        return await asyncio.to_thread(_get_payload, min_shared)
+        return await asyncio.to_thread(_get_payload, min_shared, universe)
     except SnapshotUnavailable as exc:
         raise HTTPException(
             status_code=503, detail=dict(_SNAPSHOT_UNAVAILABLE_DETAIL)

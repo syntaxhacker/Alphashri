@@ -4,6 +4,8 @@ import { API_BASE } from "./config";
 
 export type ConnectionKind = "index" | "sector" | "theme";
 
+export type ConnectionsUniverse = "all_equity" | "us";
+
 export interface ConnectionMember {
   symbol: string;
   mcap_cr: number | null;
@@ -45,6 +47,7 @@ export interface MarketConnectionsResponse {
 
 export interface FetchMarketConnectionsParams {
   minShared?: number;
+  universe?: ConnectionsUniverse;
   signal?: AbortSignal;
 }
 
@@ -52,6 +55,7 @@ export async function fetchMarketConnections(
   params: FetchMarketConnectionsParams = {},
 ): Promise<MarketConnectionsResponse> {
   const search = new URLSearchParams({ min_shared: String(params.minShared ?? 1) });
+  if (params.universe) search.set("universe", params.universe);
   const response = await fetchWithAuth(`${API_BASE}/api/market/connections?${search.toString()}`, {
     signal: params.signal,
   });
