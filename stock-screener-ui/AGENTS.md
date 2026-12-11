@@ -155,6 +155,19 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
   curl -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/health
   ```
 
+### First run in a fresh Codespace (verified end-to-end 2026-12-11)
+
+A fresh Codespace clone has **no `uv`, no `bun`, no `.venv`, no `node_modules`, no `.env`, and an empty DB** — work through this list in order before expecting the app to run:
+
+1. **`gh` identity first.** The Codespaces `GITHUB_TOKEN` env (account `gamerrohit999`) shadows any stored login. Verify who you are with `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status`. For a device login on a chosen account: run `env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --web --git-protocol https --skip-ssh-key` in the background with output to a log file under `/workspaces/`, read the one-time code from the log, and give the user `https://github.com/login/device` + the code (~15 min expiry). Credentials land in `~/.config/gh/hosts.yml` (plain text); `gh auth status` without the `env -u` prefix still shows the env-token account as active.
+2. **Clone targets `main`, work happens on `develop`.** `main` lags badly (release PRs only). For PR review, fetch the PR head explicitly (`git fetch origin pull/<n>/head:pr-<n>` then checkout, or `gh pr checkout <n>` inside the repo) — merged PR branches are deleted, so their raw screenshot URLs 404 and must be repointed at `develop`.
+3. **Install tooling.** `python3 -m pip install uv` and `npm install -g bun` (node/nvm is preinstalled). Check `cat /proc/loadavg` before heavy installs (2 vCPU is typical; keep the ≥30% idle floor).
+4. **Backend venv (repo-local).** From `stock-screener-ui/`: `uv venv --python 3.12.13`, then `uv pip install -r ../requirements.txt -r <filtered api/requirements.txt>` where the filtered copy is `grep -v '^preciz' api/requirements.txt` written to a workspace artifact file (never edit the `preciz` line out of the tracked file). Smoke-test: `.venv/bin/python -c "import fastapi, uvicorn, pandas, dotenv"`.
+5. **Frontend deps.** `bun install` (uses `bun.lock`); smoke-test `node_modules/.bin/vite` exists.
+6. **TradingView cookies → live USA.** The app **never reads `tv_cookies.txt`** and browser extraction (rookiepy) is unavailable in Codespaces; anonymous scanner requests are refused (PR #649) and would be `delayed_streaming_900` anyway. Put a logged-in TV jar (JSON with `sessionid`/`sessionid_sign`) into the gitignored `stock-screener-ui/.env` as `TRADINGVIEW_COOKIES='<json>'`, `chmod 600`, and delete any plaintext `tv_cookies.txt` from the repo root (untracked **and not gitignored** — a live secret). Verify: `api.tv.auth` reports `source=env`, and a US scanner probe returns `update_mode=streaming`. Expectation: NASDAQ/NYSE/AMEX/CBOE are `streaming`, **OTC stays `delayed_streaming_900` even authenticated** — a mixed aggregate mode on the full `america` frame is normal.
+7. **Run.** `./start.sh dev` in a background shell (API supervisor on :8765 + Vite UI on :5173). Verify `curl localhost:8765/api/health` → 200, `curl localhost:5173/` → 200, `./start.sh status` → all running. In Codespaces the user opens the forwarded-port domain (`https://<codespace>-5173.app.github.dev`) — never hardcode it. `OPENROUTER_API_KEY not set` news-analysis noise in `logs/alphashri.log` is non-fatal.
+8. **Fresh DB has no QA user.** `qa@test.com` / `qa123` returns 401 until created — never by editing `db/alphashri.db` directly. Register through the API: `POST /api/auth/register {"email":"qa@test.com","password":"qa123","display_name":"QA Test User"}` → 201, then login → 200. (Browser console shows the 401 at the `fetch` in `AuthProvider.tsx` — that is the handled error path, not a frontend bug, when the account simply doesn't exist yet.)
+
 ## Tailwind 4 Financial Theme Rules
 Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by `theme-single-source.test.ts`).
 
