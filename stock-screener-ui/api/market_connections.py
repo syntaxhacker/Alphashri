@@ -27,10 +27,9 @@ _DEFAULT_TTL_SEC = 300.0
 _MIN_TTL_SEC = 30.0
 _DISK_CACHE_SCHEMA = 1
 _DEFAULT_DISK_MAX_AGE_SEC = 86400.0
-# Same gitignored dir as snapshot.py's disk-stale files.
-_DEFAULT_DISK_CACHE_PATH = (
-    _ROOT / "experiments" / "data" / "market_screen" / "market_connections_cache.json"
-)
+# Same gitignored dir as snapshot.py's _STALE_DIR (parents[2] there; this file is one level shallower).
+_DISK_CACHE_DIR = _ROOT / "experiments" / "data" / "market_screen"
+_DEFAULT_DISK_CACHE_PATH = _DISK_CACHE_DIR / "market_connections_cache.json"
 _NO_MEMBERS_NOTES = {"INDIAVIX": "Volatility index has no constituent stocks."}
 _SNAPSHOT_UNAVAILABLE_DETAIL = {
     "code": "snapshot_unavailable",
@@ -68,13 +67,21 @@ def _cache_ttl_seconds() -> float:
     return max(_MIN_TTL_SEC, value)
 
 
-def _disk_cache_path() -> Path | None:
+def _resolved_disk_cache_path() -> Path | None:
     raw = os.environ.get("MARKET_CONNECTIONS_DISK_CACHE")
     if raw is None or not str(raw).strip():
-        return _DEFAULT_DISK_CACHE_PATH
+        return _DEFAULT_DISK_CACHE_PATH.resolve()
     if str(raw).strip().lower() in ("0", "off"):
         return None
-    return Path(str(raw).strip()).expanduser()
+    path = Path(str(raw).strip()).expanduser()
+    # Anchor relative overrides at _ROOT so seed-read and write cannot diverge with cwd.
+    if not path.is_absolute():
+        path = _ROOT / path
+    return path.resolve()
+
+
+def _disk_cache_path() -> Path | None:
+    return _resolved_disk_cache_path()
 
 
 def _disk_max_age_sec() -> float:
@@ -91,7 +98,7 @@ def _disk_max_age_sec() -> float:
 
 
 def _load_disk_payload() -> dict[str, Any] | None:
-    path = _disk_cache_path()
+    path = _resolved_disk_cache_path()
     if path is None:
         return None
     try:
@@ -139,12 +146,12 @@ def _seed_from_disk_if_cold() -> None:
     with _cache_lock:
         if _cache.get("payload") is None:
             _cache["payload"] = payload
-            _cache["built_at_monotonic"] = float("-inf")
+            _cache["built_at_monotonic"] = 0.0
             _cache_lock.notify_all()
 
 
 def _persist_disk_cache(payload: dict[str, Any]) -> None:
-    path = _disk_cache_path()
+    path = _resolved_disk_cache_path()
     if path is None:
         return
     tmp = path.with_name(path.name + ".tmp")

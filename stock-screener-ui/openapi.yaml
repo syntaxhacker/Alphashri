@@ -7415,6 +7415,48 @@ paths:
       summary: List Jobs
       tags:
       - chart-patterns
+  /api/chart-patterns/jobs/stream:
+    get:
+      description: 'Push job status: ``connected`` first (current ``status``), ``status``
+
+        per transition/progress change, ``heartbeat`` every 15s idle,
+
+        ``resync`` before a deliberate close. A terminal (completed/failed/
+
+        cancelled) ``status`` frame ends the stream; the client then refetches
+
+        results via the existing results path. Pre-stream failures: 401
+
+        (auth), 404 ``pattern_job_sse_disabled`` (gate off), 404
+
+        ``job not found`` (unknown ``job_id``).'
+      operationId: job_status_stream_api_chart_patterns_jobs_stream_get
+      parameters:
+      - description: Scan job id returned by POST /scan.
+        in: query
+        name: job_id
+        required: true
+        schema:
+          description: Scan job id returned by POST /scan.
+          title: Job Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Stream chart-pattern scan job status (SSE)
+      tags:
+      - chart-patterns
   /api/chart-patterns/jobs/{job_id}:
     get:
       operationId: get_job_api_chart_patterns_jobs__job_id__get
@@ -15016,6 +15058,44 @@ paths:
       summary: Create a saved screener
       tags:
       - screeners
+  /api/screeners/stream:
+    get:
+      description: 'Notify on each recompute: ``connected`` first (current ``last_updated``,
+
+        a scalar when scoped, a map when not), ``snapshot-freshness`` per recompute,
+
+        ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
+
+        Pre-stream failures: 401 (auth), 404 ``screener_sse_disabled`` (gate off).'
+      operationId: screener_stream_api_screeners_stream_get
+      parameters:
+      - description: Optional screener key (e.g. 52w_high, trending); omit for all screeners.
+        in: query
+        name: screener
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional screener key (e.g. 52w_high, trending); omit for all screeners.
+          title: Screener
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Stream screener recompute freshness notifications (SSE)
+      tags:
+      - screener
   /api/screeners/{screener_id}:
     delete:
       operationId: delete_screener_api_screeners__screener_id__delete

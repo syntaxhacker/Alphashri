@@ -89,10 +89,10 @@ def _build_stock_data(
 
 def _passes_profile_filters(screener, stock_data, profile_filters):
     if screener in ('touched_52w_high', 'builtin:touched_52w_high'):
-        min_vol = _to_float(profile_filters.get('min_volume_m') if profile_filters else None, 0)
+        min_vol = _to_float(profile_filters.get('min_volume_m') if profile_filters else None, 0.1)
         if _to_float(stock_data.get('volume_m'), 0) < min_vol:
             return False
-        min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, 0)
+        min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, 60)
         if _to_float(stock_data.get('turnover_cr'), 0) < min_turnover:
             return False
 
@@ -101,8 +101,6 @@ def _passes_profile_filters(screener, stock_data, profile_filters):
         vol = _to_float(stock_data.get('volume_m'), 0)
         if min_vol > 0 and vol < min_vol:
             return False
-        # Default 0 via min_52w_turnover_cr() (PROFILE_META-aligned; the
-        # SCREENER_52W_MIN_TURNOVER_CR env override still applies).
         min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, min_52w_turnover_cr())
         turnover = _to_float(stock_data.get('turnover_cr'), 0)
         if min_turnover > 0 and turnover < min_turnover:
@@ -777,6 +775,15 @@ def _enrich_with_touch_history(data, screener):
         data['_debug_moved_by_history'] = moved_count
 
 
+def _publish_screener_freshness(payload):
+    try:
+        from .stream import publish_payload
+
+        publish_payload(payload)
+    except Exception:
+        pass
+
+
 def fetch_screener_data(provider='upstox', mode='historical', screener='trending', profile_filters=None, _retry_api=True, _ranges=None):
     from concurrent.futures import ThreadPoolExecutor, as_completed
     import trending_upside
@@ -786,11 +793,9 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
 
     if screener == '52w_high' or screener_raw in ('52w_high', 'builtin:52w_high'):
         from .screener_52w import fetch_52w_high_data
-        return fetch_52w_high_data(provider, mode, profile_filters)
-
-    if screener == '52w_low' or screener_raw in ('52w_low', 'builtin:52w_low'):
-        from .screener_52w import fetch_52w_low_data
-        return fetch_52w_low_data(provider, mode, profile_filters)
+        data = fetch_52w_high_data(provider, mode, profile_filters)
+        _publish_screener_freshness(data)
+        return data
 
     api = None
     use_api = False
@@ -826,7 +831,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
 
     tv_df = trending_upside.fetch_trending_stocks(limit=120, profile=screener)
     if tv_df.empty:
-        return {
+        data = {
             'approaching': [],
             'touched': [],
             'last_updated': datetime.now(config.IST).isoformat(),
@@ -837,6 +842,8 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
             'summary': [],
             'warning': warning,
         }
+        _publish_screener_freshness(data)
+        return data
 
     approaching = []
     touched = []
@@ -884,7 +891,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
     if use_api and _retry_api and len(approaching) + len(touched) == 0:
         return fetch_screener_data(provider, mode, screener, profile_filters, _retry_api=False, _ranges=ranges)
 
-    return {
+    data = {
         'approaching': approaching,
         'touched': touched,
         'last_updated': datetime.now(config.IST).isoformat(),
@@ -895,6 +902,8 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
         'summary': _summary_items_for(screener, approaching, touched),
         'warning': warning,
     }
+    _publish_screener_freshness(data)
+    return data
 
 
 def fetch_all_52w_ranges_from_tv() -> dict:
