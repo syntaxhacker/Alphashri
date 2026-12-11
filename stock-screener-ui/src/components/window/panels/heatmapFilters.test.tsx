@@ -26,6 +26,7 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
   ctl.getRows = rows;
   return {
     MARKET_LIVE_POLL_MS: 5000,
+    MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
     useMarketSnapshotSolid: () => ({
       snapshot: () => null,
       rows,
@@ -39,6 +40,8 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
       stale: () => false,
       ageSec: () => null,
       warming: () => false,
+      snapshotVersion: () => null,
+      applyExternalFrame: () => false,
     }),
   };
 });
@@ -225,7 +228,8 @@ describe("market heatmap compact filter popover", () => {
     await waitFor(() => expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("1 of 3"));
     expect(ctl.fetchCalls.at(-1)).toEqual({ universe: "all_equity", filters: { cap_tiers: "etf" } });
     // Panel-owned count (showSizeControl={false}, ee5aec15 §8.3), not the map's.
-    expect(screen.getByTestId("market-heatmap-count")).toHaveTextContent("1 stocks");
+    // Pins the current label: singular "stock" plus the ETF suffix (marketHeatmap count line).
+    expect(screen.getByTestId("market-heatmap-count")).toHaveTextContent("1 stock · 1 ETF");
   });
 
   it("(b) the Filters (n) badge counts active filters using countActiveMarketFilters", async () => {

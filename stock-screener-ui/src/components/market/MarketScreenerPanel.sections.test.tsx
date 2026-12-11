@@ -39,6 +39,7 @@ vi.mock("../common/symbolDockContext", async (importOriginal) => {
 
 vi.mock("./useMarketSnapshotSolid", () => ({
   MARKET_LIVE_POLL_MS: 5000,
+  MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
   useMarketSnapshotSolid: () => ({
     snapshot: () => ({
       asOf: null,
@@ -82,6 +83,8 @@ vi.mock("./useMarketSnapshotSolid", () => ({
     stale: () => false,
     ageSec: () => null,
     warming: () => false,
+    snapshotVersion: () => null,
+    applyExternalFrame: () => false,
   }),
   isLiveUniverse: () => true,
 }));

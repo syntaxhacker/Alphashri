@@ -18,11 +18,17 @@ const api = vi.hoisted(() => ({
   writeCachedMarketSnapshot: vi.fn(),
 }));
 
-vi.mock("../../api/marketScreener", () => ({
-  fetchMarketSnapshot: api.fetchMarketSnapshot,
-  readCachedMarketSnapshot: api.readCachedMarketSnapshot,
-  writeCachedMarketSnapshot: api.writeCachedMarketSnapshot,
-}));
+vi.mock("../../api/marketScreener", async (importOriginal) => {
+  // Spread the real module so pure helpers the hook gains (e.g.
+  // mergeSnapshotDelta) flow through unmocked; only the IO is stubbed.
+  const actual = await importOriginal<typeof import("../../api/marketScreener")>();
+  return {
+    ...actual,
+    fetchMarketSnapshot: api.fetchMarketSnapshot,
+    readCachedMarketSnapshot: api.readCachedMarketSnapshot,
+    writeCachedMarketSnapshot: api.writeCachedMarketSnapshot,
+  };
+});
 
 // Session clocks are the gate under test — never let the wall clock decide.
 const clock = vi.hoisted(() => ({
@@ -528,5 +534,219 @@ describe("useMarketSnapshotSolid — filters accessor", () => {
     expect(api.writeCachedMarketSnapshot).toHaveBeenCalledTimes(1);
     expect(api.writeCachedMarketSnapshot.mock.calls[0][0]).toBe("all_equity");
     expect(api.writeCachedMarketSnapshot.mock.calls[0][1]).toEqual(snapshot());
+  });
+});
+
+describe("useMarketSnapshotSolid — stream health, safety poll, external frames", () => {
+  const V1 = "2026-11-17T10:00:00Z";
+  const V2 = "2026-11-17T10:00:05Z";
+
+  function mountWithOptions(options: Record<string, unknown>) {
+    let result!: UseMarketSnapshotResult & Record<string, unknown>;
+    render(() => {
+      result = useMarketSnapshotSolid(
+        () => "all_equity",
+        options as never,
+      ) as never;
+      return <div data-testid="hook-host" />;
+    });
+    return result;
+  }
+
+  function framedSnapshot() {
+    return {
+      asOf: V1,
+      universe: "all_equity",
+      total: 2,
+      updateMode: "streaming",
+      rows: [
+        { symbol: "AAA", close: 100 },
+        { symbol: "BBB", close: 200 },
+      ],
+    } as unknown as MarketSnapshot;
+  }
+
+  const deltaFrame = (overrides: Record<string, unknown> = {}) => ({
+    version: V2,
+    sequence: 2,
+    base_version: V1,
+    as_of: V2,
+    total: 2,
+    upserts: [{ symbol: "AAA", close: 101 }],
+    deletes: [] as string[],
+    aggregates: { advancers: 2 },
+    facets: {},
+    ...overrides,
+  });
+
+  test("safety poll: healthy stream stretches the live cadence to safetyPollWhenHealthyMs", async () => {
+    vi.useFakeTimers();
+    const [healthy] = createSignal(true);
+    mountWithOptions({ safetyPollWhenHealthyMs: 60_000, streamHealthy: healthy });
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    // The old 5s cadence must not fire while the stream is healthy.
+    await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS * 4);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(60_000 - MARKET_LIVE_POLL_MS * 4);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  test("safety poll: dead stream keeps the 5s live cadence", async () => {
+    vi.useFakeTimers();
+    const [healthy] = createSignal(false);
+    mountWithOptions({ safetyPollWhenHealthyMs: 60_000, streamHealthy: healthy });
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  test("closed market: healthy stream does not resurrect polling (60s re-check only)", async () => {
+    vi.useFakeTimers();
+    clock.isMarketOpenNow.mockReturnValue(false);
+    const [healthy] = createSignal(true);
+    mountWithOptions({ safetyPollWhenHealthyMs: 60_000, streamHealthy: healthy });
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  test("snapshotVersion exposes the loaded frame version", async () => {
+    api.fetchMarketSnapshot.mockResolvedValue(framedSnapshot());
+    const result = mountWithOptions({});
+    await flush();
+    expect(typeof result.snapshotVersion).toBe("function");
+    expect((result.snapshotVersion as () => string | null)()).toBe(V1);
+  });
+
+  test("applyExternalFrame: in-sequence delta merges without fetching", async () => {
+    api.fetchMarketSnapshot.mockResolvedValue(framedSnapshot());
+    const result = mountWithOptions({});
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    expect(typeof result.applyExternalFrame).toBe("function");
+
+    const applied = (result.applyExternalFrame as (f: unknown) => boolean)(deltaFrame());
+    await flush();
+
+    expect(applied).toBe(true);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1); // no refetch
+    const rows = result.rows() as unknown as Array<{ symbol: string; close: number }>;
+    expect(rows.find((r) => r.symbol === "AAA")?.close).toBe(101);
+    expect(rows.find((r) => r.symbol === "BBB")?.close).toBe(200);
+    expect((result.snapshotVersion as () => string | null)()).toBe(V2);
+  });
+
+  test("applyExternalFrame: stale/equal versions are dropped without fetching", async () => {
+    api.fetchMarketSnapshot.mockResolvedValue(framedSnapshot());
+    const result = mountWithOptions({});
+    await flush();
+    expect(typeof result.applyExternalFrame).toBe("function");
+    const apply = result.applyExternalFrame as (f: unknown) => boolean;
+
+    expect(
+      apply(deltaFrame({ version: V1, base_version: "2026-11-17T09:59:55Z", as_of: V1 })),
+    ).toBe(false);
+    expect(
+      apply(deltaFrame({ version: "2026-11-17T09:59:00Z", base_version: V1, as_of: "2026-11-17T09:59:00Z" })),
+    ).toBe(false);
+    await flush();
+
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    const rows = result.rows() as unknown as Array<{ symbol: string; close: number }>;
+    expect(rows.find((r) => r.symbol === "AAA")?.close).toBe(100);
+    expect((result.snapshotVersion as () => string | null)()).toBe(V1);
+  });
+
+  test("applyExternalFrame: base_version gap is rejected (hub resyncs via fetch)", async () => {
+    api.fetchMarketSnapshot.mockResolvedValue(framedSnapshot());
+    const result = mountWithOptions({});
+    await flush();
+    expect(typeof result.applyExternalFrame).toBe("function");
+
+    const applied = (result.applyExternalFrame as (f: unknown) => boolean)(
+      deltaFrame({ base_version: "gap-version-not-current" }),
+    );
+    await flush();
+
+    // Contract: the hook refuses the gapped delta (returns false); the hub
+    // owns the resync fetch. No merge, no version advance.
+    expect(applied).toBe(false);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    const rows = result.rows() as unknown as Array<{ symbol: string; close: number }>;
+    expect(rows.find((r) => r.symbol === "AAA")?.close).toBe(100);
+    expect((result.snapshotVersion as () => string | null)()).toBe(V1);
+  });
+
+  test("applyExternalFrame: full snapshot frame replaces rows without fetching", async () => {
+    api.fetchMarketSnapshot.mockResolvedValue(framedSnapshot());
+    const result = mountWithOptions({});
+    await flush();
+    expect(typeof result.applyExternalFrame).toBe("function");
+
+    const applied = (result.applyExternalFrame as (f: unknown) => boolean)({
+      version: V2,
+      sequence: 2,
+      as_of: V2,
+      total: 1,
+      rows: [{ symbol: "ZZZ", close: 999 }],
+      aggregates: { advancers: 1 },
+      facets: {},
+    });
+    await flush();
+
+    expect(applied).toBe(true);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    const rows = result.rows() as unknown as Array<{ symbol: string; close: number }>;
+    expect(rows.map((r) => r.symbol)).toEqual(["ZZZ"]);
+    expect((result.snapshotVersion as () => string | null)()).toBe(V2);
+  });
+
+  test("delta persists are throttled to one sessionStorage write per 5s", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-17T10:00:00Z"));
+    api.fetchMarketSnapshot.mockResolvedValue(framedSnapshot());
+    const result = mountWithOptions({});
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    api.writeCachedMarketSnapshot.mockClear();
+
+    const apply = result.applyExternalFrame as (f: unknown) => boolean;
+    expect(apply(deltaFrame())).toBe(true);
+    expect(api.writeCachedMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    // A second delta inside the throttle window merges but does not persist.
+    expect(
+      apply(
+        deltaFrame({
+          version: "2026-11-17T10:00:10Z",
+          sequence: 3,
+          base_version: V2,
+          as_of: "2026-11-17T10:00:10Z",
+          upserts: [{ symbol: "BBB", close: 201 }],
+        }),
+      ),
+    ).toBe(true);
+    expect(api.writeCachedMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(
+      apply(
+        deltaFrame({
+          version: "2026-11-17T10:00:15Z",
+          sequence: 4,
+          base_version: "2026-11-17T10:00:10Z",
+          as_of: "2026-11-17T10:00:15Z",
+          upserts: [{ symbol: "BBB", close: 202 }],
+        }),
+      ),
+    ).toBe(true);
+    expect(api.writeCachedMarketSnapshot).toHaveBeenCalledTimes(2);
   });
 });
