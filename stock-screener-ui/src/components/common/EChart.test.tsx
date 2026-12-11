@@ -116,8 +116,10 @@ describe("EChart lifecycle", () => {
       notMerge: true,
       lazyUpdate: true,
     });
-    // The frame queued by the option effect was superseded by the init paint.
-    expect(mockRafQueue.size).toBe(0);
+    // The frame queued by the option effect was superseded by the init paint;
+    // only the deferred first resize remains queued.
+    expect(mockChart.resize).not.toHaveBeenCalled();
+    expect(mockRafQueue.size).toBe(1);
   });
 
   it("coalesces rapid option changes into one paint with the latest option", async () => {
@@ -125,6 +127,7 @@ describe("EChart lifecycle", () => {
     render(() => <EChart option={option()} />);
     fireResize(320, 200);
     await waitFor(() => expect(mockChart.setOption).toHaveBeenCalledTimes(1));
+    flushRaf();
 
     setOption({ v: 1 });
     setOption({ v: 2 });
@@ -148,6 +151,7 @@ describe("EChart lifecycle", () => {
     const { unmount } = render(() => <EChart option={option()} />);
     fireResize(320, 200);
     await waitFor(() => expect(mockChart.setOption).toHaveBeenCalledTimes(1));
+    flushRaf();
 
     setOption({ v: 1 });
     expect(mockRafQueue.size).toBe(1);
@@ -221,6 +225,9 @@ describe("EChart container sizing (windowed desk)", () => {
     await waitFor(() => expect(mockInit).toHaveBeenCalledTimes(1));
 
     expect(mockRoCount).toBe(1);
+    // First resize is deferred to the next frame, not synchronous with setOption.
+    expect(mockChart.resize).not.toHaveBeenCalled();
+    flushRaf();
     expect(mockChart.resize).toHaveBeenCalledTimes(1);
     expect(mockChart.resize).toHaveBeenCalledWith({ width: 320, height: 200 });
 
@@ -241,5 +248,21 @@ describe("EChart container sizing (windowed desk)", () => {
     unmount();
     expect(mockRoDisconnect).toHaveBeenCalledTimes(1);
     expect(mockChart.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("defers the first resize until after the first setOption frame", async () => {
+    render(() => <EChart option={{ series: [{ type: "sankey", data: [], links: [] }] }} />);
+    fireResize(320, 200);
+    await waitFor(() => expect(mockChart.setOption).toHaveBeenCalledTimes(1));
+
+    expect(mockChart.resize).not.toHaveBeenCalled();
+
+    flushRaf();
+
+    expect(mockChart.resize).toHaveBeenCalledTimes(1);
+    expect(mockChart.resize).toHaveBeenCalledWith({ width: 320, height: 200 });
+    expect(mockChart.setOption.mock.invocationCallOrder[0]).toBeLessThan(
+      mockChart.resize.mock.invocationCallOrder[0],
+    );
   });
 });
