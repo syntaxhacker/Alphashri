@@ -11,6 +11,7 @@ import type {
   Universe,
 } from "@/types/chartPatterns";
 import type { TVRect } from "@/components/patterns/patternTVData";
+import type { ChartIndicatorId } from "@/config/chartIndicators";
 import * as palette from "@/ui/palette";
 
 /**
@@ -362,3 +363,92 @@ export const STORY_MATRIX_ROWS: PatternMatrixRow[] = [
 ];
 
 export const STORY_MATRIX_TIMEFRAMES = ["1D", "5m", "1W"];
+
+/**
+ * Post-removal drawable set mirroring ChartIndicatorsMenu.test.tsx's
+ * DRAWN_SMA20. `ChartIndicatorId` has no pdh/pdl member, so this set cannot
+ * name the removed session levels.
+ */
+export const STORY_DRAWN_INDICATORS_SMA20: ReadonlySet<ChartIndicatorId> =
+  new Set<ChartIndicatorId>(["sma20"]);
+
+/**
+ * Latest-only chart fixture: array order is deliberately not selection order.
+ * selectLastN(hits, 1, true) sorts by end_date desc (confidence tie-break), so
+ * id101 (middle element, latest end_date) wins over the higher-confidence
+ * id100/id103 and the same-end_date lower-confidence id102. The losing hits
+ * carry trendline bands far outside the candle range (122-132, 134-142,
+ * 84-92) so any wrong selection is visible as an extra dashed pattern.
+ */
+export const HIT_LATEST_ONLY = makeHit({
+  id: 101,
+  confidence: 62,
+  start_date: STORY_CANDLES[40]!.t,
+  end_date: STORY_CANDLES[70]!.t,
+  trendlines: [
+    [
+      { t: STORY_CANDLES[40]!.t, price: 108 },
+      { t: STORY_CANDLES[70]!.t, price: 114 },
+    ],
+    [
+      { t: STORY_CANDLES[40]!.t, price: 101 },
+      { t: STORY_CANDLES[70]!.t, price: 106 },
+    ],
+  ],
+  notes: "Latest by end_date (middle array element) — the only hit drawn",
+});
+
+export const STORY_LATEST_ONLY_HITS: PatternHitDTO[] = [
+  makeHit({
+    id: 100,
+    confidence: 91,
+    start_date: STORY_CANDLES[20]!.t,
+    end_date: STORY_CANDLES[52]!.t,
+    trendlines: [
+      [
+        { t: STORY_CANDLES[20]!.t, price: 132 },
+        { t: STORY_CANDLES[52]!.t, price: 128 },
+      ],
+      [
+        { t: STORY_CANDLES[20]!.t, price: 126 },
+        { t: STORY_CANDLES[52]!.t, price: 122 },
+      ],
+    ],
+    notes: "Older end_date, higher confidence — must not be drawn",
+  }),
+  HIT_LATEST_ONLY,
+  makeHit({
+    id: 102,
+    confidence: 41,
+    start_date: STORY_CANDLES[30]!.t,
+    end_date: STORY_CANDLES[70]!.t,
+    trendlines: [
+      [
+        { t: STORY_CANDLES[30]!.t, price: 142 },
+        { t: STORY_CANDLES[70]!.t, price: 140 },
+      ],
+      [
+        { t: STORY_CANDLES[30]!.t, price: 136 },
+        { t: STORY_CANDLES[70]!.t, price: 134 },
+      ],
+    ],
+    notes: "Same end_date as id101, lower confidence (tie loser) — must not be drawn",
+  }),
+  makeHit({
+    id: 103,
+    confidence: 99,
+    start_date: STORY_CANDLES[25]!.t,
+    end_date: STORY_CANDLES[58]!.t,
+    trendlines: [
+      [
+        { t: STORY_CANDLES[25]!.t, price: 92 },
+        { t: STORY_CANDLES[58]!.t, price: 90 },
+      ],
+      [
+        { t: STORY_CANDLES[25]!.t, price: 86 },
+        { t: STORY_CANDLES[58]!.t, price: 84 },
+      ],
+    ],
+    notes: "Last array element, highest confidence, older end_date — must not be drawn",
+  }),
+];
