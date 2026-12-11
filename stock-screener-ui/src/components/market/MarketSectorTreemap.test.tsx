@@ -170,6 +170,16 @@ const findOtherNode = (node: any): any => {
   }
   return null;
 };
+// Chunked rollups ("Other 1 (4)", …) never match the single-chunk prefix above.
+const findOtherChunkNode = (node: any): any => {
+  if (!node) return null;
+  if (typeof node.name === "string" && /^Other \d+ \(/.test(node.name)) return node;
+  for (const child of node.children ?? []) {
+    const found = findOtherChunkNode(child);
+    if (found) return found;
+  }
+  return null;
+};
 
 beforeEach(() => {
   captured.option = null;
@@ -223,7 +233,7 @@ describe("MarketSectorTreemap", () => {
   });
 
   test("drilldown flags reach the chart and tail stocks under Other are recoloured leaves", async () => {
-    const rows = Array.from({ length: 15 }, (_, i) => row(`S${i}`, "Energy", i + 1));
+    const rows = Array.from({ length: 23 }, (_, i) => row(`S${i}`, "Energy", i + 1));
     const onSymbolClick = await renderTreemap(rows);
     const series = captured.option.series[0];
     expect(series.nodeClick).toBe("link");
@@ -244,7 +254,7 @@ describe("MarketSectorTreemap", () => {
   });
 
   test("poll updates restore the drilled Other root on both series, even when the tail count changes", async () => {
-    const initial = Array.from({ length: 15 }, (_, i) => row(`S${i}`, "Energy", i + 1));
+    const initial = Array.from({ length: 23 }, (_, i) => row(`S${i}`, "Energy", i + 1));
     const [rows, setRows] = createSignal<MarketRow[]>(initial);
     render(() => (
       <UIProvider>
@@ -285,8 +295,56 @@ describe("MarketSectorTreemap", () => {
     expect(overlayRestore.targetNode).toBe(findOtherNode(treeRootFor(1)));
   });
 
+  test("poll updates restore a drilled chunked Other root when the chunk counts change", async () => {
+    // Sizes are |change|: 20 shown tiles of 100 cap the sector, and a tail of
+    // nine 25s packs into chunks of 4+4+1 against the largest shown tile.
+    const shown = Array.from({ length: 20 }, (_, i) => row(`L${i}`, "Energy", 100));
+    const tail = Array.from({ length: 9 }, (_, i) => row(`T${i}`, "Energy", 25));
+    const [rows, setRows] = createSignal<MarketRow[]>([...shown, ...tail]);
+    render(() => (
+      <UIProvider>
+        <MarketSectorTreemap rows={rows()} />
+      </UIProvider>
+    ));
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    await vi.waitFor(() => expect(findOtherChunkNode(treeRootFor(0))?.name).toBe("Other 1 (4)"));
+
+    // Simulate the native drill into the first chunk on both series.
+    captured.chart.__setViewRoot(0, findOtherChunkNode(treeRootFor(0)));
+    captured.chart.__setViewRoot(1, findOtherChunkNode(treeRootFor(1)));
+    captured.dispatchActions.length = 0;
+    captured.setOptionCalls.length = 0;
+
+    // Poll with tail sizes 25 -> 34: chunks repack to 2+2+2+2+1, so the
+    // drilled name changes from "Other 1 (4)" to "Other 1 (2)".
+    setRows([...shown, ...tail.map((_, i) => row(`T${i}`, "Energy", 34))]);
+    await vi.waitFor(() =>
+      expect(
+        captured.dispatchActions.some(
+          (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+        ),
+      ).toBe(true),
+    );
+    expect(captured.setOptionCalls.some((c: any) => c.opts?.notMerge === true)).toBe(true);
+
+    const mainRestore = captured.dispatchActions.find(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+    );
+    expect(mainRestore.targetNode.name).toBe("Other 1 (2)");
+    expect(mainRestore.targetNode).toBe(findOtherChunkNode(treeRootFor(0)));
+    // Landed in the Other drill level under the sector, not the sector root.
+    expect(mainRestore.targetNode.parentNode?.name).toBe("Energy");
+
+    const overlayRestore = captured.dispatchActions.find(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 1,
+    );
+    expect(overlayRestore).toBeTruthy();
+    expect(overlayRestore.targetNode.name).toBe("Other 1 (2)");
+    expect(overlayRestore.targetNode).toBe(findOtherChunkNode(treeRootFor(1)));
+  });
+
   test("poll updates at the root dispatch no treemapRootToNode restore", async () => {
-    const initial = Array.from({ length: 15 }, (_, i) => row(`S${i}`, "Energy", i + 1));
+    const initial = Array.from({ length: 23 }, (_, i) => row(`S${i}`, "Energy", i + 1));
     const [rows, setRows] = createSignal<MarketRow[]>(initial);
     render(() => (
       <UIProvider>
@@ -788,7 +846,7 @@ describe("MarketSectorTreemap — stock tile logos", () => {
   });
 
   test("the Other (n) rollup never gets a logo", async () => {
-    const rows = Array.from({ length: 14 }, (_, i) => row(`O${i}`, "Energy", 20 - i));
+    const rows = Array.from({ length: 22 }, (_, i) => row(`O${i}`, "Energy", 22 - i));
     await renderTreemap(rows);
     await vi.waitFor(() => expect(logoChild("O0")?.label?.show).toBe(true), { timeout: 3000 });
     const other = overlayChildren().find((c: any) => c.isOther);
@@ -799,9 +857,11 @@ describe("MarketSectorTreemap — stock tile logos", () => {
   });
 
   test("tail stocks under Other carry logo badges and the overlay mirrors leafDepth 2", async () => {
-    // Comparable values (~10 each): tail tiles pass the builder label gate
-    // against Other's own total, and plain symbols resolve via the endpoint.
-    const rows = Array.from({ length: 14 }, (_, i) => row(`T${i}`, "Energy", 10));
+    // Comparable values: tail tiles pass the builder label gate against
+    // Other's own total, and plain symbols resolve via the endpoint. Values
+    // 30..9 keep the 2-stock tail (sum 19) within the largest shown tile (30),
+    // so it stays the single "Other (2)" rollup this test exercises.
+    const rows = Array.from({ length: 22 }, (_, i) => row(`T${i}`, "Energy", 30 - i));
     await renderTreemap(rows);
     const otherOverlay = () =>
       (captured.option.series[1].data as any[])

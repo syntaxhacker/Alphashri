@@ -492,10 +492,11 @@ function SectorTreemapCanvas(props: {
     }
     return names;
   };
-  // TreeNode exposes only `name`, and the Other count changes between polls
-  // as the tail size changes — match any "Other (n)" segment flexibly.
+  // TreeNode exposes only `name`, and the Other count/chunking changes between
+  // polls as the tail size changes — match any "Other (n)" or chunked
+  // "Other k (n)" segment flexibly.
   const isOtherName = (name: unknown): boolean =>
-    typeof name === "string" && name.startsWith("Other (");
+    typeof name === "string" && /^Other(?:\s\d+)?\s*\(/.test(name);
   const nodeByPath = (seriesIndex: number, segments: string[]) => {
     let node = chart?.getModel?.()?.getSeriesByIndex?.(seriesIndex)?.getData?.()?.tree?.root;
     if (!node) return null;
