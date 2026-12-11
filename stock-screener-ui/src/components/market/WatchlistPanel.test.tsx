@@ -12,7 +12,11 @@ import type {
   WatchlistState,
   WatchlistStoreHandle,
 } from "../../state/watchlistStore";
-import type { NotifierEvent } from "../../api/notifier";
+import type {
+  NotifierEvent,
+  NotifierEventsParams,
+  NotifierEventsResponse,
+} from "../../api/notifier";
 import {
   WatchlistPanel,
   alertRuleDraftToStoreDraft,
@@ -33,6 +37,20 @@ vi.mock("../../state/watchlistStore", () => ({
 const notifierCtl = vi.hoisted(() => ({ events: [] as NotifierEvent[] }));
 vi.mock("../../state/notifierStore", () => ({
   useNotifierStore: () => ({ store: { events: notifierCtl.events } }),
+}));
+
+const notifierEventsFetchCtl = vi.hoisted(() => ({
+  fetchNotifierEvents: vi.fn(
+    async (_params: NotifierEventsParams, _signal?: AbortSignal): Promise<NotifierEventsResponse> => ({
+      events: [],
+      unread_count: 0,
+      next_cursor: null,
+    }),
+  ),
+}));
+vi.mock("../../api/notifier", () => ({
+  fetchNotifierEvents: (params: NotifierEventsParams, signal?: AbortSignal) =>
+    notifierEventsFetchCtl.fetchNotifierEvents(params, signal),
 }));
 
 const hubCtl = vi.hoisted(() => ({
@@ -332,6 +350,12 @@ beforeEach(() => {
   hubCtl.release.mockClear();
   hookCtl.handle = makeHandle();
   notifierCtl.events = [];
+  notifierEventsFetchCtl.fetchNotifierEvents.mockReset();
+  notifierEventsFetchCtl.fetchNotifierEvents.mockResolvedValue({
+    events: [],
+    unread_count: 0,
+    next_cursor: null,
+  });
 });
 
 afterEach(() => {
@@ -1296,6 +1320,143 @@ describe("WatchlistPanel triggered filter (V897)", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("watchlist-row-RELIANCE")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("watchlist-triggered-empty")).not.toBeInTheDocument();
+  });
+
+  it("unions fetched watch_price_cross events when the store window is empty, refetching on switch", async () => {
+    hubCtl.rows.all_equity = [
+      makeRow({ symbol: "AAREYDRUGS", name: "Aarey Drugs", close: 900 }),
+      makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000 }),
+    ];
+    notifierEventsFetchCtl.fetchNotifierEvents.mockImplementation(async (params) =>
+      params.type === "watch_price_cross"
+        ? {
+            events: [
+              makeEvent({
+                id: 21,
+                symbol: "AAREYDRUGS",
+                entity_id: "AAREYDRUGS",
+                payload: { watch: true, symbol: "AAREYDRUGS", market: "india" },
+              }),
+            ],
+            unread_count: 0,
+            next_cursor: null,
+          }
+        : { events: [], unread_count: 0, next_cursor: null },
+    );
+    const handle = makeHandle({
+      items: [
+        makeItem({
+          id: "item-aarey",
+          symbol: "AAREYDRUGS",
+          alerts: [makeAlert({ id: "rule-aarey", params: { threshold: 950 } })],
+        }),
+        makeItem({
+          id: "item-tcs",
+          symbol: "TCS",
+          alerts: [makeAlert({ id: "rule-tcs", params: { threshold: 4100 } })],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-AAREYDRUGS")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Triggered (1)")).toBeInTheDocument());
+    const mountTypes = notifierEventsFetchCtl.fetchNotifierEvents.mock.calls.map(
+      (call) => (call[0] as NotifierEventsParams).type,
+    );
+    expect(mountTypes).toEqual(
+      expect.arrayContaining(["watch_price_cross", "watch_sma_cross", "price_move_spike"]),
+    );
+    expect(notifierEventsFetchCtl.fetchNotifierEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "watch_price_cross", limit: 100 }),
+      expect.any(AbortSignal),
+    );
+    const callsBeforeSwitch = notifierEventsFetchCtl.fetchNotifierEvents.mock.calls.length;
+
+    fireEvent.click(screen.getByText("Triggered (1)"));
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual(["watchlist-row-AAREYDRUGS"]),
+    );
+    await waitFor(() =>
+      expect(notifierEventsFetchCtl.fetchNotifierEvents.mock.calls.length).toBeGreaterThan(
+        callsBeforeSwitch,
+      ),
+    );
+  });
+
+  it("matches a fetched USA watch event only to the USA item", async () => {
+    notifierEventsFetchCtl.fetchNotifierEvents.mockImplementation(async (params) =>
+      params.type === "watch_sma_cross"
+        ? {
+            events: [
+              makeEvent({
+                id: 22,
+                event_type: "watch_sma_cross",
+                symbol: "AAPL",
+                entity_id: "AAPL",
+                payload: { watch: true, symbol: "AAPL", market: "usa" },
+              }),
+            ],
+            unread_count: 0,
+            next_cursor: null,
+          }
+        : { events: [], unread_count: 0, next_cursor: null },
+    );
+    const handle = makeHandle({
+      items: [
+        makeItem({
+          id: "item-apple",
+          symbol: "AAPL",
+          market: "usa",
+          alerts: [makeAlert({ id: "rule-apple", params: { threshold: 250 } })],
+        }),
+        makeItem({ alerts: [makeAlert({ id: "rule-reliance" })] }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-AAPL")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Triggered (1)")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText("Triggered (1)"));
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual(["watchlist-row-AAPL"]),
+    );
+  });
+
+  it("falls back to store-only triggered symbols when the fetched pages fail", async () => {
+    notifierCtl.events = [makeEvent({ id: 23 })];
+    notifierEventsFetchCtl.fetchNotifierEvents.mockRejectedValue(new Error("down"));
+    const handle = makeHandle({
+      items: [
+        makeItem({ alerts: [makeAlert({ id: "rule-reliance" })] }),
+        makeItem({
+          id: "item-tcs",
+          symbol: "TCS",
+          alerts: [makeAlert({ id: "rule-tcs", params: { threshold: 4100 } })],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Triggered (1)")).toBeInTheDocument());
+    expect(screen.queryByTestId("watchlist-error")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered (1)"));
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual(["watchlist-row-RELIANCE"]),
     );
     expect(screen.queryByTestId("watchlist-triggered-empty")).not.toBeInTheDocument();
   });
