@@ -260,7 +260,7 @@ export const SCREENER_PROFILE_META: Record<string, ProfileMeta> = {
     },
     "section_descriptions": {
       "primary": "Stocks nearing 52-week high using Upstox-computed ranges (no TradingView)",
-      "secondary": "At or within 1% of Upstox 52-week high (gap < 1%); Days Ago = calendar days since last within 2% of the high"
+      "secondary": "Touched = within 1% of Upstox 52-week high at close OR Days Ago = 0 (touched today); Days Ago = calendar days since last within 2% of the high"
     },
     "filters": [
       {
@@ -270,7 +270,7 @@ export const SCREENER_PROFILE_META: Record<string, ProfileMeta> = {
         "min": -5,
         "max": 20,
         "step": 0.1,
-        "default": 5
+        "default": 10
       },
       {
         "key": "min_volume_m",
@@ -288,7 +288,7 @@ export const SCREENER_PROFILE_META: Record<string, ProfileMeta> = {
         "min": 0,
         "max": 5000,
         "step": 0.5,
-        "default": 0.5
+        "default": 0
       }
     ],
     "default_sort": {
@@ -296,6 +296,50 @@ export const SCREENER_PROFILE_META: Record<string, ProfileMeta> = {
       "direction": "asc"
     },
     "score_formula": "Proximity to 52W high (100 − gap%) + optional volume"
+  },
+  "52w_low": {
+    "section_labels": {
+      "primary": "🎯 NEAR 52W LOW",
+      "secondary": "✅ TOUCHED 52W LOW"
+    },
+    "section_descriptions": {
+      "primary": "Stocks nearing 52-week low using Upstox-computed ranges (no TradingView)",
+      "secondary": "Touched = within 1% of Upstox 52-week low at close OR Days Ago = 0 (touched today); Days Ago = calendar days since last touch of the 52-week low"
+    },
+    "filters": [
+      {
+        "key": "max_52w_low_gap",
+        "label": "52W Low Gap ≤",
+        "type": "number",
+        "min": 0,
+        "max": 20,
+        "step": 0.1,
+        "default": 10
+      },
+      {
+        "key": "min_volume_m",
+        "label": "Vol M ≥",
+        "type": "number",
+        "min": 0,
+        "max": 200,
+        "step": 0.05,
+        "default": 0
+      },
+      {
+        "key": "min_turnover_cr",
+        "label": "Turnover Cr ≥",
+        "type": "number",
+        "min": 0,
+        "max": 5000,
+        "step": 0.5,
+        "default": 0
+      }
+    ],
+    "default_sort": {
+      "column": "from_52w_low_pct",
+      "direction": "asc"
+    },
+    "score_formula": "Proximity to 52W low (100 − from_52w_low_pct%) + optional volume"
   },
   "near_52w_breakout": {
     "section_labels": {
@@ -340,7 +384,7 @@ export const SCREENER_PROFILE_META: Record<string, ProfileMeta> = {
         "min": 0,
         "max": 200,
         "step": 0.1,
-        "default": 0.1
+        "default": 0
       },
       {
         "key": "min_turnover_cr",
@@ -349,7 +393,7 @@ export const SCREENER_PROFILE_META: Record<string, ProfileMeta> = {
         "min": 0,
         "max": 50000,
         "step": 10,
-        "default": 60
+        "default": 0
       }
     ],
     "default_sort": {
