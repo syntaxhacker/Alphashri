@@ -279,6 +279,100 @@ def get_paper_chart(
         except Exception:
             upstox_api.auth_handler.access_token = None
 
+        def _resample_session_binned_paper(df_work, tf_minutes, columns):
+            # Mirrors chart_patterns.candles._resample_session_binned.
+            orig_tz = df_work.index.tz
+            if orig_tz is None:
+                ist_index = df_work.index.tz_localize("UTC").tz_convert(config.IST)
+            else:
+                ist_index = df_work.index.tz_convert(config.IST)
+            diffs = pd.Series(ist_index).diff().dropna()
+            diffs = diffs[diffs > pd.Timedelta(0)]
+            step = diffs.median() if not diffs.empty else None
+            if step is not None and not (pd.notna(step) and step > pd.Timedelta(0)):
+                step = None
+            work = df_work.copy()
+            work.index = ist_index
+            width = pd.Timedelta(minutes=int(tf_minutes))
+            timestamps = []
+            rows = []
+            for _session_date, group in work.groupby(ist_index.date):
+                group = group.sort_index()
+                if group.empty:
+                    continue
+                first = group.index[0]
+                last = group.index[-1]
+                bins = [int(delta // width) for delta in (group.index - first)]
+                bin_ids = sorted(set(bins))
+                merge_last = False
+                if len(bin_ids) > 1:
+                    final_start = first + width * bin_ids[-1]
+                    end = last + (step or width)
+                    session_close = None
+                    if 9 * 60 <= first.hour * 60 + first.minute <= 9 * 60 + 30:
+                        try:
+                            from trading.utils import MARKET_CLOSE
+
+                            close_hour, close_minute = MARKET_CLOSE
+                        except Exception:
+                            close_hour, close_minute = 15, 30
+                        close = first.normalize() + pd.Timedelta(
+                            hours=close_hour, minutes=close_minute
+                        )
+                        if last <= close + (step or pd.Timedelta(0)):
+                            session_close = close
+                    if session_close is not None and end >= session_close:
+                        end = session_close
+                    merge_last = (end - final_start) < width * 0.25
+                for position, bin_id in enumerate(bin_ids):
+                    if merge_last and position >= len(bin_ids) - 2:
+                        continue
+                    chunk = group[[b == bin_id for b in bins]]
+                    timestamps.append(first + width * bin_id)
+                    row = {}
+                    for name in columns:
+                        values = chunk[name]
+                        if name == 'open':
+                            row[name] = values.iloc[0]
+                        elif name == 'high':
+                            row[name] = values.max()
+                        elif name == 'low':
+                            row[name] = values.min()
+                        elif name == 'volume':
+                            row[name] = values.sum()
+                        else:
+                            row[name] = values.iloc[-1]
+                    rows.append(row)
+                if merge_last:
+                    chunk = group[[b >= bin_ids[-2] for b in bins]]
+                    timestamps.append(first + width * bin_ids[-2])
+                    row = {}
+                    for name in columns:
+                        values = chunk[name]
+                        if name == 'open':
+                            row[name] = values.iloc[0]
+                        elif name == 'high':
+                            row[name] = values.max()
+                        elif name == 'low':
+                            row[name] = values.min()
+                        elif name == 'volume':
+                            row[name] = values.sum()
+                        else:
+                            row[name] = values.iloc[-1]
+                    rows.append(row)
+            if not rows:
+                return None
+            out = pd.DataFrame(rows, index=pd.DatetimeIndex(timestamps), columns=columns)
+            out = out.dropna(subset=['open', 'high', 'low', 'close'])
+            try:
+                if orig_tz is None:
+                    out.index = out.index.tz_convert("UTC").tz_localize(None)
+                else:
+                    out.index = out.index.tz_convert(orig_tz)
+            except Exception:
+                pass
+            return out if not out.empty else None
+
         def _resample_to_timeframe(df_1m, tf: str):
             if df_1m is None or df_1m.empty:
                 return None
@@ -295,6 +389,11 @@ def get_paper_chart(
                 '1day': '1D',
             }
             resample_str = tf_map.get(tf, '5min')
+            tf_minutes_map = {
+                '1min': 1, '5min': 5, '15min': 15, '30min': 30,
+                '1hour': 60, '2hour': 120, '4hour': 240, '12hour': 720, '1day': 1440,
+            }
+            tf_minutes = tf_minutes_map.get(tf, 5)
 
             df_work = df_1m.copy()
 
@@ -313,6 +412,12 @@ def get_paper_chart(
             available_agg = {k: v for k, v in agg_map.items() if k in df_work.columns}
             if {'open', 'high', 'low', 'close'} - set(available_agg.keys()):
                 return None
+
+            if tf_minutes < 1440:
+                try:
+                    return _resample_session_binned_paper(df_work, tf_minutes, list(available_agg))
+                except Exception:
+                    pass
 
             resampled = (
                 df_work

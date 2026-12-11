@@ -292,3 +292,31 @@ def test_chart_labels_and_orb_use_ist_not_utc():
     payload = build_chart_payload("RELIANCE", exchange, 15, 45)
     assert payload["candles"][0]["time"] == "2026-12-02T09:15"
     assert payload["candles"][0]["time_str"] == "09:15"
+
+
+def test_chart_preview_60m_anchors_at_session_open():
+    from api.chart import _resample_candles
+
+    idx = pd.date_range("2026-12-02 09:15", periods=375, freq="1min", tz="Asia/Kolkata")
+    df = pd.DataFrame(
+        {
+            "open": [100.0 + i for i in range(375)],
+            "high": [102.0 + i for i in range(375)],
+            "low": [99.0 + i for i in range(375)],
+            "close": [101.0 + i for i in range(375)],
+            "volume": [10.0] * 375,
+        },
+        index=idx,
+    )
+    out = _resample_candles(df, 60)
+    assert [ts.strftime("%H:%M") for ts in out.index] == [
+        "09:15", "10:15", "11:15", "12:15", "13:15", "14:15", "15:15",
+    ]
+    assert out["volume"].iloc[0] == 600.0  # full opening hour
+    assert out["volume"].iloc[-1] == 150.0  # 15:15 stub stays (25% rule)
+
+    out15 = _resample_candles(df.iloc[:75], 15)
+    assert [ts.strftime("%H:%M") for ts in out15.index] == [
+        "09:15", "09:30", "09:45", "10:00", "10:15",
+    ]
+    assert out15["volume"].iloc[0] == 150.0
