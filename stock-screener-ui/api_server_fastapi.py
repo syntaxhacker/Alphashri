@@ -1541,6 +1541,7 @@ _include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded 
 _include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value")
 _include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels")
 _include_api("api.market_screen.router", "router", "market screen", msg="✅ Market Screen API loaded at /api/market")
+_include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections")
 
 _include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")
 

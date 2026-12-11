@@ -9122,6 +9122,38 @@ paths:
       summary: Get Ticker
       tags:
       - market-ticker
+  /api/market/connections:
+    get:
+      operationId: get_market_connections_api_market_connections_get
+      parameters:
+      - description: Minimum shared snapshot symbols for an edge to be returned.
+        in: query
+        name: min_shared
+        required: false
+        schema:
+          default: 1
+          description: Minimum shared snapshot symbols for an edge to be returned.
+          maximum: 50
+          minimum: 1
+          title: Min Shared
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Market connections graph (index / sector / theme overlaps)
+      tags:
+      - market
   /api/market/snapshot:
     get:
       description: 'Return the whole NSE market (one TV scan) shaped for the screener.

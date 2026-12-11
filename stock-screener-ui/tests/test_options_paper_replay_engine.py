@@ -194,6 +194,56 @@ def test_next_bar_fill_ignores_signal_bar_prices():
     assert r.frames[0]["grossPnl"] == 0.0
 
 
+def test_booked_entry_premium_wins_over_fill_bar_only_when_saved():
+    """A saved leg booked at 63.6 must not reprice to the 241.05 fill print.
+
+    Mirrors position #6: booked in the evening at 63.6, the tape's next
+    session fill bar prints 241.05 and the last mark is 344. Saved-position
+    replay (``use_booked_entry_premiums``) prices gross/net/costs from the
+    booked premium while ``fillTime`` stays the first active frame; the
+    default (preview) derivation still ignores the preset and uses the
+    fill bar, so backdated orders cannot bypass the real-print check.
+    """
+    bars = [
+        (T0, 100.0, {(100.0, "CE"): (500.0, True)}),                 # signal
+        (T0 + timedelta(minutes=1), 100.0, {(100.0, "CE"): (241.05, True)}),
+        (T0 + timedelta(minutes=2), 100.0, {(100.0, "CE"): (344.0, True)}),
+    ]
+    booked_leg = leg(qty=150, entry_premium=63.6)
+    end = T0 + timedelta(minutes=2)
+
+    saved = build_replay(
+        [booked_leg], T0, end, FakeProvider(bars), lot_size=1,
+        costs=False, use_booked_entry_premiums=True)
+    assert saved.skipped is None
+    assert saved.legs[0]["entryPremium"] == pytest.approx(63.6)
+    assert saved.fill_time == T0 + timedelta(minutes=1)
+    assert saved.frames[-1]["marks"]["100-CE"] == pytest.approx(344.0)
+    assert saved.frames[-1]["grossPnl"] == pytest.approx((344.0 - 63.6) * 150)
+    assert saved.frames[-1]["netPnl"] == pytest.approx((344.0 - 63.6) * 150)
+    assert saved.total == pytest.approx((344.0 - 63.6) * 150)
+
+    # Entry costs are computed from the booked premium (charges model
+    # unchanged — same ``option_entry_cost`` at the booked input).
+    saved_costs = build_replay(
+        [booked_leg], T0, end, FakeProvider(bars), lot_size=1,
+        costs=True, use_booked_entry_premiums=True)
+    expected_costs = option_entry_cost(63.6, 150)["costs"]
+    assert saved_costs.legs[0]["entryCosts"] == pytest.approx(
+        expected_costs, abs=0.01)
+    assert saved_costs.total == pytest.approx(
+        (344.0 - 63.6) * 150 - expected_costs, abs=0.02)
+
+    # Preview semantics unchanged: without the flag the preset is ignored
+    # and the fill-bar print (241.05) is the entry premium.
+    preview = build_replay(
+        [booked_leg], T0, end, FakeProvider(bars), lot_size=1, costs=False)
+    assert preview.skipped is None
+    assert preview.legs[0]["entryPremium"] == pytest.approx(241.05)
+    assert preview.frames[-1]["grossPnl"] == pytest.approx(
+        (344.0 - 241.05) * 150)
+
+
 def test_marks_stay_on_held_strike_not_drifting_atm():
     bars = []
     for i in range(4):
