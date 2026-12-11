@@ -1191,7 +1191,7 @@ async def get_screeners(user: User = Depends(get_current_user)):
                 'section_descriptions': meta.get('section_descriptions', {}),
                 'score_formula': meta.get('score_formula', ''),
             }
-            if profile_id == '52w_high':
+            if profile_id in ('52w_high', '52w_low'):
                 entry['status'] = 'current'
             elif profile_id in ('near_52w_breakout', 'touched_52w_high'):
                 entry['status'] = 'legacy'
@@ -1316,6 +1316,7 @@ async def get_screener_data(
     min_score: float = Query(default=None),
     min_vol_surge: float = Query(default=None),
     max_52w_gap: float = Query(default=None),
+    max_52w_low_gap: float = Query(default=None),
     max_rsi: float = Query(default=None),
     min_stoch_k: float = Query(default=None),
     min_gap_pct: float = Query(default=None),
@@ -1351,6 +1352,8 @@ async def get_screener_data(
         profile_filters['min_vol_surge'] = min_vol_surge
     if max_52w_gap is not None:
         profile_filters['max_52w_gap'] = max_52w_gap
+    if max_52w_low_gap is not None:
+        profile_filters['max_52w_low_gap'] = max_52w_low_gap
     if max_rsi is not None:
         profile_filters['max_rsi'] = max_rsi
     if min_stoch_k is not None:
@@ -1538,6 +1541,7 @@ _include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded 
 _include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value")
 _include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels")
 _include_api("api.market_screen.router", "router", "market screen", msg="✅ Market Screen API loaded at /api/market")
+_include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections")
 
 _include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")
 

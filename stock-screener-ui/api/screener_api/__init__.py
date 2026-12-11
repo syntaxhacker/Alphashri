@@ -20,4 +20,4 @@ from .screener_scan import (
     fetch_screener_data,
     fetch_all_52w_ranges_from_tv,
 )
-from .screener_52w import fetch_52w_high_data
+from .screener_52w import fetch_52w_high_data, fetch_52w_low_data
