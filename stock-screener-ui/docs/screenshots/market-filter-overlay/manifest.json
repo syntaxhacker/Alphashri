@@ -1,7 +1,7 @@
 {
   "feature": "market-filter-overlay",
   "route": "/screener/market",
-  "head": "7f6096ea94f225ab2c7ffb96236e9b6b72aa1872",
+  "head": "6b572a48417e6eb2b0d6367fe6e4aacab56d88fc",
   "viewports": [
     1600
   ],
