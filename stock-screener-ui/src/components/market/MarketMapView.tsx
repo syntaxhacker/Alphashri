@@ -166,6 +166,8 @@ export interface VisRenderProps {
    * member into "no quote".
    */
   overallRows?: MarketRow[];
+  /** Whether left-rail filters are active; whole-market views disclose it, not apply it. */
+  hasActiveFilters?: boolean;
   onSymbolClick?: (symbol: string) => void;
   currency?: CurrencyCode;
   sizeBy?: MarketSizeMetric;
