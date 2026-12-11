@@ -2230,6 +2230,53 @@ def test_shape_rows_logoid_normalized_for_stdlib_json():
         assert "NaN" not in json.dumps(row, allow_nan=False)
 
 
+def test_build_snapshot_warms_symbol_logoids_on_fresh_frame(client, mock_tv, monkeypatch):
+    calls: list[list[tuple[str, str]]] = []
+
+    def fake_warm(pairs, db=None):
+        calls.append(list(pairs))
+        return len(pairs)
+
+    monkeypatch.setattr(snapshot_mod, "warm_symbol_logoids", fake_warm)
+    mock_tv.return_value = _frame([
+        dict(RELIANCE_ROW, name="NSE:RELIANCE",
+             logoid="reliance-industrial-infrastructure"),
+        dict(RELIANCE_ROW, name="NSE:TCS", logoid="tcs"),
+        dict(RELIANCE_ROW, name="NSE:NOLOGO"),
+    ])
+
+    body = client.get("/api/market/snapshot").json()
+    assert [row["symbol"] for row in body["rows"]] == ["RELIANCE", "TCS", "NOLOGO"]
+    assert calls == [[
+        ("RELIANCE", "reliance-industrial-infrastructure"),
+        ("TCS", "tcs"),
+    ]]
+
+    # Warm cache hit: no fresh frame is built, so warming must not fire again.
+    body2 = client.get("/api/market/snapshot").json()
+    assert body2["cached"] is True
+    assert calls == [[
+        ("RELIANCE", "reliance-industrial-infrastructure"),
+        ("TCS", "tcs"),
+    ]]
+
+
+def test_build_snapshot_survives_warm_failure(client, mock_tv, monkeypatch):
+    def boom(pairs, db=None):
+        raise RuntimeError("warm boom")
+
+    monkeypatch.setattr(snapshot_mod, "warm_symbol_logoids", boom)
+    mock_tv.return_value = _frame([
+        dict(RELIANCE_ROW, name="NSE:RELIANCE", logoid="reliance-industries"),
+    ])
+
+    resp = client.get("/api/market/snapshot")
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    assert row["symbol"] == "RELIANCE"
+    assert row["logoid"] == "reliance-industries"
+
+
 # --------------------------------------------------------------------------- #
 # Snapshot filters, facets and aggregates (lane18/lane27)
 # --------------------------------------------------------------------------- #
