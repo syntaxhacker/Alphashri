@@ -35,7 +35,7 @@ import {
 import type { MarketRow } from "../../types/marketScreener";
 import { descriptorForCurrency, formatPrice } from "../../config/marketUniverses";
 import { WATCHLIST_MAX_SYMBOLS } from "@/api/watchlist";
-import type { NotifierEvent } from "@/api/notifier";
+import { fetchNotifierEvents, type NotifierEvent } from "@/api/notifier";
 import { useNotifierStore } from "@/state/notifierStore";
 import {
   useWatchlistStore,
@@ -424,16 +424,55 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   const [sortMode, setSortMode] = createSignal<"added" | "closest">("added");
   const [triggeredOnly, setTriggeredOnly] = createSignal(false);
   const notifierHandle = useNotifierStore();
+  const [fetchedWatchEvents, setFetchedWatchEvents] = createSignal<NotifierEvent[]>([]);
   const triggeredSymbols = createMemo(() => {
     const anyMarket = new Set<string>();
     const byMarket = new Set<string>();
-    for (const event of notifierHandle.store.events ?? []) {
+    for (const event of [...(notifierHandle.store.events ?? []), ...fetchedWatchEvents()]) {
       const triggered = watchTriggeredSymbol(event);
       if (!triggered) continue;
       if (triggered.market) byMarket.add(`${triggered.market}:${triggered.symbol}`);
       else anyMarket.add(triggered.symbol);
     }
     return { anyMarket, byMarket };
+  });
+  let triggeredFetchController: AbortController | null = null;
+  const refreshTriggeredWatchEvents = () => {
+    triggeredFetchController?.abort();
+    const controller = new AbortController();
+    triggeredFetchController = controller;
+    void (async () => {
+      try {
+        const results = await Promise.allSettled(
+          (["watch_price_cross", "watch_sma_cross", "price_move_spike"] as const).map((type) =>
+            fetchNotifierEvents({ type, limit: 100 }, controller.signal),
+          ),
+        );
+        if (controller.signal.aborted || triggeredFetchController !== controller) return;
+        const fetched = results.flatMap((result) =>
+          result.status === "fulfilled" ? result.value.events : [],
+        );
+        if (fetched.length === 0) return;
+        setFetchedWatchEvents((previous) => {
+          const byId = new Map(previous.map((event) => [event.id, event]));
+          for (const event of fetched) byId.set(event.id, event);
+          return [...byId.values()];
+        });
+      } catch {
+        // Silent: the store-derived symbols remain the fallback.
+      }
+    })();
+  };
+  onMount(() => refreshTriggeredWatchEvents());
+  let wasTriggeredOnly = false;
+  createEffect(() => {
+    const isTriggeredOnly = triggeredOnly();
+    if (isTriggeredOnly && !wasTriggeredOnly) refreshTriggeredWatchEvents();
+    wasTriggeredOnly = isTriggeredOnly;
+  });
+  onCleanup(() => {
+    triggeredFetchController?.abort();
+    triggeredFetchController = null;
   });
   const isItemTriggered = (item: WatchlistItem): boolean => {
     if (!(item.alerts?.length ?? 0)) return false;
