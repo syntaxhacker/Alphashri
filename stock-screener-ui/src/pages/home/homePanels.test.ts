@@ -112,6 +112,23 @@ describe("monitor desk preset", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(PRESETS.map((preset) => preset.label)).size).toBe(PRESETS.length);
   });
+
+  it("(d) monitor is india-only and usa-monitor is usa-only; other presets serve every market", () => {
+    expect(monitor()?.markets).toEqual(["india"]);
+    const usaMonitor = PRESETS.find((preset) => preset.id === "usa-monitor");
+    expect(usaMonitor?.label).toBe("USA Monitor");
+    expect(usaMonitor?.markets).toEqual(["usa"]);
+    expect(usaMonitor?.cells.map((cell) => cell.panel)).toEqual([
+      "catalyst.radar",
+      "market.heatmap",
+      "sector.heatmap",
+      "sector.table",
+    ]);
+    for (const preset of PRESETS) {
+      if (preset.id === "monitor" || preset.id === "usa-monitor") continue;
+      expect(preset.markets, preset.id).toBeUndefined();
+    }
+  });
 });
 
 describe("home default desk seed", () => {
@@ -301,11 +318,21 @@ describe("home market contexts and scopes", () => {
 describe("home usa default desk seed", () => {
   const CANVAS: CanvasSize = { w: 1280, h: 800 };
 
-  it("(seed) usa seeds market.heatmap + sector.table and no options.chain", () => {
+  it("(seed) usa seeds the USA Monitor preset and no options.chain or news.feed", () => {
     const windows = defaultHomeConfig(CANVAS, "usa").layouts[0].windows;
-    expect(windows.map((win) => win.type)).toEqual(["market.heatmap", "sector.table"]);
+    expect(windows.map((win) => win.type)).toEqual([
+      "catalyst.radar",
+      "market.heatmap",
+      "sector.heatmap",
+      "sector.table",
+    ]);
     expect(windows.some((win) => win.type.startsWith("options."))).toBe(false);
-    expect(windows[1].title).toBe(getPanelSpec("sector.table")?.title);
+    expect(windows.some((win) => win.type === "news.feed")).toBe(false);
+    for (const win of windows) {
+      expect(win.title, win.type).toBe(getPanelSpec(win.type)?.title);
+    }
+    const usaMonitor = PRESETS.find((preset) => preset.id === "usa-monitor")!;
+    expect(windows).toEqual(presetWindows(usaMonitor, CANVAS));
   });
 
   it("(seed) the india default call is unchanged (heatmap + options.chain)", () => {
@@ -313,14 +340,23 @@ describe("home usa default desk seed", () => {
     expect(windows.map((win) => win.type)).toEqual(["market.heatmap", "options.chain"]);
   });
 
-  it("(seed) usa seed fits the canvas, never overlaps, and round-trips byte-stable", () => {
-    const original = defaultHomeConfig(CANVAS, "usa");
-    const windows = original.layouts[0].windows;
-    for (const win of windows) {
-      expect(win.x + win.w, `${win.type} right edge`).toBeLessThanOrEqual(CANVAS.w);
-      expect(win.y + win.h, `${win.type} bottom edge`).toBeLessThanOrEqual(CANVAS.h);
+  it("(seed) usa seed fits every canvas, never overlaps, and round-trips byte-stable", () => {
+    for (const canvas of CANVASES) {
+      const windows = defaultHomeConfig(canvas, "usa").layouts[0].windows;
+      for (const win of windows) {
+        expect(win.x, `${win.type} x at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        expect(win.y, `${win.type} y at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        expect(win.x + win.w, `${win.type} right edge at ${canvas.w}`).toBeLessThanOrEqual(canvas.w);
+        expect(win.y + win.h, `${win.type} bottom edge at ${canvas.h}`).toBeLessThanOrEqual(canvas.h);
+      }
+      for (let i = 0; i < windows.length; i += 1) {
+        for (let j = i + 1; j < windows.length; j += 1) {
+          expect(overlaps(windows[i], windows[j]), `${windows[i].type} / ${windows[j].type} at ${canvas.w}`)
+            .toBe(false);
+        }
+      }
     }
-    expect(overlaps(windows[0], windows[1])).toBe(false);
+    const original = defaultHomeConfig(CANVAS, "usa");
     expect(normalizeHomeConfig(serializeHomeConfig(original), CANVAS)).toEqual(original);
   });
 
