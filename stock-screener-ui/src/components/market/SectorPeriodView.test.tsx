@@ -4,19 +4,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { compositeOver, contrastRatio, parseColor } from "@/utils/contrast";
-import { VIZ_BG, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
+import { TEXT_ON_ACCENT, VIZ_BG, VIZ_PANEL, VIZ_SCALE_PNL } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { MarketSnapshotAggregates } from "./marketTreemap";
 import {
   SECTOR_LABEL_MAX_CHARS,
-  SECTOR_PERIOD_ALPHA_MAX,
-  SECTOR_PERIOD_ALPHA_MIN,
+  SECTOR_PERIOD_SMALL_N_ALPHA,
   SectorPeriodView,
   sectorLabelLines,
   sectorPeriodAggregateExtent,
   sectorPeriodColor,
   sectorPeriodExtent,
-  sectorPeriodLegendStops,
+  sectorPeriodExtents,
+  sectorPeriodInkFor,
   sectorPeriodRowsFromAggregates,
   sectorPeriodRowsFromRows,
   type SectorPeriodRow,
@@ -204,6 +204,16 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
     expect(screen.getByTestId("sector-period-head-1D")).toHaveTextContent("1D");
     expect(screen.getByTestId("sector-period-head-1W")).toHaveTextContent("1W");
     expect(screen.getByTestId("sector-period-head-1M")).toHaveTextContent("1M");
+    // Per-period extent subtexts replace the deleted legend ramp: 1D peaks at
+    // 7.5, 1W at 3, 1M at 3 — each column scaled to its own max |median|.
+    expect(screen.getByTestId("sector-period-head-extent-1D")).toHaveTextContent("±7.50%");
+    expect(screen.getByTestId("sector-period-head-extent-1W")).toHaveTextContent("±3.00%");
+    expect(screen.getByTestId("sector-period-head-extent-1M")).toHaveTextContent("±3.00%");
+    expect(sectorPeriodExtents(sectorPeriodRowsFromAggregates(AGGREGATES), ["1D", "1W", "1M"])).toEqual({
+      "1D": 7.5,
+      "1W": 3,
+      "1M": 3,
+    });
 
     const rows = screen.getAllByTestId(/^sector-period-row-/);
     expect(rows.map((element) => element.getAttribute("data-testid"))).toEqual([
@@ -228,41 +238,52 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
     expect(title).toContain("1M median 0.00% (n 120)");
   });
 
-  test("fills are dimmed composites on one global domain over the shipped extent", () => {
+  test("fills are solid PNL stops on per-period linear domains", () => {
     renderView();
-    const alpha = parseColor(screen.getByTestId("sector-period-cell-alpha-1D").style.getPropertyValue("background-color"));
-    const beta = parseColor(screen.getByTestId("sector-period-cell-beta-1D").style.getPropertyValue("background-color"));
+    const alphaFill = screen.getByTestId("sector-period-cell-alpha-1D").querySelector(
+      "span[aria-hidden]",
+    ) as HTMLElement;
+    const betaFill = screen.getByTestId("sector-period-cell-beta-1D").querySelector(
+      "span[aria-hidden]",
+    ) as HTMLElement;
+    const alpha = parseColor(alphaFill.style.getPropertyValue("background-color"));
+    const beta = parseColor(betaFill.style.getPropertyValue("background-color"));
     expect(alpha.g).toBeGreaterThan(alpha.r);
     expect(beta.r).toBeGreaterThan(beta.g);
+    // Alpha 1D is its column's max (7.5 of ±7.5): the solid end stop, uncomposited.
+    expect(screen.getByTestId("sector-period-cell-alpha-1D")).toHaveAttribute(
+      "data-fill",
+      VIZ_SCALE_PNL[8],
+    );
     expect(screen.getByTestId("sector-period-cell-alpha-1D")).toHaveAttribute(
       "data-fill",
       sectorPeriodColor(7.5, 7.5),
     );
 
-    // Extremes reach the dimmed end stops — never the raw saturated PNL stops.
-    expect(sectorPeriodColor(2, 2)).toBe(compositeOver(VIZ_SCALE_PNL[8]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MAX));
-    expect(sectorPeriodColor(-2, 2)).toBe(compositeOver(VIZ_SCALE_PNL[0]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MAX));
-    expect(sectorPeriodColor(2, 2)).not.toBe(VIZ_SCALE_PNL[8]);
-    // A null median is not the neutral stop any more: it gets the page fill.
+    // Extremes reach the raw saturated PNL stops — no √ curve, no alpha compositing.
+    expect(sectorPeriodColor(2, 2)).toBe(VIZ_SCALE_PNL[8]);
+    expect(sectorPeriodColor(-2, 2)).toBe(VIZ_SCALE_PNL[0]);
+    // A null median is not the neutral stop: it gets the page fill.
     expect(sectorPeriodColor(null, 2)).toBe(VIZ_BG);
-    // Extent floor 0.5: +1% saturates against a tiny global domain, 0 sits at the dimmed neutral.
-    expect(sectorPeriodColor(1, 0.5)).toBe(compositeOver(VIZ_SCALE_PNL[8]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MAX));
-    expect(sectorPeriodColor(0, 0.5)).toBe(compositeOver(VIZ_SCALE_PNL[4]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MIN));
-    // +0.25% against a +6.48% global extent is stop 5 (√-scaled t≈0.20) at a pale alpha — not saturated green.
-    const paleAlpha = SECTOR_PERIOD_ALPHA_MIN + (SECTOR_PERIOD_ALPHA_MAX - SECTOR_PERIOD_ALPHA_MIN) * Math.sqrt(0.25 / 6.48);
-    expect(sectorPeriodColor(0.25, 6.48)).toBe(compositeOver(VIZ_SCALE_PNL[5]!, VIZ_PANEL, paleAlpha));
+    // Extent floor 0.5: +1% saturates against a tiny domain, 0 sits at the neutral stop.
+    expect(sectorPeriodColor(1, 0.5)).toBe(VIZ_SCALE_PNL[8]);
+    expect(sectorPeriodColor(0, 0.5)).toBe(VIZ_SCALE_PNL[4]);
+    // Linear (not √): +0.25% against a ±6.48% extent is t≈0.04 → still the neutral stop.
+    expect(sectorPeriodColor(0.25, 6.48)).toBe(VIZ_SCALE_PNL[4]);
     expect(sectorPeriodColor(0.25, 6.48)).not.toBe(sectorPeriodColor(6.48, 6.48));
   });
 
-  test("a backend-shipped extent wins over the max-over-cells presentation extent", () => {
+  test("per-period extents supersede a backend-shipped global extent", () => {
     renderView({ sector_period: { rows: AGGREGATE_ROWS, extent: 20 } });
+    // The shipped global 20 no longer drives colour: Alpha 1D is its own
+    // column's max (7.5 of ±7.5) and saturates, whatever the block shipped.
     expect(screen.getByTestId("sector-period-cell-alpha-1D")).toHaveAttribute(
       "data-fill",
-      sectorPeriodColor(7.5, 20),
+      sectorPeriodColor(7.5, 7.5),
     );
-    expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent(
-      "-20.00% ← loss · 0 · gain → +20.00%",
-    );
+    expect(screen.getByTestId("sector-period-head-extent-1D")).toHaveTextContent("±7.50%");
+    // The parser helper still reads the shipped extent for shared-mode callers.
+    expect(sectorPeriodAggregateExtent({ sector_period: { rows: AGGREGATE_ROWS, extent: 20 } })).toBe(20);
   });
 
   test("fill hue is monotonic in the median across the global domain", () => {
@@ -277,24 +298,27 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
     expect(greenMinusRed[greenMinusRed.length - 1]!).toBeGreaterThan(greenMinusRed[0]!);
   });
 
-  test("every dimmed fill keeps the single VIZ_TEXT ink at or above 4.5:1, extremes included", () => {
+  test("every solid fill keeps its picked ink at or above 4.5:1, extremes and faded small-n included", () => {
     renderView();
     const fill = screen.getByTestId("sector-period-cell-beta-1M").getAttribute("data-fill")!;
-    expect(contrastRatio(VIZ_TEXT, fill)).toBeGreaterThanOrEqual(4.5);
-    expect(screen.getByTestId("sector-period-value-beta-1M").style.color).toBe(VIZ_TEXT);
+    const ink = screen.getByTestId("sector-period-value-beta-1M").style.color;
+    expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5);
+    expect(ink).toBe(sectorPeriodInkFor(fill, false));
 
-    // Envelope corners: every stop at the palest and strongest alphas the scale can emit.
+    // Every stop at full strength, and every stop faded over the panel for
+    // small-n cells: the picked ink (TEXT_ON_ACCENT/VIZ_BG anchors) clears AA.
     for (const stop of VIZ_SCALE_PNL) {
-      for (const alphaValue of [SECTOR_PERIOD_ALPHA_MIN, SECTOR_PERIOD_ALPHA_MAX]) {
-        const dimmed = compositeOver(stop, VIZ_PANEL, alphaValue);
-        expect(contrastRatio(VIZ_TEXT, dimmed), `${stop} @${alphaValue}`).toBeGreaterThanOrEqual(4.5);
-      }
+      expect(contrastRatio(sectorPeriodInkFor(stop, false), stop), `${stop} solid`).toBeGreaterThanOrEqual(4.5);
+      const fadedBg = compositeOver(stop, VIZ_PANEL, SECTOR_PERIOD_SMALL_N_ALPHA);
+      expect(
+        contrastRatio(sectorPeriodInkFor(stop, true), fadedBg),
+        `${stop} faded`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(sectorPeriodInkFor(stop, true)).toBe(
+        sectorPeriodInkFor(fadedBg, false),
+      );
     }
-    // Legend stops are the same dimmed family, centre palest.
-    const legendStops = sectorPeriodLegendStops();
-    expect(legendStops).toHaveLength(VIZ_SCALE_PNL.length);
-    expect(legendStops[4]).toBe(compositeOver(VIZ_SCALE_PNL[4]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MIN));
-    expect(legendStops[8]).toBe(compositeOver(VIZ_SCALE_PNL[8]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MAX));
+    expect(TEXT_ON_ACCENT).toBeDefined();
   });
 
   test("sector rows never forward a click to onSymbolClick", () => {
@@ -319,42 +343,31 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
     expect(screen.getByTestId("sector-period-empty")).toBeInTheDocument();
   });
 
-  test("narrow legend stacks the ramp/labels and the n note without clipping either", () => {
+  test("no legend ramp at narrow width: footnote note only, extents live in the headers", () => {
     viewport.narrow = true;
     renderView();
 
-    const legend = screen.getByTestId("sector-period-legend");
-    expect(legend).toHaveClass("flex-col");
-    expect(legend).not.toHaveClass("overflow-hidden");
-
-    const ramp = screen.getByTestId("sector-period-legend-ramp");
-    const labels = screen.getByTestId("sector-period-legend-text");
-    const note = screen.getByTestId("sector-period-legend-note");
-    expect(ramp.parentElement).toBe(labels.parentElement);
-    expect(ramp.parentElement).toBe(legend.firstElementChild);
-    expect(note.parentElement).toBe(legend);
-    expect(note).toBe(legend.lastElementChild);
-    expect(note).toHaveTextContent("median by sector · n = quoted names");
-    expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent(
-      "-7.50% ← loss · 0 · gain → +7.50%",
+    expect(screen.queryByTestId("sector-period-legend")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sector-period-legend-ramp")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sector-period-legend-text")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sector-period-note-text")).toHaveTextContent(
+      "median by sector · n = quoted names",
     );
-    expect(screen.getByTestId("sector-period-legend-ramp").style.background).toContain(
-      sectorPeriodLegendStops()[0]!,
-    );
+    expect(screen.getByTestId("sector-period-head-extent-1D")).toHaveTextContent("±7.50%");
   });
 
-  test("wide legend stays on one line and drops the clip", () => {
+  test("no legend ramp at wide width either: the footnote and header extents carry the scale", () => {
     renderView();
-    const legend = screen.getByTestId("sector-period-legend");
-    expect(legend).toHaveClass("flex-nowrap");
-    expect(legend).not.toHaveClass("overflow-hidden");
-    expect(screen.getByTestId("sector-period-legend-note")).toBeInTheDocument();
-    expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent(
-      "-7.50% ← loss · 0 · gain → +7.50%",
+    expect(screen.queryByTestId("sector-period-legend")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sector-period-legend-ramp")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sector-period-note")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-period-note-text")).toHaveTextContent(
+      "median by sector · n = quoted names",
     );
+    expect(screen.getByTestId("sector-period-head-extent-1W")).toHaveTextContent("±3.00%");
   });
 
-  test("a true zero median keeps the dimmed neutral fill and 0.00% text, distinct from a null cell", () => {
+  test("a true zero median keeps the solid neutral fill and 0.00% text, distinct from a null cell", () => {
     renderView({
       sector_period: [
         {
@@ -378,10 +391,9 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
       ],
     });
     const zeroCell = screen.getByTestId("sector-period-cell-zero-1D");
-    expect(zeroCell).toHaveAttribute(
-      "data-fill",
-      compositeOver(VIZ_SCALE_PNL[4]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MIN),
-    );
+    expect(zeroCell).toHaveAttribute("data-fill", VIZ_SCALE_PNL[4]);
+    // n=1: the fill layer fades (small-n), the value text does not.
+    expect(zeroCell).toHaveAttribute("data-faded", "true");
     expect(screen.getByTestId("sector-period-value-zero-1D")).toHaveTextContent("0.00%");
     expect(zeroCell.style.getPropertyValue("border-style")).not.toBe("dashed");
 
@@ -491,14 +503,18 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
     expect(sectorPeriodColor(Number.NaN, 2)).toBe(VIZ_BG);
   });
 
-  test("rendered label cells wrap with break-normal, never break-words, and keep the full row title", () => {
+  test("rendered label cells truncate on one 28px row and keep the full row title", () => {
     renderView();
     const label = screen.getByTestId("sector-period-label-alpha");
     expect(label).not.toHaveClass("break-words");
-    expect(label).toHaveClass("break-normal", "whitespace-normal");
-    expect(label.querySelectorAll("span.block")).toHaveLength(1);
-
+    expect(label).toHaveClass("truncate", "min-w-0");
+    expect(label).toHaveAttribute("title", "Alpha");
+    // 180px label track + capped 120px cells, left-aligned — never billboards.
     const row = screen.getByTestId("sector-period-row-alpha");
+    expect(row.style.getPropertyValue("grid-template-columns")).toContain("180px");
+    expect(row.style.getPropertyValue("grid-template-columns")).toContain("repeat(3");
+    expect(screen.getByTestId("sector-period-cell-alpha-1D")).toHaveClass("h-7");
+
     expect(row).toHaveAttribute(
       "title",
       "Alpha · n 120 · 1D median +7.50% (n 110) · 1W median -1.25% (n 115) · 1M median 0.00% (n 120)",
@@ -616,9 +632,11 @@ describe("SectorPeriodView — filtered recompute parity with backend _sector_pe
       "title",
       "Alpha · n 3 · 1D median +2.00% (n 3) · 1W median +3.00% (n 2) · 1M median +4.00% (n 2)",
     );
-    // Extent recomputes over the filtered medians (max |4|), ignoring the shipped whole-market extent 20.
-    expect(alpha1d).toHaveAttribute("data-fill", sectorPeriodColor(2, 4));
-    expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent("-4.00% ← loss · 0 · gain → +4.00%");
+    // Per-period extents recompute over the filtered medians: 1D peaks at
+    // Alpha's 2 (not the old global max |4| from 1M, nor the shipped 20).
+    expect(alpha1d).toHaveAttribute("data-fill", sectorPeriodColor(2, 2));
+    expect(screen.getByTestId("sector-period-head-extent-1D")).toHaveTextContent("±2.00%");
+    expect(screen.getByTestId("sector-period-head-extent-1M")).toHaveTextContent("±4.00%");
   });
 
   test("unfiltered (explicit false): aggregates win and no disclosure note", () => {
